@@ -55,7 +55,7 @@ import { button, confirmButton, defineExamElement, ExamApiError, ExamElement, ex
 import { candidateMark, candidateNote, displayClass, displayPerson, personLabel } from "./classes.js";
 import { displayOfflineWindow, displayStartWindow, handoutPrintControls, sheetPrintControls } from "./tests.js";
 import { setTone } from "./row-tone.js";
-import { photosChosen, seatingButton, SeatingGrid } from "./seating.js";
+import { seatingButton, SeatingGrid } from "./seating.js";
 
 const stateLabels = {
   scheduled: () => t("exam.live.stateScheduled"),
@@ -441,7 +441,8 @@ class LiveView extends ExamElement {
       return;
     }
     this.planGrid = new SeatingGrid({
-      photos: plan.photos && photosChosen(),
+      photos: plan.photos === true,
+      live: true,
       decorate: (card, person) => this.decorateSeat(card, person),
       side: () => this.offPlan(),
       sideTitle: t("exam.live.offPlan"),

@@ -64,7 +64,7 @@ A teacher SHALL be able to drag a bench to free cells, and its students SHALL mo
 
 ### Requirement: Students without a seat are listed beside the grid
 
-The plan SHALL list beside the grid every student currently on the class's roster who has no seat, by name. A student added to the roster SHALL appear there. A student marked as left SHALL NOT appear on the plan any more, and their seat SHALL count as free. Every student on the plan SHALL be shown with their name, whatever the photo setting.
+The plan SHALL list beside the grid every student currently on the class's roster who has no seat, by name. A student added to the roster SHALL appear there. A student marked as left SHALL NOT appear on the plan any more, and their seat SHALL count as free. Every student on the plan SHALL be shown with their name, whatever the photo setting. In the editable plan the list SHALL stay in view beside the grid while the page scrolls, and scroll on its own when it is longer than the window, so a student from its end can be dragged onto any bench.
 
 #### Scenario: A student joins
 
@@ -78,7 +78,7 @@ The plan SHALL list beside the grid every student currently on the class's roste
 
 ### Requirement: The plan is shown with or without photos, always with names
 
-The plan SHALL offer a switch between showing the students with photos and without. Without photos, each seat SHALL show the student's name. With photos, it SHALL show the photo, or the initials for a student without one, and the name below it. The switch SHALL be offered only to a session holding `student-images`, and photos SHALL follow the rules of `student-photos`. A session without the role SHALL see names only. The browser SHALL remember the choice per teacher.
+The plan SHALL offer a switch between showing the students with photos and without. Without photos, each seat SHALL show the student's name. With photos, it SHALL show the photo, or the initials for a student without one, and the name below it. The switch SHALL be offered in the editable plan only, and only to a session holding `student-images`; photos SHALL follow the rules of `student-photos`. The read-only plans, the popup and the live view, SHALL always show the photos to such a session. A session without the role SHALL see names only. The browser SHALL remember the editor's choice per teacher. Hovering or focusing a photo on the plan SHALL show it enlarged, as everywhere else in the module.
 
 #### Scenario: Without the role
 
@@ -90,9 +90,14 @@ The plan SHALL offer a switch between showing the students with photos and witho
 - **WHEN** a teacher holding `student-images` switches the plan to photos
 - **THEN** every seated student is shown with their photo or initials and their name
 
+#### Scenario: Read-only with photos
+
+- **WHEN** a teacher holding `student-images` opens the popup or the live view on the plan, with the editor switched to names
+- **THEN** every seated student is shown with their photo or initials and their name, and no switch is offered
+
 ### Requirement: The plan opens as a popup from the bar and the live view to find a student
 
-Whenever the module's bar has a class chosen, it SHALL carry a button "Seating plan". The live view of an online sitting SHALL carry the same button for the class of the sitting's course. The button SHALL open the class's plan as a popup over the page, read-only, with a search field that has the focus. As the teacher types, every seated student whose name matches all typed parts SHALL be highlighted, and the others dimmed. The matching is case- and accent-insensitive, in any order, as the teacher search does. Esc or a click outside SHALL close the popup. The popup SHALL offer a link to the editable plan. For a class without a plan, the popup SHALL say so and offer to create one.
+Whenever the module's bar has a class chosen, it SHALL carry a button "Seating plan", drawn like the bar's other buttons. The live view of an online sitting SHALL carry the same button for the class of the sitting's course. The button SHALL open the class's plan as a popup over the page, read-only, with a search field that has the focus. As the teacher types, every seated student whose name matches all typed parts SHALL be highlighted, and the others dimmed. The matching is case- and accent-insensitive, in any order, as the teacher search does. Esc or a click outside SHALL close the popup. The popup SHALL offer a link to the editable plan. For a class without a plan, the popup SHALL say so and offer to create one.
 
 #### Scenario: Where does she sit?
 
@@ -107,14 +112,14 @@ Whenever the module's bar has a class chosen, it SHALL carry a button "Seating p
 ### Requirement: The live view can show the sitting on the seating plan
 
 The live view of an online sitting whose class has a seating plan SHALL offer a switch between the list and the seating plan. It SHALL be shown to teachers only, never on the view for the class. On the plan, each seat of a participant SHALL show:
-- their name, with the photo setting of the plan;
+- their name, with their photo for a session holding `student-images`;
 - their status by colour, using the module's row colours: not started neutral and dimmed, writing neutral, submitted green;
 - a small bar with the clean share and its percentage while writing or after submission;
 - once submitted, the grade;
 - the amber mark when a sign was ever recorded;
 - the red tint while a sign is current, exactly when the row in the list would be red.
 
-The seats SHALL update as the list does, without reloading. A participant without a seat, or not on the class's roster, SHALL be listed beside the plan with the same figures. A student on the plan who is no participant of the sitting SHALL be shown dimmed without figures. Hovering a seat SHALL show the same explanations as the list. The switch SHALL be remembered by the browser.
+The seats SHALL update as the list does, without reloading. A participant without a seat, or not on the class's roster, SHALL be listed beside the plan with the same figures. A student on the plan who is no participant of the sitting SHALL be shown dimmed without figures. Hovering a seat SHALL show the same explanations as the list. Every seat and every card beside the plan SHALL be sized from the start for the name, the bar and the grade, so no card grows or shrinks during the sitting. The switch SHALL be remembered by the browser.
 
 #### Scenario: Following a test on the plan
 

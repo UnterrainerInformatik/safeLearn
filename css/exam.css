@@ -909,6 +909,21 @@ a.sl-exam-button.sl-exam-open:hover,
   border-color: rgba(255, 255, 255, 0.5);
 }
 
+/* The seating plan's button is a button, not a link: it takes the ink the
+   theme's link colours (`movement.css`) give the page buttons beside it. */
+#markdown-content .sl-exam-bar button.sl-exam-bar-seating {
+  margin: 0;
+  color: #0000ee;
+}
+
+#markdown-content.dark-mode .sl-exam-bar button.sl-exam-bar-seating {
+  color: #b4b4ff;
+}
+
+#markdown-content.dark-mode .sl-exam-bar button.sl-exam-bar-seating:hover {
+  color: #d4d4ff;
+}
+
 @media screen and (max-width: 700px) {
   .sl-exam-bar {
     padding-left: 8px;
@@ -3651,6 +3666,18 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   border-radius: 4px;
 }
 
+/* In the editor the list stays in view beside the room and scrolls on its
+   own, below the sticky top bar and the module's bar, so a student can be
+   dragged from the end of a long list onto any bench. */
+#markdown-content .sl-exam-seating[data-editable="1"] .sl-exam-seating-side {
+  position: sticky;
+  top: 110px;
+  box-sizing: border-box;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 #markdown-content .sl-exam-seating-side[data-aim="ok"] {
   border-color: var(--sl-exam-tone-good);
   background-color: var(--sl-exam-tone-good-bg);
@@ -3720,6 +3747,51 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 
 #markdown-content .sl-exam-seat-figures:empty {
   display: none;
+}
+
+/* The live view: every card holds the name and both figure lines, the share
+   bar and the grade, from the start, so nothing grows or shrinks while the
+   test is written and graded. A seat is too narrow for the bar and its
+   percentage on one line, so the figures take three: bar, percentage, grade;
+   the name keeps two. */
+#markdown-content .sl-exam-seating[data-live="1"] {
+  --sl-seating-cell-h: 6.4rem;
+}
+
+#markdown-content .sl-exam-seating[data-live="1"][data-photos="1"] {
+  --sl-seating-cell-h: 10.4rem;
+}
+
+#markdown-content .sl-exam-seating[data-live="1"] .sl-exam-seat-card {
+  justify-content: flex-start;
+}
+
+#markdown-content .sl-exam-seating[data-live="1"] .sl-exam-seat-figures,
+#markdown-content .sl-exam-seating[data-live="1"] .sl-exam-seat-figures:empty {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  flex: none;
+  gap: 1px;
+  height: 3.8em;
+  margin-top: auto;
+}
+
+#markdown-content .sl-exam-seating[data-live="1"] .sl-exam-seat-share {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  line-height: 1.15;
+}
+
+#markdown-content .sl-exam-seating[data-live="1"] .sl-exam-seat-grade {
+  line-height: 1.15;
+}
+
+#markdown-content .sl-exam-seating[data-live="1"] .sl-exam-seating-unseated .sl-exam-seat-card {
+  height: calc(var(--sl-seating-cell-h) - 8px);
 }
 
 #markdown-content .sl-exam-seat-share .sl-exam-live-bar {

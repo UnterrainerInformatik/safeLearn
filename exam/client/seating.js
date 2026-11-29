@@ -17,7 +17,8 @@
  *   what is typed, the way the teacher search matches (`matchesPerson`).
  *   Esc or a click outside closes it.
  *
- * The photo choice is kept in the browser (`sl-exam-seating-photos`).
+ * The editor's photo choice is kept in the browser (`sl-exam-seating-photos`);
+ * the read-only plans show the photos whenever the session may see them.
  */
 
 import { button, confirmButton, defineExamElement, ExamApiError, ExamElement, examApi, h, linkButton, t } from "./frame.js";
@@ -73,9 +74,11 @@ export class SeatingGrid {
    * username, benchId, side }` or `{ kind: "unseat", username }`;
    * `onRemoveBench(benchId)` removes one. `photos` shows the photos.
    * `decorate(card, person)` adds to each card; `side(plan)` answers the
-   * persons to list beside the grid, with `sideTitle`.
+   * persons to list beside the grid, with `sideTitle`. `live` gives every
+   * card the room for the live view's figures from the start, so no card
+   * grows or shrinks while a test is written.
    */
-  constructor({ editable = false, photos = false, decorate = null, side = null, sideTitle = null, onMove = null, onRemoveBench = null } = {}) {
+  constructor({ editable = false, photos = false, live = false, decorate = null, side = null, sideTitle = null, onMove = null, onRemoveBench = null } = {}) {
     Object.assign(this, { editable, photos, decorate, side, sideTitle, onMove, onRemoveBench });
     this.cards = new Map();
     this.grid = h("div", { class: "sl-exam-seating-grid" });
@@ -84,7 +87,7 @@ export class SeatingGrid {
     this.sideBox = h("div", { class: "sl-exam-seating-side", "data-drop": "unseat" }, this.sideHeading, this.sideList);
     this.element = h(
       "div",
-      { class: "sl-exam-seating", "data-editable": editable ? "1" : "0" },
+      { class: "sl-exam-seating", "data-editable": editable ? "1" : "0", "data-live": live ? "1" : "0" },
       h("div", { class: "sl-exam-seating-room" }, h("div", { class: "sl-exam-seating-front" }, t("exam.seating.front")), this.grid),
       this.sideBox
     );
@@ -528,7 +531,8 @@ export async function openSeatingPopup(classId) {
     }
     search.hidden = false;
     heading.textContent = t("exam.seating.popupTitle", { class: displayClass(plan.className) });
-    grid = new SeatingGrid({ photos: plan.photos && photosChosen() });
+    // Read-only, so with photos whenever the session may see them; the switch is the editor's.
+    grid = new SeatingGrid({ photos: plan.photos === true });
     grid.draw(plan);
     body.replaceChildren(grid.element);
     narrow();

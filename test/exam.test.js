@@ -4259,7 +4259,9 @@ describe("online tests: the live view", () => {
       await page.waitForSelector(`.sl-exam-bench[data-bench-id="${second.id}"][data-y="1"]`, { timeout: 5000 });
       assert.deepEqual((await seats()).find(([, u]) => u === username), ["3,1,1", username], "the student moved with the bench");
 
-      // The bar's popup: opened, highlights while typing, closes on Esc.
+      // The bar's popup: opened, highlights while typing, closes on Esc. Its button carries the ink of the page buttons beside it.
+      const inks = await page.evaluate(() => [getComputedStyle(document.querySelector(".sl-exam-bar-seating")).color, getComputedStyle(document.querySelector(".sl-exam-bar-page")).color]);
+      assert.equal(inks[0], inks[1], "the seating button is drawn like the bar's other buttons");
       await click(page, ".sl-exam-bar-seating");
       await page.waitForSelector(".sl-exam-seating-popup .sl-exam-bench", { timeout: 10000 });
       assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("sl-exam-seating-search")), true, "the search has the focus");
@@ -4286,6 +4288,9 @@ describe("online tests: the live view", () => {
       await click(page, ".sl-exam-live-modes [data-mode=plan]");
       const seatCard = `.sl-exam-live-plan .sl-exam-bench .sl-exam-seat-card[data-username="${username}"]`;
       await page.waitForSelector(seatCard, { visible: true, timeout: 5000 });
+      // A seat's size, taken before anything is shown on it: the bar and the grade fit later without changing it.
+      const sizeOf = () => page.$eval(seatCard, (card) => ({ width: card.offsetWidth, height: card.offsetHeight, overflows: card.scrollHeight > card.clientHeight + 1 }));
+      const emptySize = await sizeOf();
       assert.equal(await page.$eval("sl-exam-live table.sl-exam-live-table", (table) => table.offsetParent === null), true, "the list gives way to the plan");
       assert.equal(await page.$eval(seatCard, (card) => card.dataset.status), "not started");
       const writing = (await fetchAs(student, `/exam/api/tests/${written.id}/attempt`, { method: "POST" })).json;
@@ -4300,6 +4305,7 @@ describe("online tests: the live view", () => {
       const grade = (await fetchAs(teacher, `/exam/api/sittings/${sitting.id}/live`)).json.participants.find((p) => p.username === username).grade;
       assert.match(await page.$eval(seatCard, (card) => card.querySelector(".sl-exam-seat-grade")?.textContent ?? ""), new RegExp(` ${grade}$`), "the grade once submitted");
       assert.match(await page.$eval(seatCard, (card) => card.title), /\n\nOn the seating plan:/, "hovering the seat explains it");
+      assert.deepEqual(await sizeOf(), { ...emptySize, overflows: false }, "the seat keeps its size with the bar and the grade, and holds both");
 
       // The view for the class shows no plan.
       await openPage(page, `/exam/sittings/${sitting.id}/screen`, ".sl-exam-screen");

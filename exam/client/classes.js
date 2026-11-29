@@ -185,7 +185,8 @@ function enlargePhotos() {
     const source = box.querySelector("img");
     if (source === null) return;
     photoLayer.box = box;
-    const host = box.closest("#markdown-content") ?? document.body;
+    // A modal dialog lies in the top layer: the image goes inside it, or the dialog would cover it.
+    const host = box.closest("dialog") ?? box.closest("#markdown-content") ?? document.body;
     photoLayer.image ??= Object.assign(document.createElement("img"), { className: "sl-exam-photo-enlarged", alt: "" });
     const image = photoLayer.image;
     image.onload = place;
