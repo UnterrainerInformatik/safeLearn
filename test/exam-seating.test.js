@@ -10,7 +10,15 @@
  *   bench, a new roster student without a seat, a student who left gone and
  *   their seat free, photo versions only with `student-images`;
  * - the live snapshot's grade after submission, kept from the view for the
- *   class, and the signs current with the latest heartbeat.
+ *   class, and the signs current with the latest heartbeat;
+ * - a sitting's own arrangement (seating-groups-and-sitting-arrangement):
+ *   following the class's plan until the first move, apart from it after,
+ *   the shared benches, going back, a make-up's own, no bench route, hidden
+ *   from students and other classes, read-only in a closed year, gone with
+ *   the class's plan;
+ * - the groups suggested from it: left-hand seat A, right-hand seat B, the
+ *   absent and unseated kept, refused without two groups, offline or plan,
+ *   and taking effect on the handout served and the group that counts.
  *
  * Every database lives in a temporary directory removed after the check.
  */
@@ -19,17 +27,32 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, test } from "node:test";
+import { after, afterEach, before, describe, test } from "node:test";
 import express from "express";
 
 import { addToRoster, closeYear, createClass, createCourse, createYear, removeFromRoster, setCurrentYear } from "../exam/classes.js";
 import { openDatabase } from "../exam/db.js";
-import { createSitting, createTest } from "../exam/tests.js";
+import { countingGroups, createOfflineTest, createSitting, createTest, endSitting, setAttendance, startSitting, suggestGroups } from "../exam/tests.js";
 import { startAttempt, submitAttempt } from "../exam/attempts.js";
-import { liveParticipant, liveSilence, liveSnapshot } from "../exam/live.js";
+import { listen, liveParticipant, liveSilence, liveSnapshot } from "../exam/live.js";
 import { storePhoto } from "../exam/photos.js";
 import { createQuestion } from "../exam/pool-edit.js";
-import { addBench, createSeatingPlan, deleteSeatingPlan, moveBench, placeStudent, removeBench, seatingPlan, unseatStudent } from "../exam/seating.js";
+import {
+  addBench,
+  createSeatingPlan,
+  deleteSeatingPlan,
+  moveBench,
+  placeInSitting,
+  placeStudent,
+  removeBench,
+  resetSittingArrangement,
+  seatingPlan,
+  sittingArrangement,
+  unseatInSitting,
+  unseatStudent,
+} from "../exam/seating.js";
+import { servableHandout } from "../exam/handout.js";
+import { scanFiles } from "../obsidian.js";
 import { init } from "../exam/index.js";
 import { enterTeacher } from "./exam-fixtures.js";
 
@@ -241,7 +264,9 @@ async function serveModule(dbPath) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await answer.text();
-    return { status: answer.status, json: text ? JSON.parse(text) : null };
+    // A path no route serves is answered by the app's own page, not JSON.
+    const json = (answer.headers.get("content-type") ?? "").includes("json") && text ? JSON.parse(text) : null;
+    return { status: answer.status, json };
   };
   return {
     ask,
@@ -307,30 +332,32 @@ describe("the seating plan's routes", () => {
   });
 });
 
+/** A class with a course, a test of one question worth 1 and an open sitting, all three students in it. */
+function onlineSitting() {
+  const seed = seeded();
+  const { db, klass } = seed;
+  const category = db.prepare("INSERT INTO question_category (parent_id, name_de, name_en, position) VALUES (NULL, 'K', 'K', 0) RETURNING id").get().id;
+  const { question } = createQuestion(db, {
+    categoryId: category,
+    type: "multichoice",
+    nameDe: "Frage",
+    nameEn: "Question",
+    textDe: "<p>F</p>",
+    textEn: "<p>Q</p>",
+    answers: [
+      { textDe: "<p>a</p>", textEn: "<p>a</p>", correct: true },
+      { textDe: "<p>b</p>", textEn: "<p>b</p>", correct: false },
+    ],
+  });
+  const course = createCourse(db, klass.id, { subject: "WMC", language: "en" });
+  const test = createTest(db, course.id, { name: "Quiz", questionIds: [question.id] });
+  const created = createSitting(db, test.id, { opensAt: new Date(Date.now() + 60 * 60000).toISOString(), closesAt: new Date(Date.now() + 120 * 60000).toISOString(), durationMinutes: 20 });
+  db.prepare("UPDATE sitting SET opens_at = ? WHERE id = ?").run(new Date(Date.now() - 60000).toISOString(), created.id);
+  return { ...seed, test, sitting: created };
+}
+
 describe("the live view's grade and current signs", () => {
-  /** A class with a course, a test of one question worth 1 and an open sitting, all three students in it. */
-  function sitting() {
-    const seed = seeded();
-    const { db, klass } = seed;
-    const category = db.prepare("INSERT INTO question_category (parent_id, name_de, name_en, position) VALUES (NULL, 'K', 'K', 0) RETURNING id").get().id;
-    const { question } = createQuestion(db, {
-      categoryId: category,
-      type: "multichoice",
-      nameDe: "Frage",
-      nameEn: "Question",
-      textDe: "<p>F</p>",
-      textEn: "<p>Q</p>",
-      answers: [
-        { textDe: "<p>a</p>", textEn: "<p>a</p>", correct: true },
-        { textDe: "<p>b</p>", textEn: "<p>b</p>", correct: false },
-      ],
-    });
-    const course = createCourse(db, klass.id, { subject: "WMC", language: "en" });
-    const test = createTest(db, course.id, { name: "Quiz", questionIds: [question.id] });
-    const created = createSitting(db, test.id, { opensAt: new Date(Date.now() + 60 * 60000).toISOString(), closesAt: new Date(Date.now() + 120 * 60000).toISOString(), durationMinutes: 20 });
-    db.prepare("UPDATE sitting SET opens_at = ? WHERE id = ?").run(new Date(Date.now() - 60000).toISOString(), created.id);
-    return { ...seed, test, sitting: created };
-  }
+  const sitting = onlineSitting;
 
   test("a submitted participant carries score, total and grade; a writing one none; the view for the class none of the keys", () => {
     const { db, test, sitting: created } = sitting();
@@ -365,5 +392,226 @@ describe("the live view's grade and current signs", () => {
     const ben = liveParticipant(db, created.id, "ben");
     assert.deepEqual([ben.nowHidden, ben.nowOut, ben.nowSlow], [false, false, false], "never once submitted");
     assert.equal("ben" in liveSilence(db, created.id).now, false);
+  });
+});
+
+/** A course of 4ahif with an offline test of two handouts and its sitting, the class's plan with anna and ben on the front bench. */
+function offlineSeating({ handoutB = "SEAT/B.md", more = [] } = {}) {
+  const seed = seeded();
+  const { db, klass } = seed;
+  for (const person of more) addToRoster(db, klass.id, person);
+  const course = createCourse(db, klass.id, { subject: "POS", language: "de" });
+  const offline = createOfflineTest(db, course.id, { name: "Langtest", durationMinutes: 50, gradebookKind: "test", handoutA: "SEAT/A.md", handoutB });
+  const sitting = createSitting(db, offline.id, { opensAt: new Date(Date.now() + 30 * 60000).toISOString() });
+  const plan = createSeatingPlan(db, klass.id);
+  const front = benchAt(plan, 1, 0);
+  const second = benchAt(plan, 3, 0);
+  placeStudent(db, klass.id, "anna", { benchId: front.id, side: 0 });
+  placeStudent(db, klass.id, "ben", { benchId: front.id, side: 1 });
+  return { ...seed, course, offline, sitting, front, second };
+}
+
+let corpus;
+const originalLog = console.log;
+before(async () => {
+  corpus = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-seating-corpus-"));
+  fs.mkdirSync(path.join(corpus, "SEAT"));
+  fs.writeFileSync(path.join(corpus, "SEAT/A.md"), "@@@ teacher\n# A\n");
+  fs.writeFileSync(path.join(corpus, "SEAT/B.md"), "@@@ teacher\n# B\n");
+  console.log = () => {};
+  try {
+    await scanFiles("md/", corpus);
+  } finally {
+    console.log = originalLog;
+  }
+});
+after(() => fs.rmSync(corpus, { recursive: true, force: true }));
+
+describe("a sitting's own arrangement", () => {
+  test("without a move it follows the class's plan, even a swap made later", () => {
+    const { db, klass, sitting, front } = offlineSeating();
+    const first = sittingArrangement(db, sitting.id);
+    assert.deepEqual([first.sittingId, first.own], [sitting.id, false]);
+    assert.deepEqual(seating(first).seats, { "1,0,0": "anna", "1,0,1": "ben" });
+    placeStudent(db, klass.id, "anna", { benchId: front.id, side: 1 });
+    assert.deepEqual(seating(sittingArrangement(db, sitting.id)).seats, { "1,0,0": "ben", "1,0,1": "anna" }, "the class's swap reaches the sitting");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sitting_seating").get().n, 0, "nothing stored for the sitting");
+  });
+
+  test("the first move copies the seats and makes it its own; afterwards neither reaches the other", () => {
+    const { db, klass, sitting, front, second } = offlineSeating();
+    // A move onto the seat a student already has copies nothing.
+    assert.equal(placeInSitting(db, sitting.id, "anna", { benchId: front.id, side: 0 }).own, false);
+    const moved = placeInSitting(db, sitting.id, "cleo", { benchId: second.id, side: 0 });
+    assert.equal(moved.own, true);
+    assert.deepEqual(seating(moved).seats, { "1,0,0": "anna", "1,0,1": "ben", "3,0,0": "cleo" }, "a copy of the class's seats with the move applied");
+    assert.deepEqual(seating(seatingPlan(db, klass.id)).seats, { "1,0,0": "anna", "1,0,1": "ben" }, "the class's plan unchanged");
+    placeStudent(db, klass.id, "anna", { benchId: front.id, side: 1 });
+    assert.deepEqual(seating(sittingArrangement(db, sitting.id)).seats, { "1,0,0": "anna", "1,0,1": "ben", "3,0,0": "cleo" }, "the class's swap does not reach the sitting");
+    const swapped = placeInSitting(db, sitting.id, "cleo", { benchId: front.id, side: 0 });
+    assert.deepEqual(seating(swapped), { seats: { "1,0,0": "cleo", "1,0,1": "ben", "3,0,0": "anna" }, unseated: [] }, "a swap in the sitting");
+    const unseated = unseatInSitting(db, sitting.id, "ben");
+    assert.deepEqual(seating(unseated).unseated, ["ben"]);
+    assert.deepEqual(seating(seatingPlan(db, klass.id)).seats, { "1,0,0": "ben", "1,0,1": "anna" }, "and the sitting's moves do not reach the class");
+    assert.throws(() => placeInSitting(db, sitting.id, "foreignkid", { benchId: front.id, side: 0 }), /not on the class's roster/);
+  });
+
+  test("a bench moved in the class's plan moves in the sitting with its students; a removed one unseats them", () => {
+    const { db, klass, sitting, front, second } = offlineSeating();
+    placeInSitting(db, sitting.id, "cleo", { benchId: second.id, side: 1 });
+    moveBench(db, klass.id, front.id, { x: 1, y: 1 });
+    assert.deepEqual(seating(sittingArrangement(db, sitting.id)).seats, { "1,1,0": "anna", "1,1,1": "ben", "3,0,1": "cleo" });
+    removeBench(db, klass.id, second.id);
+    const after = sittingArrangement(db, sitting.id);
+    assert.deepEqual(seating(after), { seats: { "1,1,0": "anna", "1,1,1": "ben" }, unseated: ["cleo"] });
+    assert.equal(after.own, true);
+  });
+
+  test("going back follows the class's plan again", () => {
+    const { db, klass, sitting, second } = offlineSeating();
+    placeInSitting(db, sitting.id, "anna", { benchId: second.id, side: 0 });
+    const back = resetSittingArrangement(db, sitting.id);
+    assert.equal(back.own, false);
+    assert.deepEqual(seating(back), seating(seatingPlan(db, klass.id)));
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sitting_seat").get().n, 0, "its seats are gone");
+  });
+
+  test("a make-up keeps its own arrangement apart from the first sitting's", () => {
+    const { db, offline, sitting, second } = offlineSeating();
+    setAttendance(db, sitting.id, "cleo", { present: false });
+    startSitting(db, sitting.id, new Date(Date.now() - 60000).toISOString());
+    endSitting(db, sitting.id);
+    const makeup = createSitting(db, offline.id, { opensAt: new Date(Date.now() + 60 * 60000).toISOString() });
+    placeInSitting(db, sitting.id, "anna", { benchId: second.id, side: 0 });
+    placeInSitting(db, makeup.id, "cleo", { benchId: second.id, side: 1 });
+    assert.deepEqual(seating(sittingArrangement(db, sitting.id)).seats, { "1,0,1": "ben", "3,0,0": "anna" });
+    assert.deepEqual(seating(sittingArrangement(db, makeup.id)).seats, { "1,0,0": "anna", "1,0,1": "ben", "3,0,1": "cleo" });
+  });
+
+  test("a closed year's arrangement is shown and nothing in it moves; deleting the class's plan drops the sitting's seats", () => {
+    const { db, klass, year, sitting, second } = offlineSeating();
+    placeInSitting(db, sitting.id, "cleo", { benchId: second.id, side: 0 });
+    const shown = sittingArrangement(db, sitting.id);
+    setCurrentYear(db, createYear(db, { name: "2027/28", startsOn: "2027-09-06", summerStartsOn: "2028-02-14", endsOn: "2028-07-07" }).id);
+    closeYear(db, year.id, "2027-08-01");
+    const closed = sittingArrangement(db, sitting.id);
+    assert.deepEqual(closed, { ...shown, yearClosed: true });
+    for (const write of [
+      () => placeInSitting(db, sitting.id, "anna", { benchId: second.id, side: 1 }),
+      () => unseatInSitting(db, sitting.id, "cleo"),
+      () => resetSittingArrangement(db, sitting.id),
+    ]) {
+      assert.throws(write, /school year closed/);
+    }
+    assert.deepEqual(sittingArrangement(db, sitting.id), closed, "nothing was written");
+
+    const other = offlineSeating();
+    placeInSitting(other.db, other.sitting.id, "cleo", { benchId: other.second.id, side: 0 });
+    deleteSeatingPlan(other.db, other.klass.id);
+    assert.equal(sittingArrangement(other.db, other.sitting.id), null, "no plan, no arrangement");
+    assert.equal(other.db.prepare("SELECT COUNT(*) AS n FROM sitting_seating").get().n, 0);
+    createSeatingPlan(other.db, other.klass.id);
+    assert.equal(sittingArrangement(other.db, other.sitting.id).own, false, "a new plan starts the sitting from the class's seats");
+  });
+
+  test("its routes: the teachers of the class only, no bench route, and each write tells the sitting's pages", async () => {
+    const { dbPath, sitting, second } = offlineSeating();
+    const app = await serveModule(dbPath);
+    const heard = [];
+    const stop = listen(sitting.id, (event) => heard.push(event.type));
+    try {
+      const path = `/sittings/${sitting.id}/seating`;
+      const read = await app.ask(path, "tdent");
+      assert.deepEqual([read.status, read.json.own], [200, false]);
+      const moved = await app.ask(`${path}/seats/cleo`, "amaier", "teacher", { method: "PUT", body: { benchId: second.id, side: 0 } });
+      assert.deepEqual([moved.status, moved.json.own, seating(moved.json).seats["3,0,0"]], [200, true, "cleo"]);
+      assert.equal((await app.ask(`${path}/benches`, "tdent", "teacher", { method: "POST", body: { x: 0, y: 8 } })).status, 404, "no bench is added for a sitting");
+      assert.equal((await app.ask(`${path}/benches/${second.id}`, "tdent", "teacher", { method: "PUT", body: { x: 0, y: 8 } })).status, 404, "nor moved");
+      assert.equal((await app.ask(`${path}/benches/${second.id}`, "tdent", "teacher", { method: "DELETE" })).status, 404, "nor removed");
+      for (const [method, url, body] of [
+        ["GET", path],
+        ["DELETE", path],
+        ["PUT", `${path}/seats/anna`, { benchId: second.id, side: 1 }],
+        ["DELETE", `${path}/seats/cleo`],
+      ]) {
+        assert.equal((await app.ask(url, "fremd", "teacher", { method, body })).status, 404, `${method} ${url} for another class's teacher`);
+        const asStudent = await app.ask(url, "anna", "student", { method, body });
+        const missing = await app.ask(url.replace(`/sittings/${sitting.id}/`, "/sittings/999999/"), "anna", "student", { method, body });
+        assert.equal(asStudent.status, missing.status, `${method} ${url}: a student is answered as for a sitting that does not exist`);
+        assert.notEqual(asStudent.status, 200);
+      }
+      assert.equal(seating((await app.ask(path, "tdent")).json).seats["3,0,0"], "cleo", "nobody else changed anything");
+      const back = await app.ask(path, "tdent", "teacher", { method: "DELETE" });
+      assert.deepEqual([back.status, back.json.own], [200, false]);
+      assert.deepEqual(heard, ["seating", "seating"], "the move and the reset reached the sitting's pages, the reads and refusals not");
+    } finally {
+      stop();
+      await app.close();
+    }
+  });
+});
+
+describe("the groups suggested from the seating plan", () => {
+  test("the left-hand seat gets A and the right-hand one B, alone or not; the absent and the unseated keep theirs", () => {
+    const { db, klass, sitting, second } = offlineSeating({
+      more: [
+        { username: "dora", familyName: "Dorn", givenName: "Dora" },
+        { username: "emil", familyName: "Eck", givenName: "Emil" },
+      ],
+    });
+    placeStudent(db, klass.id, "cleo", { benchId: second.id, side: 1 });
+    placeStudent(db, klass.id, "dora", { benchId: second.id, side: 0 });
+    setAttendance(db, sitting.id, "anna", { group: "B" });
+    setAttendance(db, sitting.id, "dora", { present: false, group: "B" });
+    const answer = suggestGroups(db, sitting.id);
+    assert.deepEqual(
+      { ...answer, participants: answer.participants.map((p) => `${p.username}:${p.group}`) },
+      { a: 1, b: 2, kept: 2, participants: ["anna:A", "ben:B", "cleo:B"] },
+      "ben beside anna and cleo alone on the right go to B; dora absent and emil without a seat are kept"
+    );
+    const groups = Object.fromEntries(db.prepare("SELECT username, handout_group FROM sitting_participant WHERE sitting_id = ?").all(sitting.id).map((row) => [row.username, row.handout_group]));
+    assert.deepEqual(groups, { anna: "A", ben: "B", cleo: "B", dora: "B", emil: "A" });
+    assert.deepEqual(suggestGroups(db, sitting.id).participants, [], "a second run changes nothing");
+  });
+
+  test("it uses the sitting's own seats, not the class's", () => {
+    const { db, sitting, second } = offlineSeating();
+    placeInSitting(db, sitting.id, "ben", { benchId: second.id, side: 0 });
+    suggestGroups(db, sitting.id);
+    const ben = db.prepare("SELECT handout_group FROM sitting_participant WHERE sitting_id = ? AND username = 'ben'").get(sitting.id);
+    assert.equal(ben.handout_group, "A", "on the left-hand seat of the sitting, the right-hand one of the class");
+  });
+
+  test("it is refused for a single group, an online sitting, or a class without a plan", () => {
+    const single = offlineSeating({ handoutB: null });
+    assert.throws(() => suggestGroups(single.db, single.sitting.id), /no handout B/);
+    const none = offlineSeating();
+    deleteSeatingPlan(none.db, none.klass.id);
+    assert.throws(() => suggestGroups(none.db, none.sitting.id), /no seating plan/);
+    const { db, sitting } = onlineSitting();
+    assert.throws(() => suggestGroups(db, sitting.id), /no attendance table/);
+  });
+
+  test("during the window a student moved to B is served handout B, and B counts for the factor", () => {
+    const { db, course, offline, sitting } = offlineSeating();
+    startSitting(db, sitting.id, new Date(Date.now() - 60000).toISOString());
+    assert.equal(servableHandout(db, "ben", sitting.id).group, "A");
+    suggestGroups(db, sitting.id);
+    assert.equal(servableHandout(db, "ben", sitting.id).group, "B", "handout B next");
+    assert.equal(countingGroups(db, course.id).get(`${offline.id}/ben`), "B");
+  });
+
+  test("its route tells each changed participant and is the class's teachers' only", async () => {
+    const { dbPath, sitting } = offlineSeating();
+    const app = await serveModule(dbPath);
+    try {
+      assert.equal((await app.ask(`/sittings/${sitting.id}/groups/suggest`, "fremd", "teacher", { method: "POST" })).status, 404);
+      assert.equal((await app.ask(`/sittings/${sitting.id}/groups/suggest`, "anna", "student", { method: "POST" })).status, 403);
+      const answer = await app.ask(`/sittings/${sitting.id}/groups/suggest`, "tdent", "teacher", { method: "POST" });
+      assert.deepEqual([answer.status, answer.json.a, answer.json.b, answer.json.kept], [200, 1, 1, 1]);
+      assert.deepEqual(answer.json.participants, [{ username: "ben", present: true, group: "B" }]);
+    } finally {
+      await app.close();
+    }
   });
 });

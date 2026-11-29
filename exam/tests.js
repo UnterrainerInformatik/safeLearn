@@ -49,6 +49,7 @@ import { entryCategory } from "./grading.js";
 import { handoutGroups, handoutPath, handoutResolves, handoutsOf, handoutVariableNames, variableNamesOf } from "./handout.js";
 import { handoutVariableName } from "../obsidian.js";
 import { activeRoster, refreshMakeups, writtenOf } from "./makeups.js";
+import { sittingArrangement } from "./seating.js";
 
 /** The calendar date in Vienna of an ISO timestamp, as `YYYY-MM-DD`. */
 export function viennaDate(iso) {
@@ -1803,6 +1804,49 @@ export function setAttendance(db, sittingId, username, { present, group } = {}) 
     refreshMakeups(db, row.test_id);
   });
   return { username: name, present: nextPresent === 1, group: nextGroup };
+}
+
+/**
+ * Suggests the groups of an offline sitting from its seating arrangement
+ * (seating-groups-and-sitting-arrangement D5): every present participant with
+ * a seat goes to group A on the left-hand seat of a bench (side 0, the
+ * teacher's left seen from the teacher's wall below the plan) and to group B
+ * on the right-hand one, whether or not the other seat is taken. Absent
+ * participants and those without a seat keep their group. One transaction
+ * and one make-up refresh, with the effects of a change in the table.
+ * Answers how many sit in A and in B, how many were kept, and the changed
+ * participants in the shape `setAttendance` answers.
+ */
+export function suggestGroups(db, sittingId) {
+  const row = sittingRow(db, sittingId);
+  const test = testRow(db, row.test_id);
+  if (test.kind !== "offline") throw new ConflictError("exam.errors.tests.onlineNoAttendance");
+  if (!hasTwoGroups(db, test)) throw new InvalidInputError("exam.errors.tests.noHandoutB");
+  return inTransaction(db, () => {
+    const arrangement = sittingArrangement(db, sittingId);
+    if (!arrangement) throw new ConflictError("exam.errors.seating.noPlan");
+    const sideOf = new Map();
+    for (const bench of arrangement.benches) bench.seats.forEach((person, side) => person && sideOf.set(person.username, side));
+    const participants = db.prepare("SELECT username, present, handout_group FROM sitting_participant WHERE sitting_id = ? ORDER BY username").all(sittingId);
+    const update = db.prepare("UPDATE sitting_participant SET handout_group = ? WHERE sitting_id = ? AND username = ?");
+    const counts = { a: 0, b: 0, kept: 0 };
+    const changed = [];
+    for (const participant of participants) {
+      const side = sideOf.get(participant.username);
+      if (participant.present !== 1 || side === undefined) {
+        counts.kept += 1;
+        continue;
+      }
+      const group = side === 0 ? "A" : "B";
+      counts[group === "A" ? "a" : "b"] += 1;
+      if (group === participant.handout_group) continue;
+      update.run(group, sittingId, participant.username);
+      changed.push({ username: participant.username, present: true, group });
+    }
+    // Present in a started sitting is having written; the group counts in the make-ups ahead as one changed in the table.
+    refreshMakeups(db, row.test_id);
+    return { ...counts, participants: changed };
+  });
 }
 
 /**

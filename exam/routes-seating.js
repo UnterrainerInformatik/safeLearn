@@ -8,20 +8,30 @@
  * Each change answers the whole plan, with photo versions for a session that
  * holds `student-images` (`student-photos`) and none otherwise. A closed
  * year's plan is read, never written: its triggers refuse, answered 409.
+ *
+ * A sitting's arrangement (seating-groups-and-sitting-arrangement D4) lives
+ * under `/sittings/:id/seating`, behind the sitting's visibility: read it,
+ * place or swap a student, unseat one, and go back to the class's plan. No
+ * bench is changed there. Every write tells the sitting's pages (`notifySeating`).
  */
 
 import { NotFoundError, visibleRecord } from "./classes.js";
 import { classScope, holdsStudentImages, requireTeacher, teacherPage } from "./gate.js";
 import { withPhotoVersions } from "./photos.js";
 import { teacherShell } from "./bar.js";
+import { notifySeating } from "./live.js";
 import {
   addBench,
   createSeatingPlan,
   deleteSeatingPlan,
   moveBench,
+  placeInSitting,
   placeStudent,
   removeBench,
+  resetSittingArrangement,
   seatingPlan,
+  sittingArrangement,
+  unseatInSitting,
   unseatStudent,
 } from "./seating.js";
 
@@ -54,6 +64,23 @@ export function registerSeatingRoutes(router, { db, handle, startPage }) {
   api("delete", "/benches/:bench", (classId, req, opts) => removeBench(db, classId, idParam(req.params.bench), opts));
   api("put", "/seats/:username", (classId, req, opts) => placeStudent(db, classId, req.params.username, req.body ?? {}, opts));
   api("delete", "/seats/:username", (classId, req, opts) => unseatStudent(db, classId, req.params.username, opts));
+
+  // A sitting's arrangement: only students move, and each write reaches the sitting's open pages.
+  const sitting = (method, path, fn, { write = true } = {}) =>
+    router[method](
+      `/api/sittings/:id/seating${path}`,
+      requireTeacher,
+      handle(async (req, res) => {
+        const sittingId = visibleRecord(db, await classScope(db, req), "sitting", idParam(req.params.id));
+        const answer = fn(sittingId, req, await options(req));
+        if (write) notifySeating(sittingId);
+        res.json(answer);
+      })
+    );
+  sitting("get", "", (sittingId, req, opts) => sittingArrangement(db, sittingId, opts), { write: false });
+  sitting("delete", "", (sittingId, req, opts) => resetSittingArrangement(db, sittingId, opts));
+  sitting("put", "/seats/:username", (sittingId, req, opts) => placeInSitting(db, sittingId, req.params.username, req.body ?? {}, opts));
+  sitting("delete", "/seats/:username", (sittingId, req, opts) => unseatInSitting(db, sittingId, req.params.username, opts));
 
   // The editable plan, in the module's frame with the class chosen in the bar.
   router.get(

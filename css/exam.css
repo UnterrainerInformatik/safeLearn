@@ -3449,7 +3449,8 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 
 /* ------------------------------------------------------- the seating plan
    (`seating-plan`, design D9/D10): a grid of 12 × 9 cells, benches of two
-   seats, the front above it and the list without a seat beside it. */
+   seats, the teacher's wall below it (seating-groups-and-sitting-arrangement
+   D0) and the list without a seat beside it. */
 
 #markdown-content .sl-exam-seating {
   --sl-seating-cell-h: 3.4rem;
@@ -3485,11 +3486,12 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   overflow-x: auto;
 }
 
+/* The teacher's wall, below the grid: the plan is read from there (seating-groups-and-sitting-arrangement D0). */
 #markdown-content .sl-exam-seating-front {
   text-align: center;
   padding: 2px 0;
-  margin-bottom: 6px;
-  border-bottom: 3px solid var(--sl-seating-line);
+  margin-top: 6px;
+  border-top: 3px solid var(--sl-seating-line);
   font-size: 0.85em;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -3830,6 +3832,68 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 
 /* The list and the plan of the live view give way to each other; the table's own display would keep it shown. */
 #markdown-content .sl-exam-live-table[hidden],
+#markdown-content .sl-exam-attendance-table[hidden],
 #markdown-content .sl-exam-live-plan[hidden] {
   display: none;
+}
+
+/* A sitting's arrangement (seating-groups-and-sitting-arrangement D6/D7):
+   students move, benches stay, so a bench is no handle; the marker of a
+   sitting with seats of its own. */
+#markdown-content .sl-exam-seating[data-editable="1"][data-benches="0"] .sl-exam-bench {
+  cursor: default;
+  touch-action: auto;
+}
+
+#markdown-content .sl-exam-seating-sitting-head p {
+  margin: 0.3em 0;
+}
+
+#markdown-content .sl-exam-seating-own {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--sl-exam-group-a-fg);
+  border-radius: 999px;
+  background-color: var(--sl-exam-group-a-bg);
+  color: var(--sl-exam-group-a-fg);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+/* The attendance page on the plan: a seat coloured by its group as the row
+   is, dimmed while absent, with the row's controls in small. The group is
+   also written in the pressed A/B button, so the colour is never its only
+   carrier. The controls are pressed, never dragged. */
+#markdown-content .sl-exam-seat-card[data-group="A"] {
+  background-color: var(--sl-exam-group-a-bg);
+  border-color: var(--sl-exam-group-a-fg);
+}
+
+#markdown-content .sl-exam-seat-card[data-group="B"] {
+  background-color: var(--sl-exam-group-b-bg);
+  border-color: var(--sl-exam-group-b-fg);
+}
+
+#markdown-content .sl-exam-seat-card[data-present="0"] {
+  opacity: 0.45;
+}
+
+#markdown-content .sl-exam-seat-present,
+#markdown-content .sl-exam-seat-groups {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+}
+
+#markdown-content .sl-exam-seat-present input {
+  margin: 0;
+}
+
+#markdown-content .sl-exam-seat-groups .sl-exam-action.sl-exam-attendance-group {
+  min-width: 1.8em;
+  padding: 0 4px;
+  font-size: 0.95em;
+  line-height: 1.35;
 }

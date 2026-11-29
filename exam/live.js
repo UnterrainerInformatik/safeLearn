@@ -44,6 +44,16 @@ export function notifyNote(sittingIds, username) {
 }
 
 /**
+ * Tells every page of `sittingId` that its seating arrangement changed
+ * (seating-groups-and-sitting-arrangement D4), so an open live view or
+ * attendance page loads it again. Like a note, it does not reach the
+ * student's stream of open tests: no student is shown the arrangement.
+ */
+export function notifySeating(sittingId) {
+  emitter.emit(`sitting:${sittingId}`, { type: "seating", username: null });
+}
+
+/**
  * Tells every student's stream of open tests that a sitting was created,
  * changed or deleted - `username` null, since it may concern anyone on it.
  */

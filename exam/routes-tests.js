@@ -33,6 +33,7 @@ import {
   removeWrittenQuestion,
   rescheduleSitting,
   setAttendance,
+  suggestGroups,
   setTestVariables,
   startSitting,
   updateSitting,
@@ -159,6 +160,15 @@ export function registerTestRoutes(router, { db, handle, startPage }) {
     const participant = setAttendance(db, sittingId, req.params.username, req.body ?? {});
     notify(sittingId, "attendance", participant.username);
     return participant;
+  });
+  // The groups suggested from the sitting's seating arrangement
+  // (seating-groups-and-sitting-arrangement D5): each changed participant
+  // reaches the pages and the student's open tests as a change in the table does.
+  api("post", "/sittings/:id/groups/suggest", async (req) => {
+    const sittingId = await seen(req, "sitting", req.params.id);
+    const suggestion = suggestGroups(db, sittingId);
+    for (const participant of suggestion.participants) notify(sittingId, "attendance", participant.username);
+    return suggestion;
   });
   // An offline sitting's single extension; an online one extends its start
   // window or its running attempts' writing time (sitting-start-window D4).

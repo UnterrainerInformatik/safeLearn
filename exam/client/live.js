@@ -15,13 +15,20 @@
  *   legend entry and figure explains itself on mouse-over, and a writing row
  *   is tinted red while a sign is current (live-view-and-seating-plan D3/D6).
  *   With a seating plan for the class the same figures can be shown seat by
- *   seat instead of the list (D10).
+ *   seat instead of the list (D10). The plan is the sitting's arrangement
+ *   (seating-groups-and-sitting-arrangement D6): students are dragged there
+ *   for this sitting only, the benches stay, and a sitting with its own seats
+ *   says so and can go back to the class's plan. Every page of the sitting
+ *   loads it again on a `seating` change.
  *
  * For an offline sitting (`offline-test`) the table is the attendance table
  * instead: per participant present or absent and, with two handouts, group A
  * or B, each change saved as it is made; above it Start, until the sitting is
  * started, and Extend and End while it is open (exam-offline-sittings D8),
- * and the same teacher's note at the end of each row.
+ * and the same teacher's note at the end of each row. With a seating plan
+ * for the class the same switch shows the sitting's arrangement, each seat
+ * with the row's controls for presence and group (D7), and with two groups
+ * the groups can be suggested from the seats in one go (D5).
  *
  * The teacher's note belongs to the student and the test, so every sitting
  * of the test shows the same one. It is saved as it changes, like a field of
@@ -180,6 +187,11 @@ export function explained(element, text) {
   element.title = text;
   element.classList.add("sl-exam-explained");
   return element;
+}
+
+/** The text of a refusal as the server gave it, or the general one. */
+function reasonOf(error) {
+  return error instanceof ExamApiError && error.status < 500 ? error.message : t("exam.frame.saveFailed");
 }
 
 /** The explanations on mouse-over (D3), one literal key each, so the catalog check sees every one. */
@@ -366,7 +378,7 @@ class LiveView extends ExamElement {
       this.offline ? this.handoutLine() : null
     );
     if (this.params.screen === "1") return this.screenView(snapshot);
-    if (this.offline) return this.attendanceView(head);
+    if (this.offline) return this.attendanceView(head, snapshot);
     const view = h(
       "div",
       { class: "sl-exam sl-exam-live" },
@@ -420,37 +432,154 @@ class LiveView extends ExamElement {
   modeSwitch(snapshot) {
     const classId = snapshot.course.classId;
     this.planArea = h("div", { class: "sl-exam-live-plan", hidden: true });
+    // The suggestion of groups, filled once the arrangement is known (D5).
+    this.suggestSlot = h("span", { class: "sl-exam-actions sl-exam-suggest-slot" });
     const choice = (mode, label) =>
       h("button", { type: "button", class: "sl-exam-action sl-exam-live-mode", "data-mode": mode, "aria-pressed": "false", onClick: () => this.showMode(mode) }, label);
     this.modeButtons = h("span", { class: "sl-exam-actions sl-exam-live-modes", hidden: true }, choice("list", t("exam.live.modeList")), choice("plan", t("exam.live.modePlan")));
-    if (classId) this.loadPlan(classId);
-    return h("p", { class: "sl-exam-actions sl-exam-live-mode-line" }, this.modeButtons, classId ? seatingButton(classId) : null);
+    if (classId) this.loadPlan();
+    return h(
+      "p",
+      { class: "sl-exam-actions sl-exam-live-mode-line" },
+      this.modeButtons,
+      classId ? seatingButton(classId, { sittingId: this.sitting.id }) : null,
+      this.suggestSlot
+    );
   }
 
-  async loadPlan(classId) {
+  /** The path of this sitting's arrangement in the API. */
+  arrangementPath(rest = "") {
+    return `/sittings/${this.sitting.id}/seating${rest}`;
+  }
+
+  /**
+   * Loads the sitting's arrangement (D6) and draws it: once with a new grid,
+   * afterwards - on a `seating` change, or after a move - into the same one.
+   */
+  async loadPlan() {
     let plan = null;
     try {
-      plan = await examApi(`/classes/${classId}/seating`);
+      plan = await examApi(this.arrangementPath());
     } catch {
       plan = null;
     }
+    this.showArrangement(plan);
+  }
+
+  showArrangement(plan) {
     this.plan = plan;
     if (!plan) {
+      this.planGrid = null;
+      this.planArea.replaceChildren();
       this.modeButtons.hidden = true;
+      this.suggestSlot.replaceChildren();
       this.showMode("list", false);
       return;
     }
-    this.planGrid = new SeatingGrid({
-      photos: plan.photos === true,
-      live: true,
-      decorate: (card, person) => this.decorateSeat(card, person),
-      side: () => this.offPlan(),
-      sideTitle: t("exam.live.offPlan"),
-    });
+    const editable = plan.yearClosed !== true;
+    if (!this.planGrid || this.planGrid.editable !== editable) {
+      this.planGrid = new SeatingGrid({
+        editable,
+        benches: false,
+        photos: plan.photos === true,
+        live: true,
+        decorate: (card, person) => (this.offline ? this.decorateAttendanceSeat(card, person) : this.decorateSeat(card, person)),
+        side: () => this.offPlan(),
+        sideTitle: t("exam.live.offPlan"),
+        onMove: (operation) => this.moveSeat(operation),
+      });
+    }
     this.planGrid.draw(plan);
-    this.planArea.replaceChildren(this.planGrid.element);
+    this.planArea.replaceChildren(this.arrangementHead(plan), this.planGrid.element);
+    this.suggestSlot.replaceChildren(...(this.offline && this.twoGroups && !this.yearClosed ? [this.suggestButton()] : []));
     this.modeButtons.hidden = false;
-    this.showMode(chosenMode(), false);
+    this.showMode(this.mode === "plan" ? "plan" : chosenMode(), false);
+  }
+
+  /**
+   * Above the arrangement: what dragging does here, and while the sitting has
+   * seats of its own the marker that says so, with "Back to the class's plan".
+   */
+  arrangementHead(plan) {
+    const closed = plan.yearClosed === true;
+    return h(
+      "div",
+      { class: "sl-exam-seating-sitting-head" },
+      h("p", { class: "sl-exam-quiet sl-exam-seating-sitting-hint" }, closed ? t("exam.seating.closed") : t("exam.seating.sitting.hint")),
+      plan.own
+        ? h(
+            "p",
+            { class: "sl-exam-actions" },
+            explained(h("span", { class: "sl-exam-seating-own" }, t("exam.seating.sitting.own")), t("exam.seating.sitting.ownExplain")),
+            closed
+              ? null
+              : explained(
+                  confirmButton({
+                    class: "sl-exam-seating-reset",
+                    kind: "default",
+                    label: t("exam.seating.sitting.reset"),
+                    armed: t("exam.seating.sitting.resetArmed"),
+                    action: () => this.resetArrangement(),
+                  }),
+                  t("exam.seating.sitting.resetExplain")
+                )
+          )
+        : null
+    );
+  }
+
+  /** Saves one drop on the arrangement at once; a refusal says so and shows what the server holds (D6). */
+  async moveSeat(operation) {
+    this.message.textContent = "";
+    const seat = this.arrangementPath(`/seats/${encodeURIComponent(operation.username)}`);
+    try {
+      const plan =
+        operation.kind === "seat"
+          ? await examApi(seat, { method: "PUT", body: { benchId: operation.benchId, side: operation.side } })
+          : await examApi(seat, { method: "DELETE" });
+      this.showArrangement(plan);
+    } catch (error) {
+      this.message.textContent = t("exam.seating.notSaved", { reason: reasonOf(error) });
+      await this.loadPlan();
+    }
+  }
+
+  async resetArrangement() {
+    this.message.textContent = "";
+    try {
+      this.showArrangement(await examApi(this.arrangementPath(), { method: "DELETE" }));
+    } catch (error) {
+      this.message.textContent = reasonOf(error);
+    }
+  }
+
+  /**
+   * "Suggest groups from the seating plan" (D5): a second click applies it,
+   * since it overwrites groups. The changed rows and seats follow the
+   * answer, and the message line says how many went where.
+   */
+  suggestButton() {
+    return explained(
+      confirmButton({
+        class: "sl-exam-suggest-groups",
+        kind: "default",
+        label: t("exam.offline.suggestGroups"),
+        armed: t("exam.offline.suggestGroupsArmed"),
+        action: () => this.suggestGroups(),
+      }),
+      t("exam.offline.suggestGroupsExplain")
+    );
+  }
+
+  async suggestGroups() {
+    this.message.textContent = "";
+    try {
+      const answer = await examApi(`/sittings/${this.sitting.id}/groups/suggest`, { method: "POST" });
+      for (const changed of answer.participants) this.update({ ...this.participants.get(changed.username), ...changed });
+      this.message.textContent = t("exam.offline.suggestGroupsResult", { a: answer.a, b: answer.b, kept: answer.kept });
+    } catch (error) {
+      this.message.textContent = reasonOf(error);
+    }
   }
 
   /** Shows the list or the plan; `remember` keeps the choice in the browser. */
@@ -517,6 +646,39 @@ class LiveView extends ExamElement {
     if (signNow(participant)) lines.push(t("exam.live.legendNow"));
     explained(card, `${lines.join("\n")}\n\n${explain("seat")}`);
     figures.replaceChildren(...parts);
+  }
+
+  /**
+   * One seat on the attendance page (D7): the row's controls for presence
+   * and, with two groups, A and B; the card dimmed while absent and coloured
+   * by its group. The controls are built anew only when what they show
+   * changed, so a press is never lost to a redraw. A student of the plan who
+   * is no participant is dimmed without controls.
+   */
+  decorateAttendanceSeat(card, person) {
+    const participant = this.participants?.get(person.username);
+    const figures = card.querySelector(".sl-exam-seat-figures");
+    if (!participant) {
+      if (card.dataset.status === "absent") return;
+      card.dataset.status = "absent";
+      delete card.dataset.present;
+      delete card.dataset.group;
+      delete card.dataset.shown;
+      explained(card, t("exam.live.notParticipant"));
+      figures.replaceChildren();
+      return;
+    }
+    const shown = `${participant.present}|${this.twoGroups ? participant.group : ""}`;
+    if (card.dataset.shown === shown) return;
+    card.dataset.shown = shown;
+    delete card.dataset.status;
+    card.dataset.present = participant.present ? "1" : "0";
+    if (this.twoGroups) card.dataset.group = participant.group;
+    else delete card.dataset.group;
+    const state = [participant.present ? t("exam.offline.present") : t("exam.offline.absent"), this.twoGroups ? t("exam.offline.seatGroup", { group: participant.group }) : null];
+    explained(card, `${displayPerson(participant)}: ${state.filter(Boolean).join(", ")}\n\n${t("exam.offline.explain.seat")}`);
+    const { present, groups } = this.attendanceControls(participant);
+    figures.replaceChildren(h("label", { class: "sl-exam-seat-present" }, present), groups ? h("span", { class: "sl-exam-seat-groups" }, ...groups) : null);
   }
 
   /** Whether a note field in the table has the focus. */
@@ -820,28 +982,38 @@ class LiveView extends ExamElement {
     );
   }
 
-  /** The teacher's page of an offline sitting: the attendance table under the controls. */
-  attendanceView(head) {
+  /**
+   * The teacher's page of an offline sitting: the attendance table under the
+   * controls, or the sitting's arrangement with the same controls on every
+   * seat (D7), by the same switch as the live view.
+   */
+  attendanceView(head, snapshot) {
     const groups = this.twoGroups;
     const view = h(
       "div",
       { class: "sl-exam sl-exam-live sl-exam-attendance" },
       head,
       this.summary,
-      h(
+      this.modeSwitch(snapshot),
+      (this.table = h(
         "table",
         { class: "sl-exam-table sl-exam-attendance-table" },
         h("thead", {}, h("tr", {}, h("th", {}, t("exam.live.columnStudent")), h("th", {}, t("exam.offline.columnPresent")), groups ? h("th", {}, t("exam.offline.columnGroup")) : null, h("th", {}, t("exam.live.columnNote")))),
         this.body
-      ),
+      )),
+      this.planArea,
       this.message
     );
     this.tick();
     return view;
   }
 
-  /** One row of the attendance table: present or absent, and the group when there are two handouts. */
-  attendanceRow(participant) {
+  /**
+   * The controls of a participant's presence and, with two groups, group:
+   * the checkbox and the A/B buttons, shared by the row and the seat (D7).
+   * Each change is saved at once and redraws both from the answer.
+   */
+  attendanceControls(participant) {
     const username = participant.username;
     const save = async (body) => {
       this.message.textContent = "";
@@ -873,12 +1045,19 @@ class LiveView extends ExamElement {
         },
         group
       );
+    return { present, groups: this.twoGroups ? [groupButton("A"), groupButton("B")] : null };
+  }
+
+  /** One row of the attendance table: present or absent, and the group when there are two handouts. */
+  attendanceRow(participant) {
+    const username = participant.username;
+    const { present, groups } = this.attendanceControls(participant);
     const tr = h(
       "tr",
       { "data-username": username, "data-present": participant.present ? "1" : "0", "data-group": this.twoGroups ? participant.group : null },
       this.nameCell(participant),
       h("td", {}, h("label", {}, present, " ", participant.present ? t("exam.offline.present") : t("exam.offline.absent"))),
-      this.twoGroups ? h("td", { class: "sl-exam-actions" }, groupButton("A"), groupButton("B")) : null,
+      groups ? h("td", { class: "sl-exam-actions" }, ...groups) : null,
       this.noteCell(participant)
     );
     this.rows.set(username, tr);
@@ -1341,6 +1520,11 @@ class LiveView extends ExamElement {
       const change = JSON.parse(event.data);
       this.syncClock(change.serverTime);
       if (change.sitting) this.sitting = change.sitting;
+      // The sitting's arrangement changed on another page (D4): only the plan is loaded again.
+      if (change.type === "seating") {
+        if (this.planArea) this.loadPlan();
+        return;
+      }
       // The window itself changed (ended, extended, writing time added): every deadline may have moved.
       if (change.participant) this.update(change.participant);
       else this.poll();

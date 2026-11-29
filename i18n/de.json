@@ -1290,7 +1290,15 @@
       "variableNoDate": "noch kein Termin",
       "variablesHeading": "Variablen",
       "variablesMissing": "Variablen ohne Wert:",
-      "variablesNote": "Eine Angabe markiert, was sich von Test zu Test ändert, mit %%var NAME%%, einem Namen in Großbuchstaben. Jeder Name bekommt hier einen Wert, gemeinsam für beide Angaben, und lässt sich jederzeit korrigieren, auch während des Fensters: Schüler:innen sehen den neuen Wert beim Neuladen. Ein Name ohne Wert sperrt den Start."
+      "variablesNote": "Eine Angabe markiert, was sich von Test zu Test ändert, mit %%var NAME%%, einem Namen in Großbuchstaben. Jeder Name bekommt hier einen Wert, gemeinsam für beide Angaben, und lässt sich jederzeit korrigieren, auch während des Fensters: Schüler:innen sehen den neuen Wert beim Neuladen. Ein Name ohne Wert sperrt den Start.",
+      "seatGroup": "Gruppe {group}",
+      "suggestGroups": "Gruppen nach Sitzplan vorschlagen",
+      "suggestGroupsArmed": "Nochmals klicken, um die Gruppen zu überschreiben",
+      "suggestGroupsExplain": "Vom Lehrer aus gesehen, also von der Wand unter dem Plan: der linke Platz einer Bank bekommt Gruppe A, der rechte Gruppe B. Abwesende und Schüler ohne Platz behalten ihre Gruppe. Jede Gruppe lässt sich danach einzeln ändern.",
+      "suggestGroupsResult": "Gruppen vorgeschlagen: {a} in Gruppe A, {b} in Gruppe B, {kept} behalten ihre Gruppe (abwesend oder ohne Platz).",
+      "explain": {
+        "seat": "Auf dem Sitzplan: ein blasser Platz ist abwesend, die Farbe ist die Gruppe (A blau, B gelb). Anwesenheit und Gruppe werden direkt am Platz geändert, wie in der Tabelle."
+      }
     },
     "evaluation": {
       "averageGrade": "Notenschnitt",
@@ -1420,7 +1428,7 @@
       "found_one": "{count} gefunden",
       "found_other": "{count} gefunden",
       "free": "frei",
-      "front": "Vorne",
+      "front": "Lehrer",
       "none": "Diese Klasse hat noch keinen Sitzplan.",
       "noneOffPlan": "Alle sind im Sitzplan.",
       "noRoom": "Es gibt keinen freien Platz für eine weitere Bank.",
@@ -1432,7 +1440,15 @@
       "removeBenchArmed": "Entfernen?",
       "search": "Schüler suchen",
       "searchPlaceholder": "Namen tippen",
-      "unseated": "Ohne Platz"
+      "unseated": "Ohne Platz",
+      "sitting": {
+        "hint": "Wer hier einen Schüler verschiebt, ändert nur die Plätze dieses Termins. Der Sitzplan der Klasse bleibt, wie er ist, und die Bänke bleiben stehen.",
+        "own": "Eigene Sitzordnung für diesen Termin",
+        "ownExplain": "Für diesen Termin wurden Schüler umgesetzt. Seine Plätze sind vom Sitzplan der Klasse getrennt, der unverändert bleibt; eine Änderung an den Plätzen der Klasse erreicht diesen Termin nicht mehr.",
+        "reset": "Zurück zum Sitzplan der Klasse",
+        "resetArmed": "Nochmals klicken, um die Plätze dieses Termins zu verwerfen",
+        "resetExplain": "Verwirft die für diesen Termin umgesetzten Plätze. Der Termin folgt danach wieder dem Sitzplan der Klasse."
+      }
     }
   }
 }

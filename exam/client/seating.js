@@ -2,17 +2,23 @@
  * The seating plan of a class (`seating-plan`, live-view-and-seating-plan
  * design D9/D10):
  *
- * - `SeatingGrid`: the grid of 12 × 9 cells with the front of the room above
- *   it, the benches of two seats, and beside it the list of students without
- *   a seat. Read-only, or editable: benches and students are dragged with
- *   pointer events, so mouse, pen and touch work alike. A drop sends exactly
- *   one operation; the grid is drawn anew from the plan the server answers.
- *   `decorate` adds to every person's card - the live view puts its figures
- *   there - and `side` replaces the list beside the grid.
+ * - `SeatingGrid`: the grid of 12 × 9 cells as the teacher sees the room
+ *   (seating-groups-and-sitting-arrangement D0): the teacher's wall, marked
+ *   "Teacher", below it, so row `y` 0 - the row at that wall - is the bottom
+ *   row, drawn at CSS grid row `height - y`, and the plan's left is the
+ *   teacher's left. The benches of two seats, and beside the grid the list of
+ *   students without a seat. Read-only, or editable: benches and students are
+ *   dragged with pointer events, so mouse, pen and touch work alike; with
+ *   `benches: false` only students move (a sitting's arrangement, D6). A drop
+ *   sends exactly one operation; the grid is drawn anew from the plan the
+ *   server answers. `decorate` adds to every person's card - the live view
+ *   and the attendance page put their figures and controls there - and
+ *   `side` replaces the list beside the grid.
  * - `seating`: the editable plan's page, with the photo switch for a session
  *   holding `student-images`, creating and deleting the plan, and adding and
  *   removing benches. A closed year's plan is shown read-only.
- * - `openSeatingPopup` / `seatingButton`: the plan read-only in a `<dialog>`
+ * - `openSeatingPopup` / `seatingButton`: the plan - or a sitting's
+ *   arrangement, from a sitting's page (D8) - read-only in a `<dialog>`
  *   with a search field that highlights the students whose name matches
  *   what is typed, the way the teacher search matches (`matchesPerson`).
  *   Esc or a click outside closes it.
@@ -61,7 +67,7 @@ function freeFor(plan, x, y, except = null) {
   return !plan.benches.some((bench) => bench.id !== except && bench.y === y && Math.abs(bench.x - x) < 2);
 }
 
-/** The first free place for a new bench, from the front, left to right; null when there is none. */
+/** The first free place for a new bench, from the teacher's wall, left to right; null when there is none. */
 function firstFree(plan) {
   for (let y = 0; y < plan.height; y++) for (let x = 0; x <= plan.width - 2; x++) if (freeFor(plan, x, y)) return { x, y };
   return null;
@@ -76,10 +82,13 @@ export class SeatingGrid {
    * `decorate(card, person)` adds to each card; `side(plan)` answers the
    * persons to list beside the grid, with `sideTitle`. `live` gives every
    * card the room for the live view's figures from the start, so no card
-   * grows or shrinks while a test is written.
+   * grows or shrinks while a test is written. `benches: false` keeps the
+   * benches where they are - no grip, no bench drag, no remove - while the
+   * students still move: a sitting's arrangement (D6).
    */
-  constructor({ editable = false, photos = false, live = false, decorate = null, side = null, sideTitle = null, onMove = null, onRemoveBench = null } = {}) {
+  constructor({ editable = false, benches = true, photos = false, live = false, decorate = null, side = null, sideTitle = null, onMove = null, onRemoveBench = null } = {}) {
     Object.assign(this, { editable, photos, decorate, side, sideTitle, onMove, onRemoveBench });
+    this.movesBenches = editable && benches;
     this.cards = new Map();
     this.grid = h("div", { class: "sl-exam-seating-grid" });
     this.sideList = h("ul", { class: "sl-exam-seating-unseated" });
@@ -87,8 +96,9 @@ export class SeatingGrid {
     this.sideBox = h("div", { class: "sl-exam-seating-side", "data-drop": "unseat" }, this.sideHeading, this.sideList);
     this.element = h(
       "div",
-      { class: "sl-exam-seating", "data-editable": editable ? "1" : "0", "data-live": live ? "1" : "0" },
-      h("div", { class: "sl-exam-seating-room" }, h("div", { class: "sl-exam-seating-front" }, t("exam.seating.front")), this.grid),
+      { class: "sl-exam-seating", "data-editable": editable ? "1" : "0", "data-benches": this.movesBenches ? "1" : "0", "data-live": live ? "1" : "0" },
+      // The teacher's wall below the grid (D0).
+      h("div", { class: "sl-exam-seating-room" }, this.grid, h("div", { class: "sl-exam-seating-front" }, t("exam.seating.front"))),
       this.sideBox
     );
     if (editable) this.element.addEventListener("pointerdown", (event) => this.press(event));
@@ -105,7 +115,7 @@ export class SeatingGrid {
     if (this.editable) {
       for (let y = 0; y < plan.height; y++) {
         for (let x = 0; x < plan.width; x++) {
-          cells.push(h("div", { class: "sl-exam-seating-cell", "data-cell": `${x},${y}`, style: `grid-column: ${x + 1}; grid-row: ${y + 1}` }));
+          cells.push(h("div", { class: "sl-exam-seating-cell", "data-cell": `${x},${y}`, style: `grid-column: ${x + 1}; grid-row: ${plan.height - y}` }));
         }
       }
     }
@@ -125,7 +135,7 @@ export class SeatingGrid {
       )
     );
     const remove =
-      this.editable && this.onRemoveBench
+      this.movesBenches && this.onRemoveBench
         ? confirmButton({
             class: "sl-exam-seating-remove-bench",
             label: "×",
@@ -142,10 +152,10 @@ export class SeatingGrid {
         "data-bench-id": String(bench.id),
         "data-x": String(bench.x),
         "data-y": String(bench.y),
-        style: `grid-column: ${bench.x + 1} / span 2; grid-row: ${bench.y + 1}`,
+        style: `grid-column: ${bench.x + 1} / span 2; grid-row: ${this.plan.height - bench.y}`,
       },
       // The grip the bench is dragged by: with both seats taken, the cards cover the rest of it.
-      this.editable ? h("span", { class: "sl-exam-bench-grip", title: t("exam.seating.dragBench"), "aria-hidden": "true" }, "⠿") : null,
+      this.movesBenches ? h("span", { class: "sl-exam-bench-grip", title: t("exam.seating.dragBench"), "aria-hidden": "true" }, "⠿") : null,
       seats,
       remove
     );
@@ -211,11 +221,12 @@ export class SeatingGrid {
   /** A press on a card or a bench: it becomes a drag once the pointer moves far enough. */
   press(event) {
     if (event.button !== 0 || this.plan?.yearClosed) return;
-    if (event.target.closest("button")) return;
+    // A control on a card - the attendance page's presence and group - is pressed, never dragged (D6).
+    if (event.target.closest("button, input, label, select, textarea")) return;
     // The grip, or a free seat or the edge of a bench, takes the bench; a card takes its student.
-    const grip = event.target.closest(".sl-exam-bench-grip");
+    const grip = this.movesBenches ? event.target.closest(".sl-exam-bench-grip") : null;
     const card = grip ? null : event.target.closest(".sl-exam-seat-card");
-    const bench = card ? null : event.target.closest(".sl-exam-bench");
+    const bench = card || !this.movesBenches ? null : event.target.closest(".sl-exam-bench");
     const source = card ?? bench;
     if (!source || !this.element.contains(source)) return;
     event.preventDefault();
@@ -284,7 +295,8 @@ export class SeatingGrid {
       const left = clientX - drag.offset.x;
       const middle = clientY - drag.offset.y + drag.size.height / 2;
       const x = Math.round(((left - box.left) / box.width) * this.plan.width);
-      const y = Math.floor(((middle - box.top) / box.height) * this.plan.height);
+      // Screen rows count from the top; row `y` 0 is the bottom one (D0).
+      const y = this.plan.height - 1 - Math.floor(((middle - box.top) / box.height) * this.plan.height);
       if (y < 0 || y >= this.plan.height || x < 0 || x > this.plan.width - 2) return;
       const benchId = Number(drag.source.dataset.benchId);
       const free = freeFor(this.plan, x, y, benchId);
@@ -464,9 +476,12 @@ defineExamElement("seating", SeatingPlanView);
  * Opens `classId`'s plan read-only in a popup over the page (D10): a search
  * field with the focus highlights the matching students; Esc or a click
  * outside closes it. A link leads to the editable plan; a class without a
- * plan is offered one.
+ * plan is offered one. Given `sittingId`, the popup shows that sitting's
+ * arrangement instead (seating-groups-and-sitting-arrangement D8); the link
+ * still leads to the class's plan.
  */
-export async function openSeatingPopup(classId) {
+export async function openSeatingPopup(classId, { sittingId = null } = {}) {
+  const shownPath = sittingId === null ? planPath(classId) : `/sittings/${encodeURIComponent(sittingId)}/seating`;
   const search = h("input", {
     type: "search",
     class: "sl-exam-seating-search",
@@ -519,7 +534,8 @@ export async function openSeatingPopup(classId) {
             class: "sl-exam-seating-create",
             action: async () => {
               try {
-                show(await examApi(planPath(classId), { method: "POST" }));
+                const created = await examApi(planPath(classId), { method: "POST" });
+                show(sittingId === null ? created : await examApi(shownPath));
               } catch (error) {
                 body.append(h("p", { class: "sl-exam-message" }, reasonOf(error)));
               }
@@ -552,14 +568,14 @@ export async function openSeatingPopup(classId) {
     dialog.close();
   });
   try {
-    show(await examApi(planPath(classId)));
+    show(await examApi(shownPath));
   } catch (error) {
     body.replaceChildren(h("p", { class: "sl-exam-message" }, error instanceof ExamApiError && error.status === 404 ? t("exam.frame.notFound") : t("exam.frame.loadFailed")));
   }
   return dialog;
 }
 
-/** The "Seating plan" button that opens `classId`'s popup. */
-export function seatingButton(classId) {
-  return button({ label: t("exam.seating.button"), class: "sl-exam-seating-button", action: () => openSeatingPopup(classId) });
+/** The "Seating plan" button that opens `classId`'s popup; on a sitting's page, with its `sittingId`, the sitting's arrangement. */
+export function seatingButton(classId, options) {
+  return button({ label: t("exam.seating.button"), class: "sl-exam-seating-button", action: () => openSeatingPopup(classId, options) });
 }

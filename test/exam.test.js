@@ -4230,6 +4230,19 @@ describe("online tests: the live view", () => {
       assert.equal(await page.$$eval(".sl-exam-bench", (benches) => benches.length), 20, "the default layout");
       const front = (await fetchAs(teacher, path)).json.benches.find((bench) => bench.x === 1 && bench.y === 0);
       const second = (await fetchAs(teacher, path)).json.benches.find((bench) => bench.x === 3 && bench.y === 0);
+      // The teacher's wall below the grid: row 0 is the bottom row, and the marker "Teacher" follows the grid.
+      const layout = await page.evaluate((frontId) => {
+        const room = document.querySelector(".sl-exam-seating-room");
+        const marker = room.querySelector(".sl-exam-seating-front");
+        const rows = [...document.querySelectorAll(".sl-exam-bench")].map((bench) => ({ y: Number(bench.dataset.y), top: bench.getBoundingClientRect().top }));
+        return {
+          last: room.lastElementChild === marker,
+          markerText: marker.textContent,
+          belowGrid: marker.getBoundingClientRect().top >= room.querySelector(".sl-exam-seating-grid").getBoundingClientRect().bottom - 1,
+          frontLowest: rows.every((row) => row.y === 0 || row.top < document.querySelector(`.sl-exam-bench[data-bench-id="${frontId}"]`).getBoundingClientRect().top),
+        };
+      }, front.id);
+      assert.deepEqual(layout, { last: true, markerText: "Teacher", belowGrid: true, frontLowest: true }, "the teacher's wall is below the grid, row 0 at the bottom");
       const seat = (bench, side) => `.sl-exam-seat[data-bench="${bench.id}"][data-side="${side}"]`;
       const others = (await fetchAs(teacher, path)).json.unseated.map((person) => person.username).filter((u) => u !== username);
       const other = others[0];
@@ -4306,6 +4319,15 @@ describe("online tests: the live view", () => {
       assert.match(await page.$eval(seatCard, (card) => card.querySelector(".sl-exam-seat-grade")?.textContent ?? ""), new RegExp(` ${grade}$`), "the grade once submitted");
       assert.match(await page.$eval(seatCard, (card) => card.title), /\n\nOn the seating plan:/, "hovering the seat explains it");
       assert.deepEqual(await sizeOf(), { ...emptySize, overflows: false }, "the seat keeps its size with the bar and the grade, and holds both");
+
+      // Moved for the sitting by another page: the plan follows from the stream, the class's plan stays.
+      const third = (await fetchAs(teacher, path)).json.benches.find((bench) => bench.x === 5 && bench.y === 0);
+      const moved = await fetchAs(teacher, `/exam/api/sittings/${sitting.id}/seating/seats/${username}`, { method: "PUT", body: { benchId: third.id, side: 1 } });
+      assert.deepEqual([moved.status, moved.json.own], [200, true]);
+      await page.waitForSelector(`.sl-exam-live-plan .sl-exam-seat[data-bench="${third.id}"][data-side="1"] .sl-exam-seat-card[data-username="${username}"][data-tone="good"]`, { timeout: 10000 });
+      await page.waitForSelector(".sl-exam-live-plan .sl-exam-seating-own", { visible: true, timeout: 5000 });
+      assert.deepEqual((await seats()).find(([, u]) => u === username), ["3,1,1", username], "the class's plan is unchanged");
+      assert.equal(await page.$(".sl-exam-live-plan .sl-exam-bench-grip"), null, "no bench is moved for a sitting");
 
       // The view for the class shows no plan.
       await openPage(page, `/exam/sittings/${sitting.id}/screen`, ".sl-exam-screen");
@@ -5079,6 +5101,105 @@ describe("offline tests and their handouts", () => {
     await page.waitForSelector("dialog[open] .sl-exam-column-close", { timeout: 10000 });
     assert.equal(await page.$("dialog[open] input.sl-exam-group-factor"), null, "one handout, no slider");
     await click(page, "dialog[open] .sl-exam-column-close");
+  });
+
+  test("the attendance page on the seating plan: presence and group on the seats, the groups suggested in two clicks, and a student moved for the sitting only", async () => {
+    const page = teacher.page;
+    const username = student.username.toLowerCase();
+    const classId = (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.classId;
+    const planPath = `/exam/api/classes/${classId}/seating`;
+    const two = await fetchAs(teacher, `/exam/api/courses/${course.id}/offline-tests`, { method: "POST", body: { name: "POS Sitzplan", durationMinutes: 50, gradebookKind: "test", handoutA, handoutB } });
+    assert.equal(two.status, 200, JSON.stringify(two.json));
+    const seated = (await fetchAs(teacher, `/exam/api/tests/${two.json.id}/sittings`, { method: "POST", body: { opensAt: new Date(Date.now() + 60 * 60000).toISOString() } })).json;
+    if ((await fetchAs(teacher, planPath)).json) await fetchAs(teacher, planPath, { method: "DELETE" });
+    const plan = (await fetchAs(teacher, planPath, { method: "POST" })).json;
+    const front = plan.benches.find((bench) => bench.x === 1 && bench.y === 0);
+    const second = plan.benches.find((bench) => bench.x === 3 && bench.y === 0);
+    await fetchAs(teacher, `${planPath}/seats/${username}`, { method: "PUT", body: { benchId: front.id, side: 0 } });
+    await fetchAs(teacher, `${planPath}/seats/${other}`, { method: "PUT", body: { benchId: front.id, side: 1 } });
+    const seat = (bench, side, who) => `.sl-exam-live-plan .sl-exam-seat[data-bench="${bench.id}"][data-side="${side}"] .sl-exam-seat-card[data-username="${who}"]`;
+    const mine = seat(front, 0, username);
+    const row = (who) => `.sl-exam-attendance-table tr[data-username="${who}"]`;
+    try {
+      await openPage(page, `/exam/sittings/${seated.id}/live`, ".sl-exam-live-modes:not([hidden]) [data-mode=plan]");
+      await page.waitForFunction(() => document.querySelector("sl-exam-live")?.dataset.mode === "stream", { timeout: 20000 });
+      await click(page, ".sl-exam-live-modes [data-mode=plan]");
+      await page.waitForSelector(`${mine} .sl-exam-seat-present input`, { visible: true, timeout: 10000 });
+      assert.equal(await page.$eval(".sl-exam-attendance-table", (table) => table.offsetParent === null), true, "the table gives way to the plan");
+      assert.match(await page.$eval(".sl-exam-seating-sitting-hint", (p) => p.textContent), /this sitting only/, "the line above the plan says what moving does");
+      const sizeOf = () => page.$eval(mine, (card) => ({ width: card.offsetWidth, height: card.offsetHeight }));
+      const size = await sizeOf();
+
+      // Absent on the seat: dimmed, the table follows, and the student stays where they sit.
+      await click(page, `${mine} .sl-exam-seat-present input`);
+      await page.waitForSelector(`${mine}[data-present="0"]`, { timeout: 10000 });
+      assert.equal(await page.$eval(row(username), (tr) => tr.dataset.present), "0", "the table shows the student absent");
+      assert.ok(Number(await page.$eval(mine, (card) => getComputedStyle(card).opacity)) < 1, "the seat is dimmed");
+      await click(page, `${mine} .sl-exam-seat-present input`);
+      await page.waitForSelector(`${mine}[data-present="1"]`, { timeout: 10000 });
+
+      // B on the seat: coloured as group B, in the table too, and kept on reload.
+      await click(page, `${mine} .sl-exam-attendance-group[data-group="B"]`);
+      await page.waitForSelector(`${mine}[data-group="B"]`, { timeout: 10000 });
+      assert.equal(await page.$eval(row(username), (tr) => tr.dataset.group), "B");
+      assert.deepEqual(await sizeOf(), size, "the seat keeps its size when a control changes");
+      const arrangement = (await fetchAs(teacher, `/exam/api/sittings/${seated.id}/seating`)).json;
+      assert.equal(arrangement.own, false, "a click on a control moved nobody");
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.waitForSelector(`${mine}[data-group="B"]`, { visible: true, timeout: 20000 });
+      assert.match(await page.$eval(mine, (card) => card.title), /\n\nOn the seating plan:/, "hovering the seat explains it");
+
+      // The suggestion: armed by the first click, applied by the second; left-hand seat A, right-hand seat B.
+      await page.waitForFunction(() => document.querySelector("sl-exam-live")?.dataset.mode === "stream", { timeout: 20000 });
+      assert.match(await page.$eval(".sl-exam-suggest-groups", (b) => b.title), /left-hand seat of a bench gets group A/);
+      await click(page, ".sl-exam-suggest-groups");
+      await page.waitForSelector(".sl-exam-suggest-groups[data-armed=\"1\"]", { timeout: 5000 });
+      assert.ok(await page.$(`${mine}[data-group="B"]`), "nothing changed after one click");
+      await click(page, ".sl-exam-suggest-groups");
+      await page.waitForSelector(`${mine}[data-group="A"]`, { timeout: 10000 });
+      assert.equal(await page.$eval(seat(front, 1, other), (card) => card.dataset.group), "B");
+      assert.equal(await page.$eval(row(username), (tr) => tr.dataset.group), "A", "the table follows");
+      const said = await page.$$eval("sl-exam-live .sl-exam-message", (lines) => lines.map((p) => p.textContent).filter(Boolean));
+      assert.deepEqual(said, ["Groups suggested: 1 in group A, 1 in group B, 0 kept their group (absent or without a seat)."], "the page says how many went where");
+
+      // Dragged for this sitting: on the new seat, marked as its own, the class's plan unchanged.
+      // The front row is the bottom one, at the teacher's wall: in the middle of the window, so both ends of the drag are on screen.
+      await page.$eval(`.sl-exam-live-plan .sl-exam-bench[data-bench-id="${front.id}"]`, (bench) => bench.scrollIntoView({ block: "center" }));
+      const from = await (await page.$(seat(front, 1, other))).boundingBox();
+      const to = await (await page.$(`.sl-exam-live-plan .sl-exam-seat[data-bench="${second.id}"][data-side="0"]`)).boundingBox();
+      await page.mouse.move(from.x + from.width / 2, from.y + 4);
+      await page.mouse.down();
+      await page.mouse.move(from.x + from.width / 2 + 10, from.y + 14, { steps: 3 });
+      await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+      await page.mouse.up();
+      await page.waitForSelector(seat(second, 0, other), { timeout: 10000 });
+      await page.waitForSelector(".sl-exam-seating-own", { visible: true, timeout: 5000 });
+      const classSeats = (await fetchAs(teacher, planPath)).json.benches.find((bench) => bench.id === front.id).seats.map((person) => person?.username ?? null);
+      assert.deepEqual(classSeats, [username, other], "the class's plan is unchanged");
+
+      // The popup from the sitting's page shows the sitting's seat.
+      await click(page, ".sl-exam-live-mode-line .sl-exam-seating-button");
+      await page.waitForSelector(".sl-exam-seating-popup .sl-exam-bench", { timeout: 10000 });
+      await page.keyboard.type(other);
+      await page.waitForSelector(`.sl-exam-seating-popup .sl-exam-seat[data-bench="${second.id}"][data-side="0"] .sl-exam-seat-card[data-username="${other}"][data-match="1"]`, { timeout: 5000 });
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.querySelector(".sl-exam-seating-popup"), { timeout: 5000 });
+
+      // Back to the class's plan, in two clicks.
+      await click(page, ".sl-exam-seating-reset");
+      await click(page, ".sl-exam-seating-reset");
+      await page.waitForSelector(seat(front, 1, other), { timeout: 10000 });
+      assert.equal(await page.$(".sl-exam-seating-own"), null);
+    } finally {
+      await page.evaluate(() => {
+        try {
+          window.localStorage.removeItem("sl-exam-live-mode");
+        } catch {
+          // Nothing kept.
+        }
+      });
+      await fetchAs(teacher, planPath, { method: "DELETE" });
+    }
   });
 });
 

@@ -46,7 +46,7 @@ import { finalizeDue, startAttempt } from "../exam/attempts.js";
 import { parseRetentionYears, purgeLeavers, retentionReport } from "../exam/retention.js";
 import { setTeacherNote, teacherNoteOf } from "../exam/teacher-notes.js";
 import { init } from "../exam/index.js";
-import { createSeatingPlan, placeStudent } from "../exam/seating.js";
+import { createSeatingPlan, placeInSitting, placeStudent } from "../exam/seating.js";
 
 const temporaryDirs = [];
 const openDatabases = [];
@@ -143,6 +143,10 @@ function filledYear(db) {
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'seating_plan'").get()) {
     const plan = createSeatingPlan(db, klass.id);
     placeStudent(db, klass.id, "anna", { benchId: plan.benches[0].id, side: 0 });
+    // And ben moved for the sitting, which gives it seats of its own, once the schema has them (028).
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'sitting_seating'").get()) {
+      placeInSitting(db, sitting.id, "ben", { benchId: plan.benches[0].id, side: 1 });
+    }
   }
   return { year, klass, course, column, quiz, sitting, attemptId, startedAt };
 }

@@ -1290,7 +1290,15 @@
       "variableNoDate": "no sitting yet",
       "variablesHeading": "Variables",
       "variablesMissing": "Variables without a value:",
-      "variablesNote": "A handout marks what changes from test to test with %%var NAME%%, a name in capital letters. Each name gets one value here, shared by both handouts, and can be corrected at any time, during the window too: students see the new value on reload. A name without a value blocks the start."
+      "variablesNote": "A handout marks what changes from test to test with %%var NAME%%, a name in capital letters. Each name gets one value here, shared by both handouts, and can be corrected at any time, during the window too: students see the new value on reload. A name without a value blocks the start.",
+      "seatGroup": "group {group}",
+      "suggestGroups": "Suggest groups from the seating plan",
+      "suggestGroupsArmed": "Click again to overwrite the groups",
+      "suggestGroupsExplain": "Seen from the teacher, that is from the wall below the plan: the left-hand seat of a bench gets group A, the right-hand seat group B. Absent students and students without a seat keep their group. Every group can be changed afterwards one by one.",
+      "suggestGroupsResult": "Groups suggested: {a} in group A, {b} in group B, {kept} kept their group (absent or without a seat).",
+      "explain": {
+        "seat": "On the seating plan: a dimmed seat is absent, the colour is the group (A blue, B amber). Presence and group are changed right on the seat, as in the table."
+      }
     },
     "evaluation": {
       "averageGrade": "Average grade",
@@ -1420,7 +1428,7 @@
       "found_one": "{count} found",
       "found_other": "{count} found",
       "free": "free",
-      "front": "Front",
+      "front": "Teacher",
       "none": "This class has no seating plan yet.",
       "noneOffPlan": "Everyone is on the plan.",
       "noRoom": "There is no free place for another bench.",
@@ -1432,7 +1440,15 @@
       "removeBenchArmed": "Remove?",
       "search": "Find a student",
       "searchPlaceholder": "Type a name",
-      "unseated": "Without a seat"
+      "unseated": "Without a seat",
+      "sitting": {
+        "hint": "Moving a student here changes the seats for this sitting only. The class's seating plan stays as it is, and the benches stay where they are.",
+        "own": "Own seating for this sitting",
+        "ownExplain": "Students were moved for this sitting. Its seats are kept apart from the class's seating plan, which stays unchanged; a change to the class's seats no longer reaches this sitting.",
+        "reset": "Back to the class's plan",
+        "resetArmed": "Click again to drop this sitting's seats",
+        "resetExplain": "Drops the seats moved for this sitting. It then follows the class's seating plan again."
+      }
     }
   }
 }
