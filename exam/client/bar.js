@@ -171,11 +171,9 @@ function isModuleStart() {
 /**
  * The class or the course position, the first from the left, that has
  * nothing chosen and offers exactly one choice, with that choice; null when
- * there is none. Never the semester position, and never on a page whose
- * choices do not follow the address (the photo import).
+ * there is none. Never the semester position.
  */
 export function singleChoice(bar) {
-  if (bar.dataset.current === "photos") return null;
   for (const position of ["class", "course"]) {
     const select = bar.querySelector(`select[data-position="${position}"]`);
     if (!select || select.disabled || select.value !== "") continue;

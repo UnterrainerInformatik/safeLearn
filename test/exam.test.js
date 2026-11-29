@@ -5560,6 +5560,7 @@ describe("students' photos", () => {
   let testId;
   let scratch;
   let classId;
+  let yearId;
 
   before(async () => {
     student = await sharedSession("student");
@@ -5569,6 +5570,7 @@ describe("students' photos", () => {
     for (const session of [student, teacher, admin]) await setPreferences(session, {});
     scratch = mkdtempSync(path.join(os.tmpdir(), "safelearn-photos-"));
     const fixture = await examFixture(teacher);
+    yearId = fixture.year.id;
     const klass = await createClassFor(teacher, fixture.year.id, { name: "9XPH", students: [student.username, other] });
     assert.equal(klass.status, 200, JSON.stringify(klass.json));
     classId = klass.json.id;
@@ -5605,6 +5607,13 @@ describe("students' photos", () => {
     writeFileSync(path.join(scratch, "export.json"), JSON.stringify(unknown));
     await openPage(page, "/exam/photos", ".sl-exam-photos input[type=file]");
     assert.ok(await page.$('.sl-exam-bar a[data-page="photos"][aria-current="page"]'), "the module bar offers the page to this session");
+    // A class chosen in the bar keeps the import open, with the class chosen, as on the pool.
+    await openPage(page, `/exam/photos?year=${yearId}`, ".sl-exam-photos input[type=file]");
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.select('.sl-exam-bar select[data-position="class"]', String(classId))]);
+    await page.waitForSelector(".sl-exam-photos input[type=file]", { timeout: 10000 });
+    assert.equal(new URL(page.url()).pathname, "/exam/photos", "the import stays open");
+    assert.equal(await page.$eval('.sl-exam-bar select[data-position="class"]', (select) => select.value), String(classId), "the bar shows the class chosen");
+    assert.ok(await page.$('.sl-exam-bar a[data-page="photos"][aria-current="page"]'), "the import's button stays marked");
     const input = await page.$(".sl-exam-photos input[type=file]");
     await input.uploadFile(path.join(scratch, `${username}.png`), path.join(scratch, "export.json"));
     await page.waitForSelector(".sl-exam-photos-store", { timeout: 20000 });

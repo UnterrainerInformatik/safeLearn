@@ -16,7 +16,7 @@ import express from "express";
 
 import { InvalidInputError, scopeSql } from "./classes.js";
 import { classScope, identityOf, photoAdminPage, requirePhotoAdmin, requireStudentImages } from "./gate.js";
-import { teacherShell } from "./bar.js";
+import { contextFromQuery, teacherShell } from "./bar.js";
 import { deletePhotos, matchPhotos, photoLimitBytes, photoSummary, photoUsername, readPhoto, storePhoto } from "./photos.js";
 import { isKnownTeacher, findPerson } from "./roster-source.js";
 import { directoryServiceConfigured, heldDirectoryPeople } from "../middlewares/directory-service.js";
@@ -110,7 +110,10 @@ export function registerPhotoRoutes(router, { db, handle, startPage, directory =
     "/photos",
     photoAdminPage,
     handle(async (req, res) => {
-      res.send(await teacherShell({ db, startPage, req, title: (t) => t("exam.pages.photos"), context: {}, kind: "photos", params: {}, current: "photos" }));
+      // The bar's choice comes along in the query, as on the pool: choosing a
+      // class keeps the import open, with the class chosen.
+      const context = contextFromQuery(req.query);
+      res.send(await teacherShell({ db, startPage, req, title: (t) => t("exam.pages.photos"), context, kind: "photos", params: {}, current: "photos" }));
     })
   );
 }

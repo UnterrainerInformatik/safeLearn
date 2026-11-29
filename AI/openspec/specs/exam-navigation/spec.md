@@ -137,10 +137,17 @@ While the module is active, the instance's top bar SHALL carry, on every page, o
 
 The module's bar SHALL carry, beside the question pool and the tests, a button to the grading scale, marked while the scale is the page shown. The module's start page SHALL NOT carry a separate line of links to the module's pages.
 
+The grading scale and the photo import SHALL follow the bar as the question pool does: their buttons SHALL keep what is chosen, and a choice made in the bar while one of them is shown SHALL keep that page open, with the bar showing the new choice. The page SHALL stay open until the teacher follows a position's link or another of the bar's buttons.
+
 #### Scenario: From any page to the scale
 
 - **WHEN** a teacher on a class's page clicks Grading scale in the bar
 - **THEN** the grading scale opens and its button in the bar is marked as the current page
+
+#### Scenario: Choosing a class on the photo import
+
+- **WHEN** an admin on the photo import chooses `4BHIF` in the bar
+- **THEN** the photo import stays open, and its bar shows `4BHIF` chosen
 
 #### Scenario: The start page
 
