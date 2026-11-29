@@ -797,7 +797,7 @@ The colours of the list of tests (open right now red, within the next 6 days amb
 
 - **WHEN** a writing student switches to another tab
 - **THEN** their row turns red at once, with no pulsing
-- **AND** as soon as they are back, the row is neutral again and keeps the amber stripe
+- **AND** as soon as they are back, the row is neutral again; leaving the page alone draws no amber stripe, which only the suspicious signal and a tick rate down do
 
 #### Scenario: Out of full screen right now
 
