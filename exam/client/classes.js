@@ -944,6 +944,8 @@ class ClassView extends ExamElement {
       "section",
       {},
       h("h2", {}, t("exam.classes.roster", { number: attending.length })),
+      // The class's seating plan (`seating-plan`), to edit or to create.
+      h("p", { class: "sl-exam-actions" }, linkButton({ label: t("exam.seating.openPlan"), href: `/exam/classes/${klass.id}/seating`, class: "sl-exam-class-seating" })),
       attending.length
         ? conventionalTable(h("table", { class: "sl-exam-table sl-exam-roster" }, h("tbody", {}, rows(attending, true))))
         : h("p", {}, t("exam.classes.rosterEmpty")),

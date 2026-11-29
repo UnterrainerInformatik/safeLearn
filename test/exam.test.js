@@ -3703,7 +3703,7 @@ describe("online tests: the live view", () => {
     await teacher.page.waitForFunction(() => document.querySelector(".sl-exam-live-badge").textContent === "Live", { timeout: 3000 });
     assert.match(await teacher.page.$eval(".sl-exam-live-window", (el) => el.textContent), /closes in \d+:\d\d$/);
     const focus = await teacher.page.$eval(`sl-exam-live tr[data-username="${student.username.toLowerCase()}"] .sl-exam-live-focus`, (td) => ({ level: td.dataset.level, share: td.querySelector(".sl-exam-live-share").textContent }));
-    assert.deepEqual(focus, { level: "good", share: "100\u00a0%" }, "never left: a full green bar");
+    assert.deepEqual(focus, { level: "good", share: "100,0\u00a0%" }, "never left: a full green bar, one decimal in the session's format");
   });
 
   test("the view for the class shows state, window, time left and clock, without navigation and without a name", async () => {
@@ -3851,7 +3851,7 @@ describe("online tests: the live view", () => {
       screen: document.querySelector(".sl-exam-live-screen-link")?.offsetParent != null,
     }), student.username.toLowerCase());
     assert.equal(seen.badge, "Over");
-    assert.match(seen.focus, /^\d+(\.\d)? % · left 2×, 4 min 12 s$/, seen.focus);
+    assert.match(seen.focus, /^\d+,\d % · left 2×, 4 min 12 s$/, seen.focus);
     assert.ok(seen.others.every(([status, focus]) => status === "not started" && focus === "–"), JSON.stringify(seen.others));
     assert.equal(seen.release, false, "no Unbind");
     assert.equal(seen.window, false, "no End now and no extension");
@@ -3887,13 +3887,22 @@ describe("online tests: the live view", () => {
     };
     const colour = () =>
       teacher.page.$eval(`sl-exam-live tr[data-username="${username}"]`, (tr) => ({ tone: tr.dataset.tone ?? null, flag: tr.dataset.flag ?? null, title: tr.title, opacity: getComputedStyle(tr).opacity }));
+    // Each sign carries its own explanation; the row carries none (live-view-and-seating-plan D4).
+    const signTitles = () =>
+      teacher.page.$$eval(`sl-exam-live tr[data-username="${username}"] .sl-exam-live-suspicious > span, sl-exam-live tr[data-username="${username}"] .sl-exam-live-tick > span`, (spans) =>
+        spans.map((span) => [span.className.split(" ")[0], span.classList.contains("sl-exam-explained") && span.title.length > 40])
+      );
     write("UPDATE attempt SET beat_at = ? WHERE id = ?", new Date().toISOString(), writing.attempt);
     assert.deepEqual(await shown(), ["0", ""], "a clean attempt shows nothing");
     assert.deepEqual(await colour(), { tone: null, flag: null, title: "", opacity: "1" }, "a writing row is neutral");
     assert.deepEqual(
-      await teacher.page.$$eval(".sl-exam-live-legend .sl-exam-legend-item", (items) => items.map((item) => [item.dataset.tone ?? null, item.dataset.flag ?? null, item.textContent])),
-      [["good", null, "submitted"], [null, "warn", "suspicious signal or tick rate down"]],
-      "the legend names the green row and the amber stripe"
+      await teacher.page.$$eval(".sl-exam-live-legend .sl-exam-legend-item", (items) => items.map((item) => [item.dataset.tone ?? null, item.dataset.now ?? null, item.dataset.flag ?? null, item.textContent])),
+      [
+        ["good", null, null, "submitted"],
+        [null, "1", null, "sign right now"],
+        [null, null, "warn", "suspicious signal or tick rate down"],
+      ],
+      "the legend names the green row, the red row and the amber stripe"
     );
 
     const tickCell = `sl-exam-live tr[data-username="${username}"] .sl-exam-live-tick`;
@@ -3914,22 +3923,19 @@ describe("online tests: the live view", () => {
     assert.equal(text, "browser manipulated (visibilityState, hasFocus)\nhidden by timing 2×, 1 min 30 s\nout of full screen 1×, 25 s\nfull screen not available");
     assert.deepEqual(
       await colour(),
-      {
-        tone: null,
-        flag: "warn",
-        title: "Suspicious: browser manipulated (visibilityState, hasFocus), hidden by timing 2×, 1 min 30 s, out of full screen 1×, 25 s, full screen not available",
-        opacity: "1",
-      },
-      "a suspicious row is flagged with the signs as its tooltip, and not tinted"
+      { tone: null, flag: "warn", title: "", opacity: "1" },
+      "a suspicious row is flagged, carries no tooltip of its own, and is not tinted"
+    );
+    assert.deepEqual(
+      await signTitles(),
+      [["sl-exam-live-tampered", true], ["sl-exam-live-hidden", true], ["sl-exam-live-out", true], ["sl-exam-live-unavailable", true], ["sl-exam-live-tick-share", true]],
+      "each sign explains itself"
     );
     write("UPDATE attempt SET tamper_detail = NULL, hidden_count = 0, hidden_ms = 0, out_count = 0, out_ms = 0, fullscreen_unavailable = 0, slow_count = 1, slow_ms = 40000, tick_share = 200 WHERE id = ?", writing.attempt);
     assert.deepEqual(await shown(), ["0", ""], "tick rate down is not a sign of the suspicious cell");
     assert.deepEqual(await tick(), ["1", "Tickrate Down! 1×, 40 s\n20\u00a0%"], "the red warning with the share below it");
-    assert.deepEqual(
-      [(await colour()).flag, (await colour()).title],
-      ["warn", "Tick rate: Tickrate Down! 1×, 40 s"],
-      "tick rate down flags the row like a suspicious sign"
-    );
+    assert.deepEqual([(await colour()).flag, (await colour()).title], ["warn", ""], "tick rate down flags the row like a suspicious sign");
+    assert.deepEqual(await signTitles(), [["sl-exam-live-tickdown", true], ["sl-exam-live-tick-share", true]], "the warning and the share explain themselves");
     assert.equal(await teacher.page.$eval(`${tickCell} .sl-exam-live-tickdown`, (el) => getComputedStyle(el).color), "rgb(192, 57, 43)", "in red");
     // The stream's tick carries the share without a snapshot.
     write("UPDATE attempt SET tick_share = 1000 WHERE id = ?", writing.attempt);
@@ -3955,7 +3961,7 @@ describe("online tests: the live view", () => {
     assert.deepEqual([submitted.tone, submitted.flag, submitted.opacity], ["good", "warn", "1"], "a submitted row is green at full opacity and keeps the flag");
   });
 
-  test("the live view orders by status, then by time out of focus, then by name, and holds still under the mouse on a button", async () => {
+  test("the live view orders by status, then by the clean share, lowest first, then by name, and holds still under the mouse on a button", async () => {
     await openLive("Live sorting");
     const username = student.username.toLowerCase();
     const rows = () => teacher.page.$$eval("sl-exam-live tbody tr", (all) => all.map((row) => row.dataset.username));
@@ -3967,46 +3973,45 @@ describe("online tests: the live view", () => {
     const others = byName.filter((u) => u !== username);
     await teacher.page.waitForFunction((u) => document.querySelector("sl-exam-live tbody tr:last-child")?.dataset.username === u, { timeout: 2000 }, username);
     assert.deepEqual(await rows(), [...others, username], "not started first, writing after");
-    // Among those not started, the longer away comes first; ties keep the order by name.
-    const [first, second] = others;
-    if (second) {
-      await teacher.page.evaluate((u) => {
-        const view = document.querySelector("sl-exam-live");
-        Object.assign(view.participants.get(u), { startedAt: new Date(Date.now() - 60000).toISOString(), focusMs: 30000, away: false });
-        view.sort();
-      }, second);
-      assert.deepEqual((await rows()).slice(0, 2), [second, first], "longer out of focus first");
-      // Hidden by timing counts for the order: 3 min hidden beats 30 s away by the focus log.
-      await teacher.page.evaluate((u) => {
-        const view = document.querySelector("sl-exam-live");
-        Object.assign(view.participants.get(u), { startedAt: new Date(Date.now() - 300000).toISOString(), focusMs: 0, away: false, hiddenMs: 180000 });
-        view.sort();
-      }, first);
-      assert.deepEqual((await rows()).slice(0, 2), [first, second], "the time hidden by timing is added to the time away");
-      await teacher.page.evaluate(() => document.querySelector("sl-exam-live").poll());
-    }
+    // Writing participants of their own, all 10 minutes into the attempt, so
+    // the clean share and the times out of focus order alike.
+    const synthetic = (figures, { status = "writing", minutes = 10 } = {}) =>
+      teacher.page.evaluate(
+        (u, figures, status, minutes) => {
+          const view = document.querySelector("sl-exam-live");
+          const base = view.participants.get(u);
+          const startedAt = new Date(Date.now() - minutes * 60000).toISOString();
+          const submittedAt = status === "submitted" ? new Date().toISOString() : null;
+          for (const [name, own] of Object.entries(figures)) {
+            view.participants.set(name, { ...base, username: name, status, startedAt, submittedAt, away: false, focusCount: 0, focusMs: 0, hiddenMs: 0, outMs: 0, slowMs: 0, ...own, at: performance.now() });
+            view.order.set(name, view.order.size);
+            view.body.append(view.row(name));
+          }
+          view.sort();
+        },
+        username,
+        figures,
+        status,
+        minutes
+      );
+    const among = async (prefix) => (await rows()).filter((u) => u.startsWith(prefix));
+    // Hidden by timing counts for the order: 3 min hidden comes before 20 s away by the focus log.
+    await synthetic({ "zy-away": { focusCount: 1, focusMs: 20000 }, "zy-hidden": { hiddenMs: 180000 } });
+    assert.deepEqual(await among("zy-"), ["zy-hidden", "zy-away"], "the time hidden by timing lowers the clean share");
+    await teacher.page.evaluate(() => document.querySelector("sl-exam-live").poll());
     // Full screen and tick rate count for the order: tick rate down 60 s, out of full screen 40 s, away 20 s.
-    await teacher.page.evaluate((u) => {
-      const view = document.querySelector("sl-exam-live");
-      const base = view.participants.get(u);
-      const startedAt = new Date(Date.now() - 300000).toISOString();
-      const figures = { "zz-away": { focusMs: 20000 }, "zz-out": { outMs: 40000 }, "zz-slow": { slowMs: 60000 } };
-      for (const [name, own] of Object.entries(figures)) {
-        view.participants.set(name, { ...base, username: name, status: "writing", startedAt, away: false, focusMs: 0, hiddenMs: 0, outMs: 0, slowMs: 0, ...own, at: performance.now() });
-        view.order.set(name, view.order.size);
-        view.body.append(view.row(name));
-      }
-      view.sort();
-    }, username);
-    assert.deepEqual(
-      (await rows()).filter((u) => u.startsWith("zz-")),
-      ["zz-slow", "zz-out", "zz-away"],
-      "tick rate down, then out of full screen, then away by the focus log"
-    );
+    await synthetic({ "zz-away": { focusCount: 1, focusMs: 20000 }, "zz-out": { outMs: 40000 }, "zz-slow": { slowMs: 60000 } });
+    assert.deepEqual(await among("zz-"), ["zz-slow", "zz-out", "zz-away"], "tick rate down, then out of full screen, then away by the focus log");
+    await teacher.page.evaluate(() => document.querySelector("sl-exam-live").poll());
+    // A short attempt that was mostly suspicious comes first, although its suspicious time is shorter.
+    await synthetic({ "zx-long": { outMs: 600000 } }, { status: "submitted", minutes: 50 });
+    await synthetic({ "zx-short": { focusCount: 2, focusMs: 150000, outMs: 300000 } }, { status: "submitted", minutes: 9 });
+    assert.deepEqual(await among("zx-"), ["zx-short", "zx-long"], "7 min 30 s of 9 before 10 min of 50");
     await teacher.page.evaluate(() => document.querySelector("sl-exam-live").poll());
     // With the mouse on Unbind the rows stay put, and follow once it leaves.
-    // The row is sent to the top - not started, and longest out of focus - so
-    // it moves whatever the order by name is; by name it may well be last.
+    // The row is sent to the top - not started, and with a share where the
+    // others have none - so it moves whatever the order by name is; by name
+    // it may well be last.
     await teacher.page.hover(`sl-exam-live tr[data-username="${username}"] .sl-exam-live-release`);
     await teacher.page.evaluate((u) => {
       const view = document.querySelector("sl-exam-live");
@@ -4017,6 +4022,298 @@ describe("online tests: the live view", () => {
     await teacher.page.mouse.move(0, 0);
     await teacher.page.waitForFunction((u) => document.querySelector("sl-exam-live tbody tr:first-child")?.dataset.username === u, { timeout: 2000 }, username);
     assert.deepEqual(await rows(), [username, ...others], "sorted once it leaves");
+  });
+
+  /** Participants of their own in the open live view, `minutes` into their attempt, drawn as rows. */
+  const syntheticRows = (figures, { status = "writing", minutes = 10 } = {}) =>
+    teacher.page.evaluate(
+      (u, figures, status, minutes) => {
+        const view = document.querySelector("sl-exam-live");
+        const base = view.participants.get(u);
+        const startedAt = new Date(Date.now() - minutes * 60000).toISOString();
+        const submittedAt = status === "submitted" ? new Date(Date.parse(startedAt) + minutes * 60000).toISOString() : null;
+        for (const [name, own] of Object.entries(figures)) {
+          view.participants.set(name, { ...base, username: name, status, startedAt, submittedAt, away: false, focusCount: 0, focusMs: 0, hiddenMs: 0, outMs: 0, slowMs: 0, grade: null, ...own, at: performance.now() });
+          view.order.set(name, view.order.size);
+          view.body.append(view.row(name));
+        }
+        view.sort();
+      },
+      student.username.toLowerCase(),
+      figures,
+      status,
+      minutes
+    );
+  const cleanCell = (username) =>
+    teacher.page.$eval(`sl-exam-live tr[data-username="${username}"] .sl-exam-live-focus`, (td) => ({
+      share: td.querySelector(".sl-exam-live-share").textContent,
+      level: td.dataset.level,
+      log: td.querySelector(".sl-exam-live-left-page").textContent,
+    }));
+
+  test("the clean share counts all four signs once each, beside the focus log's own figure", async () => {
+    await openLive("Live clean share");
+    await syntheticRows({ "zc-out": { outMs: 120000 } }, { status: "submitted" });
+    assert.deepEqual(await cleanCell("zc-out"), { share: "80,0\u00a0%", level: "warn", log: " · never left" }, "2 of 10 minutes out of full screen");
+    await syntheticRows({ "zc-four": { focusCount: 1, focusMs: 60000, hiddenMs: 30000, outMs: 60000, slowMs: 30000 } }, { status: "submitted" });
+    assert.deepEqual(await cleanCell("zc-four"), { share: "70,0\u00a0%", level: "warn", log: " · left 1×, 1 min" }, "all four, none twice");
+    await syntheticRows({ "zc-clean": {} }, { status: "submitted" });
+    assert.deepEqual(await cleanCell("zc-clean"), { share: "100,0\u00a0%", level: "good", log: " · never left" }, "a clean attempt");
+    assert.match(
+      await teacher.page.$eval(`sl-exam-live tr[data-username="zc-four"] .sl-exam-live-focus`, (td) => td.title),
+      /^Clean 70,0\u00a0%: 7:00 of 10:00 without a sign\.\n/,
+      "its tooltip names the clean time of the elapsed"
+    );
+
+    // A real attempt: the time out of full screen comes with the stream's beats, without a change of its own.
+    const username = student.username.toLowerCase();
+    const writing = (await fetchAs(student, `/exam/api/tests/${written.id}/attempt`, { method: "POST" })).json;
+    await teacher.page.waitForFunction((u) => document.querySelector(`sl-exam-live tr[data-username="${u}"]`)?.dataset.status === "writing", { timeout: 10000 }, username);
+    const { db } = openDatabase(run.databasePath);
+    try {
+      db.prepare("UPDATE attempt SET started_at = ?, out_ms = 60000, beat_at = ? WHERE id = ?").run(new Date(Date.now() - 120000).toISOString(), new Date().toISOString(), writing.attempt);
+    } finally {
+      db.close();
+    }
+    await teacher.page.waitForFunction(
+      (u) => document.querySelector(`sl-exam-live tr[data-username="${u}"]`)?.querySelector(".sl-exam-live-focus")?.dataset.level === "bad",
+      { timeout: 12000, polling: 250 },
+      username
+    );
+  });
+
+  test("every header, legend entry and sign of the live view explains itself, in the reader's language", async () => {
+    await openLive("Live explanations");
+    const explained = () =>
+      teacher.page.evaluate(() => ({
+        headers: [...document.querySelectorAll("sl-exam-live thead th")].map((th) => [th.textContent, th.classList.contains("sl-exam-explained"), th.title.length > 20]),
+        legend: [...document.querySelectorAll(".sl-exam-live-legend .sl-exam-legend-item")].every((item) => item.classList.contains("sl-exam-explained") && item.title.length > 20),
+        clean: document.querySelector("sl-exam-live thead th:nth-child(5)").title,
+      }));
+    const english = await explained();
+    assert.deepEqual(
+      english.headers.map(([label]) => label),
+      ["Student", "Status", "Grade", "Time left", "Clean", "Suspicious", "Tick rate", "Bound to browser", "Other browsers", "", "Teacher note"]
+    );
+    assert.ok(english.headers.every(([, marked, long]) => marked && long), JSON.stringify(english.headers));
+    assert.ok(english.legend, "every legend entry");
+    assert.match(english.clean, /share of the attempt so far.*none of the four signs.*Green above 98 %, yellow from 70 %, red below/s);
+    await syntheticRows({ "ze-out": { outCount: 11, outMs: 295000 } });
+    assert.match(
+      await teacher.page.$eval(`sl-exam-live tr[data-username="ze-out"] .sl-exam-live-out`, (span) => span.title),
+      /stretches in which the page had focus but was not in full screen.*sum of those stretches.*already counted as away by the focus log or as hidden by timing is not counted here.*never changes the grade/s,
+      "out of full screen 11×, 4 min 55 s explains itself"
+    );
+    await setPreferences(teacher, { lang: "de" });
+    try {
+      await openPage(teacher.page, `/exam/sittings/${sitting.id}/live`, "sl-exam-live thead th");
+      const german = await explained();
+      assert.equal(german.headers[4][0], "Unauffällig");
+      assert.ok(german.headers.every(([, marked, long]) => marked && long));
+      assert.match(german.clean, /Anteil des bisherigen Versuchs/, "in German");
+    } finally {
+      await setPreferences(teacher, {});
+    }
+  });
+
+  test("a submitted participant's row shows the grade with the points on hover; a writing one shows –; the class's view gets none of it", async () => {
+    await openLive("Live grade");
+    const username = student.username.toLowerCase();
+    const grade = () =>
+      teacher.page.$eval(`sl-exam-live tr[data-username="${username}"] .sl-exam-live-grade`, (td) => ({ text: td.textContent, points: td.title.split("\n")[0] }));
+    const writing = (await fetchAs(student, `/exam/api/tests/${written.id}/attempt`, { method: "POST" })).json;
+    await teacher.page.waitForFunction((u) => document.querySelector(`sl-exam-live tr[data-username="${u}"]`)?.dataset.status === "writing", { timeout: 10000 }, username);
+    assert.equal((await grade()).text, "–", "while writing");
+    // Ended for everyone: the attempt is submitted with its saved answers, as at a deadline.
+    assert.equal((await fetchAs(teacher, `/exam/api/sittings/${sitting.id}/end`, { method: "POST" })).status, 200);
+    await teacher.page.waitForFunction((u) => document.querySelector(`sl-exam-live tr[data-username="${u}"]`)?.dataset.status === "submitted", { timeout: 10000 }, username);
+    const shown = (await fetchAs(teacher, `/exam/api/sittings/${sitting.id}/live`)).json.participants.find((p) => p.username === username);
+    await teacher.page.waitForFunction((u, g) => document.querySelector(`sl-exam-live tr[data-username="${u}"] .sl-exam-live-grade`)?.textContent === g, { timeout: 10000 }, username, String(shown.grade));
+    assert.deepEqual(await grade(), { text: String(shown.grade), points: `${shown.score} / ${shown.questionCount}` }, "the grade, the points out of the total on hover");
+    const { db } = openDatabase(run.databasePath);
+    try {
+      db.prepare("UPDATE attempt SET score = 14.5, question_count = 18 WHERE id = ?").run(writing.attempt);
+    } finally {
+      db.close();
+    }
+    await teacher.page.evaluate(() => document.querySelector("sl-exam-live").poll());
+    assert.equal((await grade()).points, "14,5 / 18", "in the session's number format");
+    const screen = await fetchAs(teacher, `/exam/api/sittings/${sitting.id}/live?screen=1`);
+    assert.doesNotMatch(JSON.stringify(screen.json), /"grade"|"score"|"questionCount"/, "the class's view loads no grade and no points");
+  });
+
+  test("a writing row is red while a sign is current, without pulsing, and neutral again once it is over", async () => {
+    await openLive("Live right now");
+    const username = student.username.toLowerCase();
+    const row = `sl-exam-live tr[data-username="${username}"]`;
+    const red = () =>
+      teacher.page.$eval(row, (tr) => ({
+        now: tr.dataset.now ?? null,
+        flag: tr.dataset.flag ?? null,
+        background: getComputedStyle(tr.cells[1]).backgroundColor,
+        animation: getComputedStyle(tr.cells[1]).animationName,
+      }));
+    const writing = (await fetchAs(student, `/exam/api/tests/${written.id}/attempt`, { method: "POST" })).json;
+    await teacher.page.waitForFunction((u) => document.querySelector(`sl-exam-live tr[data-username="${u}"]`)?.dataset.status === "writing", { timeout: 10000 }, username);
+    assert.equal((await red()).now, null, "a clean writing row is neutral");
+    await fetchAs(student, `/exam/api/attempts/${writing.attempt}/focus`, { method: "POST", body: { state: "away" } });
+    await teacher.page.waitForFunction((r) => document.querySelector(r)?.dataset.now === "1", { timeout: 5000 }, row);
+    const away = await red();
+    assert.deepEqual([away.now, away.background, away.animation], ["1", "rgb(251, 227, 224)", "none"], "red at once, without pulsing");
+    await fetchAs(student, `/exam/api/attempts/${writing.attempt}/focus`, { method: "POST", body: { state: "back" } });
+    await teacher.page.waitForFunction((r) => !document.querySelector(r)?.dataset.now, { timeout: 5000 }, row);
+
+    // Out of full screen with the latest beat: red with the next regular update, neutral once a beat finds them back.
+    const write = (sql, ...values) => {
+      const { db } = openDatabase(run.databasePath);
+      try {
+        db.prepare(sql).run(...values);
+      } finally {
+        db.close();
+      }
+    };
+    for (const sign of ["beat_out", "beat_hidden", "beat_slow"]) {
+      write(`UPDATE attempt SET ${sign} = 1, out_count = 1, out_ms = 5000, beat_at = ? WHERE id = ?`, new Date().toISOString(), writing.attempt);
+      await teacher.page.waitForFunction((r) => document.querySelector(r)?.dataset.now === "1", { timeout: 12000, polling: 250 }, row);
+      write(`UPDATE attempt SET ${sign} = 0, beat_at = ? WHERE id = ?`, new Date().toISOString(), writing.attempt);
+      await teacher.page.waitForFunction((r) => !document.querySelector(r)?.dataset.now, { timeout: 12000, polling: 250 }, row);
+      // The count of the stretch reaches the view with its `suspicious` change; written here directly, a snapshot brings it.
+      await teacher.page.evaluate(() => document.querySelector("sl-exam-live").poll());
+      assert.deepEqual([(await red()).now, (await red()).flag], [null, "warn"], `${sign}: neutral again, with the amber stripe of the past sign`);
+    }
+
+    // A submitted row is never red, even with a sign left in its last beat.
+    write("UPDATE attempt SET beat_out = 1 WHERE id = ?", writing.attempt);
+    await fetchAs(student, `/exam/api/attempts/${writing.attempt}/submit`, { method: "POST" });
+    await teacher.page.waitForFunction((u) => document.querySelector(`sl-exam-live tr[data-username="${u}"]`)?.dataset.status === "submitted", { timeout: 10000 }, username);
+    await teacher.page.evaluate(() => document.querySelector("sl-exam-live").poll());
+    assert.equal((await red()).now, null);
+  });
+
+  test("the seating plan: dragging swaps and is saved, a bench moves, the bar's popup finds a student, and the live view shows the sitting on it", async () => {
+    const page = teacher.page;
+    const classId = (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.classId;
+    const path = `/exam/api/classes/${classId}/seating`;
+    const username = student.username.toLowerCase();
+    /** Drags from the centre of `from` to the centre of `to` (selectors, or `{ x, y }`), in steps, as a hand would. */
+    // The whole room in view, just below the sticky bar, so both ends of a drag are on screen.
+    const roomInView = () =>
+      page.evaluate(() => {
+        const room = document.querySelector(".sl-exam-seating");
+        const bar = document.querySelector(".sl-exam-bar")?.getBoundingClientRect().bottom ?? 0;
+        window.scrollBy(0, room.getBoundingClientRect().top - bar - 8);
+      });
+    const drag = async (from, to) => {
+      await roomInView();
+      const centre = async (target) => {
+        if (typeof target !== "string") return target;
+        const box = await (await page.waitForSelector(target, { timeout: 5000 })).boundingBox();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      };
+      const [start, end] = [await centre(from), await centre(to)];
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x + 10, start.y + 10, { steps: 3 });
+      await page.mouse.move(end.x, end.y, { steps: 8 });
+      await page.mouse.up();
+    };
+    const seats = async () =>
+      (await fetchAs(teacher, path)).json.benches.flatMap((bench) => bench.seats.map((person, side) => (person ? [`${bench.x},${bench.y},${side}`, person.username] : null)).filter(Boolean));
+    if ((await fetchAs(teacher, path)).json) await fetchAs(teacher, path, { method: "DELETE" });
+    try {
+      // The class page leads to the plan; a class without one is offered one.
+      await openPage(page, `/exam/classes/${classId}`, "a.sl-exam-class-seating");
+      await click(page, "a.sl-exam-class-seating");
+      await page.waitForSelector(".sl-exam-seating-create", { timeout: 10000 });
+      await click(page, ".sl-exam-seating-create");
+      await page.waitForSelector(".sl-exam-bench", { timeout: 10000 });
+      assert.equal(await page.$$eval(".sl-exam-bench", (benches) => benches.length), 20, "the default layout");
+      const front = (await fetchAs(teacher, path)).json.benches.find((bench) => bench.x === 1 && bench.y === 0);
+      const second = (await fetchAs(teacher, path)).json.benches.find((bench) => bench.x === 3 && bench.y === 0);
+      const seat = (bench, side) => `.sl-exam-seat[data-bench="${bench.id}"][data-side="${side}"]`;
+      const others = (await fetchAs(teacher, path)).json.unseated.map((person) => person.username).filter((u) => u !== username);
+      const other = others[0];
+      await drag(`.sl-exam-seating-unseated .sl-exam-seat-card[data-username="${username}"]`, seat(front, 0));
+      await page.waitForSelector(`${seat(front, 0)} .sl-exam-seat-card[data-username="${username}"]`, { timeout: 5000 });
+      await drag(`.sl-exam-seating-unseated .sl-exam-seat-card[data-username="${other}"]`, seat(second, 1));
+      await page.waitForSelector(`${seat(second, 1)} .sl-exam-seat-card[data-username="${other}"]`, { timeout: 5000 });
+      // Onto the taken seat: the two swap.
+      await drag(`${seat(front, 0)} .sl-exam-seat-card`, seat(second, 1));
+      await page.waitForSelector(`${seat(front, 0)} .sl-exam-seat-card[data-username="${other}"]`, { timeout: 5000 });
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.waitForSelector(".sl-exam-bench", { timeout: 10000 });
+      assert.deepEqual(
+        await page.evaluate((a, b) => [document.querySelector(`${a} .sl-exam-seat-card`)?.dataset.username, document.querySelector(`${b} .sl-exam-seat-card`)?.dataset.username], seat(front, 0), seat(second, 1)),
+        [other, username],
+        "swapped, and still so after reloading"
+      );
+      // A bench with both on it, dragged one row back onto free cells.
+      assert.equal(await page.$$eval(".sl-exam-bench-grip", (grips) => grips.length), 20, "every bench has its grip");
+      // Taken by its grip, with both seats taken; dropped where its left half covers cell 3,1.
+      await roomInView();
+      const grip = await (await page.$(`.sl-exam-bench[data-bench-id="${second.id}"] .sl-exam-bench-grip`)).boundingBox();
+      const bench = await (await page.$(`.sl-exam-bench[data-bench-id="${second.id}"]`)).boundingBox();
+      const cell = await (await page.$(`.sl-exam-seating-cell[data-cell="3,1"]`)).boundingBox();
+      const from = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 };
+      await drag(from, { x: from.x + (cell.x - bench.x), y: from.y + (cell.y - bench.y) });
+      await page.waitForSelector(`.sl-exam-bench[data-bench-id="${second.id}"][data-y="1"]`, { timeout: 5000 });
+      assert.deepEqual((await seats()).find(([, u]) => u === username), ["3,1,1", username], "the student moved with the bench");
+
+      // The bar's popup: opened, highlights while typing, closes on Esc.
+      await click(page, ".sl-exam-bar-seating");
+      await page.waitForSelector(".sl-exam-seating-popup .sl-exam-bench", { timeout: 10000 });
+      assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("sl-exam-seating-search")), true, "the search has the focus");
+      // Typed: the student's family name. Whoever else matches every typed part, as the teacher search does, is highlighted too.
+      const seated = (await fetchAs(teacher, path)).json.benches.flatMap((bench) => bench.seats).filter(Boolean);
+      const typed = seated.find((person) => person.username === username).familyName.toLowerCase();
+      await page.keyboard.type(typed);
+      const fold = (text) => String(text ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+      const expected = Object.fromEntries(seated.map((person) => [person.username, fold([person.familyName, person.givenName, person.username].join(" ")).includes(typed) ? "1" : "0"]));
+      const marks = await page.$$eval(".sl-exam-seating-popup .sl-exam-bench .sl-exam-seat-card", (cards) => Object.fromEntries(cards.map((card) => [card.dataset.username, card.dataset.match])));
+      assert.equal(marks[username], "1", "the student typed for is highlighted");
+      assert.deepEqual(marks, expected, "every other seat dimmed unless it matches too");
+      const count = Object.values(expected).filter((mark) => mark === "1").length;
+      await page.keyboard.type(" zzzz");
+      assert.ok(Object.values(await page.$$eval(".sl-exam-seating-popup .sl-exam-bench .sl-exam-seat-card", (cards) => cards.map((card) => card.dataset.match))).every((mark) => mark === "0"), "a part nobody matches dims everyone");
+      for (let i = 0; i < 5; i++) await page.keyboard.press("Backspace");
+      assert.equal(await page.$eval(".sl-exam-seating-found", (el) => el.textContent), `${count} found`);
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.querySelector(".sl-exam-seating-popup"), { timeout: 5000 });
+
+      // The live view on the plan: status, share, grade and the red tint, from the same updates as the rows.
+      await openLive("Live seating plan");
+      await page.waitForSelector(".sl-exam-live-modes:not([hidden]) [data-mode=plan]", { timeout: 10000 });
+      await click(page, ".sl-exam-live-modes [data-mode=plan]");
+      const seatCard = `.sl-exam-live-plan .sl-exam-bench .sl-exam-seat-card[data-username="${username}"]`;
+      await page.waitForSelector(seatCard, { visible: true, timeout: 5000 });
+      assert.equal(await page.$eval("sl-exam-live table.sl-exam-live-table", (table) => table.offsetParent === null), true, "the list gives way to the plan");
+      assert.equal(await page.$eval(seatCard, (card) => card.dataset.status), "not started");
+      const writing = (await fetchAs(student, `/exam/api/tests/${written.id}/attempt`, { method: "POST" })).json;
+      await page.waitForFunction((s) => document.querySelector(s)?.dataset.status === "writing", { timeout: 10000 }, seatCard);
+      assert.match(await page.$eval(seatCard, (card) => card.querySelector(".sl-exam-live-share")?.textContent ?? ""), /^100,0\u00a0%$/, "the clean share on the seat");
+      await fetchAs(student, `/exam/api/attempts/${writing.attempt}/focus`, { method: "POST", body: { state: "away" } });
+      await page.waitForFunction((s) => document.querySelector(s)?.dataset.now === "1", { timeout: 5000 }, seatCard);
+      await fetchAs(student, `/exam/api/attempts/${writing.attempt}/focus`, { method: "POST", body: { state: "back" } });
+      await page.waitForFunction((s) => !document.querySelector(s)?.dataset.now, { timeout: 5000 }, seatCard);
+      await fetchAs(student, `/exam/api/attempts/${writing.attempt}/submit`, { method: "POST" });
+      await page.waitForFunction((s) => document.querySelector(s)?.dataset.tone === "good", { timeout: 10000 }, seatCard);
+      const grade = (await fetchAs(teacher, `/exam/api/sittings/${sitting.id}/live`)).json.participants.find((p) => p.username === username).grade;
+      assert.match(await page.$eval(seatCard, (card) => card.querySelector(".sl-exam-seat-grade")?.textContent ?? ""), new RegExp(` ${grade}$`), "the grade once submitted");
+      assert.match(await page.$eval(seatCard, (card) => card.title), /\n\nOn the seating plan:/, "hovering the seat explains it");
+
+      // The view for the class shows no plan.
+      await openPage(page, `/exam/sittings/${sitting.id}/screen`, ".sl-exam-screen");
+      assert.equal(await page.$(".sl-exam-seating, .sl-exam-seating-button, .sl-exam-live-modes"), null, "no plan on the view for the class");
+    } finally {
+      await page.evaluate(() => {
+        try {
+          window.localStorage.removeItem("sl-exam-live-mode");
+        } catch {
+          // Nothing kept.
+        }
+      });
+      await fetchAs(teacher, path, { method: "DELETE" });
+    }
   });
 
   test("a teacher's note in the live view keeps its line break, holds the row still while typed, and reaches a second view", async () => {

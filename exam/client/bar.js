@@ -15,6 +15,7 @@
  */
 
 import { elementFor, h, t } from "./frame.js";
+import { openSeatingPopup } from "./seating.js";
 
 /**
  * Where a choice leads on the page of one of the bar's buttons (`pool`,
@@ -200,6 +201,9 @@ export function connectBar(bar) {
   bar.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-create]");
     if (button && !button.disabled) openCreator(bar, button.dataset.create);
+    // The class's seating plan as a popup (`seating-plan`).
+    const seating = event.target.closest("button[data-seating]");
+    if (seating) openSeatingPopup(seating.dataset.seating);
   });
   // A position with a single choice is chosen at once, one position after the other.
   const reached = reachedByChoice();

@@ -129,6 +129,8 @@ export function purgeLeavers(db, today, expected, years = defaultRetentionYears)
       // An attempt's questions, tokens, answers and refused browsers go with it.
       "DELETE FROM attempt WHERE username = ?",
       "DELETE FROM sitting_participant WHERE username = ?",
+      // Their seat in a seating plan (`seating-plan`); the bench stays.
+      "DELETE FROM seating_seat WHERE username = ?",
       "DELETE FROM roster_entry WHERE username = ?",
       "DELETE FROM student WHERE username = ?",
     ].map((sql) => db.prepare(sql));

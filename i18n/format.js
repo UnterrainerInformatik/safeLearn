@@ -166,6 +166,11 @@ export function createFormat(locale, lang = "en") {
     /** "1,20" / "1.20": exactly `digits` decimals, for a factor. */
     fixed: (n, digits = 2) =>
       cached(`fixed${digits}`, locale, () => new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits })).format(n),
+    /** "42.0 %" / "42,0 %" for 0.42: exactly `digits` decimals, for a share shown as a figure. */
+    fixedPercent: (fraction, digits = 1) =>
+      cached(`fixedPercent${digits}`, locale, () =>
+        new Intl.NumberFormat(locale, { style: "percent", minimumFractionDigits: digits, maximumFractionDigits: digits })
+      ).format(fraction),
     /** "42 %" / "42%" for 0.42, with at most `digits` decimals. */
     percent: (fraction, digits = 0) =>
       cached(`percent${digits}`, locale, () => new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: digits })).format(

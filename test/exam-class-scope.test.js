@@ -241,6 +241,8 @@ function filled(routePath, fixture) {
     n: () => 1,
     token: () => "x",
     name: () => "9zzz",
+    // A seating plan's bench (`seating-plan`): the class in the path decides first.
+    bench: () => 1,
   };
   for (let index = 0; index < segments.length; index++) {
     const segment = segments[index];

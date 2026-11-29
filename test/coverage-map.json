@@ -523,7 +523,10 @@
         "exam/routes-paper.js",
         "exam/paper-grades.js",
         "exam/client/photos.js",
-        "exam/routes-photos.js"
+        "exam/routes-photos.js",
+        "exam/client/seating.js",
+        "exam/seating.js",
+        "exam/routes-seating.js"
       ],
       "corpus": [
         "md/test-exam-embedding.md",
@@ -703,7 +706,8 @@
         "exam/teacher-notes.js",
         "exam/migrations/023-freetext-questions.sql",
         "exam/tests.js",
-        "exam/migrations/024-weights-and-paper-questions.sql"
+        "exam/migrations/024-weights-and-paper-questions.sql",
+        "exam/migrations/027-seating-plan.sql"
       ],
       "corpus": []
     },
@@ -856,6 +860,17 @@
       "guards": [
         "obsidian.js",
         "utils.js"
+      ],
+      "corpus": []
+    },
+    "test/exam-seating.test.js": {
+      "what": "The seating plan of a class through the module's functions and router: one plan per class shared by its teachers, not found for a teacher of another class, refused to a student, read-only in a closed year; the default layout of 20 benches, a bench refused on another bench or off the grid with nothing saved, swapping, placing from the list on a taken seat, unseating, removing a bench, a new roster student without a seat, a student who left gone with their seat free, deleting the plan or the class; photo versions only with student-images. And the live snapshot's grade after submission, kept from the view for the class, and the signs current with the latest heartbeat.",
+      "guards": [
+        "exam/seating.js",
+        "exam/routes-seating.js",
+        "exam/migrations/027-seating-plan.sql",
+        "exam/live.js",
+        "exam/routes-live.js"
       ],
       "corpus": []
     }

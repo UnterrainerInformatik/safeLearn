@@ -182,8 +182,8 @@ export function registerLiveRoutes(router, { db, handle, startPage }) {
         () =>
           checked(() => {
             const at = new Date().toISOString();
-            const { silent, share } = liveSilence(db, sittingId, at);
-            if (Object.keys(silent).length > 0) stream.send("beats", { serverTime: at, silent, share });
+            const { silent, share, now: current } = liveSilence(db, sittingId, at);
+            if (Object.keys(silent).length > 0) stream.send("beats", { serverTime: at, silent, share, now: current });
           }),
         silenceMs
       );

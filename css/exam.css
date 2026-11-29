@@ -3395,3 +3395,369 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 .sl-exam-paper-settings .sl-exam-question-weight {
   margin: 0;
 }
+
+/* ------------------------------------------------ live view: explanations
+   (live-view-and-seating-plan D3/D6). An element with an explanation on
+   mouse-over: headers and legend entries are underlined, figures only change
+   the cursor, so the cells do not get noisy. */
+
+#markdown-content .sl-exam-explained {
+  cursor: help;
+}
+
+#markdown-content th.sl-exam-explained,
+#markdown-content .sl-exam-legend-item.sl-exam-explained {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+/* A writing row with a sign current right now: the bad tint, no animation. */
+#markdown-content .sl-exam-table tr[data-now="1"]:not(.is-marked) > td:not(.sl-exam-participant) {
+  background-color: var(--sl-exam-tone-bad-bg);
+  animation: none;
+}
+
+.sl-exam-legend-item[data-now="1"] {
+  border-left: 5px solid var(--sl-exam-tone-bad);
+  background-color: var(--sl-exam-tone-bad-bg);
+}
+
+#markdown-content .sl-exam-live-grade {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+#markdown-content .sl-exam-live-mode[aria-pressed="true"] {
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 currentColor;
+}
+
+/* ------------------------------------------------------- the seating plan
+   (`seating-plan`, design D9/D10): a grid of 12 × 9 cells, benches of two
+   seats, the front above it and the list without a seat beside it. */
+
+#markdown-content .sl-exam-seating {
+  --sl-seating-cell-h: 3.4rem;
+  --sl-exam-photo-height: 3.6rem;
+  --sl-seating-line: rgba(27, 31, 35, 0.15);
+  --sl-seating-bench: #f4f6f8;
+  --sl-seating-card: #ffffff;
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+/* Dragging moves cards and benches, never selects their text. */
+#markdown-content .sl-exam-seating[data-editable="1"] {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#markdown-content.dark-mode .sl-exam-seating {
+  --sl-seating-line: rgba(255, 255, 255, 0.18);
+  --sl-seating-bench: #262b31;
+  --sl-seating-card: #1d2126;
+}
+
+#markdown-content .sl-exam-seating[data-photos="1"] {
+  --sl-seating-cell-h: 5.9rem;
+}
+
+/* The room takes the width beside the list; below 48rem it scrolls sideways. */
+#markdown-content .sl-exam-seating-room {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+#markdown-content .sl-exam-seating-front {
+  text-align: center;
+  padding: 2px 0;
+  margin-bottom: 6px;
+  border-bottom: 3px solid var(--sl-seating-line);
+  font-size: 0.85em;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+#markdown-content .sl-exam-seating-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--sl-seating-columns, 12), minmax(0, 1fr));
+  min-width: 48rem;
+  grid-template-rows: repeat(var(--sl-seating-rows, 9), var(--sl-seating-cell-h));
+  gap: 4px;
+  position: relative;
+}
+
+#markdown-content .sl-exam-seating-cell {
+  border: 1px dashed var(--sl-seating-line);
+  border-radius: 3px;
+}
+
+#markdown-content .sl-exam-seating-cell[data-aim="ok"] {
+  background-color: var(--sl-exam-tone-good-bg);
+  border-color: var(--sl-exam-tone-good);
+}
+
+#markdown-content .sl-exam-seating-cell[data-aim="no"] {
+  background-color: var(--sl-exam-tone-bad-bg);
+  border-color: var(--sl-exam-tone-bad);
+}
+
+#markdown-content .sl-exam-bench {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--sl-seating-line);
+  border-radius: 4px;
+  background-color: var(--sl-seating-bench);
+  min-width: 0;
+}
+
+#markdown-content .sl-exam-seating[data-editable="1"] .sl-exam-bench {
+  cursor: grab;
+  touch-action: none;
+}
+
+/* The grip a bench is dragged by, a tab on its top edge; the × sits at its right. */
+#markdown-content .sl-exam-bench-grip {
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  z-index: 2;
+  transform: translateX(-50%);
+  padding: 0 8px;
+  border: 1px solid var(--sl-seating-line);
+  border-radius: 8px;
+  background-color: var(--sl-seating-bench);
+  font-size: 0.75em;
+  line-height: 1.2;
+  letter-spacing: 1px;
+  cursor: grab;
+  touch-action: none;
+  opacity: 0.75;
+}
+
+#markdown-content .sl-exam-bench:hover .sl-exam-bench-grip {
+  opacity: 1;
+  border-color: currentColor;
+}
+
+#markdown-content .sl-exam-seating-ghost .sl-exam-bench-grip {
+  cursor: grabbing;
+}
+
+#markdown-content .sl-exam-seating-remove-bench {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  z-index: 2;
+  min-width: 0;
+  padding: 0 5px;
+  line-height: 1.3;
+  font-size: 0.8em;
+}
+
+#markdown-content .sl-exam-seating-remove-bench:not([data-armed="1"]) {
+  opacity: 0;
+}
+
+#markdown-content .sl-exam-bench:hover .sl-exam-seating-remove-bench,
+#markdown-content .sl-exam-seating-remove-bench:focus-visible {
+  opacity: 1;
+}
+
+#markdown-content .sl-exam-seat {
+  display: flex;
+  min-width: 0;
+  border-radius: 3px;
+}
+
+#markdown-content .sl-exam-seat[data-aim="ok"] {
+  outline: 2px solid var(--sl-exam-tone-good);
+  outline-offset: 1px;
+}
+
+#markdown-content .sl-exam-seat-free {
+  margin: auto;
+  font-size: 0.75em;
+  opacity: 0.6;
+}
+
+#markdown-content .sl-exam-seat-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px 3px;
+  border: 1px solid var(--sl-seating-line);
+  border-radius: 3px;
+  background-color: var(--sl-seating-card);
+  font-size: 0.75em;
+  line-height: 1.15;
+  text-align: center;
+  overflow: hidden;
+}
+
+#markdown-content .sl-exam-seating[data-editable="1"] .sl-exam-seat-card {
+  cursor: grab;
+  touch-action: none;
+}
+
+#markdown-content .sl-exam-seat-card .sl-exam-person {
+  flex-direction: column;
+  gap: 2px;
+}
+
+#markdown-content .sl-exam-seat-card .sl-exam-person-name {
+  overflow-wrap: anywhere;
+}
+
+#markdown-content .sl-exam-seat-card.is-dragging,
+#markdown-content .sl-exam-bench.is-dragging {
+  opacity: 0.35;
+}
+
+#markdown-content .sl-exam-seating-ghost {
+  position: fixed;
+  z-index: 1001;
+  pointer-events: none;
+  opacity: 0.9;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+}
+
+/* The search: matches highlighted, the others dimmed. */
+#markdown-content .sl-exam-seat-card[data-match="1"] {
+  outline: 3px solid #4a90d9;
+  outline-offset: 0;
+  font-weight: 600;
+}
+
+#markdown-content .sl-exam-seat-card[data-match="0"] {
+  opacity: 0.3;
+}
+
+#markdown-content .sl-exam-seating-side {
+  flex: 0 0 11rem;
+  padding: 6px 8px;
+  border: 1px dashed var(--sl-seating-line);
+  border-radius: 4px;
+}
+
+#markdown-content .sl-exam-seating-side[data-aim="ok"] {
+  border-color: var(--sl-exam-tone-good);
+  background-color: var(--sl-exam-tone-good-bg);
+}
+
+#markdown-content .sl-exam-seating-side-heading {
+  margin: 0 0 6px;
+  font-size: 1em;
+}
+
+#markdown-content .sl-exam-seating-unseated {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#markdown-content .sl-exam-seating-unseated .sl-exam-seat-card {
+  min-height: 2.4em;
+}
+
+/* The popup: wide enough for the grid, scrolling it when the window is not. */
+#markdown-content .sl-exam-seating-popup {
+  max-width: min(96vw, 90rem);
+}
+
+#markdown-content .sl-exam-seating-popup-body {
+  max-height: 72vh;
+  overflow: auto;
+}
+
+/* The live view on the plan (D10): status by the row colours, not started
+   dimmed, a non-participant faint, the amber mark and the red tint. */
+#markdown-content .sl-exam-seat-card[data-tone] {
+  background-color: var(--sl-exam-tone-bg);
+  border-color: var(--sl-exam-tone);
+}
+
+#markdown-content .sl-exam-seat-card[data-status="not started"] {
+  opacity: 0.6;
+}
+
+#markdown-content .sl-exam-seat-card[data-status="absent"] {
+  opacity: 0.35;
+}
+
+#markdown-content .sl-exam-seat-card[data-flag="warn"] {
+  box-shadow: inset 4px 0 0 var(--sl-exam-tone-warn);
+}
+
+#markdown-content .sl-exam-seat-card[data-now="1"] {
+  background-color: var(--sl-exam-tone-bad-bg);
+  border-color: var(--sl-exam-tone-bad);
+  animation: none;
+}
+
+#markdown-content .sl-exam-seat-figures {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 2px 6px;
+  font-size: 0.9em;
+}
+
+#markdown-content .sl-exam-seat-figures:empty {
+  display: none;
+}
+
+#markdown-content .sl-exam-seat-share .sl-exam-live-bar {
+  width: 3em;
+}
+
+#markdown-content .sl-exam-seat-share[data-level="good"] .sl-exam-live-bar-fill {
+  background-color: #2e9e4f;
+}
+
+#markdown-content .sl-exam-seat-share[data-level="warn"] .sl-exam-live-bar-fill {
+  background-color: #e0b000;
+}
+
+#markdown-content .sl-exam-seat-share[data-level="bad"] .sl-exam-live-bar-fill {
+  background-color: #d0392b;
+}
+
+#markdown-content .sl-exam-seat-grade {
+  font-weight: 600;
+}
+
+@media print {
+  #markdown-content .sl-exam-seating-ghost,
+  #markdown-content .sl-exam-seating-remove-bench {
+    display: none;
+  }
+}
+
+/* A narrow window: the list goes below the room. */
+@media (max-width: 70rem) {
+  #markdown-content .sl-exam-seating {
+    flex-wrap: wrap;
+  }
+}
+
+/* The list and the plan of the live view give way to each other; the table's own display would keep it shown. */
+#markdown-content .sl-exam-live-table[hidden],
+#markdown-content .sl-exam-live-plan[hidden] {
+  display: none;
+}

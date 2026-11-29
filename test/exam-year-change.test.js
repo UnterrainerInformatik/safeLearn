@@ -46,6 +46,7 @@ import { finalizeDue, startAttempt } from "../exam/attempts.js";
 import { parseRetentionYears, purgeLeavers, retentionReport } from "../exam/retention.js";
 import { setTeacherNote, teacherNoteOf } from "../exam/teacher-notes.js";
 import { init } from "../exam/index.js";
+import { createSeatingPlan, placeStudent } from "../exam/seating.js";
 
 const temporaryDirs = [];
 const openDatabases = [];
@@ -137,6 +138,11 @@ function filledYear(db) {
   // A teacher's grade for a question once the schema has them (024).
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'question_grade'").get()) {
     db.prepare("INSERT INTO question_grade (test_question_id, username, grade, updated_at) SELECT id, 'ben', 2, 'x' FROM test_question WHERE test_id = ? LIMIT 1").run(quiz.id);
+  }
+  // A seating plan with anna on a bench once the schema has them (027).
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'seating_plan'").get()) {
+    const plan = createSeatingPlan(db, klass.id);
+    placeStudent(db, klass.id, "anna", { benchId: plan.benches[0].id, side: 0 });
   }
   return { year, klass, course, column, quiz, sitting, attemptId, startedAt };
 }

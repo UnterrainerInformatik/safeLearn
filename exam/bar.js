@@ -1,7 +1,9 @@
 /**
  * The module's bar (`exam-navigation`): school year, class, course and
  * gradebook, from left to right, on every teacher page of the module, and
- * after them the buttons to the question pool and the online tests.
+ * after them the buttons to the question pool and the online tests, and -
+ * whenever a class is chosen - the one that opens its seating plan as a
+ * popup (`seating-plan`).
  *
  * Built here, in the page shell, from the database - synchronously, like
  * every other module read - so it is part of the page as it is first shown and
@@ -185,6 +187,7 @@ export function renderBar(db, context, current, t, { photos = false, scope = nul
       ${pageButton({ name: "tests", label: t("exam.bar.tests"), href: `/exam/tests${query}`, current })}
       ${pageButton({ name: "scale", label: t("exam.bar.scale"), href: `/exam/scale${query}`, current })}
       ${photos ? pageButton({ name: "photos", label: t("exam.bar.photos"), href: "/exam/photos", current }) : ""}
+      ${klass ? `<button type="button" class="sl-exam-action sl-exam-bar-seating" data-seating="${klass.id}">${escapeHtml(t("exam.seating.button"))}</button>` : ""}
     </span>
   </nav>`;
 }

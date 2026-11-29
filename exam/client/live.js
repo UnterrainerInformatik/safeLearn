@@ -3,14 +3,19 @@
  *
  * - `live`: at the top whether the sitting is live, its window with the time
  *   until it opens or closes, and the server's time in Vienna; per participant not started, writing with the time left, or
- *   submitted; the share of their attempt they kept the page in focus as a
- *   bar, with how often and how long they left it; the suspicious signal;
+ *   submitted; once submitted their grade; the clean share of their attempt
+ *   - the part counted in none of the four signs - as a bar, with how often
+ *   and how long they left the page; the suspicious signal;
  *   the tick rate of the writing page (exam-fullscreen-tick-rate design D7)
  *   and how often and how long it was down; requests refused from
  *   another browser, with the browser refused last; the browser the attempt
  *   is bound to; and the button that unbinds it, so the next browser that
  *   opens the attempt is bound instead; and at the end of the row the
- *   teacher's note on them (exam-live-teacher-notes D3)
+ *   teacher's note on them (exam-live-teacher-notes D3). Every header,
+ *   legend entry and figure explains itself on mouse-over, and a writing row
+ *   is tinted red while a sign is current (live-view-and-seating-plan D3/D6).
+ *   With a seating plan for the class the same figures can be shown seat by
+ *   seat instead of the list (D10).
  *
  * For an offline sitting (`offline-test`) the table is the attendance table
  * instead: per participant present or absent and, with two handouts, group A
@@ -50,6 +55,7 @@ import { button, confirmButton, defineExamElement, ExamApiError, ExamElement, ex
 import { candidateMark, candidateNote, displayClass, displayPerson, personLabel } from "./classes.js";
 import { displayOfflineWindow, displayStartWindow, handoutPrintControls, sheetPrintControls } from "./tests.js";
 import { setTone } from "./row-tone.js";
+import { photosChosen, seatingButton, SeatingGrid } from "./seating.js";
 
 const stateLabels = {
   scheduled: () => t("exam.live.stateScheduled"),
@@ -123,35 +129,126 @@ const silentWarnMs = 20000;
 
 /**
  * Flags a participant's row with the amber stripe while its suspicious cell
- * shows a sign or its tick rate was down (exam-fullscreen-tick-rate D7), with
- * the signs as the row's tooltip; clears both otherwise. Nothing to do before
- * the cells are in a row (`row()` calls it once they are).
+ * shows a sign or its tick rate was down (exam-fullscreen-tick-rate D7);
+ * clears it otherwise. The row carries no tooltip of its own: each sign has
+ * one (live-view-and-seating-plan D4). Nothing to do before the cells are in
+ * a row (`row()` calls it once they are).
  */
 function flagRow(tr) {
   if (!tr) return;
   const suspicious = tr.querySelector(".sl-exam-live-suspicious");
   const tick = tr.querySelector(".sl-exam-live-tick");
   if (!suspicious || !tick) return;
-  const lines = [];
-  if (suspicious.dataset.suspicious === "1") {
-    const signs = [...suspicious.children].filter((sign) => sign.tagName !== "BR").map((sign) => sign.textContent);
-    lines.push(`${t("exam.live.columnSuspicious")}: ${signs.join(", ")}`);
-  }
-  if (tick.dataset.down === "1") lines.push(`${t("exam.live.columnTickRate")}: ${tick.querySelector(".sl-exam-live-tickdown").textContent}`);
-  if (lines.length > 0) {
-    tr.dataset.flag = "warn";
-    tr.title = lines.join(" · ");
-  } else {
-    delete tr.dataset.flag;
-    tr.removeAttribute("title");
-  }
+  if (suspicious.dataset.suspicious === "1" || tick.dataset.down === "1") tr.dataset.flag = "warn";
+  else delete tr.dataset.flag;
 }
 
-/** The colour of a focus share: above 98 % good, from 70 % a warning, below that bad. */
-function focusLevel(share) {
+/**
+ * Whether a sign was ever recorded for `participant`, as the amber stripe
+ * shows it: a suspicious sign - manipulated, hidden, out of full screen,
+ * full screen not available, or without a heartbeat for `silentMs` too long -
+ * or the tick rate down.
+ */
+function hadSign(participant, silentMs) {
+  return (
+    participant.tampered?.length > 0 ||
+    participant.hiddenCount > 0 ||
+    participant.outCount > 0 ||
+    participant.fullscreenUnavailable === true ||
+    (silentMs !== null && silentMs > silentWarnMs) ||
+    (participant.slowCount ?? 0) > 0
+  );
+}
+
+/** Whether a sign is current right now for a writing participant (D6): away, hidden, out of full screen or tick rate down. */
+export function signNow(participant) {
+  return participant.status === "writing" && Boolean(participant.away || participant.nowHidden || participant.nowOut || participant.nowSlow);
+}
+
+/** Tints `element` red while a sign is current for `participant` (D6), and clears it once none is. */
+export function flagNow(element, participant) {
+  if (!element) return;
+  if (signNow(participant)) element.dataset.now = "1";
+  else delete element.dataset.now;
+}
+
+/**
+ * Gives `element` its explanation on mouse-over (D3): the `title`, and the
+ * class that marks it as explained. `text` may be several lines.
+ */
+export function explained(element, text) {
+  element.title = text;
+  element.classList.add("sl-exam-explained");
+  return element;
+}
+
+/** The explanations on mouse-over (D3), one literal key each, so the catalog check sees every one. */
+const explanations = {
+  student: () => t("exam.live.explain.student"),
+  status: () => t("exam.live.explain.status"),
+  grade: () => t("exam.live.explain.grade"),
+  timeLeft: () => t("exam.live.explain.timeLeft"),
+  clean: () => t("exam.live.explain.clean"),
+  suspicious: () => t("exam.live.explain.suspicious"),
+  tickRate: () => t("exam.live.explain.tickRate"),
+  boundBrowser: () => t("exam.live.explain.boundBrowser"),
+  otherBrowsers: () => t("exam.live.explain.otherBrowsers"),
+  actions: () => t("exam.live.explain.actions"),
+  note: () => t("exam.live.explain.note"),
+  share: () => t("exam.live.explain.share"),
+  focusLog: () => t("exam.live.explain.focusLog"),
+  tampered: () => t("exam.live.explain.tampered"),
+  hidden: () => t("exam.live.explain.hidden"),
+  out: () => t("exam.live.explain.out"),
+  unavailable: () => t("exam.live.explain.unavailable"),
+  silent: () => t("exam.live.explain.silent"),
+  tickShare: () => t("exam.live.explain.tickShare"),
+  tickDown: () => t("exam.live.explain.tickDown"),
+  legendSubmitted: () => t("exam.live.explain.legendSubmitted"),
+  legendSuspicious: () => t("exam.live.explain.legendSuspicious"),
+  legendNow: () => t("exam.live.explain.legendNow"),
+  seat: () => t("exam.live.explain.seat"),
+};
+
+/** The explanation of `key` under `exam.live.explain`. */
+function explain(key) {
+  return explanations[key]();
+}
+
+/** A column header with its explanation. */
+function headerCell(label, key) {
+  return explained(h("th", {}, label), explain(key));
+}
+
+/** "14.5 / 18": the points of a submitted attempt out of its total, one decimal at most. */
+export function gradePoints(participant) {
+  const points = (value) => format.number(value, 1);
+  return t("exam.live.gradePoints", { score: points(participant.score), total: points(participant.questionCount) });
+}
+/** The colour of a clean share: above 98 % good, from 70 % a warning, below that bad. */
+export function focusLevel(share) {
   if (share > 0.98) return "good";
   if (share >= 0.7) return "warn";
   return "bad";
+}
+
+const modeKey = "sl-exam-live-mode";
+
+/** The live view's mode as this browser last chose it: `list` or `plan`. */
+function chosenMode() {
+  try {
+    return window.localStorage.getItem(modeKey) === "plan" ? "plan" : "list";
+  } catch {
+    return "list";
+  }
+}
+
+function chooseMode(mode) {
+  try {
+    window.localStorage.setItem(modeKey, mode);
+  } catch {
+    // Without storage the choice lasts as long as the page.
+  }
 }
 
 /** "1:02:05" or "12:05" for a stretch of time. */
@@ -169,9 +266,8 @@ const resortMs = 10000;
 
 /**
  * The participants are always ordered the same way: by status, not started
- * first and submitted last; within a status by the net time out of focus
- * plus the time hidden by timing, out of full screen and with the tick rate
- * down, longest first; and then by name, as the server sends them.
+ * first and submitted last; within a status by the clean share, lowest
+ * first; and then by name, as the server sends them (D2).
  */
 const statusRank = { "not started": 0, writing: 1, submitted: 2 };
 
@@ -279,19 +375,147 @@ class LiveView extends ExamElement {
       h(
         "p",
         { class: "sl-exam-quiet sl-exam-legend sl-exam-live-legend" },
-        h("span", { class: "sl-exam-legend-item", "data-tone": "good" }, t("exam.live.legendSubmitted")),
-        h("span", { class: "sl-exam-legend-item", "data-flag": "warn" }, t("exam.live.legendSuspicious"))
+        explained(h("span", { class: "sl-exam-legend-item", "data-tone": "good" }, t("exam.live.legendSubmitted")), explain("legendSubmitted")),
+        explained(h("span", { class: "sl-exam-legend-item", "data-now": "1" }, t("exam.live.legendNow")), explain("legendNow")),
+        explained(h("span", { class: "sl-exam-legend-item", "data-flag": "warn" }, t("exam.live.legendSuspicious")), explain("legendSuspicious"))
       ),
-      h(
+      this.modeSwitch(snapshot),
+      (this.table = h(
         "table",
         { class: "sl-exam-table sl-exam-live-table" },
-        h("thead", {}, h("tr", {}, h("th", {}, t("exam.live.columnStudent")), h("th", {}, t("exam.live.columnStatus")), h("th", {}, t("exam.live.columnTimeLeft")), h("th", {}, t("exam.live.columnInFocus")), h("th", {}, t("exam.live.columnSuspicious")), h("th", {}, t("exam.live.columnTickRate")), h("th", {}, t("exam.live.columnBoundBrowser")), h("th", {}, t("exam.live.columnOtherBrowsers")), h("th", {}, ""), h("th", {}, t("exam.live.columnNote")))),
+        h(
+          "thead",
+          {},
+          h(
+            "tr",
+            {},
+            headerCell(t("exam.live.columnStudent"), "student"),
+            headerCell(t("exam.live.columnStatus"), "status"),
+            headerCell(t("exam.live.columnGrade"), "grade"),
+            headerCell(t("exam.live.columnTimeLeft"), "timeLeft"),
+            headerCell(t("exam.live.columnClean"), "clean"),
+            headerCell(t("exam.live.columnSuspicious"), "suspicious"),
+            headerCell(t("exam.live.columnTickRate"), "tickRate"),
+            headerCell(t("exam.live.columnBoundBrowser"), "boundBrowser"),
+            headerCell(t("exam.live.columnOtherBrowsers"), "otherBrowsers"),
+            headerCell("", "actions"),
+            headerCell(t("exam.live.columnNote"), "note")
+          )
+        ),
         this.body
-      ),
+      )),
+      this.planArea,
       this.message
     );
     this.tick();
     return view;
+  }
+
+  /**
+   * The switch between the list and the seating plan, and the "Seating
+   * plan" button for the class of the sitting's course (D10). The switch
+   * shows only once the class's plan is loaded; a class without one keeps
+   * the list, and its button offers to create one.
+   */
+  modeSwitch(snapshot) {
+    const classId = snapshot.course.classId;
+    this.planArea = h("div", { class: "sl-exam-live-plan", hidden: true });
+    const choice = (mode, label) =>
+      h("button", { type: "button", class: "sl-exam-action sl-exam-live-mode", "data-mode": mode, "aria-pressed": "false", onClick: () => this.showMode(mode) }, label);
+    this.modeButtons = h("span", { class: "sl-exam-actions sl-exam-live-modes", hidden: true }, choice("list", t("exam.live.modeList")), choice("plan", t("exam.live.modePlan")));
+    if (classId) this.loadPlan(classId);
+    return h("p", { class: "sl-exam-actions sl-exam-live-mode-line" }, this.modeButtons, classId ? seatingButton(classId) : null);
+  }
+
+  async loadPlan(classId) {
+    let plan = null;
+    try {
+      plan = await examApi(`/classes/${classId}/seating`);
+    } catch {
+      plan = null;
+    }
+    this.plan = plan;
+    if (!plan) {
+      this.modeButtons.hidden = true;
+      this.showMode("list", false);
+      return;
+    }
+    this.planGrid = new SeatingGrid({
+      photos: plan.photos && photosChosen(),
+      decorate: (card, person) => this.decorateSeat(card, person),
+      side: () => this.offPlan(),
+      sideTitle: t("exam.live.offPlan"),
+    });
+    this.planGrid.draw(plan);
+    this.planArea.replaceChildren(this.planGrid.element);
+    this.modeButtons.hidden = false;
+    this.showMode(chosenMode(), false);
+  }
+
+  /** Shows the list or the plan; `remember` keeps the choice in the browser. */
+  showMode(mode, remember = true) {
+    const plan = mode === "plan" && Boolean(this.planGrid);
+    if (remember) chooseMode(mode);
+    this.mode = plan ? "plan" : "list";
+    this.dataset.view = this.mode;
+    if (this.table) this.table.hidden = plan;
+    if (this.planArea) this.planArea.hidden = !plan;
+    for (const choice of this.modeButtons?.querySelectorAll("[data-mode]") ?? []) choice.setAttribute("aria-pressed", String(choice.dataset.mode === this.mode));
+    this.drawPlan();
+  }
+
+  /** The participants on no seat of the plan, in the list's order: listed beside it. */
+  offPlan() {
+    const seated = new Set(this.plan.benches.flatMap((bench) => bench.seats.filter(Boolean).map((person) => person.username)));
+    return [...(this.participants?.values() ?? [])].filter((participant) => !seated.has(participant.username));
+  }
+
+  /** Brings the seats up to date with the participants, while the plan is shown. */
+  drawPlan() {
+    if (this.mode !== "plan" || !this.planGrid || this.planArea?.hidden) return;
+    this.planGrid.redecorate();
+  }
+
+  /**
+   * One seat in the live view (D10): status by colour, the clean-share bar
+   * while writing or after submission, the grade once submitted, the amber
+   * mark for a sign ever recorded and the red tint for one current now -
+   * from the same figures as the row. A student of the plan who is no
+   * participant is dimmed without figures.
+   */
+  decorateSeat(card, person) {
+    const participant = this.participants?.get(person.username);
+    const figures = card.querySelector(".sl-exam-seat-figures");
+    if (!participant) {
+      card.dataset.status = "absent";
+      setTone(card, null);
+      delete card.dataset.flag;
+      delete card.dataset.now;
+      explained(card, t("exam.live.notParticipant"));
+      figures.replaceChildren();
+      return;
+    }
+    card.dataset.status = participant.status;
+    setTone(card, participant.status === "submitted" ? "good" : null);
+    if (hadSign(participant, this.silentFor(participant))) card.dataset.flag = "warn";
+    else delete card.dataset.flag;
+    flagNow(card, participant);
+    const lines = [`${displayPerson(participant)}: ${statusLabels[participant.status]()}`];
+    const parts = [];
+    if (participant.startedAt !== null) {
+      const share = h("span", { class: "sl-exam-seat-share" });
+      share.append(...this.shareBar(share, participant));
+      lines.push(share.title.split("\n")[0]);
+      share.removeAttribute("title");
+      parts.push(share);
+    }
+    if (participant.grade !== null && participant.grade !== undefined) {
+      parts.push(h("span", { class: "sl-exam-seat-grade", "data-grade": String(participant.grade) }, `${t("exam.live.columnGrade")} ${participant.grade}`));
+      lines.push(`${t("exam.live.columnGrade")} ${participant.grade} (${gradePoints(participant)})`);
+    }
+    if (signNow(participant)) lines.push(t("exam.live.legendNow"));
+    explained(card, `${lines.join("\n")}\n\n${explain("seat")}`);
+    figures.replaceChildren(...parts);
   }
 
   /** Whether a note field in the table has the focus. */
@@ -313,8 +537,9 @@ class LiveView extends ExamElement {
     this.sortHeld = Boolean(this.body.querySelector("button:hover")) || this.noteFocused();
     if (this.sortHeld) return;
     const ordered = [...this.participants.values()]
-      .map((participant) => ({ participant, rank: statusRank[participant.status], away: this.orderKey(participant) }))
-      .sort((a, b) => a.rank - b.rank || b.away - a.away || this.order.get(a.participant.username) - this.order.get(b.participant.username))
+      .map((participant) => ({ participant, rank: statusRank[participant.status], key: this.orderKey(participant) }))
+      // Not started all share `Infinity`, which compares as equal only by `===`.
+      .sort((a, b) => a.rank - b.rank || (a.key === b.key ? 0 : a.key - b.key) || this.order.get(a.participant.username) - this.order.get(b.participant.username))
       .map(({ participant }) => this.rows.get(participant.username))
       .filter(Boolean);
     if (ordered.some((row, index) => this.body.children[index] !== row)) this.body.append(...ordered);
@@ -685,6 +910,7 @@ class LiveView extends ExamElement {
     } else this.body.replaceChildren(...rows);
     this.sort();
     this.summarize();
+    this.drawPlan();
   }
 
   /** One participant's row, drawn from what is known of them now. */
@@ -709,13 +935,14 @@ class LiveView extends ExamElement {
       { "data-username": username, "data-status": participant.status },
       // A Matura candidate of the course stands out (`exam-participant-role`); the class's screen shows no names at all.
       this.nameCell(participant),
-      h("td", { class: "sl-exam-live-status" }, statusLabels[participant.status]()),
-      h("td", { class: "sl-exam-live-left" }, participant.remainingMs === null ? "" : clock(participant.remainingMs)),
+      explained(h("td", { class: "sl-exam-live-status" }, statusLabels[participant.status]()), explain("status")),
+      this.gradeCell(participant),
+      explained(h("td", { class: "sl-exam-live-left" }, participant.remainingMs === null ? "" : clock(participant.remainingMs)), explain("timeLeft")),
       this.focusCell(participant),
       this.suspiciousCell(participant),
       this.tickCell(participant),
       this.boundCell(participant),
-      h(
+      explained(h(
         "td",
         { class: "sl-exam-live-refused" },
         participant.refused === 0
@@ -724,13 +951,14 @@ class LiveView extends ExamElement {
             ? t("exam.live.refusedReleased", { count: participant.refused })
             : t("exam.live.refused", { count: participant.refused }),
         participant.refused > 0 && participant.refusedBrowser ? [h("br", {}), browserCell(participant.refusedBrowser)] : null
-      ),
+      ), explain("otherBrowsers")),
       h("td", {}, release, release && remove ? " " : null, remove),
       this.noteCell(participant)
     );
     // A submitted row is green; the suspicious and tick-rate cells were filled before the row existed, so its flag follows here.
     setTone(tr, participant.status === "submitted" ? "good" : null);
     flagRow(tr);
+    flagNow(tr, participant);
     this.rows.set(username, tr);
     return tr;
   }
@@ -817,7 +1045,7 @@ class LiveView extends ExamElement {
    * label as soon as the change arrives. Nothing once there is no open attempt.
    */
   boundCell(participant) {
-    const cell = h("td", { class: "sl-exam-live-bound" });
+    const cell = explained(h("td", { class: "sl-exam-live-bound" }), explain("boundBrowser"));
     if (participant.status !== "writing") cell.append("–");
     else if (participant.bound === false) {
       cell.dataset.bound = "waiting";
@@ -833,9 +1061,9 @@ class LiveView extends ExamElement {
   }
 
   /**
-   * The share of the attempt so far - or of the whole attempt once submitted -
-   * the page kept the focus, as a bar and a percentage, with how often and how
-   * long it was left. Nothing for somebody who has not started.
+   * The clean share of the attempt so far - or of the whole attempt once
+   * submitted - as a bar and a percentage, with how often and how long the
+   * page was left (D1). Nothing for somebody who has not started.
    */
   focusCell(participant) {
     const cell = h("td", { class: "sl-exam-live-focus" });
@@ -844,39 +1072,65 @@ class LiveView extends ExamElement {
   }
 
   /**
-   * What is known of a participant's focus now: the time away, the share of
-   * the attempt in focus and the net time in focus. Nothing before they start.
+   * What is known of a participant's attempt now (D1): the time away by the
+   * focus log, counted on while they are away; the time in any of the four
+   * signs, which the server counts in at most one each; the clean share,
+   * kept within [0, 1] against the rounding of the spans; and the clean
+   * time. Nothing before they start.
    */
-  focusFigures(participant) {
+  cleanFigures(participant) {
     if (participant.startedAt === null) return null;
     const sinceReceived = performance.now() - participant.at;
     const awayMs = participant.focusMs + (participant.away ? sinceReceived : 0);
+    const suspectMs = awayMs + (participant.hiddenMs ?? 0) + (participant.outMs ?? 0) + (participant.slowMs ?? 0);
     const end = participant.submittedAt ? Date.parse(participant.submittedAt) : this.serverNow();
-    const elapsed = end - Date.parse(participant.startedAt);
-    const share = elapsed <= 0 ? 1 : Math.min(1, Math.max(0, 1 - awayMs / elapsed));
-    return { awayMs, share, netMs: Math.max(0, elapsed - awayMs) };
+    const elapsed = Math.max(0, end - Date.parse(participant.startedAt));
+    const share = elapsed <= 0 ? 1 : Math.min(1, Math.max(0, 1 - suspectMs / elapsed));
+    return { awayMs, suspectMs, share, elapsed, cleanMs: Math.max(0, elapsed - suspectMs) };
   }
 
-  fillFocus(cell, participant) {
-    if (participant.startedAt === null) {
-      cell.replaceChildren("–");
-      return;
-    }
-    const { awayMs, netMs, share } = this.focusFigures(participant);
-    const level = focusLevel(share);
-    const percent = format.percent(Math.floor(share * 1000) / 1000, 1);
-    cell.dataset.level = level;
-    cell.title = t("exam.live.netInFocus", { time: span(netMs) });
-    cell.replaceChildren(
+  /** The bar of a clean share with its percentage, and the cell's level and tooltip (D1/D3). */
+  shareBar(element, participant) {
+    const { share, cleanMs, elapsed } = this.cleanFigures(participant);
+    const percent = format.fixedPercent(Math.floor(share * 1000) / 1000, 1);
+    element.dataset.level = focusLevel(share);
+    explained(element, `${t("exam.live.cleanOf", { percent, clean: span(cleanMs), elapsed: span(elapsed) })}\n${explain("share")}`);
+    return [
       h(
         "span",
-        { class: "sl-exam-live-bar", role: "meter", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(share * 100)), "aria-label": t("exam.live.inFocusShare", { percent }) },
+        { class: "sl-exam-live-bar", role: "meter", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(share * 100)), "aria-label": t("exam.live.cleanShare", { percent }) },
         h("span", { class: "sl-exam-live-bar-fill", style: `width: ${share * 100}%` })
       ),
       " ",
       h("span", { class: "sl-exam-live-share" }, percent),
-      h("span", { class: "sl-exam-quiet sl-exam-live-left-page" }, ` · ${focusText(participant, awayMs)}`)
+    ];
+  }
+
+  fillFocus(cell, participant) {
+    if (!cell) return;
+    if (participant.startedAt === null) {
+      delete cell.dataset.level;
+      cell.removeAttribute("title");
+      cell.replaceChildren("–");
+      return;
+    }
+    const { awayMs } = this.cleanFigures(participant);
+    cell.replaceChildren(
+      ...this.shareBar(cell, participant),
+      h("span", { class: "sl-exam-quiet sl-exam-live-left-page sl-exam-explained", title: explain("focusLog") }, ` · ${focusText(participant, awayMs)}`)
     );
+  }
+
+  /** The grade of a submitted participant, with the points in its tooltip; "–" before (D5). */
+  gradeCell(participant) {
+    const cell = h("td", { class: "sl-exam-live-grade" });
+    if (participant.grade === null || participant.grade === undefined) {
+      cell.append("–");
+      return explained(cell, explain("grade"));
+    }
+    cell.dataset.grade = String(participant.grade);
+    cell.append(String(participant.grade));
+    return explained(cell, `${gradePoints(participant)}\n${explain("grade")}`);
   }
 
   /**
@@ -903,26 +1157,34 @@ class LiveView extends ExamElement {
    * counted on from now, and its current tick rate (exam-fullscreen-tick-rate
    * D7), which changes with every beat without an event of its own.
    */
-  silence({ serverTime, silent, share = {} }) {
+  silence({ serverTime, silent, share = {}, now = {} }) {
     this.syncClock(serverTime);
     for (const [username, silentMs] of Object.entries(silent)) {
       const participant = this.participants?.get(username);
       if (!participant || participant.status !== "writing") continue;
       Object.assign(participant, { silentMs, silentAt: performance.now() });
       if (username in share) participant.tickShare = share[username];
+      // The signs current with the latest beat, and the times so far (D1/D6).
+      const current = now[username];
+      if (current) {
+        Object.assign(participant, { nowHidden: current.hidden, nowOut: current.out, nowSlow: current.slow });
+        for (const key of ["hiddenMs", "outMs", "slowMs"]) if (typeof current[key] === "number") participant[key] = current[key];
+      }
       const row = this.rows.get(username);
       this.fillSuspicious(row?.querySelector(".sl-exam-live-suspicious"), participant);
       this.fillTick(row?.querySelector(".sl-exam-live-tick"), participant);
+      this.fillFocus(row?.querySelector(".sl-exam-live-focus"), participant);
+      flagNow(row, participant);
     }
+    this.drawPlan();
   }
 
   /**
-   * The key a participant is ordered by within their status: net time out of
-   * focus, hidden by timing, out of full screen and with the tick rate down.
-   * The server counts each heartbeat span in at most one of them.
+   * The key a participant is ordered by within their status (D2): the clean
+   * share, lowest first; `Infinity` for not started, who then go by name.
    */
   orderKey(participant) {
-    return (this.focusFigures(participant)?.awayMs ?? 0) + (participant.hiddenMs ?? 0) + (participant.outMs ?? 0) + (participant.slowMs ?? 0);
+    return this.cleanFigures(participant)?.share ?? Infinity;
   }
 
   /**
@@ -943,10 +1205,10 @@ class LiveView extends ExamElement {
     const down = (participant.slowCount ?? 0) > 0;
     const writing = participant.status === "writing";
     const share = writing && participant.tickShare !== null && participant.tickShare !== undefined
-      ? h("span", { class: "sl-exam-live-tick-share" }, format.percent(participant.tickShare, 0))
+      ? h("span", { class: "sl-exam-live-tick-share sl-exam-explained", title: explain("tickShare") }, format.percent(participant.tickShare, 0))
       : null;
     const warning = down
-      ? h("span", { class: "sl-exam-live-tickdown" }, t("exam.live.tickRateDown", { count: participant.slowCount, time: duration(participant.slowMs) }))
+      ? h("span", { class: "sl-exam-live-tickdown sl-exam-explained", title: explain("tickDown") }, t("exam.live.tickRateDown", { count: participant.slowCount, time: duration(participant.slowMs) }))
       : null;
     cell.dataset.down = down ? "1" : "0";
     const parts = [warning, warning && share ? h("br", {}) : null, share].filter(Boolean);
@@ -958,20 +1220,20 @@ class LiveView extends ExamElement {
     if (!cell) return;
     const signs = [];
     if (participant.tampered?.length > 0) {
-      signs.push(h("span", { class: "sl-exam-live-tampered" }, t("exam.live.browserManipulated", { names: participant.tampered.join(", ") })));
+      signs.push(h("span", { class: "sl-exam-live-tampered sl-exam-explained", title: explain("tampered") }, t("exam.live.browserManipulated", { names: participant.tampered.join(", ") })));
     }
     if (participant.hiddenCount > 0) {
-      signs.push(h("span", { class: "sl-exam-live-hidden" }, t("exam.live.hiddenByTiming", { count: participant.hiddenCount, time: duration(participant.hiddenMs) })));
+      signs.push(h("span", { class: "sl-exam-live-hidden sl-exam-explained", title: explain("hidden") }, t("exam.live.hiddenByTiming", { count: participant.hiddenCount, time: duration(participant.hiddenMs) })));
     }
     if (participant.outCount > 0) {
-      signs.push(h("span", { class: "sl-exam-live-out" }, t("exam.live.outOfFullscreen", { count: participant.outCount, time: duration(participant.outMs) })));
+      signs.push(h("span", { class: "sl-exam-live-out sl-exam-explained", title: explain("out") }, t("exam.live.outOfFullscreen", { count: participant.outCount, time: duration(participant.outMs) })));
     }
     if (participant.fullscreenUnavailable) {
-      signs.push(h("span", { class: "sl-exam-live-unavailable" }, t("exam.live.fullscreenUnavailable")));
+      signs.push(h("span", { class: "sl-exam-live-unavailable sl-exam-explained", title: explain("unavailable") }, t("exam.live.fullscreenUnavailable")));
     }
     const silent = this.silentFor(participant);
     if (silent !== null && silent > silentWarnMs) {
-      signs.push(h("span", { class: "sl-exam-live-silent" }, t("exam.live.noHeartbeat", { time: duration(silent) })));
+      signs.push(h("span", { class: "sl-exam-live-silent sl-exam-explained", title: explain("silent") }, t("exam.live.noHeartbeat", { time: duration(silent) })));
     }
     cell.dataset.suspicious = signs.length > 0 ? "1" : "0";
     cell.replaceChildren(...signs.flatMap((sign, index) => (index === 0 ? [sign] : [h("br", {}), sign])));
@@ -989,6 +1251,7 @@ class LiveView extends ExamElement {
     if (!row.isConnected) this.body.append(row);
     this.sort();
     this.summarize();
+    this.drawPlan();
   }
 
   summarize() {
@@ -1013,6 +1276,7 @@ class LiveView extends ExamElement {
       this.fillFocus(row.querySelector(".sl-exam-live-focus"), participant);
       this.fillSuspicious(row.querySelector(".sl-exam-live-suspicious"), participant);
     }
+    this.drawPlan();
   }
 
   async release(participant) {
