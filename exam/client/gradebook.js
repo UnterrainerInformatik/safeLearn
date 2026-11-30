@@ -211,12 +211,36 @@ function scrollingTable(table) {
 
 // ---------------------------------------------------------- the sheet
 
-/** What a result field shows for a stored result in `column`. */
-function cellText(column, result) {
+/**
+ * The grade `fraction` reaches on `scale` (`[{ grade, minPercent }]`), by the
+ * rule of `gradeFor` in `exam/grading.js`: the best grade whose threshold it
+ * reaches, compared in basis points.
+ */
+function gradeOn(fraction, scale) {
+  const reached = Math.round(fraction * 10000);
+  for (const { grade, minPercent } of [...scale].sort((a, b) => a.grade - b.grade)) {
+    if (reached >= Math.round(minPercent * 100)) return grade;
+  }
+  return 5;
+}
+
+/**
+ * The hover text of a test's result that the sheet shows as its grade: the
+ * points out of the maximum and the percentage for an online test - "18/26 ·
+ * 69,2 %" -, the percentage for a test on paper, with its factor A:B where it
+ * raised the result.
+ */
+function testResultTitle(column, result) {
+  if (!result) return null;
+  if (column.paper) return entryResult({ ...result, maxPoints: null });
+  return `${format.number(result.points)}/${format.number(column.maxPoints)} · ${percent(result.value)}`;
+}
+
+/** What a result field shows for a stored result in `column`; a test's computed result shows as its grade on `scale`. */
+function cellText(column, result, scale = []) {
   if (!result) return "";
-  // A test on paper's result, computed from its correction table: the percentage before a factor A:B.
-  if (column.paper) return percent(result.enteredValue ?? result.value);
-  if (column.readOnly) return `${format.number(result.points)}/${format.number(column.maxPoints)}`;
+  // An online test's or a test on paper's result: the grade it counts as, the points on hover.
+  if (column.paper || column.readOnly) return String(gradeOn(result.value, scale));
   if (isMark(column)) return result.value === 1 ? "+" : "−";
   if (isGraded(column)) return String(result.grade);
   if (column.maxPoints !== null) return numberText(result.points);
@@ -356,6 +380,8 @@ class GradebookView extends ExamElement {
     this.line = messageLine();
     // Every category in use is shown with its weight, even without columns yet;
     // one at 0 % is not (gradebook-presentations-projects design D4).
+    // The scale a test's result is shown as a grade on.
+    this.scale = overview.scale ?? [];
     const groups = course.categoriesInUse.map((category) => ({ category, columns: overview.columns.filter((column) => column.category === category) }));
     // A closed year's sheet shows every result as text (exam-year-change D1).
     const open = !course.year.closed;
@@ -421,7 +447,9 @@ class GradebookView extends ExamElement {
     const headRow = h(
       "tr",
       {},
-      leading.map(({ label, title }, index) => h("th", { rowspan: projects.length ? "3" : "2", "data-sticky": String(index), class: "sl-exam-leading-head", title }, label)),
+      leading.map(({ label, title }, index) =>
+        h("th", { rowspan: projects.length ? "3" : "2", "data-sticky": String(index), class: index === leading.length - 1 ? "sl-exam-leading-head sl-exam-leading-end" : "sl-exam-leading-head", title }, label)
+      ),
       groups.map((group) =>
         h(
           "th",
@@ -548,7 +576,8 @@ class GradebookView extends ExamElement {
     const { course, semester } = overview;
     const proposalCell = h("td", { class: "sl-exam-proposal" });
     const winterCell = semester === "ss" ? h("td", { class: "sl-exam-winter" }) : null;
-    const gradeCell = h("td", { class: "sl-exam-grade" });
+    // The grade closes the leading columns; a thicker line parts them from the results.
+    const gradeCell = h("td", { class: "sl-exam-grade sl-exam-leading-end" });
     // The row exists before the first draw; every redraw recolours it by the effective grade.
     let studentTr = null;
     const show = (values) => {
@@ -689,9 +718,12 @@ class GradebookView extends ExamElement {
     if (!editable) {
       const mark = noted === null ? null : h("span", { class: "sl-exam-note-mark", title: noted, "aria-label": noted });
       if (column.readOnly) {
-        const counted = h("span", { class: "sl-exam-counted" });
-        showCounted(counted, result);
-        return h("td", { class: mark ? "sl-exam-online-result sl-exam-noted-cell" : "sl-exam-online-result", "data-column": String(column.id), "data-student": row.username }, cellText(column, result), counted, mark);
+        return h(
+          "td",
+          { class: mark ? "sl-exam-online-result sl-exam-noted-cell" : "sl-exam-online-result", "data-column": String(column.id), "data-student": row.username, title: testResultTitle(column, result) },
+          cellText(column, result, this.scale),
+          mark
+        );
       }
       const counted = h("span", { class: "sl-exam-counted" });
       showCounted(counted, result);
@@ -702,8 +734,7 @@ class GradebookView extends ExamElement {
       const cell = h(
         "td",
         { class: "sl-exam-online-result sl-exam-noted-cell", "data-column": String(column.id), "data-student": row.username },
-        h("span", { class: "sl-exam-online-text" }, cellText(column, result)),
-        column.paper ? (() => { const counted = h("span", { class: "sl-exam-counted" }); showCounted(counted, result); return counted; })() : null,
+        h("span", { class: "sl-exam-online-text", title: testResultTitle(column, result) }, cellText(column, result, this.scale)),
         note.mark,
         note.field
       );

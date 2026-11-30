@@ -3009,10 +3009,14 @@ describe("online tests: writing", () => {
     await openPage(teacher.page, `/exam/courses/${course.id}/gradebook?semester=ws`, ".sl-exam-sheet");
     const cell = await teacher.page.$eval(`td.sl-exam-online-result[data-column="${column.id}"][data-student="${username}"]`, (td) => ({
       text: td.textContent,
+      points: td.querySelector(".sl-exam-online-text")?.title.split(" · ")[0],
       fields: td.querySelectorAll("input, select").length,
       notes: td.querySelectorAll("textarea.sl-exam-note").length,
     }));
-    assert.deepEqual(cell, { text: "2/2", fields: 0, notes: 1 }, "shown, nothing to type into but a note field");
+    assert.deepEqual(cell, { text: "1", points: "2/2", fields: 0, notes: 1 }, "shown as its grade with the points on hover, nothing to type into but a note field");
+    // The grade, the last leading column, is parted from the results by a thicker line.
+    const parting = await teacher.page.$$eval(".sl-exam-sheet .sl-exam-leading-end", (cells) => cells.map((cell) => getComputedStyle(cell).borderRightWidth));
+    assert.ok(parting.length >= 2 && parting.every((width) => width === "3px"), `the grade column's right edge: ${parting.join(",")}`);
     const head = await teacher.page.$eval(`th[data-column="${column.id}"]`, (th) => ({
       link: th.querySelector("a")?.getAttribute("href"),
       linked: [...th.children].map((child) => child.className || child.localName).join() === "a,sl-exam-column-evaluation" && Boolean(th.querySelector("a > .sl-exam-column-day")),
@@ -5663,7 +5667,9 @@ describe("weights and a test on paper from the pool", () => {
     assert.equal((await fetchAs(teacher, `/exam/api/assessments/${column.id}/results/${username}`, { method: "PUT", body: { percent: 10 } })).status, 409, "the field takes no typed result");
     await openPage(page, `/exam/courses/${course.id}/gradebook`, `.sl-exam-sheet td[data-column="${column.id}"][data-student="${username}"]`);
     assert.equal(await page.$(`.sl-exam-sheet input.sl-exam-cell[data-assessment="${column.id}"]`), null, "no field to type into");
-    assert.match(await page.$eval(`.sl-exam-sheet td[data-column="${column.id}"][data-student="${username}"]`, (td) => td.textContent), /71/);
+    const paperCell = await page.$eval(`.sl-exam-sheet td[data-column="${column.id}"][data-student="${username}"]`, (td) => ({ text: td.textContent, title: td.querySelector(".sl-exam-online-text")?.title ?? td.title }));
+    assert.match(paperCell.text, /^[1-5]$/, `the cell shows the grade, not ${paperCell.text}`);
+    assert.match(paperCell.title, /71/, "the percentage on hover");
 
     // The student's result.
     const results = (await fetchAs(student, "/exam/api/my/results")).json;

@@ -557,6 +557,12 @@ a.sl-exam-button.sl-exam-open:hover,
 
 /* The sheet. */
 
+/* The grade, the last leading column, parted from the results by a thicker line. */
+.sl-exam-sheet .sl-exam-leading-end,
+#markdown-content .sl-exam-scroll > .sl-exam-sheet .sl-exam-leading-end {
+  border-right: 3px solid #5f5f5f;
+}
+
 .sl-exam-sheet td,
 .sl-exam-sheet th {
   white-space: nowrap;
