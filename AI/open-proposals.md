@@ -30,3 +30,14 @@ Zu klären:
 - Sichtbar unterscheiden zwischen „momentan“ und „endgültig nach Abgabe“, etwa kursiv oder gedämpft, bis abgegeben ist.
 - Tests mit Freitextfragen: die werden händisch bewertet, also ist die automatische Note nur eine Untergrenze. Kennzeichnen oder für solche Tests weglassen.
 - Nur Online-Tests; Tests auf Papier haben während des Schreibens keine Antworten im System.
+
+## Sitzplan: Leseansicht auf die Tische zuschneiden
+Wenn ein Sitzplan nur angezeigt und nicht bearbeitet wird, soll das Raster nicht das volle Feld von 12 × 9 Zellen zeigen, sondern nur die achsenparallele Bounding Box der Bänke: alle vier Wände rücken herein, bis sie auf einen Tisch stoßen. Leere Zeilen und Spalten am Rand, in denen keine Bank steht, fallen weg. Lücken *zwischen* Bänken bleiben, da sie die Raumaufteilung zeigen.
+
+Betroffen sind alle Leseansichten von `SeatingGrid` (`exam/client/seating.js`): das Popup aus der Leiste (D10), die Live-View, die Planansicht der Anwesenheitsseite und die Anordnung eines Termins. Der Editor zeigt weiter das ganze Raster, weil man dort Bänke auch an den Rand stellen will. Heute zeichnet `draw` die Zellen über `plan.width`/`plan.height` und die Bänke bei `grid-column: x + 1`, `grid-row: height - y`. Beim Zuschneiden werden also die Spalten und Zeilen um die Box verschoben und die CSS-Variablen `--sl-seating-columns`/`--sl-seating-rows` auf die Größe der Box gesetzt.
+
+Zu klären:
+- Die Lehrerwand (`sl-exam-seating-front`) bleibt unten. Rückt sie auch herein, wenn die vorderste Reihe leer ist? Laut Wunsch ja, alle Wände.
+- Ein Plan ohne Bänke: leeres volles Raster oder ein Hinweis?
+- Die Liste der Schüler ohne Platz neben dem Raster bleibt unverändert.
+- Werden die Zellen dadurch größer, weil weniger Spalten die Breite teilen, oder behalten sie ihre Größe? Die Live-View hält die Sitzgröße heute bewusst fest (Commit 96462d4).
