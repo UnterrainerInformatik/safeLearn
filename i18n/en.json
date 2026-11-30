@@ -1087,6 +1087,7 @@
       "lessonLabel": "Lesson",
       "lessonsInstead": "Lessons instead",
       "liveViewLink": "Live view",
+      "makeupAutomatic": "Whoever missed the first sitting is in automatically and need not be chosen. Here you only choose who writes the test again in addition.",
       "makeupExplanation": "A make-up sitting is a later chance to write this test. It is for everybody in the class who has not written the test yet, also for students who join the class or miss another make-up before it opens; nobody needs to be chosen. They get the same minutes per attempt as the first sitting. A student who writes it again loses their first result once they start anew.",
       "makeupLabel": "Make-up:",
       "makeupPrefix": "Make-up",

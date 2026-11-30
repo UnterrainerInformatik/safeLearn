@@ -1087,6 +1087,7 @@
       "lessonLabel": "EH",
       "lessonsInstead": "Stattdessen Einheiten",
       "liveViewLink": "Live-Ansicht",
+      "makeupAutomatic": "Wer den ersten Termin verpasst hat, ist automatisch dabei und muss nicht ausgewählt werden. Hier wählen Sie nur zusätzlich, wer den Test noch einmal schreibt.",
       "makeupExplanation": "Ein Nachtermin ist eine spätere Gelegenheit, diesen Test zu schreiben. Er gilt für alle Schüler der Klasse, die den Test noch nicht geschrieben haben, auch für solche, die bis zu seinem Beginn in die Klasse kommen oder einen anderen Nachtermin versäumen; gewählt werden muss niemand. Sie haben pro Versuch gleich viele Minuten wie beim ersten Termin. Wer den Test noch einmal schreibt, verliert sein erstes Ergebnis, sobald er neu beginnt.",
       "makeupLabel": "Nachtermin:",
       "makeupPrefix": "Nachtermin",

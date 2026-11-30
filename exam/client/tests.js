@@ -585,6 +585,8 @@ class TestDetail extends ExamElement {
         : h(
             "div",
             { class: "sl-exam-sitting-retakes" },
+            // Those who have not written are in the make-up anyway; only the retakes are ticked here.
+            h("p", { class: "sl-exam-quiet sl-exam-makeup-automatic" }, t("exam.tests.makeupAutomatic")),
             h("p", {}, t("exam.tests.writtenHeading")),
             h(
               "ul",
