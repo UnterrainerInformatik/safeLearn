@@ -211,12 +211,40 @@ function validDuration(minutes) {
  */
 function sittingLinks(sitting, offline = false) {
   return [
+    offline && !sitting.startedAt ? [" ", startButton(sitting)] : null,
     " ",
     linkButton({ label: offline ? t("exam.offline.attendanceLink") : t("exam.tests.liveViewLink"), href: `/exam/sittings/${sitting.id}/live`, class: "sl-exam-live-link" }),
     sitting.state === "over"
       ? null
       : [" ", linkButton({ label: t("exam.tests.classScreenLink"), href: `/exam/sittings/${sitting.id}/screen`, newWindow: true, class: "sl-exam-screen-link" })],
   ];
+}
+
+/**
+ * Starts a planned offline sitting from the test lists, as the live view's
+ * Start does: its window runs from now for the test's duration. The page is
+ * loaded again to show it started; a refusal (a handout that does not
+ * resolve, a variable without a value) is told beside the button.
+ */
+function startButton(sitting) {
+  const message = h("span", { class: "sl-exam-message sl-exam-sitting-start-message", role: "status" });
+  const start = button({
+    label: t("exam.offline.start"),
+    kind: "primary",
+    class: "sl-exam-sitting-start",
+    action: async () => {
+      message.textContent = "";
+      start.disabled = true;
+      try {
+        await examApi(`/sittings/${sitting.id}/start`, { method: "POST" });
+        window.location.reload();
+      } catch (error) {
+        start.disabled = false;
+        message.textContent = ` ${error instanceof ExamApiError && error.status < 500 ? error.message : t("exam.frame.saveFailed")}`;
+      }
+    },
+  });
+  return [start, message];
 }
 
 const timingLabels = {
