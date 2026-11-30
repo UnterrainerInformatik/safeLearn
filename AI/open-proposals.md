@@ -15,3 +15,6 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
 # Gradebook
 
 # Exam
+
+## Redesign: Dialog „Neue Klasse“
+Der Dialog `class-new` (`exam/client/classes.js`, geöffnet aus der Leiste) wächst mit seinen Listen: bei einer langen Schülerliste aus dem Directory und einer langen Lehrerliste schiebt er die Knöpfe zum Abschließen bzw. Abbrechen unter den unteren Bildschirmrand. Der Dialog ist dann nicht mehr bedienbar. Die Klasse `sl-exam-checklist-long` lässt zwar die einzelne Liste scrollen, das reicht aber nicht, sobald mehrere lange Listen untereinander stehen. Gesucht ist ein Layout, bei dem die Aktionsknöpfe immer sichtbar bleiben, etwa durch eine feste Fußzeile und einen scrollenden Inhaltsbereich mit einer Höhe von höchstens dem Viewport. Ebenfalls prüfen: die anderen Dialoge der Leiste (`year-new`, `course-new`).
