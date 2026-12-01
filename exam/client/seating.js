@@ -13,7 +13,15 @@
  *   sends exactly one operation; the grid is drawn anew from the plan the
  *   server answers. `decorate` adds to every person's card - the live view
  *   and the attendance page put their figures and controls there - and
- *   `side` replaces the list beside the grid.
+ *   `side` replaces the list beside the grid. Where benches move - the
+ *   editor of an open year - the whole room is drawn with its empty cells,
+ *   so a bench can be placed anywhere. Everywhere else - the popup, a closed
+ *   year's plan, the live view - only the smallest rectangle holding every
+ *   bench is drawn (seating-read-view-crop D1/D2): rows and columns at the
+ *   edge without a bench are left out, those between benches stay. A cut
+ *   grid keeps the full grid's column width, so a seat has the same size,
+ *   and the wall below it is as wide as it is. A plan without a bench there
+ *   shows a note instead of grid and wall.
  * - `seating`: the editable plan's page, with the photo switch for a session
  *   holding `student-images`, creating and deleting the plan, and adding and
  *   removing benches. A closed year's plan is shown read-only.
@@ -91,6 +99,9 @@ export class SeatingGrid {
     this.movesBenches = editable && benches;
     this.cards = new Map();
     this.grid = h("div", { class: "sl-exam-seating-grid" });
+    this.empty = h("p", { class: "sl-exam-quiet sl-exam-seating-no-benches", hidden: true }, t("exam.seating.noBenches"));
+    // The grid and the wall in one frame, so the wall is as wide as the (cut) grid (D4).
+    this.frame = h("div", { class: "sl-exam-seating-frame" }, this.grid, h("div", { class: "sl-exam-seating-front" }, t("exam.seating.front")));
     this.sideList = h("ul", { class: "sl-exam-seating-unseated" });
     this.sideHeading = h("h3", { class: "sl-exam-seating-side-heading" });
     this.sideBox = h("div", { class: "sl-exam-seating-side", "data-drop": "unseat" }, this.sideHeading, this.sideList);
@@ -98,7 +109,7 @@ export class SeatingGrid {
       "div",
       { class: "sl-exam-seating", "data-editable": editable ? "1" : "0", "data-benches": this.movesBenches ? "1" : "0", "data-live": live ? "1" : "0" },
       // The teacher's wall below the grid (D0).
-      h("div", { class: "sl-exam-seating-room" }, this.grid, h("div", { class: "sl-exam-seating-front" }, t("exam.seating.front"))),
+      h("div", { class: "sl-exam-seating-room" }, this.frame, this.empty),
       this.sideBox
     );
     if (editable) this.element.addEventListener("pointerdown", (event) => this.press(event));
@@ -109,13 +120,20 @@ export class SeatingGrid {
     this.plan = plan;
     this.cards.clear();
     this.element.dataset.photos = this.photos ? "1" : "0";
-    this.grid.style.setProperty("--sl-seating-columns", String(plan.width));
-    this.grid.style.setProperty("--sl-seating-rows", String(plan.height));
+    const box = (this.box = this.boxOf(plan));
+    const noBenches = box === null;
+    this.frame.hidden = noBenches;
+    this.empty.hidden = !noBenches;
+    const columns = noBenches ? 0 : box.maxX - box.minX + 1;
+    const rows = noBenches ? 0 : box.maxY - box.minY + 1;
+    this.frame.style.setProperty("--sl-seating-columns", String(columns));
+    this.frame.style.setProperty("--sl-seating-full-columns", String(plan.width));
+    this.grid.style.setProperty("--sl-seating-rows", String(rows));
     const cells = [];
-    if (this.editable) {
-      for (let y = 0; y < plan.height; y++) {
-        for (let x = 0; x < plan.width; x++) {
-          cells.push(h("div", { class: "sl-exam-seating-cell", "data-cell": `${x},${y}`, style: `grid-column: ${x + 1}; grid-row: ${plan.height - y}` }));
+    if (this.editable && !noBenches) {
+      for (let y = box.minY; y <= box.maxY; y++) {
+        for (let x = box.minX; x <= box.maxX; x++) {
+          cells.push(h("div", { class: "sl-exam-seating-cell", "data-cell": `${x},${y}`, style: `grid-column: ${x - box.minX + 1}; grid-row: ${box.maxY - y + 1}` }));
         }
       }
     }
@@ -124,6 +142,19 @@ export class SeatingGrid {
     this.sideKey = null;
     this.redecorate();
     this.highlight(this.query ?? "");
+  }
+
+  /**
+   * The cells drawn (D2): the whole room where benches move, otherwise the
+   * smallest rectangle holding every bench - a bench covers `x` and `x + 1`.
+   * Null when benches do not move and there is none.
+   */
+  boxOf(plan) {
+    if (this.movesBenches) return { minX: 0, maxX: plan.width - 1, minY: 0, maxY: plan.height - 1 };
+    if (plan.benches.length === 0) return null;
+    const xs = plan.benches.map((bench) => bench.x);
+    const ys = plan.benches.map((bench) => bench.y);
+    return { minX: Math.min(...xs), maxX: Math.max(...xs) + 1, minY: Math.min(...ys), maxY: Math.max(...ys) };
   }
 
   benchElement(bench) {
@@ -152,7 +183,8 @@ export class SeatingGrid {
         "data-bench-id": String(bench.id),
         "data-x": String(bench.x),
         "data-y": String(bench.y),
-        style: `grid-column: ${bench.x + 1} / span 2; grid-row: ${this.plan.height - bench.y}`,
+        // Row `y` 0 is at the wall, the bottom row (D0); with the whole room this is `height - y`.
+        style: `grid-column: ${bench.x - this.box.minX + 1} / span 2; grid-row: ${this.box.maxY - bench.y + 1}`,
       },
       // The grip the bench is dragged by: with both seats taken, the cards cover the rest of it.
       this.movesBenches ? h("span", { class: "sl-exam-bench-grip", title: t("exam.seating.dragBench"), "aria-hidden": "true" }, "⠿") : null,

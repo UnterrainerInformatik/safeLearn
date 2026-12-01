@@ -4289,7 +4289,7 @@ describe("online tests: the live view", () => {
         const marker = room.querySelector(".sl-exam-seating-front");
         const rows = [...document.querySelectorAll(".sl-exam-bench")].map((bench) => ({ y: Number(bench.dataset.y), top: bench.getBoundingClientRect().top }));
         return {
-          last: room.lastElementChild === marker,
+          last: room.querySelector(".sl-exam-seating-frame").lastElementChild === marker,
           markerText: marker.textContent,
           belowGrid: marker.getBoundingClientRect().top >= room.querySelector(".sl-exam-seating-grid").getBoundingClientRect().bottom - 1,
           frontLowest: rows.every((row) => row.y === 0 || row.top < document.querySelector(`.sl-exam-bench[data-bench-id="${frontId}"]`).getBoundingClientRect().top),
@@ -4394,6 +4394,141 @@ describe("online tests: the live view", () => {
       // The view for the class shows no plan.
       await openPage(page, `/exam/sittings/${sitting.id}/screen`, ".sl-exam-screen");
       assert.equal(await page.$(".sl-exam-seating, .sl-exam-seating-button, .sl-exam-live-modes"), null, "no plan on the view for the class");
+    } finally {
+      await page.evaluate(() => {
+        try {
+          window.localStorage.removeItem("sl-exam-live-mode");
+        } catch {
+          // Nothing kept.
+        }
+      });
+      await fetchAs(teacher, path, { method: "DELETE" });
+    }
+  });
+
+  test("where benches cannot move, the plan shows only the part of the room with benches, at the full grid's seat size", async () => {
+    const page = teacher.page;
+    const classId = (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.classId;
+    const path = `/exam/api/classes/${classId}/seating`;
+    const username = student.username.toLowerCase();
+    /** The grid's tracks, the bench's and the wall's place, as the plan in `scope` draws them. */
+    const shape = (scope, benchId) =>
+      page.evaluate(
+        (scope, benchId) => {
+          const root = document.querySelector(scope);
+          const grid = root.querySelector(".sl-exam-seating-grid").getBoundingClientRect();
+          const style = getComputedStyle(root.querySelector(".sl-exam-seating-grid"));
+          const wall = root.querySelector(".sl-exam-seating-front").getBoundingClientRect();
+          const room = root.querySelector(".sl-exam-seating-room").getBoundingClientRect();
+          const bench = root.querySelector(`.sl-exam-bench[data-bench-id="${benchId}"]`).getBoundingClientRect();
+          const lowest = Math.max(...[...root.querySelectorAll(".sl-exam-bench")].map((each) => each.getBoundingClientRect().bottom));
+          return {
+            columns: style.gridTemplateColumns.split(" ").length,
+            rows: style.gridTemplateRows.split(" ").length,
+            cells: root.querySelectorAll(".sl-exam-seating-cell").length,
+            benchWidth: bench.width,
+            benchHeight: bench.height,
+            lowestAtBottom: Math.abs(lowest - grid.bottom) <= 1,
+            wallBelow: wall.top >= grid.bottom - 1 && wall.top - grid.bottom < 12,
+            wallAsWide: Math.abs(wall.width - grid.width) <= 1 && Math.abs(wall.left - grid.left) <= 1,
+            leftInRoom: Math.abs(grid.left - room.left) <= 1,
+          };
+        },
+        scope,
+        benchId
+      );
+    const popup = async () => {
+      await openPage(page, `/exam/classes/${classId}/seating`, ".sl-exam-bar-seating");
+      await click(page, ".sl-exam-bar-seating");
+      await page.waitForSelector(".sl-exam-seating-popup .sl-exam-seating-unseated li", { timeout: 10000 });
+    };
+    const closePopup = async () => {
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.querySelector(".sl-exam-seating-popup"), { timeout: 5000 });
+    };
+    if ((await fetchAs(teacher, path)).json) await fetchAs(teacher, path, { method: "DELETE" });
+    try {
+      // Benches in both far corners: the box is the whole room.
+      await fetchAs(teacher, path, { method: "POST" });
+      const corner = (await fetchAs(teacher, `${path}/benches`, { method: "POST", body: { x: 0, y: 8 } })).json.benches.find((bench) => bench.x === 0 && bench.y === 8);
+      await fetchAs(teacher, `${path}/benches`, { method: "POST", body: { x: 10, y: 8 } });
+      await popup();
+      const full = await shape(".sl-exam-seating-popup", corner.id);
+      assert.deepEqual([full.columns, full.rows, full.cells], [12, 9, 0], "benches in the corners: the whole room");
+      await closePopup();
+
+      // Benches only in grid columns 3 to 8 and rows 2 to 5, with row 3 free between them.
+      const kept = new Set(["3,2", "5,2", "7,2", "3,4", "5,4", "7,4"]);
+      for (const bench of (await fetchAs(teacher, path)).json.benches) if (!kept.has(`${bench.x},${bench.y}`)) await fetchAs(teacher, `${path}/benches/${bench.id}`, { method: "DELETE" });
+      const plan = (await fetchAs(teacher, `${path}/benches`, { method: "POST", body: { x: 3, y: 5 } })).json;
+      const front = plan.benches.find((bench) => bench.x === 3 && bench.y === 2);
+      const back = plan.benches.find((bench) => bench.x === 5 && bench.y === 4);
+      assert.equal(plan.benches.length, 7);
+      await fetchAs(teacher, `${path}/seats/${username}`, { method: "PUT", body: { benchId: front.id, side: 0 } });
+
+      await popup();
+      const cut = await shape(".sl-exam-seating-popup", front.id);
+      assert.deepEqual(
+        { ...cut, benchWidth: undefined, benchHeight: undefined },
+        { columns: 6, rows: 4, cells: 0, benchWidth: undefined, benchHeight: undefined, lowestAtBottom: true, wallBelow: true, wallAsWide: true, leftInRoom: true },
+        "only the box's 6 columns and 4 rows, the front bench's row at the bottom, the wall directly below at the grid's width"
+      );
+      assert.ok(Math.abs(cut.benchWidth - full.benchWidth) <= 1 && Math.abs(cut.benchHeight - full.benchHeight) <= 1, `a seat as large as in the full grid (${cut.benchWidth}×${cut.benchHeight} vs ${full.benchWidth}×${full.benchHeight})`);
+      const rowOf = (benchId) => page.$eval(`.sl-exam-seating-popup .sl-exam-bench[data-bench-id="${benchId}"]`, (bench) => bench.style.gridRow);
+      assert.deepEqual([await rowOf(front.id), await rowOf(back.id)], ["4", "2"], "the free row 3 stays between rows 2 and 4");
+      await closePopup();
+
+      // The editor of an open year keeps the whole room with its empty cells.
+      await openPage(page, `/exam/classes/${classId}/seating`, ".sl-exam-seating .sl-exam-bench");
+      const editor = await shape("sl-exam-seating", front.id);
+      assert.deepEqual([editor.columns, editor.rows, editor.cells], [12, 9, 108], "the editor shows 12 × 9 cells");
+
+      // The live view: cut, the live view's seat height, and a student still moves onto another seat.
+      await openLive("Live cut plan");
+      await page.waitForSelector(".sl-exam-live-modes:not([hidden]) [data-mode=plan]", { timeout: 10000 });
+      await click(page, ".sl-exam-live-modes [data-mode=plan]");
+      const card = `.sl-exam-live-plan .sl-exam-bench .sl-exam-seat-card[data-username="${username}"]`;
+      await page.waitForSelector(card, { visible: true, timeout: 5000 });
+      const live = await shape(".sl-exam-live-plan", front.id);
+      assert.deepEqual([live.columns, live.rows, live.cells, live.wallBelow, live.wallAsWide], [6, 4, 24, true, true], "the live plan is cut too");
+      const cellHeight = await page.$eval(".sl-exam-live-plan .sl-exam-seating", (plan) => getComputedStyle(plan).getPropertyValue("--sl-seating-cell-h").trim());
+      assert.match(cellHeight, /^(6\.4|10\.4)rem$/, "the live view's fixed seat height");
+      const target = `.sl-exam-live-plan .sl-exam-seat[data-bench="${back.id}"][data-side="1"]`;
+      await page.evaluate(() => {
+        const room = document.querySelector(".sl-exam-live-plan .sl-exam-seating");
+        const bar = document.querySelector(".sl-exam-bar")?.getBoundingClientRect().bottom ?? 0;
+        window.scrollBy(0, room.getBoundingClientRect().top - bar - 8);
+      });
+      const centre = async (selector) => {
+        const box = await (await page.$(selector)).boundingBox();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      };
+      const [start, end] = [await centre(card), await centre(target)];
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x + 10, start.y + 10, { steps: 3 });
+      await page.mouse.move(end.x, end.y, { steps: 8 });
+      await page.mouse.up();
+      await page.waitForSelector(`${target} .sl-exam-seat-card[data-username="${username}"]`, { timeout: 5000 });
+      const arranged = (await fetchAs(teacher, `/exam/api/sittings/${sitting.id}/seating`)).json;
+      assert.equal(arranged.benches.find((bench) => bench.id === back.id).seats[1]?.username, username, "the move is saved for the sitting");
+
+      // Without a bench, the popup says so and lists the class's students.
+      for (const bench of (await fetchAs(teacher, path)).json.benches) await fetchAs(teacher, `${path}/benches/${bench.id}`, { method: "DELETE" });
+      await popup();
+      const empty = await page.evaluate(() => {
+        const root = document.querySelector(".sl-exam-seating-popup");
+        const note = root.querySelector(".sl-exam-seating-no-benches");
+        return {
+          note: note && !note.hidden ? note.textContent : null,
+          gridShown: root.querySelector(".sl-exam-seating-frame").offsetParent !== null,
+          unseated: [...root.querySelectorAll(".sl-exam-seating-unseated .sl-exam-seat-card")].map((each) => each.dataset.username),
+        };
+      });
+      assert.equal(empty.note, "This plan has no benches.");
+      assert.equal(empty.gridShown, false, "no grid and no wall");
+      assert.ok(empty.unseated.includes(username), "the students are listed without a seat");
+      await closePopup();
     } finally {
       await page.evaluate(() => {
         try {
@@ -5240,6 +5375,8 @@ describe("offline tests and their handouts", () => {
       assert.deepEqual(classSeats, [username, other], "the class's plan is unchanged");
 
       // The popup from the sitting's page shows the sitting's seat.
+      // The plan is cut to its benches, so the line above it may now sit under the sticky top bar.
+      await page.$eval(".sl-exam-live-mode-line .sl-exam-seating-button", (button) => button.scrollIntoView({ block: "center" }));
       await click(page, ".sl-exam-live-mode-line .sl-exam-seating-button");
       await page.waitForSelector(".sl-exam-seating-popup .sl-exam-bench", { timeout: 10000 });
       await page.keyboard.type(other);

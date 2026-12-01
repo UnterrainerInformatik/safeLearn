@@ -3520,7 +3520,8 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 /* ------------------------------------------------------- the seating plan
    (`seating-plan`, design D9/D10): a grid of 12 × 9 cells, benches of two
    seats, the teacher's wall below it (seating-groups-and-sitting-arrangement
-   D0) and the list without a seat beside it. */
+   D0) and the list without a seat beside it. Outside the editor of an open
+   year only the benches' bounding box is drawn (seating-read-view-crop). */
 
 #markdown-content .sl-exam-seating {
   --sl-seating-cell-h: 3.4rem;
@@ -3528,6 +3529,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   --sl-seating-line: rgba(27, 31, 35, 0.15);
   --sl-seating-bench: #f4f6f8;
   --sl-seating-card: #ffffff;
+  --sl-seating-gap: 4px;
   display: flex;
   gap: 16px;
   align-items: flex-start;
@@ -3556,6 +3558,22 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   overflow-x: auto;
 }
 
+/* The grid and the wall below it (seating-read-view-crop D3/D4): a cut grid
+   is not stretched. It takes the share of the full grid's width its columns
+   cover - 12 columns and 11 gaps fill the room, below 48rem the room
+   scrolls - so a seat is as wide as in the full grid. The wall takes the
+   frame's width, both start at the room's left edge. */
+#markdown-content .sl-exam-seating-frame {
+  --sl-seating-full: var(--sl-seating-full-columns, 12);
+  --sl-seating-share: var(--sl-seating-columns, 12);
+  width: calc((100% - (var(--sl-seating-full) - 1) * var(--sl-seating-gap)) / var(--sl-seating-full) * var(--sl-seating-share) + (var(--sl-seating-share) - 1) * var(--sl-seating-gap));
+  min-width: calc((48rem - (var(--sl-seating-full) - 1) * var(--sl-seating-gap)) / var(--sl-seating-full) * var(--sl-seating-share) + (var(--sl-seating-share) - 1) * var(--sl-seating-gap));
+}
+
+#markdown-content .sl-exam-seating-no-benches {
+  margin: 0;
+}
+
 /* The teacher's wall, below the grid: the plan is read from there (seating-groups-and-sitting-arrangement D0). */
 #markdown-content .sl-exam-seating-front {
   text-align: center;
@@ -3571,9 +3589,8 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 #markdown-content .sl-exam-seating-grid {
   display: grid;
   grid-template-columns: repeat(var(--sl-seating-columns, 12), minmax(0, 1fr));
-  min-width: 48rem;
   grid-template-rows: repeat(var(--sl-seating-rows, 9), var(--sl-seating-cell-h));
-  gap: 4px;
+  gap: var(--sl-seating-gap);
   position: relative;
 }
 
@@ -3773,9 +3790,15 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   min-height: 2.4em;
 }
 
-/* The popup: wide enough for the grid, scrolling it when the window is not. */
+/* The popup: wide enough for the grid, scrolling it when the window is not.
+   With a plan its width does not follow the plan's content, so a cut plan's
+   seats are as wide as a full plan's (seating-read-view-crop D3). */
 #markdown-content .sl-exam-seating-popup {
   max-width: min(96vw, 90rem);
+}
+
+#markdown-content .sl-exam-seating-popup:has(.sl-exam-seating) {
+  width: min(96vw, 90rem);
 }
 
 #markdown-content .sl-exam-seating-popup-body {

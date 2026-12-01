@@ -1433,6 +1433,7 @@
       "free": "frei",
       "front": "Lehrer",
       "none": "Diese Klasse hat noch keinen Sitzplan.",
+      "noBenches": "Dieser Plan hat keine Bänke.",
       "noneOffPlan": "Alle sind im Sitzplan.",
       "noRoom": "Es gibt keinen freien Platz für eine weitere Bank.",
       "notSaved": "Die Änderung wurde nicht gespeichert: {reason}",

@@ -1433,6 +1433,7 @@
       "free": "free",
       "front": "Teacher",
       "none": "This class has no seating plan yet.",
+      "noBenches": "This plan has no benches.",
       "noneOffPlan": "Everyone is on the plan.",
       "noRoom": "There is no free place for another bench.",
       "notSaved": "The move was not saved: {reason}",
