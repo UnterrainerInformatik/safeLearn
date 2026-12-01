@@ -83,6 +83,41 @@ describe("the switch", () => {
   });
 });
 
+describe("the realm import of the MCP client", () => {
+  const imported = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "keycloak", "safelearn-mcp-client.json"), "utf8"));
+  const [client] = imported.clients;
+
+  test("is the public PKCE client /ai names, with the callbacks of every documented client", () => {
+    assert.equal(imported.clients.length, 1);
+    assert.equal(client.clientId, "safelearn-mcp");
+    assert.equal(client.publicClient, true);
+    assert.equal(client.standardFlowEnabled, true);
+    assert.equal(client.directAccessGrantsEnabled, false, "no password grant");
+    assert.equal(client.implicitFlowEnabled, false);
+    assert.equal(client.serviceAccountsEnabled, false);
+    assert.equal(client.attributes["pkce.code.challenge.method"], "S256");
+    for (const uri of ["http://localhost:33418/*", "http://127.0.0.1:33418/*", "https://vscode.dev/redirect", "https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"]) {
+      assert.ok(client.redirectUris.includes(uri), uri);
+    }
+    assert.doesNotMatch(JSON.stringify(imported), /"secret"/i, "a public client has no secret");
+  });
+
+  test("lasts a year without use, and issues tokens the endpoint accepts with the claims a browser token has", () => {
+    assert.ok(client.defaultClientScopes.includes("offline_access"));
+    assert.ok(client.defaultClientScopes.includes("roles"), "the client roles reach resource_access");
+    assert.equal(client.fullScopeAllowed, true, "the safeLearn client's roles are in scope");
+    assert.equal(client.attributes["client.offline.session.idle.timeout"], String(365 * 24 * 3600));
+    const audience = client.protocolMappers.find((mapper) => mapper.protocolMapper === "oidc-audience-mapper");
+    assert.equal(audience.config["included.client.audience"], "safelearn-mcp");
+    assert.equal(audience.config["access.token.claim"], "true");
+    assert.equal(audience.config["introspection.token.claim"], "true");
+    const ldap = client.protocolMappers.find((mapper) => mapper.config?.["claim.name"] === "ldap");
+    assert.equal(ldap.config["user.attribute"], "LDAP_ENTRY_DN");
+    assert.equal(ldap.config["access.token.claim"], "true");
+    assert.equal(ldap.config["introspection.token.claim"], "true");
+  });
+});
+
 describe("the token verifier", () => {
   test("keeps an introspection by the token's hash, until the token expires but at most a minute", async () => {
     let clock = 1_000_000_000_000;

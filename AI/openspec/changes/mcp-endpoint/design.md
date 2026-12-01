@@ -55,6 +55,14 @@ Skills that refer to per-teacher folders (`<kürzel>/<skill>/`) keep working loc
 ### D7 Discovery for "verbinde Dich mit https://htl.dev"
 `/ai` is open Markdown (endpoint, client id, port, the `claude mcp add` line, `/mcp` → Authenticate, VS Code and Claude app steps). For the bare address: an unauthenticated `GET /` currently redirects to the login; it additionally sends `Link: </ai>; rel="help"` and, for a request whose `Accept` does not prefer `text/html`, a short Markdown body pointing to `/ai` with `200` instead of the redirect. Browsers (which send `Accept: text/html…`) keep the redirect unchanged. Claude Code's fetch reads the body; if a tool does not surface it, "Lies htl.dev/ai und verbinde Dich" is the documented fallback.
 
+### D8 Credentials of skills: templates travel, values stay on the teacher's machine
+A skill never carries a credential: the server hands its files to every teacher, and an extension's folder is a Nextcloud share. A skill that needs one ships `env/<skill>.env-template` (the keys, with comments, no values); the real file lives on the teacher's computer at `~/.config/safelearn/env/<skill>.env` (mode 600, never printed, never in the working folder or a share), indexed by `~/.config/safelearn/env/ENV.md` - one row per file: what it gives access to, its variables, which skill reads it. The layout is the one `js-cms-gui-v2` uses in `ai/env/` (decided by Gerald). On first use the skill copies the template, adds the row and asks the teacher to fill the values in; it never takes a password in chat. The loader never offers a file named `*.env` or a dotfile, so a real credential dropped into a skill folder by mistake does not leave the instance.
+A login to the instance itself is never needed: a skill reads the instance's pages through the MCP tools (`check-da-aba` reads htl.dev's `Thesis - Info` with `read_file` instead of logging in with Claude's own account).
+*Alternative*: credentials in the working folder or in the skill folder - rejected, both are synced or distributed.
+
+### D9 Keycloak client as a realm import
+The `safelearn-mcp` client is committed as a partial-import file (`keycloak/safelearn-mcp-client.json`), the same for both realms, imported in the admin console (`Realm settings` → `Action` → `Partial import`). A check keeps it in line with D2 (public, PKCE S256, the redirect URIs, `offline_access` default, 365 days offline idle, the audience mapper, the `ldap` claim in access token and introspection).
+
 ## Risks / Trade-offs
 
 - [Introspection per call adds latency] → cache by token hash until `exp`, max 60 s.

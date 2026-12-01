@@ -58,3 +58,18 @@ The skill listing, prompts, resources, manifest and bundles SHALL be available o
 
 - **WHEN** a request asks for a skill bundle without a valid token
 - **THEN** it receives the endpoint's `401` challenge and no skill content
+
+### Requirement: A skill carries no credentials
+
+No skill SHALL contain a credential. A skill that needs one SHALL carry only a template of its keys (`env/<skill>.env-template`) and SHALL read the values from a file on the teacher's computer outside the working folder and every share (`~/.config/safelearn/env/<skill>.env`), indexed in `~/.config/safelearn/env/ENV.md`. The instance SHALL never offer a file named `*.env` or a hidden file of a skill folder. A skill SHALL reach the instance's own pages through the MCP tools, never through a login of its own.
+
+#### Scenario: A real credential file in an extension folder
+
+- **WHEN** an extension folder holds `env/leowiki.env` beside its template
+- **THEN** the bundle, the resources and the version leave the `.env` file out, and the template is offered
+
+#### Scenario: First use of a skill that needs a login
+
+- **WHEN** a teacher runs `check-da-aba` and `~/.config/safelearn/env/check-da-aba.env` does not exist
+- **THEN** the skill copies the template there with mode 600, adds its row to `ENV.md`, and asks the teacher to fill in the values instead of taking them in chat
+

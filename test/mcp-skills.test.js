@@ -130,6 +130,20 @@ describe("the loader", () => {
     for (const folder of ["no-skill-md", "no-front", "wrong-name"]) assert.ok(warnings.some((line) => line.includes(folder)), folder);
   });
 
+  test("never offers a credential file or a hidden file, but the template beside it", () => {
+    const core = temporaryDir();
+    const instance = temporaryDir();
+    write(instance, {
+      "check-da-aba/SKILL.md": skillMd("check-da-aba"),
+      "check-da-aba/env/check-da-aba.env-template": "LEOWIKI_USER=\nLEOWIKI_PASS=\n",
+      "check-da-aba/env/check-da-aba.env": "LEOWIKI_USER=someone\nLEOWIKI_PASS=secret\n",
+      "check-da-aba/.htl-dev-credentials": "SAFELEARN_PASS=secret\n",
+    });
+    const [skill] = loadSkills({ coreDir: core, instanceDir: instance });
+    assert.deepEqual(skill.files.map((file) => file.path), ["SKILL.md", "env/check-da-aba.env-template"]);
+    assert.ok(!JSON.stringify(skillBundle(skill, "https://htl.dev")).includes("secret"));
+  });
+
   test("offers the core skills alone without an instance folder", () => {
     const core = temporaryDir();
     write(core, { "generate-test/SKILL.md": skillMd("generate-test") });

@@ -1,5 +1,6 @@
 ## 1. Keycloak and configuration
 
+- [x] 1.0 Commit `keycloak/safelearn-mcp-client.json` as a partial import for both realms (D9) and a check that holds it to D2
 - [ ] 1.1 Create the public client `safelearn-mcp` in the demo realm (PKCE S256, redirect URIs per D2, `offline_access` default scope, Offline Session Idle 365 days, audience mapper, the role/group mappers of the `safeLearn` client); verify with a manual auth-code login that the token's `aud` holds `safelearn-mcp` and carries the same role claims as a browser token
 - [ ] 1.2 Same client in realm `unterrainer` (htl.dev); verify the same way with Gerald's account, and that a refresh with the offline token works without a browser
 - [x] 1.3 Read `MCP`, `MCP_CLIENT_ID`, `MCP_RESOURCE_URL`, `SKILLS_DIR` at start-up; endpoint off with a log line naming any missing value or `AUTH=none`; unit test for each refusal case
@@ -27,7 +28,8 @@
 ## 4. Skills
 
 - [x] 4.1 Create `skills/` in the repo and move the core skills from `htl-claude` (`.claude/skills/<name>/SKILL.md` plus `skills/<name>/` rules and assets): `generate-presentation`, `generate-exercise`, `generate-test`, `generate-shorttest`, `generate-homework`, `generate-handout`, `generate-online-test-questions`, `translate-material`; rewrite their paths to "the teacher's working folder" and let `generate-online-test-questions` use `get_question_format`; verify each folder has valid `SKILL.md` front matter
-- [ ] 4.1a Create the Nextcloud folder `secureLectures-skills` beside the `secureLectures` share and move the extensions there in the same layout: `check-da-aba`, `grade-da`, `grade-tests`, `download-classroom`; verify each has valid `SKILL.md` front matter
+- [x] 4.1a Create the Nextcloud folder `secureLectures-skills` beside the `secureLectures` share and move the extensions there in the same layout: `check-da-aba`, `grade-da`, `grade-tests`, `download-classroom`; credentials per D8 (`env/<skill>.env-template`, values in `~/.config/safelearn/env/`), `check-da-aba` reading htl.dev through `read_file` instead of Claude's account; verify each has valid `SKILL.md` front matter and no credential
+- [x] 4.1b Loader leaves out `*.env` files (hidden ones already); unit test with a real `.env` beside its template (D8)
 - [x] 4.2 Skill loader over core + `SKILLS_DIR` (layout check, collision rule, re-read per listing), manifest with SHA-256 versions; unit tests for collision, missing `SKILL.md`, version change on file edit
 - [x] 4.3 Prompts per skill and `skill://` resources; `list_skills` and `get_skill_bundle` incl. `.safelearn-skill.json`; test with a temporary extensions folder that an edit shows on the next listing without restart
 - [ ] 4.4 Instructions text for the on-connect comparison; manual check in Claude Code: a stale local copy gets replaced, an unchanged one is left

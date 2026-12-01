@@ -57,7 +57,9 @@ function filesOf(dir, prefix = "") {
   const entries = fs.readdirSync(path.join(dir, prefix), { withFileTypes: true });
   const files = [];
   for (const entry of entries) {
-    if (entry.name.startsWith(".") || entry.name === "__pycache__") continue;
+    // Hidden files, caches and real credential files never leave the instance;
+    // a skill carries a credential's template (`*.env-template`) only (design D8).
+    if (entry.name.startsWith(".") || entry.name === "__pycache__" || entry.name.endsWith(".env")) continue;
     const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
     if (entry.isDirectory()) files.push(...filesOf(dir, relative));
     else if (entry.isFile()) files.push(relative);

@@ -102,7 +102,12 @@ The two quantities are not the same kind of thing, which is why one is not deriv
 
 The MCP endpoint ([MCP Endpoint](docs-mcp.md)) is reached by LLM tools - Claude Code, VS Code, the Claude app - that sign in as the teacher using them. Like the plugin they cannot hold a secret, so they share one pre-registered public client per realm; no dynamic client registration is offered.
 
-Create a public client with client id `safelearn-mcp` (the value of `MCP_CLIENT_ID`):
+The client is committed as a partial import, the same file for every realm: [`keycloak/safelearn-mcp-client.json`](keycloak/safelearn-mcp-client.json). In the realm: `Realm settings` → `Action` (top right) → `Partial import` → choose the file → `Clients` → `If a resource exists: Skip` → `Import`. `test/mcp-endpoint.test.js` holds the file to the settings below. Two things the file cannot do for you:
+
+* The realm's own `Offline Session Idle` (`Realm settings` → `Sessions`) caps the client's 365 days; raise it there too if it is shorter.
+* A default client scope the realm does not have (older Keycloak versions have no `basic`) is left out by the import; check `Client scopes` of the new client afterwards.
+
+What the file sets up, for a realm configured by hand - a public client with client id `safelearn-mcp` (the value of `MCP_CLIENT_ID`):
 
 * `Client authentication` off (public, no secret); Standard flow **on**, Direct Access Grants, Implicit flow and Service accounts roles off
 * PKCE Code Challenge Method `S256` (see the note on where that setting lives above)

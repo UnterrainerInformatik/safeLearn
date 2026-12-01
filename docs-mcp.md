@@ -105,7 +105,8 @@ The instance is the source of the Claude skills that target it.
   `generate-shorttest`, `generate-homework`, `generate-handout`, `generate-online-test-questions`,
   `translate-material`.
 - **Instance extensions** live in a folder the deployment mounts read-only at `SKILLS_DIR`, apart from the corpus so
-  no skill is ever rendered as a page. secureLectures keeps `check-da-aba`, `grade-da`, `grade-tests` and
+  no skill is ever rendered as a page. A shared catalogue a skill keeps up to date (`check-da-aba`'s
+  `ABA-Regelkatalog.md`) is edited in that share, never in an installed copy, which the next update replaces. secureLectures keeps `check-da-aba`, `grade-da`, `grade-tests` and
   `download-classroom` in a Nextcloud folder `secureLectures-skills` beside its `secureLectures` share.
 
 A skill is a folder in the Agent Skills layout: `SKILL.md` with `name` (equal to the folder name) and `description`
@@ -122,6 +123,14 @@ manifest on connect: replace a copy of this instance whose version differs, leav
 without the origin file, and offer - not force - new ones.
 
 The core skills' `.md` files are never served as pages: the `.md` handler leaves `skills/` to the catch-all.
+
+**Skills carry no credentials** (the server hands every file to every teacher, and an extension folder is a
+share). A skill that needs a login ships only `env/<skill>.env-template`; the values live on the teacher's computer
+in `~/.config/safelearn/env/<skill>.env` (mode 600), indexed by `~/.config/safelearn/env/ENV.md` - the same layout
+`js-cms-gui-v2` uses in `ai/env/`. On first use the skill copies the template, adds the row to `ENV.md` and asks the
+teacher to fill in the values; it never takes a password in chat. The loader never offers a `*.env` file or a hidden
+file, so a credential dropped into a skill folder by mistake stays on the instance. The instance's own pages need
+no login at all: a skill reads them through `read_file` (`check-da-aba` reads htl.dev's `Thesis - Info` that way).
 
 ## Setting up a client
 
@@ -147,6 +156,10 @@ only after 365 days without use. A teacher who uses the tools at least once a ye
 **Tokens in the vendor's cloud.** With the Claude app, the offline token is held by Anthropic's servers, not on the
 teacher's computer, for up to 365 days without use; whoever holds it can act as that teacher. This is the same
 trade-off accepted for the kanban board; a teacher who stops using the connector removes its access as above.
+
+## Keycloak
+
+The client is committed as a partial import, [`keycloak/safelearn-mcp-client.json`](keycloak/safelearn-mcp-client.json), the same for every realm; [Keycloak](docs-keycloak.md#mcp-client) says how to import it.
 
 ## Checks
 
