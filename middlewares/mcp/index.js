@@ -216,6 +216,8 @@ export function createMcpEndpoint({ config, introspect, clientRolesOf, issuer, c
 
   return {
     router,
+    /** The `/ai` guide as it is served now, for the instance's start (design D7). */
+    guide: () => aiPage({ resourceUrl, clientId, issuer: issuer() }),
     /** Hands the endpoint the exam module's tools (`examTools`), once the module has started. */
     attach({ tools = [] } = {}) {
       moduleTools = tools;

@@ -63,9 +63,10 @@ sequenceDiagram
   for teachers.
 - **Stateless.** Each request gets a fresh `McpServer` and transport; no `Mcp-Session-Id` is kept, so a redeploy
   loses nothing. Methods other than `POST` answer `405`.
-- **`/ai` and the start.** `/ai` is open Markdown with everything a client needs. An unauthenticated `GET /` carries
-  `Link: </ai>; rel="help"`, and a request whose `Accept` does not include `text/html` gets a short Markdown pointer
-  with `200` instead of the redirect into the login. Browsers are redirected as before.
+- **`/ai` and the start.** `/ai` is open Markdown with everything a client needs, and "verbinde https://htl.dev" is
+  enough: an unauthenticated `GET /` that is not a browser's navigation (`Sec-Fetch-Mode: navigate`) gets the whole
+  guide with `200` - Markdown, or for a request accepting HTML a small page with the guide and a refresh into the
+  login. Browsers are redirected as before; every unauthenticated answer carries `Link: </ai>; rel="help"`.
 
 ## Tools
 

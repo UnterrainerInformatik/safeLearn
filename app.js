@@ -24,7 +24,7 @@ import {
 import { keycloakIssuer } from "./middlewares/keycloak-middleware.js";
 import { resolveMcpConfig } from "./middlewares/mcp/config.js";
 import { createMcpEndpoint } from "./middlewares/mcp/index.js";
-import { rootPointer } from "./middlewares/mcp/ai-page.js";
+import { rootAnswer, rootPointer, rootPointerHtml } from "./middlewares/mcp/ai-page.js";
 import { coreSkillsDir } from "./middlewares/mcp/skills.js";
 
 import express from "express";
@@ -490,11 +490,12 @@ async function registerRoutes(app, identity) {
     startDirectoryRefresh();
   }
 
-  // An LLM tool told to connect to the instance's address reads its start
-  // without a session (mcp-endpoint design D7): every unauthenticated answer
-  // to `/` names `/ai` in a `Link` header, and a request that does not ask for
-  // HTML gets a short Markdown pointer instead of the redirect into the login.
-  // A browser asks for HTML and is redirected as before.
+  // An LLM tool told to connect to the instance's address ("verbinde Dich mit
+  // https://htl.dev") reads its start without a session (mcp-endpoint design
+  // D7). A browser's navigation is redirected into the login as before; any
+  // other request gets the connection guide itself with 200 - as Markdown, or
+  // as HTML with a refresh into the login - and every one names /ai in a
+  // `Link` header.
   if (mcpEndpoint) {
     app.get("/", (req, res, next) => {
       if (req.isAuthenticated?.()) {
@@ -502,11 +503,15 @@ async function registerRoutes(app, identity) {
         return;
       }
       res.set("Link", '</ai>; rel="help"');
-      if (!(req.get("Accept") ?? "").includes("text/html")) {
-        res.status(200).type("text/markdown; charset=utf-8").send(rootPointer({ resourceUrl: mcpConfig.resourceUrl }));
+      const answer = rootAnswer({ secFetchMode: req.get("Sec-Fetch-Mode") ?? null, accept: req.get("Accept") ?? "" });
+      if (answer === "redirect") {
+        next();
         return;
       }
-      next();
+      res.set("Cache-Control", "no-store");
+      const page = { resourceUrl: mcpConfig.resourceUrl, guide: mcpEndpoint.guide() };
+      if (answer === "html") res.status(200).type("text/html; charset=utf-8").send(rootPointerHtml(page));
+      else res.status(200).type("text/markdown; charset=utf-8").send(rootPointer(page));
     });
   }
 

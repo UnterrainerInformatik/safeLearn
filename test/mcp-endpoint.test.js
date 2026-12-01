@@ -23,6 +23,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { resolveMcpConfig } from "../middlewares/mcp/config.js";
+import { rootAnswer, rootPointer, rootPointerHtml } from "../middlewares/mcp/ai-page.js";
 import { createMcpEndpoint, metadataUrlOf, teachersOnly } from "../middlewares/mcp/index.js";
 import { createTokenVerifier, maxCacheMs, mcpRequestFor, rolesOf } from "../middlewares/mcp/auth.js";
 import { getPermissionContext } from "../permission-context.js";
@@ -115,6 +116,29 @@ describe("the realm import of the MCP client", () => {
     assert.equal(ldap.config["user.attribute"], "LDAP_ENTRY_DN");
     assert.equal(ldap.config["access.token.claim"], "true");
     assert.equal(ldap.config["introspection.token.claim"], "true");
+  });
+});
+
+describe("the instance's start for an LLM tool", () => {
+  test("redirects a browser's navigation and answers everything else with the guide", () => {
+    assert.equal(rootAnswer({ secFetchMode: "navigate", accept: "text/html,application/xhtml+xml" }), "redirect");
+    assert.equal(rootAnswer({ secFetchMode: "navigate", accept: "*/*" }), "redirect");
+    // What LLM tools send: no fetch metadata, or a fetch's own mode, HTML among what they take.
+    assert.equal(rootAnswer({ accept: "text/markdown, text/html, */*" }), "html");
+    assert.equal(rootAnswer({ secFetchMode: "cors", accept: "text/html" }), "html");
+    assert.equal(rootAnswer({ accept: "*/*" }), "markdown");
+    assert.equal(rootAnswer({}), "markdown");
+  });
+
+  test("carries the whole guide, so one fetch of the address is enough, and sends a browser on into the login", () => {
+    const guide = "# Connect\n\nclaude mcp add --transport http --scope user htl-dev https://htl.dev/mcp --client-id safelearn-mcp --callback-port 33418 <x>\n";
+    const markdown = rootPointer({ resourceUrl: "https://htl.dev/mcp", guide });
+    assert.ok(markdown.includes(guide));
+    assert.ok(markdown.includes("https://htl.dev/ai"));
+    const html = rootPointerHtml({ resourceUrl: "https://htl.dev/mcp", guide });
+    assert.match(html, /<meta http-equiv="refresh" content="0; url=\/test">/);
+    assert.ok(html.includes("claude mcp add --transport http --scope user htl-dev https://htl.dev/mcp --client-id safelearn-mcp --callback-port 33418 &lt;x&gt;"), "the guide, escaped");
+    assert.match(html, /href="\/ai"/);
   });
 });
 

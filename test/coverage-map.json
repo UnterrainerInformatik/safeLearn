@@ -917,7 +917,7 @@
       "corpus": []
     },
     "test/mcp-instance.test.js": {
-      "what": "The MCP endpoint on a running instance started with MCP=on against the demo realm: an unauthenticated browser navigation to / still redirects into the login and carries Link: </ai>; rel=\"help\", a plain fetch of / gets the Markdown pointer with 200, /ai and the protected resource metadata are open and name the realm the instance signs in against, /mcp challenges a call without a token, refuses a browser session cookie and a token of the browser's own client (foreign audience), and a skill's Markdown under skills/ is never rendered as a page, for a teacher either.",
+      "what": "The MCP endpoint on a running instance started with MCP=on against the demo realm: an unauthenticated browser navigation to / still redirects into the login and carries Link: </ai>; rel=\"help\", a plain fetch of / gets the whole guide as Markdown with 200, an LLM tool accepting HTML gets it as a page with a refresh into the login, /ai and the protected resource metadata are open and name the realm the instance signs in against, /mcp challenges a call without a token, refuses a browser session cookie and a token of the browser's own client (foreign audience), and a skill's Markdown under skills/ is never rendered as a page, for a teacher either.",
       "guards": [
         "app.js",
         "middlewares/mcp/index.js",

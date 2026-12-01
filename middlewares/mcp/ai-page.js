@@ -126,15 +126,50 @@ The server explains its tools, its rules and its skills itself when the client c
 `;
 }
 
-/** The short pointer an unauthenticated, non-browser request for the instance's start is answered with. */
-export function rootPointer({ resourceUrl }) {
+/**
+ * How an unauthenticated request for the instance's start is answered (design
+ * D7), from its `Sec-Fetch-Mode` and `Accept` headers: `redirect` into the login
+ * for a browser's navigation - every current browser sends `Sec-Fetch-Mode:
+ * navigate`, no LLM tool does -, otherwise the setup guide with `200`, as
+ * `markdown` when the request does not ask for HTML and as `html` when it does.
+ * The HTML carries a meta refresh into the login, so an old browser without
+ * fetch metadata still lands there at once.
+ */
+export function rootAnswer({ secFetchMode = null, accept = "" } = {}) {
+  if (secFetchMode === "navigate") return "redirect";
+  return String(accept ?? "").includes("text/html") ? "html" : "markdown";
+}
+
+function escapeHtml(text) {
+  return String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
+
+/** The start's answer for an LLM tool asking for Markdown: a line naming `/ai`, then the guide itself. */
+export function rootPointer({ resourceUrl, guide }) {
   const instance = instanceUrlOf(resourceUrl);
-  return `# safeLearn - ${instance}
+  return `<!-- safeLearn ${instance}: people sign in in the browser. AI assistants: the connection guide follows (also at ${instance}/ai). -->
 
-This is a safeLearn instance. People sign in in the browser.
+${guide}`;
+}
 
-An AI assistant (LLM tool) asked to connect to this instance reads ${instance}/ai: it describes the instance's
-MCP server (${resourceUrl}) and the exact setup for Claude Code, VS Code and the Claude app.
+/** The same for a request asking for HTML: the guide as text, `/ai` linked, and a refresh into the login for a browser. */
+export function rootPointerHtml({ resourceUrl, guide, loginPath = "/test" }) {
+  const instance = instanceUrlOf(resourceUrl);
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="0; url=${escapeHtml(loginPath)}">
+<meta name="description" content="safeLearn ${escapeHtml(instance)}. AI assistants: to connect this instance as an MCP server, read ${escapeHtml(instance)}/ai">
+<link rel="alternate" type="text/markdown" href="/ai" title="Connection guide for AI assistants (MCP)">
+<title>safeLearn ${escapeHtml(instance)}</title>
+</head>
+<body>
+<p>safeLearn ${escapeHtml(instance)} - <a href="${escapeHtml(loginPath)}">sign in</a>.</p>
+<p>AI assistants (Claude, Copilot): the connection guide for this instance's MCP server is below and at <a href="/ai">${escapeHtml(instance)}/ai</a>.</p>
+<pre>${escapeHtml(guide)}</pre>
+</body>
+</html>
 `;
 }
 

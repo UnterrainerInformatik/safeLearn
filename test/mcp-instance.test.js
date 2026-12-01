@@ -46,8 +46,10 @@ function initialize(headers = {}) {
 function rawGet(pathname, headers) {
   return new Promise((resolve, reject) => {
     const request = http.get(new URL(pathname, applicationUrl), { headers }, (response) => {
-      response.resume();
-      resolve({ status: response.statusCode, headers: response.headers });
+      let body = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk) => (body += chunk));
+      response.on("end", () => resolve({ status: response.statusCode, headers: response.headers, body }));
     });
     request.on("error", reject);
   });
@@ -68,11 +70,22 @@ describe("an instance with MCP switched on", () => {
     assert.equal(response.headers.link, '</ai>; rel="help"');
   });
 
-  test("hands a plain fetch of its start a Markdown pointer to /ai", async () => {
+  test("hands a plain fetch of its start the whole connection guide as Markdown", async () => {
     const response = await fetch(`${applicationUrl}/`, { redirect: "manual", headers: { Accept: "*/*" } });
     assert.equal(response.status, 200);
     assert.match(response.headers.get("content-type"), /text\/markdown/);
-    assert.ok((await response.text()).includes(`${new URL(applicationUrl).origin}/ai`));
+    const text = await response.text();
+    assert.ok(text.includes(`${new URL(applicationUrl).origin}/ai`));
+    assert.ok(text.includes("--client-id safelearn-mcp --callback-port 33418"), "the guide itself, so one fetch is enough");
+  });
+
+  test("hands an LLM tool that also takes HTML the guide as a page, with a refresh into the login", async () => {
+    const response = await rawGet("/", { Accept: "text/markdown, text/html, */*" });
+    assert.equal(response.status, 200);
+    assert.match(response.headers["content-type"], /text\/html/);
+    assert.equal(response.headers.link, '</ai>; rel="help"');
+    assert.ok(response.body.includes("--client-id safelearn-mcp --callback-port 33418"));
+    assert.match(response.body, /http-equiv="refresh" content="0; url=\/test"/);
   });
 
   test("serves /ai and the metadata openly, naming the realm the instance signs in against", async () => {

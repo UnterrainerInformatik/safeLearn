@@ -79,12 +79,12 @@ On `initialize`, the server SHALL send instructions that name the instance, say 
 
 ### Requirement: An LLM can set itself up from the instance's address
 
-The instance SHALL serve, without sign-in, a page at `/ai` in plain Markdown that tells an LLM tool how to connect: the endpoint URL, the client id, the callback port, the exact Claude Code command, the step that opens the browser, and pointers for VS Code and the Claude app. An unauthenticated request for the instance's start SHALL carry a pointer to `/ai` that an LLM tool reading the response can see, while a browser still goes to the login without visible delay.
+The instance SHALL serve, without sign-in, a page at `/ai` in plain Markdown that tells an LLM tool how to connect: the endpoint URL, the client id, the callback port, the exact Claude Code command, the step that opens the browser, and pointers for VS Code and the Claude app. An unauthenticated request for the instance's start that is not a browser's navigation SHALL be answered with the content of `/ai`, so the bare address is enough for an LLM tool, while a browser still goes to the login without visible delay.
 
 #### Scenario: "verbinde Dich mit https://htl.dev"
 
 - **WHEN** a teacher tells Claude Code to connect to the instance's address and Claude Code fetches it without a session
-- **THEN** the response leads it to `/ai`, whose content is enough to add the server and start the browser login
+- **THEN** the response itself holds the guide (the content of `/ai`), enough to add the server and start the browser login
 
 #### Scenario: A person opens the instance in a browser
 
