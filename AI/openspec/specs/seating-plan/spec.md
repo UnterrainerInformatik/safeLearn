@@ -125,7 +125,7 @@ The live view of an online sitting whose class has a seating plan SHALL offer a 
 - their name, with their photo for a session holding `student-images`;
 - their status by colour, using the module's row colours: not started neutral and dimmed, writing neutral, submitted green;
 - a small bar with the clean share and its percentage while writing or after submission;
-- once submitted, the grade;
+- while writing, the grade so far, set apart from a final grade as in the list (`online-test`, "The live view shows a writing participant's grade so far"); once submitted, the grade;
 - the amber mark when a sign was ever recorded;
 - the red tint while a sign is current, exactly when the row in the list would be red.
 
@@ -150,6 +150,11 @@ The seats SHALL update as the list does, without reloading. A participant withou
 
 - **WHEN** during a running sitting a teacher drags a writing student onto a free seat on the live view's plan
 - **THEN** the student's seat shows there with their figures, keeps updating, and the class's plan is unchanged
+
+#### Scenario: A writing student on the plan
+
+- **WHEN** a seated student is writing and saves a correct answer
+- **THEN** their seat shows their new grade so far within a few seconds, set apart as a grade so far, and the seat does not change its size
 
 ### Requirement: A sitting can be seated differently from the class, for that sitting only
 

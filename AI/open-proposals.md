@@ -19,18 +19,6 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
 ## Redesign: Dialog „Neue Klasse“
 Der Dialog `class-new` (`exam/client/classes.js`, geöffnet aus der Leiste) wächst mit seinen Listen: bei einer langen Schülerliste aus dem Directory und einer langen Lehrerliste schiebt er die Knöpfe zum Abschließen bzw. Abbrechen unter den unteren Bildschirmrand. Der Dialog ist dann nicht mehr bedienbar. Die Klasse `sl-exam-checklist-long` lässt zwar die einzelne Liste scrollen, das reicht aber nicht, sobald mehrere lange Listen untereinander stehen. Gesucht ist ein Layout, bei dem die Aktionsknöpfe immer sichtbar bleiben, etwa durch eine feste Fußzeile und einen scrollenden Inhaltsbereich mit einer Höhe von höchstens dem Viewport. Ebenfalls prüfen: die anderen Dialoge der Leiste (`year-new`, `course-new`).
 
-## Live-View: momentane Note während des Schreibens
-In der Live-View eines Online-Tests soll für die Lehrkraft neben jedem Schüler die **momentane Note** stehen, nicht erst nach der Abgabe. Regel: eine nicht beantwortete Frage zählt wie eine falsche. Alle starten also bei 5, und die Note verbessert sich (hoffentlich) mit jeder richtig beantworteten Frage.
-
-Anknüpfungspunkte: Antworten werden schon während des Versuchs gespeichert (`saveAnswer`, `exam/attempts.js`), und `scoreAttempt` rechnet auch auf einem laufenden Versuch, weil eine fehlende Antwort dort ohnehin 0 Punkte gibt. Die Live-View zeigt heute `score`/`grade` nur für abgegebene Versuche (`gradeOf` in `exam/live.js`, Design-Entscheidung D5: nur für Lehrkräfte, aus der View für die Klasse entfernt). Das muss genauso bleiben: die momentane Note erscheint nie auf der Beamer-/Klassenansicht.
-
-Zu klären:
-- Muss das Live-Event beim Speichern einer Antwort die Neuberechnung auslösen, oder reicht der bestehende Fortschritts-Push?
-- Kosten: `scoreAttempt` pro Speichern und Schüler; vermutlich unkritisch, aber bei 30 gleichzeitig Schreibenden prüfen.
-- Sichtbar unterscheiden zwischen „momentan“ und „endgültig nach Abgabe“, etwa kursiv oder gedämpft, bis abgegeben ist.
-- Tests mit Freitextfragen: die werden händisch bewertet, also ist die automatische Note nur eine Untergrenze. Kennzeichnen oder für solche Tests weglassen.
-- Nur Online-Tests; Tests auf Papier haben während des Schreibens keine Antworten im System.
-
 ## Sitzplan: Leseansicht auf die Tische zuschneiden
 Wenn ein Sitzplan nur angezeigt und nicht bearbeitet wird, soll das Raster nicht das volle Feld von 12 × 9 Zellen zeigen, sondern nur die achsenparallele Bounding Box der Bänke: alle vier Wände rücken herein, bis sie auf einen Tisch stoßen. Leere Zeilen und Spalten am Rand, in denen keine Bank steht, fallen weg. Lücken *zwischen* Bänken bleiben, da sie die Raumaufteilung zeigen.
 
