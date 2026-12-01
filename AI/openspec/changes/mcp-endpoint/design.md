@@ -28,7 +28,7 @@ The reference implementation is `kanban.elite-zettl.at` (`~/source/cms/java/kanb
 *Alternative*: a separate MCP process calling the REST routes - rejected, it duplicates auth and doubles the deployment.
 
 ### D2 Auth: pre-registered public client per realm, introspection, audience check
-Exactly the kanban pattern. A public client `safelearn-mcp` in each realm (`unterrainer` for htl.dev, the demo realm for safeLearn), standard flow + PKCE S256, redirect URIs `http://localhost:33418/*`, `http://127.0.0.1:33418/*`, `https://claude.ai/api/mcp/auth_callback`, `https://claude.com/api/mcp/auth_callback`, `https://vscode.dev/redirect`, an audience mapper adding `safelearn-mcp` to `aud`, and the client roles/LDAP group mappers the `safeLearn` client already carries so role resolution sees the same claims. The endpoint verifies with the existing introspection (`safeLearn` confidential client), then requires `aud ∋ MCP_CLIENT_ID`. Introspection results are cached by token hash until `exp`, capped at 60 s, so a revoked session ends within a minute.
+Exactly the kanban pattern. A public client `safelearn-mcp` in each realm (`unterrainer` for htl.dev, the demo realm for safeLearn), standard flow + PKCE S256, redirect URIs `http://localhost:33418/*`, `http://127.0.0.1:33418/*`, `https://claude.ai/api/mcp/auth_callback`, `https://claude.com/api/mcp/auth_callback`, `https://vscode.dev/redirect`, `offline_access` as a default scope with client `Offline Session Idle` of 365 days (a connection lasts as long as it is used at least once a year, as with kanban; decided by Gerald), an audience mapper adding `safelearn-mcp` to `aud`, and the client roles/LDAP group mappers the `safeLearn` client already carries so role resolution sees the same claims. The endpoint verifies with the existing introspection (`safeLearn` confidential client), then requires `aud ∋ MCP_CLIENT_ID`. Introspection results are cached by token hash until `exp`, capped at 60 s, so a revoked session ends within a minute.
 The realm's DCR endpoint exists but anonymous registration is blocked by Keycloak's default trusted-hosts policy; opening it would let anyone register clients, so no DCR. The client id therefore travels in the `claude mcp add` line (`--client-id safelearn-mcp --callback-port 33418`), which `/ai` spells out.
 *Alternative*: safeLearn as its own OAuth authorization server proxying to Keycloak (with DCR) so even the client id is unnecessary - rejected for now: a token store, signing keys and a second login surface for little gain over one copy-paste line. Recorded as an option if the `/ai` route proves insufficient.
 
@@ -47,7 +47,7 @@ Annotations: `readOnlyHint` on reads, `destructiveHint` on `end_sitting`.
 
 ### D6 Skills: two roots, three ways out
 - Core: `skills/<name>/` in the safeLearn repo (Agent Skills layout: `SKILL.md` + files; the rules from `htl-claude/skills/<name>/` move in beside it), baked into the image.
-- Extensions: `SKILLS_DIR` (default `/app/skills-instance`), mounted read-only; in secureLectures from `/app/data/secure-lectures/skills` (a sibling of `md` in the Nextcloud share). Re-read on each listing (it is small), so edits need no restart.
+- Extensions: `SKILLS_DIR` (default `/app/skills-instance`), mounted read-only; in secureLectures from `/app/data/secure-lectures/skills` (a Nextcloud folder `secureLectures-skills` of its own: the `secureLectures` share is the corpus itself, so the skills cannot sit inside it without being rendered). Re-read on each listing (it is small), so edits need no restart.
 - Out: (1) MCP prompts `<name>` with the `SKILL.md` body, files as resources `skill://<set>/<name>/<path>`; (2) `list_skills` → manifest `{ name, set, description, version }` with `version` = SHA-256 over the sorted file paths and contents; (3) `get_skill_bundle(name)` → all files as text/base64 entries the client writes to `~/.claude/skills/<name>/`, plus a `.safelearn-skill.json` with instance URL and version. The instructions tell the client to run the manifest comparison on connect.
 Skills that refer to per-teacher folders (`<kürzel>/<skill>/`) keep working locally; the core skills are edited to ask for the teacher's working folder instead of assuming the `htl-claude` layout.
 *Alternative*: keep `htl-claude` as source and pull it into the server - rejected (decided by Gerald): a skill must match the server version it describes.
@@ -58,7 +58,7 @@ Skills that refer to per-teacher folders (`<kürzel>/<skill>/`) keep working loc
 ## Risks / Trade-offs
 
 - [Introspection per call adds latency] → cache by token hash until `exp`, max 60 s.
-- [Tokens of the Claude app are held by Anthropic] → same accepted trade-off as kanban; documented on `/ai`; revocation via the account console. No offline-token default scope on `safelearn-mcp` (normal SSO session lifetime) unless Gerald wants long-lived connections.
+- [Tokens of the Claude app are held by Anthropic] → same accepted trade-off as kanban; documented on `/ai`; revocation via the account console. The offline refresh token lives up to 365 days without use; a teacher who stops using it revokes it in the account console (`Applications` → `safelearn-mcp` → `Remove access`), an admin under the user's sessions.
 - [Write tools act on real exams] → no tool that corrects or deletes written attempts; `end_sitting` marked destructive; every action recorded under the teacher as in the browser.
 - [Service refactors behind routes may change browser behavior] → extraction only, covered by the existing content/browser checks plus tests per extracted function.
 - [Fixed port 33418 already taken locally by kanban's Claude Code callback?] → Claude Code binds the port only during a login, so two servers on the same port do not clash unless both log in at the same moment.
@@ -71,8 +71,7 @@ Skills that refer to per-teacher folders (`<kürzel>/<skill>/`) keep working loc
 3. Move the core skills from `htl-claude` into `skills/`; then, in `htl-claude`, replace them by a note pointing to the instance (follow-up there).
 Rollback: `MCP` off; the rest of the instance is untouched.
 
-## Open Questions
+## Resolved Questions
 
-- Which secureLectures extensions exist in which form - "LDAP tooling", "apa": to be collected from Gerald when the extensions folder is filled; the foundation only needs the folder.
-- Offline tokens (connection lasts months like kanban) or the normal SSO session lifetime?
-- Should `grade-tests`/`grade-da`/`check-da-aba`/`download-classroom` count as core or as secureLectures extensions? Proposed: extensions (school-specific inputs and portals).
+- Instance extensions of secureLectures: `check-da-aba` (the ABA-portal tooling), `grade-da`, `grade-tests`, `download-classroom`. No LDAP tooling.
+- Connections last months: offline tokens, 365 days idle (D2).

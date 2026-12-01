@@ -90,3 +90,17 @@ The instance SHALL serve, without sign-in, a page at `/ai` in plain Markdown tha
 
 - **WHEN** a person without a session opens the instance's address in a browser
 - **THEN** they land at the login as before
+
+### Requirement: A connection lasts as long as it is used
+
+A sign-in through the MCP client SHALL stay valid without a new browser login for as long as the client uses it at least once within 365 days. The person SHALL be able to end it at any time in the identity provider's account console, after which the next call is challenged with `401`.
+
+#### Scenario: Months later
+
+- **WHEN** a teacher who signed in in September uses the tools again in February
+- **THEN** the client renews its token silently and no browser opens
+
+#### Scenario: Access removed
+
+- **WHEN** the teacher removes the client's access in the account console
+- **THEN** the next call is answered with `401` and needs a new browser login

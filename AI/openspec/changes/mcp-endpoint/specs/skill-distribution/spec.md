@@ -6,7 +6,7 @@ Makes the safeLearn instance the source of the Claude skills that work with it: 
 
 ### Requirement: Core skills ship with safeLearn, extensions with the instance
 
-The instance SHALL offer two sets of skills: core skills, which ship with the application version and target safeLearn itself (presentations, online and offline tests, question import, exercises, handouts, translation), and instance extensions, read from a skills folder the deployment mounts read-only next to the corpus. An extension SHALL NOT replace a core skill of the same name; such a name SHALL be skipped and named in the start-up log. An instance without the folder SHALL offer the core skills alone.
+The instance SHALL offer two sets of skills: core skills, which ship with the application version and target safeLearn itself (presentations, online and offline tests, question import, exercises, handouts, translation), and instance extensions, read from a skills folder the deployment mounts read-only, apart from the corpus so that no skill is ever rendered as a page. An extension SHALL NOT replace a core skill of the same name; such a name SHALL be skipped and named in the start-up log. An instance without the folder SHALL offer the core skills alone.
 
 #### Scenario: secureLectures
 

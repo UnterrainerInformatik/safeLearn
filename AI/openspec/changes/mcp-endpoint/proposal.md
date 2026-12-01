@@ -15,7 +15,7 @@ The pattern has just been proven on `kanban.elite-zettl.at` (Streamable HTTP at 
   - tests: list courses and tests, create a test, create/start/end/extend a sitting, read its live state, read results and the gradebook.
 - **Skill distribution** from the instance:
   - **core skills** (`generate-presentation`, `generate-online-test-questions`, `generate-test`, `generate-shorttest`, `generate-exercise`, `generate-handout`, `translate-material`, …: everything that targets safeLearn itself) move from `htl-claude` into the safeLearn repo and ship with the image, so a skill always matches the server version;
-  - **instance extensions** (secureLectures: LDAP tooling, apa, grading/DA skills, …) live in a folder of the instance's content next to `md/` (in secureLectures the Nextcloud share), read-only for the server;
+  - **instance extensions** (secureLectures: `check-da-aba` (ABA portal), `grade-da`, `grade-tests`, `download-classroom`: school-specific inputs and portals) live in a Nextcloud folder of their own beside the instance's corpus share, mounted read-only for the server;
   - both are served as MCP prompts (always current, nothing to install) and as a versioned bundle a client installs locally; the server instructions tell the client to compare versions on connect and update stale copies.
 - `htl-claude` keeps the teachers' project folders and stand-alone use, but takes its safeLearn skills from the instance instead of holding its own copies (follow-up in that repo, not part of this change's code).
 
@@ -33,8 +33,8 @@ The pattern has just been proven on `kanban.elite-zettl.at` (Streamable HTTP at 
 
 - **Code**: new `middlewares/mcp/` (transport, auth, tools, skills), registration in `app.js` ahead of `checkAuthenticated` like the directory search; reuse of `verifyCallerIdentity`/`deriveRoles` (`middlewares/directory-service.js`, `keycloak-middleware.js`), the corpus maps in `obsidian.js`, and the exam module's services (question import, tests, sittings, gradebook) through their existing functions.
 - **Dependencies**: `@modelcontextprotocol/sdk` (Streamable HTTP server).
-- **Keycloak** (per realm, data, no code): a public client `safelearn-mcp` with PKCE, redirect URIs `http://localhost:33418/*`, `http://127.0.0.1:33418/*`, the Claude app callbacks, and an audience mapper; in `unterrainer` (secureLectures, htl.dev) and the demo realm (safeLearn).
+- **Keycloak** (per realm, data, no code): a public client `safelearn-mcp` with PKCE, `offline_access` as default scope (a connection lasts months), redirect URIs `http://localhost:33418/*`, `http://127.0.0.1:33418/*`, the Claude app callbacks, and an audience mapper; in `unterrainer` (secureLectures, htl.dev) and the demo realm (safeLearn).
 - **Deployment**: new env values (`MCP`, `MCP_CLIENT_ID`, `MCP_RESOURCE_URL`), a read-only skills mount in secureLectures' `docker-compose.yml`; the secureLectures deploy path filter must cover the change.
-- **Content**: a new `skills/` tree in the safeLearn repo; the secureLectures Nextcloud share gets a sibling `skills/` folder for its extensions.
+- **Content**: a new `skills/` tree in the safeLearn repo; a new Nextcloud folder `secureLectures-skills` beside the `secureLectures` share (which is the corpus itself) holds secureLectures' extensions.
 - **Tests**: unit tests for the gate and the tools; a browser-free end-to-end check of discovery, `401`, and a tool call with a demo-account token.
 - **Not in scope**: writing the `md/` corpus from the server; student-facing tools; dynamic client registration; follow-up tools (question editor, seating, photos, grading DA/tests) - each a later change.
