@@ -698,7 +698,8 @@ class LiveView extends ExamElement {
     const state = [participant.present ? t("exam.offline.present") : t("exam.offline.absent"), this.twoGroups ? t("exam.offline.seatGroup", { group: participant.group }) : null];
     explained(card, `${displayPerson(participant)}: ${state.filter(Boolean).join(", ")}\n\n${t("exam.offline.explain.seat")}`);
     const { present, groups } = this.attendanceControls(participant);
-    figures.replaceChildren(h("label", { class: "sl-exam-seat-present" }, present), groups ? h("span", { class: "sl-exam-seat-groups" }, ...groups) : null);
+    // replaceChildren turns null into the text "null": without two groups the seat gets only the presence control.
+    figures.replaceChildren(...[h("label", { class: "sl-exam-seat-present" }, present), groups ? h("span", { class: "sl-exam-seat-groups" }, ...groups) : null].filter(Boolean));
   }
 
   /** Whether a note field in the table has the focus. */
