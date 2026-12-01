@@ -1,0 +1,92 @@
+## Purpose
+
+Lets a teacher connect an LLM tool such as Claude Code to a safeLearn instance by naming its address, sign in in the browser with the instance's own login, and then act on the instance through MCP with exactly that teacher's rights.
+
+## ADDED Requirements
+
+### Requirement: The MCP endpoint exists only where the deployment switches it on
+
+The instance SHALL serve an MCP server over Streamable HTTP at `/mcp` only when the deployment sets `MCP=on` and signs in through Keycloak. With any other value, or with `AUTH=none`, `/mcp`, the protected resource metadata and `/ai` SHALL be answered as any other path the instance does not serve.
+
+#### Scenario: An instance without the switch
+
+- **WHEN** an instance runs without `MCP=on` and a client posts to `/mcp`
+- **THEN** it gets the same answer as for an unserved path and no MCP session is created
+
+#### Scenario: An anonymous instance
+
+- **WHEN** an instance runs with `AUTH=none` and `MCP=on`
+- **THEN** the endpoint stays off and the instance says so in its start-up log
+
+### Requirement: A call without a valid token is challenged toward the instance's login
+
+A request to `/mcp` without a bearer token, or with one that is not currently valid, SHALL be answered with `401` and a `WWW-Authenticate: Bearer` header whose `resource_metadata` names the instance's protected resource metadata. That document SHALL be served without sign-in at `/.well-known/oauth-protected-resource/mcp` and at `/.well-known/oauth-protected-resource`, and SHALL name the endpoint's public URL as `resource` and the instance's Keycloak realm as its only authorization server.
+
+#### Scenario: First contact from Claude Code
+
+- **WHEN** an MCP client posts `initialize` to `/mcp` without a token
+- **THEN** it receives `401` with the metadata URL, reads the metadata, and finds the instance's realm as authorization server
+
+#### Scenario: An expired token
+
+- **WHEN** a client calls with an access token that has expired
+- **THEN** it receives `401` with the same challenge and no tool runs
+
+### Requirement: Signing in happens in the browser at the instance's identity provider
+
+The instance SHALL rely on a pre-registered public client of its realm, with PKCE and a fixed loopback callback, so that an MCP client opens the person's browser for the ordinary login of that realm. The MCP client SHALL never receive the person's password, and the endpoint SHALL never see it.
+
+#### Scenario: A teacher authenticates from Claude Code
+
+- **WHEN** a teacher triggers authentication for the configured server in Claude Code
+- **THEN** the browser shows the instance's usual login, and after it Claude Code holds a token and the server shows as connected
+
+### Requirement: A token is accepted only if it was issued for the MCP endpoint
+
+The endpoint SHALL verify every bearer token with the identity provider on each request (or from a cache no longer than the token's remaining lifetime) and SHALL accept it only if it is active and its audience contains the endpoint's client. A token issued to another client of the same realm SHALL be refused with `401`.
+
+#### Scenario: A token of another application
+
+- **WHEN** a client presents an active token of the same realm issued for a different client without the MCP audience
+- **THEN** the call is refused with `401` and nothing runs
+
+### Requirement: An MCP call carries the roles the person would have in the browser
+
+Roles for an MCP call SHALL be resolved from the verified token by the same rules as a browser session of the same person (client roles, directory groups, the person's own name, admin), without the student view. Every tool SHALL decide on those roles exactly as the matching browser route decides.
+
+#### Scenario: Same rights as on the web page
+
+- **WHEN** a teacher who may not see a file in the browser asks through MCP to read it
+- **THEN** the tool refuses it as the browser route would
+
+### Requirement: The endpoint serves teachers and admins only
+
+Only a caller acting as a teacher or admin SHALL get past `initialize`. Any other verified caller SHALL be refused with `403` and a message saying the endpoint is for teachers; the refusal SHALL change nothing.
+
+#### Scenario: A student connects
+
+- **WHEN** a student signs in and their client calls `/mcp`
+- **THEN** the call is refused with `403` and no tool is listed
+
+### Requirement: The server tells the client how to work with it
+
+On `initialize`, the server SHALL send instructions that name the instance, say which tools change data in the instance and which only read, state that the server never writes the Markdown corpus and that presentations are written by the client into the teacher's local copy, and tell the client to check its installed skills against the server's skill manifest.
+
+#### Scenario: Instructions on connect
+
+- **WHEN** a client completes `initialize`
+- **THEN** the result carries instructions including the corpus rule and the skill check
+
+### Requirement: An LLM can set itself up from the instance's address
+
+The instance SHALL serve, without sign-in, a page at `/ai` in plain Markdown that tells an LLM tool how to connect: the endpoint URL, the client id, the callback port, the exact Claude Code command, the step that opens the browser, and pointers for VS Code and the Claude app. An unauthenticated request for the instance's start SHALL carry a pointer to `/ai` that an LLM tool reading the response can see, while a browser still goes to the login without visible delay.
+
+#### Scenario: "verbinde Dich mit https://htl.dev"
+
+- **WHEN** a teacher tells Claude Code to connect to the instance's address and Claude Code fetches it without a session
+- **THEN** the response leads it to `/ai`, whose content is enough to add the server and start the browser login
+
+#### Scenario: A person opens the instance in a browser
+
+- **WHEN** a person without a session opens the instance's address in a browser
+- **THEN** they land at the login as before

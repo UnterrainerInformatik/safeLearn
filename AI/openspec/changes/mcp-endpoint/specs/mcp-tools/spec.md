@@ -1,0 +1,78 @@
+## Purpose
+
+Defines the first set of MCP tools a signed-in teacher's LLM uses to read the instance's material and to work with the question pool, tests, sittings and results, each one a thin adapter over what the browser already offers.
+
+## ADDED Requirements
+
+### Requirement: Every tool goes through the same checks as its browser route
+
+Each tool SHALL act through the same service and checks as the browser route that does the same thing, with the caller's roles, and SHALL produce the same effects (records, live updates, recorded author). A tool SHALL NOT offer an action that no browser route offers.
+
+#### Scenario: A sitting started through MCP
+
+- **WHEN** a teacher's LLM starts a sitting through MCP
+- **THEN** the live view and the students' pages react as if the teacher had pressed start, and the start is recorded under that teacher
+
+### Requirement: A refused or invalid call is a tool error, not a broken session
+
+A call the browser route would answer with `400`, `403`, `404` or `409` SHALL return a tool result marked as an error, with the message and one `field: message` line per invalid field. Nothing SHALL change and the session SHALL stay usable.
+
+#### Scenario: Starting a sitting that is already over
+
+- **WHEN** the LLM asks to start a sitting that has ended
+- **THEN** it receives an error result naming the reason and can continue with other calls
+
+### Requirement: The corpus can be read and searched, never written
+
+Tools SHALL list the folders and Markdown files the caller may see, return a file's source as the caller may see it, and search the corpus with the instance's search. No tool SHALL create, change, move or delete a file of the corpus. Content the caller may not see SHALL be absent from every result, as in the browser.
+
+#### Scenario: Reading a deck to improve it
+
+- **WHEN** the LLM reads a presentation file the teacher may see
+- **THEN** it receives the Markdown source, and the teacher's client writes any correction into the local copy
+
+#### Scenario: A hidden block
+
+- **WHEN** a file holds a block restricted to a role the caller lacks
+- **THEN** the returned source does not contain that block
+
+### Requirement: Questions are imported through the import's own check
+
+Tools SHALL return the import format description with the pool's categories filled in, check a question file and return every problem with its line, and import a clean file. An import SHALL be all or nothing and SHALL mark its questions as not reviewed, as the browser import does.
+
+#### Scenario: A file with an error
+
+- **WHEN** the LLM sends a file with a question lacking its English text
+- **THEN** the check names that line and the pool is unchanged
+
+#### Scenario: A clean import
+
+- **WHEN** the LLM imports a clean file
+- **THEN** its questions are in the pool, marked not reviewed, and the result names the import so it can be taken back in the browser
+
+### Requirement: Tests and sittings can be listed, created and run
+
+Tools SHALL list the caller's courses and their tests, create a test in a course from pool questions or handout files as the browser allows, create a sitting for a test, start, extend and end it, and read its live state (participants, states, time left).
+
+#### Scenario: Prepare and start a test
+
+- **WHEN** the LLM creates a test for a course, adds a sitting for today, and starts it
+- **THEN** the test, the sitting and its start appear in the browser exactly as if made there
+
+### Requirement: Results can be read for evaluation
+
+Tools SHALL return a sitting's or test's results per participant and per question, and a course's gradebook for a semester, as the course's teacher sees them in the browser. Reading results SHALL change nothing.
+
+#### Scenario: Evaluate a finished test
+
+- **WHEN** the LLM asks for the results of a test after its sitting ended
+- **THEN** it receives every participant's points and each question's share of correct answers
+
+### Requirement: Tools say whether they change data
+
+Each tool SHALL carry the MCP annotations that tell the client whether it only reads or changes data, and whether a change is destructive, so a client can ask before a change.
+
+#### Scenario: The client asks before ending a sitting
+
+- **WHEN** a client that confirms destructive tools is about to end a sitting
+- **THEN** the tool's annotations mark it as changing data, and the client asks the teacher first
