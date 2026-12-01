@@ -22,6 +22,10 @@ COPY exam/ /app/exam
 # The administration pages for teachers. app.js imports them on every instance,
 # so an image without them does not start.
 COPY admin/ /app/admin
+# The core skills the MCP endpoint hands to teachers (skill-distribution).
+# Shipped with the image, so a skill always matches the server it describes;
+# an instance's own skills come from a read-only mount at /app/skills-instance.
+COPY skills/ /app/skills
 
 # Copy package.json app directory.
 COPY package.json /app

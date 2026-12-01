@@ -1,0 +1,13 @@
+# generate-presentation - Definitionen
+
+- `presentation.md` - die SafeLearn-Spezifikation: Markdown + Obsidian + Reveal.js,
+  verpflichtender Slide-Flow, Markup (`##fragment`, `##side-by-side-*`), Icon-Set,
+  Shiki-Sprachen. **Quelle der Wahrheit**, Gerald pflegt sie.
+- `assets/Pasted image 20240424074417.png` - das Bild der `Questions ?`-Slide. Im
+  Ziel-Vault liegt es im dortigen Assets-Ordner; jedes Deck bindet es als
+  `![[Pasted image 20240424074417.png]]` ein.
+
+Decks entstehen in `<working folder>/generate-presentation/`, nicht hier.
+
+Der Struktur-Check liegt bei der Skill:
+`python3 <this skill's folder>/scripts/check_slides.py "<deck.md>"`

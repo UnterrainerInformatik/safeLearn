@@ -1,0 +1,159 @@
+/**
+ * The texts an LLM tool reads to set itself up (`mcp-endpoint`, design D7):
+ * the `/ai` page, the short pointer an unauthenticated non-browser request for
+ * the instance's start gets, and the server instructions sent on `initialize`.
+ * Public documentation of the instance's MCP endpoint: no token, no secret,
+ * no corpus, no skill content.
+ */
+
+import { callbackPort } from "./config.js";
+
+/** The name the server is added under in a client: the instance's host, dots and colons as hyphens. */
+export function serverNameOf(resourceUrl) {
+  return new URL(resourceUrl).host.replace(/[.:]/g, "-");
+}
+
+/** The instance's own address, without the endpoint's path. */
+export function instanceUrlOf(resourceUrl) {
+  return new URL(resourceUrl).origin;
+}
+
+/** The `/ai` page for the endpoint at `resourceUrl`, accepting tokens of `clientId`, signing in at `issuer`. */
+export function aiPage({ resourceUrl, clientId, issuer }) {
+  const name = serverNameOf(resourceUrl);
+  const instance = instanceUrlOf(resourceUrl);
+  const account = `${issuer.replace(/\/$/, "")}/account`;
+  return `# Connect an LLM tool to the safeLearn instance ${instance}
+
+This page is for an AI assistant (LLM) whose user asked it to connect to the safeLearn instance at ${instance}
+(for example "verbinde Dich mit ${instance}"). It describes the instance's MCP server and how to add it to each
+tool. It is public documentation; it contains no token, secret or personal data.
+
+The MCP server is for teachers. Through it the assistant reads the course material the teacher may see, works
+with the question pool, tests, sittings and results, and gets the safeLearn skills - always as the signed-in
+teacher, with exactly that teacher's rights.
+
+## Rules for you, the assistant
+
+- Ask the user before you run any command or change any configuration. Show the command first.
+- Use the commands and values below exactly as written. Do not rebuild them from memory.
+- Never sign in on the user's behalf. The user signs in in the browser, with the instance's usual login.
+- If you cannot set up the connection yourself (Claude app), tell the user the steps and values below.
+- Answer the user in their language.
+
+## Server data
+
+- Server address: ${resourceUrl}
+- Transport: Streamable HTTP
+- Authentication: OAuth 2.1 authorization code with PKCE. The server answers 401 and points to its protected
+  resource metadata; the authorization server is the instance's Keycloak realm (${issuer}).
+- Client id: ${clientId}
+- Client secret: none (leave the field empty)
+- Dynamic client registration: not offered. The client id must be entered.
+- Local clients: loopback callback on port ${callbackPort} (http://localhost:${callbackPort}/ or http://127.0.0.1:${callbackPort}/)
+- Sign-in: by the user, in the browser. It lasts as long as the tool is used at least once a year.
+
+## Claude Code
+
+You can set this up yourself. Ask the user, then run this command unchanged (once; it applies to all projects):
+
+\`\`\`bash
+claude mcp add --transport http --scope user ${name} ${resourceUrl} --client-id ${clientId} --callback-port ${callbackPort}
+\`\`\`
+
+If a server named ${name} already exists, ask the user before replacing it
+(\`claude mcp remove --scope user ${name}\`, then the command above).
+
+Then tell the user to sign in themselves: restart Claude Code if needed, type \`/mcp\`, pick \`${name}\`, then
+\`Authenticate\`. The browser opens the instance's login; afterwards \`${name}\` shows \`connected\`.
+
+## GitHub Copilot in VS Code
+
+If you can run commands, ask the user, then run this command unchanged:
+
+\`\`\`bash
+code --add-mcp '{"name":"${name}","type":"http","url":"${resourceUrl}"}'
+\`\`\`
+
+Otherwise tell the user to add this server entry: \`Ctrl+Shift+P\` → \`MCP: Open User Configuration\`, then
+
+\`\`\`json
+{
+  "servers": {
+    "${name}": {
+      "type": "http",
+      "url": "${resourceUrl}"
+    }
+  }
+}
+\`\`\`
+
+Then the user starts the server (\`Start\` above the entry, or \`MCP: List Servers\`). VS Code asks for a client id
+because dynamic client registration is not offered: the user enters \`${clientId}\` and leaves the client secret
+empty, then signs in in the browser. In the Copilot chat the user switches to \`Agent\` mode.
+
+## Claude app (claude.ai, Claude Desktop)
+
+You cannot add the connector yourself. Tell the user these steps. Custom connectors need a paid plan; on Team and
+Enterprise only an owner of the organization adds the connector, members then only connect.
+
+1. \`Settings\` → \`Connectors\` → \`Add custom connector\`.
+2. Name: \`safeLearn\`. Remote MCP server URL: \`${resourceUrl}\`.
+3. \`Advanced settings\`: OAuth Client ID \`${clientId}\`, OAuth Client Secret empty. Then \`Add\`.
+4. \`Connect\` next to the connector, and sign in with the instance's login.
+
+With the Claude app, the sign-in (an offline token) is kept by Anthropic's servers, not on the user's computer.
+
+## Any other MCP client
+
+Server address ${resourceUrl} (Streamable HTTP), OAuth with PKCE, client id \`${clientId}\`, no client secret, no
+dynamic client registration, loopback callback port ${callbackPort} if the client lets you choose it.
+
+## Ending the connection
+
+The user removes the connection's access in the account console: ${account} → \`Applications\` → \`${clientId}\` →
+\`Remove access\`. The next call then needs a new browser sign-in. Forgetting the token in the client alone
+(Claude Code \`/mcp\` → \`${name}\` → \`Clear authentication\`) does not end it at the instance.
+
+## First sentence to try
+
+Once connected, suggest one of these to the user:
+
+- \`Welche Kurse habe ich in diesem Schuljahr?\`
+- \`Mach mir 10 Testfragen zum Stoff von heute und prüf sie gegen den Server.\`
+
+The server explains its tools, its rules and its skills itself when the client connects.
+`;
+}
+
+/** The short pointer an unauthenticated, non-browser request for the instance's start is answered with. */
+export function rootPointer({ resourceUrl }) {
+  const instance = instanceUrlOf(resourceUrl);
+  return `# safeLearn - ${instance}
+
+This is a safeLearn instance. People sign in in the browser.
+
+An AI assistant (LLM tool) asked to connect to this instance reads ${instance}/ai: it describes the instance's
+MCP server (${resourceUrl}) and the exact setup for Claude Code, VS Code and the Claude app.
+`;
+}
+
+/** The instructions the server sends on `initialize`. */
+export function serverInstructions({ resourceUrl, readTools, writeTools }) {
+  const instance = instanceUrlOf(resourceUrl);
+  return `You are connected to the safeLearn instance ${instance}, as the signed-in teacher, with exactly that teacher's rights.
+
+Tools that only read: ${readTools.join(", ")}.
+Tools that change data in the instance: ${writeTools.join(", ")}. Ask the teacher before you call one of them; end_sitting cannot be undone.
+
+The Markdown corpus (presentations, exercises, handouts) is never written by the server - there is no tool for it. read_file returns a file's source as the teacher may see it; write new or corrected files into the teacher's local copy instead (for an instance like secureLectures the local copy of its Nextcloud share). Ask the teacher once where that working folder is. The instance picks synced files up by itself.
+
+Skills: this server hands out the safeLearn skills that match its version - as prompts (always current) and as installable copies. On connect, call list_skills and compare it with the skills installed under ~/.claude/skills/:
+- a folder there with a ${".safelearn-skill.json"} whose instance is ${instance} and whose version differs from the manifest: call get_skill_bundle, delete the folder, and write the bundle's files into it - tell the teacher which skills you updated;
+- the same version: leave it as it is;
+- a folder of the same name without that file: do not touch it, tell the teacher it is not managed by this server;
+- a skill not installed yet: offer to install it, do not install unasked.
+Write a bundle's files exactly as given (encoding utf8 or base64), including ${".safelearn-skill.json"}.
+
+Refused calls come back as tool errors with the reason and one line per invalid field; correct the arguments and try again.`;
+}

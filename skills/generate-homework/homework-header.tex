@@ -1,0 +1,84 @@
+% Hausübung layout. Included by pandoc via homework-defaults.yaml.
+% The build script defines \hwlogo, \hwtitle, \hwfooter and the info box fields
+% \hwklasse, \hwfach, \hwausgabe, \hwabgabe, \hwaufwand, \hwki and the labels \hwl...
+
+\usepackage{xcolor}
+\definecolor{hwheading}{HTML}{333333}
+\definecolor{hwrule}{HTML}{999999}
+\definecolor{hwbox}{HTML}{F2F5F9}
+\definecolor{hwboxborder}{HTML}{8AA4C2}
+\definecolor{hwcodebg}{HTML}{F5F5F5}
+\definecolor{hwcodeborder}{HTML}{DDDDDD}
+
+\setcounter{secnumdepth}{0}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5em}
+% long inline code (IllegalArgumentException, generic signatures) must not run into the margin
+\setlength{\emergencystretch}{3em}
+\AtBeginDocument{\sloppy}
+
+\usepackage{titlesec}
+\titleformat{\section}{\color{hwheading}\bfseries\Large}{}{0pt}{}[\vspace{-0.6em}{\color{hwrule}\rule{\linewidth}{0.4pt}}]
+\titlespacing*{\section}{0pt}{1.4em}{0.6em}
+% A section (Aufgabe, Abgabe, Bewertung) never starts in the bottom sixth of a page:
+% if less than a sixth of the text height is left, it moves to the next page.
+% Not the needspace package: its \penalty-100 invites breaks where there is room.
+\usepackage{etoolbox}
+\makeatletter
+\newcommand{\hwkeepsection}{\par
+  \ifdim\pagetotal>\z@
+    \ifdim\dimexpr\pagegoal-\pagetotal\relax<\dimexpr\textheight/6\relax
+      \newpage
+    \fi
+  \fi}
+\makeatother
+\pretocmd{\section}{\hwkeepsection}{}{\PackageError{homework}{could not patch section}{}}
+\titleformat{\subsection}{\color{hwheading}\bfseries\large}{}{0pt}{}
+\titleformat{\subsubsection}{\color{hwheading}\bfseries\normalsize}{}{0pt}{}
+
+% Footer: course line left, page x / y right; header: title on every page but the first
+\usepackage{lastpage}
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[R]{\footnotesize\color{hwheading}\hwtitle}
+\fancyfoot[L]{\footnotesize\hwfooter}
+\fancyfoot[R]{\footnotesize\hwlseite~\thepage~/~\pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0.4pt}
+\fancypagestyle{hwfirst}{\fancyhf{}%
+  \fancyfoot[L]{\footnotesize\hwfooter}%
+  \fancyfoot[R]{\footnotesize\hwlseite~\thepage~/~\pageref*{LastPage}}%
+  \renewcommand{\headrulewidth}{0pt}}
+
+% Code blocks: grey box, breakable, long lines wrap
+\usepackage{fvextra}
+\DefineVerbatimEnvironment{Highlighting}{Verbatim}{commandchars=\\\{\},breaklines,breakanywhere,fontsize=\small}
+\usepackage[most]{tcolorbox}
+\AtBeginDocument{%
+  \ifdefined\Shaded
+    \renewenvironment{Shaded}{\begin{tcolorbox}[breakable,enhanced,colback=hwcodebg,colframe=hwcodeborder,boxrule=0.5pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt]}{\end{tcolorbox}}
+  \fi}
+
+\usepackage{array}
+\usepackage{float}
+\floatplacement{figure}{H}
+
+% Title block: logo right, title, info box
+\renewcommand{\maketitle}{%
+  \thispagestyle{hwfirst}%
+  \noindent\begin{minipage}[b]{0.68\linewidth}
+    \raggedright{\color{hwheading}\bfseries\LARGE\hwtitle\par}
+  \end{minipage}\hfill
+  \begin{minipage}[b]{0.28\linewidth}\raggedleft
+    \includegraphics[width=\linewidth]{\hwlogo}
+  \end{minipage}\par\vspace{1em}
+  \begin{tcolorbox}[enhanced,colback=hwbox,colframe=hwboxborder,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,top=6pt,bottom=6pt]
+    \renewcommand{\arraystretch}{1.25}%
+    \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.13\linewidth}>{\raggedright\arraybackslash}p{0.38\linewidth}>{\raggedright\arraybackslash}p{0.12\linewidth}>{\raggedright\arraybackslash}p{0.27\linewidth}@{}}
+      \textbf{\hwlklasse} & \hwklasse & \textbf{\hwlausgabe} & \hwausgabe \\
+      \textbf{\hwlfach} & \hwfach & \textbf{\hwlabgabe} & \textbf{\hwabgabe} \\
+      \textbf{\hwlaufwand} & \hwaufwand & \textbf{\hwlki} & \hwki \\
+    \end{tabular}
+  \end{tcolorbox}
+  \vspace{0.5em}}

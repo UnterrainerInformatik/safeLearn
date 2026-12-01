@@ -13,7 +13,6 @@
  */
 
 import {
-  courseOverview,
   createColumn,
   deleteColumn,
   deleteNote,
@@ -30,26 +29,20 @@ import {
   updateColumn,
   updateScale,
 } from "./gradebook.js";
-import { getCourse, InvalidInputError, NotFoundError, seesClass, visibleRecord } from "./classes.js";
+import { getCourse, NotFoundError, seesClass, visibleRecord } from "./classes.js";
 import { semesters } from "./grading.js";
 import { classScope, holdsStudentImages, identityOf, requireTeacher, teacherPage } from "./gate.js";
 import { withPhotoVersions } from "./photos.js";
 import { contextFromQuery, teacherShell } from "./bar.js";
 import { courseAttempt, reviewView } from "./attempts.js";
-import { flagParticipant, participantHolders, participantSetup, setParticipant } from "./participants.js";
+import { flagParticipant, participantHolders, setParticipant } from "./participants.js";
+import { gradebookView } from "./actions.js";
 
 /** A record id from the path or query; anything but a positive integer names nothing. */
 function idParam(value) {
   const id = typeof value === "string" && /^[1-9]\d{0,9}$/.test(value) ? Number(value) : null;
   if (id === null) throw new NotFoundError("exam.errors.noSuchRecord");
   return id;
-}
-
-/** The semester a request asks for, or the one running now in the course's year. */
-function semesterParam(value, course) {
-  if (value === undefined || value === "") return semesterToday(course.year);
-  if (!semesters.includes(value)) throw new InvalidInputError("exam.errors.gradebook.semester", { semesters: semesters.join(" or ") });
-  return value;
 }
 
 /** Answers 403 to a request that carries no identity; lets every other one through. */
@@ -91,19 +84,9 @@ export function registerGradebookRoutes(router, { db, handle, startPage }) {
   // Both answers mark the course's Matura candidates (exam-participant-role D5).
   // Each row carries its photo's version for a session holding
   // `student-images`, and no such field at all for any other (student-photos D2).
-  api("get", "/courses/:id/gradebook", async (req) => {
-    const id = await seen(req, "course", req.params.id);
-    const overview = courseOverview(db, id, semesterParam(req.query.semester, getCourse(db, id)));
-    const holders = participantHolders(overview.course);
-    const images = await holdsStudentImages(req);
-    const photos = (rows) => (images ? withPhotoVersions(db, rows) : rows);
-    return {
-      ...overview,
-      participants: participantSetup(overview.course),
-      students: photos(overview.students.map((row) => flagParticipant(row, holders))),
-      left: photos(overview.left.map((row) => flagParticipant(row, holders))),
-    };
-  });
+  api("get", "/courses/:id/gradebook", async (req) =>
+    gradebookView(db, await seen(req, "course", req.params.id), req.query.semester, { photos: await holdsStudentImages(req) })
+  );
   api("get", "/courses/:id/students/:username", async (req) => {
     const record = studentRecord(db, await seen(req, "course", req.params.id), req.params.username);
     const holders = participantHolders(record.course);

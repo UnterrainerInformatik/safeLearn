@@ -1,0 +1,22 @@
+- Notes für den Test
+	- Tisch leer bis auf Zettel, Kugelschreiber, Laptop, Trinken
+	- Franklyn wird benutzt (für Euch, nicht wegen der Überwachung)
+	- Erlaubt sind
+		- ChatGPT oder Ähnliches
+		- Internet
+		- Eigenes Wissen und Leistung
+	- Nicht erlaubt sind
+		- Discord
+		- Messenger
+		- Generell Kommunikation mit anderen Personen außer den Lehrern
+		- Fremde Leistung
+- Ablauf
+	- Ihr kommt vorbereitet
+		- Franklyn läuft https://franklyn.htl-leonding.ac.at
+		- Frameworks sind up-to-date
+		- Vorher mal zuhause ausprobiert, ob das geht
+	- Franklyn auf allen Rechnern starten
+	- Test wird ausgeteilt
+	- Die ersten 20 Minuten können Fragen zur Angabe gestellt werden
+	- Programmieren
+	- Abgeben

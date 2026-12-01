@@ -1,0 +1,32 @@
+# Pandoc defaults for Hausübungen. Used by scripts/build_homework.py of the generate-homework skill
+from: markdown+autolink_bare_uris+task_lists
+to: pdf
+# lualatex for the font fallbacks below; xelatex has none
+pdf-engine: lualatex
+# the "# Hausübung ..." line is the title; "## ..." become sections
+shift-heading-level-by: -1
+highlight-style: pygments
+include-in-header:
+  - ${.}/homework-header.tex
+variables:
+  documentclass: article
+  papersize: a4
+  fontsize: 10pt
+  geometry:
+    - top=2cm
+    - bottom=2.5cm
+    - left=2cm
+    - right=2cm
+  mainfont: Noto Sans
+  monofont: Noto Sans Mono
+  mainfontfallback:
+    - "Noto Sans Symbols 2:mode=harf;"
+    - "Noto Sans Symbols:mode=harf;"
+    - "Noto Sans CJK JP:mode=harf;"
+  monofontfallback:
+    - "DejaVu Sans Mono:mode=harf;"
+    - "Noto Sans Symbols 2:mode=harf;"
+    - "Noto Sans Mono CJK JP:mode=harf;"
+  colorlinks: true
+  linkcolor: black
+  urlcolor: blue

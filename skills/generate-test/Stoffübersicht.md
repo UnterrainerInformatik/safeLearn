@@ -1,0 +1,28 @@
+## Stoff generell im Jahrgang 4
+- Java
+- Maven
+- Quarkus
+- Project Lombok
+- JPA
+- JPQL
+- Panache
+- Panache Reactive
+- REST-assured
+- Docker
+- Docker-Compose
+- SSE
+- WebSockets
+- Minikube
+- Docker
+- kubectl
+- Kotlin
+- Android
+- No CDI for Android
+- Jetpack Compose
+- MVVN
+- Flow/StateFlow/SharedFlow
+- Retrofit
+- Nav3
+- Room
+## Stoff generell im Jahrgang 5
+- 

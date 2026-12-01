@@ -122,8 +122,24 @@ function addSessionRoles(req, roles) {
   } catch (error) {
     console.error(`Error reading the calculated roles of the session: ${error}`);
   }
-  if (calculated !== null && typeof calculated === "object") {
-    for (const [group, held] of Object.entries(calculated)) {
+  addIdentityRoles(roles, {
+    groups: calculated,
+    name: req?.user?.name,
+    clientRoles: getClientRoles(req),
+    username: req?.user?.preferred_username,
+  });
+}
+
+/**
+ * Adds the roles one identity carries to `roles`: its directory groups (a
+ * `{ group: held }` map, as `deriveRoles` builds it), its display name, and
+ * the client roles its token grants. The one rule for a browser session and
+ * for a token verified at the MCP endpoint (mcp-endpoint design D3), so the
+ * two cannot drift apart.
+ */
+export function addIdentityRoles(roles, { groups = null, name = null, clientRoles = null, username = null } = {}) {
+  if (groups !== null && typeof groups === "object") {
+    for (const [group, held] of Object.entries(groups)) {
       const normalized = normalizeRole(group);
       if (held && normalized) {
         roles.add(normalized);
@@ -131,30 +147,56 @@ function addSessionRoles(req, roles) {
     }
   }
 
-  const name = normalizeRole(req?.user?.name);
+  const normalizedName = normalizeRole(name);
   // Being addressed by name is a documented feature, so the display name
   // shares this namespace with the roles - and must never be able to stand in
   // for one. A name equal to a built-in role is dropped here, at the
   // assignment, so it reaches neither the canonicalization below nor the
   // admin short-circuit, the student-view downgrade or the exam gate.
-  if (namesReservedForRoles.has(name)) {
+  if (namesReservedForRoles.has(normalizedName)) {
     console.warn(
-      `Display name "${name}" is a reserved role name and was not added to the role set of ` +
-        `${req.user.preferred_username ?? "this session"}. The account keeps every role the ` +
+      `Display name "${normalizedName}" is a reserved role name and was not added to the role set of ` +
+        `${username ?? "this session"}. The account keeps every role the ` +
         `identity provider issued; rename it in Keycloak to make it addressable by name again.`
     );
-  } else if (name) {
-    roles.add(name);
+  } else if (normalizedName) {
+    roles.add(normalizedName);
   }
 
-  const clientRoles = getClientRoles(req);
-  if (clientRoles) {
+  if (Array.isArray(clientRoles)) {
     for (const role of clientRoles) {
       const normalized = normalizeRole(role);
       if (normalized) {
         roles.add(normalized);
       }
     }
+  }
+  return roles;
+}
+
+/**
+ * The full role set of an identity (no student-view downgrade), with the
+ * plural aliases a check compares against: `{ roles, isAdmin, isTeacher }`.
+ */
+export function fullRoleSet(identity) {
+  const roles = addIdentityRoles(new Set(), identity);
+  addRoleAliases(roles);
+  return { roles, isAdmin: roles.has("admin"), isTeacher: roles.has("teacher") };
+}
+
+/** The singular and plural spelling of the two built-in groups, each implying the other. */
+function addRoleAliases(roles) {
+  if (roles.has("teachers")) {
+    roles.add("teacher");
+  }
+  if (roles.has("students")) {
+    roles.add("student");
+  }
+  if (roles.has("teacher")) {
+    roles.add("teachers");
+  }
+  if (roles.has("student")) {
+    roles.add("students");
   }
 }
 
@@ -190,18 +232,7 @@ function buildRoleViews(req) {
   // roles must be merged above this line, so that the canonicalization and
   // the alias below cover it too. Nothing below reads the requested roles to
   // decide which roles the session holds - a directive never grants itself.
-  if (roles.has("teachers")) {
-    roles.add("teacher");
-  }
-  if (roles.has("students")) {
-    roles.add("student");
-  }
-  if (roles.has("teacher")) {
-    roles.add("teachers");
-  }
-  if (roles.has("student")) {
-    roles.add("students");
-  }
+  addRoleAliases(roles);
 
   const studentRoles = new Set(roles);
   studentRoles.delete("teacher");
@@ -253,10 +284,14 @@ async function buildPermissionContext(req) {
     }
   }
 
+  // A request that carries its views itself (an MCP call, which has no stored
+  // preferences to read and no student view) is judged by those, over the
+  // defaults. Set under a Symbol, so nothing a request carries can produce it.
+  const fixed = req?.[fixedPreferences];
   return {
     full,
     studentView,
-    preferences: parsePreferences(account?.attributes?.config),
+    preferences: fixed ? { ...defaultPreferences, ...fixed } : parsePreferences(account?.attributes?.config),
     account,
     referenceDate,
     lookupFailed,
@@ -296,6 +331,15 @@ async function buildPermissionContext(req) {
  * the duration of the render. `hasRoles` is its one reader.
  */
 export const handoutViews = Symbol("handoutViews");
+
+/**
+ * The key of the view preferences a request brings along instead of reading
+ * the account's stored block: `req[fixedPreferences] = { vt, ve, va }`. Set
+ * only by server code for a request that has no session - the MCP endpoint's
+ * calls (mcp-endpoint design D3) - and a Symbol for the reason `handoutViews`
+ * is one.
+ */
+export const fixedPreferences = Symbol("fixedPreferences");
 
 /**
  * The one context of this request, built on first need.

@@ -1,0 +1,322 @@
+/**
+ * The MCP endpoint (`mcp-endpoint`), unit by unit: the switch and its
+ * refusals, the protected resource metadata, the bearer gate with its
+ * introspection cache and audience check, the roles of a verified token, the
+ * teachers-only refusal, the protocol itself (initialize, tools/list, prompts)
+ * and the `/ai` page.
+ *
+ * No browser, no Keycloak: the endpoint is mounted on an Express app of the
+ * check's own, and introspection is a function of the check's own returning
+ * claims shaped as Keycloak's introspection returns them. The same endpoint on
+ * a running instance - the redirect for a browser, the pointer for a plain
+ * fetch - is `test/mcp-instance.test.js`.
+ */
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before, describe, test } from "node:test";
+
+import express from "express";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+
+import { resolveMcpConfig } from "../middlewares/mcp/config.js";
+import { createMcpEndpoint, metadataUrlOf, teachersOnly } from "../middlewares/mcp/index.js";
+import { createTokenVerifier, maxCacheMs, mcpRequestFor, rolesOf } from "../middlewares/mcp/auth.js";
+import { getPermissionContext } from "../permission-context.js";
+import { deriveRoles } from "../middlewares/keycloak-middleware.js";
+import { resolveCallerRoles } from "../middlewares/directory-service.js";
+
+const clientId = "safelearn-mcp";
+const issuer = "https://auth.example.test/realms/demo";
+
+/** Claims as Keycloak's introspection answers them for an active token. */
+function claims({ username = "tdent", name = "Teacher Dent", ldap = "CN=Teacher Dent,OU=Teachers,DC=example", aud = [clientId, "account"], exp = Math.floor(Date.now() / 1000) + 300, roles = [] } = {}) {
+  return { active: true, aud, exp, preferred_username: username, name, ldap, resource_access: { safeLearn: { roles } } };
+}
+
+const tokens = {
+  teacher: claims(),
+  admin: claims({ username: "admin", name: "Ad Min", ldap: "", roles: ["admin"] }),
+  student: claims({ username: "sdent", name: "Stu Dent", ldap: "CN=Stu Dent,OU=Students,DC=example" }),
+  expired: claims({ exp: Math.floor(Date.now() / 1000) - 10 }),
+  foreign: claims({ aud: ["safeLearn", "account"] }),
+};
+
+describe("the switch", () => {
+  test("is off without MCP=on, and says nothing", () => {
+    assert.deepEqual(resolveMcpConfig({}), { enabled: false, reason: null });
+    assert.deepEqual(resolveMcpConfig({ MCP: "off", MCP_CLIENT_ID: "x", MCP_RESOURCE_URL: "https://a/mcp" }), { enabled: false, reason: null });
+  });
+
+  test("refuses AUTH=none and names it", () => {
+    const resolved = resolveMcpConfig({ MCP: "on", MCP_CLIENT_ID: "x", MCP_RESOURCE_URL: "https://a/mcp" }, "none");
+    assert.equal(resolved.enabled, false);
+    assert.match(resolved.reason, /AUTH=none/);
+  });
+
+  test("names a missing client id", () => {
+    const resolved = resolveMcpConfig({ MCP: "on", MCP_RESOURCE_URL: "https://a/mcp" });
+    assert.equal(resolved.enabled, false);
+    assert.match(resolved.reason, /MCP_CLIENT_ID/);
+    assert.doesNotMatch(resolved.reason, /MCP_RESOURCE_URL/);
+  });
+
+  test("names a missing resource URL, and both when both are missing", () => {
+    assert.match(resolveMcpConfig({ MCP: "on", MCP_CLIENT_ID: "x" }).reason, /MCP_RESOURCE_URL/);
+    const both = resolveMcpConfig({ MCP: "on" }).reason;
+    assert.match(both, /MCP_CLIENT_ID/);
+    assert.match(both, /MCP_RESOURCE_URL/);
+  });
+
+  test("refuses a resource URL that is no URL", () => {
+    assert.match(resolveMcpConfig({ MCP: "on", MCP_CLIENT_ID: "x", MCP_RESOURCE_URL: "htl.dev/mcp" }).reason, /not a URL/);
+  });
+
+  test("is on with every value, the skills folder defaulted", () => {
+    const resolved = resolveMcpConfig({ MCP: "on", MCP_CLIENT_ID: "safelearn-mcp", MCP_RESOURCE_URL: "https://htl.dev/mcp/" });
+    assert.equal(resolved.enabled, true);
+    assert.equal(resolved.resourceUrl, "https://htl.dev/mcp");
+    assert.equal(resolved.skillsDir, "/app/skills-instance");
+  });
+});
+
+describe("the token verifier", () => {
+  test("keeps an introspection by the token's hash, until the token expires but at most a minute", async () => {
+    let clock = 1_000_000_000_000;
+    let calls = 0;
+    const exp = Math.floor(clock / 1000) + 600;
+    const verifier = createTokenVerifier({
+      clientId,
+      now: () => clock,
+      introspect: async () => {
+        calls += 1;
+        return claims({ exp });
+      },
+    });
+    assert.ok(await verifier.verify("token-a"));
+    assert.ok(await verifier.verify("token-a"));
+    assert.equal(calls, 1, "the second call is answered from the cache");
+    clock += maxCacheMs + 1;
+    assert.ok(await verifier.verify("token-a"));
+    assert.equal(calls, 2, "after a minute the token is introspected again");
+  });
+
+  test("never keeps a refusal", async () => {
+    let calls = 0;
+    const verifier = createTokenVerifier({ clientId, introspect: async () => ((calls += 1), null) });
+    assert.equal(await verifier.verify("token-b"), null);
+    assert.equal(await verifier.verify("token-b"), null);
+    assert.equal(calls, 2);
+  });
+
+  test("refuses an expired token and one of another audience even when active", async () => {
+    const verifier = createTokenVerifier({ clientId, introspect: async (token) => tokens[token] ?? null });
+    assert.equal(await verifier.verify("expired"), null);
+    assert.equal(await verifier.verify("foreign"), null);
+    assert.ok(await verifier.verify("teacher"));
+  });
+});
+
+describe("the roles of a verified token", () => {
+  test("are the roles a browser session of the same person holds", async () => {
+    const claimed = claims({ name: "Teacher Dent", ldap: "CN=Teacher Dent,OU=Teachers,OU=5BHIF,DC=example" });
+    // A browser session as passport stores it: the id token's claims, the groups derived from them.
+    const browser = { user: { name: claimed.name, preferred_username: claimed.preferred_username, accessTokenDecoded: claimed, rolesCalculated: JSON.stringify(deriveRoles(claimed.ldap)) } };
+    const fromBrowser = (await getPermissionContext(browser)).full;
+    const fromMcp = (await getPermissionContext(mcpRequestFor(claimed))).full;
+    assert.deepEqual([...fromMcp.roles].sort(), [...fromBrowser.roles].sort());
+    assert.equal(fromMcp.isTeacher, true);
+    assert.ok(fromMcp.roles.has("5bhif"));
+    assert.ok(fromMcp.roles.has("teacher dent"), "the display name, as on the web page");
+  });
+
+  test("take the client roles in, as the browser does", () => {
+    const { roles, isAdmin } = rolesOf(claims({ ldap: "" }), ["Admin", "teachers"]);
+    assert.equal(isAdmin, true);
+    assert.ok(roles.has("teacher") && roles.has("teachers"));
+    // The directory search's decision is the same rule.
+    assert.deepEqual([...resolveCallerRoles("", ["Admin", "teachers"], { name: "Teacher Dent" }).roles].sort(), [...rolesOf(claims({ ldap: "" }), ["Admin", "teachers"]).roles].sort());
+  });
+
+  test("never hold the student view", async () => {
+    const context = await getPermissionContext(mcpRequestFor(claims()));
+    assert.equal(context.preferences.vt, 1);
+  });
+});
+
+describe("the endpoint", () => {
+  let server;
+  let base;
+  let skillsDir;
+  let introspected = 0;
+
+  before(async () => {
+    skillsDir = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-mcp-skills-"));
+    const app = express();
+    const endpoint = createMcpEndpoint({
+      config: { enabled: true, clientId, resourceUrl: "http://127.0.0.1/mcp", skillsDir },
+      introspect: async (token) => {
+        introspected += 1;
+        return tokens[token] ?? null;
+      },
+      clientRolesOf: (claimed) => claimed.resource_access?.safeLearn?.roles ?? null,
+      issuer: () => issuer,
+    });
+    app.use(endpoint.router);
+    // What a session-gated instance answers for a path the endpoint does not serve.
+    app.use((req, res) => res.status(404).end());
+    await new Promise((resolve) => {
+      server = app.listen(0, "127.0.0.1", resolve);
+    });
+    base = `http://127.0.0.1:${server.address().port}`;
+  });
+
+  after(() => {
+    server?.close();
+    fs.rmSync(skillsDir, { recursive: true, force: true });
+  });
+
+  /** A connected MCP client signed in with `token`. */
+  async function connect(token) {
+    const client = new Client({ name: "safelearn-check", version: "1.0.0" });
+    const transport = new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } });
+    await client.connect(transport);
+    return client;
+  }
+
+  const post = (headers = {}) =>
+    fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...headers },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "x", version: "1" } } }),
+    });
+
+  test("serves the protected resource metadata at both paths, naming the resource and the realm", async () => {
+    for (const where of ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"]) {
+      const response = await fetch(`${base}${where}`);
+      assert.equal(response.status, 200, where);
+      const document = await response.json();
+      assert.equal(document.resource, "http://127.0.0.1/mcp");
+      assert.deepEqual(document.authorization_servers, [issuer]);
+      assert.doesNotMatch(JSON.stringify(document), /secret/i);
+    }
+    assert.equal(metadataUrlOf("https://htl.dev/mcp"), "https://htl.dev/.well-known/oauth-protected-resource/mcp");
+  });
+
+  test("challenges a call without a token toward the metadata", async () => {
+    const response = await post();
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get("www-authenticate"), 'Bearer resource_metadata="http://127.0.0.1/.well-known/oauth-protected-resource/mcp"');
+  });
+
+  test("challenges an expired token, a token of another audience and an unknown one alike", async () => {
+    for (const token of ["expired", "foreign", "unknown"]) {
+      const response = await post({ Authorization: `Bearer ${token}` });
+      assert.equal(response.status, 401, token);
+      assert.match(response.headers.get("www-authenticate"), /resource_metadata=/);
+    }
+  });
+
+  test("challenges a session cookie without a bearer token", async () => {
+    const response = await post({ Cookie: "connect.sid=s%3Aanything.signature" });
+    assert.equal(response.status, 401);
+  });
+
+  test("refuses a student with 403 and the teachers-only message, before any tool is listed", async () => {
+    const response = await post({ Authorization: "Bearer student" });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).error.message, teachersOnly);
+  });
+
+  test("lets a teacher initialize and list the tools, with instructions naming the corpus rule and the skill check", async () => {
+    const client = await connect("teacher");
+    try {
+      const instructions = client.getInstructions();
+      assert.match(instructions, /never written by the server/);
+      assert.match(instructions, /list_skills/);
+      assert.match(instructions, /end_sitting/);
+      const { tools } = await client.listTools();
+      const names = tools.map((tool) => tool.name);
+      for (const name of ["list_files", "read_file", "search_corpus", "list_skills", "get_skill_bundle"]) assert.ok(names.includes(name), name);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("lets an admin in", async () => {
+    const client = await connect("admin");
+    await client.listTools();
+    await client.close();
+  });
+
+  test("answers anything but POST with 405 once the token is valid", async () => {
+    const response = await fetch(`${base}/mcp`, { headers: { Authorization: "Bearer teacher", Accept: "text/event-stream" } });
+    assert.equal(response.status, 405);
+  });
+
+  test("offers the skills as prompts, and an extension edited in its folder on the next listing", async () => {
+    const dir = path.join(skillsDir, "check-da-aba");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "SKILL.md"), "---\nname: check-da-aba\ndescription: First version.\n---\n\n# First\n");
+    const client = await connect("teacher");
+    try {
+      let { prompts } = await client.listPrompts();
+      assert.equal(prompts.find((prompt) => prompt.name === "check-da-aba")?.description, "First version.");
+      assert.ok(prompts.some((prompt) => prompt.name === "generate-presentation"), "the core skills are offered too");
+      fs.writeFileSync(path.join(dir, "SKILL.md"), "---\nname: check-da-aba\ndescription: Second version.\n---\n\n# Second\n");
+      ({ prompts } = await client.listPrompts());
+      assert.equal(prompts.find((prompt) => prompt.name === "check-da-aba")?.description, "Second version.");
+      const prompt = await client.getPrompt({ name: "check-da-aba" });
+      assert.match(prompt.messages[0].content.text, /# Second/);
+      const { resources } = await client.listResources();
+      assert.ok(resources.some((resource) => resource.uri === "skill://instance/check-da-aba/SKILL.md"));
+      const read = await client.readResource({ uri: "skill://core/generate-presentation/SKILL.md" });
+      assert.match(read.contents[0].text, /name: generate-presentation/);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("hands out the manifest and a bundle carrying its origin", async () => {
+    const client = await connect("teacher");
+    try {
+      const manifest = JSON.parse((await client.callTool({ name: "list_skills", arguments: {} })).content[0].text);
+      const core = manifest.skills.find((skill) => skill.name === "generate-presentation");
+      assert.equal(core.set, "core");
+      assert.match(core.version, /^[0-9a-f]{64}$/);
+      const bundle = JSON.parse((await client.callTool({ name: "get_skill_bundle", arguments: { name: "generate-presentation" } })).content[0].text);
+      const origin = JSON.parse(bundle.files.find((file) => file.path === ".safelearn-skill.json").content);
+      assert.deepEqual(origin, { instance: "http://127.0.0.1", name: "generate-presentation", set: "core", version: core.version });
+      assert.ok(bundle.files.some((file) => file.path === "SKILL.md" && file.encoding === "utf8"));
+      assert.ok(bundle.files.some((file) => file.encoding === "base64"), "a picture travels as base64");
+      const missing = await client.callTool({ name: "get_skill_bundle", arguments: { name: "no-such-skill" } });
+      assert.equal(missing.isError, true);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("introspects a token once while it is cached", async () => {
+    const before = introspected;
+    await post({ Authorization: "Bearer teacher" });
+    await post({ Authorization: "Bearer teacher" });
+    assert.equal(introspected, before, "the teacher's token was verified by an earlier check and is still cached");
+  });
+
+  test("serves /ai as Markdown with everything a client needs, and no secret", async () => {
+    const response = await fetch(`${base}/ai`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type"), /text\/markdown/);
+    const page = await response.text();
+    assert.ok(page.includes("claude mcp add --transport http --scope user 127-0-0-1 http://127.0.0.1/mcp --client-id safelearn-mcp --callback-port 33418"));
+    assert.ok(page.includes("Client id: safelearn-mcp"));
+    assert.ok(page.includes(`${issuer}/account`), "names where access is removed");
+    assert.match(page, /VS Code/);
+    assert.match(page, /Claude app/);
+    assert.ok(page.includes("Client secret: none"));
+    assert.doesNotMatch(page, /client_secret=|"secret"\s*:/i);
+  });
+});

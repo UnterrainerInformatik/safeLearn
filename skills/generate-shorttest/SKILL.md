@@ -1,0 +1,113 @@
+---
+name: generate-shorttest
+description: Build a Kurztest - a 20-minute paper test, two groups (A and B), always 5 tasks of 4 points (20 points), a mix of multiple choice and free questions - as Markdown with solutions, and from it the pupils' PDF (two A4 pages per group, Name and Punkte row, 5 cm writing boxes under free questions). Use this whenever the user asks for einen Kurztest, Quickie, kurzen Test, Mini-Test, Stundenwiederholung auf Papier, "Test für 20 Minuten", "zwei Gruppen", or names a `Kurztest ... (Gruppe A).md` file, or wants such a file as PDF again. Not for the three-hour WMC paper (generate-test) and not for safeLearn online questions (generate-online-test-questions).
+---
+
+# Generate a Kurztest
+
+> Paths: `<this skill's folder>` is the folder this `SKILL.md` lies in (installed: `~/.claude/skills/generate-shorttest/`);
+> `<skills folder>` is the folder above it, holding the other safeLearn skills. Used as an MCP prompt without
+> installing, read a file of this skill as the resource `skill://core/generate-shorttest/<path>` of the safeLearn server.
+
+Twenty minutes, handwritten, two groups so that nobody copies. Five tasks worth
+four points each. The deliverable is a pair of Markdown files with solutions (the
+teacher's source) and a pair of PDFs (the pupils' sheets).
+
+In safeLearn this is an **offline test of the category short test**: the two
+Markdown files are its handouts A and B, exactly as they are. That is why the
+files follow safeLearn's block grammar to the letter - see README, "Blöcke" and
+"In safeLearn einsetzen". The authority for that grammar is `docs-permissions.md`
+and `docs-exam-module.md` ("Offline Tests") in the safeLearn repository
+(`/mnt/data/source/HTL/safeLearn` on Gerald's machine); when they and the README
+disagree, safeLearn wins and the README gets fixed.
+
+## 1. Load the definitions
+
+- `<this skill's folder>/README.md` - the rules. **Source of truth**: where it
+  says something different from this file, the README wins.
+- `<this skill's folder>/Kurztest - Beispiel (Gruppe A).md` and `... (Gruppe B).md`
+  - a complete pair. Copy its shape, tone and density.
+- `<skills folder>/generate-test/Stoffübersicht.md` - what a year covers at all.
+
+## 2. Whose test, and what is missing
+
+The teacher's **working folder** is where their material lives on their own computer - for an
+instance such as secureLectures the local copy of its Nextcloud share, otherwise wherever they keep
+their lessons. Ask for it once if the conversation does not make it clear, and keep using it. Inside it
+every skill has one project folder, `<working folder>/<skill name>/`; create it if it is missing.
+Never write outside the working folder.
+
+Look at `<working folder>/generate-shorttest/`: older Kurztests, material the teacher
+dropped there (Stoff, Folien, a start file). Then ask **in one block**, only what is
+not already known:
+
+- **Klasse** (e.g. `3BHIF`) and **Datum**
+- **Nummer** of the Kurztest and the **Fach** string for the title (e.g. `POSE3-OO`)
+- **Stoff**: which decks, exercises or chapters. Take the real material from
+  `<working folder>/generate-presentation/` and `<working folder>/generate-exercise/` when the
+  teacher names a topic, and read it - questions have to rest on what was taught
+- **Mix**: default 3 Multiple Choice + 2 free questions; only ask if the teacher
+  hinted at something else
+- **Besonderheiten**: what is explicitly not covered
+
+Do not generate before this is answered.
+
+## 3. Write the two Markdown files
+
+Follow README.md exactly. Output, both in `<working folder>/generate-shorttest/`:
+
+```
+Kurztest <N> aus <Fach> - <KLASSE> - <yyyy-mm-dd> (Gruppe A).md
+Kurztest <N> aus <Fach> - <KLASSE> - <yyyy-mm-dd> (Gruppe B).md
+```
+
+Design Group A first, then B as its twin: same topic, order and kind per task
+number, different statements, values, names and code. Two groups have to be equally
+hard; do not give B the easy version of the hard topic. Solve every task yourself
+before you write the solution: run the code of every output question (Java etc.) if
+a toolchain is there, otherwise trace it by hand twice. A wrong key on a printed
+test costs more than any other error here.
+
+Solutions go in `@@@ #variant-private` blocks - never `#optional`, which every
+pupil can switch on, and never the retired `#exam`, which safeLearn now hides from
+everyone. The first line is `@@@ teacher`, nothing else, so the class cannot read
+the file before the sitting. Class and date in the `####` title are
+`%%var CLASS%%` and `%%var DATE%%`; the module fills them.
+
+Rules from CLAUDE.md apply: never `—`, German for the paper, English for code and
+comments, wikilinks as `[[Name]]`, never repair a wikilink that does not resolve
+here.
+
+## 4. Build the PDFs
+
+```bash
+python3 <this skill's folder>/scripts/build_shorttest_pdf.py \
+  "<working folder>/generate-shorttest/Kurztest ... (Gruppe A).md" \
+  "<working folder>/generate-shorttest/Kurztest ... (Gruppe B).md"
+```
+
+The script checks the paper first (5 tasks of 4 points, exactly 4 statements per
+multiple-choice task with the number of correct answers in the heading, a
+`#variant-private` solution block per task, every `@@@` closed, no retired or
+unknown view marker, every `%%var%%` with a value, no `—`) and stops on errors.
+It renders what safeLearn's handout shows a participant, so the PDF and the
+screen never differ. `CLASS` and `DATE` come from the file name; any other
+variable the teacher put in needs `--var NAME=value`. Fix the Markdown,
+never the PDF. It then writes `<same name>.pdf` next to the source, in the fixed
+layout (see README), and prints pages and font size. If it reports more than two
+pages, shorten the paper (shorter code, fewer words) rather than accepting 3 pages.
+
+The PDF is rebuilt from the Markdown every time. When the teacher edits the
+Markdown and asks "mach das PDF neu", just run the script again.
+
+Look at the result: render page 1 and 2 (`pdftoppm -r 60 -png`) and check that
+the Name row is framed, points sit at the line ends, the boxes are under the free
+questions and nothing is cut off.
+
+## 5. Report back
+
+Say in a few lines: both files and both PDFs with paths, the topics of the five
+tasks and which are multiple choice, and any task where you are unsure that the
+material really covers it. Remind the teacher that the PDFs carry no solutions and
+the Markdown files do, and in one line how to set it up in safeLearn: New offline
+test, short test, 20 minutes, handout A and B, every second pupil on B.

@@ -36,6 +36,13 @@ services:
       # of their last school year (docs-exam-module.md), a whole number from 1
       # to 10. Empty means 2; malformed, the module stays off.
       - EXAM_RETENTION_YEARS=${EXAM_RETENTION_YEARS}
+      # The MCP endpoint (docs-mcp.md): "on" serves /mcp, its OAuth metadata and
+      # /ai; anything else - including empty - leaves the instance without it.
+      # It needs the public Keycloak client it accepts tokens of and its own
+      # public URL; without either it stays off and the log says which.
+      - MCP=${MCP}
+      - MCP_CLIENT_ID=${MCP_CLIENT_ID}
+      - MCP_RESOURCE_URL=${MCP_RESOURCE_URL}
     volumes:
       - /etc/localtime:/etc/localtime:ro
       - /etc/timezone:/etc/timezone:ro
@@ -58,3 +65,15 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      # The instance's own skills (skill-distribution), handed to teachers by
+      # the MCP endpoint beside the core skills the image carries. Read-only:
+      # the application never writes there. SKILLS_HOST_DIR names the folder on
+      # the host - in secureLectures the Nextcloud folder beside the corpus
+      # share; unset, an empty folder next to this file is created and only the
+      # core skills are offered.
+      - type: bind
+        source: ${SKILLS_HOST_DIR:-./skills-instance}
+        target: /app/skills-instance
+        read_only: true
+        bind:
+          create_host_path: true

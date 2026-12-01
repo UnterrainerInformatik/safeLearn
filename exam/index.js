@@ -24,13 +24,15 @@ import { databasePath, openDatabase } from "./db.js";
 import { SessionEndedError } from "../middlewares/keycloak-middleware.js";
 import { actsAsAdmin, actsAsTeacher, identityOf, teacherPage } from "./gate.js";
 import { teacherShell } from "./bar.js";
-import { asRefusal, ConflictError, ForbiddenError, InvalidInputError, listYears, NotFoundError, readableMessage } from "./classes.js";
+import { asRefusal, listYears, readableMessage } from "./classes.js";
+import { refusalStatus } from "./actions.js";
+import { examTools } from "./mcp-tools.js";
 import { registerClassRoutes } from "./routes-classes.js";
 import { registerGradebookRoutes } from "./routes-gradebook.js";
 import { registerPoolRoutes } from "./routes-pool.js";
 import { registerPoolEditRoutes } from "./routes-pool-edit.js";
 import { registerPoolImportRoutes } from "./routes-pool-import.js";
-import { purgeUploads, QuestionProblemsError } from "./pool-edit.js";
+import { purgeUploads } from "./pool-edit.js";
 import { registerTestRoutes } from "./routes-tests.js";
 import { registerAttemptRoutes } from "./routes-attempts.js";
 import { registerLiveRoutes } from "./routes-live.js";
@@ -74,16 +76,6 @@ function buildEmbedHandlers() {
     gradebook: forTeachers("gradebook"),
     live: forTeachers("live"),
   };
-}
-
-/** The status a refusal of the module's own is answered with, or null for a failure. */
-function refusalStatus(error) {
-  if (error instanceof QuestionProblemsError) return 422;
-  if (error instanceof InvalidInputError) return 400;
-  if (error instanceof ForbiddenError) return 403;
-  if (error instanceof NotFoundError) return 404;
-  if (error instanceof ConflictError) return 409;
-  return null;
 }
 
 function buildRouter(db, startPage, periods, retentionYears, renderHandout, directory) {
@@ -249,6 +241,8 @@ export async function init({ startPage, renderHandout, directory = null }) {
     },
     // Whether a handout this session is served right now references an
     // attachment (`attachment-access`, exam-offline-sittings design D7).
+    // The module's MCP tools (`mcp-tools`), for the endpoint to offer when it is on.
+    mcpTools: examTools(db),
     handoutAttachmentCheck: async (req, attachment) =>
       handoutAttachmentCheck(db, req, attachment, { username: identityOf(req), teacher: await actsAsTeacher(req) }),
     dbPath,

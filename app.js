@@ -18,7 +18,14 @@ import {
   searchDirectory,
   getDirectoryStatus,
   startDirectoryRefresh,
+  introspectToken,
+  applicationClientRoles,
 } from "./middlewares/directory-service.js";
+import { keycloakIssuer } from "./middlewares/keycloak-middleware.js";
+import { resolveMcpConfig } from "./middlewares/mcp/config.js";
+import { createMcpEndpoint } from "./middlewares/mcp/index.js";
+import { rootPointer } from "./middlewares/mcp/ai-page.js";
+import { coreSkillsDir } from "./middlewares/mcp/skills.js";
 
 import express from "express";
 
@@ -334,6 +341,30 @@ if (isAutoScan) {
   });
 }
 
+/**
+ * The MCP endpoint (`mcp-endpoint`), when the deployment switches it on: its
+ * routes go first, ahead of the body parsers and of the session the identity
+ * provider mounts, since a call there is identified by its bearer token alone
+ * and must not create a browser session. With the switch off, or a value
+ * missing, none of its paths exists and the log says why.
+ */
+const mcpConfig = resolveMcpConfig(process.env, authMode);
+let mcpEndpoint = null;
+if (mcpConfig.enabled) {
+  mcpEndpoint = createMcpEndpoint({
+    config: mcpConfig,
+    introspect: (token) => introspectToken(token, "MCP endpoint"),
+    clientRolesOf: applicationClientRoles,
+    issuer: () => keycloakIssuer.issuer,
+  });
+  app.use(mcpEndpoint.router);
+  console.log(`MCP endpoint: on at ${mcpConfig.resourceUrl} for client ${mcpConfig.clientId}, instance skills from ${mcpConfig.skillsDir}.`);
+} else if (mcpConfig.reason) {
+  console.log(mcpConfig.reason);
+} else {
+  console.log(`MCP endpoint: off (MCP is not "on").`);
+}
+
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 
@@ -393,6 +424,8 @@ async function registerRoutes(app, identity) {
   // router after checkAuthenticated and before the catch-all - holds from the
   // first request on.
   const examModule = await loadExamModule();
+  // The module's tools reach the MCP endpoint only while the module runs.
+  mcpEndpoint?.attach({ tools: examModule?.mcpTools ?? [] });
 
   // The directory needs the identity provider twice over: its callers prove
   // themselves against Keycloak's introspection endpoint, and its data comes
@@ -457,6 +490,26 @@ async function registerRoutes(app, identity) {
     startDirectoryRefresh();
   }
 
+  // An LLM tool told to connect to the instance's address reads its start
+  // without a session (mcp-endpoint design D7): every unauthenticated answer
+  // to `/` names `/ai` in a `Link` header, and a request that does not ask for
+  // HTML gets a short Markdown pointer instead of the redirect into the login.
+  // A browser asks for HTML and is redirected as before.
+  if (mcpEndpoint) {
+    app.get("/", (req, res, next) => {
+      if (req.isAuthenticated?.()) {
+        next();
+        return;
+      }
+      res.set("Link", '</ai>; rel="help"');
+      if (!(req.get("Accept") ?? "").includes("text/html")) {
+        res.status(200).type("text/markdown; charset=utf-8").send(rootPointer({ resourceUrl: mcpConfig.resourceUrl }));
+        return;
+      }
+      next();
+    });
+  }
+
   // Protect all routes and serve them statically after authentication.
   // Order matters when dealing with middleware!
   // For example the next() method will just pass the request on to the next middleware in line.
@@ -485,9 +538,17 @@ async function registerRoutes(app, identity) {
   app.use(fileNameExtractor);
 
   const corpusRoot = path.join(__dirname, "md") + path.sep;
+  // The skills the MCP endpoint hands to teachers (`skill-distribution`) are
+  // no page: their Markdown is never rendered, and a request for it lands
+  // where a path with nothing behind it lands.
+  const skillsRoot = coreSkillsDir + path.sep;
 
   app.use(checkAuthenticated, (req, res, next) => {
     let filePath = path.join(__dirname, decodeURIComponent(req.path));
+    if (path.extname(filePath) === ".md" && filePath.startsWith(skillsRoot)) {
+      next();
+      return;
+    }
     if (path.extname(filePath) === ".md") {
       // The body of a corpus file is what this session was just allowed to see,
       // so the attachments it addresses are granted to it. Nothing else the

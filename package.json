@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@mermaid-js/layout-elk": "^0.2.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@shikijs/transformers": "^1.1.7",
     "chokidar": "^4.0.3",
     "dompurify": "^3.0.9",
@@ -38,7 +39,8 @@
     "passport": "^0.7.0",
     "reveal.js": "^5.0.5",
     "shiki": "^1.1.7",
-    "yaml": "^2.9.1"
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "puppeteer": "^25.7.0"

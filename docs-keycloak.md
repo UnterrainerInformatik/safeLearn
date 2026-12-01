@@ -97,3 +97,18 @@ The plugin does not keep `refresh_expires_in`, and a login in progress is not me
 The two quantities are not the same kind of thing, which is why one is not derived from the other. `refresh_expires_in` measures a session: how long an identity stays good for, or, on a refresh near the end of a session, how little of that session is left. The deadline measures a person: typing a password, clearing a second factor, and finding the phone the second factor is on. An earlier version of the plugin took the first for the second, and a realm that answered `1` on a refresh at the end of a session locked that installation out of logging in permanently — every login was over on the first tick after the browser opened, and only a successful exchange could have overwritten the figure. A realm must not be able to decide that, and now it cannot.
 
 `test/obsidian/plugin.test.js` asserts the access-token figure against a real exchange, so a change to this realm's session settings shows up as a red check naming the new number rather than as a lifetime nobody notices is wrong. The same block asserts that a lifetime stored by an earlier version does not shorten the deadline a login gets.
+
+## MCP client
+
+The MCP endpoint ([MCP Endpoint](docs-mcp.md)) is reached by LLM tools - Claude Code, VS Code, the Claude app - that sign in as the teacher using them. Like the plugin they cannot hold a secret, so they share one pre-registered public client per realm; no dynamic client registration is offered.
+
+Create a public client with client id `safelearn-mcp` (the value of `MCP_CLIENT_ID`):
+
+* `Client authentication` off (public, no secret); Standard flow **on**, Direct Access Grants, Implicit flow and Service accounts roles off
+* PKCE Code Challenge Method `S256` (see the note on where that setting lives above)
+* Valid Redirect URIs: `http://localhost:33418/*`, `http://127.0.0.1:33418/*` (Claude Code; Keycloak matches the port literally), `https://vscode.dev/redirect` (VS Code), `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback` (the Claude app). Web Origins stay `+`: no token request comes from a browser page.
+* `offline_access` as a **default** client scope, and the client's `Offline Session Idle` (Advanced → Advanced settings) at 365 days, so a connection lasts as long as it is used at least once a year
+* An audience mapper (Client scopes → `safelearn-mcp-dedicated` → Add mapper → `Audience`, included client audience `safelearn-mcp`, added to the access token): Keycloak ignores the `resource` parameter MCP clients send, and the endpoint accepts a token only when its `aud` names this client
+* The role and group claims the `safeLearn` client's tokens carry - its client roles under `resource_access.safeLearn` (full scope allowed, or the `safeLearn` roles in the client's scope) and the `ldap` attribute mapper - so the endpoint resolves the same roles a browser session has
+
+The endpoint introspects these tokens under the `safeLearn` confidential client, as the directory search does; nothing else needs a secret.

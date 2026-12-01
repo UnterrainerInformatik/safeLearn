@@ -20,6 +20,7 @@ import fs from "fs";
 import path from "path";
 
 import { client, keycloakIssuer, deriveRoles } from "./keycloak-middleware.js";
+import { fullRoleSet } from "../permission-context.js";
 
 function readKeycloakConfig() {
   return JSON.parse(fs.readFileSync("keycloak.json", "utf8"));
@@ -53,19 +54,47 @@ const bearerPattern = /^Bearer\s+(\S+)$/i;
  * teacher/admin anywhere else in the system is never refused here on account
  * of the role's plural spelling alone.
  */
-export function resolveCallerRoles(ldap, resourceAccessRoles) {
-  const roles = deriveRoles(ldap);
-  if (Array.isArray(resourceAccessRoles)) {
-    for (const role of resourceAccessRoles) {
-      let normalized = typeof role === "string" ? role.trim().toLowerCase() : "";
-      if (!normalized) continue;
-      if (normalized === "teachers") normalized = "teacher";
-      if (normalized === "students") normalized = "student";
-      roles[normalized] = true;
-    }
-  }
+export function resolveCallerRoles(ldap, resourceAccessRoles, { name = null, username = null } = {}) {
+  // The rule a browser session's roles are built by (`permission-context.js`),
+  // so a caller verified here holds exactly the roles the same person holds
+  // on the web page (mcp-endpoint design D3): the directory groups, the
+  // display name, and the client roles - their plural spellings aliased.
+  const { roles, isAdmin, isTeacher } = fullRoleSet({
+    groups: deriveRoles(ldap),
+    name,
+    clientRoles: resourceAccessRoles,
+    username,
+  });
+  return { isAdmin, isTeacher, roles };
+}
 
-  return { isAdmin: !!roles.admin, isTeacher: !!roles.teacher };
+/** The bearer token `req` carries in its `Authorization` header, or null. */
+export function bearerTokenOf(req) {
+  const header = req.headers?.authorization;
+  const match = typeof header === "string" ? header.match(bearerPattern) : null;
+  return match ? match[1] : null;
+}
+
+/**
+ * Keycloak's introspection of `token`, under the application's own
+ * confidential client. Resolves to the claims of an active token, or null for
+ * an inactive one and for an introspection that failed - both mean the same
+ * to every caller: the token proves nothing.
+ */
+export async function introspectToken(token, label = "Token") {
+  let introspection;
+  try {
+    introspection = await client.introspect(token);
+  } catch (error) {
+    console.error(`${label}: token introspection failed:`, error);
+    return null;
+  }
+  return introspection?.active ? introspection : null;
+}
+
+/** The client roles an introspected token grants for this application's client. */
+export function applicationClientRoles(claims) {
+  return claims?.resource_access?.[client.client_id]?.roles ?? null;
 }
 
 /**
@@ -77,27 +106,17 @@ export function resolveCallerRoles(ldap, resourceAccessRoles) {
  * of them identically, so none becomes a way to tell the others apart.
  */
 export async function verifyCallerIdentity(req) {
-  const header = req.headers.authorization;
-  const match = typeof header === "string" ? header.match(bearerPattern) : null;
-  if (!match) {
+  const token = bearerTokenOf(req);
+  if (!token) {
     return { authorized: false };
   }
 
-  let introspection;
-  try {
-    introspection = await client.introspect(match[1]);
-  } catch (error) {
-    console.error("Directory search: token introspection failed:", error);
-    return { authorized: false };
-  }
-  if (!introspection?.active) {
+  const introspection = await introspectToken(token, "Directory search");
+  if (!introspection) {
     return { authorized: false };
   }
 
-  const { isAdmin, isTeacher } = resolveCallerRoles(
-    introspection.ldap,
-    introspection.resource_access?.[client.client_id]?.roles
-  );
+  const { isAdmin, isTeacher } = resolveCallerRoles(introspection.ldap, applicationClientRoles(introspection));
   return { authorized: isAdmin || isTeacher };
 }
 

@@ -19,15 +19,10 @@ import {
   copyTargets,
   copyTest,
   createOfflineTest,
-  createSitting,
   createTest,
   deleteSitting,
   deleteTest,
   discardTest,
-  endSitting,
-  extendSitting,
-  extendStartWindow,
-  extendWritingTime,
   getTest,
   listTests,
   removeWrittenQuestion,
@@ -35,12 +30,12 @@ import {
   setAttendance,
   suggestGroups,
   setTestVariables,
-  startSitting,
   updateSitting,
   updateTest,
 } from "./tests.js";
 import { correctShares, deleteAttempt, previewView, releaseAttempt, scoreAttempt } from "./attempts.js";
-import { notify, notifySittings } from "./live.js";
+import { notify } from "./live.js";
+import { announced, announcedLive, createSittingAnnounced, endSittingAnnounced, extendSittingAnnounced, startSittingAnnounced } from "./actions.js";
 import { embedPlaceholder, wrapInPage, wrapInReveal } from "../obsidian.js";
 import { i18nOf } from "../i18n/server.js";
 import { InvalidInputError, NotFoundError, visibleRecord } from "./classes.js";
@@ -136,23 +131,15 @@ export function registerTestRoutes(router, { db, handle, startPage }) {
   });
   // The values of an offline test's handout variables (`exam-handout`), in every state of the test.
   api("put", "/tests/:id/variables", async (req) => setTestVariables(db, await seen(req, "test", req.params.id), req.body?.values));
-  // Each write of a sitting tells the students' streams of open tests.
-  const announced = (answer) => {
-    notifySittings();
-    return answer;
-  };
+  // Each write of a sitting tells the students' streams of open tests (`actions.js`).
   api("delete", "/tests/:id", async (req) => announced(deleteTest(db, await seen(req, "test", req.params.id), { admin: await actsAsAdmin(req) })));
-  api("post", "/tests/:id/sittings", async (req) => announced(createSitting(db, await seen(req, "test", req.params.id), req.body ?? {})));
+  api("post", "/tests/:id/sittings", async (req) => createSittingAnnounced(db, await seen(req, "test", req.params.id), req.body ?? {}));
   api("put", "/sittings/:id", async (req) => announced(updateSitting(db, await seen(req, "sitting", req.params.id), req.body ?? {})));
   api("delete", "/sittings/:id", async (req) => announced(deleteSitting(db, await seen(req, "sitting", req.params.id))));
   // Ending and extending also reach the sitting's live view.
-  const announcedLive = (sitting) => {
-    notify(sitting.id, "window", null);
-    return announced(sitting);
-  };
-  api("post", "/sittings/:id/end", async (req) => announcedLive(endSitting(db, await seen(req, "sitting", req.params.id))));
+  api("post", "/sittings/:id/end", async (req) => endSittingAnnounced(db, await seen(req, "sitting", req.params.id)));
   // Starting an offline sitting opens its window for everyone on it (exam-offline-sittings design D2).
-  api("post", "/sittings/:id/start", async (req) => announcedLive(startSitting(db, await seen(req, "sitting", req.params.id))));
+  api("post", "/sittings/:id/start", async (req) => startSittingAnnounced(db, await seen(req, "sitting", req.params.id)));
   // A row of an offline sitting's attendance table. It reaches the sitting's
   // pages and the student's open tests at once (design D3).
   api("put", "/sittings/:id/participants/:username", async (req) => {
@@ -172,9 +159,9 @@ export function registerTestRoutes(router, { db, handle, startPage }) {
   });
   // An offline sitting's single extension; an online one extends its start
   // window or its running attempts' writing time (sitting-start-window D4).
-  api("post", "/sittings/:id/extend", async (req) => announcedLive(extendSitting(db, await seen(req, "sitting", req.params.id), req.body ?? {})));
-  api("post", "/sittings/:id/extend-start", async (req) => announcedLive(extendStartWindow(db, await seen(req, "sitting", req.params.id), req.body ?? {})));
-  api("post", "/sittings/:id/extend-writing", async (req) => announcedLive(extendWritingTime(db, await seen(req, "sitting", req.params.id), req.body ?? {})));
+  api("post", "/sittings/:id/extend", async (req) => extendSittingAnnounced(db, await seen(req, "sitting", req.params.id), "sitting", req.body ?? {}));
+  api("post", "/sittings/:id/extend-start", async (req) => extendSittingAnnounced(db, await seen(req, "sitting", req.params.id), "start", req.body ?? {}));
+  api("post", "/sittings/:id/extend-writing", async (req) => extendSittingAnnounced(db, await seen(req, "sitting", req.params.id), "writing", req.body ?? {}));
   // Rescheduling deletes the sitting's attempts - an admin's alone once there
   // are any; an open live view drops their rows.
   api("post", "/sittings/:id/reschedule", async (req) => {

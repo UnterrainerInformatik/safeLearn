@@ -1,0 +1,80 @@
+% Handout layout, modelled on unit02_essentials.pdf (Asciidoctor PDF default theme).
+% Included by pandoc via handout-defaults.yaml. The build script defines
+% \handoutlogo, \handoutfootertext, \handoutsubject and optionally \handoutcover.
+% The subject line is not pandoc's `subtitle`: pandoc glues that onto the title.
+
+\usepackage{xcolor}
+\definecolor{handoutheading}{HTML}{333333}
+\definecolor{handoutrule}{HTML}{999999}
+\definecolor{handoutcodebg}{HTML}{F5F5F5}
+\definecolor{handoutcodeborder}{HTML}{DDDDDD}
+
+% Only chapters are numbered ("Chapter 1." / "Kapitel 1."), only chapters go into the TOC
+\setcounter{secnumdepth}{0}
+\setcounter{tocdepth}{0}
+
+% Headings
+\usepackage{titlesec}
+\titleformat{\chapter}[block]{\color{handoutheading}\bfseries\huge}{\chaptertitlename~\thechapter.}{0.4em}{}
+\titlespacing*{\chapter}{0pt}{0pt}{1.2em}
+\titleformat{\section}{\color{handoutheading}\bfseries\Large}{}{0pt}{}
+\titleformat{\subsection}{\color{handoutheading}\bfseries\large}{}{0pt}{}
+\titleformat{\subsubsection}{\color{handoutheading}\bfseries\normalsize}{}{0pt}{}
+
+% Table of contents: "1. Title ........ 3"
+\usepackage{titletoc}
+\titlecontents{chapter}[1.8em]{\addvspace{0.3em}}{\contentslabel[\thecontentslabel.]{1.8em}}{}{\titlerule*[0.6pc]{.}\contentspage}
+
+% Running header (chapter right) and footer (course left, page right), also on chapter pages
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\chaptermark}[1]{\markboth{\chaptertitlename~\thechapter. #1}{}}
+\fancyhead[R]{\footnotesize\leftmark}
+\fancyfoot[L]{\footnotesize\handoutfootertext}
+\fancyfoot[R]{\footnotesize\pagename~\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0.4pt}
+\assignpagestyle{\chapter}{fancy}
+
+% English TOC heading as in the template; German stays "Inhaltsverzeichnis"
+\AtBeginDocument{\ifdefined\iflanguage\iflanguage{english}{\renewcommand{\contentsname}{Table of Contents}}{}\fi}
+
+% Title page and TOC carry no header/footer; page 1 is the first chapter
+\let\handoutoldtoc\tableofcontents
+\renewcommand{\tableofcontents}{%
+  \pagestyle{empty}\pagenumbering{roman}%
+  \handoutoldtoc\thispagestyle{empty}%
+  \clearpage\pagestyle{fancy}\pagenumbering{arabic}}
+
+% Title page: logo top right, title, optional cover image, subject line
+\makeatletter
+\renewcommand{\maketitle}{%
+  \begin{titlepage}
+    \hfill\includegraphics[width=4.5cm]{\handoutlogo}\par
+    \vspace*{3cm}
+    \begin{center}
+      {\color{handoutheading}\fontsize{28}{34}\selectfont\@title\par}
+      \vspace{1.5cm}
+      \ifdefined\handoutcover
+        \includegraphics[height=6cm,keepaspectratio]{\handoutcover}\par
+        \vspace{1.5cm}
+      \fi
+      {\Large\handoutsubject\par}
+    \end{center}
+  \end{titlepage}}
+\makeatother
+
+% Code blocks: light grey box with a thin border, may break across pages,
+% slightly smaller than the text, long lines wrap instead of running off the page
+\usepackage{fvextra}
+\DefineVerbatimEnvironment{Highlighting}{Verbatim}{commandchars=\\\{\},breaklines,breakanywhere,fontsize=\small}
+\usepackage[most]{tcolorbox}
+\AtBeginDocument{%
+  \ifdefined\Shaded
+    \renewenvironment{Shaded}{\begin{tcolorbox}[breakable,enhanced,colback=handoutcodebg,colframe=handoutcodeborder,boxrule=0.5pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt]}{\end{tcolorbox}}
+  \fi}
+
+% Figures: keep the image where the text explains it
+\usepackage{float}
+\floatplacement{figure}{H}

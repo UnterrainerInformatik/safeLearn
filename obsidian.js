@@ -2468,6 +2468,46 @@ async function readNoteForSession(req, corpusPath) {
   return removeForbiddenContent(content, req);
 }
 
+/**
+ * The corpus files this session may see, in the navigation tree's order, as
+ * `{ path, folder, name }` with `path` relative to `md/`. The same visibility
+ * rule as the tree (`resolveFileVisibility`), for the MCP corpus tools
+ * (`mcp-tools`).
+ */
+export async function listVisibleFiles(req) {
+  const files = Object.values(mdFilesDirStructure);
+  const visible = await Promise.all(files.map(async (file) => ((await resolveFileVisibility(req, file.permissions)).visible ? file : null)));
+  return visible
+    .filter((file) => file !== null)
+    .map((file) => ({ path: file.path, folder: file.folders, name: file.fileNameWithoutExtension }));
+}
+
+/**
+ * A corpus file's source as this session may read it, for the MCP corpus
+ * tools: `{ path, properties, text }` - the frontmatter properties, and the
+ * body with its whole-file directive decided and removed, its comments and the
+ * inline blocks the session may not see gone, exactly as a page or an embed
+ * reads it (`readNoteForSession`). Null for a file there is none of and for
+ * one the session may not see, so the two cannot be told apart.
+ */
+export async function readCorpusFileForSession(req, corpusPath) {
+  const file = mdFilesDirStructure[corpusPath];
+  if (!file) {
+    return null;
+  }
+  const text = await readNoteForSession(req, corpusPath);
+  if (text === null) {
+    return null;
+  }
+  let properties = null;
+  try {
+    properties = splitFrontmatter(await fs.promises.readFile(file.absolutePath, "utf8"), file.absolutePath).properties;
+  } catch {
+    properties = null;
+  }
+  return { path: file.path, properties: properties === null ? null : Object.fromEntries(properties), text };
+}
+
 const atxHeading = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
 
 /**

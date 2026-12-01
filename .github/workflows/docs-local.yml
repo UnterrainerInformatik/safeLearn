@@ -171,6 +171,16 @@ jobs:
             # (docs-exam-module.md), a repository variable as well. Unset,
             # two years.
             echo EXAM_RETENTION_YEARS=${{ vars.EXAM_RETENTION_YEARS }} >> ./deploy/.env
+            # The MCP endpoint (docs-mcp.md): its switch, the public Keycloak
+            # client whose tokens it accepts, and its public URL. Repository
+            # variables, since none of them hides anything. Unset, the instance
+            # runs without the endpoint.
+            echo MCP=${{ vars.MCP }} >> ./deploy/.env
+            echo MCP_CLIENT_ID=${{ vars.MCP_CLIENT_ID }} >> ./deploy/.env
+            echo MCP_RESOURCE_URL=${{ vars.MCP_RESOURCE_URL }} >> ./deploy/.env
+            # The host folder of the instance's own skills, mounted read-only
+            # by docker-compose.yml. Unset, only the core skills are offered.
+            echo SKILLS_HOST_DIR=${{ vars.SKILLS_HOST_DIR }} >> ./deploy/.env
       - name: Fill keycloak.json file for deployment
         run: |
             # The Keycloak adapter configuration, OIDC client secret included.

@@ -119,10 +119,11 @@ So there are some intricacies you should be aware of when working with it and se
 * [Local WYSIWYG Container](docs-wysiwyg.md) — a container on your own machine that shows every change the moment you save it.
 * [Exam Module](docs-exam-module.md) — tier 3: the switch, where the data lives, backups, classes, the gradebook, the question pool, online tests, and how a page places one of its elements.
 * [Search Function](docs-search.md) — how the search field answers a query, why a stale index cannot leak anything, and the keys the result list answers to.
+* [MCP Endpoint](docs-mcp.md) — connecting an LLM tool such as Claude Code to an instance: the browser login, the tools a teacher's LLM gets, and the skills the instance hands out.
 
 ### Hosting It
 * [Building](docs-building.md) — forking, the GitHub secrets and the deployment pipeline (tier 2 and 3).
-* [Keycloak](docs-keycloak.md) — the Keycloak client, user attributes, the LDAP claim, the directory search client and the plugin login client.
+* [Keycloak](docs-keycloak.md) — the Keycloak client, user attributes, the LDAP claim, the directory search client, the plugin login client and the MCP client.
 * [Technical Details](docs-technical-details.md) — the software used behind the scenes and some of the URLs you may use.
 
 ### Developing It

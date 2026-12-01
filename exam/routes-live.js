@@ -26,6 +26,7 @@
 
 import { getSitting } from "./tests.js";
 import { listen, liveParticipant, liveSilence, liveSnapshot, notifyNote } from "./live.js";
+import { markedSnapshot } from "./actions.js";
 import { setTeacherNote, sittingsOfTest } from "./teacher-notes.js";
 import { flagParticipant, participantHolders } from "./participants.js";
 import { classOfRecord, NotFoundError, onClassAccessChange, visibleRecord } from "./classes.js";
@@ -51,19 +52,6 @@ const heartbeatMs = 25000;
 // How often the stream tells the view how long each writing attempt has gone
 // without a heartbeat (exam-hidden-page-signals design D3/D5).
 const silenceMs = 5000;
-
-/**
- * A snapshot with the course's Matura candidates marked (exam-participant-role
- * D5), and with each participant's photo version when `photos` says the
- * session holds `student-images` (student-photos D2). The class's screen
- * shows no names, so it gets no photos either.
- */
-function markedSnapshot(db, sittingId, at, options = {}, photos = false) {
-  const snapshot = liveSnapshot(db, sittingId, at, options);
-  const holders = participantHolders(snapshot.course);
-  const participants = snapshot.participants.map((participant) => flagParticipant(participant, holders));
-  return { ...snapshot, participants: photos && !options.screen ? withPhotoVersions(db, participants) : participants };
-}
 
 export function registerLiveRoutes(router, { db, handle, startPage }) {
   // The id of a record of `kind` from the path, refused as missing outside the request's scope.

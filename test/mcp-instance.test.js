@@ -1,0 +1,116 @@
+/**
+ * The MCP endpoint on a running instance (`mcp-endpoint`, `deployment-surface`):
+ * the instance started from the working tree with `MCP=on` against the demo
+ * realm, as the harness starts every instance.
+ *
+ * What only a running instance shows: an unauthenticated `GET /` still sends a
+ * browser into the login and hands a plain fetch the pointer to `/ai`; the
+ * open documents name the realm the instance really signs in against; a
+ * browser session alone does not reach `/mcp`, and neither does a token of the
+ * browser's own client, whose audience is not the MCP client's; and the core
+ * skills, which lie in the application directory, are never rendered as a page.
+ *
+ * The endpoint's own logic - the gate, the tools, the skills - is unit-tested
+ * in `test/mcp-endpoint.test.js`, `test/mcp-tools.test.js` and
+ * `test/mcp-skills.test.js`.
+ */
+
+import assert from "node:assert/strict";
+import http from "node:http";
+import { afterEach, beforeEach, describe, test } from "node:test";
+
+import { accessToken, applicationUrl, keepEvidenceOnFailure, sharedSession, shutdown } from "./harness.js";
+
+// Read by the harness when it starts the instance: `instance.env` overrides
+// only `EXAM_MODULE`, the rest of the environment is passed through.
+process.env.MCP = "on";
+process.env.MCP_CLIENT_ID = "safelearn-mcp";
+process.env.MCP_RESOURCE_URL = `${applicationUrl}/mcp`;
+
+keepEvidenceOnFailure(import.meta.filename, { beforeEach, afterEach });
+
+/** An initialize request as an MCP client sends it, with `headers` added. */
+function initialize(headers = {}) {
+  return fetch(`${applicationUrl}/mcp`, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...headers },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "check", version: "1" } } }),
+  });
+}
+
+/**
+ * `GET path` with exactly `headers`, unfollowed. Not `fetch`: it replaces the
+ * `Sec-Fetch-*` headers a browser's navigation carries with its own.
+ */
+function rawGet(pathname, headers) {
+  return new Promise((resolve, reject) => {
+    const request = http.get(new URL(pathname, applicationUrl), { headers }, (response) => {
+      response.resume();
+      resolve({ status: response.statusCode, headers: response.headers });
+    });
+    request.on("error", reject);
+  });
+}
+
+describe("an instance with MCP switched on", () => {
+  let teacher;
+
+  test("starts, and a teacher signs in as before", async () => {
+    teacher = await sharedSession("teacher");
+    assert.ok(teacher);
+  });
+
+  test("sends a browser asking for its start into the login, naming /ai in a Link header", async () => {
+    const response = await rawGet("/", { Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Sec-Fetch-Mode": "navigate" });
+    assert.equal(response.status, 302);
+    assert.equal(new URL(response.headers.location, applicationUrl).pathname, "/test");
+    assert.equal(response.headers.link, '</ai>; rel="help"');
+  });
+
+  test("hands a plain fetch of its start a Markdown pointer to /ai", async () => {
+    const response = await fetch(`${applicationUrl}/`, { redirect: "manual", headers: { Accept: "*/*" } });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type"), /text\/markdown/);
+    assert.ok((await response.text()).includes(`${new URL(applicationUrl).origin}/ai`));
+  });
+
+  test("serves /ai and the metadata openly, naming the realm the instance signs in against", async () => {
+    const page = await (await fetch(`${applicationUrl}/ai`)).text();
+    assert.ok(page.includes("--client-id safelearn-mcp --callback-port 33418"));
+    const metadata = await (await fetch(`${applicationUrl}/.well-known/oauth-protected-resource/mcp`)).json();
+    assert.equal(metadata.resource, `${applicationUrl}/mcp`);
+    assert.equal(metadata.authorization_servers.length, 1);
+    assert.match(metadata.authorization_servers[0], /\/realms\//);
+    assert.ok(page.includes(metadata.authorization_servers[0]), "/ai names the same realm");
+  });
+
+  test("challenges a call without a token", async () => {
+    const response = await initialize();
+    assert.equal(response.status, 401);
+    assert.match(response.headers.get("www-authenticate"), /^Bearer resource_metadata="/);
+  });
+
+  test("does not let a browser session in, with or without the browser client's own token", async () => {
+    const cookies = await teacher.page.cookies(applicationUrl);
+    const cookie = cookies.map((entry) => `${entry.name}=${entry.value}`).join("; ");
+    assert.equal((await initialize({ Cookie: cookie })).status, 401, "a session cookie authorizes nothing here");
+    const token = await accessToken(teacher);
+    assert.ok(token, "the teacher session holds an access token of the browser's client");
+    assert.equal((await initialize({ Authorization: `Bearer ${token}` })).status, 401, "a token of another client of the realm is refused");
+  });
+
+  test("never renders a skill's Markdown, for a teacher either", async () => {
+    // Asked from inside the teacher's page, so the session's cookie goes along.
+    const answer = await teacher.page.evaluate(async (url) => {
+      const response = await fetch(url, { credentials: "include" });
+      return { url: response.url, text: await response.text() };
+    }, `${applicationUrl}/skills/generate-test/SKILL.md`);
+    assert.notEqual(new URL(answer.url).pathname, "/skills/generate-test/SKILL.md", "the request lands where an unserved path lands");
+    assert.doesNotMatch(answer.text, /Generate a WMC Test|name: generate-test/);
+  });
+
+  test("ends", async () => {
+    await shutdown();
+  });
+});

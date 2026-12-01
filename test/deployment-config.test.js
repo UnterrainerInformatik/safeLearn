@@ -86,6 +86,7 @@ function applicationSources() {
   const roots = [
     { dir: projectRoot, prefix: "" },
     { dir: path.join(projectRoot, "middlewares"), prefix: "middlewares/" },
+    { dir: path.join(projectRoot, "middlewares", "mcp"), prefix: "middlewares/mcp/" },
     { dir: path.join(projectRoot, "exam"), prefix: "exam/" },
     { dir: path.join(projectRoot, "admin"), prefix: "admin/" },
   ];
@@ -369,6 +370,41 @@ test("the retention period of leavers' records reaches the container through its
     !imageEnv.has("EXAM_RETENTION_YEARS"),
     `EXAM_RETENTION_YEARS is baked into the image's own .env by ${workflowPath}. The period is one ` +
       `school's decision, and the image serves every deployment.`
+  );
+});
+
+test("the MCP endpoint is configured by the container's environment, and off unless a deployment says on", () => {
+  // Read through resolveMcpConfig(process.env) in app.js, so the scan of
+  // process.env reads above does not see them; named here instead.
+  for (const name of ["MCP", "MCP_CLIENT_ID", "MCP_RESOURCE_URL"]) {
+    assert.ok(
+      containerEnv.has(name) && containerEnv.get(name).interpolates && deployEnv.has(name),
+      `${name} is expected in ${composePath}'s environment: block, interpolated from deploy/.env, ` +
+        `and written there by ${workflowPath} - see docs-mcp.md.`
+    );
+    assert.ok(!imageEnv.has(name), `${name} is baked into the image's own .env; one image serves every deployment.`);
+  }
+  assert.match(
+    stepScript("Fill .env file for deployment"),
+    /^\s*echo MCP=\$\{\{ vars\.MCP \}\}/m,
+    "MCP comes from a repository variable, so an instance that sets none runs without the endpoint"
+  );
+});
+
+test("the instance's own skills are mounted read-only where the application looks for them", async () => {
+  const { defaultSkillsDir } = await import("../middlewares/mcp/config.js");
+  const mount = composeMount(defaultSkillsDir);
+  assert.ok(mount, `${composePath} mounts nothing at ${defaultSkillsDir}, where SKILLS_DIR defaults to.`);
+  assert.match(mount, /type:\s*bind/, `the ${defaultSkillsDir} mount has to be a bind mount.`);
+  assert.match(mount, /read_only:\s*true/, `the ${defaultSkillsDir} mount has to be read-only: the application never writes the skills.`);
+  assert.ok(deployEnv.has("SKILLS_HOST_DIR"), `${workflowPath} has to write SKILLS_HOST_DIR, the host folder the mount reads.`);
+});
+
+test("the image ships the core skills", () => {
+  assert.match(
+    readFileSync(path.join(projectRoot, "Dockerfile"), "utf8"),
+    /^COPY skills\/ \/app\/skills$/m,
+    "the Dockerfile has to copy skills/ into the image, or the MCP endpoint offers no core skill"
   );
 });
 

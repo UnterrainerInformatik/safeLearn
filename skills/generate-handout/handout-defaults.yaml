@@ -1,0 +1,37 @@
+# Pandoc defaults for handouts. Used by .claude/skills/generate-handout/scripts/build_handout.py
+# autolink_bare_uris: plain https://... become \url{}, which xurl can break at the margin
+from: markdown+autolink_bare_uris
+to: pdf
+# lualatex for the font fallbacks below (CJK, symbols like ✔); xelatex has none
+pdf-engine: lualatex
+top-level-division: chapter
+table-of-contents: true
+toc-depth: 1
+number-sections: true
+highlight-style: pygments
+include-in-header:
+  - ${.}/handout-header.tex
+variables:
+  documentclass: report
+  papersize: a4
+  fontsize: 10pt
+  geometry:
+    - top=2.5cm
+    - bottom=2.5cm
+    - left=2cm
+    - right=2cm
+  mainfont: Noto Serif
+  monofont: Noto Sans Mono
+  # glyphs the main fonts lack come from these, in order
+  mainfontfallback:
+    - "Noto Sans Symbols 2:mode=harf;"
+    - "Noto Sans Symbols:mode=harf;"
+    - "Noto Sans CJK JP:mode=harf;"
+  monofontfallback:
+    - "DejaVu Sans Mono:mode=harf;"
+    - "Noto Sans Symbols 2:mode=harf;"
+    - "Noto Sans Symbols:mode=harf;"
+    - "Noto Sans Mono CJK JP:mode=harf;"
+  colorlinks: true
+  linkcolor: black
+  urlcolor: blue

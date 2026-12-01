@@ -878,6 +878,52 @@
         "exam/retention.js"
       ],
       "corpus": []
+    },
+    "test/mcp-endpoint.test.js": {
+      "what": "The MCP endpoint's switch (MCP=on, refused with AUTH=none or a missing MCP_CLIENT_ID / MCP_RESOURCE_URL, each named), the protected resource metadata at both .well-known paths, the bearer gate (401 with resource_metadata for a missing, expired, foreign-audience or unknown token and for a session cookie alone; introspection cached by token hash at most a minute, refusals never cached), the roles of a verified token equal to a browser session's and never the student view, the teachers-only 403, initialize with instructions (corpus rule, skill check, which tools write) and tools/list for a teacher and an admin, skills as prompts and skill:// resources with an extension edited in its folder showing on the next listing, the manifest and a bundle carrying .safelearn-skill.json, and the /ai page. An Express app of the check's own with a stubbed introspection; no browser, no Keycloak.",
+      "guards": [
+        "middlewares/mcp/index.js",
+        "middlewares/mcp/auth.js",
+        "middlewares/mcp/config.js",
+        "middlewares/mcp/ai-page.js",
+        "middlewares/mcp/skills.js",
+        "permission-context.js",
+        "middlewares/directory-service.js"
+      ],
+      "corpus": []
+    },
+    "test/mcp-tools.test.js": {
+      "what": "The MCP tools against the code they adapt: a refused call as an isError result with one field: message line per invalid field (a 409, a field 400, a file's problems by line) and a failure that names nothing internal; the corpus tools over a scanned corpus of the check's own (only visible files listed, a hidden file refused like a missing one, a hidden block and comments absent, the instance's search, no tool that writes); the exam tools over a fresh database (teacher gate, the format with its categories, check and all-or-nothing import marked not reviewed and recorded under the teacher, courses and tests in the class scope, a test made through MCP equal to the route's, an offline sitting started and an online one ended both reaching the live view, the live state, results and the gradebook of a finished sitting); and that every tool carries readOnlyHint and destructiveHint, end_sitting the only destructive one.",
+      "guards": [
+        "middlewares/mcp/errors.js",
+        "middlewares/mcp/corpus-tools.js",
+        "exam/mcp-tools.js",
+        "exam/actions.js",
+        "obsidian.js",
+        "exam/routes-tests.js",
+        "exam/routes-live.js",
+        "exam/routes-gradebook.js"
+      ],
+      "corpus": []
+    },
+    "test/mcp-skills.test.js": {
+      "what": "The skills an instance hands out: the eight core skills in skills/ each with valid SKILL.md front matter, no teacher-repository layout and no credentials, the question skill taking its format from the server; the loader over core and an instance folder (sets marked, a colliding extension skipped and logged, a folder without SKILL.md or without front matter or with a mismatched name refused and named, core alone without the folder, the content version changing exactly when a file changes); and a bundle carrying text as utf8, binaries as base64 and its origin file.",
+      "guards": [
+        "middlewares/mcp/skills.js",
+        "skills/generate-presentation/SKILL.md",
+        "skills/generate-online-test-questions/SKILL.md"
+      ],
+      "corpus": []
+    },
+    "test/mcp-instance.test.js": {
+      "what": "The MCP endpoint on a running instance started with MCP=on against the demo realm: an unauthenticated browser navigation to / still redirects into the login and carries Link: </ai>; rel=\"help\", a plain fetch of / gets the Markdown pointer with 200, /ai and the protected resource metadata are open and name the realm the instance signs in against, /mcp challenges a call without a token, refuses a browser session cookie and a token of the browser's own client (foreign audience), and a skill's Markdown under skills/ is never rendered as a page, for a teacher either.",
+      "guards": [
+        "app.js",
+        "middlewares/mcp/index.js",
+        "middlewares/mcp/ai-page.js",
+        "test/harness.js"
+      ],
+      "corpus": []
     }
   }
 }
