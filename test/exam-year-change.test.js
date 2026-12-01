@@ -488,6 +488,13 @@ describe("starting the next year", () => {
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM test WHERE course_id = ?").get(course.id).n, 1, "last year's test stays");
   });
 
+  test("a copied course keeps the source's winter share, even 50 % against the new default of 40 %", () => {
+    const { db, next, course } = twoYears();
+    updateCourse(db, course.id, { winterShare: 50 });
+    const copy = copyCourse(db, course.id, createClass(db, next.id, { name: "4bhif" }).id);
+    assert.equal(copy.winterShare, 50);
+  });
+
   test("a class and its courses are created together or not at all", () => {
     const { db, next, third, fifth, course } = twoYears();
     assert.throws(() => createNextClass(db, next.id, { from: third.id, courseIds: [course.id, course.id] }), ConflictError);

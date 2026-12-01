@@ -1321,6 +1321,8 @@ describe("the gradebook", () => {
 
   test("the year view shows the winter grade beside the year proposal, combined by the winter share", async () => {
     const username = student.username.toLowerCase();
+    // The course was created without a share (40 %); 50 % keeps the year proposal at (0.94 + 0.70) / 2.
+    assert.equal((await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { winterShare: 50 } })).status, 200);
     const summer = await addColumn({ kind: "test", name: "summer test", date: year.summerStartsOn });
     assert.equal((await putResult(summer, username, { percent: 70 })).status, 200);
     const row = await overviewRow(username, "ss");

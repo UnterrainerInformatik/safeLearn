@@ -843,8 +843,12 @@ export function getCourse(db, id) {
  * Creates the course `subject` for a class, in its school year. A class has
  * each subject once, however it is capitalized; a second attempt is refused.
  * The course has no owner - every teacher sees and edits it.
+ *
+ * The effective default winter share (40 %) lives here. The column's SQL
+ * `DEFAULT 50` from migration 004 only filled rows that existed before it; no
+ * insert relies on it, because every course is created through this function.
  */
-export function createCourse(db, classId, { subject, language = "de", weights = defaultWeights, winterShare = 50 } = {}) {
+export function createCourse(db, classId, { subject, language = "de", weights = defaultWeights, winterShare = 40 } = {}) {
   getClass(db, classId);
   const values = {
     subject: normalizeSubject(subject),

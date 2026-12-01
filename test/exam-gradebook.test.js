@@ -589,6 +589,7 @@ describe("proposals, overrides and the course overview", () => {
 
   test("the overview has one row per attending student with their results by column, those who left separately", () => {
     const { db, klass, course } = gradebookFixture();
+    updateCourse(db, course.id, { winterShare: 50 });
     const winter = column(db, course, { kind: "test", date: "2026-11-03" }, [["anna", { percent: 90 }], ["ben", { percent: 60 }]]);
     const summer = column(db, course, { kind: "test", date: "2027-03-03" }, [["ben", { percent: 100 }]]);
     removeFromRoster(db, klass.id, "ben");
@@ -645,10 +646,11 @@ function overviewOrder(db, courseId) {
 }
 
 describe("the year grade", () => {
-  /** Anna at 0.80 in the winter and 0.70 in the summer, both in manual tests. */
+  /** Anna at 0.80 in the winter and 0.70 in the summer, both in manual tests, at a winter share of 50 %. */
   function twoSemesters() {
     const fixture = gradebookFixture();
-    const { db, course } = fixture;
+    const { db } = fixture;
+    const course = (fixture.course = updateCourse(db, fixture.course.id, { winterShare: 50 }));
     column(db, course, { kind: "test", date: "2026-11-03" }, [["anna", { percent: 80 }]]);
     column(db, course, { kind: "test", date: "2027-03-03" }, [["anna", { percent: 70 }]]);
     return fixture;
@@ -700,9 +702,9 @@ describe("the year grade", () => {
     assert.equal(studentRecord(db, course.id, "ben").semesters.ss.proposal, null, "neither semester: no year proposal");
   });
 
-  test("a new course starts at a winter share of 50 %", () => {
+  test("a new course starts at a winter share of 40 %", () => {
     const { course } = gradebookFixture();
-    assert.equal(course.winterShare, 50);
+    assert.equal(course.winterShare, 40);
   });
 });
 
