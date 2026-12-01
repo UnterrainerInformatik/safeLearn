@@ -16,9 +16,6 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
 
 # Exam
 
-## Redesign: Dialog „Neue Klasse“
-Der Dialog `class-new` (`exam/client/classes.js`, geöffnet aus der Leiste) wächst mit seinen Listen: bei einer langen Schülerliste aus dem Directory und einer langen Lehrerliste schiebt er die Knöpfe zum Abschließen bzw. Abbrechen unter den unteren Bildschirmrand. Der Dialog ist dann nicht mehr bedienbar. Die Klasse `sl-exam-checklist-long` lässt zwar die einzelne Liste scrollen, das reicht aber nicht, sobald mehrere lange Listen untereinander stehen. Gesucht ist ein Layout, bei dem die Aktionsknöpfe immer sichtbar bleiben, etwa durch eine feste Fußzeile und einen scrollenden Inhaltsbereich mit einer Höhe von höchstens dem Viewport. Ebenfalls prüfen: die anderen Dialoge der Leiste (`year-new`, `course-new`).
-
 ## Sitzplan: Leseansicht auf die Tische zuschneiden
 Wenn ein Sitzplan nur angezeigt und nicht bearbeitet wird, soll das Raster nicht das volle Feld von 12 × 9 Zellen zeigen, sondern nur die achsenparallele Bounding Box der Bänke: alle vier Wände rücken herein, bis sie auf einen Tisch stoßen. Leere Zeilen und Spalten am Rand, in denen keine Bank steht, fallen weg. Lücken *zwischen* Bänken bleiben, da sie die Raumaufteilung zeigen.
 
