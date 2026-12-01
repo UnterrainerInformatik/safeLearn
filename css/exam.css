@@ -3521,11 +3521,16 @@ sl-date-input .sl-date-input-grid button.is-disabled {
    (`seating-plan`, design D9/D10): a grid of 12 × 9 cells, benches of two
    seats, the teacher's wall below it (seating-groups-and-sitting-arrangement
    D0) and the list without a seat beside it. Outside the editor of an open
-   year only the benches' bounding box is drawn (seating-read-view-crop). */
+   year only the benches' bounding box is drawn (seating-read-view-crop),
+   and an empty row or column inside it at a third of its size: the grid's
+   tracks are written by `SeatingGrid.draw` (seating-narrow-empty-lanes).
+   The live view draws its seats smaller, by `--sl-seating-scale`. */
 
 #markdown-content .sl-exam-seating {
+  /* The size of the seats against the other views: 1, or the live view's 0.8 (seating-narrow-empty-lanes D5/D6). */
+  --sl-seating-scale: 1;
   --sl-seating-cell-h: 3.4rem;
-  --sl-exam-photo-height: 3.6rem;
+  --sl-exam-photo-height: calc(3.6rem * var(--sl-seating-scale));
   --sl-seating-line: rgba(27, 31, 35, 0.15);
   --sl-seating-bench: #f4f6f8;
   --sl-seating-card: #ffffff;
@@ -3558,16 +3563,18 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   overflow-x: auto;
 }
 
-/* The grid and the wall below it (seating-read-view-crop D3/D4): a cut grid
-   is not stretched. It takes the share of the full grid's width its columns
-   cover - 12 columns and 11 gaps fill the room, below 48rem the room
-   scrolls - so a seat is as wide as in the full grid. The wall takes the
-   frame's width, both start at the room's left edge. */
+/* The grid and the wall below it (seating-read-view-crop D3/D4,
+   seating-narrow-empty-lanes D3): a cut grid is not stretched. A full
+   column is as wide as in the full grid - 12 columns and 11 gaps fill the
+   room, below 48rem the room scrolls - times `--sl-seating-scale`. The frame
+   takes `--sl-seating-share` such columns, a narrow one counted as a third,
+   plus a gap between each two of its `--sl-seating-columns` tracks; the
+   grid's fr weights then give a full column exactly that width. The wall
+   takes the frame's width, both start at the room's left edge. */
 #markdown-content .sl-exam-seating-frame {
   --sl-seating-full: var(--sl-seating-full-columns, 12);
-  --sl-seating-share: var(--sl-seating-columns, 12);
-  width: calc((100% - (var(--sl-seating-full) - 1) * var(--sl-seating-gap)) / var(--sl-seating-full) * var(--sl-seating-share) + (var(--sl-seating-share) - 1) * var(--sl-seating-gap));
-  min-width: calc((48rem - (var(--sl-seating-full) - 1) * var(--sl-seating-gap)) / var(--sl-seating-full) * var(--sl-seating-share) + (var(--sl-seating-share) - 1) * var(--sl-seating-gap));
+  width: calc((100% - (var(--sl-seating-full) - 1) * var(--sl-seating-gap)) / var(--sl-seating-full) * var(--sl-seating-scale) * var(--sl-seating-share, var(--sl-seating-columns, 12)) + (var(--sl-seating-columns, 12) - 1) * var(--sl-seating-gap));
+  min-width: calc((48rem - (var(--sl-seating-full) - 1) * var(--sl-seating-gap)) / var(--sl-seating-full) * var(--sl-seating-scale) * var(--sl-seating-share, var(--sl-seating-columns, 12)) + (var(--sl-seating-columns, 12) - 1) * var(--sl-seating-gap));
 }
 
 #markdown-content .sl-exam-seating-no-benches {
@@ -3848,13 +3855,21 @@ sl-date-input .sl-date-input-grid button.is-disabled {
    bar and the grade, from the start, so nothing grows or shrinks while the
    test is written and graded. A seat is too narrow for the bar and its
    percentage on one line, so the figures take three: bar, percentage, grade;
-   the name keeps two. */
+   the name keeps two. Seats, cards and their text are drawn at
+   `--sl-seating-scale` of the size they were sized for, so the whole class
+   fits on the screen (seating-narrow-empty-lanes D5). */
 #markdown-content .sl-exam-seating[data-live="1"] {
-  --sl-seating-cell-h: 6.4rem;
+  --sl-seating-scale: 0.8;
+  --sl-seating-cell-h: calc(6.4rem * var(--sl-seating-scale));
+  font-size: calc(1em * var(--sl-seating-scale));
 }
 
 #markdown-content .sl-exam-seating[data-live="1"][data-photos="1"] {
-  --sl-seating-cell-h: 10.4rem;
+  --sl-seating-cell-h: calc(10.4rem * var(--sl-seating-scale));
+}
+
+#markdown-content .sl-exam-seating[data-live="1"] .sl-exam-seating-side {
+  flex-basis: calc(11rem * var(--sl-seating-scale));
 }
 
 #markdown-content .sl-exam-seating[data-live="1"] .sl-exam-seat-card {

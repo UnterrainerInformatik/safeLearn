@@ -18,10 +18,14 @@
  *   so a bench can be placed anywhere. Everywhere else - the popup, a closed
  *   year's plan, the live view - only the smallest rectangle holding every
  *   bench is drawn (seating-read-view-crop D1/D2): rows and columns at the
- *   edge without a bench are left out, those between benches stay. A cut
- *   grid keeps the full grid's column width, so a seat has the same size,
- *   and the wall below it is as wide as it is. A plan without a bench there
- *   shows a note instead of grid and wall.
+ *   edge without a bench are left out, those between benches stay, drawn
+ *   at a third of their size when no bench stands in them
+ *   (seating-narrow-empty-lanes): an aisle or a free row is a narrow strip
+ *   without a seat. A full-size lane keeps the full grid's column width and
+ *   row height, so a seat has the same size, and the wall below the grid is
+ *   as wide as it is. A plan without a bench there shows a note instead of
+ *   grid and wall. The live view draws its seats at 80 % of their former
+ *   size (`--sl-seating-scale` in `css/exam.css`).
  * - `seating`: the editable plan's page, with the photo switch for a session
  *   holding `student-images`, creating and deleting the plan, and adding and
  *   removing benches. A closed year's plan is shown read-only.
@@ -41,6 +45,11 @@ import { displayClass, displayPerson, matchesPerson, personLabel } from "./class
 const photoKey = "sl-exam-seating-photos";
 /** Pixels a pointer has to move before a press becomes a drag. */
 const dragThreshold = 5;
+/**
+ * The size of an empty row or column between benches, as a share of a full
+ * one, where benches do not move (seating-narrow-empty-lanes D6): tune here.
+ */
+const narrowLane = 1 / 3;
 
 /** Whether this browser shows the plan with photos; off until switched on. */
 export function photosChosen() {
@@ -124,15 +133,28 @@ export class SeatingGrid {
     const noBenches = box === null;
     this.frame.hidden = noBenches;
     this.empty.hidden = !noBenches;
-    const columns = noBenches ? 0 : box.maxX - box.minX + 1;
-    const rows = noBenches ? 0 : box.maxY - box.minY + 1;
+    const lanes = noBenches ? { columns: [], rows: [] } : this.lanesOf(plan, box);
+    const columns = lanes.columns.length;
+    const rows = lanes.rows.length;
+    // A narrow column counts as `narrowLane` of a full one, in the frame's width as in the grid's tracks (D2/D3).
+    const share = lanes.columns.reduce((sum, narrow) => sum + (narrow ? narrowLane : 1), 0);
     this.frame.style.setProperty("--sl-seating-columns", String(columns));
+    this.frame.style.setProperty("--sl-seating-share", String(share));
     this.frame.style.setProperty("--sl-seating-full-columns", String(plan.width));
     this.grid.style.setProperty("--sl-seating-rows", String(rows));
+    this.grid.style.gridTemplateColumns = lanes.columns.map((narrow) => `minmax(0, ${narrow ? narrowLane : 1}fr)`).join(" ");
+    // `rows` runs from the wall up; the grid draws the wall's row at the bottom (D0).
+    this.grid.style.gridTemplateRows = [...lanes.rows]
+      .reverse()
+      .map((narrow) => (narrow ? `calc(var(--sl-seating-cell-h) * ${narrowLane})` : "var(--sl-seating-cell-h)"))
+      .join(" ");
     const cells = [];
     if (this.editable && !noBenches) {
       for (let y = box.minY; y <= box.maxY; y++) {
+        // A narrow strip holds no seat, so it gets no dashed cells either (D4).
+        if (lanes.rows[y - box.minY]) continue;
         for (let x = box.minX; x <= box.maxX; x++) {
+          if (lanes.columns[x - box.minX]) continue;
           cells.push(h("div", { class: "sl-exam-seating-cell", "data-cell": `${x},${y}`, style: `grid-column: ${x - box.minX + 1}; grid-row: ${box.maxY - y + 1}` }));
         }
       }
@@ -155,6 +177,19 @@ export class SeatingGrid {
     const xs = plan.benches.map((bench) => bench.x);
     const ys = plan.benches.map((bench) => bench.y);
     return { minX: Math.min(...xs), maxX: Math.max(...xs) + 1, minY: Math.min(...ys), maxY: Math.max(...ys) };
+  }
+
+  /**
+   * Which lanes of `box` are narrow (seating-narrow-empty-lanes D1): where
+   * benches do not move, a column no bench covers and a row without a bench.
+   * Benches count, not students, so the plan keeps its shape while students
+   * move. The box's edge lanes always hold a bench, so only inner ones can
+   * be narrow. `columns[i]` is column `minX + i`, `rows[i]` is row `minY + i`.
+   */
+  lanesOf(plan, box) {
+    const columns = Array.from({ length: box.maxX - box.minX + 1 }, (_, i) => !this.movesBenches && !plan.benches.some((bench) => bench.x === box.minX + i || bench.x + 1 === box.minX + i));
+    const rows = Array.from({ length: box.maxY - box.minY + 1 }, (_, i) => !this.movesBenches && !plan.benches.some((bench) => bench.y === box.minY + i));
+    return { columns, rows };
   }
 
   benchElement(bench) {

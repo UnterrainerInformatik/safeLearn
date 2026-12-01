@@ -4422,9 +4422,14 @@ describe("online tests: the live view", () => {
           const room = root.querySelector(".sl-exam-seating-room").getBoundingClientRect();
           const bench = root.querySelector(`.sl-exam-bench[data-bench-id="${benchId}"]`).getBoundingClientRect();
           const lowest = Math.max(...[...root.querySelectorAll(".sl-exam-bench")].map((each) => each.getBoundingClientRect().bottom));
+          const px = (tracks) => tracks.split(" ").map(parseFloat);
           return {
             columns: style.gridTemplateColumns.split(" ").length,
             rows: style.gridTemplateRows.split(" ").length,
+            columnWidths: px(style.gridTemplateColumns),
+            rowHeights: px(style.gridTemplateRows),
+            rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+            roomWidth: room.width,
             cells: root.querySelectorAll(".sl-exam-seating-cell").length,
             benchWidth: bench.width,
             benchHeight: bench.height,
@@ -4457,22 +4462,32 @@ describe("online tests: the live view", () => {
       assert.deepEqual([full.columns, full.rows, full.cells], [12, 9, 0], "benches in the corners: the whole room");
       await closePopup();
 
-      // Benches only in grid columns 3 to 8 and rows 2 to 5, with row 3 free between them.
-      const kept = new Set(["3,2", "5,2", "7,2", "3,4", "5,4", "7,4"]);
+      // Benches only in grid columns 3 to 7 and rows 2 to 5, with column 5 an aisle and row 3 free between them.
+      const kept = new Set(["3,2", "3,4"]);
       for (const bench of (await fetchAs(teacher, path)).json.benches) if (!kept.has(`${bench.x},${bench.y}`)) await fetchAs(teacher, `${path}/benches/${bench.id}`, { method: "DELETE" });
+      for (const [x, y] of [[6, 2], [6, 4]]) await fetchAs(teacher, `${path}/benches`, { method: "POST", body: { x, y } });
       const plan = (await fetchAs(teacher, `${path}/benches`, { method: "POST", body: { x: 3, y: 5 } })).json;
       const front = plan.benches.find((bench) => bench.x === 3 && bench.y === 2);
-      const back = plan.benches.find((bench) => bench.x === 5 && bench.y === 4);
-      assert.equal(plan.benches.length, 7);
+      const back = plan.benches.find((bench) => bench.x === 6 && bench.y === 4);
+      assert.equal(plan.benches.length, 5);
       await fetchAs(teacher, `${path}/seats/${username}`, { method: "PUT", body: { benchId: front.id, side: 0 } });
+      /** Whether the lane at `narrow` is about a third of the others, and the others are alike. */
+      const narrowAt = (sizes, narrow) => {
+        const others = sizes.filter((_, i) => i !== narrow);
+        return others.every((size) => Math.abs(size - others[0]) <= 1) && Math.abs(sizes[narrow] - others[0] / 3) <= 2;
+      };
 
       await popup();
       const cut = await shape(".sl-exam-seating-popup", front.id);
       assert.deepEqual(
-        { ...cut, benchWidth: undefined, benchHeight: undefined },
-        { columns: 6, rows: 4, cells: 0, benchWidth: undefined, benchHeight: undefined, lowestAtBottom: true, wallBelow: true, wallAsWide: true, leftInRoom: true },
-        "only the box's 6 columns and 4 rows, the front bench's row at the bottom, the wall directly below at the grid's width"
+        { ...cut, benchWidth: undefined, benchHeight: undefined, columnWidths: undefined, rowHeights: undefined, rem: undefined, roomWidth: undefined },
+        { columns: 5, rows: 4, cells: 0, benchWidth: undefined, benchHeight: undefined, columnWidths: undefined, rowHeights: undefined, rem: undefined, roomWidth: undefined, lowestAtBottom: true, wallBelow: true, wallAsWide: true, leftInRoom: true },
+        "only the box's 5 columns and 4 rows, the front bench's row at the bottom, the wall directly below at the grid's width"
       );
+      assert.ok(narrowAt(cut.columnWidths, 2), `the aisle, column 5, is a third as wide as the others (${cut.columnWidths.join(", ")})`);
+      // The grid draws the wall's row at the bottom: rows 5, 4, 3, 2 from the top.
+      assert.ok(narrowAt(cut.rowHeights, 2), `the free row 3 is a third as high as the others (${cut.rowHeights.join(", ")})`);
+      assert.ok(Math.abs(cut.columnWidths[0] - full.columnWidths[0]) <= 1, `a full column as wide as in the full grid (${cut.columnWidths[0]} vs ${full.columnWidths[0]})`);
       assert.ok(Math.abs(cut.benchWidth - full.benchWidth) <= 1 && Math.abs(cut.benchHeight - full.benchHeight) <= 1, `a seat as large as in the full grid (${cut.benchWidth}×${cut.benchHeight} vs ${full.benchWidth}×${full.benchHeight})`);
       const rowOf = (benchId) => page.$eval(`.sl-exam-seating-popup .sl-exam-bench[data-bench-id="${benchId}"]`, (bench) => bench.style.gridRow);
       assert.deepEqual([await rowOf(front.id), await rowOf(back.id)], ["4", "2"], "the free row 3 stays between rows 2 and 4");
@@ -4482,17 +4497,24 @@ describe("online tests: the live view", () => {
       await openPage(page, `/exam/classes/${classId}/seating`, ".sl-exam-seating .sl-exam-bench");
       const editor = await shape("sl-exam-seating", front.id);
       assert.deepEqual([editor.columns, editor.rows, editor.cells], [12, 9, 108], "the editor shows 12 × 9 cells");
+      const alike = (sizes) => sizes.every((size) => Math.abs(size - sizes[0]) <= 1);
+      assert.ok(alike(editor.columnWidths) && alike(editor.rowHeights), `the editor's cells are all of one size, the aisle and the free row too (${editor.columnWidths.join(", ")} / ${editor.rowHeights.join(", ")})`);
 
-      // The live view: cut, the live view's seat height, and a student still moves onto another seat.
+      // The live view: cut and narrow, the live view's smaller seat height, and a student still moves onto another seat.
       await openLive("Live cut plan");
       await page.waitForSelector(".sl-exam-live-modes:not([hidden]) [data-mode=plan]", { timeout: 10000 });
       await click(page, ".sl-exam-live-modes [data-mode=plan]");
       const card = `.sl-exam-live-plan .sl-exam-bench .sl-exam-seat-card[data-username="${username}"]`;
       await page.waitForSelector(card, { visible: true, timeout: 5000 });
       const live = await shape(".sl-exam-live-plan", front.id);
-      assert.deepEqual([live.columns, live.rows, live.cells, live.wallBelow, live.wallAsWide], [6, 4, 24, true, true], "the live plan is cut too");
-      const cellHeight = await page.$eval(".sl-exam-live-plan .sl-exam-seating", (plan) => getComputedStyle(plan).getPropertyValue("--sl-seating-cell-h").trim());
-      assert.match(cellHeight, /^(6\.4|10\.4)rem$/, "the live view's fixed seat height");
+      // Dashed cells only in the full lanes: 4 full columns × 3 full rows.
+      assert.deepEqual([live.columns, live.rows, live.cells, live.wallBelow, live.wallAsWide], [5, 4, 12, true, true], "the live plan is cut too, without cells in the narrow lanes");
+      assert.ok(narrowAt(live.columnWidths, 2) && narrowAt(live.rowHeights, 2), `the aisle and the free row are narrow in the live plan (${live.columnWidths.join(", ")} / ${live.rowHeights.join(", ")})`);
+      const liveRow = live.rowHeights[0] / live.rem;
+      assert.ok([6.4, 10.4].some((former) => Math.abs(liveRow - former * 0.8) < 0.05), `the live view's seat height, 80 % of 6.4rem or 10.4rem (${liveRow}rem)`);
+      // A full grid's column fills a twelfth of the room (11 gaps of 4px, at least 48rem); the live view's is 80 % of it.
+      const liveFull = ((Math.max(live.roomWidth, 48 * live.rem) - 11 * 4) / 12) * 0.8;
+      assert.ok(Math.abs(live.columnWidths[0] - liveFull) <= 1, `a live column 80 % as wide as a full grid's (${live.columnWidths[0]} vs ${liveFull})`);
       const target = `.sl-exam-live-plan .sl-exam-seat[data-bench="${back.id}"][data-side="1"]`;
       await page.evaluate(() => {
         const room = document.querySelector(".sl-exam-live-plan .sl-exam-seating");
