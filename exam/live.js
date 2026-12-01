@@ -22,6 +22,8 @@ import { browserLabel } from "./user-agent.js";
 import { teacherNoteOf, teacherNotesOf } from "./teacher-notes.js";
 import { readScale } from "./gradebook.js";
 import { gradeFor } from "./grading.js";
+// A cycle with `attempts.js` (which calls `notify`); both are only called at run time.
+import { scoreAttempt } from "./attempts.js";
 
 const emitter = new EventEmitter();
 // One listener per open live view; a class's teachers are a handful.
@@ -95,11 +97,15 @@ export function listen(sittingId, listener) {
  * the teacher's note on them in this test, null for none; and `retake`, whether
  * they write a make-up again. Once submitted, `score`, `questionCount` and
  * `grade` - the grade the attempt's points give on `scale`, as `resultView`
- * shows it to the student (live-view-and-seating-plan D5) - null before. And
+ * shows it to the student (live-view-and-seating-plan D5) - null before. While
+ * writing, `runningScore` and `runningGrade` instead: the points of the saved
+ * answers so far, scored by `scoreAttempt` with unanswered questions wrong, and
+ * the grade they give on `scale` (live-view-running-grade D2), with
+ * `questionCount` filled already; both null otherwise. And
  * while writing, `nowHidden`, `nowOut` and `nowSlow`: whether the latest
  * heartbeat counted its span in that category (D6). Never an answer.
  */
-function participantFrom(row, attempt, { count: refused, userAgent: refusedAgent }, at, offline = false, teacherNote = null, scale = []) {
+function participantFrom(db, row, attempt, { count: refused, userAgent: refusedAgent }, at, offline = false, teacherNote = null, scale = null) {
   // An offline sitting's participant is a row of the attendance table (exam-offline-sittings design D8).
   if (offline) {
     return { username: row.username, givenName: row.given_name, familyName: row.family_name, present: row.present === 1, group: row.handout_group, retake: row.retake === 1, teacherNote };
@@ -138,6 +144,8 @@ function participantFrom(row, attempt, { count: refused, userAgent: refusedAgent
     nowSlow: status === "writing" && attempt.beat_slow === 1,
     // The grade after submission (D5): teachers only, stripped from the view for the class.
     ...gradeOf(status === "submitted" ? attempt : null, scale),
+    // The grade so far while writing (live-view-running-grade D2): as teacher-only as the grade.
+    ...runningGradeOf(db, status === "writing" ? attempt : null, scale),
     refused,
     bound: attempt ? attempt.device_hash !== null : null,
     boundBrowser: attempt && attempt.device_hash !== null ? browserLabel(attempt.device_user_agent) : null,
@@ -147,11 +155,23 @@ function participantFrom(row, attempt, { count: refused, userAgent: refusedAgent
   };
 }
 
-/** `score`, `questionCount` and `grade` of a submitted attempt on `scale`; all null for none. */
+/** `score`, `questionCount` and `grade` of a submitted attempt on `scale`; all null for none or no scale. */
 function gradeOf(attempt, scale) {
-  if (!attempt || attempt.score === null || attempt.score === undefined) return { score: null, questionCount: null, grade: null };
+  if (!attempt || !scale || attempt.score === null || attempt.score === undefined) return { score: null, questionCount: null, grade: null };
   const fraction = attempt.question_count === 0 ? 0 : attempt.score / attempt.question_count;
   return { score: attempt.score, questionCount: attempt.question_count, grade: gradeFor(fraction, scale) };
+}
+
+/**
+ * `runningScore`, `runningGrade` and `questionCount` of a writing attempt on
+ * `scale`; `runningScore` and `runningGrade` null for none or no scale -
+ * nothing scored -, `questionCount` left to `gradeOf`.
+ */
+function runningGradeOf(db, attempt, scale) {
+  if (!attempt || !scale) return { runningScore: null, runningGrade: null };
+  const runningScore = scoreAttempt(db, attempt.id);
+  const fraction = attempt.question_count === 0 ? 0 : runningScore / attempt.question_count;
+  return { runningScore, questionCount: attempt.question_count, runningGrade: gradeFor(fraction, scale) };
 }
 
 function testKind(db, sitting) {
@@ -196,10 +216,10 @@ export function liveParticipant(db, sittingId, username, at = now()) {
   const [row] = participantRows(db, sittingId, username);
   if (!row) return null;
   const note = teacherNoteOf(db, sitting.test_id, row.username);
-  if (testKind(db, sitting) === "offline") return participantFrom(row, undefined, noRefusals, at, true, note);
+  if (testKind(db, sitting) === "offline") return participantFrom(db, row, undefined, noRefusals, at, true, note);
   const attempt = db.prepare("SELECT * FROM attempt WHERE test_id = ? AND username = ?").get(sitting.test_id, username);
   const refused = attempt ? refusalsOf(db, "WHERE r.attempt_id = ?", attempt.id).get(username) : undefined;
-  return participantFrom(row, attempt, refused ?? noRefusals, at, false, note, readScale(db));
+  return participantFrom(db, row, attempt, refused ?? noRefusals, at, false, note, readScale(db));
 }
 
 /**
@@ -238,8 +258,10 @@ export function liveSilence(db, sittingId, at = now()) {
  * participant's time runs out, and every participant. `screen` is the snapshot for the
  * view for the class: it carries no teacher note at all, so not even the
  * projector's developer tools see one (exam-live-teacher-notes D2).
+ * `participants: false` builds no participant at all - the list is empty -
+ * for a caller that reads only the sitting and the course.
  */
-export function liveSnapshot(db, sittingId, at = now(), { screen = false } = {}) {
+export function liveSnapshot(db, sittingId, at = now(), { screen = false, participants = true } = {}) {
   const sitting = sittingRow(db, sittingId);
   const test = db.prepare("SELECT * FROM test WHERE id = ?").get(sitting.test_id);
   const offline = test.kind === "offline";
@@ -247,7 +269,8 @@ export function liveSnapshot(db, sittingId, at = now(), { screen = false } = {})
   const attempts = new Map(db.prepare("SELECT * FROM attempt WHERE test_id = ?").all(test.id).map((attempt) => [attempt.username, attempt]));
   const refused = refusalsOf(db, "WHERE a.test_id = ?", test.id);
   const notes = screen ? new Map() : teacherNotesOf(db, test.id);
-  const scale = screen ? [] : readScale(db);
+  // No scale for the view for the class: it is shown no grade, so none is computed, nor any attempt scored.
+  const scale = screen ? null : readScale(db);
   return {
     serverTime: at,
     sitting: {
@@ -277,15 +300,18 @@ export function liveSnapshot(db, sittingId, at = now(), { screen = false } = {})
     },
     // A closed year's notes are read-only (`school-year-change`); the view disables their fields.
     course: { id: course.id, classId: course.classId, subject: course.subject, language: course.language, className: course.className, yearClosed: course.year.closed === true },
-    participants: participantRows(db, sittingId).map((row) =>
-      withoutNoteOnScreen(participantFrom(row, attempts.get(row.username), refused.get(row.username) ?? noRefusals, at, offline, notes.get(row.username) ?? null, scale), screen)
-    ),
+    // Without `participants`, none are built, so nothing is scored (live-view-running-grade D3).
+    participants: participants
+      ? participantRows(db, sittingId).map((row) =>
+          withoutNoteOnScreen(participantFrom(db, row, attempts.get(row.username), refused.get(row.username) ?? noRefusals, at, offline, notes.get(row.username) ?? null, scale), screen)
+        )
+      : [],
   };
 }
 
-/** A participant for the view for the class: without the teacher note's and the grade's keys, not just empty. */
+/** A participant for the view for the class: without the teacher note's and the grade's keys (the grade so far's too), not just empty. */
 function withoutNoteOnScreen(participant, screen) {
   if (!screen) return participant;
-  const { teacherNote, score, questionCount, grade, ...rest } = participant;
+  const { teacherNote, score, questionCount, grade, runningScore, runningGrade, ...rest } = participant;
   return rest;
 }

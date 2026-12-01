@@ -199,6 +199,7 @@ const explanations = {
   student: () => t("exam.live.explain.student"),
   status: () => t("exam.live.explain.status"),
   grade: () => t("exam.live.explain.grade"),
+  gradeRunning: () => t("exam.live.explain.gradeRunning"),
   timeLeft: () => t("exam.live.explain.timeLeft"),
   clean: () => t("exam.live.explain.clean"),
   suspicious: () => t("exam.live.explain.suspicious"),
@@ -232,10 +233,26 @@ function headerCell(label, key) {
   return explained(h("th", {}, label), explain(key));
 }
 
-/** "14.5 / 18": the points of a submitted attempt out of its total, one decimal at most. */
+/**
+ * "14.5 / 18": the points of a submitted attempt out of its total, one decimal
+ * at most; "so far: 8 / 18" for a writing one's grade so far
+ * (live-view-running-grade D4).
+ */
 export function gradePoints(participant) {
   const points = (value) => format.number(value, 1);
+  if (isRunningGrade(participant)) return t("exam.live.gradePointsRunning", { score: points(participant.runningScore), total: points(participant.questionCount) });
   return t("exam.live.gradePoints", { score: points(participant.score), total: points(participant.questionCount) });
+}
+
+/** Whether `participant` shows a grade so far rather than a final one: writing, with one sent. */
+function isRunningGrade(participant) {
+  return (participant.grade === null || participant.grade === undefined) && participant.runningGrade !== null && participant.runningGrade !== undefined;
+}
+
+/** The grade a participant's cell or seat shows - the final one, else the grade so far -, null for none. */
+function shownGrade(participant) {
+  if (participant.grade !== null && participant.grade !== undefined) return participant.grade;
+  return isRunningGrade(participant) ? participant.runningGrade : null;
 }
 /** The colour of a clean share: above 98 % good, from 70 % a warning, below that bad. */
 export function focusLevel(share) {
@@ -639,9 +656,12 @@ class LiveView extends ExamElement {
       share.removeAttribute("title");
       parts.push(share);
     }
-    if (participant.grade !== null && participant.grade !== undefined) {
-      parts.push(h("span", { class: "sl-exam-seat-grade", "data-grade": String(participant.grade) }, `${t("exam.live.columnGrade")} ${participant.grade}`));
-      lines.push(`${t("exam.live.columnGrade")} ${participant.grade} (${gradePoints(participant)})`);
+    const grade = shownGrade(participant);
+    if (grade !== null) {
+      // The grade so far is set apart as in the list (live-view-running-grade D4); the seat is sized for a grade from the start.
+      const running = isRunningGrade(participant);
+      parts.push(h("span", { class: running ? "sl-exam-seat-grade sl-exam-live-grade-running" : "sl-exam-seat-grade", "data-grade": String(grade) }, `${t("exam.live.columnGrade")} ${grade}`));
+      lines.push(`${t("exam.live.columnGrade")} ${grade} (${gradePoints(participant)})${running ? `\n${explain("gradeRunning")}` : ""}`);
     }
     if (signNow(participant)) lines.push(t("exam.live.legendNow"));
     explained(card, `${lines.join("\n")}\n\n${explain("seat")}`);
@@ -1301,15 +1321,25 @@ class LiveView extends ExamElement {
     );
   }
 
-  /** The grade of a submitted participant, with the points in its tooltip; "–" before (D5). */
+  /**
+   * The grade of a submitted participant, with the points in its tooltip (D5);
+   * while writing, the grade so far, muted and italic with its own
+   * explanation (live-view-running-grade D4); "–" before starting.
+   */
   gradeCell(participant) {
     const cell = h("td", { class: "sl-exam-live-grade" });
-    if (participant.grade === null || participant.grade === undefined) {
+    const grade = shownGrade(participant);
+    if (grade === null) {
       cell.append("–");
       return explained(cell, explain("grade"));
     }
-    cell.dataset.grade = String(participant.grade);
-    cell.append(String(participant.grade));
+    cell.dataset.grade = String(grade);
+    cell.append(String(grade));
+    if (isRunningGrade(participant)) {
+      cell.classList.add("sl-exam-live-grade-running");
+      cell.dataset.running = "";
+      return explained(cell, `${gradePoints(participant)}\n${explain("gradeRunning")}`);
+    }
     return explained(cell, `${gradePoints(participant)}\n${explain("grade")}`);
   }
 
@@ -1557,10 +1587,14 @@ class LiveView extends ExamElement {
     }, streamRetryMs);
   }
 
-  /** The view for the class: snapshots every 5 s, and never a stream. */
+  /**
+   * The view for the class: snapshots every 5 s, and never a stream. It says
+   * nothing about how it updates (live-view-running-grade D6): the line stays
+   * empty until an update fails.
+   */
   pollOnly() {
     this.dataset.mode = "polling";
-    this.state.textContent = t("exam.live.polling");
+    this.state.textContent = "";
     if (!this.poller) this.poller = setInterval(() => this.poll(), pollMs);
   }
 

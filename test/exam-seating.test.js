@@ -11,6 +11,10 @@
  *   their seat free, photo versions only with `student-images`;
  * - the live snapshot's grade after submission, kept from the view for the
  *   class, and the signs current with the latest heartbeat;
+ * - the grade so far while writing (live-view-running-grade): the lowest
+ *   grade at the start, rising and falling with each saved answer, kept from
+ *   the view for the class, equal to the final grade at submission, and
+ *   cheap enough to build per saved answer;
  * - a sitting's own arrangement (seating-groups-and-sitting-arrangement):
  *   following the class's plan until the first move, apart from it after,
  *   the shared benches, going back, a make-up's own, no bench route, hidden
@@ -33,7 +37,9 @@ import express from "express";
 import { addToRoster, closeYear, createClass, createCourse, createYear, removeFromRoster, setCurrentYear } from "../exam/classes.js";
 import { openDatabase } from "../exam/db.js";
 import { countingGroups, createOfflineTest, createSitting, createTest, endSitting, setAttendance, startSitting, suggestGroups } from "../exam/tests.js";
-import { startAttempt, submitAttempt } from "../exam/attempts.js";
+import { saveAnswer, startAttempt, submitAttempt } from "../exam/attempts.js";
+import { readScale } from "../exam/gradebook.js";
+import { gradeFor } from "../exam/grading.js";
 import { listen, liveParticipant, liveSilence, liveSnapshot } from "../exam/live.js";
 import { storePhoto } from "../exam/photos.js";
 import { createQuestion } from "../exam/pool-edit.js";
@@ -333,24 +339,30 @@ describe("the seating plan's routes", () => {
 });
 
 /** A class with a course, a test of one question worth 1 and an open sitting, all three students in it. */
-function onlineSitting() {
+function onlineSitting({ weights = [1], students = [] } = {}) {
   const seed = seeded();
   const { db, klass } = seed;
   const category = db.prepare("INSERT INTO question_category (parent_id, name_de, name_en, position) VALUES (NULL, 'K', 'K', 0) RETURNING id").get().id;
-  const { question } = createQuestion(db, {
-    categoryId: category,
-    type: "multichoice",
-    nameDe: "Frage",
-    nameEn: "Question",
-    textDe: "<p>F</p>",
-    textEn: "<p>Q</p>",
-    answers: [
-      { textDe: "<p>a</p>", textEn: "<p>a</p>", correct: true },
-      { textDe: "<p>b</p>", textEn: "<p>b</p>", correct: false },
-    ],
-  });
+  for (const person of students) addToRoster(db, klass.id, person);
+  const questionIds = weights.map(
+    (_, index) =>
+      createQuestion(db, {
+        categoryId: category,
+        type: "multichoice",
+        nameDe: `Frage ${index + 1}`,
+        nameEn: `Question ${index + 1}`,
+        textDe: "<p>F</p>",
+        textEn: "<p>Q</p>",
+        answers: [
+          { textDe: "<p>a</p>", textEn: "<p>a</p>", correct: true },
+          { textDe: "<p>b</p>", textEn: "<p>b</p>", correct: false },
+        ],
+      }).question.id
+  );
   const course = createCourse(db, klass.id, { subject: "WMC", language: "en" });
-  const test = createTest(db, course.id, { name: "Quiz", questionIds: [question.id] });
+  const test = createTest(db, course.id, { name: "Quiz", questionIds });
+  const setWeight = db.prepare("UPDATE test_question SET weight = ? WHERE test_id = ? AND position = ?");
+  weights.forEach((weight, index) => setWeight.run(weight, test.id, index));
   const created = createSitting(db, test.id, { opensAt: new Date(Date.now() + 60 * 60000).toISOString(), closesAt: new Date(Date.now() + 120 * 60000).toISOString(), durationMinutes: 20 });
   db.prepare("UPDATE sitting SET opens_at = ? WHERE id = ?").run(new Date(Date.now() - 60000).toISOString(), created.id);
   return { ...seed, test, sitting: created };
@@ -359,7 +371,7 @@ function onlineSitting() {
 describe("the live view's grade and current signs", () => {
   const sitting = onlineSitting;
 
-  test("a submitted participant carries score, total and grade; a writing one none; the view for the class none of the keys", () => {
+  test("a submitted participant carries score, total and grade; a writing one only the grade so far; the view for the class none of the keys", () => {
     const { db, test, sitting: created } = sitting();
     startAttempt(db, "anna", test.id);
     startAttempt(db, "ben", test.id);
@@ -369,7 +381,8 @@ describe("the live view's grade and current signs", () => {
     const anna = liveParticipant(db, created.id, "anna");
     assert.deepEqual([anna.score, anna.questionCount, anna.grade], [14.5, 18, 2], "14.5 of 18 gives a 2 on the default scale");
     const ben = liveParticipant(db, created.id, "ben");
-    assert.deepEqual([ben.score, ben.questionCount, ben.grade], [null, null, null], "writing: no grade");
+    assert.deepEqual([ben.score, ben.grade], [null, null], "writing: no final grade");
+    assert.deepEqual([ben.questionCount, ben.runningScore, ben.runningGrade], [1, 0, 5], "but the grade so far, of the total fixed at start");
     assert.equal(liveSnapshot(db, created.id).participants.find((p) => p.username === "anna").grade, 2);
     const screen = liveSnapshot(db, created.id, undefined, { screen: true });
     assert.doesNotMatch(JSON.stringify(screen), /"grade"|"score"|"questionCount"/, "the class's view carries none of them");
@@ -392,6 +405,101 @@ describe("the live view's grade and current signs", () => {
     const ben = liveParticipant(db, created.id, "ben");
     assert.deepEqual([ben.nowHidden, ben.nowOut, ben.nowSlow], [false, false, false], "never once submitted");
     assert.equal("ben" in liveSilence(db, created.id).now, false);
+  });
+});
+
+/** The token of the correct (`correct`) or a wrong answer to question `n` of `username`'s attempt. */
+function tokenOf(db, username, n, correct = true) {
+  return db
+    .prepare(
+      `SELECT t.token FROM attempt_token t JOIN test_answer a ON a.id = t.test_answer_id
+       JOIN attempt_question aq ON aq.test_question_id = a.test_question_id AND aq.attempt_id = t.attempt_id
+       JOIN attempt x ON x.id = t.attempt_id
+       WHERE x.username = ? AND aq.position = ? AND a.correct = ?`
+    )
+    .get(username, n - 1, correct ? 1 : 0).token;
+}
+
+const attemptOf = (db, username) => db.prepare("SELECT * FROM attempt WHERE username = ?").get(username);
+
+/** The weight of question `n` of `username`'s attempt. */
+const weightOf = (db, username, n) =>
+  db.prepare("SELECT q.weight FROM attempt_question aq JOIN test_question q ON q.id = aq.test_question_id JOIN attempt a ON a.id = aq.attempt_id WHERE a.username = ? AND aq.position = ?").get(username, n - 1).weight;
+
+describe("the live view's grade so far", () => {
+  test("a writing attempt starts at 0 points and the lowest grade, and rises and falls with each saved answer", () => {
+    const { db, test, sitting: created } = onlineSitting({ weights: [2, 1, 3] });
+    startAttempt(db, "anna", test.id);
+    const scale = readScale(db);
+    const lowest = gradeFor(0, scale);
+    let anna = liveParticipant(db, created.id, "anna");
+    assert.deepEqual([anna.runningScore, anna.questionCount, anna.runningGrade], [0, 6, lowest], "nothing answered: 0 of 6, the lowest grade");
+    assert.deepEqual([anna.score, anna.grade], [null, null], "no final grade while writing");
+    const weight = weightOf(db, "anna", 1);
+    saveAnswer(db, attemptOf(db, "anna"), 1, [tokenOf(db, "anna", 1)]);
+    anna = liveParticipant(db, created.id, "anna");
+    assert.equal(anna.runningScore, weight, "a correct answer adds its weight");
+    assert.equal(anna.runningGrade, gradeFor(weight / 6, scale));
+    saveAnswer(db, attemptOf(db, "anna"), 1, [tokenOf(db, "anna", 1, false)]);
+    assert.equal(liveParticipant(db, created.id, "anna").runningScore, 0, "a wrong answer replacing it takes the points away");
+    const ben = liveParticipant(db, created.id, "ben");
+    assert.deepEqual([ben.runningScore, ben.runningGrade, ben.questionCount], [null, null, null], "not started: none");
+    assert.equal(liveSnapshot(db, created.id).participants.find((p) => p.username === "anna").runningGrade, lowest, "the snapshot carries it too");
+  });
+
+  test("the view for the class carries none of its keys, for writing or submitted participants", () => {
+    const { db, test, sitting: created } = onlineSitting({ weights: [1, 1] });
+    startAttempt(db, "anna", test.id);
+    startAttempt(db, "ben", test.id);
+    saveAnswer(db, attemptOf(db, "anna"), 1, [tokenOf(db, "anna", 1)]);
+    submitAttempt(db, attemptOf(db, "ben"));
+    const screen = liveSnapshot(db, created.id, undefined, { screen: true });
+    assert.equal(screen.participants.length, 3);
+    assert.doesNotMatch(JSON.stringify(screen), /"grade"|"score"|"questionCount"|"runningScore"|"runningGrade"/);
+  });
+
+  test("without participants the snapshot lists none and still reads the sitting and the course", () => {
+    const { db, test, sitting: created } = onlineSitting();
+    startAttempt(db, "anna", test.id);
+    const bare = liveSnapshot(db, created.id, undefined, { participants: false });
+    assert.deepEqual(bare.participants, []);
+    assert.equal(bare.sitting.id, created.id);
+    assert.equal(bare.course.subject, "WMC");
+  });
+
+  test("the last grade so far is the final grade", () => {
+    const { db, test, sitting: created } = onlineSitting({ weights: [2, 1, 3, 1] });
+    startAttempt(db, "anna", test.id);
+    saveAnswer(db, attemptOf(db, "anna"), 1, [tokenOf(db, "anna", 1)]);
+    saveAnswer(db, attemptOf(db, "anna"), 2, [tokenOf(db, "anna", 2, false)]);
+    saveAnswer(db, attemptOf(db, "anna"), 3, [tokenOf(db, "anna", 3)]);
+    const before = liveParticipant(db, created.id, "anna");
+    submitAttempt(db, attemptOf(db, "anna"));
+    const after = liveParticipant(db, created.id, "anna");
+    assert.deepEqual([after.score, after.questionCount, after.grade], [before.runningScore, before.questionCount, before.runningGrade]);
+    assert.deepEqual([after.runningScore, after.runningGrade], [null, null], "once submitted, no grade so far");
+  });
+
+  test("timing: 30 writers of 20 questions, one participant per saved answer and one full snapshot", () => {
+    const students = Array.from({ length: 27 }, (_, index) => ({ username: `s${index}`, familyName: `S${index}`, givenName: "S" }));
+    const { db, test, sitting: created } = onlineSitting({ weights: Array(20).fill(1), students });
+    const writers = db.prepare("SELECT username FROM sitting_participant WHERE sitting_id = ?").all(created.id).map((row) => row.username);
+    assert.equal(writers.length, 30);
+    for (const username of writers) {
+      startAttempt(db, username, test.id);
+      for (let n = 1; n <= 10; n++) saveAnswer(db, attemptOf(db, username), n, [tokenOf(db, username, n, n % 2 === 0)]);
+    }
+    const timed = (run, times) => {
+      const started = process.hrtime.bigint();
+      for (let i = 0; i < times; i++) run(i);
+      return Number(process.hrtime.bigint() - started) / 1e6 / times;
+    };
+    const perParticipant = timed((i) => liveParticipant(db, created.id, writers[i % writers.length]), 300);
+    const perSnapshot = timed(() => liveSnapshot(db, created.id), 20);
+    const perBare = timed(() => liveSnapshot(db, created.id, undefined, { participants: false }), 100);
+    console.log(`# grade so far: liveParticipant ${perParticipant.toFixed(2)} ms, full liveSnapshot ${perSnapshot.toFixed(2)} ms, without participants ${perBare.toFixed(2)} ms`);
+    assert.ok(perParticipant < 10, `one participant in ${perParticipant} ms`);
+    assert.ok(perSnapshot < 100, `a full snapshot in ${perSnapshot} ms`);
   });
 });
 

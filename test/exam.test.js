@@ -3787,12 +3787,16 @@ describe("online tests: the live view", () => {
           return real(input, init);
         };
       }, failures);
+    const connection = () => teacher.page.$eval(".sl-exam-screen-connection", (el) => el.textContent);
+    assert.equal(await connection(), "", "while its updates succeed it says nothing about them");
     await failNext(["500", "network"]);
     await teacher.page.waitForFunction(() => document.querySelector("sl-exam-live")?.dataset.mode === "waiting", { timeout: 10000, polling: 250 });
     assert.match(await teacher.page.$eval("sl-exam-live .sl-exam-live-state", (el) => el.textContent), /waiting for the connection/);
+    assert.match(await connection(), /waiting for the connection…/);
     await fetchAs(student, `/exam/api/tests/${written.id}/attempt`, { method: "POST" });
     await teacher.page.waitForFunction(() => /^1 writing/.test(document.querySelector(".sl-exam-live-summary")?.textContent), { timeout: 20000, polling: 250 });
     assert.equal(await teacher.page.evaluate(() => document.querySelector("sl-exam-live").dataset.mode), "polling", "updating again");
+    assert.equal(await connection(), "", "and the line is gone again");
 
     // An ended session: the page goes through the login and comes back polling.
     const reloaded = teacher.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 20000 });
@@ -4122,20 +4126,61 @@ describe("online tests: the live view", () => {
     }
   });
 
-  test("a submitted participant's row shows the grade with the points on hover; a writing one shows –; the class's view gets none of it", async () => {
+  test("a row shows the grade so far set apart while writing, following each saved answer; the final grade once submitted; the class's view gets none of it", async () => {
     await openLive("Live grade");
     const username = student.username.toLowerCase();
+    const cell = `sl-exam-live tr[data-username="${username}"] .sl-exam-live-grade`;
     const grade = () =>
-      teacher.page.$eval(`sl-exam-live tr[data-username="${username}"] .sl-exam-live-grade`, (td) => ({ text: td.textContent, points: td.title.split("\n")[0] }));
+      teacher.page.$eval(cell, (td) => ({
+        text: td.textContent,
+        points: td.title.split("\n")[0],
+        running: td.classList.contains("sl-exam-live-grade-running"),
+        italic: getComputedStyle(td).fontStyle === "italic",
+      }));
+    assert.equal((await grade()).text, "–", "not started");
     const writing = (await fetchAs(student, `/exam/api/tests/${written.id}/attempt`, { method: "POST" })).json;
     await teacher.page.waitForFunction((u) => document.querySelector(`sl-exam-live tr[data-username="${u}"]`)?.dataset.status === "writing", { timeout: 10000 }, username);
-    assert.equal((await grade()).text, "–", "while writing");
+    const live = async () => (await fetchAs(teacher, `/exam/api/sittings/${sitting.id}/live`)).json.participants.find((p) => p.username === username);
+    const start = await live();
+    assert.deepEqual([start.runningScore, start.questionCount, start.grade], [0, questions.length, null]);
+    await teacher.page.waitForFunction((c) => document.querySelector(c)?.textContent !== "–", { timeout: 10000 }, cell);
+    assert.deepEqual(await grade(), { text: String(start.runningGrade), points: `so far: 0 / ${questions.length}`, running: true, italic: true }, "the lowest grade, set apart");
+    assert.match(await teacher.page.$eval(cell, (td) => td.title), /Grade if submitted now.*unanswered questions count as wrong/s, "its own explanation");
+    // A correct answer to the first question, saved as the student's page saves it.
+    const { db: lookup } = openDatabase(run.databasePath);
+    let correct;
+    try {
+      correct = lookup
+        .prepare(
+          `SELECT t.token FROM attempt_token t JOIN test_answer a ON a.id = t.test_answer_id
+           JOIN attempt_question aq ON aq.attempt_id = t.attempt_id AND aq.test_question_id = a.test_question_id
+           WHERE t.attempt_id = ? AND aq.position = 0 AND a.correct = 1`
+        )
+        .all(writing.attempt)
+        .map((row) => row.token);
+    } finally {
+      lookup.close();
+    }
+    assert.equal((await fetchAs(student, `/exam/api/attempts/${writing.attempt}/questions/1`, { method: "PUT", body: { tokens: correct } })).status, 200);
+    await teacher.page.waitForFunction((c) => document.querySelector(c)?.title.startsWith("so far: 1 /"), { timeout: 10000 }, cell);
+    const after = await live();
+    assert.equal(after.runningScore, 1, "a correct answer adds its points");
+    assert.deepEqual(await grade(), { text: String(after.runningGrade), points: `so far: 1 / ${questions.length}`, running: true, italic: true }, "followed without a reload");
+    const writingScreen = await fetchAs(teacher, `/exam/api/sittings/${sitting.id}/live?screen=1`);
+    assert.doesNotMatch(JSON.stringify(writingScreen.json), /"grade"|"score"|"questionCount"|"runningScore"|"runningGrade"/, "the class's view loads no grade so far");
+    const studentView = (await fetchAs(student, `/exam/api/attempts/${writing.attempt}`)).json;
+    assert.doesNotMatch(JSON.stringify(studentView), /"grade"|"score"|"runningScore"|"runningGrade"/, "the student is not shown it");
     // Ended for everyone: the attempt is submitted with its saved answers, as at a deadline.
     assert.equal((await fetchAs(teacher, `/exam/api/sittings/${sitting.id}/end`, { method: "POST" })).status, 200);
     await teacher.page.waitForFunction((u) => document.querySelector(`sl-exam-live tr[data-username="${u}"]`)?.dataset.status === "submitted", { timeout: 10000 }, username);
     const shown = (await fetchAs(teacher, `/exam/api/sittings/${sitting.id}/live`)).json.participants.find((p) => p.username === username);
     await teacher.page.waitForFunction((u, g) => document.querySelector(`sl-exam-live tr[data-username="${u}"] .sl-exam-live-grade`)?.textContent === g, { timeout: 10000 }, username, String(shown.grade));
-    assert.deepEqual(await grade(), { text: String(shown.grade), points: `${shown.score} / ${shown.questionCount}` }, "the grade, the points out of the total on hover");
+    assert.deepEqual(
+      await grade(),
+      { text: String(shown.grade), points: `${shown.score} / ${shown.questionCount}`, running: false, italic: false },
+      "the final grade, not set apart, the points out of the total on hover"
+    );
+    assert.equal(shown.grade, after.runningGrade, "the last grade so far is the final grade");
     const { db } = openDatabase(run.databasePath);
     try {
       db.prepare("UPDATE attempt SET score = 14.5, question_count = 18 WHERE id = ?").run(writing.attempt);
@@ -4145,7 +4190,9 @@ describe("online tests: the live view", () => {
     await teacher.page.evaluate(() => document.querySelector("sl-exam-live").poll());
     assert.equal((await grade()).points, "14,5 / 18", "in the session's number format");
     const screen = await fetchAs(teacher, `/exam/api/sittings/${sitting.id}/live?screen=1`);
-    assert.doesNotMatch(JSON.stringify(screen.json), /"grade"|"score"|"questionCount"/, "the class's view loads no grade and no points");
+    assert.doesNotMatch(JSON.stringify(screen.json), /"grade"|"score"|"questionCount"|"runningScore"|"runningGrade"/, "the class's view loads no grade and no points");
+    await openPage(teacher.page, `/exam/sittings/${sitting.id}/screen`, ".sl-exam-screen .sl-exam-live-summary");
+    assert.equal(await teacher.page.$(".sl-exam-live-grade, .sl-exam-seat-grade"), null, "and its page shows none");
   });
 
   test("a writing row is red while a sign is current, without pulsing, and neutral again once it is over", async () => {
@@ -4315,6 +4362,14 @@ describe("online tests: the live view", () => {
       const writing = (await fetchAs(student, `/exam/api/tests/${written.id}/attempt`, { method: "POST" })).json;
       await page.waitForFunction((s) => document.querySelector(s)?.dataset.status === "writing", { timeout: 10000 }, seatCard);
       assert.match(await page.$eval(seatCard, (card) => card.querySelector(".sl-exam-live-share")?.textContent ?? ""), /^100,0\u00a0%$/, "the clean share on the seat");
+      // The grade so far on a writing seat, set apart as in the list, and the seat keeps its size.
+      await page.waitForFunction((s) => document.querySelector(s)?.querySelector(".sl-exam-seat-grade.sl-exam-live-grade-running"), { timeout: 10000 }, seatCard);
+      const runningGrade = (await fetchAs(teacher, `/exam/api/sittings/${sitting.id}/live`)).json.participants.find((p) => p.username === username).runningGrade;
+      const runningSeat = await page.$eval(seatCard, (card) => ({ text: card.querySelector(".sl-exam-seat-grade").textContent, italic: getComputedStyle(card.querySelector(".sl-exam-seat-grade")).fontStyle, title: card.title }));
+      assert.match(runningSeat.text, new RegExp(` ${runningGrade}$`), "the grade so far on the seat");
+      assert.equal(runningSeat.italic, "italic");
+      assert.match(runningSeat.title, /Grade \d \(so far: 0 \/ \d+\)\nGrade if submitted now/, "its tooltip line");
+      assert.deepEqual(await sizeOf(), { ...emptySize, overflows: false }, "the seat keeps its size with the grade so far");
       await fetchAs(student, `/exam/api/attempts/${writing.attempt}/focus`, { method: "POST", body: { state: "away" } });
       await page.waitForFunction((s) => document.querySelector(s)?.dataset.now === "1", { timeout: 5000 }, seatCard);
       await fetchAs(student, `/exam/api/attempts/${writing.attempt}/focus`, { method: "POST", body: { state: "back" } });
@@ -4322,7 +4377,8 @@ describe("online tests: the live view", () => {
       await fetchAs(student, `/exam/api/attempts/${writing.attempt}/submit`, { method: "POST" });
       await page.waitForFunction((s) => document.querySelector(s)?.dataset.tone === "good", { timeout: 10000 }, seatCard);
       const grade = (await fetchAs(teacher, `/exam/api/sittings/${sitting.id}/live`)).json.participants.find((p) => p.username === username).grade;
-      assert.match(await page.$eval(seatCard, (card) => card.querySelector(".sl-exam-seat-grade")?.textContent ?? ""), new RegExp(` ${grade}$`), "the grade once submitted");
+      await page.waitForFunction((s) => !document.querySelector(s)?.querySelector(".sl-exam-live-grade-running"), { timeout: 10000 }, seatCard);
+      assert.match(await page.$eval(seatCard, (card) => card.querySelector(".sl-exam-seat-grade")?.textContent ?? ""), new RegExp(` ${grade}$`), "the grade once submitted, no longer set apart");
       assert.match(await page.$eval(seatCard, (card) => card.title), /\n\nOn the seating plan:/, "hovering the seat explains it");
       assert.deepEqual(await sizeOf(), { ...emptySize, overflows: false }, "the seat keeps its size with the bar and the grade, and holds both");
 

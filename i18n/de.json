@@ -845,7 +845,8 @@
       "explain": {
         "student": "Teilnehmer des Termins. Nur für Lehrer; die Klassenanzeige zeigt keine Namen.",
         "status": "Nicht begonnen, schreibt oder abgegeben. Die Liste ist zuerst nach Status geordnet: nicht begonnen, dann schreibt, dann abgegeben.",
-        "grade": "Die Note, die die Punkte des Versuchs nach dem Notenschlüssel ergeben, dieselbe, die der Schüler bei der Abgabe sieht. Erscheint nach der Abgabe, ob selbst, zur Deadline oder durch „Jetzt beenden“; davor „–“. Sie ändert weder die Reihenfolge noch die Farbe der Zeile. Eine später im Notenbuch geänderte Note wird hier nicht gezeigt.",
+        "grade": "Die Note, die die Punkte des Versuchs nach dem Notenschlüssel ergeben, dieselbe, die der Schüler bei der Abgabe sieht. Erscheint nach der Abgabe, ob selbst, zur Deadline oder durch „Jetzt beenden“; während des Schreibens die Note bis jetzt, blass und kursiv; vor dem Start „–“. Sie ändert weder die Reihenfolge noch die Farbe der Zeile. Eine später im Notenbuch geänderte Note wird hier nicht gezeigt.",
+        "gradeRunning": "Die Note bei Abgabe jetzt: die Punkte der bisher gespeicherten Antworten nach dem Notenschlüssel; unbeantwortete Fragen zählen als falsch, darum beginnen alle bei der schlechtesten Note. Während des Schreibens blass und kursiv; endgültig erst nach der Abgabe. Nur für Lehrkräfte: weder der Schüler noch die Ansicht für die Klasse sieht sie.",
         "timeLeft": "Die verbleibende Schreibzeit dieses Teilnehmers, nach der Uhr des Servers heruntergezählt. Leer, solange er nicht schreibt.",
         "clean": "Der Anteil des bisherigen Versuchs, nach der Abgabe des ganzen, der in keine der vier Auffälligkeiten fällt: weg laut Fokus-Protokoll, laut Timing verborgen, außerhalb des Vollbilds, Tickrate down. Jede Strecke zählt nur in einer davon, die vier Zeiten addieren sich also ohne Überschneidung. Grün über 98 %, gelb ab 70 %, rot darunter. Innerhalb eines Status sind die Zeilen nach diesem Anteil geordnet, der niedrigste zuerst. Er ändert nie die Note.",
         "suspicious": "Zeichen dafür, dass etwas anderes als der Test am Bildschirm war, abgesehen vom Fokus-Protokoll: ein manipulierter Browser, Strecken laut Timing verborgen, Strecken außerhalb des Vollbilds, Vollbild nicht verfügbar und eine Schreibseite ohne Herzschlag. Es sind nur Signale; sie ändern nie die Note.",
@@ -876,6 +877,7 @@
       "extendWritingMinutes": "Minuten zusätzlicher Schreibzeit",
       "fullscreenUnavailable": "Vollbild nicht verfügbar",
       "gradePoints": "{score} / {total}",
+      "gradePointsRunning": "bisher: {score} / {total}",
       "hiddenByTiming_one": "laut Timing {count}× verborgen, {time}",
       "hiddenByTiming_other": "laut Timing {count}× verborgen, {time}",
       "hideFullBrowser": "Vollständige Browser-Kennung ausblenden",

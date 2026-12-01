@@ -845,7 +845,8 @@
       "explain": {
         "student": "The participant of the sitting. Teachers only; the view for the class shows no names.",
         "status": "Not started, writing, or submitted. The list is ordered by status first: not started, then writing, then submitted.",
-        "grade": "The grade the attempt's points give on the grading scale, the same the student is shown on submitting. Shown once submitted, by the student, at the deadline or by End now; \"–\" before. It changes neither the order nor the row's colour. A grade changed later in the gradebook is not shown here.",
+        "grade": "The grade the attempt's points give on the grading scale, the same the student is shown on submitting. Shown once submitted, by the student, at the deadline or by End now; while writing, the grade so far, muted and italic; \"–\" before starting. It changes neither the order nor the row's colour. A grade changed later in the gradebook is not shown here.",
+        "gradeRunning": "Grade if submitted now: the points of the saved answers so far on the grading scale; unanswered questions count as wrong, so everyone starts at the lowest grade. Shown muted and italic while writing; final once submitted. Teachers only: neither the student nor the view for the class sees it.",
         "timeLeft": "The writing time this participant has left, counted down by the server's clock. Empty unless they are writing.",
         "clean": "The share of the attempt so far, or of the whole attempt once submitted, that counts in none of the four signs: away by the focus log, hidden by timing, out of full screen, tick rate down. Each stretch counts in one of them only, so the four times add up without overlap. Green above 98 %, yellow from 70 %, red below. Within a status the rows are ordered by this share, lowest first. It never changes the grade.",
         "suspicious": "Signs that something other than the test was on screen, apart from the focus log: a manipulated browser, stretches hidden by timing, stretches out of full screen, full screen not available, and a writing page without a heartbeat. They are only signals and never change the grade.",
@@ -876,6 +877,7 @@
       "extendWritingMinutes": "Minutes of writing time to add",
       "fullscreenUnavailable": "full screen not available",
       "gradePoints": "{score} / {total}",
+      "gradePointsRunning": "so far: {score} / {total}",
       "hiddenByTiming_one": "hidden by timing {count}×, {time}",
       "hiddenByTiming_other": "hidden by timing {count}×, {time}",
       "hideFullBrowser": "Hide the full browser string",

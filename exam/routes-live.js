@@ -161,7 +161,8 @@ export function registerLiveRoutes(router, { db, handle, startPage }) {
             return;
           }
           const at = new Date().toISOString();
-          const snapshot = liveSnapshot(db, sittingId, at);
+          // Only the sitting and the course: building every participant would score every writing attempt (live-view-running-grade D3).
+          const snapshot = liveSnapshot(db, sittingId, at, { participants: false });
           const flagged = (participant) => flagParticipant(participant, participantHolders(snapshot.course));
           const shown = (participant) => (photos ? withPhotoVersions(db, [participant])[0] : participant);
           stream.send("change", {
