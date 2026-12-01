@@ -60,7 +60,9 @@ function destination(position, value, { year, class: klass, course, current }) {
 /** The element a "new …" button opens, and the parameters it needs. */
 const creators = {
   year: { kind: "year-new", title: () => t("exam.bar.newYear"), params: () => ({}) },
-  class: { kind: "class-new", title: () => t("exam.bar.newClassDialog"), params: (bar) => ({ slYear: bar.dataset.year }) },
+  // Only the class dialog's body scrolls: its lists can outgrow any window, while
+  // the year dialog's calendar must stand out over the body's edge.
+  class: { kind: "class-new", title: () => t("exam.bar.newClassDialog"), params: (bar) => ({ slYear: bar.dataset.year }), scrolls: true },
   course: { kind: "course-new", title: () => t("exam.bar.newCourseDialog"), params: (bar) => ({ slClass: bar.dataset.class }) },
 };
 
@@ -80,12 +82,19 @@ function openCreator(bar, what) {
   if (!name) return;
   const element = document.createElement(name);
   Object.assign(element.dataset, creator.params(bar));
+  // Heading, body and action row: the dialog never grows taller than the window,
+  // heading and actions stay in view, and only the body scrolls. The creator
+  // moves its own create button and message line into the action row.
   const dialog = h(
     "dialog",
-    { class: "sl-exam-dialog sl-exam", "aria-label": creator.title() },
+    { class: "sl-exam-dialog sl-exam-creator sl-exam", "aria-label": creator.title() },
     h("h3", {}, creator.title()),
-    element,
-    h("p", {}, h("button", { type: "button", class: "sl-exam-action", onclick: () => dialog.close() }, t("exam.common.cancel")))
+    h("div", { class: creator.scrolls ? "sl-exam-dialog-body is-scrolling" : "sl-exam-dialog-body" }, element),
+    h(
+      "div",
+      { class: "sl-exam-dialog-actions" },
+      h("button", { type: "button", class: "sl-exam-action sl-exam-dialog-cancel", onclick: () => dialog.close() }, t("exam.common.cancel"))
+    )
   );
   dialog.addEventListener("close", () => dialog.remove());
   bar.after(dialog);

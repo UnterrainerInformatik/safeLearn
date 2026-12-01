@@ -9225,6 +9225,84 @@ describe("finding a teacher by name", () => {
     assert.deepEqual(created.teachers.map((entry) => entry.username), [ticked.username], "the ticked teacher hidden by the filter is entered");
   });
 
+  test("the new class dialog keeps Create and Cancel in a low window while a long class and the teachers scroll", async () => {
+    // The demo realm's classes are small, so the student list is filled to 40 by
+    // username, as a long directory class would fill it; the teachers follow below.
+    const page = admin.page;
+    const viewport = page.viewport();
+    await page.setViewport({ width: 1280, height: 600 });
+    try {
+      await openPage(page, `/exam/?year=${year.id}`, '.sl-exam-bar button[data-create="class"]');
+      await click(page, '.sl-exam-bar button[data-create="class"]');
+      await page.waitForSelector("dialog[open] .sl-exam-class-new-teachers", { timeout: 20000 });
+      await page.type("dialog[open] input[name=name]", "9XLONG");
+      await page.$eval("dialog[open]", (dialog) => {
+        const field = dialog.querySelector('input[aria-label="Add a student by username"]');
+        const add = field.parentElement.querySelector("button");
+        for (let i = 1; i <= 40; i++) {
+          field.value = `long-student-${String(i).padStart(2, "0")}`;
+          add.click();
+        }
+      });
+      assert.equal(await page.$$eval("dialog[open] .sl-exam-checklist-long:not(.sl-exam-class-new-teachers) li", (items) => items.length), 40, "40 students are listed");
+      const seen = await page.$eval("dialog[open]", (dialog) => {
+        const inside = (selector) => {
+          const rect = dialog.querySelector(selector).getBoundingClientRect();
+          return rect.top >= 0 && rect.bottom <= window.innerHeight && rect.height > 0;
+        };
+        const body = dialog.querySelector(".sl-exam-dialog-body");
+        return {
+          taller: body.scrollHeight > body.clientHeight,
+          fits: dialog.getBoundingClientRect().bottom <= window.innerHeight,
+          create: inside(".sl-exam-dialog-actions .sl-exam-primary"),
+          cancel: inside(".sl-exam-dialog-actions .sl-exam-dialog-cancel"),
+        };
+      });
+      assert.deepEqual(seen, { taller: true, fits: true, create: true, cancel: true }, "the body overflows, yet the dialog fits and both buttons are in the window");
+      const last = await page.$eval("dialog[open]", (dialog) => {
+        const body = dialog.querySelector(".sl-exam-dialog-body");
+        body.scrollTop = body.scrollHeight;
+        const item = dialog.querySelector(".sl-exam-class-new-teachers li:last-child");
+        item.scrollIntoView({ block: "nearest" });
+        const rect = item.getBoundingClientRect();
+        const room = body.getBoundingClientRect();
+        return rect.top >= room.top && rect.bottom <= room.bottom + 1;
+      });
+      assert.ok(last, "the body scrolls to its last teacher");
+      await click(page, "dialog[open] .sl-exam-dialog-cancel");
+      await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 5000 });
+      const listed = (await fetchAs(admin, `/exam/api/years/${year.id}/classes`)).json;
+      const classes = Array.isArray(listed) ? listed : listed.classes;
+      assert.ok(Array.isArray(classes), JSON.stringify(listed).slice(0, 200));
+      assert.ok(!classes.some((klass) => klass.name === "9xlong"), "Cancel created no class");
+    } finally {
+      await page.setViewport(viewport);
+    }
+  });
+
+  test("the new school year dialog's last date opens its calendar in full, over the dialog's edge", async () => {
+    const page = admin.page;
+    await openPage(page, `/exam/?year=${year.id}`, '.sl-exam-bar button[data-create="year"]');
+    await click(page, '.sl-exam-bar button[data-create="year"]');
+    await page.waitForSelector('dialog[open] sl-date-input[name="endsOn"] .sl-date-input-toggle', { timeout: 20000 });
+    await click(page, 'dialog[open] sl-date-input[name="endsOn"] .sl-date-input-toggle');
+    await page.waitForSelector('dialog[open] sl-date-input[name="endsOn"] .sl-date-input-popup:not([hidden]) [role=grid]', { timeout: 5000 });
+    const seen = await page.$eval('dialog[open] sl-date-input[name="endsOn"] .sl-date-input-popup', (popup) => {
+      const rect = popup.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      const low = document.elementFromPoint(rect.left + rect.width / 2, rect.bottom - 4);
+      return {
+        inWindow: rect.top >= 0 && rect.bottom <= window.innerHeight && rect.left >= 0 && rect.right <= window.innerWidth,
+        centre: popup.contains(hit),
+        bottom: popup.contains(low),
+      };
+    });
+    assert.deepEqual(seen, { inWindow: true, centre: true, bottom: true }, "the whole calendar is shown, not cut off by the dialog");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 5000 }).catch(() => click(page, "dialog[open] .sl-exam-dialog-cancel"));
+  });
+
   /** Whether `person` would show for the typed `query`, as the page decides (kept in step with `matchesPerson`). */
   function matchesHere(person, query) {
     const fold = (text) => String(text ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();

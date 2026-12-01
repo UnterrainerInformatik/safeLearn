@@ -721,19 +721,74 @@ a.sl-exam-button.sl-exam-open:hover,
 
 /* A modal dialog scrolls what overflows it by the browser's own styles; the
    date field's calendar is meant to stand out over its edge instead, so the
-   dialog is not made to scroll by it. Its few fields always fit; a long list
-   scrolls by itself instead (below). */
+   dialog is not made to scroll by it. The module's other dialogs have few
+   fields and fit; the bar's creation dialogs split into a fixed heading, a
+   body and a fixed action row instead (`.sl-exam-creator`, below). */
 .sl-exam-dialog {
   overflow: visible;
 }
 
-/* The one dialog whose content can be long: a new class's checklist of the
-   directory's members, 50 and more. The list scrolls inside the dialog, so the
-   name field above it and Create below it stay in view. */
+/* A long checklist (a new class's directory members, 50 and more, and its
+   teachers) scrolls by itself inside a dialog. */
 .sl-exam-dialog .sl-exam-checklist-long {
   max-height: 50vh;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+/* The bar's creation dialogs (bar-dialog-pinned-actions D1, D2, D5): never
+   taller than the window, heading and action row always in view. Only the
+   class dialog's body scrolls (`is-scrolling`); the year dialog's body stays
+   unclipped, so its date calendar can stand out over the dialog's edge. */
+.sl-exam-dialog.sl-exam-creator {
+  max-height: calc(100vh - 2em);
+  max-height: calc(100dvh - 2em);
+  box-sizing: border-box;
+  flex-direction: column;
+}
+
+.sl-exam-dialog.sl-exam-creator[open] {
+  display: flex;
+}
+
+.sl-exam-creator > h3 {
+  flex: none;
+  margin-top: 0;
+}
+
+.sl-exam-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.sl-exam-dialog-body.is-scrolling {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Two long lists in one scrolling body: each lower, so both mostly fit (D4). */
+.sl-exam-creator .sl-exam-checklist-long {
+  max-height: 35vh;
+}
+
+.sl-exam-dialog-actions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #d0d7de;
+}
+
+.sl-exam-dialog-actions .sl-exam-message {
+  flex: 1 1 12em;
+  margin: 0;
+}
+
+#markdown-content.dark-mode .sl-exam-dialog-actions {
+  border-top-color: #545d68;
 }
 
 .sl-exam-dialog form,

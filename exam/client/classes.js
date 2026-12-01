@@ -248,6 +248,25 @@ export function messageLine() {
   return line;
 }
 
+/**
+ * Moves a creator's own create button and message line into the action row of
+ * the bar's creation dialog around `element` (`bar-dialog-pinned-actions` D3):
+ * buttons in front of Cancel, a message line after it. Without such a dialog
+ * (an element mounted on its own) the nodes stay where they are. Nodes moved by
+ * an earlier drawing of `element` leave the row first.
+ */
+export function intoDialogActions(element, ...nodes) {
+  const row = element.closest(".sl-exam-creator")?.querySelector(".sl-exam-dialog-actions");
+  if (!row) return;
+  for (const node of element.movedActions ?? []) node.remove();
+  element.movedActions = nodes;
+  const cancel = row.querySelector(".sl-exam-dialog-cancel");
+  for (const node of nodes) {
+    if (node.classList.contains("sl-exam-message")) row.append(node);
+    else row.insertBefore(node, cancel);
+  }
+}
+
 /** Runs `action`, reports its failure on `line`, and keeps `button` disabled meanwhile. */
 export async function act(button, line, action) {
   button.disabled = true;
@@ -661,14 +680,17 @@ class YearNew extends ExamElement {
     // Dates in the reader's format (`locale-formats`); the form sends their ISO values.
     const field = (label, name, type, value) =>
       h("label", {}, label, " ", type === "date" ? h("sl-date-input", { name, value, required: true }) : h("input", { name, type, value, required: true }));
+    // The button may stand in the dialog's action row, outside the form: `form` keeps it submitting.
+    const submit = h("button", { type: "submit", class: "sl-exam-primary", form: "sl-exam-year-new-form" }, t("exam.classes.createYear"));
     const form = h(
       "form",
       {
+        id: "sl-exam-year-new-form",
         class: "sl-exam-form",
         onsubmit: (event) => {
           event.preventDefault();
           const data = Object.fromEntries(new FormData(form));
-          act(form.querySelector("button[type=submit]"), line, async () => {
+          act(submit, line, async () => {
             const year = await examApi("/years", { method: "POST", body: data });
             window.location.assign(`/exam/?year=${year.id}`);
           });
@@ -678,9 +700,11 @@ class YearNew extends ExamElement {
       field(t("exam.classes.starts"), "startsOn", "date", suggestion.startsOn),
       field(t("exam.classes.summerFrom"), "summerStartsOn", "date", suggestion.summerStartsOn),
       field(t("exam.classes.ends"), "endsOn", "date", suggestion.endsOn),
-      h("button", { type: "submit", class: "sl-exam-primary" }, t("exam.classes.createYear"))
+      submit
     );
-    return h("div", { class: "sl-exam" }, form, line);
+    const content = h("div", { class: "sl-exam" }, form, line);
+    intoDialogActions(this, submit, line);
+    return content;
   }
 }
 
@@ -768,7 +792,8 @@ class ClassNew extends ExamElement {
         window.location.assign(`/exam/classes/${klass.id}`);
       });
 
-    return readOnlyFor(year, h(
+    const createButton = h("button", { type: "button", class: "sl-exam-primary", onclick: create }, t("exam.classes.createClass"));
+    const content = readOnlyFor(year, h(
       "div",
       { class: "sl-exam" },
       h("p", {}, t("exam.classes.yearSentence", { name: year.name })),
@@ -778,9 +803,11 @@ class ClassNew extends ExamElement {
       h("p", {}, extra, " ", h("button", { type: "button", class: "sl-exam-action", onclick: addExtra }, t("exam.classes.addByUsername"))),
       h("h3", {}, t("exam.classes.teachers")),
       teachers.ready ? [h("p", {}, teacherFind.input), teacherList, teacherFind.none] : h("p", { class: "sl-exam-quiet" }, directoryNotice(teachers.state) ?? t("exam.classes.directoryLoading")),
-      h("p", {}, h("button", { type: "button", class: "sl-exam-primary", onclick: create }, t("exam.classes.createClass"))),
+      createButton,
       line
     ));
+    intoDialogActions(this, createButton, line);
+    return content;
   }
 }
 
@@ -1058,13 +1085,15 @@ class CourseNew extends ExamElement {
     const line = messageLine();
     const subject = h("input", { name: "subject", required: true, placeholder: "WMC", "aria-label": t("exam.classes.subject") });
     const language = h("select", { name: "language", "aria-label": t("exam.classes.language") }, Object.entries(languageLabels).map(([value, label]) => h("option", { value }, label)));
+    const submit = h("button", { type: "submit", class: "sl-exam-primary", form: "sl-exam-course-new-form" }, t("exam.classes.createCourse"));
     const form = h(
       "form",
       {
+        id: "sl-exam-course-new-form",
         class: "sl-exam-form",
         onsubmit: (event) => {
           event.preventDefault();
-          act(form.querySelector("button"), line, async () => {
+          act(submit, line, async () => {
             const course = await examApi(`/classes/${klass.id}/courses`, {
               method: "POST",
               body: { subject: subject.value, language: language.value },
@@ -1076,9 +1105,11 @@ class CourseNew extends ExamElement {
       h("p", {}, t("exam.classes.classHeading", { name: displayClass(klass.name), year: klass.year.name })),
       h("label", {}, t("exam.classes.subject"), " ", subject),
       h("label", {}, t("exam.classes.language"), " ", language),
-      h("button", { type: "submit", class: "sl-exam-primary" }, t("exam.classes.createCourse"))
+      submit
     );
-    return readOnlyFor(klass.year, h("div", { class: "sl-exam" }, form, line));
+    const content = readOnlyFor(klass.year, h("div", { class: "sl-exam" }, form, line));
+    intoDialogActions(this, submit, line);
+    return content;
   }
 }
 
