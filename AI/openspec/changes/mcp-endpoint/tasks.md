@@ -1,8 +1,8 @@
 ## 1. Keycloak and configuration
 
 - [x] 1.0 Commit `keycloak/safelearn-mcp-client.json` as a partial import for both realms (D9) and a check that holds it to D2
-- [ ] 1.1 Create the public client `safelearn-mcp` in the demo realm (PKCE S256, redirect URIs per D2, `offline_access` default scope, Offline Session Idle 365 days, audience mapper, the role/group mappers of the `safeLearn` client); verify with a manual auth-code login that the token's `aud` holds `safelearn-mcp` and carries the same role claims as a browser token
-- [ ] 1.2 Same client in realm `unterrainer` (htl.dev); verify the same way with Gerald's account, and that a refresh with the offline token works without a browser
+- [x] 1.1 Create the public client `safelearn-mcp` in the demo realm (PKCE S256, redirect URIs per D2, `offline_access` default scope, Offline Session Idle 365 days, audience mapper, the role/group mappers of the `safeLearn` client); verify with a manual auth-code login that the token's `aud` holds `safelearn-mcp` and carries the same role claims as a browser token
+- [x] 1.2 Same client in realm `unterrainer` (htl.dev); verify the same way with Gerald's account, and that a refresh with the offline token works without a browser
 - [x] 1.3 Read `MCP`, `MCP_CLIENT_ID`, `MCP_RESOURCE_URL`, `SKILLS_DIR` at start-up; endpoint off with a log line naming any missing value or `AUTH=none`; unit test for each refusal case
 - [x] 1.4 Add `@modelcontextprotocol/sdk` to `package.json`; verify `npm ci` and a bare server import succeed on Node 26
 
@@ -32,12 +32,12 @@
 - [x] 4.1b Loader leaves out `*.env` files (hidden ones already); unit test with a real `.env` beside its template (D8)
 - [x] 4.2 Skill loader over core + `SKILLS_DIR` (layout check, collision rule, re-read per listing), manifest with SHA-256 versions; unit tests for collision, missing `SKILL.md`, version change on file edit
 - [x] 4.3 Prompts per skill and `skill://` resources; `list_skills` and `get_skill_bundle` incl. `.safelearn-skill.json`; test with a temporary extensions folder that an edit shows on the next listing without restart
-- [ ] 4.4 Instructions text for the on-connect comparison; manual check in Claude Code: a stale local copy gets replaced, an unchanged one is left
+- [x] 4.4 Instructions text for the on-connect comparison; manual check in Claude Code: a stale local copy gets replaced, an unchanged one is left
 
 ## 5. Deployment and docs
 
 - [x] 5.1 `Dockerfile` copies `skills/`; `deploy/docker-compose.yml` and the pipeline carry the new env values (MCP off by default); extend `test/deployment-config.test.js` for the values and the read-only skills mount
 - [x] 5.2 Update `AI/architecture.md` (routes, auth, component map) and add `docs-mcp.md` (developer view, setup per client, revocation, token trade-off)
-- [ ] 5.3 Switch on in the safeLearn demo deployment; end-to-end in Claude Code: "verbinde Dich mit <demo URL>" → browser login → list courses, import a question file, start and end a demo sitting
-- [ ] 5.4 secureLectures: `MCP=on`, `MCP_CLIENT_ID=safelearn-mcp`, `MCP_RESOURCE_URL=https://htl.dev/mcp`, the `secureLectures-skills` folder synced on babylon5 (find where the corpus share lands on the host and place it beside it, e.g. `/app/data/secure-lectures/skills`) and mounted read-only; check the deploy path filter covers the change and a run starts for HEAD; repeat 5.3's end-to-end against htl.dev
+- [x] 5.3 Switch on in the safeLearn demo deployment; end-to-end in Claude Code: "verbinde Dich mit <demo URL>" → browser login → list courses, import a question file, start and end a demo sitting
+- [x] 5.4 secureLectures: `MCP=on`, `MCP_CLIENT_ID=safelearn-mcp`, `MCP_RESOURCE_URL=https://htl.dev/mcp`, the `secureLectures-skills` folder synced on babylon5 (find where the corpus share lands on the host and place it beside it, e.g. `/app/data/secure-lectures/skills`) and mounted read-only; check the deploy path filter covers the change and a run starts for HEAD; repeat 5.3's end-to-end against htl.dev
 - [x] 5.5 Run the affected checks during the work, the full `npm test` once at the end
