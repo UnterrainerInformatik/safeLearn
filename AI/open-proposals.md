@@ -14,15 +14,6 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
 
 # Gradebook
 
-## Default-Anteil des Wintersemesters an der Jahresnote: 40 % statt 50 %
-Ein neuer Kurs soll das WS standardmäßig mit 40 % in die Jahresnote einrechnen statt mit 50 %; das SS zählt dann 60 %. Der Wert bleibt pro Kurs änderbar (Feld `winterShare` auf der Kursseite, `exam/client/classes.js`).
-
-Stellen, an denen 50 steht: der Parameter-Default von `createCourse` (`winterShare = 50`, `exam/classes.js`) und der Spalten-Default `winter_share INTEGER NOT NULL DEFAULT 50` aus `exam/migrations/004-assessment-columns.sql`. Für die Spalte braucht es eine neue Migration oder die Entscheidung, dass nur der Default im Code zählt. Tests, die sich auf 50 verlassen, nachziehen.
-
-Zu klären:
-- Bestehende Kurse bleiben, wie sie sind. Sie umzustellen würde laufende Jahresnoten verändern.
-- `copyCourse` (Jahreswechsel) übernimmt den Anteil des Quellkurses. Bleibt das so, oder bekommen kopierte Kurse den neuen Default?
-
 # Exam
 
 ## Redesign: Dialog „Neue Klasse“
