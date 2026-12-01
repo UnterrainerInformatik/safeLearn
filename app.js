@@ -24,7 +24,7 @@ import {
 import { keycloakIssuer } from "./middlewares/keycloak-middleware.js";
 import { resolveMcpConfig } from "./middlewares/mcp/config.js";
 import { createMcpEndpoint } from "./middlewares/mcp/index.js";
-import { rootAnswer, rootPointer, rootPointerHtml } from "./middlewares/mcp/ai-page.js";
+import { claudeCommand, rootAnswer, rootPointer, rootPointerHtml } from "./middlewares/mcp/ai-page.js";
 import { coreSkillsDir } from "./middlewares/mcp/skills.js";
 
 import express from "express";
@@ -509,7 +509,7 @@ async function registerRoutes(app, identity) {
         return;
       }
       res.set("Cache-Control", "no-store");
-      const page = { resourceUrl: mcpConfig.resourceUrl, guide: mcpEndpoint.guide() };
+      const page = { resourceUrl: mcpConfig.resourceUrl, guide: mcpEndpoint.guide(), command: claudeCommand(mcpConfig) };
       if (answer === "html") res.status(200).type("text/html; charset=utf-8").send(rootPointerHtml(page));
       else res.status(200).type("text/markdown; charset=utf-8").send(rootPointer(page));
     });

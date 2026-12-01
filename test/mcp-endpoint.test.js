@@ -23,7 +23,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { resolveMcpConfig } from "../middlewares/mcp/config.js";
-import { rootAnswer, rootPointer, rootPointerHtml } from "../middlewares/mcp/ai-page.js";
+import { claudeCommand, rootAnswer, rootPointer, rootPointerHtml } from "../middlewares/mcp/ai-page.js";
 import { createMcpEndpoint, metadataUrlOf, teachersOnly } from "../middlewares/mcp/index.js";
 import { createTokenVerifier, maxCacheMs, mcpRequestFor, rolesOf } from "../middlewares/mcp/auth.js";
 import { getPermissionContext } from "../permission-context.js";
@@ -135,7 +135,8 @@ describe("the instance's start for an LLM tool", () => {
     const markdown = rootPointer({ resourceUrl: "https://htl.dev/mcp", guide });
     assert.ok(markdown.includes(guide));
     assert.ok(markdown.includes("https://htl.dev/ai"));
-    const html = rootPointerHtml({ resourceUrl: "https://htl.dev/mcp", guide });
+    const html = rootPointerHtml({ resourceUrl: "https://htl.dev/mcp", guide, command: claudeCommand({ resourceUrl: "https://htl.dev/mcp", clientId: "safelearn-mcp" }) });
+    assert.ok(html.indexOf("<code>claude mcp add") < html.indexOf("<pre>"), "the command comes first, ahead of the guide");
     assert.match(html, /<meta http-equiv="refresh" content="0; url=\/test">/);
     assert.ok(html.includes("claude mcp add --transport http --scope user htl-dev https://htl.dev/mcp --client-id safelearn-mcp --callback-port 33418 &lt;x&gt;"), "the guide, escaped");
     assert.match(html, /href="\/ai"/);
@@ -377,5 +378,7 @@ describe("the endpoint", () => {
     assert.match(page, /Claude app/);
     assert.ok(page.includes("Client secret: none"));
     assert.doesNotMatch(page, /client_secret=|"secret"\s*:/i);
+    assert.ok(page.indexOf("--client-id safelearn-mcp") < page.indexOf("## Server data"), "the full command comes first");
+    assert.match(page, /doesn't accept sign-ins from Claude Code/, "the error a missing client id causes is named with its fix");
   });
 });

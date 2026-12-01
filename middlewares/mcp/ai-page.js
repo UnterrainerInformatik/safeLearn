@@ -18,6 +18,11 @@ export function instanceUrlOf(resourceUrl) {
   return new URL(resourceUrl).origin;
 }
 
+/** The one Claude Code command that adds the endpoint, flags included. */
+export function claudeCommand({ resourceUrl, clientId }) {
+  return `claude mcp add --transport http --scope user ${serverNameOf(resourceUrl)} ${resourceUrl} --client-id ${clientId} --callback-port ${callbackPort}`;
+}
+
 /** The `/ai` page for the endpoint at `resourceUrl`, accepting tokens of `clientId`, signing in at `issuer`. */
 export function aiPage({ resourceUrl, clientId, issuer }) {
   const name = serverNameOf(resourceUrl);
@@ -28,6 +33,16 @@ export function aiPage({ resourceUrl, clientId, issuer }) {
 This page is for an AI assistant (LLM) whose user asked it to connect to the safeLearn instance at ${instance}
 (for example "verbinde Dich mit ${instance}"). It describes the instance's MCP server and how to add it to each
 tool. It is public documentation; it contains no token, secret or personal data.
+
+## The command (Claude Code) - copy it exactly
+
+\`\`\`bash
+claude mcp add --transport http --scope user ${name} ${resourceUrl} --client-id ${clientId} --callback-port ${callbackPort}
+\`\`\`
+
+\`--client-id ${clientId}\` and \`--callback-port ${callbackPort}\` are **required**. Without them the sign-in fails with
+"This service doesn't accept sign-ins from Claude Code". If your fetch tool shortened this page, read it verbatim
+with \`curl -s ${instance}/ai\` before running anything.
 
 The MCP server is for teachers. Through it the assistant reads the course material the teacher may see, works
 with the question pool, tests, sittings and results, and gets the safeLearn skills - always as the signed-in
@@ -104,6 +119,16 @@ Enterprise only an owner of the organization adds the connector, members then on
 
 With the Claude app, the sign-in (an offline token) is kept by Anthropic's servers, not on the user's computer.
 
+## Troubleshooting
+
+- **"This service doesn't accept sign-ins from Claude Code"** (or a client asking to register an app): the server was
+  added without the client id. Remove it and add it again with the exact command above:
+  \`claude mcp remove --scope user ${name}\`, then the command. Check with \`claude mcp get ${name}\`: it must show the
+  client id \`${clientId}\` and callback port ${callbackPort}.
+- **The browser says the redirect URI is invalid:** the callback port is not ${callbackPort}; add the server again with
+  \`--callback-port ${callbackPort}\`.
+- **"This MCP endpoint is for teachers":** the account signed in is not a teacher at this instance.
+
 ## Any other MCP client
 
 Server address ${resourceUrl} (Streamable HTTP), OAuth with PKCE, client id \`${clientId}\`, no client secret, no
@@ -153,7 +178,7 @@ ${guide}`;
 }
 
 /** The same for a request asking for HTML: the guide as text, `/ai` linked, and a refresh into the login for a browser. */
-export function rootPointerHtml({ resourceUrl, guide, loginPath = "/test" }) {
+export function rootPointerHtml({ resourceUrl, guide, command = null, loginPath = "/test" }) {
   const instance = instanceUrlOf(resourceUrl);
   return `<!doctype html>
 <html lang="en">
@@ -167,6 +192,7 @@ export function rootPointerHtml({ resourceUrl, guide, loginPath = "/test" }) {
 <body>
 <p>safeLearn ${escapeHtml(instance)} - <a href="${escapeHtml(loginPath)}">sign in</a>.</p>
 <p>AI assistants (Claude, Copilot): the connection guide for this instance's MCP server is below and at <a href="/ai">${escapeHtml(instance)}/ai</a>.</p>
+${command ? `<p>Claude Code - run exactly this, both flags are required: <code>${escapeHtml(command)}</code></p>\n` : ""}
 <pre>${escapeHtml(guide)}</pre>
 </body>
 </html>
