@@ -37,6 +37,7 @@ import { contextFromQuery, teacherShell } from "./bar.js";
 import { courseAttempt, reviewView } from "./attempts.js";
 import { flagParticipant, participantHolders, setParticipant } from "./participants.js";
 import { gradebookView } from "./actions.js";
+import { notifyColumnResult } from "./live.js";
 
 /** A record id from the path or query; anything but a positive integer names nothing. */
 function idParam(value) {
@@ -120,12 +121,19 @@ export function registerGradebookRoutes(router, { db, handle, startPage }) {
   api("post", "/courses/:id/assessments", async (req) => createColumn(db, await seen(req, "course", req.params.id), req.body ?? {}));
   api("put", "/assessments/:id", async (req) => updateColumn(db, await seen(req, "assessment", req.params.id), req.body ?? {}));
   api("delete", "/assessments/:id", async (req) => deleteColumn(db, await seen(req, "assessment", req.params.id)));
-  api("put", "/assessments/:id/results/:username", async (req) =>
-    setResult(db, await seen(req, "assessment", req.params.id), req.params.username, req.body ?? {})
-  );
-  api("delete", "/assessments/:id/results/:username", async (req) =>
-    deleteResult(db, await seen(req, "assessment", req.params.id), req.params.username)
-  );
+  // A result of an offline test's column also reaches its open attendance pages (offline-live-view-grade D4).
+  api("put", "/assessments/:id/results/:username", async (req) => {
+    const columnId = await seen(req, "assessment", req.params.id);
+    const row = setResult(db, columnId, req.params.username, req.body ?? {});
+    notifyColumnResult(db, columnId, req.params.username);
+    return row;
+  });
+  api("delete", "/assessments/:id/results/:username", async (req) => {
+    const columnId = await seen(req, "assessment", req.params.id);
+    const row = deleteResult(db, columnId, req.params.username);
+    notifyColumnResult(db, columnId, req.params.username);
+    return row;
+  });
   // A cell's note, beside its result and written on its own (gradebook-result-notes
   // D2). `:column` is the sheet's column id: a number, or `test-<id>` for an
   // online test. Answers `{ note }`, since a note changes no proposal.

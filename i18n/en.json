@@ -1301,6 +1301,8 @@
       "suggestGroupsExplain": "Seen from the teacher, that is from the wall below the plan: the left-hand seat of a bench gets group A, the right-hand seat group B. Absent students and students without a seat keep their group. Every group can be changed afterwards one by one.",
       "suggestGroupsResult": "Groups suggested: {a} in group A, {b} in group B, {kept} kept their group (absent or without a seat).",
       "explain": {
+        "grade": "The result in the test's column as the gradebook counts it, as a grade on the grading scale: the result typed in the sheet, or for a test on paper the result computed once every question of the student's group is graded in the correction table, raised by the factor A:B where it applies. \"–\" without a result. Shown to teachers only, released or not; it changes neither the order nor the row's colour.",
+        "gradeFrame": "The frame shows the grade: red for a 5, green for a 1 or a 2, no colour for a 3, a 4 or no grade.",
         "seat": "On the seating plan: a dimmed seat is absent, the colour is the group (A blue, B amber). Presence and group are changed right on the seat, as in the table."
       },
       "releaseNot": "Not released",

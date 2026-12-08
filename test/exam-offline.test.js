@@ -21,7 +21,8 @@ import { after, afterEach, before, describe, test } from "node:test";
 
 import { addToRoster, createClass, createCourse, createYear, updateCourse } from "../exam/classes.js";
 import { migrate, openDatabase, readMigrations } from "../exam/db.js";
-import { courseColumns, courseOverview, deleteColumn, deleteResult, resultsOf, setNote, setResult, studentRecord, updateColumn } from "../exam/gradebook.js";
+import { courseColumns, courseOverview, createColumn, deleteColumn, deleteResult, readScale, resultsOf, setNote, setResult, studentRecord, updateColumn } from "../exam/gradebook.js";
+import { gradeFor } from "../exam/grading.js";
 import { importPool } from "../exam/pool-import.js";
 import { listQuestions } from "../exam/pool.js";
 import {
@@ -51,7 +52,7 @@ import {
 import { init } from "../exam/index.js";
 import express from "express";
 import { nextOpenTestsChange, openTestsOf, previewView, startAttempt } from "../exam/attempts.js";
-import { liveParticipant, liveSnapshot } from "../exam/live.js";
+import { listen, liveParticipant, liveSnapshot } from "../exam/live.js";
 import { setTeacherNote } from "../exam/teacher-notes.js";
 import { corpusFiles, handoutAttachmentCheck, handoutPath, handoutsOf, handoutVariableNames, hasSolution, servableHandout, variableNamesOf } from "../exam/handout.js";
 import { Marked } from "marked";
@@ -689,7 +690,7 @@ describe("the attendance table", () => {
     const snapshot = liveSnapshot(db, sitting.id);
     assert.equal(snapshot.kind, "offline");
     assert.ok(snapshot.sitting.startedAt);
-    assert.deepEqual(Object.keys(snapshot.participants[0]).sort(), ["familyName", "givenName", "group", "present", "retake", "teacherNote", "username"], "names, the retake mark and the teacher's note only");
+    assert.deepEqual(Object.keys(snapshot.participants[0]).sort(), ["familyName", "givenName", "grade", "group", "maxPoints", "points", "present", "retake", "teacherNote", "username", "value"], "names, the retake mark, the teacher's note and the result only");
     // The teacher's note is independent of presence and group (`offline-test`).
     setTeacherNote(db, snapshot.test.id, "ben", "Phone on the desk, taken away at 10:12");
     setAttendance(db, sitting.id, "ben", { present: false });
@@ -715,6 +716,127 @@ describe("the attendance table", () => {
       liveSnapshot(db, sitting.id).participants.map((p) => [p.username, p.present, p.group]),
       [["ben", false, "B"], ["cara", true, "A"]]
     );
+  });
+});
+
+describe("the grade on the attendance page (offline-live-view-grade)", () => {
+  /** `running` with its column out of 24 points. */
+  function graded(db, course) {
+    const made = running(db, course);
+    const column = courseColumns(db, course.id).find((c) => c.testId === made.test.id);
+    updateColumn(db, column.id, { maxPoints: 24 });
+    return { ...made, column };
+  }
+  const resultKeys = ["grade", "value", "points", "maxPoints", "factor", "enteredValue", "resultGroup"];
+  const of = (snapshot, username) => snapshot.participants.find((participant) => participant.username === username);
+
+  test("a typed result shows its grade, points and percentage; without one the grade is null; release does not matter", () => {
+    const { db, course } = seeded();
+    const { sitting, column, test: offline } = graded(db, course);
+    setResult(db, column.id, "anna", { points: 18 });
+    assert.equal(getTest(db, offline.id).released, false, "not released");
+    const scale = readScale(db);
+    const anna = of(liveSnapshot(db, sitting.id), "anna");
+    assert.deepEqual([anna.grade, anna.value, anna.points, anna.maxPoints], [gradeFor(0.75, scale), 0.75, 18, 24], "the grade the sheet counts for 75 %");
+    assert.equal(anna.factor, undefined, "no factor raised it");
+    const ben = of(liveSnapshot(db, sitting.id), "ben");
+    assert.deepEqual([ben.grade, ben.value, ben.points, ben.maxPoints], [null, null, null, null], "not graded yet");
+    assert.equal(liveParticipant(db, sitting.id, "anna").grade, anna.grade, "a single participant carries it as well");
+    assert.equal(liveParticipant(db, sitting.id, "ben").grade, null);
+    assert.equal(anna.group, "A", "the attendance's group stays");
+    deleteResult(db, column.id, "anna");
+    assert.equal(liveParticipant(db, sitting.id, "anna").grade, null, "a deleted result goes");
+  });
+
+  test("the factor A:B shows the counted grade with the entered result", () => {
+    const { db, course } = seeded();
+    const { sitting, column } = graded(db, course);
+    setAttendance(db, sitting.id, "ben", { group: "B" });
+    startSitting(db, sitting.id, inMinutes(-1));
+    updateColumn(db, column.id, { groupFactor: { a: 1, b: 1.2 } });
+    setResult(db, column.id, "ben", { points: 18 });
+    const ben = of(liveSnapshot(db, sitting.id), "ben");
+    assert.equal(ben.grade, gradeFor(0.9, readScale(db)), "the grade for 90 %");
+    assert.ok(Math.abs(ben.value - 0.9) < 1e-9, "the counted value");
+    assert.deepEqual([ben.points, ben.maxPoints, ben.factor, ben.enteredValue, ben.resultGroup, ben.group], [18, 24, 1.2, 0.75, "B", "B"]);
+  });
+
+  test("a make-up's page shows the result, and so does the first sitting's for the absent student", () => {
+    const { db, course } = seeded();
+    const { test: offline, sitting, column } = graded(db, course);
+    setAttendance(db, sitting.id, "cara", { present: false });
+    startSitting(db, sitting.id, inMinutes(-1));
+    endSitting(db, sitting.id);
+    const makeup = createSitting(db, offline.id, { opensAt: inMinutes(60) });
+    setResult(db, column.id, "cara", { points: 12 });
+    const expected = gradeFor(0.5, readScale(db));
+    assert.equal(of(liveSnapshot(db, makeup.id), "cara").grade, expected, "the make-up's page");
+    const first = of(liveSnapshot(db, sitting.id), "cara");
+    assert.deepEqual([first.present, first.grade], [false, expected], "absent in the first sitting, the one result shows there too");
+  });
+
+  test("the view for the class carries none of the result's keys", () => {
+    const { db, course } = seeded();
+    const { sitting, column } = graded(db, course);
+    setAttendance(db, sitting.id, "ben", { group: "B" });
+    startSitting(db, sitting.id, inMinutes(-1));
+    updateColumn(db, column.id, { groupFactor: { a: 1, b: 1.2 } });
+    setResult(db, column.id, "anna", { points: 18 });
+    setResult(db, column.id, "ben", { points: 18 });
+    for (const participant of liveSnapshot(db, sitting.id, undefined, { screen: true }).participants) {
+      for (const key of resultKeys) assert.equal(key in participant, false, `${participant.username} carries no ${key}`);
+    }
+  });
+
+  test("a result typed or deleted through the sheet's routes reaches the sitting's stream", async () => {
+    const dbPath = temporaryPath();
+    const saved = { path: process.env.EXAM_DB_PATH, periods: process.env.SCHOOL_PERIODS, fetch: global.fetch };
+    process.env.EXAM_DB_PATH = dbPath;
+    delete process.env.SCHOOL_PERIODS;
+    const started = await init({ startPage: () => "/index.html", renderHandout: async () => "" });
+    const { db } = openDatabase(dbPath);
+    openDatabases.push(db);
+    const year = createYear(db, { name: "2026/27", startsOn: "2026-09-07", summerStartsOn: "2027-02-15", endsOn: "2027-07-02" });
+    const klass = createClass(db, year.id, { name: "4bhif", students: [{ username: "anna" }, { username: "ben" }] });
+    enterTeacher(db, klass.id);
+    const course = createCourse(db, klass.id, { subject: "POS", language: "de" });
+    const { sitting, column } = graded(db, course);
+    const manual = createColumn(db, course.id, { kind: "test", name: "Manual", date: "2026-10-01", maxPoints: 10 }).id;
+    global.fetch = async () => ({ ok: true, json: async () => ({ attributes: { config: [JSON.stringify({ vt: 1 })] } }) });
+    const app = express();
+    app.use(express.json());
+    app.use((req, res, next) => {
+      const username = req.get("X-As");
+      req.user = {
+        name: username,
+        preferred_username: username,
+        accessToken: "access-token",
+        accessTokenDecoded: { preferred_username: username },
+        keycloakConfig: { "auth-server-url": "https://identity.example/", realm: "demo", resource: "safelearn" },
+        rolesCalculated: JSON.stringify({ teacher: true }),
+      };
+      next();
+    });
+    app.use("/exam", started.router);
+    const server = app.listen(0);
+    const heard = [];
+    const stop = listen(sitting.id, (event) => heard.push(event));
+    try {
+      const base = `http://127.0.0.1:${server.address().port}/exam/api`;
+      const call = (method, url, body) =>
+        saved.fetch(`${base}${url}`, { method, headers: { "X-As": "tdent", "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+      assert.equal((await call("PUT", `/assessments/${column.id}/results/Anna`, { points: 18 })).status, 200);
+      assert.equal((await call("DELETE", `/assessments/${column.id}/results/anna`)).status, 200);
+      assert.equal((await call("PUT", `/assessments/${manual}/results/ben`, { points: 5 })).status, 200);
+      assert.deepEqual(heard, [{ type: "result", username: "anna" }, { type: "result", username: "anna" }], "the test's column only, once per change");
+    } finally {
+      stop();
+      await new Promise((resolve) => server.close(resolve));
+      global.fetch = saved.fetch;
+      if (saved.path === undefined) delete process.env.EXAM_DB_PATH;
+      else process.env.EXAM_DB_PATH = saved.path;
+      if (saved.periods !== undefined) process.env.SCHOOL_PERIODS = saved.periods;
+    }
   });
 });
 

@@ -858,6 +858,19 @@ function courseEntries(db, course, scale, username = null) {
 }
 
 /**
+ * The entries of one column of a course - everyone's, or one student's - by
+ * username, exactly as the sheet counts them (`courseEntries`: the factor A:B
+ * applied, a test on paper's result only once complete, the grade on
+ * `scale`). The attendance page of an offline sitting reads its participants'
+ * grades here (offline-live-view-grade D1), so it never disagrees with the sheet.
+ */
+export function columnEntries(db, courseId, columnId, scale, username = null) {
+  const course = getCourse(db, courseId);
+  const entries = courseEntries(db, course, scale, username).filter((entry) => entry.columnId === columnId);
+  return new Map(entries.map((entry) => [entry.username, entry]));
+}
+
+/**
  * A computed result of a test on paper as an entry, like a typed percentage:
  * its fraction, no points, and the grade the scale gives it. The factor A:B
  * is applied by `groupRaise` after.

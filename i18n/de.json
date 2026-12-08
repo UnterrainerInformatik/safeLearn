@@ -1301,6 +1301,8 @@
       "suggestGroupsExplain": "Vom Lehrer aus gesehen, also von der Wand unter dem Plan: der linke Platz einer Bank bekommt Gruppe A, der rechte Gruppe B. Abwesende und Schüler ohne Platz behalten ihre Gruppe. Jede Gruppe lässt sich danach einzeln ändern.",
       "suggestGroupsResult": "Gruppen vorgeschlagen: {a} in Gruppe A, {b} in Gruppe B, {kept} behalten ihre Gruppe (abwesend oder ohne Platz).",
       "explain": {
+        "grade": "Das Ergebnis in der Spalte des Tests, wie das Notenbuch es zählt, als Note nach dem Notenschlüssel: das im Notenblatt eingetragene Ergebnis, bei einem Test auf Papier das berechnete, sobald jede Frage der Gruppe des Schülers in der Korrekturtabelle benotet ist, mit dem Faktor A:B, wo er gilt. „–“ ohne Ergebnis. Nur für Lehrkräfte sichtbar, freigegeben oder nicht; es ändert weder die Reihenfolge noch die Farbe der Zeile.",
+        "gradeFrame": "Der Rahmen zeigt die Note: rot bei einem Fünfer, grün bei einem Einser oder Zweier, ohne Farbe bei einem Dreier, Vierer oder ohne Note.",
         "seat": "Auf dem Sitzplan: ein blasser Platz ist abwesend, die Farbe ist die Gruppe (A blau, B gelb). Anwesenheit und Gruppe werden direkt am Platz geändert, wie in der Tabelle."
       },
       "releaseNot": "Nicht freigegeben",

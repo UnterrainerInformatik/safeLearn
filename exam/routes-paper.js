@@ -17,6 +17,8 @@ import { classScope, holdsStudentImages, requireTeacher, teacherPage } from "./g
 import { withPhotoVersions } from "./photos.js";
 import { readScale } from "./gradebook.js";
 import { correctionTable, setQuestionGrade } from "./paper-grades.js";
+import { notifyResult } from "./live.js";
+import { sittingsOfTest } from "./teacher-notes.js";
 import { getTest, hasTwoGroups, isPaper, setQuestionSettings, sheetDate } from "./tests.js";
 import { wrapAsDocument } from "../obsidian.js";
 import { i18nFor, i18nOf } from "../i18n/server.js";
@@ -102,9 +104,13 @@ export function registerPaperRoutes(router, { db, handle }) {
     const table = correctionTable(db, await seen(req, "test", req.params.id), readScale(db));
     return (await holdsStudentImages(req)) ? { ...table, rows: withPhotoVersions(db, table.rows) } : table;
   });
-  api("put", "/tests/:id/grades/:testQuestion/:username", async (req) =>
-    setQuestionGrade(db, await seen(req, "test", req.params.id), idParam(req.params.testQuestion), req.params.username, req.body?.grade ?? null, readScale(db))
-  );
+  // A grade changes the student's computed result, so it also reaches the test's open attendance pages (offline-live-view-grade D4).
+  api("put", "/tests/:id/grades/:testQuestion/:username", async (req) => {
+    const testId = await seen(req, "test", req.params.id);
+    const row = setQuestionGrade(db, testId, idParam(req.params.testQuestion), req.params.username, req.body?.grade ?? null, readScale(db));
+    notifyResult(sittingsOfTest(db, testId), String(req.params.username ?? "").trim().toLowerCase());
+    return row;
+  });
 
   /**
    * The test on paper `testId` and whether its group `group` can be printed:

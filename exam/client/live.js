@@ -61,7 +61,7 @@
 import { button, confirmButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, format, h, linkButton, saveOnChange, t } from "./frame.js";
 import { candidateMark, candidateNote, displayClass, displayPerson, personLabel } from "./classes.js";
 import { displayOfflineWindow, displayStartWindow, handoutPrintControls, sheetPrintControls } from "./tests.js";
-import { setTone } from "./row-tone.js";
+import { gradeTone, setTone } from "./row-tone.js";
 import { seatingButton, SeatingGrid } from "./seating.js";
 
 const stateLabels = {
@@ -254,6 +254,46 @@ function shownGrade(participant) {
   if (participant.grade !== null && participant.grade !== undefined) return participant.grade;
   return isRunningGrade(participant) ? participant.runningGrade : null;
 }
+/**
+ * An offline participant's result as the sheet shows it on hover
+ * (offline-live-view-grade D5): "18/24 · 75 %", the percentage for a result
+ * without points, and "18/24 · ×1,20 (group B) → 90 %" where the factor A:B
+ * raised it; null without a result.
+ */
+export function offlineResultText(participant) {
+  if (participant.value === null || participant.value === undefined) return null;
+  const entered = participant.enteredValue ?? participant.value;
+  const percent = format.percent(entered, 1);
+  const points =
+    participant.maxPoints !== null && participant.maxPoints !== undefined && participant.points !== null && participant.points !== undefined
+      ? `${format.number(participant.points, 2)}/${format.number(participant.maxPoints, 2)} · ${percent}`
+      : percent;
+  if (!(participant.factor > 1)) return points;
+  return t("exam.gradebook.raisedResult", { entered: points, factor: format.fixed(participant.factor), group: participant.resultGroup, counted: format.percent(participant.value, 1) });
+}
+
+/**
+ * An offline participant's grade line for a tooltip: "Grade 2 (18/24 · 75 %)",
+ * or "Grade –" without one.
+ */
+function offlineGradeLine(participant) {
+  const grade = participant.grade ?? null;
+  if (grade === null) return `${t("exam.live.columnGrade")} –`;
+  const result = offlineResultText(participant);
+  return `${t("exam.live.columnGrade")} ${grade}${result ? ` (${result})` : ""}`;
+}
+
+/**
+ * Frames `element` by an offline participant's grade (offline-live-view-grade
+ * D6): `data-grade-tone` good for a 1 or 2, bad for a 5, none otherwise.
+ */
+function frameByGrade(element, participant) {
+  const tone = gradeTone(participant.grade ?? null);
+  if (tone) element.dataset.gradeTone = tone;
+  else delete element.dataset.gradeTone;
+  return element;
+}
+
 /** The colour of a clean share: above 98 % good, from 70 % a warning, below that bad. */
 export function focusLevel(share) {
   if (share > 0.98) return "good";
@@ -688,18 +728,26 @@ class LiveView extends ExamElement {
       figures.replaceChildren();
       return;
     }
-    const shown = `${participant.present}|${this.twoGroups ? participant.group : ""}`;
+    // The grade and its result are part of what the seat shows (offline-live-view-grade D5): a new one redraws it.
+    const shown = `${participant.present}|${this.twoGroups ? participant.group : ""}|${participant.grade ?? ""}|${offlineResultText(participant) ?? ""}`;
     if (card.dataset.shown === shown) return;
     card.dataset.shown = shown;
     delete card.dataset.status;
     card.dataset.present = participant.present ? "1" : "0";
     if (this.twoGroups) card.dataset.group = participant.group;
     else delete card.dataset.group;
+    frameByGrade(card, participant);
     const state = [participant.present ? t("exam.offline.present") : t("exam.offline.absent"), this.twoGroups ? t("exam.offline.seatGroup", { group: participant.group }) : null];
-    explained(card, `${displayPerson(participant)}: ${state.filter(Boolean).join(", ")}\n\n${t("exam.offline.explain.seat")}`);
+    explained(
+      card,
+      `${displayPerson(participant)}: ${state.filter(Boolean).join(", ")}\n${offlineGradeLine(participant)}\n\n${t("exam.offline.explain.seat")}\n${t("exam.offline.explain.gradeFrame")}`
+    );
     const { present, groups } = this.attendanceControls(participant);
+    // The grade's line is there without a grade too, kept empty, so a grade appearing changes nothing of the seat's size.
+    const grade = participant.grade ?? null;
+    const gradeSpan = h("span", { class: "sl-exam-seat-grade", "data-grade": grade === null ? null : String(grade) }, grade === null ? "" : `${t("exam.live.columnGrade")} ${grade}`);
     // replaceChildren turns null into the text "null": without two groups the seat gets only the presence control.
-    figures.replaceChildren(...[h("label", { class: "sl-exam-seat-present" }, present), groups ? h("span", { class: "sl-exam-seat-groups" }, ...groups) : null].filter(Boolean));
+    figures.replaceChildren(...[h("label", { class: "sl-exam-seat-present" }, present), groups ? h("span", { class: "sl-exam-seat-groups" }, ...groups) : null, gradeSpan].filter(Boolean));
   }
 
   /** Whether a note field in the table has the focus. */
@@ -1019,7 +1067,20 @@ class LiveView extends ExamElement {
       (this.table = h(
         "table",
         { class: "sl-exam-table sl-exam-attendance-table" },
-        h("thead", {}, h("tr", {}, h("th", {}, t("exam.live.columnStudent")), h("th", {}, t("exam.offline.columnPresent")), groups ? h("th", {}, t("exam.offline.columnGroup")) : null, h("th", {}, t("exam.live.columnNote")))),
+        h(
+          "thead",
+          {},
+          h(
+            "tr",
+            {},
+            h("th", {}, t("exam.live.columnStudent")),
+            h("th", {}, t("exam.offline.columnPresent")),
+            groups ? h("th", {}, t("exam.offline.columnGroup")) : null,
+            // The grade the sheet counts (offline-live-view-grade D5), teachers only.
+            explained(h("th", {}, t("exam.live.columnGrade")), t("exam.offline.explain.grade")),
+            h("th", {}, t("exam.live.columnNote"))
+          )
+        ),
         this.body
       )),
       this.planArea,
@@ -1076,13 +1137,41 @@ class LiveView extends ExamElement {
     const tr = h(
       "tr",
       { "data-username": username, "data-present": participant.present ? "1" : "0", "data-group": this.twoGroups ? participant.group : null },
-      this.nameCell(participant),
+      this.attendanceNameCell(participant),
       h("td", {}, h("label", {}, present, " ", participant.present ? t("exam.offline.present") : t("exam.offline.absent"))),
       groups ? h("td", { class: "sl-exam-actions" }, ...groups) : null,
+      this.offlineGradeCell(participant),
       this.noteCell(participant)
     );
     this.rows.set(username, tr);
     return tr;
+  }
+
+  /**
+   * The name cell of the attendance table, framed by the grade (offline-live-
+   * view-grade D6), with the grade and what the frame means on hover.
+   */
+  attendanceNameCell(participant) {
+    const cell = frameByGrade(this.nameCell(participant), participant);
+    return explained(cell, `${displayPerson(participant)}: ${offlineGradeLine(participant)}\n${t("exam.offline.explain.gradeFrame")}`);
+  }
+
+  /**
+   * An offline participant's grade in the attendance table (D5): the grade
+   * the sheet counts, its result in the tooltip as the sheet's hover gives
+   * it, "–" without one.
+   */
+  offlineGradeCell(participant) {
+    const cell = h("td", { class: "sl-exam-live-grade" });
+    const grade = participant.grade ?? null;
+    if (grade === null) {
+      cell.append("–");
+      return explained(cell, t("exam.offline.explain.grade"));
+    }
+    cell.dataset.grade = String(grade);
+    cell.append(String(grade));
+    const result = offlineResultText(participant);
+    return explained(cell, `${result ? `${result}\n` : ""}${t("exam.offline.explain.grade")}`);
   }
 
   /**

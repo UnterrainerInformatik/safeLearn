@@ -3957,6 +3957,22 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   height: calc(var(--sl-seating-cell-h) - 8px);
 }
 
+/* The attendance page's seats hold three lines of figures: presence, the
+   group buttons and the grade (offline-live-view-grade D5), so they are a
+   little taller than the live view's, from the start, whether a grade is
+   there yet or not. */
+#markdown-content .sl-exam-attendance .sl-exam-seating[data-live="1"] {
+  --sl-seating-cell-h: calc(7.6rem * var(--sl-seating-scale));
+}
+
+#markdown-content .sl-exam-attendance .sl-exam-seating[data-live="1"][data-photos="1"] {
+  --sl-seating-cell-h: calc(11.6rem * var(--sl-seating-scale));
+}
+
+#markdown-content .sl-exam-attendance .sl-exam-seating[data-live="1"] .sl-exam-seat-figures {
+  height: 4.8em;
+}
+
 #markdown-content .sl-exam-seat-share .sl-exam-live-bar {
   width: 3em;
 }
@@ -4037,6 +4053,21 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 
 #markdown-content .sl-exam-seat-card[data-present="0"] {
   opacity: 0.45;
+}
+
+/* The frame by grade (offline-live-view-grade D6): on the attendance page a
+   seat, a card beside the plan and a name's cell are framed red for a 5 and
+   green for a 1 or 2, an inset shadow so nothing changes its size. The fill
+   stays the group's; a dimmed seat keeps its frame. The grade is written on
+   the seat and in the cell beside, so the colour is never its only carrier. */
+#markdown-content .sl-exam-seat-card[data-grade-tone="good"],
+#markdown-content .sl-exam-attendance-table td[data-grade-tone="good"] {
+  box-shadow: inset 0 0 0 2px var(--sl-exam-tone-good);
+}
+
+#markdown-content .sl-exam-seat-card[data-grade-tone="bad"],
+#markdown-content .sl-exam-attendance-table td[data-grade-tone="bad"] {
+  box-shadow: inset 0 0 0 2px var(--sl-exam-tone-bad);
 }
 
 #markdown-content .sl-exam-seat-present,

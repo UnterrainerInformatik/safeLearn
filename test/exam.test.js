@@ -5490,6 +5490,120 @@ describe("offline tests and their handouts", () => {
       await fetchAs(teacher, planPath, { method: "DELETE" });
     }
   });
+
+  test("the attendance page shows each participant's grade, in the table and on the seat, framed by the grade, and a typed result arrives without reload", async () => {
+    const page = teacher.page;
+    const username = student.username.toLowerCase();
+    const classId = (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.classId;
+    const planPath = `/exam/api/classes/${classId}/seating`;
+    const made = await fetchAs(teacher, `/exam/api/courses/${course.id}/offline-tests`, { method: "POST", body: { name: "POS Noten", durationMinutes: 50, gradebookKind: "test", handoutA, handoutB } });
+    assert.equal(made.status, 200, JSON.stringify(made.json));
+    const columnId = (await fetchAs(teacher, `/exam/api/tests/${made.json.id}`)).json.column;
+    assert.equal((await fetchAs(teacher, `/exam/api/assessments/${columnId}`, { method: "PUT", body: { maxPoints: 24 } })).status, 200);
+    const graded = (await fetchAs(teacher, `/exam/api/tests/${made.json.id}/sittings`, { method: "POST", body: { opensAt: new Date(Date.now() + 60 * 60000).toISOString() } })).json;
+    // Points that give `grade` on the instance's scale, best grade first.
+    const scale = (await fetchAs(teacher, "/exam/api/scale")).json;
+    const gradeOf = (points) => scale.find((band) => (points / 24) * 100 >= band.minPercent)?.grade ?? 5;
+    const pointsFor = (grade) => [...Array(25).keys()].find((points) => gradeOf(points) === grade);
+    const type = async (who, points) => {
+      const answer = await fetchAs(teacher, `/exam/api/assessments/${columnId}/results/${who}`, points === null ? { method: "DELETE" } : { method: "PUT", body: { points } });
+      assert.equal(answer.status, 200, JSON.stringify(answer.json));
+    };
+    if ((await fetchAs(teacher, planPath)).json) await fetchAs(teacher, planPath, { method: "DELETE" });
+    const plan = (await fetchAs(teacher, planPath, { method: "POST" })).json;
+    const front = plan.benches.find((bench) => bench.x === 1 && bench.y === 0);
+    await fetchAs(teacher, `${planPath}/seats/${username}`, { method: "PUT", body: { benchId: front.id, side: 0 } });
+    await fetchAs(teacher, `${planPath}/seats/${other}`, { method: "PUT", body: { benchId: front.id, side: 1 } });
+    const row = (who) => `.sl-exam-attendance-table tr[data-username="${who}"]`;
+    const seat = (who) => `.sl-exam-live-plan .sl-exam-bench .sl-exam-seat-card[data-username="${who}"]`;
+    const shown = (who) =>
+      page.$eval(row(who), (tr) => {
+        const cell = tr.querySelector("td.sl-exam-live-grade");
+        return { text: cell.textContent, grade: cell.dataset.grade ?? null, title: cell.title, tone: tr.cells[0].dataset.gradeTone ?? null, nameTitle: tr.cells[0].title };
+      });
+    try {
+      // Both in group B: the fill stays the group's, only the frame says the grade.
+      for (const who of [username, other]) await fetchAs(teacher, `/exam/api/sittings/${graded.id}/participants/${who}`, { method: "PUT", body: { group: "B" } });
+      await type(username, 18);
+      await openPage(page, `/exam/sittings/${graded.id}/live`, `${row(other)} td.sl-exam-live-grade`);
+      await page.waitForFunction(() => document.querySelector("sl-exam-live")?.dataset.mode === "stream", { timeout: 20000 });
+      const headers = await page.$$eval(".sl-exam-attendance-table thead th", (ths) => ths.map((th) => [th.textContent, th.title]));
+      assert.deepEqual(headers.map(([text]) => text), ["Student", "Present", "Group", "Grade", "Teacher note"], "the grade after the group, before the note");
+      assert.match(headers[3][1], /as the gradebook counts it/, "the header explains where the grade comes from");
+      const mine = await shown(username);
+      const expected = gradeOf(18);
+      assert.deepEqual([mine.text, mine.grade], [String(expected), String(expected)], "the grade the sheet counts for 18/24");
+      assert.match(mine.title, /^18\/24 · 75(\.0)?\s?%\n/, "the sheet's hover text first");
+      assert.match(mine.title, /as the gradebook counts it/, "then the explanation");
+      assert.match(mine.nameTitle, /frame shows the grade/, "the name's cell says what its frame means");
+      const theirs = await shown(other);
+      assert.deepEqual([theirs.text, theirs.grade, theirs.tone], ["–", null, null], "no result: a dash and no frame");
+      const live = (await fetchAs(teacher, `/exam/api/sittings/${graded.id}/live`)).json.participants.find((p) => p.username === username);
+      assert.equal(live.grade, expected, "the table shows what the snapshot carries");
+      const screen = (await fetchAs(teacher, `/exam/api/sittings/${graded.id}/live?screen=1`)).json.participants;
+      assert.ok(screen.every((p) => !("grade" in p) && !("points" in p) && !("value" in p)), "the view for the class carries no result");
+
+      // Typed through the API while the page is open: the row follows, framed, without a reload.
+      await page.$eval("sl-exam-live", (element) => (element.dataset.unreloaded = "1"));
+      await type(other, pointsFor(1));
+      await page.waitForSelector(`${row(other)} td.sl-exam-live-grade[data-grade="1"]`, { timeout: 10000 });
+      assert.equal((await shown(other)).tone, "good", "a 1 is framed green");
+      await type(username, pointsFor(5));
+      await page.waitForSelector(`${row(username)} td.sl-exam-live-grade[data-grade="5"]`, { timeout: 10000 });
+      assert.equal((await shown(username)).tone, "bad", "a 5 is framed red");
+      assert.equal(await page.$eval("sl-exam-live", (element) => element.dataset.unreloaded), "1", "the same page, never reloaded");
+      const frame = await page.$eval(`${row(username)} td`, (td) => getComputedStyle(td).boxShadow);
+      assert.match(frame, /inset/, "the frame is an inset shadow");
+
+      // On the plan: the grade on the seat, the frame by grade, the fill by group, the size kept.
+      await click(page, ".sl-exam-live-modes [data-mode=plan]");
+      await page.waitForSelector(`${seat(username)} .sl-exam-seat-grade[data-grade="5"]`, { visible: true, timeout: 10000 });
+      const card = (who) =>
+        page.$eval(seat(who), (element) => ({
+          tone: element.dataset.gradeTone ?? null,
+          grade: element.querySelector(".sl-exam-seat-grade")?.textContent ?? null,
+          title: element.title,
+          width: element.offsetWidth,
+          height: element.offsetHeight,
+          shadow: getComputedStyle(element).boxShadow,
+          group: element.dataset.group,
+          // The grade's line lies inside the card, not cut off by it.
+          inside: (() => {
+            const line = element.querySelector(".sl-exam-seat-grade").getBoundingClientRect();
+            const box = element.getBoundingClientRect();
+            return line.top >= box.top && line.bottom <= box.bottom + 0.5;
+          })(),
+        }));
+      const red = await card(username);
+      assert.deepEqual([red.tone, red.grade, red.group, red.inside], ["bad", "Grade 5", "B", true], "red frame, group B's fill, the grade inside the seat");
+      assert.match(red.title, /Grade 5 \(\d+\/24 · /, "the seat's tooltip names the grade and the result");
+      assert.match(red.title, /frame shows the grade/, "and what the frame means");
+      assert.match(red.shadow, /inset/);
+      assert.equal((await card(other)).tone, "good", "a 1 on the plan is framed green");
+      await type(username, pointsFor(3));
+      await page.waitForSelector(`${seat(username)} .sl-exam-seat-grade[data-grade="3"]`, { timeout: 10000 });
+      assert.equal((await card(username)).tone, null, "a 3 is neutral");
+      await type(username, null);
+      await page.waitForFunction((selector) => !document.querySelector(`${selector} .sl-exam-seat-grade[data-grade]`), { timeout: 10000 }, seat(username));
+      const none = await card(username);
+      assert.deepEqual([none.tone, none.grade], [null, ""], "no grade: nothing on the seat, no frame");
+      assert.deepEqual([none.width, none.height], [red.width, red.height], "the seat keeps its size with or without a grade");
+      // Absent: dimmed, the frame kept.
+      await type(username, pointsFor(2));
+      await page.waitForSelector(`${seat(username)} .sl-exam-seat-grade[data-grade="2"]`, { timeout: 10000 });
+      assert.equal((await fetchAs(teacher, `/exam/api/sittings/${graded.id}/participants/${username}`, { method: "PUT", body: { present: false } })).status, 200);
+      await page.waitForSelector(`${seat(username)}[data-present="0"][data-grade-tone="good"]`, { timeout: 10000 });
+    } finally {
+      await page.evaluate(() => {
+        try {
+          window.localStorage.removeItem("sl-exam-live-mode");
+        } catch {
+          // Nothing kept.
+        }
+      });
+      await fetchAs(teacher, planPath, { method: "DELETE" });
+    }
+  });
 });
 
 describe("an offline test's handout variables", () => {

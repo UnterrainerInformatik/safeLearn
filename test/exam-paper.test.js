@@ -46,7 +46,8 @@ import {
 } from "../exam/tests.js";
 import { openTestsOf, reviewView, scoreAttempt, startAttempt, submitAttempt } from "../exam/attempts.js";
 import { correctionTable, setQuestionGrade } from "../exam/paper-grades.js";
-import { liveSnapshot } from "../exam/live.js";
+import { listen, liveSnapshot } from "../exam/live.js";
+import { gradeFor } from "../exam/grading.js";
 import { init } from "../exam/index.js";
 import { enterTeacher } from "./exam-fixtures.js";
 
@@ -367,6 +368,22 @@ describe("the correction table and the result", () => {
     assert.equal(setQuestionGrade(db, test.id, q1.id, "ben", null, scale).value, null, "a grade removed");
   });
 
+  test("the attendance page shows a student's grade only once every question of their group is graded (offline-live-view-grade)", () => {
+    const { db, course, ids } = seeded();
+    const { test, sitting } = writtenQuickie(db, course, ids);
+    const scale = readScale(db);
+    const [q1, q2, q3] = correctionTable(db, test.id, scale).questions.A;
+    const anna = () => liveSnapshot(db, sitting.id).participants.find((participant) => participant.username === "anna");
+    setQuestionGrade(db, test.id, q1.id, "anna", 1, scale);
+    setQuestionGrade(db, test.id, q2.id, "anna", 2, scale);
+    assert.deepEqual([anna().grade, anna().value], [null, null], "two of three graded: no grade yet");
+    setQuestionGrade(db, test.id, q3.id, "anna", 5, scale);
+    const value = (0.94 + 0.815 + 0.25) / 3;
+    near(anna().value, value, "the computed result");
+    assert.equal(anna().grade, gradeFor(value, scale), "and its grade, as the sheet counts it");
+    assert.deepEqual([anna().points, anna().maxPoints], [null, null], "a test on paper has a percentage, no points");
+  });
+
   test("the column is computed, read-only, follows the scale and the weights, counts in the category and shows in the evaluation", () => {
     const { db, course, ids } = seeded();
     const { test } = writtenQuickie(db, course, ids);
@@ -558,9 +575,14 @@ describe("the printed sheet and the routes", () => {
       assert.deepEqual([copyOf(JSON.parse(set.text), free).weight, copyOf(JSON.parse(set.text), free).answerLines], [3, 4]);
       assert.equal((await ask(`/api/tests/${test.id}/grades`)).status, 200);
       startSitting(db, sittingId);
+      // A grade reaches the test's open attendance pages (offline-live-view-grade D4).
+      const heard = [];
+      const stop = listen(sittingId, (event) => heard.push(event));
       const grade = await ask(`/api/tests/${test.id}/grades/${weight}/anna`, "tdent", "teacher", { method: "PUT", body: JSON.stringify({ grade: 2 }) });
       assert.equal(grade.status, 200);
       assert.equal(JSON.parse(grade.text).grades[weight], 2);
+      stop();
+      assert.deepEqual(heard, [{ type: "result", username: "anna" }], "the attendance page hears of the grade");
       assert.equal((await ask(`/api/tests/${test.id}/grades/${weight}/anna`, "anna", "student", { method: "PUT", body: JSON.stringify({ grade: 1 }) })).status, 403, "a student is refused");
       assert.equal((await ask(`/api/tests/${test.id}/grades/${weight}/anna`, "tdent", "teacher", { method: "PUT", body: JSON.stringify({ grade: 6 }) })).status, 400);
     } finally {

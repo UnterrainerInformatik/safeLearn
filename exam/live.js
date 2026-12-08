@@ -19,8 +19,8 @@ import { getCourse, NotFoundError, now } from "./classes.js";
 import { hasTwoGroups, isPaper, sittingTiming, testVariables } from "./tests.js";
 import { handoutsOf } from "./handout.js";
 import { browserLabel } from "./user-agent.js";
-import { teacherNoteOf, teacherNotesOf } from "./teacher-notes.js";
-import { readScale } from "./gradebook.js";
+import { sittingsOfTest, teacherNoteOf, teacherNotesOf } from "./teacher-notes.js";
+import { columnEntries, readScale } from "./gradebook.js";
 import { gradeFor } from "./grading.js";
 // A cycle with `attempts.js` (which calls `notify`); both are only called at run time.
 import { scoreAttempt } from "./attempts.js";
@@ -43,6 +43,26 @@ export function notify(sittingId, type, username, data = {}) {
  */
 export function notifyNote(sittingIds, username) {
   for (const sittingId of sittingIds) emitter.emit(`sitting:${sittingId}`, { type: "note", username });
+}
+
+/**
+ * Tells every live view of each of `sittingIds` that the result of `username`
+ * in the test's column changed (offline-live-view-grade D4): a result typed or
+ * deleted in the sheet, or a question graded in the correction table. Like a
+ * note, only the live views hear of it, never the student's stream of open tests.
+ */
+export function notifyResult(sittingIds, username) {
+  for (const sittingId of sittingIds) emitter.emit(`sitting:${sittingId}`, { type: "result", username });
+}
+
+/**
+ * `notifyResult` for a result in the gradebook column `columnId`: only for the
+ * column of an offline test, whose sittings it tells; any other column has no
+ * live view to tell.
+ */
+export function notifyColumnResult(db, columnId, username) {
+  const test = db.prepare("SELECT id FROM test WHERE assessment_id = ?").get(columnId);
+  if (test) notifyResult(sittingsOfTest(db, test.id), String(username ?? "").trim().toLowerCase());
 }
 
 /**
@@ -105,10 +125,20 @@ export function listen(sittingId, listener) {
  * while writing, `nowHidden`, `nowOut` and `nowSlow`: whether the latest
  * heartbeat counted its span in that category (D6). Never an answer.
  */
-function participantFrom(db, row, attempt, { count: refused, userAgent: refusedAgent }, at, offline = false, teacherNote = null, scale = null) {
-  // An offline sitting's participant is a row of the attendance table (exam-offline-sittings design D8).
+function participantFrom(db, row, attempt, { count: refused, userAgent: refusedAgent }, at, offline = false, teacherNote = null, scale = null, entry = undefined) {
+  // An offline sitting's participant is a row of the attendance table (exam-offline-sittings design D8),
+  // with their result in the test's column (offline-live-view-grade D1).
   if (offline) {
-    return { username: row.username, givenName: row.given_name, familyName: row.family_name, present: row.present === 1, group: row.handout_group, retake: row.retake === 1, teacherNote };
+    return {
+      username: row.username,
+      givenName: row.given_name,
+      familyName: row.family_name,
+      present: row.present === 1,
+      group: row.handout_group,
+      retake: row.retake === 1,
+      ...offlineResultOf(entry),
+      teacherNote,
+    };
   }
   const status = attempt === undefined ? "not started" : attempt.submitted_at !== null ? "submitted" : "writing";
   const awayNow = attempt?.away_since && attempt.submitted_at === null ? Math.max(0, Date.parse(at) - Date.parse(attempt.away_since)) : 0;
@@ -153,6 +183,33 @@ function participantFrom(db, row, attempt, { count: refused, userAgent: refusedA
     // The teacher's note on them (exam-live-teacher-notes D2): read by nothing that orders, colours or grades.
     teacherNote,
   };
+}
+
+/**
+ * An offline participant's result as the sheet counts it (offline-live-view-
+ * grade D1): `grade`, `value` (the counted fraction), `points` and `maxPoints`,
+ * all null without a result; where the factor A:B raised it, also `factor`,
+ * `enteredValue` and `resultGroup` - the group whose factor counted, named so
+ * as not to stand in for the attendance's `group`.
+ */
+function offlineResultOf(entry) {
+  if (!entry) return { grade: null, value: null, points: null, maxPoints: null };
+  return {
+    grade: entry.grade ?? null,
+    value: entry.value ?? null,
+    points: entry.points ?? null,
+    maxPoints: entry.maxPoints ?? null,
+    ...(entry.factor > 1 ? { resultGroup: entry.group, factor: entry.factor, enteredValue: entry.enteredValue } : {}),
+  };
+}
+
+/**
+ * The entries of the offline test's column, by username: everyone's, or one
+ * student's (D1). Empty for a test without a column.
+ */
+function offlineEntries(db, test, scale, username = null) {
+  if (test.assessment_id === null || test.assessment_id === undefined) return new Map();
+  return columnEntries(db, test.course_id, test.assessment_id, scale, username);
 }
 
 /** `score`, `questionCount` and `grade` of a submitted attempt on `scale`; all null for none or no scale. */
@@ -216,7 +273,11 @@ export function liveParticipant(db, sittingId, username, at = now()) {
   const [row] = participantRows(db, sittingId, username);
   if (!row) return null;
   const note = teacherNoteOf(db, sitting.test_id, row.username);
-  if (testKind(db, sitting) === "offline") return participantFrom(db, row, undefined, noRefusals, at, true, note);
+  if (testKind(db, sitting) === "offline") {
+    const test = db.prepare("SELECT * FROM test WHERE id = ?").get(sitting.test_id);
+    const entry = offlineEntries(db, test, readScale(db), row.username).get(row.username);
+    return participantFrom(db, row, undefined, noRefusals, at, true, note, null, entry);
+  }
   const attempt = db.prepare("SELECT * FROM attempt WHERE test_id = ? AND username = ?").get(sitting.test_id, username);
   const refused = attempt ? refusalsOf(db, "WHERE r.attempt_id = ?", attempt.id).get(username) : undefined;
   return participantFrom(db, row, attempt, refused ?? noRefusals, at, false, note, readScale(db));
@@ -271,6 +332,8 @@ export function liveSnapshot(db, sittingId, at = now(), { screen = false, partic
   const notes = screen ? new Map() : teacherNotesOf(db, test.id);
   // No scale for the view for the class: it is shown no grade, so none is computed, nor any attempt scored.
   const scale = screen ? null : readScale(db);
+  // The offline test's results (D1), once for every participant; none for the view for the class (D3).
+  const entries = offline && !screen && participants ? offlineEntries(db, test, scale) : new Map();
   return {
     serverTime: at,
     sitting: {
@@ -303,15 +366,22 @@ export function liveSnapshot(db, sittingId, at = now(), { screen = false, partic
     // Without `participants`, none are built, so nothing is scored (live-view-running-grade D3).
     participants: participants
       ? participantRows(db, sittingId).map((row) =>
-          withoutNoteOnScreen(participantFrom(db, row, attempts.get(row.username), refused.get(row.username) ?? noRefusals, at, offline, notes.get(row.username) ?? null, scale), screen)
+          withoutNoteOnScreen(
+            participantFrom(db, row, attempts.get(row.username), refused.get(row.username) ?? noRefusals, at, offline, notes.get(row.username) ?? null, scale, entries.get(row.username)),
+            screen
+          )
         )
       : [],
   };
 }
 
-/** A participant for the view for the class: without the teacher note's and the grade's keys (the grade so far's too), not just empty. */
+/**
+ * A participant for the view for the class: without the teacher note's and the
+ * grade's keys (the grade so far's too, and an offline result's -
+ * offline-live-view-grade D3), not just empty.
+ */
 function withoutNoteOnScreen(participant, screen) {
   if (!screen) return participant;
-  const { teacherNote, score, questionCount, grade, runningScore, runningGrade, ...rest } = participant;
+  const { teacherNote, score, questionCount, grade, runningScore, runningGrade, value, points, maxPoints, factor, enteredValue, resultGroup, ...rest } = participant;
   return rest;
 }
