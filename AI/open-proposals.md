@@ -17,4 +17,7 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
 
 # Exam
 
+## Frage eines geschriebenen Tests korrigieren (für den Nachtermin)
+Am 2026-12-08 entschieden: Der Nachtermin bekommt dieselben Fragen wie der erste Termin. Merkt Gerald, dass eine Frage zu schwer oder falsch war, will er sie sofort korrigieren. Das wiegt schwerer als die Gleichbehandlung beider Termine, und die Korrektur muss in die Benotung einfließen. Heute geht das nicht: Sobald ein Test geöffnet ist, ist sein Snapshot fix. Pool-Änderungen erreichen ihn nicht mehr, und ein Admin kann eine Frage nur ganz herausnehmen (`removeWrittenQuestion`, mit Neubewertung). Zu klären: eine Snapshot-Frage editieren (Text, richtige Antworten) mit Wirkung auf den Nachtermin, und wie die bereits geschriebenen Versuche gewertet werden (neu bewerten nach der korrigierten Lösung, Frage für alle als richtig werten, oder Gewicht ändern).
+
 # MCP

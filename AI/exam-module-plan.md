@@ -176,8 +176,13 @@ WS 2026/27 is therefore a pilot. The gradebook is in time, and with luck there a
 
 ## 10. Open points
 
-- Retention: how long grades and attempts are kept after a student leaves, and what the year change deletes versus archives (P5)
+Decided by Gerald on 2026-12-08:
+
+- **Retention:** records of a student are kept until they have left the school plus at least one year, the period for appeals. One year is the minimum, never less. Implemented by `exam-year-change`: `EXAM_RETENTION_YEARS` (1-10, default 2), counted from the end of the last school year the student was on a roster.
+- **Make-up sittings** get the same questions as the first sitting. They write the same test and so the same snapshot, which is what the module does. If a question turns out to be too hard or wrong, the teacher fixes it right away. Fixing it weighs more than equal treatment of the two sittings, and the change has to be taken into account in the grading. Today an admin can only remove a question from a written test (with rescoring), not correct it for the make-up. See `AI/open-proposals.md`.
+- **Deleting a question** that has already been used is always allowed: the test's snapshot keeps its copy. Implemented by `exam-question-editor`.
+
+Still open:
+
 - The client-IP spike for the school-network restriction (section 7)
-- Whether a make-up sitting may swap questions (pool wear)
-- Editor details: who may delete a question that has already been used (snapshots protect the grades, but the usage history would lose its target)
-- Follow-ups that the database enables, not part of this plan: learning-route progress per student, and moving preferences and `lastVisitedUrl` out of Keycloak user attributes
+- Follow-ups that the database enables, not part of this plan: learning-route progress per student. (Moving preferences and `lastVisitedUrl` out of Keycloak user attributes: change `preferences-in-database`, parked on 2026-12-08 in `AI/openspec/parked/`, see `AI/parked-proposals.md`.)
