@@ -353,7 +353,7 @@ Hovering the button SHALL explain the rule: the teacher's left seen from the tea
 
 ### Requirement: An offline test's results reach its students only once the teacher releases them
 
-An offline test SHALL be either released or not released. A new offline test SHALL start not released, whether it is created with handouts, created from the pool or copied from another test. An offline test that existed before releases were introduced SHALL count as released.
+An offline test SHALL be either released or not released; its release SHALL be the release of its column (`gradebook-sheet`), so releasing the test in its dialog, on its page or in its correction table and releasing its column are one and the same. A new offline test SHALL start not released, whether it is created with handouts, created from the pool or copied from another test. An offline test that existed before releases were introduced SHALL count as released.
 
 While an offline test is not released, no student SHALL receive anything of its column by any page or request: neither a result nor a note in a cell of the column, and the column SHALL NOT be listed among the student's results. The test's results SHALL NOT count in the category fractions, the proposal or the year grade shown to a student (`gradebook`). Teachers SHALL see and count every result of the column, released or not, in the sheet, the overview, a student's record, the evaluation and every other teacher's view.
 
@@ -361,7 +361,7 @@ The release SHALL always apply to every result of the test at once: every studen
 
 A teacher SHALL be able to take a release back at the same places. Taking it back SHALL need a second click to apply, because results students have already seen disappear from their view. Afterwards the test SHALL be not released again, and the time of the earlier release SHALL be dropped.
 
-The column's header in the sheet SHALL mark a test that is not released so that it stands out from the other headers by more than a small icon, and hovering over the mark SHALL say that its students do not see the results yet. Above the sheet, for every offline test of the semester shown that is not released and whose column holds at least one result, the sheet SHALL show a notice. The notice SHALL be shown as long as the test is not released, and SHALL not be dismissable. It SHALL name the test and how many results its students do not see yet, SHALL say that the results become visible to the students on release, and SHALL carry the release button itself, so the teacher releases from the notice without opening anything else. A test not released whose column holds no result SHALL be marked in its header only. On release the notice SHALL disappear and the header mark with it, without a reload. The column's dialog, the test's page and the correction table SHALL each say whether the test is released and, if so, since when. Release and its withdrawal SHALL be refused to any session that does not act as a teacher of the course, and SHALL be refused for an online test.
+The column's header in the sheet SHALL mark a test that is not released so that it stands out from the other headers by more than a small icon, and hovering over the mark SHALL say that its students do not see the results yet. Above the sheet, for every offline test of the semester shown that is not released, the sheet SHALL show a notice, whether its column holds results or not, as for every column that is not released (`gradebook-sheet`). The notice SHALL be shown as long as the test is not released, and SHALL not be dismissable. It SHALL name the test and how many results its students do not see yet, or that no result is entered yet, SHALL say that the results become visible to the students on release, and SHALL carry the release button itself, so the teacher releases from the notice without opening anything else. On release the notice SHALL disappear and the header mark with it, without a reload. The column's dialog, the test's page and the correction table SHALL each say whether the test is released and, if so, since when. Release and its withdrawal SHALL be refused to any session that does not act as a teacher of the course, and SHALL be refused for an online test.
 
 #### Scenario: Correcting at one's own pace
 
@@ -402,7 +402,7 @@ The column's header in the sheet SHALL mark a test that is not released so that 
 #### Scenario: Nothing entered yet
 
 - **WHEN** an unreleased offline test's column holds no result
-- **THEN** the sheet shows no notice for it, and its header carries the mark
+- **THEN** the sheet shows a notice for it saying that no result is entered yet, with "Release all", and its header carries the mark
 
 #### Scenario: No release of a single student
 

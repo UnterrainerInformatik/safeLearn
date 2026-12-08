@@ -117,7 +117,7 @@ A teacher SHALL be able to open a course's overview: one row per student on the 
 
 ### Requirement: A student sees their own results live, and only their own
 
-A student SHALL be able to see, for each of their courses, their own entries, category fractions and effective grade, except for the entries and categories of a category weighted 0 % (`gradebook-sheet`), and except for the column of an offline test that is not released (`offline-test`). Each entry SHALL show the note a teacher set in its cell, where there is one, and a column holding only a note for the student SHALL be shown as defined by `gradebook-sheet`. Notes of a category weighted 0 % SHALL be hidden with its entries, and so SHALL the notes in the column of an offline test that is not released. The category fractions, the proposal and the year grade the student sees SHALL be computed without the results of an offline test that is not released. A project's `+`/`−` marks SHALL be shown under their project, marked as not counting. The entry of an online test SHALL link to the review of the attempt once that review is open to the student (`exam-attempt-review`). While no override exists the student SHALL see the proposal. Once one exists, the student SHALL see the override and SHALL NOT see the proposal. The teacher's comment SHALL be shown only if the teacher marks it as visible to the student. A student SHALL NOT be able to see any other student's data by any request, their notes included.
+A student SHALL be able to see, for each of their courses, their own entries, category fractions and effective grade, except for the entries and categories of a category weighted 0 % (`gradebook-sheet`), and except for a column of a test, a short test or a homework that is not released, an offline test's column included (`gradebook-sheet`, `offline-test`). Each entry SHALL show the note a teacher set in its cell, where there is one, and a column holding only a note for the student SHALL be shown as defined by `gradebook-sheet`. Notes of a category weighted 0 % SHALL be hidden with its entries, and so SHALL the notes in a column that is not released. The category fractions, the proposal and the year grade the student sees SHALL be computed without the results of a column that is not released. A project's `+`/`−` marks SHALL be shown under their project, marked as not counting. The entry of an online test SHALL link to the review of the attempt once that review is open to the student (`exam-attempt-review`). While no override exists the student SHALL see the proposal. Once one exists, the student SHALL see the override and SHALL NOT see the proposal. The teacher's comment SHALL be shown only if the teacher marks it as visible to the student. A student SHALL NOT be able to see any other student's data by any request, their notes included.
 
 #### Scenario: Override appears
 
@@ -159,6 +159,17 @@ A student SHALL be able to see, for each of their courses, their own entries, ca
 
 - **WHEN** the teacher releases `POS Langtest 1`
 - **THEN** that student's page shows the 5 with its note the next time it is loaded, and their proposal counts it
+
+#### Scenario: A homework not released yet
+
+- **WHEN** a student has the grade 4 and a note in the homework column `Greeting service`, which is not released
+- **THEN** their page shows neither `Greeting service` nor the note, and their proposal is computed without it
+- **AND** once the teacher releases `Greeting service`, the student's page shows the 4 with its note the next time it is loaded, and their proposal counts it
+
+#### Scenario: Participation is shown at once
+
+- **WHEN** a teacher types a `+` into a participation column for a student
+- **THEN** that student's page shows it the next time it is loaded, without a release
 
 ### Requirement: The grading scale shows the grade colours
 
