@@ -5,20 +5,6 @@ Defines how a course's results are recorded, how a semester grade is proposed fr
 
 ## Requirements
 
-### Requirement: One global grading scale maps a fraction to a grade
-
-The module SHALL hold one grading scale for all courses, given as thresholds in percent. Its initial thresholds SHALL be: at least 88 % → 1, at least 75 % → 2, at least 63 % → 3, at least 50 % → 4, below → 5. A result exactly on a threshold SHALL receive the better grade. Only a teacher SHALL be able to change the thresholds, and a change SHALL apply to every proposal from then on.
-
-#### Scenario: On the threshold
-
-- **WHEN** a student's fraction is exactly 0.75
-- **THEN** the scale maps it to grade 2
-
-#### Scenario: Just below
-
-- **WHEN** a student's fraction is 0.7499
-- **THEN** the scale maps it to grade 3
-
 ### Requirement: Results are stored as fractions between 0 and 1
 
 Every result the gradebook holds — an online test, a manually entered test, a participation grade, a homework, a presentation, a project's end grade — SHALL be computed as a fraction from 0 to 1. Points SHALL be derived from fractions for display and never stored in their place. A result entered as a grade - a participation result, a presentation or a project's end grade - SHALL keep the grade as entered, and its fraction SHALL be the middle of that grade's band on the grading scale as it is now: from the grade's own threshold up to the next better grade's, or up to 100 % for a 1. A change of the scale SHALL therefore move the fraction of every grade result with it, as it moves the band midpoint of an override (`year-grade`). Every online test SHALL count the same, whatever its number of questions.
@@ -191,3 +177,37 @@ A teacher's page of one student in a course SHALL show, beside each result, the 
 
 - **WHEN** a teacher opens the page of a student who has the note "You forgot GreetingService.java (-1)" in the homework column `Greeting service`
 - **THEN** the page shows that note beside the student's result in `Greeting service`
+
+### Requirement: Each course has its own grading scale
+
+Each course SHALL hold its own grading scale, given as thresholds in percent, and every grade of that course (column results, paper-test results, the live view, the grade shown after submission, semester proposals, band midpoints of grade results and overrides) SHALL be computed on that course's scale. A new course SHALL start with the thresholds 88 → 1, 75 → 2, 63 → 3, 50 → 4, below → 5. A course copied into the next school year SHALL take the scale of the course it was copied from. A result exactly on a threshold SHALL receive the better grade. A teacher who sees the course SHALL be able to change its thresholds; a change SHALL apply to that course's grades from then on and SHALL NOT change the grades of any other course. A course of another class SHALL be answered as one that does not exist.
+
+#### Scenario: On the threshold
+
+- **WHEN** a student's fraction is exactly 0.75 and the course's scale is 88/75/63/50
+- **THEN** the scale maps it to grade 2
+
+#### Scenario: Just below
+
+- **WHEN** a student's fraction is 0.7499 and the course's scale is 88/75/63/50
+- **THEN** the scale maps it to grade 3
+
+#### Scenario: Changing one course leaves the other alone
+
+- **WHEN** a teacher sets the scale of course A to 87/74/62/50 and a student has 0.745 in both course A and course B
+- **THEN** the student has grade 2 in course A and grade 3 in course B
+
+#### Scenario: Upgrade keeps every grade
+
+- **WHEN** an instance whose global scale was 85/70/60/50 is upgraded
+- **THEN** every existing course has the scale 85/70/60/50, and no grade changes
+
+#### Scenario: The next school year
+
+- **WHEN** a course with the scale 87/74/62/50 is copied into a class of the next school year
+- **THEN** the copy has the scale 87/74/62/50
+
+#### Scenario: The scale page names its course
+
+- **WHEN** a teacher opens the grading scale from a course's sheet
+- **THEN** the page names the course and saving changes only that course's scale
