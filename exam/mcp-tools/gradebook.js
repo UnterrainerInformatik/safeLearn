@@ -9,9 +9,9 @@ import { z } from "zod";
 
 import { getTest, setRelease } from "../tests.js";
 import { correctShares } from "../attempts.js";
-import { applyResults, evaluateColumn, resultBatchLimit, updateColumn, updateScale } from "../gradebook.js";
+import { applyResults, createColumn, deleteColumn, entryKinds, evaluateColumn, resultBatchLimit, updateColumn, updateScale } from "../gradebook.js";
 import { gradebookView, markedSnapshot, setResultsAnnounced } from "../actions.js";
-import { id, reads, writes } from "./shared.js";
+import { destroys, id, reads, writes } from "./shared.js";
 
 const threshold = (grade) => z.number().describe(`Grade ${grade} from this percentage on.`);
 
@@ -77,7 +77,10 @@ export function gradebookTools(db, { tool, seen }) {
     tool({
       name: "get_gradebook",
       title: "Gradebook of a course",
-      description: "Returns a course's gradebook for a semester (`ws` winter or `ss` summer; the running one if omitted), as its sheet shows it.",
+      description:
+        "Returns a course's gradebook for a semester (`ws` winter or `ss` summer; the running one if omitted), as its sheet shows it. " +
+        "A hand-entered column that is missing (a homework, participation, a presentation, ...) is added with create_column; " +
+        "online and offline tests come from create_test, which brings their column.",
       inputSchema: { courseId: id("course"), semester: z.enum(["ws", "ss"]).optional().describe("`ws` (winter) or `ss` (summer).") },
       annotations: reads,
       handler: async ({ courseId, semester }, req) => gradebookView(db, await seen(req, "course", courseId), semester ?? null),
@@ -97,6 +100,44 @@ export function gradebookTools(db, { tool, seen }) {
       },
       annotations: writes,
       handler: async ({ courseId, thresholds }, req) => updateScale(db, await seen(req, "course", courseId), thresholds),
+    }),
+    tool({
+      name: "create_column",
+      title: "Add a gradebook column",
+      description:
+        "Adds a hand-entered column to a course's gradebook, as the sheet's \"new column\" does. `kind`: `test` (a test graded " +
+        "by hand), `shorttest`, `presentation`, `project`, `projectmark` (a project's `+`/`-` column; needs `projectId`, a " +
+        "project of the same course), `plusminus` (participation: grades and the marks `+`, `o`, `-`) or `homework`. `date` " +
+        "lies in the course's school year; without `name` the column is named by its date. `maxPoints` only for a test, a short " +
+        "test or a homework; without it their results are in percent. A category weighing 0 % in the course is refused. " +
+        "Returns the column; its id goes straight into check_results and set_results. Check get_gradebook first: the sheet " +
+        "allows two columns of the same name, so a retry creates a second one. Online and offline tests come from create_test.",
+      inputSchema: {
+        courseId: id("course"),
+        kind: z.enum(entryKinds).describe("The kind of column; see the description."),
+        date: z.string().describe("YYYY-MM-DD, within the course's school year."),
+        name: z.string().optional().describe("The column's name; its date if omitted."),
+        maxPoints: z.number().optional().describe("For a test, a short test or a homework: the maximum in points. Percent if omitted."),
+        projectId: z.number().int().positive().optional().describe("For `projectmark` only: the project column's id."),
+      },
+      annotations: writes,
+      handler: async ({ courseId, ...input }, req) => createColumn(db, await seen(req, "course", courseId), input),
+    }),
+    tool({
+      name: "delete_column",
+      title: "Delete a gradebook column",
+      description:
+        "Deletes a hand-entered gradebook column with every result and note in it; a project goes with its `+`/`-` columns and " +
+        "their results and notes. `results` and `notes` state how many go, as get_gradebook counts them per column - for a " +
+        "project add those of its `+`/`-` columns. A different number refuses the call and names the actual counts; name them " +
+        "to the teacher before trying again. An offline test's column is refused: it goes with its test. This cannot be undone.",
+      inputSchema: {
+        columnId: id("gradebook column"),
+        results: z.number().int().min(0).describe("How many results go."),
+        notes: z.number().int().min(0).describe("How many notes go."),
+      },
+      annotations: destroys,
+      handler: async ({ columnId, results, notes }, req) => deleteColumn(db, await seen(req, "assessment", columnId), { results, notes }),
     }),
     tool({
       name: "update_column",

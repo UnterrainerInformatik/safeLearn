@@ -312,7 +312,7 @@ describe("the endpoint", () => {
       const undone = /These cannot be undone: ([^.]*)\./.exec(instructions)?.[1].split(", ") ?? [];
       const destructive = tools.filter((tool) => tool.annotations?.destructiveHint).map((tool) => tool.name);
       assert.deepEqual([...undone].sort(), [...destructive].sort());
-      for (const name of ["end_sitting", "close_year", "delete_test"]) assert.ok(undone.includes(name), name);
+      for (const name of ["end_sitting", "close_year", "delete_test", "delete_column"]) assert.ok(undone.includes(name), name);
       assert.ok(!undone.includes("set_results") && !undone.includes("get_test"));
       for (const hint of [/check_results first/, /own grading scale/, /release_test\) shows its results/, /an admin's/, /Photos never travel in tool arguments/]) {
         assert.match(instructions, hint);

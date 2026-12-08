@@ -150,7 +150,8 @@ Once connected, suggest one of these to the user:
 ## What teachers do with it
 
 - **Ergebnisse eintragen** (entering results): the teacher hands over a list of points, percentages or marks for a
-  gradebook column. You call \`check_results\`, show the plan - before and after for each student, notes included -
+  gradebook column. A column that is not there yet (a homework, say) you create with \`create_column\` first. You
+  call \`check_results\`, show the plan - before and after for each student, notes included -
   and only after the teacher agrees call \`set_results\` with the same list. Every course has its own grading
   scale (\`set_grade_scale\`); releasing a test (\`release_test\`) shows its results to the students.
 - **Test zusammenstellen** (putting a test together): \`list_questions\` finds questions by category, text or state,

@@ -361,6 +361,7 @@
         "columnNameLength": "A column's name is at most 100 characters.",
         "columnNameText": "A column's name is text.",
         "columnOfTest": "This column belongs to an offline test; it goes when the test is deleted.",
+        "deleteCountChanged": "This column holds {results} result(s) and {notes} note(s) (a project counting its +/− columns); nothing was deleted.",
         "categoryNotInUse": "This category weighs 0 % in this course and is not in use. Give it a weight first.",
         "commentLength": "A comment is at most 2000 characters.",
         "commentText": "A comment is text.",

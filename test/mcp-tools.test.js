@@ -28,7 +28,7 @@ import { createClass, createCourse, createYear, getClass, listClasses, listYears
 import { listImports } from "../exam/question-import.js";
 import { listQuestions } from "../exam/pool.js";
 import { createTest, getTest, listTests } from "../exam/tests.js";
-import { courseOverview, readScale, resultsOf } from "../exam/gradebook.js";
+import { courseOverview, deleteColumn, getColumn, readScale, resultsOf } from "../exam/gradebook.js";
 import { saveAnswer, startAttempt, submitAttempt, writingView } from "../exam/attempts.js";
 import { listen } from "../exam/live.js";
 import { examTools } from "../exam/mcp-tools/index.js";
@@ -433,6 +433,128 @@ describe("the gradebook tools", () => {
   });
 });
 
+describe("the column tools", () => {
+  let dir;
+  let db;
+  let call;
+  let course;
+  let unweighted;
+  let foreign;
+
+  before(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-mcp-columns-"));
+    ({ db } = openDatabase(path.join(dir, "exam.sqlite")));
+    const year = createYear(db, { name: "2026/27", startsOn: "2026-09-07", summerStartsOn: "2027-02-15", endsOn: "2027-07-02" });
+    const klass = createClass(db, year.id, { name: "4bhif", students: [{ username: "anna" }, { username: "ben" }] });
+    const weights = { onlineTests: 10, manualTests: 15, shortTests: 15, presentations: 15, projects: 15, participation: 15, homework: 15 };
+    course = createCourse(db, klass.id, { subject: "WMC", language: "en", weights });
+    unweighted = createCourse(db, klass.id, { subject: "POS", language: "en" });
+    const elsewhere = createClass(db, year.id, { name: "4ahif", students: [{ username: "cara" }] });
+    foreign = createCourse(db, elsewhere.id, { subject: "WMC", language: "en", weights });
+    enterTeacher(db, klass.id, "tdent");
+    enterTeacher(db, elsewhere.id, "tother");
+    call = caller(examTools(db));
+  });
+
+  after(() => {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const exists = (columnId) => db.prepare("SELECT 1 FROM assessment WHERE id = ?").get(columnId) !== undefined;
+  const entries = (columnId) => db.prepare("SELECT COUNT(*) AS n FROM manual_entry WHERE assessment_id = ?").get(columnId).n;
+
+  test("create a column of every kind, as the sheet reads it", async () => {
+    const project = await call("create_column", { courseId: course.id, kind: "project", name: "Webshop", date: "2026-10-01" });
+    const made = [project];
+    for (const kind of ["test", "shorttest", "presentation", "plusminus", "homework"]) {
+      made.push(await call("create_column", { courseId: course.id, kind, name: `A ${kind}`, date: "2026-10-05" }));
+    }
+    made.push(await call("create_column", { courseId: course.id, kind: "projectmark", name: "Sprint 1", date: "2026-10-02", projectId: project.id }));
+    assert.deepEqual(made.map((column) => column.kind), ["project", "test", "shorttest", "presentation", "plusminus", "homework", "projectmark"]);
+    assert.equal(made.at(-1).projectId, project.id, "the mark column stands within its project");
+    const sheet = (await call("get_gradebook", { courseId: course.id })).columns.map((column) => column.id);
+    for (const column of made) assert.ok(sheet.includes(column.id), `${column.kind} is on the sheet`);
+    const participation = await call("create_column", { courseId: course.id, kind: "plusminus", date: "2026-10-06" });
+    assert.equal(participation.name, "2026-10-06", "without a name the column is named by its date");
+  });
+
+  test("a homework out of 10 takes points, one without a maximum takes percent", async () => {
+    const pointed = await call("create_column", { courseId: course.id, kind: "homework", name: "Greeting service", date: "2026-10-10", maxPoints: 10 });
+    assert.deepEqual([pointed.category, pointed.name, pointed.maxPoints], ["homework", "Greeting service", 10]);
+    assert.equal((await call("set_results", { columnId: pointed.id, results: [{ username: "anna", points: 7 }] })).written, true);
+    const percent = await call("create_column", { courseId: course.id, kind: "homework", name: "Reading", date: "2026-10-11" });
+    assert.equal(percent.maxPoints, null);
+    assert.equal((await call("set_results", { columnId: percent.id, results: [{ username: "anna", percent: 80 }] })).written, true);
+    assert.equal(getColumn(db, percent.id).results, 1);
+  });
+
+  test("refuse a maximum for participation, a category at 0 %, a date outside the year, a wrong project, a foreign class", async () => {
+    const count = () => db.prepare("SELECT COUNT(*) AS n FROM assessment").get().n;
+    const before = count();
+    const max = await refusal(call("create_column", { courseId: course.id, kind: "plusminus", date: "2026-10-05", maxPoints: 10 }));
+    assert.equal(max.status, 400);
+    assert.match(max.message, /maximum/);
+    const unused = await refusal(call("create_column", { courseId: unweighted.id, kind: "presentation", date: "2026-10-05" }));
+    assert.equal(unused.status, 400);
+    assert.match(unused.message, /not in use/);
+    const early = await refusal(call("create_column", { courseId: course.id, kind: "homework", date: "2026-09-01" }));
+    assert.equal(early.status, 400);
+    assert.match(early.message, /date/);
+    assert.equal((await refusal(call("create_column", { courseId: course.id, kind: "projectmark", date: "2026-10-05" }))).status, 400, "a mark column needs its project");
+    const elsewhere = await call("create_column", { courseId: foreign.id, kind: "project", date: "2026-10-05" }, otherTeacher);
+    const otherProject = await refusal(call("create_column", { courseId: course.id, kind: "projectmark", date: "2026-10-05", projectId: elsewhere.id }));
+    assert.equal(otherProject.status, 400, "a project of another course");
+    assert.equal((await refusal(call("create_column", { courseId: foreign.id, kind: "homework", date: "2026-10-05" }))).status, 404, "a class the teacher is not entered in");
+    assert.equal(count(), before + 1, "nothing was created but the other teacher's project");
+  });
+
+  test("delete an empty column; wrong counts are refused and nothing goes", async () => {
+    const empty = await call("create_column", { courseId: course.id, kind: "homework", name: "Empty", date: "2026-10-12" });
+    const gone = await call("delete_column", { columnId: empty.id, results: 0, notes: 0 });
+    assert.deepEqual([gone.deleted, gone.results, gone.notes], [empty.id, 0, 0]);
+    assert.ok(!exists(empty.id));
+
+    const held = await call("create_column", { courseId: course.id, kind: "homework", name: "Held", date: "2026-10-12", maxPoints: 10 });
+    await call("set_results", { columnId: held.id, results: [{ username: "anna", points: 5, note: "Late" }, { username: "ben", points: 9 }] });
+    const wrong = await refusal(call("delete_column", { columnId: held.id, results: 1, notes: 1 }));
+    assert.equal(wrong.status, 409);
+    assert.match(wrong.message, /2 result/, "names the actual counts");
+    assert.ok(exists(held.id));
+    assert.equal(entries(held.id), 2, "the results remain");
+    assert.equal((await refusal(call("delete_column", { columnId: held.id, results: 2, notes: 1 }, otherTeacher))).status, 404);
+    assert.equal((await call("delete_column", { columnId: held.id, results: 2, notes: 1 })).results, 2);
+    assert.ok(!exists(held.id));
+  });
+
+  test("delete a project with its two mark columns, their results and notes counted", async () => {
+    const project = await call("create_column", { courseId: course.id, kind: "project", name: "Webshop II", date: "2026-11-01" });
+    const marks = [];
+    for (const name of ["Sprint 1", "Sprint 2"]) {
+      marks.push(await call("create_column", { courseId: course.id, kind: "projectmark", name, date: "2026-11-02", projectId: project.id }));
+    }
+    await call("set_results", { columnId: project.id, results: [{ username: "anna", grade: 2 }] });
+    await call("set_results", { columnId: marks[0].id, results: [{ username: "anna", mark: "+", note: "Good" }, { username: "ben", mark: "-" }] });
+    await call("set_results", { columnId: marks[1].id, results: [{ username: "anna", mark: "+" }] });
+    assert.equal((await refusal(call("delete_column", { columnId: project.id, results: 1, notes: 0 }))).status, 409, "the project's own counts are not enough");
+    assert.ok(exists(project.id) && exists(marks[0].id));
+    const gone = await call("delete_column", { columnId: project.id, results: 4, notes: 1 });
+    assert.deepEqual([gone.results, gone.notes, gone.columns], [4, 1, 2]);
+    for (const column of [project, ...marks]) assert.ok(!exists(column.id), `${column.name} is gone`);
+  });
+
+  test("refuse an offline test's column; the browser's delete still needs no counts", async () => {
+    const offline = await call("create_test", { courseId: course.id, name: "Paper", kind: "offline", durationMinutes: 50, gradebookKind: "test" });
+    const column = getTest(db, offline.id).column;
+    assert.equal((await refusal(call("delete_column", { columnId: column, results: 0, notes: 0 }))).status, 409);
+    assert.ok(exists(column));
+    const plain = await call("create_column", { courseId: course.id, kind: "shorttest", date: "2026-10-20" });
+    await call("set_results", { columnId: plain.id, results: [{ username: "anna", percent: 50 }] });
+    assert.equal(deleteColumn(db, plain.id).results, 1, "the route's call deletes without counts");
+    assert.ok(!exists(plain.id));
+  });
+});
+
 describe("the school year tools", () => {
   let dir;
   let db;
@@ -696,6 +818,7 @@ describe("every tool", () => {
       [
         "close_year",
         "delete_class",
+        "delete_column",
         "delete_course",
         "delete_question",
         "delete_sitting",

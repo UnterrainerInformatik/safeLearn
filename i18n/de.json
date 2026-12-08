@@ -361,6 +361,7 @@
         "columnNameLength": "Der Name einer Spalte hat höchstens 100 Zeichen.",
         "columnNameText": "Der Name einer Spalte ist ein Text.",
         "columnOfTest": "Diese Spalte gehört zu einem Offline-Test; sie verschwindet mit dem Test.",
+        "deleteCountChanged": "Diese Spalte hält {results} Ergebnis(se) und {notes} Notiz(en) (ein Projekt samt seinen +/−-Spalten); nichts wurde gelöscht.",
         "categoryNotInUse": "Diese Kategorie hat in diesem Kurs 0 % und ist nicht in Verwendung. Gib ihr zuerst ein Gewicht.",
         "commentLength": "Ein Kommentar hat höchstens 2000 Zeichen.",
         "commentText": "Ein Kommentar ist ein Text.",

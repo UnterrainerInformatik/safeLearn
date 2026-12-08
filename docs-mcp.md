@@ -103,7 +103,9 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `get_sitting_state` | no | `GET /exam/api/sittings/:id/live` |
 | `get_results`, `get_gradebook` | no | the test's sittings and board-solution shares, the column evaluation; `GET /exam/api/courses/:id/gradebook` |
 | `set_grade_scale` | yes | `PUT /exam/api/courses/:id/scale` - the course's own scale; every column's grades follow |
+| `create_column` | yes | `POST /exam/api/courses/:id/assessments` - any hand-entered kind (test, short test, presentation, project, a project's `+`/`-` column, participation, homework); tests come from `create_test` |
 | `update_column` | yes | `PUT /exam/api/assessments/:id` |
+| `delete_column` | yes, destructive | `DELETE /exam/api/assessments/:id` - `results` and `notes` confirm what goes, a project's counting its `+`/`-` columns; an offline test's column is refused |
 | `check_results` | no | the plan of `set_results` without writing: before and after per student, notes, problems by `results[i].field` |
 | `set_results` | yes (idempotent) | `PUT /exam/api/assessments/:id/results/:username` for up to 200 students at once, all or nothing; the students' streams are told |
 | `release_test` | yes | `PUT`/`DELETE /exam/api/tests/:id/release` - shows results and notes to the students |

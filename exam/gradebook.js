@@ -456,15 +456,35 @@ export function updateColumn(db, id, input = {}) {
 }
 
 /**
+ * What deleting a column would remove: its results and notes, a project's
+ * counting those of its mark columns too.
+ */
+function deleteCounts(db, row) {
+  const ids = row.kind === "project" ? "SELECT id FROM assessment WHERE id = ? OR project_id = ?" : "SELECT ?";
+  const args = row.kind === "project" ? [row.id, row.id] : [row.id];
+  const results = db.prepare(`SELECT COUNT(*) AS n FROM manual_entry WHERE assessment_id IN (${ids})`).get(...args).n;
+  const notes = hasNotes(db) ? db.prepare(`SELECT COUNT(*) AS n FROM result_note WHERE assessment_id IN (${ids})`).get(...args).n : 0;
+  return { results, notes };
+}
+
+/**
  * Deletes a column and every result and note in it. A project goes with its
  * mark columns and their results and notes (design D5); `columns` counts the
- * mark columns.
+ * mark columns. With `expected` (`{ results, notes }`, mcp-column-tools D2)
+ * the delete happens only if the column holds exactly that many, checked in
+ * the same transaction; otherwise a conflict names the actual counts.
  */
-export function deleteColumn(db, id) {
+export function deleteColumn(db, id, expected = null) {
   const row = getColumnRow(db, id);
   // An offline test's column goes with its test, not on its own.
   if (row.test_id !== null) throw new ConflictError("exam.errors.gradebook.columnOfTest");
   return inTransaction(db, () => {
+    if (expected) {
+      const actual = deleteCounts(db, row);
+      if (actual.results !== expected.results || actual.notes !== expected.notes) {
+        throw new ConflictError("exam.errors.gradebook.deleteCountChanged", actual);
+      }
+    }
     let results = 0;
     let notes = 0;
     let columns = 0;
