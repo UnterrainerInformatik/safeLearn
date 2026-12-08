@@ -4,7 +4,8 @@
  * them here; the unit tests call these directly.
  *
  * Every result is a fraction from 0 to 1. A category's fraction is the mean of
- * its entries, the proposal is the mean of the category fractions weighted by
+ * its entries weighted by their columns' weights (whole percent, 100 unless a
+ * teacher changes it; column-weight D3), the proposal is the mean of the category fractions weighted by
  * the course's config sheet, and the grading scale turns a fraction into a
  * grade. A category without entries is left out and the remaining weights are
  * scaled up (design.md, D7).
@@ -68,18 +69,26 @@ export function entriesOfSemester(entries, semester, year) {
 
 /**
  * One fraction per category that has entries: `{ category: { fraction, count } }`.
- * Each entry is `{ category, value }`. A category without entries is absent,
- * not zero.
+ * Each entry is `{ category, value, weight }`, `weight` its column's whole
+ * percentage (100 when absent): the fraction is the mean of the values
+ * weighted by it (column-weight D3), and `count` the number of entries. A
+ * category without entries is absent, not zero, and so is one whose entries
+ * all weigh 0 %.
  */
 export function categoryFractions(entries) {
   const sums = {};
-  for (const { category, value } of entries) {
-    const sum = (sums[category] ??= { total: 0, count: 0 });
-    sum.total += value;
+  for (const { category, value, weight } of entries) {
+    // As a factor, so that columns at 100 % sum exactly like the plain mean did.
+    const w = (weight ?? 100) / 100;
+    const sum = (sums[category] ??= { total: 0, weights: 0, count: 0 });
+    sum.total += w * value;
+    sum.weights += w;
     sum.count += 1;
   }
   return Object.fromEntries(
-    Object.entries(sums).map(([category, { total, count }]) => [category, { fraction: total / count, count }])
+    Object.entries(sums)
+      .filter(([, { weights }]) => weights > 0)
+      .map(([category, { total, weights, count }]) => [category, { fraction: total / weights, count }])
   );
 }
 

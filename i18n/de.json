@@ -400,7 +400,11 @@
         "batchTwice": "{username} steht mehr als einmal im Stapel.",
         "batchOneResult": "Ein Eintrag gibt genau eines von Punkten, Prozent, Note oder Zeichen an (null löscht das Ergebnis).",
         "batchRefused": "{count} Problem(e) im Stapel; nichts wurde eingetragen.",
-        "releaseKind": "Nur eine Spalte der Art {kinds} wird freigegeben; Mitarbeit, Präsentationen, Projekte und ihre +/−-Spalten erreichen die Schüler:innen sofort."
+        "releaseKind": "Nur eine Spalte der Art {kinds} wird freigegeben; Mitarbeit, Präsentationen, Projekte und ihre +/−-Spalten erreichen die Schüler:innen sofort.",
+        "weightRange": "Die Gewichtung einer Spalte ist ein ganzer Prozentsatz von 0 bis 200.",
+        "weightNotCounted": "Die +/−-Spalte eines Projekts zählt in keiner Kategorie und hat keine Gewichtung.",
+        "weightOfflineTest": "Die Gewichtung eines Offline-Tests wird an seiner Spalte im Notenbuch eingestellt.",
+        "onlineColumnWeightOnly": "Die Spalte eines Online-Tests nimmt nur eine Gewichtung; Name, Datum und Ergebnisse folgen dem Test."
       },
       "import": {
         "answerCounts": "Der deutsche Abschnitt hat {german} Antworten ({germanMarks}), der englische {english} ({englishMarks}). Beide brauchen dieselben Antworten in derselben Reihenfolge.",
@@ -676,6 +680,10 @@
       "column": "Spalte",
       "configSheet": "Kurseinstellungen",
       "countedValue": "Zählt als {value} (Faktor {factor}, Gruppe {group})",
+      "weightRow": "Gewichtung",
+      "weightRowLong": "Wie stark jede Spalte innerhalb ihrer Kategorie zählt, in Prozent (0 bis 200, sonst 100)",
+      "weightOf": "Gewichtung von {name} in Prozent",
+      "weightCounts": "zählt {weight} %",
       "date": "Datum",
       "dateMissing": "Eine Spalte braucht ein Datum.",
       "deleteColumn": "Diese Spalte löschen",

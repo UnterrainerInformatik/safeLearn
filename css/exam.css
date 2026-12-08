@@ -871,6 +871,47 @@ a.sl-exam-button.sl-exam-open:hover,
   white-space: nowrap;
 }
 
+/* The sheet's last row, each column's weight within its category
+   (column-weight D6): set apart from the students by its background and a
+   line above, its label over the leading columns. A weight other than 100 %
+   stands out. */
+.sl-exam-sheet .sl-exam-weight-row > * {
+  background-color: #f1f1f1;
+  border-top: 2px solid #5f5f5f;
+}
+
+#markdown-content.dark-mode .sl-exam-sheet .sl-exam-weight-row > * {
+  background-color: #2a2a2a;
+}
+
+.sl-exam-sheet .sl-exam-weight-label {
+  font-weight: normal;
+  text-align: left;
+}
+
+.sl-exam-sheet .sl-exam-weight {
+  width: 3em;
+  font: inherit;
+  text-align: right;
+}
+
+.sl-exam-sheet .sl-exam-weight-unit {
+  font-size: 0.85em;
+  opacity: 0.7;
+}
+
+.sl-exam-sheet .sl-exam-weight-row > .sl-exam-weight-changed {
+  background-color: #fff1c2;
+}
+
+#markdown-content.dark-mode .sl-exam-sheet .sl-exam-weight-row > .sl-exam-weight-changed {
+  background-color: #5a4a12;
+}
+
+.sl-exam-sheet .sl-exam-weight-changed .sl-exam-weight {
+  font-weight: bold;
+}
+
 /* A test in points (gradebook-points-column-grade D2, D3): outside the marked
    row its result reads as the grade, the points field collapsed in front of
    it but still focusable, so the arrows reach it and focusing it marks the

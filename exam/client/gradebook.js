@@ -241,10 +241,28 @@ function svg(name, attributes, children = []) {
 function columnTitle(column) {
   const scoring =
     isMark(column) || isGraded(column) ? null : column.maxPoints === null ? t("exam.gradebook.inPercent") : t("exam.gradebook.outOfMax", { max: format.number(column.maxPoints) });
-  if (column.kind === "project") return [t("exam.gradebook.endGradeTitle", { name: column.name }), displayDate(column.date)].join("\n");
+  if (column.kind === "project") return [t("exam.gradebook.endGradeTitle", { name: column.name }), displayDate(column.date), weightLine(column)].filter(Boolean).join("\n");
   const factor = hasGroupFactor(column) ? t("exam.gradebook.groupFactorLine", { ratio: ratioText(column.groupFactor) }) : null;
   const release = unreleased(column) ? t("exam.gradebook.releaseMark") : null;
-  return [namedByDate(column) ? null : column.name, displayDate(column.date), scoring, factor, release].filter(Boolean).join("\n");
+  return [namedByDate(column) ? null : column.name, displayDate(column.date), scoring, factor, weightLine(column), release].filter(Boolean).join("\n");
+}
+
+/** Whether a column takes a weight: every one but a project's `+`/`−` column, which counts nowhere (column-weight D6). */
+function hasWeight(column) {
+  return !isMark(column);
+}
+
+/** "counts 90 %" for a column whose weight is not 100 %, else null. */
+function weightLine(column) {
+  return hasWeight(column) && (column.weight ?? 100) !== 100 ? t("exam.gradebook.weightCounts", { weight: column.weight }) : null;
+}
+
+/** A weight as typed into the weight row: a whole number from 0 to 200, or null. */
+function readWeight(text) {
+  const trimmed = String(text).trim();
+  if (!/^\d{1,3}$/.test(trimmed)) return null;
+  const weight = Number(trimmed);
+  return weight <= 200 ? weight : null;
 }
 
 function courseTitle(course) {
@@ -439,6 +457,7 @@ class GradebookView extends ExamElement {
   }
 
   render(overview) {
+    this.rowShows = new Map();
     const { course, semester } = overview;
     const onPage = this.params.page === "1";
     if (onPage) {
@@ -490,7 +509,7 @@ class GradebookView extends ExamElement {
       ),
       this.releaseNotices(overview, open),
       overview.students.length
-        ? this.sheet(overview, groups, overview.students, open)
+        ? this.sheet(overview, groups, overview.students, open, true)
         : h("p", {}, t("exam.gradebook.emptyRoster"), " ", linkButton({ label: t("exam.gradebook.toRoster"), href: `/exam/classes/${course.classId}`, class: "sl-exam-to-roster" })),
       overview.left.length ? [h("h4", {}, t("exam.gradebook.leftHeading", { count: overview.left.length })), this.sheet(overview, groups, overview.left, false)] : null,
       this.line
@@ -559,7 +578,7 @@ class GradebookView extends ExamElement {
    * instance has no directory to write to or the class is below the fifth
    * year (`exam-participant-role`).
    */
-  sheet(overview, groups, rows, editable) {
+  sheet(overview, groups, rows, editable, weights = false) {
     const { course, semester } = overview;
     const toggle = editable && overview.participants?.state !== undefined && !["unavailable", "notMaturaClass"].includes(overview.participants.state);
     const leading = this.leading(semester, toggle);
@@ -608,7 +627,9 @@ class GradebookView extends ExamElement {
       {},
       rows.map((row, rowIndex) => this.studentRow(overview, groups, ordered, row, rowIndex, editable, toggle))
     );
-    const table = h("table", { class: "sl-exam-table sl-exam-sheet sl-exam-gradebook", "data-columns": String(ordered.length) }, h("thead", {}, headRow, columnRow, projectRow), body);
+    // The row of weights below every student (column-weight D6): in `<tfoot>`, so row marking and the arrow keys keep to the students.
+    const foot = weights ? h("tfoot", {}, this.weightRow(overview, groups, leading.length, editable)) : null;
+    const table = h("table", { class: "sl-exam-table sl-exam-sheet sl-exam-gradebook", "data-columns": String(ordered.length) }, h("thead", {}, headRow, columnRow, projectRow), body, foot);
     if (editable) {
       table.addEventListener("keydown", (event) => this.arrowKey(table, event));
       // The active column: the one holding the focus opens its note fields,
@@ -707,6 +728,68 @@ class GradebookView extends ExamElement {
     );
   }
 
+  /**
+   * The sheet's last row (column-weight D6): the label over the leading
+   * columns, then each column's weight in percent, saved as it changes - a
+   * hand-entered or paper column through its column, an online test through
+   * its test. A project's `+`/`−` column has an empty cell. A weight other than
+   * 100 % stands out and is named in the header's hover. Read-only where the
+   * sheet is: `readOnlyFor` disables the fields of a past year.
+   */
+  weightRow(overview, groups, leadingCount, editable) {
+    const { course, semester } = overview;
+    const label = h("th", { scope: "row", colspan: String(leadingCount), "data-sticky": "0", class: "sl-exam-weight-label sl-exam-leading-end", title: t("exam.gradebook.weightRowLong") }, t("exam.gradebook.weightRow"));
+    const cells = groups.map((group) =>
+      group.columns.length ? group.columns.map((column) => this.weightCell(course, semester, column, editable)) : h("td", {})
+    );
+    return h("tr", { class: "sl-exam-weight-row" }, label, cells);
+  }
+
+  weightCell(course, semester, column, editable) {
+    if (!hasWeight(column)) return h("td", { "data-column": String(column.id) });
+    const weight = column.weight ?? 100;
+    const cell = h("td", { "data-column": String(column.id), class: weight === 100 ? null : "sl-exam-weight-changed" });
+    const field = h("input", {
+      // Text, not `number`: a wheel or an arrow key over the field must not change a weight unnoticed.
+      type: "text",
+      inputmode: "numeric",
+      maxlength: "3",
+      autocomplete: "off",
+      class: "sl-exam-weight",
+      value: String(weight),
+      disabled: !editable,
+      "data-weight": String(column.id),
+      "aria-label": t("exam.gradebook.weightOf", { name: column.name }),
+    });
+    const online = column.readOnly && !column.paper;
+    saveOnChange(field, {
+      check: (text) => (readWeight(text) === null ? t("exam.errors.gradebook.weightRange") : null),
+      save: (text) =>
+        online
+          ? examApi(`/tests/${column.testId}/weight`, { method: "PUT", body: { weight: readWeight(text) } })
+          : examApi(`/assessments/${column.id}`, { method: "PUT", body: { weight: readWeight(text) } }),
+      onSaved: (answer) => {
+        column.weight = answer?.weight ?? readWeight(field.value);
+        cell.classList.toggle("sl-exam-weight-changed", column.weight !== 100);
+        const head = cell.closest("table")?.querySelector(`thead th[data-column="${CSS.escape(String(column.id))}"]`);
+        if (head) head.title = columnTitle(column);
+        this.refreshProposals(course, semester);
+      },
+    });
+    cell.append(field, h("span", { class: "sl-exam-weight-unit", "aria-hidden": "true" }, " %"));
+    return cell;
+  }
+
+  /** Every attending student's proposal again, after a weight changed it; the fields stay as they are. */
+  async refreshProposals(course, semester) {
+    try {
+      const overview = await examApi(`/courses/${course.id}/gradebook?semester=${semester}`);
+      for (const row of overview.students) this.rowShows?.get(row.username)?.(row);
+    } catch {
+      // The weight is saved; the proposals show it the next time the sheet loads.
+    }
+  }
+
   /** One student's row: the leading cells, then one field per column. */
   studentRow(overview, groups, ordered, row, rowIndex, editable, toggle) {
     const { course, semester } = overview;
@@ -776,6 +859,8 @@ class GradebookView extends ExamElement {
     );
     studentTr = h("tr", { class: row.leftAt ? "sl-exam-left" : null, "data-student": row.username }, leadingCells, fieldCells);
     show(row);
+    // A changed weight redraws every attending student's proposal through this (column-weight D6).
+    if (editable) (this.rowShows ??= new Map()).set(row.username, show);
     return studentTr;
   }
 
@@ -1610,7 +1695,15 @@ function resultsTable(entries, { reviewHref = () => null } = {}) {
             h("td", { "data-sticky": "0" }, row.name),
             h("td", {}, displayDate(row.date)),
             row.mark ? h("td", { class: "sl-exam-quiet" }, row.note) : h("td", {}, categoryLabels[row.category] ?? row.category),
-            h("td", {}, row.result, reviewLink(row, reviewHref)),
+            h(
+              "td",
+              {},
+              row.result,
+              reviewLink(row, reviewHref),
+              row.entry && row.entry.value !== null && (row.entry.weight ?? 100) !== 100
+                ? [" ", h("span", { class: "sl-exam-weight-note sl-exam-quiet" }, t("exam.gradebook.weightCounts", { weight: row.entry.weight }))]
+                : null
+            ),
             h("td", {}, row.grade)
           ),
           row.cellNote

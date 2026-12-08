@@ -179,6 +179,17 @@ function columnMax(value, kind) {
   return value;
 }
 
+/**
+ * A column's weight within its category (column-weight D2, D5): a whole
+ * percentage from 0 to 200. A project's `+`/`-` column counts nowhere and
+ * takes none.
+ */
+function columnWeight(value, kind) {
+  if (kind === "projectmark") throw new InvalidInputError("exam.errors.gradebook.weightNotCounted");
+  if (!Number.isInteger(value) || value < 0 || value > 200) throw new InvalidInputError("exam.errors.gradebook.weightRange");
+  return value;
+}
+
 function columnFromRow(row, results = 0, notes = 0) {
   const factor = row.group_factor ?? null;
   return {
@@ -189,6 +200,8 @@ function columnFromRow(row, results = 0, notes = 0) {
     name: row.name,
     date: row.held_on,
     maxPoints: row.max_points,
+    // The column's weight within its category, in whole percent (column-weight D1). A database before 033 reads 100.
+    weight: row.weight ?? 100,
     results,
     // How many notes the column holds, for the delete confirmation (gradebook-result-notes D4).
     notes,
@@ -400,16 +413,22 @@ export function createColumn(db, courseId, input) {
   const date = columnDate(input.date, course.year);
   const name = columnName(input.name, date);
   const maxPoints = columnMax(input.maxPoints, kind);
-  // `project_id` only where there is one, so a database before 014 still takes a column.
-  const { lastInsertRowid } =
-    projectId === null
-      ? db
-          .prepare("INSERT INTO assessment (course_id, kind, name, held_on, max_points, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-          .run(courseId, kind, name, date, maxPoints, now())
-      : db
-          .prepare("INSERT INTO assessment (course_id, kind, name, held_on, max_points, created_at, project_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
-          .run(courseId, kind, name, date, maxPoints, now(), projectId);
-  return getColumn(db, Number(lastInsertRowid));
+  const weight = input.weight === undefined || input.weight === null ? null : columnWeight(input.weight, kind);
+  // `project_id` only where there is one, so a database before 014 still takes a column;
+  // `weight` only where one is given, so a database before 033 still does (column-weight D1).
+  const id = inTransaction(db, () => {
+    const { lastInsertRowid } =
+      projectId === null
+        ? db
+            .prepare("INSERT INTO assessment (course_id, kind, name, held_on, max_points, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+            .run(courseId, kind, name, date, maxPoints, now())
+        : db
+            .prepare("INSERT INTO assessment (course_id, kind, name, held_on, max_points, created_at, project_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
+            .run(courseId, kind, name, date, maxPoints, now(), projectId);
+    if (weight !== null && weight !== 100) db.prepare("UPDATE assessment SET weight = ? WHERE id = ?").run(weight, lastInsertRowid);
+    return Number(lastInsertRowid);
+  });
+  return getColumn(db, id);
 }
 
 /**
@@ -434,10 +453,13 @@ function groupFactor(input, row) {
  * holding results keeps counting in points or in percent: switching between
  * the two would change what every typed result means. An offline test's
  * column with two handouts also takes the test's `groupFactor` `{ a, b }`.
+ * Every column but a project's `+`/`-` one takes a `weight`, the computed
+ * column of a test on paper included (column-weight D5).
  */
 export function updateColumn(db, id, input = {}) {
   const row = getColumnRow(db, id);
   const course = getCourse(db, row.course_id);
+  const weight = input.weight === undefined ? null : columnWeight(input.weight, row.kind);
   const date = input.date === undefined ? row.held_on : columnDate(input.date, course.year);
   const name = input.name === undefined ? row.name : columnName(input.name, date);
   if (input.maxPoints !== undefined) requireTyped(row);
@@ -455,12 +477,30 @@ export function updateColumn(db, id, input = {}) {
   }
   inTransaction(db, () => {
     db.prepare("UPDATE assessment SET name = ?, held_on = ?, max_points = ? WHERE id = ?").run(name, date, maxPoints, id);
+    if (weight !== null) db.prepare("UPDATE assessment SET weight = ? WHERE id = ?").run(weight, id);
     if (factor) db.prepare("UPDATE test SET group_factor_a = ?, group_factor_b = ? WHERE id = ?").run(factor.a, factor.b, row.test_id);
     if (maxPoints !== null && maxPoints !== row.max_points) {
       db.prepare("UPDATE manual_entry SET value = points / ?, updated_at = ? WHERE assessment_id = ?").run(maxPoints, now(), id);
     }
   });
   return getColumn(db, id);
+}
+
+/**
+ * Sets an online test's weight within the online-test category (column-weight
+ * D5b): the only setting of its column the gradebook changes, since its name,
+ * date and results follow the test. An offline test's weight is its column's,
+ * set through `updateColumn`; a closed year changes nothing. Answers the
+ * test's column, or just its id and weight while it has no sitting yet.
+ */
+export function setOnlineWeight(db, testId, weight) {
+  const test = db.prepare("SELECT id, course_id, kind FROM test WHERE id = ?").get(testId);
+  if (!test) throw new NotFoundError("exam.errors.tests.noTest");
+  if (test.kind === "offline") throw new ConflictError("exam.errors.gradebook.weightOfflineTest");
+  const value = columnWeight(weight, "online");
+  if (getCourse(db, test.course_id).year.closed) throw new ConflictError("exam.errors.years.closed");
+  db.prepare("UPDATE test SET weight = ? WHERE id = ?").run(value, test.id);
+  return onlineColumns(db, test.course_id).find((column) => column.testId === test.id) ?? { id: `test-${test.id}`, testId: test.id, weight: value };
 }
 
 /**
@@ -950,6 +990,8 @@ function onlineColumns(db, courseId) {
       name: row.name,
       date: viennaDate(row.first_opens_at),
       maxPoints: row.questions,
+      // An online test's weight lives on its test row (column-weight D1).
+      weight: row.weight ?? 100,
       results: row.results,
       readOnly: true,
     }));
@@ -988,6 +1030,7 @@ function onlineEntries(db, courseId, scale, username = null) {
       projectId: null,
       projectName: null,
       name: column.name,
+      weight: column.weight,
       attemptId: row.id,
       reviewOpen: row.review_open === 1,
     };
@@ -1044,9 +1087,12 @@ function courseEntries(db, course, scale, username = null) {
   const manual = rows
     .filter((row) => !computed.has(row.assessment_id))
     .map((row) => {
-      const projectId = columns.get(row.assessment_id).project_id ?? null;
+      const column = columns.get(row.assessment_id);
+      const projectId = column.project_id ?? null;
       const project = columns.get(projectId);
-      return raise(entryFromRow({ ...row, project_id: projectId, project_held_on: project?.held_on, project_name: project?.name }, scale));
+      const entry = entryFromRow({ ...row, project_id: projectId, project_held_on: project?.held_on, project_name: project?.name }, scale);
+      // The column's weight, read from the whole row so a database before 033 counts 100 (column-weight D3).
+      return raise({ ...entry, weight: column.weight ?? 100 });
     });
   for (const { test, rows: results } of paper.values()) {
     const column = columns.get(test.assessment_id);
@@ -1096,6 +1142,7 @@ function paperEntry(test, column, username, value, scale) {
     projectId: null,
     projectName: null,
     name: column.name,
+    weight: column.weight ?? 100,
     computed: true,
   };
 }
@@ -1501,6 +1548,8 @@ export function resultsOf(db, username, { yearId = null, today = now().slice(0, 
         ...(kind === "online" ? { attemptId, reviewOpen } : {}),
         // The group's factor, where it raised this result (offline-test-group-factor D6).
         ...(rest.factor > 1 ? { group: rest.group, factor: rest.factor, enteredValue: rest.enteredValue } : {}),
+        // The column's weight within its category, shown beside a result where it is not 100 % (column-weight D6).
+        weight: rest.weight ?? 100,
       })),
       semesters: Object.fromEntries(
         shown.map((semester) => {

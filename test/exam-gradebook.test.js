@@ -33,6 +33,7 @@ import {
   semesterToday,
   setColumnRelease,
   setNote,
+  setOnlineWeight,
   setResult,
   setSemesterGrade,
   studentRecord,
@@ -114,6 +115,60 @@ describe("grading functions", () => {
       manualTests: { fraction: 0.75, count: 2 },
       participation: { fraction: 1, count: 1 },
     });
+  });
+
+  test("a column's weight weighs its entries within the category: 90 % homework makes 0.763, not 0.75", () => {
+    const fractions = categoryFractions([
+      { category: "homework", value: 1, weight: 100 },
+      { category: "homework", value: 0.5, weight: 90 },
+    ]);
+    close(fractions.homework.fraction, (1 * 100 + 0.5 * 90) / 190);
+    assert.equal(fractions.homework.fraction.toFixed(3), "0.763");
+    assert.equal(fractions.homework.count, 2, "the count stays the number of entries");
+  });
+
+  test("every column at 100 %, or without a weight, gives the plain mean", () => {
+    const plain = categoryFractions([
+      { category: "manualTests", value: 0.3 },
+      { category: "manualTests", value: 0.8 },
+      { category: "homework", value: 0.6 },
+    ]);
+    const weighted = categoryFractions([
+      { category: "manualTests", value: 0.3, weight: 100 },
+      { category: "manualTests", value: 0.8, weight: 100 },
+      { category: "homework", value: 0.6, weight: 100 },
+    ]);
+    assert.deepEqual(weighted, plain);
+    close(plain.manualTests.fraction, 0.55);
+  });
+
+  test("a category whose results all weigh 0 % is left out like an empty one", () => {
+    const entries = [
+      { category: "homework", value: 1, weight: 0, date: "2026-11-03" },
+      { category: "manualTests", value: 0.7, weight: 100, date: "2026-11-04" },
+      { category: "participation", value: 0.9, weight: 100, date: "2026-11-05" },
+    ];
+    assert.deepEqual(Object.keys(categoryFractions(entries)).sort(), ["manualTests", "participation"]);
+    const proposed = proposal(entries, { semester: "ws", year, weights, scale: seededScale });
+    close(proposed.fraction, (30 * 0.7 + 15 * 0.9) / 45);
+    assert.equal(proposed.categories.homework, undefined);
+  });
+
+  test("a column weighing 200 % counts double: 0.60 at 200 % and 0.90 at 100 % make 0.70", () => {
+    const fractions = categoryFractions([
+      { category: "manualTests", value: 0.6, weight: 200 },
+      { category: "manualTests", value: 0.9, weight: 100 },
+    ]);
+    close(fractions.manualTests.fraction, 0.7);
+  });
+
+  test("a devalued online test: 0.80 at 50 % and 0.60 at 100 % make 0.667", () => {
+    const fractions = categoryFractions([
+      { category: "onlineTests", value: 0.8, weight: 50 },
+      { category: "onlineTests", value: 0.6, weight: 100 },
+    ]);
+    close(fractions.onlineTests.fraction, (0.8 * 50 + 0.6 * 100) / 150);
+    assert.equal(fractions.onlineTests.fraction.toFixed(3), "0.667");
   });
 
   test("the spec's example: 40/30/15/15 over 0.80, 0.70, 0.90, 1.00 is 0.815 and grade 2", () => {
@@ -1442,8 +1497,8 @@ describe("participation as grades", () => {
     );
     assert.deepEqual(
       rows("SELECT * FROM assessment ORDER BY id"),
-      before.columns.map((c) => ({ ...c, released_at: null })),
-      "every column keeps its name and date; none of these kinds has a release (031)"
+      before.columns.map((c) => ({ ...c, released_at: null, weight: 100 })),
+      "every column keeps its name and date; none of these kinds has a release (031), each weighs 100 % (033)"
     );
     assert.deepEqual(rows("SELECT * FROM result_note ORDER BY id"), before.notes, "every note stays");
 
@@ -1741,5 +1796,117 @@ describe("a test's evaluation for its class", () => {
     assert.equal(evaluateColumn(db, course.id, getTest(db, offline).column).column.name, "LT1");
     updateCourse(db, course.id, { weights: { ...weights, onlineTests: 0, manualTests: 70 } });
     assert.equal(getTest(db, sat).column, null, "a category at 0 % has no column on the sheet");
+  });
+});
+
+describe("a column's weight", () => {
+  const at = "2026-11-10T08:00:00.000Z";
+
+  /** An online test of the course with one sitting on `day` and an attempt per `[username, score]`, out of 4. */
+  function onlineTest(db, course, name, day, attempts = []) {
+    const opens = `${day}T08:00:00.000Z`;
+    const testId = Number(db.prepare("INSERT INTO test (course_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)").run(course.id, name, at, at).lastInsertRowid);
+    const sittingId = Number(
+      db.prepare("INSERT INTO sitting (test_id, opens_at, closes_at, duration_s, makeup, created_at) VALUES (?, ?, ?, 3000, 0, ?)").run(testId, opens, `${day}T09:00:00.000Z`, at)
+        .lastInsertRowid
+    );
+    for (const [username, score] of attempts) {
+      db.prepare("INSERT INTO attempt (test_id, sitting_id, username, started_at, deadline, submitted_at, score, question_count) VALUES (?, ?, ?, ?, ?, ?, ?, 4)").run(
+        testId,
+        sittingId,
+        username,
+        opens,
+        `${day}T09:00:00.000Z`,
+        `${day}T08:40:00.000Z`,
+        score
+      );
+    }
+    return testId;
+  }
+
+  /** An offline test on paper with its computed column, written straight into the tables. */
+  function paperTest(db, course) {
+    const columnId = Number(
+      db.prepare("INSERT INTO assessment (course_id, kind, name, held_on, max_points, created_at) VALUES (?, 'test', 'LT1', '2026-11-03', NULL, ?)").run(course.id, at).lastInsertRowid
+    );
+    const testId = Number(
+      db
+        .prepare("INSERT INTO test (course_id, name, kind, duration_s, assessment_id, paper, created_at, updated_at) VALUES (?, 'LT1', 'offline', 6000, ?, 1, ?, ?)")
+        .run(course.id, columnId, at, at).lastInsertRowid
+    );
+    return { columnId, testId };
+  }
+
+  test("every column starts at 100 %, and a weight given on creation is kept", () => {
+    const { db, course } = gradebookFixture();
+    updateCourse(db, course.id, { weights: { ...weights, shortTests: 10, homework: 5 } });
+    assert.equal(createColumn(db, course.id, { kind: "shorttest", date: "2026-11-03" }).weight, 100);
+    assert.equal(createColumn(db, course.id, { kind: "homework", date: "2026-11-03", weight: 50 }).weight, 50);
+    assert.deepEqual(
+      courseColumns(db, course.id, "ws").map((c) => c.weight),
+      [100, 50]
+    );
+  });
+
+  test("a changed weight is kept and the homework category follows: 1.00 at 100 % and 0.50 at 90 % make 0.763", () => {
+    const { db, course } = gradebookFixture();
+    column(db, course, { kind: "homework", name: "HÜ 1", date: "2026-11-03" }, [["anna", { percent: 100 }]]);
+    const second = column(db, course, { kind: "homework", name: "HÜ 2", date: "2026-11-04" }, [["anna", { percent: 50 }]]);
+    close(studentRecord(db, course.id, "anna").semesters.ws.categories.homework.fraction, 0.75);
+    const changed = updateColumn(db, second.id, { weight: 90 });
+    assert.deepEqual([changed.weight, changed.name], [90, "HÜ 2"], "only the weight changed");
+    const anna = studentRecord(db, course.id, "anna");
+    close(anna.semesters.ws.categories.homework.fraction, (100 + 0.5 * 90) / 190);
+    assert.equal(anna.entries.find((entry) => entry.name === "HÜ 2").weight, 90, "the entry carries its column's weight");
+  });
+
+  test("a weight that is not a whole number from 0 to 200 is refused, and the column keeps its weight", () => {
+    const { db, course } = gradebookFixture();
+    const homework = createColumn(db, course.id, { kind: "homework", date: "2026-11-03", weight: 80 });
+    for (const weight of [250, 201, -1, 92.5, "90", null]) {
+      assert.throws(() => updateColumn(db, homework.id, { weight }), (error) => error instanceof InvalidInputError && error.key === "exam.errors.gradebook.weightRange", String(weight));
+    }
+    assert.throws(() => createColumn(db, course.id, { kind: "homework", date: "2026-11-03", weight: 300 }), InvalidInputError);
+    assert.equal(courseColumns(db, course.id).length, 1, "the refused column was not added");
+    assert.equal(updateColumn(db, homework.id, {}).weight, 80);
+    assert.equal(updateColumn(db, homework.id, { weight: 0 }).weight, 0, "0 % is a weight");
+    assert.equal(updateColumn(db, homework.id, { weight: 200 }).weight, 200, "and so is 200 %");
+  });
+
+  test("a project's +/− column takes no weight", () => {
+    const { db, course } = gradebookFixture();
+    updateCourse(db, course.id, { weights: { ...weights, projects: 10, homework: 5 } });
+    const project = createColumn(db, course.id, { kind: "project", name: "Shop", date: "2026-11-03" });
+    const marks = createColumn(db, course.id, { kind: "projectmark", date: "2026-11-03", projectId: project.id });
+    const refused = (error) => error instanceof InvalidInputError && error.key === "exam.errors.gradebook.weightNotCounted";
+    assert.throws(() => updateColumn(db, marks.id, { weight: 50 }), refused);
+    assert.throws(() => createColumn(db, course.id, { kind: "projectmark", date: "2026-11-03", projectId: project.id, weight: 50 }), refused);
+    assert.equal(updateColumn(db, project.id, { weight: 50 }).weight, 50, "the project itself takes one");
+  });
+
+  test("a paper test's column takes a weight, while its maximum is still refused with 409", () => {
+    const { db, course } = gradebookFixture();
+    const { columnId } = paperTest(db, course);
+    assert.equal(updateColumn(db, columnId, { weight: 80 }).weight, 80);
+    assert.throws(() => updateColumn(db, columnId, { weight: 70, maxPoints: 20 }), ConflictError);
+    assert.equal(courseColumns(db, course.id).find((c) => c.id === columnId).weight, 80, "the refused call changed nothing");
+  });
+
+  test("an online test's weight: set through its test, counted in the category, refused for an offline test", () => {
+    const { db, course } = gradebookFixture();
+    const caching = onlineTest(db, course, "HTTP caching", "2026-11-10", [["anna", 4]]);
+    onlineTest(db, course, "REST", "2026-11-17", [["anna", 2]]);
+    close(studentRecord(db, course.id, "anna").semesters.ws.categories.onlineTests.fraction, 0.75);
+    const answered = setOnlineWeight(db, caching, 50);
+    assert.deepEqual([answered.id, answered.weight], [`test-${caching}`, 50]);
+    assert.equal(courseColumns(db, course.id).find((c) => c.id === `test-${caching}`).weight, 50);
+    close(studentRecord(db, course.id, "anna").semesters.ws.categories.onlineTests.fraction, (1 * 50 + 0.5 * 100) / 150);
+
+    assert.throws(() => setOnlineWeight(db, caching, 201), InvalidInputError);
+    assert.throws(() => setOnlineWeight(db, caching, 33.3), InvalidInputError);
+    assert.equal(courseColumns(db, course.id).find((c) => c.id === `test-${caching}`).weight, 50, "a refused weight changes nothing");
+    const { testId } = paperTest(db, course);
+    assert.throws(() => setOnlineWeight(db, testId, 50), ConflictError, "an offline test's weight is its column's");
+    assert.throws(() => setOnlineWeight(db, 9999, 50), NotFoundError);
   });
 });

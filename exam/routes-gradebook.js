@@ -24,6 +24,7 @@ import {
   semesterToday,
   setColumnRelease,
   setNote,
+  setOnlineWeight,
   setResult,
   setSemesterGrade,
   studentRecord,
@@ -125,6 +126,9 @@ export function registerGradebookRoutes(router, { db, handle, startPage }) {
   // A test, short test or homework column's release, and taking it back (column-grade-release D3). Answers the column.
   api("put", "/assessments/:id/release", async (req) => setColumnRelease(db, await seen(req, "assessment", req.params.id), true));
   api("delete", "/assessments/:id/release", async (req) => setColumnRelease(db, await seen(req, "assessment", req.params.id), false));
+  // An online test's weight within its category, set from the sheet's weight row (column-weight D5b). An
+  // offline test's weight is its column's, through `PUT /assessments/:id`. Answers the test's column.
+  api("put", "/tests/:id/weight", async (req) => setOnlineWeight(db, await seen(req, "test", req.params.id), req.body?.weight));
   // A result of an offline test's column also reaches its open attendance pages (offline-live-view-grade D4).
   api("put", "/assessments/:id/results/:username", async (req) => {
     const columnId = await seen(req, "assessment", req.params.id);

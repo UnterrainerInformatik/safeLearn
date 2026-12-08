@@ -18,11 +18,22 @@ import {
   releaseKinds,
   resultBatchLimit,
   setColumnRelease,
+  setOnlineWeight,
   updateColumn,
   updateScale,
 } from "../gradebook.js";
 import { gradebookView, markedSnapshot, setResultsAnnounced } from "../actions.js";
+import { ConflictError } from "../classes.js";
 import { destroys, id, reads, writes } from "./shared.js";
+
+/** A column's weight within its category (column-weight D7); the server's check stays authoritative. */
+const weight = z
+  .number()
+  .int()
+  .min(0)
+  .max(200)
+  .optional()
+  .describe("How much the column counts within its category, in whole percent from 0 to 200; 100 if omitted. A project's `projectmark` column takes none.");
 
 const threshold = (grade) => z.number().describe(`Grade ${grade} from this percentage on.`);
 
@@ -135,6 +146,7 @@ export function gradebookTools(db, { tool, seen }) {
         name: z.string().optional().describe("The column's name; its date if omitted."),
         maxPoints: z.number().optional().describe("For a test, a short test or a homework: the maximum in points. Percent if omitted."),
         projectId: z.number().int().positive().optional().describe("For `projectmark` only: the project column's id."),
+        weight,
       },
       annotations: writes,
       handler: async ({ courseId, ...input }, req) => createColumn(db, await seen(req, "course", courseId), input),
@@ -159,19 +171,31 @@ export function gradebookTools(db, { tool, seen }) {
       name: "update_column",
       title: "Change a gradebook column",
       description:
-        "Changes a gradebook column's `name`, `date` (YYYY-MM-DD), `maxPoints` (null: results in percent) or, for an offline test " +
-        "with two handouts, `groupFactor` ({ a, b }); what is left out stays. A new maximum rescales the results in one step and " +
-        "is refused below an existing result; a column with results keeps counting in points or in percent; a column computed " +
-        "from a test on paper takes no maximum.",
+        "Changes a gradebook column's `name`, `date` (YYYY-MM-DD), `maxPoints` (null: results in percent), `weight` (percent " +
+        "within its category, 0 to 200) or, for an offline test with two handouts, `groupFactor` ({ a, b }); what is left out " +
+        "stays. A new maximum rescales the results in one step and is refused below an existing result; a column with results " +
+        "keeps counting in points or in percent; a column computed from a test on paper takes no maximum but a weight. An " +
+        "online test's column, `test-<id>` as get_gradebook lists it, takes only `weight`; anything else is refused with 409. " +
+        "A project's `projectmark` column takes no weight.",
       inputSchema: {
-        columnId: id("gradebook column"),
+        columnId: z
+          .union([z.number().int().positive(), z.string().regex(/^test-[1-9]\d*$/)])
+          .describe("The gradebook column's id: a number, or `test-<id>` for an online test's column."),
         name: z.string().optional(),
         date: z.string().optional().describe("YYYY-MM-DD, within the course's school year."),
         maxPoints: z.number().nullable().optional(),
         groupFactor: z.object({ a: z.number(), b: z.number() }).optional().describe("Each 1.00 to 2.00; only one above 1."),
+        weight,
       },
       annotations: writes,
-      handler: async ({ columnId, ...input }, req) => updateColumn(db, await seen(req, "assessment", columnId), input),
+      handler: async ({ columnId, ...input }, req) => {
+        if (typeof columnId === "number") return updateColumn(db, await seen(req, "assessment", columnId), input);
+        // An online test's column: its name, date and results follow the test, only its weight is the gradebook's (column-weight D7).
+        const testId = await seen(req, "test", Number(columnId.slice("test-".length)));
+        const others = Object.keys(input).filter((key) => key !== "weight" && input[key] !== undefined);
+        if (others.length > 0) throw new ConflictError("exam.errors.gradebook.onlineColumnWeightOnly");
+        return setOnlineWeight(db, testId, input.weight);
+      },
     }),
     tool({
       name: "check_results",

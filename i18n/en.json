@@ -400,7 +400,11 @@
         "batchTwice": "{username} is in the batch more than once.",
         "batchOneResult": "An entry gives exactly one of points, percent, grade or mark (null deletes the result).",
         "batchRefused": "{count} problem(s) in the batch; nothing was entered.",
-        "releaseKind": "Only a column of kind {kinds} is released; participation, presentations, projects and their +/− columns reach the students at once."
+        "releaseKind": "Only a column of kind {kinds} is released; participation, presentations, projects and their +/− columns reach the students at once.",
+        "weightRange": "A column's weight is a whole percentage from 0 to 200.",
+        "weightNotCounted": "A project's +/− column counts in no category and takes no weight.",
+        "weightOfflineTest": "An offline test's weight is set on its column in the gradebook.",
+        "onlineColumnWeightOnly": "An online test's column takes only a weight; its name, date and results follow the test."
       },
       "import": {
         "answerCounts": "The German section has {german} answers ({germanMarks}), the English one {english} ({englishMarks}). Both need the same answers in the same order.",
@@ -676,6 +680,10 @@
       "column": "Column",
       "configSheet": "Config sheet",
       "countedValue": "Counts as {value} (factor {factor}, group {group})",
+      "weightRow": "Weight",
+      "weightRowLong": "How much each column counts within its category, in percent (0 to 200, 100 by default)",
+      "weightOf": "Weight of {name} in percent",
+      "weightCounts": "counts {weight} %",
       "date": "Date",
       "dateMissing": "A column needs a date.",
       "deleteColumn": "Delete this column",

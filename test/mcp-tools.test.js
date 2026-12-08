@@ -577,6 +577,46 @@ describe("the column tools", () => {
     assert.equal(deleteColumn(db, plain.id).results, 1, "the route's call deletes without counts");
     assert.ok(!exists(plain.id));
   });
+
+  test("a column's weight: set, given on creation, refused out of range and on a project's marks", async () => {
+    const homework = await call("create_column", { courseId: course.id, kind: "homework", name: "HÜ 3", date: "2026-10-14" });
+    assert.equal(homework.weight, 100, "100 % if omitted");
+    assert.equal((await call("update_column", { columnId: homework.id, weight: 90 })).weight, 90);
+    const listed = (await call("get_gradebook", { courseId: course.id, semester: "ws" })).columns.find((column) => column.id === homework.id);
+    assert.equal(listed.weight, 90, "the gradebook lists the weight the sheet shows");
+    assert.equal((await call("create_column", { courseId: course.id, kind: "shorttest", date: "2026-10-14", weight: 50 })).weight, 50);
+
+    const tooMuch = await refusal(call("update_column", { columnId: homework.id, weight: 300 }));
+    assert.equal(tooMuch.status, 400);
+    assert.match(tooMuch.message, /weight/i, "names the weight");
+    assert.equal((await refusal(call("update_column", { columnId: homework.id, weight: 92.5 }))).status, 400);
+    assert.equal(db.prepare("SELECT weight FROM assessment WHERE id = ?").get(homework.id).weight, 90, "the column keeps its weight");
+
+    const project = await call("create_column", { courseId: course.id, kind: "project", name: "Weighted", date: "2026-10-15" });
+    const marks = await call("create_column", { courseId: course.id, kind: "projectmark", date: "2026-10-15", projectId: project.id });
+    assert.equal((await refusal(call("update_column", { columnId: marks.id, weight: 50 }))).status, 400, "a project's marks count nowhere");
+  });
+
+  test("a paper test's column takes a weight but no maximum; an online test's column only a weight", async () => {
+    const offline = await call("create_test", { courseId: course.id, name: "On paper", kind: "offline", durationMinutes: 50, gradebookKind: "test" });
+    // On paper as with questions from the pool: its column is computed from the correction table.
+    db.prepare("UPDATE test SET paper = 1 WHERE id = ?").run(offline.id);
+    const paper = getTest(db, offline.id).column;
+    assert.equal((await call("update_column", { columnId: paper, weight: 80 })).weight, 80);
+    assert.equal((await refusal(call("update_column", { columnId: paper, maxPoints: 20 }))).status, 409, "its maximum is still the correction table's");
+
+    const at = "2026-10-20T08:00:00.000Z";
+    const testId = Number(db.prepare("INSERT INTO test (course_id, name, created_at, updated_at) VALUES (?, 'HTTP caching', ?, ?)").run(course.id, at, at).lastInsertRowid);
+    db.prepare("INSERT INTO sitting (test_id, opens_at, closes_at, duration_s, makeup, created_at) VALUES (?, ?, ?, 3000, 0, ?)").run(testId, at, "2026-10-20T09:00:00.000Z", at);
+    const set = await call("update_column", { columnId: `test-${testId}`, weight: 50 });
+    assert.deepEqual([set.id, set.weight], [`test-${testId}`, 50]);
+    assert.equal((await call("get_gradebook", { courseId: course.id, semester: "ws" })).columns.find((column) => column.id === `test-${testId}`).weight, 50);
+    assert.equal((await refusal(call("update_column", { columnId: `test-${testId}`, name: "Renamed" }))).status, 409, "renaming follows the test");
+    assert.equal((await refusal(call("update_column", { columnId: `test-${testId}`, name: "Renamed", weight: 60 }))).status, 409, "and refuses the weight with it");
+    assert.equal(db.prepare("SELECT weight, name FROM test WHERE id = ?").get(testId).weight, 50);
+    assert.equal((await refusal(call("update_column", { columnId: `test-${offline.id}`, weight: 50 }))).status, 409, "an offline test's weight is its column's");
+    assert.equal((await refusal(call("update_column", { columnId: `test-${testId}`, weight: 50 }, otherTeacher))).status, 404, "a class the teacher is not entered in");
+  });
 });
 
 describe("the school year tools", () => {

@@ -3208,6 +3208,80 @@ describe("online tests: writing", () => {
     }
   });
 
+  test("the sheet's weight row: a homework at 90 % and an online test at 50 %, saved and marked, hover and proposal follow, the arrows stay out", async () => {
+    const page = teacher.page;
+    const username = student.username.toLowerCase();
+    const written = (await fetchAs(teacher, `/exam/api/tests?course=${course.id}`)).json.groups[0].tests.find((t) => t.name === "Writing");
+    const online = `test-${written.id}`;
+    const startsOn = (await fetchAs(teacher, "/exam/api/years")).json.current.startsOn;
+    const homework = async (name, percent) => {
+      const added = await fetchAs(teacher, `/exam/api/courses/${course.id}/assessments`, { method: "POST", body: { kind: "homework", name, date: startsOn } });
+      assert.equal(added.status, 200, JSON.stringify(added.json));
+      assert.equal(added.json.weight, 100, "a new column weighs 100 %");
+      assert.equal((await fetchAs(teacher, `/exam/api/assessments/${added.json.id}/results/${username}`, { method: "PUT", body: { percent } })).status, 200);
+      assert.equal((await fetchAs(teacher, `/exam/api/assessments/${added.json.id}/release`, { method: "PUT" })).status, 200);
+      return added.json;
+    };
+    const full = await homework("HW full", 100);
+    const empty = await homework("HW empty", 0);
+    const overview = async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json;
+    const studentRow = async () => (await overview()).students.find((r) => r.username === username);
+    const columnOf = async (id) => (await overview()).columns.find((c) => String(c.id) === String(id));
+    const weightField = (id) => `input.sl-exam-weight[data-weight="${id}"]`;
+    const enter = async (selector, text) => {
+      await page.focus(selector);
+      await page.evaluate((s) => document.querySelector(s).select(), selector);
+      await page.keyboard.type(text);
+      await page.keyboard.press("Tab");
+      await page.waitForFunction((s) => !document.querySelector(s).classList.contains("is-saving"), { timeout: 10000 }, selector);
+    };
+    try {
+      const before = (await studentRow()).categories.homework.fraction;
+      await openPage(page, `/exam/courses/${course.id}/gradebook?semester=ws`, weightField(empty.id));
+      const row = await page.$eval("tfoot tr.sl-exam-weight-row", (tr) => ({ label: tr.querySelector("th[data-sticky]")?.textContent, fields: tr.querySelectorAll("input.sl-exam-weight").length }));
+      assert.ok(row.label && row.fields >= 3, `the weight row below the students: ${JSON.stringify(row)}`);
+      assert.equal(await page.$eval(weightField(empty.id), (input) => input.value), "100");
+      const proposalTitle = () => page.evaluate((who) => document.querySelector(`tbody tr[data-student="${who}"] .sl-exam-proposal`).title, username);
+      const titleBefore = await proposalTitle();
+
+      await enter(weightField(empty.id), "90");
+      const saved = await page.$eval(weightField(empty.id), (input) => ({ saved: input.classList.contains("is-saved"), changed: input.closest("td").classList.contains("sl-exam-weight-changed") }));
+      assert.deepEqual(saved, { saved: true, changed: true }, "saved and standing out");
+      assert.equal(await page.$eval(weightField(full.id), (input) => input.closest("td").classList.contains("sl-exam-weight-changed")), false, "a column at 100 % does not");
+      assert.equal((await columnOf(empty.id)).weight, 90);
+      assert.match(await page.$eval(`thead th[data-column="${empty.id}"]`, (th) => th.title), /90 %/, "the header's hover names the weight");
+      const after = (await studentRow()).categories.homework.fraction;
+      assert.ok(after > before, `the 0 % homework counts less: ${before} -> ${after}`);
+      await page.waitForFunction((who, old) => document.querySelector(`tbody tr[data-student="${who}"] .sl-exam-proposal`).title !== old, { timeout: 10000 }, username, titleBefore);
+
+      await enter(weightField(online), "50");
+      assert.equal((await columnOf(online)).weight, 50, "the online test's weight is saved through its test");
+      assert.equal(await page.$eval(`thead th[data-column="${online}"] a`, (a) => a.getAttribute("href")), `/exam/tests/${written.id}`, "its header still links to the test");
+
+      await enter(weightField(empty.id), "250");
+      assert.equal(await page.$eval(weightField(empty.id), (input) => input.classList.contains("is-refused")), true, "250 is refused at the field");
+      assert.equal((await columnOf(empty.id)).weight, 90, "and the column keeps its weight");
+
+      // The down arrow from the last student's field stays in the student rows.
+      const last = await page.$$eval(`tbody input.sl-exam-cell[data-assessment="${empty.id}"]`, (inputs) => inputs.at(-1).dataset.student);
+      const lastField = `tbody input.sl-exam-cell[data-assessment="${empty.id}"][data-student="${last}"]`;
+      await page.focus(lastField);
+      await page.evaluate((s) => document.querySelector(s).select(), lastField);
+      await page.keyboard.press("ArrowDown");
+      assert.equal(await page.evaluate(() => document.activeElement.classList.contains("sl-exam-cell") && !document.activeElement.closest("tfoot")), true, "the focus is not in the weight row");
+
+      // The student sees the weight beside their result.
+      const own = (await fetchAs(student, "/exam/api/my/results")).json.courses.find((c) => c.subject === "GB");
+      assert.equal(own.entries.find((e) => e.name === "HW empty").weight, 90);
+      await openPage(student.page, "/exam/my", ".sl-exam-weight-note");
+      const notes = await student.page.$$eval(".sl-exam-weight-note", (spans) => spans.map((span) => span.closest("tr").firstChild.textContent + ": " + span.textContent));
+      assert.ok(notes.some((line) => line.startsWith("HW empty") && /90 %/.test(line)), notes.join(" | "));
+    } finally {
+      await fetchAs(teacher, `/exam/api/tests/${written.id}/weight`, { method: "PUT", body: { weight: 100 } });
+      for (const column of [full, empty]) await fetchAs(teacher, `/exam/api/assessments/${column.id}`, { method: "DELETE" });
+    }
+  });
+
   test("a test's evaluation opens as a popup from the sheet's header and from the test's page, with the same numbers", async () => {
     const page = teacher.page;
     const tests = (await fetchAs(teacher, `/exam/api/tests?course=${course.id}`)).json.groups[0].tests;
