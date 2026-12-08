@@ -397,7 +397,8 @@
         "batchTooLarge": "A batch holds at most {max} entries.",
         "batchTwice": "{username} is in the batch more than once.",
         "batchOneResult": "An entry gives exactly one of points, percent, grade or mark (null deletes the result).",
-        "batchRefused": "{count} problem(s) in the batch; nothing was entered."
+        "batchRefused": "{count} problem(s) in the batch; nothing was entered.",
+        "releaseKind": "Only a column of kind {kinds} is released; participation, presentations, projects and their +/− columns reach the students at once."
       },
       "import": {
         "answerCounts": "The German section has {german} answers ({germanMarks}), the English one {english} ({englishMarks}). Both need the same answers in the same order.",
@@ -773,7 +774,12 @@
       "toRoster": "To the class's roster",
       "winter": "Winter",
       "winterGrade": "Winter semester: {grade}",
-      "winterShare": "Winter semester ({share} % of the year)"
+      "winterShare": "Winter semester ({share} % of the year)",
+      "releaseAllTitle": "Shows every result of this column to its students: every student, and every result entered later.",
+      "releaseMark": "Not released: students do not see these results yet.",
+      "releaseNotice_one": "“{name}” is not released yet: its students do not see {count} result. It becomes visible on release.",
+      "releaseNotice_other": "“{name}” is not released yet: its students do not see {count} results. They become visible on release.",
+      "releaseNoticeEmpty": "“{name}” is not released yet: no results entered so far."
     },
     "import": {
       "atTop": "at the top",
@@ -1325,10 +1331,7 @@
       "releaseAll": "Release all",
       "releaseAllTitle": "Shows every result of this test to its students: every student, both groups, and every result entered later.",
       "releaseTakeBack": "Take back release",
-      "releaseTakeBackArmed": "Click again to take back",
-      "releaseMark": "Not released: students do not see these results yet.",
-      "releaseNotice_one": "“{name}” is not released yet: its students do not see {count} result. It becomes visible on release.",
-      "releaseNotice_other": "“{name}” is not released yet: its students do not see {count} results. They become visible on release."
+      "releaseTakeBackArmed": "Click again to take back"
     },
     "evaluation": {
       "averageGrade": "Average grade",

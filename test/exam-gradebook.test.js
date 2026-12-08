@@ -28,8 +28,10 @@ import {
   evaluateColumn,
   findCourse,
   readScale,
+  releaseKinds,
   resultsOf,
   semesterToday,
+  setColumnRelease,
   setNote,
   setResult,
   setSemesterGrade,
@@ -210,10 +212,15 @@ function gradebookFixture() {
 }
 
 /** A column with one result per `results` entry (`[username, input]`). */
-function column(db, course, spec, results = []) {
+/**
+ * A column with `results`, released if its kind has a release
+ * (column-grade-release), since these checks are about what a released column
+ * shows; `{ released: false }` keeps it unreleased.
+ */
+function column(db, course, spec, results = [], { released = true } = {}) {
   const created = createColumn(db, course.id, spec);
   for (const [username, input] of results) setResult(db, created.id, username, input);
-  return created;
+  return released && releaseKinds.includes(created.kind) ? setColumnRelease(db, created.id, true) : created;
 }
 
 /** The migrations up to 018, before participation marks became grades (019). */
@@ -1026,7 +1033,12 @@ describe("notes", () => {
         (10, 3, 'anna', 0.75, 18, 'x', 'x'), (11, 3, 'ben', 0.25, 6, 'x', 'x'), (12, 4, 'ben', 0.9, NULL, 'x', 'x');
     `);
     const records = () => ["anna", "ben"].map((username) => studentRecord(db, 1, username));
-    const sheets = () => ["ws", "ss"].map((semester) => courseOverview(db, 1, semester));
+    // The time of a release is the migration's (031), before which a column reads as released without one.
+    const sheets = () =>
+      ["ws", "ss"].map((semester) => {
+        const sheet = courseOverview(db, 1, semester);
+        return { ...sheet, columns: sheet.columns.map(({ releasedAt, ...c }) => c) };
+      });
     const before = { records: records(), sheets: sheets() };
 
     assert.deepEqual(migrate(db, dbPath), { from: 15, to: readMigrations().length });
@@ -1288,7 +1300,11 @@ describe("participation as grades", () => {
       ],
       "+ is 1 at 0.94, − is 5 at 0.25, in the closed year too; a project's marks stay + and −"
     );
-    assert.deepEqual(rows("SELECT * FROM assessment ORDER BY id"), before.columns, "every column keeps its name and date");
+    assert.deepEqual(
+      rows("SELECT * FROM assessment ORDER BY id"),
+      before.columns.map((c) => ({ ...c, released_at: null })),
+      "every column keeps its name and date; none of these kinds has a release (031)"
+    );
     assert.deepEqual(rows("SELECT * FROM result_note ORDER BY id"), before.notes, "every note stays");
 
     const anna = studentRecord(db, 2, "anna");

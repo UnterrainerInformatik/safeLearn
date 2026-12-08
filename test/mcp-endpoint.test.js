@@ -314,7 +314,7 @@ describe("the endpoint", () => {
       assert.deepEqual([...undone].sort(), [...destructive].sort());
       for (const name of ["end_sitting", "close_year", "delete_test", "delete_column"]) assert.ok(undone.includes(name), name);
       assert.ok(!undone.includes("set_results") && !undone.includes("get_test"));
-      for (const hint of [/check_results first/, /own grading scale/, /release_test\) shows its results/, /an admin's/, /Photos never travel in tool arguments/]) {
+      for (const hint of [/check_results first/, /own grading scale/, /release_column, or release_test for an offline test\) shows its results/, /an admin's/, /Photos never travel in tool arguments/]) {
         assert.match(instructions, hint);
       }
       const names = tools.map((tool) => tool.name);

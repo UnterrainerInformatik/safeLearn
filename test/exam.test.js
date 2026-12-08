@@ -708,11 +708,18 @@ describe("the gradebook", () => {
     return answer.json.students.find((row) => row.username === username);
   }
 
-  /** A column of the course, created through the API. */
-  async function addColumn(body) {
+  /**
+   * A column of the course, created through the API; a test, short test or
+   * homework released at once (column-grade-release), since these checks are
+   * about what a released column shows. `{ released: false }` keeps it open.
+   */
+  async function addColumn(body, { released = true } = {}) {
     const created = await fetchAs(teacher, `/exam/api/courses/${course.id}/assessments`, { method: "POST", body });
     assert.equal(created.status, 200, JSON.stringify(created.json));
-    return created.json;
+    if (!released || created.json.released !== false) return created.json;
+    const answer = await fetchAs(teacher, `/exam/api/assessments/${created.json.id}/release`, { method: "PUT" });
+    assert.equal(answer.status, 200, JSON.stringify(answer.json));
+    return answer.json;
   }
 
   /** One student's result in one column, through the API. */
@@ -5468,7 +5475,8 @@ describe("offline tests and their handouts", () => {
     assert.equal(marked.tinted, true, "the header is tinted");
     assert.match(marked.mark ?? "", /do not see these results|sehen diese Ergebnisse noch nicht/, "the mark says so on hover");
     assert.match(marked.title, /do not see these results|sehen diese Ergebnisse noch nicht/, "and so does the header's tooltip");
-    assert.equal(await page.$(notice), null, "no notice while the column is empty");
+    assert.match(await page.$eval(notice, (p) => p.textContent), /no results entered|kein Ergebnis eingetragen/, "an empty column's notice says nothing is entered yet");
+    assert.ok(await page.$(`${notice}[data-column="${column}"] .sl-exam-release-all`), "and carries Release all, naming the column too");
 
     assert.equal((await fetchAs(teacher, `/exam/api/assessments/${column}/results/${username}`, { method: "PUT", body: { points: 18 } })).status, 200);
     assert.equal(await studentSees(), false, "the student does not see an unreleased result");
@@ -5506,6 +5514,86 @@ describe("offline tests and their handouts", () => {
     await click(page, "dialog[open] .sl-exam-column-close");
     await page.waitForFunction((th) => document.querySelector(`${th} .sl-exam-column-edit`) && !document.querySelector(`${th} .sl-exam-release-mark`), { timeout: 20000, polling: 250 }, head);
     assert.equal(await studentSees(), true);
+  });
+
+  test("the release of hand-entered columns: one notice per open column, empty or not, Release all from the notice, and release and take-back in a homework's dialog", async () => {
+    const username = student.username.toLowerCase();
+    const startsOn = (await fetchAs(teacher, "/exam/api/years")).json.current.startsOn;
+    const add = async (body) => {
+      const created = await fetchAs(teacher, `/exam/api/courses/${course.id}/assessments`, { method: "POST", body: { date: startsOn, ...body } });
+      assert.equal(created.status, 200, JSON.stringify(created.json));
+      assert.equal(created.json.released, false, `a new ${body.kind} starts unreleased`);
+      return created.json;
+    };
+    const homework = await add({ kind: "homework", name: "HÜ Freigabe", maxPoints: 10 });
+    const quickie = await add({ kind: "shorttest", name: "Quickie Freigabe", maxPoints: 10 });
+    const round = await fetchAs(teacher, `/exam/api/courses/${course.id}/assessments`, { method: "POST", body: { kind: "plusminus", date: startsOn } });
+    assert.equal(round.status, 200, JSON.stringify(round.json));
+    assert.equal((await fetchAs(teacher, `/exam/api/assessments/${quickie.id}/results/${username}`, { method: "PUT", body: { points: 7 } })).status, 200);
+    const page = teacher.page;
+    const notice = (column) => `.sl-exam-release-notice[data-column="${column.id}"]`;
+    const head = (column) => `th[data-column="${column.id}"]`;
+    const columnState = async (column) =>
+      (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json.columns.find((c) => c.id === column.id).released;
+    try {
+      await openPage(page, `/exam/courses/${course.id}/gradebook?semester=ws`, notice(homework));
+      const drawn = await page.evaluate(
+        (ids) => ({
+          notices: [...document.querySelectorAll(".sl-exam-release-notice")].map((p) => p.dataset.column),
+          heads: [...document.querySelectorAll("th.sl-exam-column-head")].map((th) => th.dataset.column),
+          texts: Object.fromEntries(ids.map((id) => [id, document.querySelector(`.sl-exam-release-notice[data-column="${id}"]`)?.textContent ?? null])),
+          tinted: ids.slice(0, 2).map((id) => document.querySelector(`th[data-column="${id}"]`).classList.contains("sl-exam-unreleased")),
+          round: document.querySelector(`th[data-column="${ids[2]}"]`).classList.contains("sl-exam-unreleased"),
+        }),
+        [String(homework.id), String(quickie.id), String(round.json.id)]
+      );
+      assert.match(drawn.texts[homework.id], /HÜ Freigabe.*(no results entered|kein Ergebnis eingetragen)/, "an empty column has its notice");
+      assert.match(drawn.texts[quickie.id], /Quickie Freigabe.*\b1\b/, "a column with a result counts it");
+      assert.equal(drawn.texts[round.json.id], null, "participation has no notice");
+      assert.deepEqual(drawn.tinted, [true, true], "both headers are tinted");
+      assert.equal(drawn.round, false, "participation's header is not");
+      const inSheetOrder = drawn.heads.filter((id) => drawn.notices.includes(id));
+      assert.deepEqual(drawn.notices, inSheetOrder, "one notice per open column, in the sheet's order");
+
+      // Released from its notice, without a reload: only that notice and mark go.
+      await page.evaluate(() => {
+        window.slNoReload = true;
+      });
+      await click(page, `${notice(homework)} .sl-exam-release-all`);
+      await page.waitForFunction(
+        (gone, th) => !document.querySelector(gone) && document.querySelector(`${th} .sl-exam-column-edit`) && !document.querySelector(`${th} .sl-exam-release-mark`),
+        { timeout: 20000, polling: 250 },
+        notice(homework),
+        head(homework)
+      );
+      assert.equal(await page.evaluate(() => window.slNoReload === true), true, "the page was not reloaded");
+      assert.ok(await page.$(notice(quickie)), "the other column's notice stays");
+      assert.equal(await columnState(homework), true);
+
+      // Take-back in the homework's dialog needs the second click; released again there.
+      await click(page, `${head(homework)} .sl-exam-column-edit`);
+      await page.waitForSelector("dialog[open] .sl-exam-release-take-back", { timeout: 10000 });
+      await click(page, "dialog[open] .sl-exam-release-take-back");
+      await page.waitForSelector('dialog[open] .sl-exam-release-take-back[data-armed="1"]', { timeout: 5000 });
+      assert.equal(await columnState(homework), true, "one click alone takes nothing back");
+      await click(page, "dialog[open] .sl-exam-release-take-back");
+      await page.waitForSelector("dialog[open] .sl-exam-release-all", { timeout: 10000 });
+      assert.equal(await columnState(homework), false, "the second click takes it back");
+      await click(page, "dialog[open] .sl-exam-release-all");
+      await page.waitForSelector("dialog[open] .sl-exam-release-take-back", { timeout: 10000 });
+      assert.equal(await columnState(homework), true, "released from the dialog");
+      await click(page, "dialog[open] .sl-exam-column-close");
+      await page.waitForFunction((th) => document.querySelector(`${th} .sl-exam-column-edit`) && !document.querySelector(`${th} .sl-exam-release-mark`), { timeout: 20000, polling: 250 }, head(homework));
+
+      // A participation round's dialog offers no release.
+      await click(page, `th[data-column="${round.json.id}"] .sl-exam-column-edit`);
+      await page.waitForSelector("dialog[open] .sl-exam-column-close", { timeout: 10000 });
+      assert.equal(await page.$("dialog[open] .sl-exam-release-field"), null, "no release for participation");
+      await click(page, "dialog[open] .sl-exam-column-close");
+    } finally {
+      // Nothing of these columns is left open for the checks after this one.
+      for (const column of [homework, quickie]) await fetchAs(teacher, `/exam/api/assessments/${column.id}/release`, { method: "PUT" });
+    }
   });
 
   test("the attendance page on the seating plan: presence and group on the seats, the groups suggested in two clicks, and a student moved for the sitting only", async () => {
@@ -9165,7 +9253,10 @@ describe("the interface in the reader's language and format", () => {
       body: { kind: "test", name: "Language check", date: "2026-10-20", maxPoints: 10 },
     });
     assert.equal(created.status, 200, JSON.stringify(created.json));
-    column = created.json;
+    // Released, so its header shows the date and maximum alone (column-grade-release).
+    const released = await fetchAs(teacher, `/exam/api/assessments/${created.json.id}/release`, { method: "PUT" });
+    assert.equal(released.status, 200, JSON.stringify(released.json));
+    column = released.json;
   });
 
   after(async () => {

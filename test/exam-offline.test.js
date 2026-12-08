@@ -21,7 +21,20 @@ import { after, afterEach, before, describe, test } from "node:test";
 
 import { addToRoster, createClass, createCourse, createYear, updateCourse } from "../exam/classes.js";
 import { migrate, openDatabase, readMigrations } from "../exam/db.js";
-import { courseColumns, courseOverview, createColumn, deleteColumn, deleteResult, readScale, resultsOf, setNote, setResult, studentRecord, updateColumn } from "../exam/gradebook.js";
+import {
+  courseColumns,
+  courseOverview,
+  createColumn,
+  deleteColumn,
+  deleteResult,
+  readScale,
+  resultsOf,
+  setColumnRelease,
+  setNote,
+  setResult,
+  studentRecord,
+  updateColumn,
+} from "../exam/gradebook.js";
 import { gradeFor } from "../exam/grading.js";
 import { importPool } from "../exam/pool-import.js";
 import { listQuestions } from "../exam/pool.js";
@@ -506,6 +519,167 @@ describe("the release of an offline test", () => {
   });
 });
 
+describe("the release of a column", () => {
+  /** A course using every category, so every kind of column can be made. */
+  function everyKind() {
+    const seed = seeded();
+    updateCourse(seed.db, seed.course.id, {
+      weights: { onlineTests: 10, manualTests: 15, shortTests: 15, presentations: 15, projects: 15, participation: 15, homework: 15 },
+    });
+    return seed;
+  }
+  const own = (db, username = "anna") => resultsOf(db, username).courses[0];
+  const names = (db, username = "anna") => own(db, username).entries.map((entry) => entry.name);
+
+  test("a new test, short test or homework starts unreleased; participation, presentation, project and +/- have no release", () => {
+    const { db, course } = everyKind();
+    for (const kind of ["test", "shorttest", "homework"]) {
+      const made = createColumn(db, course.id, { kind, name: kind, date: "2026-11-05" });
+      assert.deepEqual([made.released, made.releasedAt], [false, null], `a new ${kind} column`);
+    }
+    const project = createColumn(db, course.id, { kind: "project", name: "Webshop", date: "2026-11-20" });
+    const others = [
+      createColumn(db, course.id, { kind: "plusminus", name: "Round", date: "2026-11-05" }),
+      createColumn(db, course.id, { kind: "presentation", name: "Referat Git", date: "2026-11-05" }),
+      project,
+      createColumn(db, course.id, { kind: "projectmark", projectId: project.id, date: "2026-11-10" }),
+    ];
+    for (const column of others) {
+      assert.equal(column.released, undefined, `${column.kind} carries no release`);
+      assert.equal(keyOf(() => setColumnRelease(db, column.id, true)), "exam.errors.gradebook.releaseKind", `${column.kind} is refused`);
+      assert.equal(keyOf(() => setColumnRelease(db, column.id, false)), "exam.errors.gradebook.releaseKind");
+    }
+    const offline = createOfflineTest(db, course.id, { name: "LT", durationMinutes: 50, gradebookKind: "shorttest" });
+    assert.equal(courseColumns(db, course.id).find((c) => c.testId === offline.id).released, false, "an offline test's column too");
+  });
+
+  test("an unreleased homework shows neither result, note nor share in the proposal; released it does, and later results with it", () => {
+    const { db, course } = everyKind();
+    const round = createColumn(db, course.id, { kind: "plusminus", name: "Round", date: "2026-11-04" });
+    setResult(db, round.id, "anna", { mark: "+" });
+    assert.deepEqual(names(db), ["Round"], "participation is shown at once");
+    const before = own(db).semesters.ws.fraction;
+
+    const homework = createColumn(db, course.id, { kind: "homework", name: "Greeting service", date: "2026-11-05", maxPoints: 10 });
+    setResult(db, homework.id, "anna", { points: 2 });
+    setNote(db, course.id, homework.id, "anna", "You forgot GreetingService.java");
+    setNote(db, course.id, homework.id, "ben", "Handed in late");
+    assert.deepEqual(names(db), ["Round"], "neither the result nor the note");
+    assert.deepEqual(names(db, "ben"), [], "a note alone does not list the column");
+    assert.equal(own(db).semesters.ws.fraction, before, "no share in the proposal the student sees");
+    assert.ok(studentRecord(db, course.id, "anna").entries.some((entry) => entry.columnId === homework.id), "the teacher sees it");
+
+    const released = setColumnRelease(db, homework.id, true);
+    assert.equal(released.released, true);
+    assert.match(released.releasedAt, /^\d{4}-\d{2}-\d{2}T/);
+    const entry = own(db).entries.find((e) => e.name === "Greeting service");
+    assert.deepEqual([entry.points, entry.note], [2, "You forgot GreetingService.java"]);
+    assert.notEqual(own(db).semesters.ws.fraction, before, "the proposal counts it");
+    assert.equal(setColumnRelease(db, homework.id, true).releasedAt, released.releasedAt, "releasing again keeps the first time");
+    setResult(db, homework.id, "cara", { points: 8 });
+    assert.deepEqual(names(db, "cara"), ["Greeting service"], "a later result shows without another release");
+
+    const back = setColumnRelease(db, homework.id, false);
+    assert.deepEqual([back.released, back.releasedAt], [false, null], "taken back, the time is dropped");
+    assert.deepEqual(names(db), ["Round"], "hidden again");
+    assert.equal(own(db).semesters.ws.fraction, before);
+  });
+
+  test("an offline test's release is its column's: either way releases both", () => {
+    const { db, course } = everyKind();
+    const offline = createOfflineTest(db, course.id, { name: "LT", durationMinutes: 50, gradebookKind: "test" });
+    const column = courseColumns(db, course.id).find((c) => c.testId === offline.id);
+    setColumnRelease(db, column.id, true);
+    assert.equal(getTest(db, offline.id).released, true, "the test reads its column");
+    setRelease(db, offline.id, false);
+    assert.equal(courseColumns(db, course.id).find((c) => c.id === column.id).released, false, "the column follows the test");
+    assert.equal(db.prepare("SELECT released_at FROM test WHERE id = ?").get(offline.id).released_at, null, "the test's own field in step");
+    setRelease(db, offline.id, true);
+    const at = db.prepare("SELECT released_at FROM test WHERE id = ?").get(offline.id).released_at;
+    assert.equal(at, courseColumns(db, course.id).find((c) => c.id === column.id).releasedAt, "the same time on both");
+  });
+
+  test("is refused in a closed year", () => {
+    const { db, year, course } = everyKind();
+    const homework = createColumn(db, course.id, { kind: "homework", name: "HÜ", date: "2026-11-05" });
+    db.prepare("UPDATE school_year SET closed_at = ? WHERE id = ?").run("2027-07-10T00:00:00Z", year.id);
+    assert.equal(keyOf(() => setColumnRelease(db, homework.id, true)), "exam.errors.years.closed");
+  });
+
+  test("the column routes are a course teacher's; the student's results API follows the release", async () => {
+    const dbPath = temporaryPath();
+    const saved = { path: process.env.EXAM_DB_PATH, periods: process.env.SCHOOL_PERIODS, fetch: global.fetch };
+    process.env.EXAM_DB_PATH = dbPath;
+    delete process.env.SCHOOL_PERIODS;
+    const started = await init({ startPage: () => "/index.html", renderHandout: async () => "" });
+    const { db } = openDatabase(dbPath);
+    openDatabases.push(db);
+    const year = createYear(db, { name: "2026/27", startsOn: "2026-09-07", summerStartsOn: "2027-02-15", endsOn: "2027-07-02" });
+    const klass = createClass(db, year.id, { name: "4bhif", students: [{ username: "anna" }, { username: "ben" }] });
+    enterTeacher(db, klass.id);
+    const course = createCourse(db, klass.id, { subject: "POS", language: "de" });
+    const homework = createColumn(db, course.id, { kind: "homework", name: "Greeting service", date: "2026-11-05" });
+    setResult(db, homework.id, "anna", { percent: 70 });
+    setNote(db, course.id, homework.id, "anna", "Missing tests");
+    const round = createColumn(db, course.id, { kind: "plusminus", name: "Round", date: "2026-11-04" });
+    setResult(db, round.id, "anna", { mark: "+" });
+    let view = { vt: 1 };
+    global.fetch = async () => ({ ok: true, json: async () => ({ attributes: { config: [JSON.stringify(view)] } }) });
+    const app = express();
+    app.use(express.json());
+    app.use((req, res, next) => {
+      const username = req.get("X-As");
+      req.user = {
+        name: username,
+        preferred_username: username,
+        accessToken: "access-token",
+        accessTokenDecoded: { preferred_username: username },
+        keycloakConfig: { "auth-server-url": "https://identity.example/", realm: "demo", resource: "safelearn" },
+        rolesCalculated: JSON.stringify({ [req.get("X-Role")]: true, ...(req.get("X-Role") === "student" ? { "4bhif": true } : {}) }),
+      };
+      next();
+    });
+    app.use("/exam", started.router);
+    const server = app.listen(0);
+    try {
+      const base = `http://127.0.0.1:${server.address().port}/exam/api`;
+      const call = (method, url, as = "tdent", role = "teacher") => saved.fetch(`${base}${url}`, { method, headers: { "X-As": as, "X-Role": role } });
+      const shown = async () => {
+        const answer = await call("GET", "/my/results", "anna", "student");
+        assert.equal(answer.status, 200);
+        return (await answer.json()).courses[0].entries.map((entry) => [entry.name, entry.note]);
+      };
+      assert.deepEqual(await shown(), [["Round", null]], "participation at once, the homework not");
+
+      assert.equal((await call("PUT", `/assessments/${homework.id}/release`, "anna", "student")).status, 403, "a student");
+      view = { vt: 0 };
+      assert.equal((await call("PUT", `/assessments/${homework.id}/release`)).status, 403, "a teacher in student view");
+      view = { vt: 1 };
+      assert.equal((await call("PUT", `/assessments/${homework.id}/release`, "other", "teacher")).status, 404, "a teacher not entered in the class");
+      assert.equal(courseColumns(db, course.id).find((c) => c.id === homework.id).released, false, "the column stays not released");
+      assert.equal((await call("PUT", `/assessments/${round.id}/release`)).status, 409, "participation has no release");
+
+      const answer = await call("PUT", `/assessments/${homework.id}/release`);
+      assert.equal(answer.status, 200);
+      const column = await answer.json();
+      assert.deepEqual([column.id, column.released], [homework.id, true], "it answers with the column");
+      assert.deepEqual(await shown(), [["Round", null], ["Greeting service", "Missing tests"]], "released: the result with its note");
+
+      assert.equal((await call("DELETE", `/assessments/${homework.id}/release`, "anna", "student")).status, 403, "a student cannot take it back");
+      const back = await call("DELETE", `/assessments/${homework.id}/release`);
+      assert.equal(back.status, 200);
+      assert.equal((await back.json()).released, false);
+      assert.deepEqual(await shown(), [["Round", null]], "taken back: hidden again");
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      global.fetch = saved.fetch;
+      if (saved.path === undefined) delete process.env.EXAM_DB_PATH;
+      else process.env.EXAM_DB_PATH = saved.path;
+      if (saved.periods !== undefined) process.env.SCHOOL_PERIODS = saved.periods;
+    }
+  });
+});
+
 describe("the migration to releases", () => {
   test("an offline test from before is released, an online one is not; a new and a copied one are not", () => {
     const dbPath = temporaryPath();
@@ -533,6 +707,45 @@ describe("the migration to releases", () => {
     assert.deepEqual(resultsOf(db, "anna").courses[0].entries.map((entry) => entry.name), ["Before"], "and the student still sees it");
     assert.equal(createOfflineTest(db, course.id, { name: "After", durationMinutes: 50, gradebookKind: "test" }).released, false, "a new one is not");
     assert.equal(copyTest(db, old.id, course.id, { name: "Copy", gradebookKind: "test" }).released, false, "a copied one is not");
+  });
+
+  test("031 keeps every existing test, short test and homework released and each offline test's state, closed years included", () => {
+    const dbPath = temporaryPath();
+    const db = new DatabaseSync(dbPath);
+    openDatabases.push(db);
+    db.exec("PRAGMA foreign_keys = ON");
+    const all = readMigrations();
+    const columnRelease = all.findIndex((migration) => migration.name.startsWith("031-"));
+    assert.ok(columnRelease > 0, "migration 031 is there");
+    migrate(db, dbPath, all.slice(0, columnRelease));
+    const old = createYear(db, { name: "2025/26", startsOn: "2025-09-08", summerStartsOn: "2026-02-16", endsOn: "2026-07-03" });
+    const oldClass = createClass(db, old.id, { name: "3bhif", students: [{ username: "anna" }] });
+    const oldCourse = createCourse(db, oldClass.id, { subject: "POS", language: "de" });
+    const oldHomework = createColumn(db, oldCourse.id, { kind: "homework", name: "Old HÜ", date: "2026-03-01" });
+    const year = createYear(db, { name: "2026/27", startsOn: "2026-09-07", summerStartsOn: "2027-02-15", endsOn: "2027-07-02" });
+    const klass = createClass(db, year.id, { name: "4bhif", students: [{ username: "anna" }] });
+    const course = createCourse(db, klass.id, { subject: "POS", language: "de" });
+    const homework = createColumn(db, course.id, { kind: "homework", name: "HÜ 1", date: "2026-11-05" });
+    const short = createColumn(db, course.id, { kind: "shorttest", name: "Quickie", date: "2026-11-06" });
+    const round = createColumn(db, course.id, { kind: "plusminus", name: "Round", date: "2026-11-04" });
+    setResult(db, homework.id, "anna", { percent: 80 });
+    const released = createOfflineTest(db, course.id, { name: "Released", durationMinutes: 50, gradebookKind: "test" });
+    // Released as the code before 031 did it, on the test.
+    db.prepare("UPDATE test SET released_at = '2026-11-20T10:00:00.000Z' WHERE id = ?").run(released.id);
+    const open = createOfflineTest(db, course.id, { name: "Open", durationMinutes: 50, gradebookKind: "test" });
+    db.prepare("UPDATE school_year SET closed_at = ? WHERE id = ?").run("2026-07-10T00:00:00Z", old.id);
+    const columnOf = (testId) => db.prepare("SELECT assessment_id FROM test WHERE id = ?").get(testId).assessment_id;
+
+    migrate(db, dbPath, all);
+    const state = (id) => db.prepare("SELECT released_at FROM assessment WHERE id = ?").get(id).released_at;
+    for (const id of [homework.id, short.id, oldHomework.id]) assert.match(state(id), /^\d{4}-\d{2}-\d{2}T/, `column ${id} counts as released`);
+    assert.equal(state(round.id), null, "participation keeps NULL");
+    assert.equal(state(columnOf(released.id)), db.prepare("SELECT released_at FROM test WHERE id = ?").get(released.id).released_at, "a released test's column takes its time");
+    assert.equal(state(columnOf(open.id)), null, "an unreleased offline test stays unreleased");
+    assert.equal(getTest(db, open.id).released, false);
+    assert.deepEqual(resultsOf(db, "anna", { yearId: year.id }).courses[0].entries.map((entry) => entry.name), ["HÜ 1"], "the student still sees the homework");
+    assert.equal(createColumn(db, course.id, { kind: "homework", name: "HÜ 2", date: "2026-11-10" }).released, false, "a new one is not");
+    assert.throws(() => db.prepare("UPDATE assessment SET name = 'x' WHERE id = ?").run(oldHomework.id), /school year closed/, "the closed-year trigger is back");
   });
 });
 

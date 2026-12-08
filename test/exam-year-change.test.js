@@ -213,7 +213,12 @@ describe("the migration to the year change", () => {
     db.exec("PRAGMA foreign_keys = ON");
     migrate(db, dbPath, readMigrations().slice(0, 9));
     const { course } = filledYear(db);
-    const sheets = () => ["ws", "ss"].map((semester) => courseOverview(db, course.id, semester));
+    // The time of a release is the migration's (031), before which a column reads as released without one.
+    const sheets = () =>
+      ["ws", "ss"].map((semester) => {
+        const sheet = courseOverview(db, course.id, semester);
+        return { ...sheet, columns: sheet.columns.map(({ releasedAt, ...column }) => column) };
+      });
     const records = () => ["anna", "ben"].map((username) => studentRecord(db, course.id, username));
     const counts = () => db.prepare("SELECT (SELECT COUNT(*) FROM question) AS questions, (SELECT COUNT(*) FROM attempt) AS attempts, (SELECT COUNT(*) FROM test_question) AS snapshot").get();
     const before = { sheets: sheets(), records: records(), counts: { ...counts() } };

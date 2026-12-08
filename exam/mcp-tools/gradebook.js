@@ -2,14 +2,25 @@
  * The tools of results and the gradebook (`mcp-tools`, `mcp-gradebook-tools`):
  * a test's results, a course's sheet, and entering what a teacher graded -
  * the course's scale, a column's settings, a batch of results and notes, and
- * the release of an offline test.
+ * the release of a column or an offline test.
  */
 
 import { z } from "zod";
 
 import { getTest, setRelease } from "../tests.js";
 import { correctShares } from "../attempts.js";
-import { applyResults, createColumn, deleteColumn, entryKinds, evaluateColumn, resultBatchLimit, updateColumn, updateScale } from "../gradebook.js";
+import {
+  applyResults,
+  createColumn,
+  deleteColumn,
+  entryKinds,
+  evaluateColumn,
+  releaseKinds,
+  resultBatchLimit,
+  setColumnRelease,
+  updateColumn,
+  updateScale,
+} from "../gradebook.js";
 import { gradebookView, markedSnapshot, setResultsAnnounced } from "../actions.js";
 import { destroys, id, reads, writes } from "./shared.js";
 
@@ -80,7 +91,9 @@ export function gradebookTools(db, { tool, seen }) {
       description:
         "Returns a course's gradebook for a semester (`ws` winter or `ss` summer; the running one if omitted), as its sheet shows it. " +
         "A hand-entered column that is missing (a homework, participation, a presentation, ...) is added with create_column; " +
-        "online and offline tests come from create_test, which brings their column.",
+        "online and offline tests come from create_test, which brings their column. A test, short test or homework column, " +
+        "an offline test's included, carries `released` (whether its students see its results and notes) and `releasedAt` " +
+        "(since when, or null); release an open one with release_column. Other columns have no release.",
       inputSchema: { courseId: id("course"), semester: z.enum(["ws", "ss"]).optional().describe("`ws` (winter) or `ss` (summer).") },
       annotations: reads,
       handler: async ({ courseId, semester }, req) => gradebookView(db, await seen(req, "course", courseId), semester ?? null),
@@ -110,7 +123,8 @@ export function gradebookTools(db, { tool, seen }) {
         "project of the same course), `plusminus` (participation: grades and the marks `+`, `o`, `-`) or `homework`. `date` " +
         "lies in the course's school year; without `name` the column is named by its date. `maxPoints` only for a test, a short " +
         "test or a homework; without it their results are in percent. A category weighing 0 % in the course is refused. " +
-        "Returns the column; its id goes straight into check_results and set_results. Check get_gradebook first: the sheet " +
+        "Returns the column; its id goes straight into check_results and set_results. A test, short test or homework column " +
+        "starts not released: its students see nothing of it until release_column. Check get_gradebook first: the sheet " +
         "allows two columns of the same name, so a retry creates a second one. Online and offline tests come from create_test.",
       inputSchema: {
         courseId: id("course"),
@@ -176,7 +190,8 @@ export function gradebookTools(db, { tool, seen }) {
         "Enters results and notes into one gradebook column, all or nothing: each entry names a student and exactly one of " +
         "`points`, `percent`, `grade` or `mark` (null deletes the result), optionally a `note` (empty text deletes it). Any " +
         "invalid entry refuses the whole batch and nothing is written. Students not in the batch stay untouched; the same batch " +
-        "twice gives the same state. Open live views of the test see each new result. Run check_results first.",
+        "twice gives the same state. Open live views of the test see each new result. Run check_results first. In a test, " +
+        "short test or homework column that is not released, students see the results only after release_column.",
       inputSchema: batchInput,
       annotations: { ...writes, idempotentHint: true },
       handler: async ({ columnId, results }, req) => {
@@ -194,6 +209,18 @@ export function gradebookTools(db, { tool, seen }) {
       inputSchema: { testId: id("test"), released: z.boolean().optional().describe("true if omitted.") },
       annotations: writes,
       handler: async ({ testId, released }, req) => setRelease(db, await seen(req, "test", testId), released ?? true),
+    }),
+    tool({
+      name: "release_column",
+      title: "Release a gradebook column's results",
+      description:
+        `Releases a gradebook column's results and notes to its students (\`released\`: true), or takes the release back (false). ` +
+        `Only a column of kind ${releaseKinds.join(", ")} has a release, an offline test's column included; any other kind is ` +
+        "refused with 409, and so is a closed school year. Always the whole column: every student, and every result entered " +
+        "later. Until then no student sees the column. Returns the column with `released` and `releasedAt`.",
+      inputSchema: { columnId: id("gradebook column"), released: z.boolean().optional().describe("true if omitted.") },
+      annotations: writes,
+      handler: async ({ columnId, released }, req) => setColumnRelease(db, await seen(req, "assessment", columnId), released ?? true),
     }),
   ];
 }

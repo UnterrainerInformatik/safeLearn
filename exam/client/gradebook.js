@@ -200,14 +200,23 @@ function columnLines(column) {
   ];
 }
 
-/** True for the column of an offline test that is not released (offline-test-grade-release D6). */
+/**
+ * True for a test, short test or homework column that is not released, an
+ * offline test's included (column-grade-release D6). Only a column with a
+ * release carries `released`.
+ */
 function unreleased(column) {
-  return column.testId !== null && column.testId !== undefined && column.released === false;
+  return column.released === false;
 }
 
-/** The closed-eye mark of an unreleased offline test's header, with its tooltip. */
+/** True for a column that has a release at all: a test, short test or homework column. */
+function hasRelease(column) {
+  return typeof column?.released === "boolean";
+}
+
+/** The closed-eye mark of an unreleased column's header, with its tooltip. */
 function releaseMark() {
-  const text = t("exam.offline.releaseMark");
+  const text = t("exam.gradebook.releaseMark");
   return h(
     "span",
     { class: "sl-exam-release-mark", title: text, role: "img", "aria-label": text },
@@ -233,7 +242,7 @@ function columnTitle(column) {
     isMark(column) || isGraded(column) ? null : column.maxPoints === null ? t("exam.gradebook.inPercent") : t("exam.gradebook.outOfMax", { max: format.number(column.maxPoints) });
   if (column.kind === "project") return [t("exam.gradebook.endGradeTitle", { name: column.name }), displayDate(column.date)].join("\n");
   const factor = hasGroupFactor(column) ? t("exam.gradebook.groupFactorLine", { ratio: ratioText(column.groupFactor) }) : null;
-  const release = unreleased(column) ? t("exam.offline.releaseMark") : null;
+  const release = unreleased(column) ? t("exam.gradebook.releaseMark") : null;
   return [namedByDate(column) ? null : column.name, displayDate(column.date), scoring, factor, release].filter(Boolean).join("\n");
 }
 
@@ -479,15 +488,14 @@ class GradebookView extends ExamElement {
   }
 
   /**
-   * One notice per offline test of the semester shown that is not released
-   * and holds at least one result (offline-test-grade-release D6): the test,
-   * how many results its students do not see yet, and "Release all". Cannot
-   * be dismissed; after the release the sheet loads again, and the notice
-   * goes with the header's mark. A test without results is marked in its
-   * header only.
+   * One notice per column of the semester shown that is not released, in the
+   * sheet's column order, whether it holds results or not (column-grade-release
+   * D6): the column, how many results its students do not see yet or that none
+   * is entered, and "Release all". Cannot be dismissed; after the release the
+   * sheet loads again, and the notice goes with the header's mark.
    */
   releaseNotices(overview, open) {
-    const pending = overview.columns.filter((column) => unreleased(column) && column.results > 0);
+    const pending = overview.columns.filter(unreleased);
     if (!pending.length) return null;
     return h(
       "div",
@@ -496,11 +504,22 @@ class GradebookView extends ExamElement {
         const line = messageLine();
         return h(
           "p",
-          { class: "sl-exam-release-notice", "data-test": String(column.testId) },
+          {
+            class: "sl-exam-release-notice",
+            "data-column": String(column.id),
+            // An offline test's notice keeps naming its test, for the checks that look for it.
+            ...(column.testId ? { "data-test": String(column.testId) } : {}),
+          },
           releaseMark(),
           " ",
-          h("span", {}, t("exam.offline.releaseNotice", { name: column.name, count: column.results })),
-          open ? [" ", releaseAllButton(column.testId, line, () => this.reload())] : null,
+          h(
+            "span",
+            {},
+            column.results > 0
+              ? t("exam.gradebook.releaseNotice", { name: column.name, count: column.results })
+              : t("exam.gradebook.releaseNoticeEmpty", { name: column.name })
+          ),
+          open ? [" ", releaseAllButton(column.testId ? { testId: column.testId } : { columnId: column.id }, line, () => this.reload())] : null,
           line
         );
       })
@@ -1086,22 +1105,23 @@ class GradebookView extends ExamElement {
   }
 
   /**
-   * The release of an offline test's column in its dialog: the state and
-   * "Release all" or "Take back release". Redrawn in place after either;
-   * the sheet loads again as the dialog closes.
+   * The release of a test, short test or homework column in its dialog, an
+   * offline test's included (column-grade-release D6): the state and "Release
+   * all" or "Take back release", through the column's route. Redrawn in place
+   * after either; the sheet loads again as the dialog closes.
    */
   releaseField(course, column, line, onSaved) {
     const field = h("div", { class: "sl-exam-release-field" });
     const draw = (released, releasedAt) =>
       field.replaceChildren(
         releaseLine({
-          testId: column.testId,
+          columnId: column.id,
           released,
           releasedAt,
           line,
           open: !course.year.closed,
-          done: (test) => {
-            draw(test.released, test.releasedAt);
+          done: (answer) => {
+            draw(answer.released, answer.releasedAt);
             onSaved();
           },
         })
@@ -1218,8 +1238,8 @@ class GradebookView extends ExamElement {
       max ? h("label", {}, `${t("exam.gradebook.outOf")} `, max, ` ${t("exam.gradebook.points")}`) : null,
       // Only an offline test's column with two handouts has a factor A:B (offline-test-group-factor D5).
       column?.twoHandouts ? this.groupFactorField(column, put, afterSave) : null,
-      // An offline test's release, below the factor (offline-test-grade-release D6).
-      column?.testId ? this.releaseField(course, column, line, afterSave) : null,
+      // The release of a column that has one, below an offline test's factor (column-grade-release D6).
+      hasRelease(column) ? this.releaseField(course, column, line, afterSave) : null,
     ];
     const cancel = (label, className) => h("button", { type: "button", class: `sl-exam-action ${className}`, onclick: () => dialog.close() }, label);
 

@@ -397,7 +397,8 @@
         "batchTooLarge": "Ein Stapel enthält höchstens {max} Einträge.",
         "batchTwice": "{username} steht mehr als einmal im Stapel.",
         "batchOneResult": "Ein Eintrag gibt genau eines von Punkten, Prozent, Note oder Zeichen an (null löscht das Ergebnis).",
-        "batchRefused": "{count} Problem(e) im Stapel; nichts wurde eingetragen."
+        "batchRefused": "{count} Problem(e) im Stapel; nichts wurde eingetragen.",
+        "releaseKind": "Nur eine Spalte der Art {kinds} wird freigegeben; Mitarbeit, Präsentationen, Projekte und ihre +/−-Spalten erreichen die Schüler:innen sofort."
       },
       "import": {
         "answerCounts": "Der deutsche Abschnitt hat {german} Antworten ({germanMarks}), der englische {english} ({englishMarks}). Beide brauchen dieselben Antworten in derselben Reihenfolge.",
@@ -773,7 +774,12 @@
       "toRoster": "Zur Klassenliste",
       "winter": "Winter",
       "winterGrade": "Wintersemester: {grade}",
-      "winterShare": "Wintersemester ({share} % des Jahres)"
+      "winterShare": "Wintersemester ({share} % des Jahres)",
+      "releaseAllTitle": "Zeigt jedes Ergebnis dieser Spalte den Schüler:innen: allen, und jedes später eingetragene Ergebnis.",
+      "releaseMark": "Nicht freigegeben: die Schüler:innen sehen diese Ergebnisse noch nicht.",
+      "releaseNotice_one": "„{name}“ ist noch nicht freigegeben: {count} Ergebnis sehen die Schüler:innen noch nicht. Mit der Freigabe wird es sichtbar.",
+      "releaseNotice_other": "„{name}“ ist noch nicht freigegeben: {count} Ergebnisse sehen die Schüler:innen noch nicht. Mit der Freigabe werden sie sichtbar.",
+      "releaseNoticeEmpty": "„{name}“ ist noch nicht freigegeben: bisher ist kein Ergebnis eingetragen."
     },
     "import": {
       "atTop": "auf oberster Ebene",
@@ -1325,10 +1331,7 @@
       "releaseAll": "Alle freigeben",
       "releaseAllTitle": "Zeigt jedes Ergebnis dieses Tests den Schüler:innen: allen, beiden Gruppen und jedes später eingetragene Ergebnis.",
       "releaseTakeBack": "Freigabe zurücknehmen",
-      "releaseTakeBackArmed": "Noch einmal klicken zum Zurücknehmen",
-      "releaseMark": "Nicht freigegeben: die Schüler:innen sehen diese Ergebnisse noch nicht.",
-      "releaseNotice_one": "„{name}“ ist noch nicht freigegeben: {count} Ergebnis sehen die Schüler:innen noch nicht. Mit der Freigabe wird es sichtbar.",
-      "releaseNotice_other": "„{name}“ ist noch nicht freigegeben: {count} Ergebnisse sehen die Schüler:innen noch nicht. Mit der Freigabe werden sie sichtbar."
+      "releaseTakeBackArmed": "Noch einmal klicken zum Zurücknehmen"
     },
     "evaluation": {
       "averageGrade": "Notenschnitt",

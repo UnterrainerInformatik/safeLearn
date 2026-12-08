@@ -108,7 +108,8 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `delete_column` | yes, destructive | `DELETE /exam/api/assessments/:id` - `results` and `notes` confirm what goes, a project's counting its `+`/`-` columns; an offline test's column is refused |
 | `check_results` | no | the plan of `set_results` without writing: before and after per student, notes, problems by `results[i].field` |
 | `set_results` | yes (idempotent) | `PUT /exam/api/assessments/:id/results/:username` for up to 200 students at once, all or nothing; the students' streams are told |
-| `release_test` | yes | `PUT`/`DELETE /exam/api/tests/:id/release` - shows results and notes to the students |
+| `release_column` | yes | `PUT`/`DELETE /exam/api/assessments/:id/release` - shows a test, short test or homework column's results and notes to the students; other kinds `409` |
+| `release_test` | yes | `PUT`/`DELETE /exam/api/tests/:id/release` - the same for an offline test's column, by the test |
 | `list_years`, `list_classes`, `get_class`, `get_course`, `search_directory` | no | `GET /exam/api/years`, `…/years/:id/classes`, `…/classes/:id` (no photos), `…/courses/:id`, `…/directory/…` |
 | `create_year`, `update_year`, `set_current_year` | yes | `POST /exam/api/years`, `PUT …/:id` (the name), `POST …/:id/current` |
 | `delete_year` | yes, destructive | `DELETE /exam/api/years/:id` |

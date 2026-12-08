@@ -22,6 +22,7 @@ import {
   readScale,
   resultsOf,
   semesterToday,
+  setColumnRelease,
   setNote,
   setResult,
   setSemesterGrade,
@@ -121,6 +122,9 @@ export function registerGradebookRoutes(router, { db, handle, startPage }) {
   api("post", "/courses/:id/assessments", async (req) => createColumn(db, await seen(req, "course", req.params.id), req.body ?? {}));
   api("put", "/assessments/:id", async (req) => updateColumn(db, await seen(req, "assessment", req.params.id), req.body ?? {}));
   api("delete", "/assessments/:id", async (req) => deleteColumn(db, await seen(req, "assessment", req.params.id)));
+  // A test, short test or homework column's release, and taking it back (column-grade-release D3). Answers the column.
+  api("put", "/assessments/:id/release", async (req) => setColumnRelease(db, await seen(req, "assessment", req.params.id), true));
+  api("delete", "/assessments/:id/release", async (req) => setColumnRelease(db, await seen(req, "assessment", req.params.id), false));
   // A result of an offline test's column also reaches its open attendance pages (offline-live-view-grade D4).
   api("put", "/assessments/:id/results/:username", async (req) => {
     const columnId = await seen(req, "assessment", req.params.id);

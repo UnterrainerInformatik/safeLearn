@@ -41,6 +41,14 @@ export { defaultScale };
 export const entryKinds = Object.freeze([...Object.keys(entryCategory), "projectmark"]);
 
 /**
+ * The kinds of column that reach students only once released, an offline
+ * test's included (column-grade-release design D2). Participation,
+ * presentations, projects and their `+`/`-` columns and online tests have no
+ * release: their results reach the student as soon as they are saved.
+ */
+export const releaseKinds = Object.freeze(["test", "shorttest", "homework"]);
+
+/**
  * The kinds whose result is a grade from 1 to 5 the teacher types (design D3).
  * Participation (`plusminus`) is one too, and also takes the shortcuts of
  * `participationShortcuts`.
@@ -193,9 +201,9 @@ function columnFromRow(row, results = 0, notes = 0) {
     ...(factor ? { groupFactor: { a: factor.a, b: factor.b }, twoHandouts: factor.twoHandouts } : {}),
     // The column of a test on paper is computed from its correction table and read-only (`offline-test-questions`).
     ...(row.paper ? { paper: true, readOnly: true } : {}),
-    // An offline test's release: whether its results reach its students, and since when (offline-test-grade-release D1).
-    // A database before migration 029 has no `released_at` and reads as released.
-    ...(row.test_id ? { released: row.released_at !== null, releasedAt: row.released_at ?? null } : {}),
+    // The release of a test, short test or homework column, an offline test's included: whether its results reach
+    // its students, and since when (column-grade-release D1, D6). A database before migration 031 reads as released.
+    ...(releaseKinds.includes(row.kind) ? { released: row.released_at !== null, releasedAt: row.released_at ?? null } : {}),
   };
 }
 
@@ -219,11 +227,9 @@ function testsByColumn(db, courseId) {
   );
 }
 
-/** A column's fields from the offline test it belongs to: `test_id`, `group_factor`, `paper` and `released_at`, or nulls. */
+/** A column's fields from the offline test it belongs to: `test_id`, `group_factor` and `paper`, or nulls. */
 function testFields(test) {
-  return test
-    ? { test_id: test.id, group_factor: factorOf(test), paper: isPaper(test), released_at: test.released_at }
-    : { test_id: null, group_factor: null, paper: false, released_at: undefined };
+  return test ? { test_id: test.id, group_factor: factorOf(test), paper: isPaper(test) } : { test_id: null, group_factor: null, paper: false };
 }
 
 /** A column's row with the offline test it belongs to, if any, as `test_id`. */
@@ -376,7 +382,9 @@ export function columnCounts(db, courseId) {
  * the school year and, for a test, a short test or a homework, optionally a
  * maximum. Without a maximum its results are percent. A project's `+`/`-`
  * column (`projectmark`) names its project as `projectId`. Only a category
- * the course uses takes a new column (design D4).
+ * the course uses takes a new column (design D4). A test, short test or
+ * homework starts not released (column-grade-release D5): `released_at` stays
+ * NULL.
  */
 export function createColumn(db, courseId, input) {
   const course = getCourse(db, courseId);
@@ -465,6 +473,23 @@ function deleteCounts(db, row) {
   const results = db.prepare(`SELECT COUNT(*) AS n FROM manual_entry WHERE assessment_id IN (${ids})`).get(...args).n;
   const notes = hasNotes(db) ? db.prepare(`SELECT COUNT(*) AS n FROM result_note WHERE assessment_id IN (${ids})`).get(...args).n : 0;
   return { results, notes };
+}
+
+/**
+ * Releases a column's results and notes to its students, or takes the release
+ * back (`gradebook-sheet`, column-grade-release design D3). Always the whole
+ * column: every student, every result entered later. Releasing again keeps
+ * the first time; taking back an unreleased column does nothing. Changes no
+ * result. Refused for a kind without a release and in a closed school year.
+ * Answers the column as the sheet reads it.
+ */
+export function setColumnRelease(db, columnId, released) {
+  const row = getColumnRow(db, columnId);
+  if (!releaseKinds.includes(row.kind)) throw new ConflictError("exam.errors.gradebook.releaseKind", { kinds: releaseKinds.join(", ") });
+  if (getCourse(db, row.course_id).year.closed) throw new ConflictError("exam.errors.years.closed");
+  if (released) db.prepare("UPDATE assessment SET released_at = ? WHERE id = ? AND released_at IS NULL").run(now(), columnId);
+  else db.prepare("UPDATE assessment SET released_at = NULL WHERE id = ? AND released_at IS NOT NULL").run(columnId);
+  return getColumn(db, columnId);
 }
 
 /**
@@ -1367,17 +1392,18 @@ export function findCourse(db, { className, subject, yearName = null }) {
 }
 
 /**
- * The column ids, as strings, of a course's offline tests that are not
- * released (offline-test-grade-release design D2). Read from whole rows, so a
- * database before migration 029 answers none.
+ * The column ids, as strings, of a course's test, short test and homework
+ * columns that are not released, offline tests' included (column-grade-release
+ * design D4). Read from whole rows, so a database before migration 031
+ * answers none.
  */
 function unreleasedColumns(db, courseId) {
   return new Set(
     db
-      .prepare("SELECT * FROM test WHERE course_id = ? AND kind = 'offline' AND assessment_id IS NOT NULL")
-      .all(courseId)
-      .filter((test) => test.released_at === null)
-      .map((test) => String(test.assessment_id))
+      .prepare(`SELECT * FROM assessment WHERE course_id = ? AND kind IN (${releaseKinds.map(() => "?").join(", ")})`)
+      .all(courseId, ...releaseKinds)
+      .filter((column) => column.released_at === null)
+      .map((column) => String(column.id))
   );
 }
 
@@ -1412,8 +1438,9 @@ export function resultsOf(db, username, { yearId = null, today = now().slice(0, 
   const courses = rows.map((row) => {
     const course = getCourse(db, row.id);
     const scale = readScale(db, course.id);
-    // The release filter (offline-test-grade-release design D2): nothing of an
-    // unreleased offline test's column reaches the student - no entry, no
+    // The release filter (column-grade-release design D4): nothing of an
+    // unreleased test, short test or homework column, an offline test's
+    // included, reaches the student - no entry, no
     // note, no share in the fractions, the proposal or the winter
     // contribution. Dropped before the notes are joined and the proposals
     // computed. Teachers' views read `courseEntries` and `courseNotes` on

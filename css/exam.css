@@ -924,10 +924,11 @@ a.sl-exam-button.sl-exam-open:hover,
   color: #c4b5fd;
 }
 
-/* The release of an offline test (offline-test-grade-release D6): an
-   unreleased column's header is tinted in the module's amber with a stripe
-   on top and carries a closed eye, so it stands out by more than the icon;
-   above the sheet one amber notice per unreleased test with results; the
+/* The release of a test, short test or homework column, an offline test's
+   included (column-grade-release D6): an unreleased column's header is
+   tinted in the module's amber with a stripe on top and carries a closed
+   eye, so it stands out by more than the icon; above the sheet one amber
+   notice per unreleased column, with results or without; the
    state line on the test's page, in the correction table and in the column's
    dialog. The tone variables follow light and dark mode by themselves. */
 #markdown-content .sl-exam-sheet th.sl-exam-column-head.sl-exam-unreleased {

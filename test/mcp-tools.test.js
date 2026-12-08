@@ -489,6 +489,30 @@ describe("the column tools", () => {
     assert.equal(getColumn(db, percent.id).results, 1);
   });
 
+  test("create_column, set_results, release_column: a homework reaches its students only once released", async () => {
+    const homework = await call("create_column", { courseId: course.id, kind: "homework", name: "Release me", date: "2026-10-13", maxPoints: 10 });
+    assert.deepEqual([homework.released, homework.releasedAt], [false, null], "a new homework starts unreleased");
+    await call("set_results", { columnId: homework.id, results: [{ username: "anna", points: 9, note: "Well done" }] });
+    const shown = () => resultsOf(db, "anna").courses.find((entry) => entry.id === course.id).entries.filter((entry) => entry.columnId === homework.id);
+    assert.deepEqual(shown(), [], "nothing before the release");
+    const reported = async () => (await call("get_gradebook", { courseId: course.id, semester: "ws" })).columns.find((column) => column.id === homework.id);
+    assert.equal((await reported()).released, false, "get_gradebook reports it open");
+
+    const released = await call("release_column", { columnId: homework.id });
+    assert.equal(released.released, true);
+    assert.match(released.releasedAt, /^\d{4}-\d{2}-\d{2}T/);
+    assert.deepEqual(shown().map((entry) => [entry.points, entry.note]), [[9, "Well done"]]);
+    assert.deepEqual([(await reported()).released, (await reported()).releasedAt], [true, released.releasedAt], "and released, with its time");
+    assert.equal((await call("release_column", { columnId: homework.id, released: false })).released, false);
+    assert.deepEqual(shown(), [], "hidden again");
+
+    const round = await call("create_column", { courseId: course.id, kind: "plusminus", date: "2026-10-13" });
+    assert.equal(round.released, undefined, "participation has no release");
+    assert.equal((await refusal(call("release_column", { columnId: round.id }))).status, 409, "and refuses one");
+    const elsewhere = await call("create_column", { courseId: foreign.id, kind: "homework", date: "2026-10-13" }, otherTeacher);
+    assert.equal((await refusal(call("release_column", { columnId: elsewhere.id }))).status, 404, "a class the teacher is not entered in");
+  });
+
   test("refuse a maximum for participation, a category at 0 %, a date outside the year, a wrong project, a foreign class", async () => {
     const count = () => db.prepare("SELECT COUNT(*) AS n FROM assessment").get().n;
     const before = count();

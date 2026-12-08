@@ -46,6 +46,7 @@ import {
 import { viennaLocal } from "./client/periods.js";
 import { finalizeDue } from "./attempts.js";
 import { entryCategory } from "./grading.js";
+import { setColumnRelease } from "./gradebook.js";
 import { handoutGroups, handoutPath, handoutResolves, handoutsOf, handoutVariableNames, variableNamesOf } from "./handout.js";
 import { handoutVariableName } from "../obsidian.js";
 import { activeRoster, refreshMakeups, writtenOf } from "./makeups.js";
@@ -428,7 +429,8 @@ function insertTest(db, course, name, offline = null) {
     )
     .run(course.id, name, offline.durationS, offline.handouts.a, offline.handouts.b, Number(column.lastInsertRowid), at, at);
   if (offline.paper) db.prepare("UPDATE test SET paper = 1 WHERE id = ?").run(Number(lastInsertRowid));
-  // `released_at` stays NULL: a new offline test, a copied one included, starts unreleased (offline-test-grade-release D1).
+  // `released_at` stays NULL on the column and the test: a new offline test, a copied one included, starts
+  // unreleased (column-grade-release D5).
   return testRow(db, Number(lastInsertRowid));
 }
 
@@ -1400,7 +1402,7 @@ function dateInYear(iso, year) {
 /** What a test answers beyond the online fields: an offline test's duration, column and handouts. */
 function offlineFields(db, row) {
   if (row.kind !== "offline") return { handouts: [], variables: [], twoGroups: false, paper: false, grades: 0 };
-  const column = row.assessment_id === null ? null : db.prepare("SELECT kind FROM assessment WHERE id = ?").get(row.assessment_id);
+  const column = row.assessment_id === null ? null : db.prepare("SELECT * FROM assessment WHERE id = ?").get(row.assessment_id);
   return {
     // A test on paper composed from the pool (`offline-test-questions`), its groups and how many students are graded.
     paper: isPaper(row),
@@ -1411,27 +1413,31 @@ function offlineFields(db, row) {
     assessmentId: row.assessment_id,
     handouts: handoutsOf(row),
     variables: testVariables(db, row),
-    // Whether the test's results reach its students, and since when (offline-test-grade-release D1).
-    // A database before migration 029 has no release and reads as released.
-    released: row.released_at !== null,
-    releasedAt: row.released_at ?? null,
+    // Whether the test's results reach its students, and since when: its column's release (column-grade-release D3).
+    // A database before migration 031 has no release on the column and reads as released.
+    released: column?.released_at !== null,
+    releasedAt: column?.released_at ?? null,
   };
 }
 
 /**
  * Releases an offline test's results to its students, or takes the release
- * back (`offline-test`, offline-test-grade-release design D4). Always the
- * whole test: every student, both groups, every result entered later.
- * Releasing again keeps the first time; taking back an unreleased test does
- * nothing. Changes no result. Refused for an online test and in a closed
- * school year. Answers the test as `getTest` does.
+ * back (`offline-test`, column-grade-release design D3): the release of its
+ * column, by `setColumnRelease`. Always the whole test: every student, both
+ * groups, every result entered later. Releasing again keeps the first time;
+ * taking back an unreleased test does nothing. Changes no result. Refused for
+ * an online test and in a closed school year. `test.released_at` is written
+ * in step, so a rollback to code before migration 031 reads the same state;
+ * nothing else reads it. Answers the test as `getTest` does.
  */
 export function setRelease(db, id, released) {
   const test = testRow(db, id);
-  if (test.kind !== "offline") throw new ConflictError("exam.errors.tests.releaseOnlyOffline");
+  if (test.kind !== "offline" || test.assessment_id === null) throw new ConflictError("exam.errors.tests.releaseOnlyOffline");
   if (getCourse(db, test.course_id).year.closed) throw new ConflictError("exam.errors.years.closed");
-  if (released) db.prepare("UPDATE test SET released_at = ? WHERE id = ? AND released_at IS NULL").run(now(), id);
-  else db.prepare("UPDATE test SET released_at = NULL WHERE id = ? AND released_at IS NOT NULL").run(id);
+  inTransaction(db, () => {
+    const column = setColumnRelease(db, test.assessment_id, released);
+    db.prepare("UPDATE test SET released_at = ? WHERE id = ?").run(column.releasedAt, id);
+  });
   return getTest(db, id);
 }
 

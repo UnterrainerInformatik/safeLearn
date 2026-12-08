@@ -152,8 +152,10 @@ Once connected, suggest one of these to the user:
 - **Ergebnisse eintragen** (entering results): the teacher hands over a list of points, percentages or marks for a
   gradebook column. A column that is not there yet (a homework, say) you create with \`create_column\` first. You
   call \`check_results\`, show the plan - before and after for each student, notes included -
-  and only after the teacher agrees call \`set_results\` with the same list. Every course has its own grading
-  scale (\`set_grade_scale\`); releasing a test (\`release_test\`) shows its results to the students.
+  and only after the teacher agrees call \`set_results\` with the same list. A test, short test or homework column
+  starts not released: once the results are complete, \`release_column\` shows them to the students
+  (\`create_column\` → \`set_results\` → \`release_column\`; an offline test also by \`release_test\`). Every
+  course has its own grading scale (\`set_grade_scale\`).
 - **Test zusammenstellen** (putting a test together): \`list_questions\` finds questions by category, text or state,
   \`create_test\`/\`update_test\` sets them in order, \`preview_test\` reads the test through, \`copy_test\` takes
   it into a parallel class, and the sitting tools schedule, extend or end it.
@@ -229,7 +231,7 @@ Tools that change data in the instance: ${writeTools.join(", ")}. Ask the teache
 Working with the data:
 - Results: call check_results first, show the teacher its plan (before and after per student), and call set_results only after they agree.
 - Every course has its own grading scale: set_grade_scale changes the grades of every column of that course at once.
-- Releasing a test (release_test) shows its results and notes to its students.
+- A test, short test or homework column starts not released: releasing it (release_column, or release_test for an offline test) shows its results and notes to its students. Participation, presentations and projects reach them at once.
 - Classes, their teachers and closing a school year are an admin's; a teacher's call is refused.
 - Photos never travel in tool arguments: the photo import uploads its file straight to a one-time URL, and its tools report counts and usernames, never names or images.
 
