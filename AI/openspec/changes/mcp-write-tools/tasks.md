@@ -30,7 +30,7 @@
 
 - [x] 4.1 `close_year`: route → `adminApi`, close button only for admins, i18n if needed (D8)
 - [x] 4.2 Read tools: `list_years`, `list_classes`, `get_class`, `get_course`, `search_directory`
-- [ ] 4.3 Year tools: `create_year`, `update_year`, `set_current_year`, `delete_year` (destroys), `close_year` (admin, destroys)
+- [x] 4.3 Year tools: `create_year`, `update_year` (name only), `set_current_year`, `delete_year` (destroys), `close_year` (admin, destroys)
 - [x] 4.4 Class tools (admin): `create_class`, `rename_class`, `delete_class` (destroys), `set_class_teachers`, `propose_next_classes`, `create_next_class`
 - [x] 4.5 `update_roster` (all or nothing in `inTransaction`), `refresh_names`
 - [x] 4.6 Course tools: `create_course`, `update_course`, `delete_course` (destroys)
@@ -63,5 +63,5 @@
 ## 8. Wrap-up
 
 - [x] 8.1 Update `AI/architecture.md` (tools, scale per course, photo upload)
-- [ ] 8.2 Remove the four entries (Gradebook + 3× MCP, including the MCP comment) from `AI/open-proposals.md`
+- [x] 8.2 Remove the four entries (Gradebook + 3× MCP, including the MCP comment) from `AI/open-proposals.md`
 - [x] 8.3 Run the full `npm test` once at the end

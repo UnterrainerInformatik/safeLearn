@@ -15,7 +15,7 @@ Tools SHALL list the school years with the current one, the classes of a year th
 
 ### Requirement: School years can be created and changed by a teacher
 
-Tools SHALL create a school year, change its name and dates, make it the current one and delete it, with the browser's rules and rights. Deleting SHALL be marked destructive.
+Tools SHALL create a school year with its name and dates, change its name (its dates stay as created, as on the school-year page), make it the current one and delete it, with the browser's rules and rights. Deleting SHALL be marked destructive.
 
 #### Scenario: A new year
 
