@@ -316,7 +316,9 @@ function readCell(column, text) {
 /**
  * Makes the column `key` the sheet's active one, the one showing its note
  * fields, and closes the one that was (gradebook-result-notes D5); null closes
- * it. Only classes change, so focus, fields in flight and scrolling stay.
+ * it. Only classes change, so focus, fields in flight and scrolling stay. The
+ * marked row's note field of the open column is expanded (by CSS, or by
+ * `fitMarkedNotes` where `field-sizing` is missing).
  */
 function openNotes(table, key) {
   const was = table.dataset.noteOpen ?? null;
@@ -327,6 +329,7 @@ function openNotes(table, key) {
     table.dataset.noteOpen = key;
     for (const cell of table.querySelectorAll(`[data-column="${key}"]`)) cell.classList.add("is-note-open");
   }
+  fitMarkedNotes(table);
 }
 
 /** Puts the focus into a note field, opening its column first, with the cursor at its `caret` end. */
@@ -338,26 +341,46 @@ function focusNote(field, caret = "end") {
   field.setSelectionRange(at, at);
 }
 
-/** The most lines a focused note field grows to; more scroll inside it. */
+/** The most lines an expanded note field grows to; more scroll inside it. */
 const noteLines = 6;
+
+/** Whether the browser sizes an expanded note field itself (`field-sizing: content`). */
+const sizesNotes = typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content");
+
+/** Sets a note field's height from its text, up to `noteLines` lines. */
+function fitNote(field) {
+  field.style.height = "auto";
+  const line = parseFloat(getComputedStyle(field).lineHeight) || 18;
+  field.style.height = `${Math.min(field.scrollHeight, line * noteLines + 8)}px`;
+}
 
 /**
  * Lets a note field grow with its text while focused, up to `noteLines`
  * lines, where the browser cannot (`field-sizing: content`): the height is
- * set from the text and dropped again on leaving.
+ * set from the text and dropped again on leaving. Where the focus moves to
+ * another field of the marked row, `fitMarkedNotes` expands it again.
  */
 function growNote(field) {
-  if (typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content")) return;
-  const fit = () => {
-    field.style.height = "auto";
-    const line = parseFloat(getComputedStyle(field).lineHeight) || 18;
-    field.style.height = `${Math.min(field.scrollHeight, line * noteLines + 8)}px`;
-  };
-  field.addEventListener("focus", fit);
-  field.addEventListener("input", fit);
+  if (sizesNotes) return;
+  field.addEventListener("focus", () => fitNote(field));
+  field.addEventListener("input", () => fitNote(field));
   field.addEventListener("blur", () => {
     field.style.height = "";
   });
+}
+
+/**
+ * Expands the marked row's note field of the open column and returns every
+ * other note field to one line, where the browser cannot (`field-sizing`);
+ * with it the CSS rule for `tr.is-marked` does this and nothing happens here.
+ * Runs when the column opens or closes and when the marking moves.
+ */
+function fitMarkedNotes(table) {
+  if (sizesNotes) return;
+  for (const field of table.querySelectorAll(".sl-exam-note")) {
+    if (field.closest("tr.is-marked") && field.closest(".is-note-open")) fitNote(field);
+    else if (field !== document.activeElement) field.style.height = "";
+  }
 }
 
 /** What a column's delete asks before it goes: its results, its notes, both, or neither. */
@@ -555,7 +578,13 @@ class GradebookView extends ExamElement {
         if (!table.contains(event.relatedTarget)) openNotes(table, null);
       });
     }
-    return scrollingTable(table);
+    const wrapper = scrollingTable(table);
+    if (editable) {
+      // After `markRows` (registered by `scrollingTable`): the marked row's
+      // note field expands where `field-sizing` is missing.
+      for (const type of ["focusin", "click"]) table.addEventListener(type, () => fitMarkedNotes(table));
+    }
+    return wrapper;
   }
 
   /**

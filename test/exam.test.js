@@ -1319,6 +1319,50 @@ describe("the gradebook", () => {
     }
   });
 
+  test("the sheet: the marked row's note field is about 40 characters wide and shows its lines while the points are entered, the other rows keep one line", async () => {
+    const page = teacher.page;
+    const quiz = await addColumn({ kind: "test", name: "Note sizing", date: year.startsOn, maxPoints: 24 });
+    const { students } = (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json;
+    const [first, second] = students.map((row) => row.username);
+    const text = "Task 1 fine\nTask 2 missing a test\nTask 3 off by one\nOtherwise great.";
+    const note = (who) => `td[data-column="${quiz.id}"]:has(${field(quiz, who)}) textarea.sl-exam-note`;
+    // A note field's box in units of its own font: width in ch, height in lines.
+    const box = (who) =>
+      page.$eval(note(who), (area) => {
+        const probe = document.createElement("span");
+        probe.style.cssText = "position:absolute;visibility:hidden;width:1ch;height:1lh;font:inherit";
+        area.parentElement.append(probe);
+        const unit = probe.getBoundingClientRect();
+        probe.remove();
+        const rect = area.getBoundingClientRect();
+        return { ch: rect.width / unit.width, lines: rect.height / unit.height };
+      });
+    try {
+      assert.equal((await fetchAs(teacher, `/exam/api/courses/${course.id}/notes/${quiz.id}/${first}`, { method: "PUT", body: { text } })).status, 200);
+      assert.equal((await fetchAs(teacher, `/exam/api/courses/${course.id}/notes/${quiz.id}/${second}`, { method: "PUT", body: { text } })).status, 200);
+      await openSheet();
+
+      // The points field of the first student: the row is marked, its note shows all four lines.
+      await click(page, field(quiz, first));
+      assert.equal(await page.$eval(field(quiz, first), (input) => input.closest("tr").classList.contains("is-marked")), true, "the row is marked");
+      const [open, other] = [await box(first), await box(second)];
+      assert.ok(open.ch > 38 && open.ch < 44, `about 40 characters wide: ${open.ch.toFixed(1)}ch`);
+      assert.ok(other.ch > 38 && other.ch < 44, `every open note field is: ${other.ch.toFixed(1)}ch`);
+      assert.ok(open.lines >= 4, `the marked row shows all four lines: ${open.lines.toFixed(2)} lines`);
+      assert.ok(other.lines < 2, `the other rows keep one line: ${other.lines.toFixed(2)} lines`);
+      assert.equal(await page.evaluate(() => document.activeElement?.dataset.part ?? "result"), "result", "the focus stayed in the points field");
+
+      // Down the column: the expansion moves with the marking.
+      await page.keyboard.press("ArrowDown");
+      assert.deepEqual(await focused(), { student: second, column: quiz.id, value: "" });
+      const [left, now] = [await box(first), await box(second)];
+      assert.ok(now.lines >= 4, `the next row's note is expanded: ${now.lines.toFixed(2)} lines`);
+      assert.ok(left.lines < 2, `the previous row's note is one line again: ${left.lines.toFixed(2)} lines`);
+    } finally {
+      await fetchAs(teacher, `/exam/api/assessments/${quiz.id}`, { method: "DELETE" });
+    }
+  });
+
   test("the year view shows the winter grade beside the year proposal, combined by the winter share", async () => {
     const username = student.username.toLowerCase();
     // The course was created without a share (40 %); 50 % keeps the year proposal at (0.94 + 0.70) / 2.
