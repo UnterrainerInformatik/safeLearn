@@ -18,7 +18,7 @@ The grading scale is also global today: one teacher moving a threshold moves the
 - **BREAKING (rights)**: closing a school year becomes an admin's action, in the tool and in the browser route `POST /exam/api/years/:id/close` alike. The close button is shown to admins only.
 
 **(3) Tests and question pool**
-- Read tools: `list_questions`, `get_question` (in the import format, so it round-trips), `list_imports`, `preview_test` (text).
+- Read tools: `list_questions`, `get_question` (the editor's fields as JSON, so it round-trips through `update_question`), `list_imports`, `preview_test` (text).
 - Write tools: `update_question`, `set_question_state` (batch: retired, reviewed, category), `manage_category`, `delete_question`, `undo_import`; `update_test`, `copy_test`, `set_test_variables`, `delete_test`, `discard_test`; `update_sitting`, `delete_sitting`, `reschedule_sitting`.
 
 **(4) Student photos from WebUntis**

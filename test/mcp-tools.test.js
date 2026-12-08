@@ -581,6 +581,37 @@ describe("the pool tools", () => {
     await call("set_question_state", { questionIds: [two], retired: false });
   });
 
+  test("read a question and save it back: unchanged it is the same question, a change reaches a test not yet begun, a stale version is refused", async () => {
+    const [questionId] = ids();
+    const read = await call("get_question", { questionId });
+    assert.equal(read.type, "multichoiceset");
+    assert.deepEqual(read.answers.map((answer) => answer.correct), [true, true, false, false]);
+    assert.match(read.textDe, /idempotent/);
+
+    const pending = await call("create_test", { courseId: course.id, name: "Pending", questionIds: [questionId] });
+    const { id: _id, version, reviewed, pendingTests, usage, ...fields } = read;
+    const same = await call("update_question", { questionId, version, ...fields });
+    const strip = ({ version: _v, reviewed: _r, pendingTests: _p, usage: _u, ...rest }) => rest;
+    assert.deepEqual(strip(same), strip(read), "a round trip changes nothing but the version");
+    assert.equal(same.version, version + 1);
+    assert.equal(same.reviewed, true, "a save is a review");
+    assert.deepEqual(same.pendingTests.map((test) => test.name), ["Pending"]);
+
+    const changed = await call("update_question", { questionId, version: same.version, nameDe: "Eins (neu)", answers: [...same.answers.slice(0, 3), { textDe: "<p>DELETE</p>", textEn: "<p>DELETE</p>", correct: true }] });
+    assert.equal(changed.nameDe, "Eins (neu)");
+    assert.equal(changed.textDe, read.textDe, "a field left out keeps its value");
+    assert.equal(getTest(db, pending.id).questions[0].answers[3].textDe, "<p>DELETE</p>", "the test not yet begun follows");
+
+    const stale = await refusal(call("update_question", { questionId, version, nameDe: "Zu spät" }));
+    assert.equal(stale.status, 409);
+    assert.equal((await call("get_question", { questionId })).nameDe, "Eins (neu)");
+    const invalid = await refusal(call("update_question", { questionId, version: changed.version, textEn: "" }));
+    assert.ok([400, 422].includes(invalid.status), `an invalid question is refused (${invalid.status})`);
+    assert.match(invalid.message + JSON.stringify(invalid.problems ?? []), /textEn/, "naming the field");
+    assert.equal((await call("get_question", { questionId })).version, changed.version, "and unchanged");
+    await call("delete_test", { testId: pending.id });
+  });
+
   test("read a test through as text; copy it into a course the teacher sees, not into another's", async () => {
     const made = await call("create_test", { courseId: course.id, name: "HTTP", questionIds: ids() });
     const { text } = await call("preview_test", { testId: made.id });
@@ -677,7 +708,7 @@ describe("every tool", () => {
       ]
     );
     assert.equal(tools.find((tool) => tool.name === "set_results").annotations.idempotentHint, true, "set_results is idempotent");
-    for (const name of ["check_results", "list_questions", "preview_test", "list_years", "get_photo_import"]) {
+    for (const name of ["check_results", "get_question", "list_questions", "preview_test", "list_years", "get_photo_import"]) {
       assert.equal(tools.find((tool) => tool.name === name)?.annotations.readOnlyHint, true, `${name} only reads`);
     }
     for (const name of ["import_questions", "create_test", "create_sitting", "start_sitting", "extend_sitting", "end_sitting"]) {

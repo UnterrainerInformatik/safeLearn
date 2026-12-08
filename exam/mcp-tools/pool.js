@@ -7,9 +7,9 @@
 
 import { z } from "zod";
 
-import { categoryTree, listQuestions, plainText } from "../pool.js";
+import { categoryTree, getQuestion, listQuestions, plainText, scopedQuestion } from "../pool.js";
 import { checkQuestionFile, fileLimitBytes, formatDescription, importQuestionFile, listImports, takeBackImport } from "../question-import.js";
-import { createCategory, deleteCategory, deleteQuestion, markReviewed, moveQuestion, retireQuestion, reviveQuestion, updateCategory } from "../pool-edit.js";
+import { createCategory, deleteCategory, deleteQuestion, markReviewed, moveQuestion, retireQuestion, reviveQuestion, saveQuestion, updateCategory } from "../pool-edit.js";
 import { copyTest, createOfflineTest, createTest, getTest, listTests, setTestVariables, updateTest } from "../tests.js";
 import {
   createSittingAnnounced,
@@ -53,6 +53,34 @@ export function testText(test, language) {
   }
   return lines.join("\n").trimEnd();
 }
+
+/**
+ * A pool question as `get_question` answers it and `update_question` takes it
+ * back (mcp-write-tools D12): the editor's fields - texts as the stored,
+ * cleaned HTML, images as their `/exam/api/images/<id>` links -, the version a
+ * save must name, and what the editor shows beside them, the tests in the
+ * caller's classes only.
+ */
+export function questionView(question) {
+  return {
+    id: question.id,
+    version: question.version,
+    type: question.type,
+    categoryId: question.categoryId,
+    nameDe: question.nameDe,
+    nameEn: question.nameEn,
+    textDe: question.textDe,
+    textEn: question.textEn,
+    ...(question.type === "freetext" ? { solutionDe: question.solutionDe, solutionEn: question.solutionEn } : {}),
+    answers: (question.answers ?? []).map(({ textDe, textEn, correct }) => ({ textDe, textEn, correct: correct === true || correct === 1 })),
+    reviewed: !question.unreviewed,
+    retired: Boolean(question.retired),
+    pendingTests: (question.pendingTests ?? []).map(({ id: testId, name }) => ({ id: testId, name })),
+    usage: question.usage ?? [],
+  };
+}
+
+const questionFields = ["type", "categoryId", "nameDe", "nameEn", "textDe", "textEn", "solutionDe", "solutionEn", "answers"];
 
 export function poolTools(db, { tool, seen }) {
   return [
@@ -139,6 +167,48 @@ export function poolTools(db, { tool, seen }) {
             retired: question.retired,
             uses: question.uses,
           })),
+    }),
+    tool({
+      name: "get_question",
+      title: "Read a pool question",
+      description:
+        "Returns a pool question as the editor holds it: type, category, German and English title and text (HTML), the model " +
+        "solution of a free-text question, the answers with `correct`, its `version`, whether it is reviewed or retired, and " +
+        "the tests not yet begun that hold it. Pass it back changed to update_question.",
+      inputSchema: { questionId: id("question") },
+      annotations: reads,
+      handler: async ({ questionId }, req) => questionView(scopedQuestion(db, getQuestion(db, questionId), await classScope(db, req))),
+    }),
+    tool({
+      name: "update_question",
+      title: "Change a pool question",
+      description:
+        "Saves a pool question as the editor does: give its `version` from get_question and the fields to change - `type`, " +
+        "`categoryId`, `nameDe`, `nameEn`, `textDe`, `textEn` (HTML; keep image links as they are), `solutionDe`/`solutionEn` " +
+        "for a free-text question, `answers` (the whole list, each `{ textDe, textEn, correct }`). Fields left out keep their " +
+        "value. A save marks the question reviewed and brings every test not yet begun up to it; a test that has begun keeps " +
+        "its copy. Refused when someone saved it in between (read it again).",
+      inputSchema: {
+        questionId: id("question"),
+        version: z.number().int().positive(),
+        type: z.enum(questionTypes).optional(),
+        categoryId: id("category").optional(),
+        nameDe: z.string().optional(),
+        nameEn: z.string().optional(),
+        textDe: z.string().optional(),
+        textEn: z.string().optional(),
+        solutionDe: z.string().optional(),
+        solutionEn: z.string().optional(),
+        answers: z.array(z.object({ textDe: z.string(), textEn: z.string(), correct: z.boolean() })).optional(),
+      },
+      annotations: writes,
+      handler: async ({ questionId, version, ...changes }, req) => {
+        const current = questionView(getQuestion(db, questionId));
+        const input = { version };
+        for (const field of questionFields) input[field] = changes[field] ?? current[field] ?? "";
+        const { question } = saveQuestion(db, questionId, input);
+        return questionView(scopedQuestion(db, question, await classScope(db, req)));
+      },
     }),
     tool({
       name: "list_imports",

@@ -900,7 +900,7 @@
       "corpus": []
     },
     "test/mcp-tools.test.js": {
-      "what": "The MCP tools against the code they adapt: a refused call as an isError result with one field: message line per invalid field (a 409, a field 400, a file's problems by line) and a failure that names nothing internal; the corpus tools over a scanned corpus of the check's own (only visible files listed, a hidden file refused like a missing one, a hidden block and comments absent, the instance's search, no tool that writes); the exam tools over a fresh database (teacher gate, the format with its categories, check and all-or-nothing import marked not reviewed and recorded under the teacher, courses and tests in the class scope, a test made through MCP equal to the route's, an offline sitting started and an online one ended both reaching the live view, the live state, results and the gradebook of a finished sitting); the write tools over the same services: grading scale per course, column edits, results checked as a plan and then entered all or nothing and announced, release; years, classes (admin only), rosters from the directory, courses; pool questions' state in a batch, categories, deleting a question or an import, tests updated, copied (not into a foreign course), deleted and discarded with the right count, sittings updated, deleted and rescheduled only by an admin; and that every tool carries readOnlyHint and destructiveHint, the destructive ones exactly the expected list.",
+      "what": "The MCP tools against the code they adapt: a refused call as an isError result with one field: message line per invalid field (a 409, a field 400, a file's problems by line) and a failure that names nothing internal; the corpus tools over a scanned corpus of the check's own (only visible files listed, a hidden file refused like a missing one, a hidden block and comments absent, the instance's search, no tool that writes); the exam tools over a fresh database (teacher gate, the format with its categories, check and all-or-nothing import marked not reviewed and recorded under the teacher, courses and tests in the class scope, a test made through MCP equal to the route's, an offline sitting started and an online one ended both reaching the live view, the live state, results and the gradebook of a finished sitting); the write tools over the same services: grading scale per course, column edits, results checked as a plan and then entered all or nothing and announced, release; years, classes (admin only), rosters from the directory, courses; a question read and saved back unchanged (only its version moves), a change reaching a test not yet begun, a stale version refused with 409, an invalid one naming the field; pool questions' state in a batch, categories, deleting a question or an import, tests updated, copied (not into a foreign course), deleted and discarded with the right count, sittings updated, deleted and rescheduled only by an admin; and that every tool carries readOnlyHint and destructiveHint, the destructive ones exactly the expected list.",
       "guards": [
         "middlewares/mcp/errors.js",
         "middlewares/mcp/corpus-tools.js",
@@ -915,7 +915,9 @@
         "exam/mcp-tools/gradebook.js",
         "exam/mcp-tools/school-year.js",
         "exam/gradebook.js",
-        "exam/routes-classes.js"
+        "exam/routes-classes.js",
+        "exam/pool-edit.js",
+        "exam/pool.js"
       ],
       "corpus": []
     },

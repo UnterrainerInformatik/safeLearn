@@ -6,16 +6,21 @@ Lets a teacher's LLM read and edit the question pool, compose, change, copy and 
 
 ### Requirement: The pool can be read
 
-Tools SHALL list questions (id, title, type, category, points, reviewed, retired) filtered by category, text, type, retired and not reviewed, return one question in the import format, list the imports, and return a test's preview as text. They SHALL show only what the browser shows the caller.
+Tools SHALL list questions (id, title, type, category, points, reviewed, retired) filtered by category, text, type, retired and not reviewed, return one question with the editor's fields (texts as the stored HTML, answers with their correctness, its version), list the imports, and return a test's preview as text. They SHALL show only what the browser shows the caller.
 
 #### Scenario: Reading a question back
 
 - **WHEN** the LLM reads a question and saves it unchanged through the update tool
-- **THEN** the question is unchanged
+- **THEN** the question is unchanged except for its version
+
+#### Scenario: Saved in between
+
+- **WHEN** the LLM saves a question with a version someone else's save has already replaced
+- **THEN** the call is refused with `409` and the other save stays
 
 ### Requirement: Questions and categories can be edited
 
-Tools SHALL update one question from the import format, set retired, reviewed or category for a list of questions all or nothing, create, rename and delete categories, delete a question, and take back an import, each with the browser's checks. Deleting a question and taking back an import SHALL be marked destructive.
+Tools SHALL update one question from the editor's fields, as the editor saves it (the stored version named, fields left out kept, a test not yet begun brought up to it), set retired, reviewed or category for a list of questions all or nothing, create, rename and delete categories, delete a question, and take back an import, each with the browser's checks. Deleting a question and taking back an import SHALL be marked destructive.
 
 #### Scenario: An invalid question
 

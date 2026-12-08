@@ -43,6 +43,8 @@ Relevant facts from the code:
 
 **D10 – Instructions from the annotations.** `middlewares/mcp/index.js` additionally collects `destructiveTools = tools.filter(t => t.annotations?.destructiveHint)`. `ai-page.js` writes "These cannot be undone: …" instead of the fixed `end_sitting` sentence, followed by the fixed hints from spec `mcp-endpoint`. `/ai` gets four short workflow paragraphs.
 
+**D12 – Questions round-trip as the editor's JSON, not the import format.** `get_question` answers the editor's fields - texts as stored, cleaned HTML, image links as they are, answers with `correct`, `version` - and `update_question` merges the fields given onto them and calls `saveQuestion`, the editor's save with its version check. *Alternative:* the import format (Markdown). Rejected (Gerald, 2026-12-08): questions are stored as HTML and there is no way back to Markdown, the import format holds no images, and a question written in the editor may hold HTML it cannot express - a round trip would work only for some questions.
+
 **D11 – The skill keeps a verbatim copy of the export script.** `skills/import-student-photos/webuntis-photos.js` is byte-identical to `tools/webuntis-photos.js`, and `test/mcp-skills.test.js` compares them. *Alternative:* a symlink. Rejected, because skill bundles are distributed as files and symlinks break on Windows (see the plugin experience).
 
 ## Risks / Trade-offs

@@ -38,11 +38,11 @@
 
 ## 5. Pool, test and sitting tools
 
-- [ ] 5.1 Read tools: `list_questions`, `get_question` (import format), `list_imports`, `preview_test` (text)
-- [ ] 5.2 Pool: `update_question`, `set_question_state` (batch, all or nothing), `manage_category`, `delete_question` (destroys), `undo_import` (destroys)
+- [x] 5.1 Read tools: `list_questions`, `get_question` (editor JSON, D12), `list_imports`, `preview_test` (text)
+- [x] 5.2 Pool: `update_question`, `set_question_state` (batch, all or nothing), `manage_category`, `delete_question` (destroys), `undo_import` (destroys)
 - [x] 5.3 Tests: `update_test`, `copy_test`, `set_test_variables`, `delete_test` (destroys, `admin` as in the route), `discard_test` (destroys)
 - [x] 5.4 Sittings: `update_sitting`, `delete_sitting` (destroys), `reschedule_sitting` (destroys, effects through `actions.js`)
-- [ ] 5.5 Checks per spec `mcp-pool-tools` (round trip, 409 for a written test, 404 for a foreign course, wrong count, 403 on reschedule)
+- [x] 5.5 Checks per spec `mcp-pool-tools` (round trip, 409 for a written test, 404 for a foreign course, wrong count, 403 on reschedule)
 
 ## 6. Photo import
 
