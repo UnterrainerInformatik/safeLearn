@@ -1319,6 +1319,62 @@ describe("the gradebook", () => {
     }
   });
 
+  test("the sheet: a test in points shows its grade, its points field in the marked row only", async () => {
+    const page = teacher.page;
+    const quiz = await addColumn({ kind: "test", name: "Graded points", date: year.startsOn, maxPoints: 24 });
+    const inPercent = await addColumn({ kind: "test", name: "Graded percent", date: year.startsOn });
+    const { students } = (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json;
+    const [first, second] = students.map((row) => row.username);
+    const cellOf = (column, who) => `td[data-column="${column.id}"]:has(${field(column, who)})`;
+    // What a cell shows: its grade and the grade's hover, whether its field is
+    // visible, and whether its row is marked.
+    const shown = (column, who) =>
+      page.$eval(cellOf(column, who), (cell) => {
+        const grade = cell.querySelector(".sl-exam-points-grade");
+        const input = cell.querySelector("input.sl-exam-cell");
+        return {
+          grade: grade?.textContent ?? null,
+          title: grade?.title ?? null,
+          field: input.getBoundingClientRect().width > 4 ? input.value : null,
+          marked: cell.closest("tr").classList.contains("is-marked"),
+        };
+      });
+    try {
+      assert.equal((await putResult(quiz, first, { points: 17 })).status, 200);
+      assert.equal((await putResult(inPercent, first, { percent: 75 })).status, 200);
+      await openSheet();
+
+      // Unmarked: the grade alone, the points and percentage on hover. Scale 88/75/63/50: 17/24 = 70.8 % is a 3.
+      const read = await shown(quiz, first);
+      assert.deepEqual([read.grade, read.field, read.marked], ["3", null, false], "an unmarked row shows the grade alone");
+      assert.match(read.title, /^17\/24 · 70[.,]8\s?%$/, "hovering it shows the points and the percentage");
+      assert.equal((await shown(quiz, second)).grade, "", "a cell without a result shows no grade");
+      const percentCell = await shown(inPercent, first);
+      assert.deepEqual([percentCell.grade, percentCell.field], [null, "75"], "a column in percent shows its result as before");
+
+      // A click on the grade marks the row: the points field and the grade beside it.
+      await click(page, `${cellOf(quiz, first)} .sl-exam-points-grade`);
+      assert.deepEqual(await focused(), { student: first, column: quiz.id, value: "17" }, "the click went into the points field");
+      const marked = await shown(quiz, first);
+      assert.deepEqual([marked.grade, marked.field, marked.marked], ["3", "17", true], "the marked row shows the points field and the grade");
+
+      // 19/24 = 79.2 % is a 2; the down arrow saves it and moves into the next row's points field.
+      await page.evaluate((s) => document.querySelector(s).select(), field(quiz, first));
+      await page.keyboard.type("19");
+      await page.keyboard.press("ArrowDown");
+      assert.deepEqual(await focused(), { student: second, column: quiz.id, value: "" }, "the down arrow reached the next row's points field");
+      await settled(field(quiz, first));
+      assert.equal((await overviewRow(first)).results[quiz.id].points, 19, "the points are saved");
+      const left = await eventually(() => shown(quiz, first), (cell) => cell.grade === "2");
+      assert.deepEqual([left.grade, left.field, left.marked], ["2", null, false], "the row left shows the new grade alone, without a reload");
+      const next = await shown(quiz, second);
+      assert.deepEqual([next.field, next.marked], ["", true], "the next row shows its points field");
+    } finally {
+      await fetchAs(teacher, `/exam/api/assessments/${quiz.id}`, { method: "DELETE" });
+      await fetchAs(teacher, `/exam/api/assessments/${inPercent.id}`, { method: "DELETE" });
+    }
+  });
+
   test("the sheet: the marked row's note field is about 40 characters wide and shows its lines while the points are entered, the other rows keep one line", async () => {
     const page = teacher.page;
     const quiz = await addColumn({ kind: "test", name: "Note sizing", date: year.startsOn, maxPoints: 24 });
@@ -1343,7 +1399,8 @@ describe("the gradebook", () => {
       await openSheet();
 
       // The points field of the first student: the row is marked, its note shows all four lines.
-      await click(page, field(quiz, first));
+      // Outside the marked row a points test shows its grade; a click on it goes into the points field.
+      await click(page, `td[data-column="${quiz.id}"]:has(${field(quiz, first)}) .sl-exam-points-grade`);
       assert.equal(await page.$eval(field(quiz, first), (input) => input.closest("tr").classList.contains("is-marked")), true, "the row is marked");
       const [open, other] = [await box(first), await box(second)];
       assert.ok(open.ch > 38 && open.ch < 44, `about 40 characters wide: ${open.ch.toFixed(1)}ch`);
@@ -5339,6 +5396,8 @@ describe("offline tests and their handouts", () => {
     }), String(column), username);
     assert.match(sheet.title, /A 1,00 : B 1,20/, "hovering the header shows the ratio");
     assert.deepEqual([sheet.field, sheet.counted], ["18", "→ 90 %"], "the field keeps the points, the counted value beside it");
+    const grade = await page.$eval(`td[data-column="${column}"]:has(input.sl-exam-cell[data-student="${username}"]) .sl-exam-points-grade`, (span) => span.textContent);
+    assert.equal(grade, "1", "the grade is the raised result's: 90 % is a 1 (gradebook-points-column-grade)");
 
     // The student sees the test once it is released (offline-test-grade-release).
     assert.equal((await fetchAs(teacher, `/exam/api/tests/${offline.id}/release`, { method: "PUT" })).status, 200);
@@ -9411,7 +9470,13 @@ describe("the year change", () => {
     }));
     assert.match(sheet.note, /2020\/21/);
     assert.deepEqual([sheet.fields, sheet.adds, sheet.enabled], [0, 0, 0], "no field, no +, no enabled control");
-    assert.ok(sheet.results.some((text) => /\b15\b/.test(text)), `the results are shown: ${sheet.results}`);
+    assert.ok(sheet.results.some((text) => /\b2\b/.test(text)), `the results are shown: ${sheet.results}`);
+    // A test in points shows its grade, the points on hover (gradebook-points-column-grade D5).
+    const final = await page.$$eval(`.sl-exam-sheet td[data-column="${column.id}"]`, (cells) => cells.map((cell) => [cell.textContent.trim(), cell.title]));
+    assert.ok(
+      final.some(([grade, title]) => grade === "2" && /^15\/20 · 75\s?%$/.test(title)),
+      `15/20 shows as the grade 2 with its points on hover: ${JSON.stringify(final)}`
+    );
 
     await openPage(page, `/exam/classes/${pastClass.id}`, "sl-exam-class .sl-exam-closed-note");
     const enabled = await page.$$eval("sl-exam-class button, sl-exam-class input", (controls) => controls.filter((control) => !control.disabled).length);

@@ -869,6 +869,50 @@ a.sl-exam-button.sl-exam-open:hover,
   white-space: nowrap;
 }
 
+/* A test in points (gradebook-points-column-grade D2, D3): outside the marked
+   row its result reads as the grade, the points field collapsed in front of
+   it but still focusable, so the arrows reach it and focusing it marks the
+   row; inside the marked row the field shows, the grade small after it. */
+.sl-exam-sheet tr:not(.is-marked) .sl-exam-points-cell .sl-exam-cell:not(:focus) {
+  width: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  opacity: 0;
+}
+
+.sl-exam-sheet tr:not(.is-marked) .sl-exam-points-cell:not(:focus-within) .sl-exam-counted {
+  display: none;
+}
+
+.sl-exam-sheet .sl-exam-points-grade {
+  display: inline-block;
+  min-width: 3.5em;
+  text-align: center;
+  min-height: 1lh;
+  font-variant-numeric: tabular-nums;
+}
+
+.sl-exam-sheet .sl-exam-points-cell {
+  cursor: text;
+}
+
+.sl-exam-sheet tr.is-marked .sl-exam-points-grade,
+.sl-exam-sheet .sl-exam-points-cell:focus-within .sl-exam-points-grade {
+  min-width: 0;
+  min-height: 0;
+  margin-left: 4px;
+  font-size: 0.85em;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
+.sl-exam-sheet tr.is-marked .sl-exam-points-grade:not(:empty)::before,
+.sl-exam-sheet .sl-exam-points-cell:focus-within .sl-exam-points-grade:not(:empty)::before {
+  content: "→ ";
+}
+
 .sl-exam-group-factor-mark {
   display: block;
   font-size: 0.8em;

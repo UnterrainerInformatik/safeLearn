@@ -53,6 +53,15 @@ function isGraded(column) {
   return column.kind === "plusminus" || column.kind === "presentation" || column.kind === "project";
 }
 
+/**
+ * True for a test entered in points - a manual or short test with a maximum,
+ * neither on paper nor computed: the sheet shows its result as the grade, the
+ * points field only in the marked row (gradebook-points-column-grade D1).
+ */
+function isPointsTest(column) {
+  return (column.kind === "test" || column.kind === "shorttest") && column.maxPoints !== null && !column.paper && !column.readOnly;
+}
+
 /** True for a participation column, whose grade fields also take the shortcuts `+`, `o` and `-`. */
 function isParticipation(column) {
   return column.kind === "plusminus";
@@ -271,6 +280,8 @@ function cellText(column, result, scale = []) {
   if (!result) return "";
   // An online test's or a test on paper's result: the grade it counts as, the points on hover.
   if (column.paper || column.readOnly) return String(gradeOn(result.value, scale));
+  // A test in points, where the sheet cannot be edited: its grade, the points on hover.
+  if (isPointsTest(column) && scale.length > 0) return String(gradeOn(result.value, scale));
   if (isMark(column)) return result.value === 1 ? "+" : "−";
   if (isGraded(column)) return String(result.grade);
   if (column.maxPoints !== null) return numberText(result.points);
@@ -821,6 +832,15 @@ class GradebookView extends ExamElement {
           mark
         );
       }
+      if (isPointsTest(column)) {
+        // The grade already includes a factor A:B; the factor stays on hover (design D5).
+        return h(
+          "td",
+          { class: mark ? "sl-exam-noted-cell" : null, "data-column": String(column.id), title: testResultTitle(column, result) },
+          cellText(column, result, this.scale),
+          mark
+        );
+      }
       const counted = h("span", { class: "sl-exam-counted" });
       showCounted(counted, result);
       return h("td", { class: mark ? "sl-exam-noted-cell" : null }, cellText(column, result), counted, mark);
@@ -864,6 +884,16 @@ class GradebookView extends ExamElement {
     // What a factor A:B makes the result count as (offline-test-group-factor D6).
     const counted = h("span", { class: "sl-exam-counted" });
     showCounted(counted, result);
+    // A test in points shows its stored result's grade; CSS shows it in place
+    // of the field outside the marked row, small after it inside (design D2).
+    const pointsGrade = isPointsTest(column) ? h("span", { class: "sl-exam-points-grade" }) : null;
+    const showPointsGrade = () => {
+      if (!pointsGrade) return;
+      pointsGrade.textContent = stored ? String(gradeOn(stored.value, this.scale)) : "";
+      const title = testResultTitle(column, stored);
+      if (title) pointsGrade.title = title;
+      else pointsGrade.removeAttribute("title");
+    };
     const path = `/assessments/${column.id}/results/${encodeURIComponent(row.username)}`;
     saveOnChange(field, {
       check: (text) => readCell(column, text).reason ?? null,
@@ -876,6 +906,7 @@ class GradebookView extends ExamElement {
         if (!answer) return;
         stored = answer.results[column.id] ?? null;
         showCounted(counted, stored);
+        showPointsGrade();
         // A participation shortcut shows as the grade it was saved as, unless
         // something else has been typed meanwhile.
         if (participation && stored && field.value === sentText) {
@@ -905,7 +936,30 @@ class GradebookView extends ExamElement {
         field.saveNow();
       });
     }
-    return h("td", { class: "sl-exam-noted-cell", "data-column": String(column.id) }, field, counted, note.mark, note.field);
+    const cell = h(
+      "td",
+      { class: pointsGrade ? "sl-exam-noted-cell sl-exam-points-cell" : "sl-exam-noted-cell", "data-column": String(column.id) },
+      field,
+      counted,
+      pointsGrade,
+      note.mark,
+      note.field
+    );
+    if (pointsGrade) {
+      showPointsGrade();
+      // Outside the marked row the field is collapsed: a press anywhere else
+      // in the cell - on the grade, or an empty cell - moves no focus itself,
+      // so the sheet does not shift under the pointer, and the click then
+      // focuses the points field, which marks the row and shows it (design D3).
+      const own = (event) => event.target === field || event.target === note.field || note.mark.contains(event.target);
+      cell.addEventListener("mousedown", (event) => {
+        if (!own(event)) event.preventDefault();
+      });
+      cell.addEventListener("click", (event) => {
+        if (!own(event)) field.focus();
+      });
+    }
+    return cell;
   }
 
   /**
