@@ -844,7 +844,7 @@ describe("the gradebook", () => {
     assert.equal((await overviewRow(username)).entries, 3, "and recorded nothing");
   });
 
-  test("the student sees their proposal, then the override instead, and the comment only once it is visible", async () => {
+  test("the student sees their proposal, then the override instead, and the feedback but never the private note", async () => {
     const username = student.username.toLowerCase();
     let { gb } = await ownResults();
     assert.ok(gb, "the student's results list the course");
@@ -854,16 +854,19 @@ describe("the gradebook", () => {
 
     const grade = (body) =>
       fetchAs(teacher, `/exam/api/courses/${course.id}/grades/${username}/ws`, { method: "PUT", body });
-    assert.equal((await grade({ override: 1, comment: "strong oral exam", commentVisible: false })).status, 200);
+    assert.equal((await grade({ override: 1, privateNote: "PRIVATE parents called" })).status, 200);
     ({ gb } = await ownResults());
-    assert.deepEqual([gb.semesters.ws.grade, gb.semesters.ws.fraction, gb.semesters.ws.overridden, gb.semesters.ws.comment], [1, null, true, null]);
+    assert.deepEqual([gb.semesters.ws.grade, gb.semesters.ws.fraction, gb.semesters.ws.overridden, gb.semesters.ws.feedback], [1, null, true, null]);
     const row = await overviewRow(username);
-    assert.deepEqual([row.proposal.grade, row.override, row.comment, row.effective], [2, 1, "strong oral exam", 1], "teachers see both");
+    assert.deepEqual([row.proposal.grade, row.override, row.privateNote, row.effective], [2, 1, "PRIVATE parents called", 1], "teachers see both");
 
-    await grade({ commentVisible: true });
+    await grade({ feedback: "strong oral exam" });
+    const answer = await fetchAs(student, "/exam/api/my/results");
+    assert.ok(!JSON.stringify(answer.json).includes("PRIVATE"), "the student's answer never holds the private note");
     ({ gb } = await ownResults());
-    assert.equal(gb.semesters.ws.comment, "strong oral exam", "saving the visibility alone keeps override and comment");
+    assert.equal(gb.semesters.ws.feedback, "strong oral exam", "saving the feedback alone keeps override and private note");
     assert.equal(gb.semesters.ws.grade, 1);
+    assert.equal((await grade({ comment: "old client" })).status, 400, "the retired comment field is refused");
 
     await openPage(student.page, `/exam/my`, "#markdown-content");
     await student.page.waitForFunction(() => document.querySelector(".sl-exam-results"), { timeout: 20000 });
@@ -871,6 +874,7 @@ describe("the gradebook", () => {
     assert.match(page, /GB – 9XGB/);
     assert.match(page, /grade 1/);
     assert.match(page, /strong oral exam/);
+    assert.doesNotMatch(page, /PRIVATE/, "the page never shows the private note");
     assert.match(page, /1st test/, "the result is shown by its column's name");
     const rows = await student.page.$$eval(".sl-exam-results .sl-exam-entries tbody tr:not(.sl-exam-result-note-row)", (all) => all.map((tr) => [tr.cells[tr.cells.length - 1].textContent, tr.dataset.tone ?? null]));
     const expected = (grade) => (/^[1-5]$/.test(grade) ? `grade-${grade}` : null);
@@ -8793,20 +8797,54 @@ describe("the module's actions", () => {
     );
   });
 
-  test("a comment's text shows in the sheet when its mark is tapped", async () => {
-    const grade = (body) => fetchAs(teacher, `/exam/api/courses/${course.id}/grades/gb-other-student/ws`, { method: "PUT", body });
-    assert.equal((await grade({ comment: "came late twice", commentVisible: false })).status, 200);
+  test("the sheet: the notes button opens a row per student whose fields save the private note and the feedback", async () => {
+    const grade = (username, body) => fetchAs(teacher, `/exam/api/courses/${course.id}/grades/${username}/ws`, { method: "PUT", body });
+    const rows = (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json.students.filter((r) => !r.leftAt);
+    const [first, second] = [rows.find((r) => r.username === "gb-other-student"), rows.find((r) => r.username !== "gb-other-student")].map((r) => r?.username);
+    assert.ok(first && second, "two students on the roster");
+    // What earlier checks left in these semesters comes back afterwards.
+    const kept = Object.fromEntries(rows.filter((r) => [first, second].includes(r.username)).map((r) => [r.username, { privateNote: r.privateNote, feedback: r.feedback }]));
+    assert.equal((await grade(first, { privateNote: "came late twice", feedback: null })).status, 200);
+    assert.equal((await grade(second, { privateNote: null, feedback: null })).status, 200);
+    const page = teacher.page;
     try {
-      await openPage(teacher.page, `/exam/courses/${course.id}/gradebook?semester=ws`, "#markdown-content");
-      const mark = 'tr[data-student="gb-other-student"] .sl-exam-comment-toggle';
-      await teacher.page.waitForSelector(mark, { timeout: 20000 });
-      assert.equal(await teacher.page.$('tr[data-comment-of="gb-other-student"]'), null);
-      await teacher.page.tap(mark);
-      assert.equal(await teacher.page.$eval('tr[data-comment-of="gb-other-student"]', (tr) => tr.offsetParent !== null && tr.textContent), "came late twice");
-      await teacher.page.tap(mark);
-      assert.equal(await teacher.page.$('tr[data-comment-of="gb-other-student"]'), null, "and another tap hides it");
+      await openPage(page, `/exam/courses/${course.id}/gradebook?semester=ws`, "#markdown-content");
+      const button = (u) => `.sl-exam-notes-toggle[data-notes-of="${u}"]`;
+      const notesRow = (u) => `tr[data-notes-row-of="${u}"]`;
+      await page.waitForSelector(button(second), { timeout: 20000 });
+      const glyphs = (u) => page.$eval(button(u), (b) => [b.querySelector(".sl-exam-notes-private").classList.contains("is-filled"), b.querySelector(".sl-exam-notes-feedback").classList.contains("is-filled")]);
+      assert.deepEqual(await glyphs(first), [true, false], "the lock is filled, the bubble is not");
+      assert.match(await page.$eval(button(first), (b) => b.title), /came late twice/, "the hover names the text");
+      assert.equal(await page.$(notesRow(first)), null);
+
+      // A tap opens the row under the student, readable without hovering.
+      await page.tap(button(first));
+      await page.waitForSelector(notesRow(first));
+      assert.equal(await page.$eval(notesRow(first), (tr) => tr.previousElementSibling.dataset.student), first, "directly under the student");
+      assert.equal(await page.$eval(`${notesRow(first)} textarea[data-part="privateNote"]`, (t) => t.value), "came late twice");
+
+      // The feedback of the second student, while the first row stays open.
+      await click(page, button(second));
+      await page.waitForSelector(notesRow(second));
+      const feedback = `${notesRow(second)} textarea[data-part="feedback"]`;
+      await click(page, feedback);
+      await page.keyboard.type("Gut gemacht!");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("Weiter so");
+      await click(page, `${notesRow(first)} textarea[data-part="privateNote"]`);
+      await page.waitForFunction((u) => document.querySelector(`.sl-exam-notes-toggle[data-notes-of="${u}"] .sl-exam-notes-feedback`)?.classList.contains("is-filled"), { timeout: 20000 }, second);
+      assert.ok(await page.$(notesRow(first)) && (await page.$(notesRow(second))), "both rows are open");
+      const stored = (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json.students.find((r) => r.username === second);
+      assert.deepEqual([stored.feedback, stored.privateNote], ["Gut gemacht!\nWeiter so", null], "saved by leaving it, with its line break");
+      assert.deepEqual(await glyphs(second), [false, true]);
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.part), "privateNote", "the focus went into the other row's field");
+
+      // Another tap closes the row again.
+      await page.tap(button(first));
+      assert.equal(await page.$(notesRow(first)), null, "and another tap hides it");
     } finally {
-      await grade({ comment: null });
+      await grade(first, kept[first]);
+      await grade(second, kept[second]);
     }
   });
 

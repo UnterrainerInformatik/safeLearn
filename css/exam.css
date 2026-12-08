@@ -341,8 +341,10 @@
   white-space: nowrap;
 }
 
-.sl-exam-comment {
+/* A semester's feedback under the grade on the student's own page. */
+.sl-exam-feedback {
   font-style: italic;
+  white-space: pre-line;
 }
 
 /* The module's own pages use the whole width beside the sidebar instead of
@@ -3006,34 +3008,6 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   color: rgba(255, 255, 255, 0.7);
 }
 
-/* A comment in the gradebook: its mark opens a row with the text. */
-
-.sl-exam-comment-toggle {
-  padding: 0 4px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.sl-exam-comment-toggle:hover,
-.sl-exam-comment-toggle[aria-expanded="true"] {
-  border-color: rgba(27, 31, 35, 0.3);
-}
-
-#markdown-content.dark-mode .sl-exam-comment-toggle:hover,
-#markdown-content.dark-mode .sl-exam-comment-toggle[aria-expanded="true"] {
-  border-color: rgba(255, 255, 255, 0.35);
-}
-
-.sl-exam-gradebook .sl-exam-comment-row td,
-.sl-exam-comment-row td {
-  white-space: normal;
-  padding-left: 2em;
-}
-
 /* The year change (`school-year-change`): the note on a closed year's pages,
    and last year's classes offered one level up, last year's roster beside the
    directory's other members. */
@@ -4185,4 +4159,82 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   padding: 0 4px;
   font-size: 0.95em;
   line-height: 1.35;
+}
+
+/* The notes button of a student's semester in the sheet: a lock for the
+   private note, a speech bubble for the feedback, each filled while its text
+   exists - the state shows by shape, not by colour alone. */
+.sl-exam-sheet .sl-exam-notes-toggle {
+  display: inline-flex;
+  gap: 2px;
+  padding: 1px 3px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.sl-exam-sheet .sl-exam-notes-toggle:hover,
+.sl-exam-sheet .sl-exam-notes-toggle[aria-expanded="true"] {
+  border-color: rgba(27, 31, 35, 0.3);
+}
+
+#markdown-content.dark-mode .sl-exam-sheet .sl-exam-notes-toggle:hover,
+#markdown-content.dark-mode .sl-exam-sheet .sl-exam-notes-toggle[aria-expanded="true"] {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.sl-exam-notes-glyph {
+  fill: none;
+}
+
+.sl-exam-notes-glyph.is-filled {
+  fill: currentColor;
+}
+
+/* The row the notes button opens: both texts side by side, kept in view
+   while the sheet scrolls sideways. */
+.sl-exam-sheet .sl-exam-notes-row > td {
+  white-space: normal;
+  padding: 4px 0;
+}
+
+.sl-exam-notes-panel {
+  position: sticky;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em 1.5em;
+  width: max-content;
+  max-width: min(100%, 90vw);
+  padding: 0 0.5em;
+}
+
+.sl-exam-semester-note-part {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sl-exam-semester-note-part > span {
+  font-size: 0.9em;
+}
+
+.sl-exam-sheet .sl-exam-semester-note {
+  width: 40ch;
+  max-width: 100%;
+  resize: none;
+  font: inherit;
+  field-sizing: content;
+  min-height: calc(2lh + 6px);
+  max-height: calc(6lh + 6px);
+  overflow-y: auto;
+}
+
+.sl-exam-semester-note-text {
+  width: 40ch;
+  margin: 0;
+  white-space: pre-line;
 }

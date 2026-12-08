@@ -329,7 +329,8 @@ describe("existing entries become columns", () => {
       if (semester === "ws") assert.equal(record.proposal?.fraction ?? null, proposed.fraction, `${key}: the proposal`);
     }
     const ben = studentRecord(db, 1, "ben").semesters.ws;
-    assert.deepEqual([ben.override, ben.comment, ben.commentVisible], [4, "oral exam", true], "the override stays");
+    assert.equal(ben.override, 4, "the override stays");
+    assert.deepEqual({ ...db.prepare("SELECT comment, comment_visible FROM semester_grade").get() }, { comment: "oral exam", comment_visible: 1 }, "so does its comment, until 032");
     assert.equal(db.prepare("SELECT winter_share FROM course WHERE id = 1").get().winter_share, 50, "a course starts at 50 %");
     assert.equal(db.prepare("SELECT name FROM sqlite_temp_master").all().length, 0, "the migration leaves no temporary table");
   });
@@ -565,24 +566,24 @@ describe("proposals, overrides and the course overview", () => {
     updateCourse(db, course.id, { weights: { onlineTests: 0, manualTests: 10, shortTests: 0, presentations: 0, projects: 0, participation: 90, homework: 0 } });
     assert.equal(studentRecord(db, course.id, "anna").semesters.ws.proposal.grade, 1, "so are new weights");
 
-    const set = setSemesterGrade(db, course.id, "anna", "ws", { override: 2, comment: "strong oral exam", commentVisible: false });
+    const set = setSemesterGrade(db, course.id, "anna", "ws", { override: 2, privateNote: "strong oral exam" });
     assert.deepEqual(
-      [set.semesters.ws.proposal.grade, set.semesters.ws.override, set.semesters.ws.comment, set.semesters.ws.effective],
-      [1, 2, "strong oral exam", 2],
-      "teachers see the proposal, the override and the comment"
+      [set.semesters.ws.proposal.grade, set.semesters.ws.override, set.semesters.ws.privateNote, set.semesters.ws.feedback, set.semesters.ws.effective],
+      [1, 2, "strong oral exam", null, 2],
+      "teachers see the proposal, the override and the private note"
     );
-    const removed = setSemesterGrade(db, course.id, "anna", "ws", { override: null, comment: "" });
+    const removed = setSemesterGrade(db, course.id, "anna", "ws", { override: null, privateNote: "" });
     assert.equal(removed.semesters.ws.effective, 1, "without the override the proposal counts again");
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM semester_grade").get().n, 0, "an empty row is not kept");
   });
 
-  test("the override alone can be saved, and keeps the comment that is there", () => {
+  test("the override alone can be saved, and keeps the texts that are there", () => {
     const { db, course } = gradebookFixture();
-    setSemesterGrade(db, course.id, "anna", "ws", { comment: "oral exam", commentVisible: true });
+    setSemesterGrade(db, course.id, "anna", "ws", { privateNote: "talk to parents", feedback: "oral exam" });
     const set = setSemesterGrade(db, course.id, "anna", "ws", { override: 2 }).semesters.ws;
-    assert.deepEqual([set.override, set.comment, set.commentVisible], [2, "oral exam", true]);
+    assert.deepEqual([set.override, set.privateNote, set.feedback], [2, "talk to parents", "oral exam"]);
     const cleared = setSemesterGrade(db, course.id, "anna", "ws", { override: null }).semesters.ws;
-    assert.deepEqual([cleared.override, cleared.comment], [null, "oral exam"]);
+    assert.deepEqual([cleared.override, cleared.privateNote, cleared.feedback], [null, "talk to parents", "oral exam"]);
   });
 
   test("an override is a grade from 1 to 5 for a student on the roster", () => {
@@ -715,8 +716,146 @@ describe("the year grade", () => {
   });
 });
 
+describe("a semester's private note and feedback", () => {
+  const keyOf = (fn) => {
+    try {
+      fn();
+    } catch (error) {
+      return asRefusal(error)?.key ?? error.key;
+    }
+    return null;
+  };
+  const stored = (db) => db.prepare("SELECT override, private_note, feedback FROM semester_grade").all().map((row) => ({ ...row }));
+
+  test("each text is set, changed and cleared on its own, and the override stays as it is", () => {
+    const { db, course } = gradebookFixture();
+    setSemesterGrade(db, course.id, "anna", "ws", { override: 3 });
+    let ws = setSemesterGrade(db, course.id, "anna", "ws", { privateNote: "  Needs extra time,\nsee the letter  " }).semesters.ws;
+    assert.deepEqual([ws.override, ws.privateNote, ws.feedback], [3, "Needs extra time,\nsee the letter", null], "trimmed, line break kept");
+    ws = setSemesterGrade(db, course.id, "anna", "ws", { feedback: "Streng Dich an!" }).semesters.ws;
+    assert.deepEqual([ws.override, ws.privateNote, ws.feedback], [3, "Needs extra time,\nsee the letter", "Streng Dich an!"]);
+    ws = setSemesterGrade(db, course.id, "anna", "ws", { feedback: "   " }).semesters.ws;
+    assert.deepEqual([ws.override, ws.privateNote, ws.feedback], [3, "Needs extra time,\nsee the letter", null], "white space alone removes the feedback");
+    ws = setSemesterGrade(db, course.id, "anna", "ws", { feedback: "Gut", privateNote: null }).semesters.ws;
+    assert.deepEqual([ws.override, ws.privateNote, ws.feedback], [3, null, "Gut"]);
+    assert.equal(ws.effective, 3, "neither text counts");
+  });
+
+  test("a text holds up to 2000 characters; a longer one is refused and the stored one stays", () => {
+    const { db, course } = gradebookFixture();
+    setSemesterGrade(db, course.id, "anna", "ws", { privateNote: "kept", feedback: "kept too" });
+    assert.equal(setSemesterGrade(db, course.id, "anna", "ws", { feedback: "x".repeat(2000) }).semesters.ws.feedback.length, 2000);
+    assert.equal(keyOf(() => setSemesterGrade(db, course.id, "anna", "ws", { feedback: "x".repeat(2001) })), "exam.errors.gradebook.feedbackLength");
+    assert.equal(keyOf(() => setSemesterGrade(db, course.id, "anna", "ws", { privateNote: "x".repeat(2001) })), "exam.errors.gradebook.privateNoteLength");
+    assert.equal(keyOf(() => setSemesterGrade(db, course.id, "anna", "ws", { privateNote: 5 })), "exam.errors.gradebook.privateNoteText");
+    assert.equal(keyOf(() => setSemesterGrade(db, course.id, "anna", "ws", { feedback: true })), "exam.errors.gradebook.feedbackText");
+    assert.deepEqual(stored(db), [{ override: null, private_note: "kept", feedback: "x".repeat(2000) }]);
+  });
+
+  test("the row goes once override, private note and feedback are all empty", () => {
+    const { db, course } = gradebookFixture();
+    setSemesterGrade(db, course.id, "anna", "ws", { override: 2, privateNote: "p", feedback: "f" });
+    setSemesterGrade(db, course.id, "anna", "ws", { override: null });
+    setSemesterGrade(db, course.id, "anna", "ws", { privateNote: "" });
+    assert.deepEqual(stored(db), [{ override: null, private_note: null, feedback: "f" }], "the feedback alone keeps it");
+    setSemesterGrade(db, course.id, "anna", "ws", { feedback: "" });
+    assert.deepEqual(stored(db), []);
+  });
+
+  test("the retired comment fields are refused, and nothing changes", () => {
+    const { db, course } = gradebookFixture();
+    setSemesterGrade(db, course.id, "anna", "ws", { feedback: "f" });
+    for (const body of [{ comment: "old" }, { commentVisible: true }, { feedback: "new", comment: null }]) {
+      assert.equal(keyOf(() => setSemesterGrade(db, course.id, "anna", "ws", body)), "exam.errors.gradebook.unknownField", JSON.stringify(body));
+    }
+    assert.deepEqual(stored(db), [{ override: null, private_note: null, feedback: "f" }]);
+  });
+
+  test("a closed school year refuses the texts and keeps them", () => {
+    const { db, schoolYear, course } = gradebookFixture();
+    setSemesterGrade(db, course.id, "anna", "ws", { privateNote: "p", feedback: "f" });
+    setCurrentYear(db, createYear(db, { name: "2027/28", startsOn: "2027-09-06", summerStartsOn: "2028-02-14", endsOn: "2028-07-07" }).id);
+    closeYear(db, schoolYear.id, "2027-07-10");
+    for (const body of [{ feedback: "new" }, { privateNote: "" }]) {
+      assert.equal(keyOf(() => setSemesterGrade(db, course.id, "anna", "ws", body)), "exam.errors.years.closed", JSON.stringify(body));
+    }
+    assert.deepEqual(stored(db), [{ override: null, private_note: "p", feedback: "f" }]);
+  });
+
+  test("no answer to the student carries the private note, with and without an override or feedback", () => {
+    const { db, course } = gradebookFixture();
+    column(db, course, { kind: "test", name: "1st test", date: "2026-11-03" }, [["anna", { percent: 70 }]]);
+    const secret = "PRIVATE-Parents called on 3 Dec";
+    const answers = () => [resultsOf(db, "anna", { today: "2026-11-20" }), resultsOf(db, "anna", { today: "2027-03-01" }), resultsOf(db, "anna")].map((answer) => JSON.stringify(answer));
+    for (const [label, input] of [
+      ["the note alone", { privateNote: secret }],
+      ["with feedback", { feedback: "Gut gemacht, weiter so" }],
+      ["with an override", { override: 2 }],
+      ["the feedback gone again", { feedback: null }],
+    ]) {
+      setSemesterGrade(db, course.id, "anna", "ws", input);
+      setSemesterGrade(db, course.id, "anna", "ss", { privateNote: secret, ...input });
+      for (const json of answers()) {
+        assert.ok(!json.includes("PRIVATE-"), `${label}: a student's answer holds the private note`);
+        assert.ok(!json.includes("privateNote"), `${label}: a student's answer names the private note`);
+      }
+    }
+    assert.equal(resultsOf(db, "anna", { today: "2026-11-20" }).courses[0].semesters.ws.feedback, null);
+    setSemesterGrade(db, course.id, "anna", "ws", { feedback: "Gut gemacht, weiter so" });
+    assert.equal(resultsOf(db, "anna", { today: "2026-11-20" }).courses[0].semesters.ws.feedback, "Gut gemacht, weiter so", "the feedback reaches the student");
+    assert.equal(studentRecord(db, course.id, "anna").semesters.ws.privateNote, secret, "teachers still see the private note");
+  });
+
+  test("migrating to 032 turns a visible comment into feedback and every other into a private note, closed years included", () => {
+    const dbPath = temporaryPath();
+    const db = new DatabaseSync(dbPath);
+    openDatabases.push(db);
+    db.exec("PRAGMA foreign_keys = ON");
+    const before = readMigrations().slice(0, 31);
+    migrate(db, dbPath, before);
+    const weights = '{"onlineTests":0,"manualTests":100,"shortTests":0,"presentations":0,"projects":0,"participation":0,"homework":0}';
+    db.exec(`
+      INSERT INTO school_year (id, name, starts_on, summer_starts_on, ends_on, is_current) VALUES
+        (1, '2025/26', '2025-09-08', '2026-02-16', '2026-07-03', 0),
+        (2, '2026/27', '2026-09-07', '2027-02-15', '2027-07-02', 1);
+      INSERT INTO class (id, school_year_id, name) VALUES (1, 1, '3bhif'), (2, 2, '4bhif');
+      INSERT INTO student (username) VALUES ('anna'), ('ben');
+      INSERT INTO roster_entry (class_id, username, joined_at) VALUES (1, 'anna', 'x'), (1, 'ben', 'x'), (2, 'anna', 'x'), (2, 'ben', 'x');
+      INSERT INTO course (id, class_id, subject, weights) VALUES (1, 1, 'WMC', '${weights}'), (2, 2, 'WMC', '${weights}');
+      INSERT INTO semester_grade (course_id, username, semester, override, comment, comment_visible, updated_at) VALUES
+        (1, 'anna', 'ws', NULL, 'strong oral exam', 1, 'x'),
+        (1, 'ben', 'ws', 4, 'talk to parents', 0, 'x'),
+        (2, 'anna', 'ws', 2, NULL, 0, 'x'),
+        (2, 'ben', 'ss', NULL, 'Gut gemacht', 1, 'x'),
+        (2, 'anna', 'ss', NULL, 'hidden', 0, 'x');
+      UPDATE school_year SET closed_at = '2026-07-10T00:00:00Z' WHERE id = 1;
+    `);
+
+    assert.deepEqual(migrate(db, dbPath), { from: 31, to: readMigrations().length });
+
+    assert.deepEqual(
+      db.prepare("SELECT course_id, username, semester, override, private_note, feedback, updated_at FROM semester_grade ORDER BY course_id, username, semester").all().map((row) => ({ ...row })),
+      [
+        { course_id: 1, username: "anna", semester: "ws", override: null, private_note: null, feedback: "strong oral exam", updated_at: "x" },
+        { course_id: 1, username: "ben", semester: "ws", override: 4, private_note: "talk to parents", feedback: null, updated_at: "x" },
+        { course_id: 2, username: "anna", semester: "ss", override: null, private_note: "hidden", feedback: null, updated_at: "x" },
+        { course_id: 2, username: "anna", semester: "ws", override: 2, private_note: null, feedback: null, updated_at: "x" },
+        { course_id: 2, username: "ben", semester: "ss", override: null, private_note: null, feedback: "Gut gemacht", updated_at: "x" },
+      ],
+      "visible comments became feedback, every other a private note, in the closed year too; overrides stay"
+    );
+    const columns = db.prepare("SELECT name FROM pragma_table_info('semester_grade')").all().map((row) => row.name);
+    assert.ok(!columns.includes("comment") && !columns.includes("comment_visible"), `no comment column is left: ${columns}`);
+
+    const triggers = db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'semester_grade' ORDER BY name").all().map((row) => row.name);
+    assert.deepEqual(triggers, ["semester_grade_closed_year_delete", "semester_grade_closed_year_insert", "semester_grade_closed_year_update"]);
+    assert.throws(() => db.prepare("UPDATE semester_grade SET feedback = 'x' WHERE course_id = 1").run(), /school year closed/, "the closed year's trigger is back");
+    db.prepare("UPDATE semester_grade SET feedback = 'x' WHERE course_id = 2 AND username = 'anna' AND semester = 'ws'").run();
+  });
+});
+
 describe("a student's own results", () => {
-  test("the proposal until an override, the override afterwards, the comment only when visible", () => {
+  test("the proposal until an override, the override afterwards, the feedback and never the private note", () => {
     const { db, course } = gradebookFixture();
     column(db, course, { kind: "test", name: "1st test", date: "2026-11-03", maxPoints: 24 }, [["anna", { points: 18 }]]);
     const winter = { today: "2026-11-20" };
@@ -732,13 +871,14 @@ describe("a student's own results", () => {
     );
     assert.equal(proposed.entries[0].note, null, "a result without a note says so");
 
-    setSemesterGrade(db, course.id, "anna", "ws", { override: 1, comment: "strong oral exam", commentVisible: false });
+    setSemesterGrade(db, course.id, "anna", "ws", { override: 1, privateNote: "strong oral exam" });
     const overridden = resultsOf(db, "anna", winter).courses[0].semesters.ws;
-    assert.deepEqual([overridden.grade, overridden.fraction, overridden.overridden, overridden.comment], [1, null, true, null]);
+    assert.deepEqual([overridden.grade, overridden.fraction, overridden.overridden, overridden.feedback], [1, null, true, null]);
     assert.ok(!JSON.stringify(overridden).includes('"grade":2,"fraction"'), "the proposal is not part of the answer");
+    assert.ok(!("privateNote" in overridden), "the private note has no field in a student's semester");
 
-    setSemesterGrade(db, course.id, "anna", "ws", { override: 1, comment: "strong oral exam", commentVisible: true });
-    assert.equal(resultsOf(db, "anna", winter).courses[0].semesters.ws.comment, "strong oral exam");
+    setSemesterGrade(db, course.id, "anna", "ws", { feedback: "Gut gemacht" });
+    assert.equal(resultsOf(db, "anna", winter).courses[0].semesters.ws.feedback, "Gut gemacht");
 
     const summer = resultsOf(db, "anna", { today: "2027-02-15" }).courses[0].semesters;
     assert.deepEqual(Object.keys(summer), ["ws", "ss"]);
@@ -750,10 +890,10 @@ describe("a student's own results", () => {
     const { db, course } = gradebookFixture();
     column(db, course, { kind: "test", name: "1st test", date: "2026-11-03" }, [["anna", { percent: 90 }], ["ben", { percent: 30 }]]);
     column(db, course, { kind: "test", name: "ben's retake", date: "2026-11-10" }, [["ben", { percent: 40 }]]);
-    setSemesterGrade(db, course.id, "ben", "ws", { override: 5, comment: "about ben", commentVisible: true });
+    setSemesterGrade(db, course.id, "ben", "ws", { override: 5, feedback: "about ben", privateNote: "ben's parents" });
     const anna = JSON.stringify(resultsOf(db, "ANNA"));
     assert.ok(anna.includes("1st test"));
-    for (const foreign of ["ben", "about ben", "0.3", "retake"]) assert.ok(!anna.includes(foreign), `anna's answer mentions ${foreign}`);
+    for (const foreign of ["ben", "about ben", "parents", "0.3", "retake"]) assert.ok(!anna.includes(foreign), `anna's answer mentions ${foreign}`);
     assert.deepEqual(resultsOf(db, "carla").courses, [], "someone on no roster has no courses");
   });
 });

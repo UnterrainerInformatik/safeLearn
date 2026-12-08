@@ -4,8 +4,9 @@
  * - `gradebook`: a course's sheet for one semester - one column per
  *   assessment, one row per student, every field saved as it changes
  *   (teachers; a page and an embed)
- * - `gradebook-student`: one student's record in a course - the override and
- *   comment per semester, and their results by column, read-only (teachers)
+ * - `gradebook-student`: one student's record in a course - the override,
+ *   private note and feedback per semester, and their results by column,
+ *   read-only (teachers)
  * - `scale`: the grading scale (teachers)
  * - `results`: a student's own results (everyone; a page and an embed)
  *
@@ -360,6 +361,15 @@ function focusNote(field, caret = "end") {
   const at = caret === "start" ? 0 : field.value.length;
   field.setSelectionRange(at, at);
 }
+
+/**
+ * A semester's two texts (`gradebook`): each field's label, which says who
+ * sees it, and its field's name for a screen reader.
+ */
+const semesterNoteLabels = {
+  privateNote: { label: () => t("exam.gradebook.privateNoteLabel"), field: (person) => t("exam.gradebook.privateNoteFor", { person }) },
+  feedback: { label: () => t("exam.gradebook.feedbackLabel"), field: (person) => t("exam.gradebook.feedbackFor", { person }) },
+};
 
 /** The most lines an expanded note field grows to; more scroll inside it. */
 const noteLines = 6;
@@ -730,9 +740,11 @@ class GradebookView extends ExamElement {
           }),
         onSaved: (record) => show(record.semesters[semester]),
       });
-      overrideCell = h("td", { title: row.comment ?? "" }, override, row.comment ? [" ", this.commentToggle(row)] : "");
+      overrideCell = h("td", {}, override, " ", this.notesButton(overview, row, editable));
     } else {
-      overrideCell = h("td", { title: row.comment ?? "" }, row.override === null ? "" : String(row.override), row.comment ? [" ", this.commentToggle(row)] : "");
+      // Read-only: the button only where there is a text to read.
+      const noted = row.privateNote || row.feedback;
+      overrideCell = h("td", {}, row.override === null ? "" : String(row.override), noted ? [" ", this.notesButton(overview, row, editable)] : "");
     }
 
     // The photo or initials before the name (`student-photos`); the cell carries the candidate's marking.
@@ -799,36 +811,94 @@ class GradebookView extends ExamElement {
   }
 
   /**
-   * The mark of a student's comment, a button that shows the comment's text in
-   * a row of its own under the student's row - readable on a tablet, where
-   * the cell's tooltip never shows (`gradebook-sheet`).
+   * The notes button of a student's semester (`gradebook-sheet`): a lock for
+   * the private note and a speech bubble for the feedback, each filled while
+   * its text exists, with both texts labelled on hover. It opens and closes a
+   * row of its own under the student's row - readable on a tablet, where a
+   * tooltip never shows. Editable, the row holds a field per text, each saved
+   * as it changes; read-only, it holds the texts. Several rows can be open.
    */
-  commentToggle(row) {
-    let shown = null;
-    const toggle = h(
-      "button",
-      {
-        type: "button",
-        class: "sl-exam-comment-toggle",
-        "data-sl-reads": "",
-        "aria-expanded": "false",
-        "aria-label": t("exam.gradebook.showComment", { person: displayPerson(row) }),
-        title: row.comment,
-        onClick: () => {
-          const tr = toggle.closest("tr");
-          if (shown) {
-            shown.remove();
-            shown = null;
-          } else {
-            shown = h("tr", { class: "sl-exam-comment-row", "data-comment-of": row.username }, h("td", { colspan: String(tr.children.length) }, h("span", { class: "sl-exam-comment" }, row.comment)));
-            tr.after(shown);
-          }
-          toggle.setAttribute("aria-expanded", String(shown !== null));
+  notesButton(overview, row, editable) {
+    const { course, semester } = overview;
+    const person = displayPerson(row);
+    const texts = { privateNote: row.privateNote ?? null, feedback: row.feedback ?? null };
+    const glyph = (kind, paths) =>
+      svg("svg", { viewBox: "0 0 16 16", width: "14", height: "14", "aria-hidden": "true", class: `sl-exam-notes-glyph sl-exam-notes-${kind}` }, paths);
+    const lock = glyph("private", [
+      svg("path", { d: "M5 7V5a3 3 0 0 1 6 0v2", fill: "none", stroke: "currentColor", "stroke-width": "1.5" }),
+      svg("rect", { x: "3", y: "7", width: "10", height: "7.5", rx: "1.2", stroke: "currentColor", "stroke-width": "1.5" }),
+    ]);
+    const bubble = glyph("feedback", [
+      svg("path", { d: "M2.5 3.5h11a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3.5 3v-3h-1a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z", stroke: "currentColor", "stroke-width": "1.4", "stroke-linejoin": "round" }),
+    ]);
+    const button = h("button", {
+      type: "button",
+      class: "sl-exam-notes-toggle",
+      "data-sl-reads": "",
+      "data-notes-of": row.username,
+      "aria-expanded": "false",
+      "aria-label": t("exam.gradebook.notesFor", { person }),
+    }, lock, bubble);
+    const refresh = () => {
+      lock.classList.toggle("is-filled", texts.privateNote !== null);
+      bubble.classList.toggle("is-filled", texts.feedback !== null);
+      const lines = [
+        texts.privateNote !== null ? `${t("exam.gradebook.privateNote")}: ${texts.privateNote}` : null,
+        texts.feedback !== null ? `${t("exam.gradebook.feedback")}: ${texts.feedback}` : null,
+      ].filter(Boolean);
+      button.title = lines.length ? lines.join("\n\n") : t("exam.gradebook.notesNone");
+    };
+    refresh();
+
+    const field = (kind) => {
+      const area = h("textarea", {
+        class: "sl-exam-semester-note",
+        rows: "2",
+        "data-part": kind,
+        "aria-label": semesterNoteLabels[kind].field(person),
+      });
+      area.value = texts[kind] ?? "";
+      saveOnChange(area, {
+        save: (value) =>
+          examApi(`/courses/${course.id}/grades/${encodeURIComponent(row.username)}/${semester}`, { method: "PUT", body: { [kind]: value } }),
+        onSaved: (record) => {
+          const saved = record.semesters[semester];
+          texts.privateNote = saved.privateNote ?? null;
+          texts.feedback = saved.feedback ?? null;
+          refresh();
         },
-      },
-      "✎"
-    );
-    return toggle;
+      });
+      if (!sizesNotes) area.addEventListener("input", () => fitNote(area));
+      return area;
+    };
+    const part = (kind) =>
+      editable
+        ? h("label", { class: "sl-exam-semester-note-part" }, h("span", {}, semesterNoteLabels[kind].label()), field(kind))
+        : h(
+            "div",
+            { class: "sl-exam-semester-note-part" },
+            h("span", {}, semesterNoteLabels[kind].label()),
+            h("p", { class: "sl-exam-semester-note-text", "data-part": kind }, texts[kind] ?? "–")
+          );
+
+    let shown = null;
+    button.addEventListener("click", () => {
+      if (shown) {
+        shown.remove();
+        shown = null;
+      } else {
+        const tr = button.closest("tr");
+        shown = h(
+          "tr",
+          { class: "sl-exam-notes-row", "data-notes-row-of": row.username },
+          h("td", { colspan: String(tr.children.length) }, h("div", { class: "sl-exam-notes-panel" }, part("privateNote"), part("feedback")))
+        );
+        tr.after(shown);
+        if (!sizesNotes) for (const area of shown.querySelectorAll("textarea")) fitNote(area);
+      }
+      button.setAttribute("aria-expanded", String(shown !== null));
+    });
+    return button;
   }
 
   /**
@@ -1415,11 +1485,12 @@ class GradebookStudent extends ExamElement {
       save: (value) => put({ override: value ? Number(value) : null }),
       onSaved: (answer) => showGrade(answer.semesters[semester]),
     });
-    const comment = h("textarea", { rows: 2, cols: 50, "aria-label": t("exam.gradebook.comment") });
-    comment.value = values.comment ?? "";
-    saveOnChange(comment, { save: (value) => put({ comment: value }) });
-    const visible = h("input", { type: "checkbox", checked: values.commentVisible, "aria-label": t("exam.gradebook.commentVisible") });
-    saveOnChange(visible, { value: () => visible.checked, save: (checked) => put({ commentVisible: checked }) });
+    const text = (kind) => {
+      const area = h("textarea", { rows: 3, cols: 60, class: "sl-exam-semester-note", "data-part": kind });
+      area.value = values[kind] ?? "";
+      saveOnChange(area, { save: (value) => put({ [kind]: value }) });
+      return h("p", {}, h("label", {}, semesterNoteLabels[kind].label(), h("br"), area));
+    };
 
     const own = entries.filter((entry) => entry.semester === semester);
     // A cell holding only a note is listed, but is no result.
@@ -1452,8 +1523,8 @@ class GradebookStudent extends ExamElement {
         )
       ),
       h("p", {}, h("label", {}, `${t("exam.gradebook.teacherOverride")} `, override)),
-      h("p", {}, h("label", {}, t("exam.gradebook.comment"), h("br"), comment)),
-      h("p", {}, h("label", {}, visible, ` ${t("exam.gradebook.commentVisible")}`)),
+      text("privateNote"),
+      text("feedback"),
       h("h3", {}, t("exam.gradebook.resultsHeading", { count: results })),
       own.length
         ? resultsTable(own, {
@@ -1692,7 +1763,7 @@ class ResultsView extends ExamElement {
               .filter((category) => values.categories[category])
               .map((category) => h("li", {}, `${categoryLabels[category]}: ${percent(values.categories[category].fraction)}`))
           ),
-          values.comment ? h("p", { class: "sl-exam-comment" }, values.comment) : null
+          values.feedback ? h("p", { class: "sl-exam-feedback" }, values.feedback) : null
         )
       ),
       course.entries.length

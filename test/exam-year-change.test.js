@@ -114,7 +114,14 @@ function filledYear(db) {
   setResult(db, column.id, "ben", { points: 6 });
   const homework = createColumn(db, course.id, { kind: "homework", name: "Essay", date: "2027-04-01" });
   setResult(db, homework.id, "ben", { percent: 90 });
-  setSemesterGrade(db, course.id, "ben", "ws", { override: 4, comment: "oral exam" });
+  // The override with the semester's texts once the schema has them (032), with its comment before.
+  if (db.prepare("SELECT 1 FROM pragma_table_info('semester_grade') WHERE name = 'private_note'").get()) {
+    setSemesterGrade(db, course.id, "ben", "ws", { override: 4, privateNote: "oral exam", feedback: "well done" });
+  } else {
+    db.prepare(
+      "INSERT INTO semester_grade (course_id, username, semester, override, comment, comment_visible, updated_at) VALUES (?, 'ben', 'ws', 4, 'oral exam', 0, 'x')"
+    ).run(course.id);
+  }
   const quiz = createTest(db, course.id, { name: "Quiz", questionIds: listQuestions(db).map((question) => question.id) });
   const sitting = createSitting(db, quiz.id, { opensAt: inMinutes(60), closesAt: inMinutes(120), durationMinutes: 15 });
   const startedAt = inMinutes(61);
@@ -214,18 +221,26 @@ describe("the migration to the year change", () => {
     migrate(db, dbPath, readMigrations().slice(0, 9));
     const { course } = filledYear(db);
     // The time of a release is the migration's (031), before which a column reads as released without one.
+    // The semester's texts exist from 032 on; before, the code cannot read the comment they come from.
+    const withoutTexts = ({ privateNote, feedback, ...rest }) => rest;
     const sheets = () =>
       ["ws", "ss"].map((semester) => {
         const sheet = courseOverview(db, course.id, semester);
-        return { ...sheet, columns: sheet.columns.map(({ releasedAt, ...column }) => column) };
+        return { ...sheet, columns: sheet.columns.map(({ releasedAt, ...column }) => column), students: sheet.students.map(withoutTexts) };
       });
-    const records = () => ["anna", "ben"].map((username) => studentRecord(db, course.id, username));
+    const records = () =>
+      ["anna", "ben"].map((username) => {
+        const record = studentRecord(db, course.id, username);
+        return { ...record, semesters: Object.fromEntries(Object.entries(record.semesters).map(([key, semester]) => [key, withoutTexts(semester)])) };
+      });
     const counts = () => db.prepare("SELECT (SELECT COUNT(*) FROM question) AS questions, (SELECT COUNT(*) FROM attempt) AS attempts, (SELECT COUNT(*) FROM test_question) AS snapshot").get();
     const before = { sheets: sheets(), records: records(), counts: { ...counts() } };
 
     assert.deepEqual(migrate(db, dbPath), { from: 9, to: readMigrations().length });
     assert.deepEqual(sheets(), before.sheets, "every sheet and proposal is what it was");
     assert.deepEqual(records(), before.records, "every student's record is what it was");
+    const ben = studentRecord(db, course.id, "ben").semesters.ws;
+    assert.deepEqual([ben.privateNote, ben.feedback], ["oral exam", null], "the hidden comment became the private note (032)");
     assert.deepEqual({ ...counts() }, before.counts, "the pool and the tests are untouched");
     assert.equal(getYear(db, course.year.id).closed, false, "no year is closed by the migration");
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM purge_in_progress").get().n, 0);

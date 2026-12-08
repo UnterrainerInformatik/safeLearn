@@ -1,7 +1,7 @@
 /**
  * The gradebook's records (`gradebook`, `gradebook-sheet`, `year-grade`): the
  * grading scale, a course's columns and the results in them, overrides with
- * their comments, and the views made of them - a course's sheet for teachers,
+ * their private notes and feedback, and the views made of them - a course's sheet for teachers,
  * one student's record in a course for teachers, and a student's own results. Plain SQL over the module's database, synchronous
  * like `DatabaseSync`; who may ask for what is the router's business.
  *
@@ -1100,7 +1100,7 @@ function paperEntry(test, column, username, value, scale) {
   };
 }
 
-// ----------------------------------------------------- overrides and comments
+// ------------------------------------------- overrides, private notes, feedback
 
 function normalizeSemester(semester) {
   if (!semesters.includes(semester)) {
@@ -1109,43 +1109,64 @@ function normalizeSemester(semester) {
   return semester;
 }
 
-/** The overrides and comments of a course, as `Map("username/semester" → row)`. */
+/**
+ * The overrides and semester texts of a course, as
+ * `Map("username/semester" → { override, privateNote, feedback })`. The
+ * private note is for teachers only: no answer to a student may carry it.
+ */
 function courseGrades(db, courseId) {
   const grades = new Map();
   for (const row of db.prepare("SELECT * FROM semester_grade WHERE course_id = ?").all(courseId)) {
     grades.set(`${row.username}/${row.semester}`, {
       override: row.override,
-      comment: row.comment,
-      commentVisible: row.comment_visible === 1,
+      privateNote: row.private_note,
+      feedback: row.feedback,
     });
   }
   return grades;
 }
 
+/** The fields a semester grade was written with before the private note and the feedback. */
+const retiredSemesterFields = ["comment", "commentVisible"];
+
+/** The reasons each semester text is refused with. */
+const semesterTextReasons = {
+  privateNote: { text: "exam.errors.gradebook.privateNoteText", length: "exam.errors.gradebook.privateNoteLength" },
+  feedback: { text: "exam.errors.gradebook.feedbackText", length: "exam.errors.gradebook.feedbackLength" },
+};
+
+/** A semester text as stored: trimmed, null when empty, at most 2000 characters. */
+function semesterText(value, reasons) {
+  if (value !== null && typeof value !== "string") throw new InvalidInputError(reasons.text);
+  const text = value?.trim() ? value.trim() : null;
+  if (text !== null && text.length > 2000) throw new InvalidInputError(reasons.length);
+  return text;
+}
+
 /**
- * Sets, changes or removes a teacher's override and comment for one student's
- * semester. `override` is a grade from 1 to 5, or null for none - the proposal
- * is the grade again. The comment reaches the student only while
- * `commentVisible` is true. What `input` leaves out stays as it is, so a sheet
- * can save the override alone. Neither override nor comment: nothing is kept.
+ * Sets, changes or removes a teacher's override, private note and feedback
+ * for one student's semester. `override` is a grade from 1 to 5, or null for
+ * none - the proposal is the grade again. The private note is for teachers
+ * only; the feedback reaches the student. What `input` leaves out stays as it
+ * is, so the sheet saves each field alone. None of the three: nothing is kept.
+ * The retired `comment`/`commentVisible` are refused, so a stale client fails
+ * loudly instead of losing a text.
  */
 export function setSemesterGrade(db, courseId, username, semester, input = {}) {
   const course = getCourse(db, courseId);
   const entry = requireRosterEntry(db, course, username);
   normalizeSemester(semester);
+  const retired = retiredSemesterFields.filter((field) => Object.hasOwn(input, field));
+  if (retired.length > 0) throw new InvalidInputError("exam.errors.gradebook.unknownField", { fields: retired.join(", ") });
   const stored = courseGrades(db, courseId).get(`${entry.username}/${semester}`) ?? null;
   const override = input.override === undefined ? (stored?.override ?? null) : input.override;
-  const comment = input.comment === undefined ? (stored?.comment ?? null) : input.comment;
-  const commentVisible = input.commentVisible === undefined ? (stored?.commentVisible ?? false) : input.commentVisible;
   if (override !== null && !(Number.isInteger(override) && override >= 1 && override <= 5)) {
     throw new InvalidInputError("exam.errors.gradebook.override");
   }
-  if (comment !== null && typeof comment !== "string") throw new InvalidInputError("exam.errors.gradebook.commentText");
-  const text = comment?.trim() ? comment.trim() : null;
-  if (text !== null && text.length > 2000) throw new InvalidInputError("exam.errors.gradebook.commentLength");
-  if (typeof commentVisible !== "boolean") throw new InvalidInputError("exam.errors.gradebook.commentVisible");
+  const privateNote = input.privateNote === undefined ? (stored?.privateNote ?? null) : semesterText(input.privateNote, semesterTextReasons.privateNote);
+  const feedback = input.feedback === undefined ? (stored?.feedback ?? null) : semesterText(input.feedback, semesterTextReasons.feedback);
 
-  if (override === null && text === null) {
+  if (override === null && privateNote === null && feedback === null) {
     db.prepare("DELETE FROM semester_grade WHERE course_id = ? AND username = ? AND semester = ?").run(
       courseId,
       entry.username,
@@ -1153,12 +1174,12 @@ export function setSemesterGrade(db, courseId, username, semester, input = {}) {
     );
   } else {
     db.prepare(
-      `INSERT INTO semester_grade (course_id, username, semester, override, comment, comment_visible, updated_at)
+      `INSERT INTO semester_grade (course_id, username, semester, override, private_note, feedback, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (course_id, username, semester) DO UPDATE SET
-         override = excluded.override, comment = excluded.comment,
-         comment_visible = excluded.comment_visible, updated_at = excluded.updated_at`
-    ).run(courseId, entry.username, semester, override, text, commentVisible ? 1 : 0, now());
+         override = excluded.override, private_note = excluded.private_note,
+         feedback = excluded.feedback, updated_at = excluded.updated_at`
+    ).run(courseId, entry.username, semester, override, privateNote, feedback, now());
   }
   return studentRecord(db, courseId, entry.username);
 }
@@ -1200,7 +1221,7 @@ function semesterProposal(entries, grades, username, semester, course, scale) {
 
 /**
  * One student's semester as a teacher sees it: the categories, the proposal,
- * the override and comment if any, and the effective grade - the override
+ * the override, private note and feedback if any, and the effective grade - the override
  * where there is one, the proposal otherwise. The year (`ss`) also answers
  * the winter grade it builds on.
  */
@@ -1212,8 +1233,8 @@ function teacherSemester(entries, grades, username, semester, course, scale) {
     proposal: proposed.proposal,
     ...(proposed.winter ? { winter: { grade: proposed.winter.grade, overridden: proposed.winter.overridden } } : {}),
     override: set?.override ?? null,
-    comment: set?.comment ?? null,
-    commentVisible: set?.commentVisible ?? false,
+    privateNote: set?.privateNote ?? null,
+    feedback: set?.feedback ?? null,
     effective: set?.override ?? proposed.proposal?.grade ?? null,
   };
 }
@@ -1413,7 +1434,8 @@ function unreleasedColumns(db, courseId) {
  * they are or were on, with their own results - each with its column's name and
  * date - and, per semester, the category fractions and the grade. While no override exists that is the proposal;
  * once one does, it is the override, and the proposal is not part of the
- * answer. A comment is part of it only while the teacher marks it visible. The
+ * answer. The semester's feedback is part of it; its private note never is -
+ * each semester is built field by field, never from the teacher's row. The
  * year grade (`ss`) is shown once the summer semester has begun, or once a
  * teacher set it.
  */
@@ -1493,7 +1515,7 @@ export function resultsOf(db, username, { yearId = null, today = now().slice(0, 
               fraction: overridden ? null : (proposed.proposal?.fraction ?? null),
               overridden,
               ...(proposed.winter ? { winter: { grade: proposed.winter.grade, overridden: proposed.winter.overridden } } : {}),
-              comment: set?.commentVisible ? set.comment : null,
+              feedback: set?.feedback ?? null,
             },
           ];
         })

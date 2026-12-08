@@ -93,7 +93,9 @@ export function gradebookTools(db, { tool, seen }) {
         "A hand-entered column that is missing (a homework, participation, a presentation, ...) is added with create_column; " +
         "online and offline tests come from create_test, which brings their column. A test, short test or homework column, " +
         "an offline test's included, carries `released` (whether its students see its results and notes) and `releasedAt` " +
-        "(since when, or null); release an open one with release_column. Other columns have no release.",
+        "(since when, or null); release an open one with release_column. Other columns have no release. " +
+        "Each student's semester carries two texts: `privateNote` is for teachers only - never quote it to a student or put it " +
+        "into anything a student reads; `feedback` is addressed to the student, who sees it under the semester's grade.",
       inputSchema: { courseId: id("course"), semester: z.enum(["ws", "ss"]).optional().describe("`ws` (winter) or `ss` (summer).") },
       annotations: reads,
       handler: async ({ courseId, semester }, req) => gradebookView(db, await seen(req, "course", courseId), semester ?? null),
