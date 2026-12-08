@@ -18,7 +18,7 @@
 import crypto from "node:crypto";
 
 import { ConflictError, getCourse, inTransaction, InvalidInputError, isClosedYearError, NotFoundError, now } from "./classes.js";
-import { readScale } from "./gradebook.js";
+import { readTestScale } from "./gradebook.js";
 import { gradeFor } from "./grading.js";
 import { notify } from "./live.js";
 import { refreshMakeups } from "./makeups.js";
@@ -484,7 +484,7 @@ function requireOpen(row, at) {
  */
 export function resultView(db, row) {
   const fraction = row.question_count === 0 ? 0 : row.score / row.question_count;
-  return { submitted: true, score: row.score, questionCount: row.question_count, grade: gradeFor(fraction, readScale(db)) };
+  return { submitted: true, score: row.score, questionCount: row.question_count, grade: gradeFor(fraction, readTestScale(db, row.test_id)) };
 }
 
 /**

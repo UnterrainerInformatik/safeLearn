@@ -24,13 +24,14 @@ import { corpusTools } from "../middlewares/mcp/corpus-tools.js";
 import { skillTools } from "../middlewares/mcp/index.js";
 import { scanFiles } from "../obsidian.js";
 import { openDatabase } from "../exam/db.js";
-import { createClass, createCourse, createYear } from "../exam/classes.js";
+import { createClass, createCourse, createYear, getClass, listClasses, listYears, setCurrentYear } from "../exam/classes.js";
 import { listImports } from "../exam/question-import.js";
 import { listQuestions } from "../exam/pool.js";
-import { createTest, getTest } from "../exam/tests.js";
+import { createTest, getTest, listTests } from "../exam/tests.js";
+import { courseOverview, readScale, resultsOf } from "../exam/gradebook.js";
 import { saveAnswer, startAttempt, submitAttempt, writingView } from "../exam/attempts.js";
 import { listen } from "../exam/live.js";
-import { examTools } from "../exam/mcp-tools.js";
+import { examTools } from "../exam/mcp-tools/index.js";
 import { formatVersion } from "../exam/question-import.js";
 import { enterTeacher } from "./exam-fixtures.js";
 
@@ -41,6 +42,8 @@ function claims(username, name, ldap) {
 const teacher = claims("tdent", "Teacher Dent", "CN=Teacher Dent,OU=Teachers,DC=example");
 const otherTeacher = claims("tother", "Teacher Other", "CN=Teacher Other,OU=Teachers,DC=example");
 const student = claims("anna", "Anna Student", "CN=Anna,OU=Students,DC=example");
+// An admin, by a directory group of that name (no client config is read in these checks).
+const admin = claims("tadmin", "Teacher Admin", "CN=Teacher Admin,OU=Teachers,OU=Admin,DC=example");
 
 /** Calls the tool `name` of `tools` as the holder of `who`, the way the endpoint does. */
 function caller(tools) {
@@ -303,6 +306,349 @@ describe("the exam tools", () => {
   });
 });
 
+describe("the gradebook tools", () => {
+  let dir;
+  let db;
+  let call;
+  let course;
+  let other;
+  let offline;
+  let column;
+  let sitting;
+  let handouts;
+
+  before(async () => {
+    handouts = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-mcp-handouts-"));
+    fs.mkdirSync(path.join(handouts, "WMC"));
+    fs.writeFileSync(path.join(handouts, "WMC", "Quarkus-A.md"), "@@@ teacher\n# Quarkus REST Basics\n");
+    const log = console.log;
+    console.log = () => {};
+    try {
+      await scanFiles("md/", handouts);
+    } finally {
+      console.log = log;
+    }
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-mcp-gradebook-"));
+    ({ db } = openDatabase(path.join(dir, "exam.sqlite")));
+    const year = createYear(db, { name: "2026/27", startsOn: "2026-09-07", summerStartsOn: "2027-02-15", endsOn: "2027-07-02" });
+    const klass = createClass(db, year.id, { name: "4bhif", students: [{ username: "anna" }, { username: "ben" }] });
+    course = createCourse(db, klass.id, { subject: "WMC", language: "en" });
+    other = createCourse(db, klass.id, { subject: "POS", language: "en" });
+    enterTeacher(db, klass.id, "tdent");
+    call = caller(examTools(db));
+    offline = await call("create_test", { courseId: course.id, name: "Quarkus REST Basics", kind: "offline", durationMinutes: 50, gradebookKind: "test", handoutA: "WMC/Quarkus-A.md" });
+    column = getTest(db, offline.id).column;
+    sitting = await call("create_sitting", { testId: offline.id, opensAt: inMinutes(60) });
+  });
+
+  after(() => {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(handouts, { recursive: true, force: true });
+  });
+
+  const thresholds = (scale) => scale.map((row) => [row.grade, row.minPercent]);
+  const stored = (username) => db.prepare("SELECT points, value FROM manual_entry WHERE assessment_id = ? AND username = ?").get(column, username) ?? null;
+  const note = (username) => db.prepare("SELECT text FROM result_note WHERE assessment_id = ? AND username = ?").get(column, username)?.text ?? null;
+
+  test("set a course's scale, which the gradebook carries, and refuse thresholds out of order", async () => {
+    const scale = await call("set_grade_scale", { courseId: course.id, thresholds: { 1: 87, 2: 74, 3: 62, 4: 50 } });
+    assert.deepEqual(thresholds(scale), [[1, 87], [2, 74], [3, 62], [4, 50], [5, 0]]);
+    assert.deepEqual(thresholds((await call("get_gradebook", { courseId: course.id })).scale), thresholds(scale), "the gradebook carries the course's scale");
+    assert.deepEqual(thresholds(readScale(db, other.id)), [[1, 88], [2, 75], [3, 63], [4, 50], [5, 0]], "the other course keeps its own");
+    const wrong = await refusal(call("set_grade_scale", { courseId: course.id, thresholds: { 1: 74, 2: 87, 3: 62, 4: 50 } }));
+    assert.equal(wrong.status, 400);
+    assert.match(wrong.message, /2/, "names the threshold");
+    assert.deepEqual(thresholds(readScale(db, course.id)), thresholds(scale), "unchanged");
+  });
+
+  test("change a column's maximum: results keep their fractions, none may lie above it", async () => {
+    assert.equal((await call("update_column", { columnId: column, maxPoints: 80 })).maxPoints, 80);
+    await call("set_results", { columnId: column, results: [{ username: "anna", points: 60 }] });
+    const raised = await call("update_column", { columnId: column, maxPoints: 100 });
+    assert.equal(raised.maxPoints, 100);
+    assert.equal(stored("anna").value, 0.6, "the fraction is the points over the new maximum");
+    assert.equal((await refusal(call("update_column", { columnId: column, maxPoints: 50 }))).status, 400);
+    assert.equal((await call("get_gradebook", { courseId: course.id })).columns.find((entry) => entry.id === column).maxPoints, 100, "nothing changed");
+    await call("set_results", { columnId: column, results: [{ username: "anna", points: null }] });
+  });
+
+  test("check a batch: the plan, the student left out, nothing written", async () => {
+    const checked = await call("check_results", { columnId: column, results: [{ username: "anna", points: 80, note: "Gut gemacht" }] });
+    assert.equal(checked.written, false);
+    assert.deepEqual(checked.plan, [{ username: "anna", before: null, after: { points: 80, percent: 80, grade: 2 }, note: "new" }]);
+    assert.deepEqual(checked.notInBatch, ["ben"]);
+    assert.equal(stored("anna"), null, "no result written");
+    assert.equal(note("anna"), null, "no note written");
+  });
+
+  test("refuse a batch with an unknown student whole, naming the entry", async () => {
+    const refused = await refusal(call("set_results", { columnId: column, results: [{ username: "anna", points: 80, note: "x" }, { username: "nobody", points: 10 }, { username: "ben", points: 101 }] }));
+    assert.equal(refused.status, 400);
+    assert.deepEqual(refused.problems.map((problem) => problem.field), ["results[1].username", "results[2].points"]);
+    assert.match(toolErrorResult(refused).content[0].text, /^results\[1\]\.username: /m);
+    assert.equal(stored("anna"), null, "anna has no result");
+    assert.equal(note("anna"), null, "anna has no note");
+    assert.equal((await refusal(call("check_results", { columnId: column, results: [{ username: "anna", points: 5, percent: 5 }] }))).problems[0].field, "results[0].percent");
+  });
+
+  test("enter a batch all at once, the same twice, the live view told; another teacher's column is not found", async () => {
+    const heard = [];
+    const stop = listen(sitting.id, (event) => heard.push([event.type, event.username]));
+    let first;
+    try {
+      first = await call("set_results", { columnId: column, results: [{ username: "anna", points: 80, note: "Gut gemacht" }] });
+    } finally {
+      stop();
+    }
+    assert.equal(first.written, true);
+    assert.deepEqual([stored("anna").points, note("anna")], [80, "Gut gemacht"]);
+    assert.equal(stored("ben"), null, "ben has no entry");
+    assert.equal(note("ben"), null);
+    assert.ok(heard.some(([type, username]) => type === "result" && username === "anna"), "the live view heard anna's result");
+
+    const sheet = () => courseOverview(db, course.id, "ws").students.map((row) => [row.username, row.results[column] ?? null]);
+    const before = sheet();
+    const again = await call("set_results", { columnId: column, results: [{ username: "anna", points: 80, note: "Gut gemacht" }] });
+    assert.deepEqual(sheet(), before, "the same batch twice gives the same state");
+    assert.equal(again.plan[0].note, "unchanged");
+
+    await call("set_results", { columnId: column, results: [{ username: "anna", points: 80, note: "" }] });
+    assert.equal(note("anna"), null, "empty text deletes the note");
+    await call("set_results", { columnId: column, results: [{ username: "anna", points: 80, note: "Gut gemacht" }] });
+    assert.equal((await refusal(call("set_results", { columnId: column, results: [{ username: "anna", points: 1 }] }, otherTeacher))).status, 404);
+    assert.equal(stored("anna").points, 80, "unchanged");
+  });
+
+  test("release an offline test's results and take the release back; an online test is refused", async () => {
+    const shown = () => resultsOf(db, "anna").courses.find((entry) => entry.id === course.id).entries.filter((entry) => entry.columnId === column);
+    assert.deepEqual(shown(), [], "nothing before the release");
+    assert.equal((await call("release_test", { testId: offline.id })).released, true);
+    assert.deepEqual(shown().map((entry) => [entry.points, entry.note]), [[80, "Gut gemacht"]]);
+    assert.equal((await call("release_test", { testId: offline.id, released: false })).released, false);
+    assert.deepEqual(shown(), [], "hidden again");
+    await call("import_questions", { text: questionFile(question("Release")), fileName: "release.md" });
+    const online = await call("create_test", { courseId: course.id, name: "Online", questionIds: listQuestions(db).map((entry) => entry.id) });
+    assert.equal((await refusal(call("release_test", { testId: online.id }))).status, 409);
+  });
+});
+
+describe("the school year tools", () => {
+  let dir;
+  let db;
+  let call;
+  let year;
+  let klass;
+  let course;
+  const people = [
+    { username: "anna", firstName: "Anna", lastName: "Berger", roles: { "4ahif": true, "5ahif": true } },
+    { username: "ben", firstName: "Ben", lastName: "Huber", roles: { "4ahif": true, "5ahif": true } },
+    { username: "cara", firstName: "Cara", lastName: "Moser", roles: { "4ahif": true } },
+    { username: "tdent", firstName: "Teacher", lastName: "Dent", roles: { teacher: true } },
+    { username: "tother", firstName: "Teacher", lastName: "Other", roles: { teacher: true } },
+  ];
+
+  before(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-mcp-years-"));
+    ({ db } = openDatabase(path.join(dir, "exam.sqlite")));
+    year = createYear(db, { name: "2025/26", startsOn: "2025-09-08", summerStartsOn: "2026-02-09", endsOn: "2026-07-03" });
+    klass = createClass(db, year.id, { name: "4ahif", students: [{ username: "anna" }, { username: "ben" }] });
+    course = createCourse(db, klass.id, { subject: "WMC", language: "en" });
+    enterTeacher(db, klass.id, "tdent");
+    call = caller(examTools(db, { directory: () => ({ people, state: "ready" }) }));
+  });
+
+  after(() => {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("read years, classes, a class and a course; a class the teacher is not entered in is not found", async () => {
+    const { years } = await call("list_years");
+    assert.deepEqual(years.map((entry) => entry.name), ["2025/26"]);
+    assert.deepEqual((await call("list_classes", { yearId: year.id })).classes.map((entry) => entry.name), ["4ahif"]);
+    const read = await call("get_class", { classId: klass.id });
+    assert.deepEqual(read.roster.map((entry) => entry.username).sort(), ["anna", "ben"]);
+    assert.deepEqual(read.teachers.map((entry) => entry.username), ["tdent"]);
+    const got = await call("get_course", { courseId: course.id });
+    assert.deepEqual([got.subject, got.scale.length, typeof got.winterShare], ["WMC", 5, "number"]);
+    assert.equal((await refusal(call("get_class", { classId: klass.id }, otherTeacher))).status, 404);
+    const listed = JSON.stringify(await call("search_directory", { className: "4AHIF" }));
+    assert.ok(["anna", "ben", "cara"].every((username) => listed.includes(username)) && !listed.includes("tdent"), "the class's students, no teacher");
+  });
+
+  test("a teacher who is no admin is refused a class tool with 403, and no class exists", async () => {
+    const refused = await refusal(call("create_class", { yearId: year.id, name: "4BHIF" }));
+    assert.equal(refused.status, 403);
+    assert.deepEqual(listClasses(db, year.id).map((entry) => entry.name), ["4ahif"]);
+  });
+
+  test("change a roster all or nothing, naming the unknown username", async () => {
+    const refused = await refusal(call("update_roster", { classId: klass.id, add: ["cara", "nobody"] }));
+    assert.equal(refused.status, 400);
+    assert.deepEqual(refused.problems.map((problem) => problem.field), ["add[1]"]);
+    assert.match(refused.message, /nobody/);
+    assert.deepEqual(getClass(db, klass.id).roster.map((entry) => entry.username).sort(), ["anna", "ben"], "cara is not added");
+    const notOn = await refusal(call("update_roster", { classId: klass.id, add: ["cara"], remove: ["nobody"] }));
+    assert.equal(notOn.status, 404);
+    assert.ok(!getClass(db, klass.id).roster.some((entry) => entry.username === "cara"), "nothing of a refused change is kept");
+    const changed = await call("update_roster", { classId: klass.id, add: ["cara"] });
+    assert.deepEqual(changed.roster.map((entry) => entry.username).sort(), ["anna", "ben", "cara"]);
+  });
+
+  test("create, change and delete a course; a course with a test is not deleted", async () => {
+    const created = await call("create_course", { classId: klass.id, subject: "NVS", language: "de" });
+    assert.deepEqual(created.subject, "NVS");
+    assert.equal((await call("update_course", { courseId: created.id, winterShare: 50 })).winterShare, 50);
+    assert.deepEqual((await call("delete_course", { courseId: created.id })).deleted, created.id);
+    const imported = await call("import_questions", { text: questionFile(question("Kurs")), fileName: "k.md" });
+    assert.equal(imported.questions, 1);
+    await call("create_test", { courseId: course.id, name: "Held", questionIds: listQuestions(db).map((entry) => entry.id) });
+    const refused = await refusal(call("delete_course", { courseId: course.id }));
+    assert.equal(refused.status, 409);
+    assert.ok(getClass(db, klass.id).courses.some((entry) => entry.id === course.id), "the course stays");
+  });
+
+  test("the year change: an admin creates the next class with its courses and their scales, then closes the old year", async () => {
+    await call("set_grade_scale", { courseId: course.id, thresholds: { 1: 87, 2: 74, 3: 62, 4: 50 } });
+    const next = await call("create_year", { name: "2026/27", startsOn: "2026-09-07", summerStartsOn: "2027-02-15", endsOn: "2027-07-02" });
+    assert.ok(listYears(db).some((entry) => entry.name === "2026/27"), "the new year is there");
+    await call("set_current_year", { yearId: next.id });
+    const proposal = await call("propose_next_classes", { yearId: next.id }, admin);
+    assert.ok(JSON.stringify(proposal).includes("5ahif"), "4AHIF moves up to 5AHIF");
+    const created = await call("create_next_class", { yearId: next.id, from: klass.id, students: ["anna", "ben"], teachers: ["tdent"], courses: [course.id] }, admin);
+    const made = getClass(db, created.id);
+    assert.deepEqual(made.roster.map((entry) => entry.username).sort(), ["anna", "ben"]);
+    const [copy] = made.courses;
+    assert.deepEqual((await call("get_course", { courseId: copy.id })).scale.map((row) => row.minPercent), [87, 74, 62, 50, 0], "the copy keeps the scale");
+
+    assert.equal((await refusal(call("close_year", { yearId: year.id }))).status, 403, "a teacher may not close a year");
+    assert.equal(listYears(db).find((entry) => entry.id === year.id).closed, false);
+    assert.equal((await call("close_year", { yearId: year.id }, admin)).closed, true);
+    const late = await refusal(call("create_course", { classId: klass.id, subject: "DBI" }, admin));
+    assert.equal(late.status, 409);
+    assert.match(late.message, /school year is closed/);
+  });
+});
+
+describe("the pool tools", () => {
+  let dir;
+  let db;
+  let call;
+  let course;
+  let foreign;
+
+  before(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-mcp-pool-"));
+    ({ db } = openDatabase(path.join(dir, "exam.sqlite")));
+    const year = createYear(db, { name: "2026/27", startsOn: "2026-09-07", summerStartsOn: "2027-02-15", endsOn: "2027-07-02" });
+    const klass = createClass(db, year.id, { name: "4bhif", students: [{ username: "anna" }, { username: "ben" }] });
+    course = createCourse(db, klass.id, { subject: "WMC", language: "en" });
+    foreign = createCourse(db, createClass(db, year.id, { name: "4chif", students: [{ username: "cara" }] }).id, { subject: "WMC", language: "en" });
+    enterTeacher(db, klass.id, "tdent");
+    call = caller(examTools(db));
+    await call("import_questions", { text: questionFile(question("Eins"), question("Zwei"), question("Drei")), fileName: "pool.md" });
+  });
+
+  after(() => {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const ids = () => listQuestions(db, { includeRetired: true }).map((entry) => entry.id);
+
+  test("list questions with their state and filters, and the imports", async () => {
+    const listed = await call("list_questions");
+    assert.deepEqual(listed.map((entry) => [entry.title, entry.type, entry.reviewed, entry.retired]), [
+      ["Eins", "multichoiceset", false, false],
+      ["Zwei", "multichoiceset", false, false],
+      ["Drei", "multichoiceset", false, false],
+    ]);
+    assert.deepEqual((await call("list_questions", { query: "Zwei" })).map((entry) => entry.title), ["Zwei"]);
+    assert.deepEqual((await call("list_questions", { type: "truefalse" })), []);
+    assert.equal((await call("list_imports"))[0].questions, 3);
+  });
+
+  test("set the state of questions all or nothing", async () => {
+    const [one, two] = ids();
+    assert.equal((await refusal(call("set_question_state", { questionIds: [one, 99999], reviewed: true }))).status, 404);
+    assert.equal((await call("list_questions", { unreviewed: true })).length, 3, "nothing of a refused batch is kept");
+    assert.deepEqual(await call("set_question_state", { questionIds: [one, two], reviewed: true }), { questions: 2 });
+    assert.deepEqual((await call("list_questions", { unreviewed: true })).map((entry) => entry.title), ["Drei"]);
+    await call("set_question_state", { questionIds: [two], retired: true });
+    assert.deepEqual((await call("list_questions")).map((entry) => entry.title), ["Eins", "Drei"]);
+    assert.ok((await call("list_questions", { retired: true })).some((entry) => entry.title === "Zwei" && entry.retired));
+    await call("set_question_state", { questionIds: [two], retired: false });
+  });
+
+  test("read a test through as text; copy it into a course the teacher sees, not into another's", async () => {
+    const made = await call("create_test", { courseId: course.id, name: "HTTP", questionIds: ids() });
+    const { text } = await call("preview_test", { testId: made.id });
+    assert.match(text, /^# HTTP/);
+    assert.match(text, /- \[x\] GET/);
+    assert.match(text, /- \[ \] POST/);
+    const copy = await call("copy_test", { testId: made.id, courseId: course.id, name: "HTTP (B)" });
+    assert.equal(copy.name, "HTTP (B)");
+    assert.equal((await refusal(call("copy_test", { testId: made.id, courseId: foreign.id, name: "HTTP" }))).status, 404);
+    assert.equal(listTests(db, { courseId: foreign.id }).groups[0]?.tests.length ?? 0, 0, "nothing in the other course");
+  });
+
+  test("a written test keeps its questions, is discarded only with the right count, and its sitting is set again only by an admin", async () => {
+    const online = await call("create_test", { courseId: course.id, name: "Written", questionIds: ids() });
+    const sitting = await call("create_sitting", { testId: online.id, opensAt: inMinutes(-1), closesAt: inMinutes(30), durationMinutes: 10 });
+    const { attemptId } = startAttempt(db, "anna", online.id);
+    submitAttempt(db, db.prepare("SELECT * FROM attempt WHERE id = ?").get(attemptId));
+    assert.equal((await refusal(call("update_test", { testId: online.id, questionIds: ids().slice(0, 1) }))).status, 409);
+    assert.equal((await call("update_test", { testId: online.id, name: "Written (renamed)" })).name, "Written (renamed)", "its name still changes");
+
+    await call("end_sitting", { sittingId: sitting.id });
+    const reschedule = { sittingId: sitting.id, opensAt: inMinutes(60), closesAt: inMinutes(90), attempts: 1 };
+    assert.equal((await refusal(call("reschedule_sitting", reschedule))).status, 403);
+    assert.equal(getTest(db, online.id).attempts.submitted, 1, "the attempt stays");
+
+    const wrong = await refusal(call("discard_test", { testId: online.id, attempts: 3 }));
+    assert.equal(wrong.status, 409);
+    assert.equal(getTest(db, online.id).attempts.submitted, 1, "nothing is discarded");
+    const heard = [];
+    const stop = listen(sitting.id, (event) => heard.push(event.type));
+    try {
+      await call("discard_test", { testId: online.id, attempts: 1 });
+    } finally {
+      stop();
+    }
+    assert.ok(heard.includes("discarded"), "the live view heard the discard");
+    assert.equal(getTest(db, online.id).attempts.submitted, 0);
+  });
+
+  test("delete a sitting and a test; undo an import is refused while a question is in a test", async () => {
+    const made = await call("create_test", { courseId: course.id, name: "Gone", questionIds: ids() });
+    const sitting = await call("create_sitting", { testId: made.id, opensAt: inMinutes(60), closesAt: inMinutes(90), durationMinutes: 10 });
+    assert.equal((await call("update_sitting", { sittingId: sitting.id, durationMinutes: 20 })).durationS, 1200);
+    await call("delete_sitting", { sittingId: sitting.id });
+    assert.equal(getTest(db, made.id).sittings.length, 0);
+    await call("delete_test", { testId: made.id });
+    assert.equal((await refusal(call("get_test", { testId: made.id }))).status, 404);
+    const [record] = listImports(db);
+    assert.equal((await refusal(call("undo_import", { importId: record.id }))).status, 409);
+  });
+
+  test("create, rename and delete a category", async () => {
+    const created = await call("manage_category", { action: "create", nameDe: "Sicherheit", nameEn: "Security" });
+    const found = JSON.stringify(created);
+    assert.match(found, /Sicherheit/);
+    const category = listCategoriesNamed(db, "Sicherheit");
+    await call("manage_category", { action: "rename", categoryId: category, nameDe: "Security DE", nameEn: "Security" });
+    assert.match(JSON.stringify(await call("list_categories")), /Security DE/);
+    await call("manage_category", { action: "delete", categoryId: category });
+    assert.doesNotMatch(JSON.stringify(await call("list_categories")), /Security DE/);
+  });
+});
+
+/** The id of the category whose German name is `name`. */
+function listCategoriesNamed(db, name) {
+  return db.prepare("SELECT id FROM question_category WHERE name_de = ?").get(name).id;
+}
+
 describe("every tool", () => {
   test("says whether it only reads, and whether a change is destructive", () => {
     const tools = [...corpusTools(), ...examTools(null), ...skillTools({ skillsOf: () => [], instanceUrl: "https://example.test" })];
@@ -314,7 +660,26 @@ describe("every tool", () => {
       assert.equal(typeof tool.annotations?.destructiveHint, "boolean", `${tool.name} carries destructiveHint`);
       if (tool.annotations.readOnlyHint) assert.equal(tool.annotations.destructiveHint, false, tool.name);
     }
-    assert.deepEqual(tools.filter((tool) => tool.annotations.destructiveHint).map((tool) => tool.name), ["end_sitting"]);
+    assert.deepEqual(
+      tools.filter((tool) => tool.annotations.destructiveHint).map((tool) => tool.name).sort(),
+      [
+        "close_year",
+        "delete_class",
+        "delete_course",
+        "delete_question",
+        "delete_sitting",
+        "delete_test",
+        "delete_year",
+        "discard_test",
+        "end_sitting",
+        "reschedule_sitting",
+        "undo_import",
+      ]
+    );
+    assert.equal(tools.find((tool) => tool.name === "set_results").annotations.idempotentHint, true, "set_results is idempotent");
+    for (const name of ["check_results", "list_questions", "preview_test", "list_years", "get_photo_import"]) {
+      assert.equal(tools.find((tool) => tool.name === name)?.annotations.readOnlyHint, true, `${name} only reads`);
+    }
     for (const name of ["import_questions", "create_test", "create_sitting", "start_sitting", "extend_sitting", "end_sitting"]) {
       assert.equal(tools.find((tool) => tool.name === name).annotations.readOnlyHint, false, name);
     }

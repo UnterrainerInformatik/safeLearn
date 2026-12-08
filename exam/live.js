@@ -20,7 +20,7 @@ import { hasTwoGroups, isPaper, sittingTiming, testVariables } from "./tests.js"
 import { handoutsOf } from "./handout.js";
 import { browserLabel } from "./user-agent.js";
 import { sittingsOfTest, teacherNoteOf, teacherNotesOf } from "./teacher-notes.js";
-import { columnEntries, readScale } from "./gradebook.js";
+import { columnEntries, readScale, readTestScale } from "./gradebook.js";
 import { gradeFor } from "./grading.js";
 // A cycle with `attempts.js` (which calls `notify`); both are only called at run time.
 import { scoreAttempt } from "./attempts.js";
@@ -275,12 +275,12 @@ export function liveParticipant(db, sittingId, username, at = now()) {
   const note = teacherNoteOf(db, sitting.test_id, row.username);
   if (testKind(db, sitting) === "offline") {
     const test = db.prepare("SELECT * FROM test WHERE id = ?").get(sitting.test_id);
-    const entry = offlineEntries(db, test, readScale(db), row.username).get(row.username);
+    const entry = offlineEntries(db, test, readScale(db, test.course_id), row.username).get(row.username);
     return participantFrom(db, row, undefined, noRefusals, at, true, note, null, entry);
   }
   const attempt = db.prepare("SELECT * FROM attempt WHERE test_id = ? AND username = ?").get(sitting.test_id, username);
   const refused = attempt ? refusalsOf(db, "WHERE r.attempt_id = ?", attempt.id).get(username) : undefined;
-  return participantFrom(db, row, attempt, refused ?? noRefusals, at, false, note, readScale(db));
+  return participantFrom(db, row, attempt, refused ?? noRefusals, at, false, note, readTestScale(db, sitting.test_id));
 }
 
 /**
@@ -331,7 +331,7 @@ export function liveSnapshot(db, sittingId, at = now(), { screen = false, partic
   const refused = refusalsOf(db, "WHERE a.test_id = ?", test.id);
   const notes = screen ? new Map() : teacherNotesOf(db, test.id);
   // No scale for the view for the class: it is shown no grade, so none is computed, nor any attempt scored.
-  const scale = screen ? null : readScale(db);
+  const scale = screen ? null : readScale(db, course.id);
   // The offline test's results (D1), once for every participant; none for the view for the class (D3).
   const entries = offline && !screen && participants ? offlineEntries(db, test, scale) : new Map();
   return {

@@ -6,8 +6,8 @@
  * by construction.
  */
 
-import { createSitting, endSitting, extendSitting, extendStartWindow, extendWritingTime, startSitting } from "./tests.js";
-import { liveSnapshot, notify, notifySittings } from "./live.js";
+import { createSitting, deleteSitting, deleteTest, discardTest, endSitting, extendSitting, extendStartWindow, extendWritingTime, rescheduleSitting, startSitting, updateSitting } from "./tests.js";
+import { liveSnapshot, notify, notifyColumnResult, notifySittings } from "./live.js";
 import { courseOverview, semesterToday } from "./gradebook.js";
 import { ConflictError, ForbiddenError, getCourse, InvalidInputError, NotFoundError } from "./classes.js";
 import { QuestionProblemsError } from "./pool-edit.js";
@@ -42,6 +42,43 @@ export function endSittingAnnounced(db, sittingId) {
   return announcedLive(endSitting(db, sittingId));
 }
 
+/** Changes a sitting's times, duration or participants (`updateSitting`) and tells the students' streams. */
+export function updateSittingAnnounced(db, sittingId, input = {}) {
+  return announced(updateSitting(db, sittingId, input));
+}
+
+/** Deletes a sitting (`deleteSitting`) and tells the students' streams. */
+export function deleteSittingAnnounced(db, sittingId) {
+  return announced(deleteSitting(db, sittingId));
+}
+
+/** Deletes a test (`deleteTest`), a written one only for an admin, and tells the students' streams. */
+export function deleteTestAnnounced(db, testId, { admin = false } = {}) {
+  return announced(deleteTest(db, testId, { admin }));
+}
+
+/**
+ * Sets an online sitting that is over again (`rescheduleSitting`), deleting
+ * its attempts - an admin's alone once there are any. An open live view
+ * drops their rows; the students' streams are told.
+ */
+export function rescheduleSittingAnnounced(db, sittingId, input = {}, { admin = false } = {}) {
+  const { deleted, ...sitting } = rescheduleSitting(db, sittingId, input, { admin });
+  for (const username of deleted) notify(sitting.id, "deleted", username);
+  return announcedLive(sitting);
+}
+
+/**
+ * Discards a test with its attempts, entered results and sittings
+ * (`discardTest`), `input.attempts` confirming how many results go. The former
+ * sittings' live views and the students' streams are told.
+ */
+export function discardTestAnnounced(db, testId, input = {}) {
+  const { discardedSittingId, discardedSittingIds, ...test } = discardTest(db, testId, input);
+  for (const sittingId of discardedSittingIds) notify(sittingId, "discarded", null, { testId: test.id });
+  return announced(test);
+}
+
 /** How a sitting is extended: an offline sitting's window, an online one's start window, or its running attempts' writing time. */
 export const extensionKinds = Object.freeze({
   sitting: extendSitting,
@@ -54,6 +91,18 @@ export function extendSittingAnnounced(db, sittingId, kind, input = {}) {
   const extend = extensionKinds[kind];
   if (!extend) throw new InvalidInputError("exam.errors.tests.extendMinutes");
   return announcedLive(extend(db, sittingId, input));
+}
+
+/**
+ * Runs `write`, which changes results of the column `columnId`, and once it
+ * has returned - its transaction committed - tells the test's open live views
+ * of each student of `usernames` (offline-live-view-grade D4). The sheet's
+ * single field and a batch of results (mcp-write-tools D6) both go through it.
+ */
+export function setResultsAnnounced(db, columnId, usernames, write) {
+  const answer = write();
+  for (const username of usernames) notifyColumnResult(db, columnId, username);
+  return answer;
 }
 
 /** The semester a request asks for, or the one running now in the course's year. */

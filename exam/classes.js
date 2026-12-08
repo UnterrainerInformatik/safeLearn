@@ -14,6 +14,7 @@ import { i18nFor } from "../i18n/server.js";
 import { viennaLocal } from "./client/periods.js";
 import { classCandidates, findPerson, isKnownTeacher, isTeacher } from "./roster-source.js";
 import { refreshClassMakeups } from "./makeups.js";
+import { defaultScale, storedScale, writeScale } from "./scale.js";
 
 const { t: englishT, format: englishFormat } = i18nFor("en", "de-AT");
 
@@ -848,7 +849,7 @@ export function getCourse(db, id) {
  * `DEFAULT 50` from migration 004 only filled rows that existed before it; no
  * insert relies on it, because every course is created through this function.
  */
-export function createCourse(db, classId, { subject, language = "de", weights = defaultWeights, winterShare = 40 } = {}) {
+export function createCourse(db, classId, { subject, language = "de", weights = defaultWeights, winterShare = 40, scale = defaultScale } = {}) {
   getClass(db, classId);
   const values = {
     subject: normalizeSubject(subject),
@@ -857,10 +858,15 @@ export function createCourse(db, classId, { subject, language = "de", weights = 
     winterShare: normalizeWinterShare(winterShare),
   };
   try {
-    const { lastInsertRowid } = db
-      .prepare("INSERT INTO course (class_id, subject, language, weights, winter_share) VALUES (?, ?, ?, ?, ?)")
-      .run(classId, values.subject, values.language, JSON.stringify(values.weights), values.winterShare);
-    return getCourse(db, Number(lastInsertRowid));
+    // The course and its grading scale together (mcp-write-tools D3).
+    const id = inTransaction(db, () => {
+      const { lastInsertRowid } = db
+        .prepare("INSERT INTO course (class_id, subject, language, weights, winter_share) VALUES (?, ?, ?, ?, ?)")
+        .run(classId, values.subject, values.language, JSON.stringify(values.weights), values.winterShare);
+      writeScale(db, Number(lastInsertRowid), scale);
+      return Number(lastInsertRowid);
+    });
+    return getCourse(db, id);
   } catch (error) {
     if (isUniqueViolation(error)) {
       throw new ConflictError("exam.errors.classes.courseExists", { subject: values.subject });
@@ -900,8 +906,8 @@ export function updateCourse(db, id, { subject, language, weights, winterShare }
 
 /**
  * Copies a course of an earlier year into the class `classId`: its subject,
- * language, weights and winter share, and nothing else - no column, result
- * or test (exam-year-change design D6).
+ * language, weights, winter share and grading scale, and nothing else - no
+ * column, result or test (exam-year-change design D6, mcp-write-tools D3).
  */
 export function copyCourse(db, courseId, classId) {
   const source = getCourse(db, courseId);
@@ -910,6 +916,7 @@ export function copyCourse(db, courseId, classId) {
     language: source.language,
     weights: source.weights,
     winterShare: source.winterShare,
+    scale: storedScale(db, courseId),
   });
 }
 

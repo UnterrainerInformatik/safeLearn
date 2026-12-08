@@ -20,23 +20,29 @@ import {
   copyTest,
   createOfflineTest,
   createTest,
-  deleteSitting,
-  deleteTest,
-  discardTest,
   getTest,
   listTests,
   removeWrittenQuestion,
-  rescheduleSitting,
   setAttendance,
   suggestGroups,
   setRelease,
   setTestVariables,
-  updateSitting,
   updateTest,
 } from "./tests.js";
 import { correctShares, deleteAttempt, previewView, releaseAttempt, scoreAttempt } from "./attempts.js";
 import { notify } from "./live.js";
-import { announced, announcedLive, createSittingAnnounced, endSittingAnnounced, extendSittingAnnounced, startSittingAnnounced } from "./actions.js";
+import {
+  announced,
+  createSittingAnnounced,
+  deleteSittingAnnounced,
+  deleteTestAnnounced,
+  discardTestAnnounced,
+  endSittingAnnounced,
+  extendSittingAnnounced,
+  rescheduleSittingAnnounced,
+  startSittingAnnounced,
+  updateSittingAnnounced,
+} from "./actions.js";
 import { embedPlaceholder, wrapInPage, wrapInReveal } from "../obsidian.js";
 import { i18nOf } from "../i18n/server.js";
 import { InvalidInputError, NotFoundError, visibleRecord } from "./classes.js";
@@ -137,10 +143,10 @@ export function registerTestRoutes(router, { db, handle, startPage }) {
   api("put", "/tests/:id/release", async (req) => setRelease(db, await seen(req, "test", req.params.id), true));
   api("delete", "/tests/:id/release", async (req) => setRelease(db, await seen(req, "test", req.params.id), false));
   // Each write of a sitting tells the students' streams of open tests (`actions.js`).
-  api("delete", "/tests/:id", async (req) => announced(deleteTest(db, await seen(req, "test", req.params.id), { admin: await actsAsAdmin(req) })));
+  api("delete", "/tests/:id", async (req) => deleteTestAnnounced(db, await seen(req, "test", req.params.id), { admin: await actsAsAdmin(req) }));
   api("post", "/tests/:id/sittings", async (req) => createSittingAnnounced(db, await seen(req, "test", req.params.id), req.body ?? {}));
-  api("put", "/sittings/:id", async (req) => announced(updateSitting(db, await seen(req, "sitting", req.params.id), req.body ?? {})));
-  api("delete", "/sittings/:id", async (req) => announced(deleteSitting(db, await seen(req, "sitting", req.params.id))));
+  api("put", "/sittings/:id", async (req) => updateSittingAnnounced(db, await seen(req, "sitting", req.params.id), req.body ?? {}));
+  api("delete", "/sittings/:id", async (req) => deleteSittingAnnounced(db, await seen(req, "sitting", req.params.id)));
   // Ending and extending also reach the sitting's live view.
   api("post", "/sittings/:id/end", async (req) => endSittingAnnounced(db, await seen(req, "sitting", req.params.id)));
   // Starting an offline sitting opens its window for everyone on it (exam-offline-sittings design D2).
@@ -169,20 +175,14 @@ export function registerTestRoutes(router, { db, handle, startPage }) {
   api("post", "/sittings/:id/extend-writing", async (req) => extendSittingAnnounced(db, await seen(req, "sitting", req.params.id), "writing", req.body ?? {}));
   // Rescheduling deletes the sitting's attempts - an admin's alone once there
   // are any; an open live view drops their rows.
-  api("post", "/sittings/:id/reschedule", async (req) => {
-    const { deleted, ...sitting } = rescheduleSitting(db, await seen(req, "sitting", req.params.id), req.body ?? {}, { admin: await actsAsAdmin(req) });
-    for (const username of deleted) notify(sitting.id, "deleted", username);
-    return announcedLive(sitting);
-  });
+  api("post", "/sittings/:id/reschedule", async (req) =>
+    rescheduleSittingAnnounced(db, await seen(req, "sitting", req.params.id), req.body ?? {}, { admin: await actsAsAdmin(req) })
+  );
   // Discarding a test (discard-started-online-test D1, D4; makeup-for-everyone-not-written
   // D4), online or offline, open or over, is a teacher's: every attempt, entered
   // result and sitting goes, the students' pages and the former sittings' live
   // views are told. `attempts` confirms the number of results that go.
-  api("post", "/tests/:id/discard", async (req) => {
-    const { discardedSittingId, discardedSittingIds, ...test } = discardTest(db, await seen(req, "test", req.params.id), req.body ?? {});
-    for (const sittingId of discardedSittingIds) notify(sittingId, "discarded", null, { testId: test.id });
-    return announced(test);
-  });
+  api("post", "/tests/:id/discard", async (req) => discardTestAnnounced(db, await seen(req, "test", req.params.id), req.body ?? {}));
   api("post", "/attempts/:id/release", async (req) => releaseAttempt(db, await seen(req, "attempt", req.params.id)));
   api("get", "/tests/:id/preview", async (req) => previewView(db, await seen(req, "test", req.params.id)));
   const adminApi = (method, path, fn) =>

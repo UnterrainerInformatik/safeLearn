@@ -882,12 +882,12 @@ describe("the gradebook", () => {
       ["PUT", `/exam/api/assessments/${test1.id}/results/${other}`, { points: 24 }],
       ["DELETE", `/exam/api/assessments/${test1.id}/results/${other}`],
       ["PUT", `/exam/api/courses/${course.id}/grades/${other}/ws`, { override: 1 }],
-      ["GET", "/exam/api/scale"],
-      ["PUT", "/exam/api/scale", { thresholds: { 1: 10, 2: 8, 3: 6, 4: 4 } }],
+      ["GET", `/exam/api/courses/${course.id}/scale`],
+      ["PUT", `/exam/api/courses/${course.id}/scale`, { thresholds: { 1: 10, 2: 8, 3: 6, 4: 4 } }],
       ["GET", "/exam/api/course-lookup?class=9xgb&subject=GB"],
       ["GET", `/exam/api/courses/${course.id}/columns/${test1.id}/evaluation`],
     ];
-    const pages = [`/exam/courses/${course.id}/gradebook`, `/exam/courses/${course.id}/students/${other}`, "/exam/scale"];
+    const pages = [`/exam/courses/${course.id}/gradebook`, `/exam/courses/${course.id}/students/${other}`, `/exam/scale?course=${course.id}`];
     const probe = async (session) => {
       const nothing = await fetchAs(session, absent);
       for (const [method, reference, body] of api) {
@@ -916,7 +916,7 @@ describe("the gradebook", () => {
     const after = await fetchAs(teacher, `/exam/api/courses/${course.id}/students/${other}`);
     assert.deepEqual(after.json.entries.map((e) => [e.name, e.points]), [["1st test", 6]], "nothing a refused request asked for happened");
     assert.equal(after.json.semesters.ws.override, null);
-    assert.equal((await fetchAs(teacher, "/exam/api/scale")).json[0].minPercent, 88);
+    assert.equal((await fetchAs(teacher, `/exam/api/courses/${course.id}/scale`)).json[0].minPercent, 88);
     const evaluation = await fetchAs(teacher, `/exam/api/courses/${course.id}/columns/${test1.id}/evaluation`);
     assert.equal(evaluation.status, 200, "a teacher gets the evaluation the student was refused");
     assert.equal(evaluation.json.column.name, "1st test");
@@ -1808,7 +1808,7 @@ describe("the module bar", () => {
       `/exam/courses/${course.id}`,
       `/exam/courses/${course.id}/gradebook`,
       `/exam/courses/${course.id}/students/${student.username.toLowerCase()}`,
-      "/exam/scale",
+      `/exam/scale?course=${course.id}`,
     ]) {
       assert.match(await html(teacher, reference), /class="sl-exam-bar"/, `${reference} carries the bar`);
     }
@@ -1837,14 +1837,20 @@ describe("the module bar", () => {
       `/exam/classes/${gbClass.id}`,
       `/exam/courses/${course.id}`,
       `/exam/courses/${course.id}/gradebook`,
-      "/exam/scale",
+      `/exam/scale?course=${course.id}`,
       "/exam/pool",
       "/exam/tests",
     ]) {
       const served = await html(teacher, reference);
       assert.match(served, /class="sl-exam-action sl-exam-bar-page" data-page="pool"/, `${reference} carries the pool's button`);
       assert.match(served, /class="sl-exam-action sl-exam-bar-page" data-page="tests"/, `${reference} carries the tests' button`);
-      assert.match(served, /class="sl-exam-action sl-exam-bar-page" data-page="scale"/, `${reference} carries the scale's button`);
+    }
+    // The scale is a course's (mcp-write-tools D5): its button is there once the bar has a course.
+    for (const reference of [`/exam/courses/${course.id}`, `/exam/courses/${course.id}/gradebook`, `/exam/scale?course=${course.id}`]) {
+      assert.match(await html(teacher, reference), /class="sl-exam-action sl-exam-bar-page" data-page="scale"/, `${reference} carries the scale's button`);
+    }
+    for (const reference of ["/exam/", `/exam/classes/${gbClass.id}`]) {
+      assert.doesNotMatch(await html(teacher, reference), /data-page="scale"/, `${reference} has no course, so no scale's button`);
     }
 
     const buttons = () =>
@@ -1857,7 +1863,6 @@ describe("the module bar", () => {
     assert.deepEqual(await buttons(), {
       pool: { href: `/exam/pool?year=${year.id}`, current: null },
       tests: { href: `/exam/tests?year=${year.id}`, current: null },
-      scale: { href: `/exam/scale?year=${year.id}`, current: null },
     });
 
     await open(`/exam/courses/${course.id}/gradebook?semester=ws`);
@@ -5546,7 +5551,7 @@ describe("offline tests and their handouts", () => {
     assert.equal((await fetchAs(teacher, `/exam/api/assessments/${columnId}`, { method: "PUT", body: { maxPoints: 24 } })).status, 200);
     const graded = (await fetchAs(teacher, `/exam/api/tests/${made.json.id}/sittings`, { method: "POST", body: { opensAt: new Date(Date.now() + 60 * 60000).toISOString() } })).json;
     // Points that give `grade` on the instance's scale, best grade first.
-    const scale = (await fetchAs(teacher, "/exam/api/scale")).json;
+    const scale = (await fetchAs(teacher, `/exam/api/courses/${course.id}/scale`)).json;
     const gradeOf = (points) => scale.find((band) => (points / 24) * 100 >= band.minPercent)?.grade ?? 5;
     const pointsFor = (grade) => [...Array(25).keys()].find((points) => gradeOf(points) === grade);
     const type = async (who, points) => {
@@ -8499,8 +8504,9 @@ describe("the module's actions", () => {
 
   test("the grading scale saves as it changes, without a button, and only while it is a valid scale", async () => {
     const page = teacher.page;
-    const original = (await fetchAs(teacher, "/exam/api/scale")).json;
-    const stored = async (grade) => (await fetchAs(teacher, "/exam/api/scale")).json.find((row) => row.grade === grade).minPercent;
+    const scaleApi = `/exam/api/courses/${course.id}/scale`;
+    const original = (await fetchAs(teacher, scaleApi)).json;
+    const stored = async (grade) => (await fetchAs(teacher, scaleApi)).json.find((row) => row.grade === grade).minPercent;
     const field = (grade) => `sl-exam-scale input[aria-label="${text("en", "exam.gradebook.gradeFrom").replace("{grade}", grade)}"]`;
     /** Types `value` into grade's field and leaves it, which fires its `change`. */
     const enter = async (grade, value) => {
@@ -8519,7 +8525,8 @@ describe("the module's actions", () => {
       }
     };
     try {
-      await openPage(page, `/exam/scale`, field(2));
+      await openPage(page, `/exam/scale?course=${course.id}`, field(2));
+      assert.ok((await page.$$eval("h1", (hs) => hs.map((h) => h.textContent).join(" "))).includes(course.subject), "the heading names the course");
       assert.equal(await page.$$eval("sl-exam-scale button", (buttons) => buttons.length), 0, "the scale has no Save button");
       assert.deepEqual(
         await page.$$eval(".sl-exam-scale tbody tr", (rows) => rows.map((row) => row.dataset.tone ?? null)),
@@ -8543,7 +8550,7 @@ describe("the module's actions", () => {
       assert.equal(await stored(2), 74.5, "an invalid scale is not stored");
     } finally {
       const thresholds = Object.fromEntries(original.filter((row) => row.grade < 5).map((row) => [row.grade, row.minPercent]));
-      assert.equal((await fetchAs(teacher, "/exam/api/scale", { method: "PUT", body: { thresholds } })).status, 200);
+      assert.equal((await fetchAs(teacher, scaleApi, { method: "PUT", body: { thresholds } })).status, 200);
     }
   });
 
@@ -9282,6 +9289,7 @@ describe("the interface in the reader's language and format", () => {
 
 describe("the year change", () => {
   let teacher;
+  let admin;
   let past;
   let pastClass;
   let pastCourse;
@@ -9295,6 +9303,7 @@ describe("the year change", () => {
 
   before(async () => {
     teacher = await sharedSession("teacher");
+    admin = await sharedSession("admin");
     await setPreferences(teacher, {});
     const { questions } = await examFixture(teacher);
     // A year long over, with a class, a course and a column with results.
@@ -9323,18 +9332,25 @@ describe("the year change", () => {
   test("a year whose end date has not passed, and the current year, are not closed", async () => {
     const future = (await fetchAs(teacher, "/exam/api/years", { method: "POST", body: { name: "2030/31", startsOn: "2030-09-02", summerStartsOn: "2031-02-10", endsOn: "2031-07-04" } })).json;
     try {
-      const early = await fetchAs(teacher, `/exam/api/years/${future.id}/close`, { method: "POST" });
+      const early = await fetchAs(admin, `/exam/api/years/${future.id}/close`, { method: "POST" });
       assert.equal(early.status, 409);
       assert.match(early.json.error, /ends on/);
     } finally {
       await fetchAs(teacher, `/exam/api/years/${future.id}`, { method: "DELETE" });
     }
     const current = (await fetchAs(teacher, "/exam/api/years")).json.current;
-    assert.equal((await fetchAs(teacher, `/exam/api/years/${current.id}/close`, { method: "POST" })).status, 409);
+    assert.equal((await fetchAs(admin, `/exam/api/years/${current.id}/close`, { method: "POST" })).status, 409);
   });
 
-  test("a teacher closes a past year on its overview by a second click", async () => {
-    const page = teacher.page;
+  test("a teacher who is no admin is shown no close control, and the close route refuses them with 403", async () => {
+    await openPage(teacher.page, `/exam/?year=${past.id}`, "sl-exam-classes-home .sl-exam");
+    assert.equal(await teacher.page.$(".sl-exam-year-close-button"), null, "no close control");
+    assert.equal((await fetchAs(teacher, `/exam/api/years/${past.id}/close`, { method: "POST" })).status, 403);
+    assert.equal((await fetchAs(teacher, "/exam/api/years")).json.years.find((year) => year.id === past.id).closed, false, "the year stays open");
+  });
+
+  test("an admin closes a past year on its overview by a second click", async () => {
+    const page = admin.page;
     await openPage(page, `/exam/?year=${past.id}`, ".sl-exam-year-close-button");
     await click(page, ".sl-exam-year-close-button");
     const years = async () => (await fetchAs(teacher, "/exam/api/years")).json.years.find((year) => year.id === past.id);
@@ -10085,7 +10101,7 @@ describe("copying a test into a course", () => {
     const past = (await fetchAs(teacher, "/exam/api/years", { method: "POST", body: { name: "2017/18", startsOn: "2017-09-04", summerStartsOn: "2018-02-12", endsOn: "2018-06-29" } })).json;
     const pastCourse = await courseOf(past.id, "4XCO", "NVS");
     const old = await onlineTest(pastCourse.id, "Old", [ids.one]);
-    assert.equal((await fetchAs(teacher, `/exam/api/years/${past.id}/close`, { method: "POST" })).status, 200);
+    assert.equal((await fetchAs(admin, `/exam/api/years/${past.id}/close`, { method: "POST" })).status, 200);
     const fromClosed = await copy(teacher, old.id, { courseId: targetCourse.id, name: "Old" });
     assert.equal(fromClosed.status, 200, JSON.stringify(fromClosed.json));
     assert.equal((await fetchAs(teacher, `/exam/api/tests/${old.id}`)).json.name, "Old");

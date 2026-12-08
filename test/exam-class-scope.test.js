@@ -327,7 +327,7 @@ describe("a teacher of another class", () => {
         `/tests?class=${fixture.foreign.klass.id}`,
         `/tests?course=${fixture.foreign.course.id}`,
         `/pool?course=${fixture.foreign.course.id}`,
-        `/scale?class=${fixture.foreign.klass.id}`,
+        `/scale?course=${fixture.foreign.course.id}`,
         `/api/tests?class=${fixture.foreign.klass.id}`,
         `/api/tests?course=${fixture.foreign.course.id}`,
         `/api/course-lookup?class=9zzz&subject=FOREIGNSUBJ&year=2026%2F27`,

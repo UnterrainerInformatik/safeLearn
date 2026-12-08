@@ -59,10 +59,11 @@ describe("the core skills", () => {
     "generate-presentation",
     "generate-shorttest",
     "generate-test",
+    "import-student-photos",
     "translate-material",
   ];
 
-  test("are the eight that target safeLearn, each with valid SKILL.md front matter", () => {
+  test("are the nine that target safeLearn, each with valid SKILL.md front matter", () => {
     const folders = fs.readdirSync(coreSkillsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
     assert.deepEqual(folders, expected);
     for (const name of folders) {
@@ -92,6 +93,21 @@ describe("the core skills", () => {
     assert.match(text, /get_question_format/);
     assert.match(text, /check_questions/);
     assert.ok(!skill.files.some((file) => file.path === "question-import-format.md"), "no copy of the format to drift from the server's");
+  });
+});
+
+describe("the photo import skill", () => {
+  test("carries a byte-identical copy of the project's WebUntis export script", () => {
+    const copy = fs.readFileSync(path.join(coreSkillsDir, "import-student-photos", "webuntis-photos.js"));
+    const original = fs.readFileSync(path.join(coreSkillsDir, "..", "tools", "webuntis-photos.js"));
+    assert.ok(copy.equals(original), "skills/import-student-photos/webuntis-photos.js differs from tools/webuntis-photos.js - copy it again");
+  });
+
+  test("uploads the file straight from disk and steers the import with the tools", () => {
+    const text = fs.readFileSync(path.join(coreSkillsDir, "import-student-photos", "SKILL.md"), "utf8");
+    for (const name of ["begin_photo_import", "get_photo_import", "confirm_photo_import", "discard_photo_import", "--data-binary"]) {
+      assert.ok(text.includes(name), name);
+    }
   });
 });
 

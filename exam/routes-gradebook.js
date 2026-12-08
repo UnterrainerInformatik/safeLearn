@@ -33,11 +33,10 @@ import { getCourse, NotFoundError, seesClass, visibleRecord } from "./classes.js
 import { semesters } from "./grading.js";
 import { classScope, holdsStudentImages, identityOf, requireTeacher, teacherPage } from "./gate.js";
 import { withPhotoVersions } from "./photos.js";
-import { contextFromQuery, teacherShell } from "./bar.js";
+import { teacherShell } from "./bar.js";
 import { courseAttempt, reviewView } from "./attempts.js";
 import { flagParticipant, participantHolders, setParticipant } from "./participants.js";
-import { gradebookView } from "./actions.js";
-import { notifyColumnResult } from "./live.js";
+import { gradebookView, setResultsAnnounced } from "./actions.js";
 
 /** A record id from the path or query; anything but a positive integer names nothing. */
 function idParam(value) {
@@ -66,8 +65,9 @@ export function registerGradebookRoutes(router, { db, handle, startPage }) {
 
   // ------------------------------------------------------------------ scale
 
-  api("get", "/scale", () => readScale(db));
-  api("put", "/scale", (req) => updateScale(db, req.body?.thresholds));
+  // Each course has its own (mcp-write-tools D5); a course the session does not see is one there is none of.
+  api("get", "/courses/:id/scale", async (req) => readScale(db, await seen(req, "course", req.params.id)));
+  api("put", "/courses/:id/scale", async (req) => updateScale(db, await seen(req, "course", req.params.id), req.body?.thresholds));
 
   // ---------------------------------------------------------------- courses
 
@@ -124,15 +124,11 @@ export function registerGradebookRoutes(router, { db, handle, startPage }) {
   // A result of an offline test's column also reaches its open attendance pages (offline-live-view-grade D4).
   api("put", "/assessments/:id/results/:username", async (req) => {
     const columnId = await seen(req, "assessment", req.params.id);
-    const row = setResult(db, columnId, req.params.username, req.body ?? {});
-    notifyColumnResult(db, columnId, req.params.username);
-    return row;
+    return setResultsAnnounced(db, columnId, [req.params.username], () => setResult(db, columnId, req.params.username, req.body ?? {}));
   });
   api("delete", "/assessments/:id/results/:username", async (req) => {
     const columnId = await seen(req, "assessment", req.params.id);
-    const row = deleteResult(db, columnId, req.params.username);
-    notifyColumnResult(db, columnId, req.params.username);
-    return row;
+    return setResultsAnnounced(db, columnId, [req.params.username], () => deleteResult(db, columnId, req.params.username));
   });
   // A cell's note, beside its result and written on its own (gradebook-result-notes
   // D2). `:column` is the sheet's column id: a number, or `test-<id>` for an
@@ -166,8 +162,8 @@ export function registerGradebookRoutes(router, { db, handle, startPage }) {
       path,
       teacherPage,
       handle(async (req, res) => {
-        const { kind, params, context, current = null } = await element(req);
-        res.send(await teacherShell({ db, startPage, req, title, context, kind, params, current }));
+        const { kind, params, context, current = null, heading = null } = await element(req);
+        res.send(await teacherShell({ db, startPage, req, title: heading ?? title, context, kind, params, current }));
       })
     );
 
@@ -195,8 +191,19 @@ export function registerGradebookRoutes(router, { db, handle, startPage }) {
       context: { courseId },
     };
   });
-  // One of the bar's buttons: the scale belongs to no course, but keeps what the bar has chosen.
-  page("/scale", (t) => t("exam.pages.scale"), (req) => ({ kind: "scale", params: {}, context: contextFromQuery(req.query), current: "scale" }));
+  // One of the bar's buttons: the scale of the course the bar has chosen, named in the heading.
+  // Without a course, or with one the session does not see, there is no page (mcp-write-tools D5).
+  page("/scale", (t) => t("exam.pages.scale"), async (req) => {
+    const courseId = await seen(req, "course", req.query.course);
+    const course = getCourse(db, courseId);
+    return {
+      kind: "scale",
+      params: { course: String(courseId) },
+      context: { courseId },
+      current: "scale",
+      heading: (t) => t("exam.pages.scaleOf", { subject: course.subject, className: course.className.toUpperCase() }),
+    };
+  });
 
   // Everyone's own results, a teacher's included - a teacher is on no roster
   // and finds none - now on the student's Exams page (`/exam/my`).

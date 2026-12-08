@@ -1,0 +1,438 @@
+/**
+ * The tools of the question pool, of tests and of sittings (`mcp-tools`,
+ * `mcp-pool-tools`): reading and importing questions, composing and changing
+ * tests, and running sittings. Each one over the service its browser route
+ * calls, with that route's rights.
+ */
+
+import { z } from "zod";
+
+import { categoryTree, listQuestions, plainText } from "../pool.js";
+import { checkQuestionFile, fileLimitBytes, formatDescription, importQuestionFile, listImports, takeBackImport } from "../question-import.js";
+import { createCategory, deleteCategory, deleteQuestion, markReviewed, moveQuestion, retireQuestion, reviveQuestion, updateCategory } from "../pool-edit.js";
+import { copyTest, createOfflineTest, createTest, getTest, listTests, setTestVariables, updateTest } from "../tests.js";
+import {
+  createSittingAnnounced,
+  deleteSittingAnnounced,
+  deleteTestAnnounced,
+  discardTestAnnounced,
+  endSittingAnnounced,
+  extendSittingAnnounced,
+  markedSnapshot,
+  rescheduleSittingAnnounced,
+  startSittingAnnounced,
+  updateSittingAnnounced,
+} from "../actions.js";
+import { actsAsAdmin, classScope, identityOf } from "../gate.js";
+import { inTransaction, InvalidInputError, readableMessage } from "../classes.js";
+import { questionTypes } from "../pool-import.js";
+import { i18nOf } from "../../i18n/server.js";
+import { ToolRefusal } from "../../middlewares/mcp/errors.js";
+import { destroys, id, reads, writes } from "./shared.js";
+
+/** A question file as the import route takes it: its text, refused above the route's limit. */
+export async function fileText(req, text) {
+  const raw = String(text ?? "");
+  if (Buffer.byteLength(raw, "utf8") > fileLimitBytes) {
+    const { t } = await i18nOf(req);
+    const tooLarge = t("exam.errors.import.fileTooLarge");
+    throw new ToolRefusal(413, tooLarge, [{ line: 1, message: tooLarge }]);
+  }
+  return raw;
+}
+
+/** A test as text for reading it through (`preview_test`): each question with its answers, the correct ones marked. */
+export function testText(test, language) {
+  const field = (item, base) => item[`${base}${language === "en" ? "En" : "De"}`] ?? item[`${base}${language === "en" ? "De" : "En"}`] ?? "";
+  const lines = [`# ${test.name}`, ""];
+  for (const [index, question] of test.questions.entries()) {
+    const group = question.group && question.group !== "A" ? ` (group ${question.group})` : "";
+    lines.push(`## ${index + 1}. ${field(question, "name")}${group} - ${question.type}, weight ${question.weight ?? 1}`, "", plainText(field(question, "text")), "");
+    for (const answer of question.answers ?? []) lines.push(`- [${answer.correct ? "x" : " "}] ${plainText(field(answer, "text"))}`);
+    if ((question.answers ?? []).length > 0) lines.push("");
+  }
+  return lines.join("\n").trimEnd();
+}
+
+export function poolTools(db, { tool, seen }) {
+  return [
+    // ------------------------------------------------------------ question pool
+    tool({
+      name: "get_question_format",
+      title: "Question import format",
+      description:
+        "Returns the format description of a question file (safelearn-questions/1) with the pool's current categories filled in. " +
+        "Read it before writing questions for import.",
+      inputSchema: {},
+      annotations: reads,
+      handler: () => ({ format: formatDescription(db) }),
+    }),
+    tool({
+      name: "list_categories",
+      title: "List question categories",
+      description: "Returns the question pool's category tree (German and English names).",
+      inputSchema: {},
+      annotations: reads,
+      handler: () => categoryTree(db),
+    }),
+    tool({
+      name: "check_questions",
+      title: "Check a question file",
+      description:
+        "Checks a question file in the import format without importing it. Returns every problem with its line, and the plan " +
+        "(questions, categories, near-duplicates) a clean file would be imported with. Changes nothing.",
+      inputSchema: {
+        text: z.string().describe("The whole question file."),
+        fileName: z.string().optional().describe("The file's name, as the teacher's computer calls it."),
+      },
+      annotations: reads,
+      handler: async ({ text, fileName }, req) => {
+        const { problems, plan } = checkQuestionFile(db, await fileText(req, text), fileName ?? "");
+        const i18n = await i18nOf(req);
+        return { problems: problems.map((problem) => ({ ...problem, message: readableMessage(problem, i18n) })), plan };
+      },
+    }),
+    tool({
+      name: "import_questions",
+      title: "Import a question file",
+      description:
+        "Imports a clean question file into the pool, all or nothing: a file with any problem is refused with all of them and " +
+        "nothing changes. The questions are marked as not reviewed; the import can be taken back (undo_import) as long as " +
+        "none of its questions is in a test.",
+      inputSchema: {
+        text: z.string().describe("The whole question file."),
+        fileName: z.string().optional().describe("The file's name, as the teacher's computer calls it."),
+      },
+      annotations: writes,
+      handler: async ({ text, fileName }, req) => ({
+        ...importQuestionFile(db, await fileText(req, text), { fileName: fileName ?? "", username: identityOf(req) }),
+        reviewed: false,
+      }),
+    }),
+
+    tool({
+      name: "list_questions",
+      title: "List pool questions",
+      description:
+        "Lists the pool's questions: id, German and English title, type, category path, number of answers, whether it is " +
+        "reviewed and whether it is retired. Filters: `categoryId` (with its subcategories), `query` (title, text or answers), " +
+        "`type`, `retired` (true: retired ones too), `unreviewed` (true: only those not reviewed yet).",
+      inputSchema: {
+        categoryId: id("category").optional(),
+        query: z.string().optional(),
+        type: z.enum(questionTypes).optional(),
+        retired: z.boolean().optional(),
+        unreviewed: z.boolean().optional(),
+      },
+      annotations: reads,
+      handler: ({ categoryId, query, type, retired, unreviewed }) =>
+        listQuestions(db, { categoryId: categoryId ?? null, query: query ?? "", includeRetired: retired === true, onlyUnreviewed: unreviewed === true })
+          .filter((question) => !type || question.type === type)
+          .map((question) => ({
+            id: question.id,
+            title: question.nameDe,
+            titleEn: question.nameEn,
+            type: question.type,
+            category: question.category,
+            answers: question.answers,
+            reviewed: !question.unreviewed,
+            retired: question.retired,
+            uses: question.uses,
+          })),
+    }),
+    tool({
+      name: "list_imports",
+      title: "List question imports",
+      description: "Lists the question imports: when, by whom, the file, how many questions, how many not reviewed, and whether any is in a test.",
+      inputSchema: {},
+      annotations: reads,
+      handler: () => listImports(db),
+    }),
+    tool({
+      name: "set_question_state",
+      title: "Retire, review or move questions",
+      description:
+        "Sets, for every question of `questionIds`, `retired` (true retires, false offers it for new tests again), `reviewed` " +
+        "(true only: marks it reviewed) and/or `categoryId` (moves it there) - all or nothing.",
+      inputSchema: {
+        questionIds: z.array(z.number().int().positive()).min(1),
+        retired: z.boolean().optional(),
+        reviewed: z.literal(true).optional(),
+        categoryId: id("category").optional(),
+      },
+      annotations: writes,
+      handler: ({ questionIds, retired, reviewed, categoryId }) => {
+        if (retired === undefined && reviewed === undefined && categoryId === undefined) throw new InvalidInputError("exam.errors.pool.nothingToSet");
+        const changed = inTransaction(db, () =>
+          questionIds.map((questionId) => {
+            if (retired === true) retireQuestion(db, questionId);
+            if (retired === false) reviveQuestion(db, questionId);
+            if (reviewed === true) markReviewed(db, questionId);
+            if (categoryId !== undefined) moveQuestion(db, questionId, { categoryId });
+            return questionId;
+          })
+        );
+        return { questions: changed.length };
+      },
+    }),
+    tool({
+      name: "manage_category",
+      title: "Create, change or delete a category",
+      description:
+        "`create` a category (`nameDe`, `nameEn`, optionally under `parentId`), `rename`/move one (`categoryId` with new names " +
+        "and/or `parentId`), or `delete` an empty one (`categoryId`). Returns the category tree.",
+      inputSchema: {
+        action: z.enum(["create", "rename", "delete"]),
+        categoryId: id("category").optional(),
+        parentId: id("parent category").nullable().optional(),
+        nameDe: z.string().optional(),
+        nameEn: z.string().optional(),
+      },
+      annotations: writes,
+      handler: ({ action, categoryId, parentId, nameDe, nameEn }) => {
+        if (action === "create") createCategory(db, { parentId: parentId ?? null, nameDe, nameEn });
+        else if (categoryId === undefined) throw new InvalidInputError("exam.errors.pool.noCategory");
+        else if (action === "rename") updateCategory(db, categoryId, { nameDe, nameEn, ...(parentId !== undefined ? { parentId } : {}) });
+        else deleteCategory(db, categoryId);
+        return categoryTree(db);
+      },
+    }),
+    tool({
+      name: "delete_question",
+      title: "Delete a question",
+      description:
+        "Deletes a pool question with its answers. It is taken out of every test not yet begun: `tests` states how many such tests " +
+        "hold it (see the question's pending tests), and a different number refuses the call. This cannot be undone.",
+      inputSchema: { questionId: id("question"), tests: z.number().int().min(0).optional().describe("0 if omitted.") },
+      annotations: destroys,
+      handler: ({ questionId, tests }) => deleteQuestion(db, questionId, { tests: tests ?? 0 }),
+    }),
+    tool({
+      name: "undo_import",
+      title: "Take back a question import",
+      description: "Deletes every question of an import, as long as none of them is in a test. This cannot be undone.",
+      inputSchema: { importId: id("import") },
+      annotations: destroys,
+      handler: ({ importId }) => takeBackImport(db, importId),
+    }),
+
+    // ------------------------------------------------------------ tests
+    tool({
+      name: "list_tests",
+      title: "List tests",
+      description:
+        "Lists the tests of one course (`courseId`), of a class's courses (`classId`), or of a school year's (`yearId`, the " +
+        "current one if nothing is given), each with its sittings and attempt counts.",
+      inputSchema: { courseId: id("course").optional(), classId: id("class").optional(), yearId: id("school year").optional() },
+      annotations: reads,
+      handler: async ({ courseId, classId, yearId }, req) =>
+        listTests(db, { courseId: courseId ?? null, classId: classId ?? null, yearId: yearId ?? null }, await classScope(db, req)),
+    }),
+    tool({
+      name: "get_test",
+      title: "Get a test",
+      description: "Returns a test as its page shows it: course, questions with correct answers, sittings and attempt counts.",
+      inputSchema: { testId: id("test") },
+      annotations: reads,
+      handler: async ({ testId }, req) => getTest(db, await seen(req, "test", testId)),
+    }),
+    tool({
+      name: "create_test",
+      title: "Create a test",
+      description:
+        "Creates a test in a course, as the browser does. `online` (default): an online test from pool questions (`questionIds`). " +
+        "`offline`: a test on paper or with handouts - `durationMinutes`, `gradebookKind` (`test` or `shorttest`), and either " +
+        "handout files (`handoutA`, optionally `handoutB`, paths relative to md/) or pool questions (`questionIds`).",
+      inputSchema: {
+        courseId: id("course"),
+        name: z.string().describe("The test's name."),
+        kind: z.enum(["online", "offline"]).optional().describe("`online` if omitted."),
+        questionIds: z.array(z.number().int().positive()).optional().describe("Pool question ids, in the test's order."),
+        durationMinutes: z.number().int().positive().optional().describe("Offline only: the duration."),
+        gradebookKind: z.enum(["test", "shorttest"]).optional().describe("Offline only: the gradebook column kind."),
+        handoutA: z.string().optional().describe("Offline only: the handout of group A, a corpus path."),
+        handoutB: z.string().optional().describe("Offline only: the handout of group B, a corpus path."),
+      },
+      annotations: writes,
+      handler: async ({ courseId, kind, ...input }, req) => {
+        const course = await seen(req, "course", courseId);
+        // Both answer the test as `getTest` reads it, as the routes do.
+        return kind === "offline" ? createOfflineTest(db, course, input) : createTest(db, course, input);
+      },
+    }),
+
+    tool({
+      name: "preview_test",
+      title: "Read a test through",
+      description: "Returns a test as text in its course's language: every question in order with its answers, the correct ones marked.",
+      inputSchema: { testId: id("test") },
+      annotations: reads,
+      handler: async ({ testId }, req) => {
+        const test = getTest(db, await seen(req, "test", testId));
+        return { testId: test.id, text: testText(test, test.course?.language ?? "de") };
+      },
+    }),
+    tool({
+      name: "update_test",
+      title: "Change a test",
+      description:
+        "Changes a test's `name` and its questions (`questionIds`, in the test's order; for a test on paper the questions of " +
+        "`group` A or B), an offline test's `durationMinutes` and handouts. Questions of a test students have written cannot " +
+        "be changed.",
+      inputSchema: {
+        testId: id("test"),
+        name: z.string().optional(),
+        questionIds: z.array(z.number().int().positive()).optional(),
+        group: z.enum(["A", "B"]).optional(),
+        durationMinutes: z.number().int().positive().optional(),
+        handoutA: z.string().optional(),
+        handoutB: z.string().optional(),
+      },
+      annotations: writes,
+      handler: async ({ testId, ...input }, req) => updateTest(db, await seen(req, "test", testId), input),
+    }),
+    tool({
+      name: "copy_test",
+      title: "Copy a test into a course",
+      description: "Copies a test into a course you see (of an open school year), under `name`; an offline test's copy takes a `gradebookKind`.",
+      inputSchema: {
+        testId: id("test"),
+        courseId: id("target course"),
+        name: z.string(),
+        gradebookKind: z.enum(["test", "shorttest"]).optional(),
+      },
+      annotations: writes,
+      handler: async ({ testId, courseId, name, gradebookKind }, req) =>
+        copyTest(db, await seen(req, "test", testId), await seen(req, "course", courseId), { name, gradebookKind }),
+    }),
+    tool({
+      name: "set_test_variables",
+      title: "Set an offline test's handout variables",
+      description: "Sets the values of an offline test's handout variables (`%%var NAME%%`), such as a PIN or a submission link.",
+      inputSchema: { testId: id("test"), values: z.record(z.string(), z.string()) },
+      annotations: writes,
+      handler: async ({ testId, values }, req) => setTestVariables(db, await seen(req, "test", testId), values),
+    }),
+    tool({
+      name: "delete_test",
+      title: "Delete a test",
+      description:
+        "Deletes a test with its sittings. A test students have written is deleted only by an admin; an offline test with a " +
+        "result is refused. This cannot be undone.",
+      inputSchema: { testId: id("test") },
+      annotations: destroys,
+      handler: async ({ testId }, req) => deleteTestAnnounced(db, await seen(req, "test", testId), { admin: await actsAsAdmin(req) }),
+    }),
+    tool({
+      name: "discard_test",
+      title: "Discard a test",
+      description:
+        "Discards a test with every attempt, entered result and sitting, so it can be written anew. `attempts` states how many " +
+        "results go (get_test's attempt count); a different number refuses the call. This cannot be undone.",
+      inputSchema: { testId: id("test"), attempts: z.number().int().min(0) },
+      annotations: destroys,
+      handler: async ({ testId, attempts }, req) => discardTestAnnounced(db, await seen(req, "test", testId), { attempts }),
+    }),
+
+    // ------------------------------------------------------------ sittings
+    tool({
+      name: "create_sitting",
+      title: "Schedule a sitting",
+      description:
+        "Schedules a sitting of a test. The first sitting is written by the class's roster (or the `participants` chosen); " +
+        "every later one is a make-up for everybody who has not written yet, plus the `retakes` marked. Online tests: " +
+        "`opensAt`, `closesAt` (ISO date-times, the start window) and `durationMinutes`. Offline tests: `opensAt` (the planned " +
+        "start) and optionally `durationMinutes`.",
+      inputSchema: {
+        testId: id("test"),
+        opensAt: z.string().describe("ISO date-time."),
+        closesAt: z.string().optional().describe("Online only: ISO date-time the start window closes."),
+        durationMinutes: z.number().int().positive().optional(),
+        participants: z.array(z.string()).optional().describe("First sitting only: usernames; the whole roster if omitted."),
+        retakes: z.array(z.string()).optional().describe("Make-ups only: usernames who write again although they have written."),
+      },
+      annotations: writes,
+      handler: async ({ testId, ...input }, req) => createSittingAnnounced(db, await seen(req, "test", testId), input),
+    }),
+    tool({
+      name: "start_sitting",
+      title: "Start an offline sitting",
+      description: "Starts an offline sitting now: its window opens for everyone on it, as the start button of its live view does.",
+      inputSchema: { sittingId: id("sitting") },
+      annotations: writes,
+      handler: async ({ sittingId }, req) => startSittingAnnounced(db, await seen(req, "sitting", sittingId)),
+    }),
+    tool({
+      name: "extend_sitting",
+      title: "Extend a sitting",
+      description:
+        "Extends a running sitting by `minutes`. `kind`: `sitting` for an offline sitting's window (5-120), `start` for an " +
+        "online sitting's start window (5-120), `writing` for the writing time of an online sitting's running attempts (1-120).",
+      inputSchema: {
+        sittingId: id("sitting"),
+        kind: z.enum(["sitting", "start", "writing"]),
+        minutes: z.number().int().positive(),
+      },
+      annotations: writes,
+      handler: async ({ sittingId, kind, minutes }, req) => extendSittingAnnounced(db, await seen(req, "sitting", sittingId), kind, { minutes }),
+    }),
+    tool({
+      name: "end_sitting",
+      title: "End a sitting",
+      description:
+        "Ends an open sitting now: its window closes and every running attempt is submitted with its saved answers. " +
+        "This cannot be undone - ask the teacher first.",
+      inputSchema: { sittingId: id("sitting") },
+      annotations: destroys,
+      handler: async ({ sittingId }, req) => endSittingAnnounced(db, await seen(req, "sitting", sittingId)),
+    }),
+    tool({
+      name: "update_sitting",
+      title: "Change a sitting",
+      description:
+        "Changes a sitting that has not opened: `opensAt`, `closesAt` (online), `durationMinutes`, and the first sitting's " +
+        "`participants` (usernames).",
+      inputSchema: {
+        sittingId: id("sitting"),
+        opensAt: z.string().optional(),
+        closesAt: z.string().optional(),
+        durationMinutes: z.number().int().positive().optional(),
+        participants: z.array(z.string()).optional(),
+      },
+      annotations: writes,
+      handler: async ({ sittingId, ...input }, req) => updateSittingAnnounced(db, await seen(req, "sitting", sittingId), input),
+    }),
+    tool({
+      name: "delete_sitting",
+      title: "Delete a sitting",
+      description: "Deletes a sitting that has not opened (an offline one also once it is over, never while it runs). This cannot be undone.",
+      inputSchema: { sittingId: id("sitting") },
+      annotations: destroys,
+      handler: async ({ sittingId }, req) => deleteSittingAnnounced(db, await seen(req, "sitting", sittingId)),
+    }),
+    tool({
+      name: "reschedule_sitting",
+      title: "Set an online sitting again",
+      description:
+        "Sets an online sitting that is over again with a new window (`opensAt`, `closesAt`), deleting its attempts - an admin's " +
+        "alone once there are any, `attempts` stating how many. This cannot be undone.",
+      inputSchema: {
+        sittingId: id("sitting"),
+        opensAt: z.string(),
+        closesAt: z.string(),
+        attempts: z.number().int().min(0).optional(),
+      },
+      annotations: destroys,
+      handler: async ({ sittingId, ...input }, req) =>
+        rescheduleSittingAnnounced(db, await seen(req, "sitting", sittingId), input, { admin: await actsAsAdmin(req) }),
+    }),
+    tool({
+      name: "get_sitting_state",
+      title: "Live state of a sitting",
+      description: "Returns a sitting as its live view shows it: window, state, time left, and every participant with their state.",
+      inputSchema: { sittingId: id("sitting") },
+      annotations: reads,
+      handler: async ({ sittingId }, req) => markedSnapshot(db, await seen(req, "sitting", sittingId)),
+    }),
+  ];
+}

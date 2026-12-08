@@ -3,8 +3,11 @@
 An instance can serve a [Model Context Protocol](https://modelcontextprotocol.io) server at `/mcp` (Streamable
 HTTP). A teacher tells an LLM tool such as Claude Code "verbinde Dich mit https://htl.dev", signs in in the browser
 with the instance's usual login, and from then on the tool works against that instance with exactly that teacher's
-rights: it reads the course material the teacher may see, imports questions into the pool, creates tests and runs
-sittings, reads results and the gradebook, and gets the safeLearn skills that match the server's version.
+rights: it reads the course material the teacher may see, works with the question pool, puts tests together and
+runs sittings, enters results into the gradebook and releases them, and gets the safeLearn skills that match the
+server's version. An admin also prepares a school year - classes, rosters, teachers, courses - and closes it; an
+admin holding `student-images` imports the students' photos from WebUntis, the file going straight from disk to the
+instance.
 
 This document is the developer and operator view. The page an LLM reads to set itself up is the instance's own
 `/ai`.
@@ -81,13 +84,51 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `get_question_format`, `list_categories` | no | `GET /exam/pool/import/format`, `GET /exam/api/pool/categories` |
 | `check_questions` | no | `POST /exam/api/pool/imports/check` |
 | `import_questions` | yes | `POST /exam/api/pool/imports` - all or nothing, marked not reviewed, recorded under the teacher |
+| `list_questions`, `list_imports` | no | `GET /exam/api/pool/questions` (plus a type filter), `GET /exam/api/pool/imports` |
+| `set_question_state` | yes | `POST /exam/api/pool/questions/:id/retire`, `…/revive`, `…/reviewed`, `…/category` - for a list of questions, all or nothing |
+| `manage_category` | yes | `POST /exam/api/pool/categories`, `PUT …/:id`, `DELETE …/:id` |
+| `delete_question` | yes, destructive | `DELETE /exam/api/pool/questions/:id` - `tests` confirms how many tests not yet begun lose it |
+| `undo_import` | yes, destructive | `DELETE /exam/api/pool/imports/:id` |
 | `list_courses`, `list_tests`, `get_test` | no | `GET /exam/api/tests`, `GET /exam/api/tests/:id` |
+| `preview_test` | no | the test preview, as text: the questions in order, correct answers marked |
 | `create_test` | yes | `POST /exam/api/courses/:id/tests`, `…/offline-tests` |
-| `create_sitting`, `start_sitting`, `extend_sitting` | yes | `POST /exam/api/tests/:id/sittings`, `…/sittings/:id/start`, `…/extend`, `…/extend-start`, `…/extend-writing` |
-| `end_sitting` | yes, destructive | `POST /exam/api/sittings/:id/end` |
+| `update_test`, `copy_test`, `set_test_variables` | yes | `PUT /exam/api/tests/:id`, `POST …/:id/copy`, `PUT …/:id/variables` |
+| `delete_test` | yes, destructive | `DELETE /exam/api/tests/:id` - a written test only for an admin |
+| `discard_test` | yes, destructive | `POST /exam/api/tests/:id/discard` - `attempts` confirms how many results go |
+| `create_sitting`, `start_sitting`, `extend_sitting`, `update_sitting` | yes | `POST /exam/api/tests/:id/sittings`, `…/sittings/:id/start`, `…/extend`, `…/extend-start`, `…/extend-writing`, `PUT …/sittings/:id` |
+| `end_sitting`, `delete_sitting` | yes, destructive | `POST /exam/api/sittings/:id/end`, `DELETE …/sittings/:id` |
+| `reschedule_sitting` | yes, destructive | `POST /exam/api/sittings/:id/reschedule` - deletes the attempts, an admin's once there are any |
 | `get_sitting_state` | no | `GET /exam/api/sittings/:id/live` |
 | `get_results`, `get_gradebook` | no | the test's sittings and board-solution shares, the column evaluation; `GET /exam/api/courses/:id/gradebook` |
+| `set_grade_scale` | yes | `PUT /exam/api/courses/:id/scale` - the course's own scale; every column's grades follow |
+| `update_column` | yes | `PUT /exam/api/assessments/:id` |
+| `check_results` | no | the plan of `set_results` without writing: before and after per student, notes, problems by `results[i].field` |
+| `set_results` | yes (idempotent) | `PUT /exam/api/assessments/:id/results/:username` for up to 200 students at once, all or nothing; the students' streams are told |
+| `release_test` | yes | `PUT`/`DELETE /exam/api/tests/:id/release` - shows results and notes to the students |
+| `list_years`, `list_classes`, `get_class`, `get_course`, `search_directory` | no | `GET /exam/api/years`, `…/years/:id/classes`, `…/classes/:id` (no photos), `…/courses/:id`, `…/directory/…` |
+| `create_year`, `update_year`, `set_current_year` | yes | `POST /exam/api/years`, `PUT …/:id` (the name), `POST …/:id/current` |
+| `delete_year` | yes, destructive | `DELETE /exam/api/years/:id` |
+| `close_year` | yes, destructive, admin | `POST /exam/api/years/:id/close` |
+| `create_class`, `rename_class`, `set_class_teachers`, `propose_next_classes`, `create_next_class` | yes, admin | the class routes of the school-year page |
+| `delete_class` | yes, destructive, admin | `DELETE /exam/api/classes/:id` |
+| `update_roster`, `refresh_names` | yes, admin | `POST /exam/api/classes/:id/roster`, `DELETE …/roster/:username`, `POST …/names` - only students the directory holds |
+| `create_course`, `update_course` | yes | `POST /exam/api/classes/:id/courses`, `PUT /exam/api/courses/:id` |
+| `delete_course` | yes, destructive | `DELETE /exam/api/courses/:id` |
+| `begin_photo_import`, `get_photo_import`, `confirm_photo_import`, `discard_photo_import` | yes (`get_…`: no), admin with `student-images` | the photo import page, see below |
 | `list_skills`, `get_skill_bundle` | no | see below |
+
+The server instructions name every tool marked destructive as one that cannot be undone - taken from the
+annotations, so a new tool is named without a list to keep - and add the working rules: check results before
+entering them, a course's scale moves all its grades, a release shows results to students, class tools are an
+admin's, photos never travel in tool arguments.
+
+**The photo import** never passes an image through a tool. `begin_photo_import` returns a one-time upload URL
+(`POST /exam/api/photo-imports/<token>`, valid 15 minutes, bound to the admin who started it). The client sends the
+WebUntis export file there straight from disk; the route is mounted ahead of every browser session and authorized by
+the token alone, reads up to 20 MB, checks each photo as the page does and matches the names once. The import is
+held in memory - nothing is stored, and it is gone after a restart - until `confirm_photo_import` stores the matched
+photos plus the ambiguous ones chosen, in one transaction. Every answer gives counts per class and, for ambiguous
+photos, candidate usernames; never a name or an image.
 
 Every tool carries `readOnlyHint` and `destructiveHint`. A call the route would answer with `400`, `403`, `404`,
 `409` or `422` comes back as a tool result with `isError: true`: the message, then one `field: message` (or
@@ -104,7 +145,8 @@ The instance is the source of the Claude skills that target it.
 - **Core skills** live in the repository's `skills/` (moved from `htl-claude`) and ship with the image, so a skill
   always matches the server it describes: `generate-presentation`, `generate-exercise`, `generate-test`,
   `generate-shorttest`, `generate-homework`, `generate-handout`, `generate-online-test-questions`,
-  `translate-material`.
+  `translate-material`, `import-student-photos` (the photo import above; it carries a copy of
+  `tools/webuntis-photos.js`, which `test/mcp-skills.test.js` keeps identical).
 - **Instance extensions** live in a folder the deployment mounts read-only at `SKILLS_DIR`, apart from the corpus so
   no skill is ever rendered as a page. A shared catalogue a skill keeps up to date (`check-da-aba`'s
   `ABA-Regelkatalog.md`) is edited in that share, never in an installed copy, which the next update replaces. secureLectures keeps `check-da-aba`, `grade-da`, `grade-tests` and

@@ -349,7 +349,9 @@
         "teacherList": "The teachers have to be a list of usernames.",
         "directoryNotReady": "The directory is not available yet, so no teacher can be entered. Try again in a moment.",
         "notATeacher": "{username} is no teacher in the directory.",
-        "notEntered": "{username} is not entered in this class."
+        "notEntered": "{username} is not entered in this class.",
+        "notADirectoryStudent": "{username} is no student in the directory.",
+        "rosterRefused": "{count} usernames cannot be put on the roster; nothing was changed."
       },
       "failed": "The exam module could not answer this request.",
       "gradebook": {
@@ -389,7 +391,12 @@
         "semester": "A semester is {semesters}.",
         "thresholdOrder": "Grade {grade} has to start below grade {better}.",
         "thresholdRange": "The threshold of grade {grade} has to be a percentage above 0 and at most 100, with at most one decimal.",
-        "columnComputed": "This column is computed from the test's correction table; grade the questions there."
+        "columnComputed": "This column is computed from the test's correction table; grade the questions there.",
+        "batchEmpty": "A batch holds at least one entry.",
+        "batchTooLarge": "A batch holds at most {max} entries.",
+        "batchTwice": "{username} is in the batch more than once.",
+        "batchOneResult": "An entry gives exactly one of points, percent, grade or mark (null deletes the result).",
+        "batchRefused": "{count} problem(s) in the batch; nothing was entered."
       },
       "import": {
         "answerCounts": "The German section has {german} answers ({germanMarks}), the English one {english} ({englishMarks}). Both need the same answers in the same order.",
@@ -504,7 +511,8 @@
         "titleTooLongEn": "The English title is longer than {limit} characters.",
         "trueFalseAnswers": "A true/false question has exactly the two answers true and false.",
         "trueFalseMark": "Mark whether the statement is true or false.",
-        "twoAnswers": "A question needs at least two answers."
+        "twoAnswers": "A question needs at least two answers.",
+        "nothingToSet": "Name what to set: retired, reviewed or a category."
       },
       "tests": {
         "attemptsChanged": "The number of results of this test has changed. Reload the page and confirm again.",
@@ -624,7 +632,12 @@
         "scope": "Unknown kind of deletion.",
         "countChanged_one": "Meanwhile it is {count} photo. Nothing was deleted; check the number and delete again.",
         "countChanged_other": "Meanwhile it is {count} photos. Nothing was deleted; check the number and delete again.",
-        "entries": "The list of photos to match is malformed or longer than {limit}."
+        "entries": "The list of photos to match is malformed or longer than {limit}.",
+        "noImport": "There is no photo import {id} of yours; it may have expired or been confirmed already.",
+        "exportFormat": "The file is no WebUntis export of safeLearn (format safelearn-student-photos, version 1).",
+        "exportTooLarge": "The export file is larger than {limit}. Export fewer classes at a time.",
+        "notUploaded": "Nothing has been uploaded to this import yet.",
+        "choice": "The choice for {key} is not one of its candidates."
       },
       "seating": {
         "exists": "This class has a seating plan already.",
@@ -744,8 +757,8 @@
       "raisedResult": "{entered} · ×{factor} (group {group}) → {counted}",
       "result": "Result",
       "resultsHeading": "Results ({count})",
-      "scaleHint": "One scale for every course. A result exactly on a threshold gets the better grade.",
-      "scaleSaved": "Saved. Every proposal follows the new scale.",
+      "scaleHint": "The scale of this course; other courses keep theirs. A result exactly on a threshold gets the better grade.",
+      "scaleSaved": "Saved. Every proposal of this course follows the new scale.",
       "schoolYear": "School year",
       "semester": {
         "ss": "Whole year",
@@ -953,7 +966,8 @@
       "tests": "Tests",
       "tryTest": "Try: {name}",
       "photos": "Student photos",
-      "seating": "Seating plan"
+      "seating": "Seating plan",
+      "scaleOf": "Grading scale: {subject} {className}"
     },
     "participant": {
       "candidate": "Matura candidate",

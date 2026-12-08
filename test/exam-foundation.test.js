@@ -60,11 +60,9 @@ describe("the database file", () => {
       assert.equal(schemaVersion(db), readMigrations().length);
       assert.equal(db.prepare("PRAGMA journal_mode").get().journal_mode, "wal");
       assert.equal(db.prepare("PRAGMA foreign_keys").get().foreign_keys, 1);
-      const scale = db.prepare("SELECT grade, min_percent FROM grading_scale ORDER BY grade").all();
-      assert.deepEqual(
-        scale.map((row) => [row.grade, row.min_percent]),
-        [[1, 88], [2, 75], [3, 63], [4, 50], [5, 0]]
-      );
+      // The scale lives with each course (migration 030); the global one is gone.
+      assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'grading_scale'").get(), undefined);
+      assert.deepEqual(db.prepare("SELECT * FROM course_scale").all(), []);
     } finally {
       db.close();
     }

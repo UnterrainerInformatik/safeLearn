@@ -38,7 +38,7 @@ import { addToRoster, closeYear, createClass, createCourse, createYear, removeFr
 import { openDatabase } from "../exam/db.js";
 import { countingGroups, createOfflineTest, createSitting, createTest, endSitting, setAttendance, startSitting, suggestGroups } from "../exam/tests.js";
 import { saveAnswer, startAttempt, submitAttempt } from "../exam/attempts.js";
-import { readScale } from "../exam/gradebook.js";
+import { readTestScale } from "../exam/gradebook.js";
 import { gradeFor } from "../exam/grading.js";
 import { listen, liveParticipant, liveSilence, liveSnapshot } from "../exam/live.js";
 import { storePhoto } from "../exam/photos.js";
@@ -430,7 +430,7 @@ describe("the live view's grade so far", () => {
   test("a writing attempt starts at 0 points and the lowest grade, and rises and falls with each saved answer", () => {
     const { db, test, sitting: created } = onlineSitting({ weights: [2, 1, 3] });
     startAttempt(db, "anna", test.id);
-    const scale = readScale(db);
+    const scale = readTestScale(db, test.id);
     const lowest = gradeFor(0, scale);
     let anna = liveParticipant(db, created.id, "anna");
     assert.deepEqual([anna.runningScore, anna.questionCount, anna.runningGrade], [0, 6, lowest], "nothing answered: 0 of 6, the lowest grade");

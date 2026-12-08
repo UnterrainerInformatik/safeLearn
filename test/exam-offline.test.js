@@ -735,7 +735,7 @@ describe("the grade on the attendance page (offline-live-view-grade)", () => {
     const { sitting, column, test: offline } = graded(db, course);
     setResult(db, column.id, "anna", { points: 18 });
     assert.equal(getTest(db, offline.id).released, false, "not released");
-    const scale = readScale(db);
+    const scale = readScale(db, course.id);
     const anna = of(liveSnapshot(db, sitting.id), "anna");
     assert.deepEqual([anna.grade, anna.value, anna.points, anna.maxPoints], [gradeFor(0.75, scale), 0.75, 18, 24], "the grade the sheet counts for 75 %");
     assert.equal(anna.factor, undefined, "no factor raised it");
@@ -756,7 +756,7 @@ describe("the grade on the attendance page (offline-live-view-grade)", () => {
     updateColumn(db, column.id, { groupFactor: { a: 1, b: 1.2 } });
     setResult(db, column.id, "ben", { points: 18 });
     const ben = of(liveSnapshot(db, sitting.id), "ben");
-    assert.equal(ben.grade, gradeFor(0.9, readScale(db)), "the grade for 90 %");
+    assert.equal(ben.grade, gradeFor(0.9, readScale(db, course.id)), "the grade for 90 %");
     assert.ok(Math.abs(ben.value - 0.9) < 1e-9, "the counted value");
     assert.deepEqual([ben.points, ben.maxPoints, ben.factor, ben.enteredValue, ben.resultGroup, ben.group], [18, 24, 1.2, 0.75, "B", "B"]);
   });
@@ -769,7 +769,7 @@ describe("the grade on the attendance page (offline-live-view-grade)", () => {
     endSitting(db, sitting.id);
     const makeup = createSitting(db, offline.id, { opensAt: inMinutes(60) });
     setResult(db, column.id, "cara", { points: 12 });
-    const expected = gradeFor(0.5, readScale(db));
+    const expected = gradeFor(0.5, readScale(db, course.id));
     assert.equal(of(liveSnapshot(db, makeup.id), "cara").grade, expected, "the make-up's page");
     const first = of(liveSnapshot(db, sitting.id), "cara");
     assert.deepEqual([first.present, first.grade], [false, expected], "absent in the first sitting, the one result shows there too");

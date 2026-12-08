@@ -24,6 +24,8 @@ A class can only be exported through one of its lessons in the visible week, bec
 
 The file holds photos of real students. Keep it only until it is imported, and then delete it.
 
+An admin's LLM can run the whole import with the core skill `import-student-photos` (`skills/import-student-photos/`) over the instance's MCP endpoint: it runs this script in the WebUntis tab, uploads the file straight from disk through a one-time URL, shows the counts, asks about ambiguous photos and confirms only after the teacher agrees. The skill carries a copy of this script; after changing the script, copy it there again (`test/mcp-skills.test.js` compares both).
+
 ## What it relies on
 
 WebUntis documents none of these pages. A WebUntis update may change them, and the tool then needs adapting. safeLearn and the photos it has already stored are not affected.

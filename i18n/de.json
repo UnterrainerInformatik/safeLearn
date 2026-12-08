@@ -349,7 +349,9 @@
         "teacherList": "Die Lehrkräfte müssen eine Liste von Benutzernamen sein.",
         "directoryNotReady": "Das Verzeichnis ist noch nicht verfügbar, daher kann keine Lehrkraft eingetragen werden. Bitte gleich noch einmal versuchen.",
         "notATeacher": "{username} ist laut Verzeichnis keine Lehrkraft.",
-        "notEntered": "{username} ist in dieser Klasse nicht eingetragen."
+        "notEntered": "{username} ist in dieser Klasse nicht eingetragen.",
+        "notADirectoryStudent": "{username} ist im Verzeichnis kein Schüler.",
+        "rosterRefused": "{count} Benutzernamen können nicht in die Klassenliste; nichts wurde geändert."
       },
       "failed": "Das Prüfungsmodul konnte diese Anfrage nicht beantworten.",
       "gradebook": {
@@ -389,7 +391,12 @@
         "semester": "Ein Semester ist {semesters}.",
         "thresholdOrder": "Die Note {grade} muss unterhalb der Note {better} beginnen.",
         "thresholdRange": "Die Schwelle der Note {grade} muss ein Prozentsatz über 0 und höchstens 100 sein, mit höchstens einer Nachkommastelle.",
-        "columnComputed": "Diese Spalte wird aus der Korrekturtabelle des Tests berechnet; bewerte die Fragen dort."
+        "columnComputed": "Diese Spalte wird aus der Korrekturtabelle des Tests berechnet; bewerte die Fragen dort.",
+        "batchEmpty": "Ein Stapel enthält mindestens einen Eintrag.",
+        "batchTooLarge": "Ein Stapel enthält höchstens {max} Einträge.",
+        "batchTwice": "{username} steht mehr als einmal im Stapel.",
+        "batchOneResult": "Ein Eintrag gibt genau eines von Punkten, Prozent, Note oder Zeichen an (null löscht das Ergebnis).",
+        "batchRefused": "{count} Problem(e) im Stapel; nichts wurde eingetragen."
       },
       "import": {
         "answerCounts": "Der deutsche Abschnitt hat {german} Antworten ({germanMarks}), der englische {english} ({englishMarks}). Beide brauchen dieselben Antworten in derselben Reihenfolge.",
@@ -504,7 +511,8 @@
         "titleTooLongEn": "Der englische Titel ist länger als {limit} Zeichen.",
         "trueFalseAnswers": "Eine Richtig/Falsch-Frage hat genau die zwei Antworten richtig und falsch.",
         "trueFalseMark": "Bitte markieren, ob die Aussage richtig oder falsch ist.",
-        "twoAnswers": "Eine Frage braucht mindestens zwei Antworten."
+        "twoAnswers": "Eine Frage braucht mindestens zwei Antworten.",
+        "nothingToSet": "Gib an, was gesetzt wird: ausgemustert, geprüft oder eine Kategorie."
       },
       "tests": {
         "attemptsChanged": "Die Zahl der Ergebnisse dieses Tests hat sich geändert. Bitte die Seite neu laden und noch einmal bestätigen.",
@@ -624,7 +632,12 @@
         "scope": "Unbekannte Art des Löschens.",
         "countChanged_one": "Inzwischen ist es {count} Foto. Es wurde nichts gelöscht; bitte die Zahl prüfen und erneut löschen.",
         "countChanged_other": "Inzwischen sind es {count} Fotos. Es wurde nichts gelöscht; bitte die Zahl prüfen und erneut löschen.",
-        "entries": "Die Liste der zuzuordnenden Fotos ist fehlerhaft oder länger als {limit}."
+        "entries": "Die Liste der zuzuordnenden Fotos ist fehlerhaft oder länger als {limit}.",
+        "noImport": "Es gibt keinen Fotoimport {id} von dir; er ist vielleicht abgelaufen oder schon bestätigt.",
+        "exportFormat": "Die Datei ist kein WebUntis-Export für safeLearn (Format safelearn-student-photos, Version 1).",
+        "exportTooLarge": "Die Exportdatei ist größer als {limit}. Exportiere weniger Klassen auf einmal.",
+        "notUploaded": "In diesen Import wurde noch nichts hochgeladen.",
+        "choice": "Die Wahl für {key} ist keiner seiner Kandidaten."
       },
       "seating": {
         "exists": "Diese Klasse hat schon einen Sitzplan.",
@@ -744,8 +757,8 @@
       "raisedResult": "{entered} · ×{factor} (Gruppe {group}) → {counted}",
       "result": "Ergebnis",
       "resultsHeading": "Ergebnisse ({count})",
-      "scaleHint": "Ein Notenschlüssel für alle Kurse. Ein Ergebnis genau auf einer Grenze bekommt die bessere Note.",
-      "scaleSaved": "Gespeichert. Jeder Vorschlag folgt dem neuen Notenschlüssel.",
+      "scaleHint": "Der Notenschlüssel dieses Kurses; andere Kurse behalten ihren. Ein Ergebnis genau auf einer Grenze bekommt die bessere Note.",
+      "scaleSaved": "Gespeichert. Jeder Vorschlag dieses Kurses folgt dem neuen Notenschlüssel.",
       "schoolYear": "Schuljahr",
       "semester": {
         "ss": "Ganzes Jahr",
@@ -953,7 +966,8 @@
       "tests": "Tests",
       "tryTest": "Ausprobieren: {name}",
       "photos": "Schülerfotos",
-      "seating": "Sitzplan"
+      "seating": "Sitzplan",
+      "scaleOf": "Notenschlüssel: {subject} {className}"
     },
     "participant": {
       "candidate": "Tritt zur Matura an",

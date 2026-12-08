@@ -8,7 +8,7 @@
  * A teacher sees only the classes they are entered in (`class-teachers`): every
  * route naming a class or a course asks the request's scope first, and one it
  * does not see is answered as one that does not exist. Creating, renaming and
- * deleting a class, the year change's class step and the class's teacher list
+ * deleting a class, the year change's class step, closing a school year and the class's teacher list
  * are an admin's.
  */
 
@@ -72,7 +72,7 @@ function idParam(value) {
  * What the directory can contribute right now: its people, or null with the
  * reason - not configured on this instance at all, or still being fetched.
  */
-function heldDirectory() {
+export function heldDirectory() {
   if (!directoryServiceConfigured()) return { people: null, state: "unavailable" };
   const people = heldDirectoryPeople();
   return { people, state: people ? "ready" : "loading" };
@@ -84,7 +84,7 @@ function heldDirectory() {
  * editor's fallback for a directory that is not available. A known teacher is
  * refused: no teacher is ever on a roster.
  */
-function resolveStudents(usernames, people) {
+export function resolveStudents(usernames, people) {
   if (!Array.isArray(usernames)) throw new InvalidInputError("exam.errors.classes.rosterUsernames");
   return usernames.map((username) => {
     if (typeof username !== "string") throw new InvalidInputError("exam.errors.classes.rosterUsernames");
@@ -123,7 +123,8 @@ export function registerClassRoutes(router, { db, handle, startPage, retentionYe
   api("put", "/years/:id", (req) => renameYear(db, idParam(req.params.id), req.body ?? {}));
   api("delete", "/years/:id", (req) => deleteYear(db, idParam(req.params.id)));
   // For good: nothing in the year can be changed afterwards (exam-year-change D1).
-  api("post", "/years/:id/close", (req) => closeYear(db, idParam(req.params.id)));
+  // An admin's, like the class step of the year change (mcp-write-tools D8).
+  adminApi("post", "/years/:id/close", (req) => closeYear(db, idParam(req.params.id)));
 
   // The next year from the one before it (exam-year-change D6): what each of
   // last year's classes moves up to, and creating one of them with the

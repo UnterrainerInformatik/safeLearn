@@ -25,6 +25,8 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { resolveMcpConfig } from "../middlewares/mcp/config.js";
 import { claudeCommand, rootAnswer, rootPointer, rootPointerHtml } from "../middlewares/mcp/ai-page.js";
 import { createMcpEndpoint, metadataUrlOf, teachersOnly } from "../middlewares/mcp/index.js";
+import { openDatabase } from "../exam/db.js";
+import { examTools } from "../exam/mcp-tools/index.js";
 import { createTokenVerifier, maxCacheMs, mcpRequestFor, rolesOf } from "../middlewares/mcp/auth.js";
 import { getPermissionContext } from "../permission-context.js";
 import { deriveRoles } from "../middlewares/keycloak-middleware.js";
@@ -211,10 +213,14 @@ describe("the endpoint", () => {
   let server;
   let base;
   let skillsDir;
+  let examDir;
+  let db;
   let introspected = 0;
 
   before(async () => {
     skillsDir = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-mcp-skills-"));
+    examDir = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-mcp-exam-"));
+    ({ db } = openDatabase(path.join(examDir, "exam.sqlite")));
     const app = express();
     const endpoint = createMcpEndpoint({
       config: { enabled: true, clientId, resourceUrl: "http://127.0.0.1/mcp", skillsDir },
@@ -226,6 +232,8 @@ describe("the endpoint", () => {
       issuer: () => issuer,
     });
     app.use(endpoint.router);
+    // The exam module's tools, as app.js attaches them once the module runs.
+    endpoint.attach({ tools: examTools(db) });
     // What a session-gated instance answers for a path the endpoint does not serve.
     app.use((req, res) => res.status(404).end());
     await new Promise((resolve) => {
@@ -236,7 +244,9 @@ describe("the endpoint", () => {
 
   after(() => {
     server?.close();
+    db?.close();
     fs.rmSync(skillsDir, { recursive: true, force: true });
+    fs.rmSync(examDir, { recursive: true, force: true });
   });
 
   /** A connected MCP client signed in with `token`. */
@@ -297,8 +307,16 @@ describe("the endpoint", () => {
       const instructions = client.getInstructions();
       assert.match(instructions, /never written by the server/);
       assert.match(instructions, /list_skills/);
-      assert.match(instructions, /end_sitting/);
       const { tools } = await client.listTools();
+      // Every tool marked destructive is named as one that cannot be undone, and no other.
+      const undone = /These cannot be undone: ([^.]*)\./.exec(instructions)?.[1].split(", ") ?? [];
+      const destructive = tools.filter((tool) => tool.annotations?.destructiveHint).map((tool) => tool.name);
+      assert.deepEqual([...undone].sort(), [...destructive].sort());
+      for (const name of ["end_sitting", "close_year", "delete_test"]) assert.ok(undone.includes(name), name);
+      assert.ok(!undone.includes("set_results") && !undone.includes("get_test"));
+      for (const hint of [/check_results first/, /own grading scale/, /release_test\) shows its results/, /an admin's/, /Photos never travel in tool arguments/]) {
+        assert.match(instructions, hint);
+      }
       const names = tools.map((tool) => tool.name);
       for (const name of ["list_files", "read_file", "search_corpus", "list_skills", "get_skill_bundle"]) assert.ok(names.includes(name), name);
     } finally {
@@ -380,5 +398,6 @@ describe("the endpoint", () => {
     assert.doesNotMatch(page, /client_secret=|"secret"\s*:/i);
     assert.ok(page.indexOf("--client-id safelearn-mcp") < page.indexOf("## Server data"), "the full command comes first");
     assert.match(page, /doesn't accept sign-ins from Claude Code/, "the error a missing client id causes is named with its fix");
+    for (const workflow of ["Ergebnisse eintragen", "Test zusammenstellen", "Schuljahr vorbereiten", "Fotos importieren"]) assert.ok(page.includes(workflow), workflow);
   });
 });

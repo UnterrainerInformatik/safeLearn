@@ -185,7 +185,7 @@ export function renderBar(db, context, current, t, { photos = false, scope = nul
     <span class="sl-exam-bar-pages">
       ${pageButton({ name: "pool", label: t("exam.bar.pool"), href: `/exam/pool${query}`, current })}
       ${pageButton({ name: "tests", label: t("exam.bar.tests"), href: `/exam/tests${query}`, current })}
-      ${pageButton({ name: "scale", label: t("exam.bar.scale"), href: `/exam/scale${query}`, current })}
+      ${course ? pageButton({ name: "scale", label: t("exam.bar.scale"), href: `/exam/scale?course=${course.id}`, current }) : ""}
       ${photos ? pageButton({ name: "photos", label: t("exam.bar.photos"), href: `/exam/photos${query}`, current }) : ""}
       ${klass ? `<button type="button" class="sl-exam-action sl-exam-bar-seating" data-seating="${klass.id}">${escapeHtml(t("exam.seating.button"))}</button>` : ""}
     </span>

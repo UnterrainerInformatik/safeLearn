@@ -1,0 +1,158 @@
+/**
+ * The tools of results and the gradebook (`mcp-tools`, `mcp-gradebook-tools`):
+ * a test's results, a course's sheet, and entering what a teacher graded -
+ * the course's scale, a column's settings, a batch of results and notes, and
+ * the release of an offline test.
+ */
+
+import { z } from "zod";
+
+import { getTest, setRelease } from "../tests.js";
+import { correctShares } from "../attempts.js";
+import { applyResults, evaluateColumn, resultBatchLimit, updateColumn, updateScale } from "../gradebook.js";
+import { gradebookView, markedSnapshot, setResultsAnnounced } from "../actions.js";
+import { id, reads, writes } from "./shared.js";
+
+const threshold = (grade) => z.number().describe(`Grade ${grade} from this percentage on.`);
+
+/** One entry of a batch: the student, exactly one result field, optionally the note. */
+const resultEntry = z
+  .object({
+    username: z.string().describe("The student's username, as the roster lists it."),
+    points: z.number().nullable().optional().describe("For a column with a maximum: 0 to the maximum. `null` deletes the result."),
+    percent: z.number().nullable().optional().describe("For a column without a maximum: 0 to 100. `null` deletes the result."),
+    grade: z.number().int().nullable().optional().describe("For participation, a presentation or a project: 1 to 5. `null` deletes the result."),
+    mark: z.string().nullable().optional().describe("A project's `+` or `-`, or participation's `+`, `o`, `-`. `null` deletes the result."),
+    note: z.string().optional().describe("The note in this column; empty text deletes it. Leave it out to keep the note as it is."),
+  })
+  .describe("Exactly one of points, percent, grade or mark.");
+
+const batchInput = {
+  columnId: id("gradebook column"),
+  results: z.array(resultEntry).describe(`Up to ${resultBatchLimit} entries, one per student.`),
+};
+
+export function gradebookTools(db, { tool, seen }) {
+  return [
+    tool({
+      name: "get_results",
+      title: "Results of a test",
+      description:
+        "Returns a test's results: per sitting every participant's state, points and grade; per question how many submitted " +
+        "attempts answered it correctly, wrong or blank; and the grade distribution of its gradebook column.",
+      inputSchema: { testId: id("test") },
+      annotations: reads,
+      handler: async ({ testId }, req) => {
+        const test = getTest(db, await seen(req, "test", testId));
+        const shares = correctShares(db, test.id);
+        let evaluation = null;
+        if (test.column !== null) {
+          try {
+            evaluation = evaluateColumn(db, test.course.id, test.column);
+          } catch {
+            // A column of a category without an evaluation: the sheet offers none either.
+            evaluation = null;
+          }
+        }
+        return {
+          test: { id: test.id, name: test.name, kind: test.kind, course: test.course, attempts: test.attempts },
+          sittings: test.sittings.map((sitting) => {
+            const snapshot = markedSnapshot(db, sitting.id);
+            return { id: sitting.id, opensAt: sitting.opensAt, closesAt: sitting.closesAt, makeup: sitting.makeup, state: snapshot.sitting.state, participants: snapshot.participants };
+          }),
+          submitted: shares.submitted,
+          questions: test.questions.map((question) => ({
+            id: question.id,
+            position: question.position,
+            group: question.group,
+            name: question.nameDe ?? question.nameEn,
+            correct: shares.correct.get(question.id) ?? 0,
+            wrong: shares.wrong.get(question.id) ?? 0,
+            blank: shares.blank.get(question.id) ?? 0,
+          })),
+          evaluation,
+        };
+      },
+    }),
+    tool({
+      name: "get_gradebook",
+      title: "Gradebook of a course",
+      description: "Returns a course's gradebook for a semester (`ws` winter or `ss` summer; the running one if omitted), as its sheet shows it.",
+      inputSchema: { courseId: id("course"), semester: z.enum(["ws", "ss"]).optional().describe("`ws` (winter) or `ss` (summer).") },
+      annotations: reads,
+      handler: async ({ courseId, semester }, req) => gradebookView(db, await seen(req, "course", courseId), semester ?? null),
+    }),
+
+    // ------------------------------------------------------------ entering grades
+    tool({
+      name: "set_grade_scale",
+      title: "Set a course's grading scale",
+      description:
+        "Sets the thresholds in percent of grades 1 to 4 of one course (below grade 4's is a 5), strictly descending, each above 0 " +
+        "and at most 100 with at most one decimal. Every grade of that course follows at once; no other course changes. " +
+        "Returns the course's scale.",
+      inputSchema: {
+        courseId: id("course"),
+        thresholds: z.object({ 1: threshold(1), 2: threshold(2), 3: threshold(3), 4: threshold(4) }),
+      },
+      annotations: writes,
+      handler: async ({ courseId, thresholds }, req) => updateScale(db, await seen(req, "course", courseId), thresholds),
+    }),
+    tool({
+      name: "update_column",
+      title: "Change a gradebook column",
+      description:
+        "Changes a gradebook column's `name`, `date` (YYYY-MM-DD), `maxPoints` (null: results in percent) or, for an offline test " +
+        "with two handouts, `groupFactor` ({ a, b }); what is left out stays. A new maximum rescales the results in one step and " +
+        "is refused below an existing result; a column with results keeps counting in points or in percent; a column computed " +
+        "from a test on paper takes no maximum.",
+      inputSchema: {
+        columnId: id("gradebook column"),
+        name: z.string().optional(),
+        date: z.string().optional().describe("YYYY-MM-DD, within the course's school year."),
+        maxPoints: z.number().nullable().optional(),
+        groupFactor: z.object({ a: z.number(), b: z.number() }).optional().describe("Each 1.00 to 2.00; only one above 1."),
+      },
+      annotations: writes,
+      handler: async ({ columnId, ...input }, req) => updateColumn(db, await seen(req, "assessment", columnId), input),
+    }),
+    tool({
+      name: "check_results",
+      title: "Check a batch of results",
+      description:
+        "Checks a batch for set_results without entering anything. Refused, like set_results, with one `results[i].field` line " +
+        "per problem; otherwise returns the plan - per entry the student, the result before and after with its grade on the " +
+        "course's scale, and whether the note is new, changed, deleted or unchanged - and `notInBatch`, the students of the " +
+        "roster the batch leaves out. Show the plan to the teacher before set_results.",
+      inputSchema: batchInput,
+      annotations: reads,
+      handler: async ({ columnId, results }, req) => applyResults(db, await seen(req, "assessment", columnId), results, { dryRun: true }),
+    }),
+    tool({
+      name: "set_results",
+      title: "Enter a batch of results",
+      description:
+        "Enters results and notes into one gradebook column, all or nothing: each entry names a student and exactly one of " +
+        "`points`, `percent`, `grade` or `mark` (null deletes the result), optionally a `note` (empty text deletes it). Any " +
+        "invalid entry refuses the whole batch and nothing is written. Students not in the batch stay untouched; the same batch " +
+        "twice gives the same state. Open live views of the test see each new result. Run check_results first.",
+      inputSchema: batchInput,
+      annotations: { ...writes, idempotentHint: true },
+      handler: async ({ columnId, results }, req) => {
+        const column = await seen(req, "assessment", columnId);
+        const usernames = results.map((entry) => entry.username);
+        return setResultsAnnounced(db, column, usernames, () => applyResults(db, column, results));
+      },
+    }),
+    tool({
+      name: "release_test",
+      title: "Release an offline test's results",
+      description:
+        "Releases an offline test's results and notes to its students (`released`: true), or takes the release back (false). " +
+        "Until then no student sees the test's column. An online test is refused.",
+      inputSchema: { testId: id("test"), released: z.boolean().optional().describe("true if omitted.") },
+      annotations: writes,
+      handler: async ({ testId, released }, req) => setRelease(db, await seen(req, "test", testId), released ?? true),
+    }),
+  ];
+}

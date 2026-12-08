@@ -177,7 +177,7 @@ describe("the migration to online tests", () => {
     `);
     const year = { startsOn: "2026-09-07", summerStartsOn: "2027-02-15", endsOn: "2027-07-02" };
     const weights = { onlineTests: 40, manualTests: 30, shortTests: 0, presentations: 0, projects: 0, participation: 15, homework: 15 };
-    const scale = readScale(db);
+    const scale = readScale(db, 1);
     const before = {};
     for (const username of ["anna", "ben"]) {
       const entries = db

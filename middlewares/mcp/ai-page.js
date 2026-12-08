@@ -147,6 +147,22 @@ Once connected, suggest one of these to the user:
 - \`Welche Kurse habe ich in diesem Schuljahr?\`
 - \`Mach mir 10 Testfragen zum Stoff von heute und prüf sie gegen den Server.\`
 
+## What teachers do with it
+
+- **Ergebnisse eintragen** (entering results): the teacher hands over a list of points, percentages or marks for a
+  gradebook column. You call \`check_results\`, show the plan - before and after for each student, notes included -
+  and only after the teacher agrees call \`set_results\` with the same list. Every course has its own grading
+  scale (\`set_grade_scale\`); releasing a test (\`release_test\`) shows its results to the students.
+- **Test zusammenstellen** (putting a test together): \`list_questions\` finds questions by category, text or state,
+  \`create_test\`/\`update_test\` sets them in order, \`preview_test\` reads the test through, \`copy_test\` takes
+  it into a parallel class, and the sitting tools schedule, extend or end it.
+- **Schuljahr vorbereiten** (preparing a school year, an admin's): \`create_year\`, \`propose_next_classes\` and
+  \`create_next_class\` carry the classes over, \`search_directory\` and \`update_roster\` fill the rosters,
+  \`set_class_teachers\` enters the teachers, \`create_course\` the courses; \`close_year\` closes the old year.
+- **Fotos importieren** (importing student photos, an admin's holding \`student-images\`): the core skill
+  \`import-student-photos\` exports them in the teacher's WebUntis tab, uploads the file straight to a one-time URL
+  (never through the conversation), shows the counts per class and stores them only after the teacher agrees.
+
 The server explains its tools, its rules and its skills itself when the client connects.
 `;
 }
@@ -200,12 +216,21 @@ ${command ? `<p>Claude Code - run exactly this, both flags are required: <code>$
 }
 
 /** The instructions the server sends on `initialize`. */
-export function serverInstructions({ resourceUrl, readTools, writeTools }) {
+export function serverInstructions({ resourceUrl, readTools, writeTools, destructiveTools = [] }) {
   const instance = instanceUrlOf(resourceUrl);
   return `You are connected to the safeLearn instance ${instance}, as the signed-in teacher, with exactly that teacher's rights.
 
 Tools that only read: ${readTools.join(", ")}.
-Tools that change data in the instance: ${writeTools.join(", ")}. Ask the teacher before you call one of them; end_sitting cannot be undone.
+Tools that change data in the instance: ${writeTools.join(", ")}. Ask the teacher before you call one of them.${
+    destructiveTools.length > 0 ? `\nThese cannot be undone: ${destructiveTools.join(", ")}. Name what goes before you call one.` : ""
+  }
+
+Working with the data:
+- Results: call check_results first, show the teacher its plan (before and after per student), and call set_results only after they agree.
+- Every course has its own grading scale: set_grade_scale changes the grades of every column of that course at once.
+- Releasing a test (release_test) shows its results and notes to its students.
+- Classes, their teachers and closing a school year are an admin's; a teacher's call is refused.
+- Photos never travel in tool arguments: the photo import uploads its file straight to a one-time URL, and its tools report counts and usernames, never names or images.
 
 The Markdown corpus (presentations, exercises, handouts) is never written by the server - there is no tool for it. read_file returns a file's source as the teacher may see it; write new or corrected files into the teacher's local copy instead (for an instance like secureLectures the local copy of its Nextcloud share). Ask the teacher once where that working folder is. The instance picks synced files up by itself.
 

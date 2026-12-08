@@ -15,7 +15,7 @@
 import { NotFoundError, visibleRecord } from "./classes.js";
 import { classScope, holdsStudentImages, requireTeacher, teacherPage } from "./gate.js";
 import { withPhotoVersions } from "./photos.js";
-import { readScale } from "./gradebook.js";
+import { readTestScale } from "./gradebook.js";
 import { correctionTable, setQuestionGrade } from "./paper-grades.js";
 import { notifyResult } from "./live.js";
 import { sittingsOfTest } from "./teacher-notes.js";
@@ -101,13 +101,14 @@ export function registerPaperRoutes(router, { db, handle }) {
   // The correction table of a test on paper, and one grade of it; `grade` null removes it.
   // Each row carries its photo's version only for a session holding `student-images` (student-photos D2).
   api("get", "/tests/:id/grades", async (req) => {
-    const table = correctionTable(db, await seen(req, "test", req.params.id), readScale(db));
+    const testId = await seen(req, "test", req.params.id);
+    const table = correctionTable(db, testId, readTestScale(db, testId));
     return (await holdsStudentImages(req)) ? { ...table, rows: withPhotoVersions(db, table.rows) } : table;
   });
   // A grade changes the student's computed result, so it also reaches the test's open attendance pages (offline-live-view-grade D4).
   api("put", "/tests/:id/grades/:testQuestion/:username", async (req) => {
     const testId = await seen(req, "test", req.params.id);
-    const row = setQuestionGrade(db, testId, idParam(req.params.testQuestion), req.params.username, req.body?.grade ?? null, readScale(db));
+    const row = setQuestionGrade(db, testId, idParam(req.params.testQuestion), req.params.username, req.body?.grade ?? null, readTestScale(db, testId));
     notifyResult(sittingsOfTest(db, testId), String(req.params.username ?? "").trim().toLowerCase());
     return row;
   });

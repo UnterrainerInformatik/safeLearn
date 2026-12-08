@@ -20,6 +20,7 @@ import {
   listYears,
   NotFoundError,
   now,
+  problemAt,
   rosterOf,
   validDate,
   weightCategories,
@@ -28,6 +29,10 @@ import { bandMidpoint, entryCategory, gradeFor, proposal, semesterOf, semesters,
 import { reviewOpenCondition } from "./attempts.js";
 import { countingGroups, hasTwoGroups, isPaper, viennaDate } from "./tests.js";
 import { paperResults } from "./paper-grades.js";
+import { defaultScale, storedScale, writeScale } from "./scale.js";
+
+// The default a new course starts with lives beside the stored rows (`scale.js`).
+export { defaultScale };
 
 /**
  * The kinds of manual column: those of the categories, and a project's `+`/`-`
@@ -66,21 +71,34 @@ function kindInUse(course, kind) {
 
 // ----------------------------------------------------------------- the scale
 
-/** The grading scale, best grade first: `[{ grade, minPercent }]`. */
-export function readScale(db) {
-  return db
-    .prepare("SELECT grade, min_percent FROM grading_scale ORDER BY grade")
-    .all()
-    .map((row) => ({ grade: row.grade, minPercent: row.min_percent }));
+/**
+ * The grading scale of the course `courseId`, best grade first:
+ * `[{ grade, minPercent }]`. Every course has its own (design D4); there is no
+ * fallback, so a caller that forgot its course fails loudly.
+ */
+export function readScale(db, courseId) {
+  if (!Number.isInteger(courseId)) throw new Error("readScale needs the course whose scale it reads.");
+  const rows = storedScale(db, courseId);
+  if (rows.length !== 5) throw new NotFoundError("exam.errors.noSuchCourse");
+  return rows;
+}
+
+/** The grading scale of the course the test `testId` belongs to (`readScale`). */
+export function readTestScale(db, testId) {
+  const test = db.prepare("SELECT course_id FROM test WHERE id = ?").get(testId);
+  if (!test) throw new NotFoundError("exam.errors.noSuchRecord");
+  return readScale(db, test.course_id);
 }
 
 /**
- * Sets the thresholds of grades 1 to 4, in percent, given as
- * `{ 1: 88, 2: 75, 3: 63, 4: 50 }`. Below grade 4's threshold is a 5. Each
- * threshold has to lie above 0 and at most 100, with at most one decimal, and
- * below the one of the grade before it. Every proposal follows at once.
+ * Sets the thresholds of grades 1 to 4 of the course `courseId`, in percent,
+ * given as `{ 1: 88, 2: 75, 3: 63, 4: 50 }`. Below grade 4's threshold is a 5.
+ * Each threshold has to lie above 0 and at most 100, with at most one decimal,
+ * and below the one of the grade before it. Every proposal of that course
+ * follows at once; no other course changes.
  */
-export function updateScale(db, thresholds) {
+export function updateScale(db, courseId, thresholds) {
+  getCourse(db, courseId);
   if (thresholds === null || typeof thresholds !== "object" || Array.isArray(thresholds)) {
     throw new InvalidInputError("exam.errors.gradebook.scaleShape");
   }
@@ -96,12 +114,8 @@ export function updateScale(db, thresholds) {
       throw new InvalidInputError("exam.errors.gradebook.thresholdOrder", { grade: i + 1, better: i });
     }
   }
-  inTransaction(db, () => {
-    const update = db.prepare("UPDATE grading_scale SET min_percent = ? WHERE grade = ?");
-    values.forEach((value, index) => update.run(value, index + 1));
-    update.run(0, 5);
-  });
-  return readScale(db);
+  inTransaction(db, () => writeScale(db, courseId, [...values.map((minPercent, index) => ({ grade: index + 1, minPercent })), { grade: 5, minPercent: 0 }]));
+  return readScale(db, courseId);
 }
 
 // ------------------------------------------------------------ the columns
@@ -227,7 +241,7 @@ function resultCount(db, id) {
 /** How many complete results each column of a test on paper holds, by column id. */
 function paperCounts(db, courseId) {
   const counts = new Map();
-  for (const { test, rows } of paperResults(db, courseId, readScale(db)).values()) {
+  for (const { test, rows } of paperResults(db, courseId, readScale(db, courseId)).values()) {
     counts.set(test.assessment_id, [...rows.values()].filter((row) => row.value !== null).length);
   }
   return counts;
@@ -516,7 +530,7 @@ export function setResult(db, columnId, username, input) {
   requireTyped(column);
   const course = getCourse(db, column.course_id);
   const student = requireRosterEntry(db, course, username);
-  const { value, points, grade } = normalizeResult(input, column, readScale(db));
+  const { value, points, grade } = normalizeResult(input, column, readScale(db, course.id));
   const stamp = now();
   // `grade` only for a grade result, so a database before 014 still takes the others.
   if (grade === null && !db.prepare("SELECT 1 FROM pragma_table_info('manual_entry') WHERE name = 'grade'").get()) {
@@ -542,6 +556,152 @@ export function deleteResult(db, columnId, username) {
   const student = requireRosterEntry(db, course, username);
   db.prepare("DELETE FROM manual_entry WHERE assessment_id = ? AND username = ?").run(columnId, student.username);
   return sheetRow(db, course, student.username, semesterOf(semesterDate(db, column), course.year));
+}
+
+// ------------------------------------------------------- a batch of results
+
+/** The most entries one batch of results takes (mcp-write-tools D6). */
+export const resultBatchLimit = 200;
+
+/** The fields an entry of a batch gives its result in, exactly one of them. */
+const resultFields = Object.freeze(["points", "percent", "grade", "mark"]);
+
+/** Marks a checked batch's transaction for rollback: the plan without the effect. */
+class DryRun extends Error {
+  constructor(plan) {
+    super("dry run");
+    this.plan = plan;
+  }
+}
+
+/**
+ * One student's result in a manual column as a plan shows it, or null:
+ * points or percent, the grade on `scale`, and a project's `+`/`-` mark.
+ */
+function plannedResult(db, row, username, scale) {
+  const entry = db.prepare("SELECT value, points, grade FROM manual_entry WHERE assessment_id = ? AND username = ?").get(row.id, username);
+  if (!entry) return null;
+  if (row.kind === "projectmark") return { mark: entry.value >= 1 ? "+" : "-" };
+  const percent = Math.round(entry.value * 1000) / 10;
+  return {
+    ...(entry.points !== null ? { points: entry.points } : {}),
+    percent,
+    grade: entry.grade ?? gradeFor(entry.value, scale),
+  };
+}
+
+/** How a note changed: `new`, `changed`, `deleted` or `unchanged`. */
+function noteChange(before, after) {
+  if (before === after) return "unchanged";
+  if (before === null) return "new";
+  if (after === null) return "deleted";
+  return "changed";
+}
+
+/**
+ * Checks one entry of a batch the way the sheet checks a field, collecting a
+ * problem at `results[i].<field>` for each thing wrong instead of refusing
+ * at the first. Answers what the write needs: the student's username, the
+ * result's input (`null` deletes it) and the note's text (`undefined` leaves
+ * it as it is, empty text deletes it).
+ */
+function checkedEntry(db, row, course, scale, entry, index, problems, taken) {
+  const at = (field) => `results[${index}].${field}`;
+  const refused = (field, error) => {
+    if (!(error instanceof InvalidInputError) && !(error instanceof NotFoundError)) throw error;
+    problems.push(problemAt(at(field), error.key ?? "exam.errors.failed", error.params ?? {}));
+  };
+  const item = entry !== null && typeof entry === "object" && !Array.isArray(entry) ? entry : {};
+  let username = null;
+  try {
+    username = requireRosterEntry(db, course, item.username).username;
+    if (taken.has(username)) {
+      problems.push(problemAt(at("username"), "exam.errors.gradebook.batchTwice", { username }));
+    }
+    taken.add(username);
+  } catch (error) {
+    refused("username", error);
+  }
+  const given = resultFields.filter((field) => item[field] !== undefined);
+  let input;
+  if (given.length !== 1) {
+    problems.push(problemAt(at(given[1] ?? "points"), "exam.errors.gradebook.batchOneResult"));
+  } else if (item[given[0]] === null) {
+    input = null;
+  } else {
+    input = { [given[0]]: item[given[0]] };
+    try {
+      normalizeResult(input, row, scale);
+    } catch (error) {
+      refused(given[0], error);
+    }
+  }
+  const note = item.note;
+  if (note !== undefined && note !== null && typeof note !== "string") {
+    problems.push(problemAt(at("note"), "exam.errors.gradebook.noteText"));
+  } else if (typeof note === "string" && [...note.replace(/\r\n?/g, "\n")].length > noteMaxLength) {
+    problems.push(problemAt(at("note"), "exam.errors.gradebook.noteTooLong", { max: noteMaxLength }));
+  }
+  return { username, input, note: note === null ? "" : note };
+}
+
+/**
+ * Enters a batch of results and notes into the manual column `columnId`, all
+ * or nothing (mcp-write-tools D6, D7): each entry names a student of the
+ * course's roster and exactly one of `points`, `percent`, `grade` or `mark` -
+ * `null` deletes the result - and optionally a `note`, empty text deleting
+ * it. Every entry is checked first; any problem refuses the whole batch with
+ * one `results[i].field` problem each, and nothing is written. Otherwise the
+ * entries are written through the sheet's own `setResult`, `deleteResult`,
+ * `setNote` and `deleteNote` in one transaction, and the plan is built from
+ * what they wrote: per entry the student, the result before and after with
+ * its grade on the course's scale, and whether the note is new, changed,
+ * deleted or unchanged. With `dryRun` the transaction is rolled back, so a
+ * check and the write cannot disagree. Students not in the batch stay as they
+ * are; `notInBatch` names those of the roster now.
+ */
+export function applyResults(db, columnId, entries, { dryRun = false } = {}) {
+  const row = getColumnRow(db, columnId);
+  requireTyped(row);
+  const course = getCourse(db, row.course_id);
+  if (!Array.isArray(entries) || entries.length === 0) throw new InvalidInputError("exam.errors.gradebook.batchEmpty");
+  if (entries.length > resultBatchLimit) throw new InvalidInputError("exam.errors.gradebook.batchTooLarge", { max: resultBatchLimit });
+  const scale = readScale(db, course.id);
+  const problems = [];
+  const taken = new Set();
+  const checked = entries.map((entry, index) => checkedEntry(db, row, course, scale, entry, index, problems, taken));
+  if (problems.length > 0) {
+    const error = new InvalidInputError("exam.errors.gradebook.batchRefused", { count: problems.length });
+    error.problems = problems;
+    throw error;
+  }
+  const column = String(row.id);
+  const noteCell = { assessmentId: row.id, testId: null };
+  const write = () =>
+    checked.map(({ username, input, note }) => {
+      const before = { result: plannedResult(db, row, username, scale), note: readNote(db, noteCell, username) };
+      if (input === null) deleteResult(db, row.id, username);
+      else setResult(db, row.id, username, input);
+      if (note !== undefined) setNote(db, course.id, column, username, note);
+      const after = { result: plannedResult(db, row, username, scale), note: readNote(db, noteCell, username) };
+      return { username, before: before.result, after: after.result, note: noteChange(before.note, after.note) };
+    });
+  let plan;
+  try {
+    plan = inTransaction(db, () => {
+      const written = write();
+      if (dryRun) throw new DryRun(written);
+      return written;
+    });
+  } catch (error) {
+    if (!(error instanceof DryRun)) throw error;
+    plan = error.plan;
+  }
+  const inBatch = new Set(checked.map((entry) => entry.username));
+  const notInBatch = rosterOf(db, course.classId)
+    .filter((entry) => !entry.leftAt && !inBatch.has(entry.username))
+    .map((entry) => entry.username);
+  return { column: getColumn(db, row.id), scale, plan, notInBatch, written: !dryRun };
 }
 
 // ---------------------------------------------------------------- the notes
@@ -1054,7 +1214,7 @@ function overviewRow(student, entries, grades, semester, course, scale, notes = 
 
 /** One student's row of the sheet for `semester`, recomputed, as a cell write answers it. */
 function sheetRow(db, course, username, semester) {
-  const scale = readScale(db);
+  const scale = readScale(db, course.id);
   const student = rosterEntry(db, course, username);
   const notes = courseNotes(db, course, username);
   return overviewRow(student, courseEntries(db, course, scale, username), courseGrades(db, course.id), semester, course, scale, notes);
@@ -1068,7 +1228,7 @@ function sheetRow(db, course, username, semester) {
 export function courseOverview(db, courseId, semester) {
   const course = getCourse(db, courseId);
   normalizeSemester(semester);
-  const scale = readScale(db);
+  const scale = readScale(db, course.id);
   const entries = courseEntries(db, course, scale);
   const grades = courseGrades(db, courseId);
   const byStudent = new Map();
@@ -1114,7 +1274,7 @@ export function evaluateColumn(db, courseId, columnKey) {
   if (!column || !evaluatedCategories.includes(column.category)) throw new NotFoundError("exam.errors.gradebook.noColumn", { id: key });
   const roster = rosterOf(db, course.classId);
   const onRoster = new Set(roster.map((student) => student.username));
-  const entries = courseEntries(db, course, readScale(db)).filter((entry) => String(entry.columnId) === key && onRoster.has(entry.username));
+  const entries = courseEntries(db, course, readScale(db, course.id)).filter((entry) => String(entry.columnId) === key && onRoster.has(entry.username));
   const graded = entries.filter((entry) => entry.grade !== null);
   const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   for (const entry of graded) distribution[entry.grade] += 1;
@@ -1141,7 +1301,7 @@ export function studentRecord(db, courseId, username) {
   const key = normalizeUsername(username);
   const student = rosterEntry(db, course, key);
   if (!student) throw new NotFoundError("exam.errors.gradebook.notOnCourseRoster", { username: key });
-  const scale = readScale(db);
+  const scale = readScale(db, course.id);
   const entries = courseEntries(db, course, scale, key);
   const grades = courseGrades(db, courseId);
   // The neighbours in the sheet's order: those attending, then those who left (design D10).
@@ -1223,7 +1383,6 @@ export function resultsOf(db, username, { yearId = null, today = now().slice(0, 
   const year = yearId === null ? (currentYear(db) ?? years.at(-1) ?? null) : getYear(db, yearId);
   if (!year) return { year: null, years, courses: [] };
 
-  const scale = readScale(db);
   const rows = db
     .prepare(
       `SELECT k.id, r.left_at FROM roster_entry r JOIN class c ON c.id = r.class_id JOIN course k ON k.class_id = c.id
@@ -1232,6 +1391,7 @@ export function resultsOf(db, username, { yearId = null, today = now().slice(0, 
     .all(key, year.id);
   const courses = rows.map((row) => {
     const course = getCourse(db, row.id);
+    const scale = readScale(db, course.id);
     // The release filter (offline-test-grade-release design D2): nothing of an
     // unreleased offline test's column reaches the student - no entry, no
     // note, no share in the fractions, the proposal or the winter

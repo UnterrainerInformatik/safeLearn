@@ -1484,8 +1484,9 @@ function resultsTable(entries, { reviewHref = () => null } = {}) {
 // ---------------------------------------------------------- grading scale
 
 class ScaleView extends ExamElement {
+  /** The scale of the course the page names (mcp-write-tools D5). */
   async load() {
-    return examApi("/scale");
+    return examApi(`/courses/${this.params.course}/scale`);
   }
 
   /**
@@ -1528,7 +1529,7 @@ class ScaleView extends ExamElement {
       },
       save: async () => {
         try {
-          return await examApi("/scale", { method: "PUT", body: { thresholds: thresholds() } });
+          return await examApi(`/courses/${this.params.course}/scale`, { method: "PUT", body: { thresholds: thresholds() } });
         } catch (error) {
           showStatus(error.message, true);
           throw error;

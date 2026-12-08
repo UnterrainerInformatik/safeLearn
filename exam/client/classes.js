@@ -474,7 +474,7 @@ class ClassesHome extends ExamElement {
       line,
       table,
       next ? this.nextSection(next) : null,
-      this.closeSection(selected),
+      admin ? this.closeSection(selected) : null,
       retention ? this.retentionSection(retention) : null
     );
   }
@@ -637,8 +637,9 @@ class ClassesHome extends ExamElement {
 
   /**
    * **Close school year**, once the year's end date has passed and another
-   * year is current (exam-year-change design D1). Asks by a second click that
-   * says nothing can be changed afterwards.
+   * year is current (exam-year-change design D1), for an admin only
+   * (mcp-write-tools D8). Asks by a second click that says nothing can be
+   * changed afterwards.
    */
   closeSection(year) {
     if (year.closed || year.current || year.endsOn >= viennaLocal(new Date().toISOString()).date) return null;

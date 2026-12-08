@@ -26,7 +26,9 @@ import { actsAsAdmin, actsAsTeacher, identityOf, teacherPage } from "./gate.js";
 import { teacherShell } from "./bar.js";
 import { asRefusal, listYears, readableMessage } from "./classes.js";
 import { refusalStatus } from "./actions.js";
-import { examTools } from "./mcp-tools.js";
+import { examTools } from "./mcp-tools/index.js";
+import { createPhotoImports, photoUploadHandler } from "./photo-imports.js";
+import { heldDirectory } from "./routes-classes.js";
 import { registerClassRoutes } from "./routes-classes.js";
 import { registerGradebookRoutes } from "./routes-gradebook.js";
 import { registerPoolRoutes } from "./routes-pool.js";
@@ -228,6 +230,10 @@ export async function init({ startPage, renderHandout, directory = null }) {
   // Attempts whose deadline passed while nobody asked - the page closed, the
   // server down - are submitted now, and from then on every 30 s.
   scheduleSweep(db);
+  // Photo imports started over MCP, held in memory until confirmed (mcp-write-tools D9);
+  // expired ones are dropped every minute.
+  const photoImports = createPhotoImports();
+  setInterval(() => photoImports.sweep(), 60 * 1000).unref();
   return {
     active: true,
     router: buildRouter(db, startPage, periods, retentionYears, renderHandout, directory),
@@ -242,7 +248,10 @@ export async function init({ startPage, renderHandout, directory = null }) {
     // Whether a handout this session is served right now references an
     // attachment (`attachment-access`, exam-offline-sittings design D7).
     // The module's MCP tools (`mcp-tools`), for the endpoint to offer when it is on.
-    mcpTools: examTools(db),
+    mcpTools: examTools(db, { photoImports, ...(directory ? { directory } : {}) }),
+    // The one-time upload of a photo import's export file, for `app.js` to
+    // mount ahead of every browser session: its token alone authorizes it.
+    photoUpload: photoUploadHandler({ db, store: photoImports, directory: directory ?? heldDirectory }),
     handoutAttachmentCheck: async (req, attachment) =>
       handoutAttachmentCheck(db, req, attachment, { username: identityOf(req), teacher: await actsAsTeacher(req) }),
     dbPath,

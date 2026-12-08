@@ -76,11 +76,14 @@ export function skillTools({ skillsOf, instanceUrl }) {
 export function buildServer({ claims, tools, skills, resourceUrl }) {
   const readTools = tools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name);
   const writeTools = tools.filter((tool) => !tool.annotations?.readOnlyHint).map((tool) => tool.name);
+  // Named from the tools' own annotations, so a new destructive tool is named without a list to keep (D10).
+  const destructiveTools = tools.filter((tool) => tool.annotations?.destructiveHint).map((tool) => tool.name);
   const server = new McpServer(
     { name: "safelearn", title: `safeLearn ${instanceUrlOf(resourceUrl)}`, version: "1.0.0" },
-    { instructions: serverInstructions({ resourceUrl, readTools, writeTools }) }
+    { instructions: serverInstructions({ resourceUrl, readTools, writeTools, destructiveTools }) }
   );
-  const context = { req: (views) => mcpRequestFor(claims, views), claims };
+  // The instance's address, for a tool answering a URL of it (the photo upload).
+  const context = { req: (views) => mcpRequestFor(claims, views), claims, instanceUrl: instanceUrlOf(resourceUrl) };
 
   for (const tool of tools) {
     server.registerTool(

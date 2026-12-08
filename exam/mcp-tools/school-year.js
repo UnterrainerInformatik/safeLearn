@@ -1,0 +1,384 @@
+/**
+ * The tools of school years, classes, rosters and courses (`mcp-tools`,
+ * `mcp-school-year-tools`). Each one over the service its browser route in
+ * `routes-classes.js` calls, with that route's rights: classes, their
+ * teachers, the year change's class step and closing a year are an admin's
+ * (gate `admin`), everything else a teacher's within the classes they see.
+ */
+
+import { z } from "zod";
+
+import {
+  addToRoster,
+  closeYear,
+  createClass,
+  createCourse,
+  createNextClass,
+  createYear,
+  currentYear,
+  deleteClass,
+  deleteCourse,
+  deleteYear,
+  enterTeacher,
+  getClass,
+  getCourse,
+  inTransaction,
+  InvalidInputError,
+  listClasses,
+  listClassTeachers,
+  listYears,
+  nextYearProposal,
+  normalizeClassName,
+  problemAt,
+  refreshNames,
+  removeFromRoster,
+  removeTeacher,
+  renameClass,
+  renameYear,
+  setCurrentYear,
+  updateCourse,
+  weightCategories,
+} from "../classes.js";
+import { columnCounts, readScale } from "../gradebook.js";
+import { listTests } from "../tests.js";
+import { actsAsAdmin, classScope } from "../gate.js";
+import { rosterWithParticipations } from "../participants.js";
+import { classCandidates, directoryClassNames, findPerson, isKnownTeacher, searchPeople } from "../roster-source.js";
+import { resolveStudents } from "../routes-classes.js";
+import { destroys, id, reads, writes } from "./shared.js";
+
+const usernames = (what) => z.array(z.string()).describe(`Usernames of ${what}, as the directory names them.`);
+const date = (what) => z.string().describe(`${what}, YYYY-MM-DD.`);
+const weights = z
+  .record(z.string(), z.number())
+  .optional()
+  .describe("Whole percentages per category (onlineTests, manualTests, shortTests, presentations, projects, participation, homework), adding up to 100.");
+
+/**
+ * The usernames `add` of a roster change resolved against the directory, all
+ * or nothing: while the directory is there, each has to be a student it
+ * knows; a problem at `add[i]` for each one that is not. While it is not
+ * there, an unknown username is taken as it is, as the roster editor takes it.
+ */
+function rosterAdditions(add, people) {
+  if (people) {
+    const problems = add.flatMap((username, index) => {
+      const key = String(username ?? "").trim().toLowerCase();
+      if (isKnownTeacher(people, key)) return [problemAt(`add[${index}]`, "exam.errors.classes.teacherOnRoster", { username: key })];
+      if (!findPerson(people, key)) return [problemAt(`add[${index}]`, "exam.errors.classes.notADirectoryStudent", { username: key })];
+      return [];
+    });
+    if (problems.length > 0) {
+      const error = new InvalidInputError(problems.length === 1 ? problems[0].key : "exam.errors.classes.rosterRefused", problems.length === 1 ? problems[0].params : { count: problems.length });
+      error.problems = problems;
+      throw error;
+    }
+  }
+  return resolveStudents(add, people);
+}
+
+export function schoolYearTools(db, { tool, seen, directory }) {
+  return [
+    // ------------------------------------------------------------ reading
+    tool({
+      name: "list_years",
+      title: "List school years",
+      description: "Lists every school year with its dates, whether it is the current one and whether it is closed.",
+      inputSchema: {},
+      annotations: reads,
+      handler: () => ({ years: listYears(db), current: currentYear(db) }),
+    }),
+    tool({
+      name: "list_classes",
+      title: "List classes",
+      description:
+        "Lists the classes of a school year you see (the current one unless `yearId` names another), each with its roster count " +
+        "and courses; for an admin also the teachers entered in each.",
+      inputSchema: { yearId: id("school year").optional() },
+      annotations: reads,
+      handler: async ({ yearId }, req) => {
+        const year = yearId ?? currentYear(db)?.id ?? null;
+        if (year === null) return { year: null, classes: [] };
+        return { year, classes: listClasses(db, year, await classScope(db, req), { teachers: await actsAsAdmin(req) }) };
+      },
+    }),
+    tool({
+      name: "get_class",
+      title: "Get a class",
+      description: "Returns a class with its roster (who left, who is a Matura candidate where), its teachers and its courses.",
+      inputSchema: { classId: id("class") },
+      annotations: reads,
+      handler: async ({ classId }, req) => {
+        const klass = getClass(db, await seen(req, "class", classId));
+        return { ...klass, teachers: listClassTeachers(db, klass.id, directory().people), roster: rosterWithParticipations(db, klass) };
+      },
+    }),
+    tool({
+      name: "get_course",
+      title: "Get a course",
+      description: "Returns a course with its subject, language, weights, winter share, grading scale and its tests.",
+      inputSchema: { courseId: id("course") },
+      annotations: reads,
+      handler: async ({ courseId }, req) => {
+        const course = await seen(req, "course", courseId);
+        const tests = listTests(db, { courseId: course }, await classScope(db, req)).groups[0]?.tests ?? [];
+        return {
+          ...getCourse(db, course),
+          categories: weightCategories,
+          columnCounts: columnCounts(db, course),
+          scale: readScale(db, course),
+          tests: tests.map(({ id: testId, name, kind }) => ({ id: testId, name, kind })),
+        };
+      },
+    }),
+    tool({
+      name: "list_courses",
+      title: "List courses",
+      description:
+        "Lists the courses (class and subject) of a school year whose classes you see - the current year unless `yearId` names " +
+        "another - and every school year.",
+      inputSchema: { yearId: id("school year").optional() },
+      annotations: reads,
+      handler: async ({ yearId }, req) => {
+        const listed = listTests(db, { yearId: yearId ?? null }, await classScope(db, req));
+        return {
+          years: listYears(db),
+          year: listed.year,
+          courses: listed.groups.map(({ tests, offlineKinds, ...course }) => course),
+        };
+      },
+    }),
+    tool({
+      name: "search_directory",
+      title: "Search the directory",
+      description:
+        "Searches the directory as the class checklist does: with `className` the students the directory lists in that class, " +
+        "with `query` (2 characters or more) students by name or username, with neither the class names it knows. `state` " +
+        "says whether the directory is available.",
+      inputSchema: {
+        className: z.string().optional().describe("A class name such as 5AHIF."),
+        query: z.string().optional().describe("Part of a name or username."),
+      },
+      annotations: reads,
+      handler: ({ className, query }) => {
+        const { people, state } = directory();
+        if (className) return { state, ...classCandidates(people, normalizeClassName(className)) };
+        if (query) return { state, ...searchPeople(people, query) };
+        return { state, ...directoryClassNames(people) };
+      },
+    }),
+
+    // ------------------------------------------------------------ school years
+    tool({
+      name: "create_year",
+      title: "Create a school year",
+      description: "Creates a school year, named like 2027/28, with its start, the start of its summer semester and its end.",
+      inputSchema: { name: z.string(), startsOn: date("The first day"), summerStartsOn: date("The summer semester's first day"), endsOn: date("The last day") },
+      annotations: writes,
+      handler: (input) => createYear(db, input),
+    }),
+    tool({
+      name: "update_year",
+      title: "Rename a school year",
+      description: "Renames a school year. A closed year cannot be changed.",
+      inputSchema: { yearId: id("school year"), name: z.string() },
+      annotations: writes,
+      handler: ({ yearId, name }) => renameYear(db, yearId, { name }),
+    }),
+    tool({
+      name: "set_current_year",
+      title: "Make a school year the current one",
+      description: "Makes a school year the current one: the year every page and list starts with.",
+      inputSchema: { yearId: id("school year") },
+      annotations: writes,
+      handler: ({ yearId }) => setCurrentYear(db, yearId),
+    }),
+    tool({
+      name: "delete_year",
+      title: "Delete a school year",
+      description: "Deletes a school year without classes that is not the current one. This cannot be undone.",
+      inputSchema: { yearId: id("school year") },
+      annotations: destroys,
+      handler: ({ yearId }) => deleteYear(db, yearId),
+    }),
+    tool({
+      name: "close_year",
+      title: "Close a school year",
+      gate: "admin",
+      description:
+        "Admins only. Closes a school year for good once its end date has passed and another year is current: from then on " +
+        "nothing in it can be changed by anyone, and it is never opened again. This cannot be undone - ask first.",
+      inputSchema: { yearId: id("school year") },
+      annotations: destroys,
+      handler: ({ yearId }) => closeYear(db, yearId),
+    }),
+
+    // ------------------------------------------------------------ classes (admin)
+    tool({
+      name: "create_class",
+      title: "Create a class",
+      gate: "admin",
+      description: "Admins only. Creates a class in a school year, with the students and teachers given by username.",
+      inputSchema: {
+        yearId: id("school year"),
+        name: z.string().describe("Such as 5AHIF."),
+        students: usernames("the students").optional(),
+        teachers: usernames("the teachers").optional(),
+      },
+      annotations: writes,
+      handler: ({ yearId, name, students, teachers }) => {
+        const { people } = directory();
+        return createClass(db, yearId, { name, students: resolveStudents(students ?? [], people), teachers: teachers ?? [], directory: people });
+      },
+    }),
+    tool({
+      name: "rename_class",
+      title: "Rename a class",
+      gate: "admin",
+      description: "Admins only. Renames a class.",
+      inputSchema: { classId: id("class"), name: z.string() },
+      annotations: writes,
+      handler: async ({ classId, name }, req) => renameClass(db, await seen(req, "class", classId), { name }),
+    }),
+    tool({
+      name: "delete_class",
+      title: "Delete a class",
+      gate: "admin",
+      description: "Admins only. Deletes a class without courses, with its roster. This cannot be undone.",
+      inputSchema: { classId: id("class") },
+      annotations: destroys,
+      handler: async ({ classId }, req) => deleteClass(db, await seen(req, "class", classId)),
+    }),
+    tool({
+      name: "set_class_teachers",
+      title: "Enter or remove a class's teachers",
+      gate: "admin",
+      description: "Admins only. Enters the directory teachers `add` in a class and removes `remove`, all or nothing; returns the class's teachers.",
+      inputSchema: { classId: id("class"), add: usernames("teachers to enter").optional(), remove: usernames("teachers to remove").optional() },
+      annotations: writes,
+      handler: async ({ classId, add, remove }, req) => {
+        const klass = await seen(req, "class", classId);
+        const { people } = directory();
+        inTransaction(db, () => {
+          for (const username of add ?? []) enterTeacher(db, klass, username, people);
+          for (const username of remove ?? []) removeTeacher(db, klass, username, people);
+        });
+        return listClassTeachers(db, klass, people);
+      },
+    }),
+    tool({
+      name: "propose_next_classes",
+      title: "Propose the next year's classes",
+      gate: "admin",
+      description:
+        "Admins only. For the school year `yearId`, what each class of the year before moves up to: the proposed name, last " +
+        "year's roster and teachers, the directory's students of the new class, and the courses that can be copied.",
+      inputSchema: { yearId: id("school year") },
+      annotations: reads,
+      handler: ({ yearId }) => {
+        const { people, state } = directory();
+        return { state, ...nextYearProposal(db, yearId, people) };
+      },
+    }),
+    tool({
+      name: "create_next_class",
+      title: "Create a next-year class",
+      gate: "admin",
+      description:
+        "Admins only. Creates a class of the school year `yearId` from the class `from` of the year before, with the students and " +
+        "teachers chosen and copies of the courses chosen (subject, language, weights, winter share and grading scale).",
+      inputSchema: {
+        yearId: id("school year"),
+        from: id("previous year's class"),
+        students: usernames("the students").optional(),
+        teachers: usernames("the teachers").optional(),
+        courses: z.array(z.number().int().positive()).optional().describe("Ids of the old class's courses to copy."),
+      },
+      annotations: writes,
+      handler: ({ yearId, from, students, teachers, courses }) => {
+        const { people } = directory();
+        return createNextClass(db, yearId, {
+          from,
+          students: resolveStudents(students ?? [], people),
+          teachers: teachers ?? [],
+          directory: people,
+          courseIds: courses ?? [],
+        });
+      },
+    }),
+
+    // ------------------------------------------------------------ rosters
+    tool({
+      name: "update_roster",
+      title: "Change a class's roster",
+      description:
+        "Adds the directory students `add` to a class's roster and takes `remove` off it, all or nothing: one username that is no " +
+        "directory student, is on the roster already or is not on it refuses the whole change. A removed student is kept as " +
+        "having left, with everything recorded for them.",
+      inputSchema: { classId: id("class"), add: usernames("students to add").optional(), remove: usernames("students to take off").optional() },
+      annotations: writes,
+      handler: async ({ classId, add, remove }, req) => {
+        const klass = await seen(req, "class", classId);
+        const students = rosterAdditions(add ?? [], directory().people);
+        inTransaction(db, () => {
+          for (const student of students) addToRoster(db, klass, student);
+          for (const username of remove ?? []) removeFromRoster(db, klass, username);
+        });
+        return getClass(db, klass);
+      },
+    }),
+    tool({
+      name: "refresh_names",
+      title: "Refresh a roster's names",
+      description: "Takes the names of a class's roster afresh from the directory. Never changes who is on it.",
+      inputSchema: { classId: id("class") },
+      annotations: writes,
+      handler: async ({ classId }, req) => {
+        const klass = await seen(req, "class", classId);
+        const { people, state } = directory();
+        if (!people) return { state, refreshed: 0, roster: getClass(db, klass).roster };
+        return { state, refreshed: refreshNames(db, klass, people), roster: getClass(db, klass).roster };
+      },
+    }),
+
+    // ------------------------------------------------------------ courses
+    tool({
+      name: "create_course",
+      title: "Create a course",
+      description:
+        "Creates a course in a class: `subject`, `language` (de or en), the config sheet's `weights` and `winterShare` (whole " +
+        "percent). A new course starts with the default grading scale 88/75/63/50.",
+      inputSchema: {
+        classId: id("class"),
+        subject: z.string().describe("Such as WMC."),
+        language: z.enum(["de", "en"]).optional(),
+        weights,
+        winterShare: z.number().int().optional().describe("The winter semester's share in the year grade, 0 to 100."),
+      },
+      annotations: writes,
+      handler: async ({ classId, ...input }, req) => createCourse(db, await seen(req, "class", classId), input),
+    }),
+    tool({
+      name: "update_course",
+      title: "Change a course",
+      description: "Changes a course's subject, language, weights or winter share; what is left out stays. Proposals follow at once.",
+      inputSchema: {
+        courseId: id("course"),
+        subject: z.string().optional(),
+        language: z.enum(["de", "en"]).optional(),
+        weights,
+        winterShare: z.number().int().optional(),
+      },
+      annotations: writes,
+      handler: async ({ courseId, ...input }, req) => updateCourse(db, await seen(req, "course", courseId), input),
+    }),
+    tool({
+      name: "delete_course",
+      title: "Delete a course",
+      description: "Deletes a course nothing depends on - no gradebook column, result, semester grade or test. This cannot be undone.",
+      inputSchema: { courseId: id("course") },
+      annotations: destroys,
+      handler: async ({ courseId }, req) => deleteCourse(db, await seen(req, "course", courseId)),
+    }),
+  ];
+}

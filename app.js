@@ -350,6 +350,8 @@ if (isAutoScan) {
  */
 const mcpConfig = resolveMcpConfig(process.env, authMode);
 let mcpEndpoint = null;
+// The exam module's one-time photo upload (`mcp-photo-import`), once the module has started.
+let photoUpload = null;
 if (mcpConfig.enabled) {
   mcpEndpoint = createMcpEndpoint({
     config: mcpConfig,
@@ -358,6 +360,11 @@ if (mcpConfig.enabled) {
     issuer: () => keycloakIssuer.issuer,
   });
   app.use(mcpEndpoint.router);
+  // The upload of a photo import started over MCP (mcp-write-tools D9): like
+  // the endpoint, ahead of the body parsers - it reads its own export file of
+  // up to 20 MB - and of every browser session, authorized by its one-time
+  // token alone. Until the exam module runs, it is a path nothing serves.
+  app.post("/exam/api/photo-imports/:token", (req, res, next) => (photoUpload ? photoUpload(req, res, next) : next()));
   console.log(`MCP endpoint: on at ${mcpConfig.resourceUrl} for client ${mcpConfig.clientId}, instance skills from ${mcpConfig.skillsDir}.`);
 } else if (mcpConfig.reason) {
   console.log(mcpConfig.reason);
@@ -426,6 +433,7 @@ async function registerRoutes(app, identity) {
   const examModule = await loadExamModule();
   // The module's tools reach the MCP endpoint only while the module runs.
   mcpEndpoint?.attach({ tools: examModule?.mcpTools ?? [] });
+  photoUpload = examModule?.photoUpload ?? null;
 
   // The directory needs the identity provider twice over: its callers prove
   // themselves against Keycloak's introspection endpoint, and its data comes

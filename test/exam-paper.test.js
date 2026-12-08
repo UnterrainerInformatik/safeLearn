@@ -349,7 +349,7 @@ describe("the correction table and the result", () => {
     const { db, course, ids } = seeded();
     const { test, sitting } = writtenQuickie(db, course, ids);
     setAttendance(db, sitting.id, "cara", { present: false });
-    const scale = readScale(db);
+    const scale = readScale(db, course.id);
     const table = correctionTable(db, test.id, scale);
     assert.deepEqual(table.rows.map((row) => row.username).sort(), ["anna", "ben"], "An absent student has no row");
     assert.deepEqual(table.questions.A.map((question) => question.n), [1, 2, 3]);
@@ -371,7 +371,7 @@ describe("the correction table and the result", () => {
   test("the attendance page shows a student's grade only once every question of their group is graded (offline-live-view-grade)", () => {
     const { db, course, ids } = seeded();
     const { test, sitting } = writtenQuickie(db, course, ids);
-    const scale = readScale(db);
+    const scale = readScale(db, course.id);
     const [q1, q2, q3] = correctionTable(db, test.id, scale).questions.A;
     const anna = () => liveSnapshot(db, sitting.id).participants.find((participant) => participant.username === "anna");
     setQuestionGrade(db, test.id, q1.id, "anna", 1, scale);
@@ -387,7 +387,7 @@ describe("the correction table and the result", () => {
   test("the column is computed, read-only, follows the scale and the weights, counts in the category and shows in the evaluation", () => {
     const { db, course, ids } = seeded();
     const { test } = writtenQuickie(db, course, ids);
-    const scale = readScale(db);
+    const scale = readScale(db, course.id);
     const [q1, q2, q3] = correctionTable(db, test.id, scale).questions.A;
     setQuestionSettings(db, test.id, q2.id, { weight: 2 });
     setQuestionGrade(db, test.id, q1.id, "anna", 1, scale);
@@ -407,7 +407,7 @@ describe("the correction table and the result", () => {
     assert.equal(updateColumn(db, column.id, { name: "Quickie REST (B)" }).name, "Quickie REST (B)", "its name still changes");
     const evaluation = evaluateColumn(db, course.id, String(column.id));
     assert.deepEqual([evaluation.results, evaluation.distribution[3]], [1, 1], "the evaluation shows the same values");
-    updateScale(db, { 1: 88, 2: 77, 3: 63, 4: 50 });
+    updateScale(db, course.id, { 1: 88, 2: 77, 3: 63, 4: 50 });
     near(field().value, (0.94 + 2 * 0.825 + 0.25) / 4, "The scale moves: grade 2 counts 82.5 %");
     setQuestionSettings(db, test.id, q2.id, { weight: 1 });
     near(field().value, (0.94 + 0.825 + 0.25) / 3, "a weight changes every result at once");
@@ -417,7 +417,7 @@ describe("the correction table and the result", () => {
   test("a fully graded row reaches no student until the test is released; teachers see it at once", () => {
     const { db, course, ids } = seeded();
     const { test } = writtenQuickie(db, course, ids);
-    const scale = readScale(db);
+    const scale = readScale(db, course.id);
     assert.equal(test.released, false, "a test on paper starts unreleased");
     for (const question of correctionTable(db, test.id, scale).questions.A) setQuestionGrade(db, test.id, question.id, "anna", 2, scale);
     const shown = () => resultsOf(db, "anna").courses[0].entries.map((entry) => entry.name);
@@ -438,7 +438,7 @@ describe("the correction table and the result", () => {
     const sitting = createSitting(db, test.id, { opensAt: inMinutes(30) });
     setAttendance(db, sitting.id, "ben", { group: "B" });
     startSitting(db, sitting.id);
-    const scale = readScale(db);
+    const scale = readScale(db, course.id);
     const table = correctionTable(db, test.id, scale);
     assert.equal(table.twoGroups, true);
     assert.deepEqual(table.rows.map((row) => [row.username, row.group]).sort(), [["anna", "A"], ["ben", "B"], ["cara", "A"]]);
@@ -468,7 +468,7 @@ describe("the correction table and the result", () => {
   test("a retake writes over the earlier grades; discarding deletes the grades it counted; the purge removes a leaver's", () => {
     const { db, course, ids } = seeded();
     const { test, sitting } = writtenQuickie(db, course, ids);
-    const scale = readScale(db);
+    const scale = readScale(db, course.id);
     const [q1, q2, q3] = correctionTable(db, test.id, scale).questions.A;
     for (const question of [q1, q2, q3]) setQuestionGrade(db, test.id, question.id, "anna", 4, scale);
     endSitting(db, sitting.id);

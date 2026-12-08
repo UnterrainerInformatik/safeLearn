@@ -262,7 +262,7 @@ describe("existing entries become columns", () => {
     rows.forEach((row, index) => insert.run(...row, `2026-10-0${(index % 9) + 1}T00:00:00Z`, "2026-10-17T00:00:00Z"));
     db.exec(`INSERT INTO semester_grade (course_id, username, semester, override, comment, comment_visible, updated_at)
              VALUES (1, 'ben', 'ws', 4, 'oral exam', 1, 'x')`);
-    const scale = readScale(db);
+    const scale = readScale(db, 1);
     const course = (id) => {
       const row = db.prepare("SELECT * FROM course WHERE id = ?").get(id);
       return { weights: JSON.parse(row.weights) };
@@ -358,7 +358,7 @@ describe("short tests join the categories", () => {
         (30, 9, 'anna', 0.5, 3, 'x', 'x'),
         (31, 12, 'anna', 1, NULL, 'x', 'x');
     `);
-    const scale = readScale(db);
+    const scale = readScale(db, 1);
     // Until now a key missing from the stored weights read as 25.
     const oldDefaults = { onlineTests: 25, manualTests: 25, participation: 25, homework: 25 };
     const storedWeights = (id) => JSON.parse(db.prepare("SELECT weights FROM course WHERE id = ?").get(id).weights);
@@ -683,7 +683,7 @@ describe("the year grade", () => {
     assert.equal(ss.proposal.grade, 2);
     assert.deepEqual(ss.winter, { grade: 1, overridden: true });
 
-    updateScale(db, { 1: 90, 2: 75, 3: 63, 4: 50 });
+    updateScale(db, course.id, { 1: 90, 2: 75, 3: 63, 4: 50 });
     ss = studentRecord(db, course.id, "anna").semesters.ss;
     close(ss.proposal.fraction, (0.95 + 0.7) / 2, "the midpoint follows the scale");
 
@@ -754,15 +754,15 @@ describe("a student's own results", () => {
 describe("the grading scale", () => {
   test("starts at 88/75/63/50 and changes every proposal from then on", () => {
     const { db, course } = gradebookFixture();
-    assert.deepEqual(readScale(db), seededScale);
+    assert.deepEqual(readScale(db, course.id), seededScale);
     column(db, course, { kind: "test", date: "2026-11-03" }, [["anna", { percent: 80 }]]);
     assert.equal(studentRecord(db, course.id, "anna").semesters.ws.effective, 2);
-    updateScale(db, { 1: 80, 2: 70, 3: 60, 4: 50 });
+    updateScale(db, course.id, { 1: 80, 2: 70, 3: 60, 4: 50 });
     assert.equal(studentRecord(db, course.id, "anna").semesters.ws.effective, 1);
   });
 
   test("refuses thresholds out of order or out of range", () => {
-    const db = freshDatabase();
+    const { db, course } = gradebookFixture();
     for (const thresholds of [
       { 1: 75, 2: 88, 3: 63, 4: 50 },
       { 1: 88, 2: 75, 3: 63, 4: 63 },
@@ -772,9 +772,9 @@ describe("the grading scale", () => {
       { 1: 88, 2: 75.25, 3: 63, 4: 50 },
       null,
     ]) {
-      assert.throws(() => updateScale(db, thresholds), InvalidInputError, JSON.stringify(thresholds));
+      assert.throws(() => updateScale(db, course.id, thresholds), InvalidInputError, JSON.stringify(thresholds));
     }
-    assert.deepEqual(readScale(db), seededScale, "nothing changed");
+    assert.deepEqual(readScale(db, course.id), seededScale, "nothing changed");
   });
 });
 
@@ -848,7 +848,7 @@ describe("presentations and projects", () => {
     assert.equal(entry.grade, 2);
     assert.equal(courseOverview(db, course.id, "ws").students[0].results[git.id].grade, 2, "the sheet's field shows the grade typed");
 
-    updateScale(db, { 1: 88, 2: 77, 3: 63, 4: 50 });
+    updateScale(db, course.id, { 1: 88, 2: 77, 3: 63, 4: 50 });
     const moved = studentRecord(db, course.id, "anna");
     close(moved.entries[0].value, 0.825, "the midpoint moves with the threshold");
     assert.equal(moved.entries[0].grade, 2, "and the grade stays as typed");
