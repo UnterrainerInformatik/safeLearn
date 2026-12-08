@@ -445,7 +445,7 @@ The teacher's page of an offline sitting SHALL show each participant's grade in 
 
 A result typed, changed or deleted in the sheet, and a question graded in the correction table, SHALL appear on an open attendance page without reloading, within a few seconds. A change of a participant's group in the attendance table SHALL show the result the new group counts at once. A change of the whole column - its maximum, its factor A:B, the grading scale or a question's weight - SHALL show on the next load of the page.
 
-The frame of each participant SHALL be coloured by their grade with the module's grade colours (`exam-ui-conventions`): red for a 5, green for a 1 or a 2, neutral for a 3, a 4 or no grade. On the plan that is the frame of their seat and of their card beside the plan, in the table the frame of their name's cell. The frame SHALL NOT change the size of a seat, a card or a cell. The fill of a row or seat SHALL keep showing the group, and an absent participant's seat SHALL stay dimmed with its frame still coloured. Hovering the seat or the cell SHALL say what the frame's colour means.
+The frame of each participant SHALL be coloured by their grade with the module's grade colours (`exam-ui-conventions`): light green for a 1, dark green for a 2, yellow for a 3, orange for a 4, red for a 5, and neutral without a grade. On the plan that is the frame of their seat and of their card beside the plan, in the table the frame of their name's cell. The frame SHALL NOT change the size of a seat, a card or a cell. The fill of a row or seat SHALL keep showing the group, and an absent participant's seat SHALL stay dimmed with its frame still coloured. Hovering the seat or the cell SHALL say what the frame's colour means.
 
 The grade SHALL be shown to teachers only, whether or not the test is released. Neither the grade, the result nor the frame's colour SHALL be sent to or shown on the view for the class. The grade SHALL NOT change the order of the rows, the fill of a row or seat, or anything a control of the page does.
 
@@ -462,7 +462,7 @@ The grade SHALL be shown to teachers only, whether or not the test is released. 
 #### Scenario: The frame by grade
 
 - **WHEN** on the plan of a graded test one student has a 1, one a 3 and one a 5, all in group B
-- **THEN** the first seat's frame is green, the second's neutral and the third's red, all three filled in group B's colour, and their name cells in the table are framed the same way
+- **THEN** the first seat's frame is light green, the second's yellow and the third's red, all three filled in group B's colour, and their name cells in the table are framed the same way
 
 #### Scenario: Typed while the page is open
 

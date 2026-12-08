@@ -29,7 +29,7 @@ The module SHALL evaluate every column of a course's sheet in the online-test, t
 A column's evaluation SHALL show:
 
 - the column's name, its date and its category;
-- the **grade distribution**: for each grade from 1 to 5, the number of results with that grade, as a number and as a bar whose length is proportional to that number. The bars of 1 and 2 SHALL be green, the bar of 5 red, and the bars of 3 and 4 neutral, following the grade colours (`gradebook-sheet`, "Rows are coloured by their grade"). Each number SHALL stay visible beside its bar, so the colour is never its only carrier. A grade with no result SHALL be shown with 0;
+- the **grade distribution**: for each grade from 1 to 5, the number of results with that grade, as a number and as a bar whose length is proportional to that number. The bars SHALL take the grade colours - 1 light green, 2 dark green, 3 yellow, 4 orange, 5 red - following the grade colours (`gradebook-sheet`, "Rows are coloured by their grade"). Each number SHALL stay visible beside its bar, so the colour is never its only carrier. A grade with no result SHALL be shown with 0;
 - the **average grade**: the mean of the results' grades, with one decimal;
 - the **average percentage**: the mean of the results' fractions, as a whole percentage;
 - the **number of results** and the **number of students without a result**.
@@ -88,7 +88,7 @@ The evaluation SHALL be shown as a popup over the page it was opened from, witho
 #### Scenario: Dark mode
 
 - **WHEN** a teacher opens an evaluation in dark mode
-- **THEN** the popup's background, text and neutral bars are dark-mode colours, and the green and red bars are legible against it
+- **THEN** the popup's background, text and neutral bars are dark-mode colours, and the five coloured bars are legible against it
 
 ### Requirement: The sheet opens a column's evaluation from its header
 

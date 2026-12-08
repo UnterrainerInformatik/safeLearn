@@ -376,7 +376,7 @@ In the sheet each project SHALL be a group within the projects category, headed 
 
 ### Requirement: Rows are coloured by their grade
 
-Wherever a row of the gradebook stands for a grade, it SHALL be coloured by that grade, following the module's row colours (`exam-ui-conventions`): a **5** red (bad), a **1 or 2** green (good), a **3 or 4** neutral, and a row **without a grade** neutral.
+Wherever a row of the gradebook stands for a grade, it SHALL be coloured by that grade, following the module's row colours (`exam-ui-conventions`): a **1** light green, a **2** dark green, a **3** yellow, a **4** orange, a **5** red, and a row **without a grade** neutral.
 
 - **The sheet:** each student's row SHALL be coloured by the student's effective grade for the semester or the year shown: the teacher's override, or else the proposal. The colour SHALL follow every saved change of a result or of the override at once, without a reload. The rows of students who left SHALL be coloured the same way.
 - **A student's record**, as a teacher sees it: the rows of the categories SHALL be coloured by each category's grade, the winter row by the winter grade, the proposal row by the proposal, and the row of the actual grade by the effective grade.
@@ -392,27 +392,32 @@ The grade itself SHALL stay visible in the row, so the colour is never its only 
 #### Scenario: A good student
 
 - **WHEN** a student's proposal is 2 and there is no override
-- **THEN** the student's row is green
+- **THEN** the student's row is dark green
 
 #### Scenario: Neither
 
-- **WHEN** a student's effective grade is 3, or the student has no result yet
+- **WHEN** one student's effective grade is 3 and another's is 4
+- **THEN** the first row is yellow and the second orange
+
+#### Scenario: No grade
+
+- **WHEN** a student has no result yet
 - **THEN** the student's row is not coloured
 
 #### Scenario: The override decides
 
 - **WHEN** a student's proposal is 5 and the teacher sets the override to 4
-- **THEN** the row turns from red to neutral as soon as the override is saved
+- **THEN** the row turns from red to orange as soon as the override is saved
 
 #### Scenario: A new result changes the colour
 
 - **WHEN** a teacher enters a result that moves a student's proposal from 3 to 2
-- **THEN** the student's row turns green once the result is saved, without a reload
+- **THEN** the student's row turns from yellow to dark green once the result is saved, without a reload
 
 #### Scenario: The student's own results
 
 - **WHEN** a student opens their results and one test was graded 5 and another 1
-- **THEN** the row of the first is red and the row of the second is green
+- **THEN** the row of the first is red and the row of the second is light green
 
 ### Requirement: Every cell can hold a note
 
@@ -513,3 +518,32 @@ The column of an offline test with questions SHALL show each student's result as
 
 - **WHEN** a teacher opens the dialog of the column of `Quickie REST`
 - **THEN** it offers the way to the test's correction table, and no field for a maximum and no delete
+
+### Requirement: A points test shows its grade, its points in the marked row
+
+In a manual-test or short-test column with a maximum number of points, a cell holding a result SHALL show that result's grade on the course's grading scale, computed from the value the result counts as (after a group factor A:B). In a row that is not marked, the cell SHALL show the grade alone, and hovering it SHALL show the points out of the maximum and the percentage. In the marked row, the cell SHALL show the points field, editable as before, with the grade beside it as text. The grade SHALL be display only: it SHALL NOT be editable and SHALL NOT be stored. After a result is saved, its grade SHALL show the new value without reloading the sheet. A cell without a result SHALL show no grade. Arrow-key movement SHALL reach the points field of every row, and moving into a row SHALL mark it and show its points. A sheet that cannot be edited, such as a closed year's, SHALL show the grade with the points on hover. Columns entered in percent, and columns of any other category, SHALL show their results as before.
+
+#### Scenario: Reading the grades
+
+- **WHEN** a manual-test column is out of 24 on a course with the scale 88/75/63/50, a student has 17 points, and the student's row is not marked
+- **THEN** the cell shows 3, and hovering it shows 17/24 and 70.8 %
+
+#### Scenario: Changing the points in the marked row
+
+- **WHEN** a teacher clicks that student's cell, which marks the row, and changes 17 to 19
+- **THEN** the field shows 19 with the grade 2 beside it, and after the save the result is 19/24
+
+#### Scenario: Leaving the row
+
+- **WHEN** the teacher moves with the down arrow to the next student
+- **THEN** the first student's cell shows the grade 2 alone, and the next student's cell shows its points field and grade
+
+#### Scenario: A raised result
+
+- **WHEN** a student's 18/24 is raised by the group factor to 90 %
+- **THEN** the cell shows the grade 1
+
+#### Scenario: A column in percent
+
+- **WHEN** a manual-test column has no maximum and a student has 75 %
+- **THEN** the cell shows 75 as before and no grade
