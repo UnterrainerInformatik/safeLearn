@@ -1,0 +1,64 @@
+{
+  "clients": [
+    {
+      "clientId": "safelearn-mcp",
+      "name": "safeLearn MCP",
+      "description": "Public PKCE client for LLM tools (Claude Code, VS Code, the Claude app) connecting to safeLearn's /mcp endpoint. See docs-keycloak.md#mcp-client.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "fullScopeAllowed": true,
+      "redirectUris": [
+        "http://localhost:33418/*",
+        "http://127.0.0.1:33418/*",
+        "https://vscode.dev/redirect",
+        "https://claude.ai/api/mcp/auth_callback",
+        "https://claude.com/api/mcp/auth_callback"
+      ],
+      "webOrigins": ["+"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "client.offline.session.idle.timeout": "31536000",
+        "post.logout.redirect.uris": "+"
+      },
+      "defaultClientScopes": ["web-origins", "acr", "basic", "profile", "roles", "email", "offline_access"],
+      "optionalClientScopes": ["address", "phone", "microprofile-jwt"],
+      "protocolMappers": [
+        {
+          "name": "audience safelearn-mcp",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "safelearn-mcp",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "ldap",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "LDAP_ENTRY_DN",
+            "claim.name": "ldap",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true",
+            "multivalued": "false",
+            "aggregate.attrs": "false"
+          }
+        }
+      ]
+    }
+  ]
+}

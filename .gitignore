@@ -24,6 +24,10 @@ Icon
 .VolumeIcon.icns
 .com.apple.timemachine.donotpresent
 /keycloak*
+# The MCP client's partial import is public by design (no secret, docs-keycloak.md#mcp-client).
+!/keycloak/
+/keycloak/*
+!/keycloak/safelearn-mcp-client.json
 httpyac.config.cjs
 
 # Directories potentially created on remote AFP share
