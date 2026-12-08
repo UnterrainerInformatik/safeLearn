@@ -1390,6 +1390,18 @@ a.sl-exam-button.sl-exam-open:hover,
   --sl-exam-tone-warn-bg: #fdf0d5;
   --sl-exam-tone-info: #8a9bb0;
   --sl-exam-tone-info-bg: #eef2f7;
+  /* One colour per grade (grade-colours-five-steps D2): light green, dark
+     green, yellow, orange, red. */
+  --sl-exam-tone-grade-1: #43a047;
+  --sl-exam-tone-grade-1-bg: #e8f5e2;
+  --sl-exam-tone-grade-2: #1b5e20;
+  --sl-exam-tone-grade-2-bg: #c9e3ca;
+  --sl-exam-tone-grade-3: #a68500;
+  --sl-exam-tone-grade-3-bg: #fcf3c8;
+  --sl-exam-tone-grade-4: #d35400;
+  --sl-exam-tone-grade-4-bg: #fde2cc;
+  --sl-exam-tone-grade-5: #c0392b;
+  --sl-exam-tone-grade-5-bg: #fbe3e0;
 }
 
 #markdown-content.dark-mode {
@@ -1401,6 +1413,16 @@ a.sl-exam-button.sl-exam-open:hover,
   --sl-exam-tone-warn-bg: #4a3510;
   --sl-exam-tone-info: #6f8299;
   --sl-exam-tone-info-bg: #262d36;
+  --sl-exam-tone-grade-1: #9be58a;
+  --sl-exam-tone-grade-1-bg: #2a4224;
+  --sl-exam-tone-grade-2: #4caf50;
+  --sl-exam-tone-grade-2-bg: #173319;
+  --sl-exam-tone-grade-3: #e8c547;
+  --sl-exam-tone-grade-3-bg: #3e3510;
+  --sl-exam-tone-grade-4: #f0913a;
+  --sl-exam-tone-grade-4-bg: #47290e;
+  --sl-exam-tone-grade-5: #ef6b5b;
+  --sl-exam-tone-grade-5-bg: #4a1f1b;
 }
 
 #markdown-content [data-tone="good"] {
@@ -1411,6 +1433,31 @@ a.sl-exam-button.sl-exam-open:hover,
 #markdown-content [data-tone="bad"] {
   --sl-exam-tone: var(--sl-exam-tone-bad);
   --sl-exam-tone-bg: var(--sl-exam-tone-bad-bg);
+}
+
+#markdown-content [data-tone="grade-1"] {
+  --sl-exam-tone: var(--sl-exam-tone-grade-1);
+  --sl-exam-tone-bg: var(--sl-exam-tone-grade-1-bg);
+}
+
+#markdown-content [data-tone="grade-2"] {
+  --sl-exam-tone: var(--sl-exam-tone-grade-2);
+  --sl-exam-tone-bg: var(--sl-exam-tone-grade-2-bg);
+}
+
+#markdown-content [data-tone="grade-3"] {
+  --sl-exam-tone: var(--sl-exam-tone-grade-3);
+  --sl-exam-tone-bg: var(--sl-exam-tone-grade-3-bg);
+}
+
+#markdown-content [data-tone="grade-4"] {
+  --sl-exam-tone: var(--sl-exam-tone-grade-4);
+  --sl-exam-tone-bg: var(--sl-exam-tone-grade-4-bg);
+}
+
+#markdown-content [data-tone="grade-5"] {
+  --sl-exam-tone: var(--sl-exam-tone-grade-5);
+  --sl-exam-tone-bg: var(--sl-exam-tone-grade-5-bg);
 }
 
 #markdown-content [data-tone="warn"] {
@@ -4102,19 +4149,21 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   opacity: 0.45;
 }
 
-/* The frame by grade (offline-live-view-grade D6): on the attendance page a
-   seat, a card beside the plan and a name's cell are framed red for a 5 and
-   green for a 1 or 2, an inset shadow so nothing changes its size. The fill
-   stays the group's; a dimmed seat keeps its frame. The grade is written on
-   the seat and in the cell beside, so the colour is never its only carrier. */
-#markdown-content .sl-exam-seat-card[data-grade-tone="good"],
-#markdown-content .sl-exam-attendance-table td[data-grade-tone="good"] {
-  box-shadow: inset 0 0 0 2px var(--sl-exam-tone-good);
-}
+/* The frame by grade (offline-live-view-grade D6, grade-colours-five-steps):
+   on the attendance page a seat, a card beside the plan and a name's cell
+   are framed in their grade's colour, an inset shadow so nothing changes its
+   size. The fill stays the group's; a dimmed seat keeps its frame. The grade
+   is written on the seat and in the cell beside, so the colour is never its
+   only carrier. */
+#markdown-content [data-grade-tone="grade-1"] { --sl-exam-grade-frame: var(--sl-exam-tone-grade-1); }
+#markdown-content [data-grade-tone="grade-2"] { --sl-exam-grade-frame: var(--sl-exam-tone-grade-2); }
+#markdown-content [data-grade-tone="grade-3"] { --sl-exam-grade-frame: var(--sl-exam-tone-grade-3); }
+#markdown-content [data-grade-tone="grade-4"] { --sl-exam-grade-frame: var(--sl-exam-tone-grade-4); }
+#markdown-content [data-grade-tone="grade-5"] { --sl-exam-grade-frame: var(--sl-exam-tone-grade-5); }
 
-#markdown-content .sl-exam-seat-card[data-grade-tone="bad"],
-#markdown-content .sl-exam-attendance-table td[data-grade-tone="bad"] {
-  box-shadow: inset 0 0 0 2px var(--sl-exam-tone-bad);
+#markdown-content .sl-exam-seat-card[data-grade-tone],
+#markdown-content .sl-exam-attendance-table td[data-grade-tone] {
+  box-shadow: inset 0 0 0 2px var(--sl-exam-grade-frame);
 }
 
 #markdown-content .sl-exam-seat-present,

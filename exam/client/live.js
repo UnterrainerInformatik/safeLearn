@@ -285,7 +285,7 @@ function offlineGradeLine(participant) {
 
 /**
  * Frames `element` by an offline participant's grade (offline-live-view-grade
- * D6): `data-grade-tone` good for a 1 or 2, bad for a 5, none otherwise.
+ * D6): `data-grade-tone` the grade's own tone, `grade-1` to `grade-5`, none without a grade.
  */
 function frameByGrade(element, participant) {
   const tone = gradeTone(participant.grade ?? null);

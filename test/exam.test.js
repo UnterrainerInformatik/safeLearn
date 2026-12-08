@@ -866,10 +866,10 @@ describe("the gradebook", () => {
     assert.match(page, /strong oral exam/);
     assert.match(page, /1st test/, "the result is shown by its column's name");
     const rows = await student.page.$$eval(".sl-exam-results .sl-exam-entries tbody tr:not(.sl-exam-result-note-row)", (all) => all.map((tr) => [tr.cells[tr.cells.length - 1].textContent, tr.dataset.tone ?? null]));
-    const expected = (grade) => (grade === "5" ? "bad" : grade === "1" || grade === "2" ? "good" : null);
+    const expected = (grade) => (/^[1-5]$/.test(grade) ? `grade-${grade}` : null);
     assert.ok(rows.length > 0, "the results are listed");
     for (const [grade, tone] of rows) assert.equal(tone, expected(grade), `a result graded "${grade}" carries the tone of its grade`);
-    assert.ok(rows.some(([grade, tone]) => grade === "2" && tone === "good"), "the 1st test's 2 is green");
+    assert.ok(rows.some(([grade, tone]) => grade === "2" && tone === "grade-2"), "the 1st test's 2 is dark green");
   });
 
   test("a student reaches nobody else's data and no teacher route, nor does a teacher in student view", async () => {
@@ -1077,7 +1077,7 @@ describe("the gradebook", () => {
     assert.deepEqual(marked, [other], "only the second row is marked");
   });
 
-  test("the sheet: a row is red for a 5, green for a 1 or 2, uncoloured otherwise, and follows every save without a reload", async () => {
+  test("the sheet: a row takes its grade's colour, uncoloured without a grade, and follows every save without a reload", async () => {
     const username = student.username.toLowerCase();
     const tone = (who) => teacher.page.evaluate((w) => document.querySelector(`tr[data-student="${w}"]`).dataset.tone ?? null, who);
     const grade = (who, override) => fetchAs(teacher, `/exam/api/courses/${course.id}/grades/${who}/ws`, { method: "PUT", body: { override } });
@@ -1085,7 +1085,7 @@ describe("the gradebook", () => {
       assert.equal((await overviewRow(other)).effective, 5);
       await grade(username, 2);
       await openSheet();
-      assert.deepEqual([await tone(other), await tone(username)], ["bad", "good"], "a 5 is red, a 2 green");
+      assert.deepEqual([await tone(other), await tone(username)], ["grade-5", "grade-2"], "a 5 is red, a 2 dark green");
 
       // The sticky cells carry the tint like the cells that scroll; the marked row shows its own colour and keeps the stripe.
       const colours = await teacher.page.evaluate((red, green) => {
@@ -1112,18 +1112,30 @@ describe("the gradebook", () => {
 
       await grade(username, 3);
       await openSheet();
-      assert.equal(await tone(username), null, "a 3 is not coloured");
+      assert.equal(await tone(username), "grade-3", "a 3 is yellow");
+      const tints = await teacher.page.evaluate(() => {
+        const probe = document.createElement("tr");
+        document.querySelector(".sl-exam-sheet tbody").append(probe);
+        const tint = (grade) => {
+          probe.dataset.tone = `grade-${grade}`;
+          return getComputedStyle(probe).getPropertyValue("--sl-exam-tone-bg").trim();
+        };
+        const all = [1, 2, 3, 4, 5].map(tint);
+        probe.remove();
+        return all;
+      });
+      assert.equal(new Set(tints).size, 5, `five grades, five tints: ${tints}`);
 
       const select = `tr[data-student="${other}"] select.sl-exam-override`;
       await teacher.page.select(select, "4");
       await settled(select);
-      assert.equal(await tone(other), null, "an override from 5 to 4 clears the red at once");
+      assert.equal(await tone(other), "grade-4", "an override from 5 to 4 turns the red to orange at once");
       await teacher.page.select(select, "");
       await settled(select);
-      assert.equal(await tone(other), "bad", "and taking it back brings it back");
+      assert.equal(await tone(other), "grade-5", "and taking it back brings it back");
 
       await enter(field(test1, other), "24");
-      assert.equal(await tone(other), "good", "a saved result recolours the row without a reload");
+      assert.equal(await tone(other), "grade-1", "a saved result recolours the row without a reload");
 
       assert.equal((await fetchAs(teacher, `/exam/api/assessments/${test1.id}/results/${other}`, { method: "DELETE" })).status, 200);
       await openSheet();
@@ -3271,7 +3283,7 @@ describe("online tests: writing", () => {
         fromSheet,
         {
           dialogs: 1,
-          distribution: [["1", "1", "good"], ["2", "0", "good"], ["3", "0", null], ["4", "0", null], ["5", "1", "bad"]],
+          distribution: [["1", "1", "grade-1"], ["2", "0", "grade-2"], ["3", "0", "grade-3"], ["4", "0", "grade-4"], ["5", "1", "grade-5"]],
           summary: { ...formatted, results: "2", missing: fromSheet.summary.missing },
         },
         "the paper test's grades, (22 + 11) / 48 and the average grade of a 1 and a 5"
@@ -3293,7 +3305,7 @@ describe("online tests: writing", () => {
       await click(page, "dialog[open] .sl-exam-column-close");
       await closed();
 
-      // Light and dark mode: legible text, the green and red bars standing out; dark mode dark, neutral bars too.
+      // Light and dark mode: legible text, the five bars standing out in their own colours; dark mode dark.
       const looks = () => page.evaluate(() => {
         const luminance = (colour) => {
           const [r, g, b] = colour.match(/[\d.]+/g).slice(0, 3).map((v) => {
@@ -3312,16 +3324,15 @@ describe("online tests: writing", () => {
         return {
           background: luminance(background),
           text: contrast(getComputedStyle(dialog.querySelector("dd")).color, background),
-          neutral: luminance(bar(3)),
-          good: contrast(bar(1), background),
-          bad: contrast(bar(5), background),
+          bars: [1, 2, 3, 4, 5].map((grade) => contrast(bar(grade), background)),
+          distinct: new Set([1, 2, 3, 4, 5].map(bar)).size,
         };
       });
       await click(page, `th[data-column="${paper.id}"] .sl-exam-column-evaluation`);
       await shown();
       const light = await looks();
       assert.ok(light.background > 0.8 && light.text >= 4.5, `the light popup is legible: ${JSON.stringify(light)}`);
-      assert.ok(light.good >= 3 && light.bad >= 3, `the green and red bars stand out in light mode: ${light.good}, ${light.bad}`);
+      assert.ok(light.bars.every((c) => c >= 3) && light.distinct === 5, `the five bars stand out in light mode, each in its own colour: ${JSON.stringify(light)}`);
       await click(page, "dialog.sl-exam-evaluation[open] .sl-exam-evaluation-close");
       await closed();
       await setDark(true);
@@ -3330,8 +3341,7 @@ describe("online tests: writing", () => {
       const dark = await looks();
       assert.ok(dark.background < 0.05, `the popup's background is dark: ${dark.background}`);
       assert.ok(dark.text >= 4.5, `its text is legible: ${dark.text}`);
-      assert.ok(dark.neutral < 0.25, `a neutral bar is a dark-mode grey: ${dark.neutral}`);
-      assert.ok(dark.good >= 3 && dark.bad >= 3, `the green and red bars stand out: ${dark.good}, ${dark.bad}`);
+      assert.ok(dark.bars.every((c) => c >= 3) && dark.distinct === 5, `the five bars stand out, each in its own colour: ${JSON.stringify(dark)}`);
       await click(page, "dialog.sl-exam-evaluation[open] .sl-exam-evaluation-close");
       await closed();
       await setDark(false);
@@ -5655,10 +5665,10 @@ describe("offline tests and their handouts", () => {
       await page.$eval("sl-exam-live", (element) => (element.dataset.unreloaded = "1"));
       await type(other, pointsFor(1));
       await page.waitForSelector(`${row(other)} td.sl-exam-live-grade[data-grade="1"]`, { timeout: 10000 });
-      assert.equal((await shown(other)).tone, "good", "a 1 is framed green");
+      assert.equal((await shown(other)).tone, "grade-1", "a 1 is framed light green");
       await type(username, pointsFor(5));
       await page.waitForSelector(`${row(username)} td.sl-exam-live-grade[data-grade="5"]`, { timeout: 10000 });
-      assert.equal((await shown(username)).tone, "bad", "a 5 is framed red");
+      assert.equal((await shown(username)).tone, "grade-5", "a 5 is framed red");
       assert.equal(await page.$eval("sl-exam-live", (element) => element.dataset.unreloaded), "1", "the same page, never reloaded");
       const frame = await page.$eval(`${row(username)} td`, (td) => getComputedStyle(td).boxShadow);
       assert.match(frame, /inset/, "the frame is an inset shadow");
@@ -5683,14 +5693,14 @@ describe("offline tests and their handouts", () => {
           })(),
         }));
       const red = await card(username);
-      assert.deepEqual([red.tone, red.grade, red.group, red.inside], ["bad", "Grade 5", "B", true], "red frame, group B's fill, the grade inside the seat");
+      assert.deepEqual([red.tone, red.grade, red.group, red.inside], ["grade-5", "Grade 5", "B", true], "red frame, group B's fill, the grade inside the seat");
       assert.match(red.title, /Grade 5 \(\d+\/24 · /, "the seat's tooltip names the grade and the result");
       assert.match(red.title, /frame shows the grade/, "and what the frame means");
       assert.match(red.shadow, /inset/);
-      assert.equal((await card(other)).tone, "good", "a 1 on the plan is framed green");
+      assert.equal((await card(other)).tone, "grade-1", "a 1 on the plan is framed light green");
       await type(username, pointsFor(3));
       await page.waitForSelector(`${seat(username)} .sl-exam-seat-grade[data-grade="3"]`, { timeout: 10000 });
-      assert.equal((await card(username)).tone, null, "a 3 is neutral");
+      assert.equal((await card(username)).tone, "grade-3", "a 3 is framed yellow");
       await type(username, null);
       await page.waitForFunction((selector) => !document.querySelector(`${selector} .sl-exam-seat-grade[data-grade]`), { timeout: 10000 }, seat(username));
       const none = await card(username);
@@ -5700,7 +5710,7 @@ describe("offline tests and their handouts", () => {
       await type(username, pointsFor(2));
       await page.waitForSelector(`${seat(username)} .sl-exam-seat-grade[data-grade="2"]`, { timeout: 10000 });
       assert.equal((await fetchAs(teacher, `/exam/api/sittings/${graded.id}/participants/${username}`, { method: "PUT", body: { present: false } })).status, 200);
-      await page.waitForSelector(`${seat(username)}[data-present="0"][data-grade-tone="good"]`, { timeout: 10000 });
+      await page.waitForSelector(`${seat(username)}[data-present="0"][data-grade-tone="grade-2"]`, { timeout: 10000 });
     } finally {
       await page.evaluate(() => {
         try {
@@ -8589,8 +8599,8 @@ describe("the module's actions", () => {
       assert.equal(await page.$$eval("sl-exam-scale button", (buttons) => buttons.length), 0, "the scale has no Save button");
       assert.deepEqual(
         await page.$$eval(".sl-exam-scale tbody tr", (rows) => rows.map((row) => row.dataset.tone ?? null)),
-        ["good", "good", null, null, "bad"],
-        "the scale shows the grade colours: 1 and 2 green, 5 red"
+        ["grade-1", "grade-2", "grade-3", "grade-4", "grade-5"],
+        "the scale shows the grade colours: light green, dark green, yellow, orange, red"
       );
       assert.ok((await page.$eval("sl-exam-scale", (el) => el.textContent)).includes(text("en", "exam.classes.savedAsChanged")), "it says that it saves as it changes");
 

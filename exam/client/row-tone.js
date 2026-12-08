@@ -1,19 +1,18 @@
 /**
  * The module's shared row colours (`data-tone` on a `<tr>`, styled in
- * `css/exam.css`): good, bad, warn, info, or none for neutral. No DOM, so a
+ * `css/exam.css`): good, bad, warn, info, a grade's own tone, or none for neutral. No DOM, so a
  * unit test loads the very file the browser does (`test/exam-row-tone.test.js`).
  */
 
 /**
- * The tone of a row that stands for a grade: a 5 is bad, a 1 or 2 good,
- * anything else (3, 4, no grade) neutral. Takes numbers and numeric strings.
+ * The tone of a row that stands for a grade: one per grade, `grade-1` (light
+ * green) to `grade-5` (red), neutral without a grade (grade-colours-five-steps
+ * D1). Takes numbers and numeric strings.
  */
 export function gradeTone(grade) {
   if (grade === null || grade === undefined || grade === "") return null;
   const value = Number(grade);
-  if (value === 5) return "bad";
-  if (value === 1 || value === 2) return "good";
-  return null;
+  return Number.isInteger(value) && value >= 1 && value <= 5 ? `grade-${value}` : null;
 }
 
 /** The tone of each state of a test in the list of tests (`test-timing.js`). */

@@ -1,6 +1,6 @@
 /**
- * The module's shared row colours, unit by unit: which grade is good, bad or
- * neutral, the tone of each state of a test, and the one writer of `data-tone`.
+ * The module's shared row colours, unit by unit: which tone each grade takes,
+ * the tone of each state of a test, and the one writer of `data-tone`.
  *
  * No browser, no login, no server: `exam/client/row-tone.js` is the very
  * file the browser loads. The coloured tables against a running instance are
@@ -13,12 +13,12 @@ import { describe, test } from "node:test";
 import { gradeTone, setTone, timingTone } from "../exam/client/row-tone.js";
 
 describe("gradeTone", () => {
-  test("1 and 2 are good, 5 is bad, 3 and 4 are neutral, as numbers", () => {
-    assert.deepEqual([1, 2, 3, 4, 5].map(gradeTone), ["good", "good", null, null, "bad"]);
+  test("every grade has its own tone, as numbers", () => {
+    assert.deepEqual([1, 2, 3, 4, 5].map(gradeTone), ["grade-1", "grade-2", "grade-3", "grade-4", "grade-5"]);
   });
 
   test("the same as strings", () => {
-    assert.deepEqual(["1", "2", "3", "4", "5"].map(gradeTone), ["good", "good", null, null, "bad"]);
+    assert.deepEqual(["1", "2", "3", "4", "5"].map(gradeTone), ["grade-1", "grade-2", "grade-3", "grade-4", "grade-5"]);
   });
 
   test("no grade is neutral", () => {
