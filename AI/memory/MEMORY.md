@@ -51,3 +51,4 @@ Echter Ablageort: `/mnt/data/source/HTL/safeLearn/AI/memory/`
 - [secureLectures-URL](securelectures-url-htl-dev.md) — Instanz läuft unter https://htl.dev, Login über auth.htl-leonding.ac.at/realms/unterrainer
 - [Apply am Stück](apply-whole-change-at-once.md) — bei /opsx:apply nicht pro Sub-Phase nach clear/weiter fragen; kleine bis mittlere Changes in einem Lauf durchziehen
 - [Kanban als MCP-Vorbild](kanban-mcp-reference.md) — /mcp + Keycloak-Browser-Login + /ai-Seite, Doku in ~/source/cms/java/kanban/docs/mcp.md
+- [secureLectures-Skills-Mount](securelectures-skills-mount.md) — Instanz-Skills live aus Nextcloud `/mnt/APPS/nextcloud/data/psilo/files/secureLectures-skills` über `SKILLS_HOST_DIR`; Variable ändern braucht ein Deploy
