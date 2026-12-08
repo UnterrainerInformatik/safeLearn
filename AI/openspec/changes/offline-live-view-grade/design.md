@@ -12,7 +12,7 @@ An offline test has no attempt. Its results live in its gradebook column: `manua
 
 **Non-Goals:**
 - No grade on the view for the class.
-- No colouring of the attendance rows or seats by grade: they stay coloured by group, and dimmed when absent.
+- No fill by grade: rows and seats stay filled in their group's colour, and dimmed when absent; only the frame carries the grade (D6).
 - No live update for column-wide changes (maximum, factor, scale, weights); the next load shows them.
 - No editing of results on the attendance page; the sheet and the correction table stay where results are entered.
 
@@ -32,6 +32,9 @@ After `setResult` and `deleteResult` on an offline test's column, and after `set
 
 **D5 — How it shows.**
 The table gets a "Grade" column after the group (or after presence with one group) and before the note, a `td.sl-exam-live-grade` with `data-grade` like the online cell, "–" without a result. Its tooltip is the sheet's hover text for a test's result: `18/24 · 75 %`, the percentage for a test on paper, with `→ 90 %` where the factor raised it, followed by an explanation of where the grade comes from (`exam.offline.explain.grade`: the result in the test's column, as the sheet counts it; typed in the sheet or graded in the correction table). The seat gets a `span.sl-exam-seat-grade` "Grade 2" as an online seat does, and its tooltip the same lines. The seat's `shown` key (`decorateAttendanceSeat`) includes the grade, so a new grade redraws it. The seat is sized for the grade from the start, as online seats are, so a grade appearing changes nothing of its size.
+
+**D6 — The frame by grade, the fill by group.**
+The person's frame takes the grade's tone from `gradeTone` (`exam/client/row-tone.js`): `bad` for a 5, `good` for a 1 or 2, none otherwise, the same rule as every row that stands for a grade (`exam-ui-conventions`). The fill already says the group A/B and absence dims the seat, so the grade goes on the frame, not the fill. On the plan it is the seat card and the card beside the plan, in the table the name's cell (`td` of the student): `data-grade-tone="good|bad"` on the element, drawn in CSS as `box-shadow: inset 0 0 0 2px var(--sl-exam-tone-good|bad)`, an inset shadow so neither a seat nor a cell changes its size, in light and dark through the tone variables. A dimmed (absent) seat keeps its coloured frame. The seat's and the cell's tooltip gain a line on what the frame's colour means. The view for the class never gets the attribute, because its participants carry no grade (D3). Alternative considered: tinting the row like the sheet's grade rows. Rejected because the fill is the group's colour here, and two meanings in one fill would read as neither.
 
 ## Risks / Trade-offs
 

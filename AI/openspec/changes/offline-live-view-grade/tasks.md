@@ -8,12 +8,13 @@
 
 - [ ] 2.1 `exam/client/live.js` `attendanceView`: a "Grade" column after group/presence and before the note, "–" without a result, tooltip with the sheet's hover text and the explanation (design D5)
 - [ ] 2.2 `decorateAttendanceSeat`: the grade on the seat and the card beside the plan, the grade in the seat's `shown` key and tooltip; seats sized for it from the start
-- [ ] 2.3 `i18n/en.json`, `i18n/de.json`: `exam.offline.explain.grade` (BabelEdit format, same keys)
+- [ ] 2.3 The frame by grade (design D6): `data-grade-tone` from `gradeTone` on the seat card, the card beside the plan and the name's cell; inset frame in `css/exam.css` for light and dark, kept on a dimmed seat; the tooltip line on what the colour means
+- [ ] 2.4 `i18n/en.json`, `i18n/de.json`: `exam.offline.explain.grade` and the frame's explanation (BabelEdit format, same keys)
 
 ## 3. Verification
 
 - [ ] 3.1 Server checks (`test/exam-offline.test.js`, `test/exam-paper.test.js`): the snapshot's grade for a typed result, "–" without one, the factor's counted grade, a test on paper only once complete, a make-up's page with the result, the view for the class without any of the keys, and a `result` event after a typed result reaching the stream's listener
-- [ ] 3.2 Browser check: the column with grade and tooltip, "–", a result typed via the API appearing on the open page without reload, the grade on the seat in plan mode without the seat changing size
+- [ ] 3.2 Browser check: the column with grade and tooltip, "–", a result typed via the API appearing on the open page without reload, the grade on the seat in plan mode without the seat changing size, the frame green for a 1 or 2, red for a 5, neutral for a 3 and without a grade, on the seat and the name's cell
 - [ ] 3.3 Register the new behaviour in `test/coverage-map.json`
 - [ ] 3.4 Run the affected checks first, then the full `npm test` once at the end
 
