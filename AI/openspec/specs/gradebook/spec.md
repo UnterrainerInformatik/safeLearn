@@ -131,7 +131,7 @@ A teacher SHALL be able to open a course's overview: one row per student on the 
 
 ### Requirement: A student sees their own results live, and only their own
 
-A student SHALL be able to see, for each of their courses, their own entries, category fractions and effective grade, except for the entries and categories of a category weighted 0 % (`gradebook-sheet`). Each entry SHALL show the note a teacher set in its cell, where there is one, and a column holding only a note for the student SHALL be shown as defined by `gradebook-sheet`. Notes of a category weighted 0 % SHALL be hidden with its entries. A project's `+`/`−` marks SHALL be shown under their project, marked as not counting. The entry of an online test SHALL link to the review of the attempt once that review is open to the student (`exam-attempt-review`). While no override exists the student SHALL see the proposal. Once one exists, the student SHALL see the override and SHALL NOT see the proposal. The teacher's comment SHALL be shown only if the teacher marks it as visible to the student. A student SHALL NOT be able to see any other student's data by any request, their notes included.
+A student SHALL be able to see, for each of their courses, their own entries, category fractions and effective grade, except for the entries and categories of a category weighted 0 % (`gradebook-sheet`), and except for the column of an offline test that is not released (`offline-test`). Each entry SHALL show the note a teacher set in its cell, where there is one, and a column holding only a note for the student SHALL be shown as defined by `gradebook-sheet`. Notes of a category weighted 0 % SHALL be hidden with its entries, and so SHALL the notes in the column of an offline test that is not released. The category fractions, the proposal and the year grade the student sees SHALL be computed without the results of an offline test that is not released. A project's `+`/`−` marks SHALL be shown under their project, marked as not counting. The entry of an online test SHALL link to the review of the attempt once that review is open to the student (`exam-attempt-review`). While no override exists the student SHALL see the proposal. Once one exists, the student SHALL see the override and SHALL NOT see the proposal. The teacher's comment SHALL be shown only if the teacher marks it as visible to the student. A student SHALL NOT be able to see any other student's data by any request, their notes included.
 
 #### Scenario: Override appears
 
@@ -162,6 +162,17 @@ A student SHALL be able to see, for each of their courses, their own entries, ca
 
 - **WHEN** the sitting of a student's online test `HTTP caching` is over
 - **THEN** the student's row of `HTTP caching` links to the review of their attempt
+
+#### Scenario: An offline test not released yet
+
+- **WHEN** a student has the result 5 and a note in the column of the offline test `POS Langtest 1`, which is not released, and a 2 in every other test
+- **THEN** their page shows neither `POS Langtest 1` nor the note, and their proposal is computed from the other tests alone
+- **AND** the teacher's sheet shows the 5 and counts it in that student's proposal
+
+#### Scenario: The same test once released
+
+- **WHEN** the teacher releases `POS Langtest 1`
+- **THEN** that student's page shows the 5 with its note the next time it is loaded, and their proposal counts it
 
 ### Requirement: The grading scale shows the grade colours
 

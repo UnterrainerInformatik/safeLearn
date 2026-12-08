@@ -106,7 +106,7 @@ A sitting of an offline test SHALL carry a planned date and time, a duration of 
 
 ### Requirement: The attendance table records who is present, and their group
 
-The teacher's page of an offline sitting SHALL list its participants with a control for present and absent, and, when the test has two groups - two handouts, or questions for group B - two buttons to put the participant in group A or group B, with the row coloured by the group. Every participant SHALL start present and in group A. Presence and group SHALL be changeable before the start, during the window and after it, and each change SHALL be saved as it is made. A change during the window SHALL take effect for that participant at once: a participant marked present SHALL be shown the sitting and their handout without the teacher doing anything else, and a participant whose group changes SHALL be shown the other handout from their next request on, and SHALL be graded on the other group's questions. The table SHALL show no other student data than the names.
+The teacher's page of an offline sitting SHALL list its participants with a control for present and absent, and, when the test has two groups - two handouts, or questions for group B - two buttons to put the participant in group A or group B, with the row coloured by the group. Every participant SHALL start present and in group A. Presence and group SHALL be changeable before the start, during the window and after it, and each change SHALL be saved as it is made. A change during the window SHALL take effect for that participant at once: a participant marked present SHALL be shown the sitting and their handout without the teacher doing anything else, and a participant whose group changes SHALL be shown the other handout from their next request on, and SHALL be graded on the other group's questions. The table SHALL show no other student data than the names and each participant's grade ("The attendance page shows each participant's grade").
 
 #### Scenario: Walking the rows
 
@@ -289,8 +289,9 @@ The teacher's page of an offline sitting whose class has a seating plan SHALL of
 - their name, with their photo for a session holding `student-images`;
 - the control for present and absent;
 - when the test has two groups, the two buttons for group A and group B, with the seat coloured by the group as the row is.
+- their grade, as the table's column shows it ("The attendance page shows each participant's grade").
 
-These controls SHALL save and take effect exactly as those of the table, and the table and the plan SHALL always show the same presence and group. An absent participant's seat SHALL be dimmed. A participant without a seat, or not on the class's roster, SHALL be listed beside the plan with the same controls. A student on the plan who is no participant of the sitting SHALL be shown dimmed without controls. A press on a control SHALL NOT start a drag. Every seat SHALL be sized from the start for the name and the controls, so no seat grows or shrinks when a control changes. Hovering a seat SHALL explain what its colour and its dimming mean. A short line above the plan SHALL say that dragging a student changes the seats for this sitting only. For a class without a seating plan the page SHALL show the table only, and its "Seating plan" button SHALL offer to create one.
+These controls SHALL save and take effect exactly as those of the table, and the table and the plan SHALL always show the same presence and group. An absent participant's seat SHALL be dimmed. A participant without a seat, or not on the class's roster, SHALL be listed beside the plan with the same controls. A student on the plan who is no participant of the sitting SHALL be shown dimmed without controls. A press on a control SHALL NOT start a drag. Every seat SHALL be sized from the start for the name, the controls and the grade, so no seat grows or shrinks when a control changes or a grade appears. Hovering a seat SHALL explain what its colour and its dimming mean. A short line above the plan SHALL say that dragging a student changes the seats for this sitting only. For a class without a seating plan the page SHALL show the table only, and its "Seating plan" button SHALL offer to create one.
 
 #### Scenario: Marking an absent student on the plan
 
@@ -349,3 +350,141 @@ Hovering the button SHALL explain the rule: the teacher's left seen from the tea
 
 - **WHEN** an offline test has a single handout
 - **THEN** the attendance page offers no group suggestion
+
+### Requirement: An offline test's results reach its students only once the teacher releases them
+
+An offline test SHALL be either released or not released. A new offline test SHALL start not released, whether it is created with handouts, created from the pool or copied from another test. An offline test that existed before releases were introduced SHALL count as released.
+
+While an offline test is not released, no student SHALL receive anything of its column by any page or request: neither a result nor a note in a cell of the column, and the column SHALL NOT be listed among the student's results. The test's results SHALL NOT count in the category fractions, the proposal or the year grade shown to a student (`gradebook`). Teachers SHALL see and count every result of the column, released or not, in the sheet, the overview, a student's record, the evaluation and every other teacher's view.
+
+The release SHALL always apply to every result of the test at once: every student, both groups, and every result entered later. There SHALL be no release of a single student's result or of one group, so that a teacher who finds a mistake while correcting the last paper can correct every paper again before anyone sees a result. The button SHALL be labelled "Release all". A teacher SHALL be able to release the test with one click in the dialog of its column in the sheet, on the test's page, and, for a test with questions, in its correction table. Releasing SHALL change no result. From the release on, every result of the column and every note in it SHALL reach its student, and so SHALL every result entered, changed or deleted later, as for any other column. The time of the release SHALL be kept.
+
+A teacher SHALL be able to take a release back at the same places. Taking it back SHALL need a second click to apply, because results students have already seen disappear from their view. Afterwards the test SHALL be not released again, and the time of the earlier release SHALL be dropped.
+
+The column's header in the sheet SHALL mark a test that is not released so that it stands out from the other headers by more than a small icon, and hovering over the mark SHALL say that its students do not see the results yet. Above the sheet, for every offline test of the semester shown that is not released and whose column holds at least one result, the sheet SHALL show a notice. The notice SHALL be shown as long as the test is not released, and SHALL not be dismissable. It SHALL name the test and how many results its students do not see yet, SHALL say that the results become visible to the students on release, and SHALL carry the release button itself, so the teacher releases from the notice without opening anything else. A test not released whose column holds no result SHALL be marked in its header only. On release the notice SHALL disappear and the header mark with it, without a reload. The column's dialog, the test's page and the correction table SHALL each say whether the test is released and, if so, since when. Release and its withdrawal SHALL be refused to any session that does not act as a teacher of the course, and SHALL be refused for an online test.
+
+#### Scenario: Correcting at one's own pace
+
+- **WHEN** a teacher types the points of twelve of twenty-four students into the column of the unreleased long test `POS Langtest 1`
+- **THEN** none of the twelve students sees `POS Langtest 1` among their results, and their proposal shown to them is the same as before the points were typed
+- **AND** the teacher's sheet shows the twelve results and counts them in the proposals
+
+#### Scenario: Releasing with one click
+
+- **WHEN** all twenty-four results are entered and the teacher clicks "Release all" in the column's dialog
+- **THEN** every student with a result sees it the next time they open their results, with its grade and their note in the column, and their proposal counts it
+
+#### Scenario: A make-up after the release
+
+- **WHEN** the test is released and the teacher later types the result of a student who wrote the make-up
+- **THEN** that student sees the result the next time they open their results, without another release
+
+#### Scenario: A test on paper
+
+- **WHEN** a teacher grades every question of every row in the correction table of the unreleased test `Quickie REST`
+- **THEN** no student sees a result of `Quickie REST` until the teacher releases it in the correction table, the test's page or the column's dialog
+
+#### Scenario: The header in the sheet
+
+- **WHEN** a teacher opens the sheet of a course with an unreleased offline test
+- **THEN** that column's header carries the mark, and hovering over it says that the students do not see the results yet
+
+#### Scenario: The notice above the sheet
+
+- **WHEN** a teacher opens the sheet of the semester in which the unreleased test `POS Langtest 1` holds twelve results
+- **THEN** above the sheet a notice says that `POS Langtest 1` is not released yet and its students do not see 12 results, and it carries a "Release all" button
+
+#### Scenario: Releasing from the notice
+
+- **WHEN** the teacher clicks "Release all" in that notice
+- **THEN** the test is released, the notice and the header mark disappear without a reload, and the students see their results the next time they open them
+
+#### Scenario: Nothing entered yet
+
+- **WHEN** an unreleased offline test's column holds no result
+- **THEN** the sheet shows no notice for it, and its header carries the mark
+
+#### Scenario: No release of a single student
+
+- **WHEN** a teacher has corrected eleven of twelve papers and looks for a way to release one student's result
+- **THEN** the sheet, the student's row, the column's dialog and the correction table offer none: the only release is "Release all" for the whole test
+
+#### Scenario: A mistake found on the last paper
+
+- **WHEN** a teacher finds a mistake in their marking while correcting the last paper of an unreleased test and changes the results of every student
+- **THEN** no student has seen any of the earlier results, and after "Release all" every student sees only the corrected result
+
+#### Scenario: Taking a release back
+
+- **WHEN** a teacher clicks "Take back release" on a released test and confirms with the second click
+- **THEN** the test is not released, its students no longer see its results or notes, and their proposals shown to them are computed without it
+
+#### Scenario: Only one click to take back
+
+- **WHEN** a teacher clicks "Take back release" once and does not confirm
+- **THEN** the test stays released
+
+#### Scenario: An existing test after the update
+
+- **WHEN** an offline test had results that students saw before releases were introduced
+- **THEN** after the update the test counts as released, and its students still see those results
+
+#### Scenario: A copied test
+
+- **WHEN** a teacher copies a released offline test into another course
+- **THEN** the copy is not released
+
+#### Scenario: A student asks to release
+
+- **WHEN** a student sends the request that releases an offline test
+- **THEN** it is refused, and the test stays not released
+
+### Requirement: The attendance page shows each participant's grade
+
+The teacher's page of an offline sitting SHALL show each participant's grade in a column "Grade" of the attendance table, and on their seat and their card beside the plan when it shows the seating plan, as the live view of an online sitting shows a submitted participant's grade (`online-test`). The grade SHALL be the student's result in the test's column as the sheet counts it, as a grade on the grading scale: the typed result of a test with handouts, or, for a test on paper, the computed result once every question of the student's group is graded, each with the factor A:B where it raises the result. Its tooltip SHALL give the result as the sheet shows it on hover: the points out of the maximum and the percentage, or the percentage, and the counted value where the factor raised it. A participant without a result SHALL show "–". The column holds one result per student, so the page of every sitting of the test SHALL show that result for each of its participants, a make-up's page included, whether the participant is marked present or absent.
+
+A result typed, changed or deleted in the sheet, and a question graded in the correction table, SHALL appear on an open attendance page without reloading, within a few seconds. A change of a participant's group in the attendance table SHALL show the result the new group counts at once. A change of the whole column - its maximum, its factor A:B, the grading scale or a question's weight - SHALL show on the next load of the page.
+
+The frame of each participant SHALL be coloured by their grade with the module's grade colours (`exam-ui-conventions`): red for a 5, green for a 1 or a 2, neutral for a 3, a 4 or no grade. On the plan that is the frame of their seat and of their card beside the plan, in the table the frame of their name's cell. The frame SHALL NOT change the size of a seat, a card or a cell. The fill of a row or seat SHALL keep showing the group, and an absent participant's seat SHALL stay dimmed with its frame still coloured. Hovering the seat or the cell SHALL say what the frame's colour means.
+
+The grade SHALL be shown to teachers only, whether or not the test is released. Neither the grade, the result nor the frame's colour SHALL be sent to or shown on the view for the class. The grade SHALL NOT change the order of the rows, the fill of a row or seat, or anything a control of the page does.
+
+#### Scenario: A graded long test
+
+- **WHEN** a teacher opens the attendance page of a sitting of `POS Langtest 1` after typing 18 of 24 points for a student
+- **THEN** that student's row shows the grade the sheet counts for 75 %, with "18/24 · 75 %" in its tooltip, and their seat on the plan shows the same grade
+
+#### Scenario: Not graded yet
+
+- **WHEN** a participant has no result in the test's column
+- **THEN** their row shows "–" and their seat shows no grade with a neutral frame, and the seat has the same size as a graded one
+
+#### Scenario: The frame by grade
+
+- **WHEN** on the plan of a graded test one student has a 1, one a 3 and one a 5, all in group B
+- **THEN** the first seat's frame is green, the second's neutral and the third's red, all three filled in group B's colour, and their name cells in the table are framed the same way
+
+#### Scenario: Typed while the page is open
+
+- **WHEN** the attendance page is open and the teacher types a student's result in the sheet in another tab
+- **THEN** within a few seconds that student's row and seat show the grade and the frame its colour, without a reload
+
+#### Scenario: A test on paper
+
+- **WHEN** a student's row of `Quickie REST` in the correction table has grades for two of its three questions
+- **THEN** their row on the attendance page shows "–", and once the third question is graded it shows the computed grade
+
+#### Scenario: The factor A:B
+
+- **WHEN** the factor of a test with two handouts is A 1,00 : B 1,20 and a student of group B has 18 of 24 points
+- **THEN** their row shows the grade for 90 %, with the points and "→ 90 %" in its tooltip
+
+#### Scenario: A make-up
+
+- **WHEN** a student wrote the make-up and the teacher typed their result
+- **THEN** the make-up's attendance page shows their grade
+
+#### Scenario: The view for the class
+
+- **WHEN** the view for the class of a graded offline sitting is open on the projector
+- **THEN** it shows no grade and its data carries none
