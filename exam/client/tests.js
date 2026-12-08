@@ -31,7 +31,8 @@
 
 import { parseTime } from "../../i18n/format.js";
 import { button, confirmButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, format, gridArrowKeys, h, linkButton, markRows, readOnlyFor, saveOnChange, t } from "./frame.js";
-import { displayClass, personLabel, personName } from "./classes.js";
+import { displayClass, messageLine, personLabel, personName } from "./classes.js";
+import { releaseLine } from "./release.js";
 import { openCreatorOf } from "./bar.js";
 import { defaultLength, defaultOffset, defaultPeriods, defaultStart, matchPlan, matchStart, matchWindow, nextWeekday, periodTimes, planFor, startWindowFor, viennaInstant, viennaLocal } from "./periods.js";
 import { pickHandout } from "./handout-picker.js";
@@ -1457,7 +1458,13 @@ Object.assign(TestDetail.prototype, {
    */
   correctionSection(test) {
     const holder = h("div", { class: "sl-exam-correction-body" }, h("p", { class: "sl-exam-quiet" }, "…"));
-    const section = h("section", { class: "sl-exam-test-correction", id: "correction" }, h("h2", {}, t("exam.paper.correctionHeading")), holder);
+    const section = h(
+      "section",
+      { class: "sl-exam-test-correction", id: "correction" },
+      h("h2", {}, t("exam.paper.correctionHeading")),
+      this.releaseSection(test, "sl-exam-correction-release"),
+      holder
+    );
     examApi(`/tests/${test.id}/grades`)
       .then((table) => holder.replaceChildren(this.correctionTables(test, table)))
       .catch((error) => holder.replaceChildren(h("p", { class: "sl-exam-message" }, refusal(error))));
@@ -1573,12 +1580,36 @@ Object.assign(TestDetail.prototype, {
       test.column === null ? null : h("p", { class: "sl-exam-actions sl-exam-test-actions" }, this.evaluationAction(test)),
       leftOutNotice(test),
       this.offlineForm(test),
+      this.releaseSection(test, "sl-exam-test-release"),
       this.message,
       test.paper ? this.paperSection(test) : this.handoutsSection(test),
       test.paper ? null : this.variablesSection(test),
       this.offlineSittingsSection(test),
       test.paper ? this.correctionSection(test) : null
     ));
+  },
+
+  /**
+   * The release of the test's results to its students (offline-test-grade-release
+   * D6): its state and "Release all" or "Take back release". The test's page
+   * shows it below the name, the correction table above its tables; after
+   * either the page draws itself again from the test the server answers.
+   */
+  releaseSection(test, className) {
+    const line = messageLine();
+    return h(
+      "div",
+      { class: `sl-exam-release-line ${className}` },
+      releaseLine({
+        testId: test.id,
+        released: test.released,
+        releasedAt: test.releasedAt,
+        line,
+        open: !test.course.yearClosed,
+        done: (changed) => this.show(this.render(changed)),
+      }),
+      line
+    );
   },
 
   /** Name and duration; the duration stays once a sitting has started, as the server says. */

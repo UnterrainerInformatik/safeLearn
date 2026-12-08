@@ -179,6 +179,9 @@ function columnFromRow(row, results = 0, notes = 0) {
     ...(factor ? { groupFactor: { a: factor.a, b: factor.b }, twoHandouts: factor.twoHandouts } : {}),
     // The column of a test on paper is computed from its correction table and read-only (`offline-test-questions`).
     ...(row.paper ? { paper: true, readOnly: true } : {}),
+    // An offline test's release: whether its results reach its students, and since when (offline-test-grade-release D1).
+    // A database before migration 029 has no `released_at` and reads as released.
+    ...(row.test_id ? { released: row.released_at !== null, releasedAt: row.released_at ?? null } : {}),
   };
 }
 
@@ -202,9 +205,11 @@ function testsByColumn(db, courseId) {
   );
 }
 
-/** A column's fields from the offline test it belongs to: `test_id`, `group_factor` and `paper`, or nulls. */
+/** A column's fields from the offline test it belongs to: `test_id`, `group_factor`, `paper` and `released_at`, or nulls. */
 function testFields(test) {
-  return test ? { test_id: test.id, group_factor: factorOf(test), paper: isPaper(test) } : { test_id: null, group_factor: null, paper: false };
+  return test
+    ? { test_id: test.id, group_factor: factorOf(test), paper: isPaper(test), released_at: test.released_at }
+    : { test_id: null, group_factor: null, paper: false, released_at: undefined };
 }
 
 /** A column's row with the offline test it belongs to, if any, as `test_id`. */
@@ -1169,6 +1174,21 @@ export function findCourse(db, { className, subject, yearName = null }) {
 }
 
 /**
+ * The column ids, as strings, of a course's offline tests that are not
+ * released (offline-test-grade-release design D2). Read from whole rows, so a
+ * database before migration 029 answers none.
+ */
+function unreleasedColumns(db, courseId) {
+  return new Set(
+    db
+      .prepare("SELECT * FROM test WHERE course_id = ? AND kind = 'offline' AND assessment_id IS NOT NULL")
+      .all(courseId)
+      .filter((test) => test.released_at === null)
+      .map((test) => String(test.assessment_id))
+  );
+}
+
+/**
  * A student's own results in one school year (the current one unless `yearId`
  * names another), for that student only: every course of a class whose roster
  * they are or were on, with their own results - each with its column's name and
@@ -1199,7 +1219,16 @@ export function resultsOf(db, username, { yearId = null, today = now().slice(0, 
     .all(key, year.id);
   const courses = rows.map((row) => {
     const course = getCourse(db, row.id);
-    const entries = courseEntries(db, course, scale, key);
+    // The release filter (offline-test-grade-release design D2): nothing of an
+    // unreleased offline test's column reaches the student - no entry, no
+    // note, no share in the fractions, the proposal or the winter
+    // contribution. Dropped before the notes are joined and the proposals
+    // computed. Teachers' views read `courseEntries` and `courseNotes` on
+    // their own paths and count everything. Every route that answers a
+    // student MUST go through `resultsOf`, or apply this same filter.
+    const hidden = unreleasedColumns(db, course.id);
+    const entries = courseEntries(db, course, scale, key).filter((entry) => !hidden.has(String(entry.columnId)));
+    const notes = courseNotes(db, course, key).filter((note) => !hidden.has(String(note.column.id)));
     const grades = courseGrades(db, course.id);
     const shown = semesters.filter(
       (semester) =>
@@ -1211,7 +1240,7 @@ export function resultsOf(db, username, { yearId = null, today = now().slice(0, 
       className: course.className,
       leftAt: row.left_at,
       // Only this student's notes, by construction; joined after the proposals (design D3).
-      entries: withNotes(entries, courseNotes(db, course, key)).map(({ id, columnId, kind, category, value, points, maxPoints, grade, date, semesterDate: decides, projectId, projectName, name, note, attemptId, reviewOpen, ...rest }) => ({
+      entries: withNotes(entries, notes).map(({ id, columnId, kind, category, value, points, maxPoints, grade, date, semesterDate: decides, projectId, projectName, name, note, attemptId, reviewOpen, ...rest }) => ({
         id,
         columnId,
         kind,

@@ -24,7 +24,7 @@ import express from "express";
 
 import { createClass, createCourse, createYear } from "../exam/classes.js";
 import { openDatabase } from "../exam/db.js";
-import { courseColumns, courseOverview, deleteResult, evaluateColumn, readScale, setResult, studentRecord, updateColumn, updateScale } from "../exam/gradebook.js";
+import { courseColumns, courseOverview, deleteResult, evaluateColumn, readScale, resultsOf, setResult, studentRecord, updateColumn, updateScale } from "../exam/gradebook.js";
 import { importPool } from "../exam/pool-import.js";
 import { getQuestion, listQuestions } from "../exam/pool.js";
 import { createQuestion, deleteQuestion, saveQuestion } from "../exam/pool-edit.js";
@@ -40,6 +40,7 @@ import {
   removeWrittenQuestion,
   setAttendance,
   setQuestionSettings,
+  setRelease,
   startSitting,
   updateTest,
 } from "../exam/tests.js";
@@ -394,6 +395,23 @@ describe("the correction table and the result", () => {
     setQuestionSettings(db, test.id, q2.id, { weight: 1 });
     near(field().value, (0.94 + 0.825 + 0.25) / 3, "a weight changes every result at once");
     assert.equal(keyOf(() => deleteTest(db, test.id)), "exam.errors.tests.offlineHasResults", "deleting is refused while a grade exists");
+  });
+
+  test("a fully graded row reaches no student until the test is released; teachers see it at once", () => {
+    const { db, course, ids } = seeded();
+    const { test } = writtenQuickie(db, course, ids);
+    const scale = readScale(db);
+    assert.equal(test.released, false, "a test on paper starts unreleased");
+    for (const question of correctionTable(db, test.id, scale).questions.A) setQuestionGrade(db, test.id, question.id, "anna", 2, scale);
+    const shown = () => resultsOf(db, "anna").courses[0].entries.map((entry) => entry.name);
+    assert.deepEqual(shown(), [], "complete, but not released");
+    const column = courseOverview(db, course.id, "ws").columns.find((candidate) => candidate.id === test.assessmentId);
+    assert.deepEqual([column.released, column.results], [false, 1], "the sheet counts it and says it is not released");
+    assert.ok(courseOverview(db, course.id, "ws").students.find((student) => student.username === "anna").results[column.id], "the teacher's sheet shows it");
+    setRelease(db, test.id, true);
+    assert.deepEqual(shown(), ["Quickie REST"], "released");
+    setRelease(db, test.id, false);
+    assert.deepEqual(shown(), [], "taken back");
   });
 
   test("two groups: the factor A:B raises the result, a moved student keeps their grades, the correction table shows both", () => {

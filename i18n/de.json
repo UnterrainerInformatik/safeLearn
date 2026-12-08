@@ -582,7 +582,8 @@
         "answerLinesFreetext": "Nur eine Freitext-Frage eines Tests auf Papier hat einen Antwortplatz.",
         "copyNothingLeft": "Keine Frage dieses Tests kann mehr kopiert werden: {names}.",
         "copyNoCategory": "Dieser Kurs gewichtet Tests und Kurztests mit 0 % und nimmt daher keinen Offline-Test auf.",
-        "copyCourse": "Wähle den Kurs, in den der Test kopiert werden soll."
+        "copyCourse": "Wähle den Kurs, in den der Test kopiert werden soll.",
+        "releaseOnlyOffline": "Nur ein Offline-Test wird freigegeben; das Ergebnis eines Online-Tests geht mit seinem Versuch."
       },
       "years": {
         "alreadyClosed": "{name} ist bereits abgeschlossen.",
@@ -1301,7 +1302,16 @@
       "suggestGroupsResult": "Gruppen vorgeschlagen: {a} in Gruppe A, {b} in Gruppe B, {kept} behalten ihre Gruppe (abwesend oder ohne Platz).",
       "explain": {
         "seat": "Auf dem Sitzplan: ein blasser Platz ist abwesend, die Farbe ist die Gruppe (A blau, B gelb). Anwesenheit und Gruppe werden direkt am Platz geändert, wie in der Tabelle."
-      }
+      },
+      "releaseNot": "Nicht freigegeben",
+      "releasedOn": "Freigegeben am {time}",
+      "releaseAll": "Alle freigeben",
+      "releaseAllTitle": "Zeigt jedes Ergebnis dieses Tests den Schüler:innen: allen, beiden Gruppen und jedes später eingetragene Ergebnis.",
+      "releaseTakeBack": "Freigabe zurücknehmen",
+      "releaseTakeBackArmed": "Noch einmal klicken zum Zurücknehmen",
+      "releaseMark": "Nicht freigegeben: die Schüler:innen sehen diese Ergebnisse noch nicht.",
+      "releaseNotice_one": "„{name}“ ist noch nicht freigegeben: {count} Ergebnis sehen die Schüler:innen noch nicht. Mit der Freigabe wird es sichtbar.",
+      "releaseNotice_other": "„{name}“ ist noch nicht freigegeben: {count} Ergebnisse sehen die Schüler:innen noch nicht. Mit der Freigabe werden sie sichtbar."
     },
     "evaluation": {
       "averageGrade": "Notenschnitt",

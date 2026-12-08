@@ -18,6 +18,7 @@ import { viennaLocal } from "./periods.js";
 import { gradeTone, setTone } from "./row-tone.js";
 import { evaluationButton } from "./evaluation.js";
 import { act, candidateNote, directoryNotice, displayClass, displayPerson, messageLine, personLabel, personName } from "./classes.js";
+import { releaseAllButton, releaseLine } from "./release.js";
 import { confirmButton, defineExamElement, ExamElement, examApi, format, h, linkButton, markRows, readOnlyFor, saveOnChange, stickyColumns, t } from "./frame.js";
 
 const categories = ["onlineTests", "manualTests", "shortTests", "presentations", "projects", "participation", "homework"];
@@ -186,7 +187,35 @@ function columnLines(column) {
     h("span", { class: "sl-exam-column-day" }, format.dayMonth(column.date)),
     column.maxPoints === null ? null : h("span", {}, `/${format.number(column.maxPoints)}`),
     hasGroupFactor(column) ? h("span", { class: "sl-exam-group-factor-mark" }, t("exam.gradebook.groupFactorMark")) : null,
+    unreleased(column) ? releaseMark() : null,
   ];
+}
+
+/** True for the column of an offline test that is not released (offline-test-grade-release D6). */
+function unreleased(column) {
+  return column.testId !== null && column.testId !== undefined && column.released === false;
+}
+
+/** The closed-eye mark of an unreleased offline test's header, with its tooltip. */
+function releaseMark() {
+  const text = t("exam.offline.releaseMark");
+  return h(
+    "span",
+    { class: "sl-exam-release-mark", title: text, role: "img", "aria-label": text },
+    // A closed eye: the lid's curve with three lashes.
+    svg("svg", { viewBox: "0 0 16 16", width: "14", height: "14", "aria-hidden": "true" }, [
+      svg("path", { d: "M2 6.5c3.2 3.6 8.8 3.6 12 0", fill: "none", stroke: "currentColor", "stroke-width": "1.6", "stroke-linecap": "round" }),
+      svg("path", { d: "M4.3 9.2 3.2 10.9M8 10.2v2M11.7 9.2l1.1 1.7", fill: "none", stroke: "currentColor", "stroke-width": "1.6", "stroke-linecap": "round" }),
+    ])
+  );
+}
+
+/** An SVG element with its attributes and children. */
+function svg(name, attributes, children = []) {
+  const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+  element.append(...children);
+  return element;
 }
 
 /** A column's details for hovering over its header: name, full date, and maximum or percent. */
@@ -195,7 +224,8 @@ function columnTitle(column) {
     isMark(column) || isGraded(column) ? null : column.maxPoints === null ? t("exam.gradebook.inPercent") : t("exam.gradebook.outOfMax", { max: format.number(column.maxPoints) });
   if (column.kind === "project") return [t("exam.gradebook.endGradeTitle", { name: column.name }), displayDate(column.date)].join("\n");
   const factor = hasGroupFactor(column) ? t("exam.gradebook.groupFactorLine", { ratio: ratioText(column.groupFactor) }) : null;
-  return [namedByDate(column) ? null : column.name, displayDate(column.date), scoring, factor].filter(Boolean).join("\n");
+  const release = unreleased(column) ? t("exam.offline.releaseMark") : null;
+  return [namedByDate(column) ? null : column.name, displayDate(column.date), scoring, factor, release].filter(Boolean).join("\n");
 }
 
 function courseTitle(course) {
@@ -405,12 +435,42 @@ class GradebookView extends ExamElement {
         t("exam.gradebook.hintArrows"),
         open ? [" ", t("exam.gradebook.hintNotes")] : null
       ),
+      this.releaseNotices(overview, open),
       overview.students.length
         ? this.sheet(overview, groups, overview.students, open)
         : h("p", {}, t("exam.gradebook.emptyRoster"), " ", linkButton({ label: t("exam.gradebook.toRoster"), href: `/exam/classes/${course.classId}`, class: "sl-exam-to-roster" })),
       overview.left.length ? [h("h4", {}, t("exam.gradebook.leftHeading", { count: overview.left.length })), this.sheet(overview, groups, overview.left, false)] : null,
       this.line
     ));
+  }
+
+  /**
+   * One notice per offline test of the semester shown that is not released
+   * and holds at least one result (offline-test-grade-release D6): the test,
+   * how many results its students do not see yet, and "Release all". Cannot
+   * be dismissed; after the release the sheet loads again, and the notice
+   * goes with the header's mark. A test without results is marked in its
+   * header only.
+   */
+  releaseNotices(overview, open) {
+    const pending = overview.columns.filter((column) => unreleased(column) && column.results > 0);
+    if (!pending.length) return null;
+    return h(
+      "div",
+      { class: "sl-exam-release-notices" },
+      pending.map((column) => {
+        const line = messageLine();
+        return h(
+          "p",
+          { class: "sl-exam-release-notice", "data-test": String(column.testId) },
+          releaseMark(),
+          " ",
+          h("span", {}, t("exam.offline.releaseNotice", { name: column.name, count: column.results })),
+          open ? [" ", releaseAllButton(column.testId, line, () => this.reload())] : null,
+          line
+        );
+      })
+    );
   }
 
   /**
@@ -507,6 +567,13 @@ class GradebookView extends ExamElement {
    * link to its test beside the button (`offline-test`).
    */
   columnHead(course, column, editable, semester, rowspan = null) {
+    const cell = this.columnHeadCell(course, column, editable, semester, rowspan);
+    // An unreleased offline test's header is tinted, not only marked (offline-test-grade-release D6).
+    if (unreleased(column)) cell.classList.add("sl-exam-unreleased");
+    return cell;
+  }
+
+  columnHeadCell(course, column, editable, semester, rowspan = null) {
     const head = { class: "sl-exam-column-head", "data-column": String(column.id), title: columnTitle(column), rowspan };
     // A test column's evaluation, a control of its own beside the header's
     // button or link, never inside it (test-evaluation design D4).
@@ -936,6 +1003,31 @@ class GradebookView extends ExamElement {
   }
 
   /**
+   * The release of an offline test's column in its dialog: the state and
+   * "Release all" or "Take back release". Redrawn in place after either;
+   * the sheet loads again as the dialog closes.
+   */
+  releaseField(course, column, line, onSaved) {
+    const field = h("div", { class: "sl-exam-release-field" });
+    const draw = (released, releasedAt) =>
+      field.replaceChildren(
+        releaseLine({
+          testId: column.testId,
+          released,
+          releasedAt,
+          line,
+          open: !course.year.closed,
+          done: (test) => {
+            draw(test.released, test.releasedAt);
+            onSaved();
+          },
+        })
+      );
+    draw(column.released, column.releasedAt);
+    return field;
+  }
+
+  /**
    * The factor A:B of an offline test's column (offline-test-group-factor
    * D5): a slider from A to B, the middle 1:1, each step raising the group
    * it moves towards by 0.05. The ratio beside it follows while it moves; the
@@ -1043,6 +1135,8 @@ class GradebookView extends ExamElement {
       max ? h("label", {}, `${t("exam.gradebook.outOf")} `, max, ` ${t("exam.gradebook.points")}`) : null,
       // Only an offline test's column with two handouts has a factor A:B (offline-test-group-factor D5).
       column?.twoHandouts ? this.groupFactorField(column, put, afterSave) : null,
+      // An offline test's release, below the factor (offline-test-grade-release D6).
+      column?.testId ? this.releaseField(course, column, line, afterSave) : null,
     ];
     const cancel = (label, className) => h("button", { type: "button", class: `sl-exam-action ${className}`, onclick: () => dialog.close() }, label);
 

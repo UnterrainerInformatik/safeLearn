@@ -582,7 +582,8 @@
         "answerLinesFreetext": "Only a free-text question of a test on paper has an answer space.",
         "copyNothingLeft": "No question of this test can be copied any more: {names}.",
         "copyNoCategory": "This course weighs both tests and short tests at 0 %, so it takes no offline test.",
-        "copyCourse": "Choose the course to copy the test into."
+        "copyCourse": "Choose the course to copy the test into.",
+        "releaseOnlyOffline": "Only an offline test is released; an online test's result goes with its attempt."
       },
       "years": {
         "alreadyClosed": "{name} is closed already.",
@@ -1301,7 +1302,16 @@
       "suggestGroupsResult": "Groups suggested: {a} in group A, {b} in group B, {kept} kept their group (absent or without a seat).",
       "explain": {
         "seat": "On the seating plan: a dimmed seat is absent, the colour is the group (A blue, B amber). Presence and group are changed right on the seat, as in the table."
-      }
+      },
+      "releaseNot": "Not released",
+      "releasedOn": "Released on {time}",
+      "releaseAll": "Release all",
+      "releaseAllTitle": "Shows every result of this test to its students: every student, both groups, and every result entered later.",
+      "releaseTakeBack": "Take back release",
+      "releaseTakeBackArmed": "Click again to take back",
+      "releaseMark": "Not released: students do not see these results yet.",
+      "releaseNotice_one": "“{name}” is not released yet: its students do not see {count} result. It becomes visible on release.",
+      "releaseNotice_other": "“{name}” is not released yet: its students do not see {count} results. They become visible on release."
     },
     "evaluation": {
       "averageGrade": "Average grade",

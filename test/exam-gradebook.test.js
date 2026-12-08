@@ -48,7 +48,7 @@ import {
   weightedMean,
   yearProposal,
 } from "../exam/grading.js";
-import { getTest, setAttendance } from "../exam/tests.js";
+import { getTest, setAttendance, setRelease } from "../exam/tests.js";
 
 const temporaryDirs = [];
 const openDatabases = [];
@@ -1416,6 +1416,8 @@ describe("the factor A:B of an offline test", () => {
     const ss = courseOverview(db, course.id, "ss").students.find((row) => row.username === "anna");
     assert.equal(Math.round(ss.proposal.fraction * 1000) / 1000, 0.9, "the year grade builds on the counted value");
 
+    // The student sees the test once it is released (offline-test-grade-release).
+    setRelease(db, db.prepare("SELECT id FROM test WHERE assessment_id = ?").get(columnId).id, true);
     const own = resultsOf(db, "anna", { today: "2026-11-20" }).courses[0];
     assert.deepEqual(
       own.entries.map((entry) => [entry.points, entry.maxPoints, entry.group, entry.factor, entry.enteredValue, Math.round(entry.value * 1000) / 1000, entry.grade]),

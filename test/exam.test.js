@@ -5291,6 +5291,8 @@ describe("offline tests and their handouts", () => {
     assert.match(sheet.title, /A 1,00 : B 1,20/, "hovering the header shows the ratio");
     assert.deepEqual([sheet.field, sheet.counted], ["18", "→ 90 %"], "the field keeps the points, the counted value beside it");
 
+    // The student sees the test once it is released (offline-test-grade-release).
+    assert.equal((await fetchAs(teacher, `/exam/api/tests/${offline.id}/release`, { method: "PUT" })).status, 200);
     await setPreferences(student, { lang: "de" });
     try {
       await openPage(student.page, `/exam/my`, "#markdown-content");
@@ -5320,6 +5322,72 @@ describe("offline tests and their handouts", () => {
     await page.waitForSelector("dialog[open] .sl-exam-column-close", { timeout: 10000 });
     assert.equal(await page.$("dialog[open] input.sl-exam-group-factor"), null, "one handout, no slider");
     await click(page, "dialog[open] .sl-exam-column-close");
+  });
+
+  test("the release: an unreleased column is marked, its notice counts the results and releases them, take-back needs a second click, and the student sees the result only once released", async () => {
+    const username = student.username.toLowerCase();
+    const created = await fetchAs(teacher, `/exam/api/courses/${course.id}/offline-tests`, { method: "POST", body: { name: "POS Freigabe", durationMinutes: 50, gradebookKind: "test" } });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    assert.equal(created.json.released, false, "a new offline test starts unreleased");
+    const testId = created.json.id;
+    const column = created.json.assessmentId;
+    assert.equal((await fetchAs(teacher, `/exam/api/assessments/${column}`, { method: "PUT", body: { maxPoints: 24 } })).status, 200);
+    const page = teacher.page;
+    const head = `th[data-column="${column}"]`;
+    const notice = `.sl-exam-release-notice[data-test="${testId}"]`;
+    const studentSees = async () => {
+      await openPage(student.page, `/exam/my`, "#markdown-content");
+      await student.page.waitForFunction(() => document.querySelector(".sl-exam-results"), { timeout: 20000, polling: 250 });
+      return student.page.evaluate(() => document.querySelector(".sl-exam-results").textContent.includes("POS Freigabe"));
+    };
+    const released = async () => (await fetchAs(teacher, `/exam/api/tests/${testId}`)).json.released;
+
+    await openPage(page, `/exam/courses/${course.id}/gradebook`, `${head} .sl-exam-column-edit`);
+    const marked = await page.evaluate((selector) => {
+      const th = document.querySelector(selector);
+      return { tinted: th.classList.contains("sl-exam-unreleased"), mark: th.querySelector(".sl-exam-release-mark")?.title ?? null, title: th.title };
+    }, head);
+    assert.equal(marked.tinted, true, "the header is tinted");
+    assert.match(marked.mark ?? "", /do not see these results|sehen diese Ergebnisse noch nicht/, "the mark says so on hover");
+    assert.match(marked.title, /do not see these results|sehen diese Ergebnisse noch nicht/, "and so does the header's tooltip");
+    assert.equal(await page.$(notice), null, "no notice while the column is empty");
+
+    assert.equal((await fetchAs(teacher, `/exam/api/assessments/${column}/results/${username}`, { method: "PUT", body: { points: 18 } })).status, 200);
+    assert.equal(await studentSees(), false, "the student does not see an unreleased result");
+    await openPage(page, `/exam/courses/${course.id}/gradebook`, notice);
+    const noticeText = await page.$eval(notice, (p) => p.textContent);
+    assert.match(noticeText, /POS Freigabe/, "the notice names the test");
+    assert.match(noticeText, /\b1\b/, "and counts its result");
+
+    // Released from the notice, without a reload: notice and mark go together.
+    await page.evaluate(() => {
+      window.slNoReload = true;
+    });
+    await click(page, `${notice} .sl-exam-release-all`);
+    await page.waitForFunction((selector, th) => !document.querySelector(selector) && document.querySelector(`${th} .sl-exam-column-edit`) && !document.querySelector(`${th} .sl-exam-release-mark`), { timeout: 20000, polling: 250 }, notice, head);
+    assert.equal(await page.evaluate(() => window.slNoReload === true), true, "the page was not reloaded");
+    assert.equal(await page.$eval(head, (th) => th.classList.contains("sl-exam-unreleased")), false, "the tint went with it");
+    assert.equal(await released(), true);
+    assert.equal(await studentSees(), true, "released, the student sees the result");
+
+    // Take-back in the column's dialog needs the second click.
+    await click(page, `${head} .sl-exam-column-edit`);
+    await page.waitForSelector("dialog[open] .sl-exam-release-take-back", { timeout: 10000 });
+    await click(page, "dialog[open] .sl-exam-release-take-back");
+    await page.waitForSelector('dialog[open] .sl-exam-release-take-back[data-armed="1"]', { timeout: 5000 });
+    assert.equal(await released(), true, "one click alone takes nothing back");
+    await click(page, "dialog[open] .sl-exam-release-take-back");
+    await page.waitForSelector("dialog[open] .sl-exam-release-all", { timeout: 10000 });
+    assert.equal(await released(), false, "the second click takes it back");
+    assert.equal(await studentSees(), false, "taken back, the student no longer sees it");
+
+    // Released again from the dialog; closing it redraws the header.
+    await click(page, "dialog[open] .sl-exam-release-all");
+    await page.waitForSelector("dialog[open] .sl-exam-release-take-back", { timeout: 10000 });
+    assert.equal(await released(), true, "released from the column's dialog");
+    await click(page, "dialog[open] .sl-exam-column-close");
+    await page.waitForFunction((th) => document.querySelector(`${th} .sl-exam-column-edit`) && !document.querySelector(`${th} .sl-exam-release-mark`), { timeout: 20000, polling: 250 }, head);
+    assert.equal(await studentSees(), true);
   });
 
   test("the attendance page on the seating plan: presence and group on the seats, the groups suggested in two clicks, and a student moved for the sitting only", async () => {
@@ -5888,7 +5956,9 @@ describe("weights and a test on paper from the pool", () => {
     assert.match(paperCell.text, /^[1-5]$/, `the cell shows the grade, not ${paperCell.text}`);
     assert.match(paperCell.title, /71/, "the percentage on hover");
 
-    // The student's result.
+    // The student's result, once the test is released (offline-test-grade-release).
+    assert.equal(JSON.stringify((await fetchAs(student, "/exam/api/my/results")).json).includes("Quickie REST"), false, "not before the release");
+    assert.equal((await fetchAs(teacher, `/exam/api/tests/${testId}/release`, { method: "PUT" })).status, 200);
     const results = (await fetchAs(student, "/exam/api/my/results")).json;
     assert.ok(JSON.stringify(results).includes("Quickie REST"), "the student's results show the test");
   });

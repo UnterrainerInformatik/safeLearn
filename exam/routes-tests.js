@@ -29,6 +29,7 @@ import {
   rescheduleSitting,
   setAttendance,
   suggestGroups,
+  setRelease,
   setTestVariables,
   updateSitting,
   updateTest,
@@ -131,6 +132,10 @@ export function registerTestRoutes(router, { db, handle, startPage }) {
   });
   // The values of an offline test's handout variables (`exam-handout`), in every state of the test.
   api("put", "/tests/:id/variables", async (req) => setTestVariables(db, await seen(req, "test", req.params.id), req.body?.values));
+  // Releasing an offline test's results to its students, and taking the
+  // release back (`offline-test`, offline-test-grade-release design D4).
+  api("put", "/tests/:id/release", async (req) => setRelease(db, await seen(req, "test", req.params.id), true));
+  api("delete", "/tests/:id/release", async (req) => setRelease(db, await seen(req, "test", req.params.id), false));
   // Each write of a sitting tells the students' streams of open tests (`actions.js`).
   api("delete", "/tests/:id", async (req) => announced(deleteTest(db, await seen(req, "test", req.params.id), { admin: await actsAsAdmin(req) })));
   api("post", "/tests/:id/sittings", async (req) => createSittingAnnounced(db, await seen(req, "test", req.params.id), req.body ?? {}));

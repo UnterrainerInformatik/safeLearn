@@ -428,6 +428,7 @@ function insertTest(db, course, name, offline = null) {
     )
     .run(course.id, name, offline.durationS, offline.handouts.a, offline.handouts.b, Number(column.lastInsertRowid), at, at);
   if (offline.paper) db.prepare("UPDATE test SET paper = 1 WHERE id = ?").run(Number(lastInsertRowid));
+  // `released_at` stays NULL: a new offline test, a copied one included, starts unreleased (offline-test-grade-release D1).
   return testRow(db, Number(lastInsertRowid));
 }
 
@@ -1410,7 +1411,28 @@ function offlineFields(db, row) {
     assessmentId: row.assessment_id,
     handouts: handoutsOf(row),
     variables: testVariables(db, row),
+    // Whether the test's results reach its students, and since when (offline-test-grade-release D1).
+    // A database before migration 029 has no release and reads as released.
+    released: row.released_at !== null,
+    releasedAt: row.released_at ?? null,
   };
+}
+
+/**
+ * Releases an offline test's results to its students, or takes the release
+ * back (`offline-test`, offline-test-grade-release design D4). Always the
+ * whole test: every student, both groups, every result entered later.
+ * Releasing again keeps the first time; taking back an unreleased test does
+ * nothing. Changes no result. Refused for an online test and in a closed
+ * school year. Answers the test as `getTest` does.
+ */
+export function setRelease(db, id, released) {
+  const test = testRow(db, id);
+  if (test.kind !== "offline") throw new ConflictError("exam.errors.tests.releaseOnlyOffline");
+  if (getCourse(db, test.course_id).year.closed) throw new ConflictError("exam.errors.years.closed");
+  if (released) db.prepare("UPDATE test SET released_at = ? WHERE id = ? AND released_at IS NULL").run(now(), id);
+  else db.prepare("UPDATE test SET released_at = NULL WHERE id = ? AND released_at IS NOT NULL").run(id);
+  return getTest(db, id);
 }
 
 /** The handout variables the module fills itself; a teacher cannot set them (design D4). */
