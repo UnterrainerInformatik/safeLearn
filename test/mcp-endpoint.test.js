@@ -99,7 +99,7 @@ describe("the realm import of the MCP client", () => {
     assert.equal(client.implicitFlowEnabled, false);
     assert.equal(client.serviceAccountsEnabled, false);
     assert.equal(client.attributes["pkce.code.challenge.method"], "S256");
-    for (const uri of ["http://localhost:33418/*", "http://127.0.0.1:33418/*", "https://vscode.dev/redirect", "https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback", "https://callback.mistral.ai/v1/integrations_auth/oauth2_callback"]) {
+    for (const uri of ["http://localhost:33418/*", "http://127.0.0.1:33418/*", "https://vscode.dev/redirect", "https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback", "https://callback.mistral.ai/v1/integrations_auth/oauth2_callback", "https://console.mistral.ai/connectors/debugger/oauth-callback"]) {
       assert.ok(client.redirectUris.includes(uri), uri);
     }
     assert.doesNotMatch(JSON.stringify(imported), /"secret"/i, "a public client has no secret");

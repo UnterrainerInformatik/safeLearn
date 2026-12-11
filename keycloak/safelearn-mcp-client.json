@@ -19,7 +19,8 @@
         "https://vscode.dev/redirect",
         "https://claude.ai/api/mcp/auth_callback",
         "https://claude.com/api/mcp/auth_callback",
-        "https://callback.mistral.ai/v1/integrations_auth/oauth2_callback"
+        "https://callback.mistral.ai/v1/integrations_auth/oauth2_callback",
+        "https://console.mistral.ai/connectors/debugger/oauth-callback"
       ],
       "webOrigins": ["+"],
       "attributes": {
