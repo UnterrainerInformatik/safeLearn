@@ -99,7 +99,7 @@ describe("the realm import of the MCP client", () => {
     assert.equal(client.implicitFlowEnabled, false);
     assert.equal(client.serviceAccountsEnabled, false);
     assert.equal(client.attributes["pkce.code.challenge.method"], "S256");
-    for (const uri of ["http://localhost:33418/*", "http://127.0.0.1:33418/*", "https://vscode.dev/redirect", "https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback", "https://callback.mistral.ai/v1/integrations_auth/oauth2_callback", "https://console.mistral.ai/connectors/debugger/oauth-callback"]) {
+    for (const uri of ["http://localhost:33418/*", "http://127.0.0.1:33418/*", "https://vscode.dev/redirect", "https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback", "https://callback.mistral.ai/v1/integrations_auth/oauth2_callback", "https://console.mistral.ai/connectors/debugger/oauth-callback", "https://chatgpt.com/connector_platform_oauth_redirect", "http://localhost:7777/*", "http://127.0.0.1:7777/*", "cursor://anysphere.cursor-mcp/oauth/callback", "http://localhost:8787/callback"]) {
       assert.ok(client.redirectUris.includes(uri), uri);
     }
     assert.doesNotMatch(JSON.stringify(imported), /"secret"/i, "a public client has no secret");
@@ -395,6 +395,7 @@ describe("the endpoint", () => {
     assert.match(page, /VS Code/);
     assert.match(page, /Claude app/);
     assert.match(page, /Mistral Le Chat/);
+    for (const client of ["ChatGPT", "Gemini CLI", "Cursor"]) assert.match(page, new RegExp(`## ${client}`), client);
     assert.ok(page.includes("Client secret: none"));
     assert.doesNotMatch(page, /client_secret=|"secret"\s*:/i);
     assert.ok(page.indexOf("--client-id safelearn-mcp") < page.indexOf("## Server data"), "the full command comes first");

@@ -20,7 +20,12 @@
         "https://claude.ai/api/mcp/auth_callback",
         "https://claude.com/api/mcp/auth_callback",
         "https://callback.mistral.ai/v1/integrations_auth/oauth2_callback",
-        "https://console.mistral.ai/connectors/debugger/oauth-callback"
+        "https://console.mistral.ai/connectors/debugger/oauth-callback",
+        "https://chatgpt.com/connector_platform_oauth_redirect",
+        "http://localhost:7777/*",
+        "http://127.0.0.1:7777/*",
+        "cursor://anysphere.cursor-mcp/oauth/callback",
+        "http://localhost:8787/callback"
       ],
       "webOrigins": ["+"],
       "attributes": {

@@ -131,6 +131,61 @@ You cannot add the connector yourself. Tell the user these steps.
 
 With Le Chat, the sign-in is kept by Mistral's servers, not on the user's computer.
 
+## ChatGPT
+
+You cannot add the connector yourself. Tell the user these steps. Custom connectors need developer mode
+(\`Settings\` → \`Apps & Connectors\` → \`Advanced settings\`) and, depending on the plan, an admin who allows them.
+
+1. \`Settings\` → \`Apps & Connectors\` → \`Create\`.
+2. Name: \`safeLearn\`. MCP server URL: \`${resourceUrl}\`. Authentication: \`OAuth\`.
+3. In the advanced OAuth settings: Client ID \`${clientId}\`, Client Secret empty.
+4. Create, and sign in with the instance's login.
+
+With ChatGPT, the sign-in is kept by OpenAI's servers, not on the user's computer.
+
+## Gemini CLI
+
+If you can edit files, ask the user, then add this entry under \`mcpServers\` in \`~/.gemini/settings.json\`
+(keep the other entries):
+
+\`\`\`json
+{
+  "mcpServers": {
+    "${name}": {
+      "httpUrl": "${resourceUrl}",
+      "oauth": {
+        "enabled": true,
+        "clientId": "${clientId}"
+      }
+    }
+  }
+}
+\`\`\`
+
+Leave \`redirectUri\` out: the instance accepts Gemini CLI's default callback on port 7777. Then tell the user to
+start \`gemini\`, type \`/mcp auth ${name}\` and sign in in the browser.
+
+## Cursor
+
+If you can edit files, ask the user, then add this entry under \`mcpServers\` in \`~/.cursor/mcp.json\`
+(keep the other entries):
+
+\`\`\`json
+{
+  "mcpServers": {
+    "${name}": {
+      "url": "${resourceUrl}",
+      "auth": {
+        "CLIENT_ID": "${clientId}"
+      }
+    }
+  }
+}
+\`\`\`
+
+Then the user opens \`Settings\` → \`MCP\`, clicks \`Connect\` (or \`Needs login\`) next to \`${name}\` and signs in in the
+browser.
+
 ## Troubleshooting
 
 - **"This service doesn't accept sign-ins from Claude Code"** (or a client asking to register an app): the server was
@@ -139,6 +194,9 @@ With Le Chat, the sign-in is kept by Mistral's servers, not on the user's comput
   client id \`${clientId}\` and callback port ${callbackPort}.
 - **The browser says the redirect URI is invalid:** the callback port is not ${callbackPort}; add the server again with
   \`--callback-port ${callbackPort}\`.
+- **"Policy 'Trusted Hosts' rejected request to client-registration service"** (403 while "registering a client"):
+  the tool tried dynamic client registration, which the instance does not offer. Enter the client id
+  \`${clientId}\` in the tool's OAuth settings instead.
 - **"This MCP endpoint is for teachers":** the account signed in is not a teacher at this instance.
 
 ## Any other MCP client
