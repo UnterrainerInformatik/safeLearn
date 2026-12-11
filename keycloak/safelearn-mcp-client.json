@@ -18,7 +18,8 @@
         "http://127.0.0.1:33418/*",
         "https://vscode.dev/redirect",
         "https://claude.ai/api/mcp/auth_callback",
-        "https://claude.com/api/mcp/auth_callback"
+        "https://claude.com/api/mcp/auth_callback",
+        "https://callback.mistral.ai/v1/integrations_auth/oauth2_callback"
       ],
       "webOrigins": ["+"],
       "attributes": {

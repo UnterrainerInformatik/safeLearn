@@ -119,6 +119,18 @@ Enterprise only an owner of the organization adds the connector, members then on
 
 With the Claude app, the sign-in (an offline token) is kept by Anthropic's servers, not on the user's computer.
 
+## Mistral Le Chat
+
+You cannot add the connector yourself. Tell the user these steps.
+
+1. Add a custom MCP connector (\`Connectors\` → \`Add connector\` → \`Custom MCP connector\`).
+2. Server: \`${resourceUrl}\`. Title: \`safeLearn\`.
+3. Authentication method \`OAuth2.1\`, switch on \`Advanced OAuth Settings\`: Client ID \`${clientId}\`, Client Secret
+   empty. The redirect URI Mistral shows there is already accepted by the instance.
+4. Connect, and sign in with the instance's login.
+
+With Le Chat, the sign-in is kept by Mistral's servers, not on the user's computer.
+
 ## Troubleshooting
 
 - **"This service doesn't accept sign-ins from Claude Code"** (or a client asking to register an app): the server was
