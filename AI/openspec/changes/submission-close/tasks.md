@@ -35,4 +35,5 @@
 
 - [x] 7.1 `docs-exam-module.md` (what closing does and doesn't do), `AI/architecture.md`
 - [x] 7.2 Run the targeted tests, then `npm test` once
-- [ ] 7.3 Rollout on htl.dev: after the deploy, check in Classroom 50 that past homework assignments show as closed, and that an accepted student's repository is still writable
+- [x] 7.3 Rollout on htl.dev: after the deploy, check in Classroom 50 that past homework assignments show as closed, and that an accepted student's repository is still writable
+  - 2026-12-13, after deploy `4711222`: htl.dev had no past homework with an assignment, so the first sweep closed nothing (correct). Live check on the project `alpinnetz` (2627-WMC/4ihif) through `set_assignment_closed`: close → commit `a2fc481` "Close assignment: 4ihif/alpinnetz (safeLearn)" adds only `"closed": true` and touches only `4ihif/assignments.json` (no collaborator or team call); reopen → `ec831a8`, file byte-identical to before. No student had accepted yet, so "repo stays writable" is covered by the absence of any permission call rather than by a real push.
