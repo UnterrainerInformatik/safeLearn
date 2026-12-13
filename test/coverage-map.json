@@ -1029,6 +1029,30 @@
       ],
       "corpus": []
     },
+    "test/submission-groups.test.js": {
+      "what": "Group assignments of a project on Classroom 50 without a browser, against test/fake-github.js: migration 038 keeps every assignment individual and its column's, records a project's kind, drops a per-group row with its handout and keeps a one-template team as followed, and a closed year refuses every write to the new tables; the group-team port reproduces group_vectors.json (hash, names, description record, default name) and encodes teams.json as gh teacher writes it, refusing a member on two teams; the adapter forms a team assignment by the teacher and only raises its group size, creates a secret team without notifications that carries its record, drops the token's account and takes the next free counter, keeps a concurrent teams.json edit and keeps the token out of every error; the reconcile makes one team per group with exactly its linked students and no drift, follows a move, a handout's removal and reorder, sets back a change made in the platform as drift, leaves unmanaged logins and leavers alone, adopts a team whose answer was lost, retries a failure and joins a student linked later; one template per group creates one assignment per handout with its template and REPO_LINK; a copy keeps the kind and each handout's template without teams. The routes through a local express app (the kind from the column dialog, the teams on opening the page with the waiting students, retry, nothing for a student, a handout's own assignment and its slug on removal) and the MCP tools (create_column with assignmentKind, get_project with teams, set_project_handouts making each group's assignment, create_assignment with kind, retry_project_teams; without the capability no argument and no tool).",
+      "guards": [
+        "exam/group-sync.js",
+        "exam/submission-platform/classroom50-groups.js",
+        "exam/submission-platform/classroom50.js",
+        "exam/submissions.js",
+        "exam/submission-link.js",
+        "exam/projects.js",
+        "exam/routes-projects.js",
+        "exam/routes-submission.js",
+        "exam/routes-gradebook.js",
+        "exam/roster-sync.js",
+        "exam/migrations/038-submission-groups.sql",
+        "exam/mcp-tools/submission.js",
+        "exam/mcp-tools/projects.js",
+        "exam/mcp-tools/gradebook.js",
+        "exam/mcp-tools/shared.js",
+        "test/fake-github.js",
+        "test/fixtures/classroom50/group_vectors.json",
+        "test/fixtures/classroom50/group_membership_cases.json"
+      ],
+      "corpus": []
+    },
     "test/exam-projects.test.js": {
       "what": "A gradebook project's handouts unit by unit, without a browser (project-handouts): migration 034 reads every existing project as not started without handouts, keeps every result, takes handouts, groups, values and a run only for a project, and a closed year's project refuses every write; handouts added at the end up to ten, each one group, an eleventh and a missing file refused, a file the class can already read set with a warning, the same file for two groups; reordering moving each group with its file so every student keeps theirs, removing one putting its students into group 1, moving the later groups up and counting the moved, a whole list keeping each position's group and refused all or nothing, a running project keeping its last handout; the group table starting everyone in group 1, a late joiner too, one student moved alone, a list refused all or nothing with a problem per entry, an even distribution of 23 into 5, 5, 5, 4, 4, a leaver keeping their group for a return; the variables in the handouts' order with CLASS, DATE and DUE_DATE filled by the module and refused as settable, a bad name or value refused with nothing written; starting refused without a handout, with one not found and with a value missing, naming them, DATE from the planned start until the first start and kept on a restart, DUE_DATE following the gradebook's date, a print kept back by its own handout's missing names; a project still running when its year is closed counting as ended; a running project not deleted, an ended one going with its rows; a copy in another class or the same course not started, everyone in group 1, the handouts in order and the set values, no +/- column or result, the source unchanged, refused for a course weighing projects 0 %, a date outside the target's year and a closed source year; a handout served only to the student's group, only while running, only on the roster, a move taking effect at once, a handout not found served to nobody but listed without its link; an attachment served while the handout referencing it is, not inside the private variant, not after a move or the end. The routes through a local express app: a student, a teacher in student view and a teacher of another class get nothing; a teacher creates, fills, prints with the planned start, opens the solution page, starts, and the student is served their group's handout with its values and the Exams page lists it until the end; a running project is not deleted, an ended one is; a copy through the route.",
       "guards": [

@@ -152,7 +152,8 @@ export function registerHandoutRoutes(router, { db, handle, startPage, renderHan
    * test's handout is (`project-handout`).
    */
   const projectView = async (req, res, { project, handout, solution, print }) => {
-    const vars = () => projectVariablesFor(db, project.id);
+    // REPO_LINK of this handout's group (submission-groups D8).
+    const vars = () => projectVariablesFor(db, project.id, handout.position);
     if (print) {
       await printedSource(req, res, {
         corpusPath: handout.path,
@@ -245,7 +246,8 @@ export function registerHandoutRoutes(router, { db, handle, startPage, renderHan
       const projectId = idParam(req.params.id);
       const handout = servableProjectHandout(db, identityOf(req), projectId);
       if (!handout) throw new NotFoundError("exam.errors.handouts.none");
-      const html = await rendered(handout.path, req, { variantPrivate: false, optional: false, vars: projectVariablesFor(db, projectId) });
+      // Their group's own accept link, never another group's (submission-groups D8).
+      const html = await rendered(handout.path, req, { variantPrivate: false, optional: false, vars: projectVariablesFor(db, projectId, handout.group) });
       const { t } = await i18nOf(req);
       const body = `
         ${embedPlaceholder("handout-watch", { project: String(projectId) }, "")}

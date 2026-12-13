@@ -539,7 +539,7 @@ describe("the routes of the submission platform", () => {
       const { db, ask } = app;
       const { course } = seedServed(db);
       const me = await ask("/api/me", "tdent", "teacher");
-      assert.deepEqual(me.json.submission, { id: "classroom50", label: "Classroom 50", roster: true, close: true });
+      assert.deepEqual(me.json.submission, { id: "classroom50", label: "Classroom 50", roster: true, close: true, teams: true });
 
       const misspelt = await ask(`/api/courses/${course.id}/submission`, "tdent", "teacher", { method: "PUT", body: { org, classroom: "4ahfi" } });
       assert.equal(misspelt.status, 400);

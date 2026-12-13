@@ -13,9 +13,9 @@ import { z } from "zod";
 import { ConflictError, NotFoundError } from "../classes.js";
 import { applyPreview, previewPlan, rosterPlatform } from "../roster-sync.js";
 import { asPlatformError, platform, PlatformError } from "../submission-platform/index.js";
-import { closesWindows } from "../submission-link.js";
+import { closesWindows, keepsTeams } from "../submission-link.js";
 import { courseBinding, createAssignment, setAssignmentClosed } from "../submissions.js";
-import { id, writes } from "./shared.js";
+import { groupArgs, id, teamsSchema, writes } from "./shared.js";
 
 /** A platform failure as a refusal with the platform's reason. */
 async function platformRefusal(fn) {
@@ -41,13 +41,20 @@ export function submissionTools(db, { tool, seen }) {
         "course was bound - with an optional `template` (`<owner>/<repo>`, marked as a template). For a column whose " +
         "assignment failed or is out of date (`stale`) it sends the missing creation or update again; it never creates a " +
         "second assignment. Refused for a created one, a column of another kind, an unbound course and a closed school year. " +
-        "Returns the assignment: state, slug, acceptLink, and the reason of a failure.",
-      inputSchema: {
+        "Returns the assignment: state, slug, acceptLink, and the reason of a failure." +
+        (keepsTeams()
+          ? " For a project, `kind` chooses individual or one for groups, and `team_per_group` takes `templates` per handout number; " +
+            "the kind is fixed once chosen. A group assignment's teams follow the project's groups by themselves (see get_project)."
+          : ""),
+      inputSchema: teamsSchema(adapter, {
         columnId: id("gradebook column"),
         template: z.string().optional().describe("Only when the assignment is created now: the template repository `<owner>/<repo>`."),
-      },
+        ...groupArgs(adapter, { kindName: "kind" }),
+      }),
       annotations: writes,
-      handler: async ({ columnId, template }, req) => ({ assignment: await createAssignment(db, await seen(req, "assessment", columnId), { template }) }),
+      handler: async ({ columnId, template, kind, templates }, req) => ({
+        assignment: await createAssignment(db, await seen(req, "assessment", columnId), { template, ...(keepsTeams() ? { kind, templates } : {}) }),
+      }),
     }),
     ...(closesWindows()
       ? [

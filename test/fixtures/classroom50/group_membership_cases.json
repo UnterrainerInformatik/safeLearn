@@ -1,0 +1,940 @@
+{
+  "_comment": "Cross-language oracle for the group-membership export. cli/gh-teacher/internal/groupcmd (buildRows + defangCells) and web/src/domain/submissions/groupMembershipCsv.ts (buildGroupMembershipCsvRows) must both reproduce every case's `rows` byte for byte, in `columns` order, and both must map `default_name` inputs to its outputs. `roster_csv` is the raw roster.csv text: each side feeds it through the production reader its export uses (Go configrepo.ParseRosterLenient; web parseCsvRowsStrictWidth plus toStudent), so the oracle also pins how a padded, zero-padded, unparsable, short, or overlong cell reaches the builder and that the two readers admit the same students: a row short by exactly one trailing cell joins, a row short by two or more or carrying surplus cells does not. Members carry an optional GitHub `id`; `fallback: true` marks a member derived from the repository name (a legacy founder) rather than a live read; `members: null` is an unreadable group, `[]` a group with no members yet.",
+  "columns": [
+    "group",
+    "group_name",
+    "team_slug",
+    "repo",
+    "username",
+    "first_name",
+    "last_name",
+    "email",
+    "section",
+    "github_id",
+    "role",
+    "in_roster",
+    "note"
+  ],
+  "note_unreadable": "membership could not be read",
+  "default_name": [
+    {
+      "recorded": "",
+      "counter": 2,
+      "name": "Group 2"
+    },
+    {
+      "recorded": "",
+      "counter": 10,
+      "name": "Group 10"
+    },
+    {
+      "recorded": "The Sharks",
+      "counter": 1,
+      "name": "The Sharks"
+    }
+  ],
+  "cases": [
+    {
+      "name": "roster join, id-first resolution, dedupe, natural group and member order",
+      "roster_csv": "username,first_name,last_name,email,section,github_id,role\nalice,Alice,Ada,alice@x.edu,A,1,student\nbob,Bob,Babbage,bob@x.edu,B,2,student\nCat,Cat,Curry,,,,ta\njdoe10,,,,,10,student\njdoe9,,,,,9,student\njsmith10,Jo,Smith,,,110,student\njsmith2,Jo,Smith,,,102,student\n",
+      "groups": [
+        {
+          "group": "group-10",
+          "name": "Tens",
+          "team_slug": "slug-10",
+          "repo": "cs-hw1-group-10",
+          "members": [
+            {
+              "login": "jdoe10",
+              "id": 10
+            },
+            {
+              "login": "jdoe9",
+              "id": 9
+            },
+            {
+              "login": "Zed2"
+            },
+            {
+              "login": "zed10"
+            }
+          ]
+        },
+        {
+          "group": "group-2",
+          "name": "Twos",
+          "team_slug": "slug-2",
+          "repo": "cs-hw1-group-2",
+          "members": [
+            {
+              "login": "jsmith10",
+              "id": 110
+            },
+            {
+              "login": "jsmith2",
+              "id": 102
+            },
+            {
+              "login": "bob",
+              "id": 2
+            },
+            {
+              "login": "alice"
+            },
+            {
+              "login": "ada-lovelace",
+              "id": 1
+            },
+            {
+              "login": "cat"
+            },
+            {
+              "login": "StrangerDev",
+              "id": 99
+            }
+          ]
+        },
+        {
+          "group": "group-3",
+          "name": "Empty",
+          "team_slug": "slug-3",
+          "repo": "",
+          "members": []
+        },
+        {
+          "group": "group-1",
+          "name": "Broken",
+          "team_slug": "slug-1",
+          "repo": "cs-hw1-group-1",
+          "members": null
+        }
+      ],
+      "rows": [
+        [
+          "group-1",
+          "Broken",
+          "slug-1",
+          "cs-hw1-group-1",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "membership could not be read"
+        ],
+        [
+          "group-2",
+          "Twos",
+          "slug-2",
+          "cs-hw1-group-2",
+          "alice",
+          "Alice",
+          "Ada",
+          "alice@x.edu",
+          "A",
+          "1",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "group-2",
+          "Twos",
+          "slug-2",
+          "cs-hw1-group-2",
+          "bob",
+          "Bob",
+          "Babbage",
+          "bob@x.edu",
+          "B",
+          "2",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "group-2",
+          "Twos",
+          "slug-2",
+          "cs-hw1-group-2",
+          "Cat",
+          "Cat",
+          "Curry",
+          "",
+          "",
+          "",
+          "ta",
+          "yes",
+          ""
+        ],
+        [
+          "group-2",
+          "Twos",
+          "slug-2",
+          "cs-hw1-group-2",
+          "jsmith2",
+          "Jo",
+          "Smith",
+          "",
+          "",
+          "102",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "group-2",
+          "Twos",
+          "slug-2",
+          "cs-hw1-group-2",
+          "jsmith10",
+          "Jo",
+          "Smith",
+          "",
+          "",
+          "110",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "group-2",
+          "Twos",
+          "slug-2",
+          "cs-hw1-group-2",
+          "strangerdev",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "no",
+          ""
+        ],
+        [
+          "group-3",
+          "Empty",
+          "slug-3",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        [
+          "group-10",
+          "Tens",
+          "slug-10",
+          "cs-hw1-group-10",
+          "jdoe9",
+          "",
+          "",
+          "",
+          "",
+          "9",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "group-10",
+          "Tens",
+          "slug-10",
+          "cs-hw1-group-10",
+          "jdoe10",
+          "",
+          "",
+          "",
+          "",
+          "10",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "group-10",
+          "Tens",
+          "slug-10",
+          "cs-hw1-group-10",
+          "zed2",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "no",
+          ""
+        ],
+        [
+          "group-10",
+          "Tens",
+          "slug-10",
+          "cs-hw1-group-10",
+          "zed10",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "no",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "non-ASCII names order by code point on both surfaces, not by locale",
+      "roster_csv": "username,first_name,last_name,email,section,github_id,role\naa,Anders,Ångström,,,,student\nef,Éric,Fabre,,,,student\nzz,Zoe,Zed,,,,student\nee,Émile,Éclair,,,,student\ninan,Ayşe,İnan,,,,student\niyigun,Can,Iyigun,,,,student\nody,,ΟΔΥΣΣΕΥΣ,,,,student\nodz,,οδυσσευσ,,,,student\n",
+      "groups": [
+        {
+          "group": "group-1",
+          "name": "Accents",
+          "team_slug": "slug-1",
+          "repo": "cs-hw1-group-1",
+          "members": [
+            {
+              "login": "ee"
+            },
+            {
+              "login": "zz"
+            },
+            {
+              "login": "ef"
+            },
+            {
+              "login": "aa"
+            },
+            {
+              "login": "f_oo"
+            },
+            {
+              "login": "f-oo"
+            },
+            {
+              "login": "iyigun"
+            },
+            {
+              "login": "inan"
+            },
+            {
+              "login": "odz"
+            },
+            {
+              "login": "ody"
+            }
+          ]
+        }
+      ],
+      "rows": [
+        [
+          "group-1",
+          "Accents",
+          "slug-1",
+          "cs-hw1-group-1",
+          "f-oo",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "no",
+          ""
+        ],
+        [
+          "group-1",
+          "Accents",
+          "slug-1",
+          "cs-hw1-group-1",
+          "f_oo",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "no",
+          ""
+        ],
+        [
+          "group-1",
+          "Accents",
+          "slug-1",
+          "cs-hw1-group-1",
+          "ef",
+          "Éric",
+          "Fabre",
+          "",
+          "",
+          "",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "group-1",
+          "Accents",
+          "slug-1",
+          "cs-hw1-group-1",
+          "inan",
+          "Ayşe",
+          "İnan",
+          "",
+          "",
+          "",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "group-1",
+          "Accents",
+          "slug-1",
+          "cs-hw1-group-1",
+          "iyigun",
+          "Can",
+          "Iyigun",
+          "",
+          "",
+          "",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "group-1",
+          "Accents",
+          "slug-1",
+          "cs-hw1-group-1",
+          "zz",
+          "Zoe",
+          "Zed",
+          "",
+          "",
+          "",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "group-1",
+          "Accents",
+          "slug-1",
+          "cs-hw1-group-1",
+          "aa",
+          "Anders",
+          "Ångström",
+          "",
+          "",
+          "",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "group-1",
+          "Accents",
+          "slug-1",
+          "cs-hw1-group-1",
+          "ee",
+          "Émile",
+          "Éclair",
+          "",
+          "",
+          "",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "group-1",
+          "Accents",
+          "slug-1",
+          "cs-hw1-group-1",
+          "ody",
+          "",
+          "ΟΔΥΣΣΕΥΣ",
+          "",
+          "",
+          "",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "group-1",
+          "Accents",
+          "slug-1",
+          "cs-hw1-group-1",
+          "odz",
+          "",
+          "οδυσσευσ",
+          "",
+          "",
+          "",
+          "student",
+          "yes",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "keys that are natural-equal but byte-different fall through to the login on both surfaces",
+      "roster_csv": "username,first_name,last_name,email,section,github_id,role\nb-login,Team 01,,,,,student\na-login,Team 1,,,,,student\n",
+      "groups": [
+        {
+          "group": "group-1",
+          "name": "Zeros",
+          "team_slug": "slug-1",
+          "repo": "",
+          "members": [
+            {
+              "login": "b-login"
+            },
+            {
+              "login": "a-login"
+            }
+          ]
+        }
+      ],
+      "rows": [
+        [
+          "group-1",
+          "Zeros",
+          "slug-1",
+          "",
+          "a-login",
+          "Team 1",
+          "",
+          "",
+          "",
+          "",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "group-1",
+          "Zeros",
+          "slug-1",
+          "",
+          "b-login",
+          "Team 01",
+          "",
+          "",
+          "",
+          "",
+          "student",
+          "yes",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "legacy group: blank team block, founder dedupes onto id-bearing collaborator, lowercased unrostered login",
+      "roster_csv": "username,first_name,last_name,email,section,github_id,role\nalice,Alice,Ada,alice@x.edu,A,1,student\n",
+      "groups": [
+        {
+          "group": "alice",
+          "name": "",
+          "team_slug": "",
+          "repo": "cs-hw1-alice",
+          "members": [
+            {
+              "login": "alice",
+              "id": 1
+            },
+            {
+              "login": "StrangerDev",
+              "id": 7
+            },
+            {
+              "login": "alice",
+              "fallback": true
+            }
+          ]
+        }
+      ],
+      "rows": [
+        [
+          "alice",
+          "",
+          "",
+          "cs-hw1-alice",
+          "alice",
+          "Alice",
+          "Ada",
+          "alice@x.edu",
+          "A",
+          "1",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "alice",
+          "",
+          "",
+          "cs-hw1-alice",
+          "strangerdev",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "no",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "legacy founder renamed after a roster sync: the repo-name login is not a second member",
+      "roster_csv": "username,first_name,last_name,email,section,github_id,role\nada-lovelace,Alice,Ada,alice@x.edu,A,1,student\n",
+      "groups": [
+        {
+          "group": "alice",
+          "name": "",
+          "team_slug": "",
+          "repo": "cs-hw1-alice",
+          "members": [
+            {
+              "login": "ada-lovelace",
+              "id": 1
+            },
+            {
+              "login": "alice",
+              "fallback": true
+            }
+          ]
+        },
+        {
+          "group": "bob",
+          "name": "",
+          "team_slug": "",
+          "repo": "cs-hw1-bob",
+          "members": [
+            {
+              "login": "bob",
+              "fallback": true
+            }
+          ]
+        }
+      ],
+      "rows": [
+        [
+          "alice",
+          "",
+          "",
+          "cs-hw1-alice",
+          "ada-lovelace",
+          "Alice",
+          "Ada",
+          "alice@x.edu",
+          "A",
+          "1",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "bob",
+          "",
+          "",
+          "cs-hw1-bob",
+          "bob",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "no",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "roster cells are trimmed, a blank login is skipped, and the first duplicate roster row wins",
+      "roster_csv": "username,first_name,last_name,email,section,github_id,role\n alice , Alice , Ada , alice@x.edu , A , 1 , student \nALICE,Dup,Row,,,1,student\n",
+      "groups": [
+        {
+          "group": "group-1",
+          "name": "Trim",
+          "team_slug": "slug-1",
+          "repo": "",
+          "members": [
+            {
+              "login": " alice ",
+              "id": 1
+            },
+            {
+              "login": "  "
+            }
+          ]
+        }
+      ],
+      "rows": [
+        [
+          "group-1",
+          "Trim",
+          "slug-1",
+          "",
+          "alice",
+          "Alice",
+          "Ada",
+          "alice@x.edu",
+          "A",
+          "1",
+          "student",
+          "yes",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "github_id is written canonically: zero-padded resolves, formula-shaped or non-numeric is blank",
+      "roster_csv": "username,first_name,last_name,email,section,github_id,role\npadded,,,,,007,student\nevil,,,,,=99,student\n",
+      "groups": [
+        {
+          "group": "group-1",
+          "name": "Ids",
+          "team_slug": "slug-1",
+          "repo": "",
+          "members": [
+            {
+              "login": "padded",
+              "id": 7
+            },
+            {
+              "login": "evil"
+            }
+          ]
+        }
+      ],
+      "rows": [
+        [
+          "group-1",
+          "Ids",
+          "slug-1",
+          "",
+          "evil",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "group-1",
+          "Ids",
+          "slug-1",
+          "",
+          "padded",
+          "",
+          "",
+          "",
+          "",
+          "7",
+          "student",
+          "yes",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "formula-shaped cells are neutralized, the enum columns are byte-exact",
+      "roster_csv": "username,first_name,last_name,email,section,github_id,role\n=evil,=first,-last,+e@x.edu,@S,42,-role\n",
+      "groups": [
+        {
+          "group": "=cmd()",
+          "name": "+SUM(1)",
+          "team_slug": "-slug",
+          "repo": "@repo",
+          "members": [
+            {
+              "login": "=evil",
+              "id": 42
+            }
+          ]
+        }
+      ],
+      "rows": [
+        [
+          "'=cmd()",
+          "'+SUM(1)",
+          "'-slug",
+          "'@repo",
+          "'=evil",
+          "'=first",
+          "'-last",
+          "'+e@x.edu",
+          "'@S",
+          "42",
+          "'-role",
+          "yes",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "rows the web reader admits join on the CLI too: a dropped trailing cell, an overlong cell, a bare quote",
+      "roster_csv": "username,first_name,last_name,email,section,github_id,role\nshort,Sho,Rt,short@x.edu,A,1\nlong,Lo,Ng,,xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx,2,student\nquote,Qu,O\"Te,,,3,student\n",
+      "groups": [
+        {
+          "group": "group-1",
+          "name": "Tolerant",
+          "team_slug": "slug-1",
+          "repo": "",
+          "members": [
+            {
+              "login": "short",
+              "id": 1
+            },
+            {
+              "login": "long",
+              "id": 2
+            },
+            {
+              "login": "quote",
+              "id": 3
+            }
+          ]
+        }
+      ],
+      "rows": [
+        [
+          "group-1",
+          "Tolerant",
+          "slug-1",
+          "",
+          "long",
+          "Lo",
+          "Ng",
+          "",
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "2",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "group-1",
+          "Tolerant",
+          "slug-1",
+          "",
+          "quote",
+          "Qu",
+          "O\"Te",
+          "",
+          "",
+          "3",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "group-1",
+          "Tolerant",
+          "slug-1",
+          "",
+          "short",
+          "Sho",
+          "Rt",
+          "short@x.edu",
+          "A",
+          "1",
+          "",
+          "yes",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "rows neither reader admits: short by two cells, surplus cells",
+      "roster_csv": "username,first_name,last_name,email,section,github_id,role\nok,Ok,Ay,ok@x.edu,A,1,student\nshorty,Sho,Rt,s@x.edu,A\nsurplus,Sur,Plus,,A,3,student,extra\n",
+      "groups": [
+        {
+          "group": "group-1",
+          "name": "Widths",
+          "team_slug": "slug-1",
+          "repo": "",
+          "members": [
+            {
+              "login": "ok",
+              "id": 1
+            },
+            {
+              "login": "shorty",
+              "id": 2
+            },
+            {
+              "login": "surplus",
+              "id": 3
+            }
+          ]
+        }
+      ],
+      "rows": [
+        [
+          "group-1",
+          "Widths",
+          "slug-1",
+          "",
+          "ok",
+          "Ok",
+          "Ay",
+          "ok@x.edu",
+          "A",
+          "1",
+          "student",
+          "yes",
+          ""
+        ],
+        [
+          "group-1",
+          "Widths",
+          "slug-1",
+          "",
+          "shorty",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "no",
+          ""
+        ],
+        [
+          "group-1",
+          "Widths",
+          "slug-1",
+          "",
+          "surplus",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "no",
+          ""
+        ]
+      ]
+    }
+  ]
+}

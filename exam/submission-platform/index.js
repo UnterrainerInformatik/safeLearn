@@ -20,9 +20,16 @@
  *     pendingInvitations(binding), inviteByEmail(binding, email, options),
  *     deleteInviteTeam(binding, slug),
  *     // with the capability "close" (`submission-close`):
- *     setClosed(binding, slug, closed) }
+ *     setClosed(binding, slug, closed),
+ *     // with the capability "teams" (`submission-groups`): upsertAssignment
+ *     // takes `mode: "team"` and `maxGroupSize`, and
+ *     ensureTeamAssignment(binding, slug, { maxGroupSize }),
+ *     liveGroupTeams(binding, slug), createGroupTeam(binding, slug, { name }),
+ *     setGroupTeamName(binding, slug, teamSlug, name),
+ *     addMember(binding, teamSlug, login), removeMember(binding, teamSlug, login),
+ *     writeTeamsSnapshot(binding, mutate), readTeamsSnapshot(binding) }
  *
- * Later changes add capabilities (groups, listing submissions)
+ * Later changes add capabilities (listing submissions)
  * and their methods; the UI and MCP offer an action only while
  * `capabilities` has it.
  *

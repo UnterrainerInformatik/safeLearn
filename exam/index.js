@@ -108,7 +108,7 @@ function buildRouter(db, startPage, periods, retentionYears, renderHandout, dire
       const teacher = await actsAsTeacher(req);
       // The submission platform's name, for a teacher's controls, whether it syncs rosters and closes assignments; absent without one (`submission-platform`).
       const adapter = platform();
-      const submission = teacher && adapter ? { submission: { id: adapter.id, label: adapter.label, ...(adapter.capabilities?.has("roster") ? { roster: true } : {}), ...(adapter.capabilities?.has("close") ? { close: true } : {}) } } : {};
+      const submission = teacher && adapter ? { submission: { id: adapter.id, label: adapter.label, ...(adapter.capabilities?.has("roster") ? { roster: true } : {}), ...(adapter.capabilities?.has("close") ? { close: true } : {}), ...(adapter.capabilities?.has("teams") ? { teams: true } : {}) } } : {};
       res.json({ username, teacher, admin: await actsAsAdmin(req), periods, lang, loc, ...submission });
     })
   );

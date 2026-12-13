@@ -25,8 +25,10 @@ import { createColumn } from "./gradebook.js";
 import { copyProject } from "./projects.js";
 import { copyTest, createOfflineTest } from "./tests.js";
 import { asPlatformError, platform, redact } from "./submission-platform/index.js";
-import { assignmentView, closesWindows, hasSubmissionTables } from "./submission-link.js";
+import { assignmentKinds, assignmentView, closesWindows, groupName, hasGroupTables, hasSubmissionTables, keepsTeams, projectKind } from "./submission-link.js";
 import { closeDueWindows, initialWindow, windowByTeacher } from "./submission-window.js";
+import { languageOf } from "../i18n/t.js";
+import { queueReconcile } from "./group-sync.js";
 
 /** The column kinds that take an assignment of their own; an offline test's column takes one through its test. */
 export const assignmentColumnKinds = Object.freeze(["homework", "project"]);
@@ -148,30 +150,120 @@ function templateText(template) {
   return text === "" ? null : text;
 }
 
-/** Writes the `pending` row of the column with the course's binding; inside the column's transaction. */
-function beginAssignment(db, assessmentId, template) {
+/**
+ * The kind of a project's assignment as the request gives it (`submission-groups`,
+ * design D1): `individual` by default; a group kind only for a project on a
+ * platform that keeps teams, refused otherwise.
+ */
+export function assignmentKind(kind, columnKind) {
+  if (kind === undefined || kind === null || kind === "individual") return "individual";
+  if (!assignmentKinds.includes(kind)) throw new InvalidInputError("exam.errors.submission.kindUnknown", { kind: String(kind) });
+  if (!keepsTeams()) throw new InvalidInputError("exam.errors.submission.noTeams");
+  if (columnKind !== "project") throw new InvalidInputError("exam.errors.submission.groupsProjectOnly");
+  return kind;
+}
+
+/** The templates of a project's handouts as `{ position: template }`; each checked as one template is. */
+function handoutTemplates(templates) {
+  if (templates === undefined || templates === null) return {};
+  if (typeof templates !== "object" || Array.isArray(templates)) throw new InvalidInputError("exam.errors.submission.templateList");
+  const out = {};
+  for (const [key, value] of Object.entries(templates)) {
+    if (!/^([1-9]|10)$/.test(key)) throw new InvalidInputError("exam.errors.submission.templateList");
+    out[Number(key)] = templateText(value);
+  }
+  return out;
+}
+
+/**
+ * Writes the `pending` row of the column with the course's binding, inside
+ * the column's transaction, and answers its id. `handoutId` names the
+ * handout of a project with one assignment per group; its row starts with
+ * the window its siblings have, or closed while the project has ended.
+ */
+function beginAssignment(db, assessmentId, template, { kind = "individual", handoutId = null } = {}) {
   const adapter = requirePlatform();
   const row = columnRow(db, assessmentId);
   const binding = courseBinding(db, row.course_id);
   if (!binding) throw new InvalidInputError("exam.errors.submission.notBound");
   const at = now();
   const { org, classroom } = binding;
-  db.prepare(
-    `INSERT INTO submission_assignment (assessment_id, platform, binding, template, state, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'pending', ?, ?)`
-  ).run(assessmentId, adapter.id, JSON.stringify({ org, classroom }), template, at, at);
-  initialWindow(db, assessmentId);
+  const { lastInsertRowid } = db
+    .prepare(
+      `INSERT INTO submission_assignment (assessment_id, handout_id, kind, platform, binding, template, state, max_group_size, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`
+    )
+    .run(assessmentId, handoutId, kind, adapter.id, JSON.stringify({ org, classroom }), template, kind === "individual" ? null : 2, at, at);
+  const id = Number(lastInsertRowid);
+  if (handoutId === null) initialWindow(db, assessmentId);
+  else {
+    const sibling = db.prepare("SELECT closed, closed_at, closed_by FROM submission_assignment WHERE assessment_id = ? AND id <> ? ORDER BY id LIMIT 1").get(assessmentId, id);
+    const ended = db.prepare("SELECT 1 FROM project_run WHERE assessment_id = ? AND ended_at IS NOT NULL").get(assessmentId) !== undefined;
+    const closed = sibling ? sibling.closed : ended ? 1 : 0;
+    if (closed) db.prepare("UPDATE submission_assignment SET closed = 1, closed_at = ?, closed_by = ? WHERE id = ?").run(sibling?.closed_at ?? at, sibling?.closed_by ?? "auto", id);
+  }
+  return id;
+}
+
+/** Records the kind of the project's assignment, once; a kind already chosen stays (design D1). */
+function rememberKind(db, assessmentId, kind, lang) {
+  db.prepare("INSERT INTO submission_project (assessment_id, kind, lang, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (assessment_id) DO NOTHING").run(
+    assessmentId,
+    kind,
+    languageOf(lang),
+    now()
+  );
+}
+
+/**
+ * Begins the assignments of the project `assessmentId` of `kind`: the one
+ * column-wide row, or for one assignment per group a row per handout with
+ * its template from `templates`. Inside the transaction. Answers the row ids.
+ */
+function beginProjectAssignments(db, assessmentId, { kind, template, templates = {}, lang }) {
+  rememberKind(db, assessmentId, kind, lang);
+  if (kind !== "team_per_group") return [beginAssignment(db, assessmentId, template, { kind })];
+  return db
+    .prepare("SELECT id, position FROM project_handout WHERE assessment_id = ? ORDER BY position")
+    .all(assessmentId)
+    .map((handout) => beginAssignment(db, assessmentId, templates[handout.position] ?? null, { kind, handoutId: handout.id }));
 }
 
 // ------------------------------------------------------------------ the run
 
 const inFlight = new Set();
 
+/** The row `rowId` with its column's name and date and its handout's position. */
+function rowWithColumn(db, rowId) {
+  return db
+    .prepare(
+      `SELECT s.*, a.name AS column_name, a.held_on AS column_date, a.kind AS column_kind, a.course_id, h.position, p.lang AS project_lang
+       FROM submission_assignment s JOIN assessment a ON a.id = s.assessment_id
+       LEFT JOIN project_handout h ON h.id = s.handout_id
+       LEFT JOIN submission_project p ON p.assessment_id = s.assessment_id
+       WHERE s.id = ?`
+    )
+    .get(rowId);
+}
+
+/** What the platform is asked for the row: name, slug base, marker and mode (`submission-groups`, design D7). */
+function specOf(row) {
+  const perGroup = row.kind === "team_per_group";
+  const group = perGroup ? groupName(row.project_lang, row.position) : null;
+  return {
+    name: perGroup ? `${row.column_name} – ${group}` : row.column_name,
+    ...(perGroup ? { slugBase: `${row.column_name} ${row.position}` } : {}),
+    marker: perGroup ? `safeLearn #${row.assessment_id}/${row.handout_id}` : `safeLearn #${row.assessment_id}`,
+    fallbackSlug: perGroup ? `${row.column_kind}-${row.assessment_id}-${row.position}` : `${row.column_kind}-${row.assessment_id}`,
+    ...(row.kind !== "individual" && keepsTeams() ? { mode: "team", maxGroupSize: row.max_group_size ?? 2 } : {}),
+  };
+}
+
 /**
- * Asks the platform for the column's assignment as the row and the column
- * stand now, and stores its answer. A column renamed or redated while the
- * call was out is sent again. A row another call is already sending, or a
- * closed year's, is left alone.
+ * Asks the platform for one assignment row as it and its column stand now,
+ * and stores its answer. A column renamed or redated, or a handout moved,
+ * while the call was out is sent again. A row another call is already
+ * sending, or a closed year's, is left alone.
  *
  * With the close capability the window safeLearn holds goes along
  * (`submission-close`, design D4): a new assignment is created with it, and
@@ -179,28 +271,26 @@ const inFlight = new Set();
  * changed while the call was out is sent again; a refused one keeps the row
  * out of date with the reason, as a refused rename does.
  */
-export async function runAssignment(db, assessmentId) {
+export async function runAssignmentRow(db, rowId) {
   const adapter = platform();
-  if (!adapter || inFlight.has(assessmentId)) return assignmentView(db, assessmentId);
-  inFlight.add(assessmentId);
+  if (!adapter || inFlight.has(rowId)) return;
+  inFlight.add(rowId);
   try {
     for (let round = 0; round < 3; round++) {
-      const row = db.prepare("SELECT * FROM submission_assignment WHERE assessment_id = ?").get(assessmentId);
-      const column = db.prepare("SELECT * FROM assessment WHERE id = ?").get(assessmentId);
-      if (!row || !column || row.platform !== adapter.id) break;
-      if (getCourse(db, column.course_id).year.closed) break;
+      const row = rowWithColumn(db, rowId);
+      if (!row || row.platform !== adapter.id) break;
+      if (getCourse(db, row.course_id).year.closed) break;
       const windows = closesWindows();
-      const sent = { name: column.name, date: column.held_on, closed: row.closed ?? 0 };
+      const spec = specOf(row);
+      const sent = { name: spec.name, date: row.column_date, closed: row.closed ?? 0 };
       let answer = null;
       let failure = null;
       try {
         answer = await adapter.upsertAssignment(JSON.parse(row.binding), {
           slug: row.slug,
-          name: sent.name,
           date: sent.date,
           template: row.template,
-          marker: `safeLearn #${assessmentId}`,
-          fallbackSlug: `${column.kind}-${assessmentId}`,
+          ...spec,
           ...(windows ? { closed: sent.closed === 1 } : {}),
         });
         if (windows && row.window_dirty === 1 && !answer.created) await adapter.setClosed(JSON.parse(row.binding), answer.slug, sent.closed === 1);
@@ -208,12 +298,7 @@ export async function runAssignment(db, assessmentId) {
         failure = error;
         // The assignment may have been created before its window was refused: keep its slug, so the retry updates it.
         if (answer) {
-          db.prepare("UPDATE submission_assignment SET slug = ?, accept_link = ?, updated_at = ? WHERE assessment_id = ? AND slug IS NULL").run(
-            answer.slug,
-            answer.acceptLink,
-            now(),
-            assessmentId
-          );
+          db.prepare("UPDATE submission_assignment SET slug = ?, accept_link = ?, updated_at = ? WHERE id = ? AND slug IS NULL").run(answer.slug, answer.acceptLink, now(), rowId);
           row.slug = answer.slug;
           answer = null;
         }
@@ -223,33 +308,44 @@ export async function runAssignment(db, assessmentId) {
         if (answer) {
           db.prepare(
             `UPDATE submission_assignment SET state = 'created', slug = ?, accept_link = ?, error = NULL, updated_at = ?,
-             window_dirty = CASE WHEN closed = ? THEN 0 ELSE window_dirty END WHERE assessment_id = ?`
-          ).run(answer.slug, answer.acceptLink, at, sent.closed, assessmentId);
+             window_dirty = CASE WHEN closed = ? THEN 0 ELSE window_dirty END WHERE id = ?`
+          ).run(answer.slug, answer.acceptLink, at, sent.closed, rowId);
         } else {
-          console.warn(`[exam] Submission platform: the assignment of column ${assessmentId} failed: ${redact(asPlatformError(failure).message)}`);
-          db.prepare("UPDATE submission_assignment SET state = ?, error = ?, updated_at = ? WHERE assessment_id = ?").run(
-            row.slug ? "stale" : "failed",
-            storedError(failure),
-            at,
-            assessmentId
-          );
+          console.warn(`[exam] Submission platform: the assignment ${rowId} of column ${row.assessment_id} failed: ${redact(asPlatformError(failure).message)}`);
+          db.prepare("UPDATE submission_assignment SET state = ?, error = ?, updated_at = ? WHERE id = ?").run(row.slug ? "stale" : "failed", storedError(failure), at, rowId);
           break;
         }
       } catch (error) {
-        // The column went meanwhile (cascade) or its year was closed: nothing left to store.
+        // The column or handout went meanwhile (cascade) or its year was closed: nothing left to store.
         if (!/school year closed|FOREIGN KEY/.test(error?.message ?? "")) throw error;
         break;
       }
-      const after = db.prepare("SELECT name, held_on FROM assessment WHERE id = ?").get(assessmentId);
-      const window = db.prepare("SELECT window_dirty FROM submission_assignment WHERE assessment_id = ?").get(assessmentId);
-      const windowMoved = windows && window?.window_dirty === 1;
-      if (!after || (after.name === sent.name && after.held_on === sent.date && !windowMoved)) break;
-      if (after.name !== sent.name || after.held_on !== sent.date) {
-        db.prepare("UPDATE submission_assignment SET state = 'stale', updated_at = ? WHERE assessment_id = ?").run(now(), assessmentId);
-      }
+      const after = rowWithColumn(db, rowId);
+      const windowMoved = windows && after?.window_dirty === 1;
+      if (!after) break;
+      const moved = specOf(after).name !== sent.name || after.column_date !== sent.date;
+      if (!moved && !windowMoved) break;
+      if (moved) db.prepare("UPDATE submission_assignment SET state = 'stale', updated_at = ? WHERE id = ?").run(now(), rowId);
     }
   } finally {
-    inFlight.delete(assessmentId);
+    inFlight.delete(rowId);
+  }
+}
+
+/** The ids of the column's assignment rows. */
+function rowIds(db, assessmentId) {
+  return db.prepare("SELECT id FROM submission_assignment WHERE assessment_id = ? ORDER BY id").all(assessmentId).map((row) => row.id);
+}
+
+/**
+ * Runs every assignment row of the column (`runAssignmentRow`) and answers
+ * the column's assignment as a page reads it.
+ */
+export async function runAssignment(db, assessmentId) {
+  if (platform() && hasSubmissionTables(db)) {
+    for (const id of rowIds(db, assessmentId)) await runAssignmentRow(db, id);
+    // A group assignment just created gets its teams (`submission-groups`).
+    queueReconcile(db, assessmentId);
   }
   return assignmentView(db, assessmentId);
 }
@@ -263,16 +359,17 @@ export async function runAssignment(db, assessmentId) {
  */
 export async function flushAssignments(db) {
   const adapter = platform();
-  if (!adapter || !hasSubmissionTables(db)) return;
-  const windows = closesWindows() && db.prepare("SELECT 1 FROM pragma_table_info('submission_assignment') WHERE name = 'window_dirty'").get() !== undefined;
+  // A database before migration 038 is only ever one a check migrates step by step.
+  if (!adapter || !hasSubmissionTables(db) || !hasGroupTables(db)) return;
+  const windows = closesWindows();
   const rows = db
     .prepare(
-      `SELECT assessment_id FROM submission_assignment
+      `SELECT id FROM submission_assignment
        WHERE platform = ? AND ((state = 'stale' AND error IS NULL)${windows ? " OR (state = 'created' AND window_dirty = 1)" : ""})`
     )
     .all(adapter.id);
-  for (const { assessment_id: id } of rows) {
-    if (!inFlight.has(id)) await runAssignment(db, id);
+  for (const { id } of rows) {
+    if (!inFlight.has(id)) await runAssignmentRow(db, id);
   }
 }
 
@@ -281,29 +378,65 @@ export async function flushAssignments(db) {
 /**
  * Creates the missing assignment of an existing column - one created without
  * it, or in a course bound later - with `template`; or, for a column whose
- * assignment failed or is out of date, sends it again. Refused for a column
- * that takes none, an unbound course, a created assignment and a closed year.
- * Answers the assignment.
+ * assignment failed or is out of date, sends it again. For a project, `kind`
+ * chooses individual or a group kind (`submission-groups`, design D1), and
+ * one assignment per group takes `templates` by handout position. Refused
+ * for a column that takes none, an unbound course, a created assignment and
+ * a closed year. Answers the assignment.
  */
-export async function createAssignment(db, assessmentId, { template } = {}) {
+export async function createAssignment(db, assessmentId, { template, kind, templates, lang } = {}) {
   requirePlatform();
   const row = columnRow(db, assessmentId);
   openCourse(db, row.course_id);
   if (!takesAssignment(db, row)) throw new ConflictError("exam.errors.submission.kindTakesNone");
-  const existing = db.prepare("SELECT state FROM submission_assignment WHERE assessment_id = ?").get(assessmentId);
-  if (existing?.state === "created") throw new ConflictError("exam.errors.submission.exists");
-  if (existing) return retryAssignment(db, assessmentId);
+  const chosen = assignmentKind(kind, row.kind);
+  const existing = db.prepare("SELECT state FROM submission_assignment WHERE assessment_id = ?").all(assessmentId);
+  if (existing.length > 0) {
+    if (existing.every((candidate) => candidate.state === "created")) throw new ConflictError("exam.errors.submission.exists");
+    return retryAssignment(db, assessmentId);
+  }
   const text = templateText(template);
-  inTransaction(db, () => beginAssignment(db, assessmentId, text));
+  const perHandout = handoutTemplates(templates);
+  if (row.kind === "project" && hasProjectKindTable(db)) {
+    const previous = projectKind(db, assessmentId);
+    if (previous && previous.kind !== chosen) throw new ConflictError("exam.errors.submission.kindFixed");
+    inTransaction(db, () => beginProjectAssignments(db, assessmentId, { kind: chosen, template: text, templates: perHandout, lang }));
+  } else inTransaction(db, () => beginAssignment(db, assessmentId, text));
   return runAssignment(db, assessmentId);
 }
 
-/** Repeats the missing creation or update of the column's assignment, from whatever state it is in. */
+/**
+ * Creates the missing assignment of the handout at `position` of a project
+ * with one assignment per group (`submission-groups`, design D7): one added
+ * without it. Refused for any other project, a handout that has one, and a
+ * closed year. Answers the project's assignment.
+ */
+export async function createHandoutAssignment(db, assessmentId, position, { template } = {}) {
+  requirePlatform();
+  const row = columnRow(db, assessmentId);
+  openCourse(db, row.course_id);
+  if (projectKind(db, assessmentId)?.kind !== "team_per_group") throw new ConflictError("exam.errors.submission.notPerGroup");
+  const handout = db.prepare("SELECT id FROM project_handout WHERE assessment_id = ? AND position = ?").get(assessmentId, position);
+  if (!handout) throw new InvalidInputError("exam.errors.handouts.none");
+  if (db.prepare("SELECT 1 FROM submission_assignment WHERE handout_id = ?").get(handout.id)) throw new ConflictError("exam.errors.submission.exists");
+  const text = templateText(template);
+  const id = inTransaction(db, () => beginAssignment(db, assessmentId, text, { kind: "team_per_group", handoutId: handout.id }));
+  await runAssignmentRow(db, id);
+  queueReconcile(db, assessmentId);
+  return assignmentView(db, assessmentId);
+}
+
+/** Whether the database has the project kind table (migration 038). */
+function hasProjectKindTable(db) {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'submission_project'").get() !== undefined;
+}
+
+/** Repeats the missing creation or update of the column's assignments, from whatever state they are in. */
 export async function retryAssignment(db, assessmentId) {
   requirePlatform();
   const row = columnRow(db, assessmentId);
   openCourse(db, row.course_id);
-  const existing = db.prepare("SELECT state FROM submission_assignment WHERE assessment_id = ?").get(assessmentId);
+  const existing = db.prepare("SELECT 1 FROM submission_assignment WHERE assessment_id = ?").get(assessmentId);
   if (!existing) throw new ConflictError("exam.errors.submission.none");
   db.prepare("UPDATE submission_assignment SET error = NULL, state = CASE WHEN state = 'created' THEN 'stale' ELSE state END, updated_at = ? WHERE assessment_id = ?").run(
     now(),
@@ -327,10 +460,11 @@ export async function setAssignmentClosed(db, assessmentId, closed, username) {
   if (typeof closed !== "boolean") throw new InvalidInputError("exam.errors.submission.closedFlag");
   const row = columnRow(db, assessmentId);
   openCourse(db, row.course_id);
-  const existing = db.prepare("SELECT state FROM submission_assignment WHERE assessment_id = ?").get(assessmentId);
-  if (!existing) throw new ConflictError("exam.errors.submission.none");
+  const existing = db.prepare("SELECT state FROM submission_assignment WHERE assessment_id = ?").all(assessmentId);
+  if (existing.length === 0) throw new ConflictError("exam.errors.submission.none");
+  // Every assignment of the column at once: a project with one per group closes and opens together (`submission-groups`, design D9).
   inTransaction(db, () => windowByTeacher(db, assessmentId, closed, username));
-  if (existing.state === "created" || existing.state === "stale") return runAssignment(db, assessmentId);
+  if (existing.some((candidate) => candidate.state === "created" || candidate.state === "stale")) return runAssignment(db, assessmentId);
   return assignmentView(db, assessmentId);
 }
 
@@ -389,23 +523,27 @@ export function readAssignment(db, assessmentId) {
  * `assignment` (the option) and `template`.
  */
 function splitInput(input) {
-  const { assignment, template, ...rest } = input ?? {};
-  return { rest, option: assignment, template };
+  const { assignment, template, assignmentKind: kind, templates, lang, ...rest } = input ?? {};
+  return { rest, option: assignment, template, kind, templates, lang };
 }
 
 /**
  * Creates a gradebook column as `createColumn` does and, for a homework or a
  * project in a bound course with the option on (its default there), its
- * assignment right after (design D6). Answers the column with its
+ * assignment right after (design D6); a project's of the kind
+ * `assignmentKind` (`submission-groups`) - one per group has no handout yet,
+ * so its assignments come with its handouts. Answers the column with its
  * `assignment`; a platform failure shows there and never refuses the column.
  */
 export async function createColumnWithAssignment(db, courseId, input) {
-  const { rest, option, template } = splitInput(input);
+  const { rest, option, template, kind, lang } = splitInput(input);
   const wanted = wantsAssignment(db, courseId, option, assignmentColumnKinds.includes(rest.kind));
   const text = wanted ? templateText(template) : null;
+  const chosen = wanted ? assignmentKind(kind, rest.kind) : "individual";
   const column = inTransaction(db, () => {
     const created = createColumn(db, courseId, rest);
-    if (wanted) beginAssignment(db, created.id, text);
+    if (wanted && rest.kind === "project") beginProjectAssignments(db, created.id, { kind: chosen, template: text, lang });
+    else if (wanted) beginAssignment(db, created.id, text);
     return created;
   });
   if (!wanted) return column;
@@ -435,22 +573,37 @@ export async function createOfflineTestWithAssignment(db, courseId, input) {
 /** The template of the source column's assignment, for a copy's; null without one. */
 function sourceTemplate(db, assessmentId) {
   if (assessmentId === null || assessmentId === undefined || !hasSubmissionTables(db)) return null;
-  return db.prepare("SELECT template FROM submission_assignment WHERE assessment_id = ?").get(assessmentId)?.template ?? null;
+  return db.prepare("SELECT template FROM submission_assignment WHERE assessment_id = ? AND handout_id IS NULL").get(assessmentId)?.template ?? null;
+}
+
+/** The templates of the source project's per-group assignments by handout position. */
+function sourceTemplates(db, assessmentId) {
+  return Object.fromEntries(
+    db
+      .prepare("SELECT h.position, s.template FROM submission_assignment s JOIN project_handout h ON h.id = s.handout_id WHERE s.assessment_id = ?")
+      .all(assessmentId)
+      .map((row) => [row.position, row.template])
+  );
 }
 
 /**
  * Copies a project as `copyProject` does and, when `assignment` is on - its
  * default when the target course is bound - gives the copy an assignment of
- * its own in the target's classroom, with the source assignment's template.
- * The source's assignment is never shared or moved.
+ * its own in the target's classroom, with the source assignment's template,
+ * of the source's kind (`submission-groups`): one per group gets one per
+ * handout with each handout's template. Its teams come as its groups fill.
+ * The source's assignments and teams are never shared or moved.
  */
 export async function copyProjectWithAssignment(db, sourceId, targetCourseId, input = {}) {
-  const { rest, option } = splitInput(input);
+  const { rest, option, lang } = splitInput(input);
   const wanted = wantsAssignment(db, targetCourseId, option);
   const template = sourceTemplate(db, sourceId);
+  const source = hasSubmissionTables(db) && hasProjectKindTable(db) ? projectKind(db, sourceId) : null;
+  // A group kind needs a platform that keeps teams; without one the copy's assignment is individual.
+  const kind = source && keepsTeams() ? source.kind : "individual";
   const copy = inTransaction(db, () => {
     const created = copyProject(db, sourceId, targetCourseId, rest);
-    if (wanted) beginAssignment(db, created.id, template);
+    if (wanted) beginProjectAssignments(db, created.id, { kind, template, templates: kind === "team_per_group" ? sourceTemplates(db, sourceId) : {}, lang: source?.lang ?? lang });
     return created;
   });
   if (!wanted) return copy;
@@ -475,10 +628,17 @@ export async function copyTestWithAssignment(db, sourceId, targetCourseId, input
   return { ...copy, assignment };
 }
 
-/** The slug that stays on the platform when the column `assessmentId` is deleted, or null (`submission-platform`: deleting). */
+/** The slugs that stay on the platform when the column `assessmentId` is deleted, comma-separated, or null (`submission-platform`: deleting). */
 export function slugLeftBehind(db, assessmentId) {
   if (!platform() || assessmentId === null || assessmentId === undefined || !hasSubmissionTables(db)) return null;
-  return db.prepare("SELECT slug FROM submission_assignment WHERE assessment_id = ? AND slug IS NOT NULL").get(assessmentId)?.slug ?? null;
+  const slugs = db.prepare("SELECT slug FROM submission_assignment WHERE assessment_id = ? AND slug IS NOT NULL ORDER BY id").all(assessmentId).map((row) => row.slug);
+  return slugs.length > 0 ? slugs.join(", ") : null;
+}
+
+/** The slug that stays on the platform when the handout `handoutId` is removed, or null (`submission-groups`, design D2). */
+export function handoutSlugLeftBehind(db, handoutId) {
+  if (!platform() || !hasSubmissionTables(db) || !hasProjectKindTable(db)) return null;
+  return db.prepare("SELECT slug FROM submission_assignment WHERE handout_id = ? AND slug IS NOT NULL").get(handoutId)?.slug ?? null;
 }
 
 // ------------------------------------------------------- the student's page
@@ -502,7 +662,7 @@ export function openHomeworkOf(db, username, today) {
        JOIN class c ON c.id = k.class_id
        JOIN school_year y ON y.id = c.school_year_id
        JOIN roster_entry r ON r.class_id = c.id AND r.username = ? AND r.left_at IS NULL
-       WHERE a.kind = 'homework' AND a.held_on >= ? AND s.state IN ('created', 'stale') AND s.platform = ? AND y.closed_at IS NULL
+       WHERE a.kind = 'homework' AND s.handout_id IS NULL AND a.held_on >= ? AND s.state IN ('created', 'stale') AND s.platform = ? AND y.closed_at IS NULL
        ORDER BY a.held_on, a.id`
     )
     .all(username.toLowerCase(), today, adapter.id)

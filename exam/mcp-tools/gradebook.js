@@ -23,7 +23,7 @@ import {
 } from "../gradebook.js";
 import { gradebookView, markedSnapshot, setResultsAnnounced } from "../actions.js";
 import { ConflictError } from "../classes.js";
-import { assignmentArgs, destroys, id, platformSchema, reads, writes } from "./shared.js";
+import { assignmentArgs, destroys, groupArgs, id, reads, teamsSchema, writes } from "./shared.js";
 import { platform } from "../submission-platform/index.js";
 import { createColumnWithAssignment, slugLeftBehind } from "../submissions.js";
 
@@ -60,7 +60,11 @@ export function gradebookTools(db, { tool, seen }) {
   const assignmentNote = adapter
     ? ` For a homework or a project in a course bound to ${adapter.label}, its assignment is created there too (\`assignment\`, on by default; ` +
       "`template` optional); the result's `assignment` carries its state (`created`, `stale` = out of date, `failed`), slug, " +
-      "`acceptLink` and the reason of a failure - a failure never refuses the column; retry it with create_assignment."
+      "`acceptLink` and the reason of a failure - a failure never refuses the column; retry it with create_assignment." +
+      (adapter.capabilities?.has("teams")
+        ? " A project's `assignmentKind` makes it one for groups: `team` (one link, one team per project group) or `team_per_group` " +
+          "(one assignment per handout, each made when its handout is added); the server then keeps the teams equal to the groups."
+        : "")
     : "";
   return [
     tool({
@@ -148,7 +152,7 @@ export function gradebookTools(db, { tool, seen }) {
         "starts not released: its students see nothing of it until release_column. Check get_gradebook first: the sheet " +
         "allows two columns of the same name, so a retry creates a second one. Online and offline tests come from create_test." +
         assignmentNote,
-      inputSchema: platformSchema(adapter, {
+      inputSchema: teamsSchema(adapter, {
         courseId: id("course"),
         kind: z.enum(entryKinds).describe("The kind of column; see the description."),
         date: z.string().describe("YYYY-MM-DD, within the course's school year."),
@@ -157,6 +161,7 @@ export function gradebookTools(db, { tool, seen }) {
         projectId: z.number().int().positive().optional().describe("For `projectmark` only: the project column's id."),
         weight,
         ...assignmentArgs(adapter),
+        ...groupArgs(adapter, { templates: false }),
       }),
       annotations: writes,
       handler: async ({ courseId, ...input }, req) => createColumnWithAssignment(db, await seen(req, "course", courseId), input),

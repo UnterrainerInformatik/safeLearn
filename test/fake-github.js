@@ -5,22 +5,30 @@
  * repository's branches, and a team's access to a repository - and those of
  * the roster sync (`submission-roster`): the token's user, an org's teams with
  * members and descriptions, its e-mail invitations (pending, failed,
- * accepted), and the classroom's `roster.csv`. List endpoints page as GitHub
- * does (`per_page`, `page`). No network, no real token: `npm test` never
+ * accepted), and the classroom's `roster.csv`; and those of the group teams
+ * (`submission-groups`): adding a member to a team (`PUT .../memberships/:login`),
+ * the team repository the first accepting member makes, and the classroom's
+ * `teams.json` (an ordinary file of the Contents API). List endpoints page as
+ * GitHub does (`per_page`, `page`). No network, no real token: `npm test` never
  * touches GitHub or Classroom 50.
  *
  * `startFakeGitHub({ token })` resolves to
  *
- *   { url, token, repos, files, grants, teams, invitations, failedInvitations, requests, hooks,
- *     addClassroom, assignments, roster, writeRoster, addTeam, accept, expire, close }
+ *   { url, token, repos, files, grants, teams, invitations, failedInvitations, requests, hooks, accounts,
+ *     addClassroom, assignments, roster, writeRoster, addTeam, accept, expire, teamsFile,
+ *     teamMembers, groupTeams, acceptTeam, close }
  *
  * `accept(org, email, { id, login })` accepts the pending invitation of
  * `email` as that account: it joins the invitation's teams and the
  * invitation is gone. `expire(org, email)` moves it to the failed ones.
  *
+ * `acceptTeam(org, teamSlug, repo)` is a member accepting a team assignment:
+ * the repository is made and the team gets push on it.
+ *
  * `hooks.beforePut(path)` runs before a write is applied (a check writes a
  * concurrent change there); `hooks.fail` set to a status answers every
- * request with it; `hooks.unreachable` drops every connection.
+ * request with it; `hooks.unreachable` drops every connection;
+ * `hooks.membershipStatus` answers every membership change with that status.
  */
 
 import { createHash } from "node:crypto";
@@ -36,10 +44,11 @@ export async function startFakeGitHub({ token = "fake-token-0123456789" } = {}) 
   const invitations = new Map(); // "org" -> [{ id, email, login, created_at, team_ids }]
   const failedInvitations = new Map(); // "org" -> [{ id, email, failed_at }]
   const user = { login: "boterainer", id: 900001 };
+  const accounts = new Map(); // lower-case login -> GitHub id, for the members a team gets by login
   let nextTeamId = 1;
   let nextInvitationId = 5000;
   const requests = [];
-  const hooks = { beforePut: null, fail: null, unreachable: false, putStatus: null, patchPrivacy: null, invitationStatus: null, invitationMessage: null };
+  const hooks = { beforePut: null, fail: null, unreachable: false, putStatus: null, patchPrivacy: null, invitationStatus: null, invitationMessage: null, membershipStatus: null };
 
   const server = http.createServer(async (req, res) => {
     if (hooks.unreachable) {
@@ -121,7 +130,17 @@ export async function startFakeGitHub({ token = "fake-token-0123456789" } = {}) 
         return send(204);
       }
       if (parts[4] === "members" && req.method === "GET") return send(200, page(team.members.map((member) => ({ login: member.login, id: Number(member.id) }))));
+      if (parts[4] === "memberships" && req.method === "PUT") {
+        if (hooks.membershipStatus) return send(hooks.membershipStatus, { message: "refused" });
+        const login = String(parts[5]);
+        const input = JSON.parse(body || "{}");
+        if (!team.members.some((member) => member.login.toLowerCase() === login.toLowerCase())) {
+          team.members.push({ id: String(accounts.get(login.toLowerCase()) ?? 700000 + accounts.size), login });
+        }
+        return send(200, { url: "", role: input.role ?? "member", state: "active" });
+      }
       if (parts[4] === "memberships" && req.method === "DELETE") {
+        if (hooks.membershipStatus) return send(hooks.membershipStatus, { message: "refused" });
         const before = team.members.length;
         team.members = team.members.filter((member) => member.login.toLowerCase() !== String(parts[5]).toLowerCase());
         return before === team.members.length ? send(404, { message: "Not Found" }) : send(204);
@@ -258,6 +277,33 @@ export async function startFakeGitHub({ token = "fake-token-0123456789" } = {}) 
     files.set(`${org}/classroom50/${classroom}/assignments.json`, { text, sha: sha(text) });
   }
 
+  /** The classroom's `teams.json`: its text and the file parsed, or null. */
+  function teamsFile(org, classroom) {
+    const file = files.get(`${org}/classroom50/${classroom}/teams.json`);
+    return file ? { text: file.text, json: JSON.parse(file.text), message: file.message } : null;
+  }
+
+  /** The logins on the team `slug`, sorted, lower case; null when there is no such team. */
+  function teamMembers(org, slug) {
+    const team = teamsOf(org).get(slug);
+    return team ? team.members.map((member) => member.login.toLowerCase()).sort() : null;
+  }
+
+  /** The org's group teams (`classroom50-group-*`) with their description and members. */
+  function groupTeams(org) {
+    return [...teamsOf(org).values()].filter((team) => team.slug.startsWith("classroom50-group-"));
+  }
+
+  /** A member accepts the team assignment: the repository `repo` is made in the org and the team gets push on it. */
+  function acceptTeam(org, slug, repo) {
+    if (!teamsOf(org).has(slug)) throw new Error(`no team ${slug}`);
+    repos.set(`${org}/${repo}`, { name: repo, private: true, default_branch: "main", size: 1, commits: [] });
+    const key = `${org}/${slug}`;
+    if (!grants.has(key)) grants.set(key, new Set());
+    grants.get(key).add(`${org}/${repo}`);
+    return repos.get(`${org}/${repo}`);
+  }
+
   // Kept-alive connections of another process (the instance under test) would hold close() open.
   const close = () =>
     new Promise((resolve) => {
@@ -274,6 +320,7 @@ export async function startFakeGitHub({ token = "fake-token-0123456789" } = {}) 
     invitations,
     failedInvitations,
     user,
+    accounts,
     requests,
     hooks,
     addClassroom,
@@ -284,6 +331,10 @@ export async function startFakeGitHub({ token = "fake-token-0123456789" } = {}) 
     addTeam,
     accept,
     expire,
+    teamsFile,
+    teamMembers,
+    groupTeams,
+    acceptTeam,
     close,
   };
 }

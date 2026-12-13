@@ -1394,7 +1394,7 @@ class GradebookView extends ExamElement {
           ? t("exam.gradebook.newProject")
           : t("exam.gradebook.newColumn", { category: categoryLabels[category] });
     // A new homework or project in a bound course offers its assignment (`submission-platform`).
-    const option = !column && !project && (kind === "homework" || kind === "project") ? assignmentOption(this.submission) : assignmentOption(null);
+    const option = !column && !project && (kind === "homework" || kind === "project") ? assignmentOption(this.submission, { project: kind === "project" }) : assignmentOption(null);
     const platformLabel = this.submission?.platform?.label;
     const fields = [
       h("h3", {}, title),

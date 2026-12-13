@@ -104,6 +104,31 @@ The adapter's `capabilities` gains `teams`, with these methods:
 
 `exam/group-sync.js` knows nothing about GitHub. Without `teams`, the group kinds are not offered.
 
+## Contract (task 1.2, read at `4c7bf8f` on 2026-12-13)
+
+Sources: `cli/gh-teacher/internal/configrepo/group_team.go`, `teams_file.go`, `teamcmd/create.go`, `teamcmd/membership.go`, `teamcmd/team.go` (`commitTeamsUpdate`), `cli/shared/contract/contract.go`, `web/src/domain/teams/teamsFile.ts`, `web/src/domain/assignments/createEdit.ts`.
+
+**Team-mode assignment entry** (`assignments.json`, web `createEdit.ts` and `gh teacher assignment add --mode team`): `mode: "team"`, `max_group_size` (integer, 2..100, web `GROUP_SIZE_MIN/MAX`), `team_formation: "teacher"`. Both are "classroom50-owned" fields: written at creation, `max_group_size` may be raised later (the CLI's `team add` refuses a member past it and points at raising it). `student_permission` is omitted, the mode default. Key order follows `knownFields` (`mode`, `autograder`, `max_group_size`, `team_formation`, ...).
+
+**Create a group team** (`CreateGroupTeam` + `createTeamWithMembers`), in this order:
+1. `GET /orgs/{org}/teams` (paginated), keep slugs matching `^classroom50-group-[0-9a-f]{16}-[1-9][0-9]*$` with the assignment's prefix `classroom50-group-<GroupTeamHash(classroom, assignment)>-`; the lowest free counter is the first guess.
+2. `POST /orgs/{org}/teams` `{ name, privacy: "secret", notification_setting: "notifications_disabled", description }`, where `name = prefix + n` (== slug) and `description` is Go `json.Marshal` of `{ schema: "classroom50/group/v1", classroom, assignment, name? }` (`name` omitted when empty). A 422 means the counter is taken (possibly by a secret team the caller cannot see): mark it, try the next, at most 50 tries.
+3. `DELETE /orgs/{org}/teams/{slug}/memberships/{actor}`: GitHub adds the creator as maintainer; a teacher on a group team would count as a member. Failure is a warning only.
+4. `PUT /orgs/{org}/teams/{slug}/memberships/{login}` `{ role: "member" }` per member. Idempotent.
+5. One snapshot commit of `teams.json`, message `[Classroom 50] team: add group <n> to <classroom>/<assignment> (gh teacher team create)`; the web app writes `Update teams: <classroom>/<assignment>`. safeLearn writes `[Classroom 50] team: sync <classroom>/<assignment> (safeLearn)`.
+
+**Members**: add is `PUT …/memberships/{login}` (idempotent; a 403 hints at IdP-synced teams). Remove is `DELETE …/memberships/{login}`, 404 = success. Live members: `GET /orgs/{org}/teams/{slug}/members` (paginated, logins + ids). The CLI refuses an add when the login is already on another team of the assignment (from the snapshot) and when the live count reaches `max_group_size`.
+
+**Display name**: lives only in the description record's `name` and the snapshot row's `name`; renaming means re-deriving the record (`PATCH /orgs/{org}/teams/{slug}` `{ description }`), never a read-modify-write of the old record. The default reading of an unnamed team is `Group <n>` (`group_membership_cases.json` `default_name`). safeLearn records `Group <n>` / `Gruppe <n>` explicitly, so the Teams page shows the instance language.
+
+**`teams.json`** (`teams_file.go`): `{ "schema": "classroom50/teams/v1", "assignments": { <slug>: { "teams": [ { slug, id?, name?, members: [lowercased, deduped], formation? } ] } } }`. Unknown keys at every level round-trip. Encoded like Go `JSONPretty`: two spaces, trailing newline, HTML not escaped, `assignments` keys sorted (Go map order), record keys in the order `slug, id, name, members, formation`, unknown keys after them sorted. Before a write, `ValidateTeamsFile`: each slug hashes back to its bucket's (classroom, assignment), slugs unique, members disjoint within an assignment. A missing file reads as the empty scaffold. The CLI commits via the git data API with conflict retry; safeLearn uses the contents API with the blob `sha` and re-read on conflict (the existing `client.updateFile`), which gives the same bytes and the same no-lost-write guarantee.
+
+**Team repo**: created by the first member who accepts, named `<classroom>-<assignment>-group-<n>`, and attached to the team with push (`AttachRepoToGroupTeam`). Nothing for safeLearn to do.
+
+**Open question resolved**: `AddGroupTeamMember` documents that for a login not yet in the org the team membership "stays pending until they accept the org invite" (GitHub's documented behaviour for `PUT …/memberships`). So a PUT never fails for a pending invitee; safeLearn still only adds linked accounts (D3), which have accepted.
+
+**Deviation from task 3.3**: `group_membership_cases.json` pins the CSV export of group memberships, not disjointness. The disjointness rule is `ValidateTeamsFile`'s; the adapter test checks it directly. From `group_membership_cases.json` safeLearn uses `default_name`.
+
 ## Risks / Trade-offs
 
 - **A student moved after their group pushed work** loses access to the old repo. Gerald wanted it this way (backlog: "die Team-Mitgliedschaft ändern, das Repo bleibt"). The move dialog on the project page warns once an assignment has teams: "<name> leaves the repository of group 2 and joins group 4's."
@@ -117,4 +142,4 @@ The migration keeps every existing assignment as `individual`. Nothing changes f
 
 ## Open Questions
 
-- Whether `PUT /orgs/{org}/teams/{slug}/memberships/{login}` for a login whose org invitation is still pending invites them again or fails. It is moot as long as only linked accounts are added, because linked means the invitation was accepted. To verify against the fake and the sandbox during the contract task.
+- None left. Pending invitations: see Contract, resolved from `AddGroupTeamMember`; to observe once in the sandbox rollout (7.3).

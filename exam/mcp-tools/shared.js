@@ -35,3 +35,42 @@ export function assignmentArgs(adapter, { template = true } = {}) {
 export function platformSchema(adapter, shape) {
   return adapter ? shape : z.object(shape).strict();
 }
+
+/** Whether `adapter` keeps group teams (`submission-groups`). */
+export const keepsGroupTeams = (adapter) => adapter?.capabilities?.has("teams") === true;
+
+/**
+ * The group arguments of a project's assignment (`submission-groups`, design
+ * D1): `assignmentKind` and, for one assignment per group, `templates` -
+ * while the platform keeps teams, else none.
+ */
+export function groupArgs(adapter, { kindName = "assignmentKind", templates = true } = {}) {
+  if (!keepsGroupTeams(adapter)) return {};
+  return {
+    [kindName]: z
+      .enum(["individual", "team", "team_per_group"])
+      .optional()
+      .describe(
+        "Projects only: `individual` (default; one repository per student), `team` (groups, one template: one team assignment, " +
+          "one link, each project group a team with one repository) or `team_per_group` (groups, one template per group: one team " +
+          "assignment, link and optional template per handout). Fixed once the assignment exists."
+      ),
+    ...(templates
+      ? {
+          templates: z
+            .record(z.string(), z.string())
+            .optional()
+            .describe("For `team_per_group`: a template `<owner>/<repo>` per handout number, e.g. { \"1\": \"org/shop-1\" }."),
+        }
+      : {}),
+  };
+}
+
+/**
+ * The input schema of a tool whose arguments grow with the teams capability:
+ * the plain shape with it, a strict object without it, so a group argument
+ * is refused as unknown rather than ignored.
+ */
+export function teamsSchema(adapter, shape) {
+  return keepsGroupTeams(adapter) ? shape : z.object(shape).strict();
+}

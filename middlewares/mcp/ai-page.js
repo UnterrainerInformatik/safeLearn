@@ -240,7 +240,11 @@ Once connected, suggest one of these to the user:
   failed one, and \`REPO_LINK\` in the handouts becomes the accept link. The server closes an assignment for new
   acceptances when its project ends or a homework's or offline test's date has passed, and opens it again on a
   restart or a later date; \`set_assignment_closed\` closes or reopens it by hand (students who accepted can still
-  push, late pushes are marked late). \`sync_roster\` compares the course's
+  push, late pushes are marked late). A project's assignment can be one for groups (\`assignmentKind\` of
+  \`create_column\`, \`kind\` of \`create_assignment\`): \`team\` gives one link and one team per project group,
+  \`team_per_group\` one assignment and link per handout; the server keeps the teams equal to the groups by
+  itself, \`get_project\` shows them with the students still waiting for a GitHub account, and
+  \`retry_project_teams\` repeats a failed sync. \`sync_roster\` compares the course's
   roster with the classroom's: without \`apply\` it shows the plan (link, invite, fill in, accepted, resend,
   needs you, left), with \`apply\`, the \`planId\`, \`untick\` and \`picks\` it applies it. It never removes
   anyone; after the first sync the server keeps the classroom in step by itself.

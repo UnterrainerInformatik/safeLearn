@@ -21,7 +21,7 @@ import { classScope, identityOf, requireTeacher } from "./gate.js";
 import { i18nOf } from "../i18n/server.js";
 import { applyPreview, previewPlan, removeLink, retryRun, rosterPlatform, runOnOpen, syncState } from "./roster-sync.js";
 import { platform, PlatformError, asPlatformError } from "./submission-platform/index.js";
-import { closesWindows } from "./submission-link.js";
+import { closesWindows, keepsTeams } from "./submission-link.js";
 import { bindCourse, courseBinding, createAssignment, readAssignment, retryAssignment, setAssignmentClosed, unbindCourse } from "./submissions.js";
 
 /** A record id from the path; anything but a positive integer names nothing. */
@@ -31,23 +31,40 @@ function idParam(value) {
   return id;
 }
 
-/** `assignment` with its error's message in the reader's language. */
+/** `item` with its error's message in the reader's language. */
+function withMessage(item, i18n) {
+  if (!item?.error?.key) return item;
+  return { ...item, error: { ...item.error, message: readableMessage(item.error, i18n) } };
+}
+
+/** `assignment` with its error's message in the reader's language, and each group's of one assignment per group (`submission-groups`). */
 function localized(assignment, i18n) {
-  if (!assignment?.error?.key) return assignment;
-  return { ...assignment, error: { ...assignment.error, message: readableMessage(assignment.error, i18n) } };
+  const out = withMessage(assignment, i18n);
+  return Array.isArray(out?.groups) ? { ...out, groups: out.groups.map((group) => withMessage(group, i18n)) } : out;
+}
+
+/** A project's `teams` with every team's error in the reader's language (`submission-groups`). */
+function localizedTeams(teams, i18n) {
+  if (!teams || typeof teams !== "object") return teams;
+  return {
+    ...teams,
+    groups: (teams.groups ?? []).map((group) => (group.team ? { ...group, team: withMessage(group.team, i18n) } : group)),
+    orphans: (teams.orphans ?? []).map((team) => withMessage(team, i18n)),
+  };
 }
 
 /**
  * `value` with every `assignment` it carries - at its top, in `columns`,
- * `groups[].columns` or `projects` - localized for `i18n`. Anything else
- * passes unchanged.
+ * `groups[].columns` or `projects` - and a project's `teams` localized for
+ * `i18n`. Anything else passes unchanged.
  */
 export function localizeAssignments(value, i18n) {
   if (value === null || typeof value !== "object") return value;
   if (Array.isArray(value)) return value.map((item) => localizeAssignments(item, i18n));
-  if (!("assignment" in value) && !("columns" in value)) return value;
+  if (!("assignment" in value) && !("columns" in value) && !("teams" in value)) return value;
   const out = { ...value };
   if (out.assignment) out.assignment = localized(out.assignment, i18n);
+  if (out.teams) out.teams = localizedTeams(out.teams, i18n);
   if (Array.isArray(out.columns)) out.columns = out.columns.map((column) => (column?.assignment ? { ...column, assignment: localized(column.assignment, i18n) } : column));
   return out;
 }
@@ -66,7 +83,7 @@ export function registerSubmissionRoutes(router, { db, handle }) {
   const seen = async (req, kind) => visibleRecord(db, await classScope(db, req), kind, idParam(req.params.id));
 
   // The course's binding: `{ platform: { id, label, roster }, binding }`, binding null while unbound; `roster` while the platform syncs rosters.
-  const bindingAnswer = (courseId) => ({ platform: { id: adapter.id, label: adapter.label, ...(rosterPlatform() ? { roster: true } : {}) }, binding: courseBinding(db, courseId) });
+  const bindingAnswer = (courseId) => ({ platform: { id: adapter.id, label: adapter.label, ...(rosterPlatform() ? { roster: true } : {}), ...(keepsTeams() ? { teams: true } : {}) }, binding: courseBinding(db, courseId) });
   api("get", "/courses/:id/submission", async (req) => bindingAnswer(await seen(req, "course")));
   // Saved only after the platform checked it; refused with the platform's reason at its field otherwise.
   api("put", "/courses/:id/submission", async (req) => {
@@ -83,8 +100,12 @@ export function registerSubmissionRoutes(router, { db, handle }) {
 
   // A column's assignment: `{ assignment }`, null while it has none.
   api("get", "/assessments/:id/assignment", async (req) => ({ assignment: readAssignment(db, await seen(req, "assessment")) }));
-  // Creates the missing one (`{ template }`), or sends a failed or out-of-date one again.
-  api("post", "/assessments/:id/assignment", async (req) => ({ assignment: await createAssignment(db, await seen(req, "assessment"), { template: req.body?.template }) }));
+  // Creates the missing one (`{ template }`; a project's also `{ kind, templates }` while the platform keeps teams), or sends a failed or out-of-date one again.
+  api("post", "/assessments/:id/assignment", async (req) => {
+    const id = await seen(req, "assessment");
+    const groups = keepsTeams() ? { kind: req.body?.kind, templates: req.body?.templates, lang: (await i18nOf(req)).lang } : {};
+    return { assignment: await createAssignment(db, id, { template: req.body?.template, ...groups }) };
+  });
   api("post", "/assessments/:id/assignment/retry", async (req) => ({ assignment: await retryAssignment(db, await seen(req, "assessment")) }));
   // The window switch (`submission-close`): `{ closed }` closes or opens the assignment as this teacher; a platform failure shows as out of date.
   if (closesWindows()) {

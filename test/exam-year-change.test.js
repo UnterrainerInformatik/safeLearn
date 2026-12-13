@@ -172,6 +172,13 @@ function filledYear(db) {
       db.prepare(
         "INSERT INTO submission_assignment (assessment_id, platform, binding, slug, state, accept_link, created_at, updated_at) VALUES (?, 'classroom50', ?, 'webshop', 'created', 'https://classroom50.org/2627-WMC/4ahif/assignments/webshop/accept', 'x', 'x')"
       ).run(project, binding);
+      // The project's kind and a group team once the schema has them (038).
+      if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'submission_team'").get()) {
+        db.prepare("UPDATE submission_assignment SET kind = 'team', max_group_size = 2 WHERE assessment_id = ?").run(project);
+        db.prepare("INSERT INTO submission_project (assessment_id, kind, created_at) VALUES (?, 'team', 'x')").run(project);
+        const assignment = db.prepare("SELECT id FROM submission_assignment WHERE assessment_id = ?").get(project).id;
+        db.prepare("INSERT INTO submission_team (assignment_id, handout_id, slug, team_id, counter, name, members, updated_at) VALUES (?, ?, 'classroom50-group-0000000000000000-1', 1, 1, 'Group 1', '[\"gh-ben\"]', 'x')").run(assignment, handout);
+      }
     }
     // The course's roster sync once the schema has it (036).
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'course_roster_sync'").get()) {

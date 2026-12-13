@@ -40,6 +40,7 @@ import { courseAttempt, reviewView } from "./attempts.js";
 import { flagParticipant, participantHolders, setParticipant } from "./participants.js";
 import { gradebookView, setResultsAnnounced } from "./actions.js";
 import { createColumnWithAssignment, flushAssignments, slugLeftBehind } from "./submissions.js";
+import { i18nOf } from "../i18n/server.js";
 
 /** A record id from the path or query; anything but a positive integer names nothing. */
 function idParam(value) {
@@ -122,8 +123,13 @@ export function registerGradebookRoutes(router, { db, handle, startPage }) {
   // student's recomputed row, so writes of a teacher tabbing quickly through a
   // row cannot undo each other (design.md, D3).
   // A homework or project in a course bound to a submission platform gets its assignment with it
-  // (`submission-platform`): `assignment` (on by default there) and `template`.
-  api("post", "/courses/:id/assessments", async (req) => createColumnWithAssignment(db, await seen(req, "course", req.params.id), req.body ?? {}));
+  // (`submission-platform`): `assignment` (on by default there) and `template`; a project's
+  // `assignmentKind` (`submission-groups`), its group names in the teacher's language.
+  api("post", "/courses/:id/assessments", async (req) => {
+    const courseId = await seen(req, "course", req.params.id);
+    const { lang } = await i18nOf(req);
+    return createColumnWithAssignment(db, courseId, { ...(req.body ?? {}), lang });
+  });
   // A rename or redate goes on to the column's assignment before the answer, which carries its state.
   api("put", "/assessments/:id", async (req) => {
     const id = await seen(req, "assessment", req.params.id);

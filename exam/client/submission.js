@@ -142,26 +142,66 @@ export async function bindingSection(course) {
  * `{ nodes, body() }`, `body()` the fields to send; for an unbound course or
  * without a platform no nodes and an empty body.
  */
-export function assignmentOption(submission, { template = true, copy = false } = {}) {
+export function assignmentOption(submission, { template = true, copy = false, project = false } = {}) {
   if (!submission?.binding) return { nodes: [], body: () => ({}) };
+  // A project's assignment for groups, while the platform keeps teams (`submission-groups`).
+  const kind = project && submission.platform.teams ? kindChoice() : null;
   const label = submission.platform.label;
   const box = h("input", { type: "checkbox", name: "assignment", class: "sl-exam-submission-option", checked: true });
   const repo = template
     ? h("input", { type: "text", name: "template", class: "sl-exam-submission-template", placeholder: t("exam.submission.templatePlaceholder"), "aria-label": t("exam.submission.templateLabel") })
     : null;
   const repoLine = repo ? h("label", { class: "sl-exam-submission-template-line" }, `${t("exam.submission.templateLabel")} `, repo) : null;
-  box.addEventListener("change", () => {
-    if (repoLine) repoLine.hidden = !box.checked;
-  });
+  const drawTemplate = () => {
+    if (repoLine) repoLine.hidden = !box.checked || kind?.value() === "team_per_group";
+    if (kind) kind.node.hidden = !box.checked;
+  };
+  box.addEventListener("change", drawTemplate);
+  kind?.node.addEventListener("change", drawTemplate);
   return {
     nodes: [
       h("label", { class: "sl-exam-submission-option-line" }, box, " ", copy ? t("exam.submission.copyOption", { platform: label }) : t("exam.submission.createOption", { platform: label })),
+      kind?.node ?? null,
       repoLine,
     ],
-    body: () => (box.checked ? { assignment: true, ...(repo && repo.value.trim() ? { template: repo.value.trim() } : {}) } : { assignment: false }),
+    body: () =>
+      box.checked
+        ? {
+            assignment: true,
+            ...(kind ? { assignmentKind: kind.value() } : {}),
+            ...(repo && repo.value.trim() && kind?.value() !== "team_per_group" ? { template: repo.value.trim() } : {}),
+          }
+        : { assignment: false },
     /** Draws the option for another target course: shown and ticked only while it is bound. */
     box,
   };
+}
+
+/**
+ * The choice of a project assignment's kind (`submission-groups`, design D1):
+ * individual, groups with one template, groups with one template each.
+ * Answers `{ node, value() }`.
+ */
+export function kindChoice(chosen = "individual") {
+  const name = `assignment-kind-${Math.random().toString(36).slice(2)}`;
+  const options = [
+    ["individual", t("exam.submission.groups.kindIndividual")],
+    ["team", t("exam.submission.groups.kindTeam")],
+    ["team_per_group", t("exam.submission.groups.kindTeamPerGroup")],
+  ];
+  const radios = options.map(([value]) => h("input", { type: "radio", name, value, class: "sl-exam-submission-kind", checked: value === chosen }));
+  const node = h(
+    "fieldset",
+    { class: "sl-exam-submission-kind-choice" },
+    h("legend", {}, t("exam.submission.groups.kindLabel")),
+    options.map(([, text], index) => h("label", { class: "sl-exam-submission-kind-line" }, radios[index], " ", text))
+  );
+  return { node, value: () => radios.find((radio) => radio.checked)?.value ?? "individual" };
+}
+
+/** A kind of assignment as a short word for its panel. */
+function kindWord(kind) {
+  return { individual: t("exam.submission.groups.kindIndividual"), team: t("exam.submission.groups.kindTeam"), team_per_group: t("exam.submission.groups.kindTeamPerGroup") }[kind] ?? kind;
 }
 
 /**
@@ -246,7 +286,7 @@ function windowPart(current, { assessmentId, readOnly, line, draw, onChange }) {
  * `assignment` as the column, test or project read it; `undefined` (no
  * platform) draws nothing. `onChange(assignment)` is told each new state.
  */
-export function assignmentPanel({ assessmentId, assignment, label, readOnly = false, onChange = () => {} }) {
+export function assignmentPanel({ assessmentId, assignment, label, readOnly = false, onChange = () => {}, project = null }) {
   if (assignment === undefined || assessmentId === null || assessmentId === undefined) return null;
   const panel = h("section", { class: "sl-exam-submission-panel" });
   const line = messageLine();
@@ -265,17 +305,45 @@ export function assignmentPanel({ assessmentId, assignment, label, readOnly = fa
       parts.push(h("p", { class: "sl-exam-quiet sl-exam-submission-state", "data-state": "none" }, t("exam.submission.stateNone")));
       if (!readOnly) {
         const repo = h("input", { type: "text", class: "sl-exam-submission-template", placeholder: t("exam.submission.templatePlaceholder"), "aria-label": t("exam.submission.templateLabel") });
+        // A project's kind, while the platform keeps teams; for one assignment per group a template per handout.
+        const kind = project?.teams ? kindChoice(project.kind ?? "individual") : null;
+        const perHandout = (project?.handouts ?? []).map((handout) => ({
+          position: handout.position,
+          input: h("input", { type: "text", class: "sl-exam-submission-handout-template", "data-group": String(handout.group), placeholder: t("exam.submission.templatePlaceholder"), "aria-label": t("exam.submission.groups.handoutTemplate") }),
+          group: handout.group,
+        }));
+        const repoLine = h("label", {}, `${t("exam.submission.templateLabel")} `, repo);
+        const handoutLines = h(
+          "ul",
+          { class: "sl-exam-submission-handout-templates" },
+          perHandout.map((entry) => h("li", {}, h("label", {}, `${t("exam.submission.groups.groupName", { n: entry.group })}: `, entry.input)))
+        );
+        const drawKind = () => {
+          const perGroup = kind?.value() === "team_per_group";
+          repoLine.hidden = perGroup;
+          handoutLines.hidden = !perGroup;
+        };
+        kind?.node.addEventListener("change", drawKind);
+        drawKind();
         const create = button({
           label: t("exam.submission.createButton"),
           class: "sl-exam-submission-create",
           action: () =>
             act(create, line, async () => {
-              const answer = await examApi(`/assessments/${assessmentId}/assignment`, { method: "POST", body: repo.value.trim() ? { template: repo.value.trim() } : {} });
+              const body = {};
+              const chosen = kind?.value();
+              if (chosen) body.kind = chosen;
+              if (chosen === "team_per_group") {
+                const templates = Object.fromEntries(perHandout.filter((entry) => entry.input.value.trim()).map((entry) => [String(entry.position), entry.input.value.trim()]));
+                if (Object.keys(templates).length > 0) body.templates = templates;
+              } else if (repo.value.trim()) body.template = repo.value.trim();
+              const answer = await examApi(`/assessments/${assessmentId}/assignment`, { method: "POST", body });
               draw(answer.assignment);
               onChange(answer.assignment);
             }),
         });
-        parts.push(h("p", {}, h("label", {}, `${t("exam.submission.templateLabel")} `, repo), " ", create));
+        if (kind) parts.push(kind.node);
+        parts.push(h("p", {}, repoLine, " ", create), kind ? handoutLines : null);
       }
     } else {
       const state = h("strong", { class: "sl-exam-submission-state", "data-state": current.state }, stateLabels()[current.state] ?? current.state);
@@ -288,8 +356,12 @@ export function assignmentPanel({ assessmentId, assignment, label, readOnly = fa
           current.org ? [" · ", `${current.org} / ${current.classroom}`] : null
         )
       );
+      if (current.kind && current.kind !== "individual") {
+        parts.push(h("p", { class: "sl-exam-quiet sl-exam-submission-kind-shown", "data-kind": current.kind }, `${t("exam.submission.groups.kindShown", { kind: kindWord(current.kind) })} ${t("exam.submission.groups.kindFixed")}`));
+      }
       if (current.error) parts.push(h("p", { class: "sl-embed-error sl-exam-submission-error" }, current.error.message));
       if (current.acceptLink) parts.push(h("p", {}, `${t("exam.submission.link")}: `, linkWithCopy(current.acceptLink, line)));
+      if (Array.isArray(current.groups)) parts.push(perGroupList(current.groups, { assessmentId, readOnly, line, draw, onChange }));
       parts.push(...windowPart(current, { assessmentId, readOnly, line, draw, onChange }));
       if (!readOnly && current.state !== "created") {
         const retry = button({
@@ -309,6 +381,101 @@ export function assignmentPanel({ assessmentId, assignment, label, readOnly = fa
   };
   draw(assignment);
   return panel;
+}
+
+/**
+ * One assignment per group (`submission-groups`, design D7): each handout's
+ * group with its own state, slug and accept link, or - without one yet -
+ * Create with its template field.
+ */
+function perGroupList(groups, { assessmentId, readOnly, line, draw, onChange }) {
+  return h(
+    "ul",
+    { class: "sl-exam-submission-groups" },
+    groups.map((group) => {
+      const name = t("exam.submission.groups.groupName", { n: group.group });
+      if (!group.state) {
+        if (readOnly) return h("li", { "data-group": String(group.group) }, `${name}: `, t("exam.submission.stateNone"));
+        const repo = h("input", { type: "text", class: "sl-exam-submission-handout-template", placeholder: t("exam.submission.templatePlaceholder"), "aria-label": t("exam.submission.groups.handoutTemplate") });
+        const create = button({
+          label: t("exam.submission.groups.handoutCreate"),
+          class: "sl-exam-submission-handout-create",
+          action: () =>
+            act(create, line, async () => {
+              const answer = await examApi(`/projects/${assessmentId}/handouts/${group.group}/assignment`, { method: "POST", body: repo.value.trim() ? { template: repo.value.trim() } : {} });
+              draw(answer.assignment);
+              onChange(answer.assignment);
+            }),
+        });
+        return h("li", { "data-group": String(group.group) }, `${name}: `, repo, " ", create);
+      }
+      return h(
+        "li",
+        { "data-group": String(group.group), "data-state": group.state },
+        h("strong", {}, `${name}: `),
+        h("span", { class: "sl-exam-submission-state", "data-state": group.state }, stateLabels()[group.state] ?? group.state),
+        group.slug ? [" · ", h("code", { class: "sl-exam-submission-slug" }, group.slug)] : null,
+        group.acceptLink ? [" · ", linkWithCopy(group.acceptLink, line)] : null,
+        group.error ? h("span", { class: "sl-embed-error sl-exam-submission-error" }, ` ${group.error.message}`) : null
+      );
+    })
+  );
+}
+
+// ---------------------------------------------------------- the group teams
+
+/**
+ * A project's group teams (`submission-groups`, design D3-D6): per group its
+ * team with its state, the students on it and those waiting for a GitHub
+ * account, logins not managed by safeLearn, logins set back after a change
+ * in the platform; the kept teams of removed handouts; and Sync again.
+ * Null while the project has no group assignment.
+ */
+export function teamsSection(project, { platformLabel, readOnly, onChange }) {
+  const teams = project.teams;
+  if (!teams) return null;
+  const line = messageLine();
+  const labels = { created: t("exam.submission.groups.stateCreated"), stale: t("exam.submission.groups.stateStale"), failed: t("exam.submission.groups.stateFailed") };
+  const rows = teams.groups.map((group) => {
+    const parts = [h("strong", {}, `${t("exam.submission.groups.groupName", { n: group.group })}: `)];
+    if (!group.team) parts.push(h("span", { class: "sl-exam-quiet" }, t("exam.submission.groups.noTeam")));
+    else {
+      parts.push(
+        h("span", { class: "sl-exam-team-state", "data-state": group.team.state }, labels[group.team.state] ?? group.team.state),
+        group.team.slug ? [" · ", h("code", { class: "sl-exam-team-slug" }, group.team.slug)] : null,
+        " · ",
+        h("span", { class: "sl-exam-team-count" }, t("exam.submission.groups.onTeam", { count: group.onTeam.length }))
+      );
+      if (group.team.error) parts.push(h("div", { class: "sl-embed-error sl-exam-team-error" }, group.team.error.message));
+      if (group.team.notManaged?.length) parts.push(h("div", { class: "sl-exam-quiet sl-exam-team-unmanaged" }, t("exam.submission.groups.notManaged", { logins: group.team.notManaged.join(", ") })));
+      if (group.team.drift?.length) parts.push(h("div", { class: "sl-exam-quiet sl-exam-team-drift" }, t("exam.submission.groups.drift", { platform: platformLabel ?? "", logins: group.team.drift.join(", ") })));
+    }
+    if (group.waiting.length) parts.push(h("div", { class: "sl-exam-quiet sl-exam-team-waiting" }, t("exam.submission.groups.waiting", { count: group.waiting.length, names: group.waiting.join(", ") })));
+    return h("li", { "data-group": String(group.group) }, parts);
+  });
+  const failed = teams.groups.some((group) => group.team && group.team.state !== "created") || (project.assignment?.state && project.assignment.state !== "created");
+  const retry =
+    !readOnly && failed
+      ? button({
+          label: t("exam.submission.groups.retry"),
+          class: "sl-exam-team-retry",
+          action: () =>
+            act(retry, line, async () => {
+              const answer = await examApi(`/projects/${project.id}/teams/retry`, { method: "POST" });
+              onChange(answer);
+            }),
+        })
+      : null;
+  return h(
+    "section",
+    { class: "sl-exam-project-teams" },
+    h("h2", {}, t("exam.submission.groups.heading")),
+    h("p", { class: "sl-exam-quiet" }, t("exam.submission.groups.note")),
+    h("ul", { class: "sl-exam-teams" }, rows),
+    teams.orphans?.length ? h("p", { class: "sl-exam-quiet sl-exam-team-orphans" }, t("exam.submission.groups.orphans", { slugs: teams.orphans.map((team) => team.slug).join(", ") })) : null,
+    retry ? h("p", {}, retry) : null,
+    line
+  );
 }
 
 /** The sentence a delete confirmation adds while the column has an assignment with a slug; empty otherwise. */

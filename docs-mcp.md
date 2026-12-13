@@ -127,6 +127,7 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `delete_course` | yes, destructive | `DELETE /exam/api/courses/:id` |
 | `create_assignment` | yes, only with a submission platform | `POST /exam/api/assessments/:id/assignment`, `…/assignment/retry` - creates the missing assignment of a homework, project or offline test column (optional `template`), or sends a failed or out-of-date one again; a created one `409` |
 | `set_assignment_closed` | yes, only with a platform that closes assignments | `PUT /exam/api/assessments/:id/assignment/window` - closes (`closed: true`) or reopens a column's assignment for new acceptances, as the teacher's switch; a platform failure leaves it out of date (`stale`) with the reason, never refuses; no assignment or a closed year `409` |
+| `retry_project_teams` | yes, only with a platform that keeps teams | `POST /exam/api/projects/:id/teams/retry` - sends a project's failed or out-of-date group assignments again, then brings its group teams in line with its groups; no group assignment `409` |
 | `sync_roster` | yes, only with a platform that syncs rosters | `POST /exam/api/courses/:id/submission/roster/plan`, `…/roster/apply` - without `apply` the plan of a bound course (lines grouped as link, invite, fillIn, accepted, resend, needsYou, left, and a `planId` for 15 minutes), with `apply`, `planId`, `untick` (line ids) and `picks` (`{ lineId: username }` for needsYou rows) it applies it; never removes a row, member or invitation; an unknown or expired plan `409` |
 | `begin_photo_import`, `get_photo_import`, `confirm_photo_import`, `discard_photo_import` | yes (`get_…`: no), admin with `student-images` | the photo import page, see below |
 | `list_skills`, `get_skill_bundle` | no | see below |
@@ -157,6 +158,15 @@ reason of a failure) and, with a platform that closes assignments, its `window` 
 the server -, `byServer`, `dirty`); `delete_column` and `delete_test` name the `assignmentSlug` that stays in
 Classroom 50. Without a platform none of these arguments exists - a call naming one is refused as unknown - and no
 result carries the field; without the close capability there is no `window` and no `set_assignment_closed`.
+With a platform that keeps teams (Classroom 50), a project's assignment can be one for groups: `create_column`
+takes `assignmentKind` (`individual`, `team` - one link, one team per project group -, `team_per_group` - one
+assignment per handout), `create_assignment` takes `kind` and, for `team_per_group`, `templates` (a template per
+handout number); `set_project_handouts` creates each added handout's assignment in `team_per_group` and names the
+`assignmentSlugs` of removed ones that stay; `get_project` carries the assignment's `kind`, its `groups` (each
+handout's own assignment and link) and `teams` - per group the team (slug, state, error, `members`, `notManaged`,
+`drift`), `onTeam` (username and login) and `waiting` (usernames without a linked account) - and
+`retry_project_teams` repeats a failed sync. Without the teams capability none of these arguments exists and no
+result carries `teams`.
 The token never appears in a tool's answer or error.
 
 **The corpus is never written by the server.** There is no tool for it. The client writes new or corrected files

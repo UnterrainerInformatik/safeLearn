@@ -22,7 +22,10 @@ import {
 import { InvalidInputError } from "../classes.js";
 import { assignmentArgs, id, platformSchema, reads, writes } from "./shared.js";
 import { platform } from "../submission-platform/index.js";
-import { copyProjectWithAssignment } from "../submissions.js";
+import { copyProjectWithAssignment, courseBinding, createHandoutAssignment, retryAssignment } from "../submissions.js";
+import { keepsTeams, projectKind } from "../submission-link.js";
+import { keepsTeamsFor, retryTeams } from "../group-sync.js";
+import { ConflictError } from "../classes.js";
 
 /** The variables of a project's handouts that still have no value, by name. */
 function withoutValue(project) {
@@ -43,7 +46,15 @@ export function projectTools(db, { tool, seen }) {
         "value), and its groups as usernames per group with counts. A column that is no project is refused with 409." +
         (adapter
           ? ` Its ${adapter.label} \`assignment\` (state, slug, acceptLink; null without one); while it has a link, \`REPO_LINK\` is filled by the module too.` +
-            (adapter.capabilities?.has("close") ? " Its `window` says whether it is `closed` to new acceptances, `since` when, `by` whom (`byServer` for the server's own close or reopen) and whether it is still being written (`dirty`)." : "")
+            (adapter.capabilities?.has("close") ? " Its `window` says whether it is `closed` to new acceptances, `since` when, `by` whom (`byServer` for the server's own close or reopen) and whether it is still being written (`dirty`)." : "") +
+            (adapter.capabilities?.has("teams")
+              ? " The assignment's `kind` is `individual`, `team` (one link, one team per group) or `team_per_group` (its `groups` list each " +
+                "handout's own assignment: state, slug, acceptLink - REPO_LINK of that group's handout). For a group kind, `teams.groups` " +
+                "lists per group its `team` (slug, state `created`/`stale`/`failed` with `error`, `members` as GitHub logins, `notManaged` " +
+                "logins left alone, `drift` logins set back after a change in the platform), `onTeam` (username and login) and `waiting` " +
+                "(usernames without a linked account, who join once the roster sync links them). The teams follow the groups by themselves; " +
+                "retry_project_teams repeats a failed sync."
+              : "")
           : ""),
       inputSchema: { projectId: id("project column") },
       annotations: reads,
@@ -79,14 +90,55 @@ export function projectTools(db, { tool, seen }) {
         "its number; students of a handout beyond the new list go to group 1. A path without a file refuses the whole call " +
         "with 400 and nothing changes. Emptying the list of a running project is refused with 409. The answer is the project " +
         "with `classReadable` (paths the class can already read under their own directive - set anyway, but tell the teacher) " +
-        "and `moved` (how many students went to group 1).",
+        "and `moved` (how many students went to group 1)." +
+        (keepsTeams()
+          ? " With one assignment per group, each handout added gets its own assignment (named after its group, without template; " +
+            "a removed handout's assignment stays in the platform, the answer's `assignmentSlugs` name them)."
+          : ""),
       inputSchema: {
         projectId: id("project column"),
         paths: z.array(z.string()).describe("The handouts' corpus paths, group 1 first."),
       },
       annotations: writes,
-      handler: async ({ projectId, paths }, req) => setProjectHandouts(db, await seen(req, "assessment", projectId), paths),
+      handler: async ({ projectId, paths }, req) => {
+        const project = await seen(req, "assessment", projectId);
+        const perGroup = keepsTeams() && projectKind(db, project)?.kind === "team_per_group";
+        const before = db.prepare("SELECT COUNT(*) AS n FROM project_handout WHERE assessment_id = ?").get(project).n;
+        const left = perGroup
+          ? db
+              .prepare("SELECT s.slug FROM submission_assignment s JOIN project_handout h ON h.id = s.handout_id WHERE s.assessment_id = ? AND h.position > ? AND s.slug IS NOT NULL")
+              .all(project, Array.isArray(paths) ? paths.length : before)
+              .map((row) => row.slug)
+          : [];
+        const answer = setProjectHandouts(db, project, paths);
+        if (!perGroup) return answer;
+        if (courseBinding(db, answer.courseId)) {
+          for (let position = before + 1; position <= answer.handouts.length; position++) await createHandoutAssignment(db, project, position);
+        }
+        return { ...getProject(db, project), classReadable: answer.classReadable, moved: answer.moved, ...(left.length > 0 ? { assignmentSlugs: left } : {}) };
+      },
     }),
+    ...(keepsTeams()
+      ? [
+          tool({
+            name: "retry_project_teams",
+            title: "Sync a project's group teams again",
+            description:
+              `Repeats what failed or is out of date in a project's ${adapter?.label ?? ""} group assignment: its assignments, then its ` +
+              "teams, brought in line with the project's groups as they are now. Never creates a second team or assignment. Refused " +
+              "for a project without a group assignment. Returns the project as get_project reads it, with each team's state.",
+            inputSchema: { projectId: id("project column") },
+            annotations: writes,
+            handler: async ({ projectId }, req) => {
+              const project = await seen(req, "assessment", projectId);
+              if (!keepsTeamsFor(db, project)) throw new ConflictError("exam.errors.submission.none");
+              if (db.prepare("SELECT 1 FROM submission_assignment WHERE assessment_id = ? AND state IN ('failed', 'stale', 'pending')").get(project)) await retryAssignment(db, project);
+              await retryTeams(db, project);
+              return getProject(db, project);
+            },
+          }),
+        ]
+      : []),
     tool({
       name: "set_project_groups",
       title: "Put students into a project's groups",

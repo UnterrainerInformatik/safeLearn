@@ -40,6 +40,20 @@ import {
   provisionalDescription,
   stringifyRoster,
 } from "./classroom50-roster.js";
+import {
+  emptyTeamsFile,
+  encodeTeamsFile,
+  groupRecordMatches,
+  groupSizeMax,
+  groupSizeMin,
+  groupTeamAssignmentPrefix,
+  groupTeamCounter,
+  groupTeamName,
+  isGroupTeamSlug,
+  marshalGroupDescription,
+  parseGroupDescription,
+  parseTeamsFile,
+} from "./classroom50-groups.js";
 import { PlatformError } from "./errors.js";
 
 export const configRepo = "classroom50";
@@ -175,6 +189,12 @@ function encode(file) {
   return `${JSON.stringify(file, null, 2)}\n`;
 }
 
+/** A group size limit within Classroom 50's bounds, at least 2. */
+function groupSize(value) {
+  const n = Math.trunc(Number(value) || 0);
+  return Math.min(groupSizeMax, Math.max(groupSizeMin, n));
+}
+
 export function classroom50({ client, log = { warn: () => {} } }) {
   /** The binding as typed: org as written, classroom in lower case; refused at its field. */
   function normalizeBinding(input) {
@@ -291,6 +311,10 @@ export function classroom50({ client, log = { warn: () => {} } }) {
    * `<kind>-<id>` for a name that derives no slug; `closed` (with the
    * `close` capability) counts only when the entry is created, so an
    * assignment whose date has passed is created closed (`submission-close`).
+   * With the `teams` capability (`submission-groups`, design D1, D7):
+   * `mode: "team"` creates a team assignment formed by the teacher with
+   * `maxGroupSize` (raised on an update, never lowered), and `slugBase`, when
+   * given, is the text the slug is derived from instead of `name`.
    *
    * Answers `{ slug, acceptLink, created }`.
    */
@@ -319,13 +343,14 @@ export function classroom50({ client, log = { warn: () => {} } }) {
           }
           if (index >= 0) {
             const entry = entries[index];
-            const next = ordered({ ...entry, name: spec.name, ...due });
+            const raised = spec.mode === "team" && entry.mode === "team" && groupSize(spec.maxGroupSize) > (Number(entry.max_group_size) || 0) ? { max_group_size: groupSize(spec.maxGroupSize) } : {};
+            const next = ordered({ ...entry, name: spec.name, ...due, ...raised });
             entries[index] = next;
             return { text: encode(file), result: { slug, created: false, locked: Boolean(next.locked) } };
           }
           if (!slug) {
             const budget = slugBudget(classroom);
-            const base = deriveSlug(spec.name, budget) ?? deriveSlug(spec.fallbackSlug, budget);
+            const base = deriveSlug(spec.slugBase ?? spec.name, budget) ?? deriveSlug(spec.fallbackSlug, budget);
             slug = base === null ? null : availableSlug(entries, base, budget);
             if (!slug) throw new PlatformError("exam.errors.submission.noSlug", { classroom });
           }
@@ -336,8 +361,9 @@ export function classroom50({ client, log = { warn: () => {} } }) {
               description: spec.marker,
               ...(checked ? { template: checked.ref } : {}),
               ...due,
-              mode: "individual",
+              mode: spec.mode === "team" ? "team" : "individual",
               autograder: "default",
+              ...(spec.mode === "team" ? { max_group_size: groupSize(spec.maxGroupSize), team_formation: "teacher" } : {}),
               feedback_pr: false,
               ...(checked ? { no_autograder: true } : { empty_repo: true }),
               grading: { mode: "off" },
@@ -606,6 +632,174 @@ export function classroom50({ client, log = { warn: () => {} } }) {
     return { state, team: team.slug };
   }
 
+  // ----------------------------------------------------------------- teams
+  //
+  // The `teams` capability (`submission-groups`, design D10 and "Contract"):
+  // a team assignment's group teams, made and changed as `gh teacher team
+  // create/add/remove` does, and the classroom's `teams.json` snapshot.
+
+  const teamsPath = (classroom) => `${classroom}/teams.json`;
+
+  /**
+   * Raises `max_group_size` of the team assignment `slug` to `maxGroupSize`
+   * when it is lower; never lowers it. Read, changed and written with the
+   * blob's `sha`. Answers the limit the entry has now.
+   */
+  async function ensureTeamAssignment(input, slug, { maxGroupSize }) {
+    const binding = normalizeBinding(input);
+    const { org, classroom } = binding;
+    const branch = await configBranch(org);
+    const path = `${classroom}/assignments.json`;
+    const wanted = groupSize(maxGroupSize);
+    return client.serialised(`${org.toLowerCase()}/${classroom}`, () =>
+      client.updateFile(org, configRepo, path, {
+        branch,
+        message: `[Classroom 50] assignment: update ${slug} in ${classroom} (safeLearn)`,
+        mutate: (text) => {
+          const file = parseAssignments(text, path);
+          const index = file.assignments.findIndex((entry) => entry?.slug === slug);
+          if (index < 0) throw new PlatformError("exam.errors.submission.assignmentGone", { slug, classroom });
+          const entry = file.assignments[index];
+          if (entry.mode !== "team") throw new PlatformError("exam.errors.submission.notTeamAssignment", { slug, classroom });
+          const current = Number(entry.max_group_size) || 0;
+          if (current >= wanted) return { result: current };
+          file.assignments[index] = ordered({ ...entry, max_group_size: wanted });
+          return { text: encode(file), result: wanted };
+        },
+      })
+    );
+  }
+
+  /** The org's teams of the assignment `slug`'s namespace, as GitHub lists them. */
+  async function namespaceTeams(org, classroom, slug) {
+    const prefix = groupTeamAssignmentPrefix(classroom, slug);
+    return ((await client.paginate(`orgs/${org$(org)}/teams`)) ?? []).filter((team) => isGroupTeamSlug(team?.slug) && team.slug.startsWith(prefix));
+  }
+
+  /**
+   * The live group teams of the assignment `slug`, by counter: `[{ id, slug,
+   * counter, name, trusted, members: [{ id, login }] }]`. `trusted` when the
+   * description's record hashes back to the slug (`VerifyGroupDescription`);
+   * `name` is the recorded display name, empty for an untrusted record.
+   */
+  async function liveGroupTeams(input, slug) {
+    const { org, classroom } = normalizeBinding(input);
+    const out = [];
+    for (const team of await namespaceTeams(org, classroom, slug)) {
+      const counter = groupTeamCounter(team.slug, classroom, slug);
+      if (counter === null) continue;
+      const record = parseGroupDescription(team.description);
+      const trusted = groupRecordMatches(team.slug, record) && record.classroom === classroom && record.assignment === slug;
+      const members = await teamMembers(org, team.slug);
+      if (members === null) continue;
+      out.push({ id: team.id, slug: team.slug, counter, name: trusted ? record.name : "", trusted, members });
+    }
+    return out.sort((a, b) => a.counter - b.counter);
+  }
+
+  /**
+   * Creates the next free group team of the assignment `slug` (`CreateGroupTeam`):
+   * secret, notifications off, its description the group record with `name`.
+   * A 422 means another team holds the counter - one this token may not see -
+   * so the next is tried, at most 50 times. The token's own account, which
+   * GitHub puts on the team as maintainer, is dropped from it. Answers
+   * `{ id, slug, counter }`.
+   */
+  async function createGroupTeam(input, slug, { name = "" } = {}) {
+    const { org, classroom } = normalizeBinding(input);
+    const description = marshalGroupDescription(classroom, slug, name);
+    const taken = new Set((await namespaceTeams(org, classroom, slug)).map((team) => groupTeamCounter(team.slug, classroom, slug)));
+    const next = (from) => {
+      let n = from;
+      while (taken.has(n)) n += 1;
+      return n;
+    };
+    let counter = next(1);
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const teamName = groupTeamName(classroom, slug, counter);
+      const answer = await client.request("POST", `orgs/${org$(org)}/teams`, { name: teamName, privacy: "secret", notification_setting: "notifications_disabled", description });
+      if (answer.status === 422) {
+        taken.add(counter);
+        counter = next(counter + 1);
+        continue;
+      }
+      if (answer.status !== 201 && answer.status !== 200) throw client.unexpected(answer);
+      const created = { id: answer.json?.id ?? null, slug: answer.json?.slug || teamName, counter };
+      const drop = await client.request("DELETE", `orgs/${org$(org)}/teams/${encodeURIComponent(created.slug)}/memberships/${encodeURIComponent(await actor())}`);
+      if (drop.status !== 204 && drop.status !== 404 && drop.status !== 200) log.warn(`[exam] Classroom 50: ${org}: could not drop the token's account from ${created.slug} (${drop.status})`);
+      return created;
+    }
+    throw new PlatformError("exam.errors.submission.teamCounter", { classroom, slug });
+  }
+
+  /** Writes `name` as the display name of the group team `teamSlug`: its description record, derived anew. */
+  async function setGroupTeamName(input, slug, teamSlug, name) {
+    const { org, classroom } = normalizeBinding(input);
+    await patchTeam(org, teamSlug, { description: marshalGroupDescription(classroom, slug, name) });
+  }
+
+  /** Puts `login` on the group team `teamSlug` as a member; idempotent (`AddGroupTeamMember`). */
+  async function addMember(input, teamSlug, login) {
+    const { org } = normalizeBinding(input);
+    const answer = await client.request("PUT", `orgs/${org$(org)}/teams/${encodeURIComponent(teamSlug)}/memberships/${encodeURIComponent(login)}`, { role: "member" });
+    if (answer.status === 200 || answer.status === 201 || answer.status === 204) return;
+    if (answer.status === 403) throw new PlatformError("exam.errors.submission.teamMembershipRefused", { team: teamSlug, login });
+    throw client.unexpected(answer);
+  }
+
+  /** Takes `login` off the group team `teamSlug`; one not on it counts as removed (`RemoveGroupTeamMember`). */
+  async function removeMember(input, teamSlug, login) {
+    const { org } = normalizeBinding(input);
+    const answer = await client.request("DELETE", `orgs/${org$(org)}/teams/${encodeURIComponent(teamSlug)}/memberships/${encodeURIComponent(login)}`);
+    if (answer.status === 204 || answer.status === 200 || answer.status === 404) return;
+    if (answer.status === 403) throw new PlatformError("exam.errors.submission.teamMembershipRefused", { team: teamSlug, login });
+    throw client.unexpected(answer);
+  }
+
+  /**
+   * Rewrites the classroom's `teams.json` through `mutate(file)`, which
+   * changes the parsed file in place and answers whether it changed. Read,
+   * mutated and written with the blob's `sha`; a concurrent write reads again
+   * and mutates again, so it is kept. A missing file starts empty; one of
+   * another schema is refused, never rewritten; a result that breaks the
+   * file's rules is refused. One commit, or none when nothing changed.
+   */
+  async function writeTeamsSnapshot(input, mutate) {
+    const binding = normalizeBinding(input);
+    const { org, classroom } = binding;
+    const branch = await configBranch(org);
+    const path = teamsPath(classroom);
+    return client.serialised(`${org.toLowerCase()}/${classroom}`, () =>
+      client.updateFile(org, configRepo, path, {
+        branch,
+        create: true,
+        message: `[Classroom 50] team: sync ${classroom} (safeLearn)`,
+        mutate: (text) => {
+          const file = text === null ? emptyTeamsFile() : parseTeamsFile(text);
+          if (!file) throw new PlatformError("exam.errors.submission.teamsUnreadable", { path });
+          if (!mutate(file)) return { result: false };
+          let encoded;
+          try {
+            encoded = encodeTeamsFile(file, classroom);
+          } catch (error) {
+            throw new PlatformError("exam.errors.submission.teamsInvalid", { path, detail: error.message });
+          }
+          return text === encoded ? { result: false } : { text: encoded, result: true };
+        },
+      })
+    );
+  }
+
+  /** The classroom's `teams.json` parsed, the empty snapshot when there is none. */
+  async function readTeamsSnapshot(input) {
+    const { org, classroom } = normalizeBinding(input);
+    const branch = await configBranch(org);
+    const file = await client.getFile(org, configRepo, teamsPath(classroom), branch);
+    const parsed = file ? parseTeamsFile(file.text) : emptyTeamsFile();
+    if (!parsed) throw new PlatformError("exam.errors.submission.teamsUnreadable", { path: teamsPath(classroom) });
+    return parsed;
+  }
+
   /** The binding as a line for a page or a tool: `org / classroom`. */
   function describeBinding(binding) {
     return `${binding.org} / ${binding.classroom}`;
@@ -614,7 +808,7 @@ export function classroom50({ client, log = { warn: () => {} } }) {
   return {
     id: "classroom50",
     label: "Classroom 50",
-    capabilities: new Set(["assignments", "roster", "close"]),
+    capabilities: new Set(["assignments", "roster", "close", "teams"]),
     normalizeBinding,
     normalizeTemplate,
     checkBinding,
@@ -626,5 +820,13 @@ export function classroom50({ client, log = { warn: () => {} } }) {
     writeRoster,
     inviteByEmail,
     deleteInviteTeam,
+    ensureTeamAssignment,
+    liveGroupTeams,
+    createGroupTeam,
+    setGroupTeamName,
+    addMember,
+    removeMember,
+    writeTeamsSnapshot,
+    readTeamsSnapshot,
   };
 }

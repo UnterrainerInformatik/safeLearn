@@ -35,8 +35,9 @@ import {
 import { handoutPath, handoutResolves, hasSolution, readableByClassAt, variableNamesOf } from "./handout.js";
 import { viennaLocal } from "./client/periods.js";
 import { handoutVariableName } from "../obsidian.js";
-import { assignmentView, repoLink, repoLinkVariable } from "./submission-link.js";
+import { assignmentView, projectKind, repoLink, repoLinkVariable } from "./submission-link.js";
 import { windowOnProjectEnd, windowOnProjectStart } from "./submission-window.js";
+import { followHandoutOrder, queueReconcile, teamsView } from "./group-sync.js";
 
 /** The most handouts a project holds (design D1). */
 export const maxProjectHandouts = 10;
@@ -127,14 +128,18 @@ function groupNumber(handouts, handoutId) {
  * `DUE_DATE` the project's gradebook date; none of the three is ever missing.
  * Every other name has its stored value, or none and is missing.
  */
-function variablesOf(db, row, course, handouts, run) {
+function variablesOf(db, row, course, handouts, run, handoutId = undefined) {
   const names = [...new Set(handouts.flatMap((handout) => variableNamesOf(handout.path)))];
   if (names.length === 0) return [];
   const stored = new Map(db.prepare("SELECT name, value FROM project_variable WHERE assessment_id = ?").all(row.id).map((entry) => [entry.name, entry.value]));
-  const link = repoLink(db, row.id);
+  const perGroup = groupLinks(db, row.id, handouts);
+  // One handout's link, or the column's; with one assignment per group the page's view holds when every handout has its own (submission-groups D8).
+  const link = perGroup === null ? repoLink(db, row.id) : handoutId !== undefined ? (perGroup.get(handoutId) ?? null) : null;
+  const everyGroup = perGroup !== null && handoutId === undefined && handouts.length > 0 && handouts.every((handout) => perGroup.get(handout.id));
   return names.map((name) => {
     // The accept link of the project's assignment while it has one; the teacher's value stays stored (submission-platform D8).
     if (name === repoLinkVariable && link !== null) return { name, value: link, auto: true, missing: false };
+    if (name === repoLinkVariable && everyGroup) return { name, value: null, auto: true, missing: false, perGroup: true };
     if (name === "CLASS") return { name, value: course.className.toUpperCase(), auto: true, missing: false };
     if (name === "DATE") {
       const date = run?.first_started_at ? viennaLocal(run.first_started_at).date : (run?.planned_start ?? null);
@@ -147,14 +152,28 @@ function variablesOf(db, row, course, handouts, run) {
 }
 
 /**
- * The values `renderHandout` fills a handout of project `id` with: a name to
- * its value, for the names that have one (design D3).
+ * The accept link of each handout's own assignment, by handout id, for a
+ * project with one assignment per group (`submission-groups`, design D8);
+ * null for any other project.
  */
-export function projectVariablesFor(db, id) {
+function groupLinks(db, id, handouts) {
+  if (projectKind(db, id)?.kind !== "team_per_group") return null;
+  return new Map(handouts.map((handout) => [handout.id, repoLink(db, id, handout.id)]));
+}
+
+/**
+ * The values `renderHandout` fills a handout of project `id` with: a name to
+ * its value, for the names that have one (design D3). `position` names the
+ * handout rendered, so `REPO_LINK` is its group's own link in a project with
+ * one assignment per group (`submission-groups`, design D8).
+ */
+export function projectVariablesFor(db, id, position = null) {
   const row = projectRow(db, id);
   const course = getCourse(db, row.course_id);
+  const handouts = handoutRows(db, id);
+  const handoutId = position === null ? undefined : (handouts.find((handout) => handout.position === position)?.id ?? undefined);
   const values = {};
-  for (const { name, value } of variablesOf(db, row, course, handoutRows(db, id), runRow(db, id))) {
+  for (const { name, value } of variablesOf(db, row, course, handouts, runRow(db, id), handoutId)) {
     if (value !== null) values[name] = value;
   }
   return values;
@@ -173,7 +192,7 @@ export function projectPrintBlockers(db, id, position) {
   const handout = handouts.find((candidate) => candidate.position === position);
   if (!handout) return [];
   const own = new Set(variableNamesOf(handout.path));
-  return variablesOf(db, row, course, handouts, runRow(db, id))
+  return variablesOf(db, row, course, handouts, runRow(db, id), handout.id)
     .filter((variable) => own.has(variable.name) && variable.value === null)
     .map((variable) => variable.name);
 }
@@ -228,7 +247,15 @@ export function getProject(db, id) {
     groups: groupList,
     // The project's assignment on the submission platform, null without one; absent without a platform.
     ...withAssignment(db, row.id),
+    // Its group teams, while its assignment is one for groups (submission-groups); absent otherwise.
+    ...withTeams(db, row.id),
   };
+}
+
+/** `{ teams }` while the project has a group assignment the server keeps teams for, else nothing. */
+function withTeams(db, assessmentId) {
+  const teams = teamsView(db, assessmentId);
+  return teams === undefined ? {} : { teams };
 }
 
 /** `{ assignment }` for the column `assessmentId` while the instance has a platform, else nothing (submission-platform). */
@@ -294,6 +321,7 @@ export function addProjectHandout(db, id, path) {
   const handouts = handoutRows(db, id);
   if (handouts.length >= maxProjectHandouts) throw new ConflictError("exam.errors.projects.tooManyHandouts", { max: maxProjectHandouts });
   db.prepare("INSERT INTO project_handout (assessment_id, position, path) VALUES (?, ?, ?)").run(id, handouts.length + 1, corpusPath);
+  queueReconcile(db, id);
   return handoutAnswer(db, id, { classReadable: readableByClassAt(corpusPath, course.className) ? [corpusPath] : [] });
 }
 
@@ -303,6 +331,7 @@ export function replaceProjectHandout(db, id, position, path) {
   const corpusPath = chosenPath(path);
   const handout = positionOf(handoutRows(db, id), position);
   db.prepare("UPDATE project_handout SET path = ? WHERE id = ?").run(corpusPath, handout.id);
+  queueReconcile(db, id);
   return handoutAnswer(db, id, { classReadable: readableByClassAt(corpusPath, course.className) ? [corpusPath] : [] });
 }
 
@@ -326,6 +355,11 @@ export function removeProjectHandout(db, id, position) {
     const shift = db.prepare("UPDATE project_handout SET position = ? WHERE id = ?");
     // One after the other from the front, so no two rows ever share a place.
     for (const later of handouts.filter((candidate) => candidate.position > handout.position)) shift.run(later.position - 1, later.id);
+    // The later handouts' groups changed their number: their per-group assignments' names follow (submission-groups D7).
+    if (handouts.some((candidate) => candidate.position > handout.position)) {
+      db.prepare("UPDATE submission_assignment SET state = 'stale', error = NULL, updated_at = ? WHERE assessment_id = ? AND handout_id IS NOT NULL AND state IN ('created', 'stale')").run(now(), id);
+    }
+    queueReconcile(db, id);
     return handoutAnswer(db, id, { moved });
   });
 }
@@ -355,6 +389,9 @@ export function orderProjectHandouts(db, id, order) {
     const groups = db.prepare("SELECT username, handout_id FROM project_group WHERE assessment_id = ? AND handout_id IS NOT NULL").all(id);
     const setGroup = db.prepare("UPDATE project_group SET handout_id = ? WHERE assessment_id = ? AND username = ?");
     for (const group of groups) setGroup.run(target.get(group.handout_id).id, id, group.username);
+    // Each group's assignment and team stay with its file and students (submission-groups D2).
+    followHandoutOrder(db, id, new Map([...target].map(([oldId, row]) => [oldId, row.id])));
+    queueReconcile(db, id);
     return handoutAnswer(db, id);
   });
 }
@@ -407,6 +444,7 @@ export function setProjectHandouts(db, id, paths) {
       else db.prepare("INSERT INTO project_handout (assessment_id, position, path) VALUES (?, ?, ?)").run(id, index + 1, corpusPath);
     });
     const classReadable = [...new Set(chosen.filter((corpusPath) => readableByClassAt(corpusPath, course.className)))];
+    queueReconcile(db, id);
     return handoutAnswer(db, id, { classReadable, moved });
   });
 }
@@ -441,6 +479,7 @@ export function setProjectGroup(db, id, username, group) {
   if (!rosterNames(db, course).has(name)) throw new InvalidInputError("exam.errors.projects.notOnRoster", { username: String(username) });
   if (!Number.isInteger(group) || group < 1 || group > handouts.length) throw new InvalidInputError("exam.errors.projects.noSuchGroup", { group: String(group), count: handouts.length });
   writeGroup(db, id, handouts, name, group);
+  queueReconcile(db, id);
   return groupCounts(db, id);
 }
 
@@ -486,6 +525,7 @@ export function setProjectGroups(db, id, groups) {
   }
   return inTransaction(db, () => {
     for (const [name, group] of writes) writeGroup(db, id, handouts, name, group);
+    queueReconcile(db, id);
     return groupCounts(db, id);
   });
 }
@@ -507,6 +547,7 @@ export function distributeProjectGroups(db, id) {
   }
   return inTransaction(db, () => {
     usernames.forEach((username, index) => writeGroup(db, id, handouts, username, (index % handouts.length) + 1));
+    queueReconcile(db, id);
     return groupCounts(db, id);
   });
 }
@@ -522,7 +563,8 @@ export function distributeProjectGroups(db, id) {
 export function setProjectVariables(db, id, values) {
   openProject(db, id);
   if (values === null || typeof values !== "object" || Array.isArray(values)) throw new InvalidInputError("exam.errors.tests.variableValue");
-  const auto = repoLink(db, id) === null ? projectAutoVariables : [...projectAutoVariables, repoLinkVariable];
+  const linked = variablesOf(db, projectRow(db, id), getCourse(db, projectRow(db, id).course_id), handoutRows(db, id), runRow(db, id)).some((variable) => variable.name === repoLinkVariable && variable.auto);
+  const auto = !linked && repoLink(db, id) === null ? projectAutoVariables : [...projectAutoVariables, repoLinkVariable];
   const writes = Object.entries(values).map(([name, value]) => {
     if (auto.includes(name)) throw new InvalidInputError("exam.errors.projects.variableAuto", { name });
     if (!handoutVariableName.test(name)) throw new InvalidInputError("exam.errors.tests.variableName", { name });
@@ -576,7 +618,10 @@ export function startProject(db, id, at = now()) {
   const broken = project.handouts.filter((handout) => !handout.resolves);
   if (broken.length > 0) throw new ConflictError("exam.errors.projects.handoutsBroken", { paths: broken.map((handout) => `${handout.group}: ${handout.path}`).join(", ") });
   const missing = project.variables.filter((variable) => variable.missing).map((variable) => variable.name);
-  if (missing.length > 0) throw new ConflictError("exam.errors.projects.variablesMissing", { names: missing.join(", ") });
+  // With one assignment per group, REPO_LINK is missing for exactly the handouts whose own assignment has no link (submission-groups D8).
+  const perGroup = groupLinks(db, id, handoutRows(db, id));
+  const names = perGroup === null ? missing : missing.flatMap((name) => (name !== repoLinkVariable ? [name] : project.handouts.filter((handout) => handout.variables.includes(name) && !perGroup.get(handoutRows(db, id).find((row) => row.position === handout.position)?.id)).map((handout) => `${name} (${handout.group})`)));
+  if (names.length > 0) throw new ConflictError("exam.errors.projects.variablesMissing", { names: names.join(", ") });
   inTransaction(db, () => {
     writeRun(db, id, { started_at: at, first_started_at: run?.first_started_at ?? at, ended_at: null });
     // A start opens the project's assignment again (submission-close).

@@ -32,6 +32,7 @@ import { ConflictError, getCourse, InvalidInputError, NotFoundError, now, onRost
 import { asPlatformError, platform, PlatformError } from "./submission-platform/index.js";
 import { githubIdOf, isPendingRow, isStaffRow, normalizeEmail } from "./submission-platform/classroom50-roster.js";
 import { courseBinding } from "./submissions.js";
+import { queueForStudents } from "./group-sync.js";
 import { heldDirectoryPeople } from "../middlewares/directory-service.js";
 
 /** The groups a teacher ticks; each of their lines is ticked by default. */
@@ -466,6 +467,7 @@ export async function applyPlan(db, courseId, { plan = null, untick = [], picks 
   const at = now();
 
   // 1. Links, and logins that changed.
+  const linked = [];
   const insert = db.prepare(
     `INSERT INTO platform_account (platform, account_id, username, login, linked_at, linked_by, linked_via) VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT DO NOTHING`
@@ -481,6 +483,7 @@ export async function applyPlan(db, courseId, { plan = null, untick = [], picks 
     }
     if (line.group === "link") applied.link += 1;
     students[line.username] = { state: "linked", login: line.after.login ?? "" };
+    linked.push(line.username);
   }
   const refresh = db.prepare("UPDATE platform_account SET login = ? WHERE platform = ? AND account_id = ?");
   for (const { id, login } of fresh.logins) refresh.run(login, adapter.id, id);
@@ -556,6 +559,8 @@ export async function applyPlan(db, courseId, { plan = null, untick = [], picks 
   const result = { counts: countsOf(students, waiting), students };
   const error = failed.length > 0 ? failed[0].error : null;
   recordRun(db, courseId, { kind, result, error, firstApplied: kind === "manual" });
+  // A student linked now joins their group's team in every group project (`submission-groups`, design D3).
+  queueForStudents(db, linked);
   return { applied, changed, failed, conflicts, state: syncState(db, courseId) };
 }
 

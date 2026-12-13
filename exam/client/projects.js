@@ -21,7 +21,7 @@ import { button, confirmButton, defineExamElement, ExamApiError, ExamElement, ex
 import { displayClass, personName } from "./classes.js";
 import { pickHandout } from "./handout-picker.js";
 import { handoutPrintControls } from "./tests.js";
-import { assignmentPanel, copyAssignmentOption } from "./submission.js";
+import { assignmentPanel, copyAssignmentOption, submissionPlatform, teamsSection } from "./submission.js";
 
 /** Why a request was refused, in a sentence for the teacher. */
 function refusal(error) {
@@ -48,8 +48,11 @@ function printMissing(handout, variables) {
 }
 
 class ProjectPage extends ExamElement {
+  // `?open=1`: opening the page syncs its group teams first (`submission-groups`, design D3).
   async load() {
-    return examApi(`/projects/${this.params.project}`);
+    const [project, adapter] = await Promise.all([examApi(`/projects/${this.params.project}?open=1`), submissionPlatform()]);
+    this.adapter = adapter;
+    return project;
   }
 
   render(project) {
@@ -74,8 +77,16 @@ class ProjectPage extends ExamElement {
         this.handoutsSection(project),
         this.variablesSection(project),
         // The project's assignment on the submission platform; a new state redraws REPO_LINK among the variables.
-        assignmentPanel({ assessmentId: project.id, assignment: project.assignment, readOnly: project.course.yearClosed, onChange: () => this.reload() }),
+        assignmentPanel({
+          assessmentId: project.id,
+          assignment: project.assignment,
+          readOnly: project.course.yearClosed,
+          onChange: () => this.reload(),
+          project: { teams: Boolean(this.adapter?.teams), handouts: project.handouts },
+        }),
         this.groupsSection(project),
+        // The group teams of a group assignment (`submission-groups`).
+        teamsSection(project, { platformLabel: this.adapter?.label, readOnly: project.course.yearClosed, onChange: (answer) => this.redraw(answer) }),
         this.copySection(project)
       )
     );
@@ -149,12 +160,21 @@ class ProjectPage extends ExamElement {
     const base = `/exam/projects/${project.id}`;
     const moved = (answer) => (answer?.moved > 0 ? t("exam.projects.studentsMoved", { count: answer.moved }) : null);
     const readable = (answer) => (answer?.classReadable?.length > 0 ? t("exam.projects.classReadableSet", { paths: answer.classReadable.join(", ") }) : null);
+    // With one assignment per group, a new handout gets its own assignment, ticked, with a template (`submission-groups`, D7).
+    const perGroup = project.assignment?.kind === "team_per_group" && !project.course.yearClosed;
+    const ownBox = perGroup ? h("input", { type: "checkbox", class: "sl-exam-handout-assignment", checked: true }) : null;
+    const ownTemplate = perGroup
+      ? h("input", { type: "text", class: "sl-exam-handout-template", placeholder: t("exam.submission.templatePlaceholder"), "aria-label": t("exam.submission.groups.handoutTemplate") })
+      : null;
     const choose = async (position) => {
       const path = await pickHandout(project.course.id);
       if (path === null) return;
-      if (position === null) await this.change("/handouts", { method: "POST", body: { path } }, readable);
+      const own = perGroup ? { assignment: ownBox.checked, ...(ownBox.checked && ownTemplate.value.trim() ? { template: ownTemplate.value.trim() } : {}) } : {};
+      if (position === null) await this.change("/handouts", { method: "POST", body: { path, ...own } }, readable);
       else await this.change(`/handouts/${position}`, { body: { path } }, readable);
     };
+    const stays = (answer) =>
+      [moved(answer), answer?.assignmentSlug ? t("exam.submission.groups.handoutStays", { slug: answer.assignmentSlug, platform: this.adapter?.label ?? "" }) : null].filter(Boolean).join(" ") || null;
     const count = project.handouts.length;
     const rows = project.handouts.map((handout) =>
       h(
@@ -189,7 +209,7 @@ class ProjectPage extends ExamElement {
         button({
           label: t("exam.offline.removeHandout"),
           class: "sl-exam-handout-remove",
-          action: () => this.change(`/handouts/${handout.position}`, { method: "DELETE" }, moved),
+          action: () => this.change(`/handouts/${handout.position}`, { method: "DELETE" }, stays),
         }),
         handout.resolves
           ? [
@@ -210,7 +230,12 @@ class ProjectPage extends ExamElement {
       h("h2", {}, t("exam.projects.handoutsHeading")),
       rows.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.projects.noHandout")) : h("ol", { class: "sl-exam-handouts" }, rows),
       count < 10
-        ? h("p", {}, button({ label: t("exam.projects.addHandout", { group: count + 1 }), class: "sl-exam-handout-add", action: () => choose(null) }))
+        ? h(
+            "p",
+            {},
+            button({ label: t("exam.projects.addHandout", { group: count + 1 }), class: "sl-exam-handout-add", action: () => choose(null) }),
+            perGroup ? [" ", h("label", {}, ownBox, " ", t("exam.submission.groups.handoutOption")), " ", h("label", {}, `${t("exam.submission.groups.handoutTemplate")} `, ownTemplate)] : null
+          )
         : h("p", { class: "sl-exam-quiet" }, t("exam.projects.handoutsFull")),
       h("p", { class: "sl-exam-quiet" }, t("exam.projects.handoutsNote"))
     );
@@ -234,7 +259,7 @@ class ProjectPage extends ExamElement {
           { "data-variable": variable.name, "data-auto": "1" },
           name,
           " ",
-          h("span", { class: "sl-exam-variable-auto" }, variable.value ?? t("exam.projects.variableNoDate")),
+          h("span", { class: "sl-exam-variable-auto" }, variable.perGroup ? t("exam.submission.groups.perGroupLink") : (variable.value ?? t("exam.projects.variableNoDate"))),
           " ",
           h("span", { class: "sl-exam-quiet" }, notes[variable.name])
         );
@@ -289,10 +314,14 @@ class ProjectPage extends ExamElement {
       select.addEventListener("change", async () => {
         line.textContent = "";
         try {
+          const from = student.group;
           const answer = await examApi(`/projects/${project.id}/groups/${encodeURIComponent(student.username)}`, { method: "PUT", body: { group: Number(select.value) } });
           row.dataset.group = select.value;
+          student.group = Number(select.value);
           this.project = answer;
           counts.replaceChildren(...countNodes(answer.groups));
+          // Moving a student of a group assignment moves their team: their old repository keeps their commits (`submission-groups`, D5).
+          if (project.teams && from !== student.group) line.textContent = t("exam.submission.groups.moveWarning", { name: personName(student), from, to: student.group });
         } catch (error) {
           select.value = String(student.group);
           line.textContent = refusal(error);
