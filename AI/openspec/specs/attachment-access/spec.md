@@ -10,7 +10,7 @@ Defines which session is served which attachment from the Markdown corpus, the i
 
 An attachment in the corpus SHALL be served to a session only when that session may see at least one place in the corpus that references it. A place SHALL count as visible when the session may see the Markdown file it is in, under the whole-file directive with its time windows, and, where the reference sits inside an inline `@@@` block, may also see that block under the same rules the rendered page applies to it: its roles, its time windows, the view pseudo-roles, and the student-view downgrade. A reference is any way a rendered page addresses the attachment: an embed (`![[name]]`), an image, a link, or a wiki link (`[[name]]`, `[[name|text]]`) that resolves to the attachment.
 
-A handout the exam module currently serves to a session (`exam-handout`) SHALL count as a visible place for that session as well, with its whole-file directive set aside and its inline blocks decided under the views the handout rendering fixes. It SHALL count only while the module would serve the handout to that session. When the window closes, the sitting ends, or the participant is marked absent or moved to the other group, it SHALL stop counting from that moment on, not after a grant's lifetime.
+A handout the exam module currently serves to a session (`exam-handout`) SHALL count as a visible place for that session as well, with its whole-file directive set aside and its inline blocks decided under the views the handout rendering fixes. It SHALL count only while the module would serve the handout to that session. When the window closes, the sitting ends, or the participant is marked absent or moved to the other group, it SHALL stop counting from that moment on, not after a grant's lifetime. The same SHALL hold for a project's handout the module currently serves to a student (`project-handout`): it SHALL stop counting from the moment the project ends, the student is moved to another group, leaves the roster, or the handout is removed from the project.
 
 #### Scenario: Referenced from an unrestricted page
 
@@ -66,6 +66,11 @@ A handout the exam module currently serves to a session (`exam-handout`) SHALL c
 
 - **WHEN** a participant who was served the handout's image is marked absent and requests the image again
 - **THEN** it is not served
+
+#### Scenario: A project handout's starter archive
+
+- **WHEN** a running project's handout 2 links `starter.zip`, referenced nowhere else visible to students, and a student of group 2 requests it
+- **THEN** it is served, and once the teacher moves that student to group 1 it is not
 
 ### Requirement: An attachment no page references is not served
 
