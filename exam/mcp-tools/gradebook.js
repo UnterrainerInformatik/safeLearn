@@ -11,7 +11,6 @@ import { getTest, setRelease } from "../tests.js";
 import { correctShares } from "../attempts.js";
 import {
   applyResults,
-  createColumn,
   deleteColumn,
   entryKinds,
   evaluateColumn,
@@ -24,7 +23,9 @@ import {
 } from "../gradebook.js";
 import { gradebookView, markedSnapshot, setResultsAnnounced } from "../actions.js";
 import { ConflictError } from "../classes.js";
-import { destroys, id, reads, writes } from "./shared.js";
+import { assignmentArgs, destroys, id, platformSchema, reads, writes } from "./shared.js";
+import { platform } from "../submission-platform/index.js";
+import { createColumnWithAssignment, slugLeftBehind } from "../submissions.js";
 
 /** A column's weight within its category (column-weight D7); the server's check stays authoritative. */
 const weight = z
@@ -55,6 +56,12 @@ const batchInput = {
 };
 
 export function gradebookTools(db, { tool, seen }) {
+  const adapter = platform();
+  const assignmentNote = adapter
+    ? ` For a homework or a project in a course bound to ${adapter.label}, its assignment is created there too (\`assignment\`, on by default; ` +
+      "`template` optional); the result's `assignment` carries its state (`created`, `stale` = out of date, `failed`), slug, " +
+      "`acceptLink` and the reason of a failure - a failure never refuses the column; retry it with create_assignment."
+    : "";
   return [
     tool({
       name: "get_results",
@@ -106,7 +113,8 @@ export function gradebookTools(db, { tool, seen }) {
         "an offline test's included, carries `released` (whether its students see its results and notes) and `releasedAt` " +
         "(since when, or null); release an open one with release_column. Other columns have no release. " +
         "Each student's semester carries two texts: `privateNote` is for teachers only - never quote it to a student or put it " +
-        "into anything a student reads; `feedback` is addressed to the student, who sees it under the semester's grade.",
+        "into anything a student reads; `feedback` is addressed to the student, who sees it under the semester's grade." +
+        (adapter ? ` A homework, project or offline test column carries its ${adapter.label} \`assignment\` (null without one).` : ""),
       inputSchema: { courseId: id("course"), semester: z.enum(["ws", "ss"]).optional().describe("`ws` (winter) or `ss` (summer).") },
       annotations: reads,
       handler: async ({ courseId, semester }, req) => gradebookView(db, await seen(req, "course", courseId), semester ?? null),
@@ -138,8 +146,9 @@ export function gradebookTools(db, { tool, seen }) {
         "test or a homework; without it their results are in percent. A category weighing 0 % in the course is refused. " +
         "Returns the column; its id goes straight into check_results and set_results. A test, short test or homework column " +
         "starts not released: its students see nothing of it until release_column. Check get_gradebook first: the sheet " +
-        "allows two columns of the same name, so a retry creates a second one. Online and offline tests come from create_test.",
-      inputSchema: {
+        "allows two columns of the same name, so a retry creates a second one. Online and offline tests come from create_test." +
+        assignmentNote,
+      inputSchema: platformSchema(adapter, {
         courseId: id("course"),
         kind: z.enum(entryKinds).describe("The kind of column; see the description."),
         date: z.string().describe("YYYY-MM-DD, within the course's school year."),
@@ -147,9 +156,10 @@ export function gradebookTools(db, { tool, seen }) {
         maxPoints: z.number().optional().describe("For a test, a short test or a homework: the maximum in points. Percent if omitted."),
         projectId: z.number().int().positive().optional().describe("For `projectmark` only: the project column's id."),
         weight,
-      },
+        ...assignmentArgs(adapter),
+      }),
       annotations: writes,
-      handler: async ({ courseId, ...input }, req) => createColumn(db, await seen(req, "course", courseId), input),
+      handler: async ({ courseId, ...input }, req) => createColumnWithAssignment(db, await seen(req, "course", courseId), input),
     }),
     tool({
       name: "delete_column",
@@ -158,14 +168,19 @@ export function gradebookTools(db, { tool, seen }) {
         "Deletes a hand-entered gradebook column with every result and note in it; a project goes with its `+`/`-` columns and " +
         "their results and notes. `results` and `notes` state how many go, as get_gradebook counts them per column - for a " +
         "project add those of its `+`/`-` columns. A different number refuses the call and names the actual counts; name them " +
-        "to the teacher before trying again. An offline test's column is refused: it goes with its test. This cannot be undone.",
+        "to the teacher before trying again. An offline test's column is refused: it goes with its test. This cannot be undone." +
+        (adapter ? ` Its ${adapter.label} assignment and the students' repositories stay; the result names the slug that stays (\`assignmentSlug\`).` : ""),
       inputSchema: {
         columnId: id("gradebook column"),
         results: z.number().int().min(0).describe("How many results go."),
         notes: z.number().int().min(0).describe("How many notes go."),
       },
       annotations: destroys,
-      handler: async ({ columnId, results, notes }, req) => deleteColumn(db, await seen(req, "assessment", columnId), { results, notes }),
+      handler: async ({ columnId, results, notes }, req) => {
+        const column = await seen(req, "assessment", columnId);
+        const slug = slugLeftBehind(db, column);
+        return { ...deleteColumn(db, column, { results, notes }), ...(slug ? { assignmentSlug: slug } : {}) };
+      },
     }),
     tool({
       name: "update_column",

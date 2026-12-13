@@ -17,8 +17,6 @@
 
 import {
   copyTargets,
-  copyTest,
-  createOfflineTest,
   createTest,
   getTest,
   listTests,
@@ -48,6 +46,7 @@ import { i18nOf } from "../i18n/server.js";
 import { InvalidInputError, NotFoundError, visibleRecord } from "./classes.js";
 import { actsAsAdmin, classScope, requireAdmin, requireTeacher, teacherPage } from "./gate.js";
 import { contextFromQuery, teacherShell } from "./bar.js";
+import { copyTestWithAssignment, createOfflineTestWithAssignment, flushAssignments, slugLeftBehind } from "./submissions.js";
 
 /** A record id from the path; anything but a positive integer names nothing. */
 function idParam(value) {
@@ -122,19 +121,26 @@ export function registerTestRoutes(router, { db, handle, startPage }) {
   api("get", "/tests", async (req) => listTests(db, contextFromQuery(req.query), await classScope(db, req)));
   api("post", "/courses/:id/tests", async (req) => createTest(db, await seen(req, "course", req.params.id), req.body ?? {}));
   // An offline test (`offline-test`): no questions, a duration, a gradebook category and its handouts.
-  api("post", "/courses/:id/offline-tests", async (req) => createOfflineTest(db, await seen(req, "course", req.params.id), req.body ?? {}));
+  // In a course bound to a submission platform with its column's assignment (`submission-platform`).
+  api("post", "/courses/:id/offline-tests", async (req) => createOfflineTestWithAssignment(db, await seen(req, "course", req.params.id), req.body ?? {}));
   api("get", "/tests/:id", async (req) => getTest(db, await seen(req, "test", req.params.id)));
-  api("put", "/tests/:id", async (req) => updateTest(db, await seen(req, "test", req.params.id), req.body ?? {}));
+  // An offline test's new name renames its column's assignment before the answer.
+  api("put", "/tests/:id", async (req) => {
+    const id = await seen(req, "test", req.params.id);
+    updateTest(db, id, req.body ?? {});
+    await flushAssignments(db);
+    return getTest(db, id);
+  });
   // Copying a test into a course (`test-copy`, copy-test-to-course design D3):
   // the courses it can go to, and the copy. Source and target are both
   // looked up in the request's scope, so a class the teacher is not entered
   // in answers 404 either way.
   api("get", "/tests/:id/copy-targets", async (req) => copyTargets(db, await seen(req, "test", req.params.id), await classScope(db, req)));
   api("post", "/tests/:id/copy", async (req) => {
-    const { courseId, name, gradebookKind } = req.body ?? {};
+    const { courseId, name, gradebookKind, assignment } = req.body ?? {};
     const sourceId = await seen(req, "test", req.params.id);
     if (!Number.isInteger(courseId) || courseId < 1) throw new InvalidInputError("exam.errors.tests.copyCourse");
-    return copyTest(db, sourceId, await seen(req, "course", String(courseId)), { name, gradebookKind });
+    return copyTestWithAssignment(db, sourceId, await seen(req, "course", String(courseId)), { name, gradebookKind, assignment });
   });
   // The values of an offline test's handout variables (`exam-handout`), in every state of the test.
   api("put", "/tests/:id/variables", async (req) => setTestVariables(db, await seen(req, "test", req.params.id), req.body?.values));
@@ -143,7 +149,12 @@ export function registerTestRoutes(router, { db, handle, startPage }) {
   api("put", "/tests/:id/release", async (req) => setRelease(db, await seen(req, "test", req.params.id), true));
   api("delete", "/tests/:id/release", async (req) => setRelease(db, await seen(req, "test", req.params.id), false));
   // Each write of a sitting tells the students' streams of open tests (`actions.js`).
-  api("delete", "/tests/:id", async (req) => deleteTestAnnounced(db, await seen(req, "test", req.params.id), { admin: await actsAsAdmin(req) }));
+  // The answer names the slug of the column's assignment that stays on the platform (`submission-platform`).
+  api("delete", "/tests/:id", async (req) => {
+    const id = await seen(req, "test", req.params.id);
+    const slug = slugLeftBehind(db, db.prepare("SELECT assessment_id FROM test WHERE id = ?").get(id)?.assessment_id ?? null);
+    return { ...deleteTestAnnounced(db, id, { admin: await actsAsAdmin(req) }), ...(slug ? { assignmentSlug: slug } : {}) };
+  });
   api("post", "/tests/:id/sittings", async (req) => createSittingAnnounced(db, await seen(req, "test", req.params.id), req.body ?? {}));
   api("put", "/sittings/:id", async (req) => updateSittingAnnounced(db, await seen(req, "sitting", req.params.id), req.body ?? {}));
   api("delete", "/sittings/:id", async (req) => deleteSittingAnnounced(db, await seen(req, "sitting", req.params.id)));

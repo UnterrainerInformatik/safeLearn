@@ -39,6 +39,7 @@ import { pickHandout } from "./handout-picker.js";
 import { testTiming } from "./test-timing.js";
 import { timingTone } from "./row-tone.js";
 import { openEvaluation } from "./evaluation.js";
+import { assignmentOption, assignmentPanel, copyAssignmentOption, courseSubmission, deleteNote } from "./submission.js";
 
 const stateLabels = {
   scheduled: () => t("exam.tests.stateScheduled"),
@@ -489,6 +490,15 @@ function offlineTestForm(courseId, kinds, close) {
   const labels = { test: t("exam.offline.countsAsTest"), shorttest: t("exam.offline.countsAsShortTest") };
   const kind = h("select", { name: "gradebookKind" }, kinds.map((value) => h("option", { value }, labels[value])));
   const message = h("p", { class: "sl-exam-message", role: "status" });
+  // In a course bound to the submission platform: its column's assignment, ticked (`submission-platform`).
+  let option = assignmentOption(null);
+  const optionHolder = h("div", { class: "sl-exam-submission-option-holder" });
+  courseSubmission(courseId)
+    .then((submission) => {
+      option = assignmentOption(submission);
+      optionHolder.replaceChildren(...option.nodes.filter(Boolean));
+    })
+    .catch(() => {});
   return h(
     "form",
     {
@@ -498,7 +508,7 @@ function offlineTestForm(courseId, kinds, close) {
         try {
           const test = await examApi(`/courses/${courseId}/offline-tests`, {
             method: "POST",
-            body: { name: name.value, durationMinutes: Number(minutes.value), gradebookKind: kind.value },
+            body: { name: name.value, durationMinutes: Number(minutes.value), gradebookKind: kind.value, ...option.body() },
           });
           window.location.assign(`/exam/tests/${test.id}`);
         } catch (error) {
@@ -512,6 +522,7 @@ function offlineTestForm(courseId, kinds, close) {
     h("label", {}, `${t("exam.offline.durationLabel")} `, minutes),
     " ",
     h("label", {}, `${t("exam.offline.gradebookKindLabel")} `, kind),
+    optionHolder,
     h("p", {}, h("button", { type: "submit", class: "sl-exam-primary" }, t("exam.offline.create")), " ", h("button", { type: "button", class: "sl-exam-action", onClick: close }, t("exam.tests.cancel"))),
     message
   );
@@ -587,6 +598,12 @@ function copyForm(test, targets, close) {
   };
   target.addEventListener("change", drawKinds);
   drawKinds();
+  // An offline copy into a bound course gets its own assignment, ticked (`submission-platform`).
+  const option = offline ? copyAssignmentOption() : null;
+  if (option) {
+    target.addEventListener("change", () => option.target(Number(target.value)));
+    option.target(Number(target.value));
+  }
   return h(
     "form",
     {
@@ -594,7 +611,7 @@ function copyForm(test, targets, close) {
       onSubmit: async (event) => {
         event.preventDefault();
         const body = { courseId: Number(target.value), name: name.value };
-        if (offline) body.gradebookKind = kind.value;
+        if (offline) Object.assign(body, { gradebookKind: kind.value }, option.body());
         try {
           const copy = await examApi(`/tests/${test.id}/copy`, { method: "POST", body });
           try {
@@ -614,6 +631,7 @@ function copyForm(test, targets, close) {
     " ",
     h("label", {}, `${t("exam.tests.nameLabel")} `, name),
     offline ? [" ", h("label", {}, `${t("exam.offline.gradebookKindLabel")} `, kind, kindNote)] : null,
+    option ? option.nodes : null,
     h("p", {}, submit, " ", h("button", { type: "button", class: "sl-exam-action", onClick: close }, t("exam.tests.cancel"))),
     message
   );
@@ -1348,7 +1366,7 @@ class TestDetail extends ExamElement {
     const button = confirmButton({
       class: test.started ? "sl-exam-test-delete sl-exam-admin" : "sl-exam-test-delete",
       label: t("exam.tests.deleteTest"),
-      armed: test.started ? t("exam.tests.deleteTestWrittenArmed", { count: written }) : t("exam.tests.deleteTestArmed"),
+      armed: `${test.started ? t("exam.tests.deleteTestWrittenArmed", { count: written }) : t("exam.tests.deleteTestArmed")}${deleteNote(test.assignment)}`,
       action: async () => {
         try {
           await examApi(`/tests/${test.id}`, { method: "DELETE" });
@@ -1656,6 +1674,13 @@ Object.assign(TestDetail.prototype, {
       this.message,
       test.paper ? this.paperSection(test) : this.handoutsSection(test),
       test.paper ? null : this.variablesSection(test),
+      // The column's assignment on the submission platform; a new state redraws the variables, REPO_LINK among them.
+      assignmentPanel({
+        assessmentId: test.assessmentId,
+        assignment: test.assignment,
+        readOnly: course.yearClosed,
+        onChange: () => this.reload(),
+      }),
       this.offlineSittingsSection(test),
       test.paper ? this.correctionSection(test) : null
     ));
@@ -1793,7 +1818,7 @@ Object.assign(TestDetail.prototype, {
           " ",
           h("span", { class: "sl-exam-variable-auto" }, variable.value ?? t("exam.offline.variableNoDate")),
           " ",
-          h("span", { class: "sl-exam-quiet" }, variable.name === "CLASS" ? t("exam.offline.variableClassNote") : t("exam.offline.variableDateNote"))
+          h("span", { class: "sl-exam-quiet" }, variable.name === "CLASS" ? t("exam.offline.variableClassNote") : variable.name === "REPO_LINK" ? t("exam.submission.variableRepoLinkNote") : t("exam.offline.variableDateNote"))
         );
       }
       const message = h("span", { class: "sl-exam-message", role: "status" });

@@ -4338,11 +4338,13 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 }
 
 .sl-exam-tests-project-list,
-.sl-exam-my-project-list {
+.sl-exam-my-project-list,
+.sl-exam-my-homework-list {
   padding-left: 1.2em;
 }
 
 .sl-exam-tests-project-list li,
-.sl-exam-my-project-list li {
+.sl-exam-my-project-list li,
+.sl-exam-my-homework-list li {
   margin: 0.3em 0;
 }

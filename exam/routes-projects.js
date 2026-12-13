@@ -15,7 +15,6 @@
 
 import {
   addProjectHandout,
-  copyProject,
   distributeProjectGroups,
   endProject,
   getProject,
@@ -32,6 +31,7 @@ import {
 import { InvalidInputError, NotFoundError, visibleRecord } from "./classes.js";
 import { classScope, requireTeacher, teacherPage } from "./gate.js";
 import { teacherShell } from "./bar.js";
+import { copyProjectWithAssignment } from "./submissions.js";
 
 /** A record id from the path; anything but a positive integer names nothing. */
 function idParam(value) {
@@ -78,11 +78,12 @@ export function registerProjectRoutes(router, { db, handle, startPage }) {
   // copy. Source and target are both looked up in the request's scope.
   api("get", "/projects/:id/copy-targets", async (req) => projectCopyTargets(db, await project(req), await classScope(db, req)));
   api("post", "/projects/:id/copy", async (req) => {
-    const { courseId, name, date } = req.body ?? {};
+    const { courseId, name, date, assignment } = req.body ?? {};
     const sourceId = await project(req);
     if (!Number.isInteger(courseId) || courseId < 1) throw new InvalidInputError("exam.errors.tests.copyCourse");
     const target = visibleRecord(db, await classScope(db, req), "course", courseId);
-    return copyProject(db, sourceId, target, { name, date });
+    // A copy into a bound course gets its own assignment, on by default (`submission-platform`).
+    return copyProjectWithAssignment(db, sourceId, target, { name, date, assignment });
   });
 
   // The project's page, with its course chosen in the bar. A column of

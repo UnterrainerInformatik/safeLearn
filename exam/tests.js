@@ -52,6 +52,7 @@ import { handoutVariableName } from "../obsidian.js";
 import { activeRoster, refreshMakeups, writtenOf } from "./makeups.js";
 import { sittingArrangement } from "./seating.js";
 import { courseProjects } from "./projects.js";
+import { assignmentView, repoLink, repoLinkVariable } from "./submission-link.js";
 
 /** The calendar date in Vienna of an ISO timestamp, as `YYYY-MM-DD`. */
 export function viennaDate(iso) {
@@ -876,7 +877,15 @@ export function getTest(db, id) {
     written: activeRoster(db, row).filter((username) => writtenOf(db, id).has(username)),
     // Whether `discardTest` would go ahead now, and how many results it deletes (design D4).
     discard: discardable(db, row),
+    // An offline test's assignment on the submission platform, null without one; absent without a platform.
+    ...withAssignment(db, row.kind === "offline" ? row.assessment_id : null),
   };
+}
+
+/** `{ assignment }` for the column `assessmentId` while the instance has a platform, else nothing (submission-platform). */
+function withAssignment(db, assessmentId) {
+  const assignment = assignmentView(db, assessmentId);
+  return assignment === undefined ? {} : { assignment };
 }
 
 /**
@@ -1449,6 +1458,15 @@ export function setRelease(db, id, released) {
 /** The handout variables the module fills itself; a teacher cannot set them (design D4). */
 export const autoVariables = Object.freeze(["CLASS", "DATE"]);
 
+/**
+ * The variables the module fills for the offline test row `row` (design D4,
+ * submission-platform D8): `CLASS` and `DATE`, and `REPO_LINK` while the
+ * test's column has an assignment with an accept link.
+ */
+export function autoVariablesOf(db, row) {
+  return repoLink(db, row.assessment_id) === null ? [...autoVariables] : [...autoVariables, repoLinkVariable];
+}
+
 /** A Vienna date `YYYY-MM-DD` as a handout writes it: `DD.MM.YYYY`. */
 function handoutDate(iso) {
   const [year, month, day] = viennaDate(iso).split("-");
@@ -1491,9 +1509,12 @@ export function testVariables(db, row, sitting = undefined) {
   const names = handoutVariableNames(row);
   if (names.length === 0) return [];
   const stored = new Map(db.prepare("SELECT name, value FROM test_variable WHERE test_id = ?").all(row.id).map((entry) => [entry.name, entry.value]));
+  const link = repoLink(db, row.assessment_id);
   return names.map((name) => {
     // As every page shows a class (`displayClass`): stored in lower case, written in capitals.
     if (name === "CLASS") return { name, value: getCourse(db, row.course_id).className.toUpperCase(), auto: true, missing: false };
+    // The accept link of the column's assignment while it has one; the teacher's value stays stored (submission-platform D8).
+    if (name === repoLinkVariable && link !== null) return { name, value: link, auto: true, missing: false };
     if (name === "DATE") {
       const dated = sitting === undefined ? previewSitting(db, row.id) : sitting;
       return { name, value: dated ? handoutDate(dated.started_at ?? dated.opens_at) : null, auto: true, missing: false };
@@ -1551,8 +1572,9 @@ export function setTestVariables(db, id, values) {
   const test = testRow(db, id);
   if (test.kind !== "offline") throw new ConflictError("exam.errors.tests.onlineNoVariables");
   if (values === null || typeof values !== "object" || Array.isArray(values)) throw new InvalidInputError("exam.errors.tests.variableValue");
+  const auto = autoVariablesOf(db, test);
   const writes = Object.entries(values).map(([name, value]) => {
-    if (autoVariables.includes(name)) throw new InvalidInputError("exam.errors.tests.variableAuto", { name });
+    if (auto.includes(name)) throw new InvalidInputError("exam.errors.tests.variableAuto", { name });
     if (!handoutVariableName.test(name)) throw new InvalidInputError("exam.errors.tests.variableName", { name });
     if (value !== null && typeof value !== "string") throw new InvalidInputError("exam.errors.tests.variableValue", { name });
     const text = (value ?? "").trim();

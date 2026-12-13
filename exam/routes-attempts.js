@@ -15,8 +15,9 @@
  */
 
 import { checkDevice, keptUserAgent, nextOpenTestsChange, openTestsOf, ownAttempt, recordBeat, recordFocus, resultView, saveAnswer, startAttempt, studentReview, submitAttempt, writingView } from "./attempts.js";
-import { NotFoundError } from "./classes.js";
+import { NotFoundError, viennaToday } from "./classes.js";
 import { runningProjectsOf } from "./projects.js";
+import { openHomeworkOf } from "./submissions.js";
 import { actsAsTeacher, identityOf, requireStudent, sessionNow } from "./gate.js";
 import { listenTests } from "./live.js";
 import { openEventStream } from "../event-stream.js";
@@ -252,12 +253,46 @@ export function registerAttemptRoutes(router, { db, handle, startPage }) {
         <h1>${escapeHtml(title)}</h1>
         <h2>${escapeHtml(t("exam.my.openTests"))}</h2>
         ${embedPlaceholder("test", {}, loading)}
+        ${homeworkSection(identityOf(req), await i18nOf(req), writing)}
         ${projectsSection(identityOf(req), await i18nOf(req), writing)}
         <section class="sl-exam-my-results"${writing ? " hidden" : ""}>
           <h2>${escapeHtml(t("exam.my.results"))}</h2>
           ${embedPlaceholder("results", { page: "1" }, loading)}
         </section>`;
       res.send(await wrapInPage(body, startPage(), req, { title, wide: true, writing }));
+    })
+  );
+
+  /**
+   * The open homework of the student's courses with an assignment on the
+   * submission platform (`submission-platform`, `exam-navigation`), after the
+   * open tests: course, name, due date and the link to accept it, earliest
+   * first. Nothing while there is none or the instance has no platform;
+   * hidden like the results while a test is written. It does not mark the
+   * Exams button.
+   */
+  const homeworkSection = (username, { t, format }, writing) => {
+    const homework = openHomeworkOf(db, username, viennaToday());
+    if (homework.length === 0) return "";
+    const items = homework
+      .map(
+        (entry) =>
+          `<li data-homework="${entry.id}"><strong>${escapeHtml(entry.name)}</strong> <span class="sl-exam-quiet">(${escapeHtml(entry.subject)})</span> · ${escapeHtml(t("exam.submission.myDue", { date: format.date(entry.dueDate) }))} · <a class="sl-exam-my-homework-link" href="${escapeHtml(entry.acceptLink)}" target="_blank" rel="noopener">${escapeHtml(t("exam.submission.myAccept"))}</a></li>`
+      )
+      .join("");
+    return `
+        <section class="sl-exam-my-homework"${writing ? " hidden" : ""}>
+          <h2>${escapeHtml(t("exam.submission.myHeading"))}</h2>
+          <ul class="sl-exam-my-homework-list">${items}</ul>
+        </section>`;
+  };
+
+  // The open homework of the asker's courses, as the page lists them. A teacher is on no roster and finds none.
+  router.get(
+    "/api/my/homework",
+    requireIdentity,
+    handle(async (req, res) => {
+      res.json({ homework: openHomeworkOf(db, identityOf(req), viennaToday()) });
     })
   );
 

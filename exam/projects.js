@@ -35,6 +35,7 @@ import {
 import { handoutPath, handoutResolves, hasSolution, readableByClassAt, variableNamesOf } from "./handout.js";
 import { viennaLocal } from "./client/periods.js";
 import { handoutVariableName } from "../obsidian.js";
+import { assignmentView, repoLink, repoLinkVariable } from "./submission-link.js";
 
 /** The most handouts a project holds (design D1). */
 export const maxProjectHandouts = 10;
@@ -129,7 +130,10 @@ function variablesOf(db, row, course, handouts, run) {
   const names = [...new Set(handouts.flatMap((handout) => variableNamesOf(handout.path)))];
   if (names.length === 0) return [];
   const stored = new Map(db.prepare("SELECT name, value FROM project_variable WHERE assessment_id = ?").all(row.id).map((entry) => [entry.name, entry.value]));
+  const link = repoLink(db, row.id);
   return names.map((name) => {
+    // The accept link of the project's assignment while it has one; the teacher's value stays stored (submission-platform D8).
+    if (name === repoLinkVariable && link !== null) return { name, value: link, auto: true, missing: false };
     if (name === "CLASS") return { name, value: course.className.toUpperCase(), auto: true, missing: false };
     if (name === "DATE") {
       const date = run?.first_started_at ? viennaLocal(run.first_started_at).date : (run?.planned_start ?? null);
@@ -221,7 +225,15 @@ export function getProject(db, id) {
     variables: variablesOf(db, row, course, handouts, run),
     students,
     groups: groupList,
+    // The project's assignment on the submission platform, null without one; absent without a platform.
+    ...withAssignment(db, row.id),
   };
+}
+
+/** `{ assignment }` for the column `assessmentId` while the instance has a platform, else nothing (submission-platform). */
+function withAssignment(db, assessmentId) {
+  const assignment = assignmentView(db, assessmentId);
+  return assignment === undefined ? {} : { assignment };
 }
 
 /**
@@ -509,8 +521,9 @@ export function distributeProjectGroups(db, id) {
 export function setProjectVariables(db, id, values) {
   openProject(db, id);
   if (values === null || typeof values !== "object" || Array.isArray(values)) throw new InvalidInputError("exam.errors.tests.variableValue");
+  const auto = repoLink(db, id) === null ? projectAutoVariables : [...projectAutoVariables, repoLinkVariable];
   const writes = Object.entries(values).map(([name, value]) => {
-    if (projectAutoVariables.includes(name)) throw new InvalidInputError("exam.errors.projects.variableAuto", { name });
+    if (auto.includes(name)) throw new InvalidInputError("exam.errors.projects.variableAuto", { name });
     if (!handoutVariableName.test(name)) throw new InvalidInputError("exam.errors.tests.variableName", { name });
     if (value !== null && typeof value !== "string") throw new InvalidInputError("exam.errors.tests.variableValue", { name });
     const text = (value ?? "").trim();

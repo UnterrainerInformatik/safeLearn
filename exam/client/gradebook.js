@@ -21,6 +21,7 @@ import { evaluationButton } from "./evaluation.js";
 import { act, candidateNote, directoryNotice, displayClass, displayPerson, messageLine, personLabel, personName } from "./classes.js";
 import { releaseAllButton, releaseLine } from "./release.js";
 import { projectStateShort } from "./tests.js";
+import { assignmentOption, assignmentPanel, courseSubmission, deleteNote } from "./submission.js";
 import { confirmButton, defineExamElement, ExamElement, examApi, format, h, linkButton, markRows, readOnlyFor, saveOnChange, stickyColumns, t } from "./frame.js";
 
 const categories = ["onlineTests", "manualTests", "shortTests", "presentations", "projects", "participation", "homework"];
@@ -454,7 +455,13 @@ class GradebookView extends ExamElement {
   async load() {
     this.resolvedId ??= await this.courseId();
     const semester = this.semester ?? this.params.semester ?? "";
-    return examApi(`/courses/${this.resolvedId}/gradebook${semester ? `?semester=${semester}` : ""}`);
+    // The course's binding to the submission platform, for the creation dialog's option (`submission-platform`).
+    const [overview, submission] = await Promise.all([
+      examApi(`/courses/${this.resolvedId}/gradebook${semester ? `?semester=${semester}` : ""}`),
+      courseSubmission(this.resolvedId).catch(() => null),
+    ]);
+    this.submission = submission;
+    return overview;
   }
 
   render(overview) {
@@ -1386,6 +1393,9 @@ class GradebookView extends ExamElement {
         : kind === "project"
           ? t("exam.gradebook.newProject")
           : t("exam.gradebook.newColumn", { category: categoryLabels[category] });
+    // A new homework or project in a bound course offers its assignment (`submission-platform`).
+    const option = !column && !project && (kind === "homework" || kind === "project") ? assignmentOption(this.submission) : assignmentOption(null);
+    const platformLabel = this.submission?.platform?.label;
     const fields = [
       h("h3", {}, title),
       h("label", {}, `${t("exam.gradebook.name")} `, name),
@@ -1404,6 +1414,19 @@ class GradebookView extends ExamElement {
             `${t("exam.projects.handoutCount", { count: column.handouts ?? 0 })} · ${projectStateShort(column.projectState ?? "notStarted")} `,
             linkButton({ label: t("exam.projects.openPage"), href: `/exam/projects/${column.id}`, class: "sl-exam-column-project" })
           )
+        : null,
+      ...option.nodes,
+      // The column's assignment: its state, link and Create or Retry (`submission-platform`).
+      column
+        ? assignmentPanel({
+            assessmentId: column.id,
+            assignment: column.assignment,
+            label: platformLabel,
+            readOnly: course.year?.closed,
+            onChange: () => {
+              saved = true;
+            },
+          })
         : null,
     ];
     const cancel = (label, className) => h("button", { type: "button", class: `sl-exam-action ${className}`, onclick: () => dialog.close() }, label);
@@ -1449,11 +1472,11 @@ class GradebookView extends ExamElement {
             : column.testId
             ? linkButton({ label: t("exam.gradebook.openTestPage"), href: `/exam/tests/${column.testId}`, class: "sl-exam-column-test" })
             : kind === "project"
-              ? this.deleteProjectButton(column, marks, remove)
+              ? this.deleteProjectButton(column, marks, remove, deleteNote(column.assignment, platformLabel))
               : confirmButton({
                   class: "sl-exam-delete-column",
                   label: t("exam.gradebook.deleteColumn"),
-                  armed: deleteColumnArmed(column),
+                  armed: `${deleteColumnArmed(column)}${deleteNote(column.assignment, platformLabel)}`,
                   action: remove,
                 })
         ),
@@ -1471,7 +1494,7 @@ class GradebookView extends ExamElement {
               return;
             }
             act(form.querySelector("button[type=submit]"), line, async () => {
-              const body = { kind, name: name.value, date: date.value, maxPoints };
+              const body = { kind, name: name.value, date: date.value, maxPoints, ...option.body() };
               if (project) body.projectId = project.id;
               await examApi(`/courses/${course.id}/assessments`, { method: "POST", body });
               saved = true;
@@ -1495,7 +1518,7 @@ class GradebookView extends ExamElement {
   }
 
   /** A project's delete, which takes its mark columns and every result in the project with it. */
-  deleteProjectButton(project, marks, remove) {
+  deleteProjectButton(project, marks, remove, stays = "") {
     const results = project.results + marks.reduce((sum, mark) => sum + mark.results, 0);
     // A project's note count holds its mark columns' notes already.
     const notes = project.notes ?? 0;
@@ -1510,7 +1533,7 @@ class GradebookView extends ExamElement {
     return confirmButton({
       class: "sl-exam-delete-column sl-exam-delete-project",
       label: t("exam.gradebook.deleteProject"),
-      armed: handouts > 0 ? `${armed} ${t("exam.projects.deleteHandoutsArmed", { count: handouts })}` : armed,
+      armed: `${handouts > 0 ? `${armed} ${t("exam.projects.deleteHandoutsArmed", { count: handouts })}` : armed}${stays}`,
       action: remove,
     });
   }

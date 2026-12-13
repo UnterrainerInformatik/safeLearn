@@ -10,7 +10,7 @@ import { z } from "zod";
 import { categoryTree, getQuestion, listQuestions, plainText, scopedQuestion } from "../pool.js";
 import { checkQuestionFile, fileLimitBytes, formatDescription, importQuestionFile, listImports, takeBackImport } from "../question-import.js";
 import { createCategory, deleteCategory, deleteQuestion, markReviewed, moveQuestion, retireQuestion, reviveQuestion, saveQuestion, updateCategory } from "../pool-edit.js";
-import { copyTest, createOfflineTest, createTest, getTest, listTests, setTestVariables, updateTest } from "../tests.js";
+import { createTest, getTest, listTests, setTestVariables, updateTest } from "../tests.js";
 import {
   createSittingAnnounced,
   deleteSittingAnnounced,
@@ -28,7 +28,9 @@ import { inTransaction, InvalidInputError, readableMessage } from "../classes.js
 import { questionTypes } from "../pool-import.js";
 import { i18nOf } from "../../i18n/server.js";
 import { ToolRefusal } from "../../middlewares/mcp/errors.js";
-import { destroys, id, reads, writes } from "./shared.js";
+import { assignmentArgs, destroys, id, platformSchema, reads, writes } from "./shared.js";
+import { platform } from "../submission-platform/index.js";
+import { copyTestWithAssignment, createOfflineTestWithAssignment, slugLeftBehind } from "../submissions.js";
 
 /** A question file as the import route takes it: its text, refused above the route's limit. */
 export async function fileText(req, text) {
@@ -83,6 +85,7 @@ export function questionView(question) {
 const questionFields = ["type", "categoryId", "nameDe", "nameEn", "textDe", "textEn", "solutionDe", "solutionEn", "answers"];
 
 export function poolTools(db, { tool, seen }) {
+  const adapter = platform();
   return [
     // ------------------------------------------------------------ question pool
     tool({
@@ -302,7 +305,9 @@ export function poolTools(db, { tool, seen }) {
     tool({
       name: "get_test",
       title: "Get a test",
-      description: "Returns a test as its page shows it: course, questions with correct answers, sittings and attempt counts.",
+      description:
+        "Returns a test as its page shows it: course, questions with correct answers, sittings and attempt counts." +
+        (adapter ? ` An offline test carries its column's ${adapter.label} \`assignment\` (state, slug, acceptLink), null without one.` : ""),
       inputSchema: { testId: id("test") },
       annotations: reads,
       handler: async ({ testId }, req) => getTest(db, await seen(req, "test", testId)),
@@ -313,8 +318,12 @@ export function poolTools(db, { tool, seen }) {
       description:
         "Creates a test in a course, as the browser does. `online` (default): an online test from pool questions (`questionIds`). " +
         "`offline`: a test on paper or with handouts - `durationMinutes`, `gradebookKind` (`test` or `shorttest`), and either " +
-        "handout files (`handoutA`, optionally `handoutB`, paths relative to md/) or pool questions (`questionIds`).",
-      inputSchema: {
+        "handout files (`handoutA`, optionally `handoutB`, paths relative to md/) or pool questions (`questionIds`)." +
+        (adapter
+          ? ` An offline test in a course bound to ${adapter.label} gets its column's assignment there (\`assignment\`, on by default; ` +
+            "`template` optional); the result's `assignment` carries its state, slug and `acceptLink`, which fills `REPO_LINK` in its handouts."
+          : ""),
+      inputSchema: platformSchema(adapter, {
         courseId: id("course"),
         name: z.string().describe("The test's name."),
         kind: z.enum(["online", "offline"]).optional().describe("`online` if omitted."),
@@ -323,12 +332,16 @@ export function poolTools(db, { tool, seen }) {
         gradebookKind: z.enum(["test", "shorttest"]).optional().describe("Offline only: the gradebook column kind."),
         handoutA: z.string().optional().describe("Offline only: the handout of group A, a corpus path."),
         handoutB: z.string().optional().describe("Offline only: the handout of group B, a corpus path."),
-      },
+        ...assignmentArgs(adapter),
+      }),
       annotations: writes,
       handler: async ({ courseId, kind, ...input }, req) => {
         const course = await seen(req, "course", courseId);
+        if (kind !== "offline" && (input.assignment !== undefined || input.template !== undefined)) {
+          throw new InvalidInputError("exam.errors.submission.kindTakesNone");
+        }
         // Both answer the test as `getTest` reads it, as the routes do.
-        return kind === "offline" ? createOfflineTest(db, course, input) : createTest(db, course, input);
+        return kind === "offline" ? createOfflineTestWithAssignment(db, course, input) : createTest(db, course, input);
       },
     }),
 
@@ -365,16 +378,19 @@ export function poolTools(db, { tool, seen }) {
     tool({
       name: "copy_test",
       title: "Copy a test into a course",
-      description: "Copies a test into a course you see (of an open school year), under `name`; an offline test's copy takes a `gradebookKind`.",
-      inputSchema: {
+      description:
+        "Copies a test into a course you see (of an open school year), under `name`; an offline test's copy takes a `gradebookKind`." +
+        (adapter ? ` An offline copy into a course bound to ${adapter.label} gets its own assignment with the source's template (\`assignment\`, on by default).` : ""),
+      inputSchema: platformSchema(adapter, {
         testId: id("test"),
         courseId: id("target course"),
         name: z.string(),
         gradebookKind: z.enum(["test", "shorttest"]).optional(),
-      },
+        ...assignmentArgs(adapter, { template: false }),
+      }),
       annotations: writes,
-      handler: async ({ testId, courseId, name, gradebookKind }, req) =>
-        copyTest(db, await seen(req, "test", testId), await seen(req, "course", courseId), { name, gradebookKind }),
+      handler: async ({ testId, courseId, name, gradebookKind, assignment }, req) =>
+        copyTestWithAssignment(db, await seen(req, "test", testId), await seen(req, "course", courseId), { name, gradebookKind, assignment }),
     }),
     tool({
       name: "set_test_variables",
@@ -389,10 +405,15 @@ export function poolTools(db, { tool, seen }) {
       title: "Delete a test",
       description:
         "Deletes a test with its sittings. A test students have written is deleted only by an admin; an offline test with a " +
-        "result is refused. This cannot be undone.",
+        "result is refused. This cannot be undone." +
+        (adapter ? ` An offline test's ${adapter.label} assignment and the students' repositories stay; the result names the slug (\`assignmentSlug\`).` : ""),
       inputSchema: { testId: id("test") },
       annotations: destroys,
-      handler: async ({ testId }, req) => deleteTestAnnounced(db, await seen(req, "test", testId), { admin: await actsAsAdmin(req) }),
+      handler: async ({ testId }, req) => {
+        const test = await seen(req, "test", testId);
+        const slug = slugLeftBehind(db, db.prepare("SELECT assessment_id FROM test WHERE id = ?").get(test)?.assessment_id ?? null);
+        return { ...deleteTestAnnounced(db, test, { admin: await actsAsAdmin(req) }), ...(slug ? { assignmentSlug: slug } : {}) };
+      },
     }),
     tool({
       name: "discard_test",

@@ -165,6 +165,14 @@ function filledYear(db) {
     db.prepare("INSERT INTO project_group (assessment_id, username, handout_id) VALUES (?, 'ben', ?)").run(project, handout);
     db.prepare("INSERT INTO project_variable (assessment_id, name, value) VALUES (?, 'REPO_LINK', 'https://example.org')").run(project);
     db.prepare("INSERT INTO project_run (assessment_id, started_at, first_started_at) VALUES (?, ?, ?)").run(project, startedAt, startedAt);
+    // A bound course and the project's assignment once the schema has them (035).
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'course_platform'").get()) {
+      const binding = JSON.stringify({ org: "2627-WMC", classroom: "4ahif" });
+      db.prepare("INSERT INTO course_platform (course_id, platform, binding, updated_at) VALUES (?, 'classroom50', ?, 'x')").run(course.id, binding);
+      db.prepare(
+        "INSERT INTO submission_assignment (assessment_id, platform, binding, slug, state, accept_link, created_at, updated_at) VALUES (?, 'classroom50', ?, 'webshop', 'created', 'https://classroom50.org/2627-WMC/4ahif/assignments/webshop/accept', 'x', 'x')"
+      ).run(project, binding);
+    }
   }
   return { year, klass, course, column, quiz, sitting, attemptId, startedAt };
 }

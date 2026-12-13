@@ -10646,3 +10646,99 @@ describe("copying a test into a course", () => {
     assert.equal(await page.$(".sl-exam-test-copy-left-out"), null, "once only");
   });
 });
+
+describe("the submission platform against a fake GitHub", () => {
+  const platformWeights = { onlineTests: 40, manualTests: 30, shortTests: 0, presentations: 0, projects: 15, participation: 0, homework: 15 };
+  const org = "2627-WMC";
+  let github;
+  let student;
+  let teacher;
+  let course;
+  let due;
+
+  before(async () => {
+    const { startFakeGitHub } = await import("./fake-github.js");
+    github = await startFakeGitHub();
+    github.addClassroom(org, "9xsub");
+    // The sessions first: they start the instance this run restarts. Its own process reaches the
+    // fake on 127.0.0.1; the token is the fake's, never a real one.
+    student = await sharedSession("student");
+    teacher = await sharedSession("teacher");
+    const admin = await sharedSession("admin");
+    await restartApplication({ env: { SUBMISSION_PLATFORM: "classroom50", CLASSROOM50_TOKEN: github.token, CLASSROOM50_API_URL: github.url } });
+    assert.match(applicationOutput(), /Submission platform: Classroom 50/);
+    for (const session of [student, teacher, admin]) await reauthenticate(session);
+    let year = (await fetchAs(teacher, "/exam/api/years")).json.current;
+    if (!year) {
+      year = (await fetchAs(teacher, "/exam/api/years", { method: "POST", body: { name: "2026/27", startsOn: "2026-09-07", summerStartsOn: "2027-02-15", endsOn: "2027-07-02" } })).json;
+    }
+    const today = viennaLocal(new Date().toISOString()).date;
+    due = today >= year.startsOn && today <= year.endsOn ? today : year.endsOn;
+    const klass = await createClassFor(teacher, year.id, { name: "9XSUB", students: [student.username] });
+    assert.equal(klass.status, 200, JSON.stringify(klass.json));
+    course = (await fetchAs(teacher, `/exam/api/classes/${klass.json.id}/courses`, { method: "POST", body: { subject: "WMC", language: "de", weights: platformWeights } })).json;
+  });
+
+  after(async () => {
+    await restartApplication({ env: { SUBMISSION_PLATFORM: "", CLASSROOM50_TOKEN: "", CLASSROOM50_API_URL: "" } });
+    for (const role of ["student", "teacher", "admin"]) await reauthenticate(await sharedSession(role));
+    await github?.close();
+  });
+
+  test("a teacher binds the course, creates a homework and a project with their assignments; REPO_LINK prints the accept link; the student sees the homework; a rename follows", async () => {
+    const page = teacher.page;
+    await openPage(page, `/exam/courses/${course.id}`, ".sl-exam-submission-binding .sl-exam-submission-org");
+    await page.type(".sl-exam-submission-org", org);
+    await page.type(".sl-exam-submission-classroom", "9xsub");
+    await click(page, ".sl-exam-submission-bind");
+    await page.waitForFunction(() => document.querySelector(".sl-exam-submission-binding-current")?.textContent.includes("9xsub"), { timeout: 15000 });
+
+    // A homework from the sheet's +: the option is there and ticked.
+    await openPage(page, `/exam/courses/${course.id}/gradebook`, ".sl-exam-sheet");
+    const add = '.sl-exam-add[title*="Hausübung"], .sl-exam-add[title*="Homework"]';
+    await page.waitForSelector(add, { timeout: 10000 });
+    await click(page, add);
+    await page.waitForSelector("dialog[open] .sl-exam-submission-option", { timeout: 10000 });
+    assert.equal(await page.$eval("dialog[open] .sl-exam-submission-option", (box) => box.checked), true, "ticked in a bound course");
+    await page.type("dialog[open] input[name=name]", "HÜ Abgabe");
+    await page.$eval(
+      "dialog[open] sl-date-input",
+      (input, value) => {
+        input.value = value;
+        input.dispatchEvent(new Event("change"));
+      },
+      due
+    );
+    await click(page, "dialog[open] button[type=submit]");
+    await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 15000 });
+    const slugs = await eventually(
+      () => github.assignments(org, "9xsub").assignments.map((entry) => entry.slug),
+      (list) => list.includes("hue-abgabe")
+    );
+    assert.ok(slugs.includes("hue-abgabe"), `the homework's assignment is in assignments.json: ${slugs}`);
+
+    // The student's Exams page lists it with its accept link.
+    await openPage(student.page, "/exam/my", ".sl-exam-my-homework-link");
+    const link = await student.page.$eval(".sl-exam-my-homework-link", (a) => a.href);
+    assert.equal(link, `https://classroom50.org/${org}/9xsub/assignments/hue-abgabe/accept`);
+
+    // A project with its assignment; its handout's REPO_LINK is the accept link, read-only, and in the print.
+    const created = await fetchAs(teacher, `/exam/api/courses/${course.id}/assessments`, { method: "POST", body: { kind: "project", name: "Webshop Abgabe", date: due } });
+    assert.equal(created.json.assignment.state, "created", JSON.stringify(created.json));
+    const project = created.json.id;
+    await fetchAs(teacher, `/exam/api/projects/${project}/handouts`, { method: "POST", body: { path: "test-exam-project-handout-2.md" } });
+    await fetchAs(teacher, `/exam/api/projects/${project}/planned-start`, { method: "PUT", body: { date: due } });
+    await openPage(page, `/exam/projects/${project}`, ".sl-exam-submission-panel .sl-exam-submission-accept");
+    assert.equal(await page.$eval('.sl-exam-variables li[data-variable="REPO_LINK"]', (li) => li.dataset.auto), "1", "REPO_LINK is read-only");
+    const accept = `https://classroom50.org/${org}/9xsub/assignments/webshop-abgabe/accept`;
+    assert.equal(await page.$eval(".sl-exam-submission-panel .sl-exam-submission-accept", (a) => a.href), accept);
+    await openPage(page, `/exam/projects/${project}/handouts/1/print`, "body");
+    assert.ok((await page.content()).includes(accept), "the print shows the accept link");
+
+    // A rename in the column dialog follows into assignments.json; the slug stays.
+    const renamed = await fetchAs(teacher, `/exam/api/assessments/${created.json.id}`, { method: "PUT", body: { name: "Webshop Endabgabe" } });
+    assert.equal(renamed.json.assignment.slug, "webshop-abgabe");
+    const entry = github.assignments(org, "9xsub").assignments.find((candidate) => candidate.slug === "webshop-abgabe");
+    assert.equal(entry.name, "Webshop Endabgabe");
+  });
+});

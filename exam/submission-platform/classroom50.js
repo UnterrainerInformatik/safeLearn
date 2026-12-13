@@ -1,0 +1,342 @@
+/**
+ * The Classroom 50 adapter (`submission-platform`, design D2, D3, D6, D7).
+ *
+ * Classroom 50 has no server of its own: a classroom is a directory of the
+ * org's `classroom50` repository, holding `classroom.json` and
+ * `assignments.json`, which its web app and `gh teacher` edit through the
+ * GitHub REST API. This adapter writes those files the way `gh teacher
+ * assignment add` (v1.59) does, so all three can edit one classroom side by
+ * side:
+ *
+ *   - `assignments.json` is `{ "schema": "classroom50/assignments/v1",
+ *     "assignments": [...] }`, encoded with two spaces and a trailing newline.
+ *     A schema this adapter does not know is never written.
+ *   - Entries and fields the module does not manage stay as they were read.
+ *     Its own entry is marked `description: "safeLearn #<assessment id>"`;
+ *     an update changes only `name`, `due` and `due_meta` of it.
+ *   - The due date is the column's day at 23:59 in Vienna, stored in UTC with
+ *     `due_meta` as the CLI writes it for a zone-less input.
+ *   - No `available_from`: the assignment is reachable by its link only.
+ *   - An archived classroom (`active: false`) is refused, as the CLI does.
+ *   - A private template of the org gets the classroom's student team (and
+ *     its head-TA and TA teams) read access, as the CLI grants it.
+ *
+ * A module-created assignment is graded in safeLearn, not by autograding:
+ * with a template it is `no_autograder`, without one `empty_repo`, with
+ * `feedback_pr: false` and `grading: { mode: "off" }` - what the web app
+ * writes for "no autograding", and what every assignment in the school's
+ * classrooms carries today (design D3).
+ */
+
+import { viennaInstant } from "../client/periods.js";
+import { PlatformError } from "./errors.js";
+
+export const configRepo = "classroom50";
+export const assignmentsSchema = "classroom50/assignments/v1";
+export const acceptOrigin = "https://classroom50.org";
+const zone = "Europe/Vienna";
+
+/** GitHub caps repository names at 100 characters and logins at 39; student repos are `<classroom>-<slug>-<login>`. */
+const repoNameMax = 100;
+const loginMax = 39;
+const shortName = /^[a-z0-9][a-z0-9-]{1,99}$/;
+const orgName = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+const repoPart = /^[A-Za-z0-9_.-]{1,100}$/;
+
+/** The order `gh teacher` encodes an entry's known fields in; unknown fields follow, sorted. */
+const knownFields = [
+  "slug", "name", "description", "template", "due", "due_meta", "available_from", "available_from_meta", "mode", "autograder",
+  "max_group_size", "team_formation", "runtime", "tests", "test_defaults", "feedback_pr", "empty_repo", "no_autograder", "init_shim",
+  "include_all_branches", "locked", "closed", "allowed_files", "release_assets", "pass_threshold", "grading", "student_permission",
+  "submission_mode", "submission_tags", "repo_visibility", "repo_features", "pages", "migrated_from", "renamed_from",
+];
+
+/** `entry` with its keys in the CLI's order, so a later CLI write produces no diff. */
+function ordered(entry) {
+  const keys = Object.keys(entry);
+  const known = knownFields.filter((key) => keys.includes(key));
+  const extra = keys.filter((key) => !knownFields.includes(key)).sort();
+  return Object.fromEntries([...known, ...extra].map((key) => [key, entry[key]]));
+}
+
+/** A refusal at a field of the binding or the template. */
+function fieldError(field, key, params = {}) {
+  const error = new PlatformError(key, params);
+  error.field = field;
+  return error;
+}
+
+/** The longest slug `classroom` leaves room for (design D7). */
+export function slugBudget(classroom) {
+  return Math.min(repoNameMax, repoNameMax - loginMax - 2 - classroom.length);
+}
+
+/**
+ * The slug a column's `name` derives (`submission-platform`: "The slug is
+ * derived once"): lower case, `ä ö ü ß` as `ae oe ue ss`, other letters with
+ * diacritics as their base letter, every run of anything else one `-`, no
+ * `-` at either end, cut to `budget`. Null when nothing valid is left.
+ */
+export function deriveSlug(name, budget = repoNameMax) {
+  let slug = String(name ?? "")
+    .toLowerCase()
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  slug = slug.slice(0, Math.max(0, budget)).replace(/-+$/, "");
+  return shortName.test(slug) ? slug : null;
+}
+
+/** Whether `slug` is taken in `entries`, case ignored, also as a renamed assignment's old slug. */
+function taken(entries, slug) {
+  const folded = slug.toLowerCase();
+  return entries.some((entry) => String(entry.slug ?? "").toLowerCase() === folded || String(entry.renamed_from ?? "").toLowerCase() === folded);
+}
+
+/**
+ * `base` if it is free in `entries`, else `base-2`, `base-3`, ... each cut so
+ * it stays within `budget` (the CLI's and the web app's `nextAvailableSlug`).
+ */
+export function availableSlug(entries, base, budget) {
+  const trim = (text, length) => text.slice(0, Math.max(0, length)).replace(/-+$/, "");
+  const stem = trim(base, budget);
+  if (!taken(entries, stem)) return stem;
+  for (let n = 2; ; n++) {
+    const suffix = `-${n}`;
+    const candidate = `${trim(stem, budget - suffix.length)}${suffix}`;
+    if (candidate.length <= suffix.length) return null;
+    if (!taken(entries, candidate)) return candidate;
+  }
+}
+
+/** `due` and `due_meta` for the day `date` (`YYYY-MM-DD`) at 23:59 in Vienna, as the CLI stores a zone-less `--due`. */
+export function dueFields(date) {
+  const input = `${date}T23:59:00`;
+  const instant = viennaInstant(date, "23:59");
+  const minutes = Math.round((Date.parse(`${input}Z`) - instant.getTime()) / 60000);
+  const sign = minutes < 0 ? "-" : "+";
+  const pad = (n) => String(n).padStart(2, "0");
+  const offset = `${sign}${pad(Math.floor(Math.abs(minutes) / 60))}:${pad(Math.abs(minutes) % 60)}`;
+  const due = instant.toISOString().replace(/\.000Z$/, "Z");
+  return { due, due_meta: { input, zone, offset, source: "auto-detected" } };
+}
+
+/** The accept link of `slug` in the classroom (`web/src/util/acceptLink.ts`). */
+export function acceptLink({ org, classroom }, slug, secret = null) {
+  const path = `${acceptOrigin}/${org}/${classroom}/assignments/${slug}/accept`;
+  return secret ? `${path}?k=${encodeURIComponent(secret)}` : path;
+}
+
+/** `assignments.json` parsed; a schema this adapter does not know is refused, never rewritten. */
+function parseAssignments(text, path) {
+  let file;
+  try {
+    file = JSON.parse(text);
+  } catch {
+    throw new PlatformError("exam.errors.submission.fileUnreadable", { path });
+  }
+  if (file?.schema !== assignmentsSchema) throw new PlatformError("exam.errors.submission.schemaUnknown", { path, schema: String(file?.schema ?? "") });
+  if (file.assignments === undefined || file.assignments === null) file.assignments = [];
+  if (!Array.isArray(file.assignments)) throw new PlatformError("exam.errors.submission.fileUnreadable", { path });
+  return file;
+}
+
+function encode(file) {
+  return `${JSON.stringify(file, null, 2)}\n`;
+}
+
+export function classroom50({ client, log = { warn: () => {} } }) {
+  /** The binding as typed: org as written, classroom in lower case; refused at its field. */
+  function normalizeBinding(input) {
+    const org = typeof input?.org === "string" ? input.org.trim() : "";
+    const classroom = typeof input?.classroom === "string" ? input.classroom.trim().toLowerCase() : "";
+    if (!orgName.test(org)) throw fieldError("org", "exam.errors.submission.orgFormat");
+    if (!shortName.test(classroom)) throw fieldError("classroom", "exam.errors.submission.classroomFormat");
+    return { org, classroom };
+  }
+
+  /** `owner/repo` (or its GitHub URL) as `{ owner, repo }`; null for none; refused at the field `template`. */
+  function normalizeTemplate(input) {
+    if (input === undefined || input === null) return null;
+    if (typeof input !== "string") throw fieldError("template", "exam.errors.submission.templateFormat");
+    const text = input.trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/\/+$/, "");
+    if (text === "") return null;
+    const [owner, repo, ...rest] = text.split("/");
+    if (rest.length > 0 || !orgName.test(owner ?? "") || !repoPart.test(repo ?? "")) throw fieldError("template", "exam.errors.submission.templateFormat");
+    return `${owner}/${repo}`;
+  }
+
+  /** The default branch of the org's `classroom50` repository; refused when the token cannot see it. */
+  async function configBranch(org) {
+    const repo = await client.getRepo(org, configRepo);
+    if (!repo) throw fieldError("org", "exam.errors.submission.orgNotFound", { org });
+    return repo.default_branch || "main";
+  }
+
+  /** `classroom.json` of the classroom, parsed; refused when there is none. */
+  async function readClassroom({ org, classroom }, branch) {
+    const file = await client.getFile(org, configRepo, `${classroom}/classroom.json`, branch);
+    if (!file) throw fieldError("classroom", "exam.errors.submission.classroomNotFound", { org, classroom });
+    try {
+      return JSON.parse(file.text) ?? {};
+    } catch {
+      throw new PlatformError("exam.errors.submission.fileUnreadable", { path: `${classroom}/classroom.json` });
+    }
+  }
+
+  /**
+   * Checks that the classroom exists in the org's `classroom50` repository,
+   * can be read with the instance's token, is not archived and has an
+   * `assignments.json` this adapter can write. Answers the binding with the
+   * classroom's display name.
+   */
+  async function checkBinding(input) {
+    const binding = normalizeBinding(input);
+    const branch = await configBranch(binding.org);
+    const meta = await readClassroom(binding, branch);
+    if (meta.active === false) throw fieldError("classroom", "exam.errors.submission.classroomArchived", { classroom: binding.classroom });
+    const path = `${binding.classroom}/assignments.json`;
+    const file = await client.getFile(binding.org, configRepo, path, branch);
+    if (!file) throw new PlatformError("exam.errors.submission.fileMissing", { path });
+    parseAssignments(file.text, path);
+    return { ...binding, name: typeof meta.name === "string" ? meta.name : binding.classroom };
+  }
+
+  /**
+   * The template `owner/repo` checked as `gh teacher` checks it: visible to
+   * the token, marked as a template, with commits, and - when private -
+   * inside the org. Answers `{ ref, private }`.
+   */
+  async function checkTemplate(template, org) {
+    const [owner, name] = template.split("/");
+    const repo = await client.getRepo(owner, name);
+    if (!repo) throw fieldError("template", "exam.errors.submission.templateNotVisible", { template });
+    if (!repo.is_template) throw fieldError("template", "exam.errors.submission.templateNotTemplate", { template });
+    const inOrg = owner.toLowerCase() === org.toLowerCase();
+    if (repo.private && !inOrg) throw fieldError("template", "exam.errors.submission.templatePrivateOutside", { template, org });
+    if (!repo.fork && !(repo.size > 0)) {
+      const answer = await client.request("GET", `repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/branches?per_page=1`);
+      if (answer.status === 404 || (answer.status === 200 && Array.isArray(answer.json) && answer.json.length === 0)) {
+        throw fieldError("template", "exam.errors.submission.templateEmpty", { template });
+      }
+    }
+    if (!repo.default_branch) throw fieldError("template", "exam.errors.submission.templateEmpty", { template });
+    return { ref: { owner, repo: name, branch: repo.default_branch }, private: Boolean(repo.private) && inOrg };
+  }
+
+  /** Read access of `team` on the template, as `gh teacher` grants it; false when the team had it already. */
+  async function grantRead(org, team, { owner, repo }) {
+    const path = `orgs/${encodeURIComponent(org)}/teams/${encodeURIComponent(team)}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+    const has = await client.request("GET", path);
+    if (has.status === 200 || has.status === 204) return false;
+    const put = await client.request("PUT", path, { permission: "pull" });
+    if (put.status === 204 || put.status === 200) return true;
+    throw new PlatformError("exam.errors.submission.templateGrant", { template: `${owner}/${repo}`, team, status: put.status });
+  }
+
+  /** The student team, then the head-TA and TA teams, get read on a private template of the org (CLI: `grantClassroomTeamTemplateRead`). */
+  async function grantTemplate({ org, classroom }, meta, ref) {
+    const team = meta?.team?.slug;
+    if (!team) throw new PlatformError("exam.errors.submission.templateNoTeam", { classroom, template: `${ref.owner}/${ref.repo}` });
+    await grantRead(org, team, ref);
+    for (const role of ["hta", "ta"]) {
+      const staff = meta?.teams?.[role]?.slug;
+      if (staff !== `classroom50-${classroom}-${role}`) continue;
+      try {
+        await grantRead(org, staff, ref);
+      } catch (error) {
+        log.warn(`[exam] Classroom 50: ${org}/${classroom}: the ${role} team got no read on ${ref.owner}/${ref.repo}: ${error.message}`);
+      }
+    }
+  }
+
+  /**
+   * Creates or updates the assignment of one column in the classroom.
+   *
+   * `spec` is `{ slug, name, date, template, marker, fallbackSlug }`: `slug`
+   * is the one stored for the column, null before its first creation;
+   * `date` is the column's day; `template` (`owner/repo`) counts only when
+   * the entry is created; `marker` goes into `description` and lets a later
+   * try adopt an entry whose answer was lost (design D6); `fallbackSlug` is
+   * `<kind>-<id>` for a name that derives no slug.
+   *
+   * Answers `{ slug, acceptLink, created }`.
+   */
+  async function upsertAssignment(input, spec) {
+    const binding = normalizeBinding(input);
+    const { org, classroom } = binding;
+    const template = spec.slug ? null : normalizeTemplate(spec.template);
+    const branch = await configBranch(org);
+    const checked = template ? await checkTemplate(template, org) : null;
+    const path = `${classroom}/assignments.json`;
+    return client.serialised(`${org.toLowerCase()}/${classroom}`, async () => {
+      const meta = await readClassroom(binding, branch);
+      if (meta.active === false) throw fieldError("classroom", "exam.errors.submission.classroomArchived", { classroom });
+      const result = await client.updateFile(org, configRepo, path, {
+        branch,
+        message: (outcome) => `[Classroom 50] assignment: ${outcome.created ? "add" : "update"} ${outcome.slug} in ${classroom} (safeLearn)`,
+        mutate: (text) => {
+          const file = parseAssignments(text, path);
+          const entries = file.assignments;
+          const due = dueFields(spec.date);
+          let index = spec.slug ? entries.findIndex((entry) => entry.slug === spec.slug) : -1;
+          let slug = spec.slug;
+          if (!slug) {
+            index = entries.findIndex((entry) => entry.description === spec.marker && entry.name === spec.name);
+            if (index >= 0) slug = entries[index].slug;
+          }
+          if (index >= 0) {
+            const entry = entries[index];
+            const next = ordered({ ...entry, name: spec.name, ...due });
+            entries[index] = next;
+            return { text: encode(file), result: { slug, created: false, locked: Boolean(next.locked) } };
+          }
+          if (!slug) {
+            const budget = slugBudget(classroom);
+            const base = deriveSlug(spec.name, budget) ?? deriveSlug(spec.fallbackSlug, budget);
+            slug = base === null ? null : availableSlug(entries, base, budget);
+            if (!slug) throw new PlatformError("exam.errors.submission.noSlug", { classroom });
+          }
+          entries.push(
+            ordered({
+              slug,
+              name: spec.name,
+              description: spec.marker,
+              ...(checked ? { template: checked.ref } : {}),
+              ...due,
+              mode: "individual",
+              autograder: "default",
+              feedback_pr: false,
+              ...(checked ? { no_autograder: true } : { empty_repo: true }),
+              grading: { mode: "off" },
+            })
+          );
+          return { text: encode(file), result: { slug, created: true, locked: false } };
+        },
+      });
+      if (checked?.private && result.created && !result.locked) await grantTemplate(binding, meta, checked.ref);
+      return { slug: result.slug, created: result.created, acceptLink: acceptLink(binding, result.slug, typeof meta.secret === "string" && meta.secret ? meta.secret : null) };
+    });
+  }
+
+  /** The binding as a line for a page or a tool: `org / classroom`. */
+  function describeBinding(binding) {
+    return `${binding.org} / ${binding.classroom}`;
+  }
+
+  return {
+    id: "classroom50",
+    label: "Classroom 50",
+    capabilities: new Set(["assignments"]),
+    normalizeBinding,
+    normalizeTemplate,
+    checkBinding,
+    upsertAssignment,
+    describeBinding,
+  };
+}

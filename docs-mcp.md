@@ -125,6 +125,7 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `update_roster`, `refresh_names` | yes, admin | `POST /exam/api/classes/:id/roster`, `DELETE …/roster/:username`, `POST …/names` - only students the directory holds |
 | `create_course`, `update_course` | yes | `POST /exam/api/classes/:id/courses`, `PUT /exam/api/courses/:id` |
 | `delete_course` | yes, destructive | `DELETE /exam/api/courses/:id` |
+| `create_assignment` | yes, only with a submission platform | `POST /exam/api/assessments/:id/assignment`, `…/assignment/retry` - creates the missing assignment of a homework, project or offline test column (optional `template`), or sends a failed or out-of-date one again; a created one `409` |
 | `begin_photo_import`, `get_photo_import`, `confirm_photo_import`, `discard_photo_import` | yes (`get_…`: no), admin with `student-images` | the photo import page, see below |
 | `list_skills`, `get_skill_bundle` | no | see below |
 
@@ -144,6 +145,15 @@ photos, candidate usernames; never a name or an image.
 Every tool carries `readOnlyHint` and `destructiveHint`. A call the route would answer with `400`, `403`, `404`,
 `409` or `422` comes back as a tool result with `isError: true`: the message, then one `field: message` (or
 `line N: message`) line per problem. Nothing has changed and the session stays usable.
+
+**The submission platform** (`docs-exam-module.md`, Submission Platform) adds to the tools only while the instance
+has one. `update_course` takes `binding` (`{ org, classroom }`, checked against GitHub first; `null` unbinds) and
+`get_course` returns it; `create_column` (homework, project) and `create_test` (offline) take `assignment` (default
+on in a bound course) and `template`; `copy_test` and `copy_project` take `assignment` for the target course; their
+results, `get_gradebook`, `get_test` and `get_project` carry the column's `assignment` (state, slug, accept link,
+reason of a failure); `delete_column` and `delete_test` name the `assignmentSlug` that stays in Classroom 50. Without
+a platform none of these arguments exists - a call naming one is refused as unknown - and no result carries the field.
+The token never appears in a tool's answer or error.
 
 **The corpus is never written by the server.** There is no tool for it. The client writes new or corrected files
 into the teacher's local copy - for secureLectures the local copy of the Nextcloud share - and the instance picks

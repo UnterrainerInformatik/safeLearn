@@ -13,12 +13,12 @@
  */
 
 import {
-  createColumn,
   deleteColumn,
   deleteNote,
   deleteResult,
   evaluateColumn,
   findCourse,
+  getColumn,
   readScale,
   resultsOf,
   semesterToday,
@@ -39,6 +39,7 @@ import { teacherShell } from "./bar.js";
 import { courseAttempt, reviewView } from "./attempts.js";
 import { flagParticipant, participantHolders, setParticipant } from "./participants.js";
 import { gradebookView, setResultsAnnounced } from "./actions.js";
+import { createColumnWithAssignment, flushAssignments, slugLeftBehind } from "./submissions.js";
 
 /** A record id from the path or query; anything but a positive integer names nothing. */
 function idParam(value) {
@@ -120,9 +121,22 @@ export function registerGradebookRoutes(router, { db, handle, startPage }) {
   // One request per field: a cell is written on its own and answers the
   // student's recomputed row, so writes of a teacher tabbing quickly through a
   // row cannot undo each other (design.md, D3).
-  api("post", "/courses/:id/assessments", async (req) => createColumn(db, await seen(req, "course", req.params.id), req.body ?? {}));
-  api("put", "/assessments/:id", async (req) => updateColumn(db, await seen(req, "assessment", req.params.id), req.body ?? {}));
-  api("delete", "/assessments/:id", async (req) => deleteColumn(db, await seen(req, "assessment", req.params.id)));
+  // A homework or project in a course bound to a submission platform gets its assignment with it
+  // (`submission-platform`): `assignment` (on by default there) and `template`.
+  api("post", "/courses/:id/assessments", async (req) => createColumnWithAssignment(db, await seen(req, "course", req.params.id), req.body ?? {}));
+  // A rename or redate goes on to the column's assignment before the answer, which carries its state.
+  api("put", "/assessments/:id", async (req) => {
+    const id = await seen(req, "assessment", req.params.id);
+    updateColumn(db, id, req.body ?? {});
+    await flushAssignments(db);
+    return getColumn(db, id);
+  });
+  // Deleting leaves the platform untouched; the answer names the slug that stays there.
+  api("delete", "/assessments/:id", async (req) => {
+    const id = await seen(req, "assessment", req.params.id);
+    const slug = slugLeftBehind(db, id);
+    return { ...deleteColumn(db, id), ...(slug ? { assignmentSlug: slug } : {}) };
+  });
   // A test, short test or homework column's release, and taking it back (column-grade-release D3). Answers the column.
   api("put", "/assessments/:id/release", async (req) => setColumnRelease(db, await seen(req, "assessment", req.params.id), true));
   api("delete", "/assessments/:id/release", async (req) => setColumnRelease(db, await seen(req, "assessment", req.params.id), false));

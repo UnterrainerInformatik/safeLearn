@@ -21,6 +21,7 @@ import { button, confirmButton, defineExamElement, ExamApiError, ExamElement, ex
 import { displayClass, personName } from "./classes.js";
 import { pickHandout } from "./handout-picker.js";
 import { handoutPrintControls } from "./tests.js";
+import { assignmentPanel, copyAssignmentOption } from "./submission.js";
 
 /** Why a request was refused, in a sentence for the teacher. */
 function refusal(error) {
@@ -72,6 +73,8 @@ class ProjectPage extends ExamElement {
         this.notice ?? null,
         this.handoutsSection(project),
         this.variablesSection(project),
+        // The project's assignment on the submission platform; a new state redraws REPO_LINK among the variables.
+        assignmentPanel({ assessmentId: project.id, assignment: project.assignment, readOnly: project.course.yearClosed, onChange: () => this.reload() }),
         this.groupsSection(project),
         this.copySection(project)
       )
@@ -218,7 +221,7 @@ class ProjectPage extends ExamElement {
    * them, saved when it changes; `CLASS`, `DATE` and `DUE_DATE` read-only.
    */
   variablesSection(project) {
-    const notes = { CLASS: t("exam.offline.variableClassNote"), DATE: t("exam.projects.variableDateNote"), DUE_DATE: t("exam.projects.variableDueDateNote") };
+    const notes = { CLASS: t("exam.offline.variableClassNote"), DATE: t("exam.projects.variableDateNote"), DUE_DATE: t("exam.projects.variableDueDateNote"), REPO_LINK: t("exam.submission.variableRepoLinkNote") };
     const rows = project.variables.map((variable) => {
       const name = h(
         "code",
@@ -407,6 +410,10 @@ function copyForm(project, targets, close) {
   };
   target.addEventListener("change", drawTarget);
   drawTarget();
+  // A copy into a bound course gets its own assignment, ticked (`submission-platform`).
+  const option = copyAssignmentOption();
+  target.addEventListener("change", () => option.target(Number(target.value)));
+  option.target(Number(target.value));
   return h(
     "form",
     {
@@ -414,7 +421,7 @@ function copyForm(project, targets, close) {
       onSubmit: async (event) => {
         event.preventDefault();
         try {
-          const copy = await examApi(`/projects/${project.id}/copy`, { method: "POST", body: { courseId: Number(target.value), name: name.value, date: date.value } });
+          const copy = await examApi(`/projects/${project.id}/copy`, { method: "POST", body: { courseId: Number(target.value), name: name.value, date: date.value, ...option.body() } });
           // The copy's page has its course chosen in the bar.
           window.location.assign(`/exam/projects/${copy.id}`);
         } catch (error) {
@@ -430,6 +437,7 @@ function copyForm(project, targets, close) {
     h("label", {}, `${t("exam.projects.dueDate")} `, dateSlot),
     " ",
     note,
+    option.nodes,
     h("p", {}, submit, " ", h("button", { type: "button", class: "sl-exam-action", onClick: close }, t("exam.tests.cancel"))),
     message
   );

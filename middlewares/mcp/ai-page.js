@@ -234,6 +234,10 @@ Once connected, suggest one of these to the user:
   \`distribute: "even"\`; \`set_project_variables\` fills the handouts' values (\`CLASS\`, \`DATE\` and \`DUE_DATE\`
   come from the module); \`start_project\` shows each student their group's handout until \`end_project\`, and
   \`copy_project\` takes it into a parallel class (\`get_project\` reads it all).
+- **Abgabe in Classroom 50** (only on an instance with a submission platform): \`update_course\` binds a course to
+  its classroom (\`binding: { org, classroom }\`); a homework, project or offline test created there gets its
+  assignment by default (\`assignment\`, \`template\`), \`create_assignment\` creates a missing one or retries a
+  failed one, and \`REPO_LINK\` in the handouts becomes the accept link.
 - **Schuljahr vorbereiten** (preparing a school year, an admin's): \`create_year\`, \`propose_next_classes\` and
   \`create_next_class\` carry the classes over, \`search_directory\` and \`update_roster\` fill the rosters,
   \`set_class_teachers\` enters the teachers, \`create_course\` the courses; \`close_year\` closes the old year.

@@ -17,6 +17,7 @@
 
 import { button, confirmButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, format, h, linkButton, markRows, readOnlyFor, saveOnChange, stickyColumns, t } from "./frame.js";
 import { openCreatorOf } from "./bar.js";
+import { bindingSection } from "./submission.js";
 import { viennaLocal } from "./periods.js";
 import "./date-input.js";
 
@@ -1177,6 +1178,12 @@ class CourseView extends ExamElement {
       save: (value) => put({ winterShare: Number(value) }),
     });
 
+    // The binding to the submission platform's classroom, while the instance has one (`submission-platform`).
+    const submission = h("div", { class: "sl-exam-submission-holder" });
+    bindingSection(course)
+      .then((section) => section && submission.replaceChildren(section))
+      .catch(() => {});
+
     return readOnlyFor(course.year, h(
       "div",
       { class: "sl-exam" },
@@ -1208,7 +1215,8 @@ class CourseView extends ExamElement {
         h("label", {}, t("exam.classes.winterCountsBefore"), " ", share, " ", t("exam.classes.winterCountsAfter")),
         h("br"),
         h("span", { class: "sl-exam-quiet" }, t("exam.classes.summerCountsRest"))
-      )
+      ),
+      submission
     ));
   }
 }

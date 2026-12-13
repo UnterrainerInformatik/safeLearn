@@ -181,6 +181,12 @@ jobs:
             # The host folder of the instance's own skills, mounted read-only
             # by docker-compose.yml. Unset, only the core skills are offered.
             echo SKILLS_HOST_DIR=${{ vars.SKILLS_HOST_DIR }} >> ./deploy/.env
+            # The exam module's submission platform (docs-exam-module.md): its
+            # name, a repository variable, and the bot account's GitHub token, a
+            # secret injected into the container like the directory client's,
+            # never baked into the image. Unset, the instance has no platform.
+            echo SUBMISSION_PLATFORM=${{ vars.SUBMISSION_PLATFORM }} >> ./deploy/.env
+            echo CLASSROOM50_TOKEN=${{ secrets.CLASSROOM50_TOKEN }} >> ./deploy/.env
       - name: Fill keycloak.json file for deployment
         run: |
             # The Keycloak adapter configuration, OIDC client secret included.

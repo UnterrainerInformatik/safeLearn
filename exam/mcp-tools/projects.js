@@ -10,7 +10,6 @@
 import { z } from "zod";
 
 import {
-  copyProject,
   distributeProjectGroups,
   endProject,
   getProject,
@@ -21,7 +20,9 @@ import {
   startProject,
 } from "../projects.js";
 import { InvalidInputError } from "../classes.js";
-import { id, reads, writes } from "./shared.js";
+import { assignmentArgs, id, platformSchema, reads, writes } from "./shared.js";
+import { platform } from "../submission-platform/index.js";
+import { copyProjectWithAssignment } from "../submissions.js";
 
 /** The variables of a project's handouts that still have no value, by name. */
 function withoutValue(project) {
@@ -29,6 +30,7 @@ function withoutValue(project) {
 }
 
 export function projectTools(db, { tool, seen }) {
+  const adapter = platform();
   return [
     tool({
       name: "get_project",
@@ -38,7 +40,10 @@ export function projectTools(db, { tool, seen }) {
         "name, date (the due date), planned start, state (`notStarted`, `running` since `startedAt`, `ended` at `endedAt`), " +
         "its handouts in order - each one's group number, corpus path, whether it resolves and whether the class can read it " +
         "already -, its variables (`CLASS`, `DATE` and `DUE_DATE` are filled by the module, `missing` marks one without a " +
-        "value), and its groups as usernames per group with counts. A column that is no project is refused with 409.",
+        "value), and its groups as usernames per group with counts. A column that is no project is refused with 409." +
+        (adapter
+          ? ` Its ${adapter.label} \`assignment\` (state, slug, acceptLink; null without one); while it has a link, \`REPO_LINK\` is filled by the module too.`
+          : ""),
       inputSchema: { projectId: id("project column") },
       annotations: reads,
       handler: async ({ projectId }, req) => getProject(db, await seen(req, "assessment", projectId)),
@@ -51,16 +56,18 @@ export function projectTools(db, { tool, seen }) {
         "started, with the same handouts in the same order and the variable values a teacher set, under `name` (the source's " +
         "if omitted) and `date` (YYYY-MM-DD, the due date, within the target's school year). No groups (everyone in group 1), " +
         "no planned start, no `+`/`-` columns, no results. A target whose projects weigh 0 % is refused. The source does not " +
-        "change. Returns the new project as get_project reads it; its id goes straight into the other project tools.",
-      inputSchema: {
+        "change. Returns the new project as get_project reads it; its id goes straight into the other project tools." +
+        (adapter ? ` A copy into a course bound to ${adapter.label} gets its own assignment with the source's template (\`assignment\`, on by default).` : ""),
+      inputSchema: platformSchema(adapter, {
         projectId: id("source project column"),
         courseId: id("target course"),
         date: z.string().describe("YYYY-MM-DD, within the target course's school year."),
         name: z.string().optional().describe("The new project's name; the source's if omitted."),
-      },
+        ...assignmentArgs(adapter, { template: false }),
+      }),
       annotations: writes,
-      handler: async ({ projectId, courseId, date, name }, req) =>
-        copyProject(db, await seen(req, "assessment", projectId), await seen(req, "course", courseId), { date, name }),
+      handler: async ({ projectId, courseId, date, name, assignment }, req) =>
+        copyProjectWithAssignment(db, await seen(req, "assessment", projectId), await seen(req, "course", courseId), { date, name, assignment }),
     }),
     tool({
       name: "set_project_handouts",

@@ -43,6 +43,9 @@ import { registerProjectRoutes } from "./routes-projects.js";
 import { registerPaperRoutes } from "./routes-paper.js";
 import { registerPhotoRoutes } from "./routes-photos.js";
 import { registerSeatingRoutes } from "./routes-seating.js";
+import { localizeAssignments, registerSubmissionRoutes } from "./routes-submission.js";
+import { configurePlatform, platform } from "./submission-platform/index.js";
+import { flushAssignments } from "./submissions.js";
 import { handoutAttachmentCheck } from "./handout.js";
 import { openTestsOf, scheduleSweep } from "./attempts.js";
 import { parsePeriods } from "./client/periods.js";
@@ -101,9 +104,33 @@ function buildRouter(db, startPage, periods, retentionYears, renderHandout, dire
         return;
       }
       const { lang, loc } = await i18nOf(req);
-      res.json({ username, teacher: await actsAsTeacher(req), admin: await actsAsAdmin(req), periods, lang, loc });
+      const teacher = await actsAsTeacher(req);
+      // The submission platform's name, for a teacher's controls; absent without one (`submission-platform`).
+      const adapter = platform();
+      const submission = teacher && adapter ? { submission: { id: adapter.id, label: adapter.label } } : {};
+      res.json({ username, teacher, admin: await actsAsAdmin(req), periods, lang, loc, ...submission });
     })
   );
+
+  // With a submission platform (`submission-platform`, design D6): an assignment's
+  // reason in the reader's language wherever an answer carries one, and after
+  // every write the module answers, the updates of the columns it renamed or
+  // redated go out to the platform.
+  if (platform()) {
+    router.use("/api", (req, res, next) => {
+      if (req.method !== "GET") {
+        res.on("finish", () => flushAssignments(db).catch((error) => console.error(`[exam] Updating assignments failed: ${error.message}`)));
+      }
+      const json = res.json.bind(res);
+      res.json = (body) => {
+        i18nOf(req)
+          .then((i18n) => json(localizeAssignments(body, i18n)))
+          .catch(() => json(body));
+        return res;
+      };
+      next();
+    });
+  }
 
   // `directory` is the checks' own, for the routes that ask the directory; the held one otherwise.
   const held = directory ? { directory } : {};
@@ -120,6 +147,7 @@ function buildRouter(db, startPage, periods, retentionYears, renderHandout, dire
   registerPaperRoutes(router, { db, handle });
   registerPhotoRoutes(router, { db, handle, startPage, ...held });
   registerSeatingRoutes(router, { db, handle, startPage });
+  registerSubmissionRoutes(router, { db, handle });
 
   // The module's home page, for teachers: the classes of one school year -
   // the current one unless `?year=` names another - which the bar chooses.
@@ -206,6 +234,9 @@ export async function init({ startPage, renderHandout, directory = null }) {
   } catch (error) {
     return { active: false, reason: error.message };
   }
+  // The submission platform, read once (`submission-platform`, design D4); none without its variables.
+  const adapter = configurePlatform(process.env);
+  if (adapter) console.log(`[exam] Submission platform: ${adapter.label}.`);
   const dbPath = databasePath();
   let opened;
   try {

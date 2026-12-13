@@ -36,6 +36,12 @@ services:
       # of their last school year (docs-exam-module.md), a whole number from 1
       # to 10. Empty means 2; malformed, the module stays off.
       - EXAM_RETENTION_YEARS=${EXAM_RETENTION_YEARS}
+      # The exam module's submission platform (docs-exam-module.md): "classroom50"
+      # creates the assignments of homework, projects and offline tests in
+      # Classroom 50 with the bot account's GitHub token; empty, there is none.
+      # The token reaches the container here, never through the image's .env.
+      - SUBMISSION_PLATFORM=${SUBMISSION_PLATFORM}
+      - CLASSROOM50_TOKEN=${CLASSROOM50_TOKEN}
       # The MCP endpoint (docs-mcp.md): "on" serves /mcp, its OAuth metadata and
       # /ai; anything else - including empty - leaves the instance without it.
       # It needs the public Keycloak client it accepts tokens of and its own

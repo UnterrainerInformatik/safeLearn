@@ -31,6 +31,7 @@ import { countingGroups, hasTwoGroups, isPaper, viennaDate } from "./tests.js";
 import { paperResults } from "./paper-grades.js";
 import { defaultScale, storedScale, writeScale } from "./scale.js";
 import { courseProjects, projectRunning } from "./projects.js";
+import { assignmentView } from "./submission-link.js";
 
 // The default a new course starts with lives beside the stored rows (`scale.js`).
 export { defaultScale };
@@ -291,7 +292,13 @@ function noteCount(db, row) {
 export function getColumn(db, id) {
   const row = getColumnRow(db, id);
   const results = row.paper ? paperCounts(db, row.course_id).get(row.id) ?? 0 : resultCount(db, id);
-  return { ...columnFromRow(row, results, noteCount(db, row)), ...(row.kind === "project" ? (projectFields(db, row.course_id).get(row.id) ?? {}) : {}) };
+  const assignment = assignmentView(db, row.id);
+  return {
+    ...columnFromRow(row, results, noteCount(db, row)),
+    ...(row.kind === "project" ? (projectFields(db, row.course_id).get(row.id) ?? {}) : {}),
+    // Its assignment on the submission platform, null without one; absent without a platform (submission-platform).
+    ...(assignment === undefined ? {} : { assignment }),
+  };
 }
 
 /**
@@ -337,9 +344,17 @@ export function courseColumns(db, courseId, semester = null) {
   const notes = columnNoteCounts(db, courseId, rows);
   for (const [id, n] of paperCounts(db, courseId)) counts.set(id, n);
   const projects = projectFields(db, courseId);
+  // A homework's, project's or offline test's assignment on the submission platform, null without one;
+  // no field at all without a platform (submission-platform).
+  const assignmentOf = (row) => {
+    if (row.kind !== "homework" && row.kind !== "project" && !tests.has(row.id)) return {};
+    const assignment = assignmentView(db, row.id);
+    return assignment === undefined ? {} : { assignment };
+  };
   const manual = rows.map((row) => ({
     ...columnFromRow({ ...row, ...testFields(tests.get(row.id)) }, counts.get(row.id) ?? 0, notes.get(row.id) ?? 0),
     ...(projects.get(row.id) ?? {}),
+    ...assignmentOf(row),
   }));
   const projectDates = new Map(manual.filter((column) => column.kind === "project").map((column) => [column.id, column.date]));
   const sorted = [...onlineColumns(db, courseId), ...manual]

@@ -45,7 +45,9 @@ import { actsAsAdmin, classScope } from "../gate.js";
 import { rosterWithParticipations } from "../participants.js";
 import { classCandidates, directoryClassNames, findPerson, isKnownTeacher, searchPeople } from "../roster-source.js";
 import { resolveStudents } from "../routes-classes.js";
-import { destroys, id, reads, writes } from "./shared.js";
+import { destroys, id, platformSchema, reads, writes } from "./shared.js";
+import { platform } from "../submission-platform/index.js";
+import { bindCourse, courseBinding, unbindCourse } from "../submissions.js";
 
 const usernames = (what) => z.array(z.string()).describe(`Usernames of ${what}, as the directory names them.`);
 const date = (what) => z.string().describe(`${what}, YYYY-MM-DD.`);
@@ -78,6 +80,7 @@ function rosterAdditions(add, people) {
 }
 
 export function schoolYearTools(db, { tool, seen, directory }) {
+  const adapter = platform();
   return [
     // ------------------------------------------------------------ reading
     tool({
@@ -116,7 +119,9 @@ export function schoolYearTools(db, { tool, seen, directory }) {
     tool({
       name: "get_course",
       title: "Get a course",
-      description: "Returns a course with its subject, language, weights, winter share, grading scale and its tests.",
+      description:
+        "Returns a course with its subject, language, weights, winter share, grading scale and its tests." +
+        (adapter ? ` \`binding\` is the ${adapter.label} classroom it is bound to (\`org\`, \`classroom\`), null when unbound.` : ""),
       inputSchema: { courseId: id("course") },
       annotations: reads,
       handler: async ({ courseId }, req) => {
@@ -128,6 +133,7 @@ export function schoolYearTools(db, { tool, seen, directory }) {
           columnCounts: columnCounts(db, course),
           scale: readScale(db, course),
           tests: tests.map(({ id: testId, name, kind }) => ({ id: testId, name, kind })),
+          ...(adapter ? { binding: courseBinding(db, course) } : {}),
         };
       },
     }),
@@ -361,16 +367,32 @@ export function schoolYearTools(db, { tool, seen, directory }) {
     tool({
       name: "update_course",
       title: "Change a course",
-      description: "Changes a course's subject, language, weights or winter share; what is left out stays. Proposals follow at once.",
-      inputSchema: {
+      description:
+        "Changes a course's subject, language, weights or winter share; what is left out stays. Proposals follow at once." +
+        (adapter
+          ? ` \`binding\` binds it to a ${adapter.label} classroom (\`{ org, classroom }\`), checked first: a classroom the instance ` +
+            "cannot read is refused naming the field, and the old binding stays. `binding: null` removes it; assignments already " +
+            "created keep their classroom and link."
+          : ""),
+      inputSchema: platformSchema(adapter, {
         courseId: id("course"),
         subject: z.string().optional(),
         language: z.enum(["de", "en"]).optional(),
         weights,
         winterShare: z.number().int().optional(),
-      },
+        ...(adapter
+          ? { binding: z.object({ org: z.string().describe("The GitHub org, e.g. 2627-WMC."), classroom: z.string().describe("The classroom's short name, e.g. 4ahif.") }).nullable().optional() }
+          : {}),
+      }),
       annotations: writes,
-      handler: async ({ courseId, ...input }, req) => updateCourse(db, await seen(req, "course", courseId), input),
+      handler: async ({ courseId, binding, ...input }, req) => {
+        const course = await seen(req, "course", courseId);
+        // The binding first: its check may refuse, and then nothing else changes either.
+        if (binding === null) unbindCourse(db, course);
+        else if (binding !== undefined) await bindCourse(db, course, binding);
+        const updated = updateCourse(db, course, input);
+        return adapter ? { ...updated, binding: courseBinding(db, course) } : updated;
+      },
     }),
     tool({
       name: "delete_course",

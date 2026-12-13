@@ -28,6 +28,8 @@ import { photoTools } from "./photos.js";
 import { poolTools } from "./pool.js";
 import { projectTools } from "./projects.js";
 import { schoolYearTools } from "./school-year.js";
+import { submissionTools } from "./submission.js";
+import { flushAssignments } from "../submissions.js";
 
 export { destroys, id, reads, writes } from "./shared.js";
 
@@ -85,10 +87,15 @@ export function examTools(db, { directory = heldDirectory, photoImports = create
     ...definition,
     handler: async (args, context) => {
       const req = context.req();
-      return asGate(gate, req, () => definition.handler(args, req, context));
+      try {
+        return await asGate(gate, req, () => definition.handler(args, req, context));
+      } finally {
+        // A column the call renamed or redated updates its assignment (`submission-platform`, design D6).
+        await flushAssignments(db).catch((error) => console.error(`[exam] Updating assignments failed: ${error.message}`));
+      }
     },
   });
 
   const helpers = { tool, seen, directory, photoImports };
-  return [...poolTools(db, helpers), ...schoolYearTools(db, helpers), ...gradebookTools(db, helpers), ...projectTools(db, helpers), ...photoTools(db, helpers)];
+  return [...poolTools(db, helpers), ...schoolYearTools(db, helpers), ...gradebookTools(db, helpers), ...projectTools(db, helpers), ...photoTools(db, helpers), ...submissionTools(db, helpers)];
 }
