@@ -237,7 +237,10 @@ Once connected, suggest one of these to the user:
 - **Abgabe in Classroom 50** (only on an instance with a submission platform): \`update_course\` binds a course to
   its classroom (\`binding: { org, classroom }\`); a homework, project or offline test created there gets its
   assignment by default (\`assignment\`, \`template\`), \`create_assignment\` creates a missing one or retries a
-  failed one, and \`REPO_LINK\` in the handouts becomes the accept link.
+  failed one, and \`REPO_LINK\` in the handouts becomes the accept link. \`sync_roster\` compares the course's
+  roster with the classroom's: without \`apply\` it shows the plan (link, invite, fill in, accepted, resend,
+  needs you, left), with \`apply\`, the \`planId\`, \`untick\` and \`picks\` it applies it. It never removes
+  anyone; after the first sync the server keeps the classroom in step by itself.
 - **Schuljahr vorbereiten** (preparing a school year, an admin's): \`create_year\`, \`propose_next_classes\` and
   \`create_next_class\` carry the classes over, \`search_directory\` and \`update_roster\` fill the rosters,
   \`set_class_teachers\` enters the teachers, \`create_course\` the courses; \`close_year\` closes the old year.

@@ -173,6 +173,10 @@ function filledYear(db) {
         "INSERT INTO submission_assignment (assessment_id, platform, binding, slug, state, accept_link, created_at, updated_at) VALUES (?, 'classroom50', ?, 'webshop', 'created', 'https://classroom50.org/2627-WMC/4ahif/assignments/webshop/accept', 'x', 'x')"
       ).run(project, binding);
     }
+    // The course's roster sync once the schema has it (036).
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'course_roster_sync'").get()) {
+      db.prepare("INSERT INTO course_roster_sync (course_id, first_applied_at, last_run_at, last_run_kind, waiting) VALUES (?, 'x', 'x', 'manual', 0)").run(course.id);
+    }
   }
   return { year, klass, course, column, quiz, sitting, attemptId, startedAt };
 }

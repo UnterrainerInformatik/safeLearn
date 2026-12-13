@@ -682,7 +682,7 @@ export function visibleRecord(db, scope, kind, id) {
 export function addToRoster(db, classId, person) {
   getClass(db, classId);
   const student = normalizePerson(person);
-  return inTransaction(db, () => {
+  const roster = inTransaction(db, () => {
     upsertStudent(db, student);
     const entry = db
       .prepare("SELECT left_at FROM roster_entry WHERE class_id = ? AND username = ?")
@@ -706,6 +706,8 @@ export function addToRoster(db, classId, person) {
     refreshClassMakeups(db, classId);
     return rosterOf(db, classId);
   });
+  publishRosterChange({ classId, username: student.username });
+  return roster;
 }
 
 /**
@@ -716,7 +718,7 @@ export function addToRoster(db, classId, person) {
 export function removeFromRoster(db, classId, username) {
   getClass(db, classId);
   const key = typeof username === "string" ? username.trim().toLowerCase() : "";
-  return inTransaction(db, () => {
+  const roster = inTransaction(db, () => {
     const { changes } = db
       .prepare("UPDATE roster_entry SET left_at = ? WHERE class_id = ? AND username = ? AND left_at IS NULL")
       .run(now(), classId, key);
@@ -725,6 +727,31 @@ export function removeFromRoster(db, classId, username) {
     refreshClassMakeups(db, classId);
     return rosterOf(db, classId);
   });
+  publishRosterChange({ classId, username: key });
+  return roster;
+}
+
+/**
+ * A class's roster changed during the year: `{ classId, username }` after a
+ * student was added, came back or left (`submission-roster` D6). Told after
+ * the change returned; a listener that acts on it defers its work, so it runs
+ * after the outermost transaction committed. Internal to the process.
+ */
+const rosterChanges = new EventEmitter();
+rosterChanges.setMaxListeners(0);
+
+/** Calls `listener` with every roster change; answers the function that stops it. */
+export function onRosterChange(listener) {
+  rosterChanges.on("change", listener);
+  return () => rosterChanges.off("change", listener);
+}
+
+function publishRosterChange(change) {
+  try {
+    rosterChanges.emit("change", change);
+  } catch {
+    // A listener's failure never fails the roster change.
+  }
 }
 
 /**

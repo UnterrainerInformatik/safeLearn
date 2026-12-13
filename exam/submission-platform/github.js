@@ -107,18 +107,36 @@ export function githubClient({ token, baseUrl = "https://api.github.com", fetch 
    * the `sha` it was read at. A stale `sha` reads again and calls `mutate`
    * again, up to `writeAttempts` times, so a concurrent writer's change is
    * kept. `mutate` answers `{ text, result }`, or `{ result }` alone when
-   * nothing needs writing. Answers `result`.
+   * nothing needs writing. Answers `result`. With `create`, a missing file
+   * is handed to `mutate` as null and written without a `sha`.
    */
-  async function updateFile(owner, repo, path, { branch, message, mutate }) {
+  async function updateFile(owner, repo, path, { branch, message, mutate, create = false }) {
     for (let attempt = 1; attempt <= writeAttempts; attempt++) {
       const file = await getFile(owner, repo, path, branch);
-      if (!file) throw new PlatformError("exam.errors.submission.fileMissing", { path });
-      const { text, result } = await mutate(file.text);
-      if (text === undefined || text === file.text) return result;
-      const status = await putFile(owner, repo, path, { text, sha: file.sha, message: typeof message === "function" ? message(result) : message, branch });
+      if (!file && !create) throw new PlatformError("exam.errors.submission.fileMissing", { path });
+      const { text, result } = await mutate(file ? file.text : null);
+      if (text === undefined || text === file?.text) return result;
+      const status = await putFile(owner, repo, path, { text, sha: file?.sha, message: typeof message === "function" ? message(result) : message, branch });
       if (status === 200 || status === 201) return result;
     }
     throw new PlatformError("exam.errors.submission.writeConflict", { path, attempts: writeAttempts }, { retryable: true });
+  }
+
+  /**
+   * Every item of a list endpoint, page by page (`per_page=100`), until a page
+   * comes back short; refused after `maxPages`. A 404 answers null.
+   */
+  async function paginate(path, { maxPages = 50 } = {}) {
+    const items = [];
+    const joiner = path.includes("?") ? "&" : "?";
+    for (let page = 1; page <= maxPages; page++) {
+      const answer = await request("GET", `${path}${joiner}per_page=100&page=${page}`);
+      if (answer.status === 404) return page === 1 ? null : items;
+      if (answer.status !== 200 || !Array.isArray(answer.json)) throw unexpected(answer);
+      items.push(...answer.json);
+      if (answer.json.length < 100) return items;
+    }
+    throw new PlatformError("exam.errors.submission.githubFailed", { status: 200, detail: `more than ${maxPages} pages at ${path.split("?")[0]}` });
   }
 
   /**
@@ -137,5 +155,5 @@ export function githubClient({ token, baseUrl = "https://api.github.com", fetch 
     return run;
   }
 
-  return { request, getRepo, getFile, putFile, updateFile, serialised };
+  return { request, unexpected, getRepo, getFile, putFile, updateFile, paginate, serialised };
 }

@@ -10741,4 +10741,44 @@ describe("the submission platform against a fake GitHub", () => {
     const entry = github.assignments(org, "9xsub").assignments.find((candidate) => candidate.slug === "webshop-abgabe");
     assert.equal(entry.name, "Webshop Endabgabe");
   });
+
+  test("the roster sync: a teacher previews and applies the first sync; a student added later is invited by itself; accepted, the panel shows them linked", async () => {
+    const page = teacher.page;
+    if (!(await fetchAs(teacher, `/exam/api/courses/${course.id}/submission`)).json.binding) {
+      await fetchAs(teacher, `/exam/api/courses/${course.id}/submission`, { method: "PUT", body: { org, classroom: "9xsub" } });
+    }
+    const classId = course.classId;
+    // The first sync on an empty roster: nothing to do, and from then on the server syncs by itself.
+    await fetchAs(teacher, `/exam/api/classes/${classId}/roster/${encodeURIComponent(student.username)}`, { method: "DELETE" });
+    await openPage(page, `/exam/courses/${course.id}`, ".sl-exam-roster-sync .sl-exam-roster-sync-open");
+    assert.match(await page.$eval(".sl-exam-roster-sync", (section) => section.textContent), /boterainer|GitHub/i, "the panel names where invitations come from");
+    const writes = () => github.requests.filter((request) => request.method !== "GET").length;
+    const before = writes();
+    await click(page, ".sl-exam-roster-sync-open");
+    await page.waitForSelector("dialog[open].sl-exam-roster-plan[data-ready]", { timeout: 20000 });
+    assert.equal(writes(), before, "the preview wrote nothing");
+    await click(page, "dialog[open] .sl-exam-roster-plan-apply");
+    await page.waitForSelector("dialog[open].sl-exam-roster-plan[data-applied]", { timeout: 20000 });
+    await click(page, "dialog[open] .sl-exam-roster-plan-close");
+    await page.waitForFunction(() => /server syncs by itself|gleicht der Server von selbst/.test(document.querySelector(".sl-exam-roster-sync")?.textContent ?? ""), { timeout: 10000 });
+
+    // A student added to the roster is invited without a click.
+    const added = await fetchAs(teacher, `/exam/api/classes/${classId}/roster`, { method: "POST", body: { username: student.username } });
+    assert.equal(added.status, 200, JSON.stringify(added.json));
+    const invitations = await eventually(
+      () => github.invitations.get(org) ?? [],
+      (list) => list.length > 0
+    );
+    const state = (await fetchAs(teacher, `/exam/api/courses/${course.id}/submission/roster`)).json;
+    assert.equal(invitations.length, 1, `the student is invited by their school address (state: ${JSON.stringify(state.students?.[student.username])}, error: ${JSON.stringify(state.error)})`);
+    assert.equal(state.students[student.username].state, "invited");
+
+    // Accepted in the fake: opening the panel records it, and the student is linked.
+    github.accept(org, invitations[0].email, { id: 7_700_001, login: "demo-student-gh" });
+    await openPage(page, `/exam/courses/${course.id}`, ".sl-exam-roster-sync");
+    await page.waitForFunction(() => /Verknüpft: 1|Linked: 1/.test(document.querySelector(".sl-exam-roster-sync")?.textContent ?? ""), { timeout: 20000 });
+    await openPage(page, `/exam/classes/${classId}`, ".sl-exam-roster");
+    await page.waitForSelector(`tr[data-username="${student.username}"] .sl-exam-roster-sync-state[data-state="linked"]`, { timeout: 20000 });
+    assert.match(await page.$eval(`tr[data-username="${student.username}"] .sl-exam-roster-sync-state`, (cell) => cell.textContent), /@demo-student-gh/);
+  });
 });

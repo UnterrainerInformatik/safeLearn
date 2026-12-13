@@ -135,6 +135,8 @@ export function purgeLeavers(db, today, expected, years = defaultRetentionYears)
       "DELETE FROM sitting_seat WHERE username = ?",
       // And their group in a project (`project-handout`); the handouts stay.
       "DELETE FROM project_group WHERE username = ?",
+      // And the link of their platform account (`submission-roster`); the classroom's roster stays as it is.
+      ...(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'platform_account'").get() ? ["DELETE FROM platform_account WHERE username = ?"] : []),
       "DELETE FROM roster_entry WHERE username = ?",
       "DELETE FROM student WHERE username = ?",
     ].map((sql) => db.prepare(sql));

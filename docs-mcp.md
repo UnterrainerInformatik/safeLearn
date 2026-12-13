@@ -126,6 +126,7 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `create_course`, `update_course` | yes | `POST /exam/api/classes/:id/courses`, `PUT /exam/api/courses/:id` |
 | `delete_course` | yes, destructive | `DELETE /exam/api/courses/:id` |
 | `create_assignment` | yes, only with a submission platform | `POST /exam/api/assessments/:id/assignment`, `…/assignment/retry` - creates the missing assignment of a homework, project or offline test column (optional `template`), or sends a failed or out-of-date one again; a created one `409` |
+| `sync_roster` | yes, only with a platform that syncs rosters | `POST /exam/api/courses/:id/submission/roster/plan`, `…/roster/apply` - without `apply` the plan of a bound course (lines grouped as link, invite, fillIn, accepted, resend, needsYou, left, and a `planId` for 15 minutes), with `apply`, `planId`, `untick` (line ids) and `picks` (`{ lineId: username }` for needsYou rows) it applies it; never removes a row, member or invitation; an unknown or expired plan `409` |
 | `begin_photo_import`, `get_photo_import`, `confirm_photo_import`, `discard_photo_import` | yes (`get_…`: no), admin with `student-images` | the photo import page, see below |
 | `list_skills`, `get_skill_bundle` | no | see below |
 

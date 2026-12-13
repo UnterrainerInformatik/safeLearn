@@ -142,7 +142,7 @@ describe("the migration to the submission platform", () => {
     const klass = createClass(db, year.id, { name: "4ahif" });
     const course = createCourse(db, klass.id, { subject: "WMC", weights });
     const homework = createColumn(db, course.id, { kind: "homework", name: "HÜ 1", date: "2026-10-01" });
-    assert.deepEqual(migrate(db, dbPath), { from: 34, to: 35 });
+    assert.deepEqual(migrate(db, dbPath, readMigrations().slice(0, 35)), { from: 34, to: 35 });
     assert.equal(courseBinding(db, course.id), null, "unbound");
     assert.equal(getColumn(db, homework.id).assignment, null, "no assignment");
 
@@ -533,7 +533,7 @@ describe("the routes of the submission platform", () => {
       const { db, ask } = app;
       const { course } = seedServed(db);
       const me = await ask("/api/me", "tdent", "teacher");
-      assert.deepEqual(me.json.submission, { id: "classroom50", label: "Classroom 50" });
+      assert.deepEqual(me.json.submission, { id: "classroom50", label: "Classroom 50", roster: true });
 
       const misspelt = await ask(`/api/courses/${course.id}/submission`, "tdent", "teacher", { method: "PUT", body: { org, classroom: "4ahfi" } });
       assert.equal(misspelt.status, 400);

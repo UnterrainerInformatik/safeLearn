@@ -2,12 +2,21 @@
  * A fake GitHub for the submission platform's checks (`submission-platform`):
  * an in-process HTTP server answering the few REST endpoints the Classroom 50
  * adapter uses - a repository, the Contents API with blob `sha`s, a
- * repository's branches, and a team's access to a repository. No network,
- * no real token: `npm test` never touches GitHub or Classroom 50.
+ * repository's branches, and a team's access to a repository - and those of
+ * the roster sync (`submission-roster`): the token's user, an org's teams with
+ * members and descriptions, its e-mail invitations (pending, failed,
+ * accepted), and the classroom's `roster.csv`. List endpoints page as GitHub
+ * does (`per_page`, `page`). No network, no real token: `npm test` never
+ * touches GitHub or Classroom 50.
  *
  * `startFakeGitHub({ token })` resolves to
  *
- *   { url, token, repos, files, grants, requests, hooks, addClassroom, assignments, close }
+ *   { url, token, repos, files, grants, teams, invitations, failedInvitations, requests, hooks,
+ *     addClassroom, assignments, roster, writeRoster, addTeam, accept, expire, close }
+ *
+ * `accept(org, email, { id, login })` accepts the pending invitation of
+ * `email` as that account: it joins the invitation's teams and the
+ * invitation is gone. `expire(org, email)` moves it to the failed ones.
  *
  * `hooks.beforePut(path)` runs before a write is applied (a check writes a
  * concurrent change there); `hooks.fail` set to a status answers every
@@ -23,8 +32,14 @@ export async function startFakeGitHub({ token = "fake-token-0123456789" } = {}) 
   const repos = new Map(); // "owner/repo" -> repo JSON
   const files = new Map(); // "owner/repo/path" -> { text, sha }
   const grants = new Map(); // "org/team" -> Set("owner/repo")
+  const teams = new Map(); // "org" -> Map(slug -> { id, slug, name, privacy, description, created_at, members: [{ id, login }] })
+  const invitations = new Map(); // "org" -> [{ id, email, login, created_at, team_ids }]
+  const failedInvitations = new Map(); // "org" -> [{ id, email, failed_at }]
+  const user = { login: "boterainer", id: 900001 };
+  let nextTeamId = 1;
+  let nextInvitationId = 5000;
   const requests = [];
-  const hooks = { beforePut: null, fail: null, unreachable: false, putStatus: null };
+  const hooks = { beforePut: null, fail: null, unreachable: false, putStatus: null, patchPrivacy: null, invitationStatus: null, invitationMessage: null };
 
   const server = http.createServer(async (req, res) => {
     if (hooks.unreachable) {
@@ -73,6 +88,71 @@ export async function startFakeGitHub({ token = "fake-token-0123456789" } = {}) 
         return send(200, { content: { sha: sha(text) } });
       }
     }
+    const page = (items) => {
+      const size = Number(url.searchParams.get("per_page") ?? 30);
+      const number = Number(url.searchParams.get("page") ?? 1);
+      return items.slice((number - 1) * size, number * size);
+    };
+    // GET /user
+    if (parts[0] === "user" && parts.length === 1 && req.method === "GET") return send(200, user);
+    // /orgs/:org/teams, /orgs/:org/teams/:team, .../members, .../memberships/:login
+    if (parts[0] === "orgs" && parts[2] === "teams" && parts[4] !== "repos") {
+      const orgTeams = teamsOf(parts[1]);
+      if (parts.length === 3 && req.method === "GET") return send(200, page([...orgTeams.values()].map(teamJson)));
+      if (parts.length === 3 && req.method === "POST") {
+        const input = JSON.parse(body || "{}");
+        const slug = String(input.name).toLowerCase();
+        if (orgTeams.has(slug)) return send(422, { message: "Validation Failed", errors: [{ code: "already_exists", field: "name" }] });
+        const team = addTeam(parts[1], slug, { description: input.description ?? "", privacy: input.privacy ?? "closed", members: [{ ...user, id: String(user.id) }] });
+        return send(201, teamJson(team));
+      }
+      const team = orgTeams.get(parts[3]);
+      if (!team) return send(404, { message: "Not Found" });
+      if (parts.length === 4 && req.method === "GET") return send(200, teamJson(team));
+      if (parts.length === 4 && req.method === "PATCH") {
+        const input = JSON.parse(body || "{}");
+        if (hooks.patchPrivacy) input.privacy = hooks.patchPrivacy;
+        if (input.privacy !== undefined) team.privacy = input.privacy;
+        if (input.description !== undefined) team.description = input.description;
+        return send(200, teamJson(team));
+      }
+      if (parts.length === 4 && req.method === "DELETE") {
+        orgTeams.delete(team.slug);
+        return send(204);
+      }
+      if (parts[4] === "members" && req.method === "GET") return send(200, page(team.members.map((member) => ({ login: member.login, id: Number(member.id) }))));
+      if (parts[4] === "memberships" && req.method === "DELETE") {
+        const before = team.members.length;
+        team.members = team.members.filter((member) => member.login.toLowerCase() !== String(parts[5]).toLowerCase());
+        return before === team.members.length ? send(404, { message: "Not Found" }) : send(204);
+      }
+    }
+    // /orgs/:org/invitations, /orgs/:org/invitations/:id, /orgs/:org/failed_invitations
+    if (parts[0] === "orgs" && parts[2] === "invitations") {
+      const live = invitationsOf(parts[1]);
+      if (parts.length === 3 && req.method === "GET") return send(200, page(live.map(({ team_ids, ...rest }) => rest)));
+      if (parts.length === 3 && req.method === "POST") {
+        const input = JSON.parse(body || "{}");
+        if (hooks.invitationStatus) return send(hooks.invitationStatus, { message: hooks.invitationMessage ?? "refused" });
+        const email = String(input.email ?? "").toLowerCase();
+        if (live.some((invitation) => invitation.email === email)) return send(422, { message: "Validation Failed", errors: [{ message: "Invitee is already a part of this organization or has a pending invitation" }] });
+        const invitation = { id: nextInvitationId++, email, login: null, role: input.role, created_at: new Date().toISOString(), team_ids: input.team_ids ?? [] };
+        live.push(invitation);
+        const { team_ids, ...rest } = invitation;
+        return send(201, rest);
+      }
+      if (parts.length === 4 && req.method === "DELETE") {
+        const id = Number(parts[3]);
+        const failed = failedOf(parts[1]);
+        const index = live.findIndex((invitation) => invitation.id === id);
+        const failedIndex = failed.findIndex((invitation) => invitation.id === id);
+        if (index >= 0) live.splice(index, 1);
+        else if (failedIndex >= 0) failed.splice(failedIndex, 1);
+        else return send(404, { message: "Not Found" });
+        return send(204);
+      }
+    }
+    if (parts[0] === "orgs" && parts[2] === "failed_invitations" && req.method === "GET") return send(200, page(failedOf(parts[1])));
     // /orgs/:org/teams/:team/repos/:owner/:repo
     if (parts[0] === "orgs" && parts[2] === "teams" && parts[4] === "repos") {
       const team = `${parts[1]}/${parts[3]}`;
@@ -90,8 +170,51 @@ export async function startFakeGitHub({ token = "fake-token-0123456789" } = {}) 
   await new Promise((resolve) => server.once("listening", resolve));
   const url = `http://127.0.0.1:${server.address().port}`;
 
-  /** Adds the org's `classroom50` repo (once) and a classroom with `assignments`. */
-  function addClassroom(org, classroom, { assignments = [], active = undefined, secret = undefined, schema = "classroom50/assignments/v1", name = classroom.toUpperCase() } = {}) {
+  function teamsOf(org) {
+    if (!teams.has(org)) teams.set(org, new Map());
+    return teams.get(org);
+  }
+  function invitationsOf(org) {
+    if (!invitations.has(org)) invitations.set(org, []);
+    return invitations.get(org);
+  }
+  function failedOf(org) {
+    if (!failedInvitations.has(org)) failedInvitations.set(org, []);
+    return failedInvitations.get(org);
+  }
+  function teamJson(team) {
+    return { id: team.id, slug: team.slug, name: team.name, privacy: team.privacy, description: team.description, created_at: team.created_at };
+  }
+
+  /** Adds a team to the org: `{ description, privacy, members: [{ id, login }] }`. */
+  function addTeam(org, slug, { description = "", privacy = "closed", members = [], id = nextTeamId++ } = {}) {
+    const team = { id, slug, name: slug, privacy, description, created_at: new Date().toISOString(), members: members.map((member) => ({ id: String(member.id), login: member.login })) };
+    teamsOf(org).set(slug, team);
+    return team;
+  }
+
+  /** Accepts the pending invitation of `email` as `{ id, login }`: the account joins its teams, the invitation is gone. */
+  function accept(org, email, account) {
+    const live = invitationsOf(org);
+    const index = live.findIndex((invitation) => invitation.email === email.toLowerCase());
+    if (index < 0) throw new Error(`no pending invitation for ${email}`);
+    const [invitation] = live.splice(index, 1);
+    for (const team of teamsOf(org).values()) {
+      if (invitation.team_ids.includes(team.id)) team.members.push({ id: String(account.id), login: account.login });
+    }
+  }
+
+  /** Lets the pending invitation of `email` expire: it moves to the failed ones. */
+  function expire(org, email) {
+    const live = invitationsOf(org);
+    const index = live.findIndex((invitation) => invitation.email === email.toLowerCase());
+    if (index < 0) throw new Error(`no pending invitation for ${email}`);
+    const [invitation] = live.splice(index, 1);
+    failedOf(org).push({ id: invitation.id, email: invitation.email, failed_at: new Date().toISOString() });
+  }
+
+  /** Adds the org's `classroom50` repo (once) and a classroom with `assignments` and `roster` (the text of `roster.csv`, header only by default). */
+  function addClassroom(org, classroom, { assignments = [], active = undefined, secret = undefined, schema = "classroom50/assignments/v1", name = classroom.toUpperCase(), roster = "username,first_name,last_name,email,section,github_id,role\n", members = [] } = {}) {
     if (!repos.has(`${org}/classroom50`)) repos.set(`${org}/classroom50`, { name: "classroom50", private: true, default_branch: "main", size: 10 });
     const meta = {
       schema: "classroom50/classroom/v1",
@@ -101,8 +224,8 @@ export async function startFakeGitHub({ token = "fake-token-0123456789" } = {}) 
       org,
       ...(secret === undefined ? {} : { secret }),
       ...(active === undefined ? {} : { active }),
-      team: { id: 1, slug: `classroom50-${classroom}` },
-      teams: { teacher: { id: 2, slug: `classroom50-${classroom}-teacher` }, hta: { id: 3, slug: `classroom50-${classroom}-hta` }, ta: { id: 4, slug: `classroom50-${classroom}-ta` } },
+      team: { id: addTeam(org, `classroom50-${classroom}`, { members }).id, slug: `classroom50-${classroom}` },
+      teams: Object.fromEntries(["teacher", "hta", "ta"].map((role) => [role, { id: addTeam(org, `classroom50-${classroom}-${role}`).id, slug: `classroom50-${classroom}-${role}` }])),
     };
     const put = (path, value) => {
       const text = `${JSON.stringify(value, null, 2)}\n`;
@@ -110,6 +233,17 @@ export async function startFakeGitHub({ token = "fake-token-0123456789" } = {}) 
     };
     put("classroom.json", meta);
     put("assignments.json", { schema, assignments });
+    if (roster !== null) writeRoster(org, classroom, roster);
+  }
+
+  /** The classroom's `roster.csv` text, or null. */
+  function roster(org, classroom) {
+    return files.get(`${org}/classroom50/${classroom}/roster.csv`)?.text ?? null;
+  }
+
+  /** Replaces the classroom's `roster.csv` with `text`, as another client would. */
+  function writeRoster(org, classroom, text) {
+    files.set(`${org}/classroom50/${classroom}/roster.csv`, { text, sha: sha(text) });
   }
 
   /** The classroom's `assignments.json`, parsed. */
@@ -130,7 +264,28 @@ export async function startFakeGitHub({ token = "fake-token-0123456789" } = {}) 
       server.close(resolve);
       server.closeAllConnections();
     });
-  return { url, token, repos, files, grants, requests, hooks, addClassroom, assignments, writeAssignments, close };
+  return {
+    url,
+    token,
+    repos,
+    files,
+    grants,
+    teams,
+    invitations,
+    failedInvitations,
+    user,
+    requests,
+    hooks,
+    addClassroom,
+    assignments,
+    writeAssignments,
+    roster,
+    writeRoster,
+    addTeam,
+    accept,
+    expire,
+    close,
+  };
 }
 
 /** Starts the fake as a process of its own when run directly: prints its URL, for a test server to point at. */

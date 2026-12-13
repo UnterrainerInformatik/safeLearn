@@ -14,9 +14,13 @@
  *
  *   { id, label, capabilities: Set,
  *     normalizeBinding(input), checkBinding(binding),
- *     upsertAssignment(binding, spec), describeBinding(binding) }
+ *     upsertAssignment(binding, spec), describeBinding(binding),
+ *     // with the capability "roster" (`classroom50-roster-sync`):
+ *     readRoster(binding), writeRoster(binding, change),
+ *     pendingInvitations(binding), inviteByEmail(binding, email, options),
+ *     deleteInviteTeam(binding, slug) }
  *
- * Later changes add capabilities (roster, lock, groups, listing submissions)
+ * Later changes add capabilities (lock, groups, listing submissions)
  * and their methods; the UI and MCP offer an action only while
  * `capabilities` has it.
  *

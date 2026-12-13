@@ -9,8 +9,8 @@
  * without one, so a page without a platform looks exactly as before.
  */
 
-import { act, messageLine } from "./classes.js";
-import { button, examApi, examMe, h, t } from "./frame.js";
+import { act, displayPerson, messageLine } from "./classes.js";
+import { button, examApi, examMe, format, h, t } from "./frame.js";
 
 /** The instance's platform as `/me` names it (`{ id, label }`), or null. */
 export async function submissionPlatform() {
@@ -21,7 +21,7 @@ export async function submissionPlatform() {
   }
 }
 
-/** The course's binding (`{ org, classroom }`) and the platform, or null without a platform. */
+/** The course's binding (`{ org, classroom }`) and the platform (`{ id, label, roster }`), or null without a platform. */
 export async function courseSubmission(courseId) {
   const adapter = await submissionPlatform();
   if (!adapter) return null;
@@ -89,6 +89,8 @@ export async function bindingSection(course) {
         try {
           const answer = await examApi(`/courses/${course.id}/submission`, { method: "PUT", body: { org: org.value, classroom: classroom.value } });
           show(answer.binding);
+          submission.binding = answer.binding;
+          drawRoster();
           line.report(t("exam.submission.bindingSaved"));
         } catch (error) {
           mark(error.problems ?? []);
@@ -103,9 +105,21 @@ export async function bindingSection(course) {
       act(remove, line, async () => {
         const answer = await examApi(`/courses/${course.id}/submission`, { method: "DELETE" });
         show(answer.binding);
+        submission.binding = answer.binding;
+        drawRoster();
       }),
   });
   show(submission.binding);
+  // The roster sync of a bound course, below the binding (`submission-roster`).
+  const roster = h("div", { class: "sl-exam-roster-sync-holder" });
+  const drawRoster = () => {
+    roster.replaceChildren();
+    if (!submission.binding || !platform.roster) return;
+    rosterSyncSection(course, platform)
+      .then((section) => section && roster.replaceChildren(section))
+      .catch(() => {});
+  };
+  drawRoster();
   return h(
     "section",
     { class: "sl-exam-submission-binding" },
@@ -114,7 +128,8 @@ export async function bindingSection(course) {
     current,
     h("p", {}, h("label", {}, `${t("exam.submission.bindingOrg")} `, org), " ", h("label", {}, `${t("exam.submission.bindingClassroom")} `, classroom)),
     h("p", {}, save, " ", remove),
-    line
+    line,
+    roster
   );
 }
 
@@ -256,4 +271,263 @@ export function assignmentPanel({ assessmentId, assignment, label, readOnly = fa
 /** The sentence a delete confirmation adds while the column has an assignment with a slug; empty otherwise. */
 export function deleteNote(assignment, label) {
   return assignment?.slug ? ` ${t("exam.submission.deleteStays", { slug: assignment.slug, platform: label ?? assignment.label })}` : "";
+}
+
+// ------------------------------------------------------- the roster sync
+
+/** A student's sync state as a short word: linked (with the login), invited, expired, not in the classroom. */
+export function studentSyncState(entry) {
+  if (!entry) return t("exam.submission.roster.stateUnknown");
+  if (entry.state === "linked") return t("exam.submission.roster.stateLinked", { login: entry.login || "?" });
+  const words = {
+    invited: () => t("exam.submission.roster.stateInvited"),
+    expired: () => t("exam.submission.roster.stateExpired"),
+    missing: () => t("exam.submission.roster.stateMissing"),
+  };
+  return (words[entry.state] ?? words.missing)();
+}
+
+/** The course's sync state (`syncState`), or null without the roster capability or a binding. */
+export async function rosterSyncState(courseId, { open = false } = {}) {
+  const adapter = await submissionPlatform();
+  if (!adapter?.roster) return null;
+  try {
+    return await examApi(`/courses/${courseId}/submission/roster${open ? "?open=1" : ""}`);
+  } catch {
+    return null;
+  }
+}
+
+/** When and how the course last synced, as a sentence. */
+function lastRunLine(state) {
+  if (!state.lastRunAt) return t("exam.submission.roster.neverRun");
+  const when = format.dateTime(state.lastRunAt);
+  if (state.lastRunKind === "auto") return t("exam.submission.roster.lastRunAuto", { when });
+  if (state.lastRunKind === "preview") return t("exam.submission.roster.lastRunPreview", { when });
+  return t("exam.submission.roster.lastRunManual", { when });
+}
+
+/** The counts of the panel, each a word with its number. */
+const countWords = {
+  linked: (count) => t("exam.submission.roster.countLinked", { count }),
+  invited: (count) => t("exam.submission.roster.countInvited", { count }),
+  expired: (count) => t("exam.submission.roster.countExpired", { count }),
+  missing: (count) => t("exam.submission.roster.countMissing", { count }),
+  waiting: (count) => t("exam.submission.roster.countWaiting", { count }),
+};
+
+/** The plan's groups: their headings, what they mean, and what applying did. */
+const groupWords = {
+  link: { heading: (count) => t("exam.submission.roster.groupLink", { count }), hint: () => t("exam.submission.roster.groupLinkHint"), applied: (count) => t("exam.submission.roster.appliedLink", { count }) },
+  invite: { heading: (count) => t("exam.submission.roster.groupInvite", { count }), hint: () => t("exam.submission.roster.groupInviteHint"), applied: (count) => t("exam.submission.roster.appliedInvite", { count }) },
+  fillIn: { heading: (count) => t("exam.submission.roster.groupFillIn", { count }), hint: () => t("exam.submission.roster.groupFillInHint"), applied: (count) => t("exam.submission.roster.appliedFillIn", { count }) },
+  accepted: { heading: (count) => t("exam.submission.roster.groupAccepted", { count }), hint: () => t("exam.submission.roster.groupAcceptedHint"), applied: (count) => t("exam.submission.roster.appliedAccepted", { count }) },
+  resend: { heading: (count) => t("exam.submission.roster.groupResend", { count }), hint: () => t("exam.submission.roster.groupResendHint"), applied: (count) => t("exam.submission.roster.appliedResend", { count }) },
+  needsYou: { heading: (count) => t("exam.submission.roster.groupNeedsYou", { count }), hint: () => t("exam.submission.roster.groupNeedsYouHint") },
+  left: { heading: (count) => t("exam.submission.roster.groupLeft", { count }), hint: () => t("exam.submission.roster.groupLeftHint") },
+};
+
+/** The fields a fill-in writes. */
+const fieldWords = {
+  first_name: () => t("exam.submission.roster.fieldFirstName"),
+  last_name: () => t("exam.submission.roster.fieldLastName"),
+  email: () => t("exam.submission.roster.fieldEmail"),
+};
+
+/** Why a row waits for the teacher. */
+const reasonWords = {
+  ambiguous: (params) => t("exam.submission.roster.reasonAmbiguous", params),
+  noMatch: (params) => t("exam.submission.roster.reasonNoMatch", params),
+  claimedTwice: (params) => t("exam.submission.roster.reasonClaimedTwice", params),
+  duplicate: (params) => t("exam.submission.roster.reasonDuplicate", params),
+  noSchoolEmail: (params) => t("exam.submission.roster.reasonNoSchoolEmail", params),
+  pendingUnmatched: (params) => t("exam.submission.roster.reasonPendingUnmatched", params),
+  noAccount: (params) => t("exam.submission.roster.reasonNoAccount", params),
+};
+
+/**
+ * The roster sync's section below a bound course's binding (`submission-roster`,
+ * design D8): the last run and whether the server syncs by itself, the counts,
+ * the last error with Retry, the note that invitations come from the
+ * instance's account, and "Sync with …", which opens the plan. Opening it
+ * starts an automatic run when one is due. Null without the capability.
+ */
+export async function rosterSyncSection(course, platform) {
+  const initial = await rosterSyncState(course.id, { open: true });
+  if (!initial) return null;
+  const section = h("section", { class: "sl-exam-roster-sync" });
+  const line = messageLine();
+  const draw = (state) => {
+    const counts = state.counts;
+    const parts = [
+      h("h3", {}, t("exam.submission.roster.heading", { platform: platform.label })),
+      h("p", { class: "sl-exam-quiet" }, t("exam.submission.roster.hint", { platform: platform.label })),
+      h("p", { class: "sl-exam-roster-sync-last" }, lastRunLine(state), " ", state.automatic ? t("exam.submission.roster.automatic") : t("exam.submission.roster.notAutomatic")),
+    ];
+    if (counts) {
+      parts.push(
+        h(
+          "ul",
+          { class: "sl-exam-roster-sync-counts" },
+          Object.entries(countWords).map(([key, word]) => h("li", { "data-count": key }, word(key === "waiting" ? state.waiting : (counts[key] ?? 0))))
+        )
+      );
+    }
+    if (state.error) {
+      const retry = button({
+        label: t("exam.submission.retryButton"),
+        class: "sl-exam-roster-sync-retry",
+        action: () =>
+          act(retry, line, async () => {
+            draw(await examApi(`/courses/${course.id}/submission/roster/retry`, { method: "POST" }));
+          }),
+      });
+      parts.push(h("p", { class: "sl-embed-error sl-exam-roster-sync-error" }, state.error.message ?? state.error.key, " ", retry));
+    }
+    const sync = button({
+      label: t("exam.submission.roster.syncButton", { platform: platform.label }),
+      kind: "primary",
+      class: "sl-exam-roster-sync-open",
+      action: () => openRosterPlan(section, course, platform, draw),
+    });
+    parts.push(h("p", { class: "sl-exam-quiet" }, t("exam.submission.roster.botNote", { platform: platform.label })), h("p", {}, sync));
+    // An open plan dialog lives in the section and outlives a redraw.
+    section.replaceChildren(...parts, line, ...section.querySelectorAll(":scope > dialog"));
+  };
+  draw(initial);
+  return section;
+}
+
+/** The students of a plan by username, for names in its lines. */
+function nameOf(plan, username) {
+  const student = plan.students.find((candidate) => candidate.username === username);
+  return student ? displayPerson(student) : username ?? "";
+}
+
+/** A classroom row as one line: names, e-mail, login, whichever it has. */
+function rowText(row) {
+  if (!row) return "";
+  const name = [row.lastName, row.firstName].filter(Boolean).join(" ");
+  return [name, row.email, row.login ? `@${row.login}` : ""].filter(Boolean).join(" · ") || "—";
+}
+
+/** The text of a plan line in its group. */
+function lineText(plan, group, item) {
+  const student = nameOf(plan, item.username);
+  switch (group) {
+    case "link":
+      return item.via === "name" ? t("exam.submission.roster.lineLinkName", { student, row: rowText(item.row) }) : t("exam.submission.roster.lineLinkEmail", { student, row: rowText(item.row) });
+    case "invite":
+      return item.rowExists ? t("exam.submission.roster.lineInviteAgain", { student, email: item.email }) : t("exam.submission.roster.lineInvite", { student, email: item.email });
+    case "fillIn":
+      return t("exam.submission.roster.lineFillIn", {
+        student,
+        changes: Object.entries(item.after ?? {})
+          .map(([field, value]) => `${fieldWords[field]?.() ?? field}: ${value}`)
+          .join(", "),
+      });
+    case "accepted":
+      return t("exam.submission.roster.lineAccepted", { student: student || rowText(item.row), login: item.after?.login ?? "" });
+    case "resend":
+      return t("exam.submission.roster.lineResend", { student, email: item.email });
+    case "needsYou":
+      return (reasonWords[item.reason] ?? reasonWords.noMatch)({
+        row: rowText(item.row),
+        student,
+        candidates: (item.candidates ?? []).map((username) => nameOf(plan, username)).join(", "),
+        login: item.linkedLogin ?? "",
+      });
+    case "left":
+      return t("exam.submission.roster.lineLeft", { student, row: rowText(item.row) });
+    default:
+      return item.id;
+  }
+}
+
+/**
+ * The plan of a course as a modal dialog: each group with its lines - the
+ * lines of the first five ticked, "Needs you" with a picker of the course's
+ * students where a pick can link the row, "No longer in the roster" without
+ * any action - and Apply, which answers with what was done. `onState(state)`
+ * gets the course's state afterwards.
+ */
+export async function openRosterPlan(host, course, platform, onState = () => {}) {
+  const body = h("div", { class: "sl-exam-roster-plan-body" }, h("p", { role: "status" }, t("exam.submission.roster.loading")));
+  const dialog = h("dialog", { class: "sl-exam-dialog sl-exam sl-exam-roster-plan", "aria-label": t("exam.submission.roster.planHeading", { platform: platform.label }) }, body);
+  dialog.addEventListener("close", () => dialog.remove());
+  host.append(dialog);
+  dialog.showModal();
+  const close = h("button", { type: "button", class: "sl-exam-roster-plan-close", onclick: () => dialog.close() }, t("exam.submission.roster.close"));
+  let plan;
+  try {
+    plan = await examApi(`/courses/${course.id}/submission/roster/plan`, { method: "POST" });
+  } catch (error) {
+    body.replaceChildren(h("p", { class: "sl-embed-error", role: "alert" }, error.message), h("p", {}, close));
+    return dialog;
+  }
+  const boxes = new Map();
+  const pickers = new Map();
+  const line = messageLine();
+  const sections = [];
+  for (const [group, items] of Object.entries(plan.groups)) {
+    if (items.length === 0) continue;
+    const actionable = !["needsYou", "left"].includes(group);
+    const list = h(
+      "ul",
+      { class: "sl-exam-roster-plan-lines", "data-group": group },
+      items.map((item) => {
+        const text = lineText(plan, group, item);
+        if (actionable) {
+          const box = h("input", { type: "checkbox", checked: true, "data-line": item.id });
+          boxes.set(item.id, box);
+          return h("li", {}, h("label", {}, box, " ", text));
+        }
+        if (group === "needsYou" && item.pickable) {
+          const options = [h("option", { value: "" }, t("exam.submission.roster.leaveAsIs"))];
+          const candidates = new Set(item.candidates ?? []);
+          for (const student of [...plan.students].sort((a, b) => Number(candidates.has(b.username)) - Number(candidates.has(a.username)))) {
+            options.push(h("option", { value: student.username }, displayPerson(student)));
+          }
+          const picker = h("select", { "data-line": item.id, "aria-label": t("exam.submission.roster.pickLabel") }, ...options);
+          pickers.set(item.id, picker);
+          return h("li", {}, text, " ", picker);
+        }
+        return h("li", {}, text);
+      })
+    );
+    sections.push(h("section", { "data-group": group }, h("h3", {}, groupWords[group].heading(items.length)), h("p", { class: "sl-exam-quiet" }, groupWords[group].hint()), list));
+  }
+  if (sections.length === 0) sections.push(h("p", { class: "sl-exam-roster-plan-empty" }, t("exam.submission.roster.nothingToDo")));
+  const apply = button({
+    label: t("exam.submission.roster.apply"),
+    kind: "primary",
+    class: "sl-exam-roster-plan-apply",
+    action: () =>
+      act(apply, line, async () => {
+        const untick = [...boxes].filter(([, box]) => !box.checked).map(([id]) => id);
+        const picks = Object.fromEntries([...pickers].filter(([, picker]) => picker.value).map(([id, picker]) => [id, picker.value]));
+        const outcome = await examApi(`/courses/${course.id}/submission/roster/apply`, { method: "POST", body: { planId: plan.planId, untick, picks } });
+        onState(outcome.state);
+        const done = Object.entries(outcome.applied)
+          .filter(([group, count]) => count > 0 && groupWords[group]?.applied)
+          .map(([group, count]) => groupWords[group].applied(count));
+        const summary = [
+          h("p", { class: "sl-exam-roster-plan-result" }, done.length ? done.join(" · ") : t("exam.submission.roster.appliedNothing")),
+          outcome.changed.length ? h("p", { class: "sl-embed-error" }, t("exam.submission.roster.changedSince", { count: outcome.changed.length })) : null,
+          ...outcome.failed.map((failure) => h("p", { class: "sl-embed-error" }, t("exam.submission.roster.inviteFailed", { student: nameOf(plan, failure.username), reason: failure.error?.message ?? failure.error?.key ?? "" }))),
+          h("p", {}, close),
+        ];
+        body.replaceChildren(...summary.filter(Boolean));
+        dialog.dataset.applied = "1";
+      }),
+  });
+  body.replaceChildren(
+    h("h2", {}, t("exam.submission.roster.planHeading", { platform: platform.label })),
+    plan.archived ? h("p", { class: "sl-embed-error" }, t("exam.submission.roster.archived")) : null,
+    ...sections,
+    h("p", { class: "sl-exam-roster-plan-actions" }, plan.archived ? null : apply, " ", close),
+    line
+  );
+  dialog.dataset.ready = "1";
+  return dialog;
 }

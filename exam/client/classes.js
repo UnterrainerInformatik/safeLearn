@@ -17,7 +17,7 @@
 
 import { button, confirmButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, format, h, linkButton, markRows, readOnlyFor, saveOnChange, stickyColumns, t } from "./frame.js";
 import { openCreatorOf } from "./bar.js";
-import { bindingSection } from "./submission.js";
+import { bindingSection, rosterSyncState, studentSyncState } from "./submission.js";
 import { viennaLocal } from "./periods.js";
 import "./date-input.js";
 
@@ -956,7 +956,7 @@ class ClassView extends ExamElement {
       entries.map((entry) =>
         h(
           "tr",
-          { class: entry.leftAt ? "sl-exam-left" : null },
+          { class: entry.leftAt ? "sl-exam-left" : null, "data-username": entry.username },
           nameCell(entry),
           h("td", {}, entry.username),
           h("td", {}, entry.leftAt ? t("exam.classes.leftOn", { date: displayDate(entry.leftAt) }) : t("exam.classes.since", { date: displayDate(entry.joinedAt) })),
@@ -970,7 +970,7 @@ class ClassView extends ExamElement {
             : null)
         )
       );
-    return h(
+    const section = h(
       "section",
       {},
       h("h2", {}, t("exam.classes.roster", { number: attending.length })),
@@ -984,6 +984,47 @@ class ClassView extends ExamElement {
       h("p", {}, h("button", { type: "button", class: "sl-exam-action", onclick: refresh }, t("exam.classes.refreshNames"))),
       line
     );
+    this.syncStates(klass, section, line);
+    return section;
+  }
+
+  /**
+   * Each student's state on the submission platform, one cell per course of
+   * the class that is bound and synced (`submission-roster`): linked with the
+   * login, invited, expired, or not in the classroom, and Remove link for a
+   * linked one. Nothing without the roster capability.
+   */
+  async syncStates(klass, section, line) {
+    const states = [];
+    for (const course of klass.courses) {
+      const state = await rosterSyncState(course.id);
+      if (state?.lastRunAt) states.push({ course, state });
+    }
+    if (states.length === 0) return;
+    for (const row of section.querySelectorAll("tr[data-username]")) {
+      if (row.classList.contains("sl-exam-left")) continue;
+      const username = row.dataset.username;
+      for (const { course, state } of states) {
+        const entry = state.students?.[username];
+        const remove =
+          entry?.state === "linked"
+            ? confirmButton({
+                class: "sl-exam-roster-unlink",
+                label: t("exam.submission.roster.unlink"),
+                armed: t("exam.submission.roster.unlinkArmed", { login: entry.login }),
+                action: (event) =>
+                  act(event.target, line, async () => {
+                    await examApi(`/courses/${course.id}/submission/roster/links/${encodeURIComponent(username)}`, { method: "DELETE" });
+                    this.reload();
+                  }),
+              })
+            : null;
+        row.insertBefore(
+          h("td", { class: "sl-exam-roster-sync-state", "data-state": entry?.state ?? "unknown" }, `${course.subject}: `, studentSyncState(entry), remove ? " " : null, remove),
+          row.lastElementChild
+        );
+      }
+    }
   }
 
   /**

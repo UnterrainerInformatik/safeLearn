@@ -1008,6 +1008,25 @@
       ],
       "corpus": []
     },
+    "test/submission-roster.test.js": {
+      "what": "The roster sync of a bound course without a browser, against test/fake-github.js: Classroom 50's roster.csv vectors (parse, rewrite, keep rule, formula guard, invite-team hash and description) at the vendored commit, a rewrite byte-identical but for the changed cells, migration 036 and its closed-year triggers; the adapter reads and writes roster.csv (round trip, a concurrent write kept, an unparseable file refused untouched, an archived classroom refused, the token in no error), invites by e-mail through a secret invite team and folds an accepted one in request order, refusing a tampered team; the plan of a class of 27 (25 linked by e-mail, 2 by name, fill-ins, a teacher row untouched), duplicate names resolved by a pick, a pending row, a leaver, an account claimed twice, a prior link, a student without a school address; resend, a login refreshed, a link removed, a stale preview, the directory unavailable; automatic runs only after the first apply, a joiner invited, an unreachable platform retried, no name link or resend without a teacher, the open-run throttle, one run per course at a time. The routes through a local express app (rights, a preview writing nothing, a stale plan 409, changed lines named, apply once, remove link, retry localized without the token, a closed year 409) and the MCP tool sync_roster.",
+      "guards": [
+        "exam/roster-sync.js",
+        "exam/submission-platform/classroom50-roster.js",
+        "exam/submission-platform/classroom50.js",
+        "exam/submission-platform/github.js",
+        "exam/migrations/036-submission-roster.sql",
+        "exam/routes-submission.js",
+        "exam/mcp-tools/submission.js",
+        "exam/classes.js",
+        "exam/retention.js",
+        "middlewares/directory-service.js",
+        "tools/roster-sync-dry-run.js",
+        "test/fake-github.js",
+        "test/fixtures/classroom50/roster_row_cases.json"
+      ],
+      "corpus": []
+    },
     "test/exam-projects.test.js": {
       "what": "A gradebook project's handouts unit by unit, without a browser (project-handouts): migration 034 reads every existing project as not started without handouts, keeps every result, takes handouts, groups, values and a run only for a project, and a closed year's project refuses every write; handouts added at the end up to ten, each one group, an eleventh and a missing file refused, a file the class can already read set with a warning, the same file for two groups; reordering moving each group with its file so every student keeps theirs, removing one putting its students into group 1, moving the later groups up and counting the moved, a whole list keeping each position's group and refused all or nothing, a running project keeping its last handout; the group table starting everyone in group 1, a late joiner too, one student moved alone, a list refused all or nothing with a problem per entry, an even distribution of 23 into 5, 5, 5, 4, 4, a leaver keeping their group for a return; the variables in the handouts' order with CLASS, DATE and DUE_DATE filled by the module and refused as settable, a bad name or value refused with nothing written; starting refused without a handout, with one not found and with a value missing, naming them, DATE from the planned start until the first start and kept on a restart, DUE_DATE following the gradebook's date, a print kept back by its own handout's missing names; a project still running when its year is closed counting as ended; a running project not deleted, an ended one going with its rows; a copy in another class or the same course not started, everyone in group 1, the handouts in order and the set values, no +/- column or result, the source unchanged, refused for a course weighing projects 0 %, a date outside the target's year and a closed source year; a handout served only to the student's group, only while running, only on the roster, a move taking effect at once, a handout not found served to nobody but listed without its link; an attachment served while the handout referencing it is, not inside the private variant, not after a move or the end. The routes through a local express app: a student, a teacher in student view and a teacher of another class get nothing; a teacher creates, fills, prints with the planned start, opens the solution page, starts, and the student is served their group's handout with its values and the Exams page lists it until the end; a running project is not deleted, an ended one is; a copy through the route.",
       "guards": [

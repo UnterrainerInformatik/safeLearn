@@ -990,7 +990,9 @@ export function directoryServiceConfigured() {
 
 /**
  * The directory's people for a caller inside this process - the exam module's
- * roster checklist - as `{ username, firstName, lastName, roles }`, the username
+ * roster checklist, and the school address the roster sync writes into a
+ * classroom (`submission-roster` D7) - as `{ username, firstName, lastName,
+ * email, roles }`, `email` empty where the directory holds none, the username
  * lowercased and the roles merged exactly as `searchDirectory` merges them.
  * Null while the directory holds nothing yet; like a search, that starts a
  * fetch behind the answer when one can run, and stale data starts a refresh
@@ -1011,6 +1013,7 @@ export function heldDirectoryPeople() {
       username: user.username.trim().toLowerCase(),
       firstName: namePart(user.firstName),
       lastName: namePart(user.lastName),
+      email: namePart(user.email),
       roles: directoryUserRoles(user),
     }));
 }

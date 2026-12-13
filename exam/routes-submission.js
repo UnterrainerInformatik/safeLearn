@@ -7,15 +7,19 @@
  * one that does not exist (`classScope`, `visibleRecord`).
  *
  * Registered only while the instance has a platform: without one, none of
- * these paths exists.
+ * these paths exists. The roster sync's paths (`submission-roster`, design
+ * D8) exist only while the platform offers the roster capability, and answer
+ * 404 for an unbound course.
  *
  * `localizeAssignments` writes an assignment's stored reason in the reader's
  * language wherever an answer of the module carries one.
  */
 
-import { NotFoundError, readableMessage, visibleRecord } from "./classes.js";
+import { ConflictError, NotFoundError, readableMessage, visibleRecord } from "./classes.js";
 import { classScope, requireTeacher } from "./gate.js";
-import { platform } from "./submission-platform/index.js";
+import { i18nOf } from "../i18n/server.js";
+import { applyPreview, previewPlan, removeLink, retryRun, rosterPlatform, runOnOpen, syncState } from "./roster-sync.js";
+import { platform, PlatformError, asPlatformError } from "./submission-platform/index.js";
 import { bindCourse, courseBinding, createAssignment, readAssignment, retryAssignment, unbindCourse } from "./submissions.js";
 
 /** A record id from the path; anything but a positive integer names nothing. */
@@ -59,8 +63,8 @@ export function registerSubmissionRoutes(router, { db, handle }) {
     );
   const seen = async (req, kind) => visibleRecord(db, await classScope(db, req), kind, idParam(req.params.id));
 
-  // The course's binding: `{ platform: { id, label }, binding }`, binding null while unbound.
-  const bindingAnswer = (courseId) => ({ platform: { id: adapter.id, label: adapter.label }, binding: courseBinding(db, courseId) });
+  // The course's binding: `{ platform: { id, label, roster }, binding }`, binding null while unbound; `roster` while the platform syncs rosters.
+  const bindingAnswer = (courseId) => ({ platform: { id: adapter.id, label: adapter.label, ...(rosterPlatform() ? { roster: true } : {}) }, binding: courseBinding(db, courseId) });
   api("get", "/courses/:id/submission", async (req) => bindingAnswer(await seen(req, "course")));
   // Saved only after the platform checked it; refused with the platform's reason at its field otherwise.
   api("put", "/courses/:id/submission", async (req) => {
@@ -80,4 +84,75 @@ export function registerSubmissionRoutes(router, { db, handle }) {
   // Creates the missing one (`{ template }`), or sends a failed or out-of-date one again.
   api("post", "/assessments/:id/assignment", async (req) => ({ assignment: await createAssignment(db, await seen(req, "assessment"), { template: req.body?.template }) }));
   api("post", "/assessments/:id/assignment/retry", async (req) => ({ assignment: await retryAssignment(db, await seen(req, "assessment")) }));
+
+  if (rosterPlatform()) registerRosterRoutes(router, { db, handle, seen });
+}
+
+/** The session a preview's plan belongs to: its id, else the identity behind the request. */
+function planOwner(req) {
+  return req.sessionID ?? `user:${req.user?.preferred_username ?? ""}`;
+}
+
+/** `state` with its error's message in the reader's language. */
+function localizedState(state, i18n) {
+  return state?.error?.key ? { ...state, error: { ...state.error, message: readableMessage(state.error, i18n) } } : state;
+}
+
+/**
+ * The roster sync of a bound course (`submission-roster`, design D8):
+ *
+ *   GET    /courses/:id/submission/roster              the sync state and each student's state;
+ *                                                      `?open=1` first runs the automatic sync when due
+ *   POST   /courses/:id/submission/roster/plan         the preview: the plan, writing nothing
+ *   POST   /courses/:id/submission/roster/apply        `{ planId, untick, picks }`
+ *   POST   /courses/:id/submission/roster/retry        the automatic sync now
+ *   DELETE /courses/:id/submission/roster/links/:user  removes a student's link
+ *
+ * A platform failure is answered as a refusal with the platform's reason.
+ */
+function registerRosterRoutes(router, { db, handle, seen }) {
+  const api = (method, path, fn) =>
+    router[method](
+      `/api${path}`,
+      requireTeacher,
+      handle(async (req, res) => {
+        const i18n = await i18nOf(req);
+        try {
+          res.json(await fn(req, i18n));
+        } catch (error) {
+          if (!(error instanceof PlatformError)) throw error;
+          const failure = asPlatformError(error);
+          throw new ConflictError(failure.key, failure.params);
+        }
+      })
+    );
+  const boundCourse = async (req) => {
+    const courseId = await seen(req, "course");
+    if (!courseBinding(db, courseId)) throw new NotFoundError("exam.errors.submission.notBound");
+    return courseId;
+  };
+  const withState = (outcome, i18n) => ({
+    ...outcome,
+    failed: outcome.failed.map((failure) => ({ ...failure, error: { ...failure.error, message: readableMessage(failure.error, i18n) } })),
+    state: localizedState(outcome.state, i18n),
+  });
+
+  api("get", "/courses/:id/submission/roster", async (req, i18n) => {
+    const courseId = await boundCourse(req);
+    if (req.query.open === "1") await runOnOpen(db, courseId);
+    return localizedState(syncState(db, courseId), i18n);
+  });
+  api("post", "/courses/:id/submission/roster/plan", async (req) => previewPlan(db, await boundCourse(req), planOwner(req)));
+  api("post", "/courses/:id/submission/roster/apply", async (req, i18n) => {
+    const courseId = await boundCourse(req);
+    const outcome = await applyPreview(db, courseId, planOwner(req), {
+      planId: req.body?.planId,
+      untick: req.body?.untick ?? [],
+      picks: req.body?.picks ?? {},
+      by: req.user?.preferred_username ?? null,
+    });
+    return withState(outcome, i18n);
+  });
+  api("post", "/courses/:id/submission/roster/retry", async (req, i18n) => localizedState(await retryRun(db, await boundCourse(req)), i18n));
+  api("delete", "/courses/:id/submission/roster/links/:username", async (req, i18n) => localizedState(removeLink(db, await boundCourse(req), req.params.username), i18n));
 }

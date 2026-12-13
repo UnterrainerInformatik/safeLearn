@@ -29,6 +29,17 @@
  */
 
 import { viennaInstant } from "../client/periods.js";
+import {
+  inviteRecordMatches,
+  inviteTeamName,
+  isInviteTeamSlug,
+  marshalInviteDescription,
+  normalizeEmail,
+  parseInviteDescription,
+  parseRoster,
+  provisionalDescription,
+  stringifyRoster,
+} from "./classroom50-roster.js";
 import { PlatformError } from "./errors.js";
 
 export const configRepo = "classroom50";
@@ -324,6 +335,226 @@ export function classroom50({ client, log = { warn: () => {} } }) {
     });
   }
 
+  // ---------------------------------------------------------------- roster
+  //
+  // The `roster` capability (`submission-roster`, design D1, D2): reading and
+  // writing `roster.csv`, the org's e-mail invitations, and the classroom's
+  // invite teams, as `gh teacher roster invite`/`sync` and the web app do
+  // (design D2 lists every call and its order).
+
+  const org$ = (org) => encodeURIComponent(org);
+  const rosterPath = (classroom) => `${classroom}/roster.csv`;
+
+  /** `roster.csv` parsed; a file with any problem is refused with the first one, never rewritten. */
+  function parsedRoster(text, path) {
+    const parsed = parseRoster(text ?? "username,first_name,last_name,email,section,github_id,role\n");
+    if (parsed.problems.length > 0) {
+      const problem = parsed.problems[0];
+      throw new PlatformError("exam.errors.submission.rosterUnreadable", { path, line: problem.line, detail: problem.message });
+    }
+    return parsed;
+  }
+
+  /**
+   * The classroom's roster: `{ binding, rows, columns, archived, team }`.
+   * `rows` as `parseRoster` reads them, `team` the classroom's student team
+   * (`{ id, slug }`), `archived` true for `active: false`. A missing file is
+   * an empty roster; an unparseable one is refused.
+   */
+  async function readRoster(input) {
+    const binding = normalizeBinding(input);
+    const branch = await configBranch(binding.org);
+    const meta = await readClassroom(binding, branch);
+    const path = rosterPath(binding.classroom);
+    const file = await client.getFile(binding.org, configRepo, path, branch);
+    const { rows, columns } = parsedRoster(file?.text ?? null, path);
+    return { binding, rows, columns, archived: meta.active === false, team: meta.team ?? null };
+  }
+
+  /**
+   * Rewrites the roster through `mutate(rows, columns)`, which answers
+   * `{ rows, result }` or `{ result }` alone for no change. Read, mutated and
+   * written with the blob's `sha`; a concurrent write reads again and
+   * mutates again, so it is kept. Refused for an archived classroom and a
+   * file it cannot parse. Answers `result`.
+   */
+  async function writeRoster(input, mutate) {
+    const binding = normalizeBinding(input);
+    const { org, classroom } = binding;
+    const branch = await configBranch(org);
+    const path = rosterPath(classroom);
+    return client.serialised(`${org.toLowerCase()}/${classroom}`, async () => {
+      const meta = await readClassroom(binding, branch);
+      if (meta.active === false) throw fieldError("classroom", "exam.errors.submission.classroomArchived", { classroom });
+      return client.updateFile(org, configRepo, path, {
+        branch,
+        create: true,
+        message: `[Classroom 50] roster: sync ${classroom} (safeLearn)`,
+        mutate: async (text) => {
+          const parsed = parsedRoster(text, path);
+          const outcome = await mutate(parsed.rows, parsed.columns);
+          if (!outcome?.rows) return { result: outcome?.result };
+          return { text: stringifyRoster(outcome.rows, parsed.columns), result: outcome.result };
+        },
+      });
+    });
+  }
+
+  /** The org's e-mail invitations still pending: `[{ id, email, createdAt }]`, e-mails normalised. */
+  async function liveInvitations(org) {
+    const items = (await client.paginate(`orgs/${org$(org)}/invitations`)) ?? [];
+    return items.filter((item) => !item.login && item.email).map((item) => ({ id: item.id, email: normalizeEmail(item.email), createdAt: item.created_at ?? null }));
+  }
+
+  /** The org's failed (expired) e-mail invitations: `[{ id, email, failedAt }]`. */
+  async function failedInvitations(org) {
+    const items = (await client.paginate(`orgs/${org$(org)}/failed_invitations`)) ?? [];
+    return items.filter((item) => item.email).map((item) => ({ id: item.id, email: normalizeEmail(item.email), failedAt: item.failed_at ?? null }));
+  }
+
+  /** A team's members as `[{ id, login }]`; null when the team is gone. */
+  async function teamMembers(org, slug) {
+    const items = await client.paginate(`orgs/${org$(org)}/teams/${encodeURIComponent(slug)}/members`);
+    return items === null ? null : items.filter((member) => member?.login).map((member) => ({ id: String(member.id), login: member.login }));
+  }
+
+  /**
+   * The classroom's invitation state (design D1): `{ live, failed, teams }`.
+   * `live` and `failed` are the org's e-mail invitations. `teams` are the
+   * classroom's invite teams whose invitation is no longer pending, each
+   * `{ slug, email, trusted, members, enrolled }`: `trusted` when its record's
+   * e-mail hashes back to its slug (a tampered one is left standing),
+   * `enrolled` when its one member is on the classroom's student team - the
+   * accepted invitee Classroom 50 would fold.
+   */
+  async function pendingInvitations(input) {
+    const binding = normalizeBinding(input);
+    const { org, classroom } = binding;
+    const branch = await configBranch(org);
+    const meta = await readClassroom(binding, branch);
+    const [live, failed, allTeams] = await Promise.all([liveInvitations(org), failedInvitations(org), client.paginate(`orgs/${org$(org)}/teams`)]);
+    const liveSlugs = new Set(live.map((invitation) => inviteTeamName(classroom, invitation.email)));
+    const candidates = (allTeams ?? []).filter((team) => isInviteTeamSlug(team.slug) && !liveSlugs.has(team.slug));
+    const teams = [];
+    let enrolledIds = null;
+    for (const candidate of candidates) {
+      const answer = await client.request("GET", `orgs/${org$(org)}/teams/${encodeURIComponent(candidate.slug)}`);
+      if (answer.status === 404) continue;
+      if (answer.status !== 200) throw client.unexpected(answer);
+      const record = parseInviteDescription(answer.json?.description);
+      if (!record || record.classroom !== classroom) continue;
+      const members = (await teamMembers(org, candidate.slug)) ?? [];
+      const trusted = inviteRecordMatches(candidate.slug, record, classroom);
+      let enrolled = false;
+      if (trusted && members.length === 1 && meta.team?.slug) {
+        enrolledIds ??= new Set(((await teamMembers(org, meta.team.slug)) ?? []).map((member) => member.id));
+        enrolled = enrolledIds.has(members[0].id);
+      }
+      teams.push({ slug: candidate.slug, email: normalizeEmail(record.email), trusted, members, enrolled });
+    }
+    return { live, failed, teams };
+  }
+
+  let actorLogin = null;
+  /** The token's own login, to drop it from an invite team GitHub put it on. */
+  async function actor() {
+    if (actorLogin) return actorLogin;
+    const answer = await client.request("GET", "user");
+    if (answer.status !== 200 || !answer.json?.login) throw client.unexpected(answer);
+    actorLogin = answer.json.login;
+    return actorLogin;
+  }
+
+  /** PATCHes the invite team and answers the team GitHub returns. */
+  async function patchTeam(org, slug, body) {
+    const answer = await client.request("PATCH", `orgs/${org$(org)}/teams/${encodeURIComponent(slug)}`, body);
+    if (answer.status !== 200) throw client.unexpected(answer);
+    return answer.json;
+  }
+
+  /**
+   * The invite team of `email`, created secret with the provisional
+   * description or adopted, the acting account dropped and the team proven
+   * empty, then the record written (design D2, steps 2 to 5). Answers
+   * `{ id, slug, created }`.
+   */
+  async function ensureInviteTeam(org, classroom, email) {
+    const name = inviteTeamName(classroom, email);
+    let created = true;
+    let answer = await client.request("POST", `orgs/${org$(org)}/teams`, {
+      name,
+      privacy: "secret",
+      description: provisionalDescription,
+      notification_setting: "notifications_disabled",
+    });
+    if (answer.status === 422) {
+      created = false;
+      answer = await client.request("GET", `orgs/${org$(org)}/teams/${name}`);
+    }
+    if (answer.status !== 200 && answer.status !== 201) throw client.unexpected(answer);
+    let team = { ...answer.json, slug: answer.json?.slug || name };
+    if (team.privacy !== "secret") team = { ...(await patchTeam(org, team.slug, { privacy: "secret" })), slug: team.slug };
+    if (team.privacy !== "secret") throw new PlatformError("exam.errors.submission.inviteTeamNotSecret", { team: team.slug });
+    const drop = await client.request("DELETE", `orgs/${org$(org)}/teams/${encodeURIComponent(team.slug)}/memberships/${encodeURIComponent(await actor())}`);
+    if (drop.status !== 204 && drop.status !== 404 && drop.status !== 200) throw client.unexpected(drop);
+    const left = (await teamMembers(org, team.slug)) ?? [];
+    if (left.length > 0) throw new PlatformError("exam.errors.submission.inviteTeamNotEmpty", { team: team.slug, count: left.length });
+    const recorded = await patchTeam(org, team.slug, { privacy: "secret", description: marshalInviteDescription(classroom, email) });
+    if (recorded?.privacy !== "secret") throw new PlatformError("exam.errors.submission.inviteTeamNotSecret", { team: team.slug });
+    return { id: recorded.id ?? team.id, slug: team.slug, created };
+  }
+
+  /** Deletes an invite team (only one of the exact invite shape); a team already gone counts as deleted. */
+  async function deleteInviteTeam(input, slug) {
+    const { org } = normalizeBinding(input);
+    if (!isInviteTeamSlug(slug)) return false;
+    const answer = await client.request("DELETE", `orgs/${org$(org)}/teams/${encodeURIComponent(slug)}`);
+    if (answer.status === 204 || answer.status === 404 || answer.status === 200) return true;
+    throw client.unexpected(answer);
+  }
+
+  /**
+   * Invites `email` to the org and the classroom as Classroom 50 does
+   * (design D2, steps 1 to 7): the invite team, then the invitation carrying
+   * the classroom's team and the invite team, then the failed records of the
+   * address (`dismiss`, ids from `pendingInvitations`) dismissed. A failure
+   * other than a rate limit deletes a team this call created. Answers
+   * `{ state: "invited" | "already", team }`. The roster row is the caller's.
+   */
+  async function inviteByEmail(input, email, { dismiss = [] } = {}) {
+    const binding = normalizeBinding(input);
+    const { org, classroom } = binding;
+    const address = normalizeEmail(email);
+    if (!address) throw new PlatformError("exam.errors.submission.noEmail", {});
+    const branch = await configBranch(org);
+    const meta = await readClassroom(binding, branch);
+    if (meta.active === false) throw fieldError("classroom", "exam.errors.submission.classroomArchived", { classroom });
+    const classroomTeam = Number(meta.team?.id);
+    if (!(classroomTeam > 0)) throw new PlatformError("exam.errors.submission.classroomNoTeam", { classroom });
+    const team = await ensureInviteTeam(org, classroom, address);
+    let answer;
+    try {
+      answer = await client.request("POST", `orgs/${org$(org)}/invitations`, { email: address, role: "direct_member", team_ids: [classroomTeam, Number(team.id)] });
+    } catch (error) {
+      if (team.created && !error.retryable) await deleteInviteTeam(binding, team.slug).catch(() => {});
+      throw error;
+    }
+    let state = "invited";
+    if (answer.status !== 201 && answer.status !== 200) {
+      const detail = [answer.json?.message, ...(answer.json?.errors ?? []).map((item) => item?.message ?? "")].join(" ");
+      const limited = answer.status === 422 && /limit/i.test(detail);
+      const already = answer.status === 422 && !limited && /already|member/i.test(detail);
+      if (team.created && !limited) await deleteInviteTeam(binding, team.slug).catch(() => {});
+      if (limited) throw new PlatformError("exam.errors.submission.invitationLimit", {}, { retryable: true });
+      if (!already) throw client.unexpected(answer);
+      state = "already";
+    }
+    for (const id of dismiss) {
+      await client.request("DELETE", `orgs/${org$(org)}/invitations/${encodeURIComponent(id)}`).catch(() => {});
+    }
+    return { state, team: team.slug };
+  }
+
   /** The binding as a line for a page or a tool: `org / classroom`. */
   function describeBinding(binding) {
     return `${binding.org} / ${binding.classroom}`;
@@ -332,11 +563,16 @@ export function classroom50({ client, log = { warn: () => {} } }) {
   return {
     id: "classroom50",
     label: "Classroom 50",
-    capabilities: new Set(["assignments"]),
+    capabilities: new Set(["assignments", "roster"]),
     normalizeBinding,
     normalizeTemplate,
     checkBinding,
     upsertAssignment,
     describeBinding,
+    readRoster,
+    pendingInvitations,
+    writeRoster,
+    inviteByEmail,
+    deleteInviteTeam,
   };
 }

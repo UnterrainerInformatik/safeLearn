@@ -46,6 +46,7 @@ import { registerSeatingRoutes } from "./routes-seating.js";
 import { localizeAssignments, registerSubmissionRoutes } from "./routes-submission.js";
 import { configurePlatform, platform } from "./submission-platform/index.js";
 import { flushAssignments } from "./submissions.js";
+import { rosterPlatform, startRosterAutoSync } from "./roster-sync.js";
 import { handoutAttachmentCheck } from "./handout.js";
 import { openTestsOf, scheduleSweep } from "./attempts.js";
 import { parsePeriods } from "./client/periods.js";
@@ -105,9 +106,9 @@ function buildRouter(db, startPage, periods, retentionYears, renderHandout, dire
       }
       const { lang, loc } = await i18nOf(req);
       const teacher = await actsAsTeacher(req);
-      // The submission platform's name, for a teacher's controls; absent without one (`submission-platform`).
+      // The submission platform's name, for a teacher's controls, and whether it syncs rosters; absent without one (`submission-platform`).
       const adapter = platform();
-      const submission = teacher && adapter ? { submission: { id: adapter.id, label: adapter.label } } : {};
+      const submission = teacher && adapter ? { submission: { id: adapter.id, label: adapter.label, ...(adapter.capabilities?.has("roster") ? { roster: true } : {}) } } : {};
       res.json({ username, teacher, admin: await actsAsAdmin(req), periods, lang, loc, ...submission });
     })
   );
@@ -260,6 +261,8 @@ export async function init({ startPage, renderHandout, directory = null }) {
     console.error(`[exam] Purging unsaved image uploads failed: ${error.message}`);
   }
   scheduleDailyBackups(db, dbPath, { alsoDaily: purge });
+  // A class's roster change syncs its synced courses with the platform (`submission-roster`, design D6).
+  if (rosterPlatform()) startRosterAutoSync(db);
   // Attempts whose deadline passed while nobody asked - the page closed, the
   // server down - are submitted now, and from then on every 30 s.
   scheduleSweep(db);
