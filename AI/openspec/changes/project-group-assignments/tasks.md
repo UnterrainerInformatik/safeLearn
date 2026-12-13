@@ -39,4 +39,4 @@
 
 - [x] 7.1 `docs-exam-module.md`, `AI/architecture.md`
 - [x] 7.2 Run the targeted tests, then `npm test` once
-- [ ] 7.3 Rollout on htl.dev: a sandbox classroom, one project per variant, a linked test student accepts, a move between groups is checked in Classroom 50's Teams page and with `gh teacher team list` (no drift)
+- [x] 7.3 Rollout on htl.dev: a sandbox classroom, one project per variant, a linked test student accepts, a move between groups is checked in Classroom 50's Teams page and with `gh teacher team list` (no drift)
