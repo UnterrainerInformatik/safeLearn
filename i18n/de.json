@@ -1681,6 +1681,7 @@
         "note": "safeLearn hält pro Gruppe ein Team im Gleichklang mit den Gruppen auf dieser Seite: Wer die Gruppe wechselt, wechselt das Team; das alte Repository behält die Commits. Schüler:innen ohne verknüpftes GitHub-Konto kommen ins Team, sobald der Roster-Abgleich sie verknüpft.",
         "onTeam": "{count} im Team",
         "orphans": "Teams entfernter Handouts, behalten und ohne Schüler:innen: {slugs}",
+        "perGroupEmpty": "Noch kein Assignment: Das Assignment jeder Gruppe wird in {platform} angelegt, sobald ihr Handout auf der Projektseite hinzugefügt wird.",
         "perGroupLink": "der eigene Annahme-Link jeder Gruppe",
         "retry": "Teams erneut abgleichen",
         "stateCreated": "im Gleichklang",

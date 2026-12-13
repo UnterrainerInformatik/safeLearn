@@ -52,8 +52,8 @@ export function submissionTools(db, { tool, seen }) {
         ...groupArgs(adapter, { kindName: "kind" }),
       }),
       annotations: writes,
-      handler: async ({ columnId, template, kind, templates }, req) => ({
-        assignment: await createAssignment(db, await seen(req, "assessment", columnId), { template, ...(keepsTeams() ? { kind, templates } : {}) }),
+      handler: async ({ columnId, template, kind, templates }, req, context) => ({
+        assignment: await createAssignment(db, await seen(req, "assessment", columnId), { template, ...(keepsTeams() ? { kind, templates } : {}), by: context?.claims?.preferred_username ?? null }),
       }),
     }),
     ...(closesWindows()

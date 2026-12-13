@@ -128,7 +128,7 @@ export function registerGradebookRoutes(router, { db, handle, startPage }) {
   api("post", "/courses/:id/assessments", async (req) => {
     const courseId = await seen(req, "course", req.params.id);
     const { lang } = await i18nOf(req);
-    return createColumnWithAssignment(db, courseId, { ...(req.body ?? {}), lang });
+    return createColumnWithAssignment(db, courseId, { ...(req.body ?? {}), lang, by: identityOf(req) });
   });
   // A rename or redate goes on to the column's assignment before the answer, which carries its state.
   api("put", "/assessments/:id", async (req) => {

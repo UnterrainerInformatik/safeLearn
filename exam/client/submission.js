@@ -346,7 +346,10 @@ export function assignmentPanel({ assessmentId, assignment, label, readOnly = fa
         parts.push(h("p", {}, repoLine, " ", create), kind ? handoutLines : null);
       }
     } else {
-      const state = h("strong", { class: "sl-exam-submission-state", "data-state": current.state }, stateLabels()[current.state] ?? current.state);
+      // One assignment per group with none made yet: they come with the handouts (`submission-groups`, D7).
+      const state = current.state
+        ? h("strong", { class: "sl-exam-submission-state", "data-state": current.state }, stateLabels()[current.state] ?? current.state)
+        : h("span", { class: "sl-exam-quiet sl-exam-submission-state", "data-state": "perGroupEmpty" }, t("exam.submission.groups.perGroupEmpty", { platform: current.label ?? name ?? "" }));
       parts.push(
         h(
           "p",
@@ -377,7 +380,8 @@ export function assignmentPanel({ assessmentId, assignment, label, readOnly = fa
         parts.push(h("p", {}, retry));
       }
     }
-    panel.replaceChildren(...parts, line);
+    // DOM's replaceChildren writes a null as the text "null": only nodes go in.
+    panel.replaceChildren(...parts.filter(Boolean), line);
   };
   draw(assignment);
   return panel;
@@ -731,12 +735,15 @@ export async function openRosterPlan(host, course, platform, onState = () => {})
         dialog.dataset.applied = "1";
       }),
   });
+  // DOM's replaceChildren writes a null as the text "null": only nodes go in.
   body.replaceChildren(
-    h("h2", {}, t("exam.submission.roster.planHeading", { platform: platform.label })),
-    plan.archived ? h("p", { class: "sl-embed-error" }, t("exam.submission.roster.archived")) : null,
-    ...sections,
-    h("p", { class: "sl-exam-roster-plan-actions" }, plan.archived ? null : apply, " ", close),
-    line
+    ...[
+      h("h2", {}, t("exam.submission.roster.planHeading", { platform: platform.label })),
+      plan.archived ? h("p", { class: "sl-embed-error" }, t("exam.submission.roster.archived")) : null,
+      ...sections,
+      h("p", { class: "sl-exam-roster-plan-actions" }, plan.archived ? null : apply, " ", close),
+      line,
+    ].filter(Boolean)
   );
   dialog.dataset.ready = "1";
   return dialog;

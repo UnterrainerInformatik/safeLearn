@@ -12,7 +12,9 @@
  *     "assignments": [...] }`, encoded with two spaces and a trailing newline.
  *     A schema this adapter does not know is never written.
  *   - Entries and fields the module does not manage stay as they were read.
- *     Its own entry is marked `description: "safeLearn #<assessment id>"`;
+ *     Its own entry is marked by its description: where it comes from, who
+ *     created it when, course and column, ending in `#<assessment id>`
+ *     (older entries: `"safeLearn #<assessment id>"`);
  *     an update changes only `name`, `due` and `due_meta` of it.
  *   - The due date is the column's day at 23:59 in Vienna, stored in UTC with
  *     `due_meta` as the CLI writes it for a zone-less input.
@@ -303,11 +305,13 @@ export function classroom50({ client, log = { warn: () => {} } }) {
   /**
    * Creates or updates the assignment of one column in the classroom.
    *
-   * `spec` is `{ slug, name, date, template, marker, fallbackSlug }`: `slug`
+   * `spec` is `{ slug, name, date, template, marker, description, fallbackSlug }`: `slug`
    * is the one stored for the column, null before its first creation;
    * `date` is the column's day; `template` (`owner/repo`) counts only when
    * the entry is created; `marker` goes into `description` and lets a later
-   * try adopt an entry whose answer was lost (design D6); `fallbackSlug` is
+   * try adopt an entry whose answer was lost (design D6) - `description`,
+   * when given, is written instead and ends in the marker's reference;
+   * `fallbackSlug` is
    * `<kind>-<id>` for a name that derives no slug; `closed` (with the
    * `close` capability) counts only when the entry is created, so an
    * assignment whose date has passed is created closed (`submission-close`).
@@ -318,6 +322,12 @@ export function classroom50({ client, log = { warn: () => {} } }) {
    *
    * Answers `{ slug, acceptLink, created }`.
    */
+  /** Whether an entry's description is the one written for `marker`: the bare marker, or a description ending in its reference. */
+  function carriesMarker(description, marker) {
+    if (typeof description !== "string" || !marker) return false;
+    return description === marker || (description.startsWith("safeLearn / ") && description.endsWith(` · ${marker.replace(/^safeLearn /, "")}`));
+  }
+
   async function upsertAssignment(input, spec) {
     const binding = normalizeBinding(input);
     const { org, classroom } = binding;
@@ -338,7 +348,7 @@ export function classroom50({ client, log = { warn: () => {} } }) {
           let index = spec.slug ? entries.findIndex((entry) => entry.slug === spec.slug) : -1;
           let slug = spec.slug;
           if (!slug) {
-            index = entries.findIndex((entry) => entry.description === spec.marker && entry.name === spec.name);
+            index = entries.findIndex((entry) => carriesMarker(entry.description, spec.marker) && entry.name === spec.name);
             if (index >= 0) slug = entries[index].slug;
           }
           if (index >= 0) {
@@ -358,7 +368,7 @@ export function classroom50({ client, log = { warn: () => {} } }) {
             ordered({
               slug,
               name: spec.name,
-              description: spec.marker,
+              description: spec.description ?? spec.marker,
               ...(checked ? { template: checked.ref } : {}),
               ...due,
               mode: spec.mode === "team" ? "team" : "individual",
@@ -533,7 +543,11 @@ export function classroom50({ client, log = { warn: () => {} } }) {
   }
 
   let actorLogin = null;
-  /** The token's own login, to drop it from an invite team GitHub put it on. */
+  /**
+   * The token's own login, to drop it from an invite team GitHub put it on;
+   * the roster sync and the group teams never take it for a student's.
+   * `knownActorLogin()` answers it once read, else null.
+   */
   async function actor() {
     if (actorLogin) return actorLogin;
     const answer = await client.request("GET", "user");
@@ -828,5 +842,7 @@ export function classroom50({ client, log = { warn: () => {} } }) {
     removeMember,
     writeTeamsSnapshot,
     readTeamsSnapshot,
+    actorLogin: actor,
+    knownActorLogin: () => actorLogin,
   };
 }

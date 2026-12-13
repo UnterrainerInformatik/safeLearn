@@ -44,7 +44,7 @@ import {
 import { embedPlaceholder, wrapInPage, wrapInReveal } from "../obsidian.js";
 import { i18nOf } from "../i18n/server.js";
 import { InvalidInputError, NotFoundError, visibleRecord } from "./classes.js";
-import { actsAsAdmin, classScope, requireAdmin, requireTeacher, teacherPage } from "./gate.js";
+import { actsAsAdmin, classScope, identityOf, requireAdmin, requireTeacher, teacherPage } from "./gate.js";
 import { contextFromQuery, teacherShell } from "./bar.js";
 import { copyTestWithAssignment, createOfflineTestWithAssignment, flushAssignments, slugLeftBehind } from "./submissions.js";
 
@@ -122,7 +122,7 @@ export function registerTestRoutes(router, { db, handle, startPage }) {
   api("post", "/courses/:id/tests", async (req) => createTest(db, await seen(req, "course", req.params.id), req.body ?? {}));
   // An offline test (`offline-test`): no questions, a duration, a gradebook category and its handouts.
   // In a course bound to a submission platform with its column's assignment (`submission-platform`).
-  api("post", "/courses/:id/offline-tests", async (req) => createOfflineTestWithAssignment(db, await seen(req, "course", req.params.id), req.body ?? {}));
+  api("post", "/courses/:id/offline-tests", async (req) => createOfflineTestWithAssignment(db, await seen(req, "course", req.params.id), { ...(req.body ?? {}), by: identityOf(req) }));
   api("get", "/tests/:id", async (req) => getTest(db, await seen(req, "test", req.params.id)));
   // An offline test's new name renames its column's assignment before the answer.
   api("put", "/tests/:id", async (req) => {
@@ -140,7 +140,7 @@ export function registerTestRoutes(router, { db, handle, startPage }) {
     const { courseId, name, gradebookKind, assignment } = req.body ?? {};
     const sourceId = await seen(req, "test", req.params.id);
     if (!Number.isInteger(courseId) || courseId < 1) throw new InvalidInputError("exam.errors.tests.copyCourse");
-    return copyTestWithAssignment(db, sourceId, await seen(req, "course", String(courseId)), { name, gradebookKind, assignment });
+    return copyTestWithAssignment(db, sourceId, await seen(req, "course", String(courseId)), { name, gradebookKind, assignment, by: identityOf(req) });
   });
   // The values of an offline test's handout variables (`exam-handout`), in every state of the test.
   api("put", "/tests/:id/variables", async (req) => setTestVariables(db, await seen(req, "test", req.params.id), req.body?.values));

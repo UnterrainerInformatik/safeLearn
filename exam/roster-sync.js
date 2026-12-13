@@ -127,9 +127,17 @@ export async function buildPlan(db, courseId, { people = undefined } = {}) {
   const emailOf = new Map(directory.map((person) => [person.username, normalizeEmail(person.email)]));
   const students = rosterOf(db, course.classId).filter((entry) => entry.leftAt === null);
   const onRoster = new Map(students.map((student) => [student.username, student]));
-  const [roster, invitations] = await Promise.all([adapter.readRoster(binding), adapter.pendingInvitations(binding)]);
+  const [roster, invitations, actor] = await Promise.all([
+    adapter.readRoster(binding),
+    adapter.pendingInvitations(binding),
+    adapter.actorLogin ? adapter.actorLogin().catch(() => null) : null,
+  ]);
+  // The instance's own account (the bot that writes for safeLearn) is never a student: its row is skipped like a
+  // teacher's, and a link to it - a mistaken pick - counts as none.
+  const self = actor ? actor.toLowerCase() : null;
+  const isSelf = (login) => self !== null && String(login ?? "").trim().toLowerCase() === self;
 
-  const links = hasRosterTables(db) ? db.prepare("SELECT * FROM platform_account WHERE platform = ?").all(adapter.id) : [];
+  const links = (hasRosterTables(db) ? db.prepare("SELECT * FROM platform_account WHERE platform = ?").all(adapter.id) : []).filter((link) => !isSelf(link.login));
   const linkById = new Map(links.map((link) => [link.account_id, link]));
   const linkByUsername = new Map(links.map((link) => [link.username, link]));
   const liveEmails = new Set(invitations.live.map((invitation) => invitation.email));
@@ -176,7 +184,7 @@ export async function buildPlan(db, courseId, { people = undefined } = {}) {
     });
 
   for (const row of roster.rows) {
-    if (isStaffRow(row)) continue;
+    if (isStaffRow(row) || isSelf(row.username)) continue;
     const id = githubIdOf(row.github_id);
     const email = normalizeEmail(row.email);
     const rowKey = id ?? (email && isPendingRow(row) ? email : `line:${row.line}`);
@@ -331,6 +339,7 @@ export async function buildPlan(db, courseId, { people = undefined } = {}) {
     students: Object.fromEntries(state),
     names: Object.fromEntries(students.map((student) => [student.username, { givenName: student.givenName, familyName: student.familyName }])),
     logins,
+    self,
     readAt: now(),
   };
   plan.counts = countsOf(plan.students, lines.filter((line) => ["link", "resend", "needsYou"].includes(line.group)).length);
@@ -465,6 +474,9 @@ export async function applyPlan(db, courseId, { plan = null, untick = [], picks 
   const failed = [];
   const students = structuredClone(fresh.students);
   const at = now();
+
+  // 0. A link to the instance's own account (a mistaken pick) is none: it goes, so the student's own row can link.
+  if (fresh.self) db.prepare("DELETE FROM platform_account WHERE platform = ? AND lower(login) = ?").run(adapter.id, fresh.self);
 
   // 1. Links, and logins that changed.
   const linked = [];

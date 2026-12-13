@@ -78,8 +78,8 @@ export function projectTools(db, { tool, seen }) {
         ...assignmentArgs(adapter, { template: false }),
       }),
       annotations: writes,
-      handler: async ({ projectId, courseId, date, name, assignment }, req) =>
-        copyProjectWithAssignment(db, await seen(req, "assessment", projectId), await seen(req, "course", courseId), { date, name, assignment }),
+      handler: async ({ projectId, courseId, date, name, assignment }, req, context) =>
+        copyProjectWithAssignment(db, await seen(req, "assessment", projectId), await seen(req, "course", courseId), { date, name, assignment, by: context?.claims?.preferred_username ?? null }),
     }),
     tool({
       name: "set_project_handouts",
@@ -100,7 +100,7 @@ export function projectTools(db, { tool, seen }) {
         paths: z.array(z.string()).describe("The handouts' corpus paths, group 1 first."),
       },
       annotations: writes,
-      handler: async ({ projectId, paths }, req) => {
+      handler: async ({ projectId, paths }, req, context) => {
         const project = await seen(req, "assessment", projectId);
         const perGroup = keepsTeams() && projectKind(db, project)?.kind === "team_per_group";
         const before = db.prepare("SELECT COUNT(*) AS n FROM project_handout WHERE assessment_id = ?").get(project).n;
@@ -113,7 +113,7 @@ export function projectTools(db, { tool, seen }) {
         const answer = setProjectHandouts(db, project, paths);
         if (!perGroup) return answer;
         if (courseBinding(db, answer.courseId)) {
-          for (let position = before + 1; position <= answer.handouts.length; position++) await createHandoutAssignment(db, project, position);
+          for (let position = before + 1; position <= answer.handouts.length; position++) await createHandoutAssignment(db, project, position, { by: context?.claims?.preferred_username ?? null });
         }
         return { ...getProject(db, project), classReadable: answer.classReadable, moved: answer.moved, ...(left.length > 0 ? { assignmentSlugs: left } : {}) };
       },

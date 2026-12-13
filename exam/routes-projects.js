@@ -29,7 +29,7 @@ import {
   startProject,
 } from "./projects.js";
 import { ConflictError, InvalidInputError, NotFoundError, visibleRecord } from "./classes.js";
-import { classScope, requireTeacher, teacherPage } from "./gate.js";
+import { classScope, identityOf, requireTeacher, teacherPage } from "./gate.js";
 import { teacherShell } from "./bar.js";
 import { copyProjectWithAssignment, courseBinding, createHandoutAssignment, handoutSlugLeftBehind, retryAssignment } from "./submissions.js";
 import { keepsTeams, projectKind } from "./submission-link.js";
@@ -75,7 +75,7 @@ export function registerProjectRoutes(router, { db, handle, startPage }) {
     const perGroup = keepsTeams() && projectKind(db, id)?.kind === "team_per_group";
     if (!perGroup || req.body?.assignment === false || !courseBinding(db, answer.courseId)) return answer;
     const position = answer.handouts.length;
-    await createHandoutAssignment(db, id, position, { template: req.body?.template });
+    await createHandoutAssignment(db, id, position, { template: req.body?.template, by: identityOf(req) });
     return { ...getProject(db, id), classReadable: answer.classReadable, moved: answer.moved };
   });
   api("put", "/projects/:id/handouts/:position", async (req) => replaceProjectHandout(db, await project(req), positionParam(req.params.position), req.body?.path));
@@ -104,7 +104,7 @@ export function registerProjectRoutes(router, { db, handle, startPage }) {
   if (keepsTeams()) {
     api("post", "/projects/:id/handouts/:position/assignment", async (req) => {
       const id = await project(req);
-      await createHandoutAssignment(db, id, positionParam(req.params.position), { template: req.body?.template });
+      await createHandoutAssignment(db, id, positionParam(req.params.position), { template: req.body?.template, by: identityOf(req) });
       return getProject(db, id);
     });
     api("post", "/projects/:id/teams/retry", async (req) => {
@@ -125,7 +125,7 @@ export function registerProjectRoutes(router, { db, handle, startPage }) {
     if (!Number.isInteger(courseId) || courseId < 1) throw new InvalidInputError("exam.errors.tests.copyCourse");
     const target = visibleRecord(db, await classScope(db, req), "course", courseId);
     // A copy into a bound course gets its own assignment, on by default (`submission-platform`), of the source's kind (`submission-groups`).
-    return copyProjectWithAssignment(db, sourceId, target, { name, date, assignment, lang: (await i18nOf(req)).lang });
+    return copyProjectWithAssignment(db, sourceId, target, { name, date, assignment, lang: (await i18nOf(req)).lang, by: identityOf(req) });
   });
 
   // The project's page, with its course chosen in the bar. A column of

@@ -1681,6 +1681,7 @@
         "note": "safeLearn keeps one team per group in step with the groups on this page: moving a student moves their team membership, their old repository keeps their commits. Students without a linked GitHub account join their team as soon as the roster sync links them.",
         "onTeam": "{count} on the team",
         "orphans": "Teams of removed handouts, kept and emptied of students: {slugs}",
+        "perGroupEmpty": "No assignment yet: each group's assignment is created in {platform} when its handout is added on the project page.",
         "perGroupLink": "each group's own accept link",
         "retry": "Sync the teams again",
         "stateCreated": "in step",

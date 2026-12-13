@@ -181,7 +181,7 @@ function handoutTemplates(templates) {
  * handout of a project with one assignment per group; its row starts with
  * the window its siblings have, or closed while the project has ended.
  */
-function beginAssignment(db, assessmentId, template, { kind = "individual", handoutId = null } = {}) {
+function beginAssignment(db, assessmentId, template, { kind = "individual", handoutId = null, by = null } = {}) {
   const adapter = requirePlatform();
   const row = columnRow(db, assessmentId);
   const binding = courseBinding(db, row.course_id);
@@ -190,10 +190,10 @@ function beginAssignment(db, assessmentId, template, { kind = "individual", hand
   const { org, classroom } = binding;
   const { lastInsertRowid } = db
     .prepare(
-      `INSERT INTO submission_assignment (assessment_id, handout_id, kind, platform, binding, template, state, max_group_size, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`
+      `INSERT INTO submission_assignment (assessment_id, handout_id, kind, platform, binding, template, state, max_group_size, created_at, updated_at, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`
     )
-    .run(assessmentId, handoutId, kind, adapter.id, JSON.stringify({ org, classroom }), template, kind === "individual" ? null : 2, at, at);
+    .run(assessmentId, handoutId, kind, adapter.id, JSON.stringify({ org, classroom }), template, kind === "individual" ? null : 2, at, at, typeof by === "string" && by.trim() ? by.trim() : null);
   const id = Number(lastInsertRowid);
   if (handoutId === null) initialWindow(db, assessmentId);
   else {
@@ -220,13 +220,13 @@ function rememberKind(db, assessmentId, kind, lang) {
  * column-wide row, or for one assignment per group a row per handout with
  * its template from `templates`. Inside the transaction. Answers the row ids.
  */
-function beginProjectAssignments(db, assessmentId, { kind, template, templates = {}, lang }) {
+function beginProjectAssignments(db, assessmentId, { kind, template, templates = {}, lang, by = null }) {
   rememberKind(db, assessmentId, kind, lang);
-  if (kind !== "team_per_group") return [beginAssignment(db, assessmentId, template, { kind })];
+  if (kind !== "team_per_group") return [beginAssignment(db, assessmentId, template, { kind, by })];
   return db
     .prepare("SELECT id, position FROM project_handout WHERE assessment_id = ? ORDER BY position")
     .all(assessmentId)
-    .map((handout) => beginAssignment(db, assessmentId, templates[handout.position] ?? null, { kind, handoutId: handout.id }));
+    .map((handout) => beginAssignment(db, assessmentId, templates[handout.position] ?? null, { kind, handoutId: handout.id, by }));
 }
 
 // ------------------------------------------------------------------ the run
@@ -237,8 +237,10 @@ const inFlight = new Set();
 function rowWithColumn(db, rowId) {
   return db
     .prepare(
-      `SELECT s.*, a.name AS column_name, a.held_on AS column_date, a.kind AS column_kind, a.course_id, h.position, p.lang AS project_lang
+      `SELECT s.*, a.name AS column_name, a.held_on AS column_date, a.kind AS column_kind, a.course_id, h.position, p.lang AS project_lang,
+              k.subject AS course_subject, c.name AS class_name
        FROM submission_assignment s JOIN assessment a ON a.id = s.assessment_id
+       JOIN course k ON k.id = a.course_id JOIN class c ON c.id = k.class_id
        LEFT JOIN project_handout h ON h.id = s.handout_id
        LEFT JOIN submission_project p ON p.assessment_id = s.assessment_id
        WHERE s.id = ?`
@@ -246,14 +248,33 @@ function rowWithColumn(db, rowId) {
     .get(rowId);
 }
 
-/** What the platform is asked for the row: name, slug base, marker and mode (`submission-groups`, design D7). */
+const columnKindWords = { homework: "Homework", project: "Project", test: "Offline test", offline: "Offline test" };
+const assignmentKindWords = { team: "group assignment, one template", team_per_group: "group assignment, one template per group" };
+
+/**
+ * The description of the row's assignment on the platform: where it comes
+ * from and some facts a teacher reading Classroom 50 wants, ending in the
+ * marker's reference that lets a lost answer be adopted (design D6):
+ * `safeLearn / created by gerald on 2026-12-13 · 4ahif WMC · Project "Web Shop", group assignment, one template · #16`.
+ */
+export function assignmentDescription(row, marker) {
+  const day = String(row.created_at ?? "").slice(0, 10);
+  const who = row.created_by ? `created by ${row.created_by} on ${day}` : `created on ${day}`;
+  const what = [`${columnKindWords[row.column_kind] ?? "Column"} "${row.column_name}"`, assignmentKindWords[row.kind] ?? null].filter(Boolean).join(", ");
+  const course = [row.class_name, row.course_subject].filter(Boolean).join(" ");
+  return ["safeLearn / " + who, course || null, what, marker.replace(/^safeLearn /, "")].filter(Boolean).join(" · ");
+}
+
+/** What the platform is asked for the row: name, slug base, marker, description and mode (`submission-groups`, design D7). */
 function specOf(row) {
   const perGroup = row.kind === "team_per_group";
   const group = perGroup ? groupName(row.project_lang, row.position) : null;
+  const marker = perGroup ? `safeLearn #${row.assessment_id}/${row.handout_id}` : `safeLearn #${row.assessment_id}`;
   return {
     name: perGroup ? `${row.column_name} – ${group}` : row.column_name,
     ...(perGroup ? { slugBase: `${row.column_name} ${row.position}` } : {}),
-    marker: perGroup ? `safeLearn #${row.assessment_id}/${row.handout_id}` : `safeLearn #${row.assessment_id}`,
+    marker,
+    description: assignmentDescription(row, marker),
     fallbackSlug: perGroup ? `${row.column_kind}-${row.assessment_id}-${row.position}` : `${row.column_kind}-${row.assessment_id}`,
     ...(row.kind !== "individual" && keepsTeams() ? { mode: "team", maxGroupSize: row.max_group_size ?? 2 } : {}),
   };
@@ -384,7 +405,7 @@ export async function flushAssignments(db) {
  * for a column that takes none, an unbound course, a created assignment and
  * a closed year. Answers the assignment.
  */
-export async function createAssignment(db, assessmentId, { template, kind, templates, lang } = {}) {
+export async function createAssignment(db, assessmentId, { template, kind, templates, lang, by = null } = {}) {
   requirePlatform();
   const row = columnRow(db, assessmentId);
   openCourse(db, row.course_id);
@@ -400,8 +421,8 @@ export async function createAssignment(db, assessmentId, { template, kind, templ
   if (row.kind === "project" && hasProjectKindTable(db)) {
     const previous = projectKind(db, assessmentId);
     if (previous && previous.kind !== chosen) throw new ConflictError("exam.errors.submission.kindFixed");
-    inTransaction(db, () => beginProjectAssignments(db, assessmentId, { kind: chosen, template: text, templates: perHandout, lang }));
-  } else inTransaction(db, () => beginAssignment(db, assessmentId, text));
+    inTransaction(db, () => beginProjectAssignments(db, assessmentId, { kind: chosen, template: text, templates: perHandout, lang, by }));
+  } else inTransaction(db, () => beginAssignment(db, assessmentId, text, { by }));
   return runAssignment(db, assessmentId);
 }
 
@@ -411,7 +432,7 @@ export async function createAssignment(db, assessmentId, { template, kind, templ
  * without it. Refused for any other project, a handout that has one, and a
  * closed year. Answers the project's assignment.
  */
-export async function createHandoutAssignment(db, assessmentId, position, { template } = {}) {
+export async function createHandoutAssignment(db, assessmentId, position, { template, by = null } = {}) {
   requirePlatform();
   const row = columnRow(db, assessmentId);
   openCourse(db, row.course_id);
@@ -420,7 +441,7 @@ export async function createHandoutAssignment(db, assessmentId, position, { temp
   if (!handout) throw new InvalidInputError("exam.errors.handouts.none");
   if (db.prepare("SELECT 1 FROM submission_assignment WHERE handout_id = ?").get(handout.id)) throw new ConflictError("exam.errors.submission.exists");
   const text = templateText(template);
-  const id = inTransaction(db, () => beginAssignment(db, assessmentId, text, { kind: "team_per_group", handoutId: handout.id }));
+  const id = inTransaction(db, () => beginAssignment(db, assessmentId, text, { kind: "team_per_group", handoutId: handout.id, by }));
   await runAssignmentRow(db, id);
   queueReconcile(db, assessmentId);
   return assignmentView(db, assessmentId);
@@ -523,8 +544,8 @@ export function readAssignment(db, assessmentId) {
  * `assignment` (the option) and `template`.
  */
 function splitInput(input) {
-  const { assignment, template, assignmentKind: kind, templates, lang, ...rest } = input ?? {};
-  return { rest, option: assignment, template, kind, templates, lang };
+  const { assignment, template, assignmentKind: kind, templates, lang, by, ...rest } = input ?? {};
+  return { rest, option: assignment, template, kind, templates, lang, by: by ?? null };
 }
 
 /**
@@ -536,14 +557,14 @@ function splitInput(input) {
  * `assignment`; a platform failure shows there and never refuses the column.
  */
 export async function createColumnWithAssignment(db, courseId, input) {
-  const { rest, option, template, kind, lang } = splitInput(input);
+  const { rest, option, template, kind, lang, by } = splitInput(input);
   const wanted = wantsAssignment(db, courseId, option, assignmentColumnKinds.includes(rest.kind));
   const text = wanted ? templateText(template) : null;
   const chosen = wanted ? assignmentKind(kind, rest.kind) : "individual";
   const column = inTransaction(db, () => {
     const created = createColumn(db, courseId, rest);
-    if (wanted && rest.kind === "project") beginProjectAssignments(db, created.id, { kind: chosen, template: text, lang });
-    else if (wanted) beginAssignment(db, created.id, text);
+    if (wanted && rest.kind === "project") beginProjectAssignments(db, created.id, { kind: chosen, template: text, lang, by });
+    else if (wanted) beginAssignment(db, created.id, text, { by });
     return created;
   });
   if (!wanted) return column;
@@ -557,12 +578,12 @@ export async function createColumnWithAssignment(db, courseId, input) {
  * with its `assignment`.
  */
 export async function createOfflineTestWithAssignment(db, courseId, input) {
-  const { rest, option, template } = splitInput(input);
+  const { rest, option, template, by } = splitInput(input);
   const wanted = wantsAssignment(db, courseId, option);
   const text = wanted ? templateText(template) : null;
   const test = inTransaction(db, () => {
     const created = createOfflineTest(db, courseId, rest);
-    if (wanted) beginAssignment(db, created.assessmentId, text);
+    if (wanted) beginAssignment(db, created.assessmentId, text, { by });
     return created;
   });
   if (!wanted) return test;
@@ -595,7 +616,7 @@ function sourceTemplates(db, assessmentId) {
  * The source's assignments and teams are never shared or moved.
  */
 export async function copyProjectWithAssignment(db, sourceId, targetCourseId, input = {}) {
-  const { rest, option, lang } = splitInput(input);
+  const { rest, option, lang, by } = splitInput(input);
   const wanted = wantsAssignment(db, targetCourseId, option);
   const template = sourceTemplate(db, sourceId);
   const source = hasSubmissionTables(db) && hasProjectKindTable(db) ? projectKind(db, sourceId) : null;
@@ -603,7 +624,7 @@ export async function copyProjectWithAssignment(db, sourceId, targetCourseId, in
   const kind = source && keepsTeams() ? source.kind : "individual";
   const copy = inTransaction(db, () => {
     const created = copyProject(db, sourceId, targetCourseId, rest);
-    if (wanted) beginProjectAssignments(db, created.id, { kind, template, templates: kind === "team_per_group" ? sourceTemplates(db, sourceId) : {}, lang: source?.lang ?? lang });
+    if (wanted) beginProjectAssignments(db, created.id, { kind, template, templates: kind === "team_per_group" ? sourceTemplates(db, sourceId) : {}, lang: source?.lang ?? lang, by });
     return created;
   });
   if (!wanted) return copy;
@@ -613,14 +634,14 @@ export async function copyProjectWithAssignment(db, sourceId, targetCourseId, in
 
 /** Copies a test as `copyTest` does; an offline copy gets its own assignment as a project's copy does. */
 export async function copyTestWithAssignment(db, sourceId, targetCourseId, input = {}) {
-  const { rest, option } = splitInput(input);
+  const { rest, option, by } = splitInput(input);
   const source = db.prepare("SELECT kind, assessment_id FROM test WHERE id = ?").get(sourceId);
   const offline = source?.kind === "offline";
   const wanted = wantsAssignment(db, targetCourseId, option, offline);
   const template = offline ? sourceTemplate(db, source.assessment_id) : null;
   const copy = inTransaction(db, () => {
     const created = copyTest(db, sourceId, targetCourseId, rest);
-    if (wanted) beginAssignment(db, created.assessmentId, template);
+    if (wanted) beginAssignment(db, created.assessmentId, template, { by });
     return created;
   });
   if (!wanted) return copy;

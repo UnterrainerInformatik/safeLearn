@@ -142,7 +142,8 @@ export function assignmentView(db, assessmentId) {
       })
     : rows.map((row) => ({ handoutId: row.handout_id, group: row.position, ...rowView(row, adapter) }));
   const made = groups.filter((group) => group.state);
-  const worst = ["failed", "stale", "pending", "created"].find((state) => made.some((group) => group.state === state)) ?? "created";
+  // Null while no handout has its assignment yet (none added, or each one's still to be created).
+  const worst = ["failed", "stale", "pending", "created"].find((state) => made.some((group) => group.state === state)) ?? null;
   const first = made[0] ?? { ...bindingFields(db, assessmentId, adapter), window: undefined };
   return {
     platform: first.platform,

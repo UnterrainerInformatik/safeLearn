@@ -104,7 +104,7 @@ export function registerSubmissionRoutes(router, { db, handle }) {
   api("post", "/assessments/:id/assignment", async (req) => {
     const id = await seen(req, "assessment");
     const groups = keepsTeams() ? { kind: req.body?.kind, templates: req.body?.templates, lang: (await i18nOf(req)).lang } : {};
-    return { assignment: await createAssignment(db, id, { template: req.body?.template, ...groups }) };
+    return { assignment: await createAssignment(db, id, { template: req.body?.template, ...groups, by: identityOf(req) }) };
   });
   api("post", "/assessments/:id/assignment/retry", async (req) => ({ assignment: await retryAssignment(db, await seen(req, "assessment")) }));
   // The window switch (`submission-close`): `{ closed }` closes or opens the assignment as this teacher; a platform failure shows as out of date.

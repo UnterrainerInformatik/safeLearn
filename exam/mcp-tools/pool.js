@@ -335,13 +335,13 @@ export function poolTools(db, { tool, seen }) {
         ...assignmentArgs(adapter),
       }),
       annotations: writes,
-      handler: async ({ courseId, kind, ...input }, req) => {
+      handler: async ({ courseId, kind, ...input }, req, context) => {
         const course = await seen(req, "course", courseId);
         if (kind !== "offline" && (input.assignment !== undefined || input.template !== undefined)) {
           throw new InvalidInputError("exam.errors.submission.kindTakesNone");
         }
         // Both answer the test as `getTest` reads it, as the routes do.
-        return kind === "offline" ? createOfflineTestWithAssignment(db, course, input) : createTest(db, course, input);
+        return kind === "offline" ? createOfflineTestWithAssignment(db, course, { ...input, by: context?.claims?.preferred_username ?? null }) : createTest(db, course, input);
       },
     }),
 
@@ -389,8 +389,8 @@ export function poolTools(db, { tool, seen }) {
         ...assignmentArgs(adapter, { template: false }),
       }),
       annotations: writes,
-      handler: async ({ testId, courseId, name, gradebookKind, assignment }, req) =>
-        copyTestWithAssignment(db, await seen(req, "test", testId), await seen(req, "course", courseId), { name, gradebookKind, assignment }),
+      handler: async ({ testId, courseId, name, gradebookKind, assignment }, req, context) =>
+        copyTestWithAssignment(db, await seen(req, "test", testId), await seen(req, "course", courseId), { name, gradebookKind, assignment, by: context?.claims?.preferred_username ?? null }),
     }),
     tool({
       name: "set_test_variables",

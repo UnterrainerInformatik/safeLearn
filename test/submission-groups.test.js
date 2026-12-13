@@ -922,3 +922,38 @@ describe("the MCP tools of group assignments", () => {
     assert.equal(schema.safeParse({ courseId: 1, kind: "project", date: "2027-01-20", assignmentKind: "team" }).success, false);
   });
 });
+
+describe("the follow-ups of the first rollout", () => {
+  test("the platform's own account is never a student's: a student linked to it waits, and it is taken off a group team", async () => {
+    const { db, course } = await seeded();
+    const project = await groupProject(db, course, { kind: "team", handouts: 1 });
+    link(db, ["ben"]);
+    db.prepare("INSERT INTO platform_account (platform, account_id, username, login, linked_at, linked_via) VALUES ('classroom50', '900001', 'anna', 'boterainer', 'x', 'pick')").run();
+    await reconcile(db, project.id);
+    const slug = db.prepare("SELECT slug FROM submission_assignment WHERE assessment_id = ?").get(project.id).slug;
+    assert.deepEqual(members(teamOf(slug, 1)), gh("ben"), "the bot is not on the team");
+    const view = teamsView(db, project.id);
+    assert.ok(view.groups[0].waiting.includes("anna"), "anna waits for an account of her own");
+    assert.deepEqual(view.groups[0].team.notManaged, []);
+    assert.deepEqual(view.groups[0].team.drift, []);
+  });
+
+  test("the assignment's description says where it comes from, who created it when, course and column, and still lets a lost answer be adopted", async () => {
+    const { db, course } = await seeded();
+    const column = await createColumnWithAssignment(db, course.id, { kind: "project", name: "Web Shop", date: "2027-01-20", assignmentKind: "team", lang: "en", by: "tdent" });
+    const written = entry(column.assignment.slug);
+    assert.match(written.description, new RegExp(`^safeLearn / created by tdent on \\d{4}-\\d{2}-\\d{2} · 4ahif WMC · Project "Web Shop", group assignment, one template · #${column.id}$`));
+    const adapter = classroom50({ client: githubClient({ token: github.token, baseUrl: github.url }) });
+    const again = await adapter.upsertAssignment({ org, classroom: "4ahif" }, { slug: null, name: "Web Shop", date: "2027-01-20", marker: `safeLearn #${column.id}`, description: "ignored", fallbackSlug: "project-x" });
+    assert.equal(again.slug, column.assignment.slug, "adopted, not created twice");
+    assert.equal(again.created, false);
+  });
+
+  test("one assignment per group without handouts has no state yet and lists no group", async () => {
+    const { db, course } = await seeded();
+    const column = await createColumnWithAssignment(db, course.id, { kind: "project", name: "Duo", date: "2027-01-20", assignmentKind: "team_per_group", lang: "en" });
+    assert.equal(column.assignment.kind, "team_per_group");
+    assert.equal(column.assignment.state, null);
+    assert.deepEqual(column.assignment.groups, []);
+  });
+});

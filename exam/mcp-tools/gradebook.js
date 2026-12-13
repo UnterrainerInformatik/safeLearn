@@ -164,7 +164,7 @@ export function gradebookTools(db, { tool, seen }) {
         ...groupArgs(adapter, { templates: false }),
       }),
       annotations: writes,
-      handler: async ({ courseId, ...input }, req) => createColumnWithAssignment(db, await seen(req, "course", courseId), input),
+      handler: async ({ courseId, ...input }, req, context) => createColumnWithAssignment(db, await seen(req, "course", courseId), { ...input, by: context?.claims?.preferred_username ?? null }),
     }),
     tool({
       name: "delete_column",

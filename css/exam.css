@@ -4348,3 +4348,29 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 .sl-exam-my-homework-list li {
   margin: 0.3em 0;
 }
+
+/* A project assignment's kind (`submission-groups`): one choice per line, in the creation dialog and the panel. */
+.sl-exam-submission-kind-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sl-exam-submission-kind-choice legend {
+  padding: 0;
+  margin-bottom: 0.25rem;
+}
+
+.sl-exam-submission-kind-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+
+.sl-exam-submission-handout-templates {
+  list-style: none;
+  padding-left: 0;
+}
