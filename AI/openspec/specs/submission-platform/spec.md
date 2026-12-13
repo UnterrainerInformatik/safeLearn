@@ -41,11 +41,11 @@ With a platform configured, a teacher of a course SHALL be able to set, change a
 
 ### Requirement: Creating a project, offline test or homework creates its assignment
 
-In a bound course, the creation dialog of a project, an offline test and a homework SHALL offer to create the assignment on the platform, ticked by default, with an optional template repository written `<owner>/<repo>`. When ticked, the server SHALL create the assignment right after the column. It SHALL be individual, visible to students by its link only and not listed, with the column's name as its display name, the column's date at 23:59 in the instance's time zone as its due date, and the template if one was given. A template SHALL be refused unless it exists and is marked as a template repository. A column created without an assignment, or in a course bound later, SHALL offer a button to create it on the column's dialog and on the test's or project's page. A column SHALL have at most one assignment.
+In a bound course, the creation dialog of a project, an offline test and a homework SHALL offer to create the assignment on the platform, ticked by default, with an optional template repository written `<owner>/<repo>`. For a project on a platform with the teams capability, the dialog SHALL also offer the kind of assignment (`submission-groups`), individual by default. When ticked, the server SHALL create the assignment right after the column. An individual assignment SHALL be individual, visible to students by its link only and not listed, with the column's name as its display name, the column's date at 23:59 in the instance's time zone as its due date, and the template if one was given. A template SHALL be refused unless it exists and is marked as a template repository. A column created without an assignment, or in a course bound later, SHALL offer a button to create it on the column's dialog and on the test's or project's page. A column SHALL have at most one assignment, except a project with one assignment per group, which SHALL have at most one per handout.
 
 #### Scenario: A project with an assignment
 
-- **WHEN** a teacher creates the project "Web Shop" dated 2027-01-20 in a course bound to `2627-WMC` / `4ahif`, leaving the option ticked
+- **WHEN** a teacher creates the project "Web Shop" dated 2027-01-20 in a course bound to `2627-WMC` / `4ahif`, leaving the option ticked and the kind individual
 - **THEN** the classroom `4ahif` in `2627-WMC` has an assignment named "Web Shop" due 2027-01-20 23:59, not listed for students, and the project page shows its accept link
 
 #### Scenario: Created later
@@ -107,7 +107,7 @@ Creating, renaming, redating and deleting a column SHALL succeed whatever the pl
 
 ### Requirement: The accept link fills REPO_LINK
 
-The accept link SHALL be the platform's link for students to accept the assignment. For Classroom 50 it SHALL be `https://classroom50.org/<org>/<classroom>/assignments/<slug>/accept`, followed by `?k=<secret>` when the classroom has a secret. While a column has a created or out-of-date assignment, the variable `REPO_LINK` in the handouts of its offline test or project SHALL be filled by the module with the accept link. It SHALL be shown read-only beside `CLASS` and SHALL always count as filled for printing and for starting. A value the teacher set for `REPO_LINK` before SHALL be kept and SHALL be used again while the column has no such assignment. Every place that shows the link SHALL offer to copy it.
+The accept link SHALL be the platform's link for students to accept the assignment. For Classroom 50 it SHALL be `https://classroom50.org/<org>/<classroom>/assignments/<slug>/accept`, followed by `?k=<secret>` when the classroom has a secret. While a column has a created or out-of-date assignment, the variable `REPO_LINK` in the handouts of its offline test or project SHALL be filled by the module with the accept link. For a project with one assignment per group, each handout's `REPO_LINK` SHALL be the link of that handout's own assignment, in its preview, its print and the page served to its group. `REPO_LINK` SHALL be shown read-only beside `CLASS`, and SHALL count as filled for printing and for starting for each handout whose assignment has such a link. A value the teacher set for `REPO_LINK` before SHALL be kept and SHALL be used again for every handout without such an assignment. Every place that shows the link SHALL offer to copy it.
 
 #### Scenario: Printing a handout with the link
 
@@ -118,6 +118,16 @@ The accept link SHALL be the platform's link for students to accept the assignme
 
 - **WHEN** the project's assignment failed and the teacher had set `REPO_LINK` by hand before
 - **THEN** the handout shows the teacher's value, and the project page shows the field again
+
+#### Scenario: One link per group
+
+- **WHEN** the project "Web Shop" has one assignment per group, and a student of group 3 opens their handout containing `%%var REPO_LINK%%`
+- **THEN** the handout shows group 3's accept link and no other group's
+
+#### Scenario: One group's assignment failed
+
+- **WHEN** group 2's assignment failed, the teacher set no `REPO_LINK`, and the teacher presses start
+- **THEN** the project does not start, and the refusal names handout 2's `REPO_LINK`
 
 ### Requirement: Deleting a column leaves the platform untouched
 
@@ -148,12 +158,17 @@ Binding a course, creating an assignment, retrying and reading an assignment's s
 
 ### Requirement: MCP tools carry the assignment
 
-With a platform configured, MCP `create_test` for an offline test SHALL accept the assignment option, which defaults to on in a bound course, and a template. Reading a test SHALL return its assignment's state, slug and accept link, or none. A tool SHALL offer to create the missing assignment of an existing column, or to retry a failed one. Every tool SHALL act with the browser's checks and refusals. Without a platform, these arguments SHALL be refused as unknown, and these results SHALL be absent.
+With a platform configured, MCP `create_test` for an offline test SHALL accept the assignment option, which defaults to on in a bound course, and a template. Reading a test or a project SHALL return its assignment's state, slug, accept link, and whether it is closed, since when and by whom, or none. A tool SHALL offer to create the missing assignment of an existing column, or to retry a failed one. A tool SHALL close or open a column's assignment as the teacher's switch does. Every tool SHALL act with the browser's checks and refusals. Without a platform, these arguments SHALL be refused as unknown, and these results SHALL be absent. Without the close capability, the window fields and the closing tool SHALL be absent.
 
 #### Scenario: An offline test over MCP
 
 - **WHEN** the LLM creates an offline test in a bound course without naming the option
 - **THEN** the test and its assignment are created, and the result carries the accept link
+
+#### Scenario: Closing over MCP
+
+- **WHEN** the LLM closes the assignment of homework "hw-3" for a teacher of its course
+- **THEN** the assignment is closed as by the teacher's switch, and reading the homework returns it as closed by that teacher
 
 ### Requirement: The Classroom 50 platform offers roster sync
 
@@ -168,3 +183,66 @@ The Classroom 50 platform SHALL declare the roster capability. It SHALL read and
 
 - **WHEN** a course is bound to a classroom whose `classroom.json` has `active: false`, and the teacher applies a sync plan
 - **THEN** nothing is written, and the panel shows that the classroom is archived
+
+### Requirement: The submission window closes and opens with the column
+
+On a platform that declares the close capability, an assignment SHALL be open or closed. Closed SHALL mean only that no student can newly accept it. Students who accepted SHALL keep seeing it and keep their access to their repositories, and the platform SHALL mark their later pushes late as it does after a due date. For Classroom 50, closing SHALL set the assignment's `closed` flag and nothing else. It SHALL never set `locked` and SHALL never change a repository's permissions. The server SHALL change the window only on these events:
+- **A project ends**: its assignment closes.
+- **A project starts, again or for the first time**: its assignment opens.
+- **The date of a homework or offline test has passed**, i.e. the column's date is before today in the instance's time zone: its assignment closes once for that date, also when the server was not running at midnight.
+- **The date of a homework or offline test moves to today or later**: if the server had closed the assignment, it opens.
+
+A project's date SHALL NOT close its assignment. A window change SHALL be written within ten minutes of the event. A column of a closed school year SHALL NOT change its window. An assignment that is created after its column's date has passed SHALL be created closed.
+
+#### Scenario: A homework's date passes
+
+- **WHEN** the homework "hw-3" dated 2027-01-20 has an assignment, and it is 2027-01-21 00:05 in the instance's time zone
+- **THEN** by 00:15 the assignment `hw-3` in Classroom 50 has `closed: true`, `locked` is unchanged, and every student who accepted can still push to their repository
+
+#### Scenario: Ending and restarting a project
+
+- **WHEN** the teacher ends the project "Web Shop" and later starts it again
+- **THEN** the assignment is closed after the end and open again after the restart
+
+#### Scenario: A running project past its date
+
+- **WHEN** the project "Web Shop" is dated 2027-01-20 and is still running on 2027-01-25
+- **THEN** its assignment is open
+
+#### Scenario: Moving the date
+
+- **WHEN** the server closed the homework "hw-3" after its date passed, and the teacher moves its date to next week
+- **THEN** the assignment is open again
+
+#### Scenario: The server was down at midnight
+
+- **WHEN** the server was stopped from 2027-01-20 22:00 until 2027-01-21 07:00, and homework "hw-3" is dated 2027-01-20
+- **THEN** its assignment is closed within ten minutes of the restart
+
+### Requirement: A teacher closes and opens the window by hand
+
+The column's dialog and the project's or offline test's page SHALL show whether the assignment is open or closed, since when, and whether the server or a teacher closed it. They SHALL say that students who accepted can still push and that later pushes are marked late. They SHALL offer to close or open the assignment. A teacher's choice SHALL hold until the next event that would change the window. A teacher's close SHALL NOT be opened by a date change, and a teacher's opening after a homework's or offline test's date SHALL NOT be closed again for that date. Closing and opening SHALL be allowed only to a session acting as a teacher of the course, under the rules of "Only teachers of the course act on assignments".
+
+#### Scenario: Letting one late student accept
+
+- **WHEN** the server closed homework "hw-3" after its date passed, and the teacher opens it so a student who was ill can accept
+- **THEN** the assignment stays open on the following days until the teacher closes it or the date changes
+
+#### Scenario: A teacher's close survives a redate
+
+- **WHEN** the teacher closed homework "hw-3" by hand and then moves its date to next week
+- **THEN** the assignment stays closed
+
+### Requirement: Window changes never block the module
+
+Ending and starting a project, redating a column and the teacher's switch SHALL succeed whatever the platform answers. A window change the platform refused or did not answer SHALL mark the assignment as out of date, with the reason and the retry of "Platform failures never block the module". The retry SHALL write the window state safeLearn holds. A concurrent change to the classroom's files by someone else SHALL NOT be lost, and a window change SHALL leave every other setting of the assignment as it is.
+
+#### Scenario: GitHub unreachable at the end
+
+- **WHEN** GitHub cannot be reached while the teacher ends the project "Web Shop"
+- **THEN** the project is ended, its page shows the assignment as out of date with the reason, and the retry closes it once GitHub answers
+
+#### Scenario: Autograding set in Classroom 50
+
+- **WHEN** the teacher turned on autograding for "hw-3" in Classroom 50, and the server closes it
+- **THEN** autograding is still on
