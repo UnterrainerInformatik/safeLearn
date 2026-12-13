@@ -249,6 +249,23 @@ const restrictedFiles = [
     directive: ["teacher"],
     content: "HANDOUT-PRINT-TASK",
   },
+  // The handouts of a gradebook project (`project-handout`): outside a running
+  // project, for the students of its group, ordinary teacher-only files.
+  {
+    path: "/md/test-exam-project-handout.md",
+    directive: ["teacher"],
+    content: "PROJECT-1-TASK",
+  },
+  {
+    path: "/md/test-exam-project-handout-2.md",
+    directive: ["teacher"],
+    content: "PROJECT-2-TASK",
+  },
+  {
+    path: "/md/test-exam-project-handout-3.md",
+    directive: ["teacher"],
+    content: "PROJECT-3-TASK",
+  },
   // The directive on the line after its frontmatter (`frontmatter-properties`).
   {
     path: "/md/test-frontmatter.md",

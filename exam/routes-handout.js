@@ -3,7 +3,10 @@
  * sittings design D5, D6): the participant's handout during the window, the
  * teacher's preview and solution page, their printed documents from the
  * test's page and from a sitting's page (print-offline-handout), and the
- * corpus list the teacher's picker is built from.
+ * corpus list the teacher's picker is built from. A project's handouts
+ * (`project-handout`) go through the same rendering and print: the student's
+ * handout while the project runs, and the teacher's preview, solution page
+ * and prints of each handout.
  *
  * The participant's page is authorized from the database at every request -
  * open, participant, present, group, resolving path - before the file is
@@ -18,6 +21,7 @@ import { ConflictError, getCourse, NotFoundError, visibleRecord } from "./classe
 import { classScope, identityOf, requireTeacher, teacherPage } from "./gate.js";
 import { corpusFiles, handoutResolves, hasSolution, servableHandout } from "./handout.js";
 import { printBlockers, variablesFor } from "./tests.js";
+import { getProject, projectPrintBlockers, projectVariablesFor, servableProjectHandout } from "./projects.js";
 import { embedPlaceholder, wrapAsDocument, wrapInPage } from "../obsidian.js";
 import { i18nOf } from "../i18n/server.js";
 
@@ -114,15 +118,60 @@ export function registerHandoutRoutes(router, { db, handle, startPage, renderHan
    * preview's. Refused, naming them, while one of the handout's variables has
    * no value; the solution's print of a handout without a solution is not found.
    */
-  const printed = async (req, res, { test, corpusPath, group, sitting, solution }) => {
+  const printed = async (req, res, { test, corpusPath, group, sitting, solution }) =>
+    printedSource(req, res, {
+      corpusPath,
+      name: test.name,
+      group,
+      blockers: () => printBlockers(db, test, group, sitting),
+      vars: () => variablesFor(db, test.id, sitting?.id ?? null),
+      missingKey: "exam.errors.handouts.printVariablesMissing",
+      solution,
+    });
+
+  /**
+   * A printed handout of any handout source (`exam-handout`,
+   * `project-handout`, project-handouts design D3): an offline test's group
+   * or a project's handout, each naming its file, its title's name and
+   * group, what keeps it from being printed and the values it is filled with.
+   */
+  const printedSource = async (req, res, { corpusPath, name, group, blockers, vars, missingKey, solution }) => {
     if (solution && !hasSolution(corpusPath)) throw new NotFoundError("exam.errors.handouts.none");
-    const names = printBlockers(db, test, group, sitting);
-    if (names.length > 0) throw new ConflictError("exam.errors.handouts.printVariablesMissing", { names: names.join(", ") });
-    const html = await rendered(corpusPath, req, { variantPrivate: solution, optional: solution, vars: variablesFor(db, test.id, sitting?.id ?? null) });
+    const names = blockers();
+    if (names.length > 0) throw new ConflictError(missingKey, { names: names.join(", ") });
+    const html = await rendered(corpusPath, req, { variantPrivate: solution, optional: solution, vars: vars() });
     const { t } = await i18nOf(req);
-    const title = solution ? t("exam.handouts.solutionTitle", { name: test.name, group }) : t("exam.handouts.previewTitle", { name: test.name, group });
+    const title = solution ? t("exam.handouts.solutionTitle", { name, group }) : t("exam.handouts.previewTitle", { name, group });
     const body = `<div class="sl-exam-handout${solution ? " sl-exam-handout-solution-page" : ""}">${html}</div>`;
     res.send(await wrapAsDocument(body, req, { title }));
+  };
+
+  /**
+   * A teacher's view of a project's handout - preview, solution page and
+   * their prints - with the project's variables, rendered as an offline
+   * test's handout is (`project-handout`).
+   */
+  const projectView = async (req, res, { project, handout, solution, print }) => {
+    const vars = () => projectVariablesFor(db, project.id);
+    if (print) {
+      await printedSource(req, res, {
+        corpusPath: handout.path,
+        name: project.name,
+        group: handout.group,
+        blockers: () => projectPrintBlockers(db, project.id, handout.position),
+        vars,
+        missingKey: "exam.errors.projects.printVariablesMissing",
+        solution,
+      });
+      return;
+    }
+    if (solution && !hasSolution(handout.path)) throw new NotFoundError("exam.errors.handouts.none");
+    const html = await rendered(handout.path, req, { variantPrivate: solution, optional: solution, vars: vars() });
+    const { t } = await i18nOf(req);
+    const params = { name: project.name, group: handout.group };
+    const title = solution ? t("exam.handouts.solutionTitle", params) : t("exam.handouts.previewTitle", params);
+    const body = `<div class="sl-exam-handout${solution ? " sl-exam-handout-solution-page" : ""}">${html}</div>`;
+    res.send(await wrapInPage(body, startPage(), req, { title }));
   };
 
   /** The sitting `id` of an offline test, its test and the resolving path of the handout `group`; otherwise not found. */
@@ -153,6 +202,57 @@ export function registerHandoutRoutes(router, { db, handle, startPage, renderHan
       })
     );
   }
+
+  /** The project `id` and its resolving handout at `position`; otherwise not found. */
+  const projectHandout = (id, position) => {
+    const project = getProject(db, id);
+    const number = typeof position === "string" && /^([1-9]|10)$/.test(position) ? Number(position) : null;
+    const handout = project.handouts.find((candidate) => candidate.position === number);
+    if (!handout || !handout.resolves) throw new NotFoundError("exam.errors.handouts.none");
+    return { project, handout };
+  };
+
+  // A project's handouts for its teachers (`project-handout`): the preview,
+  // the solution page and both prints, at any state of the project. A column
+  // of another kind is answered like one without a handout.
+  for (const [suffix, view] of [
+    ["preview", { solution: false, print: false }],
+    ["solution", { solution: true, print: false }],
+    ["print", { solution: false, print: true }],
+    ["solution/print", { solution: true, print: true }],
+  ]) {
+    router.get(
+      `/projects/:id/handouts/:position/${suffix}`,
+      teacherPage,
+      handle(async (req, res) => {
+        const id = await seen(req, "assessment", req.params.id);
+        const column = db.prepare("SELECT kind FROM assessment WHERE id = ?").get(id);
+        if (column?.kind !== "project") throw new NotFoundError("exam.errors.handouts.none");
+        await projectView(req, res, { ...projectHandout(id, req.params.position), ...view });
+      })
+    );
+  }
+
+  // A student's handout of a running project (`project-handout`, design
+  // D4): the file of their group, rendered for them as a student with the
+  // public variant shown and the private variant and the optional blocks
+  // hidden, authorized by `servableProjectHandout` alone. Its element blanks
+  // the page soon after the project ends (design D5).
+  router.get(
+    "/my/projects/:id/handout",
+    (req, res, next) => (identityOf(req) ? next() : next("router")),
+    handle(async (req, res) => {
+      const projectId = idParam(req.params.id);
+      const handout = servableProjectHandout(db, identityOf(req), projectId);
+      if (!handout) throw new NotFoundError("exam.errors.handouts.none");
+      const html = await rendered(handout.path, req, { variantPrivate: false, optional: false, vars: projectVariablesFor(db, projectId) });
+      const { t } = await i18nOf(req);
+      const body = `
+        ${embedPlaceholder("handout-watch", { project: String(projectId) }, "")}
+        <div class="sl-exam-handout" data-project="${projectId}">${html}</div>`;
+      res.send(await wrapInPage(body, startPage(), req, { title: t("exam.handouts.pageTitle", { name: handout.name }) }));
+    })
+  );
 
   // Every Markdown file of the corpus for the picker, each flagged when the
   // course's class can read it already (design D5).

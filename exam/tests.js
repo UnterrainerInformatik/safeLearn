@@ -51,6 +51,7 @@ import { handoutGroups, handoutPath, handoutResolves, handoutsOf, handoutVariabl
 import { handoutVariableName } from "../obsidian.js";
 import { activeRoster, refreshMakeups, writtenOf } from "./makeups.js";
 import { sittingArrangement } from "./seating.js";
+import { courseProjects } from "./projects.js";
 
 /** The calendar date in Vienna of an ISO timestamp, as `YYYY-MM-DD`. */
 export function viennaDate(iso) {
@@ -944,16 +945,17 @@ function coursesInScope(db, { yearId = null, classId = null, courseId = null }, 
 /**
  * The tests of the courses in scope (`coursesInScope`), one group per course
  * in class order: `{ scope, year, groups: [{ courseId, classId, className,
- * subject, language, offlineKinds, tests }] }`. `offlineKinds` are the
- * gradebook kinds a new offline test of the course can count as: those of
- * the categories it uses. `visible` is the request's class scope: a course or
+ * subject, language, offlineKinds, tests, projectsInUse, projects }] }`.
+ * `offlineKinds` are the gradebook kinds a new offline test of the course can
+ * count as: those of the categories it uses; `projects` its gradebook
+ * projects with their state and number of handouts (`project-handout`). `visible` is the request's class scope: a course or
  * class outside it is not found, and a year lists only the classes in it.
  */
 export function listTests(db, scope = {}, visible = null) {
   const { scope: kind, year, klass, courses } = coursesInScope(db, scope, visible);
   return {
     scope: kind,
-    year: year ? { id: year.id, name: year.name } : null,
+    year: year ? { id: year.id, name: year.name, startsOn: year.startsOn, endsOn: year.endsOn } : null,
     class: klass ? { id: klass.id, name: klass.name } : null,
     groups: courses.map((course) => ({
       courseId: course.id,
@@ -963,6 +965,9 @@ export function listTests(db, scope = {}, visible = null) {
       language: course.language,
       offlineKinds: offlineColumnKinds.filter((gradebookKind) => categoriesInUse(course).includes(entryCategory[gradebookKind])),
       tests: courseTests(db, course.id),
+      // The course's projects with their handouts (`project-handout`), and whether a new one can be created.
+      projectsInUse: categoriesInUse(course).includes("projects"),
+      projects: courseProjects(db, course.id),
     })),
   };
 }

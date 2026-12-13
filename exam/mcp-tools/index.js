@@ -1,7 +1,7 @@
 /**
  * The exam module's MCP tools (`mcp-tools`): the question pool, tests and
- * sittings, results and the gradebook, school years, classes and courses, and
- * the photo import, for a teacher's LLM.
+ * sittings, results and the gradebook, a project's handouts, school years,
+ * classes and courses, and the photo import, for a teacher's LLM.
  *
  * Each tool is an adapter over what the matching browser route calls (design
  * D4): the same gate (`requireTeacher`, `requireAdmin`, `requirePhotoAdmin`),
@@ -26,6 +26,7 @@ import { ToolRefusal } from "../../middlewares/mcp/errors.js";
 import { gradebookTools } from "./gradebook.js";
 import { photoTools } from "./photos.js";
 import { poolTools } from "./pool.js";
+import { projectTools } from "./projects.js";
 import { schoolYearTools } from "./school-year.js";
 
 export { destroys, id, reads, writes } from "./shared.js";
@@ -89,5 +90,5 @@ export function examTools(db, { directory = heldDirectory, photoImports = create
   });
 
   const helpers = { tool, seen, directory, photoImports };
-  return [...poolTools(db, helpers), ...schoolYearTools(db, helpers), ...gradebookTools(db, helpers), ...photoTools(db, helpers)];
+  return [...poolTools(db, helpers), ...schoolYearTools(db, helpers), ...gradebookTools(db, helpers), ...projectTools(db, helpers), ...photoTools(db, helpers)];
 }

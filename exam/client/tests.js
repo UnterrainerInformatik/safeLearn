@@ -293,11 +293,44 @@ class TestList extends ExamElement {
         list.year ? null : h("p", {}, button({ label: t("exam.classes.createYear"), kind: "primary", class: "sl-exam-year-create", action: () => openCreatorOf("year") }))
       );
     }
+    this.year = list.year;
     return h(
       "div",
       { class: "sl-exam sl-exam-tests" },
       list.groups.some((group) => group.tests.length > 0) ? timingLegend() : null,
       list.groups.map((group) => this.group(group, list.scope === "course"))
+    );
+  }
+
+  /**
+   * A course's projects (`project-handout`, project-handouts design D7): each
+   * with its date, state and number of handouts, linking to its page, and
+   * "New project" while the course weighs projects above 0 %.
+   */
+  projects(group) {
+    if (!group.projectsInUse && group.projects.length === 0) return null;
+    const form = h("div", { class: "sl-exam-project-new-form" });
+    const open = () => form.replaceChildren(projectForm(group.courseId, this.year, () => form.replaceChildren()));
+    return h(
+      "div",
+      { class: "sl-exam-tests-projects", "data-course": String(group.courseId) },
+      h("h3", {}, t("exam.projects.listHeading")),
+      group.projectsInUse ? h("p", { class: "sl-exam-actions" }, button({ label: t("exam.projects.newProject"), class: "sl-exam-tests-new-project", action: open })) : null,
+      form,
+      group.projects.length === 0
+        ? h("p", { class: "sl-exam-quiet" }, t("exam.projects.noProjectYet"))
+        : h(
+            "ul",
+            { class: "sl-exam-tests-project-list" },
+            group.projects.map((project) =>
+              h(
+                "li",
+                { "data-project": String(project.id), "data-state": project.state },
+                h("a", { href: `/exam/projects/${project.id}` }, project.name),
+                ` · ${t("exam.projects.dueLabel", { date: format.date(project.date) })} · ${projectStateShort(project.state)} · ${t("exam.projects.handoutCount", { count: project.handouts })}`
+              )
+            )
+          )
     );
   }
 
@@ -368,12 +401,51 @@ class TestList extends ExamElement {
                 })
               )
             )
-          )
+          ),
+      this.projects(group)
     );
   }
 }
 
 defineExamElement("tests", TestList);
+
+/**
+ * The form that creates a project for a course from its list of tests
+ * (`project-handout`): a name and a due date in the school year, sent to the
+ * gradebook's column route, so it is a project of the sheet like any other.
+ * Its page opens after.
+ */
+function projectForm(courseId, year, close) {
+  const name = h("input", { type: "text", name: "name", maxlength: "100", required: true, class: "sl-exam-project-new-name" });
+  const date = h("sl-date-input", { name: "date", required: true, min: year?.startsOn ?? "", max: year?.endsOn ?? "", class: "sl-exam-project-new-date", "aria-label": t("exam.projects.dueDate") });
+  const message = h("p", { class: "sl-exam-message", role: "status" });
+  return h(
+    "form",
+    {
+      class: "sl-exam-project-new",
+      onSubmit: async (event) => {
+        event.preventDefault();
+        try {
+          const column = await examApi(`/courses/${courseId}/assessments`, { method: "POST", body: { kind: "project", name: name.value, date: date.value } });
+          window.location.assign(`/exam/projects/${column.id}`);
+        } catch (error) {
+          message.textContent = refusal(error);
+        }
+      },
+    },
+    h("h3", {}, t("exam.projects.newProject")),
+    h("label", {}, `${t("exam.tests.nameLabel")} `, name),
+    " ",
+    h("label", {}, `${t("exam.projects.dueDate")} `, date),
+    h("p", {}, h("button", { type: "submit", class: "sl-exam-primary" }, t("exam.projects.create")), " ", h("button", { type: "button", class: "sl-exam-action", onClick: close }, t("exam.tests.cancel"))),
+    message
+  );
+}
+
+/** A project's state in a list, without its time (`project-handout`). */
+export function projectStateShort(state) {
+  return state === "running" ? t("exam.projects.stateRunning") : state === "ended" ? t("exam.projects.stateEnded") : t("exam.projects.stateNotStarted");
+}
 
 /** The marker of an offline test in a list. */
 function kindMarker() {

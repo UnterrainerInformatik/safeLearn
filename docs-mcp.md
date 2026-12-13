@@ -110,6 +110,12 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `set_results` | yes (idempotent) | `PUT /exam/api/assessments/:id/results/:username` for up to 200 students at once, all or nothing; the students' streams are told |
 | `release_column` | yes | `PUT`/`DELETE /exam/api/assessments/:id/release` - shows a test, short test or homework column's results and notes to the students; other kinds `409` |
 | `release_test` | yes | `PUT`/`DELETE /exam/api/tests/:id/release` - the same for an offline test's column, by the test |
+| `get_project` | no | `GET /exam/api/projects/:id` - a project's handouts (one group each), its variables with `CLASS`, `DATE` and `DUE_DATE` filled by the module, its run and its groups by username; another kind of column `409` |
+| `set_project_handouts` | yes | `POST`/`PUT`/`DELETE /exam/api/projects/:id/handouts…` - the handouts as an ordered list of 1-10 corpus paths, all or nothing; position N keeps group N, students of a removed group go to group 1; a file the class can read already is named in `classReadable` |
+| `set_project_groups` | yes | `PUT /exam/api/projects/:id/groups`, `POST …/groups/distribute` - `groups` (group number → usernames, all or nothing, those not named keep theirs) or `distribute: "even"` |
+| `set_project_variables`, `set_project_planned_start` | yes | `PUT /exam/api/projects/:id/variables`, `PUT …/planned-start` - `CLASS`, `DATE` and `DUE_DATE` are refused; the planned start only fills `DATE` until the first start |
+| `start_project`, `end_project` | yes | `POST /exam/api/projects/:id/start`, `…/end` - start refused without a handout, with one not found or a value missing; the students see their group's handout from the start until the end |
+| `copy_project` | yes | `POST /exam/api/projects/:id/copy` - a new, not started project in a course weighing projects (another class or the same), with the handouts in order and the set values; no groups, `+`/`-` columns or results |
 | `list_years`, `list_classes`, `get_class`, `get_course`, `search_directory` | no | `GET /exam/api/years`, `…/years/:id/classes`, `…/classes/:id` (no photos), `…/courses/:id`, `…/directory/…` |
 | `create_year`, `update_year`, `set_current_year` | yes | `POST /exam/api/years`, `PUT …/:id` (the name), `POST …/:id/current` |
 | `delete_year` | yes, destructive | `DELETE /exam/api/years/:id` |

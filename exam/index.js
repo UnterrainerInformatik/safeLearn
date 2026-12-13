@@ -39,6 +39,7 @@ import { registerTestRoutes } from "./routes-tests.js";
 import { registerAttemptRoutes } from "./routes-attempts.js";
 import { registerLiveRoutes } from "./routes-live.js";
 import { registerHandoutRoutes } from "./routes-handout.js";
+import { registerProjectRoutes } from "./routes-projects.js";
 import { registerPaperRoutes } from "./routes-paper.js";
 import { registerPhotoRoutes } from "./routes-photos.js";
 import { registerSeatingRoutes } from "./routes-seating.js";
@@ -115,6 +116,7 @@ function buildRouter(db, startPage, periods, retentionYears, renderHandout, dire
   registerAttemptRoutes(router, { db, handle, startPage });
   registerLiveRoutes(router, { db, handle, startPage });
   registerHandoutRoutes(router, { db, handle, startPage, renderHandout });
+  registerProjectRoutes(router, { db, handle, startPage });
   registerPaperRoutes(router, { db, handle });
   registerPhotoRoutes(router, { db, handle, startPage, ...held });
   registerSeatingRoutes(router, { db, handle, startPage });

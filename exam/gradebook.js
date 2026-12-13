@@ -30,6 +30,7 @@ import { reviewOpenCondition } from "./attempts.js";
 import { countingGroups, hasTwoGroups, isPaper, viennaDate } from "./tests.js";
 import { paperResults } from "./paper-grades.js";
 import { defaultScale, storedScale, writeScale } from "./scale.js";
+import { courseProjects, projectRunning } from "./projects.js";
 
 // The default a new course starts with lives beside the stored rows (`scale.js`).
 export { defaultScale };
@@ -290,7 +291,16 @@ function noteCount(db, row) {
 export function getColumn(db, id) {
   const row = getColumnRow(db, id);
   const results = row.paper ? paperCounts(db, row.course_id).get(row.id) ?? 0 : resultCount(db, id);
-  return columnFromRow(row, results, noteCount(db, row));
+  return { ...columnFromRow(row, results, noteCount(db, row)), ...(row.kind === "project" ? (projectFields(db, row.course_id).get(row.id) ?? {}) : {}) };
+}
+
+/**
+ * What a project's column carries of its handouts (`project-handout`), by
+ * column id: how many it has and its state, for the sheet's dialog and its
+ * delete confirmation.
+ */
+function projectFields(db, courseId) {
+  return new Map(courseProjects(db, courseId).map((project) => [project.id, { handouts: project.handouts, projectState: project.state }]));
 }
 
 /**
@@ -326,7 +336,11 @@ export function courseColumns(db, courseId, semester = null) {
   const rows = db.prepare("SELECT * FROM assessment WHERE course_id = ? ORDER BY held_on, created_at, id").all(courseId);
   const notes = columnNoteCounts(db, courseId, rows);
   for (const [id, n] of paperCounts(db, courseId)) counts.set(id, n);
-  const manual = rows.map((row) => columnFromRow({ ...row, ...testFields(tests.get(row.id)) }, counts.get(row.id) ?? 0, notes.get(row.id) ?? 0));
+  const projects = projectFields(db, courseId);
+  const manual = rows.map((row) => ({
+    ...columnFromRow({ ...row, ...testFields(tests.get(row.id)) }, counts.get(row.id) ?? 0, notes.get(row.id) ?? 0),
+    ...(projects.get(row.id) ?? {}),
+  }));
   const projectDates = new Map(manual.filter((column) => column.kind === "project").map((column) => [column.id, column.date]));
   const sorted = [...onlineColumns(db, courseId), ...manual]
     .filter((column) => kindInUse(course, column.kind))
@@ -543,6 +557,8 @@ export function deleteColumn(db, id, expected = null) {
   const row = getColumnRow(db, id);
   // An offline test's column goes with its test, not on its own.
   if (row.test_id !== null) throw new ConflictError("exam.errors.gradebook.columnOfTest");
+  // A running project is ended first (`project-handout`); its handouts, groups, values and run go by cascade.
+  if (row.kind === "project" && projectRunning(db, id)) throw new ConflictError("exam.errors.projects.deleteRunning", { name: row.name });
   return inTransaction(db, () => {
     if (expected) {
       const actual = deleteCounts(db, row);

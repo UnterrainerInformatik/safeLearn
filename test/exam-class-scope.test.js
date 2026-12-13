@@ -144,8 +144,8 @@ async function serveModule(dbPath) {
 
 /**
  * Two classes of one year, each with a course, a column with a result, a
- * note, an online test with an open sitting and an attempt, and an offline
- * test with a sitting: `own` (4ahif, with anna, `tdent` entered) and
+ * note, an online test with an open sitting and an attempt, an offline
+ * test with a sitting, and a running project with a handout: `own` (4ahif, with anna, `tdent` entered) and
  * `foreign` (9zzz, with foreignkid, `fremd` entered). The foreign class's
  * names are the markers no answer to `tdent` may carry. One pool question is
  * used in both classes' tests. Both students have a photo.
@@ -178,9 +178,16 @@ function twoClasses(db) {
     const attempt = startAttempt(db, student, test.id).attemptId;
     const offline = createOfflineTest(db, course.id, { name: `${testName} Quickie`, durationMinutes: 15, gradebookKind: "shorttest", questionIds: [free.id] });
     const offlineSitting = createSitting(db, offline.id, { opensAt: new Date(Date.now() + 60 * 60000).toISOString() });
+    // A running project with a handout (`project-handout`), written straight in: the course weighs projects 0 %.
+    const project = Number(
+      db.prepare("INSERT INTO assessment (course_id, kind, name, held_on, created_at) VALUES (?, 'project', ?, '2026-12-01', ?)").run(course.id, `${testName} Projekt`, new Date().toISOString())
+        .lastInsertRowid
+    );
+    db.prepare("INSERT INTO project_handout (assessment_id, position, path) VALUES (?, 1, 'POS/Projekt.md')").run(project);
+    db.prepare("INSERT INTO project_run (assessment_id, started_at, first_started_at) VALUES (?, ?, ?)").run(project, new Date().toISOString(), new Date().toISOString());
     const testQuestion = db.prepare("SELECT id FROM test_question WHERE test_id = ?").get(test.id).id;
     storePhoto(db, student, jpeg(), "admin1");
-    return { klass, course, column, test, sitting, attempt, offline, offlineSitting, testQuestion, student };
+    return { klass, course, column, test, sitting, attempt, offline, offlineSitting, testQuestion, student, project };
   };
   const spare = createQuestion(db, {
     categoryId: category,
@@ -224,6 +231,7 @@ function filled(routePath, fixture) {
     tests: () => ((namesForeign = true), foreign.test.id),
     sittings: () => ((namesForeign = true), foreign.sitting.id),
     attempts: () => ((namesForeign = true), foreign.attempt),
+    projects: () => ((namesForeign = true), foreign.project),
     // The pool belongs to no class: the walk's writes go to a question of its own.
     questions: () => spare.id,
     categories: () => category,
@@ -243,6 +251,8 @@ function filled(routePath, fixture) {
     name: () => "9zzz",
     // A seating plan's bench (`seating-plan`): the class in the path decides first.
     bench: () => 1,
+    // A project's handout (`project-handout`): the project in the path decides first.
+    position: () => 1,
   };
   for (let index = 0; index < segments.length; index++) {
     const segment = segments[index];
@@ -290,6 +300,8 @@ describe("a teacher of another class", () => {
              (SELECT COUNT(*) FROM manual_entry e JOIN assessment a ON a.id = e.assessment_id JOIN course k ON k.id = a.course_id WHERE k.class_id = :class) AS results,
              (SELECT COUNT(*) FROM attempt a JOIN test t ON t.id = a.test_id JOIN course k ON k.id = t.course_id WHERE k.class_id = :class) AS attempts,
              (SELECT COUNT(*) FROM class_teacher WHERE class_id = :class) AS teachers,
+             (SELECT COUNT(*) FROM project_handout h JOIN assessment a ON a.id = h.assessment_id JOIN course k ON k.id = a.course_id WHERE k.class_id = :class) AS handouts,
+             (SELECT COUNT(*) FROM project_run r JOIN assessment a ON a.id = r.assessment_id JOIN course k ON k.id = a.course_id WHERE k.class_id = :class AND r.ended_at IS NULL) AS running,
              (SELECT name FROM class WHERE id = :class) AS name`
         )
         .get({ class: fixture.foreign.klass.id });

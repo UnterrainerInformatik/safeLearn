@@ -26,6 +26,7 @@ import {
 } from "../obsidian.js";
 import { handoutViews, normalizeRole } from "../permission-context.js";
 import { InvalidInputError, now } from "./classes.js";
+import { everyProjectHandoutPath, servableProjectPaths } from "./projects.js";
 
 /** The handout groups, in the order the attendance table offers them. */
 export const handoutGroups = Object.freeze(["A", "B"]);
@@ -126,6 +127,15 @@ function readableByClass(permissions, className) {
 }
 
 /**
+ * Whether a student of `className` can read the corpus file at `corpusPath`
+ * under its own directive (`readableByClass`); false for a path that does not
+ * resolve. The warning a project's handouts carry (`project-handout`).
+ */
+export function readableByClassAt(corpusPath, className) {
+  return handoutResolves(corpusPath) && readableByClass(mdFilesDirStructure[corpusPath].permissions, className);
+}
+
+/**
  * Every Markdown file of the corpus for the teacher's picker: its path, its
  * folder and name, and whether the class can read it already. The tree and
  * the search are built on the client.
@@ -168,24 +178,28 @@ export function servableHandout(db, username, sittingId, at = now()) {
   return { path: corpusPath, group: row.handout_b === null ? "A" : row.handout_group, testId: row.testId, name: row.name };
 }
 
-/** Every handout path `username` may be served right now, across their open offline sittings. */
+/**
+ * Every handout path `username` may be served right now: across their open
+ * offline sittings, and the handouts of their groups in their courses'
+ * running projects (`project-handout`).
+ */
 function servableHandoutPaths(db, username, at = now()) {
   const paths = db
     .prepare(servableSelect)
     .all(username, at, at)
     .map((row) => pathFor(row, row.handout_group))
     .filter(handoutResolves);
-  return [...new Set(paths)];
+  return [...new Set([...paths, ...servableProjectPaths(db, username, at)])];
 }
 
-/** Every handout path any test names that resolves: what a teacher's previews and decks show. */
+/** Every handout path any test or project names that resolves: what a teacher's previews and decks show. */
 function everyHandoutPath(db) {
   const paths = db
     .prepare("SELECT handout_a AS path FROM test WHERE handout_a IS NOT NULL UNION SELECT handout_b FROM test WHERE handout_b IS NOT NULL")
     .all()
     .map((row) => row.path)
     .filter(handoutResolves);
-  return [...new Set(paths)];
+  return [...new Set([...paths, ...everyProjectHandoutPath(db)])];
 }
 
 /**

@@ -21,6 +21,7 @@ import "./pool.js";
 import "./question-editor.js";
 import "./pool-import.js";
 import "./tests.js";
+import "./projects.js";
 import "./attempt.js";
 import "./review.js";
 import "./live.js";
@@ -78,6 +79,8 @@ window.addEventListener("sl-exam-writing", (event) => {
   const ended = writing === true && !now;
   writing = now;
   document.documentElement.classList.toggle("sl-writing", now);
+  // The running projects' links are hidden with the results (`project-handout`).
+  for (const section of document.querySelectorAll(".sl-exam-my-projects")) section.hidden = now;
   for (const section of document.querySelectorAll(".sl-exam-my-results")) {
     section.hidden = now;
     if (ended) for (const results of section.querySelectorAll("sl-exam-results")) results.reload();

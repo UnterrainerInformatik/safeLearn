@@ -229,6 +229,11 @@ Once connected, suggest one of these to the user:
 - **Test zusammenstellen** (putting a test together): \`list_questions\` finds questions by category, text or state,
   \`create_test\`/\`update_test\` sets them in order, \`preview_test\` reads the test through, \`copy_test\` takes
   it into a parallel class, and the sitting tools schedule, extend or end it.
+- **Projekt vorbereiten** (preparing a project's handouts): a gradebook project gets 1-10 handouts from the corpus,
+  one group each (\`set_project_handouts\`); \`set_project_groups\` puts the students into groups, by a list or
+  \`distribute: "even"\`; \`set_project_variables\` fills the handouts' values (\`CLASS\`, \`DATE\` and \`DUE_DATE\`
+  come from the module); \`start_project\` shows each student their group's handout until \`end_project\`, and
+  \`copy_project\` takes it into a parallel class (\`get_project\` reads it all).
 - **Schuljahr vorbereiten** (preparing a school year, an admin's): \`create_year\`, \`propose_next_classes\` and
   \`create_next_class\` carry the classes over, \`search_directory\` and \`update_roster\` fill the rosters,
   \`set_class_teachers\` enters the teachers, \`create_course\` the courses; \`close_year\` closes the old year.

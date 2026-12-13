@@ -155,6 +155,17 @@ function filledYear(db) {
       placeInSitting(db, sitting.id, "ben", { benchId: plan.benches[0].id, side: 1 });
     }
   }
+  // A running project with a handout, ben's group and a value once the schema has them (034). The course weighs
+  // projects 0 % and no corpus is scanned here, so the rows are written straight in.
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'project_run'").get()) {
+    const project = Number(
+      db.prepare("INSERT INTO assessment (course_id, kind, name, held_on, created_at) VALUES (?, 'project', 'Webshop', '2027-01-20', 'x')").run(course.id).lastInsertRowid
+    );
+    const handout = db.prepare("INSERT INTO project_handout (assessment_id, position, path) VALUES (?, 1, 'POS/Webshop.md') RETURNING id").get(project).id;
+    db.prepare("INSERT INTO project_group (assessment_id, username, handout_id) VALUES (?, 'ben', ?)").run(project, handout);
+    db.prepare("INSERT INTO project_variable (assessment_id, name, value) VALUES (?, 'REPO_LINK', 'https://example.org')").run(project);
+    db.prepare("INSERT INTO project_run (assessment_id, started_at, first_started_at) VALUES (?, ?, ?)").run(project, startedAt, startedAt);
+  }
   return { year, klass, course, column, quiz, sitting, attemptId, startedAt };
 }
 

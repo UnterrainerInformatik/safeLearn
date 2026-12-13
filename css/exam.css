@@ -4279,3 +4279,70 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   margin: 0;
   white-space: pre-line;
 }
+
+/* A project's handouts (`project-handout`): each group's tint, written also
+   as "Group N" in the row's control and beside its handout, so the colour is
+   never its only carrier; the counts above the group table; the running
+   projects on the student's Exams page. */
+#markdown-content {
+  --sl-exam-project-group-1: #e3f0fb;
+  --sl-exam-project-group-2: #fdf0d5;
+  --sl-exam-project-group-3: #e2f4e4;
+  --sl-exam-project-group-4: #f6e3f3;
+  --sl-exam-project-group-5: #e6e4fa;
+  --sl-exam-project-group-6: #fbe5df;
+  --sl-exam-project-group-7: #dff3f3;
+  --sl-exam-project-group-8: #f3f1d8;
+  --sl-exam-project-group-9: #ececec;
+  --sl-exam-project-group-10: #f9e1ea;
+}
+
+#markdown-content.dark-mode {
+  --sl-exam-project-group-1: #1d3347;
+  --sl-exam-project-group-2: #4a3510;
+  --sl-exam-project-group-3: #1f3d24;
+  --sl-exam-project-group-4: #43223f;
+  --sl-exam-project-group-5: #2c2a4f;
+  --sl-exam-project-group-6: #4a271f;
+  --sl-exam-project-group-7: #1b3e3e;
+  --sl-exam-project-group-8: #3d3a1c;
+  --sl-exam-project-group-9: #333333;
+  --sl-exam-project-group-10: #47202f;
+}
+
+.sl-exam-project-groups tr[data-group="1"] > td, .sl-exam-project-count[data-group="1"], .sl-exam-project-group-label[data-group="1"] { background-color: var(--sl-exam-project-group-1); }
+.sl-exam-project-groups tr[data-group="2"] > td, .sl-exam-project-count[data-group="2"], .sl-exam-project-group-label[data-group="2"] { background-color: var(--sl-exam-project-group-2); }
+.sl-exam-project-groups tr[data-group="3"] > td, .sl-exam-project-count[data-group="3"], .sl-exam-project-group-label[data-group="3"] { background-color: var(--sl-exam-project-group-3); }
+.sl-exam-project-groups tr[data-group="4"] > td, .sl-exam-project-count[data-group="4"], .sl-exam-project-group-label[data-group="4"] { background-color: var(--sl-exam-project-group-4); }
+.sl-exam-project-groups tr[data-group="5"] > td, .sl-exam-project-count[data-group="5"], .sl-exam-project-group-label[data-group="5"] { background-color: var(--sl-exam-project-group-5); }
+.sl-exam-project-groups tr[data-group="6"] > td, .sl-exam-project-count[data-group="6"], .sl-exam-project-group-label[data-group="6"] { background-color: var(--sl-exam-project-group-6); }
+.sl-exam-project-groups tr[data-group="7"] > td, .sl-exam-project-count[data-group="7"], .sl-exam-project-group-label[data-group="7"] { background-color: var(--sl-exam-project-group-7); }
+.sl-exam-project-groups tr[data-group="8"] > td, .sl-exam-project-count[data-group="8"], .sl-exam-project-group-label[data-group="8"] { background-color: var(--sl-exam-project-group-8); }
+.sl-exam-project-groups tr[data-group="9"] > td, .sl-exam-project-count[data-group="9"], .sl-exam-project-group-label[data-group="9"] { background-color: var(--sl-exam-project-group-9); }
+.sl-exam-project-groups tr[data-group="10"] > td, .sl-exam-project-count[data-group="10"], .sl-exam-project-group-label[data-group="10"] { background-color: var(--sl-exam-project-group-10); }
+
+.sl-exam-project-count,
+.sl-exam-project-group-label {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 6px;
+}
+
+.sl-exam-project-handouts .sl-exam-handouts li {
+  margin: 0.4em 0;
+}
+
+#markdown-content .sl-exam-action.sl-exam-project-handout-up,
+#markdown-content .sl-exam-action.sl-exam-project-handout-down {
+  min-width: 2.2em;
+}
+
+.sl-exam-tests-project-list,
+.sl-exam-my-project-list {
+  padding-left: 1.2em;
+}
+
+.sl-exam-tests-project-list li,
+.sl-exam-my-project-list li {
+  margin: 0.3em 0;
+}

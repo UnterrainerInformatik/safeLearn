@@ -133,6 +133,8 @@ export function purgeLeavers(db, today, expected, years = defaultRetentionYears)
       "DELETE FROM seating_seat WHERE username = ?",
       // And in a sitting's own arrangement (seating-groups-and-sitting-arrangement D1).
       "DELETE FROM sitting_seat WHERE username = ?",
+      // And their group in a project (`project-handout`); the handouts stay.
+      "DELETE FROM project_group WHERE username = ?",
       "DELETE FROM roster_entry WHERE username = ?",
       "DELETE FROM student WHERE username = ?",
     ].map((sql) => db.prepare(sql));

@@ -866,6 +866,137 @@ function listCategoriesNamed(db, name) {
   return db.prepare("SELECT id FROM question_category WHERE name_de = ?").get(name).id;
 }
 
+describe("the project tools", () => {
+  let dir;
+  let corpus;
+  let db;
+  let call;
+  let course;
+  let parallel;
+  let unweighted;
+  let foreign;
+  let project;
+
+  before(async () => {
+    corpus = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-mcp-projects-corpus-"));
+    const write = (relative, text) => {
+      fs.mkdirSync(path.dirname(path.join(corpus, relative)), { recursive: true });
+      fs.writeFileSync(path.join(corpus, relative), text);
+    };
+    write("POS/Projekt-01.md", "@@@ teacher\n# Projekt 1 - %%var CLASS%% - %%var DATE%%\n%%var REPO_LINK%%\n");
+    write("POS/Projekt-02.md", "@@@ teacher\n# Projekt 2\nKey: %%var API_KEY%%\n");
+    write("POS/Projekt-03.md", "@@@ teacher\n# Projekt 3\n");
+    write("POS/Open.md", "# Open to everyone\n");
+    const log = console.log;
+    console.log = () => {};
+    try {
+      await scanFiles("md/", corpus);
+    } finally {
+      console.log = log;
+    }
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-mcp-projects-"));
+    ({ db } = openDatabase(path.join(dir, "exam.sqlite")));
+    const year = createYear(db, { name: "2026/27", startsOn: "2026-09-07", summerStartsOn: "2027-02-15", endsOn: "2027-07-02" });
+    const weights = { onlineTests: 10, manualTests: 15, shortTests: 15, presentations: 15, projects: 15, participation: 15, homework: 15 };
+    const klass = createClass(db, year.id, { name: "4ahif", students: [{ username: "max.muster" }, { username: "eva.beispiel" }, { username: "jan.probe" }] });
+    course = createCourse(db, klass.id, { subject: "POS", language: "de", weights });
+    unweighted = createCourse(db, klass.id, { subject: "WMC", language: "de" });
+    const other = createClass(db, year.id, { name: "4bhif", students: [{ username: "anna" }] });
+    parallel = createCourse(db, other.id, { subject: "POS", language: "de", weights });
+    const elsewhere = createClass(db, year.id, { name: "4chif", students: [{ username: "cara" }] });
+    foreign = createCourse(db, elsewhere.id, { subject: "POS", language: "de", weights });
+    enterTeacher(db, klass.id, "tdent");
+    enterTeacher(db, other.id, "tdent");
+    enterTeacher(db, elsewhere.id, "tother");
+    call = caller(examTools(db));
+    project = (await call("create_column", { courseId: course.id, kind: "project", name: "Webshop", date: "2027-01-20" })).id;
+  });
+
+  after(() => {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(corpus, { recursive: true, force: true });
+  });
+
+  const handouts = () => db.prepare("SELECT position, path FROM project_handout WHERE assessment_id = ? ORDER BY position").all(project).map((row) => ({ ...row }));
+
+  test("set the handouts all or nothing, warning of a file the class can read", async () => {
+    const set = await call("set_project_handouts", { projectId: project, paths: ["POS/Projekt-01.md", "POS/Projekt-02.md", "POS/Open.md"] });
+    assert.deepEqual(set.handouts.map((handout) => handout.group), [1, 2, 3]);
+    assert.deepEqual(set.classReadable, ["POS/Open.md"]);
+    assert.equal(set.moved, 0);
+    const before = handouts();
+    const missing = await refusal(call("set_project_handouts", { projectId: project, paths: ["POS/Projekt-01.md", "POS/Nothing.md"] }));
+    assert.equal(missing.status, 400);
+    assert.match(missing.message, /POS\/Nothing\.md/);
+    assert.deepEqual(handouts(), before, "the handouts stay as they were");
+  });
+
+  test("read a project: handouts, variables with the module's three, groups by username; a column of another kind is 409, another teacher's class 404", async () => {
+    const read = await call("get_project", { projectId: project });
+    assert.equal(read.state, "notStarted");
+    assert.deepEqual(read.variables.map((variable) => [variable.name, variable.auto, variable.missing]), [
+      ["CLASS", true, false],
+      ["DATE", true, false],
+      ["REPO_LINK", false, true],
+      ["API_KEY", false, true],
+    ]);
+    assert.deepEqual(read.groups.map((group) => group.count), [3, 0, 0]);
+    assert.deepEqual([...read.groups[0].usernames].sort(), ["eva.beispiel", "jan.probe", "max.muster"]);
+    const homework = await call("create_column", { courseId: course.id, kind: "homework", name: "Essay", date: "2026-10-01" });
+    assert.equal((await refusal(call("get_project", { projectId: homework.id }))).status, 409);
+    assert.equal((await refusal(call("get_project", { projectId: project }, otherTeacher))).status, 404);
+    assert.equal((await refusal(call("start_project", { projectId: project }, otherTeacher))).status, 404);
+    assert.equal((await refusal(call("get_project", { projectId: project }, student))).status, 403);
+    const listed = await call("list_tests", { courseId: course.id });
+    assert.deepEqual(listed.groups[0].projects, [{ id: project, name: "Webshop", date: "2027-01-20", state: "notStarted", handouts: 3 }]);
+  });
+
+  test("put students into groups by a list all or nothing, or evenly", async () => {
+    const set = await call("set_project_groups", { projectId: project, groups: { 2: ["max.muster", "eva.beispiel"], 3: ["jan.probe"] } });
+    assert.deepEqual(set.counts, [{ group: 1, count: 0 }, { group: 2, count: 2 }, { group: 3, count: 1 }]);
+    const bad = await refusal(call("set_project_groups", { projectId: project, groups: { 1: ["jan.probe"], 4: ["max.muster"], 2: ["nobody"] } }));
+    assert.equal(bad.status, 400);
+    assert.equal(bad.problems.length, 2, "each offending entry");
+    assert.deepEqual((await call("get_project", { projectId: project })).groups.map((group) => group.count), [0, 2, 1], "no group changed");
+    assert.equal((await refusal(call("set_project_groups", { projectId: project }))).status, 400, "neither a list nor distribute");
+    const even = await call("set_project_groups", { projectId: project, distribute: "even" });
+    assert.deepEqual(even.counts.map((group) => group.count), [1, 1, 1]);
+  });
+
+  test("set the values, refusing the module's own; start with a gap is 409 naming it; end only a running project", async () => {
+    assert.equal((await refusal(call("set_project_variables", { projectId: project, values: { DATE: "2026-12-14" } }))).status, 400);
+    const partial = await call("set_project_variables", { projectId: project, values: { REPO_LINK: "https://classroom.github.com/a/xyz" } });
+    assert.deepEqual(partial.withoutValue, ["API_KEY"]);
+    const gap = await refusal(call("start_project", { projectId: project }));
+    assert.equal(gap.status, 409);
+    assert.match(gap.message, /API_KEY/);
+    assert.equal((await refusal(call("end_project", { projectId: project }))).status, 409, "not running");
+    assert.deepEqual((await call("set_project_variables", { projectId: project, values: { API_KEY: "k-1" } })).withoutValue, []);
+    assert.equal((await call("set_project_planned_start", { projectId: project, date: "2026-12-14" })).plannedStart, "2026-12-14");
+    assert.equal((await call("start_project", { projectId: project })).state, "running");
+    assert.equal((await refusal(call("set_project_handouts", { projectId: project, paths: [] }))).status, 409, "a running project keeps a handout");
+    assert.equal((await call("end_project", { projectId: project })).state, "ended");
+  });
+
+  test("copy a project into the parallel class; a date outside its year is 400, a course without projects and another teacher's class are refused", async () => {
+    const copy = await call("copy_project", { projectId: project, courseId: parallel.id, date: "2027-01-27" });
+    assert.notEqual(copy.id, project);
+    assert.equal(copy.state, "notStarted");
+    assert.equal(copy.course.className, "4bhif");
+    assert.deepEqual(copy.handouts.map((handout) => handout.path), handouts().map((handout) => handout.path));
+    assert.equal((await call("get_project", { projectId: copy.id })).variables.find((variable) => variable.name === "REPO_LINK").value, "https://classroom.github.com/a/xyz");
+    const count = () => db.prepare("SELECT COUNT(*) AS n FROM assessment WHERE kind = 'project'").get().n;
+    const before = count();
+    const early = await refusal(call("copy_project", { projectId: project, courseId: parallel.id, date: "2026-08-01" }));
+    assert.equal(early.status, 400);
+    assert.match(early.message, /2026-08-01/);
+    assert.equal((await refusal(call("copy_project", { projectId: project, courseId: unweighted.id, date: "2027-01-27" }))).status, 400);
+    assert.equal((await refusal(call("copy_project", { projectId: project, courseId: foreign.id, date: "2027-01-27" }))).status, 404);
+    assert.equal(count(), before, "nothing was created");
+  });
+});
+
 describe("every tool", () => {
   test("says whether it only reads, and whether a change is destructive", () => {
     const tools = [...corpusTools(), ...examTools(null), ...skillTools({ skillsOf: () => [], instanceUrl: "https://example.test" })];

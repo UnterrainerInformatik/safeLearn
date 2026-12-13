@@ -20,6 +20,7 @@ import { gradeTone, setTone } from "./row-tone.js";
 import { evaluationButton } from "./evaluation.js";
 import { act, candidateNote, directoryNotice, displayClass, displayPerson, messageLine, personLabel, personName } from "./classes.js";
 import { releaseAllButton, releaseLine } from "./release.js";
+import { projectStateShort } from "./tests.js";
 import { confirmButton, defineExamElement, ExamElement, examApi, format, h, linkButton, markRows, readOnlyFor, saveOnChange, stickyColumns, t } from "./frame.js";
 
 const categories = ["onlineTests", "manualTests", "shortTests", "presentations", "projects", "participation", "homework"];
@@ -1395,6 +1396,15 @@ class GradebookView extends ExamElement {
       column?.twoHandouts ? this.groupFactorField(column, put, afterSave) : null,
       // The release of a column that has one, below an offline test's factor (column-grade-release D6).
       hasRelease(column) ? this.releaseField(course, column, line, afterSave) : null,
+      // A project's handouts and state, and its page (`project-handout`).
+      column && kind === "project"
+        ? h(
+            "p",
+            { class: "sl-exam-column-project-line" },
+            `${t("exam.projects.handoutCount", { count: column.handouts ?? 0 })} · ${projectStateShort(column.projectState ?? "notStarted")} `,
+            linkButton({ label: t("exam.projects.openPage"), href: `/exam/projects/${column.id}`, class: "sl-exam-column-project" })
+          )
+        : null,
     ];
     const cancel = (label, className) => h("button", { type: "button", class: `sl-exam-action ${className}`, onclick: () => dialog.close() }, label);
 
@@ -1489,15 +1499,18 @@ class GradebookView extends ExamElement {
     const results = project.results + marks.reduce((sum, mark) => sum + mark.results, 0);
     // A project's note count holds its mark columns' notes already.
     const notes = project.notes ?? 0;
+    // Its handouts go with it too (`project-handout`); the second click names them.
+    const handouts = project.handouts ?? 0;
+    const armed =
+      notes > 0
+        ? t("exam.gradebook.deleteProjectNotesArmed", { columns: marks.length, count: results, notes })
+        : results > 0 || marks.length > 0
+          ? t("exam.gradebook.deleteProjectArmed", { columns: marks.length, count: results })
+          : t("exam.gradebook.deleteEmptyProjectArmed");
     return confirmButton({
       class: "sl-exam-delete-column sl-exam-delete-project",
       label: t("exam.gradebook.deleteProject"),
-      armed:
-        notes > 0
-          ? t("exam.gradebook.deleteProjectNotesArmed", { columns: marks.length, count: results, notes })
-          : results > 0 || marks.length > 0
-            ? t("exam.gradebook.deleteProjectArmed", { columns: marks.length, count: results })
-            : t("exam.gradebook.deleteEmptyProjectArmed"),
+      armed: handouts > 0 ? `${armed} ${t("exam.projects.deleteHandoutsArmed", { count: handouts })}` : armed,
       action: remove,
     });
   }

@@ -1,0 +1,438 @@
+/**
+ * A gradebook project's page for its teachers (`project-handout`,
+ * project-handouts design D4, D7, D10):
+ *
+ * - `project`: the project's name, due date and state with its start and
+ *   end (end on a second click) and its planned start; its handouts - each
+ *   a group, its path in red when no file is there any more, chosen in the
+ *   handout picker, moved up and down, replaced and removed, with preview,
+ *   solution page and prints -; its variables, `CLASS`, `DATE` and
+ *   `DUE_DATE` read-only and a name without a value in red; the group table,
+ *   one control per student and a row tinted by the group, the counts above
+ *   it and "Distribute evenly at random" on a second click; and copying the
+ *   project into another course.
+ *
+ * Every change is saved as it is made and the page draws itself again from
+ * the project the server answers. The API refuses every session not acting
+ * as a teacher; this element only draws what it answers.
+ */
+
+import { button, confirmButton, defineExamElement, ExamApiError, ExamElement, examApi, format, h, linkButton, readOnlyFor, saveOnChange, t } from "./frame.js";
+import { displayClass, personName } from "./classes.js";
+import { pickHandout } from "./handout-picker.js";
+import { handoutPrintControls } from "./tests.js";
+
+/** Why a request was refused, in a sentence for the teacher. */
+function refusal(error) {
+  return error instanceof ExamApiError && error.status < 500 ? error.message : t("exam.frame.saveFailed");
+}
+
+/** The course the bar has chosen on this page, or null. */
+function barCourse() {
+  const value = document.querySelector('.sl-exam-bar select[data-position="course"]')?.value;
+  return value ? Number(value) : null;
+}
+
+/** A project's state as a line: not started, running since, ended at. */
+export function projectStateLabel(project) {
+  if (project.state === "running") return t("exam.projects.stateRunningSince", { date: format.date(project.startedAt) });
+  if (project.state === "ended") return t("exam.projects.stateEndedAt", { date: format.date(project.endedAt) });
+  return t("exam.projects.stateNotStarted");
+}
+
+/** The variables of `handout` that the project holds no value for. */
+function printMissing(handout, variables) {
+  const without = new Set((variables ?? []).filter((variable) => variable.value === null).map((variable) => variable.name));
+  return (handout.variables ?? []).filter((name) => without.has(name));
+}
+
+class ProjectPage extends ExamElement {
+  async load() {
+    return examApi(`/projects/${this.params.project}`);
+  }
+
+  render(project) {
+    this.project = project;
+    this.message = h("p", { class: "sl-exam-message", role: "status" });
+    return readOnlyFor(
+      { name: project.course.yearName, closed: project.course.yearClosed },
+      h(
+        "div",
+        { class: "sl-exam sl-exam-project", "data-state": project.state },
+        h(
+          "p",
+          { class: "sl-exam-quiet sl-exam-project-head" },
+          h("a", { href: `/exam/tests?course=${project.course.id}` }, `${displayClass(project.course.className)} ${project.course.subject}`),
+          ` (${project.course.yearName}) · ${t("exam.projects.dueLabel", { date: format.date(project.date) })} · `,
+          h("span", { class: "sl-exam-project-state" }, projectStateLabel(project))
+        ),
+        h("p", { class: "sl-exam-quiet" }, t("exam.projects.explanation")),
+        this.runSection(project),
+        this.message,
+        this.notice ?? null,
+        this.handoutsSection(project),
+        this.variablesSection(project),
+        this.groupsSection(project),
+        this.copySection(project)
+      )
+    );
+  }
+
+  /** Draws the page again from `project`, keeping a notice for it. */
+  redraw(project, notice = null) {
+    this.notice = notice;
+    this.show(this.render(project));
+    this.notice = null;
+  }
+
+  /** Sends a change and draws the page from the project it answers; a refusal is shown in the message line. */
+  async change(path, { method = "PUT", body } = {}, notice = () => null) {
+    try {
+      const answer = await examApi(`/projects/${this.project.id}${path}`, { method, body });
+      this.redraw(answer, notice(answer));
+      return answer;
+    } catch (error) {
+      this.message.textContent = refusal(error);
+      return null;
+    }
+  }
+
+  /** Start or end, and the planned start. */
+  runSection(project) {
+    const planned = h("sl-date-input", {
+      name: "plannedStart",
+      class: "sl-exam-project-planned",
+      min: "2000-01-01",
+      max: "2100-12-31",
+      value: project.plannedStart ?? "",
+      "aria-label": t("exam.projects.plannedStart"),
+    });
+    saveOnChange(planned, {
+      save: (value) => examApi(`/projects/${project.id}/planned-start`, { method: "PUT", body: { date: value || null } }),
+      onSaved: (answer) => {
+        if (answer) this.redraw(answer);
+      },
+    });
+    const control =
+      project.state === "running"
+        ? confirmButton({
+            class: "sl-exam-project-end",
+            label: t("exam.projects.end"),
+            armed: t("exam.projects.endArmed"),
+            action: () => this.change("/end", { method: "POST" }),
+          })
+        : button({
+            label: project.state === "ended" ? t("exam.projects.startAgain") : t("exam.projects.start"),
+            kind: "primary",
+            class: "sl-exam-project-start",
+            action: () => this.change("/start", { method: "POST" }),
+          });
+    return h(
+      "div",
+      { class: "sl-exam-project-run" },
+      h("p", { class: "sl-exam-actions" }, control),
+      project.state === "notStarted" ? h("p", { class: "sl-exam-quiet" }, t("exam.projects.startNote")) : null,
+      h("p", {}, h("label", {}, `${t("exam.projects.plannedStart")} `, planned), " ", h("span", { class: "sl-exam-quiet" }, t("exam.projects.plannedStartNote")))
+    );
+  }
+
+  /**
+   * The handouts in their order: each one's group and path - in red when no
+   * file is there any more, flagged when the class can read it already -
+   * with up, down, Change and Remove, and for a resolving one Preview,
+   * Solution where it has one, and its print buttons.
+   */
+  handoutsSection(project) {
+    const base = `/exam/projects/${project.id}`;
+    const moved = (answer) => (answer?.moved > 0 ? t("exam.projects.studentsMoved", { count: answer.moved }) : null);
+    const readable = (answer) => (answer?.classReadable?.length > 0 ? t("exam.projects.classReadableSet", { paths: answer.classReadable.join(", ") }) : null);
+    const choose = async (position) => {
+      const path = await pickHandout(project.course.id);
+      if (path === null) return;
+      if (position === null) await this.change("/handouts", { method: "POST", body: { path } }, readable);
+      else await this.change(`/handouts/${position}`, { body: { path } }, readable);
+    };
+    const count = project.handouts.length;
+    const rows = project.handouts.map((handout) =>
+      h(
+        "li",
+        { "data-group": String(handout.group), class: handout.resolves ? null : "is-broken" },
+        h("strong", { class: "sl-exam-project-group-label", "data-group": String(handout.group) }, `${t("exam.projects.groupLabel", { group: handout.group })} `),
+        h(
+          "code",
+          { class: handout.resolves ? "sl-exam-handout-path" : "sl-exam-handout-path is-broken", title: handout.resolves ? null : t("exam.offline.handoutBroken") },
+          handout.path
+        ),
+        handout.resolves ? null : h("span", { class: "sl-exam-message" }, ` ${t("exam.offline.handoutBroken")}`),
+        handout.classReadable ? h("span", { class: "sl-exam-quiet sl-exam-project-readable" }, ` (${t("exam.handouts.classReadableShort")})`) : null,
+        " ",
+        button({
+          label: "↑",
+          class: "sl-exam-project-handout-up",
+          "aria-label": t("exam.projects.moveUp", { group: handout.group }),
+          disabled: handout.position === 1,
+          action: () => this.change(`/handouts/${handout.position}/place`, { body: { to: handout.position - 1 } }),
+        }),
+        button({
+          label: "↓",
+          class: "sl-exam-project-handout-down",
+          "aria-label": t("exam.projects.moveDown", { group: handout.group }),
+          disabled: handout.position === count,
+          action: () => this.change(`/handouts/${handout.position}/place`, { body: { to: handout.position + 1 } }),
+        }),
+        " ",
+        button({ label: t("exam.offline.changeHandout"), class: "sl-exam-handout-change", action: () => choose(handout.position) }),
+        " ",
+        button({
+          label: t("exam.offline.removeHandout"),
+          class: "sl-exam-handout-remove",
+          action: () => this.change(`/handouts/${handout.position}`, { method: "DELETE" }, moved),
+        }),
+        handout.resolves
+          ? [
+              " ",
+              linkButton({ label: t("exam.offline.previewHandout"), href: `${base}/handouts/${handout.position}/preview`, newWindow: true, class: "sl-exam-handout-preview" }),
+              handout.hasSolution
+                ? [" ", linkButton({ label: t("exam.offline.solutionHandout"), href: `${base}/handouts/${handout.position}/solution`, newWindow: true, class: "sl-exam-handout-solution" })]
+                : null,
+              " ",
+              handoutPrintControls(base, handout, printMissing(handout, project.variables)),
+            ]
+          : null
+      )
+    );
+    return h(
+      "section",
+      { class: "sl-exam-project-handouts" },
+      h("h2", {}, t("exam.projects.handoutsHeading")),
+      rows.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.projects.noHandout")) : h("ol", { class: "sl-exam-handouts" }, rows),
+      count < 10
+        ? h("p", {}, button({ label: t("exam.projects.addHandout", { group: count + 1 }), class: "sl-exam-handout-add", action: () => choose(null) }))
+        : h("p", { class: "sl-exam-quiet" }, t("exam.projects.handoutsFull")),
+      h("p", { class: "sl-exam-quiet" }, t("exam.projects.handoutsNote"))
+    );
+  }
+
+  /**
+   * The handouts' variables: a field per name, in the order the handouts use
+   * them, saved when it changes; `CLASS`, `DATE` and `DUE_DATE` read-only.
+   */
+  variablesSection(project) {
+    const notes = { CLASS: t("exam.offline.variableClassNote"), DATE: t("exam.projects.variableDateNote"), DUE_DATE: t("exam.projects.variableDueDateNote") };
+    const rows = project.variables.map((variable) => {
+      const name = h(
+        "code",
+        { class: variable.missing ? "sl-exam-variable-name is-missing" : "sl-exam-variable-name", title: variable.missing ? t("exam.offline.variableMissing") : null },
+        variable.name
+      );
+      if (variable.auto) {
+        return h(
+          "li",
+          { "data-variable": variable.name, "data-auto": "1" },
+          name,
+          " ",
+          h("span", { class: "sl-exam-variable-auto" }, variable.value ?? t("exam.projects.variableNoDate")),
+          " ",
+          h("span", { class: "sl-exam-quiet" }, notes[variable.name])
+        );
+      }
+      const message = h("span", { class: "sl-exam-message", role: "status" });
+      const input = h("input", { type: "text", class: "sl-exam-variable-value", name: `variable-${variable.name}`, maxlength: "500", value: variable.value ?? "", "aria-label": variable.name });
+      input.addEventListener("change", async () => {
+        message.textContent = "";
+        try {
+          const answer = await examApi(`/projects/${project.id}/variables`, { method: "PUT", body: { values: { [variable.name]: input.value } } });
+          this.redraw(answer);
+        } catch (error) {
+          message.textContent = ` ${refusal(error)}`;
+        }
+      });
+      return h("li", { "data-variable": variable.name }, h("label", {}, name, " ", input), message);
+    });
+    return h(
+      "section",
+      { class: "sl-exam-project-variables" },
+      h("h2", {}, t("exam.offline.variablesHeading")),
+      rows.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.offline.noVariables")) : h("ul", { class: "sl-exam-variables" }, rows),
+      h("p", { class: "sl-exam-quiet" }, t("exam.projects.variablesNote"))
+    );
+  }
+
+  /**
+   * The group table: every student on the roster with a choice of group -
+   * none with fewer than two handouts - and a row tinted by the group; the
+   * counts above it, and "Distribute evenly at random" on a second click.
+   */
+  groupsSection(project) {
+    const choosing = project.handouts.length >= 2;
+    const countNodes = (groups) =>
+      groups.flatMap((group, index) => [
+        index ? " · " : "",
+        h("span", { class: "sl-exam-project-count", "data-group": String(group.group) }, t("exam.projects.groupCount", { group: group.group, count: group.count })),
+      ]);
+    const counts = h("p", { class: "sl-exam-project-counts" }, countNodes(project.groups));
+    const line = h("span", { class: "sl-exam-message", role: "status" });
+    const rows = project.students.map((student) => {
+      const row = h("tr", { "data-username": student.username, "data-group": String(student.group) }, h("td", {}, personName(student)));
+      if (!choosing) {
+        row.append(h("td", {}, project.handouts.length === 0 ? "–" : t("exam.projects.groupLabel", { group: 1 })));
+        return row;
+      }
+      const select = h(
+        "select",
+        { class: "sl-exam-project-group-choice", name: `group-${student.username}`, "aria-label": t("exam.projects.groupOf", { name: personName(student) }) },
+        project.handouts.map((handout) => h("option", { value: String(handout.group), selected: handout.group === student.group }, t("exam.projects.groupLabel", { group: handout.group })))
+      );
+      select.addEventListener("change", async () => {
+        line.textContent = "";
+        try {
+          const answer = await examApi(`/projects/${project.id}/groups/${encodeURIComponent(student.username)}`, { method: "PUT", body: { group: Number(select.value) } });
+          row.dataset.group = select.value;
+          this.project = answer;
+          counts.replaceChildren(...countNodes(answer.groups));
+        } catch (error) {
+          select.value = String(student.group);
+          line.textContent = refusal(error);
+        }
+      });
+      row.append(h("td", {}, select));
+      return row;
+    });
+    return h(
+      "section",
+      { class: "sl-exam-project-groups-section" },
+      h("h2", {}, t("exam.projects.groupsHeading")),
+      project.handouts.length === 0 ? null : counts,
+      choosing
+        ? h(
+            "p",
+            { class: "sl-exam-actions" },
+            confirmButton({
+              class: "sl-exam-project-distribute",
+              kind: "default",
+              label: t("exam.projects.distribute"),
+              armed: t("exam.projects.distributeArmed"),
+              action: () => this.change("/groups/distribute", { method: "POST" }),
+            }),
+            " ",
+            line
+          )
+        : h("p", { class: "sl-exam-quiet" }, project.handouts.length === 0 ? t("exam.projects.groupsNoHandout") : t("exam.projects.groupsOneHandout")),
+      project.students.length === 0
+        ? h("p", { class: "sl-exam-quiet" }, t("exam.projects.noStudents"))
+        : h(
+            "table",
+            { class: "sl-exam-table sl-exam-project-groups" },
+            h("thead", {}, h("tr", {}, h("th", {}, t("exam.projects.columnStudent")), h("th", {}, t("exam.projects.columnGroup")))),
+            h("tbody", {}, rows)
+          ),
+      h("p", { class: "sl-exam-quiet" }, t("exam.projects.groupsNote"))
+    );
+  }
+
+  /** "Copy to a course", in every state of the project: opens the form below it with the courses the server offers. */
+  copySection(project) {
+    const slot = h("div", { class: "sl-exam-project-copy-slot" });
+    const open = async () => {
+      try {
+        const targets = await examApi(`/projects/${project.id}/copy-targets`);
+        slot.replaceChildren(copyForm(project, targets, () => slot.replaceChildren()));
+      } catch (error) {
+        slot.replaceChildren(h("p", { class: "sl-exam-message", role: "status" }, refusal(error)));
+      }
+    };
+    return h(
+      "section",
+      { class: "sl-exam-project-copy-row", "data-sl-reads": "" },
+      h("h2", {}, t("exam.projects.copyHeading")),
+      h("p", { class: "sl-exam-quiet" }, t("exam.projects.copyNote")),
+      h("p", {}, button({ label: t("exam.projects.copy"), class: "sl-exam-project-copy", "data-sl-reads": "", action: open })),
+      slot
+    );
+  }
+}
+
+/**
+ * The form that copies `project` into a course (design D10): the target
+ * among `targets.years` - preset to the bar's course when it is another one,
+ * otherwise to the project's own -, the name and the date, preset to the
+ * source's when it lies in the target's year. A course whose projects weigh
+ * 0 % is offered but refused, saying so. The copy's page opens after, with
+ * its course chosen in the bar.
+ */
+function copyForm(project, targets, close) {
+  const courses = new Map();
+  for (const year of targets.years) for (const klass of year.classes) for (const course of klass.courses) courses.set(course.id, { ...course, year });
+  if (courses.size === 0) {
+    return h("div", { class: "sl-exam-project-copy-form" }, h("p", {}, t("exam.tests.copyNoTargets")), h("p", {}, button({ label: t("exam.tests.cancel"), action: close })));
+  }
+  const message = h("p", { class: "sl-exam-message", role: "status" });
+  const target = h(
+    "select",
+    { name: "courseId", class: "sl-exam-project-copy-target" },
+    targets.years.map((year) =>
+      year.classes.map((klass) =>
+        h(
+          "optgroup",
+          { label: `${year.name} · ${displayClass(klass.name)}` },
+          klass.courses.map((course) => h("option", { value: String(course.id) }, `${displayClass(klass.name)} ${course.subject}`))
+        )
+      )
+    )
+  );
+  const chosen = barCourse();
+  const preset = chosen !== null && chosen !== project.course.id && courses.has(chosen) ? chosen : courses.has(project.course.id) ? project.course.id : null;
+  if (preset !== null) target.value = String(preset);
+  const name = h("input", { type: "text", name: "name", value: project.name, maxlength: "100", required: true, class: "sl-exam-project-copy-name" });
+  const dateSlot = h("span", {});
+  const note = h("span", { class: "sl-exam-message" });
+  const submit = h("button", { type: "submit", class: "sl-exam-primary" }, t("exam.tests.copySubmit"));
+  let date = null;
+  // The date follows the target's year: the source's date when it lies in it, otherwise empty.
+  const drawTarget = () => {
+    const course = courses.get(Number(target.value));
+    const inYear = course && project.date >= course.year.startsOn && project.date <= course.year.endsOn;
+    date = h("sl-date-input", {
+      name: "date",
+      required: true,
+      class: "sl-exam-project-copy-date",
+      min: course?.year.startsOn ?? "",
+      max: course?.year.endsOn ?? "",
+      value: inYear ? project.date : "",
+      "aria-label": t("exam.projects.dueDate"),
+    });
+    dateSlot.replaceChildren(date);
+    note.textContent = course && !course.projectsInUse ? t("exam.projects.copyNotInUseNote") : "";
+    submit.disabled = !course || !course.projectsInUse;
+  };
+  target.addEventListener("change", drawTarget);
+  drawTarget();
+  return h(
+    "form",
+    {
+      class: "sl-exam-project-copy-form",
+      onSubmit: async (event) => {
+        event.preventDefault();
+        try {
+          const copy = await examApi(`/projects/${project.id}/copy`, { method: "POST", body: { courseId: Number(target.value), name: name.value, date: date.value } });
+          // The copy's page has its course chosen in the bar.
+          window.location.assign(`/exam/projects/${copy.id}`);
+        } catch (error) {
+          message.textContent = refusal(error);
+        }
+      },
+    },
+    h("h3", {}, t("exam.projects.copyHeading")),
+    h("label", {}, `${t("exam.tests.copyTarget")} `, target),
+    " ",
+    h("label", {}, `${t("exam.tests.nameLabel")} `, name),
+    " ",
+    h("label", {}, `${t("exam.projects.dueDate")} `, dateSlot),
+    " ",
+    note,
+    h("p", {}, submit, " ", h("button", { type: "button", class: "sl-exam-action", onClick: close }, t("exam.tests.cancel"))),
+    message
+  );
+}
+
+defineExamElement("project", ProjectPage);

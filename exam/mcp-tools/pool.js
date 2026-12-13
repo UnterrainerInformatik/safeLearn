@@ -292,7 +292,8 @@ export function poolTools(db, { tool, seen }) {
       title: "List tests",
       description:
         "Lists the tests of one course (`courseId`), of a class's courses (`classId`), or of a school year's (`yearId`, the " +
-        "current one if nothing is given), each with its sittings and attempt counts.",
+        "current one if nothing is given), each with its sittings and attempt counts, and per course its gradebook projects " +
+        "(`projects`: id, name, date, state, number of handouts; read one with get_project).",
       inputSchema: { courseId: id("course").optional(), classId: id("class").optional(), yearId: id("school year").optional() },
       annotations: reads,
       handler: async ({ courseId, classId, yearId }, req) =>

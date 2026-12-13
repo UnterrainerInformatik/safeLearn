@@ -20,4 +20,10 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
 ## Frage eines geschriebenen Tests korrigieren (für den Nachtermin)
 Am 2026-12-08 entschieden: Der Nachtermin bekommt dieselben Fragen wie der erste Termin. Merkt Gerald, dass eine Frage zu schwer oder falsch war, will er sie sofort korrigieren. Das wiegt schwerer als die Gleichbehandlung beider Termine, und die Korrektur muss in die Benotung einfließen. Heute geht das nicht: Sobald ein Test geöffnet ist, ist sein Snapshot fix. Pool-Änderungen erreichen ihn nicht mehr, und ein Admin kann eine Frage nur ganz herausnehmen (`removeWrittenQuestion`, mit Neubewertung). Zu klären: eine Snapshot-Frage editieren (Text, richtige Antworten) mit Wirkung auf den Nachtermin, und wie die bereits geschriebenen Versuche gewertet werden (neu bewerten nach der korrigierten Lösung, Frage für alle als richtig werten, oder Gewicht ändern).
 
+## Classroom-50-Abgabe beim Projekt gleich mit anlegen (ohne KI)
+Frage von Gerald vom 2026-12-13, während project-handouts umgesetzt wurde: Kann safeLearn beim Anlegen oder Starten eines Projekts die passende Abgabe in Classroom 50 (cr50) gleich mit anlegen? Gemeint ist ein direkter Server-Aufruf über deren Schnittstelle, kein LLM. Den Abgabe-Link könnte das Modul dann als Variable (z. B. `REPO_LINK`) selbst füllen. Heute nutzt nur der Instanz-Skill `download-classroom` Classroom 50, und zwar nur zum Herunterladen (`gh teacher download`). Zu klären:
+- ob Classroom 50 oder `gh teacher` das Anlegen einer Abgabe programmatisch anbietet (Schnittstelle, Authentifizierung);
+- wessen Token das wäre: pro Lehrkraft oder ein Org-Token, und wo es liegt;
+- ob das in den Kern gehört oder als Instanz-Erweiterung, weil Classroom 50 schulspezifisch ist.
+
 # MCP

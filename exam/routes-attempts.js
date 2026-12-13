@@ -16,6 +16,7 @@
 
 import { checkDevice, keptUserAgent, nextOpenTestsChange, openTestsOf, ownAttempt, recordBeat, recordFocus, resultView, saveAnswer, startAttempt, studentReview, submitAttempt, writingView } from "./attempts.js";
 import { NotFoundError } from "./classes.js";
+import { runningProjectsOf } from "./projects.js";
 import { actsAsTeacher, identityOf, requireStudent, sessionNow } from "./gate.js";
 import { listenTests } from "./live.js";
 import { openEventStream } from "../event-stream.js";
@@ -251,11 +252,48 @@ export function registerAttemptRoutes(router, { db, handle, startPage }) {
         <h1>${escapeHtml(title)}</h1>
         <h2>${escapeHtml(t("exam.my.openTests"))}</h2>
         ${embedPlaceholder("test", {}, loading)}
+        ${projectsSection(identityOf(req), await i18nOf(req), writing)}
         <section class="sl-exam-my-results"${writing ? " hidden" : ""}>
           <h2>${escapeHtml(t("exam.my.results"))}</h2>
           ${embedPlaceholder("results", { page: "1" }, loading)}
         </section>`;
       res.send(await wrapInPage(body, startPage(), req, { title, wide: true, writing }));
+    })
+  );
+
+  /**
+   * The running projects of the student's courses (`project-handout`,
+   * `exam-navigation`), between the open tests and the results: each with
+   * its name, its due date, the student's group and the link to their
+   * handout - or, while that handout does not resolve, a note that it is not
+   * available. Nothing while none runs; hidden like the results while a test
+   * is written.
+   */
+  const projectsSection = (username, { t, format }, writing) => {
+    const projects = runningProjectsOf(db, username);
+    if (projects.length === 0) return "";
+    const items = projects
+      .map((project) => {
+        const facts = `${t("exam.projects.myDue", { date: format.date(project.dueDate) })} · ${t("exam.projects.groupLabel", { group: project.group })}`;
+        const link = project.available
+          ? `<a class="sl-exam-my-project-link" href="/exam/my/projects/${project.id}/handout">${escapeHtml(t("exam.projects.myOpenHandout"))}</a>`
+          : `<span class="sl-exam-quiet">${escapeHtml(t("exam.projects.myUnavailable"))}</span>`;
+        return `<li data-project="${project.id}"><strong>${escapeHtml(project.name)}</strong> <span class="sl-exam-quiet">(${escapeHtml(project.subject)})</span> · ${escapeHtml(facts)} · ${link}</li>`;
+      })
+      .join("");
+    return `
+        <section class="sl-exam-my-projects"${writing ? " hidden" : ""}>
+          <h2>${escapeHtml(t("exam.projects.myHeading"))}</h2>
+          <ul class="sl-exam-my-project-list">${items}</ul>
+        </section>`;
+  };
+
+  // The running projects of the asker's courses, as the page lists them. A teacher is on no roster and finds none.
+  router.get(
+    "/api/my/projects",
+    requireIdentity,
+    handle(async (req, res) => {
+      res.json({ projects: runningProjectsOf(db, identityOf(req)) });
     })
   );
 

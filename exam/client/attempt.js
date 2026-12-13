@@ -47,7 +47,8 @@
  * - `handout-watch`: on a handout's page, replaces the handout with a notice
  *   the moment its sitting leaves the reader's open tests (exam-offline-
  *   sittings design D6) - a courtesy, the server refuses the next request
- *   anyway
+ *   anyway; on a project's handout it asks once a minute whether the
+ *   project still runs for the reader (`project-handout`)
  *
  * With `preview: 1` a teacher tries the test as a student would see it, on
  * the test's own preview page: shuffled, in the course's language, with the
@@ -62,6 +63,9 @@
 
 import { defineExamElement, ExamApiError, ExamElement, examApi, h, t } from "./frame.js";
 import { displayClass } from "./classes.js";
+
+/** How often a project's handout asks whether it still runs for the reader (project-handouts design D5). */
+const projectPollMs = 60 * 1000;
 
 /** How often the writing page sends its heartbeat (exam-hidden-page-signals design D2). */
 const beatMs = 5000;
@@ -817,6 +821,7 @@ defineExamElement("test", WriteTest);
 class HandoutWatch extends ExamElement {
   disconnectedCallback() {
     clearTimeout(this.retry);
+    clearInterval(this.poll);
     this.source?.close();
   }
 
@@ -825,8 +830,38 @@ class HandoutWatch extends ExamElement {
   }
 
   render() {
-    this.watch();
+    if (this.params.project) this.watchProject();
+    else this.watch();
     return "";
+  }
+
+  /**
+   * A project's handout (`project-handout`, project-handouts design D5): asks
+   * the student's running projects once a minute, and replaces the handout
+   * with the notice once the project no longer runs for them, or reloads it
+   * when their group changed. A courtesy; the next request is refused anyway.
+   */
+  watchProject() {
+    const project = Number(this.params.project);
+    let group = null;
+    const check = async () => {
+      let projects;
+      try {
+        ({ projects } = await examApi("/my/projects"));
+      } catch {
+        return;
+      }
+      const running = projects.find((candidate) => candidate.id === project && candidate.available);
+      if (!running) {
+        clearInterval(this.poll);
+        this.closed(`.sl-exam-handout[data-project="${project}"]`, t("exam.projects.handoutClosed"));
+        return;
+      }
+      if (group !== null && running.group !== group) window.location.reload();
+      group = running.group;
+    };
+    check();
+    this.poll = setInterval(() => this.isConnected && check(), projectPollMs);
   }
 
   watch() {
@@ -856,10 +891,10 @@ class HandoutWatch extends ExamElement {
     });
   }
 
-  closed() {
+  closed(selector = `.sl-exam-handout[data-sitting="${this.params.sitting}"]`, text = t("exam.attempt.handoutClosed")) {
     this.source?.close();
-    const handout = document.querySelector(`.sl-exam-handout[data-sitting="${this.params.sitting}"]`);
-    if (handout) handout.replaceChildren(h("p", { class: "sl-exam-handout-closed", role: "status" }, t("exam.attempt.handoutClosed")));
+    const handout = document.querySelector(selector);
+    if (handout) handout.replaceChildren(h("p", { class: "sl-exam-handout-closed", role: "status" }, text));
   }
 }
 

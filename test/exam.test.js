@@ -5890,6 +5890,191 @@ describe("offline tests and their handouts", () => {
   });
 });
 
+describe("a project's handouts", () => {
+  const handouts = ["test-exam-project-handout.md", "test-exam-project-handout-2.md", "test-exam-project-handout-3.md"];
+  const projectWeights = { onlineTests: 40, manualTests: 30, shortTests: 0, presentations: 0, projects: 15, participation: 15, homework: 0 };
+  let student;
+  let teacher;
+  let year;
+  let course;
+  let second;
+  let project;
+  let due;
+
+  const dotted = (date) => date.split("-").reverse().join(".");
+
+  /** The student's handout of the project as their browser shows it, or null when refused. */
+  async function projectHandout() {
+    const reference = `/exam/my/projects/${project}/handout`;
+    const answer = await fetchAs(student, reference);
+    if (answer.status !== 200 || answer.servedFrom !== reference) return null;
+    await openPage(student.page, reference, ".sl-exam-handout");
+    return student.page.$eval(".sl-exam-handout", (div) => div.textContent.replace(/\s+/g, " "));
+  }
+
+  /** Clicks `selector` on the project page and waits until the page is drawn anew. */
+  async function act(page, selector) {
+    await page.$eval(".sl-exam-project", (element) => (element.dataset.stale = "1"));
+    await click(page, selector);
+    await page.waitForSelector(".sl-exam-project:not([data-stale])", { timeout: 10000 });
+  }
+
+  before(async () => {
+    student = await sharedSession("student");
+    teacher = await sharedSession("teacher");
+    await setPreferences(student, {});
+    await setPreferences(teacher, {});
+    year = (await fetchAs(teacher, "/exam/api/years")).json.current;
+    if (!year) {
+      year = (
+        await fetchAs(teacher, "/exam/api/years", {
+          method: "POST",
+          body: { name: "2026/27", startsOn: "2026-09-07", summerStartsOn: "2027-02-15", endsOn: "2027-07-02" },
+        })
+      ).json;
+    }
+    const today = viennaLocal(new Date().toISOString()).date;
+    due = today >= year.startsOn && today <= year.endsOn ? today : year.endsOn;
+    const klass = await createClassFor(teacher, year.id, { name: "9XPRJ", students: [student.username] });
+    assert.equal(klass.status, 200, JSON.stringify(klass.json));
+    const created = await fetchAs(teacher, `/exam/api/classes/${klass.json.id}/courses`, { method: "POST", body: { subject: "POS", language: "de", weights: projectWeights } });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    course = created.json;
+    const other = await createClassFor(teacher, year.id, { name: "9YPRJ", students: [] });
+    assert.equal(other.status, 200, JSON.stringify(other.json));
+    second = (await fetchAs(teacher, `/exam/api/classes/${other.json.id}/courses`, { method: "POST", body: { subject: "POS", language: "de", weights: projectWeights } })).json;
+  });
+
+  after(async () => {
+    if (project) await fetchAs(teacher, `/exam/api/projects/${project}/end`, { method: "POST" });
+  });
+
+  test("a teacher creates a project from the test list, gives it three handouts, distributes, fills a value and starts it", async () => {
+    const page = teacher.page;
+    await openPage(page, `/exam/tests?course=${course.id}`, `.sl-exam-tests-projects[data-course="${course.id}"] .sl-exam-tests-new-project`);
+    await click(page, `.sl-exam-tests-projects[data-course="${course.id}"] .sl-exam-tests-new-project`);
+    await page.waitForSelector(".sl-exam-project-new-name", { timeout: 10000 });
+    await page.type(".sl-exam-project-new-name", "Webshop");
+    await page.$eval(
+      ".sl-exam-project-new-date",
+      (input, value) => {
+        input.value = value;
+        input.dispatchEvent(new Event("change"));
+      },
+      due
+    );
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, ".sl-exam-project-new button[type=submit]")]);
+    project = Number(new URL(page.url()).pathname.split("/").pop());
+    assert.ok(project > 0, page.url());
+    await page.waitForSelector(".sl-exam-project .sl-exam-handout-add", { timeout: 15000 });
+    assert.equal(await page.$eval(".sl-exam-project", (element) => element.dataset.state), "notStarted");
+
+    for (const [index, path] of handouts.entries()) {
+      await click(page, ".sl-exam-handout-add");
+      await page.waitForSelector("dialog[open] .sl-exam-picker-search", { timeout: 10000 });
+      await page.type("dialog[open] .sl-exam-picker-search", "project-handout");
+      await page.$eval(".sl-exam-project", (element) => (element.dataset.stale = "1"));
+      await click(page, `dialog[open] .sl-exam-picker-choose[data-path="${path}"]`);
+      await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 10000 });
+      await page.waitForSelector(`.sl-exam-project:not([data-stale]) .sl-exam-handouts li[data-group="${index + 1}"]`, { timeout: 10000 });
+    }
+    const shown = await page.$$eval(".sl-exam-handouts li", (lis) => lis.map((li) => [li.dataset.group, li.querySelector(".sl-exam-handout-path").textContent]));
+    assert.deepEqual(shown, handouts.map((path, index) => [String(index + 1), path]));
+    assert.equal(await page.$$eval(".sl-exam-handout-solution", (links) => links.length), 1, "a solution only for the handout with a private variant");
+
+    // Distributing asks a second time.
+    await click(page, ".sl-exam-project-distribute");
+    await act(page, ".sl-exam-project-distribute");
+    const username = student.username.toLowerCase();
+    assert.equal(await page.$$eval(".sl-exam-project-groups tr[data-username]", (rows) => rows.length), 1);
+
+    // The start is refused while REPO_LINK has no value, and the page says so in red.
+    const repo = `.sl-exam-project-variables li[data-variable="REPO_LINK"]`;
+    assert.equal(await page.$eval(`${repo} code`, (code) => code.classList.contains("is-missing")), true);
+    assert.deepEqual(
+      await page.$$eval(".sl-exam-project-variables li[data-auto]", (lis) => lis.map((li) => li.dataset.variable)),
+      ["CLASS", "DATE", "DUE_DATE"],
+      "the module's three are read-only"
+    );
+    const refused = await fetchAs(teacher, `/exam/api/projects/${project}/start`, { method: "POST" });
+    assert.equal(refused.status, 409);
+    assert.match(JSON.stringify(refused.json), /REPO_LINK/);
+    await page.focus(`${repo} input`);
+    await page.keyboard.type("https://classroom.example/webshop");
+    await page.keyboard.press("Tab");
+    const stored = async () => (await fetchAs(teacher, `/exam/api/projects/${project}`)).json.variables.find((v) => v.name === "REPO_LINK").value;
+    for (let tries = 0; (await stored()) !== "https://classroom.example/webshop"; tries += 1) {
+      assert.ok(tries < 40, "the value was saved");
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    assert.equal(await projectHandout(), null, "no handout before the start");
+
+    await openPage(page, `/exam/projects/${project}`, ".sl-exam-project-start");
+    await act(page, ".sl-exam-project-start");
+    assert.equal(await page.$eval(".sl-exam-project", (element) => element.dataset.state), "running");
+    const group = (await fetchAs(teacher, `/exam/api/projects/${project}`)).json.students.find((entry) => entry.username === username).group;
+    assert.ok([1, 2, 3].includes(group));
+  });
+
+  test("the student sees their group's handout with CLASS, DATE and DUE_DATE, another after a move, and none after the end", async () => {
+    const username = student.username.toLowerCase();
+    const read = (await fetchAs(teacher, `/exam/api/projects/${project}`)).json;
+    const group = read.students.find((entry) => entry.username === username).group;
+    await openPage(student.page, "/exam/my", `.sl-exam-my-projects a[href="/exam/my/projects/${project}/handout"]`);
+    const text = await projectHandout();
+    assert.ok(text.includes(`PROJECT-${group}-TASK`), text);
+    const today = dotted(viennaLocal(new Date().toISOString()).date);
+    assert.ok(text.includes(`Projekt - 9XPRJ - ${today} bis ${dotted(due)}`), text);
+    assert.ok(text.includes("https://classroom.example/webshop"), "the teacher's value");
+    assert.ok(!text.includes("PROJECT-1-SOLUTION"), "never the private variant");
+
+    // Moved to another group on the teacher's page: the other handout at once.
+    const target = group === 3 ? 1 : group + 1;
+    const page = teacher.page;
+    await openPage(page, `/exam/projects/${project}`, `.sl-exam-project-groups tr[data-username="${username}"] select`);
+    await page.select(`.sl-exam-project-groups tr[data-username="${username}"] select`, String(target));
+    for (let tries = 0; (await fetchAs(teacher, `/exam/api/projects/${project}`)).json.students.find((entry) => entry.username === username).group !== target; tries += 1) {
+      assert.ok(tries < 40, "the group was saved");
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    assert.ok((await projectHandout()).includes(`PROJECT-${target}-TASK`), "the new group's handout");
+
+    await openPage(page, `/exam/projects/${project}`, ".sl-exam-project-end");
+    await click(page, ".sl-exam-project-end");
+    await act(page, ".sl-exam-project-end");
+    assert.equal(await page.$eval(".sl-exam-project", (element) => element.dataset.state), "ended");
+    assert.equal(await projectHandout(), null, "refused after the end");
+    await openPage(student.page, "/exam/my", ".sl-exam-my-results");
+    assert.equal(await student.page.$(".sl-exam-my-projects"), null, "no longer on the Exams page");
+  });
+
+  test("copied into a second course, the project has not started, keeps the handouts and puts everyone in group 1", async () => {
+    const page = teacher.page;
+    await openPage(page, `/exam/projects/${project}`, ".sl-exam-project-copy");
+    await click(page, ".sl-exam-project-copy");
+    await page.waitForSelector(".sl-exam-project-copy-target", { timeout: 10000 });
+    await page.select(".sl-exam-project-copy-target", String(second.id));
+    await page.$eval(
+      ".sl-exam-project-copy-date",
+      (input, value) => {
+        input.value = value;
+        input.dispatchEvent(new Event("change"));
+      },
+      due
+    );
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, ".sl-exam-project-copy-form button[type=submit]")]);
+    const copy = Number(new URL(page.url()).pathname.split("/").pop());
+    assert.notEqual(copy, project);
+    await page.waitForSelector(".sl-exam-project", { timeout: 15000 });
+    const read = (await fetchAs(teacher, `/exam/api/projects/${copy}`)).json;
+    assert.equal(read.state, "notStarted");
+    assert.equal(read.course.id, second.id);
+    assert.deepEqual(read.handouts.map((handout) => handout.path), handouts);
+    assert.ok(read.students.every((entry) => entry.group === 1), "everyone in group 1");
+    assert.equal(read.variables.find((v) => v.name === "REPO_LINK").value, "https://classroom.example/webshop");
+  });
+});
+
 describe("an offline test's handout variables", () => {
   const handout = "test-exam-variables-handout.md";
   let student;
