@@ -30,9 +30,6 @@ Fakten aus der Recherche:
 - `gh teacher login` fordert die Scopes `admin:org`, `read:org`, `repo` und `workflow` an; die Lehrkraft ist Org-Owner. Gruppen-Teams und Einladungen brauchen `admin:org`.
 - Heutige Abläufe in cr50: Schüler einladen, Abgaben anlegen, Einladungs-Link kopieren, Roster nachkorrigieren, Abgaben sperren, Gruppen anlegen, eine Abgabe pro Gruppe anlegen, Repos herunterladen (das erledigt schon der Instanz-Skill `download-classroom`).
 
-## Roster aus safeLearn nach Classroom 50 abgleichen
-Der safeLearn-Roster (Keycloak) wird führend. Der Server gleicht `roster.csv` über die E-Mail ab, lädt fehlende Schüler per Mail ein (cr50 kann das ohne GitHub-Konto) und trägt Vor- und Nachname nach. Das ersetzt „Einladungen“ und „Roster nachkorrigieren“, und `download-classroom` findet danach keine `NO NAME IN ROSTER` mehr. Zu klären: ob die E-Mail in `roster.csv` die Schul-Mail ist, wie Abgänger behandelt werden (aus dem Roster nehmen oder stehen lassen), wann abgeglichen wird (beim Speichern des Rosters, beim Anlegen einer Abgabe, per Knopf) und dass Einladungen ein Zustand mit Rückmeldung sind (offen/angenommen).
-
 ## Abgaben automatisch sperren
 Mit dem Ende des Projekts bzw. der Fälligkeit sperrt der Server die Abgabe (`assignment lock`), beim Neustart entsperrt er sie wieder; dazu ein manueller Schalter in der UI. Das ersetzt „Abgaben sperren“. Entschieden am 2026-12-13: Was `lock` in cr50 genau bewirkt, ist unbekannt. Vermutlich kann nach der Deadline noch committet werden, und verspätete Abgaben erscheinen in cr50 mit Warnung. Das reicht, Schülerrechte auf den Repos werden nicht herabgesetzt. Beim Umsetzen nur nachsehen, ob `lock` das Annehmen blockiert, und den Befund im Design festhalten.
 
