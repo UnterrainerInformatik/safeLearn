@@ -70,6 +70,20 @@ function ordered(entry) {
   return Object.fromEntries([...known, ...extra].map((key) => [key, entry[key]]));
 }
 
+/**
+ * `entry` with `closed: true`, every other key where it was: `closed` goes
+ * before the first key the CLI writes after it (or an unknown one), else at
+ * the end - so a reopen gives back the entry byte for byte.
+ */
+function withClosed(entry) {
+  const after = new Set(knownFields.slice(knownFields.indexOf("closed") + 1));
+  const keys = Object.keys(entry).filter((key) => key !== "closed");
+  let at = keys.findIndex((key) => after.has(key) || !knownFields.includes(key));
+  if (at < 0) at = keys.length;
+  keys.splice(at, 0, "closed");
+  return Object.fromEntries(keys.map((key) => [key, key === "closed" ? true : entry[key]]));
+}
+
 /** A refusal at a field of the binding or the template. */
 function fieldError(field, key, params = {}) {
   const error = new PlatformError(key, params);
@@ -274,7 +288,9 @@ export function classroom50({ client, log = { warn: () => {} } }) {
    * `date` is the column's day; `template` (`owner/repo`) counts only when
    * the entry is created; `marker` goes into `description` and lets a later
    * try adopt an entry whose answer was lost (design D6); `fallbackSlug` is
-   * `<kind>-<id>` for a name that derives no slug.
+   * `<kind>-<id>` for a name that derives no slug; `closed` (with the
+   * `close` capability) counts only when the entry is created, so an
+   * assignment whose date has passed is created closed (`submission-close`).
    *
    * Answers `{ slug, acceptLink, created }`.
    */
@@ -325,6 +341,7 @@ export function classroom50({ client, log = { warn: () => {} } }) {
               feedback_pr: false,
               ...(checked ? { no_autograder: true } : { empty_repo: true }),
               grading: { mode: "off" },
+              ...(spec.closed ? { closed: true } : {}),
             })
           );
           return { text: encode(file), result: { slug, created: true, locked: false } };
@@ -333,6 +350,40 @@ export function classroom50({ client, log = { warn: () => {} } }) {
       if (checked?.private && result.created && !result.locked) await grantTemplate(binding, meta, checked.ref);
       return { slug: result.slug, created: result.created, acceptLink: acceptLink(binding, result.slug, typeof meta.secret === "string" && meta.secret ? meta.secret : null) };
     });
+  }
+
+  /**
+   * Opens or closes the assignment `slug` (`submission-close`, design D1,
+   * D4), as the Classroom 50 web app's close/reopen action writes it
+   * (`setAssignmentFlag`): only the entry's `closed` changes - `true`, or the
+   * key removed for open, as the CLI omits it when false; an explicit `false`
+   * reads as open. `locked`, every other field and entry, and every
+   * repository's permissions stay as they are. Read, changed and written with
+   * the blob's `sha`, so a concurrent edit is kept; no commit when the entry
+   * is in that state already. Refused when the entry is gone. Answers
+   * `{ slug, closed, changed }`.
+   */
+  async function setClosed(input, slug, closed) {
+    const binding = normalizeBinding(input);
+    const { org, classroom } = binding;
+    const branch = await configBranch(org);
+    const path = `${classroom}/assignments.json`;
+    const wanted = Boolean(closed);
+    return client.serialised(`${org.toLowerCase()}/${classroom}`, () =>
+      client.updateFile(org, configRepo, path, {
+        branch,
+        message: `[Classroom 50] ${wanted ? "Close" : "Reopen"} assignment: ${classroom}/${slug} (safeLearn)`,
+        mutate: (text) => {
+          const file = parseAssignments(text, path);
+          const index = file.assignments.findIndex((entry) => entry?.slug === slug);
+          if (index < 0) throw new PlatformError("exam.errors.submission.assignmentGone", { slug, classroom });
+          const entry = file.assignments[index];
+          if ((entry.closed === true) === wanted) return { result: { slug, closed: wanted, changed: false } };
+          file.assignments[index] = wanted ? withClosed(entry) : Object.fromEntries(Object.entries(entry).filter(([key]) => key !== "closed"));
+          return { text: encode(file), result: { slug, closed: wanted, changed: true } };
+        },
+      })
+    );
   }
 
   // ---------------------------------------------------------------- roster
@@ -563,11 +614,12 @@ export function classroom50({ client, log = { warn: () => {} } }) {
   return {
     id: "classroom50",
     label: "Classroom 50",
-    capabilities: new Set(["assignments", "roster"]),
+    capabilities: new Set(["assignments", "roster", "close"]),
     normalizeBinding,
     normalizeTemplate,
     checkBinding,
     upsertAssignment,
+    setClosed,
     describeBinding,
     readRoster,
     pendingInvitations,

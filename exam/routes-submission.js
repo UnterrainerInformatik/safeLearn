@@ -9,18 +9,20 @@
  * Registered only while the instance has a platform: without one, none of
  * these paths exists. The roster sync's paths (`submission-roster`, design
  * D8) exist only while the platform offers the roster capability, and answer
- * 404 for an unbound course.
+ * 404 for an unbound course. The window switch (`submission-close`) exists only
+ * while the platform offers the close capability.
  *
  * `localizeAssignments` writes an assignment's stored reason in the reader's
  * language wherever an answer of the module carries one.
  */
 
 import { ConflictError, NotFoundError, readableMessage, visibleRecord } from "./classes.js";
-import { classScope, requireTeacher } from "./gate.js";
+import { classScope, identityOf, requireTeacher } from "./gate.js";
 import { i18nOf } from "../i18n/server.js";
 import { applyPreview, previewPlan, removeLink, retryRun, rosterPlatform, runOnOpen, syncState } from "./roster-sync.js";
 import { platform, PlatformError, asPlatformError } from "./submission-platform/index.js";
-import { bindCourse, courseBinding, createAssignment, readAssignment, retryAssignment, unbindCourse } from "./submissions.js";
+import { closesWindows } from "./submission-link.js";
+import { bindCourse, courseBinding, createAssignment, readAssignment, retryAssignment, setAssignmentClosed, unbindCourse } from "./submissions.js";
 
 /** A record id from the path; anything but a positive integer names nothing. */
 function idParam(value) {
@@ -84,6 +86,12 @@ export function registerSubmissionRoutes(router, { db, handle }) {
   // Creates the missing one (`{ template }`), or sends a failed or out-of-date one again.
   api("post", "/assessments/:id/assignment", async (req) => ({ assignment: await createAssignment(db, await seen(req, "assessment"), { template: req.body?.template }) }));
   api("post", "/assessments/:id/assignment/retry", async (req) => ({ assignment: await retryAssignment(db, await seen(req, "assessment")) }));
+  // The window switch (`submission-close`): `{ closed }` closes or opens the assignment as this teacher; a platform failure shows as out of date.
+  if (closesWindows()) {
+    api("put", "/assessments/:id/assignment/window", async (req) => ({
+      assignment: await setAssignmentClosed(db, await seen(req, "assessment"), req.body?.closed, identityOf(req)),
+    }));
+  }
 
   if (rosterPlatform()) registerRosterRoutes(router, { db, handle, seen });
 }

@@ -2,8 +2,9 @@
  * The submission platform's parts of the module's pages (`submission-platform`,
  * design D10): a course's binding in its settings, the option and template in
  * the creation and copy dialogs, and an assignment's panel - state, link with
- * a copy button, Create and Retry - on a column's dialog, an offline test's
- * page and a project's page.
+ * a copy button, Create and Retry, and its submission window with the switch
+ * (`submission-close`) - on a column's dialog, an offline test's page and a
+ * project's page.
  *
  * Every part asks `/me` whether the instance has a platform and draws nothing
  * without one, so a page without a platform looks exactly as before.
@@ -198,9 +199,50 @@ const stateLabels = () => ({
 });
 
 /**
+ * The submission window of `current` (`submission-close`): open or closed,
+ * since when and by whom, what closing means, and the switch. Nothing while
+ * the platform does not close assignments (the assignment has no `window`).
+ */
+function windowPart(current, { assessmentId, readOnly, line, draw, onChange }) {
+  const window = current?.window;
+  if (!window) return [];
+  const state = h(
+    "strong",
+    { class: "sl-exam-submission-window", "data-window": window.closed ? "closed" : "open" },
+    window.closed ? t("exam.submission.window.closed") : t("exam.submission.window.open")
+  );
+  let since = null;
+  if (window.since) {
+    const when = format.dateTime(window.since);
+    const teacher = window.by ?? "";
+    if (window.closed) since = window.byServer ? t("exam.submission.window.closedByServer", { when }) : t("exam.submission.window.closedByTeacher", { when, teacher });
+    else since = window.byServer ? t("exam.submission.window.openedByServer", { when }) : t("exam.submission.window.openedByTeacher", { when, teacher });
+  }
+  const parts = [
+    h("p", { class: "sl-exam-submission-window-line" }, state, since ? [" · ", h("span", { class: "sl-exam-submission-window-since" }, since)] : null),
+    h("p", { class: "sl-exam-quiet sl-exam-submission-window-note" }, t("exam.submission.window.note")),
+  ];
+  if (!readOnly) {
+    const toggle = button({
+      label: window.closed ? t("exam.submission.window.openButton") : t("exam.submission.window.closeButton"),
+      class: "sl-exam-submission-window-toggle",
+      action: () =>
+        act(toggle, line, async () => {
+          const answer = await examApi(`/assessments/${assessmentId}/assignment/window`, { method: "PUT", body: { closed: !window.closed } });
+          draw(answer.assignment);
+          onChange(answer.assignment);
+        }),
+    });
+    parts.push(h("p", {}, toggle));
+  }
+  return parts;
+}
+
+/**
  * The panel of a column's assignment: its state (created, out of date with
  * its reason, failed with its reason), its slug, its accept link with a copy
- * button, and Retry - or, while it has none, Create with the template field.
+ * button, its submission window with the switch, and Retry - or, while it
+ * has none, Create with the template field.
  * `assignment` as the column, test or project read it; `undefined` (no
  * platform) draws nothing. `onChange(assignment)` is told each new state.
  */
@@ -248,6 +290,7 @@ export function assignmentPanel({ assessmentId, assignment, label, readOnly = fa
       );
       if (current.error) parts.push(h("p", { class: "sl-embed-error sl-exam-submission-error" }, current.error.message));
       if (current.acceptLink) parts.push(h("p", {}, `${t("exam.submission.link")}: `, linkWithCopy(current.acceptLink, line)));
+      parts.push(...windowPart(current, { assessmentId, readOnly, line, draw, onChange }));
       if (!readOnly && current.state !== "created") {
         const retry = button({
           label: t("exam.submission.retryButton"),

@@ -12,6 +12,32 @@ import { platform } from "./submission-platform/index.js";
 /** The variable the module fills with the accept link; the existing handouts already use this name. */
 export const repoLinkVariable = "REPO_LINK";
 
+/** Who the server's own window changes are recorded as (`submission-close`, design D4). */
+export const serverActor = "auto";
+
+/** Whether the instance's platform opens and closes assignments (`submission-close`, design D7). */
+export function closesWindows() {
+  return platform()?.capabilities?.has("close") === true;
+}
+
+/**
+ * The submission window of an assignment row as a page or a tool reads it,
+ * or undefined without the close capability (`submission-close`):
+ * `{ closed, since, by, byServer, dirty }`. `since` and `by` are the last
+ * change, null while the window never changed; `dirty` while it is not
+ * written to the platform yet.
+ */
+export function windowView(row) {
+  if (!closesWindows() || !row || row.closed === undefined) return undefined;
+  return {
+    closed: row.closed === 1,
+    since: row.closed_at ?? null,
+    by: row.closed_by ?? null,
+    byServer: row.closed_by === serverActor,
+    dirty: row.window_dirty === 1,
+  };
+}
+
 /** Whether the database has the submission tables (migration 035). */
 export function hasSubmissionTables(db) {
   return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'submission_assignment'").get() !== undefined;
@@ -44,7 +70,7 @@ function storedError(text) {
  * leaves the field out entirely (`submission-platform`: without a platform
  * these results are absent). `state` is `pending`, `created`, `stale` (out of
  * date) or `failed`; `error` carries the platform's reason of the last
- * failure.
+ * failure. With the close capability it carries `window` (see `windowView`).
  */
 export function assignmentView(db, assessmentId) {
   const adapter = platform();
@@ -69,5 +95,6 @@ export function assignmentView(db, assessmentId) {
     acceptLink: row.state === "created" || row.state === "stale" ? row.accept_link : null,
     error: storedError(row.error),
     updatedAt: row.updated_at,
+    ...(windowView(row) === undefined ? {} : { window: windowView(row) }),
   };
 }

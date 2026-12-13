@@ -32,6 +32,7 @@ import { paperResults } from "./paper-grades.js";
 import { defaultScale, storedScale, writeScale } from "./scale.js";
 import { courseProjects, projectRunning } from "./projects.js";
 import { assignmentView } from "./submission-link.js";
+import { windowOnRedate } from "./submission-window.js";
 
 // The default a new course starts with lives beside the stored rows (`scale.js`).
 export { defaultScale };
@@ -506,6 +507,8 @@ export function updateColumn(db, id, input = {}) {
   }
   inTransaction(db, () => {
     db.prepare("UPDATE assessment SET name = ?, held_on = ?, max_points = ? WHERE id = ?").run(name, date, maxPoints, id);
+    // A homework's date moved to today or later opens the assignment the server closed (submission-close).
+    windowOnRedate(db, id, row.held_on);
     if (weight !== null) db.prepare("UPDATE assessment SET weight = ? WHERE id = ?").run(weight, id);
     if (factor) db.prepare("UPDATE test SET group_factor_a = ?, group_factor_b = ? WHERE id = ?").run(factor.a, factor.b, row.test_id);
     if (maxPoints !== null && maxPoints !== row.max_points) {

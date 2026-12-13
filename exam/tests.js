@@ -53,6 +53,7 @@ import { activeRoster, refreshMakeups, writtenOf } from "./makeups.js";
 import { sittingArrangement } from "./seating.js";
 import { courseProjects } from "./projects.js";
 import { assignmentView, repoLink, repoLinkVariable } from "./submission-link.js";
+import { windowOnRedate } from "./submission-window.js";
 
 /** The calendar date in Vienna of an ISO timestamp, as `YYYY-MM-DD`. */
 export function viennaDate(iso) {
@@ -1689,7 +1690,10 @@ function refreshColumnDate(db, testId) {
   const first = firstSitting(db, testId);
   if (first === null) return;
   const date = dateInYear(first.started_at ?? first.opens_at, getCourse(db, test.course_id).year);
+  const before = db.prepare("SELECT held_on FROM assessment WHERE id = ?").get(test.assessment_id)?.held_on;
   db.prepare("UPDATE assessment SET held_on = ? WHERE id = ?").run(date, test.assessment_id);
+  // An offline test's date moved to today or later opens the assignment the server closed (submission-close).
+  windowOnRedate(db, test.assessment_id, before);
 }
 
 /** Writes a sitting's participants, keeping the attendance of those who stay. Inside a transaction. */

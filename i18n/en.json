@@ -682,10 +682,12 @@
         "variablesMissing": "These variables have no value: {names}. Fill them in before starting."
       },
       "submission": {
+        "assignmentGone": "The assignment {slug} is no longer in the classroom {classroom}.",
         "classroomArchived": "The classroom {classroom} is archived in Classroom 50; it takes no new assignment and no roster change.",
         "classroomFormat": "The classroom is its short name: lower-case letters, digits and hyphens, for example 4ahif.",
         "classroomNoTeam": "The classroom {classroom} has no student team in Classroom 50, so nobody can be invited to it.",
         "classroomNotFound": "The classroom {classroom} was not found in the org {org}.",
+        "closedFlag": "Closed is true or false.",
         "directoryUnavailable": "The directory is not loaded yet, so the students' school addresses are unknown. Try again in a minute.",
         "exists": "The column has its assignment already.",
         "fileMissing": "{path} is missing in the org's classroom50 repository.",
@@ -695,6 +697,7 @@
         "inviteTeamNotEmpty": "The invite team {team} still has {count} member(s); remove them in GitHub and try again.",
         "inviteTeamNotSecret": "The invite team {team} could not be made secret; it would show the address to the org. Delete it in GitHub.",
         "kindTakesNone": "Only a homework, a project or an offline test gets an assignment.",
+        "noClose": "The submission platform of this instance does not close assignments.",
         "noEmail": "There is no e-mail address to invite.",
         "noLink": "{username} has no linked account here.",
         "noPlatform": "This instance has no submission platform.",
@@ -1732,7 +1735,18 @@
       "stateStale": "Out of date",
       "templateLabel": "Template repository (optional)",
       "templatePlaceholder": "owner/repo",
-      "variableRepoLinkNote": "Filled in by the module: the assignment's accept link."
+      "variableRepoLinkNote": "Filled in by the module: the assignment's accept link.",
+      "window": {
+        "closeButton": "Close for new acceptances",
+        "closed": "Closed to new acceptances",
+        "closedByServer": "closed by the server on {when}",
+        "closedByTeacher": "closed by {teacher} on {when}",
+        "note": "Closed means no new acceptances. Students who accepted keep the assignment and can still push; pushes after the due date are marked late. A project closes when it ends and opens when it starts again; a homework or offline test closes after its date has passed and opens again when its date moves to today or later.",
+        "open": "Open for new acceptances",
+        "openButton": "Open again",
+        "openedByServer": "opened again by the server on {when}",
+        "openedByTeacher": "opened by {teacher} on {when}"
+      }
     }
   }
 }

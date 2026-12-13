@@ -25,7 +25,8 @@ import { createColumn } from "./gradebook.js";
 import { copyProject } from "./projects.js";
 import { copyTest, createOfflineTest } from "./tests.js";
 import { asPlatformError, platform, redact } from "./submission-platform/index.js";
-import { assignmentView, hasSubmissionTables } from "./submission-link.js";
+import { assignmentView, closesWindows, hasSubmissionTables } from "./submission-link.js";
+import { closeDueWindows, initialWindow, windowByTeacher } from "./submission-window.js";
 
 /** The column kinds that take an assignment of their own; an offline test's column takes one through its test. */
 export const assignmentColumnKinds = Object.freeze(["homework", "project"]);
@@ -159,6 +160,7 @@ function beginAssignment(db, assessmentId, template) {
     `INSERT INTO submission_assignment (assessment_id, platform, binding, template, state, created_at, updated_at)
      VALUES (?, ?, ?, ?, 'pending', ?, ?)`
   ).run(assessmentId, adapter.id, JSON.stringify({ org, classroom }), template, at, at);
+  initialWindow(db, assessmentId);
 }
 
 // ------------------------------------------------------------------ the run
@@ -170,6 +172,12 @@ const inFlight = new Set();
  * stand now, and stores its answer. A column renamed or redated while the
  * call was out is sent again. A row another call is already sending, or a
  * closed year's, is left alone.
+ *
+ * With the close capability the window safeLearn holds goes along
+ * (`submission-close`, design D4): a new assignment is created with it, and
+ * a window marked `window_dirty` is written after the update. A window
+ * changed while the call was out is sent again; a refused one keeps the row
+ * out of date with the reason, as a refused rename does.
  */
 export async function runAssignment(db, assessmentId) {
   const adapter = platform();
@@ -181,7 +189,8 @@ export async function runAssignment(db, assessmentId) {
       const column = db.prepare("SELECT * FROM assessment WHERE id = ?").get(assessmentId);
       if (!row || !column || row.platform !== adapter.id) break;
       if (getCourse(db, column.course_id).year.closed) break;
-      const sent = { name: column.name, date: column.held_on };
+      const windows = closesWindows();
+      const sent = { name: column.name, date: column.held_on, closed: row.closed ?? 0 };
       let answer = null;
       let failure = null;
       try {
@@ -192,19 +201,30 @@ export async function runAssignment(db, assessmentId) {
           template: row.template,
           marker: `safeLearn #${assessmentId}`,
           fallbackSlug: `${column.kind}-${assessmentId}`,
+          ...(windows ? { closed: sent.closed === 1 } : {}),
         });
+        if (windows && row.window_dirty === 1 && !answer.created) await adapter.setClosed(JSON.parse(row.binding), answer.slug, sent.closed === 1);
       } catch (error) {
         failure = error;
+        // The assignment may have been created before its window was refused: keep its slug, so the retry updates it.
+        if (answer) {
+          db.prepare("UPDATE submission_assignment SET slug = ?, accept_link = ?, updated_at = ? WHERE assessment_id = ? AND slug IS NULL").run(
+            answer.slug,
+            answer.acceptLink,
+            now(),
+            assessmentId
+          );
+          row.slug = answer.slug;
+          answer = null;
+        }
       }
       const at = now();
       try {
         if (answer) {
-          db.prepare("UPDATE submission_assignment SET state = 'created', slug = ?, accept_link = ?, error = NULL, updated_at = ? WHERE assessment_id = ?").run(
-            answer.slug,
-            answer.acceptLink,
-            at,
-            assessmentId
-          );
+          db.prepare(
+            `UPDATE submission_assignment SET state = 'created', slug = ?, accept_link = ?, error = NULL, updated_at = ?,
+             window_dirty = CASE WHEN closed = ? THEN 0 ELSE window_dirty END WHERE assessment_id = ?`
+          ).run(answer.slug, answer.acceptLink, at, sent.closed, assessmentId);
         } else {
           console.warn(`[exam] Submission platform: the assignment of column ${assessmentId} failed: ${redact(asPlatformError(failure).message)}`);
           db.prepare("UPDATE submission_assignment SET state = ?, error = ?, updated_at = ? WHERE assessment_id = ?").run(
@@ -221,8 +241,12 @@ export async function runAssignment(db, assessmentId) {
         break;
       }
       const after = db.prepare("SELECT name, held_on FROM assessment WHERE id = ?").get(assessmentId);
-      if (!after || (after.name === sent.name && after.held_on === sent.date)) break;
-      db.prepare("UPDATE submission_assignment SET state = 'stale', updated_at = ? WHERE assessment_id = ?").run(now(), assessmentId);
+      const window = db.prepare("SELECT window_dirty FROM submission_assignment WHERE assessment_id = ?").get(assessmentId);
+      const windowMoved = windows && window?.window_dirty === 1;
+      if (!after || (after.name === sent.name && after.held_on === sent.date && !windowMoved)) break;
+      if (after.name !== sent.name || after.held_on !== sent.date) {
+        db.prepare("UPDATE submission_assignment SET state = 'stale', updated_at = ? WHERE assessment_id = ?").run(now(), assessmentId);
+      }
     }
   } finally {
     inFlight.delete(assessmentId);
@@ -232,13 +256,21 @@ export async function runAssignment(db, assessmentId) {
 
 /**
  * Sends every out-of-date assignment's update that has not failed yet: the
- * columns renamed or redated since. Called after every write the module
- * answers; cheap when there is nothing to send.
+ * columns renamed or redated since, and with the close capability every
+ * created assignment whose window changed (`submission-close`). Called after
+ * every write the module answers and by the sweep; cheap when there is
+ * nothing to send.
  */
 export async function flushAssignments(db) {
   const adapter = platform();
   if (!adapter || !hasSubmissionTables(db)) return;
-  const rows = db.prepare("SELECT assessment_id FROM submission_assignment WHERE state = 'stale' AND error IS NULL AND platform = ?").all(adapter.id);
+  const windows = closesWindows() && db.prepare("SELECT 1 FROM pragma_table_info('submission_assignment') WHERE name = 'window_dirty'").get() !== undefined;
+  const rows = db
+    .prepare(
+      `SELECT assessment_id FROM submission_assignment
+       WHERE platform = ? AND ((state = 'stale' AND error IS NULL)${windows ? " OR (state = 'created' AND window_dirty = 1)" : ""})`
+    )
+    .all(adapter.id);
   for (const { assessment_id: id } of rows) {
     if (!inFlight.has(id)) await runAssignment(db, id);
   }
@@ -278,6 +310,70 @@ export async function retryAssignment(db, assessmentId) {
     assessmentId
   );
   return runAssignment(db, assessmentId);
+}
+
+// ------------------------------------------------------------ the window
+
+/**
+ * The teacher's switch (`submission-close`): closes or opens the column's
+ * assignment as `username`, then writes it to the platform. A platform
+ * failure never refuses the switch; it shows as out of date with the reason.
+ * Refused without the close capability, for a column without an assignment
+ * and in a closed year. Answers the assignment.
+ */
+export async function setAssignmentClosed(db, assessmentId, closed, username) {
+  requirePlatform();
+  if (!closesWindows()) throw new InvalidInputError("exam.errors.submission.noClose");
+  if (typeof closed !== "boolean") throw new InvalidInputError("exam.errors.submission.closedFlag");
+  const row = columnRow(db, assessmentId);
+  openCourse(db, row.course_id);
+  const existing = db.prepare("SELECT state FROM submission_assignment WHERE assessment_id = ?").get(assessmentId);
+  if (!existing) throw new ConflictError("exam.errors.submission.none");
+  inTransaction(db, () => windowByTeacher(db, assessmentId, closed, username));
+  if (existing.state === "created" || existing.state === "stale") return runAssignment(db, assessmentId);
+  return assignmentView(db, assessmentId);
+}
+
+/**
+ * The sweep (`submission-close`, design D6): closes every homework's and
+ * offline test's assignment whose date has passed and that was not closed
+ * for that date yet, then flushes. Run at start-up and every ten minutes.
+ * Answers the ids it closed.
+ */
+export async function sweepWindows(db, today = undefined) {
+  if (!closesWindows() || !hasSubmissionTables(db)) return [];
+  const ids = inTransaction(db, () => closeDueWindows(db, today));
+  await flushAssignments(db);
+  return ids;
+}
+
+/** How often the sweep looks for passed dates (design D6). */
+export const windowSweepMs = 10 * 60 * 1000;
+
+/**
+ * Runs the sweep now and every `intervalMs`, without keeping the process
+ * alive; nothing without the close capability. Answers the function that
+ * stops it.
+ */
+export function scheduleWindowSweep(db, intervalMs = windowSweepMs) {
+  if (!closesWindows()) return () => {};
+  let running = false;
+  const sweep = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const closed = await sweepWindows(db);
+      if (closed.length > 0) console.log(`[exam] Closed ${closed.length} assignment(s) whose date has passed.`);
+    } catch (error) {
+      console.error(`[exam] The sweep of submission windows failed: ${error.message}`);
+    } finally {
+      running = false;
+    }
+  };
+  sweep();
+  const timer = setInterval(sweep, intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
 }
 
 /** The column's assignment as a page or a tool reads it; null without one, undefined without a platform. */

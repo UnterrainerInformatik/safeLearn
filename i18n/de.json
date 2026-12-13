@@ -682,10 +682,12 @@
         "variablesMissing": "Diese Variablen haben keinen Wert: {names}. Füllen Sie sie vor dem Start aus."
       },
       "submission": {
+        "assignmentGone": "Die Aufgabe {slug} ist nicht mehr im Classroom {classroom}.",
         "classroomArchived": "Der Classroom {classroom} ist in Classroom 50 archiviert und nimmt weder ein neues Assignment noch eine Änderung der Schülerliste an.",
         "classroomFormat": "Der Classroom ist sein Kurzname: Kleinbuchstaben, Ziffern und Bindestriche, zum Beispiel 4ahif.",
         "classroomNoTeam": "Der Classroom {classroom} hat in Classroom 50 kein Schüler-Team; niemand kann eingeladen werden.",
         "classroomNotFound": "Der Classroom {classroom} wurde in der Org {org} nicht gefunden.",
+        "closedFlag": "Geschlossen ist true oder false.",
         "directoryUnavailable": "Das Verzeichnis ist noch nicht geladen, die Schuladressen der Schüler:innen sind daher unbekannt. Versuche es in einer Minute noch einmal.",
         "exists": "Die Spalte hat ihr Assignment schon.",
         "fileMissing": "{path} fehlt im classroom50-Repository der Org.",
@@ -695,6 +697,7 @@
         "inviteTeamNotEmpty": "Das Einladungs-Team {team} hat noch {count} Mitglied(er); entferne sie in GitHub und versuche es noch einmal.",
         "inviteTeamNotSecret": "Das Einladungs-Team {team} konnte nicht geheim gestellt werden; es würde die Adresse der Org zeigen. Lösche es in GitHub.",
         "kindTakesNone": "Nur eine Hausübung, ein Projekt oder ein Offline-Test bekommt ein Assignment.",
+        "noClose": "Die Abgabeplattform dieser Instanz schließt keine Aufgaben.",
         "noEmail": "Es gibt keine E-Mail-Adresse, an die eingeladen werden kann.",
         "noLink": "{username} hat hier kein verknüpftes Konto.",
         "noPlatform": "Diese Instanz hat keine Abgabe-Plattform.",
@@ -1732,7 +1735,18 @@
       "stateStale": "Nicht aktuell",
       "templateLabel": "Template-Repository (optional)",
       "templatePlaceholder": "owner/repo",
-      "variableRepoLinkNote": "Vom Modul eingesetzt: der Annahme-Link des Assignments."
+      "variableRepoLinkNote": "Vom Modul eingesetzt: der Annahme-Link des Assignments.",
+      "window": {
+        "closeButton": "Für neue Annahmen schließen",
+        "closed": "Geschlossen für neue Annahmen",
+        "closedByServer": "vom Server geschlossen am {when}",
+        "closedByTeacher": "von {teacher} geschlossen am {when}",
+        "note": "Geschlossen heißt: keine neuen Annahmen. Wer schon angenommen hat, behält die Aufgabe und kann weiter pushen; Pushes nach dem Abgabetermin werden als verspätet markiert. Ein Projekt schließt, wenn es beendet wird, und öffnet beim erneuten Start; eine Hausübung oder ein Offline-Test schließt, sobald das Datum vorbei ist, und öffnet wieder, wenn das Datum auf heute oder später verschoben wird.",
+        "open": "Offen für neue Annahmen",
+        "openButton": "Wieder öffnen",
+        "openedByServer": "vom Server wieder geöffnet am {when}",
+        "openedByTeacher": "von {teacher} geöffnet am {when}"
+      }
     }
   }
 }

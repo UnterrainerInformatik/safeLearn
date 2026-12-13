@@ -42,7 +42,8 @@ export function projectTools(db, { tool, seen }) {
         "already -, its variables (`CLASS`, `DATE` and `DUE_DATE` are filled by the module, `missing` marks one without a " +
         "value), and its groups as usernames per group with counts. A column that is no project is refused with 409." +
         (adapter
-          ? ` Its ${adapter.label} \`assignment\` (state, slug, acceptLink; null without one); while it has a link, \`REPO_LINK\` is filled by the module too.`
+          ? ` Its ${adapter.label} \`assignment\` (state, slug, acceptLink; null without one); while it has a link, \`REPO_LINK\` is filled by the module too.` +
+            (adapter.capabilities?.has("close") ? " Its `window` says whether it is `closed` to new acceptances, `since` when, `by` whom (`byServer` for the server's own close or reopen) and whether it is still being written (`dirty`)." : "")
           : ""),
       inputSchema: { projectId: id("project column") },
       annotations: reads,

@@ -6,7 +6,9 @@
  * unknown schema, adopting an entry whose answer was lost, the token never
  * shown), and the service around it (failure and retry, following a rename
  * and a redate, `REPO_LINK`, copying, an unbound course, no platform, the
- * student's homework).
+ * student's homework), and the submission window (`submission-close`):
+ * the adapter's close and reopen, the events that close and open it, the
+ * teacher's switch over the routes and MCP.
  *
  * No browser, no login, no network: every database lives in a temporary
  * directory, and GitHub is `test/fake-github.js`, an HTTP server in this
@@ -18,7 +20,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { after, afterEach, before, beforeEach, describe, test } from "node:test";
+import { after, afterEach, before, beforeEach, describe, mock, test } from "node:test";
 
 import {
   addToRoster,
@@ -36,7 +38,7 @@ import {
 } from "../exam/classes.js";
 import { migrate, openDatabase, readMigrations } from "../exam/db.js";
 import { createColumn, getColumn, updateColumn } from "../exam/gradebook.js";
-import { addProjectHandout, getProject, projectVariablesFor, setProjectVariables } from "../exam/projects.js";
+import { addProjectHandout, endProject, getProject, projectVariablesFor, setProjectVariables, startProject } from "../exam/projects.js";
 import { getTest, setTestVariables, updateTest, variablesFor } from "../exam/tests.js";
 import { configurePlatform, platform, setPlatform } from "../exam/submission-platform/index.js";
 import { acceptLink, availableSlug, deriveSlug, dueFields, slugBudget } from "../exam/submission-platform/classroom50.js";
@@ -50,7 +52,10 @@ import {
   flushAssignments,
   openHomeworkOf,
   retryAssignment,
+  scheduleWindowSweep,
+  setAssignmentClosed,
   slugLeftBehind,
+  sweepWindows,
   unbindCourse,
 } from "../exam/submissions.js";
 import { scanFiles } from "../obsidian.js";
@@ -98,6 +103,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  mock.timers.reset();
   setPlatform(null);
   await github.close();
   for (const db of openDatabases.splice(0)) db.close();
@@ -533,7 +539,7 @@ describe("the routes of the submission platform", () => {
       const { db, ask } = app;
       const { course } = seedServed(db);
       const me = await ask("/api/me", "tdent", "teacher");
-      assert.deepEqual(me.json.submission, { id: "classroom50", label: "Classroom 50", roster: true });
+      assert.deepEqual(me.json.submission, { id: "classroom50", label: "Classroom 50", roster: true, close: true });
 
       const misspelt = await ask(`/api/courses/${course.id}/submission`, "tdent", "teacher", { method: "PUT", body: { org, classroom: "4ahfi" } });
       assert.equal(misspelt.status, 400);
@@ -720,5 +726,303 @@ describe("the MCP tools of the submission platform", () => {
     });
     assert.equal(parsed.success, false, "assignment is not an argument");
     assert.equal((await caller(tools)("get_course", { courseId: course.id })).binding, undefined);
+  });
+});
+
+// ------------------------------------------------------- submission-close
+
+/** Sets the clock to `local` (`YYYY-MM-DDTHH:MM`) in Vienna, winter time. */
+function at(local) {
+  const time = Date.parse(`${local}:00+01:00`);
+  if (mock.timers.enabled ?? false) mock.timers.setTime(time);
+  else {
+    try {
+      mock.timers.setTime(time);
+    } catch {
+      mock.timers.enable({ apis: ["Date"], now: time });
+    }
+  }
+}
+
+const entry = (slug) => entries().find((candidate) => candidate.slug === slug);
+const assignmentFile = () => github.files.get(`${org}/classroom50/4ahif/assignments.json`);
+
+describe("the migration to the submission window", () => {
+  test("existing assignments are open and written; a closed year refuses a window change", async () => {
+    const dbPath = temporaryPath();
+    const db = new DatabaseSync(dbPath);
+    openDatabases.push(db);
+    db.exec("PRAGMA foreign_keys = ON");
+    migrate(db, dbPath, readMigrations().slice(0, 36));
+    const year = createYear(db, year2026);
+    const klass = createClass(db, year.id, { name: "4ahif" });
+    const course = createCourse(db, klass.id, { subject: "WMC", weights });
+    const homework = createColumn(db, course.id, { kind: "homework", name: "HÜ 1", date: "2026-10-01" });
+    const binding = JSON.stringify({ org, classroom: "4ahif" });
+    db.prepare(
+      "INSERT INTO submission_assignment (assessment_id, platform, binding, slug, accept_link, state, created_at, updated_at) VALUES (?, 'classroom50', ?, 'hue-1', 'https://x', 'created', 'x', 'x')"
+    ).run(homework.id, binding);
+    assert.deepEqual(migrate(db, dbPath, readMigrations().slice(0, 37)), { from: 36, to: 37 });
+    const row = db.prepare("SELECT closed, closed_at, closed_by, closed_for_date, window_dirty FROM submission_assignment").get();
+    assert.deepEqual({ ...row }, { closed: 0, closed_at: null, closed_by: null, closed_for_date: null, window_dirty: 0 });
+    assert.deepEqual(getColumn(db, homework.id).assignment.window, { closed: false, since: null, by: null, byServer: false, dirty: false });
+
+    setCurrentYear(db, createYear(db, year2027).id);
+    closeYear(db, year.id, "2027-08-01");
+    assert.throws(() => {
+      try {
+        db.prepare("UPDATE submission_assignment SET closed = 1, window_dirty = 1").run();
+      } catch (error) {
+        throw asRefusal(error);
+      }
+    }, (error) => error instanceof ConflictError && error.key === "exam.errors.years.closed");
+    assert.deepEqual(await sweepWindows(db, "2027-09-10"), [], "the sweep skips a closed year");
+  });
+});
+
+describe("the Classroom 50 adapter's submission window", () => {
+  test("close and reopen touch only closed: the entry comes back byte-identical, locked and foreign fields stay, no repository is asked", async () => {
+    const { db, course } = await seeded();
+    await createColumnWithAssignment(db, course.id, { kind: "homework", name: "HÜ 3", date: "2027-01-20" });
+    const file = github.assignments(org, "4ahif");
+    Object.assign(file.assignments[0], { locked: true, grading: { mode: "autograder" }, x_custom: { keep: 1 } });
+    github.writeAssignments(org, "4ahif", file);
+    const before = assignmentFile().text;
+    const adapter = platform();
+    assert.ok(adapter.capabilities.has("close"));
+    github.requests.length = 0;
+    assert.deepEqual(await adapter.setClosed({ org, classroom: "4ahif" }, "hue-3", true), { slug: "hue-3", closed: true, changed: true });
+    assert.equal(entry("hue-3").closed, true);
+    assert.equal(entry("hue-3").locked, true, "locked unchanged");
+    assert.deepEqual(entry("hue-3").grading, { mode: "autograder" }, "autograding unchanged");
+    assert.match(assignmentFile().message, /Close assignment: 4ahif\/hue-3/);
+    const keys = Object.keys(entry("hue-3"));
+    assert.deepEqual(keys.filter((key) => key !== "closed"), Object.keys(file.assignments[0]), "no other key moves");
+    assert.equal(keys[keys.indexOf("closed") + 1], "grading", "closed goes before the first key the CLI writes after it");
+    assert.deepEqual(
+      [...new Set(github.requests.map((request) => `${request.method} ${request.path.split("/").slice(0, 4).join("/")}`))].sort(),
+      [`GET /repos/${org}/classroom50`, `PUT /repos/${org}/classroom50`].sort(),
+      "only the config repository is read and written: no collaborator or team call"
+    );
+    assert.equal((await adapter.setClosed({ org, classroom: "4ahif" }, "hue-3", true)).changed, false, "already closed: no commit");
+    await adapter.setClosed({ org, classroom: "4ahif" }, "hue-3", false);
+    assert.equal(assignmentFile().text, before, "reopened, the file is byte-identical: closed is omitted when false");
+    assert.match(assignmentFile().message, /Reopen assignment: 4ahif\/hue-3/);
+
+    const explicit = github.assignments(org, "4ahif");
+    explicit.assignments[0].closed = false;
+    github.writeAssignments(org, "4ahif", explicit);
+    const sha = assignmentFile().sha;
+    assert.equal((await adapter.setClosed({ org, classroom: "4ahif" }, "hue-3", false)).changed, false, "an explicit false reads as open");
+    assert.equal(assignmentFile().sha, sha);
+  });
+
+  test("a concurrent edit is kept; a gone entry and a refused token are reported without the token", async () => {
+    const { db, course } = await seeded();
+    await createColumnWithAssignment(db, course.id, { kind: "homework", name: "HÜ 3", date: "2027-01-20" });
+    let once = true;
+    github.hooks.beforePut = () => {
+      if (!once) return;
+      once = false;
+      const file = github.assignments(org, "4ahif");
+      file.assignments.push({ slug: "by-hand", name: "By hand", mode: "individual" });
+      github.writeAssignments(org, "4ahif", file);
+    };
+    await platform().setClosed({ org, classroom: "4ahif" }, "hue-3", true);
+    github.hooks.beforePut = null;
+    assert.deepEqual(entries().map((item) => [item.slug, item.closed ?? false]), [["hue-3", true], ["by-hand", false]]);
+
+    const gone = await refusalKey(platform().setClosed({ org, classroom: "4ahif" }, "nope", true));
+    assert.equal(gone, "exam.errors.submission.assignmentGone");
+    github.hooks.fail = 403;
+    try {
+      await platform().setClosed({ org, classroom: "4ahif" }, "hue-3", false);
+      assert.fail("refused");
+    } catch (error) {
+      assert.doesNotMatch(`${error.message} ${JSON.stringify(error.params ?? {})}`, new RegExp(github.token));
+    }
+  });
+});
+
+describe("the submission window follows the column", () => {
+  /** A bound course, its project "Web Shop" (2027-01-20) with a handout and its homework "HÜ 3" (2027-01-20), created on 2027-01-15. */
+  async function windowed() {
+    at("2027-01-15T10:00");
+    const seed = await seeded();
+    const project = await createColumnWithAssignment(seed.db, seed.course.id, { kind: "project", name: "Web Shop", date: "2027-01-20" });
+    addProjectHandout(seed.db, project.id, "WMC/Webshop.md");
+    const homework = await createColumnWithAssignment(seed.db, seed.course.id, { kind: "homework", name: "HÜ 3", date: "2027-01-20" });
+    return { ...seed, project, homework };
+  }
+  const windowOf = (db, id) => getColumn(db, id).assignment.window;
+
+  test("a homework's date passes: by the next sweep it is closed by the server, locked unchanged; a running project past its date stays open", async () => {
+    const { db, project, homework } = await windowed();
+    startProject(db, project.id);
+    await flushAssignments(db);
+    at("2027-01-20T23:50");
+    assert.deepEqual(await sweepWindows(db), [], "nothing before midnight");
+    at("2027-01-21T00:05");
+    assert.deepEqual(await sweepWindows(db), [homework.id]);
+    assert.equal(entry("hue-3").closed, true);
+    assert.equal("locked" in entry("hue-3"), false);
+    assert.deepEqual(windowOf(db, homework.id), { closed: true, since: new Date().toISOString(), by: "auto", byServer: true, dirty: false });
+    assert.equal(getColumn(db, homework.id).assignment.state, "created");
+    assert.deepEqual(await sweepWindows(db), [], "once per date");
+    at("2027-01-25T12:00");
+    await sweepWindows(db);
+    assert.equal("closed" in entry("web-shop"), false, "the running project is open");
+    assert.equal(windowOf(db, project.id).closed, false);
+  });
+
+  test("ending a project closes its assignment and starting it again opens it", async () => {
+    const { db, project } = await windowed();
+    startProject(db, project.id);
+    await flushAssignments(db);
+    assert.equal("closed" in entry("web-shop"), false);
+    at("2027-01-21T09:00");
+    endProject(db, project.id);
+    assert.equal(windowOf(db, project.id).dirty, true, "marked in the end's transaction");
+    await flushAssignments(db);
+    assert.equal(entry("web-shop").closed, true);
+    assert.equal(windowOf(db, project.id).byServer, true);
+    startProject(db, project.id);
+    await flushAssignments(db);
+    assert.equal("closed" in entry("web-shop"), false, "open again after the restart");
+    assert.equal(windowOf(db, project.id).closed, false);
+  });
+
+  test("moving the date after the server's close opens it; a teacher's close survives a redate; a teacher's reopening is not closed again", async () => {
+    const { db, homework } = await windowed();
+    at("2027-01-21T00:05");
+    await sweepWindows(db);
+    assert.equal(entry("hue-3").closed, true);
+    updateColumn(db, homework.id, { date: "2027-01-19" });
+    await flushAssignments(db);
+    assert.equal(entry("hue-3").closed, true, "a date still in the past keeps it closed");
+    updateColumn(db, homework.id, { date: "2027-01-28" });
+    await flushAssignments(db);
+    assert.equal("closed" in entry("hue-3"), false, "moved to next week: open");
+    assert.equal(entry("hue-3").due, "2027-01-28T22:59:00Z");
+
+    await setAssignmentClosed(db, homework.id, true, "tdent");
+    assert.deepEqual([entry("hue-3").closed, windowOf(db, homework.id).by], [true, "tdent"]);
+    updateColumn(db, homework.id, { date: "2027-02-04" });
+    await flushAssignments(db);
+    assert.equal(entry("hue-3").closed, true, "the teacher's close stays");
+
+    updateColumn(db, homework.id, { date: "2027-01-20" });
+    await setAssignmentClosed(db, homework.id, false, "tdent");
+    assert.equal("closed" in entry("hue-3"), false);
+    at("2027-01-22T08:00");
+    assert.deepEqual(await sweepWindows(db), [], "a teacher's reopening after the date is not closed again");
+    assert.equal("closed" in entry("hue-3"), false);
+    updateColumn(db, homework.id, { date: "2027-01-21" });
+    assert.deepEqual(await sweepWindows(db), [homework.id], "a new past date re-arms the sweep");
+  });
+
+  test("the server was down at midnight: the sweep at start-up closes it; a homework created after its date is created closed", async () => {
+    const { db, course, homework } = await windowed();
+    at("2027-01-21T07:00");
+    const stop = scheduleWindowSweep(db, 60 * 60 * 1000);
+    try {
+      for (let i = 0; i < 50 && entry("hue-3").closed !== true; i++) await new Promise((resolve) => setImmediate(resolve));
+    } finally {
+      stop();
+    }
+    assert.equal(entry("hue-3").closed, true);
+    assert.equal(windowOf(db, homework.id).closed, true);
+
+    at("2027-01-25T10:00");
+    const commits = [];
+    github.hooks.beforePut = (key) => commits.push(key);
+    const late = await createColumnWithAssignment(db, course.id, { kind: "homework", name: "HÜ 2", date: "2027-01-20" });
+    github.hooks.beforePut = null;
+    assert.equal(entry("hue-2").closed, true);
+    assert.equal(commits.length, 1, "created closed in one commit");
+    assert.deepEqual([late.assignment.window.closed, late.assignment.window.byServer, late.assignment.window.dirty], [true, true, false]);
+  });
+
+  test("GitHub down at the end: the project is ended, the assignment out of date with the reason, and the retry closes it", async () => {
+    const { db, project } = await windowed();
+    startProject(db, project.id);
+    await flushAssignments(db);
+    github.hooks.unreachable = true;
+    endProject(db, project.id);
+    await flushAssignments(db);
+    assert.equal(getProject(db, project.id).state, "ended");
+    const stale = getColumn(db, project.id).assignment;
+    assert.deepEqual([stale.state, stale.error.key, stale.window.closed, stale.window.dirty], ["stale", "exam.errors.submission.unreachable", true, true]);
+    github.hooks.unreachable = false;
+    await flushAssignments(db);
+    assert.equal("closed" in entry("web-shop"), false, "a failure waits for its retry");
+    const retried = await retryAssignment(db, project.id);
+    assert.deepEqual([retried.state, retried.window.dirty], ["created", false]);
+    assert.equal(entry("web-shop").closed, true);
+  });
+
+  test("without the close capability nothing is marked, read or offered", async () => {
+    const { db, project, homework } = await windowed();
+    setPlatform({ ...platform(), capabilities: new Set(["assignments", "roster"]) });
+    startProject(db, project.id);
+    endProject(db, project.id);
+    at("2027-01-22T10:00");
+    assert.deepEqual(await sweepWindows(db), []);
+    assert.equal("window" in getColumn(db, homework.id).assignment, false);
+    assert.equal(await refusalKey(setAssignmentClosed(db, homework.id, true, "tdent")), "exam.errors.submission.noClose");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM submission_assignment WHERE closed = 1 OR window_dirty = 1").get().n, 0);
+    assert.equal(examTools(db).some((tool) => tool.name === "set_assignment_closed"), false);
+  });
+});
+
+describe("the window switch over the routes and MCP", () => {
+  test("a course teacher closes and opens; a student and another class's teacher are refused; a closed year refuses", async () => {
+    const app = await served();
+    try {
+      const { db, ask } = app;
+      const { course, year } = seedServed(db);
+      await bindCourse(db, course.id, { org, classroom: "4ahif" });
+      const homework = await createColumnWithAssignment(db, course.id, { kind: "homework", name: "HÜ 3", date: "2027-07-01" });
+      assert.deepEqual(homework.assignment.window.closed, false);
+      const url = `/api/assessments/${homework.id}/assignment/window`;
+      const closed = await ask(url, "tdent", "teacher", { method: "PUT", body: { closed: true } });
+      assert.equal(closed.status, 200, closed.text);
+      assert.deepEqual([closed.json.assignment.window.closed, closed.json.assignment.window.by], [true, "tdent"]);
+      assert.equal(entry("hue-3").closed, true);
+      const read = await ask(`/api/assessments/${homework.id}/assignment`, "tdent", "teacher");
+      assert.equal(read.json.assignment.window.closed, true);
+      assert.equal((await ask(url, "tdent", "teacher", { method: "PUT", body: { closed: "yes" } })).status, 400);
+      assert.equal((await ask(url, "anna", "student", { method: "PUT", body: { closed: false } })).status, 403);
+      const other = createClass(db, year.id, { name: "4bhif" });
+      enterTeacher(db, other.id, "tprefect");
+      assert.equal((await ask(url, "tprefect", "teacher", { method: "PUT", body: { closed: false } })).status, 404);
+      const opened = await ask(url, "tdent", "teacher", { method: "PUT", body: { closed: false } });
+      assert.equal(opened.json.assignment.window.closed, false);
+      assert.equal("closed" in entry("hue-3"), false);
+
+      setCurrentYear(db, createYear(db, year2027).id);
+      closeYear(db, year.id, "2027-08-01");
+      assert.equal((await ask(url, "tdent", "teacher", { method: "PUT", body: { closed: true } })).status, 409);
+      assert.equal("closed" in entry("hue-3"), false);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test("set_assignment_closed closes as the teacher's switch; get_test and get_project return the window", async () => {
+    at("2027-01-15T10:00");
+    const { db } = openDatabase(temporaryPath());
+    openDatabases.push(db);
+    const { course } = seedServed(db);
+    await bindCourse(db, course.id, { org, classroom: "4ahif" });
+    const call = caller(examTools(db));
+    const homework = await call("create_column", { courseId: course.id, kind: "homework", name: "HÜ 3", date: "2027-01-20" });
+    const closed = await call("set_assignment_closed", { columnId: homework.id, closed: true });
+    assert.deepEqual([closed.assignment.window.closed, closed.assignment.window.by], [true, "tdent"]);
+    assert.equal(entry("hue-3").closed, true);
+    const offline = await call("create_test", { courseId: course.id, name: "Quarkus", kind: "offline", durationMinutes: 50, gradebookKind: "test" });
+    assert.equal((await call("get_test", { testId: offline.id })).assignment.window.closed, false);
+    const project = await call("create_column", { courseId: course.id, kind: "project", name: "Web Shop", date: "2027-01-20" });
+    assert.equal((await call("get_project", { projectId: project.id })).assignment.window.closed, false);
   });
 });

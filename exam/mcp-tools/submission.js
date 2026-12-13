@@ -4,7 +4,8 @@
  * failed or out-of-date one. Offered only while the instance has a platform.
  * `sync_roster` (`submission-roster`, design D8) shows and applies a bound
  * course's roster sync, offered only while the platform has the roster
- * capability.
+ * capability. `set_assignment_closed` (`submission-close`) is the teacher's
+ * window switch, offered only while the platform has the close capability.
  */
 
 import { z } from "zod";
@@ -12,7 +13,8 @@ import { z } from "zod";
 import { ConflictError, NotFoundError } from "../classes.js";
 import { applyPreview, previewPlan, rosterPlatform } from "../roster-sync.js";
 import { asPlatformError, platform, PlatformError } from "../submission-platform/index.js";
-import { courseBinding, createAssignment } from "../submissions.js";
+import { closesWindows } from "../submission-link.js";
+import { courseBinding, createAssignment, setAssignmentClosed } from "../submissions.js";
 import { id, writes } from "./shared.js";
 
 /** A platform failure as a refusal with the platform's reason. */
@@ -47,6 +49,32 @@ export function submissionTools(db, { tool, seen }) {
       annotations: writes,
       handler: async ({ columnId, template }, req) => ({ assignment: await createAssignment(db, await seen(req, "assessment", columnId), { template }) }),
     }),
+    ...(closesWindows()
+      ? [
+          tool({
+            name: "set_assignment_closed",
+            title: `Close or reopen a column's ${adapter.label} assignment`,
+            description:
+              `Closes (\`closed: true\`) or reopens (\`closed: false\`) the ${adapter.label} assignment of a homework, project or ` +
+              "offline test column (`columnId`, as get_gradebook lists it) for new acceptances, as the teacher's switch on its dialog " +
+              "does. Closed only stops new acceptances: students who accepted keep it and can still push, pushes after the due date " +
+              "are marked late, and no repository's rights change. The server also closes by itself when a project ends or a " +
+              "homework's or offline test's date has passed, and reopens when a project starts again or the date moves to today " +
+              "or later; this choice holds until the next such event, a teacher's close is not reopened by a date change, and a " +
+              "reopening after the date is not closed again for that date. A platform failure never refuses it: the assignment " +
+              "then shows as out of date (`stale`) with the reason; retry with create_assignment. Refused for a column without an " +
+              "assignment and a closed school year. Returns the assignment with its `window` (closed, since, by).",
+            inputSchema: {
+              columnId: id("gradebook column"),
+              closed: z.boolean().describe("true closes the assignment for new acceptances, false opens it again."),
+            },
+            annotations: writes,
+            handler: async ({ columnId, closed }, req, context) => ({
+              assignment: await setAssignmentClosed(db, await seen(req, "assessment", columnId), closed, context?.claims?.preferred_username ?? null),
+            }),
+          }),
+        ]
+      : []),
     ...(rosterPlatform()
       ? [
           tool({

@@ -237,7 +237,10 @@ Once connected, suggest one of these to the user:
 - **Abgabe in Classroom 50** (only on an instance with a submission platform): \`update_course\` binds a course to
   its classroom (\`binding: { org, classroom }\`); a homework, project or offline test created there gets its
   assignment by default (\`assignment\`, \`template\`), \`create_assignment\` creates a missing one or retries a
-  failed one, and \`REPO_LINK\` in the handouts becomes the accept link. \`sync_roster\` compares the course's
+  failed one, and \`REPO_LINK\` in the handouts becomes the accept link. The server closes an assignment for new
+  acceptances when its project ends or a homework's or offline test's date has passed, and opens it again on a
+  restart or a later date; \`set_assignment_closed\` closes or reopens it by hand (students who accepted can still
+  push, late pushes are marked late). \`sync_roster\` compares the course's
   roster with the classroom's: without \`apply\` it shows the plan (link, invite, fill in, accepted, resend,
   needs you, left), with \`apply\`, the \`planId\`, \`untick\` and \`picks\` it applies it. It never removes
   anyone; after the first sync the server keeps the classroom in step by itself.

@@ -45,7 +45,7 @@ import { registerPhotoRoutes } from "./routes-photos.js";
 import { registerSeatingRoutes } from "./routes-seating.js";
 import { localizeAssignments, registerSubmissionRoutes } from "./routes-submission.js";
 import { configurePlatform, platform } from "./submission-platform/index.js";
-import { flushAssignments } from "./submissions.js";
+import { flushAssignments, scheduleWindowSweep } from "./submissions.js";
 import { rosterPlatform, startRosterAutoSync } from "./roster-sync.js";
 import { handoutAttachmentCheck } from "./handout.js";
 import { openTestsOf, scheduleSweep } from "./attempts.js";
@@ -106,9 +106,9 @@ function buildRouter(db, startPage, periods, retentionYears, renderHandout, dire
       }
       const { lang, loc } = await i18nOf(req);
       const teacher = await actsAsTeacher(req);
-      // The submission platform's name, for a teacher's controls, and whether it syncs rosters; absent without one (`submission-platform`).
+      // The submission platform's name, for a teacher's controls, whether it syncs rosters and closes assignments; absent without one (`submission-platform`).
       const adapter = platform();
-      const submission = teacher && adapter ? { submission: { id: adapter.id, label: adapter.label, ...(adapter.capabilities?.has("roster") ? { roster: true } : {}) } } : {};
+      const submission = teacher && adapter ? { submission: { id: adapter.id, label: adapter.label, ...(adapter.capabilities?.has("roster") ? { roster: true } : {}), ...(adapter.capabilities?.has("close") ? { close: true } : {}) } } : {};
       res.json({ username, teacher, admin: await actsAsAdmin(req), periods, lang, loc, ...submission });
     })
   );
@@ -263,6 +263,9 @@ export async function init({ startPage, renderHandout, directory = null }) {
   scheduleDailyBackups(db, dbPath, { alsoDaily: purge });
   // A class's roster change syncs its synced courses with the platform (`submission-roster`, design D6).
   if (rosterPlatform()) startRosterAutoSync(db);
+  // Assignments of homework and offline tests whose date passed - also while
+  // the server was down - close now, and from then on every 10 minutes (`submission-close`, design D6).
+  scheduleWindowSweep(db);
   // Attempts whose deadline passed while nobody asked - the page closed, the
   // server down - are submitted now, and from then on every 30 s.
   scheduleSweep(db);

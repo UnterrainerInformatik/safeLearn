@@ -36,6 +36,7 @@ import { handoutPath, handoutResolves, hasSolution, readableByClassAt, variableN
 import { viennaLocal } from "./client/periods.js";
 import { handoutVariableName } from "../obsidian.js";
 import { assignmentView, repoLink, repoLinkVariable } from "./submission-link.js";
+import { windowOnProjectEnd, windowOnProjectStart } from "./submission-window.js";
 
 /** The most handouts a project holds (design D1). */
 export const maxProjectHandouts = 10;
@@ -576,15 +577,22 @@ export function startProject(db, id, at = now()) {
   if (broken.length > 0) throw new ConflictError("exam.errors.projects.handoutsBroken", { paths: broken.map((handout) => `${handout.group}: ${handout.path}`).join(", ") });
   const missing = project.variables.filter((variable) => variable.missing).map((variable) => variable.name);
   if (missing.length > 0) throw new ConflictError("exam.errors.projects.variablesMissing", { names: missing.join(", ") });
-  writeRun(db, id, { started_at: at, first_started_at: run?.first_started_at ?? at, ended_at: null });
+  inTransaction(db, () => {
+    writeRun(db, id, { started_at: at, first_started_at: run?.first_started_at ?? at, ended_at: null });
+    // A start opens the project's assignment again (submission-close).
+    windowOnProjectStart(db, id, at);
+  });
   return getProject(db, id);
 }
 
-/** Ends the running project; refused when it does not run. An ended project can be started again. */
+/** Ends the running project and closes its assignment; refused when it does not run. An ended project can be started again. */
 export function endProject(db, id, at = now()) {
   const { course } = openProject(db, id);
   if (runState(runRow(db, id), course.year).state !== "running") throw new ConflictError("exam.errors.projects.notRunning");
-  writeRun(db, id, { ended_at: at });
+  inTransaction(db, () => {
+    writeRun(db, id, { ended_at: at });
+    windowOnProjectEnd(db, id, at);
+  });
   return getProject(db, id);
 }
 

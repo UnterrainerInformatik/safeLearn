@@ -8,6 +8,11 @@ From foundation50/classroom50 at `4c7bf8f` (2026-12-11), `schemas/assignments-v1
 - `locked: true` hides the assignment from every student, including accepted ones, and removes the student team's read on a private in-org template.
 - The web app's "Close submission" sets `closed` and also downgrades each accepted repository to `pull`. That downgrade is applied per repository and is not represented in the file.
 - A due date only marks later pushes late, and autograding keeps running.
+- Re-read for task 1.1 at `4c7bf8f`:
+  - `web/src/domain/assignments/createEdit.ts` `setAssignmentClosed` → `setAssignmentFlag`: re-reads `assignments.json`, does nothing when `Boolean(entry.closed)` already equals the wanted value (no commit), otherwise writes `{ ...entry, closed: true }` or deletes the key for false. Only that one entry's `closed` changes. Commit message: `Close assignment: <classroom>/<slug>` or `Reopen assignment: <classroom>/<slug>`. A conflict re-reads and retries (`withGitConflictRetry`).
+  - The edit form treats `closed` as `"preserved"`, and `gh teacher assignment add` carries it forward on a same-slug re-add (`assignmentcmd/assignment.go`). So neither silently reopens a closed window. `assignment reuse` copies it as `false`. The CLI has no command that writes it. `closed` is owned by the web app's close/reopen action alone, and safeLearn writes it the same way.
+  - `assignments_json.go` (teacher) and `gh-student/internal/assignments` (student) both decode it as `closed,omitempty`.
+  - `AcceptAssignmentPage.tsx`: `locked` → `AssignmentLocked`; `closed && !repoExistsAlready` → `AssignmentClosed`. An already-accepted student still gets the normal view. `gh student accept` refuses with "closed to new submissions; ask your teacher to reopen it".
 - A push to the config repo's default branch triggers `publish-pages`. Except for roster-only commits, the accept page reads the published `assignments.json`, so a close takes effect for students once that run finishes (typically within a minute or two).
 
 ## Goals / Non-Goals

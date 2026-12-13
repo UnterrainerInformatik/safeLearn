@@ -18,9 +18,11 @@
  *     // with the capability "roster" (`classroom50-roster-sync`):
  *     readRoster(binding), writeRoster(binding, change),
  *     pendingInvitations(binding), inviteByEmail(binding, email, options),
- *     deleteInviteTeam(binding, slug) }
+ *     deleteInviteTeam(binding, slug),
+ *     // with the capability "close" (`submission-close`):
+ *     setClosed(binding, slug, closed) }
  *
- * Later changes add capabilities (lock, groups, listing submissions)
+ * Later changes add capabilities (groups, listing submissions)
  * and their methods; the UI and MCP offer an action only while
  * `capabilities` has it.
  *

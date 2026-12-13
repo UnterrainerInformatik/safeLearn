@@ -307,7 +307,7 @@ export function poolTools(db, { tool, seen }) {
       title: "Get a test",
       description:
         "Returns a test as its page shows it: course, questions with correct answers, sittings and attempt counts." +
-        (adapter ? ` An offline test carries its column's ${adapter.label} \`assignment\` (state, slug, acceptLink), null without one.` : ""),
+        (adapter ? ` An offline test carries its column's ${adapter.label} \`assignment\` (state, slug, acceptLink), null without one.` + (adapter.capabilities?.has("close") ? " Its `window` says whether it is `closed` to new acceptances, `since` when, `by` whom (`byServer` for the server's own close or reopen) and whether it is still being written (`dirty`)." : "") : ""),
       inputSchema: { testId: id("test") },
       annotations: reads,
       handler: async ({ testId }, req) => getTest(db, await seen(req, "test", testId)),
