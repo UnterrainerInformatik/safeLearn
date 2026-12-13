@@ -57,4 +57,4 @@
 - [x] 8.1 Browser check with the fake GitHub configured for the test server: bind a demo course, create a homework and a project with assignment, the project's printed handout shows the accept link in `REPO_LINK`, a demo student sees the homework on `/exam/my`, rename updates the fake's `assignments.json`
 - [x] 8.2 Update `docs-exam-module.md` and `AI/architecture.md` (component map, outbound calls, secrets, permissions)
 - [x] 8.3 Run the full `npm test` once at the end
-- [ ] 8.4 Rollout with Gerald (design, Migration Plan): bot token or PAT into safeLearn's secrets, bind one course, create one homework, a student accepts; then secureLectures with its own secret and deploy config
+- [x] 8.4 Rollout with Gerald (design, Migration Plan): bot token or PAT into safeLearn's secrets, bind one course, create one homework, a student accepts; then secureLectures with its own secret and deploy config
