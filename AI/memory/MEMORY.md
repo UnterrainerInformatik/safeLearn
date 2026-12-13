@@ -54,4 +54,4 @@ Echter Ablageort: `/mnt/data/source/HTL/safeLearn/AI/memory/`
 - [secureLectures-Skills-Mount](securelectures-skills-mount.md) — Instanz-Skills live aus Nextcloud `/mnt/APPS/nextcloud/data/psilo/files/secureLectures-skills` über `SKILLS_HOST_DIR`; Variable ändern braucht ein Deploy
 - [Skills: core vs. Instanz](skills-core-vs-instance.md) — safeLearn `skills/` = UI fürs Backend (inkl. Foto-Import); ABA, DA-/Test-Grading, Classroom bleiben Instanz-Skills in Nextcloud
 - [UI vs. MCP](ui-vs-mcp-rule.md) — Faustregel: was die Lehrkraft eh mit dem LLM macht, nur MCP; "ohne KI" = der Server macht es allein
-- [Classroom-50-Bot](classroom50-bot-account.md) — GitHub-User boterainer (Org-Owner), PAT als Secret `CLASSROOM50_TOKEN` in beiden Repos; neue Jahres-Orgs brauchen ihn als Owner
+- [Classroom-50-Bot](classroom50-bot-account.md) — GitHub-User boterainer (Org-Owner), PAT als Secret `CLASSROOM50_TOKEN` in beiden Repos; neue Jahres-Orgs brauchen ihn als Owner; zugleich legitimes Konto des Testschülers, nie ausschließen

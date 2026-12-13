@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git -C /mnt/data/source/HTL/secureLectures pull --ff-only*)",
+      "Bash(git -C /mnt/data/source/HTL/secureLectures fetch*)",
+      "Bash(git -C /mnt/data/source/HTL/secureLectures merge --no-edit public/master*)",
+      "Bash(git -C /mnt/data/source/HTL/secureLectures merge --no-edit origin/master*)",
+      "Bash(git -C /mnt/data/source/HTL/secureLectures push*)",
+      "Bash(gh run list -R guFalcon/secureLectures*)"
+    ]
+  },
+  "autoMode": {
+    "allow": [
+      "$defaults",
+      "After work is pushed in safeLearn, merging public/master into /mnt/data/source/HTL/secureLectures and pushing it is always wanted, without asking."
+    ]
+  }
+}
