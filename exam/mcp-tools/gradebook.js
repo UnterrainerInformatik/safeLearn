@@ -72,7 +72,7 @@ export function gradebookTools(db, { tool, seen }) {
       title: "Results of a test",
       description:
         "Returns a test's results: per sitting every participant's state, points and grade; per question how many submitted " +
-        "attempts answered it correctly, wrong or blank; and the grade distribution of its gradebook column.",
+        "attempts hold its current version (`attempts`) and how many of them answered it correctly, wrong or blank; and the grade distribution of its gradebook column.",
       inputSchema: { testId: id("test") },
       annotations: reads,
       handler: async ({ testId }, req) => {
@@ -99,6 +99,8 @@ export function gradebookTools(db, { tool, seen }) {
             position: question.position,
             group: question.group,
             name: question.nameDe ?? question.nameEn,
+            // Over the submitted attempts that hold this version of the question.
+            attempts: shares.held.get(question.id) ?? 0,
             correct: shares.correct.get(question.id) ?? 0,
             wrong: shares.wrong.get(question.id) ?? 0,
             blank: shares.blank.get(question.id) ?? 0,

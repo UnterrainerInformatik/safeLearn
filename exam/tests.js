@@ -44,7 +44,7 @@ import {
   visibleRecord,
 } from "./classes.js";
 import { viennaLocal } from "./client/periods.js";
-import { finalizeDue } from "./attempts.js";
+import { effectiveTreatment, finalizeDue, heldWeight, latestVersion, versionsMatch } from "./attempts.js";
 import { entryCategory } from "./grading.js";
 import { setColumnRelease } from "./gradebook.js";
 import { handoutGroups, handoutPath, handoutResolves, handoutsOf, handoutVariableNames, variableNamesOf } from "./handout.js";
@@ -173,7 +173,11 @@ function copyTexts(db, testId, testQuestionId = null) {
   ]);
 }
 
-/** Links exactly the images a test's copy shows. Only for a test not yet begun. Inside a transaction. */
+/**
+ * Links exactly the images a test's copy shows, every version of a corrected
+ * question included. For a test not yet begun, and when a correction is taken
+ * over into a written one. Inside a transaction.
+ */
 function linkImages(db, testId) {
   db.prepare("DELETE FROM test_image WHERE test_id = ?").run(testId);
   const link = db.prepare("INSERT INTO test_image (test_id, image_id) SELECT ?, id FROM image WHERE id = ?");
@@ -285,6 +289,11 @@ export function hasTwoGroups(db, test) {
  */
 export function followPoolIfNotBegun(db, testId, at = now()) {
   if (testBegun(db, testId, at)) return;
+  // No attempt holds an earlier version any more: only the current ones stay, as originals.
+  if (hasVersions(db)) {
+    db.prepare("UPDATE test_question SET supersedes = NULL WHERE test_id = ? AND supersedes IS NOT NULL").run(testId);
+    db.prepare("DELETE FROM test_question WHERE test_id = ? AND superseded = 1").run(testId);
+  }
   const read = db.prepare("SELECT * FROM question WHERE id = ?");
   const refreshed = new Set();
   for (const row of db.prepare("SELECT id, question_id FROM test_question WHERE test_id = ?").all(testId)) {
@@ -302,6 +311,20 @@ export function followPoolIfNotBegun(db, testId, at = now()) {
 /** Whether the schema has the weight, the group and the answer lines of a test's question (schema 24). */
 function hasWeights(db) {
   return db.prepare("SELECT 1 FROM pragma_table_info('test_question') WHERE name = 'weight'").get() !== undefined;
+}
+
+/** Whether the schema has the versions of a written test's question (schema 40). */
+export function hasVersions(db) {
+  return db.prepare("SELECT 1 FROM pragma_table_info('test_question') WHERE name = 'superseded'").get() !== undefined;
+}
+
+/**
+ * The SQL condition that keeps a test's current versions only
+ * (written-test-question-correction design D1), for the rows of `alias`:
+ * empty before schema 40, where every row is current.
+ */
+export function currentCondition(db, alias = "") {
+  return hasVersions(db) ? ` AND ${alias ? `${alias}.` : ""}superseded = 0` : "";
 }
 
 /**
@@ -482,7 +505,10 @@ export function copyTest(db, sourceId, targetCourseId, { name, gradebookKind } =
     const key = row.question_id === null ? `deleted:${row.name_de}` : String(row.question_id);
     if (!leftOut.has(key)) leftOut.set(key, { name: question?.name_de ?? row.name_de, reason });
   };
-  const rows = db.prepare("SELECT id, question_id, name_de, weight, answer_lines FROM test_question WHERE test_id = ? AND handout_group = ? ORDER BY position, id");
+  // A written test's current versions: the copy follows the pool anyway.
+  const rows = db.prepare(
+    `SELECT id, question_id, name_de, weight, answer_lines FROM test_question WHERE test_id = ? AND handout_group = ?${currentCondition(db)} ORDER BY position, id`
+  );
   const groups = handoutGroups.map((group) => {
     const questions = [];
     const settings = new Map();
@@ -612,53 +638,208 @@ export function deleteTest(db, id, { admin = false } = {}) {
 }
 
 /**
+ * Every row of the chain of versions the row `testQuestionId` belongs to
+ * (written-test-question-correction design D1), the original first and the
+ * current version last. A single row before schema 40.
+ */
+function versionChain(db, testQuestionId) {
+  if (!hasVersions(db)) return [testQuestionId];
+  const back = db.prepare("SELECT supersedes FROM test_question WHERE id = ?");
+  const forward = db.prepare("SELECT id FROM test_question WHERE supersedes = ?");
+  let first = testQuestionId;
+  for (let row = back.get(first); row && row.supersedes !== null; row = back.get(first)) first = row.supersedes;
+  const ids = [first];
+  for (let row = forward.get(first); row; row = forward.get(ids.at(-1))) ids.push(row.id);
+  return ids;
+}
+
+/** How many attempts hold the snapshot row `testQuestionId`. */
+function holders(db, testQuestionId) {
+  return db.prepare("SELECT COUNT(*) AS n FROM attempt_question WHERE test_question_id = ?").get(testQuestionId).n;
+}
+
+/**
+ * Sets every attempt of a test again: its total, the weight of the versions
+ * it holds, and - once submitted - its score by `rescore`, so the gradebook
+ * and the students' results follow. Inside a transaction.
+ */
+function rescoreAttempts(db, testId, rescore) {
+  const store = db.prepare("UPDATE attempt SET question_count = ?, score = CASE WHEN submitted_at IS NULL THEN NULL ELSE ? END WHERE id = ?");
+  for (const attempt of db.prepare("SELECT id, submitted_at FROM attempt WHERE test_id = ?").all(testId)) {
+    store.run(heldWeight(db, attempt.id), attempt.submitted_at === null ? null : rescore(db, attempt.id), attempt.id);
+  }
+}
+
+/**
  * An admin's correction of a written test: takes the snapshot row
- * `testQuestionId` out of the test and out of every attempt - their answers to
- * it included - closes the gap it leaves in each attempt's order, and scores
- * every submitted attempt again over the questions left, so the gradebook and
- * the students' results follow. The row's pool question may have been deleted
- * meanwhile. The last question cannot go; delete the test.
+ * `testQuestionId` - with every other version of it - out of the test and
+ * out of every attempt, their answers to it included, closes the gap it
+ * leaves in each attempt's order, and scores every submitted attempt again
+ * over the questions left, so the gradebook and the students' results follow.
+ * The row's pool question may have been deleted meanwhile. The last question
+ * cannot go; delete the test.
  */
 export function removeWrittenQuestion(db, testId, testQuestionId, rescore) {
   testRow(db, testId);
   return inTransaction(db, () => {
     const question = db.prepare("SELECT id, question_id FROM test_question WHERE test_id = ? AND id = ?").get(testId, testQuestionId);
     if (!question) throw new NotFoundError("exam.errors.tests.questionNotInTest");
-    const shown = imageRefs(copyTexts(db, testId, question.id));
-    if (db.prepare("SELECT COUNT(*) AS n FROM test_question WHERE test_id = ?").get(testId).n === 1) {
+    const chain = versionChain(db, question.id);
+    const shown = imageRefs(chain.flatMap((id) => copyTexts(db, testId, id)));
+    if (db.prepare(`SELECT COUNT(*) AS n FROM test_question WHERE test_id = ?${currentCondition(db)}`).get(testId).n === 1) {
       throw new ConflictError("exam.errors.tests.keepOneQuestion");
     }
-    const answers = "SELECT id FROM test_answer WHERE test_question_id = ?";
-    db.prepare(`DELETE FROM response WHERE test_answer_id IN (${answers})`).run(question.id);
-    db.prepare(`DELETE FROM attempt_token WHERE test_answer_id IN (${answers})`).run(question.id);
-    const attempts = db.prepare("SELECT id, submitted_at FROM attempt WHERE test_id = ?").all(testId);
-    const placed = db.prepare("SELECT position FROM attempt_question WHERE attempt_id = ? AND test_question_id = ?");
-    const unplace = db.prepare("DELETE FROM attempt_question WHERE attempt_id = ? AND test_question_id = ?");
+    const ids = chain.join(", ");
+    const answers = `SELECT id FROM test_answer WHERE test_question_id IN (${ids})`;
+    db.prepare(`DELETE FROM response WHERE test_answer_id IN (${answers})`).run();
+    db.prepare(`DELETE FROM attempt_token WHERE test_answer_id IN (${answers})`).run();
+    const attempts = db.prepare("SELECT id FROM attempt WHERE test_id = ?").all(testId);
+    // An attempt holds one version of the question at most.
+    const placed = db.prepare(`SELECT position FROM attempt_question WHERE attempt_id = ? AND test_question_id IN (${ids})`);
+    const unplace = db.prepare(`DELETE FROM attempt_question WHERE attempt_id = ? AND test_question_id IN (${ids})`);
     // Two steps, so no position is held twice while the later ones move up.
     const lift = db.prepare("UPDATE attempt_question SET position = -position - 1 WHERE attempt_id = ? AND position > ?");
     const settle = db.prepare("UPDATE attempt_question SET position = -position - 2 WHERE attempt_id = ? AND position < 0");
     for (const attempt of attempts) {
-      const at = placed.get(attempt.id, question.id);
+      const at = placed.get(attempt.id);
       if (!at) continue;
-      unplace.run(attempt.id, question.id);
+      unplace.run(attempt.id);
       lift.run(attempt.id, at.position);
       settle.run(attempt.id);
     }
-    db.prepare("DELETE FROM test_question WHERE id = ?").run(question.id);
+    // One statement: a version's link to the one it superseded goes with both.
+    db.prepare(`DELETE FROM test_question WHERE id IN (${ids})`).run();
     db.prepare("DELETE FROM question_usage WHERE test_id = ? AND question_id = ?").run(testId, question.question_id);
-    // The images only the removed row showed; another row's stay linked.
+    // The images only the removed rows showed; another row's stay linked.
     const stillShown = imageRefs(copyTexts(db, testId));
     const unlink = db.prepare("DELETE FROM test_image WHERE test_id = ? AND image_id = ?");
     for (const imageId of shown) if (!stillShown.has(imageId)) unlink.run(testId, imageId);
     sweepOrphanImages(db);
     // `question_count` is the total weight of the questions left in the attempt (pool-quickie design D1).
-    const count = db.prepare(
-      "SELECT COALESCE(SUM(q.weight), 0) AS n FROM attempt_question aq JOIN test_question q ON q.id = aq.test_question_id WHERE aq.attempt_id = ?"
-    );
-    const store = db.prepare("UPDATE attempt SET question_count = ?, score = CASE WHEN submitted_at IS NULL THEN NULL ELSE ? END WHERE id = ?");
-    for (const attempt of attempts) {
-      store.run(count.get(attempt.id).n, attempt.submitted_at === null ? null : rescore(db, attempt.id), attempt.id);
+    rescoreAttempts(db, testId, rescore);
+    db.prepare("UPDATE test SET updated_at = ? WHERE id = ?").run(now(), testId);
+    return getTest(db, testId);
+  });
+}
+
+/** A pool question's or a copy's answers, in their order, as they are compared. */
+function answerRows(db, table, column, id) {
+  return db.prepare(`SELECT text_de, text_en, correct FROM ${table} WHERE ${column} = ? ORDER BY position, id`).all(id);
+}
+
+/**
+ * Whether the pool question of the current snapshot row `row` (the whole
+ * row) differs from it in what a student sees or what is graded: type,
+ * names, texts, answers in their order, correct flags, in both languages
+ * (written-test-question-correction design D5). Texts are compared as stored:
+ * the snapshot copies them as the pool holds them. An earlier version, a
+ * copy whose pool question was deleted and one whose pool question is now a
+ * free-text question are never marked.
+ */
+export function changedInPool(db, row) {
+  if (row.question_id === null || row.superseded === 1) return false;
+  const question = db.prepare("SELECT * FROM question WHERE id = ?").get(row.question_id);
+  if (!question || question.type === "freetext") return false;
+  if (["type", "name_de", "name_en", "text_de", "text_en"].some((key) => question[key] !== row[key])) return true;
+  const pool = answerRows(db, "answer", "question_id", question.id);
+  const copy = answerRows(db, "test_answer", "test_question_id", row.id);
+  return pool.length !== copy.length || pool.some((answer, index) => ["text_de", "text_en", "correct"].some((key) => answer[key] !== copy[index][key]));
+}
+
+/** Whether the pool question `questionId` can grade the copy row `row` answer for answer: same type, same number of answers. */
+function poolMatches(db, row, questionId) {
+  const question = db.prepare("SELECT type, (SELECT COUNT(*) FROM answer WHERE question_id = question.id) AS answers FROM question WHERE id = ?").get(questionId);
+  const answers = db.prepare("SELECT COUNT(*) AS n FROM test_answer WHERE test_question_id = ?").get(row.id).n;
+  return Boolean(question && question.type === row.type && question.answers === answers);
+}
+
+/** How an earlier version of a question can count (written-test-question-correction design D3). */
+export const treatments = Object.freeze(["graded", "corrected", "credited"]);
+
+function checkTreatment(treatment) {
+  if (!treatments.includes(treatment)) throw new InvalidInputError("exam.errors.tests.correction.treatment");
+}
+
+function checkEarlierWeight(weight) {
+  if (!Number.isInteger(weight) || weight < 0 || weight > 10) throw new InvalidInputError("exam.errors.tests.correction.earlierWeight");
+}
+
+/**
+ * Takes over the correction of a written online test's question from the
+ * pool (written-test-question-correction design D1, D2): the current row
+ * `testQuestionId`, marked `changedInPool`, gets a new version as the pool
+ * holds it now, in the same place, for every attempt that starts from now
+ * on. The earlier row stays for the attempts that hold it, counted by
+ * `treatment` (`graded` by default; `corrected` only when the pool question
+ * has the same type and number of answers) and weighing `earlierWeight`
+ * (0 to 10, its own weight by default). The new version weighs `weight`
+ * (1 to 10, the earlier one's by default). When no attempt holds the row, it
+ * is replaced in place instead and the test keeps no earlier version. Every
+ * attempt is set again by `rescore`, in one transaction. Any teacher of the
+ * course may do it; a closed school year refuses it.
+ */
+export function takeOverCorrection(db, testId, testQuestionId, { treatment = "graded", weight, earlierWeight } = {}, rescore) {
+  const test = testRow(db, testId);
+  checkTreatment(treatment);
+  if (weight !== undefined && (!Number.isInteger(weight) || weight < 1 || weight > 10)) throw new InvalidInputError("exam.errors.tests.weight");
+  if (earlierWeight !== undefined) checkEarlierWeight(earlierWeight);
+  return inTransaction(db, () => {
+    const row = db.prepare("SELECT * FROM test_question WHERE test_id = ? AND id = ?").get(testId, testQuestionId);
+    if (!row) throw new NotFoundError("exam.errors.tests.questionNotInTest");
+    if (test.kind !== "online" || !testBegun(db, testId) || !changedInPool(db, row)) throw new ConflictError("exam.errors.tests.correction.notChanged");
+    if (treatment === "corrected" && !poolMatches(db, row, row.question_id)) throw new ConflictError("exam.errors.tests.correction.noMatch");
+    const question = db.prepare("SELECT * FROM question WHERE id = ?").get(row.question_id);
+    let current = row.id;
+    if (holders(db, row.id) === 0) {
+      // Nobody has had it: the row takes the pool's version in place, with its id and link.
+      db.prepare("UPDATE test_question SET type = ?, name_de = ?, name_en = ?, text_de = ?, text_en = ?, weight = ? WHERE id = ?").run(
+        question.type,
+        question.name_de,
+        question.name_en,
+        question.text_de,
+        question.text_en,
+        weight ?? row.weight,
+        row.id
+      );
+      db.prepare("DELETE FROM test_answer WHERE test_question_id = ?").run(row.id);
+    } else {
+      // First the earlier row leaves the current ones, so the new one can take its place.
+      db.prepare("UPDATE test_question SET superseded = 1, treatment = ?, weight = ? WHERE id = ?").run(treatment, earlierWeight ?? row.weight, row.id);
+      const { lastInsertRowid } = db
+        .prepare(
+          `INSERT INTO test_question (test_id, question_id, position, type, name_de, name_en, text_de, text_en, weight, handout_group, answer_lines, supersedes)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(testId, question.id, row.position, question.type, question.name_de, question.name_en, question.text_de, question.text_en, weight ?? row.weight, row.handout_group, row.answer_lines, row.id);
+      current = Number(lastInsertRowid);
     }
+    copyAnswers(db, current, question.id);
+    linkImages(db, testId);
+    sweepOrphanImages(db);
+    rescoreAttempts(db, testId, rescore);
+    db.prepare("UPDATE test SET updated_at = ? WHERE id = ?").run(now(), testId);
+    return getTest(db, testId);
+  });
+}
+
+/**
+ * Sets the treatment and the weight (0 to 10) of an earlier version
+ * `testQuestionId` of a written test's question, either one alone
+ * (written-test-question-correction design D3, D4): `corrected` only while it
+ * matches the current version. Every attempt is set again by `rescore`. A
+ * value refused leaves the stored one.
+ */
+export function setVersion(db, testId, testQuestionId, { treatment, weight } = {}, rescore) {
+  testRow(db, testId);
+  if (treatment !== undefined) checkTreatment(treatment);
+  if (weight !== undefined) checkEarlierWeight(weight);
+  return inTransaction(db, () => {
+    const row = hasVersions(db) ? db.prepare("SELECT * FROM test_question WHERE test_id = ? AND id = ?").get(testId, testQuestionId) : undefined;
+    if (!row) throw new NotFoundError("exam.errors.tests.questionNotInTest");
+    if (row.superseded !== 1) throw new ConflictError("exam.errors.tests.correction.notEarlier");
+    if (treatment === "corrected" && !versionsMatch(db, row.id, latestVersion(db, row.id))) throw new ConflictError("exam.errors.tests.correction.noMatch");
+    db.prepare("UPDATE test_question SET treatment = ?, weight = ? WHERE id = ?").run(treatment ?? row.treatment, weight ?? row.weight, row.id);
+    rescoreAttempts(db, testId, rescore);
     db.prepare("UPDATE test SET updated_at = ? WHERE id = ?").run(now(), testId);
     return getTest(db, testId);
   });
@@ -667,34 +848,67 @@ export function removeWrittenQuestion(db, testId, testQuestionId, rescore) {
 /**
  * A test's snapshot: its questions by group, A first, in the teacher's order,
  * each with its weight, its answer lines, its model solution and its answers
- * with correct flags.
+ * with correct flags. A written test's question shows its current version
+ * (written-test-question-correction): with the number of attempts that hold
+ * it, whether its pool question has a correction not yet taken over
+ * (`changedInPool`, with `poolMatches` saying whether the corrected solution
+ * could grade it), and its earlier versions (`versions`, newest first), each
+ * with its treatment, the treatment in force, its weight and its attempts.
  */
 export function testQuestions(db, testId) {
   const answers = db.prepare(
     "SELECT id, position, text_de AS textDe, text_en AS textEn, correct FROM test_answer WHERE test_question_id = ? ORDER BY position"
   );
   const weights = hasWeights(db);
+  const versions = hasVersions(db);
+  // A test not yet begun follows the pool, so nothing in it is marked.
+  const marking = versions && testRow(db, testId).kind === "online" && testBegun(db, testId);
+  const read = db.prepare("SELECT * FROM test_question WHERE id = ?");
+  const view = (question) => ({
+    id: question.id,
+    questionId: question.question_id,
+    position: question.position,
+    type: question.type,
+    nameDe: question.name_de,
+    nameEn: question.name_en,
+    textDe: question.text_de,
+    textEn: question.text_en,
+    solutionDe: question.solution_de ?? null,
+    solutionEn: question.solution_en ?? null,
+    weight: question.weight ?? 1,
+    group: question.handout_group ?? "A",
+    answerLines: question.answer_lines ?? 6,
+    answers: answers.all(question.id).map((answer) => ({ ...answer, correct: answer.correct === 1 })),
+  });
   return db
     .prepare(
-      `SELECT * FROM test_question WHERE test_id = ? ORDER BY ${weights ? "handout_group, " : ""}position`
+      `SELECT * FROM test_question WHERE test_id = ?${currentCondition(db)} ORDER BY ${weights ? "handout_group, " : ""}position`
     )
     .all(testId)
-    .map((question) => ({
-      id: question.id,
-      questionId: question.question_id,
-      position: question.position,
-      type: question.type,
-      nameDe: question.name_de,
-      nameEn: question.name_en,
-      textDe: question.text_de,
-      textEn: question.text_en,
-      solutionDe: question.solution_de ?? null,
-      solutionEn: question.solution_en ?? null,
-      weight: question.weight ?? 1,
-      group: question.handout_group ?? "A",
-      answerLines: question.answer_lines ?? 6,
-      answers: answers.all(question.id).map((answer) => ({ ...answer, correct: answer.correct === 1 })),
-    }));
+    .map((question) => {
+      if (!versions) return view(question);
+      const changed = marking && changedInPool(db, question);
+      const earlier = [];
+      for (let id = question.supersedes; id !== null; ) {
+        const row = read.get(id);
+        earlier.push({
+          ...view(row),
+          treatment: row.treatment,
+          // `corrected` falls back to `graded` once the current version no longer matches (design D3).
+          effectiveTreatment: effectiveTreatment(db, row),
+          matches: versionsMatch(db, row.id, question.id),
+          attempts: holders(db, row.id),
+        });
+        id = row.supersedes;
+      }
+      return {
+        ...view(question),
+        attempts: holders(db, question.id),
+        changedInPool: changed,
+        poolMatches: changed ? poolMatches(db, question, question.question_id) : false,
+        versions: earlier,
+      };
+    });
 }
 
 /** A group's total weight from `testQuestions`' rows. */
@@ -722,7 +936,14 @@ export function setQuestionSettings(db, testId, testQuestionId, { weight, answer
     if (test.kind !== "offline" || question.type !== "freetext") throw new InvalidInputError("exam.errors.tests.answerLinesFreetext");
     if (!Number.isInteger(answerLines) || answerLines < 1 || answerLines > 40) throw new InvalidInputError("exam.errors.tests.answerLines");
   }
-  if (test.kind === "online" && weight !== undefined && testStarted(db, testId)) throw new ConflictError("exam.errors.tests.weightLocked");
+  if (test.kind === "online" && weight !== undefined) {
+    // An earlier version's weight is set with its treatment (`setVersion`); a
+    // version added by a correction locks once an attempt holds it, any other
+    // once the test has been written (written-test-question-correction D4).
+    if (question.superseded === 1) throw new ConflictError("exam.errors.tests.weightLocked");
+    const locked = question.supersedes !== null && question.supersedes !== undefined ? holders(db, question.id) > 0 : testStarted(db, testId);
+    if (locked) throw new ConflictError("exam.errors.tests.weightLocked");
+  }
   return inTransaction(db, () => {
     db.prepare("UPDATE test_question SET weight = ?, answer_lines = ? WHERE id = ?").run(weight ?? question.weight, answerLines ?? question.answer_lines, question.id);
     db.prepare("UPDATE test SET updated_at = ? WHERE id = ?").run(now(), testId);
@@ -912,7 +1133,7 @@ function sheetColumn(db, row, course) {
 function courseTests(db, courseId) {
   return db
     .prepare(
-      `SELECT t.id, t.name, t.kind, t.handout_a, t.handout_b, (SELECT COUNT(*) FROM test_question q WHERE q.test_id = t.id) AS questions
+      `SELECT t.id, t.name, t.kind, t.handout_a, t.handout_b, (SELECT COUNT(*) FROM test_question q WHERE q.test_id = t.id${currentCondition(db, "q")}) AS questions
        FROM test t WHERE t.course_id = ?
        ORDER BY (SELECT MIN(opens_at) FROM sitting s WHERE s.test_id = t.id) IS NOT NULL,
          (SELECT MIN(opens_at) FROM sitting s WHERE s.test_id = t.id) DESC, t.created_at DESC, t.id DESC`

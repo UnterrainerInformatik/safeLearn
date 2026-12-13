@@ -229,6 +229,11 @@ Once connected, suggest one of these to the user:
 - **Test zusammenstellen** (putting a test together): \`list_questions\` finds questions by category, text or state,
   \`create_test\`/\`update_test\` sets them in order, \`preview_test\` reads the test through, \`copy_test\` takes
   it into a parallel class, and the sitting tools schedule, extend or end it.
+- **Frage eines geschriebenen Tests korrigieren** (correcting a question after the first sitting): the teacher
+  corrects the question in the pool (\`update_question\`); \`get_test\` then marks it \`changedInPool\`, and
+  \`correct_test_question\` takes the correction over as a new version for every attempt still to come (the make-up),
+  with how the earlier version counts for the attempts that had it (\`graded\`, \`corrected\` or \`credited\`) and
+  both weights (e.g. 7 to 10). \`set_question_version\` changes that later; every result follows at once.
 - **Projekt vorbereiten** (preparing a project's handouts): a gradebook project gets 1-10 handouts from the corpus,
   one group each (\`set_project_handouts\`); \`set_project_groups\` puts the students into groups, by a list or
   \`distribute: "even"\`; \`set_project_variables\` fills the handouts' values (\`CLASS\`, \`DATE\` and \`DUE_DATE\`

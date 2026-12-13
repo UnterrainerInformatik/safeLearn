@@ -837,6 +837,35 @@ describe("the pool tools", () => {
     assert.equal(getTest(db, online.id).attempts.submitted, 0);
   });
 
+  test("take over a pool correction into a written test, counting the earlier version as correct, and change it back", async () => {
+    const online = await call("create_test", { courseId: course.id, name: "Corrected", questionIds: ids() });
+    await call("create_sitting", { testId: online.id, opensAt: inMinutes(-1), closesAt: inMinutes(30), durationMinutes: 10 });
+    const { attemptId } = startAttempt(db, "anna", online.id);
+    submitAttempt(db, db.prepare("SELECT * FROM attempt WHERE id = ?").get(attemptId));
+    const attempt = () => ({ ...db.prepare("SELECT score, question_count FROM attempt WHERE id = ?").get(attemptId) });
+    assert.equal(attempt().score, 0, "Anna left everything blank");
+    const before = await call("get_test", { testId: online.id });
+    assert.deepEqual(before.questions.map((q) => [q.changedInPool, q.versions.length, q.attempts]), before.questions.map(() => [false, 0, 1]));
+
+    const [questionId] = ids();
+    const read = await call("get_question", { questionId });
+    await call("update_question", { questionId, version: read.version, answers: read.answers.map((answer) => ({ ...answer, correct: true })) });
+    const marked = (await call("get_test", { testId: online.id })).questions.find((q) => q.questionId === questionId);
+    assert.deepEqual([marked.changedInPool, marked.poolMatches], [true, true]);
+
+    const args = { testId: online.id, testQuestionId: marked.id, treatment: "credited", earlierWeight: 2 };
+    assert.equal((await refusal(call("correct_test_question", args, otherTeacher))).status, 404, "a teacher of another class");
+    const after = await call("correct_test_question", args);
+    const place = after.questions.find((q) => q.questionId === questionId);
+    assert.deepEqual(place.versions.map((v) => [v.id, v.treatment, v.weight, v.attempts]), [[marked.id, "credited", 2, 1]]);
+    assert.deepEqual(attempt(), { score: 2, question_count: 2 + before.questions.length - 1 }, "the first sitting is graded again");
+    assert.equal((await refusal(call("correct_test_question", { ...args, testQuestionId: place.id }))).status, 409, "nothing left to take over");
+
+    await call("set_question_version", { testId: online.id, testQuestionId: marked.id, treatment: "graded" });
+    assert.equal(attempt().score, 0, "graded by its own answers again");
+    assert.equal((await refusal(call("set_question_version", { testId: online.id, testQuestionId: place.id, weight: 3 }))).status, 409, "the current version is no earlier one");
+  });
+
   test("delete a sitting and a test; undo an import is refused while a question is in a test", async () => {
     const made = await call("create_test", { courseId: course.id, name: "Gone", questionIds: ids() });
     const sitting = await call("create_sitting", { testId: made.id, opensAt: inMinutes(60), closesAt: inMinutes(90), durationMinutes: 10 });

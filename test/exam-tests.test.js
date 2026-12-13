@@ -41,6 +41,9 @@ import {
   listTests,
   removeWrittenQuestion,
   rescheduleSitting,
+  setQuestionSettings,
+  setVersion,
+  takeOverCorrection,
   testSittings,
   updateSitting,
   updateTest,
@@ -2199,7 +2202,8 @@ describe("the review of an attempt", () => {
     assert.deepEqual(review.questions.map((q) => [q.n, q.text]), writing.questions.map((q) => [q.n, q.text]), "the writing page's order");
     for (const [index, question] of review.questions.entries()) {
       assert.deepEqual(question.answers.map((a) => a.text), writing.questions[index].answers.map((a) => a.text), `answers of ${question.n} in order`);
-      assert.deepEqual(Object.keys(question).sort(), ["answers", "n", "scored", "text", "type", "weight"]);
+      assert.deepEqual(Object.keys(question).sort(), ["answers", "n", "note", "scored", "text", "type", "weight"]);
+      assert.equal(question.note, null, "a question without an earlier version counts as graded");
       for (const answer of question.answers) assert.deepEqual(Object.keys(answer).sort(), ["chosen", "correct", "text"], "no token, no id");
     }
     const reviewedMulti = review.questions[multi.n - 1];
@@ -2368,5 +2372,405 @@ describe("the review of an attempt", () => {
       else process.env.EXAM_DB_PATH = saved.path;
       if (saved.periods !== undefined) process.env.SCHOOL_PERIODS = saved.periods;
     }
+  });
+});
+
+// ------------------------------------------- correcting a written test
+
+describe("taking over a pool correction into a written test", () => {
+  /** The pool question `id` as the editor sends it back, its answers changed by `change`. */
+  function withAnswers(db, id, change) {
+    const q = getQuestion(db, id);
+    return {
+      version: q.version,
+      categoryId: q.categoryId,
+      type: q.type,
+      nameDe: q.nameDe,
+      nameEn: q.nameEn,
+      textDe: q.textDe,
+      textEn: q.textEn,
+      answers: change(q.answers.map(({ textDe, textEn, correct }) => ({ textDe, textEn, correct }))),
+    };
+  }
+  /** POST, the third answer of `Methoden`, becomes correct as well. */
+  const postCorrect = (answers) => answers.map((answer, index) => (index === 2 ? { ...answer, correct: true } : answer));
+  /** POST, the third answer of `Methoden`, goes. */
+  const postGone = (answers) => answers.slice(0, 2);
+
+  /** Chooses the answers whose English text is in `texts` for the question named `nameDe` of an attempt. */
+  function choose(db, attemptId, nameDe, texts) {
+    const row = db
+      .prepare("SELECT aq.position FROM attempt_question aq JOIN test_question q ON q.id = aq.test_question_id WHERE aq.attempt_id = ? AND q.name_de = ?")
+      .get(attemptId, nameDe);
+    const tokens = db
+      .prepare(
+        `SELECT t.token FROM attempt_token t JOIN test_answer a ON a.id = t.test_answer_id JOIN attempt_question aq ON aq.attempt_id = t.attempt_id AND aq.test_question_id = a.test_question_id
+         WHERE t.attempt_id = ? AND aq.position = ? AND a.text_en IN (${texts.map(() => "?").join(", ")})`
+      )
+      .all(attemptId, row.position, ...texts)
+      .map((r) => r.token);
+    saveAnswer(db, attemptRow(db, attemptId), row.position + 1, tokens);
+  }
+
+  /**
+   * The `running` test, with `Methoden` weighing `weight`: Anna answers every
+   * question correctly, Ben the same but chooses GET, PUT and POST; both
+   * submit. Cara joins the roster and the sitting, as the make-up would.
+   */
+  function written({ weight = 1, submitBen = true } = {}) {
+    const seed = running();
+    const { db, test } = seed;
+    const multi = () => db.prepare("SELECT * FROM test_question WHERE test_id = ? AND name_de = 'Methoden de' AND superseded = 0").get(test.id);
+    if (weight !== 1) setQuestionSettings(db, test.id, multi().id, { weight });
+    const anna = startAttempt(db, "anna", test.id).attemptId;
+    for (const [n, tokens] of Object.entries(correctTokens(db, anna))) saveAnswer(db, attemptRow(db, anna), Number(n), tokens);
+    submitAttempt(db, attemptRow(db, anna));
+    const ben = startAttempt(db, "ben", test.id).attemptId;
+    for (const [n, tokens] of Object.entries(correctTokens(db, ben))) saveAnswer(db, attemptRow(db, ben), Number(n), tokens);
+    choose(db, ben, "Methoden de", ["<p>GET</p>", "<p>PUT</p>", "<p>POST</p>"]);
+    if (submitBen) submitAttempt(db, attemptRow(db, ben));
+    addToRoster(db, seed.klass.id, { username: "cara" });
+    db.prepare("INSERT INTO sitting_participant (sitting_id, username) VALUES (?, 'cara')").run(seed.sitting.id);
+    return { ...seed, anna, ben, multi, methoden: seed.ids[1] };
+  }
+  const result = (db, id) => {
+    const row = attemptRow(db, id);
+    return [row.score, row.question_count];
+  };
+  const placeOf = (test, nameDe) => test.questions.find((q) => q.nameDe === nameDe);
+
+  test("a question corrected in the pool is marked, an unchanged save and a deleted pool question are not", () => {
+    const { db, test, ids, methoden } = written();
+    assert.deepEqual(getTest(db, test.id).questions.map((q) => q.changedInPool), [false, false, false]);
+    saveQuestion(db, ids[2], withAnswers(db, ids[2], (answers) => answers));
+    assert.deepEqual(getTest(db, test.id).questions.map((q) => q.changedInPool), [false, false, false], "a save that changes nothing a student sees");
+    saveQuestion(db, methoden, withAnswers(db, methoden, postCorrect));
+    const page = getTest(db, test.id);
+    assert.deepEqual(page.questions.map((q) => q.changedInPool), [false, true, false]);
+    assert.equal(placeOf(page, "Methoden de").poolMatches, true);
+    assert.equal(placeOf(page, "Methoden de").attempts, 2);
+    deleteQuestion(db, ids[0], { tests: 0 });
+    assert.equal(getTest(db, test.id).questions[0].changedInPool, false, "a deleted pool question");
+  });
+
+  test("a test not yet begun shows no mark: it follows the pool", () => {
+    const { db, course, ids } = seeded();
+    const test = createTest(db, course.id, { name: "T", questionIds: ids });
+    saveQuestion(db, ids[1], withAnswers(db, ids[1], postCorrect));
+    assert.deepEqual(getTest(db, test.id).questions.map((q) => q.changedInPool), [false, false, false]);
+    const row = getTest(db, test.id).questions[1];
+    assert.throws(() => takeOverCorrection(db, test.id, row.id, {}, scoreAttempt), ConflictError);
+  });
+
+  test("the make-up gets the corrected version, the first sitting keeps its own", () => {
+    const { db, test, anna, ben, methoden, multi } = written();
+    const earlier = multi().id;
+    saveQuestion(db, methoden, withAnswers(db, methoden, postCorrect));
+    const after = takeOverCorrection(db, test.id, earlier, {}, scoreAttempt);
+    const place = placeOf(after, "Methoden de");
+    assert.notEqual(place.id, earlier, "a new version");
+    assert.deepEqual(place.answers.map((a) => a.correct), [true, true, true]);
+    assert.deepEqual(place.versions.map((v) => [v.id, v.treatment, v.weight, v.attempts]), [[earlier, "graded", 1, 2]]);
+    assert.equal(place.changedInPool, false);
+    assert.equal(after.questions.length, 3, "the question once, at its place");
+    assert.deepEqual([result(db, anna), result(db, ben)], [[3, 3], [2, 3]], "as graded: nothing changes");
+    const cara = startAttempt(db, "cara", test.id).attemptId;
+    const held = db.prepare("SELECT test_question_id AS id FROM attempt_question WHERE attempt_id = ?").all(cara).map((r) => r.id);
+    assert.ok(held.includes(place.id) && !held.includes(earlier), "Cara writes the corrected version");
+    choose(db, cara, "Methoden de", ["<p>GET</p>", "<p>PUT</p>", "<p>POST</p>"]);
+    submitAttempt(db, attemptRow(db, cara));
+    assert.equal(questionScores(db, cara).get(place.id), 1, "graded by the corrected solution");
+    assert.equal(placeOf(getTest(db, test.id), "Methoden de").attempts, 1);
+    assert.equal(previewView(db, test.id).questions.length, 3, "the preview shows the current versions");
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  });
+
+  test("an attempt still being written keeps the earlier version and is scored by the treatment in force", () => {
+    const { db, test, ben, methoden, multi } = written({ submitBen: false });
+    const earlier = multi().id;
+    saveQuestion(db, methoden, withAnswers(db, methoden, postCorrect));
+    takeOverCorrection(db, test.id, earlier, { treatment: "corrected" }, scoreAttempt);
+    assert.equal(attemptRow(db, ben).score, null, "still writing");
+    assert.ok(writingView(db, attemptRow(db, ben)).questions.some((q) => q.answers.length === 3));
+    submitAttempt(db, attemptRow(db, ben));
+    assert.deepEqual(result(db, ben), [3, 3], "GET, PUT and POST count by the corrected solution");
+  });
+
+  test("nobody has had the question yet: the correction replaces it", () => {
+    const { db, course, ids } = seeded();
+    const test = createTest(db, course.id, { name: "T", questionIds: ids });
+    const sitting = createSitting(db, test.id, { opensAt: inMinutes(60), closesAt: inMinutes(110), durationMinutes: 15 });
+    db.prepare("UPDATE sitting SET opens_at = ? WHERE id = ?").run(inMinutes(-1), sitting.id);
+    const row = getTest(db, test.id).questions[1];
+    saveQuestion(db, ids[1], withAnswers(db, ids[1], postCorrect));
+    const after = takeOverCorrection(db, test.id, row.id, { treatment: "credited" }, scoreAttempt);
+    const place = after.questions[1];
+    assert.equal(place.id, row.id, "replaced in place");
+    assert.deepEqual(place.versions, []);
+    assert.deepEqual(place.answers.map((a) => a.correct), [true, true, true]);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM test_question WHERE test_id = ?").get(test.id).n, 3);
+  });
+
+  test("by the corrected solution, as correct, and back to as graded", () => {
+    const { db, course, test, anna, ben, methoden, multi } = written();
+    const earlier = multi().id;
+    saveQuestion(db, methoden, withAnswers(db, methoden, postCorrect));
+    takeOverCorrection(db, test.id, earlier, { treatment: "corrected" }, scoreAttempt);
+    assert.deepEqual([result(db, anna), result(db, ben)], [[2, 3], [3, 3]], "Ben's GET, PUT, POST now scores, Anna's GET, PUT no longer");
+    const semester = ["ws", "ss"].find((s) => courseOverview(db, course.id, s).columns.some((c) => c.id === `test-${test.id}`));
+    const points = (username) => courseOverview(db, course.id, semester).students.find((row) => row.username === username).results[`test-${test.id}`].points;
+    assert.equal(points("ben"), 3, "the sheet follows");
+    const review = reviewView(db, attemptRow(db, anna));
+    const methodenReview = review.questions.find((q) => q.answers.length === 3);
+    assert.deepEqual(methodenReview.answers.map((a) => [a.text, a.correct]).sort(), [["<p>GET</p>", true], ["<p>POST</p>", true], ["<p>PUT</p>", true]]);
+    assert.equal(methodenReview.note, null);
+
+    setVersion(db, test.id, earlier, { treatment: "credited" }, scoreAttempt);
+    assert.deepEqual([result(db, anna), result(db, ben)], [[3, 3], [3, 3]]);
+    assert.equal(reviewView(db, attemptRow(db, anna)).questions.find((q) => q.answers.length === 3).note, "credited");
+
+    setVersion(db, test.id, earlier, { treatment: "graded" }, scoreAttempt);
+    assert.deepEqual([result(db, anna), result(db, ben)], [[3, 3], [2, 3]], "as before the correction");
+  });
+
+  test("counted as correct includes an attempt that left it blank", () => {
+    const { db, test, ben, methoden, multi } = written({ submitBen: false });
+    db.prepare("DELETE FROM response WHERE attempt_id = ? AND test_answer_id IN (SELECT id FROM test_answer WHERE test_question_id = ?)").run(ben, multi().id);
+    submitAttempt(db, attemptRow(db, ben));
+    assert.deepEqual(result(db, ben), [2, 3]);
+    const earlier = multi().id;
+    saveQuestion(db, methoden, withAnswers(db, methoden, postCorrect));
+    takeOverCorrection(db, test.id, earlier, { treatment: "credited" }, scoreAttempt);
+    assert.deepEqual(result(db, ben), [3, 3]);
+  });
+
+  test("7 to 10: each version carries its own weight", () => {
+    const { db, test, anna, methoden, multi } = written({ weight: 10 });
+    assert.deepEqual(result(db, anna), [12, 12]);
+    const earlier = multi().id;
+    saveQuestion(db, methoden, withAnswers(db, methoden, postCorrect));
+    const after = takeOverCorrection(db, test.id, earlier, { earlierWeight: 7 }, scoreAttempt);
+    assert.equal(after.totalWeight.A, 12, "the total of the current versions");
+    assert.deepEqual(result(db, anna), [9, 9], "the first sitting is out of 9 now");
+    const cara = startAttempt(db, "cara", test.id).attemptId;
+    assert.equal(attemptRow(db, cara).question_count, 12, "the make-up is out of 12");
+
+    // A version added by a correction locks once an attempt holds it, the earlier one never.
+    const current = placeOf(after, "Methoden de").id;
+    assert.throws(() => setQuestionSettings(db, test.id, current, { weight: 9 }), ConflictError);
+    assert.throws(() => setQuestionSettings(db, test.id, earlier, { weight: 9 }), ConflictError, "an earlier version is set with its treatment");
+    setVersion(db, test.id, earlier, { weight: 2 }, scoreAttempt);
+    assert.deepEqual(result(db, anna), [4, 4]);
+  });
+
+  test("the new version's weight is changeable until an attempt holds it", () => {
+    const { db, test, methoden, multi } = written();
+    saveQuestion(db, methoden, withAnswers(db, methoden, postCorrect));
+    const after = takeOverCorrection(db, test.id, multi().id, { weight: 4 }, scoreAttempt);
+    const current = placeOf(after, "Methoden de").id;
+    assert.equal(placeOf(after, "Methoden de").weight, 4);
+    assert.equal(placeOf(setQuestionSettings(db, test.id, current, { weight: 5 }), "Methoden de").weight, 5);
+    assert.throws(() => setQuestionSettings(db, test.id, after.questions[0].id, { weight: 5 }), ConflictError, "an original locks with the test");
+  });
+
+  test("an earlier version weighing 0 no longer counts; 11 is refused", () => {
+    const { db, test, anna, ben, methoden, multi } = written();
+    const earlier = multi().id;
+    saveQuestion(db, methoden, withAnswers(db, methoden, postCorrect));
+    takeOverCorrection(db, test.id, earlier, { earlierWeight: 0 }, scoreAttempt);
+    assert.deepEqual([result(db, anna), result(db, ben)], [[2, 2], [2, 2]]);
+    assert.equal(reviewView(db, attemptRow(db, ben)).questions.find((q) => q.answers.length === 3).note, "void");
+    assert.throws(() => setVersion(db, test.id, earlier, { weight: 11 }, scoreAttempt), InvalidInputError);
+    assert.throws(() => setVersion(db, test.id, earlier, { weight: 1.5 }, scoreAttempt), InvalidInputError);
+    assert.equal(db.prepare("SELECT weight FROM test_question WHERE id = ?").get(earlier).weight, 0, "the stored weight is kept");
+    assert.throws(() => takeOverCorrection(db, test.id, multi().id, { earlierWeight: 11 }, scoreAttempt), InvalidInputError);
+  });
+
+  test("by the corrected solution needs the same answers; a later correction that breaks the match falls back to as graded", () => {
+    const { db, test, anna, ben, methoden, multi } = written();
+    const first = multi().id;
+    saveQuestion(db, methoden, withAnswers(db, methoden, postGone));
+    assert.equal(placeOf(getTest(db, test.id), "Methoden de").poolMatches, false);
+    assert.throws(() => takeOverCorrection(db, test.id, first, { treatment: "corrected" }, scoreAttempt), ConflictError);
+    assert.equal(multi().id, first, "nothing taken over");
+    // Take a matching correction first, then one that removes an answer.
+    saveQuestion(db, methoden, withAnswers(db, methoden, (answers) => [...answers, { textDe: "<p>POST</p>", textEn: "<p>POST</p>", correct: true }]));
+    takeOverCorrection(db, test.id, first, { treatment: "corrected" }, scoreAttempt);
+    assert.deepEqual([result(db, anna), result(db, ben)], [[2, 3], [3, 3]]);
+    const cara = startAttempt(db, "cara", test.id).attemptId;
+    submitAttempt(db, attemptRow(db, cara));
+    const second = multi().id;
+    saveQuestion(db, methoden, withAnswers(db, methoden, postGone));
+    const after = takeOverCorrection(db, test.id, second, {}, scoreAttempt);
+    const versions = placeOf(after, "Methoden de").versions;
+    assert.deepEqual(versions.map((v) => [v.id, v.treatment, v.effectiveTreatment]), [[second, "graded", "graded"], [first, "corrected", "graded"]], "newest first, the fallback shown");
+    assert.deepEqual([result(db, anna), result(db, ben)], [[3, 3], [2, 3]], "graded by its own answers again");
+    assert.throws(() => setVersion(db, test.id, first, { treatment: "corrected" }, scoreAttempt), ConflictError);
+  });
+
+  test("the board solution counts each version over the attempts that hold it", () => {
+    const { db, test, methoden, multi } = written();
+    const earlier = multi().id;
+    saveQuestion(db, methoden, withAnswers(db, methoden, postCorrect));
+    const current = placeOf(takeOverCorrection(db, test.id, earlier, {}, scoreAttempt), "Methoden de").id;
+    const cara = startAttempt(db, "cara", test.id).attemptId;
+    choose(db, cara, "Methoden de", ["<p>GET</p>", "<p>PUT</p>", "<p>POST</p>"]);
+    submitAttempt(db, attemptRow(db, cara));
+    const shares = correctShares(db, test.id);
+    assert.equal(shares.submitted, 3);
+    assert.deepEqual([shares.held.get(current), shares.correct.get(current), shares.wrong.get(current), shares.blank.get(current)], [1, 1, 0, 0]);
+    assert.deepEqual([shares.held.get(earlier), shares.correct.get(earlier), shares.wrong.get(earlier)], [2, 1, 1]);
+  });
+
+  test("taking out a corrected question takes out every version", () => {
+    const { db, test, anna, ben, methoden, multi } = written();
+    const earlier = multi().id;
+    saveQuestion(db, methoden, withAnswers(db, methoden, postCorrect));
+    const current = placeOf(takeOverCorrection(db, test.id, earlier, {}, scoreAttempt), "Methoden de").id;
+    const cara = startAttempt(db, "cara", test.id).attemptId;
+    const after = removeWrittenQuestion(db, test.id, current, scoreAttempt);
+    assert.equal(after.questions.length, 2);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM test_question WHERE id IN (?, ?)").get(earlier, current).n, 0);
+    assert.deepEqual([result(db, anna), result(db, ben)], [[2, 2], [2, 2]]);
+    assert.equal(attemptRow(db, cara).question_count, 2);
+    for (const attempt of [anna, ben, cara]) {
+      assert.deepEqual(db.prepare("SELECT position FROM attempt_question WHERE attempt_id = ? ORDER BY position").all(attempt).map((r) => r.position), [0, 1]);
+    }
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  });
+
+  test("a closed school year refuses a correction", () => {
+    const { db, test, year, methoden, multi } = written();
+    saveQuestion(db, methoden, withAnswers(db, methoden, postCorrect));
+    db.prepare("UPDATE school_year SET closed_at = ? WHERE id = ?").run(new Date().toISOString(), year.id);
+    const earlier = multi().id;
+    assert.throws(() => takeOverCorrection(db, test.id, earlier, {}, scoreAttempt), /school year closed/);
+    assert.equal(multi().id, earlier);
+  });
+
+  test("a version's treatment is refused on a current row and an unknown treatment is refused", () => {
+    const { db, test, methoden, multi } = written();
+    assert.throws(() => setVersion(db, test.id, multi().id, { treatment: "credited" }, scoreAttempt), ConflictError);
+    saveQuestion(db, methoden, withAnswers(db, methoden, postCorrect));
+    assert.throws(() => takeOverCorrection(db, test.id, multi().id, { treatment: "half" }, scoreAttempt), InvalidInputError);
+  });
+
+  test("the routes are any teacher's of the course: a teacher of another class and a student are refused", async () => {
+    const dbPath = temporaryPath();
+    const saved = { path: process.env.EXAM_DB_PATH, periods: process.env.SCHOOL_PERIODS, fetch: global.fetch };
+    process.env.EXAM_DB_PATH = dbPath;
+    delete process.env.SCHOOL_PERIODS;
+    const started = await init({ startPage: () => "/index.html" });
+    const { db } = openDatabase(dbPath);
+    openDatabases.push(db);
+    const seed = seeded(db);
+    const test = createTest(db, seed.course.id, { name: "T", questionIds: seed.ids });
+    const sitting = createSitting(db, test.id, { opensAt: inMinutes(60), closesAt: inMinutes(110), durationMinutes: 15 });
+    db.prepare("UPDATE sitting SET opens_at = ? WHERE id = ?").run(inMinutes(-1), sitting.id);
+    const anna = startAttempt(db, "anna", test.id).attemptId;
+    submitAttempt(db, attemptRow(db, anna));
+    const earlier = getTest(db, test.id).questions[1].id;
+    saveQuestion(db, seed.ids[1], withAnswers(db, seed.ids[1], postCorrect));
+    global.fetch = async () => ({ ok: true, json: async () => ({ attributes: { config: [JSON.stringify({ vt: 1 })] } }) });
+    const app = express();
+    app.use(express.json());
+    app.use((req, res, next) => {
+      const username = req.get("X-As");
+      req.user = {
+        name: username,
+        preferred_username: username,
+        accessToken: "access-token",
+        accessTokenDecoded: { preferred_username: username },
+        keycloakConfig: { "auth-server-url": "https://identity.example/", realm: "demo", resource: "safelearn" },
+        rolesCalculated: JSON.stringify({ [req.get("X-Role")]: true }),
+      };
+      next();
+    });
+    app.use("/exam", started.router);
+    const server = app.listen(0);
+    try {
+      const ask = (url, method, as, role, body) =>
+        saved.fetch(`http://127.0.0.1:${server.address().port}/exam/api${url}`, {
+          method,
+          headers: { "X-As": as, "X-Role": role, "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      const correction = `/tests/${test.id}/questions/${earlier}/correction`;
+      assert.equal((await ask(correction, "POST", "anna", "student", { treatment: "credited" })).status, 403, "a student");
+      assert.equal((await ask(correction, "POST", "tother", "teacher", { treatment: "credited" })).status, 404, "a teacher who does not see the class");
+      assert.equal(getTest(db, test.id).questions[1].id, earlier, "the test is unchanged");
+      assert.equal((await ask(correction, "POST", "tdent", "teacher", { treatment: "half" })).status, 400);
+      const taken = await ask(correction, "POST", "tdent", "teacher", { treatment: "credited", earlierWeight: 2 });
+      assert.equal(taken.status, 200, "the course's teacher, no admin");
+      const page = await taken.json();
+      assert.deepEqual(page.questions[1].versions.map((v) => [v.id, v.treatment, v.weight]), [[earlier, "credited", 2]]);
+      assert.equal(attemptRow(db, anna).score, 2, "credited: Anna's blank answer scores with weight 2");
+      const version = `/tests/${test.id}/questions/${earlier}/version`;
+      assert.equal((await ask(version, "PUT", "anna", "student", { weight: 0 })).status, 403);
+      assert.equal((await ask(version, "PUT", "tother", "teacher", { weight: 0 })).status, 404);
+      assert.equal((await ask(version, "PUT", "tdent", "teacher", { weight: 11 })).status, 400);
+      const set = await ask(version, "PUT", "tdent", "teacher", { treatment: "graded", weight: 0 });
+      assert.equal(set.status, 200);
+      assert.deepEqual([attemptRow(db, anna).score, attemptRow(db, anna).question_count], [0, 2]);
+      assert.equal((await ask(`/tests/${test.id}/questions/${page.questions[1].id}/version`, "PUT", "tdent", "teacher", { weight: 3 })).status, 409, "the current version is no earlier one");
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      global.fetch = saved.fetch;
+      if (saved.path === undefined) delete process.env.EXAM_DB_PATH;
+      else process.env.EXAM_DB_PATH = saved.path;
+      if (saved.periods !== undefined) process.env.SCHOOL_PERIODS = saved.periods;
+    }
+  });
+
+  test("discarding the test drops the earlier versions and lets it follow the pool again", () => {
+    const { db, test, methoden, multi } = written();
+    saveQuestion(db, methoden, withAnswers(db, methoden, postCorrect));
+    takeOverCorrection(db, test.id, multi().id, {}, scoreAttempt);
+    discardTest(db, test.id, { attempts: getTest(db, test.id).discard.results });
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM test_question WHERE test_id = ?").get(test.id).n, 3);
+    assert.deepEqual(placeOf(getTest(db, test.id), "Methoden de").versions, []);
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  });
+});
+
+describe("the migration to versions of a written test's question", () => {
+  test("ids, weights, answers, attempts and their scores survive, and a closed year still refuses a write", () => {
+    const dbPath = temporaryPath();
+    const db = new DatabaseSync(dbPath);
+    openDatabases.push(db);
+    db.exec("PRAGMA foreign_keys = ON");
+    const all = readMigrations();
+    const at = all.findIndex((migration) => migration.name.startsWith("040-"));
+    assert.ok(at > 0, "migration 040 is there");
+    migrate(db, dbPath, all.slice(0, at));
+    const seed = seeded(db);
+    const test = createTest(db, seed.course.id, { name: "T", questionIds: seed.ids });
+    setQuestionSettings(db, test.id, test.questions[1].id, { weight: 3 });
+    const sitting = createSitting(db, test.id, { opensAt: inMinutes(60), closesAt: inMinutes(110), durationMinutes: 15 });
+    db.prepare("UPDATE sitting SET opens_at = ? WHERE id = ?").run(inMinutes(-1), sitting.id);
+    const anna = startAttempt(db, "anna", test.id).attemptId;
+    for (const [n, tokens] of Object.entries(correctTokens(db, anna))) saveAnswer(db, attemptRow(db, anna), Number(n), tokens);
+    submitAttempt(db, attemptRow(db, anna));
+    startAttempt(db, "ben", test.id);
+    const state = () => ({
+      questions: db.prepare("SELECT id, test_id, question_id, position, type, name_de, text_en, weight, handout_group, answer_lines FROM test_question ORDER BY id").all(),
+      answers: db.prepare("SELECT * FROM test_answer ORDER BY id").all(),
+      placed: db.prepare("SELECT * FROM attempt_question ORDER BY attempt_id, position").all(),
+      attempts: db.prepare("SELECT id, score, question_count FROM attempt ORDER BY id").all(),
+    });
+    const before = state();
+    assert.deepEqual(before.attempts.map((a) => [a.score, a.question_count]), [[5, 5], [null, 5]]);
+
+    assert.deepEqual(migrate(db, dbPath, all.slice(0, at + 1)), { from: at, to: at + 1 });
+    assert.deepEqual(state(), before);
+    assert.deepEqual(db.prepare("SELECT DISTINCT superseded, treatment, supersedes FROM test_question").all().map((r) => ({ ...r })), [{ superseded: 0, treatment: "graded", supersedes: null }]);
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+    assert.deepEqual(getTest(db, test.id).questions.map((q) => [q.attempts, q.versions.length]), [[2, 0], [2, 0], [2, 0]]);
+
+    db.prepare("UPDATE school_year SET closed_at = ? WHERE id = ?").run(new Date().toISOString(), seed.year.id);
+    assert.throws(() => db.prepare("UPDATE test_question SET weight = 2 WHERE id = ?").run(before.questions[0].id), /school year closed/);
+    assert.throws(() => db.prepare("UPDATE test_question SET superseded = 1 WHERE id = ?").run(before.questions[0].id), /school year closed/);
+    assert.throws(() => db.prepare("UPDATE test_answer SET correct = 1 - correct WHERE id = ?").run(before.answers[0].id), /school year closed/);
+    assert.throws(() => db.prepare("DELETE FROM test_question WHERE id = ?").run(before.questions[0].id), /school year closed/);
   });
 });

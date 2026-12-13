@@ -22,7 +22,7 @@ import { readTestScale } from "./gradebook.js";
 import { gradeFor } from "./grading.js";
 import { notify } from "./live.js";
 import { refreshMakeups } from "./makeups.js";
-import { sittingOverSql, startedCondition } from "./tests.js";
+import { currentCondition, sittingOverSql, startedCondition } from "./tests.js";
 
 /** A request for an attempt from another browser than the one it is bound to. Answered with 409. */
 export class DeviceRefusedError extends ConflictError {
@@ -71,23 +71,81 @@ function msBetween(from, to) {
 // ---------------------------------------------------------- finalization
 
 /**
+ * The current version at the end of the chain of versions that the row
+ * `testQuestionId` of a written test belongs to (written-test-question-correction
+ * design D1): the row itself while nothing supersedes it.
+ */
+export function latestVersion(db, testQuestionId) {
+  const next = db.prepare("SELECT id FROM test_question WHERE supersedes = ?");
+  let id = testQuestionId;
+  for (let row = next.get(id); row; row = next.get(id)) id = row.id;
+  return id;
+}
+
+/**
+ * Whether two rows of a written test can be graded answer for answer by the
+ * other's solution: the same type and the same number of answers (design D3).
+ */
+export function versionsMatch(db, a, b) {
+  const row = db.prepare("SELECT type, (SELECT COUNT(*) FROM test_answer WHERE test_question_id = test_question.id) AS answers FROM test_question WHERE id = ?");
+  const first = row.get(a);
+  const second = row.get(b);
+  return Boolean(first && second && first.type === second.type && first.answers === second.answers);
+}
+
+/**
+ * How the row `question` (the whole `test_question` row) counts for the
+ * attempts that hold it (design D3): `graded` for a current version, else
+ * its treatment - `corrected` only while it still matches the current
+ * version, otherwise it falls back to `graded`. Before schema 40 every row
+ * is graded.
+ */
+export function effectiveTreatment(db, question) {
+  if (question.superseded !== 1) return "graded";
+  if (question.treatment === "corrected") return versionsMatch(db, question.id, latestVersion(db, question.id)) ? "corrected" : "graded";
+  return question.treatment ?? "graded";
+}
+
+/**
+ * The ids of the answers of the row `question` that count as correct by the
+ * treatment in force (design D3), in their order: its own correct ones, or
+ * for `corrected` those in the positions where the current version has its
+ * correct ones. Null for `credited`, which scores whatever was chosen.
+ */
+export function countedCorrect(db, question, treatment = effectiveTreatment(db, question)) {
+  if (treatment === "credited") return null;
+  const answersOf = db.prepare("SELECT id, correct FROM test_answer WHERE test_question_id = ? ORDER BY position, id");
+  const own = answersOf.all(question.id);
+  if (treatment !== "corrected") return own.filter((answer) => answer.correct === 1).map((answer) => answer.id);
+  const solution = answersOf.all(latestVersion(db, question.id));
+  return own.filter((answer, index) => solution[index]?.correct === 1).map((answer) => answer.id);
+}
+
+/**
  * Each question of an attempt and whether it scored: 1 when the set of chosen
- * answers is exactly the set of correct ones, 0 otherwise. A Map of the
- * snapshot's question id to 0 or 1. The one place this rule lives; the score
- * and the review both read it, so they cannot drift apart.
+ * answers is exactly the set of answers that count as correct, 0 otherwise -
+ * for the version the attempt holds and by that version's treatment
+ * (`countedCorrect`; an earlier version counted as correct always scores). A
+ * Map of the snapshot's question id to 0 or 1. The one place this rule
+ * lives; the score and the review both read it, so they cannot drift apart.
  */
 export function questionScores(db, attemptId) {
-  const questions = db.prepare("SELECT test_question_id AS id FROM attempt_question WHERE attempt_id = ?").all(attemptId);
-  const correctOf = db.prepare("SELECT id FROM test_answer WHERE test_question_id = ? AND correct = 1 ORDER BY id");
+  const questions = db
+    .prepare("SELECT q.* FROM attempt_question aq JOIN test_question q ON q.id = aq.test_question_id WHERE aq.attempt_id = ?")
+    .all(attemptId);
   const chosenOf = db.prepare(
     `SELECT r.test_answer_id AS id FROM response r JOIN test_answer a ON a.id = r.test_answer_id
-     WHERE r.attempt_id = ? AND a.test_question_id = ? ORDER BY r.test_answer_id`
+     WHERE r.attempt_id = ? AND a.test_question_id = ?`
   );
   const scores = new Map();
   for (const question of questions) {
-    const correct = correctOf.all(question.id).map((row) => row.id);
-    const chosen = chosenOf.all(attemptId, question.id).map((row) => row.id);
-    scores.set(question.id, correct.length === chosen.length && correct.every((id, index) => id === chosen[index]) ? 1 : 0);
+    const correct = countedCorrect(db, question);
+    if (correct === null) {
+      scores.set(question.id, 1);
+      continue;
+    }
+    const chosen = new Set(chosenOf.all(attemptId, question.id).map((row) => row.id));
+    scores.set(question.id, correct.length === chosen.size && correct.every((id) => chosen.has(id)) ? 1 : 0);
   }
   return scores;
 }
@@ -95,7 +153,7 @@ export function questionScores(db, attemptId) {
 /**
  * Scores an attempt: the sum of the weights of its questions that scored by
  * `questionScores` (pool-quickie design D1). With every weight at 1 it is the
- * number of questions that scored.
+ * number of questions that scored; an earlier version weighing 0 adds nothing.
  */
 export function scoreAttempt(db, attemptId) {
   // The whole row: a copy before schema 24 has no weight and counts 1.
@@ -106,14 +164,29 @@ export function scoreAttempt(db, attemptId) {
 }
 
 /**
- * For each question of a test's snapshot, how many submitted attempts
- * answered it correctly - by the rule `scoreAttempt` applies -, wrong, or left
- * it blank (no answer chosen), out of how many submitted attempts there are;
- * and for each answer how many submitted attempts chose it. A partly correct
- * choice counts as wrong. Counts only, never who (`board-solution`).
+ * The total weight of the questions an attempt holds: its `question_count`
+ * (pool-quickie design D1), each version by its own weight.
+ */
+export function heldWeight(db, attemptId) {
+  return db
+    .prepare("SELECT COALESCE(SUM(COALESCE(q.weight, 1)), 0) AS n FROM attempt_question aq JOIN test_question q ON q.id = aq.test_question_id WHERE aq.attempt_id = ?")
+    .get(attemptId).n;
+}
+
+/**
+ * For each row of a test's snapshot - every version of a corrected question
+ * apart - how many submitted attempts hold it (`held`), how many of those
+ * answered it correctly - by the rule `scoreAttempt` applies -, wrong, or
+ * left it blank (no answer chosen); for each answer how many submitted
+ * attempts chose it; and how many submitted attempts there are. A partly
+ * correct choice counts as wrong. A version is counted only over the attempts
+ * that hold it, never as blank for those that never saw it
+ * (written-test-question-correction design D3). Counts only, never who
+ * (`board-solution`).
  */
 export function correctShares(db, testId) {
   const submitted = db.prepare("SELECT COUNT(*) AS n FROM attempt WHERE test_id = ? AND submitted_at IS NOT NULL").get(testId).n;
+  const held = new Map();
   const correct = new Map();
   const wrong = new Map();
   const blank = new Map();
@@ -137,23 +210,28 @@ export function correctShares(db, testId) {
     picks.get(key).add(row.answerId);
     chosen.set(row.answerId, (chosen.get(row.answerId) ?? 0) + 1);
   }
-  const questions = db.prepare("SELECT id FROM test_question WHERE test_id = ?").all(testId);
-  const correctOf = db.prepare("SELECT id FROM test_answer WHERE test_question_id = ? AND correct = 1");
-  const attempts = db.prepare("SELECT id FROM attempt WHERE test_id = ? AND submitted_at IS NOT NULL").all(testId);
+  const questions = db.prepare("SELECT * FROM test_question WHERE test_id = ?").all(testId);
+  const holders = db.prepare(
+    `SELECT t.id FROM attempt t JOIN attempt_question aq ON aq.attempt_id = t.id
+     WHERE t.test_id = ? AND t.submitted_at IS NOT NULL AND aq.test_question_id = ?`
+  );
   for (const question of questions) {
-    const right = correctOf.all(question.id).map((row) => row.id);
+    const right = countedCorrect(db, question);
+    const attempts = holders.all(testId, question.id);
     let rightCount = 0;
     let blankCount = 0;
     for (const attempt of attempts) {
       const picked = picks.get(`${attempt.id}:${question.id}`) ?? new Set();
-      if (picked.size === 0) blankCount += 1;
+      if (right === null) rightCount += 1;
+      else if (picked.size === 0) blankCount += 1;
       else if (picked.size === right.length && right.every((id) => picked.has(id))) rightCount += 1;
     }
+    held.set(question.id, attempts.length);
     correct.set(question.id, rightCount);
     blank.set(question.id, blankCount);
-    wrong.set(question.id, submitted - rightCount - blankCount);
+    wrong.set(question.id, attempts.length - rightCount - blankCount);
   }
-  return { submitted, correct, wrong, blank, chosen };
+  return { submitted, held, correct, wrong, blank, chosen };
 }
 
 /**
@@ -394,7 +472,8 @@ export function startAttempt(db, username, testId, at = now(), { userAgent = nul
   const attemptId = inTransaction(db, () => {
     // The retake's earlier attempt goes with its questions, tokens and answers; the notes stay.
     if (retakeIn) db.prepare("DELETE FROM attempt WHERE id = ?").run(existing.id);
-    const questions = db.prepare("SELECT * FROM test_question WHERE test_id = ? ORDER BY position").all(testId);
+    // The current version of every question (written-test-question-correction design D2).
+    const questions = db.prepare(`SELECT * FROM test_question WHERE test_id = ?${currentCondition(db)} ORDER BY position`).all(testId);
     // `question_count` holds the test's total weight (pool-quickie design D1); before schema 24 every question counts 1.
     const totalWeight = questions.reduce((sum, question) => sum + (question.weight ?? 1), 0);
     const deadline = new Date(Date.parse(at) + sitting.duration_s * 1000).toISOString();
@@ -530,12 +609,23 @@ export function reviewView(db, row) {
     )
     .all(row.id);
   const answersOf = db.prepare(
-    `SELECT a.${text} AS text, a.correct,
+    `SELECT a.id, a.${text} AS text, a.correct,
        EXISTS (SELECT 1 FROM response r WHERE r.attempt_id = t.attempt_id AND r.test_answer_id = a.id) AS chosen
      FROM attempt_token t JOIN test_answer a ON a.id = t.test_answer_id
      WHERE t.attempt_id = ? AND a.test_question_id = ? ORDER BY t.position`
   );
   const scores = questionScores(db, row.id);
+  // The correct flags by which the version the attempt holds counts
+  // (written-test-question-correction design D3): an earlier version counted
+  // by the corrected solution shows the current version's, one counted as
+  // correct keeps its own and says so, as does one that no longer counts.
+  const flagsOf = (question) => {
+    const treatment = effectiveTreatment(db, question);
+    const counted = countedCorrect(db, question, treatment);
+    const correct = counted === null ? null : new Set(counted);
+    const note = (question.weight ?? 1) === 0 ? "void" : treatment === "credited" ? "credited" : null;
+    return { correct, note };
+  };
   const { score, questionCount, grade } = resultView(db, row);
   return {
     attempt: row.id,
@@ -546,14 +636,21 @@ export function reviewView(db, row) {
     grade,
     // A weight is shown beside each question only where they do not all weigh 1.
     weighted: questions.some((question) => (question.weight ?? 1) !== 1),
-    questions: questions.map((question) => ({
-      n: question.position + 1,
-      type: question.type,
-      weight: question.weight ?? 1,
-      text: question.text,
-      scored: scores.get(question.id) === 1,
-      answers: answersOf.all(row.id, question.id).map((answer) => ({ text: answer.text, chosen: answer.chosen === 1, correct: answer.correct === 1 })),
-    })),
+    questions: questions.map((question) => {
+      const { correct, note } = flagsOf(question);
+      return {
+        n: question.position + 1,
+        type: question.type,
+        weight: question.weight ?? 1,
+        text: question.text,
+        scored: scores.get(question.id) === 1,
+        // `credited`: counts as correct for everybody; `void`: no longer counts (weight 0); null otherwise.
+        note,
+        answers: answersOf
+          .all(row.id, question.id)
+          .map((answer) => ({ text: answer.text, chosen: answer.chosen === 1, correct: correct === null ? answer.correct === 1 : correct.has(answer.id) })),
+      };
+    }),
   };
 }
 
@@ -902,7 +999,7 @@ export function previewView(db, testId) {
   const language = getCourse(db, test.course_id).language;
   const text = language === "en" ? "text_en" : "text_de";
   const first = db.prepare("SELECT duration_s FROM sitting WHERE test_id = ? ORDER BY opens_at, id LIMIT 1").get(testId);
-  const questions = db.prepare(`SELECT id, type, ${text} AS text FROM test_question WHERE test_id = ? ORDER BY position`).all(testId);
+  const questions = db.prepare(`SELECT id, type, ${text} AS text FROM test_question WHERE test_id = ?${currentCondition(db)} ORDER BY position`).all(testId);
   const answersOf = db.prepare(`SELECT ${text} AS text FROM test_answer WHERE test_question_id = ? ORDER BY position`);
   return {
     preview: true,

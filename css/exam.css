@@ -1600,6 +1600,59 @@ a.sl-exam-button.sl-exam-open:hover,
   font: inherit;
 }
 
+/* Correcting a written test's question (written-test-question-correction):
+   the amber mark of a question changed in the pool, its take-over form laid
+   out like the copy form, and the earlier versions beneath the question,
+   indented behind a quiet rule. */
+.sl-exam-test-changed {
+  margin: 6px 0;
+  padding: 6px 10px;
+  border-left: 4px solid var(--sl-exam-tone-warn);
+  background: var(--sl-exam-tone-warn-bg);
+}
+
+.sl-exam-test-changed-note {
+  margin: 0;
+}
+
+.sl-exam-test-correction-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 40em;
+  margin-top: 8px;
+}
+
+.sl-exam-test-correction-form h4,
+.sl-exam-test-correction-form p,
+.sl-exam-test-correction-form fieldset {
+  margin: 0;
+}
+
+.sl-exam-test-correction-form input,
+.sl-exam-test-correction-form select,
+.sl-exam-test-version-settings select {
+  font: inherit;
+}
+
+.sl-exam-test-correction-treatment.is-disabled {
+  opacity: 0.6;
+}
+
+.sl-exam-test-versions {
+  margin: 8px 0 0 1em;
+  padding-left: 10px;
+  border-left: 2px solid var(--sl-exam-tone-info);
+}
+
+.sl-exam-test-version h4 {
+  margin: 6px 0 2px;
+}
+
+.sl-exam-test-version-settings {
+  margin: 2px 0;
+}
+
 .sl-exam-test-copy-left-out {
   padding: 6px 10px;
   border-left: 4px solid currentColor;

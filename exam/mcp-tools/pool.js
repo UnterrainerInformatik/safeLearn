@@ -10,8 +10,10 @@ import { z } from "zod";
 import { categoryTree, getQuestion, listQuestions, plainText, scopedQuestion } from "../pool.js";
 import { checkQuestionFile, fileLimitBytes, formatDescription, importQuestionFile, listImports, takeBackImport } from "../question-import.js";
 import { createCategory, deleteCategory, deleteQuestion, markReviewed, moveQuestion, retireQuestion, reviveQuestion, saveQuestion, updateCategory } from "../pool-edit.js";
-import { createTest, getTest, listTests, setTestVariables, updateTest } from "../tests.js";
+import { createTest, getTest, listTests, setTestVariables, setVersion, takeOverCorrection, updateTest } from "../tests.js";
+import { scoreAttempt } from "../attempts.js";
 import {
+  announced,
   createSittingAnnounced,
   deleteSittingAnnounced,
   deleteTestAnnounced,
@@ -306,7 +308,10 @@ export function poolTools(db, { tool, seen }) {
       name: "get_test",
       title: "Get a test",
       description:
-        "Returns a test as its page shows it: course, questions with correct answers, sittings and attempt counts." +
+        "Returns a test as its page shows it: course, questions with correct answers, sittings and attempt counts. " +
+        "Per question of a written online test: `attempts` (how many attempts hold its current version), `changedInPool` " +
+        "(its pool question has a correction not yet taken over; `poolMatches` says whether `corrected` is possible) and " +
+        "`versions` (earlier versions, newest first: id, texts, answers, `treatment`, `effectiveTreatment`, `weight`, `attempts`)." +
         (adapter ? ` An offline test carries its column's ${adapter.label} \`assignment\` (state, slug, acceptLink), null without one.` + (adapter.capabilities?.has("close") ? " Its `window` says whether it is `closed` to new acceptances, `since` when, `by` whom (`byServer` for the server's own close or reopen) and whether it is still being written (`dirty`)." : "") : ""),
       inputSchema: { testId: id("test") },
       annotations: reads,
@@ -374,6 +379,45 @@ export function poolTools(db, { tool, seen }) {
       },
       annotations: writes,
       handler: async ({ testId, ...input }, req) => updateTest(db, await seen(req, "test", testId), input),
+    }),
+    tool({
+      name: "correct_test_question",
+      title: "Take over a pool correction into a written test",
+      description:
+        "Takes over the correction of a question of a written online test from the pool, for a question get_test marks " +
+        "`changedInPool` (`testQuestionId` = the question's current `id`). Every attempt that starts afterwards, e.g. in the " +
+        "make-up, gets the corrected version; attempts already started keep theirs. `treatment` says how the earlier version " +
+        "counts for them: `graded` (default, by its own correct answers), `corrected` (by the new correct answers, answer for " +
+        "answer; only when `poolMatches`) or `credited` (correct for everybody). `earlierWeight` 0-10 (0 = no longer counts) " +
+        "and `weight` 1-10 for the new version; both default to the question's weight. Every attempt is graded again and the " +
+        "gradebook follows. When no attempt holds the question, it is replaced instead. Can be changed back with set_question_version.",
+      inputSchema: {
+        testId: id("test"),
+        testQuestionId: id("test question"),
+        treatment: z.enum(["graded", "corrected", "credited"]).optional(),
+        earlierWeight: z.number().int().min(0).max(10).optional(),
+        weight: z.number().int().min(1).max(10).optional(),
+      },
+      annotations: writes,
+      handler: async ({ testId, testQuestionId, treatment, earlierWeight, weight }, req) =>
+        announced(takeOverCorrection(db, await seen(req, "test", testId), testQuestionId, { treatment, earlierWeight, weight }, scoreAttempt)),
+    }),
+    tool({
+      name: "set_question_version",
+      title: "Set an earlier version's treatment and weight",
+      description:
+        "Sets how an earlier version of a corrected question of a written test counts (`treatment`: `graded`, `corrected` - " +
+        "only while it matches the current version - or `credited`) and its `weight` (0-10), either one alone. " +
+        "`testQuestionId` is the version's id from get_test's `versions`. Every attempt holding it is graded again.",
+      inputSchema: {
+        testId: id("test"),
+        testQuestionId: id("earlier version"),
+        treatment: z.enum(["graded", "corrected", "credited"]).optional(),
+        weight: z.number().int().min(0).max(10).optional(),
+      },
+      annotations: writes,
+      handler: async ({ testId, testQuestionId, treatment, weight }, req) =>
+        announced(setVersion(db, await seen(req, "test", testId), testQuestionId, { treatment, weight }, scoreAttempt)),
     }),
     tool({
       name: "copy_test",

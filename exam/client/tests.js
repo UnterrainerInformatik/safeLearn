@@ -6,7 +6,9 @@
  * - `test-detail`: one test - its sittings, scheduling, changing and deleting
  *   them before they open, rescheduling one that is over, its snapshot in the course's language with the
  *   correct answers marked, renaming, and while nobody has written it,
- *   removing questions and deleting it
+ *   removing questions and deleting it; once written, taking over a question
+ *   corrected in the pool as a new version, with the earlier versions'
+ *   treatment and weight (written-test-question-correction)
  *
  * An offline test (`offline-test`, `exam-handout`) is listed beside them by
  * its kind, and its page shows its duration, its gradebook category, its
@@ -657,6 +659,92 @@ function leftOutNotice(test) {
 }
 
 /** One test for its teacher. */
+/** A snapshot row's answers in their order, the correct ones marked. */
+function answerList(answers, en) {
+  return h(
+    "ol",
+    { class: "sl-exam-pool-answers" },
+    answers.map((answer) =>
+      h(
+        "li",
+        { class: answer.correct ? "is-correct" : "" },
+        h("span", { class: "sl-exam-pool-mark", "aria-label": answer.correct ? t("exam.tests.correct") : t("exam.tests.wrong") }, answer.correct ? "✓" : "✗"),
+        storedMarkup(en ? answer.textEn : answer.textDe, "sl-exam-pool-answer")
+      )
+    )
+  );
+}
+
+/** The labels of an earlier version's treatments (written-test-question-correction design D3). */
+const treatmentLabels = {
+  graded: () => t("exam.tests.correction.graded"),
+  corrected: () => t("exam.tests.correction.corrected"),
+  credited: () => t("exam.tests.correction.credited"),
+};
+
+/** A weight field from `min` to 10, as the page's other weight fields. */
+function weightField(name, value, min, label) {
+  return h("input", { type: "number", min: String(min), max: "10", step: "1", class: "sl-exam-number sl-exam-question-weight-field", name, value: String(value), "aria-label": label });
+}
+
+/**
+ * The form that takes over a pool correction of the written test's
+ * `question` (written-test-question-correction design D2-D4): how the
+ * earlier version counts - "by the corrected solution" offered only when the
+ * pool question has the same type and number of answers -, the earlier and
+ * the new version's weight, and how many attempts are graded again. When no
+ * attempt holds the question, the correction simply replaces it.
+ */
+function correctionForm(test, question, done, close) {
+  const message = h("p", { class: "sl-exam-message", role: "status" });
+  const held = question.attempts ?? 0;
+  const replaces = held === 0;
+  const radios = Object.keys(treatmentLabels).map((value) => {
+    const disabled = value === "corrected" && !question.poolMatches;
+    return h(
+      "label",
+      { class: `sl-exam-test-correction-treatment${disabled ? " is-disabled" : ""}` },
+      h("input", { type: "radio", name: "treatment", value, checked: value === "graded", disabled }),
+      " ",
+      treatmentLabels[value](),
+      disabled ? h("span", { class: "sl-exam-quiet" }, ` (${t("exam.tests.correction.noMatch")})`) : null
+    );
+  });
+  const earlier = weightField("earlierWeight", question.weight, 0, t("exam.tests.correction.earlierWeight"));
+  const current = weightField("weight", question.weight, 1, t("exam.tests.correction.newWeight"));
+  return h(
+    "form",
+    {
+      class: "sl-exam-test-correction-form",
+      onSubmit: async (event) => {
+        event.preventDefault();
+        const body = { weight: Number(current.value) };
+        if (!replaces) {
+          body.treatment = radios.map((label) => label.querySelector("input")).find((input) => input.checked)?.value ?? "graded";
+          body.earlierWeight = Number(earlier.value);
+        }
+        try {
+          done(await examApi(`/tests/${test.id}/questions/${question.id}/correction`, { method: "POST", body }));
+        } catch (error) {
+          message.textContent = refusal(error);
+        }
+      },
+    },
+    h("h4", {}, t("exam.tests.correction.heading")),
+    h("p", {}, replaces ? t("exam.tests.correction.replaces") : t("exam.tests.correction.newVersion")),
+    replaces
+      ? null
+      : [
+          h("fieldset", {}, h("legend", {}, t("exam.tests.correction.treatmentLegend", { count: held })), radios.map((radio) => h("p", {}, radio))),
+          h("p", {}, h("label", {}, `${t("exam.tests.correction.earlierWeight")} `, earlier)),
+        ],
+    h("p", {}, h("label", {}, `${t("exam.tests.correction.newWeight")} `, current)),
+    replaces ? null : h("p", { class: "sl-exam-quiet sl-exam-test-correction-regraded" }, t("exam.tests.correction.regraded", { count: held })),
+    h("p", {}, h("button", { type: "submit", class: "sl-exam-primary" }, t("exam.tests.correction.submit")), " ", h("button", { type: "button", class: "sl-exam-action", onClick: close }, t("exam.tests.cancel"))),
+    message
+  );
+}
+
 class TestDetail extends ExamElement {
   async load() {
     const [test, me] = await Promise.all([examApi(`/tests/${this.params.test}`), examMe()]);
@@ -802,6 +890,8 @@ class TestDetail extends ExamElement {
           )
         : null,
       test.questions.length === 0 ? h("p", { class: "sl-exam-test-empty", role: "status" }, t("exam.tests.noQuestions")) : null,
+      // Attempts that hold an earlier version have a total of their own (written-test-question-correction).
+      test.questions.some((question) => question.versions?.length > 0) ? h("p", { class: "sl-exam-quiet sl-exam-test-own-total" }, t("exam.tests.correction.ownTotal")) : null,
       h(
         "ol",
         { class: "sl-exam-test-questions" },
@@ -810,20 +900,13 @@ class TestDetail extends ExamElement {
             "li",
             { "data-question": String(question.id), lang: course.language },
             h("h3", {}, en ? question.nameEn : question.nameDe),
-            this.weightControl(test, question, test.started),
+            this.correctionMark(test, question),
+            // A version added by a correction keeps its weight open until an attempt holds it.
+            this.weightControl(test, question, test.started && !(question.versions?.length > 0 && question.attempts === 0)),
+            question.versions?.length > 0 ? h("p", { class: "sl-exam-quiet sl-exam-test-version-held" }, t("exam.tests.correction.currentHeld", { count: question.attempts })) : null,
             storedMarkup(en ? question.textEn : question.textDe, "sl-exam-pool-text"),
-            h(
-              "ol",
-              { class: "sl-exam-pool-answers" },
-              question.answers.map((answer) =>
-                h(
-                  "li",
-                  { class: answer.correct ? "is-correct" : "" },
-                  h("span", { class: "sl-exam-pool-mark", "aria-label": answer.correct ? t("exam.tests.correct") : t("exam.tests.wrong") }, answer.correct ? "✓" : "✗"),
-                  storedMarkup(en ? answer.textEn : answer.textDe, "sl-exam-pool-answer")
-                )
-              )
-            ),
+            answerList(question.answers, en),
+            this.earlierVersions(test, question),
             test.questions.length === 1
               ? null
               : !test.started
@@ -1418,6 +1501,89 @@ Object.assign(TestDetail.prototype, {
       onSaved: (answer) => this.drawTotals(answer),
     });
     return h("p", { class: "sl-exam-question-weight" }, h("label", {}, `${t("exam.paper.weightLabel")} `, field));
+  },
+
+  /**
+   * The mark of a written test's question whose pool question was corrected
+   * since (written-test-question-correction): the note and the button that
+   * opens the take-over form beneath it. Nothing for any other question.
+   */
+  correctionMark(test, question) {
+    if (!question.changedInPool) return null;
+    const slot = h("div", { class: "sl-exam-test-correction-slot" });
+    const open = () =>
+      slot.replaceChildren(
+        correctionForm(
+          test,
+          question,
+          (answer) => this.show(this.render(answer)),
+          () => slot.replaceChildren()
+        )
+      );
+    return h(
+      "div",
+      { class: "sl-exam-test-changed" },
+      h("p", { class: "sl-exam-test-changed-note", role: "note" }, t("exam.tests.correction.changed"), " ", button({ label: t("exam.tests.correction.takeOver"), class: "sl-exam-test-take-over", action: open })),
+      slot
+    );
+  },
+
+  /**
+   * The earlier versions of a corrected question, newest first, beneath its
+   * current one (written-test-question-correction): each with its text and
+   * answers, how many attempts hold it, and its treatment and weight - both
+   * saved as they change, each change grading those attempts again. A
+   * treatment "by the corrected solution" the current version no longer
+   * matches is shown as falling back to "as graded".
+   */
+  earlierVersions(test, question) {
+    const versions = question.versions ?? [];
+    if (versions.length === 0) return null;
+    const en = test.course.language === "en";
+    return h(
+      "div",
+      { class: "sl-exam-test-versions" },
+      versions.map((version) => {
+        const treatment = h(
+          "select",
+          { name: `treatment-${version.id}`, class: "sl-exam-test-version-treatment", "aria-label": t("exam.tests.correction.treatmentLabel") },
+          Object.keys(treatmentLabels).map((value) =>
+            h("option", { value, selected: value === version.treatment, disabled: value === "corrected" && !version.matches && version.treatment !== "corrected" }, treatmentLabels[value]())
+          )
+        );
+        const weight = weightField(`version-weight-${version.id}`, version.weight, 0, t("exam.tests.correction.versionWeight"));
+        const fallback = h("p", { class: "sl-exam-message sl-exam-test-version-fallback", hidden: version.effectiveTreatment === version.treatment }, t("exam.tests.correction.fallback"));
+        const saved = (answer) => {
+          this.drawTotals(answer);
+          const now = answer.questions.flatMap((q) => q.versions ?? []).find((v) => v.id === version.id);
+          if (now) fallback.hidden = now.effectiveTreatment === now.treatment;
+        };
+        saveOnChange(treatment, {
+          save: (value) => examApi(`/tests/${test.id}/questions/${version.id}/version`, { method: "PUT", body: { treatment: value } }),
+          onSaved: saved,
+        });
+        saveOnChange(weight, {
+          check: (value) => (/^(10|[0-9])$/.test(value.trim()) ? null : t("exam.errors.tests.correction.earlierWeight")),
+          save: (value) => examApi(`/tests/${test.id}/questions/${version.id}/version`, { method: "PUT", body: { weight: Number(value) } }),
+          onSaved: saved,
+        });
+        return h(
+          "section",
+          { class: "sl-exam-test-version", "data-version": String(version.id) },
+          h("h4", {}, t("exam.tests.correction.earlierHeading"), h("span", { class: "sl-exam-quiet" }, ` · ${t("exam.tests.correction.versionHeld", { count: version.attempts })}`)),
+          h(
+            "p",
+            { class: "sl-exam-test-version-settings" },
+            h("label", {}, `${t("exam.tests.correction.treatmentLabel")} `, treatment),
+            " ",
+            h("label", {}, `${t("exam.tests.correction.versionWeight")} `, weight)
+          ),
+          fallback,
+          storedMarkup(en ? version.textEn : version.textDe, "sl-exam-pool-text"),
+          answerList(version.answers, en)
+        );
+      })
+    );
   },
 
   /** Writes the total weights `test` answers into the page's total fields. */

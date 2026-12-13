@@ -988,6 +988,11 @@ function entryFromRow(row, scale) {
   };
 }
 
+/** Whether the schema has the versions of a written test's question (schema 40); only the current ones make the column's total. */
+function hasVersions(db) {
+  return db.prepare("SELECT 1 FROM pragma_table_info('test_question') WHERE name = 'superseded'").get() !== undefined;
+}
+
 /** Whether the schema has the weights of a test's questions (schema 24). */
 function hasWeights(db) {
   return db.prepare("SELECT 1 FROM pragma_table_info('test_question') WHERE name = 'weight'").get() !== undefined;
@@ -1004,7 +1009,7 @@ function onlineColumns(db, courseId) {
   return db
     .prepare(
       `SELECT t.*, MIN(s.opens_at) AS first_opens_at,
-         (SELECT ${hasWeights(db) ? "COALESCE(SUM(q.weight), 0)" : "COUNT(*)"} FROM test_question q WHERE q.test_id = t.id) AS questions,
+         (SELECT ${hasWeights(db) ? "COALESCE(SUM(q.weight), 0)" : "COUNT(*)"} FROM test_question q WHERE q.test_id = t.id${hasVersions(db) ? " AND q.superseded = 0" : ""}) AS questions,
          (SELECT COUNT(*) FROM attempt a WHERE a.test_id = t.id AND a.submitted_at IS NOT NULL) AS results
        FROM test t JOIN sitting s ON s.test_id = t.id
        WHERE t.course_id = ?

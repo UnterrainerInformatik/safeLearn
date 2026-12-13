@@ -4,7 +4,9 @@
  * whether the student chose it and whether it is correct - coded like the
  * board solution, a correct answer highlighted with ✓, a wrong one dimmed
  * with ✗ - and whether each question scored. Above them the test's name,
- * the points and the grade.
+ * the points and the grade. The correct marks are those by which the version
+ * the attempt holds counts (written-test-question-correction), and a line
+ * says when it counts as correct for everybody or no longer counts.
  *
  * One element for both readers. With `attempt` alone it is the student's own
  * review (`/attempts/<id>/review`), which the server opens only once the
@@ -20,6 +22,12 @@ function storedMarkup(html, className) {
   container.innerHTML = html;
   return container;
 }
+
+/** The line beside an earlier version of a corrected question, by the review's `note`. */
+const noteLabels = {
+  credited: () => t("exam.review.noteCredited"),
+  void: () => t("exam.review.noteVoid"),
+};
 
 class AttemptReview extends ExamElement {
   /** The teacher's review when the placeholder names a course and a student, the student's own otherwise. */
@@ -75,6 +83,8 @@ class AttemptReview extends ExamElement {
         // A weight beside each question only where the test's questions do not all weigh 1 (pool-quickie D1).
         weighted ? h("span", { class: "sl-exam-quiet sl-exam-review-weight" }, ` · ${t("exam.paper.weightShown", { weight: question.weight })}`) : null
       ),
+      // An earlier version of a corrected question that counts as correct for everybody or no longer counts (written-test-question-correction).
+      question.note ? h("p", { class: "sl-exam-quiet sl-exam-review-note", role: "note" }, noteLabels[question.note]?.() ?? "") : null,
       h(
         "div",
         { class: "sl-exam-review-content", lang: language },

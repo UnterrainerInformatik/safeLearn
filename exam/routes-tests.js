@@ -7,7 +7,8 @@
  * students have written - deleting a written test, removing a question from
  * one, deleting an attempt, rescheduling a sitting that has some - is an
  * admin's alone; only discarding a whole test, so it can be written again
- * from the start, is a teacher's too.
+ * from the start, and taking over a pool correction of one of its questions
+ * as a new version, are a teacher's too.
  *
  * Every route naming a course, a test, a sitting or an attempt asks the
  * request's scope first (`class-teachers`): one of a class the teacher is not
@@ -25,6 +26,8 @@ import {
   suggestGroups,
   setRelease,
   setTestVariables,
+  setVersion,
+  takeOverCorrection,
   updateTest,
 } from "./tests.js";
 import { correctShares, deleteAttempt, previewView, releaseAttempt, scoreAttempt } from "./attempts.js";
@@ -62,8 +65,8 @@ function escapeText(value) {
 /**
  * The board solution's slides (`board-solution`, design D11): a title slide,
  * then one per question in the test's own order and the course's language,
- * the correct answers marked, the share of submitted attempts that got the
- * question right with the counts of correct, wrong and blank ones, and beside
+ * the correct answers marked, the share of submitted attempts holding the
+ * question that got it right with the counts of correct, wrong and blank ones, and beside
  * each answer how many chose it - numbers, never a name. Without a submitted
  * attempt all of them are left out. The texts are the snapshot's, sanitized when imported.
  */
@@ -80,13 +83,15 @@ function solutionSlides(test, shares) {
     </section>`;
   const slides = test.questions.map((question, index) => {
     const correct = shares.correct.get(question.id) ?? 0;
+    // A corrected question's shares are over the attempts that hold its current version (written-test-question-correction D3).
+    const held = shares.held.get(question.id) ?? 0;
     const share =
-      shares.submitted > 0
-        ? `<p class="sl-board-share">${en ? "Answered correctly" : "Richtig beantwortet"}: ${Math.round((100 * correct) / shares.submitted)} % · ${correct} ${
+      held > 0
+        ? `<p class="sl-board-share">${en ? "Answered correctly" : "Richtig beantwortet"}: ${Math.round((100 * correct) / held)} % · ${correct} ${
             en ? "correct" : "richtig"
           } · ${shares.wrong.get(question.id) ?? 0} ${en ? "wrong" : "falsch"} · ${shares.blank.get(question.id) ?? 0} ${en ? "blank" : "leer"}</p>`
         : "";
-    const count = (answer) => (shares.submitted > 0 ? `<span class="sl-board-count">${shares.chosen.get(answer.id) ?? 0}×</span>` : "");
+    const count = (answer) => (held > 0 ? `<span class="sl-board-count">${shares.chosen.get(answer.id) ?? 0}×</span>` : "");
     const answers = question.answers
       .map(
         (answer) =>
@@ -196,6 +201,19 @@ export function registerTestRoutes(router, { db, handle, startPage }) {
   api("post", "/tests/:id/discard", async (req) => discardTestAnnounced(db, await seen(req, "test", req.params.id), req.body ?? {}));
   api("post", "/attempts/:id/release", async (req) => releaseAttempt(db, await seen(req, "attempt", req.params.id)));
   api("get", "/tests/:id/preview", async (req) => previewView(db, await seen(req, "test", req.params.id)));
+  // Taking over a pool correction into a written test as a new version, and
+  // the treatment and weight of an earlier version afterwards
+  // (written-test-question-correction design D6): any teacher of the course.
+  // Every attempt is graded again; open live views and the students' result
+  // pages are told.
+  api("post", "/tests/:id/questions/:testQuestion/correction", async (req) => {
+    const { treatment, weight, earlierWeight } = req.body ?? {};
+    return announced(takeOverCorrection(db, await seen(req, "test", req.params.id), idParam(req.params.testQuestion), { treatment, weight, earlierWeight }, scoreAttempt));
+  });
+  api("put", "/tests/:id/questions/:testQuestion/version", async (req) => {
+    const { treatment, weight } = req.body ?? {};
+    return announced(setVersion(db, await seen(req, "test", req.params.id), idParam(req.params.testQuestion), { treatment, weight }, scoreAttempt));
+  });
   const adminApi = (method, path, fn) =>
     router[method](
       `/api${path}`,

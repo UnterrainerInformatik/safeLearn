@@ -39,6 +39,8 @@ import { importPool, poolImported } from "../exam/pool-import.js";
 import { purgeUploads } from "../exam/pool-edit.js";
 import { viennaInstant, viennaLocal } from "../exam/client/periods.js";
 import { enterTeacher } from "./exam-fixtures.js";
+import { createClass, createCourse } from "../exam/classes.js";
+import { saveAnswer, startAttempt, submitAttempt, writingView } from "../exam/attempts.js";
 
 const run = useExamModule();
 keepEvidenceOnFailure(import.meta.filename, { beforeEach, afterEach });
@@ -6903,7 +6905,11 @@ describe("the question editor", () => {
     first.answers[0].correct = false;
     first.answers[1].correct = true;
     assert.equal((await fetchAs(teacher, `/exam/api/pool/questions/${question.id}`, { method: "PUT", body: first })).status, 200);
-    assert.deepEqual((await fetchAs(teacher, `/exam/api/tests/${written.id}`)).json.questions, snapshot, "the written test keeps its snapshot");
+    // The snapshot stays; the page only marks the question as corrected in the pool (written-test-question-correction).
+    const after = (await fetchAs(teacher, `/exam/api/tests/${written.id}`)).json.questions;
+    const unmarked = (questions) => questions.map(({ changedInPool, poolMatches, ...rest }) => rest);
+    assert.deepEqual(unmarked(after), unmarked(snapshot), "the written test keeps its snapshot");
+    assert.deepEqual(after.map((q) => q.changedInPool), [true], "and marks the correction it could take over");
     second.nameDe = "Zweiter Stand";
     const late = await fetchAs(teacher, `/exam/api/pool/questions/${question.id}`, { method: "PUT", body: second });
     assert.equal(late.status, 409);
@@ -8725,6 +8731,182 @@ describe("online tests: an admin's corrections", () => {
     assert.equal(await gradebookResult(test.id), undefined, "the result is gone");
   });
 
+});
+
+// Correcting a written test's question for the make-up (written-test-question-correction):
+// the pool correction taken over in the page, the first sitting graded again,
+// the make-up writing the corrected version.
+describe("online tests: correcting a question for the make-up", () => {
+  let student;
+  let teacher;
+
+  before(async () => {
+    student = await sharedSession("student");
+    teacher = await sharedSession("teacher");
+    for (const session of [student, teacher]) await reauthenticate(session).catch(() => {});
+    await examFixture(teacher);
+  });
+
+  test("a teacher takes over a correction by the corrected solution at 7:10; the review, the board solution and the gradebook follow, and the make-up writes the new version", async () => {
+    const studentName = student.username.toLowerCase();
+    const year = (await fetchAs(teacher, "/exam/api/years")).json.current;
+    // A class of its own: the shared student and two more who write beside the instance.
+    const { db } = openDatabase(run.databasePath);
+    let course;
+    try {
+      const klass = createClass(db, year.id, { name: `9wtc${Date.now() % 100000}`, students: [{ username: studentName }, { username: "wtc-ben" }, { username: "wtc-cara" }] });
+      enterTeacher(db, klass.id, teacher.username.toLowerCase());
+      course = createCourse(db, klass.id, { subject: "WTC", language: "en" });
+    } finally {
+      db.close();
+    }
+    const category = await fetchAs(teacher, "/exam/api/pool/categories", { method: "POST", body: { parentId: null, nameDe: "Nachtermin", nameEn: "Make-up" } });
+    assert.equal(category.status, 200, JSON.stringify(category.json));
+    const made = await fetchAs(teacher, "/exam/api/pool/questions", {
+      method: "POST",
+      body: {
+        categoryId: category.json.id,
+        type: "multichoiceset",
+        nameDe: "Cache-Control",
+        nameEn: "Cache-Control",
+        textDe: "<p>Was speichert ein Cache?</p>",
+        textEn: "<p>What may a cache store?</p>",
+        answers: [
+          { textDe: "<p>A</p>", textEn: "<p>A</p>", correct: true },
+          { textDe: "<p>B</p>", textEn: "<p>B</p>", correct: true },
+          { textDe: "<p>C</p>", textEn: "<p>C</p>", correct: false },
+        ],
+      },
+    });
+    assert.equal(made.status, 200, JSON.stringify(made.json));
+    const poolId = made.json.question.id;
+    const other = (await fetchAs(teacher, "/exam/api/pool/questions", { method: "POST", body: { ...made.json.question, categoryId: category.json.id, nameDe: "Zweite", nameEn: "Second", textDe: "<p>Zweite</p>", textEn: "<p>Second</p>", answers: [{ textDe: "<p>ja</p>", textEn: "<p>yes</p>", correct: true }, { textDe: "<p>nein</p>", textEn: "<p>no</p>", correct: false }], type: "multichoice" } })).json.question;
+    const test = (await fetchAs(teacher, `/exam/api/courses/${course.id}/tests`, { method: "POST", body: { name: "Make-up correction", questionIds: [poolId, other.id] } })).json;
+    const row = test.questions.find((q) => q.questionId === poolId);
+    assert.equal((await fetchAs(teacher, `/exam/api/tests/${test.id}/questions/${row.id}`, { method: "PUT", body: { weight: 10 } })).status, 200);
+    const first = (
+      await fetchAs(teacher, `/exam/api/tests/${test.id}/sittings`, {
+        method: "POST",
+        body: { opensAt: new Date(Date.now() - 60000).toISOString(), closesAt: new Date(Date.now() + 50 * 60000).toISOString(), durationMinutes: 15, participants: [studentName, "wtc-ben"] },
+      })
+    ).json;
+    assert.ok(first.id, JSON.stringify(first));
+
+    // The shared student chooses A and C, wrong by the first solution; Ben chooses A and B, right by it.
+    const writing = (await fetchAs(student, `/exam/api/tests/${test.id}/attempt`, { method: "POST" })).json;
+    const cache = writing.questions.find((q) => q.text.includes("cache"));
+    const tokens = cache.answers.filter((a) => ["<p>A</p>", "<p>C</p>"].includes(a.text.trim())).map((a) => a.token);
+    assert.equal((await fetchAs(student, `/exam/api/attempts/${writing.attempt}/questions/${cache.n}`, { method: "PUT", body: { tokens } })).status, 200);
+    assert.equal((await fetchAs(student, `/exam/api/attempts/${writing.attempt}/submit`, { method: "POST" })).status, 200);
+    const beside = (fn) => {
+      const opened = openDatabase(run.databasePath).db;
+      try {
+        return fn(opened);
+      } finally {
+        opened.close();
+      }
+    };
+    /** Starts, answers the cache question with `texts` and submits an attempt of `username` beside the instance. */
+    const writeBeside = (username, texts) =>
+      beside((database) => {
+        const { attemptId } = startAttempt(database, username, test.id);
+        const attempt = () => database.prepare("SELECT * FROM attempt WHERE id = ?").get(attemptId);
+        const view = writingView(database, attempt());
+        const question = view.questions.find((q) => q.text.includes("cache"));
+        saveAnswer(database, attempt(), question.n, question.answers.filter((a) => texts.includes(a.text.trim())).map((a) => a.token));
+        submitAttempt(database, attempt());
+        return attemptId;
+      });
+    const ben = writeBeside("wtc-ben", ["<p>A</p>", "<p>B</p>"]);
+    const result = (attemptId) => beside((database) => ({ ...database.prepare("SELECT score, question_count FROM attempt WHERE id = ?").get(attemptId) }));
+    assert.deepEqual(result(writing.attempt), { score: 0, question_count: 11 });
+    assert.deepEqual(result(ben), { score: 10, question_count: 11 });
+    assert.equal((await fetchAs(teacher, `/exam/api/sittings/${first.id}/end`, { method: "POST" })).status, 200);
+
+    // The correction in the pool: B is wrong, C is right.
+    const pool = (await fetchAs(teacher, `/exam/api/pool/questions/${poolId}`)).json;
+    const saved = await fetchAs(teacher, `/exam/api/pool/questions/${poolId}`, {
+      method: "PUT",
+      body: {
+        version: pool.version,
+        categoryId: pool.categoryId,
+        type: pool.type,
+        nameDe: pool.nameDe,
+        nameEn: pool.nameEn,
+        textDe: pool.textDe,
+        textEn: pool.textEn,
+        answers: pool.answers.map(({ textDe, textEn }, index) => ({ textDe, textEn, correct: index !== 1 })),
+      },
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.json));
+
+    // The test's page marks it; the form takes it over by the corrected solution, 7 for the earlier version, 10 for the new.
+    const page = teacher.page;
+    const item = `.sl-exam-test-questions > li[data-question="${row.id}"]`;
+    await openPage(page, `/exam/tests/${test.id}`, `${item} .sl-exam-test-changed .sl-exam-test-take-over`);
+    assert.equal(await page.$$eval(".sl-exam-test-changed", (marks) => marks.length), 1, "only the corrected question is marked");
+    await click(page, `${item} .sl-exam-test-take-over`);
+    await page.waitForSelector(`${item} .sl-exam-test-correction-form`, { timeout: 5000 });
+    assert.match(await page.$eval(`${item} .sl-exam-test-correction-regraded`, (p) => p.textContent), /2 attempts are graded again/);
+    await page.$eval(`${item} input[name=treatment][value=corrected]`, (input) => input.click());
+    await page.$eval(`${item} input[name=earlierWeight]`, (input) => {
+      input.value = "7";
+    });
+    await click(page, `${item} .sl-exam-test-correction-form button[type=submit]`);
+    await page.waitForSelector(".sl-exam-test-versions .sl-exam-test-version", { timeout: 10000 });
+    const versions = await page.evaluate(() =>
+      [...document.querySelectorAll(".sl-exam-test-version")].map((section) => ({
+        heading: section.querySelector("h4").textContent,
+        treatment: section.querySelector(".sl-exam-test-version-treatment").value,
+        weight: section.querySelector("input[type=number]").value,
+      }))
+    );
+    assert.deepEqual(versions, [{ heading: "Earlier version · 2 attempts", treatment: "corrected", weight: "7" }]);
+    assert.equal(await page.$$eval(".sl-exam-test-changed", (marks) => marks.length), 0, "nothing left to take over");
+    assert.ok(await page.$(".sl-exam-test-own-total"), "the page says attempts with an earlier version have their own total");
+    assert.deepEqual(result(writing.attempt), { score: 7, question_count: 8 }, "A and C count by the corrected solution, out of 8");
+    assert.deepEqual(result(ben), { score: 0, question_count: 8 });
+
+    // The make-up: Cara writes the corrected version.
+    const makeup = await fetchAs(teacher, `/exam/api/tests/${test.id}/sittings`, {
+      method: "POST",
+      body: { opensAt: new Date(Date.now() - 60000).toISOString(), closesAt: new Date(Date.now() + 50 * 60000).toISOString(), durationMinutes: 15 },
+    });
+    assert.equal(makeup.status, 200, JSON.stringify(makeup.json));
+    assert.deepEqual(makeup.json.participants, ["wtc-cara"]);
+    const cara = writeBeside("wtc-cara", ["<p>A</p>", "<p>C</p>"]);
+    assert.deepEqual(result(cara), { score: 10, question_count: 11 }, "the make-up is out of 11");
+    await fetchAs(teacher, `/exam/api/sittings/${makeup.json.id}/end`, { method: "POST" });
+    await openPage(page, `/exam/tests/${test.id}`, ".sl-exam-test-version");
+    assert.equal(await page.$eval(`${item.replace(String(row.id), String((await fetchAs(teacher, `/exam/api/tests/${test.id}`)).json.questions.find((q) => q.questionId === poolId).id))} .sl-exam-test-version-held`, (p) => p.textContent), "current version · 1 attempt");
+
+    // The first sitting's review: A and C marked correct.
+    await openPage(student.page, `/exam/my/attempts/${writing.attempt}`, ".sl-exam-review-question");
+    const reviewed = await student.page.evaluate(() => {
+      const section = [...document.querySelectorAll(".sl-exam-review-question")].find((s) => s.textContent.includes("cache"));
+      return {
+        scored: section.classList.contains("sl-exam-review-scored"),
+        correct: [...section.querySelectorAll(".sl-exam-review-answers li")].filter((li) => li.classList.contains("sl-exam-review-correct")).map((li) => li.textContent.replace(/[^ABC]/g, "")).sort(),
+        summary: document.querySelector(".sl-exam-review-summary").textContent,
+      };
+    });
+    assert.deepEqual([reviewed.scored, reviewed.correct], [true, ["A", "C"]]);
+    assert.match(reviewed.summary, /7/);
+
+    // The board solution: the corrected version, its shares over the one attempt that holds it.
+    await openPage(page, `/exam/tests/${test.id}/solution`, ".sl-board-question");
+    const slide = await page.evaluate(() => [...document.querySelectorAll(".sl-board-question")].find((s) => s.textContent.includes("cache"))?.querySelector(".sl-board-share")?.textContent ?? null);
+    assert.match(slide, /100 % · 1 correct · 0 wrong · 0 blank/);
+
+    // The gradebook: the shared student's 7 of 8.
+    let entry;
+    for (const semester of ["ws", "ss"]) {
+      const sheet = (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=${semester}`)).json;
+      entry = sheet.students?.find((r) => r.username === studentName)?.results[`test-${test.id}`] ?? entry;
+    }
+    assert.ok(entry, "the result is in the gradebook");
+    assert.deepEqual([entry.points, entry.value], [7, 7 / 8], "measured against the 8 its versions weigh");
+  });
 });
 
 // The module's actions (`exam-ui-conventions`): buttons in one style, standing
