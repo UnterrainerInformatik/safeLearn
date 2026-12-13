@@ -11,14 +11,15 @@ A project in the gradebook is today only a name, a date, an end-grade column and
 - **Variables** work as on an offline test's handouts: one value list per project, shared by all its handouts, set and changed at any time. The module fills `CLASS` (the course's class), `DATE` (the day the project was started, or its planned start while it has not started) and `DUE_DATE` (the project's date in the gradebook). Starting is refused while a handout does not resolve or a variable has no value.
 - **Preview, solution page and print** per handout, exactly as for an offline test's handout, with the project's variables filled.
 - **Attachments** a served project handout references are served to that student while the handout is.
-- **MCP**: tools to read a project, set its handouts, put students in groups (or distribute them evenly), set its variables, and start and end it, all through the browser's checks. Creating and deleting the project itself stays with the existing column tools.
+- **Copy to a parallel class**: the project page copies a project into another course the teacher sees (open school year), as a new project that has not started: same handouts in the same order, same teacher-set variable values, a name and a date asked for; no groups, results, `+`/`−` columns or planned start, since those belong to the other class.
+- **MCP**: tools to read a project, copy it into another course, set its handouts, put students in groups (or distribute them evenly), set its variables, and start and end it, all through the browser's checks. Creating and deleting the project itself stays with the existing column tools.
 - No change to the end grade, the `+`/`−` columns, the weights or any proposal. No change to offline tests.
 
 ## Capabilities
 
 ### New Capabilities
-- `project-handout`: a gradebook project's page, its 0–10 handouts and their groups, the group table, the teacher-started run, serving the group's handout to the student, the project's variables (`CLASS`, `DATE`, `DUE_DATE`), and its preview, solution page and print.
-- `mcp-project-tools`: MCP tools to read a project, set its handouts, groups and variables, and start and end it.
+- `project-handout`: a gradebook project's page, its 0–10 handouts and their groups, the group table, the teacher-started run, serving the group's handout to the student, the project's variables (`CLASS`, `DATE`, `DUE_DATE`), its preview, solution page and print, and copying a project with its handouts into another course.
+- `mcp-project-tools`: MCP tools to read a project, copy it into another course, set its handouts, groups and variables, and start and end it.
 
 ### Modified Capabilities
 - `gradebook-sheet`: the project's dialog links to the project page; deleting a project also removes its handouts, groups and variable values, and is refused while the project runs.
@@ -28,7 +29,7 @@ A project in the gradebook is today only a name, a date, an end-grade column and
 ## Impact
 
 - **Database**: new migration with `project_handout` (project, position, corpus path), `project_group` (project, username, position), `project_variable` (project, name, value), and run columns on the project (`planned_start`, `started_at`, `ended_at`), each with the closed-year triggers every table with a path to `school_year` carries.
-- **Server**: `exam/handout.js` generalised from groups A/B to a project's handout list for serving, variables and attachment checks; new `exam/projects.js` and `exam/routes-projects.js`; `exam/gradebook.js` (delete); `exam/routes-handout.js` (preview, solution, print for a project handout).
+- **Server**: `exam/handout.js` generalised from groups A/B to a project's handout list for serving, variables and attachment checks; new `exam/projects.js` and `exam/routes-projects.js`; `exam/gradebook.js` (delete); `exam/routes-handout.js` (preview, solution, print for a project handout); copy in `exam/projects.js`.
 - **Client**: new project page in `exam/client/` (handout list with picker, group table, variables, start/end), project section on the course's test list, project link in the sheet's project dialog, running projects on `/exam/my`.
 - **i18n**: new keys in `i18n/de.json` and `i18n/en.json` (BabelEdit format).
 - **MCP**: new tools in `exam/mcp-tools/` (likely `projects.js`), listed in `docs-mcp.md` and on `/ai`.

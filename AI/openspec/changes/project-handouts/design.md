@@ -14,12 +14,12 @@ Decisions taken with Gerald on 2026-12-13: visibility runs from the teacher's st
 - One handout for the whole class, ten different ones, or anything between, on the same project.
 - The rendering, view fixing, variable syntax, print and solution page of `exam-handout`, reused rather than copied.
 - MCP tools so an LLM can prepare a project end to end (create column → set handouts → groups → variables → start).
+- Copying a prepared project into the parallel classes in one step per class, from the page and from MCP.
 
 **Non-Goals:**
 - Team objects with names, members and a shared handout. A group *is* a handout's position.
 - Submissions through the module, deadlines per group, automatic close at the due date.
 - Seating-plan suggestions, factor A:B, attendance. Projects are graded by a typed end grade, as today.
-- Copying a project with its handouts into another course (possible follow-up, like `test-copy`).
 - Any change to offline tests' A/B handouts.
 
 ## Decisions
@@ -83,6 +83,18 @@ New module `exam/mcp-tools/projects.js` registered in `exam/mcp-tools/index.js`,
 
 All new strings in `i18n/de.json` and `i18n/en.json` under `exam.projects.*`, same keys in both, so BabelEdit picks them up.
 
+### D10 Copying a project into another course
+
+Modelled on `test-copy`. One transaction in `exam/projects.js`:
+1. Check the target course is visible (`classScope`), in an open year, and weighs projects above 0 %; the date lies in the target's school year.
+2. Insert a new `assessment` row (`kind = 'project'`, target course, given name and date, weight of the source column).
+3. Copy `project_handout` rows (same positions and paths, new ids) and `project_variable` rows.
+4. Nothing else: no `project_run` (so not started, no planned start), no `project_group` (everyone in group 1), no `projectmark` columns, no `manual_entry`.
+
+Return the new project's id; the client navigates to its page with the target course chosen in the bar. The target may be the source's own course (a second run of the same project). Copying several classes at once is not offered: one copy per class keeps the dialog and refusals simple, and the LLM simply calls the tool per class.
+
+*Not copied on purpose:* groups (different roster), planned start (different timetable), `+`/`−` columns (ad-hoc record of one class). The copied date is only a preset; a source date outside the target's year leaves the field empty.
+
 ## Risks / Trade-offs
 
 - **Roster churn during a long run** → group 1 as default for late joiners; the counts above the table make an unbalanced group 1 visible. A leaver's row is kept so a return restores the group.
@@ -98,4 +110,3 @@ Additive migration (`034-project-handouts.sql`): new tables only, no change to e
 ## Open Questions
 
 - Should the student see their group number on `/exam/my`? Assumed yes (`group` in the data, shown as "Group 2"), harmless and useful when talking about it in class.
-- Copying a project with handouts and groups into the parallel class: deliberately left out, candidate for a follow-up.

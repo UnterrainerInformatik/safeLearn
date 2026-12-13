@@ -11,7 +11,8 @@
 - [ ] 2.4 Groups: set per student, set a list all-or-nothing (unknown username, group out of range, duplicates ⇒ refusal naming each entry), even random distribution (Fisher–Yates with `crypto.randomInt`, round-robin) in one transaction
 - [ ] 2.5 Variables: set/clear with the `test_variable` rules, refuse `CLASS`/`DATE`/`DUE_DATE`
 - [ ] 2.6 Run: planned start, start (refuse without handout, with unresolved handout or missing variable, naming them; keep `first_started_at`), end, restart
-- [ ] 2.7 Unit tests for 2.1–2.6, including reorder keeping files, removal moving to group 1, distribution sizes (23 over 5 ⇒ 5,5,5,4,4), restart keeping `DATE`
+- [ ] 2.7 Copy into a course (D10): visibility, open year, projects weight > 0, date in target year; new `assessment` with source weight, handouts (same positions/paths) and teacher-set variables; no run, groups, `projectmark` columns or entries
+- [ ] 2.8 Unit tests for 2.1–2.7: reorder keeping files, removal moving to group 1, distribution sizes (23 over 5 ⇒ 5,5,5,4,4), restart keeping `DATE`, copy into the own course, copy of a running project (source unchanged), copy refused for 0 % weight, closed year and foreign class
 
 ## 3. Handout core
 
@@ -28,7 +29,8 @@
 - [ ] 4.3 Student route `GET /exam/my/projects/:id/handout`, authorized only by `servableProjectHandout`, refusal without path or content; `handout-watch` in slow-polling form for projects
 - [ ] 4.4 `/exam/my` data: running projects with name, due date, group and link; the violet "test open" signal unchanged
 - [ ] 4.5 `exam/gradebook.js`: deleting a project removes handouts, groups, variables and run (cascade) and is refused with `409` while running
-- [ ] 4.6 Route tests for rights, refusals and the delete rule
+- [ ] 4.6 Copy route `POST /exam/projects/:id/copy` returning the new project's id; refused for students and teachers in student view
+- [ ] 4.7 Route tests for rights, refusals, the delete rule and the copy
 
 ## 5. Client
 
@@ -39,18 +41,19 @@
 - [ ] 5.5 Course's test list: "Projects" section with state and handout count, "New project" (name, date) via the column-creation route, hidden while projects weigh 0 %
 - [ ] 5.6 Sheet's project dialog: link to the project page, line with handout count and state; delete confirmation also counts handouts
 - [ ] 5.7 `/exam/my`: projects section between open tests and results, with due date, group and link to the handout page
-- [ ] 5.8 i18n keys under `exam.projects.*` in `i18n/de.json` and `i18n/en.json` (same keys, BabelEdit format)
+- [ ] 5.8 Copy dialog on the project page: target course (preset from the bar), name, date (preset when in the target's year); lands on the new project's page with the target course chosen in the bar
+- [ ] 5.9 i18n keys under `exam.projects.*` in `i18n/de.json` and `i18n/en.json` (same keys, BabelEdit format)
 
 ## 6. MCP
 
-- [ ] 6.1 New `exam/mcp-tools/projects.js`: `get_project`, `set_project_handouts`, `set_project_groups` (list or `distribute: "even"`), `set_project_variables`, `set_project_planned_start`, `start_project`, `end_project`, calling the service from section 2; none marked destructive; register in `exam/mcp-tools/index.js`
+- [ ] 6.1 New `exam/mcp-tools/projects.js`: `get_project`, `copy_project`, `set_project_handouts`, `set_project_groups` (list or `distribute: "even"`), `set_project_variables`, `set_project_planned_start`, `start_project`, `end_project`, calling the service from section 2; none marked destructive; register in `exam/mcp-tools/index.js`
 - [ ] 6.2 `list_tests` lists the course's projects (id, name, date, state, handout count)
-- [ ] 6.3 MCP tests: read, set handouts (missing path `400`, class-readable warning), groups (bad entry `400`, nothing changed), variables (`DATE` refused), start with a gap `409`, end not running `409`, not a project `409`, other teacher's class not found
+- [ ] 6.3 MCP tests: read, set handouts (missing path `400`, class-readable warning), groups (bad entry `400`, nothing changed), variables (`DATE` refused), start with a gap `409`, end not running `409`, not a project `409`, other teacher's class not found, copy (new id returned, date outside year `400`, 0 % target refused)
 - [ ] 6.4 List the tools on `/ai` (`middlewares/mcp/ai-page.js`) and in `docs-mcp.md`
 
 ## 7. Verification and docs
 
-- [ ] 7.1 Browser check: create project from the test list, set three handouts, distribute, fill a variable, start; a demo student sees their group's handout with `CLASS`/`DATE`/`DUE_DATE` filled; move them to another group ⇒ other handout; end ⇒ refused
+- [ ] 7.1 Browser check: create project from the test list, set three handouts, distribute, fill a variable, start; a demo student sees their group's handout with `CLASS`/`DATE`/`DUE_DATE` filled; move them to another group ⇒ other handout; end ⇒ refused; copy into a second demo course ⇒ not started, same handouts, everyone in group 1
 - [ ] 7.2 Content-verification: a sample project handout in the demo corpus with `%%var CLASS%%`, `%%var DATE%%`, `%%var DUE_DATE%%` and a `#variant-private` solution
 - [ ] 7.3 Update `docs-exam-module.md` and `AI/architecture.md` (component map, permissions)
 - [ ] 7.4 Run the full `npm test` once at the end

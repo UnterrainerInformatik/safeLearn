@@ -203,3 +203,34 @@ For each resolving handout of a project, the project page SHALL offer the same p
 
 - **WHEN** a handout contains `%%var DATE%%` and the project has neither started nor a planned start
 - **THEN** its print is refused naming `DATE`, until a planned start is set or the project is started
+
+### Requirement: A teacher copies a project into another course
+
+The project page SHALL offer to copy the project to a course, in every state of the project: not started, running or ended. Copying SHALL ask for the target course, from the courses of every class the session sees (`class-teachers`) in school years that are not closed, the source's own course among them; for the new project's name, preset to the source's; and for its date, which SHALL lie in the target course's school year, preset to the source's date when that lies in it. The bar's choice SHALL preset the target course when a course other than the source's is chosen there. A target course in a closed school year, or one the session does not see, SHALL be refused, and so SHALL a target course whose projects category weighs 0 %, saying so; nothing SHALL be created on a refusal. After copying, the teacher SHALL land on the new project's page, with the target course chosen in the bar.
+
+The copy SHALL be a project of the target course that has not started, as if it had just been created there, with its end-grade column in the sheet and the source column's weight. It SHALL keep the source's handouts with their files in the same order, so the same groups, and the values of the variables a teacher set. It SHALL have no groups assigned, so every student of the target course is in group 1; no planned start; no `+`/`−` columns; and no result or note. `CLASS`, `DATE` and `DUE_DATE` SHALL be filled for the copy as for any project. The source project SHALL NOT change. Copying SHALL be offered only to a session acting as a teacher, not to a teacher in student view, and a request naming a source project of a class the session does not see SHALL be answered with `404`.
+
+#### Scenario: The same project for the parallel class
+
+- **WHEN** a teacher entered in 4AHIF and 4BHIF copies the running project `Webshop` of `POS 4AHIF`, with five handouts and `REPO_LINK` set, to `POS 4BHIF` with the date 2027-01-27
+- **THEN** `POS 4BHIF` has a project `Webshop` dated 2027-01-27 that has not started, with the same five handouts in the same order and the same `REPO_LINK`, every student of 4BHIF in group 1, and the teacher is on its page; `Webshop` of `POS 4AHIF` is unchanged and still running
+
+#### Scenario: Class and date in the copy
+
+- **WHEN** the copy is started on 2027-01-08 and a handout contains `%%var CLASS%%` and `%%var DUE_DATE%%`
+- **THEN** a 4BHIF student's handout shows `4BHIF` and `27.01.2027`
+
+#### Scenario: What stays behind
+
+- **WHEN** the source project has two `+`/`−` columns with marks, end grades and a planned start
+- **THEN** the copy has none of them
+
+#### Scenario: Projects not in use in the target
+
+- **WHEN** a teacher copies a project to a course whose projects weigh 0 %
+- **THEN** it is refused with the message that the course does not use projects, and nothing is created
+
+#### Scenario: A class the teacher is not entered in
+
+- **WHEN** a teacher not entered in 4CHIF sends a copy request naming a course of 4CHIF as the target
+- **THEN** it is answered with `404`, and no project is created

@@ -18,6 +18,20 @@ A read-only tool SHALL return a project of a course the caller teaches, named by
 - **WHEN** the LLM reads a homework column with the project tool
 - **THEN** the call is refused with `409`
 
+### Requirement: The LLM can copy a project into another course
+
+A tool SHALL copy a project into a course the caller sees, with the rules and the result of the project page's copy (`project-handout`): the call SHALL name the source project, the target course, optionally a name (else the source's) and a date in the target's school year. A target in a closed year, one the caller does not see, or one whose projects weigh 0 % SHALL be refused, a date outside the target's year with `400` naming the date, and nothing SHALL be created. The answer SHALL return the new project as the project tool reads it, so its id can go straight into the other project tools. The tool SHALL be marked as changing data and not as destructive.
+
+#### Scenario: Three parallel classes
+
+- **WHEN** the LLM copies the project `Webshop` of `POS 4AHIF` to `POS 4BHIF`, `POS 4CHIF` and `POS 4DHIF`, one call each, with the due date 2027-01-27
+- **THEN** each course has a project `Webshop` that has not started, with the same handouts and teacher-set values, and each answer carries the new project's id
+
+#### Scenario: A date outside the target's year
+
+- **WHEN** the LLM copies a project with a date before the target course's school year begins
+- **THEN** the call is refused with `400` naming the date, and no project is created
+
 ### Requirement: The LLM can set a project's handouts
 
 A tool SHALL set a project's handouts as an ordered list of 0 to 10 corpus paths, replacing the list it had, with the rules of the project page: every path SHALL name an existing Markdown file the teacher can see, a list of more than ten SHALL be refused with `400`, and nothing SHALL change on a refusal. Each path SHALL be identified with the handout it replaces by its position, so a student's group stays the group with the same number; students of a group whose handout is no longer in the list SHALL be put in group 1. The answer SHALL name every path a student of the course can already read, and SHALL say how many students were moved to group 1. Emptying the list of a running project SHALL be refused with `409`. The tool SHALL be marked as changing data and not as destructive.
