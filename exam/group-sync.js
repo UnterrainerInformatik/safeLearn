@@ -55,8 +55,7 @@ export function keepsTeamsFor(db, projectId) {
  * the handout of their group (their stored one, else the first), whether
  * they left, and their linked login (lower case), if any.
  */
-function groupTable(db, projectId, actor = platform()?.knownActorLogin?.() ?? null) {
-  const self = actor ? actor.toLowerCase() : null;
+function groupTable(db, projectId) {
   const project = db.prepare("SELECT * FROM assessment WHERE id = ?").get(projectId);
   const course = getCourse(db, project.course_id);
   const handouts = db.prepare("SELECT id, position FROM project_handout WHERE assessment_id = ? ORDER BY position").all(projectId);
@@ -71,11 +70,9 @@ function groupTable(db, projectId, actor = platform()?.knownActorLogin?.() ?? nu
   const students = rosterOf(db, course.classId).map((entry) => {
     const own = stored.get(entry.username) ?? null;
     const handoutId = handouts.some((handout) => handout.id === own) ? own : first;
-    // The platform's own account is never a student's: a student linked to it counts as not linked.
-    const login = links.get(entry.username) || null;
-    return { username: entry.username, left: entry.leftAt !== null, handoutId, login: login && login !== self ? login : null };
+    return { username: entry.username, left: entry.leftAt !== null, handoutId, login: links.get(entry.username) || null };
   });
-  return { project, course, handouts, students, self };
+  return { project, course, handouts, students };
 }
 
 /** The project's assignment rows the server keeps teams on: created or out of date, with a slug. */
@@ -103,12 +100,9 @@ export async function reconcile(db, projectId) {
   const project = db.prepare("SELECT course_id FROM assessment WHERE id = ?").get(projectId);
   if (!project || getCourse(db, project.course_id).year.closed) return;
   const { lang } = projectKind(db, projectId);
-  const actor = adapter.actorLogin ? await adapter.actorLogin().catch(() => null) : null;
-  const table = groupTable(db, projectId, actor);
+  const table = groupTable(db, projectId);
   const position = new Map(table.handouts.map((handout) => [handout.id, handout.position]));
   const managed = new Map(table.students.filter((student) => student.login).map((student) => [student.login, student]));
-  // The platform's own account never stays on a group team: it is removed like a student who moved away.
-  if (table.self) managed.set(table.self, { username: null, left: false, handoutId: null, login: table.self });
   const desiredOf = (handoutId) =>
     table.students.filter((student) => !student.left && student.login && student.handoutId === handoutId).map((student) => student.login);
 
@@ -168,7 +162,7 @@ export async function reconcile(db, projectId) {
       team.final = [...live.filter((login) => !team.removes.includes(login)), ...team.adds];
       const written = team.row ? JSON.parse(team.row.members) : null;
       // A managed account whose membership differs from what the server wrote last was changed on the platform.
-      team.drift = (written === null ? [] : [...team.removes.filter((login) => !written.includes(login)), ...team.adds.filter((login) => written.includes(login))]).filter((login) => login !== table.self);
+      team.drift = written === null ? [] : [...team.removes.filter((login) => !written.includes(login)), ...team.adds.filter((login) => written.includes(login))];
       team.error = null;
     }
   }
@@ -493,7 +487,7 @@ export function teamsView(db, projectId) {
       state: row.state,
       error: storedErrorView(row.error),
       members,
-      notManaged: members.filter((login) => !linked.has(login) && login !== table.self),
+      notManaged: members.filter((login) => !linked.has(login)),
       drift: JSON.parse(row.drift ?? "[]"),
     };
   };

@@ -712,25 +712,3 @@ test("previewPlan and applyPreview keep a plan per session", async () => {
   const outcome = await applyPreview(db, course.id, "session-1", { planId: view.planId });
   assert.equal(outcome.applied.invite, 1);
 });
-
-describe("the instance's own account", () => {
-  test("the bot's row is skipped like a teacher's, never offered for a pick, and a link to it counts as none", async () => {
-    const students = [{ username: "anna", givenName: "Anna", familyName: "Berger" }];
-    const { db, course } = await seeded({
-      students,
-      roster: csv(["boterainer", "", "", "", "", "900001", "student"], ["gh-anna", "", "", `anna@${school}`, "", "100001", "student"]),
-    });
-    const plan = await buildPlan(db, course.id);
-    assert.equal(counts(plan).needsYou, 0, "the bot's row waits for nobody");
-    assert.equal(plan.counts.waiting, 1, "only anna's link waits");
-    assert.ok(!plan.lines.some((line) => line.row?.login === "boterainer"), "no line names the bot");
-
-    // A link made to the bot by a mistaken pick before this fix: the plan reads anna as not linked and links her row.
-    db.prepare("INSERT INTO platform_account (platform, account_id, username, login, linked_at, linked_via) VALUES ('classroom50', '900001', 'anna', 'boterainer', 'x', 'pick')").run();
-    const again = await buildPlan(db, course.id);
-    assert.notEqual(again.students.anna?.state, "linked", "a link to the bot is none");
-    assert.equal(groupsOf(again).link.length, 1);
-    await applyAll(db, course.id);
-    assert.equal(linksOf(db).anna.login, "gh-anna", "applying drops the link to the bot and links anna's own row");
-  });
-});

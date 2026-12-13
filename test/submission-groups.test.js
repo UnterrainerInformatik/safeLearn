@@ -924,20 +924,6 @@ describe("the MCP tools of group assignments", () => {
 });
 
 describe("the follow-ups of the first rollout", () => {
-  test("the platform's own account is never a student's: a student linked to it waits, and it is taken off a group team", async () => {
-    const { db, course } = await seeded();
-    const project = await groupProject(db, course, { kind: "team", handouts: 1 });
-    link(db, ["ben"]);
-    db.prepare("INSERT INTO platform_account (platform, account_id, username, login, linked_at, linked_via) VALUES ('classroom50', '900001', 'anna', 'boterainer', 'x', 'pick')").run();
-    await reconcile(db, project.id);
-    const slug = db.prepare("SELECT slug FROM submission_assignment WHERE assessment_id = ?").get(project.id).slug;
-    assert.deepEqual(members(teamOf(slug, 1)), gh("ben"), "the bot is not on the team");
-    const view = teamsView(db, project.id);
-    assert.ok(view.groups[0].waiting.includes("anna"), "anna waits for an account of her own");
-    assert.deepEqual(view.groups[0].team.notManaged, []);
-    assert.deepEqual(view.groups[0].team.drift, []);
-  });
-
   test("the assignment's description says where it comes from, who created it when, course and column, and still lets a lost answer be adopted", async () => {
     const { db, course } = await seeded();
     const column = await createColumnWithAssignment(db, course.id, { kind: "project", name: "Web Shop", date: "2027-01-20", assignmentKind: "team", lang: "en", by: "tdent" });

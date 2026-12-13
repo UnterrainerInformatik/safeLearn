@@ -543,11 +543,7 @@ export function classroom50({ client, log = { warn: () => {} } }) {
   }
 
   let actorLogin = null;
-  /**
-   * The token's own login, to drop it from an invite team GitHub put it on;
-   * the roster sync and the group teams never take it for a student's.
-   * `knownActorLogin()` answers it once read, else null.
-   */
+  /** The token's own login, to drop it from an invite team GitHub put it on. */
   async function actor() {
     if (actorLogin) return actorLogin;
     const answer = await client.request("GET", "user");
@@ -842,7 +838,5 @@ export function classroom50({ client, log = { warn: () => {} } }) {
     removeMember,
     writeTeamsSnapshot,
     readTeamsSnapshot,
-    actorLogin: actor,
-    knownActorLogin: () => actorLogin,
   };
 }
