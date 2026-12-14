@@ -19,11 +19,3 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
 
 
 # MCP
-
-# Korpus
-
-## secureLectures: Handout-Ordner unter `handouts/` zusammenführen
-Im secureLectures-Korpus (Nextcloud-Freigabe) die Ordner `tests`, `homework`, `quickies` (vorher `templates-quickies`) und `projects` in einen gemeinsamen Ordner `handouts/` verschieben. Dabei beachten:
-- **Wiki-Links:** alle `[[...]]`-Links und Embeds, die auf Dateien in diesen Ordnern zeigen (mit Pfadanteil), müssen nachgezogen werden.
-- **DB:** Korpus-Pfade stehen bereits in der Exam-DB (`exam.sqlite` auf babylon5) — z. B. Tests, Projekt-Handouts, Homework-Handouts. Die gespeicherten Pfade brauchen eine Migration auf den neuen Ort (gezielte UPDATEs, vorher Backup), sonst zeigen bestehende Referenzen ins Leere.
-- Klären, ob die Umstellung als einmalige Migration (Skript/Tool) in safeLearn gebaut wird (App-Code gehört upstream, vgl. secureLectures-is-downstream) oder rein als Daten-Operation auf der Instanz läuft.
