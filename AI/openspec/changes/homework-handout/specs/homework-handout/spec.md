@@ -1,0 +1,139 @@
+## Purpose
+
+Lets a homework column carry one corpus Markdown file as its handout, served to the course's students from a date the teacher sets until the school year is closed, with its variables filled by the module and the teacher, so the assignment text and its accept link reach the students without the teacher freeing the file by hand.
+
+## ADDED Requirements
+
+### Requirement: A homework holds at most one handout, chosen from the corpus
+
+A homework column (`gradebook-sheet`) SHALL have no handout or exactly one. The column's dialog SHALL offer to choose it, and to change or remove it, with the same dialog, search and warning as an offline test's handout (`exam-handout`, "A handout is chosen from the corpus tree"). A file a student of the course can read under its own directive SHALL be flagged as visible to the class already, without being refused. The homework SHALL store the handout's corpus path. Columns of other kinds SHALL offer no handout. Choosing, changing and removing SHALL be allowed only to a session acting as a teacher of the course, and SHALL be refused in a closed school year.
+
+#### Scenario: Choosing a handout
+
+- **WHEN** a teacher opens the dialog of the homework `HÜ 4` and chooses `WMC/HÜ 4 - Greeting Service.md`
+- **THEN** the dialog shows the path, its visible-from date and its variables, and the homework has that handout
+
+#### Scenario: A file the class can read already
+
+- **WHEN** the teacher chooses a file without a directive that restricts it
+- **THEN** the dialog warns that the class can already read it, and the file is set as the handout
+
+#### Scenario: Another kind of column
+
+- **WHEN** a teacher opens the dialog of a participation column
+- **THEN** it offers no handout
+
+### Requirement: A homework's handout is visible from a date the teacher sets
+
+A homework with a handout SHALL carry a visible-from date, a calendar day in the instance's time zone. Choosing a handout for a homework without one SHALL set the visible-from date to that day. The teacher SHALL be able to change it in the dialog to any day of the course's school year. Changing or removing the handout SHALL keep the date. The handout SHALL count as visible from 00:00 of that day in the instance's time zone until the school year is closed. The homework's due date SHALL NOT end it.
+
+#### Scenario: Visible at once
+
+- **WHEN** a teacher chooses a handout for `HÜ 4` on 2027-01-11 and leaves the date as it is
+- **THEN** the visible-from date is 2027-01-11, and the course's students are served the handout from then on
+
+#### Scenario: Visible from next Monday
+
+- **WHEN** the teacher sets the visible-from date of `HÜ 4` to 2027-01-18 on 2027-01-14
+- **THEN** no student is served the handout before 2027-01-18 00:00, and every student of the course is from then on
+
+#### Scenario: After the due date
+
+- **WHEN** `HÜ 4` is due 2027-01-25 and a student opens its handout on 2027-02-03
+- **THEN** the handout is served
+
+#### Scenario: A closed year
+
+- **WHEN** the school year of the course is closed
+- **THEN** the handout is served to no student any more
+
+### Requirement: A visible handout is served to the course's students, as a student
+
+While a homework's handout is visible, every student on the course's roster who has not left SHALL be served it as a page of the module. It SHALL be rendered exactly as a project's handout is for a student (`project-handout`). That means from the file's current content, with the file's whole-file directive set aside and every inline block decided by the student's roles. The public variant SHALL be shown, and the private-variant and optional blocks SHALL be hidden, whatever the student's stored preferences. The handout SHALL NOT be served to anyone else. That excludes a student not on the roster or who has left, a student of another class, and anyone before the visible-from date or after the year is closed. A refusal SHALL NOT reveal the file's path or content. The file SHALL remain hidden in the navigation tree, in search and on its own corpus URL, exactly as its directive decides.
+
+#### Scenario: A student opens the handout
+
+- **WHEN** `HÜ 4`'s handout starts with `@@@ teacher` and contains a `@@@ #variant-private` block with the solution, and a student of the course opens the handout from `/exam/my`
+- **THEN** they see the handout without the solution, and the file's own URL still refuses them
+
+#### Scenario: A student of another class
+
+- **WHEN** a student of 4BHIF requests the handout of 4AHIF's `HÜ 4`
+- **THEN** the request is answered as not found, without the path or content
+
+#### Scenario: A student who left
+
+- **WHEN** a student has left the course's roster and requests the handout
+- **THEN** it is not served
+
+### Requirement: A handout that does not resolve or misses a value is served to nobody
+
+The dialog SHALL show the handout's path, and SHALL show it in red when no corpus file exists at that path any more. It SHALL show in red the names of the handout's variables that have no value. While the path does not resolve, or while one of its variables has no value, the handout SHALL be served to no student. `/exam/my` SHALL then list the homework without a link to its handout. Choosing another file, giving each variable a value, or removing the variable from the file SHALL make it served again without anything else.
+
+#### Scenario: A renamed file
+
+- **WHEN** the handout's file is renamed in the corpus after the visible-from date
+- **THEN** the dialog shows the old path in red, students are served nothing, and choosing the renamed file serves it again
+
+#### Scenario: A value still missing
+
+- **WHEN** the handout contains `%%var DEADLINE_TIME%%` without a value on its visible-from date
+- **THEN** the dialog names `DEADLINE_TIME` in red, and students see the homework on `/exam/my` without a link to its handout until the teacher fills it
+
+### Requirement: A homework's variables are filled from the homework
+
+A homework's handout SHALL know the same variables as an offline test's handout, `%%var NAME%%` with the same syntax (`exam-handout`, "A handout's variables are filled from its test"). A homework SHALL hold one value per variable name. The dialog SHALL show one field for every variable found in the handout's current content, scanned again each time the dialog is opened, in the order the variables first appear, each name once. Values SHALL follow the rules of an offline test's values: they can be set and changed at any time, a single line, at most 500 characters, and an empty value removes it. A value whose name the handout no longer contains SHALL be kept, and SHALL be used again if the name comes back.
+
+Three names SHALL be filled by the module, and the teacher SHALL NOT be able to set them. The dialog SHALL show them read-only. `CLASS` SHALL be the class of the homework's course. `DATE` SHALL be the visible-from date. `DUE_DATE` SHALL be the homework's date in the gradebook, and SHALL follow every change of it. Both dates SHALL be written as day, month and four-digit year separated by dots. `REPO_LINK` SHALL follow `submission-platform`. The student's handout, the teacher's preview, the solution page and their prints SHALL show every variable replaced by its value, rendered as part of the handout's Markdown and sanitized like the rest of it. A variable without a value SHALL be shown in the teacher's views as its name between `‹` and `›`. Every other view of the file SHALL keep hiding a variable as a comment.
+
+#### Scenario: Issue and due date
+
+- **WHEN** the handout contains `Ausgabe %%var DATE%% - Abgabe %%var DUE_DATE%%`, its visible-from date is 2027-01-11 and the homework is due 2027-01-25
+- **THEN** the student's handout shows `Ausgabe 11.01.2027 - Abgabe 25.01.2027`
+
+#### Scenario: The due date moves
+
+- **WHEN** the teacher moves `HÜ 4`'s date to 2027-02-01
+- **THEN** the handout shows `Abgabe 01.02.2027` the next time it is opened
+
+#### Scenario: Trying to set CLASS
+
+- **WHEN** a request sets a value for `CLASS` on a homework
+- **THEN** it is refused with the reason that the module fills it
+
+### Requirement: A teacher previews, prints and opens the solution of a homework's handout
+
+For a homework whose handout resolves, the dialog SHALL offer the same preview, print button, solution page and solution print as a project's handout (`project-handout`), at any time, before the visible-from date too. The preview SHALL show what a student is shown. The solution page and its print SHALL be offered only for a handout with a `#variant-private` or `#optional` block. Each print SHALL be one copy without any element of the module around it. A print SHALL be refused while one of the handout's variables has no value, naming every such variable, and its button SHALL then be disabled with the reason. These views SHALL be open only to a session acting as a teacher of the course.
+
+#### Scenario: Printing the homework
+
+- **WHEN** a teacher prints `HÜ 4`'s handout with every variable filled
+- **THEN** the printed document holds the handout with its values and nothing of the module around it
+
+#### Scenario: Previewing before it is visible
+
+- **WHEN** the visible-from date of `HÜ 4` is next week and the teacher opens its preview
+- **THEN** the preview shows the handout as a student will see it
+
+### Requirement: A homework handout's attachments are served while it is
+
+An attachment the served handout references SHALL be served to a student while the handout is served to them. Only references in parts of the handout the student is shown SHALL count, as for an offline test's handout (`exam-handout`, "A handout's attachments are served while it is"). A teacher of the course SHALL be served the attachments of the handout's preview and solution page.
+
+#### Scenario: A starter archive
+
+- **WHEN** the handout links `starter.zip`, referenced nowhere else visible to students, and a student of the course opens the handout after its visible-from date
+- **THEN** `starter.zip` is served to them, and it is not served to them before that date
+
+### Requirement: Deleting a homework or its handout leaves the corpus untouched
+
+Removing a homework's handout SHALL stop serving it at once and SHALL keep the homework's visible-from date and variable values. Deleting a homework column SHALL remove its handout, its visible-from date and its values together with the column. Its confirmation SHALL say that the handout's file stays in the corpus. The corpus file SHALL never be changed by the module.
+
+#### Scenario: Removing the handout
+
+- **WHEN** a teacher removes `HÜ 4`'s handout while it is visible
+- **THEN** students are no longer served it, and `/exam/my` lists `HÜ 4` only if it has an assignment
+
+#### Scenario: Deleting the homework
+
+- **WHEN** a teacher deletes `HÜ 4` with its handout
+- **THEN** the column, the handout record and its values are gone, and the file is still in the corpus
