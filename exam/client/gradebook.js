@@ -1376,7 +1376,9 @@ class GradebookView extends ExamElement {
 
     const name = h("input", { type: "text", name: "name", value: column?.name ?? "", placeholder: t("exam.gradebook.namePlaceholder"), "aria-label": t("exam.gradebook.name") });
     const proposed = column ? column.date : defaultDate(course.year, semester);
-    const date = h("sl-date-input", { name: "date", required: true, min: course.year.startsOn, max: course.year.endsOn, value: proposed, "aria-label": t("exam.gradebook.date") });
+    // A homework's or project's date is its due date (`DUE_DATE`), so say so.
+    const dateLabel = kind === "homework" || kind === "project" ? t("exam.projects.dueDate") : t("exam.gradebook.date");
+    const date = h("sl-date-input", { name: "date", required: true, min: course.year.startsOn, max: course.year.endsOn, value: proposed, "aria-label": dateLabel });
     // Marks and grades have no maximum (design D6), nor has a test on paper's computed column.
     const max =
       ["plusminus", "projectmark", "presentation", "project"].includes(kind) || column?.paper
@@ -1405,7 +1407,7 @@ class GradebookView extends ExamElement {
     const fields = [
       h("h3", {}, title),
       h("label", {}, `${t("exam.gradebook.name")} `, name),
-      h("label", {}, `${t("exam.gradebook.date")} `, date),
+      h("label", {}, `${dateLabel} `, date),
       column || proposed < from || proposed > to ? null : h("span", { class: "sl-exam-quiet" }, `${semesterLabels[semester]}: ${displayDate(from)} – ${displayDate(to)}`),
       max ? h("label", {}, `${t("exam.gradebook.outOf")} `, max, ` ${t("exam.gradebook.points")}`) : null,
       // Only an offline test's column with two handouts has a factor A:B (offline-test-group-factor D5).
