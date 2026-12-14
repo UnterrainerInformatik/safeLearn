@@ -6,7 +6,9 @@
  * corpus list the teacher's picker is built from. A project's handouts
  * (`project-handout`) go through the same rendering and print: the student's
  * handout while the project runs, and the teacher's preview, solution page
- * and prints of each handout.
+ * and prints of each handout. So does a homework's handout
+ * (`homework-handout`): the student's page while it is served, and the
+ * teacher's preview, solution page and prints.
  *
  * The participant's page is authorized from the database at every request -
  * open, participant, present, group, resolving path - before the file is
@@ -22,6 +24,7 @@ import { classScope, identityOf, requireTeacher, teacherPage } from "./gate.js";
 import { corpusFiles, handoutResolves, hasSolution, servableHandout } from "./handout.js";
 import { printBlockers, variablesFor } from "./tests.js";
 import { getProject, projectPrintBlockers, projectVariablesFor, servableProjectHandout } from "./projects.js";
+import { getHomeworkHandout, homeworkPrintBlockers, homeworkVariablesFor, servableHomeworkHandout } from "./homework.js";
 import { embedPlaceholder, wrapAsDocument, wrapInPage } from "../obsidian.js";
 import { i18nOf } from "../i18n/server.js";
 
@@ -43,6 +46,12 @@ function handoutOfTest(db, testId, group) {
   const corpusPath = !test || test.kind !== "offline" ? null : group === "A" ? test.handout_a : group === "B" ? test.handout_b : null;
   if (!handoutResolves(corpusPath)) throw new NotFoundError("exam.errors.handouts.none");
   return { test, path: corpusPath };
+}
+
+/** The title of a handout's preview or solution: with its group, or for a homework's, which has none, without. */
+function viewTitle(t, { name, group, homework = false, solution }) {
+  if (homework) return solution ? t("exam.homework.handout.solutionTitle", { name }) : t("exam.homework.handout.previewTitle", { name });
+  return solution ? t("exam.handouts.solutionTitle", { name, group }) : t("exam.handouts.previewTitle", { name, group });
 }
 
 export function registerHandoutRoutes(router, { db, handle, startPage, renderHandout }) {
@@ -135,13 +144,13 @@ export function registerHandoutRoutes(router, { db, handle, startPage, renderHan
    * or a project's handout, each naming its file, its title's name and
    * group, what keeps it from being printed and the values it is filled with.
    */
-  const printedSource = async (req, res, { corpusPath, name, group, blockers, vars, missingKey, solution }) => {
+  const printedSource = async (req, res, { corpusPath, name, group, blockers, vars, missingKey, solution, homework = false }) => {
     if (solution && !hasSolution(corpusPath)) throw new NotFoundError("exam.errors.handouts.none");
     const names = blockers();
     if (names.length > 0) throw new ConflictError(missingKey, { names: names.join(", ") });
     const html = await rendered(corpusPath, req, { variantPrivate: solution, optional: solution, vars: vars() });
     const { t } = await i18nOf(req);
-    const title = solution ? t("exam.handouts.solutionTitle", { name, group }) : t("exam.handouts.previewTitle", { name, group });
+    const title = viewTitle(t, { name, group, homework, solution });
     const body = `<div class="sl-exam-handout${solution ? " sl-exam-handout-solution-page" : ""}">${html}</div>`;
     res.send(await wrapAsDocument(body, req, { title }));
   };
@@ -252,6 +261,68 @@ export function registerHandoutRoutes(router, { db, handle, startPage, renderHan
       const body = `
         ${embedPlaceholder("handout-watch", { project: String(projectId) }, "")}
         <div class="sl-exam-handout" data-project="${projectId}">${html}</div>`;
+      res.send(await wrapInPage(body, startPage(), req, { title: t("exam.handouts.pageTitle", { name: handout.name }) }));
+    })
+  );
+
+  // A homework's handout for its teachers (`homework-handout`, design D4):
+  // the preview, the solution page and both prints, before the visible-from
+  // date too. A column of another kind, or a homework whose handout does not
+  // resolve, is answered like one without a handout.
+  for (const [suffix, view] of [
+    ["preview", { solution: false, print: false }],
+    ["solution", { solution: true, print: false }],
+    ["print", { solution: false, print: true }],
+    ["solution/print", { solution: true, print: true }],
+  ]) {
+    router.get(
+      `/homework/:id/handout/${suffix}`,
+      teacherPage,
+      handle(async (req, res) => {
+        const id = await seen(req, "assessment", req.params.id);
+        const column = db.prepare("SELECT name, kind FROM assessment WHERE id = ?").get(id);
+        if (column?.kind !== "homework") throw new NotFoundError("exam.errors.handouts.none");
+        const handout = getHomeworkHandout(db, id);
+        if (!handout.resolves) throw new NotFoundError("exam.errors.handouts.none");
+        const vars = () => homeworkVariablesFor(db, id);
+        if (view.print) {
+          await printedSource(req, res, {
+            corpusPath: handout.path,
+            name: column.name,
+            group: "",
+            blockers: () => homeworkPrintBlockers(db, id),
+            vars,
+            missingKey: "exam.errors.homework.printVariablesMissing",
+            solution: view.solution,
+            homework: true,
+          });
+          return;
+        }
+        if (view.solution && !handout.hasSolution) throw new NotFoundError("exam.errors.handouts.none");
+        const html = await rendered(handout.path, req, { variantPrivate: view.solution, optional: view.solution, vars: vars() });
+        const { t } = await i18nOf(req);
+        const title = viewTitle(t, { name: column.name, homework: true, solution: view.solution });
+        const body = `<div class="sl-exam-handout${view.solution ? " sl-exam-handout-solution-page" : ""}">${html}</div>`;
+        res.send(await wrapInPage(body, startPage(), req, { title }));
+      })
+    );
+  }
+
+  // A student's handout of a homework (`homework-handout`, design D4): the
+  // file rendered for them as a student with the public variant shown and the
+  // private variant and the optional blocks hidden, authorized by
+  // `servableHomeworkHandout` alone. No watch element: only closing the year
+  // ends it.
+  router.get(
+    "/my/homework/:id/handout",
+    (req, res, next) => (identityOf(req) ? next() : next("router")),
+    handle(async (req, res) => {
+      const homeworkId = idParam(req.params.id);
+      const handout = servableHomeworkHandout(db, identityOf(req), homeworkId);
+      if (!handout) throw new NotFoundError("exam.errors.handouts.none");
+      const html = await rendered(handout.path, req, { variantPrivate: false, optional: false, vars: homeworkVariablesFor(db, homeworkId) });
+      const { t } = await i18nOf(req);
+      const body = `<div class="sl-exam-handout" data-homework="${homeworkId}">${html}</div>`;
       res.send(await wrapInPage(body, startPage(), req, { title: t("exam.handouts.pageTitle", { name: handout.name }) }));
     })
   );

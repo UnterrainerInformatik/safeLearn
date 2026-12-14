@@ -1026,6 +1026,92 @@ describe("the project tools", () => {
   });
 });
 
+describe("the homework handout through the column tools", () => {
+  let dir;
+  let corpus;
+  let db;
+  let call;
+  let course;
+
+  before(async () => {
+    corpus = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-mcp-homework-corpus-"));
+    const write = (relative, text) => {
+      fs.mkdirSync(path.dirname(path.join(corpus, relative)), { recursive: true });
+      fs.writeFileSync(path.join(corpus, relative), text);
+    };
+    write("WMC/HÜ 4.md", "@@@ teacher\n# HÜ 4 - %%var CLASS%%\nAusgabe %%var DATE%% - Abgabe %%var DUE_DATE%% %%var DEADLINE_TIME%%\n");
+    write("WMC/Open.md", "# Open to everyone\n");
+    const log = console.log;
+    console.log = () => {};
+    try {
+      await scanFiles("md/", corpus);
+    } finally {
+      console.log = log;
+    }
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-mcp-homework-"));
+    ({ db } = openDatabase(path.join(dir, "exam.sqlite")));
+    const year = createYear(db, { name: "2026/27", startsOn: "2026-09-07", summerStartsOn: "2027-02-15", endsOn: "2027-07-02" });
+    const weights = { onlineTests: 10, manualTests: 15, shortTests: 15, presentations: 15, projects: 15, participation: 15, homework: 15 };
+    const klass = createClass(db, year.id, { name: "4ahif", students: [{ username: "anna" }] });
+    course = createCourse(db, klass.id, { subject: "WMC", language: "de", weights });
+    enterTeacher(db, klass.id, "tdent");
+    call = caller(examTools(db));
+  });
+
+  after(() => {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(corpus, { recursive: true, force: true });
+  });
+
+  test("create_column with a handout and a visible-from date; update_column fills a value; get_gradebook reports it", async () => {
+    const created = await call("create_column", { courseId: course.id, kind: "homework", name: "HÜ 4", date: "2027-01-25", handout: "WMC/HÜ 4.md", visibleFrom: "2027-07-01" });
+    assert.equal(created.handout.path, "WMC/HÜ 4.md");
+    assert.equal(created.handout.visibleFrom, "2027-07-01");
+    assert.equal(created.handout.served, false, "not served yet");
+    assert.deepEqual(
+      created.handout.variables.map(({ name, auto, missing }) => [name, auto, missing]),
+      [
+        ["CLASS", true, false],
+        ["DATE", true, false],
+        ["DUE_DATE", true, false],
+        ["DEADLINE_TIME", false, true],
+      ]
+    );
+    const filled = await call("update_column", { columnId: created.id, variables: { DEADLINE_TIME: "23:59" } });
+    assert.deepEqual(filled.handout.missing, []);
+    const reported = (await call("get_gradebook", { courseId: course.id, semester: "ws" })).columns.find((column) => column.id === created.id);
+    assert.equal(reported.handout.path, "WMC/HÜ 4.md");
+    assert.equal(reported.handout.resolves, true);
+    const readable = await call("update_column", { columnId: created.id, handout: "WMC/Open.md" });
+    assert.equal(readable.handout.classReadable, true, "set, with the warning");
+    const removed = await call("update_column", { columnId: created.id, handout: null });
+    assert.equal(removed.handout.path, null);
+    assert.equal(removed.handout.visibleFrom, "2027-07-01", "the date stays");
+  });
+
+  test("refusals change nothing: a handout on another kind, a missing file, an auto variable, a date outside the year", async () => {
+    const before = db.prepare("SELECT COUNT(*) AS n FROM assessment").get().n;
+    const other = await refusal(call("create_column", { courseId: course.id, kind: "plusminus", date: "2026-10-05", handout: "WMC/HÜ 4.md" }));
+    assert.equal(other.status, 400);
+    assert.match(other.message, /handout/);
+    const missing = await refusal(call("create_column", { courseId: course.id, kind: "homework", name: "HÜ 5", date: "2027-01-25", handout: "WMC/Nothing.md" }));
+    assert.equal(missing.status, 400);
+    assert.match(missing.message, /WMC\/Nothing\.md/);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM assessment").get().n, before, "a refused handout creates nothing");
+    const homework = await call("create_column", { courseId: course.id, kind: "homework", name: "HÜ 6", date: "2027-01-25", handout: "WMC/HÜ 4.md" });
+    const auto = await refusal(call("update_column", { columnId: homework.id, name: "HÜ 6b", variables: { CLASS: "x" } }));
+    assert.equal(auto.status, 400);
+    assert.equal(getColumn(db, homework.id).name, "HÜ 6", "the rename went back with it");
+    assert.equal((await refusal(call("update_column", { columnId: homework.id, visibleFrom: "2027-08-01" }))).status, 400);
+    const plus = await call("create_column", { courseId: course.id, kind: "plusminus", date: "2026-10-06" });
+    const onOther = await refusal(call("update_column", { columnId: plus.id, handout: "WMC/HÜ 4.md" }));
+    assert.equal(onOther.status, 400);
+    assert.match(onOther.message, /handout/);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM homework_handout WHERE assessment_id = ?").get(plus.id).n, 0);
+  });
+});
+
 describe("every tool", () => {
   test("says whether it only reads, and whether a change is destructive", () => {
     const tools = [...corpusTools(), ...examTools(null), ...skillTools({ skillsOf: () => [], instanceUrl: "https://example.test" })];

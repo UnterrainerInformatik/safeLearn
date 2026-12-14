@@ -26,6 +26,7 @@ import { copyProject } from "./projects.js";
 import { copyTest, createOfflineTest } from "./tests.js";
 import { asPlatformError, platform, redact } from "./submission-platform/index.js";
 import { assignmentKinds, assignmentView, closesWindows, groupName, hasGroupTables, hasSubmissionTables, keepsTeams, projectKind } from "./submission-link.js";
+import { getHomeworkHandout, updateHomeworkHandout } from "./homework.js";
 import { closeDueWindows, initialWindow, windowByTeacher } from "./submission-window.js";
 import { languageOf } from "../i18n/t.js";
 import { queueReconcile } from "./group-sync.js";
@@ -544,8 +545,8 @@ export function readAssignment(db, assessmentId) {
  * `assignment` (the option) and `template`.
  */
 function splitInput(input) {
-  const { assignment, template, assignmentKind: kind, templates, lang, by, ...rest } = input ?? {};
-  return { rest, option: assignment, template, kind, templates, lang, by: by ?? null };
+  const { assignment, template, assignmentKind: kind, templates, lang, by, handoutFields, ...rest } = input ?? {};
+  return { rest, option: assignment, template, kind, templates, lang, by: by ?? null, handoutFields: handoutFields ?? null };
 }
 
 /**
@@ -557,19 +558,23 @@ function splitInput(input) {
  * `assignment`; a platform failure shows there and never refuses the column.
  */
 export async function createColumnWithAssignment(db, courseId, input) {
-  const { rest, option, template, kind, lang, by } = splitInput(input);
+  const { rest, option, template, kind, lang, by, handoutFields } = splitInput(input);
   const wanted = wantsAssignment(db, courseId, option, assignmentColumnKinds.includes(rest.kind));
   const text = wanted ? templateText(template) : null;
   const chosen = wanted ? assignmentKind(kind, rest.kind) : "individual";
   const column = inTransaction(db, () => {
     const created = createColumn(db, courseId, rest);
+    // A homework's handout, set with the column so a refused one creates nothing (`homework-handout`, design D8).
+    if (handoutFields) updateHomeworkHandout(db, created.id, handoutFields);
     if (wanted && rest.kind === "project") beginProjectAssignments(db, created.id, { kind: chosen, template: text, lang, by });
     else if (wanted) beginAssignment(db, created.id, text, { by });
     return created;
   });
-  if (!wanted) return column;
+  // A homework answers its handout as it stands after the assignment, whose link fills REPO_LINK.
+  const withHandout = (answer) => (rest.kind === "homework" ? { ...answer, handout: getHomeworkHandout(db, column.id) } : answer);
+  if (!wanted) return withHandout(column);
   const assignment = await runAssignment(db, column.id);
-  return { ...column, assignment };
+  return withHandout({ ...column, assignment });
 }
 
 /**
@@ -660,32 +665,4 @@ export function slugLeftBehind(db, assessmentId) {
 export function handoutSlugLeftBehind(db, handoutId) {
   if (!platform() || !hasSubmissionTables(db) || !hasProjectKindTable(db)) return null;
   return db.prepare("SELECT slug FROM submission_assignment WHERE handout_id = ? AND slug IS NOT NULL").get(handoutId)?.slug ?? null;
-}
-
-// ------------------------------------------------------- the student's page
-
-/**
- * The homework `username` sees on `/exam/my` (design D9): of the courses
- * whose roster they are on and have not left, each homework not yet due -
- * its date today or later in Vienna - with a created or out-of-date
- * assignment, earliest first, as `{ id, name, dueDate, courseId, subject,
- * className, acceptLink }`. Empty without a platform.
- */
-export function openHomeworkOf(db, username, today) {
-  const adapter = platform();
-  if (!adapter || typeof username !== "string" || !hasSubmissionTables(db)) return [];
-  return db
-    .prepare(
-      `SELECT a.id, a.name, a.held_on AS dueDate, k.id AS courseId, k.subject, c.name AS className, s.accept_link AS acceptLink
-       FROM assessment a
-       JOIN submission_assignment s ON s.assessment_id = a.id
-       JOIN course k ON k.id = a.course_id
-       JOIN class c ON c.id = k.class_id
-       JOIN school_year y ON y.id = c.school_year_id
-       JOIN roster_entry r ON r.class_id = c.id AND r.username = ? AND r.left_at IS NULL
-       WHERE a.kind = 'homework' AND s.handout_id IS NULL AND a.held_on >= ? AND s.state IN ('created', 'stale') AND s.platform = ? AND y.closed_at IS NULL
-       ORDER BY a.held_on, a.id`
-    )
-    .all(username.toLowerCase(), today, adapter.id)
-    .map((row) => ({ ...row }));
 }

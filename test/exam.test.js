@@ -10924,6 +10924,68 @@ describe("the submission platform against a fake GitHub", () => {
     assert.equal(entry.name, "Webshop Endabgabe");
   });
 
+  test("a homework's handout: chosen in the column dialog, REPO_LINK the accept link, a value filled; the student opens it from /exam/my, later under earlier homework, hidden by a future date", async () => {
+    const page = teacher.page;
+    if (!(await fetchAs(teacher, `/exam/api/courses/${course.id}/submission`)).json.binding) {
+      await fetchAs(teacher, `/exam/api/courses/${course.id}/submission`, { method: "PUT", body: { org, classroom: "9xsub" } });
+    }
+    const year = (await fetchAs(teacher, "/exam/api/years")).json.current;
+    const shift = (days) => new Date(Date.parse(`${due}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+    const created = await fetchAs(teacher, `/exam/api/courses/${course.id}/assessments`, { method: "POST", body: { kind: "homework", name: "HÜ Angabe", date: due } });
+    assert.equal(created.json.assignment.state, "created", JSON.stringify(created.json));
+    const homework = created.json.id;
+    const accept = `https://classroom50.org/${org}/9xsub/assignments/hue-angabe/accept`;
+
+    // The column dialog: choose the handout in the picker; REPO_LINK is the module's, DEADLINE_TIME missing and red.
+    await openPage(page, `/exam/courses/${course.id}/gradebook`, ".sl-exam-sheet");
+    const head = `th[data-column="${homework}"] button.sl-exam-column-edit`;
+    await page.waitForSelector(head, { timeout: 20000 });
+    await click(page, head);
+    await page.waitForSelector("dialog[open] .sl-exam-homework-handout-choose", { timeout: 10000 });
+    await click(page, "dialog[open] .sl-exam-homework-handout-choose");
+    await page.waitForSelector("dialog[open] .sl-exam-picker-choose", { timeout: 10000 });
+    await page.type("dialog[open] .sl-exam-picker-search", "test-exam-homework-handout");
+    await click(page, 'dialog[open] .sl-exam-picker-choose[data-path="test-exam-homework-handout.md"]');
+    await page.waitForSelector(".sl-exam-homework-handout .sl-exam-handout-path", { timeout: 10000 });
+    assert.equal(await page.$eval(".sl-exam-homework-handout .sl-exam-handout-path", (code) => code.textContent), "test-exam-homework-handout.md");
+    assert.equal(await page.$eval('.sl-exam-homework-handout li[data-variable="REPO_LINK"]', (li) => li.dataset.auto), "1", "REPO_LINK is read-only");
+    assert.equal(await page.$eval('.sl-exam-homework-handout li[data-variable="REPO_LINK"] .sl-exam-variable-auto', (span) => span.textContent), accept);
+    assert.ok(await page.$('.sl-exam-homework-handout li[data-variable="DEADLINE_TIME"] .sl-exam-variable-name.is-missing'), "a missing value in red");
+    assert.equal(await page.$eval(".sl-exam-homework-handout .sl-exam-handout-print", (button) => button.disabled), true, "the print waits for the value");
+    await page.type('.sl-exam-homework-handout input[name="variable-DEADLINE_TIME"]', "23:59");
+    await page.$eval('.sl-exam-homework-handout input[name="variable-DEADLINE_TIME"]', (input) => input.dispatchEvent(new Event("change")));
+    await page.waitForSelector(".sl-exam-homework-handout a.sl-exam-handout-print", { timeout: 10000 });
+    assert.equal(await page.$('.sl-exam-homework-handout .sl-exam-variable-name.is-missing'), null, "nothing missing any more");
+
+    // The student opens it from /exam/my with the accept link filled.
+    await openPage(student.page, "/exam/my", `li[data-homework="${homework}"] .sl-exam-my-homework-handout`);
+    assert.equal(await student.page.$eval(`li[data-homework="${homework}"] .sl-exam-my-homework-link`, (a) => a.href), accept);
+    await openPage(student.page, `/exam/my/homework/${homework}/handout`, ".sl-exam-handout");
+    const text = await student.page.$eval(".sl-exam-handout", (div) => div.textContent);
+    assert.ok(text.includes("HOMEWORK-TASK"), text);
+    assert.ok(text.includes(accept), "REPO_LINK is the accept link");
+    assert.ok(text.includes("23:59"));
+    assert.ok(text.includes(`Abgabe ${due.split("-").reverse().join(".")}`), "DUE_DATE");
+    assert.ok(!text.includes("HOMEWORK-SOLUTION"), "no solution for the student");
+
+    // Past its due date it moves to the earlier homework; a future visible-from date hides it.
+    if (shift(-1) >= year.startsOn) {
+      await fetchAs(teacher, `/exam/api/assessments/${homework}`, { method: "PUT", body: { date: shift(-1) } });
+      await fetchAs(teacher, `/exam/api/columns/${homework}/handout`, { method: "PUT", body: { visibleFrom: shift(-1) } });
+      await openPage(student.page, "/exam/my", ".sl-exam-my-homework-earlier");
+      assert.ok(await student.page.$(`.sl-exam-my-homework-earlier li[data-homework="${homework}"] .sl-exam-my-homework-handout`), "under earlier homework");
+    }
+    if (shift(1) <= year.endsOn) {
+      await fetchAs(teacher, `/exam/api/assessments/${homework}`, { method: "PUT", body: { date: shift(1) } });
+      await fetchAs(teacher, `/exam/api/columns/${homework}/handout`, { method: "PUT", body: { visibleFrom: shift(1) } });
+      await openPage(student.page, "/exam/my", "h1");
+      assert.equal(await student.page.$(`li[data-homework="${homework}"]`), null, "a future visible-from date hides it, assignment or not");
+      // A refusal lands where a path with nothing behind it lands, as for a project's handout.
+      const refused = await fetchAs(student, `/exam/my/homework/${homework}/handout`);
+      assert.ok(refused.status !== 200 || refused.servedFrom !== `/exam/my/homework/${homework}/handout`, "not served");
+    }
+  });
+
   test("the roster sync: a teacher previews and applies the first sync; a student added later is invited by itself; accepted, the panel shows them linked", async () => {
     const page = teacher.page;
     if (!(await fetchAs(teacher, `/exam/api/courses/${course.id}/submission`)).json.binding) {

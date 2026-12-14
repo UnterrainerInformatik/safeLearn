@@ -549,7 +549,8 @@
         "md/test-exam-print-handout.md",
         "md/test-exam-project-handout.md",
         "md/test-exam-project-handout-2.md",
-        "md/test-exam-project-handout-3.md"
+        "md/test-exam-project-handout-3.md",
+        "md/test-exam-homework-handout.md"
       ]
     },
     "test/exam-foundation.test.js": {
@@ -1066,6 +1067,18 @@
         "exam/retention.js",
         "exam/tests.js",
         "obsidian.js"
+      ],
+      "corpus": []
+    },
+    "test/exam-homework.test.js": {
+      "what": "A homework's handout unit by unit, without a browser (homework-handout): migration 041 reads every existing homework without a handout and refuses writes in a closed year, only a homework takes a handout and values; choosing sets the visible-from date to today and a change or removal keeps it, a missing file and a non-Markdown path refused, a file the class can read set with its warning; the visible-from date within the course's year, empty meaning today; CLASS, DATE and DUE_DATE filled by the module, dotted, DUE_DATE following a redate, REPO_LINK the accept link while the homework has an assignment and then not settable, a bad name or value refused with nothing written, several fields all or nothing; the handout served from 00:00 Vienna of its visible-from date, after the due date, not in a closed year, not to another class, a leaver, with a file that no longer resolves or a value missing; an attachment served while the handout is, not inside the private variant; the homework of /exam/my without a platform, with an assignment only, held back by a future visible-from date, past due moved to the earlier list, neither handout nor assignment never listed; deleting the column taking its handout record and values, the file staying. The routes through a local express app: the dialog's GET/PUT for a course teacher only, 400 for another kind, 409 in a closed year; the teacher's preview, solution and prints, a print refused with a value missing; the student's page from the visible-from date, not to another class; /api/my/homework and /exam/my with the handout link and the earlier homework.",
+      "guards": [
+        "exam/homework.js",
+        "exam/migrations/041-homework-handout.sql",
+        "exam/routes-handout.js",
+        "exam/routes-gradebook.js",
+        "exam/routes-attempts.js",
+        "exam/handout.js"
       ],
       "corpus": []
     }

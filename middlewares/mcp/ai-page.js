@@ -239,6 +239,12 @@ Once connected, suggest one of these to the user:
   \`distribute: "even"\`; \`set_project_variables\` fills the handouts' values (\`CLASS\`, \`DATE\` and \`DUE_DATE\`
   come from the module); \`start_project\` shows each student their group's handout until \`end_project\`, and
   \`copy_project\` takes it into a parallel class (\`get_project\` reads it all).
+- **Hausübung mit Angabe** (a homework with its handout): \`create_column\` or \`update_column\` of a homework take
+  \`handout\` (a corpus path, often written with the \`generate-homework\` skill), \`visibleFrom\` (the day its
+  students see it; the day it was chosen if left out) and \`variables\` (\`CLASS\`, \`DATE\` = visible-from,
+  \`DUE_DATE\` and, with an assignment, \`REPO_LINK\` come from the module). The students find it on their
+  Exams page from that day until the year is closed, once every value is there; \`get_gradebook\` shows its
+  \`handout\` with \`served\` and the \`missing\` names.
 - **Abgabe in Classroom 50** (only on an instance with a submission platform): \`update_course\` binds a course to
   its classroom (\`binding: { org, classroom }\`); a homework, project or offline test created there gets its
   assignment by default (\`assignment\`, \`template\`), \`create_assignment\` creates a missing one or retries a

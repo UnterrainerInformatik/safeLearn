@@ -50,7 +50,6 @@ import {
   createColumnWithAssignment,
   createOfflineTestWithAssignment,
   flushAssignments,
-  openHomeworkOf,
   retryAssignment,
   scheduleWindowSweep,
   setAssignmentClosed,
@@ -59,6 +58,7 @@ import {
   unbindCourse,
 } from "../exam/submissions.js";
 import { scanFiles } from "../obsidian.js";
+import { homeworkOf } from "../exam/homework.js";
 import { init } from "../exam/index.js";
 import { examTools } from "../exam/mcp-tools/index.js";
 import { mcpRequestFor } from "../middlewares/mcp/auth.js";
@@ -430,7 +430,7 @@ describe("the assignment service", () => {
     assert.equal("assignment" in homework, false);
     assert.equal(await refusalKey(createColumnWithAssignment(db, course.id, { kind: "homework", name: "HÜ 5", date: "2027-01-22", assignment: true })), "exam.errors.submission.noPlatform");
     assert.equal(await refusalKey(bindCourse(db, course.id, { org, classroom: "4ahif" })), "exam.errors.submission.noPlatform");
-    assert.deepEqual(openHomeworkOf(db, "anna", "2027-01-01"), []);
+    assert.deepEqual(homeworkOf(db, "anna", "2027-01-01"), { open: [], earlier: [] });
   });
 
   test("the student's homework: due today shown, yesterday not, a leaver not, one without an assignment not", async () => {
@@ -439,13 +439,13 @@ describe("the assignment service", () => {
     await createColumnWithAssignment(db, course.id, { kind: "homework", name: "HÜ gestern", date: "2027-01-19" });
     const later = await createColumnWithAssignment(db, course.id, { kind: "homework", name: "HÜ später", date: "2027-01-27" });
     await createColumnWithAssignment(db, course.id, { kind: "homework", name: "HÜ ohne", date: "2027-01-21", assignment: false });
-    const shown = openHomeworkOf(db, "anna", "2027-01-20");
+    const shown = homeworkOf(db, "anna", "2027-01-20").open;
     assert.deepEqual(shown.map((entry) => entry.id), [today.id, later.id]);
-    assert.deepEqual(Object.keys(shown[0]).sort(), ["acceptLink", "className", "courseId", "dueDate", "id", "name", "subject"]);
+    assert.deepEqual(Object.keys(shown[0]).sort(), ["acceptLink", "className", "courseId", "dueDate", "handoutLink", "id", "name", "subject"]);
     removeFromRoster(db, klass.id, "ben");
-    assert.deepEqual(openHomeworkOf(db, "ben", "2027-01-20"), []);
+    assert.deepEqual(homeworkOf(db, "ben", "2027-01-20").open, []);
     addToRoster(db, klass.id, { username: "ben" });
-    assert.equal(openHomeworkOf(db, "ben", "2027-01-20").length, 2, "back on the roster");
+    assert.equal(homeworkOf(db, "ben", "2027-01-20").open.length, 2, "back on the roster");
   });
 });
 
@@ -613,10 +613,10 @@ describe("the routes of the submission platform", () => {
       const listed = await ask("/api/my/homework", "anna", "student");
       assert.equal(listed.status, 200);
       assert.deepEqual(
-        listed.json.homework.map((entry) => [entry.name, entry.acceptLink]),
+        listed.json.open.map((entry) => [entry.name, entry.acceptLink]),
         [["HÜ 9", `https://classroom50.org/${org}/4ahif/assignments/hue-9/accept`]]
       );
-      assert.deepEqual((await ask("/api/my/homework", "cara", "student")).json.homework, []);
+      assert.deepEqual((await ask("/api/my/homework", "cara", "student")).json, { open: [], earlier: [] });
       const page = await ask("/my", "anna", "student");
       assert.match(page.text, /sl-exam-my-homework-link/);
       assert.match(page.text, /hue-9\/accept/);

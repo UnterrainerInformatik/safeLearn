@@ -232,6 +232,9 @@ function filled(routePath, fixture) {
     sittings: () => ((namesForeign = true), foreign.sitting.id),
     attempts: () => ((namesForeign = true), foreign.attempt),
     projects: () => ((namesForeign = true), foreign.project),
+    // A homework's handout (`homework-handout`): a column, the class decides before its kind.
+    columns: () => ((namesForeign = true), foreign.column.id),
+    homework: () => ((namesForeign = true), foreign.column.id),
     // The pool belongs to no class: the walk's writes go to a question of its own.
     questions: () => spare.id,
     categories: () => category,

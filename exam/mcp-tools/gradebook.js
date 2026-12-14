@@ -14,6 +14,7 @@ import {
   deleteColumn,
   entryKinds,
   evaluateColumn,
+  getColumn,
   releaseKinds,
   resultBatchLimit,
   setColumnRelease,
@@ -22,10 +23,11 @@ import {
   updateScale,
 } from "../gradebook.js";
 import { gradebookView, markedSnapshot, setResultsAnnounced } from "../actions.js";
-import { ConflictError } from "../classes.js";
+import { ConflictError, inTransaction } from "../classes.js";
 import { assignmentArgs, destroys, groupArgs, id, reads, teamsSchema, writes } from "./shared.js";
 import { platform } from "../submission-platform/index.js";
 import { createColumnWithAssignment, slugLeftBehind } from "../submissions.js";
+import { getHomeworkHandout, requireHomeworkFor, splitHandoutArgs, updateHomeworkHandout } from "../homework.js";
 
 /** A column's weight within its category (column-weight D7); the server's check stays authoritative. */
 const weight = z
@@ -35,6 +37,30 @@ const weight = z
   .max(200)
   .optional()
   .describe("How much the column counts within its category, in whole percent from 0 to 200; 100 if omitted. A project's `projectmark` column takes none.");
+
+/** A homework's handout arguments (`mcp-gradebook-tools`, homework-handout design D8); refused for any other kind. */
+const handoutArgs = {
+  handout: z
+    .string()
+    .nullable()
+    .optional()
+    .describe("A homework only: the corpus path of its handout (a Markdown file, as list_files names it), or null to remove it. The file stays in the corpus."),
+  visibleFrom: z
+    .string()
+    .optional()
+    .describe("A homework only: YYYY-MM-DD in the course's school year, from which its students are served the handout; the day the handout was first chosen if never set."),
+  variables: z
+    .record(z.string(), z.string().nullable())
+    .optional()
+    .describe("A homework only: values of the handout's `%%var NAME%%` variables by name; an empty value or null removes one. CLASS, DATE and DUE_DATE are the module's, and REPO_LINK while the homework has an assignment."),
+};
+
+/** What a homework's `handout` in a result says (homework-handout design D2). */
+const handoutNote =
+  " A homework carries its `handout`: `path` (null without one) and whether it `resolves`, `visibleFrom`, whether it is " +
+  "`served` to its students now, `variables` in the handout's order (each with `value`, `auto` when the module fills it, " +
+  "`missing` when it has no value) and `missing`, the names without a value; `classReadable` warns that the class can " +
+  "already read the file. A handout is served only while it resolves, its date has come and every variable has a value.";
 
 const threshold = (grade) => z.number().describe(`Grade ${grade} from this percentage on.`);
 
@@ -120,7 +146,8 @@ export function gradebookTools(db, { tool, seen }) {
         "(since when, or null); release an open one with release_column. Other columns have no release. " +
         "Each student's semester carries two texts: `privateNote` is for teachers only - never quote it to a student or put it " +
         "into anything a student reads; `feedback` is addressed to the student, who sees it under the semester's grade." +
-        (adapter ? ` A homework, project or offline test column carries its ${adapter.label} \`assignment\` (null without one).` : ""),
+        (adapter ? ` A homework, project or offline test column carries its ${adapter.label} \`assignment\` (null without one).` : "") +
+        handoutNote,
       inputSchema: { courseId: id("course"), semester: z.enum(["ws", "ss"]).optional().describe("`ws` (winter) or `ss` (summer).") },
       annotations: reads,
       handler: async ({ courseId, semester }, req) => gradebookView(db, await seen(req, "course", courseId), semester ?? null),
@@ -152,7 +179,10 @@ export function gradebookTools(db, { tool, seen }) {
         "test or a homework; without it their results are in percent. A category weighing 0 % in the course is refused. " +
         "Returns the column; its id goes straight into check_results and set_results. A test, short test or homework column " +
         "starts not released: its students see nothing of it until release_column. Check get_gradebook first: the sheet " +
-        "allows two columns of the same name, so a retry creates a second one. Online and offline tests come from create_test." +
+        "allows two columns of the same name, so a retry creates a second one. Online and offline tests come from create_test. " +
+        "A homework takes its handout with it: `handout`, `visibleFrom` and `variables`, set in the same step, so a refused one " +
+        "creates nothing; other kinds refuse them with 400." +
+        handoutNote +
         assignmentNote,
       inputSchema: teamsSchema(adapter, {
         courseId: id("course"),
@@ -162,11 +192,16 @@ export function gradebookTools(db, { tool, seen }) {
         maxPoints: z.number().optional().describe("For a test, a short test or a homework: the maximum in points. Percent if omitted."),
         projectId: z.number().int().positive().optional().describe("For `projectmark` only: the project column's id."),
         weight,
+        ...handoutArgs,
         ...assignmentArgs(adapter),
         ...groupArgs(adapter, { templates: false }),
       }),
       annotations: writes,
-      handler: async ({ courseId, ...input }, req, context) => createColumnWithAssignment(db, await seen(req, "course", courseId), { ...input, by: context?.claims?.preferred_username ?? null }),
+      handler: async ({ courseId, ...input }, req, context) => {
+        const { rest, given, fields } = splitHandoutArgs(input);
+        requireHomeworkFor(rest.kind, given);
+        return createColumnWithAssignment(db, await seen(req, "course", courseId), { ...rest, handoutFields: fields, by: context?.claims?.preferred_username ?? null });
+      },
     }),
     tool({
       name: "delete_column",
@@ -198,7 +233,9 @@ export function gradebookTools(db, { tool, seen }) {
         "stays. A new maximum rescales the results in one step and is refused below an existing result; a column with results " +
         "keeps counting in points or in percent; a column computed from a test on paper takes no maximum but a weight. An " +
         "online test's column, `test-<id>` as get_gradebook lists it, takes only `weight`; anything else is refused with 409. " +
-        "A project's `projectmark` column takes no weight.",
+        "A project's `projectmark` column takes no weight. A homework also takes `handout`, `visibleFrom` and `variables`, " +
+        "applied with the rest in one step; other kinds refuse them with 400." +
+        handoutNote,
       inputSchema: {
         columnId: z
           .union([z.number().int().positive(), z.string().regex(/^test-[1-9]\d*$/)])
@@ -208,10 +245,23 @@ export function gradebookTools(db, { tool, seen }) {
         maxPoints: z.number().nullable().optional(),
         groupFactor: z.object({ a: z.number(), b: z.number() }).optional().describe("Each 1.00 to 2.00; only one above 1."),
         weight,
+        ...handoutArgs,
       },
       annotations: writes,
-      handler: async ({ columnId, ...input }, req) => {
-        if (typeof columnId === "number") return updateColumn(db, await seen(req, "assessment", columnId), input);
+      handler: async ({ columnId, ...args }, req) => {
+        const { rest: input, given, fields } = splitHandoutArgs(args);
+        if (typeof columnId === "number") {
+          const column = await seen(req, "assessment", columnId);
+          if (!fields) return updateColumn(db, column, input);
+          requireHomeworkFor(getColumn(db, column).kind, given);
+          return inTransaction(db, () => {
+            updateColumn(db, column, input);
+            updateHomeworkHandout(db, column, fields);
+            return { ...getColumn(db, column), handout: getHomeworkHandout(db, column) };
+          });
+        }
+        // An online test's column takes no handout.
+        requireHomeworkFor("test", given);
         // An online test's column: its name, date and results follow the test, only its weight is the gradebook's (column-weight D7).
         const testId = await seen(req, "test", Number(columnId.slice("test-".length)));
         const others = Object.keys(input).filter((key) => key !== "weight" && input[key] !== undefined);

@@ -746,6 +746,14 @@
         "unreachable": "GitHub war nicht erreichbar ({detail}).",
         "untickList": "Die abgewählten Zeilen sind eine Liste von Zeilen-Ids.",
         "writeConflict": "{path} hat sich beim Schreiben laufend geändert; {attempts} Versuche."
+      },
+      "homework": {
+        "argsNotHomework": "{names}: nur eine Hausübung hat eine Angabe.",
+        "fields": "Die Felder der Angabe kommen als Objekt mit path, visibleFrom und variables.",
+        "notHomework": "{name} ist keine Hausübung: nur eine Hausübung hat eine Angabe.",
+        "printVariablesMissing": "Die Angabe wird nicht gedruckt, solange diese Variablen keinen Wert haben: {names}. Füllen Sie sie im Dialog der Hausübung aus.",
+        "visibleFrom": "Sichtbar ab ist ein Datum (JJJJ-MM-TT).",
+        "visibleFromRange": "{date} liegt nicht im Schuljahr {year} ({from} bis {to})."
       }
     },
     "frame": {
@@ -1821,6 +1829,26 @@
         "openButton": "Wieder öffnen",
         "openedByServer": "vom Server wieder geöffnet am {when}",
         "openedByTeacher": "von {teacher} geöffnet am {when}"
+      }
+    },
+    "homework": {
+      "handout": {
+        "choose": "Angabe wählen",
+        "classReadableSet": "Gesetzt. Die Klasse kann {path} nach seiner eigenen Direktive schon lesen.",
+        "deleteStays": "Ihre Angabe geht mit; die Datei {path} bleibt im Korpus.",
+        "heading": "Angabe",
+        "myEarlier": "Frühere Hausübungen ({count})",
+        "myOpen": "Angabe öffnen",
+        "none": "Noch keine Angabe.",
+        "note": "Die Angabe ist eine Datei des Korpus, durch ihre eigene Direktive verborgen. Ab dem Datum „Sichtbar ab“ bis zum Abschluss des Schuljahres sieht sie jede:r Schüler:in der Klasse auf der Prüfungsseite, auch nach der Abgabe, sobald jede Variable einen Wert hat.",
+        "notServed": "sichtbar, aber den Schüler:innen nicht gezeigt: die Datei fehlt oder ein Wert fehlt",
+        "notVisible": "für die Schüler:innen noch nicht sichtbar",
+        "previewTitle": "{name} – Angabe",
+        "served": "wird den Schüler:innen gezeigt",
+        "solutionTitle": "{name} – Lösung",
+        "variableDateNote": "das Datum „Sichtbar ab“",
+        "variableDueDateNote": "das Datum der Hausübung im Notenbuch",
+        "visibleFrom": "Sichtbar ab"
       }
     }
   }

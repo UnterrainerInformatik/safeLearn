@@ -185,6 +185,11 @@ function filledYear(db) {
       db.prepare("INSERT INTO course_roster_sync (course_id, first_applied_at, last_run_at, last_run_kind, waiting) VALUES (?, 'x', 'x', 'manual', 0)").run(course.id);
     }
   }
+  // The homework's handout and a value once the schema has them (041).
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'homework_handout'").get()) {
+    db.prepare("INSERT INTO homework_handout (assessment_id, path, visible_from) VALUES (?, 'WMC/Essay.md', '2027-03-01')").run(homework.id);
+    db.prepare("INSERT INTO homework_variable (assessment_id, name, value) VALUES (?, 'WORDS', '800')").run(homework.id);
+  }
   return { year, klass, course, column, quiz, sitting, attemptId, startedAt };
 }
 

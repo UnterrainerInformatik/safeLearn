@@ -746,6 +746,14 @@
         "unreachable": "GitHub could not be reached ({detail}).",
         "untickList": "The unticked lines are a list of line ids.",
         "writeConflict": "{path} kept changing while it was written; tried {attempts} times."
+      },
+      "homework": {
+        "argsNotHomework": "{names}: only a homework has a handout.",
+        "fields": "The handout's fields are given as an object with path, visibleFrom and variables.",
+        "notHomework": "{name} is not a homework: only a homework has a handout.",
+        "printVariablesMissing": "The handout is not printed while these variables have no value: {names}. Fill them in in the homework's dialog.",
+        "visibleFrom": "Visible from is a date (YYYY-MM-DD).",
+        "visibleFromRange": "{date} is not in the school year {year} ({from} to {to})."
       }
     },
     "frame": {
@@ -1821,6 +1829,26 @@
         "openButton": "Open again",
         "openedByServer": "opened again by the server on {when}",
         "openedByTeacher": "opened by {teacher} on {when}"
+      }
+    },
+    "homework": {
+      "handout": {
+        "choose": "Choose handout",
+        "classReadableSet": "Set. The class can already read {path} under its own directive.",
+        "deleteStays": "Its handout record goes with it; the file {path} stays in the corpus.",
+        "heading": "Handout",
+        "myEarlier": "Earlier homework ({count})",
+        "myOpen": "Open handout",
+        "none": "No handout yet.",
+        "note": "The handout is a corpus file, hidden by its own directive. From the visible-from date until the school year is closed, every student of the class sees it on the Exams page, also after the due date, once every variable has a value.",
+        "notServed": "visible, but not shown to the students: the file is not found or a value is missing",
+        "notVisible": "not visible to the students yet",
+        "previewTitle": "{name} – handout",
+        "served": "shown to the students",
+        "solutionTitle": "{name} – solution",
+        "variableDateNote": "the visible-from date",
+        "variableDueDateNote": "the homework's date in the gradebook",
+        "visibleFrom": "Visible from"
       }
     }
   }

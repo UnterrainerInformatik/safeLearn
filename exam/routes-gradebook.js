@@ -40,6 +40,7 @@ import { courseAttempt, reviewView } from "./attempts.js";
 import { flagParticipant, participantHolders, setParticipant } from "./participants.js";
 import { gradebookView, setResultsAnnounced } from "./actions.js";
 import { createColumnWithAssignment, flushAssignments, slugLeftBehind } from "./submissions.js";
+import { getHomeworkHandout, updateHomeworkHandout } from "./homework.js";
 import { i18nOf } from "../i18n/server.js";
 
 /** A record id from the path or query; anything but a positive integer names nothing. */
@@ -142,6 +143,15 @@ export function registerGradebookRoutes(router, { db, handle, startPage }) {
     const id = await seen(req, "assessment", req.params.id);
     const slug = slugLeftBehind(db, id);
     return { ...deleteColumn(db, id), ...(slug ? { assignmentSlug: slug } : {}) };
+  });
+  // A homework's handout (`homework-handout`, design D4): its path, visible-from date and the values of its
+  // variables, each field saved as the dialog changes it. Refused with 400 for a column of another kind and
+  // with 409 in a closed year. Answers the handout as the dialog shows it.
+  api("get", "/columns/:id/handout", async (req) => getHomeworkHandout(db, await seen(req, "assessment", req.params.id)));
+  api("put", "/columns/:id/handout", async (req) => {
+    const id = await seen(req, "assessment", req.params.id);
+    const body = req.body ?? {};
+    return updateHomeworkHandout(db, id, { path: body.path, visibleFrom: body.visibleFrom, variables: body.variables });
   });
   // A test, short test or homework column's release, and taking it back (column-grade-release D3). Answers the column.
   api("put", "/assessments/:id/release", async (req) => setColumnRelease(db, await seen(req, "assessment", req.params.id), true));

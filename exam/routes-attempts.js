@@ -17,7 +17,7 @@
 import { checkDevice, keptUserAgent, nextOpenTestsChange, openTestsOf, ownAttempt, recordBeat, recordFocus, resultView, saveAnswer, startAttempt, studentReview, submitAttempt, writingView } from "./attempts.js";
 import { NotFoundError, viennaToday } from "./classes.js";
 import { runningProjectsOf } from "./projects.js";
-import { openHomeworkOf } from "./submissions.js";
+import { homeworkOf } from "./homework.js";
 import { actsAsTeacher, identityOf, requireStudent, sessionNow } from "./gate.js";
 import { listenTests } from "./live.js";
 import { openEventStream } from "../event-stream.js";
@@ -264,35 +264,46 @@ export function registerAttemptRoutes(router, { db, handle, startPage }) {
   );
 
   /**
-   * The open homework of the student's courses with an assignment on the
-   * submission platform (`submission-platform`, `exam-navigation`), after the
-   * open tests: course, name, due date and the link to accept it, earliest
-   * first. Nothing while there is none or the instance has no platform;
-   * hidden like the results while a test is written. It does not mark the
-   * Exams button.
+   * The homework of the student's courses (`exam-navigation`,
+   * `homework-handout`, `submission-platform`), after the open tests: each
+   * not yet due with an assignment or a visible handout, with course, name,
+   * due date, the link to its handout while it is served and the link to
+   * accept its assignment while it has one, earliest first. Below, collapsed,
+   * the earlier homework whose handout is still served, the latest first.
+   * Nothing while both are empty; hidden like the results while a test is
+   * written. It does not mark the Exams button.
    */
   const homeworkSection = (username, { t, format }, writing) => {
-    const homework = openHomeworkOf(db, username, viennaToday());
-    if (homework.length === 0) return "";
-    const items = homework
-      .map(
-        (entry) =>
-          `<li data-homework="${entry.id}"><strong>${escapeHtml(entry.name)}</strong> <span class="sl-exam-quiet">(${escapeHtml(entry.subject)})</span> · ${escapeHtml(t("exam.submission.myDue", { date: format.date(entry.dueDate) }))} · <a class="sl-exam-my-homework-link" href="${escapeHtml(entry.acceptLink)}" target="_blank" rel="noopener">${escapeHtml(t("exam.submission.myAccept"))}</a></li>`
-      )
-      .join("");
+    const { open, earlier } = homeworkOf(db, username, viennaToday());
+    if (open.length === 0 && earlier.length === 0) return "";
+    const item = (entry) => {
+      const links = [];
+      if (entry.handoutLink) links.push(`<a class="sl-exam-my-homework-handout" href="${escapeHtml(entry.handoutLink)}">${escapeHtml(t("exam.homework.handout.myOpen"))}</a>`);
+      if (entry.acceptLink) {
+        links.push(`<a class="sl-exam-my-homework-link" href="${escapeHtml(entry.acceptLink)}" target="_blank" rel="noopener">${escapeHtml(t("exam.submission.myAccept"))}</a>`);
+      }
+      const due = escapeHtml(t("exam.submission.myDue", { date: format.date(entry.dueDate) }));
+      return `<li data-homework="${entry.id}"><strong>${escapeHtml(entry.name)}</strong> <span class="sl-exam-quiet">(${escapeHtml(entry.subject)})</span> · ${due}${links.map((link) => ` · ${link}`).join("")}</li>`;
+    };
+    const current = open.length > 0 ? `<ul class="sl-exam-my-homework-list">${open.map(item).join("")}</ul>` : "";
+    const past =
+      earlier.length > 0
+        ? `<details class="sl-exam-my-homework-earlier"><summary>${escapeHtml(t("exam.homework.handout.myEarlier", { count: earlier.length }))}</summary><ul class="sl-exam-my-homework-list">${earlier.map(item).join("")}</ul></details>`
+        : "";
     return `
         <section class="sl-exam-my-homework"${writing ? " hidden" : ""}>
           <h2>${escapeHtml(t("exam.submission.myHeading"))}</h2>
-          <ul class="sl-exam-my-homework-list">${items}</ul>
+          ${current}
+          ${past}
         </section>`;
   };
 
-  // The open homework of the asker's courses, as the page lists them. A teacher is on no roster and finds none.
+  // The homework of the asker's courses, as the page lists them. A teacher is on no roster and finds none.
   router.get(
     "/api/my/homework",
     requireIdentity,
     handle(async (req, res) => {
-      res.json({ homework: openHomeworkOf(db, identityOf(req), viennaToday()) });
+      res.json(homeworkOf(db, identityOf(req), viennaToday()));
     })
   );
 

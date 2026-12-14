@@ -22,6 +22,7 @@ import { act, candidateNote, directoryNotice, displayClass, displayPerson, messa
 import { releaseAllButton, releaseLine } from "./release.js";
 import { projectStateShort } from "./tests.js";
 import { assignmentOption, assignmentPanel, courseSubmission, deleteNote } from "./submission.js";
+import { pickHandout } from "./handout-picker.js";
 import { confirmButton, defineExamElement, ExamElement, examApi, format, h, linkButton, markRows, readOnlyFor, saveOnChange, stickyColumns, t } from "./frame.js";
 
 const categories = ["onlineTests", "manualTests", "shortTests", "presentations", "projects", "participation", "homework"];
@@ -431,6 +432,11 @@ function fitMarkedNotes(table) {
     if (field.closest("tr.is-marked") && field.closest(".is-note-open")) fitNote(field);
     else if (field !== document.activeElement) field.style.height = "";
   }
+}
+
+/** What a homework's delete adds about its handout: the file stays in the corpus (`homework-handout`). */
+function homeworkDeleteNote(column) {
+  return column.handout?.path ? ` ${t("exam.homework.handout.deleteStays", { path: column.handout.path })}` : "";
 }
 
 /** What a column's delete asks before it goes: its results, its notes, both, or neither. */
@@ -1428,6 +1434,8 @@ class GradebookView extends ExamElement {
             },
           })
         : null,
+      // A homework's handout, its visible-from date and its variables (`homework-handout`).
+      column && kind === "homework" ? this.homeworkHandoutSection(course, column, () => (saved = true)) : null,
     ];
     const cancel = (label, className) => h("button", { type: "button", class: `sl-exam-action ${className}`, onclick: () => dialog.close() }, label);
 
@@ -1476,7 +1484,7 @@ class GradebookView extends ExamElement {
               : confirmButton({
                   class: "sl-exam-delete-column",
                   label: t("exam.gradebook.deleteColumn"),
-                  armed: `${deleteColumnArmed(column)}${deleteNote(column.assignment, platformLabel)}`,
+                  armed: `${deleteColumnArmed(column)}${homeworkDeleteNote(column)}${deleteNote(column.assignment, platformLabel)}`,
                   action: remove,
                 })
         ),
@@ -1515,6 +1523,139 @@ class GradebookView extends ExamElement {
     this.append(dialog);
     dialog.showModal();
     name.focus();
+  }
+
+  /**
+   * A homework's handout in its dialog (`homework-handout`, design D7): with
+   * none, a button to choose one; with one, its path - red when no file is
+   * there any more, flagged when the class can read it already - with Change
+   * and Remove, the visible-from date, the variables (the module's read-only,
+   * a name without a value in red), and preview, solution and prints, a print
+   * disabled with its reason while a value is missing. Each field is saved as
+   * it changes, and the section draws itself again from the server's answer.
+   */
+  homeworkHandoutSection(course, column, onSaved) {
+    const section = h("div", { class: "sl-exam-homework-handout" });
+    const line = messageLine();
+    const readOnly = course.year?.closed === true;
+    const save = async (body, note = null) => {
+      line.report("");
+      try {
+        const answer = await examApi(`/columns/${column.id}/handout`, { method: "PUT", body });
+        onSaved();
+        draw(answer);
+        if (note) line.report(note(answer));
+      } catch (error) {
+        line.report(error.message, true);
+      }
+    };
+    const choose = async () => {
+      const path = await pickHandout(course.id);
+      if (path !== null) await save({ path }, (answer) => (answer.classReadable ? t("exam.homework.handout.classReadableSet", { path: answer.path }) : ""));
+    };
+    const draw = (handout) => {
+      const base = `/exam/homework/${column.id}/handout`;
+      const nodes = [h("strong", {}, t("exam.homework.handout.heading"))];
+      if (handout.path === null) {
+        nodes.push(h("p", { class: "sl-exam-quiet" }, t("exam.homework.handout.none")));
+        if (!readOnly) nodes.push(h("p", {}, h("button", { type: "button", class: "sl-exam-action sl-exam-homework-handout-choose", onclick: choose }, t("exam.homework.handout.choose"))));
+      } else {
+        nodes.push(
+          h(
+            "p",
+            {},
+            h("code", { class: handout.resolves ? "sl-exam-handout-path" : "sl-exam-handout-path is-broken", title: handout.resolves ? null : t("exam.offline.handoutBroken") }, handout.path),
+            handout.resolves ? null : h("span", { class: "sl-exam-message" }, ` ${t("exam.offline.handoutBroken")}`),
+            handout.classReadable ? h("span", { class: "sl-exam-quiet sl-exam-homework-handout-readable" }, ` (${t("exam.handouts.classReadableShort")})`) : null,
+            readOnly
+              ? null
+              : [
+                  " ",
+                  h("button", { type: "button", class: "sl-exam-action sl-exam-handout-change", onclick: choose }, t("exam.offline.changeHandout")),
+                  " ",
+                  h("button", { type: "button", class: "sl-exam-action sl-exam-handout-remove", onclick: () => save({ path: null }) }, t("exam.offline.removeHandout")),
+                ]
+          )
+        );
+        const visibleFrom = h("sl-date-input", {
+          name: "visibleFrom",
+          min: course.year.startsOn,
+          max: course.year.endsOn,
+          value: handout.visibleFrom ?? "",
+          disabled: readOnly,
+          "aria-label": t("exam.homework.handout.visibleFrom"),
+        });
+        if (!readOnly) visibleFrom.addEventListener("change", () => save({ visibleFrom: visibleFrom.value }));
+        nodes.push(
+          h(
+            "p",
+            {},
+            h("label", {}, `${t("exam.homework.handout.visibleFrom")} `, visibleFrom),
+            " ",
+            h("span", { class: "sl-exam-quiet sl-exam-homework-handout-state" }, handout.served ? t("exam.homework.handout.served") : handout.visible ? t("exam.homework.handout.notServed") : t("exam.homework.handout.notVisible"))
+          )
+        );
+        nodes.push(this.homeworkVariables(handout, readOnly, (values) => save({ variables: values })));
+        if (handout.resolves) {
+          const blocked = handout.missing.length > 0;
+          const print = (solution) => {
+            const label = solution ? t("exam.offline.printSolution") : t("exam.offline.printHandout");
+            const className = solution ? "sl-exam-handout-print-solution" : "sl-exam-handout-print";
+            return blocked
+              ? h("button", { type: "button", class: `sl-exam-action ${className}`, disabled: true, title: `${t("exam.offline.printBlocked")} ${handout.missing.join(", ")}` }, label)
+              : linkButton({ label, href: `${base}/${solution ? "solution/" : ""}print`, newWindow: true, class: className });
+          };
+          nodes.push(
+            h(
+              "p",
+              { class: "sl-exam-homework-handout-views" },
+              linkButton({ label: t("exam.offline.previewHandout"), href: `${base}/preview`, newWindow: true, class: "sl-exam-handout-preview" }),
+              handout.hasSolution ? [" ", linkButton({ label: t("exam.offline.solutionHandout"), href: `${base}/solution`, newWindow: true, class: "sl-exam-handout-solution" })] : null,
+              " ",
+              print(false),
+              handout.hasSolution ? [" ", print(true)] : null,
+              blocked
+                ? h(
+                    "span",
+                    { class: "sl-exam-message sl-exam-handout-print-blocked" },
+                    ` ${t("exam.offline.printBlocked")} `,
+                    handout.missing.flatMap((name, index) => [index ? ", " : null, h("code", { class: "sl-exam-variable-name is-missing", "data-variable": name }, name)])
+                  )
+                : null
+            )
+          );
+        }
+      }
+      nodes.push(h("p", { class: "sl-exam-quiet" }, t("exam.homework.handout.note")), line);
+      section.replaceChildren(...nodes);
+    };
+    draw(column.handout ?? { path: null, missing: [], variables: [] });
+    return section;
+  }
+
+  /** A homework handout's variables: the module's read-only, a field per other name saved as it changes, a name without a value in red. */
+  homeworkVariables(handout, readOnly, save) {
+    const notes = {
+      CLASS: t("exam.offline.variableClassNote"),
+      DATE: t("exam.homework.handout.variableDateNote"),
+      DUE_DATE: t("exam.homework.handout.variableDueDateNote"),
+      REPO_LINK: t("exam.submission.variableRepoLinkNote"),
+    };
+    if (handout.variables.length === 0) return h("p", { class: "sl-exam-quiet" }, t("exam.offline.noVariables"));
+    const rows = handout.variables.map((variable) => {
+      const name = h(
+        "code",
+        { class: variable.missing ? "sl-exam-variable-name is-missing" : "sl-exam-variable-name", title: variable.missing ? t("exam.offline.variableMissing") : null },
+        variable.name
+      );
+      if (variable.auto) {
+        return h("li", { "data-variable": variable.name, "data-auto": "1" }, name, " ", h("span", { class: "sl-exam-variable-auto" }, variable.value ?? ""), " ", h("span", { class: "sl-exam-quiet" }, notes[variable.name] ?? ""));
+      }
+      const input = h("input", { type: "text", class: "sl-exam-variable-value", name: `variable-${variable.name}`, maxlength: "500", value: variable.value ?? "", disabled: readOnly, "aria-label": variable.name });
+      if (!readOnly) input.addEventListener("change", () => save({ [variable.name]: input.value }));
+      return h("li", { "data-variable": variable.name }, h("label", {}, name, " ", input));
+    });
+    return h("ul", { class: "sl-exam-variables" }, rows);
   }
 
   /** A project's delete, which takes its mark columns and every result in the project with it. */

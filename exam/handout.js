@@ -27,6 +27,7 @@ import {
 import { handoutViews, normalizeRole } from "../permission-context.js";
 import { InvalidInputError, now } from "./classes.js";
 import { everyProjectHandoutPath, servableProjectPaths } from "./projects.js";
+import { everyHomeworkHandoutPath, servableHomeworkPaths } from "./homework.js";
 
 /** The handout groups, in the order the attendance table offers them. */
 export const handoutGroups = Object.freeze(["A", "B"]);
@@ -180,8 +181,9 @@ export function servableHandout(db, username, sittingId, at = now()) {
 
 /**
  * Every handout path `username` may be served right now: across their open
- * offline sittings, and the handouts of their groups in their courses'
- * running projects (`project-handout`).
+ * offline sittings, the handouts of their groups in their courses'
+ * running projects (`project-handout`), and their courses' served homework
+ * handouts (`homework-handout`).
  */
 function servableHandoutPaths(db, username, at = now()) {
   const paths = db
@@ -189,17 +191,17 @@ function servableHandoutPaths(db, username, at = now()) {
     .all(username, at, at)
     .map((row) => pathFor(row, row.handout_group))
     .filter(handoutResolves);
-  return [...new Set([...paths, ...servableProjectPaths(db, username, at)])];
+  return [...new Set([...paths, ...servableProjectPaths(db, username, at), ...servableHomeworkPaths(db, username, at)])];
 }
 
-/** Every handout path any test or project names that resolves: what a teacher's previews and decks show. */
+/** Every handout path any test, project or homework names that resolves: what a teacher's previews and decks show. */
 function everyHandoutPath(db) {
   const paths = db
     .prepare("SELECT handout_a AS path FROM test WHERE handout_a IS NOT NULL UNION SELECT handout_b FROM test WHERE handout_b IS NOT NULL")
     .all()
     .map((row) => row.path)
     .filter(handoutResolves);
-  return [...new Set([...paths, ...everyProjectHandoutPath(db)])];
+  return [...new Set([...paths, ...everyProjectHandoutPath(db), ...everyHomeworkHandoutPath(db)])];
 }
 
 /**

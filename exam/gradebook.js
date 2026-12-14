@@ -31,6 +31,7 @@ import { countingGroups, hasTwoGroups, isPaper, viennaDate } from "./tests.js";
 import { paperResults } from "./paper-grades.js";
 import { defaultScale, storedScale, writeScale } from "./scale.js";
 import { courseProjects, projectRunning } from "./projects.js";
+import { getHomeworkHandout } from "./homework.js";
 import { assignmentView } from "./submission-link.js";
 import { windowOnRedate } from "./submission-window.js";
 
@@ -297,6 +298,7 @@ export function getColumn(db, id) {
   return {
     ...columnFromRow(row, results, noteCount(db, row)),
     ...(row.kind === "project" ? (projectFields(db, row.course_id).get(row.id) ?? {}) : {}),
+    ...homeworkFields(db, row),
     // Its assignment on the submission platform, null without one; absent without a platform (submission-platform).
     ...(assignment === undefined ? {} : { assignment }),
   };
@@ -309,6 +311,15 @@ export function getColumn(db, id) {
  */
 function projectFields(db, courseId) {
   return new Map(courseProjects(db, courseId).map((project) => [project.id, { handouts: project.handouts, projectState: project.state }]));
+}
+
+/**
+ * What a homework's column carries of its handout (`homework-handout`): the
+ * handout as its dialog, its delete confirmation and the MCP tools read it.
+ * Nothing for a column of another kind.
+ */
+function homeworkFields(db, row) {
+  return row.kind === "homework" ? { handout: getHomeworkHandout(db, row.id) } : {};
 }
 
 /**
@@ -355,6 +366,7 @@ export function courseColumns(db, courseId, semester = null) {
   const manual = rows.map((row) => ({
     ...columnFromRow({ ...row, ...testFields(tests.get(row.id)) }, counts.get(row.id) ?? 0, notes.get(row.id) ?? 0),
     ...(projects.get(row.id) ?? {}),
+    ...homeworkFields(db, row),
     ...assignmentOf(row),
   }));
   const projectDates = new Map(manual.filter((column) => column.kind === "project").map((column) => [column.id, column.date]));

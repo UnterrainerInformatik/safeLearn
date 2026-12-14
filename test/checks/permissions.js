@@ -245,6 +245,11 @@ const restrictedFiles = [
     content: "HANDOUT-VARIABLES-TASK",
   },
   {
+    path: "/md/test-exam-homework-handout.md",
+    directive: ["teacher"],
+    content: "HOMEWORK-TASK",
+  },
+  {
     path: "/md/test-exam-print-handout.md",
     directive: ["teacher"],
     content: "HANDOUT-PRINT-TASK",
