@@ -4,7 +4,8 @@
   Deck, Referenz-Endstand. Lädt `../generate-presentation/presentation.md` mit -
   ein Exercise-Deck ist ein SafeLearn-Deck.
 
-Übungen entstehen in `<working folder>/generate-exercise/`, nicht hier.
+Übungen entstehen dort, wo die Konventionen der Instanz es sagen (`get_conventions`), ohne
+Konventionen in `<working folder>/generate-exercise/` (Standard) - nie hier.
 
 Der Check liegt bei der Skill:
-`python3 <this skill's folder>/scripts/check_exercise.py "<Ex - Thema.md>"`
+`python3 <this skill's folder>/scripts/check_exercise.py "<Deck.md>"`

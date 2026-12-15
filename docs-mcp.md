@@ -132,12 +132,14 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `retry_project_teams` | yes, only with a platform that keeps teams | `POST /exam/api/projects/:id/teams/retry` - sends a project's failed or out-of-date group assignments again, then brings its group teams in line with its groups; no group assignment `409` |
 | `sync_roster` | yes, only with a platform that syncs rosters | `POST /exam/api/courses/:id/submission/roster/plan`, `…/roster/apply` - without `apply` the plan of a bound course (lines grouped as link, invite, fillIn, accepted, resend, needsYou, left, and a `planId` for 15 minutes), with `apply`, `planId`, `untick` (line ids) and `picks` (`{ lineId: username }` for needsYou rows) it applies it; never removes a row, member or invitation; an unknown or expired plan `409` |
 | `begin_photo_import`, `get_photo_import`, `confirm_photo_import`, `discard_photo_import` | yes (`get_…`: no), admin with `student-images` | the photo import page, see below |
+| `get_conventions` | no | the instance's conventions for teaching material, see below |
 | `list_skills`, `get_skill_bundle` | no | see below |
 
 The server instructions name every tool marked destructive as one that cannot be undone - taken from the
 annotations, so a new tool is named without a list to keep - and add the working rules: check results before
 entering them, a course's scale moves all its grades, a release shows results to students, class tools are an
-admin's, photos never travel in tool arguments.
+admin's, photos never travel in tool arguments. They tell the client to call `get_conventions` before it writes
+or looks for teaching material.
 
 **The photo import** never passes an image through a tool. `begin_photo_import` returns a one-time upload URL
 (`POST /exam/api/photo-imports/<token>`, valid 15 minutes, bound to the admin who started it). The client sends the
@@ -202,6 +204,32 @@ naming the instance and version. The server instructions tell the client to comp
 manifest on connect: replace a copy of this instance whose version differs, leave an equal one, never touch a folder
 without the origin file, and offer - not force - new ones.
 
+### The instance's conventions
+
+Where teaching material lies, how files are named and how the question pool is laid out belongs to the instance, not
+to the core skills. An instance states it in one optional file, `CONVENTIONS.md`, directly in its skills folder
+(`SKILLS_DIR`). The tool `get_conventions` answers `{ instance, conventions }` with the text as it is at that moment,
+so an edit shows on the next call. Without the file - or when it is empty or cannot be read, which the log names
+once - `conventions` is `null` and a `note` says that the skills' defaults apply. The file is never offered as a
+skill, a prompt or a resource.
+
+The reader is an LLM, so the file is prose with tables and examples. The core skills refer to these headings; a
+missing one means the skill's default for that part:
+
+| Heading | States |
+| --- | --- |
+| `## Material` | folder, name pattern, the kinds with their codes, numbering |
+| `## Class issues` | the dated files for one class |
+| `## Code` | where starter code and final code go |
+| `## Question pool` | a unit's category path, the number of questions per unit |
+| `## Working files` | where input and intermediate files lie |
+
+Every core skill that writes or looks for material carries the same section "Where files go", which
+`test/mcp-skills.test.js` keeps identical: read the conventions, let them win over the skill's default folders and
+names, show the teacher the full target path before writing. The check and build scripts accept a file of any name
+in any folder; what they need (class, date, group, number) comes from an option, the document itself, or the
+default name.
+
 The core skills' `.md` files are never served as pages: the `.md` handler leaves `skills/` to the catch-all.
 
 **Skills carry no credentials** (the server hands every file to every teacher, and an extension folder is a
@@ -246,7 +274,8 @@ The client is committed as a partial import, [`keycloak/safelearn-mcp-client.jso
 - `test/mcp-endpoint.test.js` - the switch, metadata, gate, cache, roles, teachers only, the protocol, prompts and
   resources, `/ai`.
 - `test/mcp-tools.test.js` - the error shape, the corpus tools, the exam tools against a fresh database, annotations.
-- `test/mcp-skills.test.js` - the core skills' layout, the loader's rules, versions, bundles.
+- `test/mcp-skills.test.js` - the core skills' layout, their shared section "Where files go", their scripts on files
+  of any name, the loader's rules, the instance's conventions, versions, bundles.
 - `test/mcp-instance.test.js` - a running instance with `MCP=on`: redirect and pointer at `/`, the open documents,
   a session cookie and a foreign token refused, `skills/` never rendered.
 - `test/deployment-config.test.js` - the three values and the read-only skills mount reach the container.

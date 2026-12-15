@@ -9,13 +9,14 @@ Key idea:
 
 ---
 ## File Structure for Output
-- Every teacher works in their own working folder (where their material lives on their own computer). Inside it, every skill has one project folder. The project folder for a presentation is `<working folder>/generate-presentation/`.
+- **The instance's conventions win.** Where the safeLearn server's tool `get_conventions` states places and names for material, use those. The project folder, its flat layout and the names below are the defaults for an instance without conventions.
+- Every teacher works in their own working folder (where their material lives on their own computer). Inside it, every skill has by default one project folder. The project folder for a presentation is `<working folder>/generate-presentation/`.
 - Ask for the working folder if it isn't clear, and never write outside it.
 - The working folder separates **writing**, not ownership of the content. Finished decks are uploaded to the shared SafeLearn platform, and there they belong to everybody. A wikilink from one teacher's deck into another teacher's deck is therefore normal and wanted: set it without a warning and without asking whether the teacher would rather have their own version. Only the files on disk are per teacher.
-- The project folder is flat: `slide-set - *.md` files are outlines the teacher wrote as input, every other markdown file is a deck this teacher has already given, and folders hold the code belonging to the deck of the same name.
-- Look at those decks for lectures that already exist in this teacher's corpus. Every teacher keeps their own stack - there is no shared pool to scan. That is a statement about what counts as **already taught for this class**, not about who may link to what. If you don't find any, ask the user if there are any previous lectures that would help to separate the new presentation against.
-- The new markdown-files you'll generate go into the project folder
-- When you generate code, you'll create a new folder in the project folder that will contain that code
+- The default project folder is flat: `slide-set - *.md` files are outlines the teacher wrote as input, every other markdown file is a deck this teacher has already given, and folders hold the code belonging to the deck of the same name.
+- Look at those decks (with conventions: at the decks of the same topic) for lectures that already exist in this teacher's corpus. Every teacher keeps their own stack - there is no shared pool to scan. That is a statement about what counts as **already taught for this class**, not about who may link to what. If you don't find any, ask the user if there are any previous lectures that would help to separate the new presentation against.
+- The new markdown-files you'll generate go where the conventions say, by default into the project folder
+- When you generate code, put it where the conventions say; by default create a new folder in the project folder that will contain that code
 ---
 ## Core Goals
 - Single source of truth for teaching materials
@@ -34,10 +35,10 @@ Key idea:
 ### Standard Flow
 1. Title Slide
 	-  Title after `#`
-	-  Same as the filename
+	-  By default the same as the filename; where the conventions name files by a pattern, the readable name of the lesson
 		-  Example
 			-  filename: `Ex - Android - Jetpack Navigation 3`
-			-  title: `# EX - Android - Jetpack Navigation 3`
+			-  title: `# Ex - Android - Jetpack Navigation 3`
 	-  `##fragment` on the next line
 	-  Short description after that (teaser)
 2. Continue with sub-slides (vertical navigation)

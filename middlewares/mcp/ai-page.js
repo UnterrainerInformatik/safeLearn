@@ -337,6 +337,8 @@ Working with the data:
 
 The Markdown corpus (presentations, exercises, handouts) is never written by the server - there is no tool for it. read_file returns a file's source as the teacher may see it; write new or corrected files into the teacher's local copy instead (for an instance like secureLectures the local copy of its Nextcloud share). Ask the teacher once where that working folder is. The instance picks synced files up by itself.
 
+Conventions: before you write teaching material or look for it - a deck, an exercise, a test, questions for the pool - call get_conventions. It returns where this instance keeps its material, how files are named and how the question pool is laid out, and wins over the folders and names a skill names as its defaults. Show the teacher the full target path before you write a file.
+
 Skills: this server hands out the safeLearn skills that match its version - as prompts (always current) and as installable copies. On connect, call list_skills and compare it with the skills installed under ~/.claude/skills/:
 - a folder there with a ${".safelearn-skill.json"} whose instance is ${instance} and whose version differs from the manifest: call get_skill_bundle, delete the folder, and write the bundle's files into it - tell the teacher which skills you updated;
 - the same version: leave it as it is;

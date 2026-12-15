@@ -27,15 +27,32 @@ file is read is `docs-permissions.md` and `docs-exam-module.md` ("Offline Tests"
 in the safeLearn repository (`/mnt/data/source/HTL/safeLearn` on Gerald's
 machine). When this file and safeLearn disagree, safeLearn wins.
 
+## Where files go
+
+The instance decides where teaching material lies and what it is called, not this skill. Before you look for or
+write any file, call the safeLearn server's tool `get_conventions` and read the answer fully.
+
+- **Where the conventions speak, they win** over every folder and file name in this skill and its other files - for
+  what you read (earlier decks, the matching exercise, the material of a test) as well as for what you write. They
+  speak under the headings Material, Class issues, Code, Question pool and Working files; for a part they leave out,
+  the default here applies.
+- **No conventions** (`null`), or no safeLearn server connected: use the defaults. Every folder like
+  `<working folder>/<skill name>/` and every file name pattern in this skill is such a **default**, also in examples.
+- **Teaching units**: where the conventions number units, a unit's material is every file with its topic and number -
+  read all of it. A new file of an existing unit takes that unit's number; for a new unit propose the next free
+  number and ask.
+- **Before you write, show the teacher the full target path.** Never write outside the teacher's working folder.
+
 ## 1. Follow the instruction chain
 
 The vault holds the authority, not this file. Read, in this order:
 
-0. **Whose test is it?** The test material lives in the teacher's working folder,
-   under `<working folder>/generate-test/`. The working folder is where their material
+0. **Whose test is it?** The test material lives in the teacher's working folder -
+   the units' files where the conventions say, the start file and intermediate files
+   under Working files; the default for all of it is `<working folder>/generate-test/`. The working folder is where their material
    lives on their own computer; ask for it once if it is not clear, and never write
    outside it.
-1. `<working folder>/generate-test/Baue-einen-Test-start.md` - the per-test constraints for
+1. The start file, by default `<working folder>/generate-test/Baue-einen-Test-start.md` - the per-test constraints for
    the test currently being built, under "Besonderheiten für diesen Test". This is
    where the topic-specific exclusions live and it changes from test to test.
 2. `<this skill's folder>/ANWEISUNGEN.md` - output rules
@@ -58,8 +75,10 @@ rather than silently picking one.
 
 ## 2. Settle the input before writing a single task
 
-The material sits directly in `<working folder>/generate-test/` as markdown, next to the
-start file and the finished papers. Tell them apart by their names:
+With numbered units the Stoff is the files of the units the test covers: ask which
+units, read all their files, and look at the finished tests of the same topic. By
+default the material sits directly in `<working folder>/generate-test/` as markdown,
+next to the start file and the finished papers. Tell them apart by their names:
 
 | Looks like                         | Is                                    |
 | ---------------------------------- | ------------------------------------- |
@@ -67,7 +86,7 @@ start file and the finished papers. Tell them apart by their names:
 | `*-start.md`                       | the teacher's brief for this test     |
 | anything else                      | Stoff - material the class had        |
 
-The Stoff regularly still holds the previous test's topics, because nobody clears
+In that default folder the Stoff regularly still holds the previous test's topics, because nobody clears
 the folder out. **Always ask which of those files apply to this test** - do not
 assume the folder is current. Getting this wrong produces a paper about something
 the class has not had.
@@ -76,7 +95,8 @@ Ask in one block:
 
 - **Which Stoff files** are in scope (list the ones you found and let the user
   strike out what is stale)
-- **Klasse and date** - both go into the filename and the heading
+- **Klasse and date** - the module fills them in the heading; a paper for one class also
+  carries them in its file name
 - **What must explicitly not appear** - usually already in
   `Baue-einen-Test-start.md`, but confirm it
 - **Which exercises** the class did, so you can reference them as permitted
@@ -98,12 +118,12 @@ to nobody else, so make-ups and a late start just work. A class role in the firs
 line would let the class read the paper on its own - safeLearn even warns when
 such a file is chosen as a handout.
 
-**The heading is `####` and repeats the filename, with class and date as
-handout variables**:
+**The heading is `####` and names the test, with class and date as handout
+variables**, whatever the file is called:
 `#### Test - %%var CLASS%% - %%var DATE%% - Android Jetpack Compose & Navigation 3`.
 The module fills `CLASS` (the course's class) and `DATE` (the sitting's day as
-`20.04.2026`, a make-up gets its own day), so filled in it is the filename's
-string. The filename itself still carries the class and date of the first use.
+`20.04.2026`, a make-up gets its own day). By default the filename is the same string
+with the class and date of the first use.
 Then a pointer to the general instructions, then `## Name:` for the printed sheet.
 
 **The Rahmenbedingungen block**: which tools and versions, Franklyn plus
@@ -190,7 +210,9 @@ fine for notes to yourself, never for something the pupils need.
 
 ## 6. Output and house rules
 
-Write to `<working folder>/generate-test/Test - <KLASSE> - <yyyy-mm-dd> - <content>.md`. The Angabe
+Folder and file name come from the conventions: a paper for one class and date is a class
+issue, a reusable template belongs to its unit. The default is
+`<working folder>/generate-test/Test - <KLASSE> - <yyyy-mm-dd> - <content>.md`. The Angabe
 is German; code, comments and identifiers are English; cross-references are
 wikilinks such as `[[EX - Android - Navigation 3]]`; never use `—`, always `-`.
 See [[htl-schreibregeln]].
@@ -219,7 +241,7 @@ first line other than `@@@ teacher`, `@@@` blocks left open or closed without an
 opener, retired or unknown view markers, `#optional` used for a solution, a
 variable inside inline code, a missing
 `## Name:` or Franklyn, Classroom, push, duration, AI or English-code line, a
-filename or heading that breaks the pattern, concrete PINs and Classroom tokens
+heading without class or date, concrete PINs and Classroom tokens
 that need confirming, and em dashes.
 
 Errors must be fixed - a paper summing to 95 shifts every grade in the class.
@@ -227,10 +249,14 @@ Errors must be fixed - a paper summing to 95 shifts every grade in the class.
 Then build the pupils' PDF, one or several papers at once:
 
 ```bash
-python3 <this skill's folder>/scripts/build_test_pdf.py "<path to the Angabe>" ["<variant B>"]
+python3 <this skill's folder>/scripts/build_test_pdf.py "<path to the Angabe>" ["<variant B>"] \
+  --var FRANKLYN_PIN=<pin> --var SUBMISSION_LINK=<link> [--var CLASS=4AHIF --var DATE=20.04.2026] [--out "<folder>"]
 ```
 
-It writes `<same name>.pdf` next to the Markdown, cuts out the visibility line and
+Every handout variable needs a value; `CLASS` and `DATE` are read from a file name that
+carries them (`... - 4AHIF - 2026-04-20 ...`), otherwise pass them. Ask the teacher for the
+PIN and the link, never invent them. It writes `<same name>.pdf` next to the Markdown (or
+to `--out`), cuts out the visibility line and
 every `@@@ teacher` / `@@@ #exam` block, refuses to build while a `@@@` block is
 left open, and checks the PDF text for leftover `@@@`, `Lösung:` and `[[`. Layout
 lives in `<this skill's folder>/test-pdf-header.tex` and `test-pdf-defaults.yaml`

@@ -21,6 +21,22 @@ and `docs-exam-module.md` ("Offline Tests") in the safeLearn repository
 (`/mnt/data/source/HTL/safeLearn` on Gerald's machine); when they and the README
 disagree, safeLearn wins and the README gets fixed.
 
+## Where files go
+
+The instance decides where teaching material lies and what it is called, not this skill. Before you look for or
+write any file, call the safeLearn server's tool `get_conventions` and read the answer fully.
+
+- **Where the conventions speak, they win** over every folder and file name in this skill and its other files - for
+  what you read (earlier decks, the matching exercise, the material of a test) as well as for what you write. They
+  speak under the headings Material, Class issues, Code, Question pool and Working files; for a part they leave out,
+  the default here applies.
+- **No conventions** (`null`), or no safeLearn server connected: use the defaults. Every folder like
+  `<working folder>/<skill name>/` and every file name pattern in this skill is such a **default**, also in examples.
+- **Teaching units**: where the conventions number units, a unit's material is every file with its topic and number -
+  read all of it. A new file of an existing unit takes that unit's number; for a new unit propose the next free
+  number and ask.
+- **Before you write, show the teacher the full target path.** Never write outside the teacher's working folder.
+
 ## 1. Load the definitions
 
 - `<this skill's folder>/README.md` - the rules. **Source of truth**: where it
@@ -34,18 +50,18 @@ disagree, safeLearn wins and the README gets fixed.
 The teacher's **working folder** is where their material lives on their own computer - for an
 instance such as secureLectures the local copy of its Nextcloud share, otherwise wherever they keep
 their lessons. Ask for it once if the conversation does not make it clear, and keep using it. Inside it
-every skill has one project folder, `<working folder>/<skill name>/`; create it if it is missing.
+every skill has by default one project folder, `<working folder>/<skill name>/`; create it when you need it.
 Never write outside the working folder.
 
-Look at `<working folder>/generate-shorttest/`: older Kurztests, material the teacher
-dropped there (Stoff, Folien, a start file). Then ask **in one block**, only what is
+Look at the older Kurztests - where the conventions put short tests, by default
+`<working folder>/generate-shorttest/` - and at material the teacher dropped there (Stoff, Folien, a start file). Then ask **in one block**, only what is
 not already known:
 
 - **Klasse** (e.g. `3BHIF`) and **Datum**
 - **Nummer** of the Kurztest and the **Fach** string for the title (e.g. `POSE3-OO`)
-- **Stoff**: which decks, exercises or chapters. Take the real material from
-  `<working folder>/generate-presentation/` and `<working folder>/generate-exercise/` when the
-  teacher names a topic, and read it - questions have to rest on what was taught
+- **Stoff**: which decks, exercises or chapters. When the teacher names a topic or a
+  unit, take the real material - with conventions all files of the unit, by default from
+  `<working folder>/generate-presentation/` and `<working folder>/generate-exercise/` - and read it - questions have to rest on what was taught
 - **Mix**: default 3 Multiple Choice + 2 free questions; only ask if the teacher
   hinted at something else
 - **Besonderheiten**: what is explicitly not covered
@@ -54,7 +70,9 @@ Do not generate before this is answered.
 
 ## 3. Write the two Markdown files
 
-Follow README.md exactly. Output, both in `<working folder>/generate-shorttest/`:
+Follow README.md exactly. Folder and file names come from the conventions: a pair for one
+class and date is a class issue, a reusable pair belongs to its unit. The names keep
+`(Gruppe A)` / `(Gruppe B)`. The default, both in `<working folder>/generate-shorttest/`:
 
 ```
 Kurztest <N> aus <Fach> - <KLASSE> - <yyyy-mm-dd> (Gruppe A).md
@@ -82,8 +100,8 @@ here.
 
 ```bash
 python3 <this skill's folder>/scripts/build_shorttest_pdf.py \
-  "<working folder>/generate-shorttest/Kurztest ... (Gruppe A).md" \
-  "<working folder>/generate-shorttest/Kurztest ... (Gruppe B).md"
+  "<path to group A>.md" "<path to group B>.md" \
+  [--var CLASS=3BHIF --var DATE=19.10.2026] [--out "<folder>"]
 ```
 
 The script checks the paper first (5 tasks of 4 points, exactly 4 statements per
@@ -91,9 +109,11 @@ multiple-choice task with the number of correct answers in the heading, a
 `#variant-private` solution block per task, every `@@@` closed, no retired or
 unknown view marker, every `%%var%%` with a value, no `—`) and stops on errors.
 It renders what safeLearn's handout shows a participant, so the PDF and the
-screen never differ. `CLASS` and `DATE` come from the file name; any other
-variable the teacher put in needs `--var NAME=value`. Fix the Markdown,
-never the PDF. It then writes `<same name>.pdf` next to the source, in the fixed
+screen never differ. `CLASS` and `DATE` come from the front matter
+(`klasse`, `datum`), the title or a file name carrying `- <KLASSE> - <yyyy-mm-dd>`; where
+none has them, pass `--var CLASS=... --var DATE=dd.mm.yyyy`. Any other variable the teacher put in needs
+`--var NAME=value`. Fix the Markdown,
+never the PDF. It then writes `<same name>.pdf` next to the source (or to `--out`), in the fixed
 layout (see README), and prints pages and font size. If it reports more than two
 pages, shorten the paper (shorter code, fewer words) rather than accepting 3 pages.
 

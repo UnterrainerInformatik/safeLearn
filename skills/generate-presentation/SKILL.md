@@ -22,6 +22,22 @@ If the pupils are meant to type code along and leave with a running repository o
 their own, this is not the right skill - use `generate-exercise`, which adds the
 starter code, the final-code reference and the pacing that live coding needs.
 
+## Where files go
+
+The instance decides where teaching material lies and what it is called, not this skill. Before you look for or
+write any file, call the safeLearn server's tool `get_conventions` and read the answer fully.
+
+- **Where the conventions speak, they win** over every folder and file name in this skill and its other files - for
+  what you read (earlier decks, the matching exercise, the material of a test) as well as for what you write. They
+  speak under the headings Material, Class issues, Code, Question pool and Working files; for a part they leave out,
+  the default here applies.
+- **No conventions** (`null`), or no safeLearn server connected: use the defaults. Every folder like
+  `<working folder>/<skill name>/` and every file name pattern in this skill is such a **default**, also in examples.
+- **Teaching units**: where the conventions number units, a unit's material is every file with its topic and number -
+  read all of it. A new file of an existing unit takes that unit's number; for a new unit propose the next free
+  number and ask.
+- **Before you write, show the teacher the full target path.** Never write outside the teacher's working folder.
+
 ## 1. Load the spec - it is the source of truth, not this file
 
 Read `<this skill's folder>/presentation.md` completely before writing anything. It holds
@@ -37,11 +53,11 @@ rather than guessing the markup.
 The teacher's **working folder** is where their material lives on their own computer - for an
 instance such as secureLectures the local copy of its Nextcloud share, otherwise wherever they keep
 their lessons. Ask for it once if the conversation does not make it clear, and keep using it. Inside it
-every skill has one project folder, `<working folder>/<skill name>/`; create it if it is missing.
+every skill has by default one project folder, `<working folder>/<skill name>/`; create it when you need it.
 Never write outside the working folder.
-Decks go to `<working folder>/generate-presentation/`.
+Where the conventions name no place, decks go to `<working folder>/generate-presentation/`.
 
-Everything lives flat in that one folder, input and output together. Tell them
+In that default folder everything lies flat, input and output together. Tell them
 apart by their names:
 
 | Looks like            | Is                                                  |
@@ -50,8 +66,9 @@ apart by their names:
 | anything else `.md`   | a deck this teacher has already given               |
 | a folder              | code belonging to the deck of the same name         |
 
-So read the decks in `<working folder>/generate-presentation/` - at least the titles
-and the slide headings. Each teacher keeps their own stack; **there is no shared
+So read the earlier decks - with conventions those of the same topic and the units
+before this one, by default those in `<working folder>/generate-presentation/` - at
+least the titles and the slide headings. Each teacher keeps their own stack; **there is no shared
 pool across teachers**, so do not go looking for one. That decides what counts as
 already taught, not who may link to what: every finished deck lands on the shared
 platform, so a wikilink into another teacher's deck is normal and needs no
@@ -60,8 +77,8 @@ what you may treat as known (don't re-teach it, reference it with a wikilink
 instead) and where the new deck has to draw a line against an older one.
 
 A deck you generated but that has not been given yet also sits there and will
-read as known next time. That is the price of the flat folder; if a title looks
-like it might be unheld, ask rather than assume.
+read as known next time. If a title looks like it might be unheld, ask rather
+than assume.
 
 If there are no decks at all, tell the user and ask whether there is earlier
 material you should be separating this deck from - they usually know of a lecture
@@ -109,16 +126,17 @@ Two patterns from the corpus that carry a lot of weight:
 - **End every section with an action bullet** using `👉` - something the pupil
   writes down, tries or answers. It converts a passive slide into a beat.
 
-`grule/generate-presentation/MQTT - Message Queuing Telemetry Transport.md` is the
-reference deck for tone, density and pacing. Read it when unsure how much text
-belongs on a slide - reading across subtrees is fine, only *writing* is
-per-teacher.
+A finished deck of the same topic is the reference for tone, density and pacing.
+Read one when unsure how much text belongs on a slide; `search_corpus` and
+`read_file` of the safeLearn server find those of other teachers too.
 
 ## 5. Write the deck
 
-File name and title are the same string: a file `Ex - Android - Jetpack
-Navigation 3.md` opens with `# Ex - Android - Jetpack Navigation 3`. The vault
-resolves wikilinks by filename, so a mismatch quietly breaks links.
+By default file name and title are the same string: a file `Android - Jetpack
+Navigation 3.md` opens with `# Android - Jetpack Navigation 3`. Where the
+conventions name files by a pattern, the file follows the pattern and the title
+stays the readable name of the lesson. The vault resolves wikilinks by **file
+name**, so a link carries the file name, never the title.
 
 While writing, keep these in mind - they are where decks break:
 
@@ -153,8 +171,8 @@ exists in the vault's assets), then `References` with raw links - the ones you
 actually used plus a few for pupils who want to go further - then any optional
 deep dive.
 
-If the deck needs code, put it in its own folder inside the project folder, and
-keep code and code comments in English even in a German deck.
+If the deck needs code, put it where the conventions (Code) say, by default in its
+own folder inside the project folder, and keep code and code comments in English even in a German deck.
 
 ## 6. Check the structure before handing it over
 
@@ -169,7 +187,7 @@ languages, missing fragments after separators, images without an explanation, th
 Questions and References slides.
 
 Errors mean the deck renders wrong and must be fixed. Warnings are pacing and
-completeness nudges - read them and decide; the reference MQTT deck passes with
+completeness nudges - read them and decide; good decks pass with
 zero of both, so a clean run is achievable, not aspirational.
 
 ## 7. Language

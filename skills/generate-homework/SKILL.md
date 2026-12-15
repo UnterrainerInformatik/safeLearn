@@ -19,6 +19,22 @@ hours can take one. The sheet has to stay 5 to 8 hours of real work *with* AI:
 design decisions, integration of several topics, tests that prove acceptance
 criteria, a documentation that explains why. Typing code is the cheap part.
 
+## Where files go
+
+The instance decides where teaching material lies and what it is called, not this skill. Before you look for or
+write any file, call the safeLearn server's tool `get_conventions` and read the answer fully.
+
+- **Where the conventions speak, they win** over every folder and file name in this skill and its other files - for
+  what you read (earlier decks, the matching exercise, the material of a test) as well as for what you write. They
+  speak under the headings Material, Class issues, Code, Question pool and Working files; for a part they leave out,
+  the default here applies.
+- **No conventions** (`null`), or no safeLearn server connected: use the defaults. Every folder like
+  `<working folder>/<skill name>/` and every file name pattern in this skill is such a **default**, also in examples.
+- **Teaching units**: where the conventions number units, a unit's material is every file with its topic and number -
+  read all of it. A new file of an existing unit takes that unit's number; for a new unit propose the next free
+  number and ask.
+- **Before you write, show the teacher the full target path.** Never write outside the teacher's working folder.
+
 ## 1. Load the definitions
 
 - `<this skill's folder>/README.md` - the rules. **Source of truth**: where it
@@ -33,16 +49,17 @@ criteria, a documentation that explains why. Typing code is the cheap part.
 The teacher's **working folder** is where their material lives on their own computer - for an
 instance such as secureLectures the local copy of its Nextcloud share, otherwise wherever they keep
 their lessons. Ask for it once if the conversation does not make it clear, and keep using it. Inside it
-every skill has one project folder, `<working folder>/<skill name>/`; create it if it is missing.
+every skill has by default one project folder, `<working folder>/<skill name>/`; create it when you need it.
 Never write outside the working folder.
 
-Look at `<working folder>/generate-homework/`: older Hausübungen (they give the next
-running number per class and the teacher's `fach`/`footer` pattern), material
-dropped there. Then ask **in one block**, only what is not already known:
+Look at the class's older Hausübungen - where the conventions put a homework for one
+class (Class issues), by default `<working folder>/generate-homework/`. They give the next
+running number per class and the teacher's `fach`/`footer` pattern. Look at material
+dropped there too. Then ask **in one block**, only what is not already known:
 
-- **Themen** - at least two. Find the matching decks, exercises and handouts in
-  `<working folder>/generate-presentation/`, `generate-exercise/`, `generate-handout/`
-  and name them back, so the teacher confirms what the homework rests on
+- **Themen** - at least two. Find the matching decks, exercises and handouts - with
+  conventions the files of the units, by default in `<working folder>/generate-presentation/`,
+  `generate-exercise/`, `generate-handout/` - and name them back, so the teacher confirms what the homework rests on
 - **Klasse**, **Nummer** (propose the next one), **Ausgabe** (default today) and
   **Abgabe** (default two weeks later)
 - **Fach** line for the info box (e.g. `POSE - Programmieren und Software Engineering`)
@@ -79,15 +96,20 @@ Read the material of every topic. Then, in your head or the scratchpad:
 
 ## 4. Write the Markdown
 
-Follow the README's layout exactly. Output in `<working folder>/generate-homework/`:
+Follow the README's layout exactly. Folder and file name come from the conventions: a
+homework for one class is a class issue, a reusable one belongs to its unit. By default
+the output is, in `<working folder>/generate-homework/`:
 
 ```
 Hausübung <N> - <KLASSE> - Ausgabe <yyyy-mm-dd> - Abgabe <yyyy-mm-dd>.md
 ```
 
 - Frontmatter with `lang`, `klasse`, `nummer`, `ausgabe`, `abgabe`, `fach`,
-  `footer`, `themen` - the build script reads them.
-- `# ` title = file name without `.md`.
+  `footer`, `themen` - the build script reads them, whatever the
+  file is called.
+- `# ` title: the default name pattern above, whatever the file is called. For a sheet that
+  will be used again, write `%%var CLASS%%`, `%%var DATE%%` and `%%var DUE_DATE%%` instead of
+  class and dates; safeLearn and the build script fill them.
 - Task headings `## Aufgabe N - Titel (ca. X h)`, each with **Anforderungen**
   and **Akzeptanzkriterien** as `- [ ]` checklist.
 - Stoff references as wikilinks `[[<deck name>]]`; never repair one that does
@@ -104,12 +126,12 @@ German sheet is never replaced by an English one; the English one sits next to i
 ## 5. Build the PDF
 
 ```bash
-python3 <this skill's folder>/scripts/build_homework.py \
-  "<working folder>/generate-homework/Hausübung <N> - ... .md"
+python3 <this skill's folder>/scripts/build_homework.py "<path to the sheet>" [--out "<file.pdf or folder>"]
 ```
 
-The script checks the sheet first - file name pattern, title equals file name,
-Ausgabe before Abgabe, at least two `themen`, the task hours sum to 5 to 8, the
+The script checks the sheet first - class, number, Ausgabe and Abgabe known (from
+`--klasse`, `--nummer`, `--ausgabe`, `--abgabe`, else the frontmatter, the title or the
+default file name) and not contradicted by the title, Ausgabe before Abgabe, at least two `themen`, the task hours sum to 5 to 8, the
 sections Rahmen/Themen/Abgabe/Bewertung exist, the Abgabe section names code,
 documentation and proof of execution, the Bewertung table sums to `punkte` (default 100), no `—` -
 and stops on errors. Fix the Markdown, never the PDF. It then writes the `.pdf`
@@ -125,7 +147,8 @@ script.
 ## 6. Musterlösung, on request
 
 Only when the teacher asks. Follow the README's section "Musterlösung": the
-complete project in `<working folder>/generate-homework/Hausübung <N> - <KLASSE> - Musterlösung/`,
+complete project where the conventions (Code) say, by default in
+`<working folder>/generate-homework/Hausübung <N> - <KLASSE> - Musterlösung/`,
 nothing outside the topics (grep the decks and exercises for every API you are
 unsure of), README and `docs/` as a pupil would hand them in. Build and run it
 the way the sheet prescribes (or the closest command-line equivalent) and

@@ -15,6 +15,22 @@ error list. The second risk is quieter: a question that imports fine but is
 wrong, ambiguous or guessable costs the pupils a point all-or-nothing. Both are
 the job of this skill to prevent.
 
+## Where files go
+
+The instance decides where teaching material lies and what it is called, not this skill. Before you look for or
+write any file, call the safeLearn server's tool `get_conventions` and read the answer fully.
+
+- **Where the conventions speak, they win** over every folder and file name in this skill and its other files - for
+  what you read (earlier decks, the matching exercise, the material of a test) as well as for what you write. They
+  speak under the headings Material, Class issues, Code, Question pool and Working files; for a part they leave out,
+  the default here applies.
+- **No conventions** (`null`), or no safeLearn server connected: use the defaults. Every folder like
+  `<working folder>/<skill name>/` and every file name pattern in this skill is such a **default**, also in examples.
+- **Teaching units**: where the conventions number units, a unit's material is every file with its topic and number -
+  read all of it. A new file of an existing unit takes that unit's number; for a new unit propose the next free
+  number and ask.
+- **Before you write, show the teacher the full target path.** Never write outside the teacher's working folder.
+
 ## 1. Load the definition from the server
 
 Call the safeLearn server's tool `get_question_format` at the start of every run and
@@ -22,9 +38,10 @@ read the result fully - the pool changes with every import. It is the **source o
 truth** for the format, the three types, the hint rule, the writing rules and what
 the import refuses, and it ends with the section "Existing categories", the pool's
 categories as they are right now (`- <German path> — <English path>`). Where it
-contradicts this file, it wins. Save it as
-`<working folder>/generate-online-test-questions/question-import-format.md`, so the
-local check below can read the categories.
+contradicts this file, it wins. Save it as `question-import-format.md` where the
+conventions keep working files, by default in
+`<working folder>/generate-online-test-questions/`, so the local check below can read the
+categories.
 
 If the safeLearn server is not connected, say so and ask the teacher to connect it
 (or to name a format file they downloaded from the pool's import page). Do not
@@ -37,12 +54,14 @@ instance such as secureLectures the local copy of its Nextcloud share, otherwise
 their lessons. Ask for it once if the conversation does not make it clear, and keep using it.
 Never write outside the working folder.
 
-The project folder is `<working folder>/generate-online-test-questions/`, flat.
-Create it if it does not exist yet.
+Question files are working files: they are imported, not shown to anybody. Where the
+conventions name no place for them, the project folder is
+`<working folder>/generate-online-test-questions/`, flat. Create it if it does not exist yet.
 
-- **Material** is whatever lies in the folder (Markdown, decks, PDFs, code) or
-  what was pasted into the prompt. Decks and exercises in the teacher's other
-  project folders (`generate-presentation/`, `generate-exercise/`) are fair
+- **For a unit** the material is the unit, see "Questions for a unit" below.
+- **Otherwise material** is whatever lies in the folder (Markdown, decks, PDFs, code) or
+  what was pasted into the prompt. Decks and exercises in their places (by
+  default the project folders `generate-presentation/` and `generate-exercise/`) are fair
   material when the teacher names the topic - read them, do not copy them. The
   server's corpus is material too: `search_corpus` and `read_file` find and read
   the decks the teacher may see.
@@ -51,13 +70,37 @@ Create it if it does not exist yet.
 - **Existing categories** come from the format description of step 1. Use them
   whenever one fits, spelled exactly.
 
+### Questions for a unit
+
+Where the conventions lay the question pool out by teaching unit, "Fragen zu JPA (04)",
+"Fragen zu allen Quarkus-Einheiten" or a named deck of a unit mean this case. For each
+unit asked for - a whole topic means every unit of it that has a category - do the
+following, one set of questions per unit:
+
+1. **Category**: take it from the server's list ("Existing categories", or
+   `list_categories`) by year, topic and the number `(NN)`, spelled exactly as there in both
+   languages. Never invent one for a unit that has one, not even when its title differs
+   from the deck's. A unit without a category: say so, propose the path the conventions
+   give, and write it only after the teacher agrees.
+2. **What is there already**: `list_questions` with the category's id, and `get_question`
+   for each, so you know what they ask. The set size is **4 per unit** unless the
+   conventions or the teacher say otherwise; write only as many as are missing, on points
+   the existing ones do not cover. A full unit gets none - report it, do not add.
+3. **Material**: all files of the unit that teach something - presentations, technology
+   sheets, exercises - read fully, from the local copy or with `read_file`. Homework,
+   projects and tests show what was practised; they are no source of new facts. Spread the
+   questions over the files, do not write four about the first deck.
+4. **Type**: `multichoiceset` for all of them.
+
+Several units go into **one** file, one `#` category after the other.
+
 ## 3. Ask, then generate
 
 One short question block, only for what is missing. Typical gaps:
 
 - **Topic / Stoff** - if neither the folder nor the prompt gives it.
-- **Number of questions** - default 12; the pool needs several questions per
-  topic for the tests to vary.
+- **Number of questions** - 4 per unit (see above); without units 12, as the pool
+  needs several questions per topic for the tests to vary.
 - **Schwerpunkte** - focus areas or things to leave out, if the prompt has none.
 - **Category** - an existing one from the list, or the new path in both
   languages.
@@ -65,7 +108,7 @@ One short question block, only for what is missing. Typical gaps:
   obvious how deep to go.
 
 If the prompt already gives material, topic, count and focus, skip the block and
-generate.
+generate. For units you need none of it: topic, count and category are given.
 
 ## 4. Write the questions
 
@@ -105,9 +148,9 @@ Follow the definition. What matters most in practice:
 
 ## 5. Write the file
 
-Into the project folder:
-
-`Fragen - <yyyy-mm-dd> - <Thema>.md`, date of generation. This file has **no**
+Where the conventions keep working files, by default into the project folder. The default
+name is `Fragen - <yyyy-mm-dd> - <Thema>.md`, date of generation; for units the topic names
+them, e.g. `Fragen - 2026-12-15 - JPA (04), (05).md`. This file has **no**
 `#` title of its own - the format requires the front matter in line 1, and its
 `#` lines are categories. That is the one exception to "file name and `#` title
 are the same string".
@@ -125,7 +168,7 @@ first import back.
 
 ```bash
 python3 <this skill's folder>/scripts/check_questions.py \
-  "<path to the Fragen file>" [--categories "<folder>/question-import-format.md"]
+  "<path to the Fragen file>" [--categories "<path to question-import-format.md>"]
 ```
 
 It checks every refusal rule of the import (front matter, header lines, answer
@@ -136,7 +179,8 @@ it is clean. Look at every WARN - most are real.
 
 Let the server check the file too: call `check_questions` with the file's text
 and its name. It runs the import's own check and preview, stores nothing and
-imports nothing, and names the categories it would create.
+imports nothing, and names the categories it would create. For existing units it must
+name **none**: a new category there means a misspelled path.
 
 The import itself stays with the teacher. Call `import_questions` only when the
 teacher explicitly asks for it, and only once per file - an imported file must

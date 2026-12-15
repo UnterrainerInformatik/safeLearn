@@ -13,8 +13,9 @@ Verzeichnis, daneben das PDF. Das ist die Vorlage für Aufbau, Tonfall und Dicht
 ## Input
 
 - **Themen**: mindestens zwei, von der Lehrkraft genannt. Ohne Themen wird nichts
-  generiert. Das echte Material liegt in `<working folder>/generate-presentation/`,
-  `<working folder>/generate-exercise/` und `<working folder>/generate-handout/` und wird gelesen:
+  generiert. Das echte Material wird gelesen; es liegt dort, wo die Konventionen der
+  Instanz es sagen (`get_conventions`), ohne Konventionen in `<working folder>/generate-presentation/`,
+  `<working folder>/generate-exercise/` und `<working folder>/generate-handout/` (Standard):
   verlangt wird nur, was im Unterricht vorkam.
 - **Klasse**, **laufende Nummer**, **Ausgabedatum**, **Abgabedatum** (Standard:
   zwei Wochen nach der Ausgabe).
@@ -73,7 +74,8 @@ Verzeichnis, daneben das PDF. Das ist die Vorlage für Aufbau, Tonfall und Dicht
 ## Musterlösung (auf Wunsch)
 
 Eine Musterlösung ist ein vollständiges Projekt, wie es eine sehr gute Abgabe
-wäre, in einem eigenen Unterordner neben dem Blatt:
+wäre, an dem Ort, den die Konventionen der Instanz für Code nennen. Standard ist ein
+eigener Unterordner neben dem Blatt:
 `<working folder>/generate-homework/Hausübung <N> - <KLASSE> - Musterlösung/`.
 
 - Erfüllt **jede** Anforderung und jedes Akzeptanzkriterium des Blatts, mit dem
@@ -90,7 +92,8 @@ wäre, in einem eigenen Unterordner neben dem Blatt:
 
 ## Startcode (auf Wunsch)
 
-Der Startcode ist das, was im Abgabe-Repository der Klasse am Anfang liegt, in
+Der Startcode ist das, was im Abgabe-Repository der Klasse am Anfang liegt. Er entsteht
+dort, wo die Konventionen Code ablegen, standardmäßig in
 `<working folder>/generate-homework/Hausübung <N> - <KLASSE> - Startcode/`. Er wird aus
 der Musterlösung abgeleitet, damit beide zusammenpassen:
 
@@ -146,7 +149,8 @@ Nachfragen und Stoff außerhalb der Themen stehen als Regeln unter der Tabelle.
 
 ## Titel und Dateiname
 
-Dateiname und `#`-Titel sind derselbe String:
+Ort und Dateiname bestimmen die Konventionen der Instanz (`get_conventions`). Standard ohne
+Konventionen: Dateiname und `#`-Titel sind derselbe String. Der Titel hat immer diese Form:
 
 ```
 Hausübung <N> - <KLASSE> - Ausgabe <yyyy-mm-dd> - Abgabe <yyyy-mm-dd>
@@ -155,7 +159,10 @@ Hausübung <N> - <KLASSE> - Ausgabe <yyyy-mm-dd> - Abgabe <yyyy-mm-dd>
 z. B. `Hausübung 2 - 4AHIF - Ausgabe 2026-11-10 - Abgabe 2026-11-24.md`. Eine
 englische Hausübung heißt `Homework <N> - <CLASS> - Issued <yyyy-mm-dd> - Due
 <yyyy-mm-dd>`. Die Nummer läuft pro Klasse und Schuljahr; sie ergibt sich aus
-den älteren Hausübungen im Projektordner.
+den älteren Hausübungen der Klasse.
+
+Statt Klasse und Daten darf der Titel die Handout-Variablen `%%var CLASS%%`, `%%var DATE%%`
+und `%%var DUE_DATE%%` tragen; safeLearn und das PDF-Skript füllen sie (aus dem Frontmatter).
 
 ## Aufbau der Datei
 

@@ -7,7 +7,8 @@
   Ziel-Vault liegt es im dortigen Assets-Ordner; jedes Deck bindet es als
   `![[Pasted image 20240424074417.png]]` ein.
 
-Decks entstehen in `<working folder>/generate-presentation/`, nicht hier.
+Decks entstehen dort, wo die Konventionen der Instanz es sagen (`get_conventions`), ohne
+Konventionen in `<working folder>/generate-presentation/` (Standard) - nie hier.
 
 Der Struktur-Check liegt bei der Skill:
 `python3 <this skill's folder>/scripts/check_slides.py "<deck.md>"`

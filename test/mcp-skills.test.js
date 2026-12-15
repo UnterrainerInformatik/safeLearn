@@ -2,7 +2,9 @@
  * The skills an instance hands out (`skill-distribution`): the core skills in
  * the repository's `skills/` each in the Agent Skills layout, and the loader
  * over core and an instance's folder - the layout check, the collision rule,
- * the content version, and the bundle a client installs.
+ * the content version, the instance's conventions, and the bundle a client
+ * installs. The material skills share one section on where files go, and their
+ * scripts take a file of any name in any folder (needs `python3`).
  *
  * No server: the loader reads folders of the check's own and the repository's
  * `skills/`. The same skills over the protocol, an edit included, are in
@@ -10,12 +12,13 @@
  */
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, test } from "node:test";
 
-import { coreSkillsDir, createSkillSource, loadSkills, originFileName, skillBundle, skillFrontMatter, skillManifest } from "../middlewares/mcp/skills.js";
+import { coreSkillsDir, conventionsFileName, createSkillSource, loadConventions, loadSkills, originFileName, skillBundle, skillFrontMatter, skillManifest } from "../middlewares/mcp/skills.js";
 
 const temporaryDirs = [];
 afterEach(() => {
@@ -93,6 +96,189 @@ describe("the core skills", () => {
     assert.match(text, /get_question_format/);
     assert.match(text, /check_questions/);
     assert.ok(!skill.files.some((file) => file.path === "question-import-format.md"), "no copy of the format to drift from the server's");
+  });
+});
+
+/** The core skills that write or look for teaching material. */
+const materialSkills = [
+  "generate-exercise",
+  "generate-handout",
+  "generate-homework",
+  "generate-online-test-questions",
+  "generate-presentation",
+  "generate-shorttest",
+  "generate-test",
+  "translate-material",
+];
+
+describe("the material skills", () => {
+  const textOf = (name) => fs.readFileSync(path.join(coreSkillsDir, name, "SKILL.md"), "utf8");
+
+  test("carry the same section on where files go, ahead of their own steps", () => {
+    const sections = materialSkills.map((name) => {
+      const text = textOf(name);
+      const section = /^## Where files go\n[^]*?(?=^## )/m.exec(text);
+      assert.ok(section, `${name}: has the section`);
+      assert.equal(text.match(/^## /m)?.index, section.index, `${name}: it is the first section`);
+      return section[0];
+    });
+    for (const [index, section] of sections.entries()) assert.equal(section, sections[0], `${materialSkills[index]}: differs from ${materialSkills[0]}`);
+    for (const hint of [/get_conventions/, /they win/, /\*\*default\*\*/, /full target path/]) assert.match(sections[0], hint);
+  });
+
+  test("write questions per unit into the unit's own category, four at most unless told otherwise", () => {
+    const section = /^### Questions for a unit\n[^]*?(?=^## )/m.exec(textOf("generate-online-test-questions"))?.[0] ?? "";
+    for (const hint of [/Never invent one/, /list_questions/, /4 per unit/, /only as many as are missing/, /all files of the unit/]) assert.match(section, hint);
+  });
+});
+
+const python = spawnSync("python3", ["--version"]).status === 0;
+
+describe("the skills' scripts take a file of any name in any folder", { skip: !python && "python3 is not installed" }, () => {
+  const skillFile = (...parts) => path.join(coreSkillsDir, ...parts);
+  /** Runs a skill's script without leaving bytecode in the skill's folder. */
+  const run = (skill, script, args, env = {}) => {
+    const result = spawnSync("python3", [skillFile(skill, "scripts", script), ...args], {
+      encoding: "utf8",
+      env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONIOENCODING: "utf-8", ...env },
+    });
+    return { status: result.status, out: result.stdout + result.stderr };
+  };
+  /** `text` under the default name and under a unit's name in `TOPICS/WMC 4`. */
+  const bothNames = (text, defaultName, unitName) => {
+    const root = temporaryDir();
+    write(root, { [defaultName]: text, [`TOPICS/WMC 4/${unitName}`]: text });
+    return [path.join(root, defaultName), path.join(root, "TOPICS", "WMC 4", unitName)];
+  };
+
+  const homework = () => fs.readFileSync(skillFile("generate-homework", "Hausübung 1 - 3AHIF - Ausgabe 2026-11-10 - Abgabe 2026-11-24.md"), "utf8");
+
+  test("build_homework.py", () => {
+    for (const file of bothNames(homework(), "Hausübung 1 - 3AHIF - Ausgabe 2026-11-10 - Abgabe 2026-11-24.md", "Java (08) Club (HW).md")) {
+      const { status, out } = run("generate-homework", "build_homework.py", [file, "--check"]);
+      assert.equal(status, 0, out);
+      assert.doesNotMatch(out, /WARNING|ERROR/);
+    }
+  });
+
+  test("build_homework.py reports a class and a date nobody states, and takes them as options", () => {
+    const text = homework().replace(/^klasse:.*\n/m, "").replace(/^ausgabe:.*\n/m, "").replace(/^# .*$/m, "# Hausübung 1 - %%var CLASS%% - Ausgabe %%var DATE%% - Abgabe %%var DUE_DATE%%");
+    const [, file] = bothNames(text, "default.md", "Java (08) Club (HW).md");
+    const missing = run("generate-homework", "build_homework.py", [file, "--check"]);
+    assert.equal(missing.status, 1);
+    assert.match(missing.out, /'klasse' is not known/);
+    assert.match(missing.out, /'ausgabe' is not known/);
+    const given = run("generate-homework", "build_homework.py", [file, "--check", "--klasse", "3AHIF", "--ausgabe", "2026-11-10"]);
+    assert.equal(given.status, 0, given.out);
+  });
+
+  test("build_homework.py refuses a title that contradicts the front matter", () => {
+    const [, file] = bothNames(homework().replace("klasse: 3AHIF", "klasse: 4BHIF"), "default.md", "Java (08) Club (HW).md");
+    const { status, out } = run("generate-homework", "build_homework.py", [file, "--check"]);
+    assert.equal(status, 1);
+    assert.match(out, /the title says klasse '3AHIF', but it is '4BHIF'/);
+  });
+
+  test("build_handout.py, finding its layout beside itself and writing to --out", () => {
+    const text = '---\ntitle: "JPA"\nsubject: "WMC 4"\nlang: en\nfooter: "WMC 4"\n---\n\n# Queries\n\nText.\n';
+    const bin = temporaryDir();
+    // Stands in for pandoc: checks the defaults file is there and writes the output it is told to.
+    fs.writeFileSync(
+      path.join(bin, "pandoc"),
+      '#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in --defaults) [ -f "$2" ] || exit 9;; -o) echo pdf > "$2";; esac; shift; done\n'
+    );
+    for (const tool of ["pdftotext", "pdfinfo"]) fs.writeFileSync(path.join(bin, tool), "#!/bin/sh\n");
+    for (const tool of fs.readdirSync(bin)) fs.chmodSync(path.join(bin, tool), 0o755);
+    const env = { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+    for (const file of bothNames(text, "Handout - JPA.md", "JPA (04) Queries (HAND).md")) {
+      const beside = run("generate-handout", "build_handout.py", [file], env);
+      assert.equal(beside.status, 0, beside.out);
+      assert.ok(fs.existsSync(file.replace(/\.md$/, ".pdf")), "the PDF lands beside the source");
+      const out = temporaryDir();
+      assert.equal(run("generate-handout", "build_handout.py", [file, "--out", out], env).status, 0);
+      assert.deepEqual(fs.readdirSync(out), [path.basename(file).replace(/\.md$/, ".pdf")]);
+    }
+  });
+
+  test("build_shorttest_pdf.py takes class and date from --var, the front matter, the title or the name", () => {
+    const script = [
+      "import json, sys",
+      "from pathlib import Path",
+      "sys.path.insert(0, sys.argv[1])",
+      "import build_shorttest_pdf as b",
+      "t = '@@@ teacher\\n#### Kurztest 1 - %%var CLASS%% - %%var DATE%% (Gruppe A)\\n'",
+      "n = Path('Java (03) Essentials (Gruppe A) (STST).md')",
+      "print(json.dumps([",
+      "  b.variables(Path('Kurztest 1 aus POSE3-OO - 3BHIF - 2026-10-19 (Gruppe A).md'), t, {}),",
+      "  b.variables(n, '---\\nklasse: 3BHIF\\ndatum: 2026-10-19\\n---\\n' + t, {}),",
+      "  b.variables(n, '#### Kurztest 1 - 3BHIF - 2026-10-19 (Gruppe A)\\n', {}),",
+      "  b.variables(n, t, {'CLASS': '3BHIF', 'DATE': '19.10.2026'}),",
+      "  b.variables(n, t, {}),",
+      "]))",
+      "b.check(n, t, {})",
+    ].join("\n");
+    const result = spawnSync("python3", ["-c", script, skillFile("generate-shorttest", "scripts")], {
+      encoding: "utf8",
+      env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONIOENCODING: "utf-8" },
+    });
+    const known = { CLASS: "3BHIF", DATE: "19.10.2026" };
+    assert.deepEqual(JSON.parse(result.stdout.split("\n")[0]), [known, known, known, known, {}], result.stderr);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /handout variables without a value: CLASS, DATE/);
+  });
+
+  test("build_test_pdf.py asks for the variables nobody gives a value, and for nothing else", () => {
+    const template = fs.readFileSync(skillFile("generate-test", "test-template.md"), "utf8");
+    const [named, unit] = bothNames(template, "Test - 4AHIF - 2026-04-20 - Compose.md", "Compose (05) Habit Tracker (MTST).md");
+    // `true` stands in for pandoc: the papers are refused before it is needed.
+    const missing = (file) => /ERROR: handout variables without a value: ([^-]*) -/.exec(run("generate-test", "build_test_pdf.py", [file, "--pandoc", "true"]).out)?.[1];
+    assert.equal(missing(named), "FRANKLYN_PIN, SUBMISSION_LINK");
+    assert.equal(missing(unit), "CLASS, DATE, FRANKLYN_PIN, SUBMISSION_LINK");
+  });
+
+  test("check_test.py", () => {
+    const template = fs.readFileSync(skillFile("generate-test", "test-template.md"), "utf8");
+    const title = "Android Jetpack Compose & Navigation 3";
+    for (const file of bothNames(template, `Test - 4AHIF - 2026-04-20 - ${title}.md`, "Compose (05) Habit Tracker (MTST).md")) {
+      const { status, out } = run("generate-test", "check_test.py", [file]);
+      assert.equal(status, 0, out);
+      assert.match(out, /0 error\(s\), 0 warning\(s\)/);
+    }
+    const [, bare] = bothNames(template.replace(/^#### Test - .*$/m, `#### Test - ${title}`), "x.md", "Compose (05) Habit Tracker (MTST).md");
+    const { out } = run("generate-test", "check_test.py", [bare]);
+    assert.match(out, /heading-without-class/);
+    assert.match(out, /heading-without-date/);
+  });
+
+  test("check_questions.py, with several units in one file", () => {
+    const question = (n) =>
+      `## Frage zu Einheit ${n}\nen: Question on unit ${n}\ntype: multichoiceset\n\n### de\n\nWas stimmt in Einheit ${n}? (1 richtige Antwort)\n\n- [x] A${n}\n- [ ] B${n}\n- [ ] C${n}\n- [ ] D${n}\n\n` +
+      `### en\n\nWhat is true in unit ${n}? (1 correct answer)\n\n- [x] A${n}\n- [ ] B${n}\n- [ ] C${n}\n- [ ] D${n}\n\n`;
+    const category = (name) => `# WMC 4 / JPA / ${name}\nen: WMC 4 / JPA / ${name}\n\n`;
+    const text = `---\nformat: safelearn-questions/1\n---\n\n${category("(04) Queries")}${question(4)}${category("(05) Panache")}${question(5)}`;
+    const categories = path.join(temporaryDir(), "format.md");
+    fs.writeFileSync(categories, "## Existing categories\n\n- WMC 4 / JPA / (04) Queries — WMC 4 / JPA / (04) Queries\n- WMC 4 / JPA / (05) Panache — WMC 4 / JPA / (05) Panache\n");
+    for (const file of bothNames(text, "Fragen - 2026-12-15 - JPA.md", "JPA (04), (05).md")) {
+      const { status, out } = run("generate-online-test-questions", "check_questions.py", [file, "--categories", categories]);
+      assert.equal(status, 0, out);
+      assert.match(out, /2 questions \(2 multichoiceset\) - 0 errors, 0 warnings/);
+    }
+  });
+
+  test("check_slides.py and check_exercise.py, with the code in a linked repository", () => {
+    const deck =
+      "# Ex - JPA - Queries\n##fragment\nA teaser.\n\n## Setup\n```bash\ngit clone https://github.com/HTL-LEO-WMC/x.git\n```\n##fragment\n- Clones the code.\n" +
+      "\nThe end state: https://github.com/HTL-LEO-WMC/x/tree/final-code/queries\n\n## Questions ?\n![[Pasted image 20240424074417.png]]\n\n## References\n- https://quarkus.io\n";
+    for (const file of bothNames(deck, "Ex - JPA - Queries.md", "JPA (04) Queries (EXE).md")) {
+      const slides = run("generate-presentation", "check_slides.py", [file]);
+      assert.equal(slides.status, 0, slides.out);
+      assert.doesNotMatch(slides.out, /filename/);
+      const exercise = run("generate-exercise", "check_exercise.py", [file]);
+      assert.equal(exercise.status, 0, exercise.out);
+      assert.doesNotMatch(exercise.out, /no-starter-code|no-final-code|filename/);
+    }
+    const [, bare] = bothNames(deck.replaceAll(/https:\/\/github\S*/g, "<STARTER-REPO-URL>"), "x.md", "JPA (04) Queries (EXE).md");
+    assert.match(run("generate-exercise", "check_exercise.py", [bare]).out, /no-starter-code[^]*no-final-code|no-final-code[^]*no-starter-code/);
   });
 });
 
@@ -194,6 +380,45 @@ describe("the skill source a server asks on every request", () => {
     assert.equal(second.find((skill) => skill.name === "grade-da").description, "Second, longer.");
     write(instance, { "new-one/SKILL.md": skillMd("new-one") });
     assert.ok(source().some((skill) => skill.name === "new-one"), "a new skill shows on the next listing");
+  });
+});
+
+describe("the instance's conventions", () => {
+  test("are the text as it is now: present, edited between two calls, gone again", () => {
+    const instance = temporaryDir();
+    assert.equal(loadConventions(instance), null, "an instance that states none");
+    write(instance, { [conventionsFileName]: "\uFEFF# Conventions\n\nFirst.\n" });
+    assert.equal(loadConventions(instance), "# Conventions\n\nFirst.");
+    write(instance, { [conventionsFileName]: "# Conventions\n\nSecond.\n" });
+    assert.equal(loadConventions(instance), "# Conventions\n\nSecond.");
+    write(instance, { [conventionsFileName]: "\n" });
+    assert.equal(loadConventions(instance), null, "an empty file states none");
+  });
+
+  test("are none without an instance folder, silently", () => {
+    const { result, warnings } = warningsOf(() => [loadConventions(null), loadConventions(path.join(temporaryDir(), "missing"))]);
+    assert.deepEqual(result, [null, null]);
+    assert.deepEqual(warnings, []);
+  });
+
+  test("count as none when the file cannot be read, and the log names it once", () => {
+    const instance = temporaryDir();
+    // A folder of that name cannot be read as a file by any user, root included.
+    fs.mkdirSync(path.join(instance, conventionsFileName));
+    const { result, warnings } = warningsOf(() => [loadConventions(instance), loadConventions(instance)]);
+    assert.deepEqual(result, [null, null]);
+    assert.equal(warnings.length, 1);
+    assert.ok(warnings[0].includes(path.join(instance, conventionsFileName)));
+  });
+
+  test("are never offered as a skill", () => {
+    const core = temporaryDir();
+    const instance = temporaryDir();
+    write(instance, { [conventionsFileName]: skillMd("conventions"), "grade-da/SKILL.md": skillMd("grade-da") });
+    const { result, warnings } = warningsOf(() => loadSkills({ coreDir: core, instanceDir: instance }));
+    assert.deepEqual(result.map((skill) => skill.name), ["grade-da"]);
+    assert.ok(!JSON.stringify(result.map((skill) => skill.files.map((file) => file.path))).includes(conventionsFileName));
+    assert.deepEqual(warnings, []);
   });
 });
 

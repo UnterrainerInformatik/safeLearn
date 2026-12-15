@@ -14,6 +14,11 @@
  * The folders are read anew on every listing - they are small - so an edit to
  * an extension shows on the next listing without a restart. Nothing here ever
  * writes to either folder.
+ *
+ * Beside its extensions an instance may keep `CONVENTIONS.md`: where its
+ * teaching material lies, how files are named and how the question pool is laid
+ * out. It is prose for the client's LLM, never a skill (only folders are), and
+ * is read on every call.
  */
 
 import { createHash } from "node:crypto";
@@ -27,6 +32,9 @@ export const coreSkillsDir = path.join(import.meta.dirname, "..", "..", "skills"
 
 /** The name of the file an installed copy carries its origin in. */
 export const originFileName = ".safelearn-skill.json";
+
+/** The file in the instance's skills folder that states its conventions for material. */
+export const conventionsFileName = "CONVENTIONS.md";
 
 /** A skill name as the Agent Skills layout allows it: lowercase letters, digits and hyphens. */
 const namePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -140,6 +148,23 @@ export function loadSkills({ coreDir = coreSkillsDir, instanceDir = null } = {})
     return false;
   });
   return [...core, ...instance];
+}
+
+/**
+ * The instance's conventions for teaching material as they are now, or null when
+ * it states none. A file that is there but cannot be read counts as none and is
+ * named in the log, once.
+ */
+export function loadConventions(instanceDir) {
+  if (!instanceDir) return null;
+  const file = path.join(instanceDir, conventionsFileName);
+  try {
+    const text = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "").trim();
+    return text === "" ? null : text;
+  } catch (error) {
+    if (error.code !== "ENOENT") logOnce(`the instance's conventions ${file} cannot be read: ${error.message}`);
+    return null;
+  }
 }
 
 /** A fingerprint of every file under `root`: path, size and modification time, from `stat` alone. */

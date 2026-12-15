@@ -67,7 +67,8 @@ diesem Verzeichnis. Das ist die Vorlage für Aufbau, Tonfall und Dichte.
 #### Abschließend
 ```
 
-Der Dateiname nennt Klasse und Datum des ersten Einsatzes:
+Ort und Dateiname bestimmen die Konventionen der Instanz (`get_conventions`). Standard ohne
+Konventionen: Der Dateiname nennt Klasse und Datum des ersten Einsatzes:
 `Kurztest <N> aus <Fach> - <KLASSE> - <yyyy-mm-dd> (Gruppe A)`, z. B.
 `Kurztest 1 aus POSE3-OO - 3BHIF - 2026-10-19 (Gruppe A).md`. Das PDF heißt wie
 die Datei, mit `.pdf`.
@@ -75,8 +76,9 @@ die Datei, mit `.pdf`.
 Im `####`-Titel stehen Klasse und Datum als **Handout-Variablen**
 `%%var CLASS%%` und `%%var DATE%%`. safeLearn füllt sie beim Offline-Test selbst
 (Klasse des Kurses, Datum der Sitzung als `19.10.2026`, bei einer Nachholung deren
-Tag), das PDF-Skript füllt sie aus dem Dateinamen. Gefüllt ist der Titel also
-derselbe String wie der Dateiname, nur mit `dd.mm.yyyy`. So bleibt die Datei für
+Tag), das PDF-Skript füllt sie aus `--var`, dem Frontmatter (`klasse`, `datum`), dem Titel
+oder dem Dateinamen. Beim Standardnamen ist der gefüllte Titel also derselbe String wie
+der Dateiname, nur mit `dd.mm.yyyy`. So bleibt die Datei für
 eine andere Klasse oder ein anderes Jahr verwendbar. Weitere Variablen
 (`%%var ROOM%%` ...) nur, wenn die Lehrkraft sie will; eine Variable ohne Wert
 blockiert in safeLearn Start und Druck.

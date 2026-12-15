@@ -12,5 +12,6 @@ in `<this skill's folder>/SKILL.md`. Kurzfassung:
 **Prüfungsmaterial** (Matura-Fragen, Tests, Quickies) wird nie ersetzt, sondern nur
 zweisprachig ergänzt - in Österreich muss die deutsche Fassung erhalten bleiben.
 
-Gearbeitet wird in `<working folder>/translate-material/`: `input-document.md` rein,
+Ort und Name bestimmen die Konventionen der Instanz (`get_conventions`). Standard ohne
+Konventionen: Gearbeitet wird in `<working folder>/translate-material/`: `input-document.md` rein,
 `output-document.md` raus.

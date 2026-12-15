@@ -7,8 +7,11 @@ safeLearn.
 
 ## Ablauf
 
-1. **Stoff ablegen** - Markdown, Deck, PDF oder Code in
-   `<working folder>/generate-online-test-questions/` legen, oder den Stoff direkt in
+1. **Stoff nennen** - Nummeriert die Instanz ihre Einheiten (`get_conventions`), genügt die
+   Einheit: "Fragen zu JPA (04)". Claude liest alle Unterlagen der Einheit, schreibt bis zu 4
+   Fragen (nur die, die noch fehlen) und legt sie in die Kategorie der Einheit. Mehrere
+   Einheiten oder ein ganzes Thema gehen in einem Durchgang. Sonst Stoff ablegen: Markdown, Deck, PDF oder Code in
+   `<working folder>/generate-online-test-questions/` (Standard) legen, oder den Stoff direkt in
    den Prompt kopieren.
 2. **safeLearn-Server verbinden** - Claude holt die Formatbeschreibung samt den
    aktuellen Kategorien selbst vom Server (`get_question_format`) und ordnet die
@@ -16,7 +19,7 @@ safeLearn.
 3. **Claude sagen**: "Mach mir Testfragen zu X" - oder
    `/generate-online-test-questions`. Schwerpunkte, Anzahl und Fragetypen
    kann man gleich mitgeben.
-4. Claude schreibt `Fragen - <yyyy-mm-dd> - <Thema>.md` in den Ordner und prüft
+4. Claude schreibt `Fragen - <yyyy-mm-dd> - <Thema>.md` (Standardname) in den Ordner und prüft
    es mit dem Checker. Diese Datei wird importiert.
 
 ## Dateien hier

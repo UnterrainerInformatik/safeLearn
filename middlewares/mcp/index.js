@@ -26,7 +26,7 @@ import { aiPage, instanceUrlOf, serverInstructions } from "./ai-page.js";
 import { createTokenVerifier, mcpRequestFor, rolesOf } from "./auth.js";
 import { corpusTools } from "./corpus-tools.js";
 import { jsonResult, ToolRefusal, toolErrorResult } from "./errors.js";
-import { coreSkillsDir, createSkillSource, mimeTypeOf, skillBundle, skillFileText, skillManifest, skillResourceUri } from "./skills.js";
+import { coreSkillsDir, createSkillSource, loadConventions, mimeTypeOf, skillBundle, skillFileText, skillManifest, skillResourceUri } from "./skills.js";
 
 /** The protected resource metadata's address for the endpoint at `resourceUrl` (RFC 9728: inserted before the path). */
 export function metadataUrlOf(resourceUrl) {
@@ -39,9 +39,27 @@ export const teachersOnly = "This MCP endpoint is for teachers. Your account sig
 
 const readOnly = Object.freeze({ readOnlyHint: true, destructiveHint: false, openWorldHint: false });
 
-/** The skill tools: the manifest and the installable bundle. */
-export function skillTools({ skillsOf, instanceUrl }) {
+/** What `get_conventions` answers on an instance that states none. */
+export const noConventions =
+  "This instance states no conventions for teaching material. The default folders and file names in each skill apply.";
+
+/** The skill tools: the instance's conventions, the manifest and the installable bundle. */
+export function skillTools({ skillsOf, conventionsOf, instanceUrl }) {
   return [
+    {
+      name: "get_conventions",
+      title: "Get the instance's conventions",
+      description:
+        "This instance's conventions for teaching material: where files lie, how they are named, which kinds there are " +
+        "and how the question pool is laid out. Read them before you write or look for material; they win over the " +
+        "folders and names a skill names as its defaults. `conventions` is null when the instance states none.",
+      inputSchema: {},
+      annotations: readOnly,
+      handler: () => {
+        const conventions = conventionsOf();
+        return conventions === null ? { instance: instanceUrl, conventions, note: noConventions } : { instance: instanceUrl, conventions };
+      },
+    },
     {
       name: "list_skills",
       title: "List safeLearn skills",
@@ -196,7 +214,7 @@ export function createMcpEndpoint({ config, introspect, clientRolesOf, issuer, c
     try {
       const server = buildServer({
         claims: req.mcpClaims,
-        tools: [...corpusTools(), ...moduleTools, ...skillTools({ skillsOf, instanceUrl })],
+        tools: [...corpusTools(), ...moduleTools, ...skillTools({ skillsOf, conventionsOf: () => loadConventions(skillsDir), instanceUrl })],
         skills: skillsOf(),
         resourceUrl,
       });

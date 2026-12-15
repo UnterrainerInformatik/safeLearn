@@ -16,7 +16,11 @@ Franklyn PIN and the Classroom link are handout variables (%%var FRANKLYN_PIN%%,
 %%var SUBMISSION_LINK%%) the teacher fills on the test's page; CLASS and DATE are
 filled by the module.
 
-Usage:   python3 check_test.py "path/to/Test - 4AHIF - 2026-04-20 - Topic.md"
+The file may have any name and lie in any folder: class and date have to stand in the
+heading, as %%var CLASS%% / %%var DATE%% or in plain text. Only a name that itself says
+'Test - <KLASSE> - <yyyy-mm-dd> - <content>' is compared with the heading.
+
+Usage:   python3 check_test.py "path/to/paper.md"
 Exit:    1 on ERROR, 0 otherwise.
 """
 
@@ -27,7 +31,9 @@ import sys
 TOTAL = 100
 TASK = re.compile(r"^#{3,6}\s*\((\d+)\s*Punkte?\)\s*(.*)$")
 HEADING = re.compile(r"^#{1,6}\s+(\S.*?)\s*$")
-FILENAME = re.compile(r"^Test(?: \d+)? - (\w+) - (\d{4}-\d{2}-\d{2}) - (.+)$")
+FILENAME = re.compile(r"^Test(?: \d+[a-z]?)? - (\w+) - (\d{4}-\d{2}-\d{2}) - (.+)$")
+CLASS_IN_HEADING = re.compile(r"%%\s*var\s+CLASS\s*%%|\b\d[A-Z]{3,5}\b")
+DATE_IN_HEADING = re.compile(r"%%\s*var\s+DATE\s*%%|\b\d{4}-\d{2}-\d{2}\b|\b\d{2}\.\d{2}\.\d{4}\b")
 CLASSROOM = re.compile(r"classroom\.github\.com/a/(\S+)")
 PIN = re.compile(r"PIN:?\s*`?(\d{3,6})`?")
 PLACEHOLDER = re.compile(r"[<{]|%%\s*var|PLACEHOLDER|TODO|xxx|yyyy|nnn", re.I)
@@ -175,10 +181,12 @@ def main(argv):
 
     # --- name, heading, date ---------------------------------------------
     fm = FILENAME.match(stem)
-    if not fm:
-        add(0, "WARN", "filename-pattern",
-            "filename should read 'Test - <KLASSE> - <yyyy-mm-dd> - <content>'")
     title = next((HEADING.match(l).group(1) for l in lines if HEADING.match(l)), None)
+    for pattern, what in ((CLASS_IN_HEADING, "class"), (DATE_IN_HEADING, "date")):
+        if not title or not pattern.search(title):
+            add(0, "WARN", "heading-without-" + what,
+                "the heading '{}' names no {} - write %%var {}%%, the module fills it"
+                .format(title or "", what, what.upper()))
     if title and fm:
         y, mo, d = fm.group(2).split("-")
         title = title.replace("%%var CLASS%%", fm.group(1)).replace("%%var DATE%%", fm.group(2))

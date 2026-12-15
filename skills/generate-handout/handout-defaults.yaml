@@ -1,4 +1,4 @@
-# Pandoc defaults for handouts. Used by .claude/skills/generate-handout/scripts/build_handout.py
+# Pandoc defaults for handouts. Used by scripts/build_handout.py
 # autolink_bare_uris: plain https://... become \url{}, which xurl can break at the margin
 from: markdown+autolink_bare_uris
 to: pdf

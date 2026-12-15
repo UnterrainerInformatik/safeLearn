@@ -8,7 +8,9 @@ ERROR is what the import refuses; WARN is a writing rule from
 the server's format description (get_question_format) that the import
 does not enforce but a pupil would notice.
 
-Usage:   python3 check_questions.py "Fragen - 2026-10-17 - Topic.md"
+The file may have any name and lie in any folder.
+
+Usage:   python3 check_questions.py "<question file>.md"
                  [--categories question-import-format.md]
 Exit:    1 on ERROR, 0 otherwise.
 """
@@ -36,7 +38,6 @@ IMAGE = re.compile(r"!\[")
 LINK = re.compile(r"\[[^\]]*\]\([^)]*\)|https?://")
 HTML = re.compile(r"</?[a-zA-Z][a-zA-Z0-9-]*(\s[^>]*)?/?>")
 INLINE_CODE = re.compile(r"`+[^`]*`+")
-FILENAME = re.compile(r"^Fragen - \d{4}-\d{2}-\d{2} - .+\.md$")
 # answers are shuffled per pupil - nothing may refer to another answer
 REFERS = re.compile(
     r"\b(alle (oben )?genannten|keine der|keine (dieser|davon)|beide|"
@@ -336,8 +337,6 @@ def main(argv):
     rep = Report()
     if os.path.getsize(path) > MAX_BYTES:
         rep.error(0, "file larger than 1 MB")
-    if not FILENAME.match(os.path.basename(path)):
-        rep.warn(0, "file name should be 'Fragen - yyyy-mm-dd - <Thema>.md'")
     with open(path, encoding="utf-8") as fh:
         lines = fh.read().split("\n")
     for n, l in enumerate(lines, 1):

@@ -936,14 +936,28 @@
       "corpus": []
     },
     "test/mcp-skills.test.js": {
-      "what": "The skills an instance hands out: the eight core skills in skills/ each with valid SKILL.md front matter, no teacher-repository layout and no credentials, the question skill taking its format from the server; the loader over core and an instance folder (sets marked, a colliding extension skipped and logged, a folder without SKILL.md or without front matter or with a mismatched name refused and named, core alone without the folder, the content version changing exactly when a file changes); and a bundle carrying text as utf8, binaries as base64 and its origin file. A real *.env credential file and hidden files are never offered, the *.env-template beside them is.",
+      "what": "The skills an instance hands out: the nine core skills in skills/ each with valid SKILL.md front matter, no teacher-repository layout and no credentials, the question skill taking its format from the server; the loader over core and an instance folder (sets marked, a colliding extension skipped and logged, a folder without SKILL.md or without front matter or with a mismatched name refused and named, core alone without the folder, the content version changing exactly when a file changes); and a bundle carrying text as utf8, binaries as base64 and its origin file. A real *.env credential file and hidden files are never offered, the *.env-template beside them is. The eight material skills carry one identical section on where files go (the instance's conventions win over the skill's defaults), and their check and build scripts accept a file of any name in any folder while a missing class or date is still reported (skipped without python3). The instance's CONVENTIONS.md is read as it is now, counts as none when missing, empty or unreadable (logged once), and is never offered as a skill.",
       "guards": [
         "middlewares/mcp/skills.js",
         "skills/generate-presentation/SKILL.md",
         "skills/generate-online-test-questions/SKILL.md",
         "skills/import-student-photos/SKILL.md",
         "skills/import-student-photos/webuntis-photos.js",
-        "tools/webuntis-photos.js"
+        "tools/webuntis-photos.js",
+        "skills/generate-exercise/SKILL.md",
+        "skills/generate-handout/SKILL.md",
+        "skills/generate-homework/SKILL.md",
+        "skills/generate-test/SKILL.md",
+        "skills/generate-shorttest/SKILL.md",
+        "skills/translate-material/SKILL.md",
+        "skills/generate-exercise/scripts/check_exercise.py",
+        "skills/generate-handout/scripts/build_handout.py",
+        "skills/generate-homework/scripts/build_homework.py",
+        "skills/generate-online-test-questions/scripts/check_questions.py",
+        "skills/generate-presentation/scripts/check_slides.py",
+        "skills/generate-shorttest/scripts/build_shorttest_pdf.py",
+        "skills/generate-test/scripts/build_test_pdf.py",
+        "skills/generate-test/scripts/check_test.py"
       ],
       "corpus": []
     },

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Build `Handout - <topic>.pdf` from `Handout - <topic>.md` with pandoc + lualatex,
-then check the PDF for SafeLearn markup and characters that must not survive.
+"""Build a handout's PDF from its Markdown source with pandoc + lualatex, then check the PDF for SafeLearn markup and characters that must not survive.
+
+The source may have any name and lie in any folder: what the PDF shows comes from its
+front matter (title, subject, lang, footer). The PDF lands beside it, or where --out says.
 
 Diagram fences are rendered to PNG in a temporary folder, so the teacher's folder
 stays flat: ```plantuml <caption> needs PLANTUML_JAR or `plantuml` on the PATH,
 ```mermaid <caption> needs MMDC or `mmdc` (@mermaid-js/mermaid-cli) on the PATH.
 
-Usage: build_handout.py "<kuerzel>/generate-handout/Handout - <topic>.md" [--pandoc PATH]
+Usage: build_handout.py "<handout>.md" [--out FILE-OR-FOLDER] [--pandoc PATH]
 """
 import argparse
 import json
@@ -18,8 +20,25 @@ import sys
 import tempfile
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[4]
-DEFS = REPO / "skills" / "generate-handout"
+DEFS = Path(__file__).resolve().parents[1]  # this skill's folder, wherever it is installed
+
+
+def pdf_path(src, out):
+    """Where the PDF of `src` goes: beside it, or to `out`, a .pdf file or a folder."""
+    if not out:
+        return src.with_suffix(".pdf")
+    target = Path(out).resolve()
+    if target.suffix.lower() != ".pdf":
+        target = target / f"{src.stem}.pdf"
+    if not target.parent.is_dir():
+        sys.exit(f"ERROR: the folder {target.parent} does not exist")
+    return target
+
+
+def image_folders(src):
+    """Where pandoc looks for images: the source's folder, then every `assets/` above it
+    (the vault keeps its pictures there, however deep the source lies)."""
+    return [src.parent] + [p / "assets" for p in src.parents if (p / "assets").is_dir()]
 
 FORBIDDEN = {
     "##fragment": "SafeLearn fragment marker",
@@ -209,15 +228,14 @@ def tex_escape(s):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("handout")
+    ap.add_argument("--out", help="the PDF to write, or the folder for it (default: beside the source)")
     ap.add_argument("--pandoc", default=os.environ.get("PANDOC", "pandoc"))
     args = ap.parse_args()
 
     src = Path(args.handout).resolve()
     errors = []
-    if not src.name.startswith("Handout - ") or src.suffix != ".md":
-        sys.exit(f"ERROR: {src.name} is not a handout source (expected 'Handout - <topic>.md')")
-    if src.parent.name != "generate-handout":
-        sys.exit(f"ERROR: {src} does not lie in a <kuerzel>/generate-handout/ folder")
+    if src.suffix != ".md" or not src.is_file():
+        sys.exit(f"ERROR: {src} is not a Markdown file")
     if not shutil.which(args.pandoc) and not Path(args.pandoc).exists():
         sys.exit("ERROR: pandoc not found. Install it (Arch: pacman -S pandoc-cli) or pass --pandoc PATH")
 
@@ -241,10 +259,8 @@ def main():
             sys.exit(f"ERROR: cover-image {cover} does not exist")
         defs.append(rf"\def\handoutcover{{{cover.as_posix()}}}")
 
-    out = src.with_suffix(".pdf")
-    resource_path = os.pathsep.join(
-        str(p) for p in (src.parent, REPO / "assets", REPO) if p.exists()
-    )
+    out = pdf_path(src, args.out)
+    resource_path = os.pathsep.join(str(p) for p in image_folders(src))
     with tempfile.TemporaryDirectory() as tmp:
         defs_file = Path(tmp) / "handout-defs.tex"
         defs_file.write_text("\n".join(defs) + "\n", encoding="utf-8")

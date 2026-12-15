@@ -10,7 +10,11 @@ the reference.
 Slide structure is checked by reusing the generate-presentation checker, so the
 markup rules live in exactly one place.
 
-Usage:   python3 check_exercise.py "path/to/Ex - Topic.md" [--code DIR] [--final-code DIR]
+The deck may have any name and lie in any folder. The code is looked for in --code and
+--final-code, in a folder named like the deck beside it, or beside the deck itself; a deck
+that links its repository needs no local copy.
+
+Usage:   python3 check_exercise.py "path/to/deck.md" [--code DIR] [--final-code DIR]
 Exit:    1 if the deck has structural ERRORs, 0 otherwise. Everything this script
          adds on its own is advisory - it cannot know your lesson.
 """
@@ -129,12 +133,14 @@ def main(argv):
     final = find_dir(args.final_code, os.path.join(asset_home, "final-code"),
                      os.path.join(home, "final-code"))
 
-    if not code:
+    links = [m.group(0) for raw in lines for m in REPO_URL.finditer(raw)
+             if not PLACEHOLDER.search(m.group(0))]
+    if not code and not links:
         warn(0, "no-starter-code",
              "no 'code/' directory next to the deck - fine if the deck walks the class "
              "through creating the project from scratch, otherwise the pupils have "
              "nothing to clone")
-    if not final:
+    if not final and not any("final" in link for link in links):
         warn(0, "no-final-code",
              "no 'final-code/' directory - the pupils need a reference end state to "
              "check their own version against")

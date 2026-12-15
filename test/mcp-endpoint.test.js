@@ -307,6 +307,7 @@ describe("the endpoint", () => {
       const instructions = client.getInstructions();
       assert.match(instructions, /never written by the server/);
       assert.match(instructions, /list_skills/);
+      assert.match(instructions, /before you write teaching material or look for it[^\n]*call get_conventions/);
       const { tools } = await client.listTools();
       // Every tool marked destructive is named as one that cannot be undone, and no other.
       const undone = /These cannot be undone: ([^.]*)\./.exec(instructions)?.[1].split(", ") ?? [];
@@ -318,7 +319,7 @@ describe("the endpoint", () => {
         assert.match(instructions, hint);
       }
       const names = tools.map((tool) => tool.name);
-      for (const name of ["list_files", "read_file", "search_corpus", "list_skills", "get_skill_bundle"]) assert.ok(names.includes(name), name);
+      for (const name of ["list_files", "read_file", "search_corpus", "get_conventions", "list_skills", "get_skill_bundle"]) assert.ok(names.includes(name), name);
     } finally {
       await client.close();
     }
@@ -373,6 +374,31 @@ describe("the endpoint", () => {
       const missing = await client.callTool({ name: "get_skill_bundle", arguments: { name: "no-such-skill" } });
       assert.equal(missing.isError, true);
     } finally {
+      await client.close();
+    }
+  });
+
+  test("answers the instance's conventions as they are now, or plainly that there are none", async () => {
+    const file = path.join(skillsDir, "CONVENTIONS.md");
+    const client = await connect("teacher");
+    const ask = async () => {
+      const result = await client.callTool({ name: "get_conventions", arguments: {} });
+      assert.ok(!result.isError);
+      return JSON.parse(result.content[0].text);
+    };
+    try {
+      const none = await ask();
+      assert.equal(none.conventions, null);
+      assert.match(none.note, /states no conventions[^]*default folders and file names/);
+      fs.writeFileSync(file, "# Conventions\n\nFirst.\n");
+      assert.deepEqual(await ask(), { instance: "http://127.0.0.1", conventions: "# Conventions\n\nFirst." });
+      fs.writeFileSync(file, "# Conventions\n\nSecond.\n");
+      assert.match((await ask()).conventions, /Second/);
+      const { prompts } = await client.listPrompts();
+      const { resources } = await client.listResources();
+      assert.ok(!JSON.stringify([prompts.map((prompt) => prompt.name), resources.map((resource) => resource.uri)]).includes("CONVENTIONS"), "never a skill");
+    } finally {
+      fs.rmSync(file, { force: true });
       await client.close();
     }
   });

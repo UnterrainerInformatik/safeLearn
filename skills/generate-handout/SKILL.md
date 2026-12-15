@@ -15,6 +15,22 @@ teacher. The handout has to carry what the teacher would have said. That is the
 whole job: turn cues into sentences, keep the structure the class already knows,
 and make every picture explain itself.
 
+## Where files go
+
+The instance decides where teaching material lies and what it is called, not this skill. Before you look for or
+write any file, call the safeLearn server's tool `get_conventions` and read the answer fully.
+
+- **Where the conventions speak, they win** over every folder and file name in this skill and its other files - for
+  what you read (earlier decks, the matching exercise, the material of a test) as well as for what you write. They
+  speak under the headings Material, Class issues, Code, Question pool and Working files; for a part they leave out,
+  the default here applies.
+- **No conventions** (`null`), or no safeLearn server connected: use the defaults. Every folder like
+  `<working folder>/<skill name>/` and every file name pattern in this skill is such a **default**, also in examples.
+- **Teaching units**: where the conventions number units, a unit's material is every file with its topic and number -
+  read all of it. A new file of an existing unit takes that unit's number; for a new unit propose the next free
+  number and ask.
+- **Before you write, show the teacher the full target path.** Never write outside the teacher's working folder.
+
 ## 1. Load the definitions
 
 - `<this skill's folder>/README.md` - the rules. **Source of truth**: where it
@@ -28,20 +44,30 @@ and make every picture explain itself.
 
 ## 2. Check the input before anything else
 
-Establish the teacher's working folder as usual. Then the topic:
+Establish the teacher's working folder as usual. Then the topic.
+
+**With numbered units** (conventions, Material): the input is the unit. Theory is every
+presentation of that topic and number, practice every exercise of it, with the final code
+where the section Code says. Several presentations become one handout in the order the
+conventions or the class's plan give them; say which files you take and let the teacher
+strike some out. A unit without an exercise gives a handout without a practice part, if
+the teacher agrees.
+
+**By default**:
 
 - Theory: `<working folder>/generate-presentation/<Thema>.md`
 - Practice: `<working folder>/generate-exercise/Ex - <Thema>.md` and its `final-code/`
 
-The two topics must be **the same string**. The user may name either file, or
-just the topic; derive the other one from it. Then stop with an error message,
-and generate nothing, when:
+Here the two topics must be **the same string**. The user may name either file, or
+just the topic; derive the other one from it.
+
+Stop with an error message, and generate nothing, when:
 
 - the named file is not a presentation or an exercise deck - a
   `slide-set - *.md` outline, a `Test - ...`, a `Beurteilung - ...`, a thesis, any
   other file. Say what it is and that only presentations with their exercise
   can become handouts;
-- the counterpart does not exist. List the files in the other folder whose name
+- (default layout) the counterpart does not exist. List the files in the other folder whose name
   is *close* (e.g. `Java Basics.md` vs `Ex - Java Foundations.md`) so the user
   can rename one, but do **not** pair them yourself - a near-match is exactly the
   case the rule is there to catch.
@@ -51,9 +77,9 @@ Then ask, in one block, only what is not already known:
 - **subject** - the subject line on the cover, e.g.
   `IF.05.11 Object Oriented Programming and Software Development`
 - **footer** - the course line on every page, e.g. `POSE-OO-3 - Java Stream API`
-- **cover image** - optional; a file in `<working folder>/generate-handout/`
+- **cover image** - optional; a file beside the handout's source
 
-If earlier `Handout - *.md` files lie in the folder, take subject and footer
+If earlier handouts exist (default name `Handout - *.md`), take subject and footer
 pattern from their frontmatter and only confirm.
 
 ## 3. Structure
@@ -88,7 +114,7 @@ Practice          one chapter (#) per ## step of the exercise, same order
   Mermaid as fenced blocks with a caption after the language:
   ` ```plantuml Aufbau einer Stream-Pipeline `. The build script renders them.
   Obsidian embeds `![[file.png]]` become `![Caption](file.png)`; the build
-  looks them up in the handout folder and the vault's `assets/`. After each
+  looks them up beside the source and in every `assets/` folder above it. After each
   figure, a paragraph walks through it: what the boxes are, what the arrows
   mean, what the reader should take away.
 - **Code blocks stay as in the deck**, always with a language tag (`java`,
@@ -105,7 +131,8 @@ Practice          one chapter (#) per ## step of the exercise, same order
 
 ## 5. Build
 
-Write `<working folder>/generate-handout/Handout - <Thema>.md` with this frontmatter:
+Write the source where the conventions say; by default as
+`<working folder>/generate-handout/Handout - <Thema>.md`. It has this frontmatter:
 
 ```yaml
 ---
@@ -124,12 +151,12 @@ Contents/Inhaltsverzeichnis*, *Figure/Abbildung*. Do not use pandoc's
 Then build:
 
 ```bash
-python3 <this skill's folder>/scripts/build_handout.py "<working folder>/generate-handout/Handout - <Thema>.md"
+python3 <this skill's folder>/scripts/build_handout.py "<path to the source>" [--out "<file.pdf or folder>"]
 ```
 
 It renders the diagrams into a temporary folder, runs pandoc with
-`<this skill's folder>/handout-defaults.yaml`, writes `Handout - <Thema>.pdf`
-next to the source and checks the PDF text for leftover SafeLearn markers,
+`<this skill's folder>/handout-defaults.yaml`, writes the PDF under
+the source's name next to it (or to `--out`) and checks the PDF text for leftover SafeLearn markers,
 em dashes, `⏰`, `👉`, glyphs the font does not have and images it
 could not find, and the prose (not the code) for leftover wikilinks - so `[[`
 in code such as `[[Ljava.lang.String;` or a printed nested list is fine and
@@ -149,7 +176,7 @@ rather than dropping the diagrams.
 Render a few pages and actually look at them:
 
 ```bash
-pdftoppm -r 50 -png -f 1 -l 4 "<...>/Handout - <Thema>.pdf" <scratchpad>/page
+pdftoppm -r 50 -png -f 1 -l 4 "<the PDF>" <scratchpad>/page
 ```
 
 Check: cover, TOC matches the deck's sections, a chapter with a diagram (sized
@@ -157,7 +184,7 @@ sensibly, caption, explanation after it), a long code block breaking cleanly.
 
 ## 7. Report back
 
-Say where `Handout - <Thema>.md` and `.pdf` landed, the page count, how the
+Say where the source (`.md`) and the PDF landed, the page count, how the
 chapters map to the deck and the exercise, and anything you left out or could
 not render. The `.md` stays next to the PDF: it is the editable source, and a
 teacher who fixes a sentence reruns the build instead of asking for a new

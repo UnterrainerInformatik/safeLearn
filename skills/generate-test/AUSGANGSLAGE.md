@@ -1,8 +1,8 @@
 - Wir sind in der HTL Leonding (Informatik) in Österreich
 - Jeder Schüler hat einen Laptop, auf dem er den Test schreibt
 	- Auf diesem Laptop hat er bereits die Übungen (Exercises) gemacht, weswegen die Tools schon vorinstalliert und getestet sind
-- Stoff liegt im Projektordner der Lehrkraft unter `<working folder>/generate-test/` in Form von Markdown-Files
-	- Im selben Ordner liegen auch die fertigen Angaben (Präfix `Test - `) und das Auftragsfile (`*-start.md`) - alles andere ist Stoff
+- Stoff liegt in Form von Markdown-Files dort, wo die Konventionen der Instanz es sagen (`get_conventions`) - bei nummerierten Einheiten sind das die Files der Einheiten. Standard ohne Konventionen: im Projektordner der Lehrkraft unter `<working folder>/generate-test/`
+	- Im Standard-Ordner liegen auch die fertigen Angaben (Präfix `Test - `) und das Auftragsfile (`*-start.md`) - alles andere ist Stoff
 	- Dort liegt oft noch der Stoff des letzten Tests - immer nachfragen, welche Files für diesen Test gelten
 - Die general instructions zum Test liegen im File [[Ablauf]]
 	- Das ist ein allgemeiner und alter Draft

@@ -6,6 +6,8 @@ wrong while writing and hard to spot by reading: side-by-side blocks that never
 close on their slide, quotes that swallow the paragraph behind them, headings at
 a level the renderer does not slice on, forbidden characters.
 
+The deck may have any name and lie in any folder; its name is not compared with its title.
+
 It does not judge didactics - it only guards the structure that decides whether
 the deck renders at all.
 
@@ -13,7 +15,6 @@ Usage:   python3 check_slides.py "path/to/Deck.md" [more.md ...]
 Exit:    1 if any ERROR was found, 0 otherwise (WARNINGs never fail the run).
 """
 
-import os
 import re
 import sys
 
@@ -187,11 +188,6 @@ def check_file(path):
                     rep.error(line_no, "second-title-slide",
                               "a deck has exactly one '#' title slide")
                 else:
-                    stem = os.path.splitext(os.path.basename(path))[0]
-                    if text.strip().lower() != stem.lower():
-                        rep.warn(line_no, "title-filename-mismatch",
-                                 "title '{}' differs from the filename '{}' - they are "
-                                 "meant to match".format(text.strip(), stem))
                     nxt = next_content_line(lines, idx + 1)
                     if nxt is None or lines[nxt].strip() != "##fragment":
                         rep.warn(line_no, "title-needs-fragment",

@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """Build the pupils' PDF of a Kurztest from its Markdown source.
 
-Usage: build_shorttest_pdf.py [--var NAME=value ...] <Kurztest ... (Gruppe A).md> [<... (Gruppe B).md> ...]
+Usage: build_shorttest_pdf.py [--var NAME=value ...] [--out FILE-OR-FOLDER] <group A>.md [<group B>.md ...]
 
 For every file it checks the paper (5 tasks of 4 points, 4 statements per
 multiple-choice task, @@@ blocks closed, only safeLearn's current view markers),
 renders it as safeLearn renders an offline test's handout for a participant
 (only '#variant-public' blocks, no '#variant-private', '#optional' or role
-blocks, nesting respected), fills the handout variables - %%var CLASS%% and
-%%var DATE%% from the file name, every other %%var NAME%% from --var - and writes <same name>.pdf next to the source: the title line, a
+blocks, nesting respected), fills the handout variables and writes <same name>.pdf
+next to the source, or where --out says (a folder for several papers): the title line, a
 framed "Name ..... Punkte ...... / 20" row, the points of each task at the end of
 its heading line, a 5 cm writing box under every free question, all on two A4
 pages (the font shrinks from 10 pt in 0.5 pt steps until it fits).
+
+The papers may have any name and lie in any folder. CLASS and DATE come from, in this
+order: --var, the front matter (klasse, datum), the title line, the file name - the last
+two when they contain '- <KLASSE> - <yyyy-mm-dd>'. Every other %%var NAME%% needs --var.
 
 Needs md2html (md4c) and soffice (LibreOffice). The source file is never changed.
 """
@@ -40,7 +44,8 @@ RETIRED = {"#exam": "#variant-private", "#practice": "#variant-public", "#answer
 FENCE = re.compile(r"^\s*(```|~~~)")
 VAR = re.compile(r"%%\s*var\s+([A-Z][A-Z0-9_]*)\s*%%")
 COMMENT = re.compile(r"%%.*?%%", re.S)
-NAME = re.compile(r"^Kurztest .* - (\w+) - (\d{4})-(\d{2})-(\d{2}) \(Gruppe [AB]\)$")
+NAME = re.compile(r"(?:^| - )(\w+) - (\d{4})-(\d{2})-(\d{2})(?= |$)")
+FRONT = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*\n", re.S)
 
 
 def entries(opener):
@@ -115,14 +120,25 @@ def on_handout(opener):
     return not roles and markers == ["#variant-public"]
 
 
-def variables(path, extra):
-    """CLASS and DATE as the exam module fills them, read from the file name;
-    the rest from --var NAME=value."""
+def title_line(text):
+    return next((l[5:].strip() for l in text.split("\n") if l.startswith("#### ")), "")
+
+
+def variables(path, text, extra):
+    """CLASS and DATE as the exam module fills them, from the front matter, the title
+    line or the file name; --var NAME=value wins and gives every other value."""
     vals = dict(extra)
-    m = NAME.match(path.stem)
-    if m:
-        vals.setdefault("CLASS", m.group(1))
-        vals.setdefault("DATE", f"{m.group(4)}.{m.group(3)}.{m.group(2)}")
+    front = FRONT.match(text)
+    fields = dict(re.findall(r"^(\w+):[ \t]*[\"']?(.*?)[\"']?[ \t]*$", front.group(1), flags=re.M)) if front else {}
+    if fields.get("klasse"):
+        vals.setdefault("CLASS", fields["klasse"])
+    if fields.get("datum"):
+        vals.setdefault("DATE", re.sub(r"^(\d{4})-(\d{2})-(\d{2})$", r"\3.\2.\1", fields["datum"]))
+    for where in (title_line(text), path.stem):
+        m = NAME.search(where)
+        if m:
+            vals.setdefault("CLASS", m.group(1))
+            vals.setdefault("DATE", f"{m.group(4)}.{m.group(3)}.{m.group(2)}")
     return vals
 
 
@@ -160,9 +176,9 @@ def check(path, text, vals):
         warnings.append("no free question - a Kurztest normally has both kinds")
     if not re.search(r"^## Name:", text, flags=re.M):
         errors.append("no '## Name:' line")
-    if not re.search(r"Gruppe [AB]", path.name):
-        warnings.append("file name has no '(Gruppe A)' / '(Gruppe B)'")
-    first = next((l.strip() for l in text.split("\n") if l.strip()), "")
+    if not re.search(r"Gruppe [AB]", title_line(text) or path.stem):
+        warnings.append("the title does not say '(Gruppe A)' / '(Gruppe B)' - the two sheets cannot be told apart")
+    first = next((l.strip() for l in FRONT.sub("", text).split("\n") if l.strip()), "")
     if first != "@@@ teacher":
         warnings.append("first line is not '@@@ teacher' - the class could read the paper "
                         "under its own directive; the exam module shows it only during the sitting")
@@ -176,6 +192,8 @@ def check(path, text, vals):
 
 def pupil_text(text, file_level=True):
     """The lines a participant's handout shows, markers and comments removed."""
+    if file_level:
+        text = FRONT.sub("", text)
     lines, stacks, _ = scan(text, file_level)
     res = [l for l, st in zip(lines, stacks)
            if st is not None and all(on_handout(o) for _, o in st)]
@@ -196,11 +214,10 @@ def pupil_markdown(text, vals):
     txt = re.sub(r"^---$", "", txt, flags=re.M)
     # title: 2026-10-19 -> 19.10.2026
     txt = re.sub(
-        r"^(## Kurztest[^\n]*?)(\d{4})-(\d{2})-(\d{2})",
+        r"\A(\s*## [^\n]*?)(\d{4})-(\d{2})-(\d{2})",
         r"\1\4.\3.\2",
         txt,
         count=1,
-        flags=re.M,
     )
     box = (
         '\n<table width="100%" border="1" cellspacing="0" cellpadding="0"><tr>'
@@ -257,9 +274,22 @@ def pages(pdf):
     return int(m.group(1)) if m else 0
 
 
-def build(src, extra):
+def pdf_path(src, out):
+    """Where the PDF of `src` goes: beside it, or to `out`, a .pdf file or a folder."""
+    if not out:
+        return src.with_suffix(".pdf")
+    target = Path(out)
+    if target.suffix.lower() != ".pdf":
+        target = target / f"{src.stem}.pdf"
+    if not target.parent.is_dir():
+        fail(f"the folder {target.parent} does not exist")
+    return target
+
+
+def build(src, extra, out):
+    target = pdf_path(src, out)
     text = src.read_text(encoding="utf-8")
-    vals = variables(src, extra)
+    vals = variables(src, text, extra)
     check(src, text, vals)
     md = pupil_markdown(text, vals)
     pt = START_PT
@@ -279,7 +309,6 @@ def build(src, extra):
             if n <= MAX_PAGES or pt <= MIN_PT:
                 break
             pt -= 0.5
-        target = src.with_suffix(".pdf")
         target.write_bytes(pdf.read_bytes())
     note = "" if n <= MAX_PAGES else f"  WARNING: {n} pages, does not fit on {MAX_PAGES} - shorten the paper"
     print(f"{target.name}: {n} pages, {pt:g} pt{note}")
@@ -287,11 +316,11 @@ def build(src, extra):
 
 def main():
     if len(sys.argv) < 2:
-        fail("usage: build_shorttest_pdf.py [--var NAME=value ...] <Kurztest ... .md> [...]")
+        fail("usage: build_shorttest_pdf.py [--var NAME=value ...] [--out FILE-OR-FOLDER] <paper>.md [...]")
     for tool in ("md2html", "soffice", "pdfinfo"):
         if subprocess.run(["which", tool], capture_output=True).returncode != 0:
             fail(f"'{tool}' not found - install md4c, LibreOffice and poppler")
-    extra, files = {}, []
+    extra, files, out = {}, [], None
     args = iter(sys.argv[1:])
     for a in args:
         if a == "--var":
@@ -300,13 +329,17 @@ def main():
                 fail("--var needs NAME=value")
             k, v = kv.split("=", 1)
             extra[k] = v
+        elif a == "--out":
+            out = next(args, None) or fail("--out needs a file or a folder")
         else:
             files.append(a)
+    if len(files) > 1 and out and out.lower().endswith(".pdf"):
+        fail("several papers need a folder as --out")
     for a in files:
         p = Path(a)
         if not p.is_file():
             fail(f"no such file: {a}")
-        build(p, extra)
+        build(p, extra, out)
 
 
 if __name__ == "__main__":

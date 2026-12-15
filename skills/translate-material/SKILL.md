@@ -9,13 +9,29 @@ description: Translate HTL/SafeLearn teaching documents (assignments, presentati
 > `<skills folder>` is the folder above it, holding the other safeLearn skills. Used as an MCP prompt without
 > installing, read a file of this skill as the resource `skill://core/translate-material/<path>` of the safeLearn server.
 
+## Where files go
+
+The instance decides where teaching material lies and what it is called, not this skill. Before you look for or
+write any file, call the safeLearn server's tool `get_conventions` and read the answer fully.
+
+- **Where the conventions speak, they win** over every folder and file name in this skill and its other files - for
+  what you read (earlier decks, the matching exercise, the material of a test) as well as for what you write. They
+  speak under the headings Material, Class issues, Code, Question pool and Working files; for a part they leave out,
+  the default here applies.
+- **No conventions** (`null`), or no safeLearn server connected: use the defaults. Every folder like
+  `<working folder>/<skill name>/` and every file name pattern in this skill is such a **default**, also in examples.
+- **Teaching units**: where the conventions number units, a unit's material is every file with its topic and number -
+  read all of it. A new file of an existing unit takes that unit's number; for a new unit propose the next free
+  number and ask.
+- **Before you write, show the teacher the full target path.** Never write outside the teacher's working folder.
+
 ## When to use
 - The user says "Übersetze", "translate", or asks for an English version of a German lecture/assignment/presentation note in this vault.
 - Applies to anything in this repo (homework assignments, SafeLearn presentations/exercises, DA material) and any other markdown note in this Obsidian vault.
 
 ## 1. Figure out what to translate
 - If the user names a file or path, use that.
-- Otherwise look in the teacher's working folder (where their material lives on their own computer; ask for it once if it is not clear): translation is a two-slot staging area at `<working folder>/translate-material/`, the source dropped or overwritten there as `input-document.md`. Never write outside the working folder.
+- Otherwise look in the teacher's working folder (where their material lives on their own computer; ask for it once if it is not clear): without conventions (Working files) translation is a two-slot staging area at `<working folder>/translate-material/`, the source dropped or overwritten there as `input-document.md`. Never write outside the working folder.
 - If it's unclear which file(s) are meant (none named, or several candidates), list the candidates and ask the user which to translate — there can be more than one.
 
 ## 2. Read the whole source file before translating
@@ -45,7 +61,7 @@ Never modify, translate, or reformat:
 
 ## 4. Where to write the result
 - If the source is `input-document.md` inside a `<working folder>/translate-material/` folder, write the translation to `output-document.md` in that same folder (overwrite it - that folder is a two-slot staging area the user copies back into the Obsidian vault by hand).
-- For any other source file, write the translation next to it and confirm the destination name with the user if it isn't obvious (e.g. append " (EN)" before the extension).
+- For any other source file, write the translation next to it. Where the conventions name files by a pattern, the translation keeps folder, topic, number and kind and carries the translated title (e.g. `Java (06) Sammlungen (PRES).md` -> `Java (06) Collections (PRES).md`); if that name is taken or the title does not change, and by default, append " (EN)" to the title. Confirm the name with the user if it isn't obvious.
 - If multiple files were translated in one go, write each to its own matching destination.
 
 ## 5. When done

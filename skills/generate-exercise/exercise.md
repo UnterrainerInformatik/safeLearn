@@ -24,7 +24,7 @@ Rules:
 		- You can assume that:
 			- I have a GitHub repository and a user for that
 			- Every pupil can access that
-		- So just put the code in a folder `code` here and I'll see to the rest
+		- So just put the code where the instance's conventions say (default: a folder `code` beside the deck) and I'll see to the rest
 		- I will replace the link to the starter-repository with the real one later on
 - A presentation that adheres to the above principles
 - A end-code for the pupils to check against

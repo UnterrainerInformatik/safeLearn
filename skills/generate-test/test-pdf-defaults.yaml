@@ -1,4 +1,4 @@
-# Pandoc defaults for the pupils' PDF of a WMC test. Used by .claude/skills/generate-test/scripts/build_test_pdf.py
+# Pandoc defaults for the pupils' PDF of a WMC test. Used by scripts/build_test_pdf.py
 # lists may follow a text line directly, as in Obsidian
 from: markdown+autolink_bare_uris+task_lists+lists_without_preceding_blankline
 to: pdf

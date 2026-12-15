@@ -9,6 +9,10 @@ liegt als `htl-leonding-logo.png` daneben. Soll sich das Aussehen ändern, dann 
 
 ## Input
 
+Wo Präsentation und Übung liegen und wie sie heißen, sagen die Konventionen der Instanz
+(`get_conventions`): Sind Einheiten nummeriert, ist der Input die Einheit - alle ihre
+Präsentationen und Übungen. Ohne Konventionen gilt der Standard:
+
 - **Theorieteil**: die Präsentation `<working folder>/generate-presentation/<Thema>.md`
 - **Praxisteil**: die Übung `<working folder>/generate-exercise/Ex - <Thema>.md` samt ihrem `final-code/`
 - Das Thema der Präsentation und das Thema der Übung müssen übereinstimmen. Passen sie nicht
@@ -29,7 +33,8 @@ liegt als `htl-leonding-logo.png` daneben. Soll sich das Aussehen ändern, dann 
 
 ## Ablage
 
-Gearbeitet wird in `<working folder>/generate-handout/`: Inputs sind `<working folder>/generate-presentation/`
+Ort und Name des Handouts kommen aus den Konventionen der Instanz. Standard ohne
+Konventionen: Gearbeitet wird in `<working folder>/generate-handout/`: Inputs sind `<working folder>/generate-presentation/`
 und `<working folder>/generate-exercise/`, jeweils mit demselben Thema. Als Resultat entsteht
 `<working folder>/generate-handout/Handout - <Thema>.pdf`. Daneben bleibt
 `Handout - <Thema>.md` als bearbeitbare Quelle liegen, aus der das PDF neu gebaut wird.

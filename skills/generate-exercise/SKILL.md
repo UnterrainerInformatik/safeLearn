@@ -17,6 +17,22 @@ because they typed it, made their own small choices, and hit their own typos.
 That last part is the whole design constraint. A lecture deck can assume the
 audience is where the slide says they are. An exercise deck cannot.
 
+## Where files go
+
+The instance decides where teaching material lies and what it is called, not this skill. Before you look for or
+write any file, call the safeLearn server's tool `get_conventions` and read the answer fully.
+
+- **Where the conventions speak, they win** over every folder and file name in this skill and its other files - for
+  what you read (earlier decks, the matching exercise, the material of a test) as well as for what you write. They
+  speak under the headings Material, Class issues, Code, Question pool and Working files; for a part they leave out,
+  the default here applies.
+- **No conventions** (`null`), or no safeLearn server connected: use the defaults. Every folder like
+  `<working folder>/<skill name>/` and every file name pattern in this skill is such a **default**, also in examples.
+- **Teaching units**: where the conventions number units, a unit's material is every file with its topic and number -
+  read all of it. A new file of an existing unit takes that unit's number; for a new unit propose the next free
+  number and ask.
+- **Before you write, show the teacher the full target path.** Never write outside the teacher's working folder.
+
 ## 1. Load the specs and the sibling skill
 
 - `<this skill's folder>/exercise.md` - what an exercise is and what it has to ship
@@ -33,7 +49,7 @@ covers what is different because the class is typing.
 
 A deck alone is not an exercise. Ship all three:
 
-**Starter code** - either a `code/` folder the pupils clone, or slides that walk
+**Starter code** - either code the pupils clone (by default a `code/` folder beside the deck), or slides that walk
 them through creating the project from scratch with the tools they already know.
 Both are legitimate; ask which one fits. From scratch is better when the setup
 itself is worth teaching (a new framework's generator, a fresh Docker setup);
@@ -41,10 +57,12 @@ a clone is better when the setup is boilerplate that would eat the lesson.
 
 **The deck** - the guided path from starter to result.
 
-**Final code** - a `final-code/` folder holding the end state. This is what a
+**Final code** - the end state, by default in a `final-code/` folder. This is what a
 pupil compares against when their version does not work, and what the teacher
-falls back on. Produce it as a folder; the user turns it into the `final-code`
-branch of the starter repository afterwards.
+falls back on. By default produce it as a folder; the user turns it into the
+`final-code` branch of the starter repository afterwards. Where the conventions
+(Code) name a place for code, build it outside the teaching material and say what
+goes where; never put a code folder where they forbid it.
 
 Assume the class already knows Git, GitHub, Docker, DockerHub, the language, its
 mainstream IDE and starter pages like `code.quarkus.io` or Spring Initializr.
@@ -63,10 +81,12 @@ Ask in one block, then build:
 - **Language** of the deck (the code is always English)
 
 Teacher and project folder are handled as in `generate-presentation`: establish
-the teacher's working folder, write into `<working folder>/generate-exercise/`, and
-read the decks lying in `<working folder>/generate-presentation/` for what was taught
-before - everything there that is not a `slide-set - *.md` outline is a deck the
-class has seen. Each teacher has their own stack - there is no shared pool.
+the teacher's working folder, take places and names from the conventions, and read
+what was taught before. With numbered units that is first of all the unit's own
+presentations and the units before it. By default write into
+`<working folder>/generate-exercise/` and read the decks in
+`<working folder>/generate-presentation/` - everything there that is not a
+`slide-set - *.md` outline is a deck the class has seen. Each teacher has their own stack - there is no shared pool.
 
 ## 4. Shape of an exercise deck
 
@@ -130,6 +150,9 @@ write it as a sentence that stands on its own.
 
 ## 7. Where things land
 
+Where the conventions speak, the deck gets their folder and name (kind: exercise)
+and the code goes where their section Code says. The default, without conventions:
+
 ```
 <working folder>/generate-exercise/
 ├── Ex - Quarkus - REST 1.md
@@ -138,20 +161,24 @@ write it as a sentence that stands on its own.
     └── final-code/    -> becomes its final-code branch
 ```
 
-Deck filename and `#` title are the same string, prefixed `Ex - `, e.g.
-`Ex - Android - Jetpack Navigation 3`. Confirm the layout on first use if the
-project folder already does it differently.
+By default deck filename and `#` title are the same string, prefixed `Ex - `, e.g.
+`Ex - Android - Jetpack Navigation 3`. Where the conventions name the file by a
+pattern, the title stays the readable `# Ex - <name>`.
 
 **Never invent a repository URL.** The user wires up GitHub afterwards and
-replaces the link. Write an obvious placeholder such as `<STARTER-REPO-URL>` that
+replaces the link, unless the conventions name the repository and you checked that
+it exists. Write an obvious placeholder such as `<STARTER-REPO-URL>` that
 is impossible to mistake for a real address - a plausible-looking but wrong
 `github.com/...` link handed to a class is worse than no link.
 
 ## 8. Check before handing over
 
 ```bash
-python3 <this skill's folder>/scripts/check_exercise.py "<path to the deck>"
+python3 <this skill's folder>/scripts/check_exercise.py "<path to the deck>" \
+  [--code "<starter code>"] [--final-code "<final code>"]
 ```
+
+The two options name the code when it does not lie beside the deck.
 
 It runs the full slide-structure check from `generate-presentation` (so markup
 errors surface the same way), then adds the exercise-specific ones: missing
@@ -169,6 +196,6 @@ illustrative will be flagged, and that is fine.
 Say where the deck and both code folders landed, walk the step sequence briefly
 (what the class has running after each one), name where you put the checkpoints,
 and state clearly what the user still has to do by hand: create the repository,
-push `code/`, push `final-code/` as its branch, and replace the placeholder link.
+push the starter code, push the final code as its branch, and replace the placeholder link.
 Flag anything you could not verify - a framework version, an API that may have
 moved - rather than letting a class discover it live.

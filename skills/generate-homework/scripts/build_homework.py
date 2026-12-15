@@ -2,18 +2,25 @@
 """Check a Hausübung sheet and build its PDF with pandoc + lualatex.
 
 Checks (stops before building on any error):
-  - file name  'Hausübung <N> - <KLASSE> - Ausgabe <yyyy-mm-dd> - Abgabe <yyyy-mm-dd>.md'
-    (English: 'Homework <N> - <CLASS> - Issued <date> - Due <date>.md')
-  - '# ' title equals the file name, frontmatter matches it, Ausgabe before Abgabe
+  - class, number, Ausgabe and Abgabe are known, Ausgabe before Abgabe
+  - the '# ' title is there and does not contradict them
   - at least two 'themen' in the frontmatter
   - task headings '## Aufgabe N - Titel (ca. X h)', hours sum to 5 .. 8
   - sections Rahmen, Themen, Abgabe, Bewertung; Abgabe names code, documentation
     and proof of execution; the Bewertung table sums to 'punkte' (default 100)
   - no em dash
 
+The file may have any name and lie in any folder. Class, number and dates come from, in this
+order: the options, the frontmatter (klasse, nummer, ausgabe, abgabe), the '# ' title, the
+file name - the last two when they read 'Hausübung <N> - <KLASSE> - Ausgabe <yyyy-mm-dd> -
+Abgabe <yyyy-mm-dd>' (English: 'Homework <N> - <CLASS> - Issued <date> - Due <date>').
+safeLearn's handout variables are filled as the exam module fills them: %%var CLASS%%,
+%%var DATE%% and %%var DUE_DATE%% from these values, any other from --var NAME=value.
+
 Diagram rendering and code boxes are shared with generate-handout.
 
-Usage: build_homework.py "<kuerzel>/generate-homework/Hausübung <N> - ... .md" [--pandoc PATH] [--check]
+Usage: build_homework.py "<homework>.md" [--klasse 4AHIF] [--nummer 2] [--ausgabe yyyy-mm-dd]
+         [--abgabe yyyy-mm-dd] [--var NAME=value ...] [--out FILE-OR-FOLDER] [--pandoc PATH] [--check]
 """
 import argparse
 import datetime as dt
@@ -25,12 +32,15 @@ import sys
 import tempfile
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[4]
-DEFS = REPO / "skills" / "generate-homework"
-LOGO = REPO / "skills" / "generate-handout" / "htl-leonding-logo.png"
+SKILL = Path(__file__).resolve().parents[1]  # this skill's folder, wherever it is installed
+HANDOUT = SKILL.parent / "generate-handout"  # the sibling skill this one shares its rendering with
 sys.dont_write_bytecode = True  # keep the shared scripts folder clean
-sys.path.insert(0, str(REPO / ".claude" / "skills" / "generate-handout" / "scripts"))
-from build_handout import render_diagrams, box_plain_fences, tex_escape  # noqa: E402
+sys.path.insert(0, str(HANDOUT / "scripts"))
+try:
+    from build_handout import box_plain_fences, image_folders, pdf_path, render_diagrams, tex_escape
+except ImportError:
+    sys.exit(f"ERROR: the skill generate-handout is missing at {HANDOUT} - install it beside this one")
+LOGO = HANDOUT / "htl-leonding-logo.png"
 
 MIN_H, MAX_H = 5.0, 8.0
 
@@ -60,6 +70,8 @@ LANGS = {
 }
 
 WIKILINK = re.compile(r"(!?)\[\[([^\[\]|\n]+)(?:\|([^\[\]\n]+))?\]\]")
+VAR = re.compile(r"%%\s*var\s+([A-Z][A-Z0-9_]*)\s*%%")
+FACTS = ("nummer", "klasse", "ausgabe", "abgabe")
 CODE = re.compile(r"^(```|~~~).*?^\1[ \t]*$|`[^`\n]*`", re.S | re.M)
 
 
@@ -102,45 +114,67 @@ def table_sum(text, sum_words):
     return total, rows
 
 
-def check(src, text):
+def german_date(iso):
+    """2026-11-10 -> 10.11.2026, as the exam module writes a date; anything else unchanged."""
+    try:
+        return dt.date.fromisoformat(iso).strftime("%d.%m.%Y")
+    except ValueError:
+        return iso
+
+
+def check(src, text, options=None, extra=None):
+    """Returns (errors, meta, lang, hours, body): meta with the facts settled, body with
+    the file's visibility line gone and its variables filled."""
     errors = []
     stem = src.stem
     meta, body = frontmatter(text)
+    body = re.sub(r"\A\s*@@@[^\n]*\n", "", body)  # the directive that scopes the file is not for the sheet
     lang = "en" if meta.get("lang", "de").lower().startswith("en") else "de"
     L = LANGS[lang]
 
-    name = L["name"].match(stem)
-    if not name:
-        errors.append(f"file name '{stem}' does not match the pattern "
-                      + ("'Hausübung <N> - <KLASSE> - Ausgabe <yyyy-mm-dd> - Abgabe <yyyy-mm-dd>'"
-                         if lang == "de" else "'Homework <N> - <CLASS> - Issued <date> - Due <date>'"))
-        return errors, meta, lang, None, body
-    nummer, klasse, ausgabe, abgabe = name.groups()
-
-    for key in ("klasse", "nummer", "ausgabe", "abgabe", "fach", "footer"):
+    title = re.search(r"^# (.+?)\s*$", body, re.M)
+    in_title = L["name"].match(title.group(1)) if title else None
+    in_name = L["name"].match(stem)
+    for k, key in enumerate(FACTS, start=1):
+        given = (options or {}).get(key)
+        for value in (given, meta.get(key), in_title and in_title.group(k), in_name and in_name.group(k)):
+            if value:
+                meta[key] = value
+                break
+        else:
+            errors.append(f"'{key}' is not known: write it into the frontmatter or pass --{key}")
+        if in_title and meta.get(key) and in_title.group(k) != meta[key]:
+            errors.append(f"the title says {key} '{in_title.group(k)}', but it is '{meta[key]}'")
+        elif in_name and meta.get(key) and in_name.group(k) != meta[key]:
+            print(f"  WARNING: the file name says {key} '{in_name.group(k)}', but it is '{meta[key]}'")
+    for key in ("fach", "footer"):
         if not meta.get(key):
             errors.append(f"frontmatter field '{key}' is missing")
-    for key, val in (("klasse", klasse), ("nummer", nummer), ("ausgabe", ausgabe), ("abgabe", abgabe)):
-        if meta.get(key) and meta[key] != val:
-            errors.append(f"frontmatter {key}: '{meta[key]}' differs from the file name ('{val}')")
-    try:
-        d_out, d_in = dt.date.fromisoformat(ausgabe), dt.date.fromisoformat(abgabe)
-        if d_in <= d_out:
-            errors.append(f"Abgabe {abgabe} is not after Ausgabe {ausgabe}")
-        elif (d_in - d_out).days < 7:
-            print(f"  WARNING: only {(d_in - d_out).days} days between Ausgabe and Abgabe for 5 to 8 h of work")
-    except ValueError as e:
-        errors.append(f"invalid date: {e}")
+    ausgabe, abgabe = meta.get("ausgabe"), meta.get("abgabe")
+    if ausgabe and abgabe:
+        try:
+            d_out, d_in = dt.date.fromisoformat(ausgabe), dt.date.fromisoformat(abgabe)
+            if d_in <= d_out:
+                errors.append(f"Abgabe {abgabe} is not after Ausgabe {ausgabe}")
+            elif (d_in - d_out).days < 7:
+                print(f"  WARNING: only {(d_in - d_out).days} days between Ausgabe and Abgabe for 5 to 8 h of work")
+        except ValueError as e:
+            errors.append(f"invalid date: {e}")
+
+    values = {name: value for name, value in (("CLASS", meta.get("klasse")), ("DATE", ausgabe and german_date(ausgabe)),
+                                              ("DUE_DATE", abgabe and german_date(abgabe))) if value}
+    values.update(extra or {})
+    unfilled = sorted(set(VAR.findall(body)) - set(values) - {"CLASS", "DATE", "DUE_DATE"})
+    if unfilled:
+        errors.append(f"handout variables without a value: {', '.join(unfilled)} - pass --var NAME=value")
+    body = VAR.sub(lambda m: values.get(m.group(1), m.group(0)), body)
 
     themen = meta.get("themen")
     if not isinstance(themen, list) or len(themen) < 2:
         errors.append("frontmatter 'themen' must list at least two topics")
 
-    title = re.search(r"^# (.+?)\s*$", body, re.M)
     if not title:
         errors.append("'# ' title line is missing")
-    elif title.group(1) != stem:
-        errors.append(f"title '{title.group(1)}' differs from the file name '{stem}'")
 
     tasks = L["task"].findall(body)
     hours = sum(float(h.replace(",", ".")) for _, h in tasks)
@@ -199,6 +233,10 @@ def unwikilink(body):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("homework")
+    for key in FACTS:
+        ap.add_argument(f"--{key}", help="wins over the frontmatter, the title and the file name")
+    ap.add_argument("--var", action="append", default=[], metavar="NAME=value", help="a handout variable's value")
+    ap.add_argument("--out", help="the PDF to write, or the folder for it (default: beside the source)")
     ap.add_argument("--pandoc", default=os.environ.get("PANDOC", "pandoc"))
     ap.add_argument("--check", action="store_true", help="only check, do not build")
     args = ap.parse_args()
@@ -206,11 +244,12 @@ def main():
     src = Path(args.homework).resolve()
     if src.suffix != ".md" or not src.is_file():
         sys.exit(f"ERROR: {src} is not a Markdown file")
-    if src.parent.name != "generate-homework":
-        sys.exit(f"ERROR: {src} does not lie in a <kuerzel>/generate-homework/ folder")
+    if any("=" not in v for v in args.var):
+        sys.exit("ERROR: --var needs NAME=value")
 
     text = src.read_text(encoding="utf-8")
-    errors, meta, lang, hours, body = check(src, text)
+    errors, meta, lang, hours, body = check(
+        src, text, {key: getattr(args, key) for key in FACTS}, dict(v.split("=", 1) for v in args.var))
     if errors:
         for e in errors:
             print(f"  ERROR: {e}")
@@ -223,18 +262,18 @@ def main():
         sys.exit("ERROR: pandoc not found. Install it (Arch: pacman -S pandoc-cli) or pass --pandoc PATH")
 
     L = LANGS[lang]
-    fmt = lambda d: dt.date.fromisoformat(d).strftime("%d.%m.%Y")
+    title = re.search(r"^# (.+?)\s*$", body, re.M).group(1)
     h = f"{hours:g}".replace(".", ",") if lang == "de" else f"{hours:g}"
     # dates must not break at their hyphens
-    title_tex = re.sub(r"(\d{4}-\d{2}-\d{2})", r"\\mbox{\1}", tex_escape(src.stem))
+    title_tex = re.sub(r"(\d{4}-\d{2}-\d{2})", r"\\mbox{\1}", tex_escape(title))
     defs = [
         rf"\def\hwlogo{{{LOGO.as_posix()}}}",
         rf"\def\hwtitle{{{title_tex}}}",
         rf"\def\hwfooter{{{tex_escape(meta['footer'])}}}",
         rf"\def\hwklasse{{{tex_escape(meta['klasse'])}}}",
         rf"\def\hwfach{{{tex_escape(meta['fach'])}}}",
-        rf"\def\hwausgabe{{{fmt(meta['ausgabe'])}}}",
-        rf"\def\hwabgabe{{{fmt(meta['abgabe'])}}}",
+        rf"\def\hwausgabe{{{german_date(meta['ausgabe'])}}}",
+        rf"\def\hwabgabe{{{german_date(meta['abgabe'])}}}",
         rf"\def\hwaufwand{{{L['aufwand'].format(h=h)}}}",
         rf"\def\hwki{{{L['ki']}}}",
     ] + [rf"\def\hwl{k}{{{v}}}" for k, v in L["labels"].items()]
@@ -242,8 +281,8 @@ def main():
     # the '# ' line becomes the title block (\maketitle), the rest is the body
     body = re.sub(r"^# .+\n", "", body, count=1, flags=re.M)
     body = unwikilink(body)
-    out = src.with_suffix(".pdf")
-    resource_path = os.pathsep.join(str(p) for p in (src.parent, REPO / "assets", REPO) if p.exists())
+    out = pdf_path(src, args.out)
+    resource_path = os.pathsep.join(str(p) for p in image_folders(src))
     with tempfile.TemporaryDirectory() as tmp:
         defs_file = Path(tmp) / "homework-defs.tex"
         defs_file.write_text("\n".join(defs) + "\n", encoding="utf-8")
@@ -254,10 +293,10 @@ def main():
         rendered = Path(tmp) / "homework.md"
         rendered.write_text(body, encoding="utf-8")
         cmd = [args.pandoc, str(rendered),
-               "--defaults", str(DEFS / "homework-defaults.yaml"),
+               "--defaults", str(SKILL / "homework-defaults.yaml"),
                "--include-in-header", str(defs_file),
                "--resource-path", resource_path,
-               "-M", f"title={src.stem}",
+               "-M", f"title={title}",
                "-M", f"lang={'en' if lang == 'en' else 'de-AT'}",
                "-o", str(out)]
         run = subprocess.run(cmd, capture_output=True, text=True, cwd=src.parent)
@@ -270,6 +309,8 @@ def main():
     problems += [f"glyph missing in font, remove it from the source: {g}" for g in glyphs]
     problems += [f"image missing: {l}" for l in log if "Could not fetch resource" in l]
     pdf_text = subprocess.run(["pdftotext", str(out), "-"], capture_output=True, text=True).stdout
+    if "@@@" in pdf_text:
+        problems.append("'@@@' found in the PDF - a block only the teacher may see reached the sheet")
     if "[[" in pdf_text and "]]" in pdf_text:
         problems.append("'[[' ... ']]' survived into the PDF - check for a wikilink inside a table or link")
     pages = re.search(r"Pages:\s+(\d+)", subprocess.run(["pdfinfo", str(out)], capture_output=True, text=True).stdout)

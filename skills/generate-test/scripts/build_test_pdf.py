@@ -10,8 +10,12 @@ as 'Aufgabe X - Titel (N Punkte)'.
 Stops before building when a '@@@' block is left open, because then a solution
 could reach the pupils.
 
-Usage: build_test_pdf.py "<kuerzel>/generate-test/Test ... .md" [more files] [--pandoc PATH]
-Writes '<same name>.pdf' next to each source.
+The papers may have any name and lie in any folder. safeLearn's handout variables are filled:
+%%var CLASS%% and %%var DATE%% from --var, else from a file name with '- <KLASSE> - <yyyy-mm-dd>'
+in it; every other %%var NAME%% (FRANKLYN_PIN, SUBMISSION_LINK) from --var.
+
+Usage: build_test_pdf.py "<paper>.md" [more files] [--var NAME=value ...] [--out FILE-OR-FOLDER] [--pandoc PATH]
+Writes '<same name>.pdf' next to each source, or where --out says (a folder for several papers).
 """
 import argparse
 import os
@@ -22,13 +26,18 @@ import sys
 import tempfile
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[4]
-DEFS = REPO / "skills" / "generate-test"
+SKILL = Path(__file__).resolve().parents[1]  # this skill's folder, wherever it is installed
+HANDOUT = SKILL.parent / "generate-handout"  # the sibling skill this one shares its rendering with
 sys.dont_write_bytecode = True  # keep the shared scripts folder clean
-sys.path.insert(0, str(REPO / ".claude" / "skills" / "generate-handout" / "scripts"))
-from build_handout import render_diagrams, box_plain_fences, tex_escape  # noqa: E402
+sys.path.insert(0, str(HANDOUT / "scripts"))
+try:
+    from build_handout import box_plain_fences, pdf_path, render_diagrams, tex_escape
+except ImportError:
+    sys.exit(f"ERROR: the skill generate-handout is missing at {HANDOUT} - install it beside this one")
 
 FENCE = re.compile(r"^(```|~~~)")
+VAR = re.compile(r"%%\s*var\s+([A-Z][A-Z0-9_]*)\s*%%")
+NAME = re.compile(r"(?:^| - )(\w+) - (\d{4})-(\d{2})-(\d{2})(?= |$)")
 TASK = re.compile(r"^#{3,6}\s*\((\d+)\s*Punkte?\)\s*(.*)$")
 WIKILINK = re.compile(r"(!?)\[\[([^\[\]|\n]+)(?:\|([^\[\]\n]+))?\]\]")
 
@@ -131,23 +140,35 @@ def transform(lines):
     return title, size_tables("\n".join(out))
 
 
-def build(src, pandoc):
+def fill_variables(lines, stem, extra):
+    """The lines with every handout variable filled, as the exam module fills them. Returns (lines, errors)."""
+    values = {}
+    m = NAME.search(stem)
+    if m:
+        values = {"CLASS": m.group(1), "DATE": f"{m.group(4)}.{m.group(3)}.{m.group(2)}"}
+    values.update(extra)
+    missing = sorted(set(VAR.findall("\n".join(lines))) - set(values))
+    errors = [f"handout variables without a value: {', '.join(missing)} - pass --var NAME=value"] if missing else []
+    return [VAR.sub(lambda v: values.get(v.group(1), v.group(0)), line) for line in lines], errors
+
+
+def build(src, pandoc, extra, out_arg):
     text = src.read_text(encoding="utf-8")
     lines, errors = strip_teacher(text)
     if "—" in text:
         errors.append("em dash found, use '-'")
+    lines, unfilled = fill_variables(lines, src.stem, extra)
+    errors += unfilled
     title, body = transform(lines)
     if not title:
         errors.append("no '#### Test ...' title line found")
-    elif title != src.stem:
-        errors.append(f"title '{title}' differs from the file name '{src.stem}'")
     if errors:
         for e in errors:
             print(f"  ERROR: {e}")
         return False
 
     body = "```{=latex}\n\\tsheader\n```\n\n" + body
-    out = src.with_suffix(".pdf")
+    out = pdf_path(src, out_arg)
     title_tex = re.sub(r"(\d{4}-\d{2}-\d{2})", r"\\mbox{\1}", tex_escape(title))
     with tempfile.TemporaryDirectory() as tmp:
         defs = Path(tmp) / "test-defs.tex"
@@ -160,7 +181,7 @@ def build(src, pandoc):
         rendered = Path(tmp) / "test.md"
         rendered.write_text(body, encoding="utf-8")
         cmd = [pandoc, str(rendered),
-               "--defaults", str(DEFS / "test-pdf-defaults.yaml"),
+               "--defaults", str(SKILL / "test-pdf-defaults.yaml"),
                "--include-in-header", str(defs),
                "--resource-path", os.pathsep.join([str(src.parent), tmp]),
                "-M", f"pagetitle={title}", "-M", "lang=de-AT",
@@ -187,10 +208,17 @@ def build(src, pandoc):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("tests", nargs="+")
+    ap.add_argument("--var", action="append", default=[], metavar="NAME=value", help="a handout variable's value")
+    ap.add_argument("--out", help="the PDF to write, or the folder for it (default: beside each source)")
     ap.add_argument("--pandoc", default=os.environ.get("PANDOC", "pandoc"))
     args = ap.parse_args()
     if not shutil.which(args.pandoc) and not Path(args.pandoc).exists():
         sys.exit("ERROR: pandoc not found. Install it (Arch: pacman -S pandoc-cli) or pass --pandoc PATH")
+    if any("=" not in v for v in args.var):
+        sys.exit("ERROR: --var needs NAME=value")
+    if len(args.tests) > 1 and args.out and args.out.lower().endswith(".pdf"):
+        sys.exit("ERROR: several papers need a folder as --out")
+    extra = dict(v.split("=", 1) for v in args.var)
     ok = True
     for t in args.tests:
         src = Path(t).resolve()
@@ -198,7 +226,7 @@ def main():
             print(f"ERROR: {src} is not a Markdown file")
             ok = False
             continue
-        ok = build(src, args.pandoc) and ok
+        ok = build(src, args.pandoc, extra, args.out) and ok
     sys.exit(0 if ok else 1)
 
 
