@@ -25,20 +25,29 @@
 - [x] 3.2 Take the dead-link baseline of the current share (every `[[…]]`/`![[…]]` whose basename does not exist). Verify that the baseline file is written and its count is noted.
   - 50 distinct dead links (72 in total) on 2026-12-15. Take it again right before the run, the share keeps changing.
 - [x] 3.3 On babylon5, list the stored handout paths (`SELECT handout_a, handout_b FROM test`, `SELECT path FROM project_handout`, `SELECT path FROM homework_handout`, and any newer path column found by grepping `exam/migrations/`). Check every path against the mapping. Verify that each stored path either appears in the mapping or lies outside the moved folders.
-- [ ] 3.4 Send the mail to Franz (structure, rules, date of the move, Obsidian closed that evening). Pick an evening without a sitting or homework deadline (`get_sitting_state`, gradebook). Verify that the date is agreed.
+- [x] 3.4 Send the mail to Franz (structure, rules, date of the move, Obsidian closed that evening). Pick an evening without a sitting or homework deadline (`get_sitting_state`, gradebook). Verify that the date is agreed.
+  - 2026-12-15: waived by Gerald, the move ran the same morning without a mail. No sitting was planned.
   - 2026-12-15: no sitting is planned. Proposed: an evening in the Christmas holidays (due dates around it: AlpinNetz 2027-01-11, homework 2 of 4AHIF and 5BHIF 2027-01-12).
 
 ## 4. Move
 
-- [ ] 4.1 Close Obsidian on every machine, take the DB backup with `sqlite3 exam.sqlite ".backup exam-<date>-pre-topics.sqlite"`, and run the script with `--dry-run`. Gerald looks over the output. Verify that the renames and link counts match the mapping.
-- [ ] 4.2 Real run, then wait until the Nextcloud client reports the share as synced. Run the link check. Verify that the result equals the baseline from 3.2 minus links that the move fixed, with no new dead link.
-- [ ] 4.3 Apply `db-update.sql` on babylon5. Verify that the query from 3.3 now finds every stored path in the share.
-- [ ] 4.4 Remove the emptied `presentations/`, `technologies/`, `exercises/` and `handouts/`. Verify that they are gone in the share and in the nav tree on htl.dev.
+- [x] 4.1 Close Obsidian on every machine, take the DB backup with `sqlite3 exam.sqlite ".backup exam-<date>-pre-topics.sqlite"`, and run the script with `--dry-run`. Gerald looks over the output. Verify that the renames and link counts match the mapping.
+  - 2026-12-15: share archive and DB copy (`exam-backups/pre-topics-2026-12-15.sqlite`) taken; dry run 207 files, 1595 links in 144 files. Obsidian stayed open on one machine, on Gerald's word.
+- [x] 4.2 Real run, then wait until the Nextcloud client reports the share as synced. Run the link check. Verify that the result equals the baseline from 3.2 minus links that the move fixed, with no new dead link.
+  - 2026-12-15: all 946 files identical on the server by checksum; 50 dead links before and after, the same ones.
+- [x] 4.3 Apply `db-update.sql` on babylon5. Verify that the query from 3.3 now finds every stored path in the share.
+  - 2026-12-15: all 10 stored paths exist in the corpus, integrity check ok.
+- [x] 4.4 Remove the emptied `presentations/`, `technologies/`, `exercises/` and `handouts/`. Verify that they are gone in the share and in the nav tree on htl.dev.
+  - 2026-12-15: gone in the share and on the server, `index.md` rewritten.
   - Also rewrite the folder table in `index.md`: it describes the old folders.
 
 ## 5. Verification
 
 - [ ] 5.1 On htl.dev as teacher, open the current offline tests' handouts (Test 1a 4AHIF, Test 1 5BHIF, Test 1a 3BHIF), the project handouts and the homework handouts in their dialogs. Verify that no path shows red and the previews render.
+  - 2026-12-15: every handout and the AlpinNetz project resolve on htl.dev (checked over MCP). Open: look at the previews in the browser.
 - [ ] 5.2 Open the forecasts, one class plan per class, a lesson plan and `archive/25-26 - 4AHIF - WS`, and click a sample of links. Verify that every clicked link opens the renamed page.
-- [ ] 5.3 Report the `topics/` files that no lesson plan links (input for the follow-up, see design Non-Goals). Verify that the list is handed to Gerald.
-- [ ] 5.4 Add the backlog entry "generate-* skills: name outputs per an instance-defined pattern" to `AI/open-proposals.md`. Verify that it is there.
+  - 2026-12-15: all links checked by script. Open: click a few in the browser.
+- [x] 5.3 Report the `topics/` files that no lesson plan links (input for the follow-up, see design Non-Goals). Verify that the list is handed to Gerald.
+  - 2026-12-15: 96 of 186 files, list in `~/backups/topics-move/unplanned.txt`.
+- [x] 5.4 Add the backlog entry "generate-* skills: name outputs per an instance-defined pattern" to `AI/open-proposals.md`. Verify that it is there.
+  - 2026-12-15: done.
