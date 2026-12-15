@@ -1,6 +1,6 @@
 # Mapping: old path → new path
 
-Draft for Gerald's review (task 1.4). 207 rows, one per file. Nothing moves before this table is approved.
+Approved by Gerald on 2026-12-15 with all recommendations below. 207 rows, one per file.
 The migration script reads the tables below and nothing else: edit a row and the move follows it.
 
 ## How the numbers were chosen
@@ -14,7 +14,7 @@ The migration script reads the tables below and nothing else: edit a row and the
 
 "Drop" means: the file goes to `archive/topics/` and its links go to the target named in the row.
 
-| ID | Files | Recommendation | Reason |
+| ID | Files | Decision | Reason |
 | --- | --- | --- | --- |
 | A | `MQTT - Message Queuing Telemetry Transport`, twice | drop the `2026_27` copy | identical except for one line, corrected only in the other file |
 | B | `JPA - … (1)-(4)`, `Quarkus - Panache` vs the four `2026_27` JPA decks | keep both | the 4BHIF and 4IHIF plans teach the old ones this year, the homework of 4AHIF builds on the new ones |
@@ -67,18 +67,18 @@ The migration script reads the tables below and nothing else: edit a row and the
 | exercises/POSE3OO/Ex - Java NIO.md | topics/POSE 3/Java (14) NIO (EXE).md | POSE 3 | Java | 14 | EXE |  |
 | presentations/Java Basics/Java Design Patterns.md | topics/POSE 3/Java (15) Design Patterns (PRES).md | POSE 3 | Java | 15 | PRES |  |
 | exercises/POSE3OO/Ex - Java Design Patterns.md | topics/POSE 3/Java (15) Design Patterns (EXE).md | POSE 3 | Java | 15 | EXE |  |
-| presentations/Java Basics/Java Maven and Gradle.md | topics/POSE 3/Java (16) Maven and Gradle (PRES).md | POSE 3 | Java | 16 | PRES | decide E: recommend keep |
+| presentations/Java Basics/Java Maven and Gradle.md | topics/POSE 3/Java (16) Maven and Gradle (PRES).md | POSE 3 | Java | 16 | PRES | E: keep |
 | technologies/Java/Code Life-Cycle.md | topics/POSE 3/Java (16) Code Life-Cycle (TECH).md | POSE 3 | Java | 16 | TECH | in no plan; linked from Maven and Gradle |
-| technologies/Java/Maven.md | topics/POSE 3/Java (16) Maven (TECH).md | POSE 3 | Java | 16 | TECH | decide E: recommend keep |
+| technologies/Java/Maven.md | topics/POSE 3/Java (16) Maven (TECH).md | POSE 3 | Java | 16 | TECH | E: keep |
 | handouts/quickies/WMC/4. Klasse/Quickie - Maven.md | topics/POSE 3/Java (16) Maven (STST).md | POSE 3 | Java | 16 | STST | follows its topic; used in WMC 4 so far |
 | presentations/Java Basics/Java Unit Testing with JUnit.md | topics/POSE 3/Java (17) Unit Testing with JUnit (PRES).md | POSE 3 | Java | 17 | PRES |  |
 | presentations/Java Basics/JavaFX.md | topics/POSE 3/Java (18) JavaFX (PRES).md | POSE 3 | Java | 18 | PRES |  |
 | exercises/POSE3OO/Ex - JavaFX.md | topics/POSE 3/Java (18) JavaFX (EXE).md | POSE 3 | Java | 18 | EXE |  |
 | presentations/Java Basics/Java JDBC.md | topics/POSE 3/Java (19) JDBC (PRES).md | POSE 3 | Java | 19 | PRES |  |
 | presentations/Java Basics/Java Networking.md | topics/POSE 3/Java (20) Networking (PRES).md | POSE 3 | Java | 20 | PRES | not in the plan yet, put after JDBC |
-| presentations/Java Basics/Java Advanced Concurrency.md | topics/POSE 3/Java (21) Advanced Concurrency (PRES).md | POSE 3 | Java | 21 | PRES | decide K: recommend keep. Not in the plan yet, put last |
+| presentations/Java Basics/Java Advanced Concurrency.md | topics/POSE 3/Java (21) Advanced Concurrency (PRES).md | POSE 3 | Java | 21 | PRES | K: keep. Not in the plan yet, put last |
 | presentations/Java Basics/Logging.md | topics/POSE 3/Java (22) Logging (PRES).md | POSE 3 | Java | 22 | PRES | in no plan |
-| presentations/Scrum & Kanban in Everyday Learning.md | topics/POSE 3/Scrum (01) Scrum and Kanban in Everyday Learning (PRES).md | POSE 3 | Scrum | 01 | PRES | decide I: recommend keep. In no plan; year is a guess |
+| presentations/Scrum & Kanban in Everyday Learning.md | topics/POSE 3/Scrum (01) Scrum and Kanban in Everyday Learning (PRES).md | POSE 3 | Scrum | 01 | PRES | I: keep. In no plan; year is a guess |
 | technologies/WMC Development Environment Setup.md | topics/POSE 3/Setup (01) WMC Development Environment (TECH).md | POSE 3 | Setup | 01 | TECH | first entry of the POSE 3 plan; also linked by WMC 4 |
 | technologies/WSL2 And Windows-Terminal.md | topics/POSE 3/Setup (02) WSL2 and Windows Terminal (TECH).md | POSE 3 | Setup | 02 | TECH | in no plan; linked only from Docker |
 | technologies/Password Safes.md | topics/POSE 3/Setup (03) Password Safes (TECH).md | POSE 3 | Setup | 03 | TECH | in no plan; year is a guess |
@@ -110,31 +110,31 @@ The migration script reads the tables below and nothing else: edit a row and the
 | exercises/WMC/EX - Android - MVVM.md | topics/WMC 4/Compose (06) MVVM (EXE).md | WMC 4 | Compose | 06 | EXE |  |
 | presentations/Android & Kotlin & Jetpack Compose/Jetpack Compose - Flow & StateFlow & SharedFlow.md | topics/WMC 4/Compose (07) Flow, StateFlow and SharedFlow (PRES).md | WMC 4 | Compose | 07 | PRES |  |
 | technologies/Diagrams.md | topics/WMC 4/Diagrams (01) Diagrams (TECH).md | WMC 4 | Diagrams | 01 | TECH | also taught in WMC 5 |
-| presentations/Containers & k8s/Docker.md | topics/WMC 4/Docker (01) Basics (PRES).md | WMC 4 | Docker | 01 | PRES | decide C: recommend keep |
-| presentations/Containers & k8s/2026_27/Docker - Containers and Images.md | topics/WMC 4/Docker (01) Containers and Images (PRES).md | WMC 4 | Docker | 01 | PRES | decide C: recommend keep |
-| presentations/Containers & k8s/2026_27/Docker Compose - Multi-Container Applications.md | topics/WMC 4/Docker (02) Compose - Multi-Container Applications (PRES).md | WMC 4 | Docker | 02 | PRES | decide C: recommend keep |
-| technologies/Git & GitHub & Docker/Docker Compose.md | topics/WMC 4/Docker (02) Docker Compose (TECH).md | WMC 4 | Docker | 02 | TECH | decide C: recommend keep |
+| presentations/Containers & k8s/Docker.md | topics/WMC 4/Docker (01) Basics (PRES).md | WMC 4 | Docker | 01 | PRES | C: keep |
+| presentations/Containers & k8s/2026_27/Docker - Containers and Images.md | topics/WMC 4/Docker (01) Containers and Images (PRES).md | WMC 4 | Docker | 01 | PRES | C: keep |
+| presentations/Containers & k8s/2026_27/Docker Compose - Multi-Container Applications.md | topics/WMC 4/Docker (02) Compose - Multi-Container Applications (PRES).md | WMC 4 | Docker | 02 | PRES | C: keep |
+| technologies/Git & GitHub & Docker/Docker Compose.md | topics/WMC 4/Docker (02) Docker Compose (TECH).md | WMC 4 | Docker | 02 | TECH | C: keep |
 | presentations/Quarkus/Quarkus - Database Containers.md | topics/WMC 4/Docker (03) Database Containers for Quarkus (PRES).md | WMC 4 | Docker | 03 | PRES |  |
 | presentations/Containers & k8s/2026_27/Podman - Containers, Compose and Podman Desktop.md | topics/WMC 4/Docker (04) Podman - Containers, Compose and Podman Desktop (PRES).md | WMC 4 | Docker | 04 | PRES | in no plan |
-| presentations/Quarkus/JPA - Basics (1).md | topics/WMC 4/JPA (01) Basics (PRES).md | WMC 4 | JPA | 01 | PRES | decide B: recommend keep |
-| presentations/Quarkus/2026_27/Quarkus - JPA - Connecting to a Database.md | topics/WMC 4/JPA (01) Connecting to a Database (PRES).md | WMC 4 | JPA | 01 | PRES | decide B: recommend keep |
+| presentations/Quarkus/JPA - Basics (1).md | topics/WMC 4/JPA (01) Basics (PRES).md | WMC 4 | JPA | 01 | PRES | B: keep |
+| presentations/Quarkus/2026_27/Quarkus - JPA - Connecting to a Database.md | topics/WMC 4/JPA (01) Connecting to a Database (PRES).md | WMC 4 | JPA | 01 | PRES | B: keep |
 | exercises/WMC/Ex - Quarkus - JPA - Connecting to a Database.md | topics/WMC 4/JPA (01) Connecting to a Database (EXE).md | WMC 4 | JPA | 01 | EXE |  |
 | exercises/WMC/EX - First - JPA.md | topics/WMC 4/JPA (01) First JPA (EXE).md | WMC 4 | JPA | 01 | EXE |  |
-| presentations/Quarkus/JPA - In Depth (2).md | topics/WMC 4/JPA (02) In Depth (PRES).md | WMC 4 | JPA | 02 | PRES | decide B: recommend keep |
-| presentations/Quarkus/2026_27/Quarkus - JPA - Object-Relational Mapping.md | topics/WMC 4/JPA (02) Object-Relational Mapping (PRES).md | WMC 4 | JPA | 02 | PRES | decide B: recommend keep |
+| presentations/Quarkus/JPA - In Depth (2).md | topics/WMC 4/JPA (02) In Depth (PRES).md | WMC 4 | JPA | 02 | PRES | B: keep |
+| presentations/Quarkus/2026_27/Quarkus - JPA - Object-Relational Mapping.md | topics/WMC 4/JPA (02) Object-Relational Mapping (PRES).md | WMC 4 | JPA | 02 | PRES | B: keep |
 | exercises/WMC/EX - Quarkus-REST-JPA garden.md | topics/WMC 4/JPA (02) Garden with REST and JPA (EXE).md | WMC 4 | JPA | 02 | EXE |  |
 | exercises/WMC/Ex - Quarkus - JPA - Object-Relational Mapping.md | topics/WMC 4/JPA (02) Object-Relational Mapping (EXE).md | WMC 4 | JPA | 02 | EXE |  |
 | handouts/projects/4WMC - Kursverwaltung.md | topics/WMC 4/JPA (02) Kursverwaltung (PROJ).md | WMC 4 | JPA | 02 | PROJ | after In Depth in archive/25-26 - 4CHIF - WS |
-| presentations/Quarkus/2026_27/Quarkus - JPA - EntityManager and Transactions.md | topics/WMC 4/JPA (03) EntityManager and Transactions (PRES).md | WMC 4 | JPA | 03 | PRES | decide B: recommend keep |
-| presentations/Quarkus/JPA - Transactions (3).md | topics/WMC 4/JPA (03) Transactions (PRES).md | WMC 4 | JPA | 03 | PRES | decide B: recommend keep |
+| presentations/Quarkus/2026_27/Quarkus - JPA - EntityManager and Transactions.md | topics/WMC 4/JPA (03) EntityManager and Transactions (PRES).md | WMC 4 | JPA | 03 | PRES | B: keep |
+| presentations/Quarkus/JPA - Transactions (3).md | topics/WMC 4/JPA (03) Transactions (PRES).md | WMC 4 | JPA | 03 | PRES | B: keep |
 | exercises/WMC/Ex - Quarkus - JPA - EntityManager and Transactions.md | topics/WMC 4/JPA (03) EntityManager and Transactions (EXE).md | WMC 4 | JPA | 03 | EXE |  |
-| presentations/Quarkus/JPA - Queries (4).md | topics/WMC 4/JPA (04) Queries (PRES).md | WMC 4 | JPA | 04 | PRES | decide B: recommend keep |
+| presentations/Quarkus/JPA - Queries (4).md | topics/WMC 4/JPA (04) Queries (PRES).md | WMC 4 | JPA | 04 | PRES | B: keep |
 | handouts/homework/WMC/4. Klasse/HW - REST with DB.md | topics/WMC 4/JPA (04) REST with DB (HW).md | WMC 4 | JPA | 04 | HW | forecast: after Queries |
 | handouts/tests/WMC/4. Klasse/Test - Quarkus REST Basics.md | topics/WMC 4/JPA (04) Quarkus REST Basics (MTST).md | WMC 4 | JPA | 04 | MTST | JPA without Panache; last unit covered |
 | handouts/projects/4WMC - AlpinNetz.md | topics/WMC 4/JPA (04) AlpinNetz (PROJ).md | WMC 4 | JPA | 04 | PROJ | in the 4IHIF plan after plain JPA |
 | handouts/projects/4WMC - Persisting Data with Plain JPA (Hibernate ORM).md | topics/WMC 4/JPA (04) Persisting Data with Plain JPA (PROJ).md | WMC 4 | JPA | 04 | PROJ | uses EntityManager and JPQL |
-| presentations/Quarkus/2026_27/Quarkus - JPA - Panache.md | topics/WMC 4/JPA (05) Panache (PRES).md | WMC 4 | JPA | 05 | PRES | decide B: recommend keep |
-| presentations/Quarkus/Quarkus - Panache.md | topics/WMC 4/JPA (05) Quarkus and Panache (PRES).md | WMC 4 | JPA | 05 | PRES | decide B: recommend keep |
+| presentations/Quarkus/2026_27/Quarkus - JPA - Panache.md | topics/WMC 4/JPA (05) Panache (PRES).md | WMC 4 | JPA | 05 | PRES | B: keep |
+| presentations/Quarkus/Quarkus - Panache.md | topics/WMC 4/JPA (05) Quarkus and Panache (PRES).md | WMC 4 | JPA | 05 | PRES | B: keep |
 | technologies/Java/Active Record Pattern VS Repository Pattern.md | topics/WMC 4/JPA (05) Active Record vs Repository Pattern (TECH).md | WMC 4 | JPA | 05 | TECH |  |
 | exercises/WMC/EX - Quarkus-REST-Panache garden.md | topics/WMC 4/JPA (05) Garden with REST and Panache (EXE).md | WMC 4 | JPA | 05 | EXE |  |
 | exercises/WMC/Ex - Quarkus - JPA - Panache.md | topics/WMC 4/JPA (05) Panache (EXE).md | WMC 4 | JPA | 05 | EXE |  |
@@ -142,12 +142,12 @@ The migration script reads the tables below and nothing else: edit a row and the
 | handouts/homework/WMC/4. Klasse/HW - Quarkus First Backend 2 (REST).md | topics/WMC 4/JPA (06) First Backend 2 - REST (HW).md | WMC 4 | JPA | 06 | HW | path stored in the exam DB |
 | handouts/homework/WMC/4. Klasse/HW - Quarkus First Backend 3 (Queries).md | topics/WMC 4/JPA (06) First Backend 3 - Queries (HW).md | WMC 4 | JPA | 06 | HW |  |
 | handouts/tests/WMC/4. Klasse/Test - Quarkus REST Advanced.md | topics/WMC 4/JPA (06) Quarkus REST Advanced (MTST).md | WMC 4 | JPA | 06 | MTST | JPA with Panache |
-| presentations/Containers & k8s/2026_27/Kubernetes - Architecture and Vocabulary.md | topics/WMC 4/k8s (01) Architecture and Vocabulary (PRES).md | WMC 4 | k8s | 01 | PRES | decide C: recommend keep |
+| presentations/Containers & k8s/2026_27/Kubernetes - Architecture and Vocabulary.md | topics/WMC 4/k8s (01) Architecture and Vocabulary (PRES).md | WMC 4 | k8s | 01 | PRES | C: keep |
 | presentations/Containers & k8s/k8s-CrosswordPuzzle (DE).md | topics/WMC 4/k8s (01) Crossword Puzzle DE (PRES).md | WMC 4 | k8s | 01 | PRES | worksheet |
 | presentations/Containers & k8s/k8s-CrosswordPuzzle (EN).md | topics/WMC 4/k8s (01) Crossword Puzzle EN (PRES).md | WMC 4 | k8s | 01 | PRES | worksheet |
-| presentations/Containers & k8s/k8s - Kubernetes.md | topics/WMC 4/k8s (01) Kubernetes (PRES).md | WMC 4 | k8s | 01 | PRES | decide C: recommend keep |
+| presentations/Containers & k8s/k8s - Kubernetes.md | topics/WMC 4/k8s (01) Kubernetes (PRES).md | WMC 4 | k8s | 01 | PRES | C: keep |
 | presentations/Containers & k8s/k8s - Mini-Quiz.md | topics/WMC 4/k8s (01) Mini-Quiz (PRES).md | WMC 4 | k8s | 01 | PRES | worksheet |
-| presentations/Containers & k8s/2026_27/Kubernetes - Developer Workflow.md | topics/WMC 4/k8s (02) Developer Workflow (PRES).md | WMC 4 | k8s | 02 | PRES | decide C: recommend keep |
+| presentations/Containers & k8s/2026_27/Kubernetes - Developer Workflow.md | topics/WMC 4/k8s (02) Developer Workflow (PRES).md | WMC 4 | k8s | 02 | PRES | C: keep |
 | presentations/Containers & k8s/k8s - Installation Docker-Desktop-Cluster.md | topics/WMC 4/k8s (02) Installation Docker-Desktop-Cluster (PRES).md | WMC 4 | k8s | 02 | PRES |  |
 | presentations/Containers & k8s/k8s - Installation LeoCloud.md | topics/WMC 4/k8s (02) Installation LeoCloud (PRES).md | WMC 4 | k8s | 02 | PRES |  |
 | presentations/Containers & k8s/k8s - Installation kubectl.md | topics/WMC 4/k8s (02) Installation kubectl (PRES).md | WMC 4 | k8s | 02 | PRES |  |
@@ -166,8 +166,8 @@ The migration script reads the tables below and nothing else: edit a row and the
 | presentations/Quarkus/Quarkus - REST and CDI.md | topics/WMC 4/Quarkus (03) REST and CDI (PRES).md | WMC 4 | Quarkus | 03 | PRES |  |
 | exercises/WMC/EX - Quarkus - First REST Service 1.md | topics/WMC 4/Quarkus (03) First REST Service 1 (EXE).md | WMC 4 | Quarkus | 03 | EXE |  |
 | technologies/Java/Project Lombok.md | topics/WMC 4/Quarkus (04) Project Lombok (TECH).md | WMC 4 | Quarkus | 04 | TECH |  |
-| presentations/Quarkus/JUnit & REST-assured.md | topics/WMC 4/Quarkus (05) JUnit and REST Assured (PRES).md | WMC 4 | Quarkus | 05 | PRES | decide F: recommend keep |
-| presentations/Quarkus/Quarkus - Testing with JUnit and REST Assured.md | topics/WMC 4/Quarkus (05) Testing with JUnit and REST Assured (PRES).md | WMC 4 | Quarkus | 05 | PRES | decide F: recommend keep |
+| presentations/Quarkus/JUnit & REST-assured.md | topics/WMC 4/Quarkus (05) JUnit and REST Assured (PRES).md | WMC 4 | Quarkus | 05 | PRES | F: keep |
+| presentations/Quarkus/Quarkus - Testing with JUnit and REST Assured.md | topics/WMC 4/Quarkus (05) Testing with JUnit and REST Assured (PRES).md | WMC 4 | Quarkus | 05 | PRES | F: keep |
 | exercises/WMC/EX - Quarkus - First REST Service 2.md | topics/WMC 4/Quarkus (05) First REST Service 2 (EXE).md | WMC 4 | Quarkus | 05 | EXE | refactors the tests, adds mocking |
 | handouts/quickies/WMC/4. Klasse/Quickie - REST (Gruppe A).md | topics/WMC 4/Quarkus (05) REST (Gruppe A) (STST).md | WMC 4 | Quarkus | 05 | STST | asks about REST Assured and JUnit |
 | handouts/quickies/WMC/4. Klasse/Quickie - REST (Gruppe B).md | topics/WMC 4/Quarkus (05) REST (Gruppe B) (STST).md | WMC 4 | Quarkus | 05 | STST | asks about REST Assured and JUnit |
@@ -212,18 +212,18 @@ The migration script reads the tables below and nothing else: edit a row and the
 | presentations/IoT & Messaging/2026_27/IoT - Node-RED and Home Assistant.md | topics/WMC 5/IoT (05) Node-RED and Home Assistant (PRES).md | WMC 5 | IoT | 05 | PRES |  |
 | presentations/Security & Keycloak/Keycloak-CrosswordPuzzle (DE).md | topics/WMC 5/Keycloak (01) Crossword Puzzle DE (PRES).md | WMC 5 | Keycloak | 01 | PRES | worksheet |
 | presentations/Security & Keycloak/Keycloak-CrosswordPuzzle (EN).md | topics/WMC 5/Keycloak (01) Crossword Puzzle EN (PRES).md | WMC 5 | Keycloak | 01 | PRES | worksheet |
-| presentations/Security & Keycloak/Keycloak - Fundamentals.md | topics/WMC 5/Keycloak (01) Fundamentals (PRES).md | WMC 5 | Keycloak | 01 | PRES | decide G: recommend keep |
-| presentations/Security & Keycloak/Keycloak.md | topics/WMC 5/Keycloak (01) Keycloak (PRES).md | WMC 5 | Keycloak | 01 | PRES | decide G: recommend keep |
+| presentations/Security & Keycloak/Keycloak - Fundamentals.md | topics/WMC 5/Keycloak (01) Fundamentals (PRES).md | WMC 5 | Keycloak | 01 | PRES | G: keep |
+| presentations/Security & Keycloak/Keycloak.md | topics/WMC 5/Keycloak (01) Keycloak (PRES).md | WMC 5 | Keycloak | 01 | PRES | G: keep |
 | exercises/WMC/EX - Keycloak with Quarkus Backend.md | topics/WMC 5/Keycloak (02) Quarkus Backend (EXE).md | WMC 5 | Keycloak | 02 | EXE |  |
 | presentations/Security & Keycloak/EX - Keycloak - Quarkus Security.md | topics/WMC 5/Keycloak (02) Quarkus Security (EXE).md | WMC 5 | Keycloak | 02 | EXE | lies in presentations/ today, but is named EX |
 | presentations/Security & Keycloak/Keycloak - Connecting Desktop and Web Clients.md | topics/WMC 5/Keycloak (03) Connecting Desktop and Web Clients (PRES).md | WMC 5 | Keycloak | 03 | PRES |  |
-| presentations/LLMs - Diskussion.md | topics/WMC 5/LLMs (01) Discussion (PRES).md | WMC 5 | LLMs | 01 | PRES | decide J: recommend keep. In no plan; year is a guess |
-| presentations/LLMs.md | topics/WMC 5/LLMs (01) Large Language Models (PRES).md | WMC 5 | LLMs | 01 | PRES | decide J: recommend keep. In no plan; year is a guess |
+| presentations/LLMs - Diskussion.md | topics/WMC 5/LLMs (01) Discussion (PRES).md | WMC 5 | LLMs | 01 | PRES | J: keep. In no plan; year is a guess |
+| presentations/LLMs.md | topics/WMC 5/LLMs (01) Large Language Models (PRES).md | WMC 5 | LLMs | 01 | PRES | J: keep. In no plan; year is a guess |
 | presentations/IoT & Messaging/Message Queues.md | topics/WMC 5/MQTT (01) Message Queues (PRES).md | WMC 5 | MQTT | 01 | PRES |  |
-| presentations/IoT & Messaging/MQTT - Message Queuing Telemetry Transport.md | topics/WMC 5/MQTT (02) Message Queuing Telemetry Transport (PRES).md | WMC 5 | MQTT | 02 | PRES | decide A: recommend keep (newer by one correction, 2026-11-28) |
+| presentations/IoT & Messaging/MQTT - Message Queuing Telemetry Transport.md | topics/WMC 5/MQTT (02) Message Queuing Telemetry Transport (PRES).md | WMC 5 | MQTT | 02 | PRES | A: keep (newer by one correction, 2026-11-28) |
 | presentations/Parallelization/Algorithms for Parallelization.md | topics/WMC 5/Parallelization (01) Algorithms for Parallelization (PRES).md | WMC 5 | Parallelization | 01 | PRES |  |
-| presentations/Security & Keycloak/Application Security And SSL.md | topics/WMC 5/Security (01) Application Security and SSL (PRES).md | WMC 5 | Security | 01 | PRES | decide H: recommend keep |
-| presentations/Security & Keycloak/Application Security - Web and Transport.md | topics/WMC 5/Security (01) Web and Transport (PRES).md | WMC 5 | Security | 01 | PRES | decide H: recommend keep |
+| presentations/Security & Keycloak/Application Security And SSL.md | topics/WMC 5/Security (01) Application Security and SSL (PRES).md | WMC 5 | Security | 01 | PRES | H: keep |
+| presentations/Security & Keycloak/Application Security - Web and Transport.md | topics/WMC 5/Security (01) Web and Transport (PRES).md | WMC 5 | Security | 01 | PRES | H: keep |
 | presentations/Security & Keycloak/Access- And Identitymanagement.md | topics/WMC 5/Security (02) Access and Identity Management (PRES).md | WMC 5 | Security | 02 | PRES |  |
 | presentations/Security & Keycloak/Quarkus Security - TLS.md | topics/WMC 5/Security (03) TLS with Quarkus (PRES).md | WMC 5 | Security | 03 | PRES |  |
 | exercises/WMC/EX - SSL - Transport Security in Practice.md | topics/WMC 5/Security (03) Transport Security in Practice (EXE).md | WMC 5 | Security | 03 | EXE |  |
@@ -233,11 +233,11 @@ The migration script reads the tables below and nothing else: edit a row and the
 
 | old path | new path | year | topic | NN | kind | remark |
 | --- | --- | --- | --- | --- | --- | --- |
-| presentations/Java Basics/Java Advanced Threads.md | archive/topics/Java Advanced Threads.md |  |  |  |  | decide K: recommend drop → archive/topics/; links → `Java (21) Advanced Concurrency (PRES)` |
-| presentations/Java Basics/Maven and Gradle.md | archive/topics/Maven and Gradle.md |  |  |  |  | decide E: recommend drop → archive/topics/; links → `Java (16) Maven and Gradle (PRES)` |
-| presentations/Android & Kotlin & Jetpack Compose/Android - ViewModel (old).md | archive/topics/Android - ViewModel (old).md |  |  |  |  | decide D: recommend drop → archive/topics/; links → the archived file |
-| presentations/Android & Kotlin & Jetpack Compose/Jetpack Compose - LiveData (old).md | archive/topics/Jetpack Compose - LiveData (old).md |  |  |  |  | decide D: recommend drop → archive/topics/; links → the archived file |
-| presentations/IoT & Messaging/2026_27/MQTT - Message Queuing Telemetry Transport.md | archive/topics/MQTT - Message Queuing Telemetry Transport.md |  |  |  |  | decide A: recommend drop → archive/topics/; links → `MQTT (02) Message Queuing Telemetry Transport (PRES)` |
+| presentations/Java Basics/Java Advanced Threads.md | archive/topics/Java Advanced Threads.md |  |  |  |  | K: drop → archive/topics/; links → `Java (21) Advanced Concurrency (PRES)` |
+| presentations/Java Basics/Maven and Gradle.md | archive/topics/Maven and Gradle.md |  |  |  |  | E: drop → archive/topics/; links → `Java (16) Maven and Gradle (PRES)` |
+| presentations/Android & Kotlin & Jetpack Compose/Android - ViewModel (old).md | archive/topics/Android - ViewModel (old).md |  |  |  |  | D: drop → archive/topics/; links → the archived file |
+| presentations/Android & Kotlin & Jetpack Compose/Jetpack Compose - LiveData (old).md | archive/topics/Jetpack Compose - LiveData (old).md |  |  |  |  | D: drop → archive/topics/; links → the archived file |
+| presentations/IoT & Messaging/2026_27/MQTT - Message Queuing Telemetry Transport.md | archive/topics/MQTT - Message Queuing Telemetry Transport.md |  |  |  |  | A: drop → archive/topics/; links → `MQTT (02) Message Queuing Telemetry Transport (PRES)` |
 
 ## Class issues → class folders
 

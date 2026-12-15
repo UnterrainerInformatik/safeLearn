@@ -3,8 +3,8 @@
 - [x] 1.1 Pull the current state (`git fetch` in safeLearn; let the Nextcloud client finish syncing). Inventory every `.md` file under `presentations/`, `technologies/`, `exercises/` and `handouts/`. Verify that the count matches a `find` of those folders.
 - [x] 1.2 Draft `mapping.md` in this change folder as described in design D1/D2: old path, new path, year (`POSE 3`/`WMC 4`/`WMC 5`), topic, `NN`, kind, remark. Number by the order in `lesson-plans/`, `4-WMC-forcast`, `5-WMC-forcast` and `archive/25-26 - 4AHIF - WS/SS`. Put a test that covers several topics on its last unit's topic, and put material taught in more than one year where it is taught first. Mark class issues as "→ class folder" (D4) and the four meta files as "→ topics/" (D3). Verify that every file from 1.1 has exactly one row.
 - [x] 1.3 List every duplicate or old version in the table with the remark "decide: keep / drop → archive/topics/". Candidates: `Quarkus/2026_27` JPA decks vs `JPA - … (1)-(4)`, `Containers & k8s/2026_27` vs `Docker.md`/`k8s - …`, `IoT & Messaging/2026_27` vs the old IoT/MQTT decks, `(old)` Android decks, `Maven and Gradle`/`Java Maven and Gradle`/`Maven`, `JUnit & REST-assured` vs `Quarkus - Testing with JUnit and REST Assured`, `Keycloak.md` vs `Keycloak - Fundamentals`, `Application Security And SSL` vs `Application Security - Web and Transport`, `Scrum & Kanban in Everyday Learning`, `LLMs*`. Verify that every candidate has a remark.
-- [ ] 1.4 Gerald reviews and edits `mapping.md` and decides every duplicate. Verify that he approves explicitly and that no row is left with "decide".
-- [ ] 1.5 Check the approved table mechanically: new basenames unique across the whole share, no forbidden characters (`# ^ [ ] |`), two-digit `NN`, kind from {PRES, TECH, EXE, HW, MTST, STST, PROJ}. Verify that the check reports nothing.
+- [x] 1.4 Gerald reviews and edits `mapping.md` and decides every duplicate. Verify that he approves explicitly and that no row is left with "decide".
+- [x] 1.5 Check the approved table mechanically: new basenames unique across the whole share, no forbidden characters (`# ^ [ ] |`), two-digit `NN`, kind from {PRES, TECH, EXE, HW, MTST, STST, PROJ}. Verify that the check reports nothing.
 
 ## 2. Code out of the share
 
@@ -15,8 +15,8 @@
 - [x] 2.4 Diff `presentations/Security & Keycloak/EX - Keycloak - Quarkus Security/security-demo` against `ex-keycloak-quarkus-security` and commit anything only the share has (D6). Verify that the diff is empty afterwards.
 - [ ] 2.5 Create `HTL-LEO-WMC/ex-iot-node-red-home-assistant` from the setup folder (without the PNGs), move `nrha-*.png` to `assets/`, and link the repository from the deck. Verify that the deck shows its images on htl.dev and that the repository holds `docker-compose.yml`.
   - 2026-12-15: repository created, PNGs in `assets/`, deck linked. Open: look at the deck on htl.dev.
-- [ ] 2.6 Delete all `code/`, `final-code/`, `security-demo/` and the Node-RED setup folder from the share. Verify that `find` lists no directory below `exercises/` or `presentations/` other than topic folders holding only `.md` files.
-  - 2026-12-15: POSE code, `security-demo/` and the Node-RED folder are gone. Open: three IoT code folders the design did not list, see D6.
+- [x] 2.6 Delete all `code/`, `final-code/`, `security-demo/` and the Node-RED setup folder from the share. Verify that `find` lists no directory below `exercises/` or `presentations/` other than topic folders holding only `.md` files.
+  - 2026-12-15: done, the three IoT code folders included (now `HTL-LEO-WMC/ex-iot-mqtt`, see D6).
 
 ## 3. Prepare the move
 
@@ -26,6 +26,7 @@
   - 50 distinct dead links (72 in total) on 2026-12-15. Take it again right before the run, the share keeps changing.
 - [x] 3.3 On babylon5, list the stored handout paths (`SELECT handout_a, handout_b FROM test`, `SELECT path FROM project_handout`, `SELECT path FROM homework_handout`, and any newer path column found by grepping `exam/migrations/`). Check every path against the mapping. Verify that each stored path either appears in the mapping or lies outside the moved folders.
 - [ ] 3.4 Send the mail to Franz (structure, rules, date of the move, Obsidian closed that evening). Pick an evening without a sitting or homework deadline (`get_sitting_state`, gradebook). Verify that the date is agreed.
+  - 2026-12-15: no sitting is planned. Proposed: an evening in the Christmas holidays (due dates around it: AlpinNetz 2027-01-11, homework 2 of 4AHIF and 5BHIF 2027-01-12).
 
 ## 4. Move
 
@@ -33,6 +34,7 @@
 - [ ] 4.2 Real run, then wait until the Nextcloud client reports the share as synced. Run the link check. Verify that the result equals the baseline from 3.2 minus links that the move fixed, with no new dead link.
 - [ ] 4.3 Apply `db-update.sql` on babylon5. Verify that the query from 3.3 now finds every stored path in the share.
 - [ ] 4.4 Remove the emptied `presentations/`, `technologies/`, `exercises/` and `handouts/`. Verify that they are gone in the share and in the nav tree on htl.dev.
+  - Also rewrite the folder table in `index.md`: it describes the old folders.
 
 ## 5. Verification
 

@@ -53,7 +53,7 @@ There are some basename collisions today: `MQTT - Message Queuing Telemetry Tran
 
 **D6 - Other code.** `security-demo/` is diffed against `ex-keycloak-quarkus-security`. If it has nothing the repository lacks, it is deleted; otherwise the missing parts are committed there first. The Node-RED/Home Assistant setup (`docker-compose.yml`, `device/`, `homeassistant/`, `mosquitto/`, `nodered/`) becomes `HTL-LEO-WMC/ex-iot-node-red-home-assistant`. Its `nrha-*.png` screenshots move to `assets/`, where the deck's `![[…]]` embeds still resolve by basename. The `qk-*.png` and `kubernetes-lab-overview.png` next to their decks move there as well.
 
-Found during apply and **not decided yet**: three more code folders under `presentations/IoT & Messaging/2026_27/`, next to the decks `IoT - MQTT Application Architecture` (`stack/`, `iot-backend/`), `IoT - Connecting Applications to MQTT` (`broker/`, `java/`, `python/`, `dotnet/`, `web/`) and `IoT - Connecting with Sensors` (`dht11-serial/`).
+Found during apply, decided on 2026-12-15: three more code folders, next to the decks `IoT - Connecting with Sensors`, `IoT - MQTT Application Architecture` and `IoT - Connecting Applications to MQTT`, become one repository `HTL-LEO-WMC/ex-iot-mqtt` with one folder per deck.
 
 **D7 - One-off script outside both repositories.**
 - The script lives in the session's scratch folder and is not committed. It is a one-time data operation on one instance.
