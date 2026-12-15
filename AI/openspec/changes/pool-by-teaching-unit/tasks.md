@@ -19,10 +19,11 @@
 
 ## 4. Structure on htl.dev
 
-- [ ] 4.1 Gerald reviews `mapping.md`. Verify that he approves explicitly.
-- [ ] 4.2 Compare the pool with `mapping.md` right before the move. Verify that every question has exactly one row and that questions added since are listed too.
-- [ ] 4.3 Copy the exam database on babylon5 with `.backup`. Verify with an integrity check of the copy.
-- [ ] 4.4 Create the categories in the order of `mapping.md` (design D6). Verify with `list_categories` against the table.
-- [ ] 4.5 Move the questions per unit. Verify that each unit's count matches the table and the sum is unchanged.
-- [ ] 4.6 Delete the emptied old categories from the leaves up. Verify that only `POSE 3`, `WMC 4`, `WMC 5` and `Allgemein` stand at the top.
-- [ ] 4.7 Check the planned and the written tests. Verify that test 19 (4BHIF, 21 December) still holds its 7 questions and that no written test is newly marked as changed in the pool.
+- [x] 4.1 Gerald reviews `mapping.md`. Verify that he approves explicitly.
+- [x] 4.2 Compare the pool with `mapping.md` right before the move. Verify that every question has exactly one row and that questions added since are listed too.
+- [x] 4.3 Copy the exam database on babylon5 with `.backup`. Verify with an integrity check of the copy.
+- [x] 4.4 Create the categories in the order of `mapping.md` (design D6). Verify with `list_categories` against the table.
+- [x] 4.5 Move the questions per unit. Verify that each unit's count matches the table and the sum is unchanged.
+- [x] 4.6 Delete the emptied old categories from the leaves up. Verify that only `POSE 3`, `WMC 4`, `WMC 5` and `Allgemein` stand at the top.
+- [x] 4.7 Check the planned and the written tests. Verify that test 19 (4BHIF, 21 December) still holds its 7 questions and that no written test is newly marked as changed in the pool.
+  - 2026-12-15: 142 questions (2 retired ones included) moved, 107 categories created, 33 deleted. All 17 tests hold the same questions, the 2 marks "changed in the pool" were there before. Copy: `exam-backups/pre-pool-units-2026-12-15.sqlite`.

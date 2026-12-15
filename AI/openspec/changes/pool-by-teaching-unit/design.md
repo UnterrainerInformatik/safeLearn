@@ -38,6 +38,8 @@ See proposal.md for the motivation. What shapes the approach:
 - A written test holds its own copy, and `changedInPool` compares type, names, texts and answers only, so no test is marked as changed.
 - The review mark is kept.
 
+*As carried out on 2026-12-15:* not over MCP but with a script in the container that calls the same functions (`createCategory`, `moveQuestion`, `deleteCategory`) in one transaction, tried on a copy first. `manage_category` answers the whole tree on every call, which about 140 calls made impractical. The script compared the hashes of all other tables before and after.
+
 **D7 - Names.** A unit's category is `(NN) <Title>`, below `<Topic>`, below `<year>` (`POSE 3`, `WMC 4`, `WMC 5`). With two decks in one unit the title covers both. German and English names are equal, because the corpus names are English. The unit number is the link to the decks and is what the skill looks for. A unit has a category if it has a deck, a technology deck or an exercise that teaches something of its own. Setup instructions, homework, projects and tests have none.
 
 ## Risks / Trade-offs
