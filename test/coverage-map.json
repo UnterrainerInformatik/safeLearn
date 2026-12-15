@@ -1095,6 +1095,21 @@
         "exam/handout.js"
       ],
       "corpus": []
+    },
+    "test/corpus-scan.test.js": {
+      "what": "A scan of a corpus that changes while it runs, staged by mocking the fs call the scan is about to make: a new file, a known and modified one and one that comes back, each deleted before it is read; a file failing with EACCES, logged with its reason; a folder gone before its entry is looked at, before it is listed and between the two walks; a file left out by a scan a newer one overtook staying in the newer one's maps; a root that cannot be listed rejecting with the last index left in place. Nextcloud's unfinished uploads neither indexed nor reported as unreferenced, an ordinary .part file indexed. Scans a temporary fixture corpus; needs no server, no browser, no login.",
+      "guards": [
+        "obsidian.js"
+      ],
+      "corpus": []
+    },
+    "test/corpus-watcher.test.js": {
+      "what": "The watcher behind NEXT_AUTOSCAN on a temporary folder with a stand-in for the scan: a change runs a scan and hands over its difference, a failing scan is logged and the next change scans again, an error event of the watcher is logged and does not throw, an unfinished Nextcloud upload runs no scan and its final name does.",
+      "guards": [
+        "corpus-watcher.js",
+        "obsidian.js"
+      ],
+      "corpus": []
     }
   }
 }

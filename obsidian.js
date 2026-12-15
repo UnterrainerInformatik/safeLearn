@@ -1125,38 +1125,72 @@ let lastFileSnapshot = new Map();
 let lastIndexEntries = new Map();
 
 /**
+ * Whether a path names an upload Nextcloud has not finished yet
+ * (`<name>.ocTransferId<digits>.part`). Such a file is not part of the corpus:
+ * no scan indexes it, and the watcher does not react to it. Only that pattern,
+ * since an ordinary attachment may end in `.part` too.
+ */
+export function isUnfinishedUpload(filePath) {
+  return /\.ocTransferId\d+\.part$/.test(filePath);
+}
+
+/**
  * Scans all markdown files recursively and detects added/removed/modified files.
  * Returns { added, removed, modified } with full paths like "md/subdir/file.md".
+ *
+ * The corpus may change while this runs. What disappears or cannot be read is
+ * left out and logged, and the scan completes for the rest. Only a root that
+ * cannot be listed rejects, before anything of the last index is touched.
  */
 export async function scanFiles(prefix, dir, resetFonts = false, root = dir) {
   const previousSnapshot = new Map(lastFileSnapshot);
   const newSnapshot = new Map();
 
+  // Listed once for both walks, so that no listing of the root can fail after
+  // the index was reset.
+  const rootFiles = fs.readdirSync(dir);
+
+  // Each path this scan leaves out is logged once, whichever step noticed it.
+  const leftOut = new Set();
+  function leaveOut(filePath, error) {
+    if (leftOut.has(filePath)) return;
+    leftOut.add(filePath);
+    if (!error || error.code === "ENOENT") {
+      console.log(`[Scan] left out, it disappeared: ${filePath}`);
+    } else {
+      console.error(`[Scan] left out, it cannot be read: ${filePath}`, error);
+    }
+  }
+
   // Recursively collect file mtimes
-  function snapshotDir(d) {
-    const files = fs.readdirSync(d);
+  function snapshotDir(d, files = fs.readdirSync(d)) {
     for (const f of files) {
+      if (isUnfinishedUpload(f)) continue;
       const filePath = path.join(d, f);
-      const stat = fs.statSync(filePath);
-      if (stat.isDirectory()) {
-        // Skip excluded folders
-        const nmods = process.env.NEXT_PUBLIC_IS_APP_FOLDER ? "/app/node_modules" : "node_modules";
-        const slides = process.env.NEXT_PUBLIC_IS_APP_FOLDER ? "/app/slides" : "slides";
-        if (
-          filePath.startsWith(".") ||
-          filePath.startsWith(nmods) ||
-          filePath.startsWith(slides)
-        )
-          continue;
-        snapshotDir(filePath);
-      } else if (path.extname(f) === ".md") {
-        const rel = prefix + path.relative(root, filePath).replace(/\\/g, "/");
-        newSnapshot.set(rel, stat.mtimeMs);
+      try {
+        const stat = fs.statSync(filePath);
+        if (stat.isDirectory()) {
+          // Skip excluded folders
+          const nmods = process.env.NEXT_PUBLIC_IS_APP_FOLDER ? "/app/node_modules" : "node_modules";
+          const slides = process.env.NEXT_PUBLIC_IS_APP_FOLDER ? "/app/slides" : "slides";
+          if (
+            filePath.startsWith(".") ||
+            filePath.startsWith(nmods) ||
+            filePath.startsWith(slides)
+          )
+            continue;
+          snapshotDir(filePath);
+        } else if (path.extname(f) === ".md") {
+          const rel = prefix + path.relative(root, filePath).replace(/\\/g, "/");
+          newSnapshot.set(rel, stat.mtimeMs);
+        }
+      } catch (error) {
+        leaveOut(filePath, error);
       }
     }
   }
 
-  snapshotDir(dir);
+  snapshotDir(dir, rootFiles);
 
   // Diff detection
   const added = [];
@@ -1194,13 +1228,14 @@ export async function scanFiles(prefix, dir, resetFonts = false, root = dir) {
   mdFilesDirStructure = {};
 
   // Rebuild maps
-  scanFilesInternal(dir, root);
+  scanFilesInternal(dir, root, leaveOut, rootFiles);
 
   // Build file metadata
   const carriedEntries = lastIndexEntries;
   const currentEntries = new Map();
+  const scannedFiles = Object.keys(mdFilesDir);
   let mdFiles = await Promise.all(
-    Object.keys(mdFilesDir).map(async (file) => {
+    scannedFiles.map(async (file) => {
       const pwe = mdFilesDir[file];
       const folders = pwe.split("/").slice(0, -1).join("/");
       const folderArray = folders.split("/");
@@ -1209,7 +1244,6 @@ export async function scanFiles(prefix, dir, resetFonts = false, root = dir) {
       }
       const absPath = path.join(dir, file);
       const relFullPath = prefix + file;
-      const mtime = fs.existsSync(absPath) ? fs.statSync(absPath).mtimeMs : 0;
       // Carry the entry forward when the file has not moved since the last scan
       // saw it, and open the file only otherwise. The first scan of a process
       // finds an empty map and therefore reads everything, which needs no branch
@@ -1217,8 +1251,14 @@ export async function scanFiles(prefix, dir, resetFonts = false, root = dir) {
       // mtime reuses everything the entry holds, anything else derives all of it
       // from one read.
       const carried = carriedEntries.get(relFullPath);
-      const derived =
-        carried && carried.mtime === mtime ? carried : await readCorpusFile(absPath);
+      let mtime, derived;
+      try {
+        mtime = fs.statSync(absPath).mtimeMs;
+        derived = carried && carried.mtime === mtime ? carried : await readCorpusFile(absPath);
+      } catch (error) {
+        leaveOut(absPath, error);
+        return {};
+      }
       const { permissions, directiveLine, text, propertyText, blocks, references } = derived;
       currentEntries.set(relFullPath, { mtime, permissions, directiveLine, text, propertyText, blocks, references });
       return {
@@ -1244,12 +1284,24 @@ export async function scanFiles(prefix, dir, resetFonts = false, root = dir) {
   // Built from the files this scan saw, so a removed file's entry is gone.
   lastIndexEntries = currentEntries;
 
+  // What was found but not indexed is gone from everything this scan produces,
+  // and from its snapshot, so the next scan that can read it reports it as added.
+  const foundPaths = new Set([...newSnapshot.keys(), ...scannedFiles.map((file) => prefix + file)]);
+  for (const fullPath of foundPaths) {
+    if (currentEntries.has(fullPath)) continue;
+    const file = fullPath.slice(prefix.length);
+    leaveOut(path.join(dir, file));
+    if (newSnapshot.delete(fullPath) && previousSnapshot.has(fullPath)) removed.push(fullPath);
+    for (const list of [added, modified]) {
+      const at = list.indexOf(fullPath);
+      if (at !== -1) list.splice(at, 1);
+    }
+    // A scan started in the meantime has rebuilt the maps from its own walk.
+    if (lastFileSnapshot === newSnapshot) dropFromMaps(file);
+  }
+
   // Flatten
-  mdFiles = mdFiles.reduce((acc, file) => {
-    const key = Object.keys(file)[0];
-    acc[key] = file[key];
-    return acc;
-  }, {});
+  mdFiles = Object.assign({}, ...mdFiles);
 
   // Sort like before
   mdFiles = Object.entries(mdFiles)
@@ -1282,10 +1334,19 @@ export async function scanFiles(prefix, dir, resetFonts = false, root = dir) {
   return { added, removed, modified };
 }
 
-function scanFilesInternal(dir, root = dir) {
-  const files = fs.readdirSync(dir);
+/** Takes one Markdown file, named relative to the root, out of the link maps. */
+function dropFromMaps(file) {
+  delete mdFilesDir[file];
+  const name = path.basename(file, ".md");
+  const rest = (mdFilesMap[name] ?? []).filter((other) => other !== file);
+  if (rest.length > 0) mdFilesMap[name] = rest;
+  else delete mdFilesMap[name];
+}
 
+/** Fills the maps from one folder; `leaveOut` is told each entry that fails. */
+function scanFilesInternal(dir, root, leaveOut, files = fs.readdirSync(dir)) {
   for (const file of files) {
+    if (isUnfinishedUpload(file)) continue;
     try {
       if (dir && file) {
         // Check if dir and file are not null
@@ -1305,7 +1366,7 @@ function scanFilesInternal(dir, root = dir) {
             filePath.startsWith(slides)
           )
             continue;
-          scanFilesInternal(filePath, root);
+          scanFilesInternal(filePath, root, leaveOut);
         } else if (path.extname(file) === ".md") {
           // MD files.
           const fileNameWithoutExt = path.basename(file, ".md");
@@ -1344,7 +1405,7 @@ function scanFilesInternal(dir, root = dir) {
         }
       }
     } catch (err) {
-      console.error(`Error reading file ${file}`, err);
+      leaveOut(path.join(dir, file), err);
     }
   }
 

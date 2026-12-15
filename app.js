@@ -105,7 +105,7 @@ app.set("trust proxy", true);
 
 import { registerEmbedHandler, registerEmbedClientScript, registerOpenTestsCheck, obsidianMarkedExtensions, scanFiles, scanFonts, preParse, manipulateHtml, anchorHeadings, wrapInPage, wrapInReveal, splitForReveal, parseFirstLineForPermissions, splitFrontmatter, stripComments, fillVariables, wrapAsDocument, resolveFileVisibility, registerVisibilityChangeCallback, searchCorpus, minimumQueryLength, recordAttachmentGrants, hasAttachmentGrant, dropAttachmentGrants, mayServeAttachment, normalizeCorpusPath, registerHandoutAttachmentCheck, mayServeHandoutAttachment } from "./obsidian.js";
 
-import chokidar from "chokidar";
+import { watchCorpus } from "./corpus-watcher.js";
 import { openEventStream } from "./event-stream.js";
 
 /**
@@ -328,16 +328,12 @@ const isAutoScan = process.env.NEXT_AUTOSCAN === "true";
 console.log(`AutoScan is set to ${isAutoScan}`);
 if (isAutoScan) {
   const mdPath = path.join(basePath, "md");
-  const watcher = chokidar.watch(mdPath, { ignoreInitial: true, persistent: true, depth: 99 });
-  watcher.on("all", async (event, pathChanged) => {
-    console.log(`[Watcher] Detected ${event} in ${pathChanged}. Triggering scanFiles...`);
-    const diff = await scanFiles("md/", path.join(basePath, "md"));
-    console.log("File changes:", diff);
+  watchCorpus(mdPath, () => scanFiles("md/", mdPath), (diff) => {
     if (diff.added.length || diff.removed.length) {
-    broadcastReloadSSE();
-  } else if (diff.modified.length) {
-    broadcastReloadSSE(diff.modified);
-  }
+      broadcastReloadSSE();
+    } else if (diff.modified.length) {
+      broadcastReloadSSE(diff.modified);
+    }
   });
 }
 
