@@ -1490,6 +1490,7 @@ export async function click(target, selector, { timeout = clickTimeoutMs, stable
   let locator = target.locator(selector).setTimeout(timeout);
   if (!stable) locator = locator.setWaitForStableBoundingBox(false);
   try {
+    await uncover(target, selector, timeout);
     await locator.click(options);
   } catch (error) {
     const state = await bounded(() => actionability(target, selector), 3000);
@@ -1499,6 +1500,30 @@ export async function click(target, selector, { timeout = clickTimeoutMs, stable
       { cause: error }
     );
   }
+}
+
+/**
+ * Scrolls an element out from under whatever lies on top of its centre. The
+ * locator counts an element inside the viewport as visible, also one scrolled
+ * under a sticky bar, table head or leading column, and its click then lands on
+ * that instead. Where an element ends up depends on how the page wraps, so no
+ * test can know it beforehand. An element that is not covered is left alone.
+ */
+async function uncover(target, selector, timeout) {
+  await target.waitForSelector(selector, { timeout });
+  await bounded(
+    () =>
+      target.evaluate((selector) => {
+        const element = document.querySelector(selector);
+        const box = element?.getBoundingClientRect();
+        if (!box?.width || !box.height) return;
+        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        if (top && !element.contains(top) && !top.contains(element)) {
+          element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+        }
+      }, selector),
+    3000
+  );
 }
 
 /**

@@ -1530,6 +1530,8 @@ describe("the gradebook", () => {
       // button covers the cell, and the cell's empty bottom-right corner
       // opens the round's dialog. The test's two lines stay inside its cell.
       const boxes = await teacher.page.$eval(`th[data-column="${round.id}"]`, (th) => {
+        // Inside the table's own scroller, whose edge may cut the cell off.
+        th.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
         const cell = th.getBoundingClientRect();
         const testCell = document.querySelector("th.sl-exam-column-head:has(> .sl-exam-column-edit) .sl-exam-column-day + span")?.closest("th");
         const corner = document.elementFromPoint(cell.right - 3, cell.bottom - 3);
@@ -6277,8 +6279,6 @@ describe("printing an offline test's handout", () => {
     assert.equal(await page.$eval(`${prints} a.sl-exam-handout-print`, (a) => a.target), "_blank", "a new tab");
 
     const opened = teacher.context.waitForTarget((target) => target.url().endsWith(`/exam/tests/${offline.id}/handouts/A/print`), { timeout: 10000 });
-    // Out from under the sticky module bar, which a click at its place would hit.
-    await page.$eval(`${prints} a.sl-exam-handout-print`, (a) => a.scrollIntoView({ block: "center" }));
     await click(page, `${prints} a.sl-exam-handout-print`);
     const tab = await (await opened).page();
     try {
