@@ -147,7 +147,7 @@ export function poolTools(db, { tool, seen }) {
       name: "list_questions",
       title: "List pool questions",
       description:
-        "Lists the pool's questions: id, German and English title, type, category path, number of answers, whether it is " +
+        "Lists the pool's questions in the order of the category tree, as the question browser does: id, German and English title, type, category path, number of answers, whether it is " +
         "reviewed and whether it is retired. Filters: `categoryId` (with its subcategories), `query` (title, text or answers), " +
         "`type`, `retired` (true: retired ones too), `unreviewed` (true: only those not reviewed yet).",
       inputSchema: {

@@ -14,6 +14,10 @@
  *   test cannot hold it. Opened from a test on paper's page with
  *   `data-sl-test` and `data-sl-group`, the browser chooses that group's
  *   questions instead, starting from the ones it holds (pool-quickie D7).
+ *   "Add all displayed" chooses every question the list shows at once - or
+ *   unchooses them - and "Only the chosen ones" shows the choice across all
+ *   categories; a question the course's class already had says when
+ *   (pool-by-teaching-unit).
  *   It leads into the editor (`question-editor`): "Edit" on the preview, and
  *   "New question" always, in the chosen category if there is one; retired
  *   questions are listed, marked, only when asked for. The tree is also where
@@ -93,12 +97,17 @@ class PoolView extends ExamElement {
     // Each listed question's type, to unchoose free-text ones when the form switches to online.
     this.types = new Map();
     this.chosen = new Set(target ? target.test.questions.filter((question) => question.group === target.group && question.questionId !== null).map((question) => question.questionId) : []);
-    this.assembly = course ? (target ? this.targetPanel(course, target) : this.assemblyPanel(course, tests, offlineKinds)) : null;
     this.categoryId = this.params.category ? Number(this.params.category) : null;
     this.includeRetired = false;
+    // The view of only the chosen questions, whatever the filters say (pool-by-teaching-unit design D3).
+    this.onlyChosen = false;
+    // The questions the list shows now, in its order.
+    this.displayed = [];
     this.onlyUnreviewed = this.params.unreviewed === "1";
     // The questions known not to be reviewed, for the assembly's reminder.
     this.unreviewedIds = new Set();
+    // After the choice and the reminder's questions: a group's panel counts the ones it holds at once.
+    this.assembly = course ? (target ? this.targetPanel(course, target) : this.assemblyPanel(course, tests, offlineKinds)) : null;
     this.query = "";
     // The type selector narrows the list in the browser (design D5); "" is all types.
     this.typeFilter = "";
@@ -117,6 +126,7 @@ class PoolView extends ExamElement {
       clearTimeout(timer);
       timer = setTimeout(() => {
         this.query = search.value;
+        this.leaveChosenView();
         this.refreshList();
       }, 250);
     });
@@ -143,6 +153,7 @@ class PoolView extends ExamElement {
       type: "checkbox",
       onChange: () => {
         this.includeRetired = retired.checked;
+        this.leaveChosenView();
         this.refreshList();
       },
     });
@@ -151,6 +162,7 @@ class PoolView extends ExamElement {
       checked: this.onlyUnreviewed,
       onChange: () => {
         this.onlyUnreviewed = this.unreviewedBox.checked;
+        this.leaveChosenView();
         this.refreshList();
       },
     });
@@ -161,7 +173,8 @@ class PoolView extends ExamElement {
         "aria-label": t("exam.pool.typeFilter"),
         onChange: () => {
           this.typeFilter = typeSelect.value;
-          this.drawList();
+          if (this.leaveChosenView()) this.refreshList();
+          else this.drawList();
         },
       },
       h("option", { value: "", selected: true }, t("exam.pool.allTypes")),
@@ -169,6 +182,7 @@ class PoolView extends ExamElement {
     );
     this.unreviewedLabel = h("span", {}, ` ${t("exam.pool.notReviewed")}`);
     this.unreviewedFilter = h("label", { class: "sl-exam-pool-unreviewed-filter", hidden: true }, this.unreviewedBox, this.unreviewedLabel);
+    const choiceTools = this.course ? this.choiceTools() : null;
     this.refreshList();
     this.countUnreviewed();
     const pool = h(
@@ -197,6 +211,7 @@ class PoolView extends ExamElement {
           this.unreviewedFilter,
           this.newQuestion
         ),
+        choiceTools,
         this.list
       ),
       this.preview
@@ -342,6 +357,59 @@ class PoolView extends ExamElement {
     );
   }
 
+  /** Above the list while questions are chosen: all displayed at once, and the view of only the chosen ones. */
+  choiceTools() {
+    this.bulk = h("button", { type: "button", class: "sl-exam-action sl-exam-pool-bulk", onClick: () => this.toggleDisplayed() });
+    this.onlyChosenBox = h("input", {
+      type: "checkbox",
+      onChange: () => {
+        this.onlyChosen = this.onlyChosenBox.checked;
+        this.refreshList();
+      },
+    });
+    this.updateBulk();
+    return h("div", { class: "sl-exam-pool-choice" }, this.bulk, h("label", { class: "sl-exam-quiet sl-exam-pool-only-chosen" }, this.onlyChosenBox, ` ${t("exam.pool.onlyChosen")}`));
+  }
+
+  /** Leaves the view of only the chosen questions; answers whether it was on. */
+  leaveChosenView() {
+    if (!this.onlyChosen) return false;
+    this.onlyChosen = false;
+    this.onlyChosenBox.checked = false;
+    return true;
+  }
+
+  /**
+   * The displayed questions "Add all displayed" is about: not retired, as a
+   * test never takes those, and ones the test being assembled can hold
+   * (pool-by-teaching-unit design D1).
+   */
+  addable() {
+    return this.displayed.filter((question) => !question.retired && this.tickable(question.type));
+  }
+
+  /** The button's number and direction: how many it adds, or removes once all of them are chosen. */
+  updateBulk() {
+    if (!this.bulk) return;
+    const addable = this.addable();
+    const missing = addable.filter((question) => !this.chosen.has(question.id)).length;
+    const removing = addable.length > 0 && missing === 0;
+    this.bulk.textContent = removing ? t("exam.pool.removeDisplayed", { count: addable.length }) : t("exam.pool.addDisplayed", { count: missing });
+    this.bulk.disabled = addable.length === 0;
+  }
+
+  /** Chooses every displayed question in the order displayed, after those chosen before; unchooses them if all are chosen. */
+  toggleDisplayed() {
+    const ids = this.addable().map((question) => question.id);
+    const remove = ids.every((id) => this.chosen.has(id));
+    for (const id of ids) {
+      if (remove) this.chosen.delete(id);
+      else this.chosen.add(id);
+    }
+    for (const row of this.list.querySelectorAll("tbody tr[data-question]")) this.markChosen(Number(row.dataset.question), row);
+    this.updateCount();
+  }
+
   /** Whether the row of a question of `type` can be ticked now: a free-text one only for a test on paper. */
   tickable(type) {
     return onlineType(type) || this.paperMode;
@@ -367,16 +435,22 @@ class PoolView extends ExamElement {
   toggle(id, row) {
     if (this.chosen.has(id)) this.chosen.delete(id);
     else this.chosen.add(id);
+    this.markChosen(id, row);
+    this.updateCount();
+  }
+
+  /** Draws whether the question `id` is chosen in its row. */
+  markChosen(id, row) {
     const chosen = this.chosen.has(id);
     row.classList.toggle("is-chosen", chosen);
     row.setAttribute("aria-selected", String(chosen));
     const box = row.querySelector(".sl-exam-pool-box");
     if (box) box.checked = chosen;
-    this.updateCount();
   }
 
   /** How many questions are chosen, and how many of them are not reviewed yet. */
   updateCount() {
+    this.updateBulk();
     if (!this.count) return;
     const n = this.chosen.size;
     const unreviewed = [...this.chosen].filter((id) => this.unreviewedIds.has(id)).length;
@@ -402,6 +476,7 @@ class PoolView extends ExamElement {
   chooseCategory(categoryId) {
     this.categoryId = categoryId;
     this.updateNewQuestion();
+    this.leaveChosenView();
     this.refreshList();
   }
 
@@ -429,36 +504,51 @@ class PoolView extends ExamElement {
 
   async refreshList() {
     const params = new URLSearchParams();
-    if (this.categoryId !== null) params.set("category", String(this.categoryId));
-    if (this.query.trim()) params.set("q", this.query.trim());
-    if (this.includeRetired) params.set("retired", "1");
-    if (this.onlyUnreviewed) params.set("unreviewed", "1");
+    const onlyChosen = this.onlyChosen;
+    if (this.course) params.set("course", String(this.course.id));
+    if (onlyChosen) {
+      // Every question, a retired one a group already holds included.
+      params.set("retired", "1");
+    } else {
+      if (this.categoryId !== null) params.set("category", String(this.categoryId));
+      if (this.query.trim()) params.set("q", this.query.trim());
+      if (this.includeRetired) params.set("retired", "1");
+      if (this.onlyUnreviewed) params.set("unreviewed", "1");
+    }
     const asked = params.toString();
-    this.asked = asked;
+    const request = {};
+    this.request = request;
     let questions;
     try {
       questions = await examApi(`/pool/questions${asked ? `?${asked}` : ""}`);
     } catch (error) {
       console.error("[exam] the pool's questions could not be loaded:", error);
+      if (this.request !== request) return;
+      this.loaded = null;
+      this.displayed = [];
+      this.updateBulk();
       this.list.replaceChildren(h("p", { class: "sl-embed-error" }, t("exam.pool.questionsLoadFailed")));
       return;
     }
     // A slower answer to an older question does not overwrite a newer one.
-    if (this.asked !== asked) return;
+    if (this.request !== request) return;
     for (const question of questions) {
       if (question.unreviewed) this.unreviewedIds.add(question.id);
       else this.unreviewedIds.delete(question.id);
     }
-    this.loaded = questions;
+    // Taken once: a row unchosen in this view stays until the list is loaded again.
+    this.loaded = onlyChosen ? questions.filter((question) => this.chosen.has(question.id)) : questions;
     this.drawList();
   }
 
-  /** The questions loaded last, narrowed to the type chosen, as the list's table. */
+  /** The questions loaded last, narrowed to the type chosen - not in the view of the chosen ones -, as the list's table. */
   drawList() {
     if (!this.loaded) return;
-    const questions = this.typeFilter === "" ? this.loaded : this.loaded.filter((question) => question.type === this.typeFilter);
+    const questions = this.typeFilter === "" || this.onlyChosen ? this.loaded : this.loaded.filter((question) => question.type === this.typeFilter);
+    this.displayed = questions;
+    this.updateBulk();
     if (questions.length === 0) {
-      this.list.replaceChildren(h("p", { class: "sl-exam-quiet" }, t("exam.pool.noMatch")));
+      this.list.replaceChildren(h("p", { class: "sl-exam-quiet" }, this.onlyChosen ? t("exam.pool.noneChosenShown") : t("exam.pool.noMatch")));
       return;
     }
     const table = h(
@@ -523,7 +613,10 @@ class PoolView extends ExamElement {
                 { class: "sl-exam-quiet sl-exam-pool-kind" },
                 `${question.category.de.join(" / ")} · ${typeLabels[question.type] ?? question.type}${question.retired ? ` · ${t("exam.pool.retired")}` : ""}`
               ),
-              this.course && !this.tickable(question.type) ? h("div", { class: "sl-exam-quiet sl-exam-pool-not-online" }, t("exam.pool.freetextNotOnline")) : null
+              this.course && !this.tickable(question.type) ? h("div", { class: "sl-exam-quiet sl-exam-pool-not-online" }, t("exam.pool.freetextNotOnline")) : null,
+              question.usedInClassOn
+                ? h("div", { class: "sl-exam-quiet sl-exam-pool-used-in-class" }, t("exam.pool.usedInClass", { class: displayClass(this.course.className), date: displayDate(question.usedInClassOn) }))
+                : null
             ),
             h("td", {}, `${question.uses}×`),
             h("td", {}, displayDate(question.lastUsedOn))

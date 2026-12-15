@@ -6551,6 +6551,241 @@ describe("weights and a test on paper from the pool", () => {
   });
 });
 
+describe("choosing the pool's questions by teaching unit", () => {
+  let teacher;
+  let course;
+  // Two units below one topic: the first with two choice questions, a free-text and a retired one, the second with two.
+  let topicId;
+  let units;
+  let ids;
+
+  const rowOf = (id) => `.sl-exam-pool-questions tr[data-question="${id}"]`;
+
+  /** What the browser shows of the choice: the listed and the chosen rows, the button and the count. */
+  const state = () =>
+    teacher.page.evaluate(() => {
+      const idsOf = (selector) => [...document.querySelectorAll(selector)].map((row) => Number(row.dataset.question));
+      const bulk = document.querySelector(".sl-exam-pool-bulk");
+      return {
+        listed: idsOf(".sl-exam-pool-questions tbody tr"),
+        chosen: idsOf(".sl-exam-pool-questions tbody tr.is-chosen"),
+        bulk: bulk && { text: bulk.textContent, disabled: bulk.disabled },
+        count: Number(/^\d+/.exec(document.querySelector(".sl-exam-pool-count")?.textContent ?? "")?.[0] ?? 0),
+        onlyChosen: document.querySelector(".sl-exam-pool-only-chosen input")?.checked ?? null,
+      };
+    });
+
+  /** Waits until the list shows exactly the questions `expected`, in that order. */
+  const listed = (expected) =>
+    teacher.page.waitForFunction(
+      (wanted) => JSON.stringify([...document.querySelectorAll(".sl-exam-pool-questions tbody tr")].map((row) => Number(row.dataset.question))) === wanted,
+      { timeout: 10000 },
+      JSON.stringify(expected)
+    );
+
+  const chooseCategory = (id) => click(teacher.page, `.sl-exam-pool-category[data-category="${id}"]`);
+  const bulk = () => click(teacher.page, ".sl-exam-pool-bulk");
+  const onlyChosen = () => click(teacher.page, ".sl-exam-pool-only-chosen input");
+
+  /** Replaces the search's text; the list follows after its short delay. */
+  async function search(text) {
+    await teacher.page.$eval(
+      ".sl-exam-pool-search",
+      (input, value) => {
+        input.value = value;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      },
+      text
+    );
+  }
+
+  const open = (query = "") => openPage(teacher.page, `/exam/pool?category=${topicId}${query}`, rowOf(ids.a1));
+
+  before(async () => {
+    teacher = await sharedSession("teacher");
+    await setPreferences(teacher, {});
+    const { year } = await examFixture(teacher);
+    const klass = await createClassFor(teacher, year.id, { name: "9XPU", students: [] });
+    assert.equal(klass.status, 200, JSON.stringify(klass.json));
+    const created = await fetchAs(teacher, `/exam/api/classes/${klass.json.id}/courses`, { method: "POST", body: { subject: "WMC", language: "de" } });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    course = created.json;
+    const category = async (parentId, name) => {
+      const answer = await fetchAs(teacher, "/exam/api/pool/categories", { method: "POST", body: { parentId, nameDe: name, nameEn: name } });
+      assert.equal(answer.status, 200, JSON.stringify(answer.json));
+      return answer.json.id;
+    };
+    topicId = await category(null, "Unit checks");
+    units = { a: await category(topicId, "(01) First"), b: await category(topicId, "(02) Second") };
+    const question = async (categoryId, name, overrides = {}) => {
+      const answer = await fetchAs(teacher, "/exam/api/pool/questions", {
+        method: "POST",
+        body: {
+          categoryId,
+          type: "multichoice",
+          nameDe: name,
+          nameEn: name,
+          textDe: "<p>Was ist richtig?</p>",
+          textEn: "<p>What is right?</p>",
+          answers: [
+            { textDe: "<p>das</p>", textEn: "<p>this</p>", correct: true },
+            { textDe: "<p>jenes</p>", textEn: "<p>that</p>", correct: false },
+          ],
+          ...overrides,
+        },
+      });
+      assert.equal(answer.status, 200, JSON.stringify(answer.json));
+      return answer.json.question.id;
+    };
+    ids = {};
+    // The second unit's first, so the order of creation is not the tree's.
+    ids.b1 = await question(units.b, "Unit b1");
+    ids.b2 = await question(units.b, "Unit b2");
+    ids.a1 = await question(units.a, "Unit a1");
+    ids.a2 = await question(units.a, "Unit a2", { type: "multichoiceset" });
+    ids.free = await question(units.a, "Unit free", { type: "freetext", answers: [], solutionDe: "<p>So.</p>", solutionEn: "<p>So.</p>" });
+    ids.retired = await question(units.a, "Unit retired");
+    assert.equal((await fetchAs(teacher, `/exam/api/pool/questions/${ids.retired}/retire`, { method: "POST" })).status, 200);
+  });
+
+  after(async () => {
+    // The pool is left as it was found.
+    for (const test of (await fetchAs(teacher, `/exam/api/tests?course=${course.id}`)).json.groups[0].tests) await fetchAs(teacher, `/exam/api/tests/${test.id}`, { method: "DELETE" });
+    for (const id of Object.values(ids)) await fetchAs(teacher, `/exam/api/pool/questions/${id}`, { method: "DELETE" });
+    for (const id of [units.a, units.b, topicId]) await fetchAs(teacher, `/exam/api/pool/categories/${id}`, { method: "DELETE" });
+  });
+
+  test("without a course nothing is offered for choosing", async () => {
+    await open();
+    const seen = await state();
+    assert.deepEqual([seen.bulk, seen.onlyChosen], [null, null]);
+  });
+
+  test("all displayed questions are added and removed: a category, a second one, a search, a type, with retired ones shown", async () => {
+    await open(`&course=${course.id}`);
+    await listed([ids.a1, ids.a2, ids.free, ids.b1, ids.b2]);
+    await chooseCategory(units.b);
+    await listed([ids.b1, ids.b2]);
+    assert.deepEqual((await state()).bulk, { text: "Add all displayed (2)", disabled: false });
+    await bulk();
+    let seen = await state();
+    assert.deepEqual([seen.chosen, seen.count, seen.bulk.text], [[ids.b1, ids.b2], 2, "Remove all displayed (2)"]);
+
+    // The first unit: the free-text and the retired question are not counted and not chosen.
+    await chooseCategory(units.a);
+    await listed([ids.a1, ids.a2, ids.free]);
+    await click(teacher.page, ".sl-exam-pool-tools > label:not(.sl-exam-pool-unreviewed-filter) input");
+    await listed([ids.a1, ids.a2, ids.free, ids.retired]);
+    assert.equal((await state()).bulk.text, "Add all displayed (2)");
+    await bulk();
+    seen = await state();
+    assert.deepEqual([seen.chosen, seen.count], [[ids.a1, ids.a2], 4]);
+
+    // One taken out: the button adds just that one again. Then all of the unit go, the other unit's stay.
+    await click(teacher.page, `${rowOf(ids.a1)} .sl-exam-pool-box`);
+    assert.equal((await state()).bulk.text, "Add all displayed (1)");
+    await bulk();
+    await bulk();
+    seen = await state();
+    assert.deepEqual([seen.chosen, seen.count, seen.bulk.text], [[], 2, "Add all displayed (2)"]);
+
+    // Narrowed by type, then by a search.
+    await teacher.page.select(".sl-exam-pool-type", "multichoiceset");
+    await listed([ids.a2]);
+    assert.equal((await state()).bulk.text, "Add all displayed (1)");
+    await teacher.page.select(".sl-exam-pool-type", "freetext");
+    await listed([ids.free]);
+    assert.deepEqual((await state()).bulk, { text: "Add all displayed (0)", disabled: true });
+    await teacher.page.select(".sl-exam-pool-type", "");
+    await search("unit a1");
+    await listed([ids.a1]);
+    await bulk();
+    assert.equal((await state()).count, 3);
+
+    // The test holds them in the order they were added.
+    await teacher.page.type(".sl-exam-pool-create input[name=name]", "Units");
+    await Promise.all([teacher.page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(teacher.page, ".sl-exam-pool-create button[type=submit]")]);
+    const testId = Number(new URL(teacher.page.url()).pathname.split("/").pop());
+    const stored = (await fetchAs(teacher, `/exam/api/tests/${testId}`)).json;
+    assert.deepEqual(stored.questions.map((question) => question.questionId), [ids.b1, ids.b2, ids.a1]);
+  });
+
+  test("on paper free-text questions are added too, and for a group the button works the same", async () => {
+    await open(`&course=${course.id}`);
+    await chooseCategory(units.a);
+    await listed([ids.a1, ids.a2, ids.free]);
+    await teacher.page.select(".sl-exam-pool-create select[name=mode]", "paper");
+    await teacher.page.waitForSelector(`${rowOf(ids.free)} .sl-exam-pool-box`, { timeout: 10000 });
+    assert.equal((await state()).bulk.text, "Add all displayed (3)");
+    await bulk();
+    assert.deepEqual((await state()).chosen, [ids.a1, ids.a2, ids.free]);
+    await teacher.page.select(".sl-exam-pool-create select[name=mode]", "online");
+    await teacher.page.waitForFunction((selector) => !document.querySelector(selector), { timeout: 10000 }, `${rowOf(ids.free)} .sl-exam-pool-box`);
+    const seen = await state();
+    assert.deepEqual([seen.count, seen.bulk.text], [2, "Remove all displayed (2)"], "back online the free-text question is out");
+
+    const paper = await fetchAs(teacher, `/exam/api/courses/${course.id}/offline-tests`, {
+      method: "POST",
+      body: { name: "Units on paper", durationMinutes: 15, gradebookKind: "shorttest", questionIds: [ids.a1] },
+    });
+    assert.equal(paper.status, 200, JSON.stringify(paper.json));
+    await open(`&course=${course.id}&test=${paper.json.id}&group=A`);
+    await chooseCategory(units.a);
+    await listed([ids.a1, ids.a2, ids.free]);
+    assert.equal((await state()).bulk.text, "Add all displayed (2)", "the one the group holds is not counted");
+    await bulk();
+    await Promise.all([teacher.page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(teacher.page, ".sl-exam-pool-target button[type=submit]")]);
+    const stored = (await fetchAs(teacher, `/exam/api/tests/${paper.json.id}`)).json;
+    assert.deepEqual(stored.questions.map((question) => question.questionId), [ids.a1, ids.a2, ids.free]);
+  });
+
+  test("only the chosen questions are shown across categories, until a category or a search leaves the view", async () => {
+    await open(`&course=${course.id}`);
+    await click(teacher.page, `${rowOf(ids.b2)} .sl-exam-pool-box`);
+    await click(teacher.page, `${rowOf(ids.a1)} .sl-exam-pool-box`);
+    await chooseCategory(units.b);
+    await listed([ids.b1, ids.b2]);
+    await onlyChosen();
+    await listed([ids.a1, ids.b2]);
+
+    // Unchosen here, the row stays and can be chosen again.
+    await click(teacher.page, `${rowOf(ids.a1)} .sl-exam-pool-box`);
+    let seen = await state();
+    assert.deepEqual([seen.listed, seen.chosen, seen.count], [[ids.a1, ids.b2], [ids.b2], 1]);
+    await click(teacher.page, `${rowOf(ids.a1)} .sl-exam-pool-box`);
+
+    await chooseCategory(units.a);
+    await listed([ids.a1, ids.a2, ids.free]);
+    seen = await state();
+    assert.deepEqual([seen.onlyChosen, seen.chosen, seen.count], [false, [ids.a1], 2], "the choice is unchanged");
+
+    await onlyChosen();
+    await listed([ids.a1, ids.b2]);
+    await search("unit a2");
+    await listed([ids.a2]);
+    seen = await state();
+    assert.deepEqual([seen.onlyChosen, seen.count], [false, 2]);
+  });
+
+  test("a question the class already had says so in its row and can still be chosen", async () => {
+    const created = await fetchAs(teacher, `/exam/api/courses/${course.id}/tests`, { method: "POST", body: { name: "Repetition", questionIds: [ids.b2] } });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    const { db } = openDatabase(run.databasePath);
+    try {
+      db.prepare("DELETE FROM question_usage WHERE question_id IN (?, ?) AND test_id <> ?").run(ids.b1, ids.b2, created.json.id);
+      db.prepare("UPDATE question_usage SET used_on = '2026-11-09' WHERE test_id = ?").run(created.json.id);
+    } finally {
+      db.close();
+    }
+    await open(`&course=${course.id}`);
+    const note = (id) => teacher.page.evaluate((selector) => document.querySelector(selector)?.textContent ?? null, `${rowOf(id)} .sl-exam-pool-used-in-class`);
+    assert.match(await note(ids.b2), /^in 9XPU on .*2026/);
+    assert.equal(await note(ids.b1), null);
+    await click(teacher.page, `${rowOf(ids.b2)} .sl-exam-pool-box`);
+    assert.deepEqual((await state()).chosen, [ids.b2]);
+  });
+});
+
 describe("students' photos", () => {
   const other = "ph-other-student";
   let student;
@@ -9493,7 +9728,8 @@ describe("the module's actions", () => {
       assert.equal(await page.$(".sl-exam-sitting-form input[name=whole]"), null);
       await click(page, ".sl-exam-sitting-form input[name=retake]");
       await click(page, ".sl-exam-sitting-form button[type=submit]");
-      await page.waitForSelector(".sl-exam-test-sittings li:nth-child(2) .sl-exam-sitting-retake-list", { timeout: 15000 });
+      // Wherever it stands: the proposed start may lie before the first sitting's, depending on the time of day.
+      await page.waitForSelector(".sl-exam-test-sittings .sl-exam-sitting-retake-list", { timeout: 15000 });
       const makeup = (await fetchAs(teacher, `/exam/api/tests/${test.id}`)).json.sittings.find((s) => s.makeup);
       assert.deepEqual([makeup.participants, makeup.retakes], [[gbOther, username].sort(), [username]], "the one who did not write, and the retake");
 

@@ -345,6 +345,8 @@ describe("a teacher of another class", () => {
         `/scale?course=${fixture.foreign.course.id}`,
         `/api/tests?class=${fixture.foreign.klass.id}`,
         `/api/tests?course=${fixture.foreign.course.id}`,
+        `/api/pool/questions?course=${fixture.foreign.course.id}`,
+        "/api/pool/questions?course=999999",
         `/api/course-lookup?class=9zzz&subject=FOREIGNSUBJ&year=2026%2F27`,
         `/api/photos/foreignkid`,
       ]) {
@@ -365,6 +367,9 @@ describe("a teacher of another class", () => {
       assert.equal((await app.ask(`/api/courses/${fixture.own.course.id}/gradebook?semester=ws`, "tdent", "teacher")).status, 200);
       const usage = (await app.ask(`/api/pool/questions/${fixture.question.id}`, "tdent", "teacher")).json;
       assert.deepEqual([usage.usage.length, usage.usesElsewhere, usage.uses], [1, 1, 2], "the question pool's usage list: one shown, one counted");
+      const inOwnClass = await app.ask(`/api/pool/questions?course=${fixture.own.course.id}`, "tdent", "teacher");
+      assert.equal(inOwnClass.status, 200);
+      assert.match(inOwnClass.json.find((question) => question.id === fixture.question.id).usedInClassOn, /^\d{4}-\d{2}-\d{2}$/, "the own class's use is dated");
       const adminUsage = (await app.ask(`/api/pool/questions/${fixture.question.id}`, "boss", "teacher,admin")).json;
       assert.deepEqual([adminUsage.usage.length, adminUsage.usesElsewhere], [2, 0], "an admin sees every use");
     } finally {

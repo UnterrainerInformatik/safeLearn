@@ -7,7 +7,7 @@
  */
 
 import { categoryTree, getQuestion, listQuestions, readImage, scopedQuestion, studentMaySeeImage } from "./pool.js";
-import { NotFoundError } from "./classes.js";
+import { getCourse, NotFoundError, visibleRecord } from "./classes.js";
 import { actsAsTeacher, classScope, identityOf, requireTeacher, teacherPage } from "./gate.js";
 import { contextFromQuery, teacherShell } from "./bar.js";
 
@@ -29,14 +29,18 @@ export function registerPoolRoutes(router, { db, handle, startPage }) {
     );
 
   api("get", "/pool/categories", () => categoryTree(db));
-  api("get", "/pool/questions", (req) =>
-    listQuestions(db, {
+  // With `course`, each question says when that course's class had it: refused
+  // for a class the session does not see, like any request for the course.
+  api("get", "/pool/questions", async (req) => {
+    const courseId = req.query.course ? getCourse(db, visibleRecord(db, await classScope(db, req), "course", idParam(String(req.query.course)))).id : null;
+    return listQuestions(db, {
       categoryId: req.query.category ? idParam(String(req.query.category)) : null,
       query: typeof req.query.q === "string" ? req.query.q : "",
       includeRetired: req.query.retired === "1",
       onlyUnreviewed: req.query.unreviewed === "1",
-    })
-  );
+      courseId,
+    });
+  });
   // Its usage names only tests of the classes the session sees (class-bound-teachers D9).
   api("get", "/pool/questions/:id", async (req) => scopedQuestion(db, getQuestion(db, idParam(req.params.id)), await classScope(db, req)));
 

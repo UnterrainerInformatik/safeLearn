@@ -21,6 +21,7 @@ import { openDatabase } from "../exam/db.js";
 import { importPool, imagePath, planImport, PoolImportError, poolImported } from "../exam/pool-import.js";
 import { categoryTree, getQuestion, listQuestions, readImage, studentMaySeeImage } from "../exam/pool.js";
 import { createClass, createCourse, createYear } from "../exam/classes.js";
+import { createCategory, createQuestion } from "../exam/pool-edit.js";
 import { createTest } from "../exam/tests.js";
 
 const temporaryDirs = [];
@@ -376,6 +377,59 @@ describe("the question browser's reads", () => {
     const [listed] = listQuestions(db, { query: "GET wird" });
     assert.equal(listed.uses, 2);
     assert.equal(listed.lastUsedOn, "2026-11-12");
+  });
+
+  /** A question `name` in a category, with nothing about it that matters here. */
+  const ask = (db, categoryId, name) =>
+    createQuestion(db, {
+      categoryId,
+      type: "multichoice",
+      nameDe: name,
+      nameEn: name,
+      textDe: "<p>?</p>",
+      textEn: "<p>?</p>",
+      answers: [
+        { textDe: "<p>ja</p>", textEn: "<p>yes</p>", correct: true },
+        { textDe: "<p>nein</p>", textEn: "<p>no</p>", correct: false },
+      ],
+    });
+
+  test("questions come in the order of the category tree from top to bottom", () => {
+    const db = freshDatabase();
+    const category = (parentId, name) => createCategory(db, { parentId, nameDe: name, nameEn: name }).id;
+    const quarkus = category(null, "Quarkus");
+    const jpa = category(null, "JPA");
+    // Filled against the tree's order, so neither ids nor sibling positions give it away.
+    const units = { j1: category(jpa, "(01)"), q1: category(quarkus, "(01)"), j2: category(jpa, "(02)"), q2: category(quarkus, "(02)") };
+    for (const [unit, id] of Object.entries(units).reverse()) for (const n of ["a", "b"]) ask(db, id, `${unit}${n}`);
+    ask(db, quarkus, "topic");
+    const names = (options) => listQuestions(db, options).map((question) => question.nameDe);
+    assert.deepEqual(names(), ["topic", "q1a", "q1b", "q2a", "q2b", "j1a", "j1b", "j2a", "j2b"]);
+    assert.deepEqual(names({ categoryId: jpa }), ["j1a", "j1b", "j2a", "j2b"]);
+  });
+
+  test("with a course, a question says when a test of any course of that class last had it", () => {
+    const db = freshDatabase();
+    const unit = createCategory(db, { parentId: null, nameDe: "Einheit", nameEn: "Unit" }).id;
+    for (const name of ["twice", "other class", "never"]) ask(db, unit, name);
+    const ids = Object.fromEntries(listQuestions(db).map((question) => [question.nameDe, question.id]));
+    const year = createYear(db, { name: "2026/27", startsOn: "2026-09-07", summerStartsOn: "2027-02-15", endsOn: "2027-07-02" });
+    const [own, foreign] = ["4bhif", "4ahif"].map((name) => createClass(db, year.id, { name }).id);
+    const wmc = createCourse(db, own, { subject: "WMC" }).id;
+    const pose = createCourse(db, own, { subject: "POSE" }).id;
+    const elsewhere = createCourse(db, foreign, { subject: "WMC" }).id;
+    const use = (courseId, name, usedOn) => {
+      const test = createTest(db, courseId, { name: "T", questionIds: [ids[name]] });
+      db.prepare("UPDATE question_usage SET used_on = ? WHERE test_id = ?").run(usedOn, test.id);
+    };
+    use(pose, "twice", "2026-11-09");
+    use(wmc, "twice", "2026-10-05");
+    use(elsewhere, "twice", "2026-12-01");
+    use(elsewhere, "other class", "2026-12-01");
+    const used = (courseId) => Object.fromEntries(listQuestions(db, { courseId }).map((question) => [question.nameDe, question.usedInClassOn]));
+    assert.deepEqual(used(wmc), { twice: "2026-11-09", "other class": null, never: null });
+    assert.deepEqual(used(elsewhere), { twice: "2026-12-01", "other class": "2026-12-01", never: null });
+    assert.ok(listQuestions(db).every((question) => !("usedInClassOn" in question)), "nothing without a course");
   });
 
   test("retired questions are hidden unless asked for", () => {

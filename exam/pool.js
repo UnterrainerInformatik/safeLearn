@@ -72,20 +72,27 @@ export function categoryAndBelow(db, categoryId) {
 /** Where an imported question came from; all null for any other. */
 const importColumns = "i.imported_at AS importedAt, i.imported_by AS importedBy, i.file_name AS importFileName";
 
-/** Each category's path from the root, in both languages, by id. */
+/**
+ * Each category's path from the root, in both languages, by id. The map is in
+ * the tree's order from top to bottom: a category before its subcategories,
+ * and those before its next sibling (pool-by-teaching-unit design D4).
+ */
 function categoryPaths(db) {
-  const rows = db.prepare("SELECT id, parent_id AS parentId, name_de AS nameDe, name_en AS nameEn FROM question_category").all();
-  const byId = new Map(rows.map((row) => [row.id, row]));
+  const rows = db.prepare("SELECT id, parent_id AS parentId, name_de AS nameDe, name_en AS nameEn FROM question_category ORDER BY position, id").all();
+  const childrenOf = new Map();
+  for (const row of rows) {
+    if (!childrenOf.has(row.parentId)) childrenOf.set(row.parentId, []);
+    childrenOf.get(row.parentId).push(row);
+  }
   const paths = new Map();
-  const pathOf = (id) => {
-    if (paths.has(id)) return paths.get(id);
-    const row = byId.get(id);
-    const parent = row.parentId === null ? { de: [], en: [] } : pathOf(row.parentId);
-    const path = { de: [...parent.de, row.nameDe], en: [...parent.en, row.nameEn] };
-    paths.set(id, path);
-    return path;
+  const walk = (parentId, parent) => {
+    for (const row of childrenOf.get(parentId) ?? []) {
+      const path = { de: [...parent.de, row.nameDe], en: [...parent.en, row.nameEn] };
+      paths.set(row.id, path);
+      walk(row.id, path);
+    }
   };
-  for (const row of rows) pathOf(row.id);
+  walk(null, { de: [], en: [] });
   return paths;
 }
 
@@ -96,29 +103,39 @@ function categoryPaths(db) {
  * only those not reviewed yet with `onlyUnreviewed`. Each comes with its
  * category's path, how often and when it was last used, so the list can be
  * read while choosing questions for a test, and where it was imported from.
+ * They come in the order of the category tree from top to bottom, and within a
+ * category in its own order. With `courseId` each also carries
+ * `usedInClassOn`: the latest date of a test of any course of that course's
+ * class that holds it, or null (pool-by-teaching-unit design D5).
  */
-export function listQuestions(db, { categoryId = null, query = "", includeRetired = false, onlyUnreviewed = false } = {}) {
+export function listQuestions(db, { categoryId = null, query = "", includeRetired = false, onlyUnreviewed = false, courseId = null } = {}) {
   const inCategory = categoryId === null ? null : categoryAndBelow(db, categoryId);
   if (inCategory !== null && inCategory.size === 0) throw new NotFoundError("exam.errors.pool.noCategory");
   const paths = categoryPaths(db);
+  const rank = new Map([...paths.keys()].map((id, index) => [id, index]));
   const needle = String(query ?? "").trim().toLowerCase();
   const answers = new Map();
   for (const row of db.prepare("SELECT question_id AS id, text_de AS de, text_en AS en FROM answer").all()) {
     answers.set(row.id, `${answers.get(row.id) ?? ""} ${row.de} ${row.en}`);
   }
+  const usedInClass =
+    courseId === null
+      ? ""
+      : `(SELECT MAX(u.used_on) FROM question_usage u JOIN course k ON k.id = u.course_id
+           WHERE u.question_id = q.id AND k.class_id = (SELECT class_id FROM course WHERE id = ?)) AS usedInClassOn,`;
   return db
     .prepare(
       `SELECT q.id, q.category_id AS categoryId, q.type, q.name_de AS nameDe, q.name_en AS nameEn,
-         q.text_de AS textDe, q.text_en AS textEn, q.retired, q.unreviewed, ${importColumns},
+         q.text_de AS textDe, q.text_en AS textEn, q.retired, q.unreviewed, ${importColumns}, ${usedInClass}
          (SELECT COUNT(*) FROM answer a WHERE a.question_id = q.id) AS answers,
          (SELECT COUNT(*) FROM question_usage u WHERE u.question_id = q.id) AS uses,
          (SELECT MAX(used_on) FROM question_usage u WHERE u.question_id = q.id) AS lastUsedOn
        FROM question q
-       JOIN question_category c ON c.id = q.category_id
        LEFT JOIN question_import i ON i.id = q.import_id
-       ORDER BY c.position, c.id, q.position, q.id`
+       ORDER BY q.position, q.id`
     )
-    .all()
+    .all(...(courseId === null ? [] : [courseId]))
+    .sort((a, b) => rank.get(a.categoryId) - rank.get(b.categoryId))
     .filter((row) => includeRetired || row.retired === 0)
     .filter((row) => !onlyUnreviewed || row.unreviewed === 1)
     .filter((row) => inCategory === null || inCategory.has(row.categoryId))

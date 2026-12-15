@@ -261,3 +261,12 @@ Draft of 2026-12-15, to be reviewed by Gerald (task 4.1). Edit a row and the mov
 | 126 | Aufruf von mosquitto_pub | Software-Architektur / Kommunikation | WMC 5 / MQTT / (02) Message Queuing Telemetry Transport |  |
 | 54 | SBC | Software-Architektur / Architekturstile und Patterns | WMC 5 / IoT / (01) Internet of Things | SBC = Single Board Computer |
 | 58 | JS Frameworks | Software-Architektur / Architekturstile und Patterns | Allgemein / General | front-end frameworks, no unit |
+
+### Retired questions
+
+Added on 2026-12-15 after comparing with the pool. The tree does not count retired questions, so they are not in the numbers above. They have to move too, as a category that holds one cannot be deleted.
+
+| Id | Question | Old category | New category | Remark |
+| --- | --- | --- | --- | --- |
+| 8 | HTTP - HTTPS | HTTP und REST / HTTP-Grundlagen | WMC 5 / Security / (01) Application and Transport Security | retired; same subject as 110 and 111 |
+| 12 | REST - Granularität | HTTP und REST / REST-Design | WMC 4 / Quarkus / (03) REST | retired |

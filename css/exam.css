@@ -2286,6 +2286,7 @@ body.sl-exam-screen-page {
    stack. */
 
 .sl-exam-pool-tools,
+.sl-exam-pool-choice,
 .sl-exam-pool-question-tools {
   display: flex;
   flex-wrap: wrap;

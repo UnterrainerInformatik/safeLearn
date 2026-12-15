@@ -86,7 +86,7 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `import_questions` | yes | `POST /exam/api/pool/imports` - all or nothing, marked not reviewed, recorded under the teacher |
 | `get_question` | no | `GET /exam/api/pool/questions/:id` - the editor's fields as JSON (texts as stored HTML), its `version`, the tests not yet begun in the teacher's classes |
 | `update_question` | yes | `PUT /exam/api/pool/questions/:id` - the editor's save: the version named, fields left out kept, a save is a review, tests not yet begun follow |
-| `list_questions`, `list_imports` | no | `GET /exam/api/pool/questions` (plus a type filter), `GET /exam/api/pool/imports` |
+| `list_questions`, `list_imports` | no | `GET /exam/api/pool/questions` (plus a type filter), in the order of the category tree from top to bottom, `GET /exam/api/pool/imports` |
 | `set_question_state` | yes | `POST /exam/api/pool/questions/:id/retire`, `…/revive`, `…/reviewed`, `…/category` - for a list of questions, all or nothing |
 | `manage_category` | yes | `POST /exam/api/pool/categories`, `PUT …/:id`, `DELETE …/:id` |
 | `delete_question` | yes, destructive | `DELETE /exam/api/pool/questions/:id` - `tests` confirms how many tests not yet begun lose it |

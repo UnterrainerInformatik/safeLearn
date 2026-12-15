@@ -1,19 +1,19 @@
 ## 1. Server
 
-- [ ] 1.1 Sort `listQuestions` in tree order (design D4). Verify with a case in `test/exam-pool.test.js` holding two topics with two units each and a question directly on a topic.
-- [ ] 1.2 Add `usedInClassOn` for `?course=` (design D5). Verify with tests: a use in another course of the same class counts, another class does not, the latest date wins, and a course the teacher does not see is refused.
+- [x] 1.1 Sort `listQuestions` in tree order (design D4). Verify with a case in `test/exam-pool.test.js` holding two topics with two units each and a question directly on a topic.
+- [x] 1.2 Add `usedInClassOn` for `?course=` (design D5). Verify with tests: a use in another course of the same class counts, another class does not, the latest date wins, and a course the teacher does not see is refused.
 
 ## 2. Pool browser
 
-- [ ] 2.1 Add "Add all displayed (n)" / "Remove all displayed (n)" in the assembly and in the group panel (design D1, D2). Verify in the browser checks: a category, a search, a type filter, retired shown, online and paper mode, two categories in a row, no course.
-- [ ] 2.2 Add the view of only the chosen questions (design D3). Verify in the browser checks: choice from two categories, unchoosing in the view, leaving by category and by search.
-- [ ] 2.3 Show the use in the chosen class in the row. Verify in the browser checks with a used and an unused question.
-- [ ] 2.4 Add the texts in German and English to the translation files. Verify that the translation check passes with equal keys.
+- [x] 2.1 Add "Add all displayed (n)" / "Remove all displayed (n)" in the assembly and in the group panel (design D1, D2). Verify in the browser checks: a category, a search, a type filter, retired shown, online and paper mode, two categories in a row, no course.
+- [x] 2.2 Add the view of only the chosen questions (design D3). Verify in the browser checks: choice from two categories, unchoosing in the view, leaving by category and by search.
+- [x] 2.3 Show the use in the chosen class in the row. Verify in the browser checks with a used and an unused question.
+- [x] 2.4 Add the texts in German and English to the translation files. Verify that the translation check passes with equal keys.
 
 ## 3. Docs and release
 
-- [ ] 3.1 Describe the new controls in `docs-exam-module.md` and the order in `docs-mcp.md`. Verify that the docs checks pass.
-- [ ] 3.2 Run the targeted checks, then the whole `npm test` once. Verify that it passes.
+- [x] 3.1 Describe the new controls in `docs-exam-module.md` and the order in `docs-mcp.md`. Verify that the docs checks pass.
+- [x] 3.2 Run the targeted checks, then the whole `npm test` once. Verify that it passes.
 - [ ] 3.3 Commit and push, merge into secureLectures and push. Verify that a deploy run starts for HEAD and that htl.dev shows the button.
 
 ## 4. Structure on htl.dev
