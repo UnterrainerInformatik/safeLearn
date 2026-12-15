@@ -1,8 +1,8 @@
 /* The navigation column's width, shared by everything that has to line up with
-   it. 320px wherever the 830px reading column still fits beside it; a narrower
+   it. 360px wherever the 830px reading column still fits beside it; a narrower
    window takes it back to 250px rather than pushing the page sideways. */
 :root {
-  --sl-sidebar-width: clamp(250px, calc(100vw - 850px), 320px);
+  --sl-sidebar-width: clamp(250px, calc(100vw - 850px), 360px);
 }
 
 /* Below the bar rather than over it, at every width: the burger is the way
