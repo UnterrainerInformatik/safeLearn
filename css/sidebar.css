@@ -23,15 +23,23 @@
   transition: background-color 0.3s ease-in-out, padding 0.3s ease, max-width 0.3s ease, opacity 0.3s ease-in-out, visibility 0.3s step-end;
 }
 
+/* The handle the column is resized by. Sticky, and taking no room of its own,
+   so it stays beside the visible part of a long tree: placed absolutely it
+   scrolled away with the list and stood there as a stub that looked like a
+   second scrollbar, one that could not be moved. */
 #sidebar::before {
   content: '';
+  display: block;
   background-color: #ccc;
-  position: absolute;
-  right: 0px;
+  position: sticky;
+  top: 0;
   width: 4px;
-  height: 100%;
+  height: calc(100vh - 50px);
+  margin-left: auto;
+  margin-bottom: calc(50px - 100vh);
   cursor: ew-resize;
 }
+
 /* The column folded away by the burger above 1024px (`toggleSidebar`). Folded
    like the overlay in media.css: without the padding and the overflow the
    fixed column would stay 10px wide over the text, resize handle included. The

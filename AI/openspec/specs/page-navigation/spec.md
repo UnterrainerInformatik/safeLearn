@@ -89,3 +89,13 @@ Every folder in the sidebar's navigation tree SHALL be identified by its full pa
 
 - **WHEN** the reader clicks a folder whose name occurs nowhere else in the tree
 - **THEN** it opens and closes exactly as before
+
+### Requirement: The navigation tree is reachable to its end
+
+An open folder of the navigation tree SHALL show all of its content, whatever its length and however many folders inside it are open; nothing in it SHALL be cut off. The sidebar SHALL be scrollable to its last entry with a single vertical scrollbar, and the handle the sidebar is resized by SHALL stay in place, over the sidebar's full height, while the list scrolls.
+
+#### Scenario: A tree much longer than the window
+
+- **WHEN** the reader opens folders whose entries together are several times as high as the window and scrolls the sidebar to its end
+- **THEN** the last entry is visible and can be clicked
+- **AND** the resize handle still spans the sidebar's full height

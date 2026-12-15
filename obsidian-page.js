@@ -144,14 +144,32 @@ function toggleSidebar() {
   }
 }
 
+// The length of the max-height transition of a folder, with some slack.
+const dirListTransitionMs = 350;
+
+/**
+ * Opens or closes a folder of the navigation tree, or the tree as a whole. An
+ * open one carries no height bound once it has slid open: a folder grows when a
+ * folder inside it is opened, and whatever exceeds a bound is cut off where no
+ * scrollbar reaches it. The pixel heights are only there for the transition,
+ * which cannot run to or from "none".
+ */
 function toggleDirList(name) {
   const list = document.querySelector(`.${name}`);
   if (list) {
     if (list.classList.contains("normal-reveal")) {
+      list.style.maxHeight = list.scrollHeight + "px";
+      void list.offsetHeight; // Force a reflow so the transition starts there
       list.style.maxHeight = "0px";
       list.classList.remove("normal-reveal");
     } else {
-      list.style.maxHeight = "2000px";
+      list.style.maxHeight = list.scrollHeight + "px";
+      // A timer rather than transitionend, which a hidden sidebar never fires
+      setTimeout(() => {
+        if (list.classList.contains("normal-reveal")) {
+          list.style.maxHeight = "none";
+        }
+      }, dirListTransitionMs);
       // Make the content invisible again and let the transition make it visible
       list.style.display = "";
       list.style.visibility = "";

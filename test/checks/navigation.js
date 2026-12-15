@@ -612,4 +612,58 @@ describe("navigation", () => {
       `${namesakePage} should not open ${a.path}, the folder carrying the same names`
     );
   });
+
+  // ---- 6.7 A tree longer than the window ----
+
+  test("a folder of any length can be scrolled to its last entry, with the resize handle staying in place", async () => {
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 500));
+    await render(session, corpusPage);
+    await settle();
+    await session.page.evaluate((name) => {
+      const folder = [...document.querySelectorAll(".sidebar-dirlist > .folder")].find(
+        (candidate) => candidate.querySelector(":scope > .folder-name").textContent.trim() === name
+      );
+      const contents = folder.querySelector(":scope > .folder-files");
+      for (let i = 0; i < 300; i++) {
+        const entry = document.createElement("a");
+        entry.textContent = `entry ${i}`;
+        entry.className = "added-entry";
+        contents.append(entry, document.createElement("br"));
+      }
+    }, namesakeA[0]);
+    await clickFolder(session, namesakeA.slice(0, 1));
+    await settle();
+
+    const end = await session.page.evaluate(() => {
+      const sidebar = document.querySelector("#sidebar");
+      const column = sidebar.getBoundingClientRect();
+      const entry = [...document.querySelectorAll(".added-entry")].pop();
+      // Scrolled the way a reader can, by the column alone: scrollIntoView would
+      // also scroll a clipped folder, which no reader is able to do.
+      sidebar.scrollTop += entry.getBoundingClientRect().bottom - column.bottom + 20;
+      const box = entry.getBoundingClientRect();
+      // A pseudo-element has no box to ask for, so the handle is read off its styles.
+      const handle = getComputedStyle(sidebar, "::before");
+      return {
+        scrolled: sidebar.scrollTop,
+        reachable: document.elementFromPoint(box.left + 3, box.top + box.height / 2) === entry,
+        entryBottom: box.bottom,
+        columnBottom: column.bottom,
+        handle: { position: handle.position, height: parseFloat(handle.height), column: sidebar.clientHeight },
+      };
+    });
+    assert.ok(end.scrolled > 2500, `the column should scroll through the whole list, but stops at ${end.scrolled}px`);
+    assert.ok(
+      end.reachable,
+      `the last entry should be visible once the column is scrolled to it, but ends at ${end.entryBottom}px ` +
+        `in a column ending at ${end.columnBottom}px`
+    );
+    assert.equal(end.handle.position, "sticky", "the resize handle should not scroll away with the list");
+    assert.equal(end.handle.height, end.handle.column, "the resize handle should be as high as the column");
+
+    await clickFolder(session, namesakeA.slice(0, 1));
+    await settle();
+    const [closed] = await treeState(session, [namesakeA.slice(0, 1)]);
+    assert.deepEqual(closed.open, [false], "a second click should close the long folder again");
+  });
 });
