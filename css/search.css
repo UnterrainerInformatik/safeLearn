@@ -8,10 +8,10 @@
 }
 
 .sidebar-search {
-  /* Inside the sidebar's own 250 px, less its left padding and the 4 px grab
+  /* Inside the sidebar's own width, less its left padding and the 4 px grab
      handle its ::before draws down the right edge. A snippet wraps, so a column
      that was as wide as the sidebar would run text under that handle. */
-  width: 232px;
+  width: calc(var(--sl-sidebar-width) - 18px);
   box-sizing: border-box;
   margin-left: 7px;
   padding-right: 4px;

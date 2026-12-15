@@ -1,9 +1,16 @@
+/* The navigation column's width, shared by everything that has to line up with
+   it. 320px wherever the 830px reading column still fits beside it; a narrower
+   window takes it back to 250px rather than pushing the page sideways. */
+:root {
+  --sl-sidebar-width: clamp(250px, calc(100vw - 850px), 320px);
+}
+
 /* Below the bar rather than over it, at every width: the burger is the way
    back to a folded column, and at top: 0 the column's first link sits exactly
    where the burger is - a reader clicking to fold or close the navigation
    navigated Home instead. */
 #sidebar {
-  width: 250px;
+  width: var(--sl-sidebar-width);
   height: calc(100vh - 50px);
   padding-left: 10px;
   top: 50px;

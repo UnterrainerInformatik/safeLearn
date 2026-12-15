@@ -356,7 +356,7 @@
   min-width: 0;
   max-width: none;
   margin: 0;
-  padding-left: 280px;
+  padding-left: calc(var(--sl-sidebar-width) + 30px);
   padding-right: 20px;
 }
 
