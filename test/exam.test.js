@@ -6277,6 +6277,8 @@ describe("printing an offline test's handout", () => {
     assert.equal(await page.$eval(`${prints} a.sl-exam-handout-print`, (a) => a.target), "_blank", "a new tab");
 
     const opened = teacher.context.waitForTarget((target) => target.url().endsWith(`/exam/tests/${offline.id}/handouts/A/print`), { timeout: 10000 });
+    // Out from under the sticky module bar, which a click at its place would hit.
+    await page.$eval(`${prints} a.sl-exam-handout-print`, (a) => a.scrollIntoView({ block: "center" }));
     await click(page, `${prints} a.sl-exam-handout-print`);
     const tab = await (await opened).page();
     try {
