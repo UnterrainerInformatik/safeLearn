@@ -10,13 +10,13 @@
 
 - [x] 2.1 Create the public repository `HTL-LEO-WMC/pose3-java-exercises` with a Java/Maven/IDE `.gitignore` and a README listing the exercises and the branch convention (D5). Verify that `gh repo view` shows it public with default branch `main`.
 - [x] 2.2 Copy each `exercises/POSE3OO/Ex - <X>/code` to `<slug>/` on `main` (README-only folders for Advanced Concurrency, JDBC and Networking), commit, and push. Branch `final-code` from it, copy each `final-code/` over the same folder, commit, and push. Verify that each exercise's folder contents equal the source per branch (`diff -r` against a fresh clone of each branch).
-- [ ] 2.3 Replace `<STARTER-REPO-URL>` in the POSE decks with the folder URL, and point each "`final-code` branch" sentence at the same folder on branch `final-code`. Verify that `grep -r STARTER-REPO-URL` over the share finds nothing (36 today) and that one deck renders with a working link on htl.dev.
+- [x] 2.3 Replace `<STARTER-REPO-URL>` in the POSE decks with the folder URL, and point each "`final-code` branch" sentence at the same folder on branch `final-code`. Verify that `grep -r STARTER-REPO-URL` over the share finds nothing (36 today) and that one deck renders with a working link on htl.dev.
   - 2026-12-15: all 19 decks rewritten (15 POSE, 4 JPA), grep finds nothing, also on the server. Open: look at one deck on htl.dev.
-  - 2026-12-15, isolated local instance (same app version, copy of the share, teacher view): `Java (02) Essentials 1 (EXE)` renders as page and as deck with its repository link; every `HTL-LEO-WMC` link in `TOPICS/` answers (three `test-*` repositories are private and answer 404 to anyone outside the org). Still to confirm on htl.dev.
+  - 2026-12-15, isolated local instance (same app version, copy of the share, teacher view): `Java (02) Essentials 1 (EXE)` renders as page and as deck with its repository link; every `HTL-LEO-WMC` link in `TOPICS/` answers (three `test-*` repositories are private and answer 404 to anyone outside the org). Confirmed on htl.dev by Gerald on 2026-12-15.
 - [x] 2.4 Diff `presentations/Security & Keycloak/EX - Keycloak - Quarkus Security/security-demo` against `ex-keycloak-quarkus-security` and commit anything only the share has (D6). Verify that the diff is empty afterwards.
-- [ ] 2.5 Create `HTL-LEO-WMC/ex-iot-node-red-home-assistant` from the setup folder (without the PNGs), move `nrha-*.png` to `assets/`, and link the repository from the deck. Verify that the deck shows its images on htl.dev and that the repository holds `docker-compose.yml`.
+- [x] 2.5 Create `HTL-LEO-WMC/ex-iot-node-red-home-assistant` from the setup folder (without the PNGs), move `nrha-*.png` to `assets/`, and link the repository from the deck. Verify that the deck shows its images on htl.dev and that the repository holds `docker-compose.yml`.
   - 2026-12-15: repository created, PNGs in `assets/`, deck linked. Open: look at the deck on htl.dev.
-  - 2026-12-15, isolated local instance (same app version, copy of the share, teacher view): the deck renders as page and as deck, all five `nrha-*.png` load. Still to confirm on htl.dev.
+  - 2026-12-15, isolated local instance (same app version, copy of the share, teacher view): the deck renders as page and as deck, all five `nrha-*.png` load. Confirmed on htl.dev by Gerald on 2026-12-15.
 - [x] 2.6 Delete all `code/`, `final-code/`, `security-demo/` and the Node-RED setup folder from the share. Verify that `find` lists no directory below `exercises/` or `presentations/` other than topic folders holding only `.md` files.
   - 2026-12-15: done, the three IoT code folders included (now `HTL-LEO-WMC/ex-iot-mqtt`, see D6).
 
@@ -45,12 +45,12 @@
 
 ## 5. Verification
 
-- [ ] 5.1 On htl.dev as teacher, open the current offline tests' handouts (Test 1a 4AHIF, Test 1 5BHIF, Test 1a 3BHIF), the project handouts and the homework handouts in their dialogs. Verify that no path shows red and the previews render.
+- [x] 5.1 On htl.dev as teacher, open the current offline tests' handouts (Test 1a 4AHIF, Test 1 5BHIF, Test 1a 3BHIF), the project handouts and the homework handouts in their dialogs. Verify that no path shows red and the previews render.
   - 2026-12-15: every handout and the AlpinNetz project resolve on htl.dev (checked over MCP). Open: look at the previews in the browser.
-  - 2026-12-15, isolated local instance (same app version, copy of the share, teacher view): all handout pages (tests, homework, AlpinNetz) render; on htl.dev all test and project paths resolve again over MCP. Not covered: the dialogs with their previews, which need the exam module. Still to confirm on htl.dev.
-- [ ] 5.2 Open the forecasts, one class plan per class, a lesson plan and `archive/25-26 - 4AHIF - WS`, and click a sample of links. Verify that every clicked link opens the renamed page.
+  - 2026-12-15, isolated local instance (same app version, copy of the share, teacher view): all handout pages (tests, homework, AlpinNetz) render; on htl.dev all test and project paths resolve again over MCP. Not covered: the dialogs with their previews, which need the exam module. Confirmed on htl.dev by Gerald on 2026-12-15.
+- [x] 5.2 Open the forecasts, one class plan per class, a lesson plan and `archive/25-26 - 4AHIF - WS`, and click a sample of links. Verify that every clicked link opens the renamed page.
   - 2026-12-15: all links checked by script. Open: click a few in the browser.
-  - 2026-12-15, isolated local instance (same app version, copy of the share, teacher view): both forecasts, six class plans, three lesson plans and the 4AHIF archive page: every internal link answers, 45 sampled links clicked, each opened the renamed page. Still to confirm on htl.dev.
+  - 2026-12-15, isolated local instance (same app version, copy of the share, teacher view): both forecasts, six class plans, three lesson plans and the 4AHIF archive page: every internal link answers, 45 sampled links clicked, each opened the renamed page. Confirmed on htl.dev by Gerald on 2026-12-15.
 - [x] 5.3 Report the `topics/` files that no lesson plan links (input for the follow-up, see design Non-Goals). Verify that the list is handed to Gerald.
   - 2026-12-15: 96 of 186 files, list in `~/backups/topics-move/unplanned.txt`.
 - [x] 5.4 Add the backlog entry "generate-* skills: name outputs per an instance-defined pattern" to `AI/open-proposals.md`. Verify that it is there.
