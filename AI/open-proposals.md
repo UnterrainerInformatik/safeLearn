@@ -22,7 +22,5 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
 
 # Server
 
-## Absturz, wenn eine Datei während des Scans verschwindet
-Verschwindet eine Corpus-Datei, während `scanFiles` läuft, wirft das `open` ein unbehandeltes `ENOENT` und der Node-Prozess beendet sich; Docker startet ihn in Sekunden neu. Auf htl.dev am 2026-12-14 (einmal) und am 2026-12-15 (viermal, beim Aufräumen und beim Umzug nach `topics/`) passiert, auch jede größere Verschiebung in Obsidian kann es auslösen. Während eines Online-Tests wäre das ein Ausfall. Der Scan soll eine verschwundene Datei überspringen. Nebenbefund: der Watcher reagiert auch auf Nextclouds Temp-Dateien (`*.ocTransferId*.part`) und startet je Datei einen Scan.
 
 # Skills
