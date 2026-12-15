@@ -51,3 +51,8 @@
   - 2026-12-15: 96 of 186 files, list in `~/backups/topics-move/unplanned.txt`.
 - [x] 5.4 Add the backlog entry "generate-* skills: name outputs per an instance-defined pattern" to `AI/open-proposals.md`. Verify that it is there.
   - 2026-12-15: done.
+
+## 6. Follow-up
+
+- [x] 6.1 Rename the root folder to `TOPICS/` (wherever this change says `topics/`, except `archive/topics/`), with `index.md` and the stored handout paths. Verify that every stored path exists and all files are unchanged.
+  - 2026-12-15: 190 files identical on the server, 7 stored paths rewritten, integrity check ok; DB copy `exam-backups/pre-topics-caps-2026-12-15.sqlite`.

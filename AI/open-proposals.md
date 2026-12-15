@@ -28,4 +28,4 @@ Verschwindet eine Corpus-Datei, während `scanFiles` läuft, wirft das `open` ei
 # Skills
 
 ## generate-*-Skills: Dateinamen nach einem Muster der Instanz
-Die generate-*-Skills benennen ihre Ausgaben fest (`Ex - …`, `HW - …`, `Test - …`). secureLectures verwendet seit 2026-12-15 `topics/<Jahrgang>/<Thema> (NN) <Titel> (<ART>).md`. Das Muster ist Sache der Instanz, die Skills sind Core: Sie sollen Ablageort und Namensmuster aus einer Einstellung der Instanz nehmen statt aus dem Skill-Text.
+Die generate-*-Skills benennen ihre Ausgaben fest (`Ex - …`, `HW - …`, `Test - …`). secureLectures verwendet seit 2026-12-15 `TOPICS/<Jahrgang>/<Thema> (NN) <Titel> (<ART>).md`. Das Muster ist Sache der Instanz, die Skills sind Core: Sie sollen Ablageort und Namensmuster aus einer Einstellung der Instanz nehmen statt aus dem Skill-Text.
