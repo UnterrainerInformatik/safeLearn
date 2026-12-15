@@ -15,12 +15,12 @@
 ## 3. Release
 
 - [x] 3.1 Run the targeted checks, then the whole `npm test` once. Verify that it passes.
-- [ ] 3.2 Commit and push, merge into secureLectures and push. Verify that a deploy run starts for HEAD and that `get_conventions` answers on htl.dev.
+- [x] 3.2 Commit and push, merge into secureLectures and push. Verify that a deploy run starts for HEAD and that `get_conventions` answers on htl.dev.
 
 ## 4. secureLectures content
 
-- [ ] 4.1 Write `CONVENTIONS.md` into the Nextcloud skills folder (design D7). Verify that `get_conventions` returns it.
-- [ ] 4.2 Bring `grade-tests` (names, links, template) in line. Verify that no old name pattern is left and that its version changed in `list_skills`.
-- [ ] 4.3 Check `Anleitung.md`, `General Instructions.md`, `Teacher Instructions.md` and `_template-quickie.md` in `TOPICS/` for old folders and names, and correct them. Verify with a search for `presentations/`, `technologies/`, `exercises/`, `handouts/`, `Ex - ` and `HW - `.
-- [ ] 4.4 Update the installed skills from the server. Verify that every `.safelearn-skill.json` has the manifest's version.
-- [ ] 4.5 Try it once: questions for one empty unit, and the target path the exercise skill proposes for the same unit. Verify the path, the name and the category.
+- [x] 4.1 Write `CONVENTIONS.md` into the Nextcloud skills folder (design D7). Verify that `get_conventions` returns it.
+- [x] 4.2 Bring `grade-tests` (names, links, template) in line. Verify that no old name pattern is left and that its version changed in `list_skills`.
+- [x] 4.3 Check `Anleitung.md`, `General Instructions.md`, `Teacher Instructions.md` and `_template-quickie.md` in `TOPICS/` for old folders and names, and correct them. Verify with a search for `presentations/`, `technologies/`, `exercises/`, `handouts/`, `Ex - ` and `HW - `.
+- [x] 4.4 Update the installed skills from the server. Verify that every `.safelearn-skill.json` has the manifest's version.
+- [x] 4.5 Try it once: questions for one empty unit, and the target path the exercise skill proposes for the same unit. Verify the path, the name and the category.
