@@ -44,20 +44,23 @@ There are some basename collisions today: `MQTT - Message Queuing Telemetry Tran
 **D5 - POSE code: one repository.**
 - The repository is `HTL-LEO-WMC/pose3-java-exercises`. It is public like the other exercise repositories, and its default branch is `main`.
 - It has one folder per exercise, named by a kebab slug of the title without the number (e.g. `java-collections/`), so a later renumbering does not move code.
-- `main` holds each exercise's `code/` content. The branch `final-code` holds `main` plus each exercise's `final-code/` content. An exercise with only `final-code/` (Advanced Concurrency, JDBC, Networking) has a README-only folder on `main`.
-- Each deck's `<STARTER-REPO-URL>` becomes the folder's URL on GitHub, `https://github.com/HTL-LEO-WMC/pose3-java-exercises/tree/main/<slug>`. Its "final-code branch" sentence names the same folder on branch `final-code`.
+- `main` holds each exercise's `code/` content. On the branch `final-code` each exercise's folder is replaced by its `final-code/` content, not overlaid: in four exercises the starter has files the end state no longer has. An exercise with only `final-code/` (Advanced Concurrency, JDBC, Networking) has a README-only folder on `main`.
+- Each deck's `<STARTER-REPO-URL>` becomes the folder's URL on GitHub, `https://github.com/HTL-LEO-WMC/pose3-java-exercises/tree/main/<slug>`. Its "final-code branch" sentence names the same folder on branch `final-code`. A folder URL cannot be cloned, so `git clone <STARTER-REPO-URL> <name>` + `cd <name>` becomes a clone of the repository plus `cd pose3-java-exercises/<slug>`.
+- The four JPA decks in `exercises/WMC/` carry the placeholder too. They point to their folders in `wmc4-qaurkus-jpa-exercises`.
 - A `.gitignore` for Java/Maven/IDE output is added before the first commit.
 - *Precedent:* `wmc4-qaurkus-jpa-exercises` already bundles several exercises in folders. Its branch is called `final_code`, but the new repository uses `final-code`, the name the decks and the generate-exercise skill use.
 - *Alternative considered:* one repository per exercise, like the WMC ones. Gerald rejected it.
 
-**D6 - Other code.** `security-demo/` is diffed against `ex-keycloak-quarkus-security`. If it has nothing the repository lacks, it is deleted; otherwise the missing parts are committed there first. The Node-RED/Home Assistant setup (`docker-compose.yml`, `device/`, `homeassistant/`, `mosquitto/`, `nodered/`) becomes `HTL-LEO-WMC/ex-iot-node-red-home-assistant`. Its `nrha-*.png` screenshots move to `assets/`, where the deck's `![[…]]` embeds still resolve by basename.
+**D6 - Other code.** `security-demo/` is diffed against `ex-keycloak-quarkus-security`. If it has nothing the repository lacks, it is deleted; otherwise the missing parts are committed there first. The Node-RED/Home Assistant setup (`docker-compose.yml`, `device/`, `homeassistant/`, `mosquitto/`, `nodered/`) becomes `HTL-LEO-WMC/ex-iot-node-red-home-assistant`. Its `nrha-*.png` screenshots move to `assets/`, where the deck's `![[…]]` embeds still resolve by basename. The `qk-*.png` and `kubernetes-lab-overview.png` next to their decks move there as well.
+
+Found during apply and **not decided yet**: three more code folders under `presentations/IoT & Messaging/2026_27/`, next to the decks `IoT - MQTT Application Architecture` (`stack/`, `iot-backend/`), `IoT - Connecting Applications to MQTT` (`broker/`, `java/`, `python/`, `dotnet/`, `web/`) and `IoT - Connecting with Sensors` (`dht11-serial/`).
 
 **D7 - One-off script outside both repositories.**
 - The script lives in the session's scratch folder and is not committed. It is a one-time data operation on one instance.
 - Inputs: `mapping.md` and the share path.
 - Steps:
   1. Check that every old path exists, that every new basename is unique across the whole share, and that no target already exists.
-  2. Rename the files, `.md` only, because code is gone by then.
+  2. Rename the files. Besides the `.md` files this is one PDF next to GRULE's 3BHIF homework; code is gone by then.
   3. Rewrite links in every `.md` of the share, covering all forms listed in Context.
   4. Write `db-update.sql` with one `UPDATE … WHERE path = '<old>'` per stored path that appears in the mapping.
 - `--dry-run` prints the renames and a per-file count of rewritten links, and changes nothing.
