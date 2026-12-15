@@ -14,4 +14,4 @@
 - [x] 3.1 Enter the new tests in `test/coverage-map.json` as `docs-testing.md` describes; verify `test/coverage.test.js` passes
 - [x] 3.2 Update `AI/architecture.md` (component map, autoscan entry, the crash as a settled observation); verify it names `corpus-watcher.js`
 - [x] 3.3 Run the affected tests first, then the full `npm test` once; verify it passes
-- [ ] 3.4 After the merge into secureLectures and its deploy, move a folder with several files in the Nextcloud share and back; verify in the container log that the process did not restart and that no scan was triggered by a `.part` file
+- [x] 3.4 After the merge into secureLectures and its deploy, move a folder with several files in the Nextcloud share and back; verify in the container log that the process did not restart and that no scan was triggered by a `.part` file
