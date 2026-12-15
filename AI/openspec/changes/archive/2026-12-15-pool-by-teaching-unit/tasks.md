@@ -14,8 +14,8 @@
 
 - [x] 3.1 Describe the new controls in `docs-exam-module.md` and the order in `docs-mcp.md`. Verify that the docs checks pass.
 - [x] 3.2 Run the targeted checks, then the whole `npm test` once. Verify that it passes.
-- [ ] 3.3 Commit and push, merge into secureLectures and push. Verify that a deploy run starts for HEAD and that htl.dev shows the button.
-  - 2026-12-15: deployed, the new order answers over MCP and the container holds the new client. Open: look at the button on htl.dev.
+- [x] 3.3 Commit and push, merge into secureLectures and push. Verify that a deploy run starts for HEAD and that htl.dev shows the button.
+  - 2026-12-15: deployed, the new order answers over MCP and the container holds the new client. Gerald saw the button on htl.dev.
 
 ## 4. Structure on htl.dev
 
