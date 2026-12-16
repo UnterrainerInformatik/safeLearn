@@ -22,4 +22,4 @@
 ## 5. Finish
 
 - [x] 5.1 Run the full `npm test` once.
-- [ ] 5.2 Gerald sets the attribute in the realm `unterrainer`. Deploy to htl.dev and connect from the Claude app and from Claude Code.
+- [x] 5.2 Gerald sets the attribute in the realm `unterrainer`. Deploy to htl.dev and connect from the Claude app and from Claude Code. *Claude Code confirmed by Gerald on 2026-12-16; the Claude app not tested, as in 1.1.*
