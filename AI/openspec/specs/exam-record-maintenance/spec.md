@@ -26,7 +26,7 @@ A teacher SHALL be able to rename a school year, and a course of a class they se
 
 ### Requirement: Records are deleted only while nothing depends on them
 
-A teacher SHALL be able to delete a school year that has no classes and is not the current year, and a course of a class they see that has no gradebook columns, no recorded results or grades, and no tests. Only a session acting as an admin SHALL be able to delete a class, and only one that has no courses. Deleting a class SHALL remove its roster and its teacher entries. Deleting SHALL be confirmed by the module's two-click confirmation. A deletion that is not allowed SHALL be refused with the reason, shown at the delete button, and SHALL change nothing.
+A teacher SHALL be able to delete a school year that has no classes and is not the current year, and a course of a class they see that has no gradebook columns, no recorded results or grades, and no tests. Only a session acting as an admin SHALL be able to delete a class, and only one that has no courses. Deleting a class SHALL remove its roster and its teacher entries. Deleting SHALL be confirmed in the dialog for actions that destroy student data (`exam-ui-conventions`), which says what goes with the record. A deletion that is not allowed SHALL be refused with the reason, shown in that dialog, and SHALL change nothing.
 
 #### Scenario: An empty course
 
@@ -50,7 +50,7 @@ A teacher SHALL be able to delete a school year that has no classes and is not t
 
 ### Requirement: A running sitting can be ended or extended
 
-In a sitting's live view, while the sitting is open, a teacher SHALL be able to end it now. Ending SHALL be confirmed by the module's two-click confirmation. For a sitting of an online test it SHALL close the start window at the current server time if it is still open, and SHALL leave an earlier end of the start window as it is. For a sitting of an offline test it SHALL close the shared window at the current server time. Every running attempt SHALL then be submitted with its last saved answers, exactly as at a deadline, and the sitting SHALL be over.
+In a sitting's live view, while the sitting is open, a teacher SHALL be able to end it now. Ending SHALL be confirmed in the dialog for actions that destroy student data (`exam-ui-conventions`), which SHALL name the number of running attempts that will be submitted. For a sitting of an online test it SHALL close the start window at the current server time if it is still open, and SHALL leave an earlier end of the start window as it is. For a sitting of an offline test it SHALL close the shared window at the current server time. Every running attempt SHALL then be submitted with its last saved answers, exactly as at a deadline, and the sitting SHALL be over.
 
 For a sitting of an online test, the live view SHALL offer two separate ways to extend it:
 
@@ -105,7 +105,7 @@ Every one of these actions SHALL be announced to the live view, to the view for 
 
 A teacher SHALL be able to reschedule a sitting that is over. Rescheduling SHALL keep the sitting's duration and participants and change only its start window. The form SHALL be pre-filled with the sitting's start window: its period, the minutes after the period's start and its length, or its start time and length in clock times, and SHALL propose the next weekday after today as the date. Participants who have left the course's roster SHALL be dropped; if none is left, rescheduling SHALL be refused. The same rules for the start window as for a new sitting SHALL apply.
 
-Rescheduling SHALL delete every attempt of that sitting, together with its answers, in the same transaction as moving the start window. Attempts of other sittings of the test SHALL stay. If the sitting has attempts, only an admin SHALL be able to reschedule it, the save SHALL need a second click whose label names the number of attempts to be deleted, and the server SHALL refuse the request if the number of attempts differs from the confirmed number. Without attempts any teacher SHALL be able to reschedule it with a single save.
+Rescheduling SHALL delete every attempt of that sitting, together with its answers, in the same transaction as moving the start window. Attempts of other sittings of the test SHALL stay. If the sitting has attempts, only an admin SHALL be able to reschedule it, the save SHALL be confirmed in the dialog for actions that destroy student data (`exam-ui-conventions`), which names the number of attempts to be deleted, and the server SHALL refuse the request if the number of attempts differs from the confirmed number. Without attempts any teacher SHALL be able to reschedule it with a single save.
 
 Make-up sittings of the test SHALL NOT change. The test's gradebook column and the date its questions count as used SHALL follow the test's earliest sitting after the move, also when that moves them into another semester. Rescheduling SHALL be announced to the students' pages and to the sitting's live view like any other change of the sitting.
 
@@ -116,9 +116,9 @@ Make-up sittings of the test SHALL NOT change. The test's gradebook column and t
 
 #### Scenario: Attempts are deleted only after confirmation by an admin
 
-- **WHEN** an admin reschedules a sitting with three attempts, and clicks save once
-- **THEN** nothing changes and the button reads "Click again: delete 3 attempts and reschedule"
-- **WHEN** the admin clicks again
+- **WHEN** an admin reschedules a sitting with three attempts, and clicks save
+- **THEN** nothing changes, and a dialog says that 3 attempts with their answers will be deleted
+- **WHEN** the admin confirms in the dialog
 - **THEN** the three attempts are gone, their results disappear from the gradebook, and the sitting is scheduled for the new start window
 
 #### Scenario: A teacher and a sitting with attempts
@@ -148,7 +148,7 @@ Make-up sittings of the test SHALL NOT change. The test's gradebook column and t
 
 ### Requirement: A test can be discarded
 
-A teacher SHALL be able to discard a test, online or offline, so that it can be written again from the start, for example after the whole class failed it. The teacher need not be an admin. An online test SHALL be discardable while its first sitting is open, in the sitting's live view and on the test's page, and once its first sitting is over, on the test's page. An offline test SHALL be discardable on the test's page once a sitting of it has been started. Discarding SHALL be confirmed by the module's two-click confirmation. The second click's label SHALL name the number of results to be deleted: for an online test its attempts, for an offline test the results entered in its column. The server SHALL refuse the request if that number differs from the confirmed number.
+A teacher SHALL be able to discard a test, online or offline, so that it can be written again from the start, for example after the whole class failed it. The teacher need not be an admin. An online test SHALL be discardable while its first sitting is open, in the sitting's live view and on the test's page, and once its first sitting is over, on the test's page. An offline test SHALL be discardable on the test's page once a sitting of it has been started. Discarding SHALL be confirmed in the dialog for actions that destroy student data (`exam-ui-conventions`). The dialog SHALL name the number of results to be deleted: for an online test its attempts, for an offline test the results entered in its column. The server SHALL refuse the request if that number differs from the confirmed number.
 
 Discarding SHALL do the following in one transaction:
 - end an open sitting;
@@ -166,8 +166,8 @@ Discarding SHALL be refused while a make-up sitting is open, while an offline si
 #### Scenario: Discarding while students write
 
 - **WHEN** a teacher who is not an admin clicks "Discard test" in the live view of an open first sitting in which three students have started
-- **THEN** nothing changes yet, and the button reads "Click again: delete 3 results and discard the test"
-- **WHEN** the teacher clicks again
+- **THEN** nothing changes yet, and a dialog says that the test will be discarded with 3 results
+- **WHEN** the teacher confirms in the dialog
 - **THEN** the three attempts and the sitting are gone, the gradebook has no column for the test, and the test page shows the test with its questions and no sitting
 
 #### Scenario: A student is writing
@@ -192,12 +192,12 @@ Discarding SHALL be refused while a make-up sitting is open, while an offline si
 
 #### Scenario: A sitting that is over
 
-- **WHEN** the only sitting of an online test is over, 20 of 24 students submitted with a failing grade, and a teacher who is not an admin discards it on the test's page with two clicks naming 20 results
+- **WHEN** the only sitting of an online test is over, 20 of 24 students submitted with a failing grade, and a teacher who is not an admin discards it on the test's page and confirms the dialog naming 20 results
 - **THEN** the 20 attempts and the sitting are gone, the gradebook has no column for the test, and the teacher can schedule a new first sitting for the whole class
 
 #### Scenario: An offline test
 
-- **WHEN** the only sitting of an offline test was started and is over, its column holds 18 results, and a teacher discards it with two clicks naming 18 results
+- **WHEN** the only sitting of an offline test was started and is over, its column holds 18 results, and a teacher discards it and confirms the dialog naming 18 results
 - **THEN** the sitting with its attendance is gone, the column stays in the sheet without results, and the test keeps its handouts and can be planned again
 
 #### Scenario: Only a make-up is open

@@ -42,29 +42,6 @@ Dabei auch gesehen: jedes Ereignis löst sofort einen vollen Scan aus, ohne Zusa
      Nach jedem Proposal dieselben Screenshots neu ziehen und gegen die Skizze halten.
      Die Skizzen zeigen Aufbau und Dichte; Farben und Abstände sind nicht verbindlich. -->
 
-## 1 · Grundlage: ein Stil für Felder, Dialoge, Tabellen und Rückmeldungen
-Zuerst, weil alle weiteren Proposals diese Bausteine verwenden. Betrifft `css/exam.css`, `exam/client/frame.js`, Spec `exam-ui-conventions` (erweitern).
-Heute sind nur Buttons gestaltet. Eingabefelder und Selects sind Browser-Standard in 13 px neben 18 px Text, Dialoge haben einen dicken schwarzen Rahmen, Tabellen ein Gitter mit grauem Kopf. `css/exam.css` hat 133 Farbwerte, neun Radien und über ein Dutzend Schriftgrößen ohne Variablen.
-Umfang:
-- Variablen für Abstände, Radien, Rahmen-, Flächen- und Textfarben (hell und dunkel), zwei Größen für Nebentext; bestehende Werte darauf umstellen.
-- Je ein Stil für Eingabefeld, Select, Checkbox, Textarea (mindestens so hoch wie Buttons), Dialog (weicher Rahmen, Schatten, Titel/Inhalt/Aktionen rechts unten) und Tabelle (Zeilenlinien statt Gitter, Kopf nur fett). Im Dunkelmodus dürfen Felder nicht reinweiß bleiben.
-- Formularfeld-Muster: Beschriftung über dem Feld, Hinweis darunter; Beispielwerte nicht als Platzhalter („5AHIF“, „WMC“, „2027/28“ sehen wie ausgefüllt aus). Pflichtfelder erst nach dem Verlassen rot („Enter a date“ im Projektformular erscheint heute sofort).
-- `linkButton()` sieht wirklich wie `button()` aus: Linkfarbe und Unterstreichung für `.sl-exam-action` aufheben.
-- Abgelehnte Eingabe (`saveOnChange`): Grund sichtbar am Feld und per `aria-describedby`, nicht nur als `title`. Dazu eine Statusanzeige pro Seite („Alles gespeichert“ / „Speichert …“ / „1 Feld nicht gespeichert“), die den Satz „Every field is saved as it changes“ ersetzt.
-- Ein Muster „Hilfe“: aufklappbarer Abschnitt oder „?“-Popover am Abschnittstitel, Zustand pro Benutzer gemerkt. Darauf umstellen: Bedienung im Notenbuch, Tastenkürzel im Pool, Erklärungen auf Projekt-, Nachtermin- und Spaltendialog-Seiten. Kurze Hinweise zu einer Entscheidung („Feedback – sieht der Schüler“) bleiben am Feld.
-- Klickziele mindestens 24×24 px (WCAG 2.2); Symbole aus dem vorhandenen Lucide-Satz statt Schriftzeichen („▤“, „⋯“, Schloss, Sprechblase), mit `aria-label`.
-Abnahme: kein Feld, Select oder Dialog im Modul trägt mehr Browser-Standardstil, in hell und dunkel; Skizze 4.
-
-## 2 · Löschen in drei Stufen nach Schaden
-Braucht den Dialog aus 1. Betrifft `confirmButton` in `exam/client/frame.js` und alle Aufrufer, Spec `exam-ui-conventions` („One way to confirm a destructive action“ wird ersetzt).
-Heute gilt für alles der zweite Klick auf denselben Button. Ein Doppelklick löst beides aus (keine Sperrzeit), und „Test verwerfen, 20 Ergebnisse löschen“ kostet so viel wie „Schüler von der Liste nehmen“.
-Umfang:
-- Stufe a, rücknehmbar (Schüler von der Liste, Frage aus einem ungeschriebenen Test, Bank im Sitzplan): sofort ausführen, „Rückgängig“ für einige Sekunden anbieten. Wo der Server heute endgültig löscht, braucht es dafür ein Zurückholen.
-- Stufe b, endgültig ohne Schülerdaten (leere Kategorie, geplante Sitzung, Entwurf, Spalte ohne Ergebnisse): armierter Button wie bisher, aber erst nach ~400 ms scharf.
-- Stufe c, endgültig mit Schülerdaten (Test verwerfen, Sitzung beenden, Spalte mit Ergebnissen, Kurs, Klasse, Schuljahr): eigener `<dialog>`, der nennt, was verloren geht („20 Ergebnisse von 4AHIF“), mit rot beschriftetem Button. Kein Browser-Dialog.
-- Jede bestehende Löschaktion einer Stufe zuordnen; die Liste in der Spec ersetzt die heutige Aufzählung.
-Abnahme: ein Doppelklick löscht nirgends; jede Aktion der Stufe c nennt Zahl und Art der verlorenen Daten; Skizze 5.
-
 ## 3 · Navigation und Einstieg: Leiste, Startseite, Klassenseite
 Betrifft `exam/client/bar.js`, `exam/bar.js`, `exam/client/classes.js`, Seitenrahmen; Specs `exam-navigation` (Form der Leiste), `class-roster`.
 Umfang:
