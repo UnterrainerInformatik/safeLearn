@@ -17,16 +17,12 @@
  * as a teacher; this element only draws what it answers.
  */
 
-import { button, confirmButton, defineExamElement, ExamApiError, ExamElement, examApi, format, h, linkButton, readOnlyFor, saveOnChange, t } from "./frame.js";
+import { button, confirmButton, countedAsSaving, defineExamElement, ExamElement, examApi, formField, format, h, helpSection, linkButton, pageHelp, readOnlyFor, refusal, saveOnChange, saveStatus, t } from "./frame.js";
+import { icon } from "./icons.js";
 import { displayClass, personName } from "./classes.js";
 import { pickHandout } from "./handout-picker.js";
 import { handoutPrintControls } from "./tests.js";
 import { assignmentPanel, copyAssignmentOption, submissionPlatform, teamsSection } from "./submission.js";
-
-/** Why a request was refused, in a sentence for the teacher. */
-function refusal(error) {
-  return error instanceof ExamApiError && error.status < 500 ? error.message : t("exam.frame.saveFailed");
-}
 
 /** The course the bar has chosen on this page, or null. */
 function barCourse() {
@@ -70,7 +66,8 @@ class ProjectPage extends ExamElement {
           ` (${project.course.yearName}) · ${t("exam.projects.dueLabel", { date: format.date(project.date) })} · `,
           h("span", { class: "sl-exam-project-state" }, projectStateLabel(project))
         ),
-        h("p", { class: "sl-exam-quiet" }, t("exam.projects.explanation")),
+        pageHelp({ id: "project", content: [t("exam.projects.explanation"), t("exam.projects.handoutsNote"), t("exam.projects.groupsNote")].map((text) => h("p", {}, text)) }),
+        project.course.yearClosed ? null : h("p", {}, saveStatus()),
         this.runSection(project),
         this.message,
         this.notice ?? null,
@@ -119,7 +116,6 @@ class ProjectPage extends ExamElement {
       min: "2000-01-01",
       max: "2100-12-31",
       value: project.plannedStart ?? "",
-      "aria-label": t("exam.projects.plannedStart"),
     });
     saveOnChange(planned, {
       save: (value) => examApi(`/projects/${project.id}/planned-start`, { method: "PUT", body: { date: value || null } }),
@@ -146,7 +142,7 @@ class ProjectPage extends ExamElement {
       { class: "sl-exam-project-run" },
       h("p", { class: "sl-exam-actions" }, control),
       project.state === "notStarted" ? h("p", { class: "sl-exam-quiet" }, t("exam.projects.startNote")) : null,
-      h("p", {}, h("label", {}, `${t("exam.projects.plannedStart")} `, planned), " ", h("span", { class: "sl-exam-quiet" }, t("exam.projects.plannedStartNote")))
+      formField({ label: t("exam.projects.plannedStart"), hint: t("exam.projects.plannedStartNote"), field: planned })
     );
   }
 
@@ -164,7 +160,7 @@ class ProjectPage extends ExamElement {
     const perGroup = project.assignment?.kind === "team_per_group" && !project.course.yearClosed;
     const ownBox = perGroup ? h("input", { type: "checkbox", class: "sl-exam-handout-assignment", checked: true }) : null;
     const ownTemplate = perGroup
-      ? h("input", { type: "text", class: "sl-exam-handout-template", placeholder: t("exam.submission.templatePlaceholder"), "aria-label": t("exam.submission.groups.handoutTemplate") })
+      ? h("input", { type: "text", class: "sl-exam-handout-template" })
       : null;
     const choose = async (position) => {
       const path = await pickHandout(project.course.id);
@@ -190,14 +186,14 @@ class ProjectPage extends ExamElement {
         handout.classReadable ? h("span", { class: "sl-exam-quiet sl-exam-project-readable" }, ` (${t("exam.handouts.classReadableShort")})`) : null,
         " ",
         button({
-          label: "↑",
+          label: icon("arrow-up"),
           class: "sl-exam-project-handout-up",
           "aria-label": t("exam.projects.moveUp", { group: handout.group }),
           disabled: handout.position === 1,
           action: () => this.change(`/handouts/${handout.position}/place`, { body: { to: handout.position - 1 } }),
         }),
         button({
-          label: "↓",
+          label: icon("arrow-down"),
           class: "sl-exam-project-handout-down",
           "aria-label": t("exam.projects.moveDown", { group: handout.group }),
           disabled: handout.position === count,
@@ -234,10 +230,10 @@ class ProjectPage extends ExamElement {
             "p",
             {},
             button({ label: t("exam.projects.addHandout", { group: count + 1 }), class: "sl-exam-handout-add", action: () => choose(null) }),
-            perGroup ? [" ", h("label", {}, ownBox, " ", t("exam.submission.groups.handoutOption")), " ", h("label", {}, `${t("exam.submission.groups.handoutTemplate")} `, ownTemplate)] : null
+            perGroup ? [" ", h("label", {}, ownBox, " ", t("exam.submission.groups.handoutOption"))] : null
           )
         : h("p", { class: "sl-exam-quiet" }, t("exam.projects.handoutsFull")),
-      h("p", { class: "sl-exam-quiet" }, t("exam.projects.handoutsNote"))
+      count < 10 && perGroup ? formField({ label: t("exam.submission.groups.handoutTemplate"), hint: t("exam.submission.templateHint"), field: ownTemplate }) : null
     );
   }
 
@@ -264,25 +260,18 @@ class ProjectPage extends ExamElement {
           h("span", { class: "sl-exam-quiet" }, notes[variable.name])
         );
       }
-      const message = h("span", { class: "sl-exam-message", role: "status" });
       const input = h("input", { type: "text", class: "sl-exam-variable-value", name: `variable-${variable.name}`, maxlength: "500", value: variable.value ?? "", "aria-label": variable.name });
-      input.addEventListener("change", async () => {
-        message.textContent = "";
-        try {
-          const answer = await examApi(`/projects/${project.id}/variables`, { method: "PUT", body: { values: { [variable.name]: input.value } } });
-          this.redraw(answer);
-        } catch (error) {
-          message.textContent = ` ${refusal(error)}`;
-        }
+      saveOnChange(input, {
+        save: (value) => examApi(`/projects/${project.id}/variables`, { method: "PUT", body: { values: { [variable.name]: value } } }),
+        onSaved: (answer) => answer && this.redraw(answer),
       });
-      return h("li", { "data-variable": variable.name }, h("label", {}, name, " ", input), message);
+      return h("li", { "data-variable": variable.name }, h("label", {}, name, " ", input));
     });
     return h(
       "section",
       { class: "sl-exam-project-variables" },
-      h("h2", {}, t("exam.offline.variablesHeading")),
-      rows.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.offline.noVariables")) : h("ul", { class: "sl-exam-variables" }, rows),
-      h("p", { class: "sl-exam-quiet" }, t("exam.projects.variablesNote"))
+      helpSection({ id: "project-variables", title: t("exam.offline.variablesHeading"), content: t("exam.projects.variablesNote") }),
+      rows.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.offline.noVariables")) : h("ul", { class: "sl-exam-variables" }, rows)
     );
   }
 
@@ -315,7 +304,7 @@ class ProjectPage extends ExamElement {
         line.textContent = "";
         try {
           const from = student.group;
-          const answer = await examApi(`/projects/${project.id}/groups/${encodeURIComponent(student.username)}`, { method: "PUT", body: { group: Number(select.value) } });
+          const answer = await countedAsSaving(examApi(`/projects/${project.id}/groups/${encodeURIComponent(student.username)}`, { method: "PUT", body: { group: Number(select.value) } }));
           row.dataset.group = select.value;
           student.group = Number(select.value);
           this.project = answer;
@@ -357,8 +346,7 @@ class ProjectPage extends ExamElement {
             { class: "sl-exam-table sl-exam-project-groups" },
             h("thead", {}, h("tr", {}, h("th", {}, t("exam.projects.columnStudent")), h("th", {}, t("exam.projects.columnGroup")))),
             h("tbody", {}, rows)
-          ),
-      h("p", { class: "sl-exam-quiet" }, t("exam.projects.groupsNote"))
+          )
     );
   }
 
@@ -416,7 +404,7 @@ function copyForm(project, targets, close) {
   const preset = chosen !== null && chosen !== project.course.id && courses.has(chosen) ? chosen : courses.has(project.course.id) ? project.course.id : null;
   if (preset !== null) target.value = String(preset);
   const name = h("input", { type: "text", name: "name", value: project.name, maxlength: "100", required: true, class: "sl-exam-project-copy-name" });
-  const dateSlot = h("span", {});
+  const dateSlot = h("div", {});
   const note = h("span", { class: "sl-exam-message" });
   const submit = h("button", { type: "submit", class: "sl-exam-primary" }, t("exam.tests.copySubmit"));
   let date = null;
@@ -431,9 +419,8 @@ function copyForm(project, targets, close) {
       min: course?.year.startsOn ?? "",
       max: course?.year.endsOn ?? "",
       value: inYear ? project.date : "",
-      "aria-label": t("exam.projects.dueDate"),
     });
-    dateSlot.replaceChildren(date);
+    dateSlot.replaceChildren(formField({ label: t("exam.projects.dueDate"), field: date }));
     note.textContent = course && !course.projectsInUse ? t("exam.projects.copyNotInUseNote") : "";
     submit.disabled = !course || !course.projectsInUse;
   };
@@ -459,12 +446,9 @@ function copyForm(project, targets, close) {
       },
     },
     h("h3", {}, t("exam.projects.copyHeading")),
-    h("label", {}, `${t("exam.tests.copyTarget")} `, target),
-    " ",
-    h("label", {}, `${t("exam.tests.nameLabel")} `, name),
-    " ",
-    h("label", {}, `${t("exam.projects.dueDate")} `, dateSlot),
-    " ",
+    formField({ label: t("exam.tests.copyTarget"), field: target }),
+    formField({ label: t("exam.tests.nameLabel"), field: name }),
+    dateSlot,
     note,
     option.nodes,
     h("p", {}, submit, " ", h("button", { type: "button", class: "sl-exam-action", onClick: close }, t("exam.tests.cancel"))),

@@ -164,12 +164,12 @@ function position(input) {
   return { x, y };
 }
 
-/** Refuses a bench at `x`, `y` that would cover a cell of another bench than `except`. */
-function checkFree(db, classId, { x, y }, except = null) {
+/** Refuses a bench at `x`, `y` that would cover a cell of another bench than `except`, with the text `key` names. */
+export function checkFree(db, classId, { x, y }, except = null, key = "exam.errors.seating.overlap") {
   const clash = db
     .prepare("SELECT 1 FROM seating_bench WHERE class_id = ? AND y = ? AND abs(x - ?) < ? AND id IS NOT ? LIMIT 1")
     .get(classId, y, x, benchWidth, except);
-  if (clash) throw new InvalidInputError("exam.errors.seating.overlap");
+  if (clash) throw new InvalidInputError(key);
 }
 
 function benchOf(db, classId, benchId) {

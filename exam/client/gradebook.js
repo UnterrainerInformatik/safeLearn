@@ -23,7 +23,8 @@ import { releaseAllButton, releaseLine } from "./release.js";
 import { projectStateShort } from "./tests.js";
 import { assignmentOption, assignmentPanel, courseSubmission, deleteNote } from "./submission.js";
 import { pickHandout } from "./handout-picker.js";
-import { confirmButton, defineExamElement, ExamElement, examApi, format, h, linkButton, markRows, readOnlyFor, saveOnChange, stickyColumns, t } from "./frame.js";
+import { button, confirmButton, dangerButton, defineExamElement, ExamElement, examApi, formField, format, h, helpSection, helpToggle, linkButton, markRows, openDialog, pageHelp, readOnlyFor, saveOnChange, saveStatus, stickyColumns, t } from "./frame.js";
+import { icon } from "./icons.js";
 
 const categories = ["onlineTests", "manualTests", "shortTests", "presentations", "projects", "participation", "homework"];
 
@@ -224,20 +225,8 @@ function releaseMark() {
   return h(
     "span",
     { class: "sl-exam-release-mark", title: text, role: "img", "aria-label": text },
-    // A closed eye: the lid's curve with three lashes.
-    svg("svg", { viewBox: "0 0 16 16", width: "14", height: "14", "aria-hidden": "true" }, [
-      svg("path", { d: "M2 6.5c3.2 3.6 8.8 3.6 12 0", fill: "none", stroke: "currentColor", "stroke-width": "1.6", "stroke-linecap": "round" }),
-      svg("path", { d: "M4.3 9.2 3.2 10.9M8 10.2v2M11.7 9.2l1.1 1.7", fill: "none", stroke: "currentColor", "stroke-width": "1.6", "stroke-linecap": "round" }),
-    ])
+    icon("eye-off")
   );
-}
-
-/** An SVG element with its attributes and children. */
-function svg(name, attributes, children = []) {
-  const element = document.createElementNS("http://www.w3.org/2000/svg", name);
-  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
-  element.append(...children);
-  return element;
 }
 
 /** A column's details for hovering over its header: name, full date, and maximum or percent. */
@@ -434,18 +423,65 @@ function fitMarkedNotes(table) {
   }
 }
 
-/** What a homework's delete adds about its handout: the file stays in the corpus (`homework-handout`). */
+/** What a homework's delete says about its handout: the file stays in the corpus (`homework-handout`). */
 function homeworkDeleteNote(column) {
-  return column.handout?.path ? ` ${t("exam.homework.handout.deleteStays", { path: column.handout.path })}` : "";
+  return column.handout?.path ? t("exam.homework.handout.deleteStays", { path: column.handout.path }) : null;
 }
 
-/** What a column's delete asks before it goes: its results, its notes, both, or neither. */
-function deleteColumnArmed(column) {
-  const notes = column.notes ?? 0;
-  if (column.results > 0 && notes > 0) return t("exam.gradebook.deleteColumnResultsNotesArmed", { results: column.results, count: notes });
-  if (notes > 0) return t("exam.gradebook.deleteColumnNotesArmed", { count: notes });
-  if (column.results > 0) return t("exam.gradebook.deleteColumnArmed", { count: column.results });
-  return t("exam.gradebook.deleteEmptyColumnArmed");
+/**
+ * The delete button of a column or a project (`exam-ui-conventions`): a
+ * second click while it holds neither results nor notes, else the dialog that
+ * names them. `marks` are a project's `+`/`−` columns, which go with it; its
+ * note count holds theirs already. The server deletes only what was named:
+ * `results` and `notes` go along, and a changed number is refused.
+ */
+function deleteColumnButton({ course, column, marks = [], semester, stays, line, done }) {
+  const isProject = column.kind === "project";
+  const results = () => column.results + marks.reduce((sum, mark) => sum + mark.results, 0);
+  const notes = () => column.notes ?? 0;
+  const handouts = isProject ? column.handouts ?? 0 : 0;
+  const remove = () => examApi(`/assessments/${column.id}`, { method: "DELETE", body: { expected: { results: results(), notes: notes() } } });
+  // After a refusal: what the columns hold now.
+  const refresh = async () => {
+    const overview = await examApi(`/courses/${course.id}/gradebook?semester=${semester}`);
+    for (const known of [column, ...marks]) {
+      const now = overview.columns.find((candidate) => candidate.id === known.id);
+      if (now) Object.assign(known, { results: now.results, notes: now.notes });
+    }
+  };
+  const label = isProject ? t("exam.gradebook.deleteProject") : t("exam.gradebook.deleteColumn");
+  const className = isProject ? "sl-exam-delete-column sl-exam-delete-project" : "sl-exam-delete-column";
+  const also = [handouts > 0 ? t("exam.projects.deleteHandoutsArmed", { count: handouts }) : null, isProject ? null : homeworkDeleteNote(column), stays].filter(Boolean);
+  if (results() === 0 && notes() === 0) {
+    const armed = !isProject
+      ? t("exam.gradebook.deleteEmptyColumnArmed")
+      : marks.length > 0
+        ? t("exam.gradebook.deleteProjectArmed", { count: marks.length })
+        : t("exam.gradebook.deleteEmptyProjectArmed");
+    return confirmButton({
+      class: className,
+      label,
+      armed: [armed, ...also].join(" "),
+      action: (event) => act(event.target, line, async () => done(await remove())),
+    });
+  }
+  return dangerButton({
+    class: className,
+    label,
+    describe: () => ({
+      title: isProject ? t("exam.danger.projectTitle", { name: column.name }) : t("exam.danger.columnTitle", { name: column.name }),
+      losses: [
+        results() > 0 ? t("exam.retention.results", { count: results() }) : null,
+        notes() > 0 ? t("exam.retention.notes", { count: notes() }) : null,
+        marks.length > 0 ? t("exam.danger.markColumns", { count: marks.length }) : null,
+      ],
+      note: also.join(" "),
+      confirm: results() > 0 ? t("exam.danger.resultsConfirm", { count: results() }) : t("exam.danger.notesConfirm", { count: notes() }),
+    }),
+    action: remove,
+    onRefused: refresh,
+    done,
+  });
 }
 
 class GradebookView extends ExamElement {
@@ -501,25 +537,25 @@ class GradebookView extends ExamElement {
     const groups = course.categoriesInUse.map((category) => ({ category, columns: overview.columns.filter((column) => column.category === category) }));
     // A closed year's sheet shows every result as text (exam-year-change D1).
     const open = !course.year.closed;
+    this.columns = overview.columns;
+    const explanation = [
+      h("p", {}, t("exam.gradebook.hintResults")),
+      h("p", {}, t("exam.gradebook.hintArrows")),
+      open ? h("p", {}, t("exam.gradebook.hintNotes")) : null,
+    ].filter(Boolean);
+    const title = t("exam.gradebook.embedHeading", { course: courseTitle(course) });
     return readOnlyFor(course.year, h(
       "div",
       { class: "sl-exam" },
-      onPage ? null : h("h3", {}, t("exam.gradebook.embedHeading", { course: courseTitle(course) })),
+      onPage ? pageHelp({ id: "gradebook", content: explanation }) : helpSection({ id: "gradebook", title, content: explanation, level: "h3" }),
       h(
         "p",
         { class: "sl-exam-actions sl-exam-gradebook-actions" },
         picker,
         linkButton({ label: t("exam.gradebook.configSheet"), href: `/exam/courses/${course.id}`, class: "sl-exam-gradebook-config" }),
         linkButton({ label: t("exam.gradebook.gradingScale"), href: `/exam/scale?course=${course.id}`, class: "sl-exam-gradebook-scale" }),
-        onPage ? null : linkButton({ label: t("exam.gradebook.openAsPage"), href: `/exam/courses/${course.id}/gradebook?semester=${semester}` })
-      ),
-      h(
-        "p",
-        { class: "sl-exam-quiet" },
-        t("exam.gradebook.hintSaving"),
-        " ",
-        t("exam.gradebook.hintArrows"),
-        open ? [" ", t("exam.gradebook.hintNotes")] : null
+        onPage ? null : linkButton({ label: t("exam.gradebook.openAsPage"), href: `/exam/courses/${course.id}/gradebook?semester=${semester}` }),
+        open ? saveStatus() : null
       ),
       this.releaseNotices(overview, open),
       overview.students.length
@@ -612,7 +648,7 @@ class GradebookView extends ExamElement {
           { colspan: String(Math.max(1, group.columns.length)), class: "sl-exam-category" },
           t("exam.gradebook.categoryWeight", { category: categoryLabels[group.category], weight: course.weights[group.category] }),
           editable && addableKinds[group.category]
-            ? h("button", { type: "button", class: "sl-exam-add", title: t("exam.gradebook.addColumnTo", { category: categoryLabels[group.category] }), "aria-label": t("exam.gradebook.addColumnTo", { category: categoryLabels[group.category] }), onclick: () => this.columnDialog(course, semester, null, group.category) }, "+")
+            ? h("button", { type: "button", class: "sl-exam-icon-button sl-exam-add", title: t("exam.gradebook.addColumnTo", { category: categoryLabels[group.category] }), "aria-label": t("exam.gradebook.addColumnTo", { category: categoryLabels[group.category] }), onclick: () => this.columnDialog(course, semester, null, group.category) }, icon("plus"))
             : null
         )
       )
@@ -681,7 +717,7 @@ class GradebookView extends ExamElement {
     const head = { class: "sl-exam-column-head", "data-column": String(column.id), title: columnTitle(column), rowspan };
     // A test column's evaluation, a control of its own beside the header's
     // button or link, never inside it (test-evaluation design D4).
-    const evaluation = evaluatedCategories.includes(column.category) ? evaluationButton(this, course.id, column.id, column.name) : null;
+    const evaluation = evaluatedCategories.includes(column.category) ? evaluationButton(course.id, column.id, column.name) : null;
     if (column.readOnly && !column.paper) {
       const [day, ...rest] = columnLines(column);
       return h(
@@ -692,7 +728,7 @@ class GradebookView extends ExamElement {
       );
     }
     const testLink = column.testId
-      ? h("a", { href: `/exam/tests/${column.testId}`, class: "sl-exam-column-test-link", "aria-label": t("exam.gradebook.openTest", { name: column.name }), title: t("exam.gradebook.openTest", { name: column.name }) }, "↗")
+      ? h("a", { href: `/exam/tests/${column.testId}`, class: "sl-exam-icon-button sl-exam-column-test-link", "aria-label": t("exam.gradebook.openTest", { name: column.name }), title: t("exam.gradebook.openTest", { name: column.name }) }, icon("external-link"))
       : null;
     if (!editable) return h("th", { ...head, "data-column": null }, columnLines(column), testLink, evaluation);
     // A project's end grade is edited through the project's heading above it.
@@ -732,12 +768,12 @@ class GradebookView extends ExamElement {
         "button",
         {
           type: "button",
-          class: "sl-exam-add",
+          class: "sl-exam-icon-button sl-exam-add",
           title: t("exam.gradebook.addMarkColumn", { project: project.name }),
           "aria-label": t("exam.gradebook.addMarkColumn", { project: project.name }),
           onclick: () => this.columnDialog(course, semester, null, "projects", { project }),
         },
-        "+"
+        icon("plus")
       )
     );
   }
@@ -921,16 +957,9 @@ class GradebookView extends ExamElement {
     const { course, semester } = overview;
     const person = displayPerson(row);
     const texts = { privateNote: row.privateNote ?? null, feedback: row.feedback ?? null };
-    const glyph = (kind, paths) =>
-      svg("svg", { viewBox: "0 0 16 16", width: "14", height: "14", "aria-hidden": "true", class: `sl-exam-notes-glyph sl-exam-notes-${kind}` }, paths);
-    const lock = glyph("private", [
-      svg("path", { d: "M5 7V5a3 3 0 0 1 6 0v2", fill: "none", stroke: "currentColor", "stroke-width": "1.5" }),
-      svg("rect", { x: "3", y: "7", width: "10", height: "7.5", rx: "1.2", stroke: "currentColor", "stroke-width": "1.5" }),
-    ]);
-    const bubble = glyph("feedback", [
-      svg("path", { d: "M2.5 3.5h11a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3.5 3v-3h-1a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z", stroke: "currentColor", "stroke-width": "1.4", "stroke-linejoin": "round" }),
-    ]);
-    const button = h("button", {
+    const lock = icon("lock", "sl-exam-notes-glyph sl-exam-notes-private");
+    const bubble = icon("message-square", "sl-exam-notes-glyph sl-exam-notes-feedback");
+    const toggle = h("button", {
       type: "button",
       class: "sl-exam-notes-toggle",
       "data-sl-reads": "",
@@ -945,7 +974,7 @@ class GradebookView extends ExamElement {
         texts.privateNote !== null ? `${t("exam.gradebook.privateNote")}: ${texts.privateNote}` : null,
         texts.feedback !== null ? `${t("exam.gradebook.feedback")}: ${texts.feedback}` : null,
       ].filter(Boolean);
-      button.title = lines.length ? lines.join("\n\n") : t("exam.gradebook.notesNone");
+      toggle.title = lines.length ? lines.join("\n\n") : t("exam.gradebook.notesNone");
     };
     refresh();
 
@@ -981,12 +1010,12 @@ class GradebookView extends ExamElement {
           );
 
     let shown = null;
-    button.addEventListener("click", () => {
+    toggle.addEventListener("click", () => {
       if (shown) {
         shown.remove();
         shown = null;
       } else {
-        const tr = button.closest("tr");
+        const tr = toggle.closest("tr");
         shown = h(
           "tr",
           { class: "sl-exam-notes-row", "data-notes-row-of": row.username },
@@ -995,9 +1024,9 @@ class GradebookView extends ExamElement {
         tr.after(shown);
         if (!sizesNotes) for (const area of shown.querySelectorAll("textarea")) fitNote(area);
       }
-      button.setAttribute("aria-expanded", String(shown !== null));
+      toggle.setAttribute("aria-expanded", String(shown !== null));
     });
-    return button;
+    return toggle;
   }
 
   /**
@@ -1092,7 +1121,10 @@ class GradebookView extends ExamElement {
       },
       onSaved: (answer, sentText) => {
         if (!answer) return;
+        const had = stored !== null;
         stored = answer.results[column.id] ?? null;
+        // What the column's delete names stays what it holds.
+        column.results += Number(stored !== null) - Number(had);
         showCounted(counted, stored);
         showPointsGrade();
         // A participation shortcut shows as the grade it was saved as, unless
@@ -1186,6 +1218,10 @@ class GradebookView extends ExamElement {
     saveOnChange(field, {
       save: (text) => examApi(path, { method: "PUT", body: { text } }),
       onSaved: (answer) => {
+        const change = Number(Boolean(answer?.note)) - Number(!mark.hidden);
+        // A project counts the notes of its `+`/`−` columns as its own.
+        const project = isMark(column) ? this.columns.find((candidate) => candidate.id === column.projectId) : null;
+        for (const counted of [column, project]) if (counted) counted.notes = (counted.notes ?? 0) + change;
         mark.hidden = !answer?.note;
         mark.title = answer?.note ?? "";
       },
@@ -1338,14 +1374,15 @@ class GradebookView extends ExamElement {
       },
       t("exam.gradebook.groupFactorReset")
     );
+    const help = helpToggle({ id: "group-factor", title: t("exam.gradebook.groupFactor"), content: t("exam.gradebook.groupFactorHint") });
     return h(
       "div",
       { class: "sl-exam-group-factor-field" },
-      h("span", {}, t("exam.gradebook.groupFactor")),
+      h("span", { class: "sl-exam-help-head" }, t("exam.gradebook.groupFactor"), help.button),
       h("span", { class: "sl-exam-group-factor-scale" }, h("span", { "aria-hidden": "true" }, "A"), slider, h("span", { "aria-hidden": "true" }, "B")),
       ratio,
       reset,
-      h("span", { class: "sl-exam-quiet sl-exam-group-factor-hint" }, t("exam.gradebook.groupFactorHint"))
+      help.body
     );
   }
 
@@ -1365,7 +1402,7 @@ class GradebookView extends ExamElement {
     const kind = column ? column.kind : project ? "projectmark" : addableKinds[category];
     const [from, to] = semesterRange(course.year, semester);
     const line = messageLine();
-    const dialog = h("dialog", { class: "sl-exam-dialog sl-exam" });
+    let dialog = null;
     let saved = false;
     // A field whose `change` fires as the dialog closes saves after it.
     const afterSave = () => {
@@ -1374,11 +1411,11 @@ class GradebookView extends ExamElement {
     };
     const put = (body) => examApi(`/assessments/${column.id}`, { method: "PUT", body });
 
-    const name = h("input", { type: "text", name: "name", value: column?.name ?? "", placeholder: t("exam.gradebook.namePlaceholder"), "aria-label": t("exam.gradebook.name") });
+    const name = h("input", { type: "text", name: "name", value: column?.name ?? "" });
     const proposed = column ? column.date : defaultDate(course.year, semester);
     // A homework's or project's date is its due date (`DUE_DATE`), so say so.
     const dateLabel = kind === "homework" || kind === "project" ? t("exam.projects.dueDate") : t("exam.gradebook.date");
-    const date = h("sl-date-input", { name: "date", required: true, min: course.year.startsOn, max: course.year.endsOn, value: proposed, "aria-label": dateLabel });
+    const date = h("sl-date-input", { name: "date", required: true, min: course.year.startsOn, max: course.year.endsOn, value: proposed });
     // Marks and grades have no maximum (design D6), nor has a test on paper's computed column.
     const max =
       ["plusminus", "projectmark", "presentation", "project"].includes(kind) || column?.paper
@@ -1389,8 +1426,6 @@ class GradebookView extends ExamElement {
             inputmode: "decimal",
             class: "sl-exam-number",
             value: !column || column.maxPoints === null ? "" : numberText(column.maxPoints),
-            placeholder: t("exam.gradebook.percentPlaceholder"),
-            "aria-label": t("exam.gradebook.maxPoints"),
           });
     const title = column
       ? kind === "project"
@@ -1405,11 +1440,13 @@ class GradebookView extends ExamElement {
     const option = !column && !project && (kind === "homework" || kind === "project") ? assignmentOption(this.submission, { project: kind === "project" }) : assignmentOption(null);
     const platformLabel = this.submission?.platform?.label;
     const fields = [
-      h("h3", {}, title),
-      h("label", {}, `${t("exam.gradebook.name")} `, name),
-      h("label", {}, `${dateLabel} `, date),
-      column || proposed < from || proposed > to ? null : h("span", { class: "sl-exam-quiet" }, `${semesterLabels[semester]}: ${displayDate(from)} – ${displayDate(to)}`),
-      max ? h("label", {}, `${t("exam.gradebook.outOf")} `, max, ` ${t("exam.gradebook.points")}`) : null,
+      formField({ label: t("exam.gradebook.name"), hint: t("exam.gradebook.nameHint"), field: name }),
+      formField({
+        label: dateLabel,
+        hint: column || proposed < from || proposed > to ? null : `${semesterLabels[semester]}: ${displayDate(from)} – ${displayDate(to)}`,
+        field: date,
+      }),
+      max ? formField({ label: t("exam.gradebook.maxPoints"), hint: t("exam.gradebook.maxHint"), field: max }) : null,
       // Only an offline test's column with two handouts has a factor A:B (offline-test-group-factor D5).
       column?.twoHandouts ? this.groupFactorField(column, put, afterSave) : null,
       // The release of a column that has one, below an offline test's factor (column-grade-release D6).
@@ -1439,7 +1476,10 @@ class GradebookView extends ExamElement {
       // A homework's handout, its visible-from date and its variables (`homework-handout`).
       column && kind === "homework" ? this.homeworkHandoutSection(course, column, () => (saved = true)) : null,
     ];
-    const cancel = (label, className) => h("button", { type: "button", class: `sl-exam-action ${className}`, onclick: () => dialog.close() }, label);
+    const cancel = (label, className) => button({ label, class: className, action: () => dialog.close() });
+    const open = (body, actions) => {
+      dialog = openDialog({ title, body, actions, onClose: () => saved && this.reload() });
+    };
 
     if (column) {
       saveOnChange(name, { save: (value) => put({ name: value }), onSaved: afterSave });
@@ -1457,45 +1497,37 @@ class GradebookView extends ExamElement {
           onSaved: afterSave,
         });
       }
-      const remove = (event) => {
-        act(event.target, line, async () => {
-          await examApi(`/assessments/${column.id}`, { method: "DELETE" });
-          saved = true;
-          dialog.close();
-        });
-      };
-      dialog.append(
-        h("div", { class: "sl-exam-column-form" }, fields),
-        h("p", { class: "sl-exam-quiet" }, t("exam.classes.savedAsChanged")),
-        h(
-          "p",
-          {},
-          cancel(t("exam.gradebook.close"), "sl-exam-column-close"),
-          " ",
+      open(
+        [h("div", { class: "sl-exam-column-form" }, fields), line],
+        [
+          course.year?.closed ? null : saveStatus(),
           // An offline test's column goes with its test, on the test's page; a test on paper's is graded there.
-          column.paper
-            ? [
-                linkButton({ label: t("exam.paper.openCorrection"), href: `/exam/tests/${column.testId}#correction`, kind: "primary", class: "sl-exam-column-correction" }),
-                " ",
-                linkButton({ label: t("exam.gradebook.openTestPage"), href: `/exam/tests/${column.testId}`, class: "sl-exam-column-test" }),
-              ]
-            : column.testId
+          column.testId
             ? linkButton({ label: t("exam.gradebook.openTestPage"), href: `/exam/tests/${column.testId}`, class: "sl-exam-column-test" })
-            : kind === "project"
-              ? this.deleteProjectButton(column, marks, remove, deleteNote(column.assignment, platformLabel))
-              : confirmButton({
-                  class: "sl-exam-delete-column",
-                  label: t("exam.gradebook.deleteColumn"),
-                  armed: `${deleteColumnArmed(column)}${homeworkDeleteNote(column)}${deleteNote(column.assignment, platformLabel)}`,
-                  action: remove,
-                })
-        ),
-        line
+            : deleteColumnButton({
+                course,
+                column,
+                marks,
+                semester,
+                line,
+                stays: deleteNote(column.assignment, platformLabel),
+                done: () => {
+                  saved = true;
+                  dialog.close();
+                },
+              }),
+          column.paper
+            ? linkButton({ label: t("exam.paper.openCorrection"), href: `/exam/tests/${column.testId}#correction`, kind: "primary", class: "sl-exam-column-correction" })
+            : null,
+          cancel(t("exam.gradebook.close"), "sl-exam-column-close"),
+        ]
       );
     } else {
+      const submit = button({ label: t("exam.gradebook.addColumn"), kind: "primary", type: "submit", form: "sl-exam-column-new-form" });
       const form = h(
         "form",
         {
+          id: "sl-exam-column-new-form",
           onsubmit: (event) => {
             event.preventDefault();
             const maxPoints = max && max.value.trim() !== "" ? parseNumber(max.value) : null;
@@ -1503,7 +1535,7 @@ class GradebookView extends ExamElement {
               line.report(t("exam.gradebook.maxIsPoints"), true);
               return;
             }
-            act(form.querySelector("button[type=submit]"), line, async () => {
+            act(submit, line, async () => {
               const body = { kind, name: name.value, date: date.value, maxPoints, ...option.body() };
               if (project) body.projectId = project.id;
               await examApi(`/courses/${course.id}/assessments`, { method: "POST", body });
@@ -1513,17 +1545,10 @@ class GradebookView extends ExamElement {
           },
         },
         fields,
-        h("p", {}, h("button", { type: "submit", class: "sl-exam-primary" }, t("exam.gradebook.addColumn")), " ", cancel(t("exam.common.cancel"), "sl-exam-column-cancel")),
         line
       );
-      dialog.append(form);
+      open(form, [cancel(t("exam.common.cancel"), "sl-exam-column-cancel"), submit]);
     }
-    dialog.addEventListener("close", () => {
-      dialog.remove();
-      if (saved) this.reload();
-    });
-    this.append(dialog);
-    dialog.showModal();
     name.focus();
   }
 
@@ -1540,12 +1565,16 @@ class GradebookView extends ExamElement {
     const section = h("div", { class: "sl-exam-homework-handout" });
     const line = messageLine();
     const readOnly = course.year?.closed === true;
+    const put = (body) => examApi(`/columns/${column.id}/handout`, { method: "PUT", body });
+    const taken = (answer) => {
+      onSaved();
+      draw(answer);
+    };
     const save = async (body, note = null) => {
       line.report("");
       try {
-        const answer = await examApi(`/columns/${column.id}/handout`, { method: "PUT", body });
-        onSaved();
-        draw(answer);
+        const answer = await put(body);
+        taken(answer);
         if (note) line.report(note(answer));
       } catch (error) {
         line.report(error.message, true);
@@ -1555,9 +1584,10 @@ class GradebookView extends ExamElement {
       const path = await pickHandout(course.id);
       if (path !== null) await save({ path }, (answer) => (answer.classReadable ? t("exam.homework.handout.classReadableSet", { path: answer.path }) : ""));
     };
+    const help = helpToggle({ id: "homework-handout", title: t("exam.homework.handout.heading"), content: t("exam.homework.handout.note") });
     const draw = (handout) => {
       const base = `/exam/homework/${column.id}/handout`;
-      const nodes = [h("strong", {}, t("exam.homework.handout.heading"))];
+      const nodes = [h("div", { class: "sl-exam-help-head" }, h("strong", {}, t("exam.homework.handout.heading")), help.button), help.body];
       if (handout.path === null) {
         nodes.push(h("p", { class: "sl-exam-quiet" }, t("exam.homework.handout.none")));
         if (!readOnly) nodes.push(h("p", {}, h("button", { type: "button", class: "sl-exam-action sl-exam-homework-handout-choose", onclick: choose }, t("exam.homework.handout.choose"))));
@@ -1585,19 +1615,16 @@ class GradebookView extends ExamElement {
           max: course.year.endsOn,
           value: handout.visibleFrom ?? "",
           disabled: readOnly,
-          "aria-label": t("exam.homework.handout.visibleFrom"),
         });
-        if (!readOnly) visibleFrom.addEventListener("change", () => save({ visibleFrom: visibleFrom.value }));
+        if (!readOnly) saveOnChange(visibleFrom, { save: (value) => put({ visibleFrom: value }), onSaved: taken });
         nodes.push(
-          h(
-            "p",
-            {},
-            h("label", {}, `${t("exam.homework.handout.visibleFrom")} `, visibleFrom),
-            " ",
-            h("span", { class: "sl-exam-quiet sl-exam-homework-handout-state" }, handout.served ? t("exam.homework.handout.served") : handout.visible ? t("exam.homework.handout.notServed") : t("exam.homework.handout.notVisible"))
-          )
+          formField({
+            label: t("exam.homework.handout.visibleFrom"),
+            field: visibleFrom,
+            beside: h("span", { class: "sl-exam-quiet sl-exam-homework-handout-state" }, handout.served ? t("exam.homework.handout.served") : handout.visible ? t("exam.homework.handout.notServed") : t("exam.homework.handout.notVisible")),
+          })
         );
-        nodes.push(this.homeworkVariables(handout, readOnly, (values) => save({ variables: values })));
+        nodes.push(this.homeworkVariables(handout, readOnly, { save: (values) => put({ variables: values }), onSaved: taken }));
         if (handout.resolves) {
           const blocked = handout.missing.length > 0;
           const print = (solution) => {
@@ -1628,7 +1655,7 @@ class GradebookView extends ExamElement {
           );
         }
       }
-      nodes.push(h("p", { class: "sl-exam-quiet" }, t("exam.homework.handout.note")), line);
+      nodes.push(line);
       section.replaceChildren(...nodes);
     };
     draw(column.handout ?? { path: null, missing: [], variables: [] });
@@ -1636,7 +1663,7 @@ class GradebookView extends ExamElement {
   }
 
   /** A homework handout's variables: the module's read-only, a field per other name saved as it changes, a name without a value in red. */
-  homeworkVariables(handout, readOnly, save) {
+  homeworkVariables(handout, readOnly, { save, onSaved }) {
     const notes = {
       CLASS: t("exam.offline.variableClassNote"),
       DATE: t("exam.homework.handout.variableDateNote"),
@@ -1654,31 +1681,10 @@ class GradebookView extends ExamElement {
         return h("li", { "data-variable": variable.name, "data-auto": "1" }, name, " ", h("span", { class: "sl-exam-variable-auto" }, variable.value ?? ""), " ", h("span", { class: "sl-exam-quiet" }, notes[variable.name] ?? ""));
       }
       const input = h("input", { type: "text", class: "sl-exam-variable-value", name: `variable-${variable.name}`, maxlength: "500", value: variable.value ?? "", disabled: readOnly, "aria-label": variable.name });
-      if (!readOnly) input.addEventListener("change", () => save({ [variable.name]: input.value }));
+      if (!readOnly) saveOnChange(input, { save: (value) => save({ [variable.name]: value }), onSaved });
       return h("li", { "data-variable": variable.name }, h("label", {}, name, " ", input));
     });
     return h("ul", { class: "sl-exam-variables" }, rows);
-  }
-
-  /** A project's delete, which takes its mark columns and every result in the project with it. */
-  deleteProjectButton(project, marks, remove, stays = "") {
-    const results = project.results + marks.reduce((sum, mark) => sum + mark.results, 0);
-    // A project's note count holds its mark columns' notes already.
-    const notes = project.notes ?? 0;
-    // Its handouts go with it too (`project-handout`); the second click names them.
-    const handouts = project.handouts ?? 0;
-    const armed =
-      notes > 0
-        ? t("exam.gradebook.deleteProjectNotesArmed", { columns: marks.length, count: results, notes })
-        : results > 0 || marks.length > 0
-          ? t("exam.gradebook.deleteProjectArmed", { columns: marks.length, count: results })
-          : t("exam.gradebook.deleteEmptyProjectArmed");
-    return confirmButton({
-      class: "sl-exam-delete-column sl-exam-delete-project",
-      label: t("exam.gradebook.deleteProject"),
-      armed: `${handouts > 0 ? `${armed} ${t("exam.projects.deleteHandoutsArmed", { count: handouts })}` : armed}${stays}`,
-      action: remove,
-    });
   }
 }
 
@@ -1702,7 +1708,7 @@ class GradebookStudent extends ExamElement {
       "div",
       { class: "sl-exam" },
       this.neighbours(record),
-      h("p", { class: "sl-exam-quiet sl-exam-saved-hint" }, t("exam.classes.savedAsChanged")),
+      course.year.closed ? null : h("p", {}, saveStatus()),
       student.leftAt ? h("p", { class: "sl-exam-quiet" }, t("exam.gradebook.leftOn", { date: displayDate(student.leftAt) })) : null,
       ["ws", "ss"].map((semester) => this.semesterSection(record, semester))
     ));
@@ -1741,7 +1747,7 @@ class GradebookStudent extends ExamElement {
 
     const override = h(
       "select",
-      { "aria-label": t("exam.gradebook.override") },
+      {},
       h("option", { value: "" }, t("exam.gradebook.noOverride")),
       [1, 2, 3, 4, 5].map((grade) => h("option", { value: String(grade), selected: values.override === grade }, String(grade)))
     );
@@ -1753,7 +1759,7 @@ class GradebookStudent extends ExamElement {
       const area = h("textarea", { rows: 3, cols: 60, class: "sl-exam-semester-note", "data-part": kind });
       area.value = values[kind] ?? "";
       saveOnChange(area, { save: (value) => put({ [kind]: value }) });
-      return h("p", {}, h("label", {}, semesterNoteLabels[kind].label(), h("br"), area));
+      return formField({ label: semesterNoteLabels[kind].label(), field: area });
     };
 
     const own = entries.filter((entry) => entry.semester === semester);
@@ -1786,7 +1792,7 @@ class GradebookStudent extends ExamElement {
           )
         )
       ),
-      h("p", {}, h("label", {}, `${t("exam.gradebook.teacherOverride")} `, override)),
+      formField({ label: t("exam.gradebook.teacherOverride"), field: override }),
       text("privateNote"),
       text("feedback"),
       h("h3", {}, t("exam.gradebook.resultsHeading", { count: results })),
@@ -1908,7 +1914,7 @@ class ScaleView extends ExamElement {
 
   /**
    * The thresholds of grades 1 to 4, saved together as they change, and only
-   * while they form a valid scale; until then the status says why not.
+   * while they form a valid scale; until then the reason stands below them.
    */
   render(scale) {
     const inputs = Object.fromEntries(
@@ -1920,11 +1926,6 @@ class ScaleView extends ExamElement {
         ])
     );
     const thresholds = () => Object.fromEntries(Object.entries(inputs).map(([grade, input]) => [grade, input.value.trim() === "" ? Number.NaN : Number(input.value)]));
-    const status = h("p", { class: "sl-exam-scale-status", "aria-live": "polite" });
-    const showStatus = (text, refused = false) => {
-      status.textContent = text;
-      status.classList.toggle("sl-embed-error", refused);
-    };
     const table = h(
       "table",
       { class: "sl-exam-table sl-exam-scale" },
@@ -1939,22 +1940,10 @@ class ScaleView extends ExamElement {
     // One save for the four fields: their `change` events reach the table.
     saveOnChange(table, {
       value: () => JSON.stringify(thresholds()),
-      check: () => {
-        const reason = scaleProblem(thresholds());
-        if (reason) showStatus(reason, true);
-        return reason;
-      },
-      save: async () => {
-        try {
-          return await examApi(`/courses/${this.params.course}/scale`, { method: "PUT", body: { thresholds: thresholds() } });
-        } catch (error) {
-          showStatus(error.message, true);
-          throw error;
-        }
-      },
-      onSaved: () => showStatus(t("exam.gradebook.scaleSaved")),
+      check: () => scaleProblem(thresholds()),
+      save: () => examApi(`/courses/${this.params.course}/scale`, { method: "PUT", body: { thresholds: thresholds() } }),
     });
-    return h("div", { class: "sl-exam" }, h("p", { class: "sl-exam-quiet" }, t("exam.gradebook.scaleHint"), " ", t("exam.classes.savedAsChanged")), table, status);
+    return h("div", { class: "sl-exam" }, h("p", {}, saveStatus()), h("p", { class: "sl-exam-quiet" }, t("exam.gradebook.scaleHint")), h("div", {}, table));
   }
 }
 

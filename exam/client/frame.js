@@ -7,6 +7,7 @@
  */
 
 import { loadI18n } from "./i18n.js";
+import { icon } from "./icons.js";
 
 /**
  * The error an API call rejects with: the status, and the module's own message
@@ -44,9 +45,10 @@ export function apiError(status, message, problems = null) {
 /**
  * A request to the module's API with the session cookie. `body`, if given, is
  * sent as JSON. Resolves to the answer's JSON; rejects with an `ExamApiError`
- * for any answer that is not a success.
+ * for any answer that is not a success. `onUndo(token)` is told the token of
+ * a removal the server offers to take back (header `Exam-Undo`, `undo.js`).
  */
-export async function examApi(path, { method = "GET", body } = {}) {
+export async function examApi(path, { method = "GET", body, onUndo = null } = {}) {
   const init = {
     method,
     credentials: "same-origin",
@@ -66,6 +68,8 @@ export async function examApi(path, { method = "GET", body } = {}) {
     }
     throw apiError(response.status, answer?.error, answer?.problems ?? null);
   }
+  const undo = response.headers.get("Exam-Undo");
+  if (undo) onUndo?.(undo);
   return response.json();
 }
 
@@ -244,23 +248,43 @@ export function linkButton({ label, href, kind = "default", newWindow = false, c
   );
 }
 
+// Before something is lost, one of three (exam-ui-foundation-and-delete-tiers
+// design D8), chosen where the action stands:
+//
+// - `undoableButton`: it can be taken back, so it acts at once and offers Undo;
+// - `confirmButton`: final, but nothing of a student's goes, so it acts on a
+//   second click;
+// - `dangerButton`: student data goes, so a dialog names what.
+
 /** How long an armed confirmation button waits for its second click. */
 const ARMED_MS = 5000;
 
+/** A click counts as a second one only after this long without any: a double click never confirms. */
+export const CALM_MS = 400;
+
+/** Keeps a held Enter or Space on `element` from clicking again and again: only the first press counts. */
+function ignoreHeldKeys(element) {
+  element.addEventListener("keydown", (event) => {
+    if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+  });
+}
+
 /**
  * A button that acts only on a second click, its label telling what the
- * second one does - the module's one way of asking twice, never a browser
- * dialog. It falls back to its first state when it loses the focus, on Escape,
- * on a click anywhere else, and after five seconds; the armed label is
- * announced (`aria-live`). `armed` may be a function, asked at each first
- * click, for a label that names a count the page keeps current. `kind`
- * defaults to `danger`; `action` gets the second click's event.
+ * second one does, for what is final without student data. The second click
+ * counts once 400 ms have passed without one; an earlier one starts that wait
+ * anew (design D9). The button falls back to its first state when it loses
+ * the focus, on Escape, on a click anywhere else, and after five seconds; the
+ * armed label is announced (`aria-live`). `armed` may be a function, asked at
+ * each first click, for a label that names a count the page keeps current.
+ * `kind` defaults to `danger`; `action` gets the second click's event.
  */
 export function confirmButton({ class: className, label, armed, action, kind = "danger", ...props }) {
   const element = h("button", { ...props, type: "button", class: actionClass(kind, className), "aria-live": "polite" }, label);
   // A button named by `aria-label` (an icon) is renamed while armed, too.
   const named = element.getAttribute("aria-label");
   let timer;
+  let lastClick = 0;
   const elsewhere = (event) => {
     if (!element.contains(event.target)) disarm();
   };
@@ -269,10 +293,13 @@ export function confirmButton({ class: className, label, armed, action, kind = "
     document.removeEventListener("pointerdown", elsewhere, true);
     if (element.dataset.armed !== "1") return;
     delete element.dataset.armed;
-    element.textContent = label;
+    element.replaceChildren(label);
     if (named !== null) element.setAttribute("aria-label", named);
   };
+  ignoreHeldKeys(element);
   element.addEventListener("click", (event) => {
+    const calm = performance.now() - lastClick >= CALM_MS;
+    lastClick = performance.now();
     if (element.dataset.armed !== "1") {
       element.dataset.armed = "1";
       const armedLabel = typeof armed === "function" ? armed() : armed;
@@ -282,6 +309,7 @@ export function confirmButton({ class: className, label, armed, action, kind = "
       document.addEventListener("pointerdown", elsewhere, true);
       return;
     }
+    if (!calm) return;
     disarm();
     action(event);
   });
@@ -291,6 +319,356 @@ export function confirmButton({ class: className, label, armed, action, kind = "
   });
   element.disarm = disarm;
   return element;
+}
+
+/** Where what stands outside the elements goes: inside the content, so it takes the page's dark mode. */
+function layer() {
+  return document.querySelector("#markdown-content") ?? document.body;
+}
+
+/** How long an undo notice stays while nobody is at it. */
+const NOTICE_MS = 8000;
+
+/**
+ * A button that acts at once, for what can be taken back. `action(onUndo,
+ * button)` makes the request, handing `onUndo` to `examApi`; once it is done, a notice
+ * says `done` and offers Undo. `onUndone()` draws the page anew after it.
+ */
+export function undoableButton({ action, done, onUndone = () => {}, ...props }) {
+  const element = button({
+    ...props,
+    action: async () => {
+      let token = null;
+      await action((given) => (token = given), element);
+      if (token) undoNotice({ text: typeof done === "function" ? done() : done, token, onUndone });
+    },
+  });
+  ignoreHeldKeys(element);
+  return element;
+}
+
+/**
+ * The notice at the page's lower edge that says what was done and offers Undo
+ * (design D12). It stands outside the elements, so a redraw leaves it; it
+ * stays for eight seconds, and as long as it has the pointer or the focus.
+ * Announced politely, without taking the focus. Several stand above each other.
+ */
+function undoNotice({ text, token, onUndone }) {
+  let list = document.querySelector(".sl-exam-undo-notices");
+  if (!list) {
+    list = h("div", { class: "sl-exam sl-exam-undo-notices", role: "status", "aria-live": "polite" });
+    layer().append(list);
+  }
+  let timer;
+  let held = false;
+  const wait = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => notice.remove(), NOTICE_MS);
+  };
+  const message = h("span", { class: "sl-exam-undo-text" }, text);
+  const undo = button({
+    label: t("exam.frame.undo"),
+    class: "sl-exam-undo",
+    action: async () => {
+      undo.disabled = true;
+      try {
+        await examApi(`/undo/${token}`, { method: "POST" });
+        notice.remove();
+        onUndone();
+      } catch (error) {
+        undo.remove();
+        message.textContent = refusal(error);
+        held = false;
+        wait();
+      }
+    },
+  });
+  const notice = h("div", { class: "sl-exam-undo-notice" }, message, undo);
+  const hold = () => {
+    held = true;
+    clearTimeout(timer);
+  };
+  const letGo = () => {
+    if (notice.matches(":hover") || notice.contains(document.activeElement)) return;
+    if (held) wait();
+    held = false;
+  };
+  notice.addEventListener("pointerenter", hold);
+  notice.addEventListener("focusin", hold);
+  notice.addEventListener("pointerleave", letGo);
+  notice.addEventListener("focusout", () => setTimeout(letGo));
+  list.append(notice);
+  wait();
+}
+
+/**
+ * Opens a dialog of the module (design D3): its title, its body, and its
+ * actions at the lower right. Escape closes it; closed, it removes itself and
+ * the focus goes back to where it was. `scrolls` lets only the body scroll,
+ * for one that can outgrow the window. `onClose` is told that it closed.
+ * Returns the `<dialog>`, open and modal.
+ */
+export function openDialog({ title, body, actions = [], class: className = null, scrolls = false, onClose = () => {}, host = null }) {
+  const before = document.activeElement;
+  const heading = h("h3", { class: "sl-exam-dialog-title" }, title);
+  const content = h("div", { class: scrolls ? "sl-exam-dialog-body is-scrolling" : "sl-exam-dialog-body" }, body);
+  const row = h("div", { class: "sl-exam-dialog-actions" }, actions);
+  const dialog = h("dialog", { class: ["sl-exam-dialog sl-exam", className].filter(Boolean).join(" "), "aria-label": title }, heading, content, row);
+  // A key held since before the dialog opened presses nothing in it.
+  ignoreHeldKeys(dialog);
+  dialog.addEventListener("close", () => {
+    dialog.remove();
+    if (before?.isConnected) before.focus();
+    onClose();
+  });
+  dialog.rename = (text) => {
+    heading.textContent = text;
+    dialog.setAttribute("aria-label", text);
+  };
+  (host ?? layer()).append(dialog);
+  dialog.showModal();
+  if (!scrolls && !dialog.matches(".sl-exam-creator")) scrollWhenTooHigh(dialog, content, row);
+  return dialog;
+}
+
+/**
+ * Lets the body of a dialog scroll while the window is too low for all of it,
+ * and only then: an unclipped body lets a date's calendar stand out over the
+ * dialog's edge.
+ */
+function scrollWhenTooHigh(dialog, content, row) {
+  const fit = () => {
+    const at = content.scrollTop;
+    content.classList.remove("is-scrolling");
+    content.classList.toggle("is-scrolling", row.getBoundingClientRect().bottom > dialog.getBoundingClientRect().bottom);
+    content.scrollTop = at;
+  };
+  const changed = new MutationObserver(fit);
+  changed.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  window.addEventListener("resize", fit);
+  dialog.addEventListener("close", () => {
+    changed.disconnect();
+    window.removeEventListener("resize", fit);
+  });
+  fit();
+}
+
+/** Closes `dialog` by a click on the shaded page around it. */
+export function closeOnBackdrop(dialog) {
+  dialog.addEventListener("click", (event) => {
+    if (event.target !== dialog) return;
+    const box = dialog.getBoundingClientRect();
+    const inside = event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+    if (!inside) dialog.close();
+  });
+  return dialog;
+}
+
+/**
+ * Asks in a dialog before student data goes (design D10). `describe()` says
+ * what would go as the page knows it now: `{ title, losses, note, confirm }`,
+ * `losses` a list of sentences with their numbers, `confirm` the red button's
+ * label. The focus starts on Cancel. `action()` makes the request; while it
+ * runs both buttons wait, its refusal is shown in the dialog, and
+ * `onRefused(error)` may bring the page's numbers up to date, which the
+ * dialog then shows. `done(answer)` follows once the dialog has closed.
+ */
+export function openDanger({ describe, action, done = () => {}, onRefused = null }) {
+  const opened = performance.now();
+  const losses = h("ul", { class: "sl-exam-danger-losses" });
+  const note = h("p", { class: "sl-exam-danger-note" });
+  const message = h("p", { class: "sl-exam-message sl-exam-danger-refusal", role: "alert" });
+  const cancel = button({ label: t("exam.common.cancel"), class: "sl-exam-danger-cancel sl-exam-dialog-cancel", action: () => dialog.close() });
+  const draw = () => {
+    const now = describe();
+    const lines = (now.losses ?? []).filter(Boolean);
+    losses.replaceChildren(...lines.map((line) => h("li", {}, line)));
+    losses.hidden = lines.length === 0;
+    note.textContent = [now.note, t("exam.frame.cannotBeUndone")].filter(Boolean).join(" ");
+    confirm.textContent = now.confirm;
+    return now;
+  };
+  let running = false;
+  const confirm = button({
+    label: "",
+    kind: "danger",
+    class: "sl-exam-danger-confirm",
+    action: async () => {
+      // The second half of a double click on the button that opened the dialog.
+      if (running || performance.now() - opened < CALM_MS) return;
+      running = true;
+      confirm.disabled = cancel.disabled = true;
+      message.textContent = "";
+      try {
+        const answer = await action();
+        dialog.close();
+        done(answer);
+      } catch (error) {
+        message.textContent = refusal(error);
+        await Promise.resolve(onRefused?.(error)).catch(() => {});
+        dialog.rename(draw().title);
+        confirm.disabled = cancel.disabled = false;
+        cancel.focus();
+      } finally {
+        running = false;
+      }
+    },
+  });
+  const { title } = draw();
+  const dialog = openDialog({ title, class: "sl-exam-danger", body: [losses, note, message], actions: [cancel, confirm] });
+  // The second half of a double click may land in the dialog; the focus stays on Cancel.
+  dialog.addEventListener("mousedown", (event) => {
+    if (performance.now() - opened < CALM_MS) event.preventDefault();
+  });
+  // While the request runs, Escape does not hide its answer.
+  dialog.addEventListener("cancel", (event) => {
+    if (running) event.preventDefault();
+  });
+  cancel.focus();
+  return dialog;
+}
+
+/** A button in the danger style that asks by `openDanger` first. */
+export function dangerButton({ describe, action, done, onRefused, ...props }) {
+  const element = button({ kind: "danger", ...props, "aria-haspopup": "dialog", action: () => openDanger({ describe, action, done, onRefused }) });
+  ignoreHeldKeys(element);
+  return element;
+}
+
+// ------------------------------------------------------------------- forms
+
+let ids = 0;
+
+/** A fresh id for wiring a field to its texts. */
+function freshId(name) {
+  return `sl-exam-${name}-${++ids}`;
+}
+
+/** Adds (`on`) or takes `id` among the texts describing `field`. */
+function describedBy(field, id, on) {
+  const ids = new Set((field.getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean));
+  if (on) ids.add(id);
+  else ids.delete(id);
+  if (ids.size > 0) field.setAttribute("aria-describedby", [...ids].join(" "));
+  else field.removeAttribute("aria-describedby");
+}
+
+/**
+ * A field of a form (design D3): its label above it, a hint below it where it
+ * needs one - an example value stands there, never inside the field - and the
+ * reason once it is left, or the form sent, with something missing or wrong.
+ * `beside` is what stands in the field's line, such as a button.
+ */
+export function formField({ label, hint = null, field, beside = null, class: className = null }) {
+  field.id ||= freshId("field");
+  const hintText = hint === null ? null : h("p", { class: "sl-exam-field-hint", id: freshId("hint") }, hint);
+  const message = h("p", { class: "sl-exam-field-message", id: freshId("message"), hidden: true });
+  if (hintText) describedBy(field, hintText.id, true);
+  judgeWhenLeft(field, message);
+  return h("div", { class: ["sl-exam-field", className].filter(Boolean).join(" ") }, h("label", { for: field.id }, label), beside === null ? field : h("div", { class: "sl-exam-field-line" }, field, beside), hintText, message);
+}
+
+/** Marks `field` once it was left or its form sent, with the reason in `message`. The date input shows its own. */
+function judgeWhenLeft(field, message) {
+  const own = field.localName === "sl-date-input";
+  const judge = () => {
+    field.classList.add("was-left");
+    if (own || !field.checkValidity) return;
+    const wrong = !field.validity.valid;
+    message.hidden = !wrong;
+    message.textContent = !wrong ? "" : field.validity.valueMissing ? t("exam.frame.required") : field.validationMessage;
+    if (wrong) field.setAttribute("aria-invalid", "true");
+    else field.removeAttribute("aria-invalid");
+    describedBy(field, message.id, wrong);
+  };
+  // For a field another one makes wrong or right again; `now` marks it though nobody left it.
+  field.judge = (now = false) => {
+    if (now || field.classList.contains("was-left")) judge();
+  };
+  field.addEventListener("blur", () => {
+    // A dialog that is closing takes the focus from its field; that is no leaving.
+    if (field.isConnected) judge();
+  });
+  field.addEventListener("input", () => field.judge());
+  if (own) return;
+  field.addEventListener("invalid", (event) => {
+    event.preventDefault();
+    judge();
+    if (field.form?.querySelector(":invalid:not(fieldset)") === field) field.focus();
+  });
+}
+
+// ------------------------------------------------------------ explanations
+
+/** Which help texts this user has open in this browser; null until `/me` has answered. */
+let reader = null;
+const helpKey = (id) => `sl-exam-help:${reader}:${id}`;
+
+/**
+ * An explanation behind a "?" (design D6): `{ button, body }`, the body
+ * folded away at first, its state kept for the user in this browser.
+ * `title` names what is explained, for the button.
+ */
+export function helpToggle({ id, title, content }) {
+  const body = h("div", { class: "sl-exam-help-body", id: freshId("help"), hidden: true }, typeof content === "string" ? h("p", {}, content) : content);
+  const toggle = h(
+    "button",
+    {
+      type: "button",
+      class: "sl-exam-icon-button sl-exam-help",
+      "data-help": id,
+      // Only shows something, so it works in a closed year too.
+      "data-sl-reads": "",
+      "aria-expanded": "false",
+      "aria-controls": body.id,
+      "aria-label": t("exam.frame.helpFor", { title }),
+      title: t("exam.frame.helpFor", { title }),
+      onClick: () => {
+        show(body.hidden);
+        try {
+          if (body.hidden) window.localStorage.removeItem(helpKey(id));
+          else window.localStorage.setItem(helpKey(id), "1");
+        } catch {
+          // Without storage the state lasts as long as the page.
+        }
+      },
+    },
+    icon("circle-help")
+  );
+  const show = (open) => {
+    body.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+  };
+  const restore = () => {
+    try {
+      if (window.localStorage.getItem(helpKey(id)) === "1") show(true);
+    } catch {
+      // Folded away then.
+    }
+  };
+  if (reader !== null) restore();
+  else {
+    examMe().then((answer) => {
+      reader = answer.username;
+      restore();
+    }, () => {});
+  }
+  return { button: toggle, body };
+}
+
+/** Puts a page's "?" behind its title and answers the explanation, which the element draws at its top. */
+export function pageHelp({ id, content }) {
+  const heading = document.querySelector("#markdown-content h1");
+  const help = helpToggle({ id, title: heading?.textContent.trim() ?? "", content });
+  heading?.querySelector(".sl-exam-help")?.remove();
+  heading?.append(" ", help.button);
+  return help.body;
+}
+
+/** A section's title with its "?" beside it and the explanation below; `level` the heading's element. */
+export function helpSection({ id, title, content, level = "h2", class: className = null }) {
+  const help = helpToggle({ id, title, content });
+  return [h("div", { class: "sl-exam-help-head" }, h(level, { class: className }, title), help.button), help.body];
 }
 
 // ------------------------------------------------------- table conventions
@@ -399,8 +777,10 @@ export function gridArrowKeys(table) {
   return table;
 }
 
-/** Fields with a write in flight, for the leave-page prompt. */
+/** Fields with a write in flight, for the leave-page prompt and the save status. */
 const saving = new Set();
+/** Fields whose value was refused and is not saved. */
+const refused = new Set();
 
 window.addEventListener("beforeunload", (event) => {
   if (saving.size === 0) return;
@@ -408,8 +788,161 @@ window.addEventListener("beforeunload", (event) => {
   event.returnValue = "";
 });
 
+/** The page's save statuses, told of every change of the two sets. */
+const statuses = new Set();
+/** Watches for refused fields that are redrawn or removed; only while there are any. */
+let watcher = null;
+
+function tellStatuses() {
+  for (const field of refused) {
+    if (field.isConnected) continue;
+    refused.delete(field);
+    field.clearReason?.();
+  }
+  if (refused.size > 0 && !watcher) {
+    watcher = new MutationObserver(() => {
+      if ([...refused].some((field) => !field.isConnected)) tellStatuses();
+    });
+    watcher.observe(document.body, { childList: true, subtree: true });
+  } else if (refused.size === 0) {
+    watcher?.disconnect();
+    watcher = null;
+  }
+  for (const status of statuses) {
+    if (status.isConnected || !status.drawn) status.draw();
+    else statuses.delete(status);
+  }
+}
+
+/**
+ * The page's one save status (design D5): everything saved, a value being
+ * saved, or how many are not - then a button that leads to the first of them.
+ * Only the change to "not saved" and back is announced; every save would talk
+ * over the typing.
+ */
+export function saveStatus() {
+  const shown = h("span", { class: "sl-exam-save-text" });
+  const spoken = h("span", { class: "sl-exam-visually-hidden", "aria-live": "polite" });
+  const status = h("span", { class: "sl-exam-save-status", "data-state": "saved", "data-sl-reads": "" }, shown, spoken);
+  let failed = 0;
+  status.draw = () => {
+    status.drawn = status.isConnected;
+    const count = refused.size;
+    const state = count > 0 ? "refused" : saving.size > 0 ? "saving" : "saved";
+    const text = count > 0 ? t("exam.frame.notSaved", { count }) : saving.size > 0 ? t("exam.frame.saving") : t("exam.frame.allSaved");
+    if (status.dataset.state !== state || shown.textContent !== text) {
+      status.dataset.state = state;
+      shown.replaceChildren(
+        count > 0
+          ? button({
+              label: text,
+              class: "sl-exam-save-first",
+              action: () => {
+                const first = [...refused].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))[0];
+                (first?.matches("table") ? first.querySelector("input, select") : first)?.focus();
+              },
+            })
+          : text
+      );
+    }
+    if (failed !== count) spoken.textContent = text;
+    failed = count;
+  };
+  statuses.add(status);
+  status.draw();
+  return status;
+}
+
+/** `work`, a save no field of `saveOnChange` makes - a choice, a tick -, counted as being saved while it runs. */
+export function countedAsSaving(work) {
+  const mark = {};
+  saving.add(mark);
+  tellStatuses();
+  const over = () => {
+    saving.delete(mark);
+    tellStatuses();
+  };
+  work.then(over, over);
+  return work;
+}
+
+/**
+ * The text at `field` that says why its value was refused (design D4), tied
+ * to it by `aria-describedby`: below it in a form; in a table, where it would
+ * change the rows' height and be cut off, a small popover over the page,
+ * shown when the value is refused and while the field has the focus or the
+ * pointer. Answers `{ show(text), clear() }`.
+ */
+function reasonAt(field) {
+  let reason = null;
+  let timer;
+  const floating = () => field.localName !== "table" && field.closest("table") !== null;
+  const place = () => {
+    const box = field.getBoundingClientRect();
+    const own = reason.getBoundingClientRect();
+    const left = Math.max(4, Math.min(box.left, window.innerWidth - own.width - 4));
+    const below = box.bottom + 4 + own.height <= window.innerHeight;
+    reason.style.left = `${left}px`;
+    reason.style.top = `${below ? box.bottom + 4 : Math.max(4, box.top - own.height - 4)}px`;
+  };
+  const moved = () => {
+    if (reason?.matches(":popover-open")) place();
+  };
+  const open = () => {
+    clearTimeout(timer);
+    if (!reason?.popover || !reason.isConnected || !field.isConnected) return;
+    if (!reason.matches(":popover-open")) reason.showPopover();
+    place();
+  };
+  const fold = () => {
+    if (!reason?.popover || field.contains(document.activeElement) || field.matches(":hover")) return;
+    if (reason.isConnected && reason.matches(":popover-open")) reason.hidePopover();
+  };
+  const clear = () => {
+    clearTimeout(timer);
+    if (!reason) return;
+    describedBy(field, reason.id, false);
+    reason.remove();
+    reason = null;
+    for (const [name, listener] of listeners) field.removeEventListener(name, listener);
+    window.removeEventListener("scroll", moved, true);
+    window.removeEventListener("resize", moved);
+  };
+  const listeners = [
+    ["focusin", open],
+    ["pointerenter", open],
+    // A turn later: while the event runs, the focus is nowhere yet.
+    ["focusout", () => setTimeout(fold)],
+    ["pointerleave", () => fold()],
+  ];
+  return {
+    clear,
+    show(text) {
+      if (reason) {
+        reason.textContent = text;
+        open();
+        return;
+      }
+      reason = h("div", { class: "sl-exam-reason", id: freshId("reason"), role: "alert" }, text);
+      describedBy(field, reason.id, true);
+      if (!floating()) {
+        field.after(reason);
+        return;
+      }
+      reason.popover = "manual";
+      (field.closest("dialog") ?? layer()).append(reason);
+      for (const [name, listener] of listeners) field.addEventListener(name, listener);
+      window.addEventListener("scroll", moved, true);
+      window.addEventListener("resize", moved);
+      open();
+      // Long enough to read when the field has been left already.
+      timer = setTimeout(fold, ARMED_MS);
+    },
+  };
+}
+
 /** Why a save was refused, in a sentence for the teacher. */
-function refusal(error) {
+export function refusal(error) {
   return error instanceof ExamApiError && error.status < 500 ? error.message : t("exam.frame.saveFailed");
 }
 
@@ -423,8 +956,8 @@ function refusal(error) {
  * One request per field is in flight at a time; a value typed meanwhile waits
  * behind it, and only the latest does, so a slow answer never overwrites a
  * newer value. The field shows `is-saving`, briefly `is-saved`, or `is-refused`
- * with the reason as its title - keeping the typed value, while the stored one
- * stays as it was. `field.saveNow()` saves the current value at once;
+ * with the reason as text at it - keeping the typed value, while the stored one
+ * stays as it was -, and the page's `saveStatus` follows. `field.saveNow()` saves the current value at once;
  * `field.markSaved(value)` takes a value set from outside - another
  * teacher's, as the server sent it - as the one stored, and clears a refusal.
  */
@@ -435,18 +968,23 @@ export function saveOnChange(field, { save, onSaved = () => {}, check = () => nu
   let savedTimer;
   // The value last sent: the same value again is not sent twice.
   let sent = value();
+  const why = reasonAt(field);
+  field.clearReason = why.clear;
 
   const state = (name, reason = null) => {
     field.classList.toggle("is-saving", name === "saving");
     field.classList.toggle("is-saved", name === "saved");
     field.classList.toggle("is-refused", name === "refused");
     if (reason) {
-      field.title = reason;
       field.setAttribute("aria-invalid", "true");
+      refused.add(field);
+      why.show(reason);
     } else {
-      field.removeAttribute("title");
       field.removeAttribute("aria-invalid");
+      refused.delete(field);
+      why.clear();
     }
+    tellStatuses();
   };
 
   const send = async (current) => {
@@ -466,6 +1004,7 @@ export function saveOnChange(field, { save, onSaved = () => {}, check = () => nu
     } finally {
       inFlight = false;
       saving.delete(field);
+      tellStatuses();
       if (hasQueued) {
         hasQueued = false;
         send(queued);

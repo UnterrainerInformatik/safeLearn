@@ -746,7 +746,8 @@ export function onRosterChange(listener) {
   return () => rosterChanges.off("change", listener);
 }
 
-function publishRosterChange(change) {
+/** Tells the listeners of `onRosterChange`; the roster writes here and an undone one (`undo.js`). */
+export function publishRosterChange(change) {
   try {
     rosterChanges.emit("change", change);
   } catch {

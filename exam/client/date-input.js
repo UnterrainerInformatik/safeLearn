@@ -14,11 +14,13 @@
  * Light DOM, so the page's styles and dark mode reach it. It sends `change`
  * (and `input`) from itself when a valid value is taken - typed and left, or
  * picked - and never for a value it cannot read; that one is marked invalid
- * with its reason beside the field.
+ * with its reason beside the field. A date that is merely missing is marked
+ * only once the field was left or its form sent.
  */
 
 import { readDate, parseTime } from "../../i18n/format.js";
 import { format, t } from "./frame.js";
+import { icon } from "./icons.js";
 import { viennaLocal } from "./periods.js";
 
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
@@ -44,24 +46,27 @@ let counter = 0;
 
 class DateInput extends HTMLElement {
   static formAssociated = true;
-  static observedAttributes = ["value", "min", "max", "disabled", "required"];
+  static observedAttributes = ["value", "min", "max", "disabled", "required", "aria-describedby"];
 
   constructor() {
     super();
     this.internals = this.attachInternals();
     this.current = "";
     this.built = false;
+    this.left = false;
   }
 
   connectedCallback() {
     if (!this.built) this.build();
     this.syncLabel();
+    this.syncDescription();
   }
 
   attributeChangedCallback(name, old, value) {
     if (!this.built) return;
     if (name === "value") this.value = value ?? "";
     else if (name === "disabled") this.applyDisabled();
+    else if (name === "aria-describedby") this.syncDescription();
     else this.validate();
   }
 
@@ -77,7 +82,6 @@ class DateInput extends HTMLElement {
     this.text.autocomplete = "off";
     this.text.placeholder = order.map((part) => names[part]).join(separator);
     this.text.size = 10;
-    this.text.setAttribute("aria-describedby", `${id}-message`);
 
     this.toggle = document.createElement("button");
     this.toggle.type = "button";
@@ -85,7 +89,8 @@ class DateInput extends HTMLElement {
     this.toggle.setAttribute("aria-label", t("exam.dateInput.openCalendar"));
     this.toggle.setAttribute("aria-haspopup", "dialog");
     this.toggle.setAttribute("aria-expanded", "false");
-    this.toggle.textContent = "▦";
+    this.toggle.classList.add("sl-exam-action");
+    this.toggle.append(icon("calendar"));
 
     this.message = document.createElement("span");
     this.message.className = "sl-date-input-message";
@@ -102,7 +107,6 @@ class DateInput extends HTMLElement {
       this.clock.placeholder = t("exam.dateInput.timePattern");
       this.clock.size = 5;
       this.clock.setAttribute("aria-label", t("exam.dateInput.time"));
-      this.clock.setAttribute("aria-describedby", `${id}-message`);
       parts.push(this.clock);
     }
     this.popup = document.createElement("div");
@@ -139,8 +143,18 @@ class DateInput extends HTMLElement {
     // only after this event.
     this.addEventListener("focusout", () => {
       setTimeout(() => {
-        if (!this.popup.hidden && !this.contains(document.activeElement)) this.close(false);
+        if (this.contains(document.activeElement)) return;
+        if (!this.popup.hidden) this.close(false);
+        if (!this.isConnected || this.left) return;
+        this.left = true;
+        this.validate();
       });
+    });
+    this.addEventListener("invalid", (event) => {
+      event.preventDefault();
+      this.left = true;
+      this.validate();
+      if (this.form?.querySelector(":invalid:not(fieldset)") === this) this.focus();
     });
 
     this.value = this.getAttribute("value") ?? "";
@@ -151,6 +165,12 @@ class DateInput extends HTMLElement {
   syncLabel() {
     const label = this.getAttribute("aria-label") ?? this.internals.labels?.[0]?.textContent?.trim() ?? "";
     if (label) this.text.setAttribute("aria-label", this.clock ? `${label}, ${t("exam.dateInput.date")}` : label);
+  }
+
+  /** What describes the element describes its fields, beside their own message. */
+  syncDescription() {
+    const ids = [this.getAttribute("aria-describedby"), this.message.id].filter(Boolean).join(" ");
+    for (const field of [this.text, this.clock].filter(Boolean)) field.setAttribute("aria-describedby", ids);
   }
 
   applyDisabled() {
@@ -290,7 +310,8 @@ class DateInput extends HTMLElement {
     this.internals.setFormValue(this.current);
     if (problem) {
       this.internals.setValidity(flags[problem], messages[problem], problem.endsWith("Time") ? this.clock : this.text);
-      this.showProblem(messages[problem]);
+      if (problem.startsWith("missing") && !this.left) this.clearProblem();
+      else this.showProblem(messages[problem]);
     } else {
       this.internals.setValidity({});
       this.clearProblem();
@@ -404,11 +425,12 @@ class DateInput extends HTMLElement {
     const selected = this.current.slice(0, 10);
     const today = viennaToday();
 
-    const button = (label, text, onClick) => {
+    const button = (label, shape, onClick) => {
       const element = document.createElement("button");
       element.type = "button";
+      element.className = "sl-exam-icon-button";
       element.setAttribute("aria-label", label);
-      element.textContent = text;
+      element.append(icon(shape));
       element.addEventListener("click", onClick);
       return element;
     };
@@ -420,9 +442,9 @@ class DateInput extends HTMLElement {
     title.id = `${this.message.id}-month`;
     title.textContent = format.monthYear(first);
     head.append(
-      button(t("exam.dateInput.previousMonth"), "‹", () => this.move(addMonths(focused, -1))),
+      button(t("exam.dateInput.previousMonth"), "chevron-left", () => this.move(addMonths(focused, -1))),
       title,
-      button(t("exam.dateInput.nextMonth"), "›", () => this.move(addMonths(focused, 1)))
+      button(t("exam.dateInput.nextMonth"), "chevron-right", () => this.move(addMonths(focused, 1)))
     );
 
     const grid = document.createElement("table");

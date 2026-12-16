@@ -28,7 +28,6 @@ import {
   setTestVariables,
   setVersion,
   takeOverCorrection,
-  updateTest,
 } from "./tests.js";
 import { correctShares, deleteAttempt, previewView, releaseAttempt, scoreAttempt } from "./attempts.js";
 import { notify } from "./live.js";
@@ -49,6 +48,7 @@ import { i18nOf } from "../i18n/server.js";
 import { InvalidInputError, NotFoundError, visibleRecord } from "./classes.js";
 import { actsAsAdmin, classScope, identityOf, requireAdmin, requireTeacher, teacherPage } from "./gate.js";
 import { contextFromQuery, teacherShell } from "./bar.js";
+import { createUndoStore, offerUndo, withoutQuestion } from "./undo.js";
 import { copyTestWithAssignment, createOfflineTestWithAssignment, flushAssignments, slugLeftBehind } from "./submissions.js";
 
 /** A record id from the path; anything but a positive integer names nothing. */
@@ -111,13 +111,13 @@ function solutionSlides(test, shares) {
   return title + slides.join("");
 }
 
-export function registerTestRoutes(router, { db, handle, startPage }) {
+export function registerTestRoutes(router, { db, handle, startPage, undo = createUndoStore() }) {
   const api = (method, path, fn) =>
     router[method](
       `/api${path}`,
       requireTeacher,
       handle(async (req, res) => {
-        res.json(await fn(req));
+        res.json(await fn(req, res));
       })
     );
   // The id of a record of `kind` from the path, refused as missing outside the request's scope.
@@ -130,9 +130,10 @@ export function registerTestRoutes(router, { db, handle, startPage }) {
   api("post", "/courses/:id/offline-tests", async (req) => createOfflineTestWithAssignment(db, await seen(req, "course", req.params.id), { ...(req.body ?? {}), by: identityOf(req) }));
   api("get", "/tests/:id", async (req) => getTest(db, await seen(req, "test", req.params.id)));
   // An offline test's new name renames its column's assignment before the answer.
-  api("put", "/tests/:id", async (req) => {
+  // Taking one question out can be undone (`undo.js`).
+  api("put", "/tests/:id", async (req, res) => {
     const id = await seen(req, "test", req.params.id);
-    updateTest(db, id, req.body ?? {});
+    offerUndo(undo, req, res, withoutQuestion(db, id, req.body ?? {}), { kind: "test", id });
     await flushAssignments(db);
     return getTest(db, id);
   });

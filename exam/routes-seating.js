@@ -27,13 +27,13 @@ import {
   moveBench,
   placeInSitting,
   placeStudent,
-  removeBench,
   resetSittingArrangement,
   seatingPlan,
   sittingArrangement,
   unseatInSitting,
   unseatStudent,
 } from "./seating.js";
+import { createUndoStore, offerUndo, withoutBench } from "./undo.js";
 
 /** A record id from the path; anything but a positive integer names nothing. */
 function idParam(value) {
@@ -42,7 +42,7 @@ function idParam(value) {
   return id;
 }
 
-export function registerSeatingRoutes(router, { db, handle, startPage }) {
+export function registerSeatingRoutes(router, { db, handle, startPage, undo = createUndoStore() }) {
   const seen = async (req, value) => visibleRecord(db, await classScope(db, req), "class", idParam(value));
   // Photo versions only for a session holding the role.
   const options = async (req) => ((await holdsStudentImages(req)) ? { decorate: (people) => withPhotoVersions(db, people), photos: true } : {});
@@ -52,7 +52,7 @@ export function registerSeatingRoutes(router, { db, handle, startPage }) {
       requireTeacher,
       handle(async (req, res) => {
         const classId = await seen(req, req.params.id);
-        res.json(await fn(classId, req, await options(req)));
+        res.json(await fn(classId, req, await options(req), res));
       })
     );
 
@@ -61,7 +61,10 @@ export function registerSeatingRoutes(router, { db, handle, startPage }) {
   api("delete", "", (classId) => deleteSeatingPlan(db, classId));
   api("post", "/benches", (classId, req, opts) => addBench(db, classId, req.body, opts));
   api("put", "/benches/:bench", (classId, req, opts) => moveBench(db, classId, idParam(req.params.bench), req.body, opts));
-  api("delete", "/benches/:bench", (classId, req, opts) => removeBench(db, classId, idParam(req.params.bench), opts));
+  // Can be undone (`undo.js`).
+  api("delete", "/benches/:bench", (classId, req, opts, res) =>
+    offerUndo(undo, req, res, withoutBench(db, classId, idParam(req.params.bench), opts), { kind: "class", id: classId })
+  );
   api("put", "/seats/:username", (classId, req, opts) => placeStudent(db, classId, req.params.username, req.body ?? {}, opts));
   api("delete", "/seats/:username", (classId, req, opts) => unseatStudent(db, classId, req.params.username, opts));
 

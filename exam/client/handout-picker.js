@@ -10,7 +10,7 @@
  * are built here.
  */
 
-import { examApi, h, t } from "./frame.js";
+import { button, examApi, h, openDialog, t } from "./frame.js";
 
 /** The files as a tree of folders: `{ folders: Map<name, node>, files: [] }`. */
 function treeOf(files) {
@@ -76,22 +76,13 @@ export function pickHandout(courseId) {
       tree.replaceChildren(shown.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.handouts.noMatch")) : branch(treeOf(shown), query !== ""));
     };
     search.addEventListener("input", draw);
-    const dialog = h(
-      "dialog",
-      { class: "sl-exam-dialog sl-exam sl-exam-picker", "aria-label": t("exam.handouts.pickerTitle") },
-      h("h3", {}, t("exam.handouts.pickerTitle")),
-      search,
-      warning,
-      tree,
-      h("p", {}, h("button", { type: "button", class: "sl-exam-action", onClick: () => dialog.close() }, t("exam.common.cancel")))
-    );
-    dialog.addEventListener("close", () => {
-      dialog.remove();
-      resolve(chosen);
+    const dialog = openDialog({
+      title: t("exam.handouts.pickerTitle"),
+      class: "sl-exam-picker",
+      body: [search, warning, tree],
+      actions: button({ label: t("exam.common.cancel"), class: "sl-exam-dialog-cancel", action: () => dialog.close() }),
+      onClose: () => resolve(chosen),
     });
-    // Inside the content, so the dialog takes the page's dark mode.
-    (document.querySelector("#markdown-content") ?? document.body).append(dialog);
-    dialog.showModal();
     search.focus();
     examApi(`/courses/${courseId}/handout-files`).then(
       (answer) => {

@@ -15,7 +15,7 @@
  * teachers (`class-teachers`) - is offered only while `/me` says admin.
  */
 
-import { button, confirmButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, format, h, linkButton, markRows, readOnlyFor, saveOnChange, stickyColumns, t } from "./frame.js";
+import { button, confirmButton, dangerButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, formField, format, h, helpToggle, linkButton, markRows, readOnlyFor, saveOnChange, saveStatus, stickyColumns, t, undoableButton } from "./frame.js";
 import { openCreatorOf } from "./bar.js";
 import { bindingSection, rosterSyncState, studentSyncState } from "./submission.js";
 import { viennaLocal } from "./periods.js";
@@ -283,23 +283,25 @@ export async function act(button, line, action) {
 
 /**
  * Rename and Delete in a record's head (`exam-record-maintenance`): Rename
- * opens an inline field with Save and Cancel, Delete asks by a second click.
- * A refusal of either is told right beside the buttons. `rename(name)` and
- * `remove()` send the request and go where the page then belongs - a reload,
- * so the bar shows the new state too.
+ * opens an inline field with Save and Cancel, Delete asks in a dialog that
+ * says what goes: `danger()` is what `dangerButton` describes. A refused name
+ * is told right beside the buttons. `rename(name)` and `remove()` send the
+ * request, `removed()` goes where the page then belongs - a reload, so the
+ * bar shows the new state too.
  */
-export function recordActions({ name, label, rename, remove, armed, className = "" }) {
+export function recordActions({ name, label, rename, remove, removed, danger, className = "" }) {
   const line = messageLine();
   const field = h("input", { type: "text", value: name, "aria-label": label, required: true, maxlength: "80" });
   const buttons = h(
     "span",
     { class: "sl-exam-actions" },
     button({ label: t("exam.records.rename"), class: "sl-exam-record-rename", action: () => editing(true) }),
-    confirmButton({
+    dangerButton({
       class: "sl-exam-record-delete",
       label: t("exam.records.delete"),
-      armed,
-      action: (event) => act(event.target, line, remove),
+      describe: danger,
+      action: remove,
+      done: removed,
     })
   );
   const form = h(
@@ -447,16 +449,14 @@ class ClassesHome extends ExamElement {
     const yearActions = recordActions({
       name: selected.name,
       label: t("exam.records.yearName"),
-      armed: t("exam.records.deleteYearArmed", { name: selected.name }),
+      danger: () => ({ title: t("exam.danger.yearTitle", { name: selected.name }), note: t("exam.danger.yearNote"), confirm: t("exam.danger.yearConfirm") }),
       className: "sl-exam-year-actions",
       rename: async (name) => {
         await examApi(`/years/${selected.id}`, { method: "PUT", body: { name } });
         window.location.reload();
       },
-      remove: async () => {
-        await examApi(`/years/${selected.id}`, { method: "DELETE" });
-        window.location.assign("/exam/");
-      },
+      remove: () => examApi(`/years/${selected.id}`, { method: "DELETE" }),
+      removed: () => window.location.assign("/exam/"),
     });
     return h(
       "div",
@@ -484,16 +484,19 @@ class ClassesHome extends ExamElement {
    * **Remove leavers' records** (exam-year-change design D4): how many
    * students who left are past the retention period and how many records of
    * each kind would go - counts, never names - and the purge, asked by a
-   * second click. The server deletes only if the counts are still these.
+   * dialog. The server deletes only if the counts are still these.
    */
   retentionSection(report) {
-    const line = messageLine();
     const { records } = report;
-    const remove = (event) =>
-      act(event.target, line, async () => {
-        const removed = await examApi("/retention/purge", { method: "POST", body: { expected: report } });
-        section.replaceChildren(section.firstChild, h("p", { role: "status", class: "sl-exam-retention-done" }, t("exam.retention.removed", { count: removed.students })));
-      });
+    const counts = [
+      t("exam.retention.results", { count: records.results }),
+      t("exam.retention.notes", { count: records.notes ?? 0 }),
+      t("exam.retention.teacherNotes", { count: records.teacherNotes ?? 0 }),
+      t("exam.retention.overrides", { count: records.overrides }),
+      t("exam.retention.attempts", { count: records.attempts }),
+      t("exam.retention.sittings", { count: records.sittings }),
+      t("exam.retention.rosterEntries", { count: records.rosterEntries }),
+    ];
     const section = h(
       "section",
       { class: "sl-exam-retention" },
@@ -506,26 +509,25 @@ class ClassesHome extends ExamElement {
             h(
               "ul",
               { class: "sl-exam-retention-counts" },
-              h("li", {}, t("exam.retention.results", { count: records.results })),
-              h("li", {}, t("exam.retention.notes", { count: records.notes ?? 0 })),
-              h("li", {}, t("exam.retention.teacherNotes", { count: records.teacherNotes ?? 0 })),
-              h("li", {}, t("exam.retention.overrides", { count: records.overrides })),
-              h("li", {}, t("exam.retention.attempts", { count: records.attempts })),
-              h("li", {}, t("exam.retention.sittings", { count: records.sittings })),
-              h("li", {}, t("exam.retention.rosterEntries", { count: records.rosterEntries }))
+              counts.map((count) => h("li", {}, count))
             ),
             h(
               "p",
               {},
-              confirmButton({
+              dangerButton({
                 class: "sl-exam-retention-remove",
                 label: t("exam.retention.remove"),
-                armed: t("exam.retention.removeArmed", { count: report.students }),
-                action: remove,
+                describe: () => ({
+                  title: t("exam.danger.retentionTitle", { count: report.students }),
+                  losses: counts,
+                  confirm: t("exam.danger.retentionConfirm", { count: report.students }),
+                }),
+                action: () => examApi("/retention/purge", { method: "POST", body: { expected: report } }),
+                done: (removed) =>
+                  section.replaceChildren(section.firstChild, h("p", { role: "status", class: "sl-exam-retention-done" }, t("exam.retention.removed", { count: removed.students }))),
               })
             ),
-          ],
-      line
+          ]
     );
     return section;
   }
@@ -639,12 +641,11 @@ class ClassesHome extends ExamElement {
   /**
    * **Close school year**, once the year's end date has passed and another
    * year is current (exam-year-change design D1), for an admin only
-   * (mcp-write-tools D8). Asks by a second click that says nothing can be
-   * changed afterwards.
+   * (mcp-write-tools D8). Asks in a dialog that says nothing can be changed
+   * afterwards.
    */
   closeSection(year) {
     if (year.closed || year.current || year.endsOn >= viennaLocal(new Date().toISOString()).date) return null;
-    const line = messageLine();
     return h(
       "section",
       { class: "sl-exam-year-close" },
@@ -653,18 +654,18 @@ class ClassesHome extends ExamElement {
       h(
         "p",
         {},
-        confirmButton({
+        dangerButton({
           class: "sl-exam-year-close-button",
           label: t("exam.years.close"),
-          armed: t("exam.years.closeArmed", { name: year.name }),
-          action: (event) =>
-            act(event.target, line, async () => {
-              await examApi(`/years/${year.id}/close`, { method: "POST" });
-              window.location.reload();
-            }),
+          describe: () => ({
+            title: t("exam.danger.closeYearTitle", { name: year.name }),
+            losses: [t("exam.danger.closeYearFrozen")],
+            confirm: t("exam.danger.closeYearConfirm"),
+          }),
+          action: () => examApi(`/years/${year.id}/close`, { method: "POST" }),
+          done: () => window.location.reload(),
         })
-      ),
-      line
+      )
     );
   }
 }
@@ -681,7 +682,7 @@ class YearNew extends ExamElement {
     const line = messageLine();
     // Dates in the reader's format (`locale-formats`); the form sends their ISO values.
     const field = (label, name, type, value) =>
-      h("label", {}, label, " ", type === "date" ? h("sl-date-input", { name, value, required: true }) : h("input", { name, type, value, required: true }));
+      formField({ label, field: type === "date" ? h("sl-date-input", { name, value, required: true }) : h("input", { name, type, value, required: true }) });
     // The button may stand in the dialog's action row, outside the form: `form` keeps it submitting.
     const submit = h("button", { type: "submit", class: "sl-exam-primary", form: "sl-exam-year-new-form" }, t("exam.classes.createYear"));
     const form = h(
@@ -750,7 +751,7 @@ class ClassNew extends ExamElement {
     const line = messageLine();
     const notice = directoryNotice(directory.state);
     const names = h("datalist", { id: "sl-exam-class-names" }, (directory.classes ?? []).map((name) => h("option", { value: displayClass(name) })));
-    const nameInput = h("input", { name: "name", list: "sl-exam-class-names", required: true, placeholder: "5AHIF" });
+    const nameInput = h("input", { name: "name", list: "sl-exam-class-names", required: true });
     const members = h("div", {});
     // The directory's members of a class, 50 and more: a list that scrolls by itself in the dialog.
     const longList = "sl-exam-checklist sl-exam-checklist-long";
@@ -768,7 +769,7 @@ class ClassNew extends ExamElement {
           waiting
             ? h("p", { class: "sl-exam-quiet" }, waiting)
             : h("p", {}, t("exam.classes.directoryMembers", { count: answer.candidates.length, name: displayClass(name) })),
-          answer.candidates?.length ? h("p", {}, h("button", { type: "button", class: "sl-exam-action", onclick: () => list.tickAll(true) }, t("exam.classes.tickAll")), " ", h("button", { type: "button", class: "sl-exam-action", onclick: () => list.tickAll(false) }, t("exam.classes.untickAll"))) : null,
+          answer.candidates?.length ? h("p", {}, h("button", { type: "button", class: "sl-exam-action", onclick: () => list.tickAll(true) }, t("exam.classes.tickAll")), " ", h("button", { type: "button", class: "sl-exam-action", onclick: () => list.tickAll(false) }, t("exam.classes.untickAll"))) : "",
           list
         );
       });
@@ -777,7 +778,7 @@ class ClassNew extends ExamElement {
     const teacherList = checklist(teachers.teachers ?? [], "sl-exam-checklist sl-exam-checklist-long sl-exam-class-new-teachers");
     const teacherFind = teacherFilter(teacherList.rows);
 
-    const extra = h("input", { placeholder: t("exam.classes.usernamePlaceholder"), "aria-label": t("exam.classes.addByUsernameLabel") });
+    const extra = h("input", { class: "sl-exam-add-username" });
     const addExtra = () => {
       const username = extra.value.trim().toLowerCase();
       if (!username || list.has(username)) return;
@@ -800,9 +801,14 @@ class ClassNew extends ExamElement {
       { class: "sl-exam" },
       h("p", {}, t("exam.classes.yearSentence", { name: year.name })),
       notice ? h("p", { class: "sl-exam-quiet" }, notice) : null,
-      h("p", {}, h("label", {}, t("exam.bar.class"), " ", nameInput), names, " ", h("button", { type: "button", class: "sl-exam-action", onclick: showMembers }, t("exam.classes.showMembers"))),
+      formField({
+        label: t("exam.bar.class"),
+        hint: t("exam.classes.classExample"),
+        field: nameInput,
+        beside: [names, h("button", { type: "button", class: "sl-exam-action", onclick: showMembers }, t("exam.classes.showMembers"))],
+      }),
       members,
-      h("p", {}, extra, " ", h("button", { type: "button", class: "sl-exam-action", onclick: addExtra }, t("exam.classes.addByUsername"))),
+      formField({ label: t("exam.classes.username"), field: extra, beside: h("button", { type: "button", class: "sl-exam-action", onclick: addExtra }, t("exam.classes.addByUsername")) }),
       h("h3", {}, t("exam.classes.teachers")),
       teachers.ready ? [h("p", {}, teacherFind.input), teacherList, teacherFind.none] : h("p", { class: "sl-exam-quiet" }, directoryNotice(teachers.state) ?? t("exam.classes.directoryLoading")),
       createButton,
@@ -831,16 +837,19 @@ class ClassView extends ExamElement {
     const head = recordActions({
       name: displayClass(klass.name),
       label: t("exam.records.className"),
-      armed: t("exam.records.deleteClassArmed", { name: displayClass(klass.name) }),
+      danger: () => ({
+        title: t("exam.danger.classTitle", { name: displayClass(klass.name) }),
+        losses: [t("exam.danger.rosterEntries", { count: klass.roster.length })],
+        note: t("exam.danger.classNote"),
+        confirm: t("exam.danger.classConfirm"),
+      }),
       className: "sl-exam-class-actions",
       rename: async (name) => {
         await examApi(`/classes/${klass.id}`, { method: "PUT", body: { name } });
         window.location.reload();
       },
-      remove: async () => {
-        await examApi(`/classes/${klass.id}`, { method: "DELETE" });
-        window.location.assign(`/exam/?year=${klass.year.id}`);
-      },
+      remove: () => examApi(`/classes/${klass.id}`, { method: "DELETE" }),
+      removed: () => window.location.assign(`/exam/?year=${klass.year.id}`),
     });
     this.roster = this.rosterSection(klass);
     // Renaming and deleting a class are an admin's (`exam-record-maintenance`).
@@ -873,11 +882,17 @@ class ClassView extends ExamElement {
         admin
           ? [
               " ",
-              confirmButton({
+              undoableButton({
+                kind: "danger",
                 class: "sl-exam-teacher-remove",
                 label: t("exam.classes.remove"),
-                armed: t("exam.classes.removeTeacherArmed", { name: displayPerson(teacher) }),
-                action: change(() => examApi(`/classes/${klass.id}/teachers/${encodeURIComponent(teacher.username)}`, { method: "DELETE" })),
+                done: t("exam.classes.teacherRemoved", { name: displayPerson(teacher) }),
+                onUndone: () => this.reload(),
+                action: (onUndo, element) =>
+                  act(element, line, async () => {
+                    await examApi(`/classes/${klass.id}/teachers/${encodeURIComponent(teacher.username)}`, { method: "DELETE", onUndo });
+                    await this.reload();
+                  }),
               }),
             ]
           : null
@@ -929,12 +944,11 @@ class ClassView extends ExamElement {
     const line = messageLine();
     const attending = klass.roster.filter((entry) => !entry.leftAt);
     const left = klass.roster.filter((entry) => entry.leftAt);
-    const remove = (entry) => (event) => {
-      act(event.target, line, async () => {
-        await examApi(`/classes/${klass.id}/roster/${encodeURIComponent(entry.username)}`, { method: "DELETE" });
-        this.reload();
+    const remove = (entry) => (onUndo, element) =>
+      act(element, line, async () => {
+        await examApi(`/classes/${klass.id}/roster/${encodeURIComponent(entry.username)}`, { method: "DELETE", onUndo });
+        await this.reload();
       });
-    };
     const refresh = (event) =>
       act(event.target, line, async () => {
         const answer = await examApi(`/classes/${klass.id}/names`, { method: "POST" });
@@ -961,10 +975,12 @@ class ClassView extends ExamElement {
           h("td", {}, entry.username),
           h("td", {}, entry.leftAt ? t("exam.classes.leftOn", { date: displayDate(entry.leftAt) }) : t("exam.classes.since", { date: displayDate(entry.joinedAt) })),
           h("td", {}, removable
-            ? confirmButton({
+            ? undoableButton({
+                kind: "danger",
                 class: "sl-exam-roster-remove",
                 label: t("exam.classes.remove"),
-                armed: t("exam.classes.removeArmed", { name: displayPerson(entry) }),
+                done: t("exam.classes.studentRemoved", { name: displayPerson(entry) }),
+                onUndone: () => this.reload(),
                 action: remove(entry),
               })
             : null)
@@ -1090,7 +1106,7 @@ class ClassView extends ExamElement {
               : [h("li", { class: "sl-exam-quiet" }, t("exam.classes.nobodyFound"))])
         );
       });
-    const username = h("input", { placeholder: t("exam.classes.usernamePlaceholder"), "aria-label": t("exam.classes.addByUsernameLabel") });
+    const username = h("input", { class: "sl-exam-add-username" });
 
     section = h(
       "section",
@@ -1099,7 +1115,11 @@ class ClassView extends ExamElement {
       unit,
       h("p", {}, query, " ", h("button", { type: "button", class: "sl-exam-action", onclick: search }, t("exam.classes.searchDirectory"))),
       results,
-      h("p", {}, username, " ", h("button", { type: "button", class: "sl-exam-action", onclick: (event) => add(username.value.trim().toLowerCase(), () => (username.value = ""))(event) }, t("exam.classes.addByUsername"))),
+      formField({
+        label: t("exam.classes.username"),
+        field: username,
+        beside: h("button", { type: "button", class: "sl-exam-action", onclick: (event) => add(username.value.trim().toLowerCase(), () => (username.value = ""))(event) }, t("exam.classes.addByUsername")),
+      }),
       line
     );
     return section;
@@ -1126,8 +1146,8 @@ class CourseNew extends ExamElement {
 
   render(klass) {
     const line = messageLine();
-    const subject = h("input", { name: "subject", required: true, placeholder: "WMC", "aria-label": t("exam.classes.subject") });
-    const language = h("select", { name: "language", "aria-label": t("exam.classes.language") }, Object.entries(languageLabels).map(([value, label]) => h("option", { value }, label)));
+    const subject = h("input", { name: "subject", required: true });
+    const language = h("select", { name: "language" }, Object.entries(languageLabels).map(([value, label]) => h("option", { value }, label)));
     const submit = h("button", { type: "submit", class: "sl-exam-primary", form: "sl-exam-course-new-form" }, t("exam.classes.createCourse"));
     const form = h(
       "form",
@@ -1146,8 +1166,8 @@ class CourseNew extends ExamElement {
         },
       },
       h("p", {}, t("exam.classes.classHeading", { name: displayClass(klass.name), year: klass.year.name })),
-      h("label", {}, t("exam.classes.subject"), " ", subject),
-      h("label", {}, t("exam.classes.language"), " ", language),
+      formField({ label: t("exam.classes.subject"), hint: t("exam.classes.subjectExample"), field: subject }),
+      formField({ label: t("exam.classes.language"), field: language }),
       submit
     );
     const content = readOnlyFor(klass.year, h("div", { class: "sl-exam" }, form, line));
@@ -1225,37 +1245,42 @@ class CourseView extends ExamElement {
       .then((section) => section && submission.replaceChildren(section))
       .catch(() => {});
 
+    const help = helpToggle({
+      id: "config-sheet",
+      title: t("exam.classes.configSheet"),
+      content: [h("p", {}, t("exam.classes.configExplanation")), h("p", {}, t("exam.classes.summerCountsRest"))],
+    });
     return readOnlyFor(course.year, h(
       "div",
       { class: "sl-exam" },
-      h("p", { class: "sl-exam-actions" }, linkButton({ label: t("exam.classes.openGradebook"), href: `/exam/courses/${course.id}/gradebook`, class: "sl-exam-course-gradebook" })),
+      h(
+        "p",
+        { class: "sl-exam-actions" },
+        linkButton({ label: t("exam.classes.openGradebook"), href: `/exam/courses/${course.id}/gradebook`, class: "sl-exam-course-gradebook" }),
+        saveStatus()
+      ),
       recordActions({
         name: course.subject,
         label: t("exam.classes.subject"),
-        armed: t("exam.records.deleteCourseArmed", { name: course.subject }),
+        danger: () => ({ title: t("exam.danger.courseTitle", { name: course.subject, class: displayClass(course.className) }), note: t("exam.danger.courseNote"), confirm: t("exam.danger.courseConfirm") }),
         className: "sl-exam-course-actions",
         rename: async (subject) => {
           await examApi(`/courses/${course.id}`, { method: "PUT", body: { subject } });
           window.location.reload();
         },
-        remove: async () => {
-          await examApi(`/courses/${course.id}`, { method: "DELETE" });
-          window.location.assign(`/exam/classes/${course.classId}`);
-        },
+        remove: () => examApi(`/courses/${course.id}`, { method: "DELETE" }),
+        removed: () => window.location.assign(`/exam/classes/${course.classId}`),
       }),
-      h("p", { class: "sl-exam-quiet" }, t("exam.classes.savedAsChanged")),
       h("p", {}, h("label", {}, t("exam.classes.presentedIn"), " ", language)),
-      h("h2", {}, t("exam.classes.configSheet")),
-      h("p", { class: "sl-exam-quiet" }, t("exam.classes.configExplanation")),
+      h("div", { class: "sl-exam-help-head" }, h("h2", {}, t("exam.classes.configSheet")), help.button),
+      help.body,
       conventionalTable(sheet),
       h("p", {}, sum),
       h("h2", {}, t("exam.classes.yearGrade")),
       h(
         "p",
         {},
-        h("label", {}, t("exam.classes.winterCountsBefore"), " ", share, " ", t("exam.classes.winterCountsAfter")),
-        h("br"),
-        h("span", { class: "sl-exam-quiet" }, t("exam.classes.summerCountsRest"))
+        h("label", {}, t("exam.classes.winterCountsBefore"), " ", share, " ", t("exam.classes.winterCountsAfter"))
       ),
       submission
     ));

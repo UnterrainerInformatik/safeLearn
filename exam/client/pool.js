@@ -37,7 +37,7 @@
  * the module's image route only.
  */
 
-import { defineExamElement, ExamApiError, ExamElement, examApi, format, h, linkButton, markRows, t } from "./frame.js";
+import { defineExamElement, ExamApiError, ExamElement, examApi, formField, format, h, linkButton, markRows, t } from "./frame.js";
 import { displayClass } from "./classes.js";
 import { CategoryTree } from "./pool-tree.js";
 
@@ -227,23 +227,21 @@ class PoolView extends ExamElement {
   assemblyPanel(course, tests, offlineKinds = []) {
     this.count = h("span", { class: "sl-exam-pool-count" }, t("exam.pool.noneChosen"));
     this.message = h("p", { class: "sl-exam-message", role: "status" });
-    const name = h("input", { type: "text", name: "name", maxlength: "80", placeholder: t("exam.pool.testName"), "aria-label": t("exam.pool.testName"), required: true });
+    const name = h("input", { type: "text", name: "name", maxlength: "80", required: true });
     // Online or on paper (`offline-test-questions`); on paper only while the course uses tests or short tests.
     const mode = h(
       "select",
-      { name: "mode", class: "sl-exam-pool-mode", "aria-label": t("exam.paper.modeLabel") },
+      { name: "mode", class: "sl-exam-pool-mode" },
       h("option", { value: "online" }, t("exam.paper.modeOnline")),
       offlineKinds.length > 0 ? h("option", { value: "paper" }, t("exam.paper.modePaper")) : null
     );
-    const minutes = h("input", { type: "number", name: "durationMinutes", min: "1", max: "600", value: "15", class: "sl-exam-number", "aria-label": t("exam.offline.durationLabel") });
-    const kind = h("select", { name: "gradebookKind", "aria-label": t("exam.offline.gradebookKindLabel") }, offlineKinds.map((value) => h("option", { value, selected: value === "shorttest" }, kindLabels[value])));
+    const minutes = h("input", { type: "number", name: "durationMinutes", min: "1", max: "600", value: "15", class: "sl-exam-number" });
+    const kind = h("select", { name: "gradebookKind" }, offlineKinds.map((value) => h("option", { value, selected: value === "shorttest" }, kindLabels[value])));
     const paperFields = h(
-      "span",
-      { class: "sl-exam-pool-paper-fields", hidden: true },
-      " ",
-      h("label", {}, `${t("exam.offline.durationLabel")} `, minutes),
-      " ",
-      h("label", {}, `${t("exam.offline.gradebookKindLabel")} `, kind)
+      "div",
+      { class: "sl-exam-pool-paper-fields sl-exam-form", hidden: true },
+      formField({ label: t("exam.offline.durationLabel"), field: minutes }),
+      formField({ label: t("exam.offline.gradebookKindLabel"), field: kind })
     );
     mode.addEventListener("change", () => {
       this.paperMode = mode.value === "paper";
@@ -256,7 +254,7 @@ class PoolView extends ExamElement {
     const create = h(
       "form",
       {
-        class: "sl-exam-pool-create",
+        class: "sl-exam-pool-create sl-exam-form",
         onSubmit: (event) => {
           event.preventDefault();
           if (this.paperMode) {
@@ -271,18 +269,16 @@ class PoolView extends ExamElement {
           }
         },
       },
-      name,
-      " ",
-      mode,
+      formField({ label: t("exam.pool.testName"), field: name }),
+      formField({ label: t("exam.paper.modeLabel"), field: mode }),
       paperFields,
-      " ",
       h("button", { type: "submit", class: "sl-exam-action sl-exam-action-primary" }, t("exam.pool.createTest"))
     );
     let add = null;
     if (tests.length > 0) {
       const target = h(
         "select",
-        { name: "test", "aria-label": t("exam.pool.addTarget") },
+        { name: "test" },
         tests.map((test) => h("option", { value: String(test.id) }, test.name))
       );
       add = h(
@@ -300,9 +296,7 @@ class PoolView extends ExamElement {
             });
           },
         },
-        `${t("exam.pool.orAddTo")} `,
-        target,
-        h("button", { type: "submit", class: "sl-exam-action" }, t("exam.pool.add"))
+        formField({ label: t("exam.pool.orAddTo"), field: target, beside: h("button", { type: "submit", class: "sl-exam-action" }, t("exam.pool.add")) })
       );
     }
     return h(

@@ -21,10 +21,15 @@ import {
   applicationOutput,
   applicationUrl,
   click,
+  confirmByClick,
+  confirmInDialog,
+  confirmPauseMs,
   eventually,
   keepEvidenceOnFailure,
+  openDangerDialog,
   openPage,
   reauthenticate,
+  refusalAt,
   render,
   restartApplication,
   setPreferences,
@@ -602,7 +607,7 @@ describe("classes and courses", () => {
     assert.equal(afterwards.json.courses.length, 1);
   });
 
-  test("taking a student off the roster asks by a second click on the same button, never by a browser dialog", async () => {
+  test("taking a student off the roster is done by one click and offers to undo it, never a browser dialog", async () => {
     const page = teacher.page;
     const dialogs = [];
     const onDialog = (dialog) => {
@@ -613,19 +618,26 @@ describe("classes and courses", () => {
     try {
       const username = candidates[0].username;
       await openPage(page, `/exam/classes/${klass.id}`, "#markdown-content");
-      // The row by its username cell, by selector, so a redraw of the roster between the two clicks is followed.
+      // The row by its username cell.
       const button = `::-p-xpath(//table[contains(@class,"sl-exam-roster")]//tr[td[2]=${JSON.stringify(username)}]//button[contains(@class,"sl-exam-roster-remove")])`;
-      await click(page, button, { timeout: 20000 });
-      assert.match(await page.$eval(button, (b) => b.textContent), /^Click again to take .* off the roster/, "the label says what the second click does");
       const attending = async () => (await fetchAs(teacher, `/exam/api/classes/${klass.id}`)).json.roster.find((e) => e.username === username && !e.leftAt);
-      assert.ok(await attending(), "one click takes nobody off");
+      const gone = () =>
+        page.waitForFunction(
+          (name) => [...document.querySelectorAll(".sl-exam-roster tr")].some((tr) => tr.children[1]?.textContent === name && tr.classList.contains("sl-exam-left")),
+          { timeout: 10000 },
+          username
+        );
+      const before = await attending();
+      await click(page, button, { timeout: 20000 });
+      await gone();
+      assert.equal(await attending(), undefined, "one click does it");
+      assert.match(await page.$eval(".sl-exam-undo-notice .sl-exam-undo-text", (text) => text.textContent), / taken off the roster\.$/, "the page says so");
+      await click(page, ".sl-exam-undo-notice .sl-exam-undo");
+      await page.waitForSelector(button, { timeout: 10000 });
+      assert.deepEqual(await attending(), before, "undone, the entry is the one it was");
       await click(page, button);
-      await page.waitForFunction(
-        (name) => [...document.querySelectorAll(".sl-exam-roster tr")].some((tr) => tr.children[1]?.textContent === name && tr.classList.contains("sl-exam-left")),
-        { timeout: 10000 },
-        username
-      );
-      assert.equal(await attending(), undefined, "the second click does");
+      await gone();
+      assert.equal(await attending(), undefined, "taken off for good");
       assert.deepEqual(dialogs, [], "no browser dialog");
     } finally {
       page.off("dialog", onDialog);
@@ -1016,7 +1028,7 @@ describe("the gradebook", () => {
     assert.deepEqual(columns.map((c) => c.category), ["manualTests", "manualTests", "participation", "homework"], "grouped by category in the config sheet's order");
   });
 
-  test("the sheet: deleting a column from its dialog asks by a second click, never by a browser dialog", async () => {
+  test("the sheet: deleting a column with a result asks in a dialog that names it, never by a browser dialog", async () => {
     const column = await addColumn({ kind: "test", name: "To be deleted", date: year.startsOn, maxPoints: 10 });
     assert.equal((await putResult(column, other, { points: 5 })).status, 200);
     const dialogs = [];
@@ -1030,13 +1042,21 @@ describe("the gradebook", () => {
       await openColumnDialog(column);
       const button = "dialog[open] .sl-exam-delete-column";
       assert.equal(await teacher.page.$eval(button, (b) => b.textContent), "Delete this column");
-      await click(teacher.page, button);
-      assert.equal(await teacher.page.$eval(button, (b) => b.textContent), "Click again to delete it and its 1 result");
       const exists = async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json.columns.some((c) => c.id === column.id);
-      assert.equal(await exists(), true, "one click deletes nothing");
-      await click(teacher.page, button);
+      await confirmInDialog(teacher.page, button, {
+        between: async (said) => {
+          assert.deepEqual(said, {
+            title: "Delete the column “To be deleted”?",
+            losses: ["1 result"],
+            note: "This cannot be undone.",
+            confirm: "Delete 1 result",
+            focused: "Cancel",
+          });
+          assert.equal(await exists(), true, "opening the dialog deletes nothing");
+        },
+      });
       await teacher.page.waitForFunction((selector) => !document.querySelector(selector), { timeout: 10000 }, `th[data-column="${column.id}"]`);
-      assert.equal(await exists(), false, "the second click deletes");
+      assert.equal(await exists(), false, "confirming it deletes");
       assert.deepEqual(dialogs, [], "no browser dialog");
     } finally {
       teacher.page.off("dialog", onDialog);
@@ -1059,10 +1079,10 @@ describe("the gradebook", () => {
     await enter(target, "25");
     const refused = await teacher.page.evaluate((s) => {
       const input = document.querySelector(s);
-      return { marked: input.classList.contains("is-refused"), reason: input.title, value: input.value };
+      return { marked: input.classList.contains("is-refused"), value: input.value };
     }, target);
     assert.equal(refused.marked, true, "the field is marked as refused");
-    assert.match(refused.reason, /maximum/, "with the reason");
+    assert.match(await refusalAt(teacher.page, target), /maximum/, "with the reason");
     assert.equal(refused.value, "25", "and keeps what was typed");
     assert.deepEqual((await overviewRow(other)).results[test2.id], { value: 0.75, points: 15 }, "the stored result is unchanged");
 
@@ -1629,7 +1649,8 @@ describe("the gradebook", () => {
       await page.keyboard.type(text);
       await page.keyboard.press("Tab");
       await settled(selector);
-      return page.$eval(selector, (input) => ({ saved: input.classList.contains("is-saved"), refused: input.classList.contains("is-refused"), reason: input.title }));
+      const marks = await page.$eval(selector, (input) => ({ saved: input.classList.contains("is-saved"), refused: input.classList.contains("is-refused") }));
+      return { ...marks, reason: await refusalAt(page, selector) };
     };
     try {
       await openSheet();
@@ -1783,10 +1804,12 @@ describe("the gradebook", () => {
       await page.waitForSelector("dialog[open] .sl-exam-delete-project");
       assert.equal(await page.$eval("dialog[open] h3", (h3) => h3.textContent), "Edit the project Webshop");
       const button = "dialog[open] .sl-exam-delete-project";
-      await click(page, button);
-      assert.equal(await page.$eval(button, (b) => b.textContent), "Click again to delete it with 2 +/− columns and 2 results");
-      assert.ok((await columns()).some((c) => c.id === project.id), "one click deletes nothing");
-      await click(page, button);
+      await confirmInDialog(page, button, {
+        between: async (said) => {
+          assert.deepEqual([said.losses, said.confirm], [["2 results", "2 +/− columns"], "Delete 2 results"]);
+          assert.ok((await columns()).some((c) => c.id === project.id), "opening the dialog deletes nothing");
+        },
+      });
       await page.waitForFunction(() => !document.querySelector("th.sl-exam-project"), { timeout: 10000 });
       assert.deepEqual((await columns()).filter((c) => c.category === "projects"), [], "the project and its +/− columns are gone");
       assert.equal(await page.$$eval(".sl-exam-sheet thead tr", (rows) => rows.length), 2);
@@ -2363,8 +2386,7 @@ describe("online tests: assembly", () => {
       await page.keyboard.press("Escape");
       assert.equal(await label(), "Delete", "so does Escape");
 
-      await click(page, button);
-      await click(page, button);
+      await confirmByClick(page, button);
       await page.waitForFunction((selector) => !document.querySelector(selector), { timeout: 10000 }, button);
       assert.equal(await sittings(), 0, "the second click deletes");
     } finally {
@@ -2722,8 +2744,7 @@ describe("online tests: writing", () => {
     assert.equal((await resultsSection(page)).hidden, true, "and they stay hidden once the attempt is resumed");
 
     await choose(page, correct[0][0]);
-    await click(page, ".sl-exam-attempt-submit");
-    await click(page, ".sl-exam-attempt-submit");
+    await confirmByClick(page, ".sl-exam-attempt-submit");
     await page.waitForSelector(".sl-exam-attempt-result", { timeout: 10000 });
     await page.waitForFunction(
       (name) => {
@@ -2866,8 +2887,7 @@ describe("online tests: writing", () => {
       // Skipped once more on the resumed page, so a reload caught up after submitting would show.
       assert.equal(await sendNav(), true, "a hot reload on the resumed attempt does not reload the page either");
       const navigated = navigations.count;
-      await click(page, ".sl-exam-attempt-submit");
-      await click(page, ".sl-exam-attempt-submit");
+      await confirmByClick(page, ".sl-exam-attempt-submit");
       await page.waitForSelector(".sl-exam-attempt-result", { timeout: 10000 });
       await page.waitForFunction(() => document.fullscreenElement === null, { timeout: 5000 });
       assert.deepEqual(await chromeOf(page), chromeShown, "after submitting the chrome is back, without a reload");
@@ -2984,6 +3004,7 @@ describe("online tests: writing", () => {
       await click(teacher.page, ".sl-exam-attempt-submit");
       assert.equal(await teacher.page.$eval(".sl-exam-attempt-submit", (el) => el.dataset.armed), "1", "the first Submit asks again");
       assert.equal(await teacher.page.$(".sl-exam-attempt-preview-ended"), null, "and does not end the preview yet");
+      await new Promise((resolve) => setTimeout(resolve, confirmPauseMs));
       await click(teacher.page, ".sl-exam-attempt-submit");
       await teacher.page.waitForSelector(".sl-exam-attempt-preview-ended", { timeout: 10000 });
       await teacher.page.waitForFunction(() => document.fullscreenElement === null, { timeout: 5000 });
@@ -3154,7 +3175,7 @@ describe("online tests: writing", () => {
     assert.ok(parting.length >= 2 && parting.every((width) => width === "3px"), `the grade column's right edge: ${parting.join(",")}`);
     const head = await teacher.page.$eval(`th[data-column="${column.id}"]`, (th) => ({
       link: th.querySelector("a")?.getAttribute("href"),
-      linked: [...th.children].map((child) => child.className || child.localName).join() === "a,sl-exam-column-evaluation" && Boolean(th.querySelector("a > .sl-exam-column-day")),
+      linked: [...th.children].map((child) => child.className || child.localName).join() === "a,sl-exam-icon-button sl-exam-column-evaluation" && Boolean(th.querySelector("a > .sl-exam-column-day")),
       edit: Boolean(th.querySelector("button.sl-exam-column-edit")),
     }));
     assert.deepEqual(head, { link: `/exam/tests/${written.id}`, linked: true, edit: false }, "its date links to the test, its evaluation button sits beside the link, and nothing in it opens a dialog");
@@ -4308,7 +4329,7 @@ describe("online tests: the live view", () => {
     const english = await explained();
     assert.deepEqual(
       english.headers.map(([label]) => label),
-      ["Student", "Status", "Grade", "Time left", "Clean", "Suspicious", "Tick rate", "Bound to browser", "Other browsers", "", "Teacher note"]
+      ["Student", "Status", "Grade", "Time left", "Clean", "Suspicious", "Tick rate", "Bound to browser", "Other browsers", "", "Teacher noteOnly teachers see this"]
     );
     assert.ok(english.headers.every(([, marked, long]) => marked && long), JSON.stringify(english.headers));
     assert.ok(english.legend, "every legend entry");
@@ -4776,7 +4797,7 @@ describe("online tests: the live view", () => {
     const stored = async () => (await fetchAs(teacher, `/exam/api/sittings/${sitting.id}/live`)).json.participants.find((p) => p.username === username).teacherNote;
     assert.equal(
       await teacher.page.$eval(field, (td) => td.closest("table").querySelectorAll("thead th")[td.closest("td").cellIndex].textContent),
-      "Teacher note",
+      "Teacher noteOnly teachers see this",
       "its own column, at the end of the row"
     );
     // A second teacher's view of the same sitting, in another tab.
@@ -4838,7 +4859,7 @@ describe("online tests: the live view", () => {
         el.dispatchEvent(new Event("change"));
       });
       await teacher.page.waitForFunction((s) => document.querySelector(s)?.classList.contains("is-refused"), { timeout: 10000 }, field);
-      assert.match(await teacher.page.$eval(field, (el) => el.title), /4000/, "the reason");
+      assert.match(await refusalAt(teacher.page, field), /4000/, "the reason");
       assert.equal(await stored(), "Second teacher's version", "the stored note stays as it was");
     } finally {
       await second.close();
@@ -5242,7 +5263,7 @@ describe("offline tests and their handouts", () => {
     await click(page, ".sl-exam-test-actions .sl-exam-test-evaluation");
     await page.waitForSelector("dialog.sl-exam-evaluation[open][data-ready]", { timeout: 10000 });
     const evaluation = await page.$eval("dialog.sl-exam-evaluation[open]", (dialog) => ({
-      title: dialog.querySelector(".sl-exam-evaluation-title").textContent,
+      title: dialog.querySelector(".sl-exam-dialog-title").textContent,
       results: dialog.querySelector('dd[data-summary="results"]').textContent,
       averages: dialog.querySelectorAll('dd[data-summary^="average"]').length,
     }));
@@ -5312,7 +5333,7 @@ describe("offline tests and their handouts", () => {
     const row = `.sl-exam-attendance-table tr[data-username="${other}"]`;
     const field = `${row} textarea.sl-exam-live-note`;
     await page.waitForSelector(field, { timeout: 20000 });
-    assert.equal(await page.$eval(field, (td) => td.closest("table").querySelectorAll("thead th")[td.closest("td").cellIndex].textContent), "Teacher note");
+    assert.equal(await page.$eval(field, (td) => td.closest("table").querySelectorAll("thead th")[td.closest("td").cellIndex].textContent), "Teacher noteOnly teachers see this");
     await page.focus(field);
     await page.keyboard.type("Phone on the desk");
     await page.keyboard.press("Enter");
@@ -5581,10 +5602,9 @@ describe("offline tests and their handouts", () => {
     // Take-back in the column's dialog needs the second click.
     await click(page, `${head} .sl-exam-column-edit`);
     await page.waitForSelector("dialog[open] .sl-exam-release-take-back", { timeout: 10000 });
-    await click(page, "dialog[open] .sl-exam-release-take-back");
-    await page.waitForSelector('dialog[open] .sl-exam-release-take-back[data-armed="1"]', { timeout: 5000 });
-    assert.equal(await released(), true, "one click alone takes nothing back");
-    await click(page, "dialog[open] .sl-exam-release-take-back");
+    await confirmByClick(page, "dialog[open] .sl-exam-release-take-back", {
+      between: async () => assert.equal(await released(), true, "one click alone takes nothing back"),
+    });
     await page.waitForSelector("dialog[open] .sl-exam-release-all", { timeout: 10000 });
     assert.equal(await released(), false, "the second click takes it back");
     assert.equal(await studentSees(), false, "taken back, the student no longer sees it");
@@ -5655,10 +5675,9 @@ describe("offline tests and their handouts", () => {
       // Take-back in the homework's dialog needs the second click; released again there.
       await click(page, `${head(homework)} .sl-exam-column-edit`);
       await page.waitForSelector("dialog[open] .sl-exam-release-take-back", { timeout: 10000 });
-      await click(page, "dialog[open] .sl-exam-release-take-back");
-      await page.waitForSelector('dialog[open] .sl-exam-release-take-back[data-armed="1"]', { timeout: 5000 });
-      assert.equal(await columnState(homework), true, "one click alone takes nothing back");
-      await click(page, "dialog[open] .sl-exam-release-take-back");
+      await confirmByClick(page, "dialog[open] .sl-exam-release-take-back", {
+        between: async () => assert.equal(await columnState(homework), true, "one click alone takes nothing back"),
+      });
       await page.waitForSelector("dialog[open] .sl-exam-release-all", { timeout: 10000 });
       assert.equal(await columnState(homework), false, "the second click takes it back");
       await click(page, "dialog[open] .sl-exam-release-all");
@@ -5727,10 +5746,9 @@ describe("offline tests and their handouts", () => {
       // The suggestion: armed by the first click, applied by the second; left-hand seat A, right-hand seat B.
       await page.waitForFunction(() => document.querySelector("sl-exam-live")?.dataset.mode === "stream", { timeout: 20000 });
       assert.match(await page.$eval(".sl-exam-suggest-groups", (b) => b.title), /left-hand seat of a bench gets group A/);
-      await click(page, ".sl-exam-suggest-groups");
-      await page.waitForSelector(".sl-exam-suggest-groups[data-armed=\"1\"]", { timeout: 5000 });
-      assert.ok(await page.$(`${mine}[data-group="B"]`), "nothing changed after one click");
-      await click(page, ".sl-exam-suggest-groups");
+      await confirmByClick(page, ".sl-exam-suggest-groups", {
+        between: async () => assert.ok(await page.$(`${mine}[data-group="B"]`), "nothing changed after one click"),
+      });
       await page.waitForSelector(`${mine}[data-group="A"]`, { timeout: 10000 });
       assert.equal(await page.$eval(seat(front, 1, other), (card) => card.dataset.group), "B");
       assert.equal(await page.$eval(row(username), (tr) => tr.dataset.group), "A", "the table follows");
@@ -5763,8 +5781,7 @@ describe("offline tests and their handouts", () => {
       await page.waitForFunction(() => !document.querySelector(".sl-exam-seating-popup"), { timeout: 5000 });
 
       // Back to the class's plan, in two clicks.
-      await click(page, ".sl-exam-seating-reset");
-      await click(page, ".sl-exam-seating-reset");
+      await confirmByClick(page, ".sl-exam-seating-reset");
       await page.waitForSelector(seat(front, 1, other), { timeout: 10000 });
       assert.equal(await page.$(".sl-exam-seating-own"), null);
     } finally {
@@ -5816,7 +5833,7 @@ describe("offline tests and their handouts", () => {
       await openPage(page, `/exam/sittings/${graded.id}/live`, `${row(other)} td.sl-exam-live-grade`);
       await page.waitForFunction(() => document.querySelector("sl-exam-live")?.dataset.mode === "stream", { timeout: 20000 });
       const headers = await page.$$eval(".sl-exam-attendance-table thead th", (ths) => ths.map((th) => [th.textContent, th.title]));
-      assert.deepEqual(headers.map(([text]) => text), ["Student", "Present", "Group", "Grade", "Teacher note"], "the grade after the group, before the note");
+      assert.deepEqual(headers.map(([text]) => text), ["Student", "Present", "Group", "Grade", "Teacher noteOnly teachers see this"], "the grade after the group, before the note");
       assert.match(headers[3][1], /as the gradebook counts it/, "the header explains where the grade comes from");
       const mine = await shown(username);
       const expected = gradeOf(18);
@@ -5917,9 +5934,9 @@ describe("a project's handouts", () => {
   }
 
   /** Clicks `selector` on the project page and waits until the page is drawn anew. */
-  async function act(page, selector) {
+  async function act(page, selector, press = click) {
     await page.$eval(".sl-exam-project", (element) => (element.dataset.stale = "1"));
-    await click(page, selector);
+    await press(page, selector);
     await page.waitForSelector(".sl-exam-project:not([data-stale])", { timeout: 10000 });
   }
 
@@ -5987,8 +6004,7 @@ describe("a project's handouts", () => {
     assert.equal(await page.$$eval(".sl-exam-handout-solution", (links) => links.length), 1, "a solution only for the handout with a private variant");
 
     // Distributing asks a second time.
-    await click(page, ".sl-exam-project-distribute");
-    await act(page, ".sl-exam-project-distribute");
+    await act(page, ".sl-exam-project-distribute", confirmByClick);
     const username = student.username.toLowerCase();
     assert.equal(await page.$$eval(".sl-exam-project-groups tr[data-username]", (rows) => rows.length), 1);
 
@@ -6044,8 +6060,7 @@ describe("a project's handouts", () => {
     assert.ok((await projectHandout()).includes(`PROJECT-${target}-TASK`), "the new group's handout");
 
     await openPage(page, `/exam/projects/${project}`, ".sl-exam-project-end");
-    await click(page, ".sl-exam-project-end");
-    await act(page, ".sl-exam-project-end");
+    await act(page, ".sl-exam-project-end", confirmByClick);
     assert.equal(await page.$eval(".sl-exam-project", (element) => element.dataset.state), "ended");
     assert.equal(await projectHandout(), null, "refused after the end");
     await openPage(student.page, "/exam/my", ".sl-exam-my-results");
@@ -7823,7 +7838,9 @@ describe("the question editor", () => {
     await page.keyboard.up("Control");
     await page.waitForFunction((selector) => !document.querySelector(selector), { timeout: 10000 }, row);
     assert.equal((await fetchAs(teacher, `/exam/api/pool/questions/${question.id}`)).json.categoryId, b.id);
-    assert.ok(await page.$eval(".sl-exam-tree-keys", (el) => /Ctrl\+X/.test(el.textContent)), "the keys are listed under the tree");
+    await click(page, '.sl-exam-help[data-help="pool-keys"]');
+    assert.match(await page.$eval(".sl-exam-pool-tree .sl-exam-help-body:not([hidden])", (el) => el.textContent), /Ctrl\+X/, "the keys are explained behind the tree's question mark");
+    await click(page, '.sl-exam-help[data-help="pool-keys"]');
   });
 
   test("tree: the popup creates a subcategory, renames by a double click, refuses a duplicate in place, and cancels", async () => {
@@ -7886,9 +7903,7 @@ describe("the question editor", () => {
     await openMenu(b.id);
     assert.deepEqual(await entries(), ["new-question", "add", "rename", "delete"]);
     const bin = inMenu(".sl-exam-tree-delete");
-    await click(page, bin);
-    assert.match(await page.$eval(bin, (button) => button.textContent), /^Click again/, "armed, and the menu stays open");
-    await click(page, bin);
+    await confirmByClick(page, bin, { between: (label) => assert.match(label, /^Click again/, "armed, and the menu stays open") });
     await page.waitForFunction((selector) => !document.querySelector(selector), { timeout: 10000 }, rowOf(b.id));
     assert.deepEqual(await treeOf([b.nameDe]), [], "B is gone");
   });
@@ -7983,6 +7998,7 @@ describe("the question editor", () => {
     await page.$eval(`.sl-exam-pool-tree li[data-category="${deepest.id}"]`, (li) => li.focus());
     await page.keyboard.press("Delete");
     assert.match(await page.$eval(inMenu(".sl-exam-tree-delete"), (entry) => entry.textContent), /^Click again/);
+    await new Promise((resolve) => setTimeout(resolve, confirmPauseMs));
     await page.keyboard.press("Delete");
     await page.waitForFunction((selector) => !document.querySelector(selector), { timeout: 10000 }, rowOf(deepest.id));
   });
@@ -8048,9 +8064,10 @@ describe("the question editor", () => {
     await openPage(teacher.page, `/exam/pool/questions/${question.id}`, "#markdown-content");
     const button = ".sl-exam-editor-lifecycle [data-action=delete]";
     await teacher.page.waitForSelector(button, { timeout: 20000 });
-    await click(teacher.page, button);
-    assert.equal(await teacher.page.$eval(button, (b) => b.textContent), "Click again to delete the question; no planned test holds it");
-    await Promise.all([teacher.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 20000 }), click(teacher.page, button)]);
+    await Promise.all([
+      teacher.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 20000 }),
+      confirmByClick(teacher.page, button, { between: (label) => assert.equal(label, "Click again to delete the question; no planned test holds it") }),
+    ]);
     assert.equal((await fetchAs(teacher, `/exam/api/pool/questions/${question.id}`)).status, 404, "gone from the pool");
     assert.equal(await shown(), before, "the written test's page is unchanged");
   });
@@ -8356,6 +8373,7 @@ ${answers("en")}
     await teacher.page.waitForSelector(`${row} button`, { timeout: 20000 });
     await click(teacher.page, `${row} button`);
     assert.match(await teacher.page.$eval(`${row} .sl-exam-import-take-back button`, (el) => el.textContent), /^Click again to delete its 2 questions/, "asks by a second click");
+    await new Promise((resolve) => setTimeout(resolve, confirmPauseMs));
     await click(teacher.page, `${row} .sl-exam-import-take-back button`);
     await teacher.page.waitForFunction((selector) => !document.querySelector(selector) && document.querySelector(".sl-exam-import"), { timeout: 10000 }, row);
     assert.deepEqual((await fetchAs(teacher, "/exam/api/pool/questions?q=Zur%C3%BCck")).json, [], "its questions are gone");
@@ -8871,9 +8889,9 @@ describe("online tests: an admin's corrections", () => {
     await openPage(page, `/exam/tests/${test.id}`, ".sl-exam-test-questions .sl-exam-test-remove.sl-exam-admin");
     const first = await page.$eval(".sl-exam-test-questions > li", (li) => li.dataset.question);
     const button = `.sl-exam-test-questions > li[data-question="${first}"] .sl-exam-test-remove`;
-    await click(page, button);
-    assert.match(await page.$eval(button, (b) => b.textContent), /score every attempt again/, "asks once more");
-    await click(page, button);
+    await confirmInDialog(page, button, {
+      between: (said) => assert.deepEqual(said.losses, ["1 submitted attempt is scored again without it"]),
+    });
     await page.waitForFunction(() => document.querySelectorAll(".sl-exam-test-questions > li").length === 2, { timeout: 10000 });
     assert.equal((await fetchAs(admin, `/exam/api/tests/${test.id}`)).json.questions.length, 2);
     const { db } = openDatabase(run.databasePath);
@@ -8892,11 +8910,9 @@ describe("online tests: an admin's corrections", () => {
     const username = student.username.toLowerCase();
     await openPage(page, `/exam/sittings/${sitting.id}/live`, "#markdown-content");
     const button = `sl-exam-live tr[data-username="${username}"] .sl-exam-live-delete`;
-    // The stream's first snapshot draws every row anew; armed before it, the button would be gone.
     await page.waitForFunction(() => document.querySelector("sl-exam-live")?.dataset.mode === "stream", { timeout: 20000 });
     await page.waitForSelector(button, { timeout: 20000 });
-    await click(page, button);
-    await click(page, button);
+    await confirmInDialog(page, button);
     await page.waitForFunction((u) => document.querySelector(`sl-exam-live tr[data-username="${u}"]`)?.dataset.status === "not started", { timeout: 10000 }, username);
     const snapshot = (await fetchAs(admin, `/exam/api/sittings/${sitting.id}/live`)).json;
     assert.equal(snapshot.participants.find((p) => p.username === username).attemptId, null);
@@ -8908,9 +8924,10 @@ describe("online tests: an admin's corrections", () => {
     const { test, attempt } = await writtenTest("Admin: delete");
     const page = admin.page;
     await openPage(page, `/exam/tests/${test.id}`, ".sl-exam-test-delete.sl-exam-admin");
-    await click(page, ".sl-exam-test-delete");
-    assert.match(await page.$eval(".sl-exam-test-delete", (b) => b.textContent), /and 1 attempt$/);
-    await Promise.all([page.waitForNavigation({ timeout: 20000 }), click(page, ".sl-exam-test-delete")]);
+    await Promise.all([
+      page.waitForNavigation({ timeout: 20000 }),
+      confirmInDialog(page, ".sl-exam-test-delete", { between: (said) => assert.ok(said.losses.includes("1 attempt with its answers"), JSON.stringify(said)) }),
+    ]);
     assert.equal((await fetchAs(admin, `/exam/api/tests/${test.id}`)).status, 404);
     const { db } = openDatabase(run.databasePath);
     try {
@@ -8997,7 +9014,7 @@ describe("online tests: an admin's corrections", () => {
     assert.deepEqual([moved.durationS, moved.participants], [sitting.durationS, sitting.participants]);
   });
 
-  test("an admin reschedules a written sitting with two clicks and the gradebook loses the result; a teacher is offered nothing", async () => {
+  test("an admin reschedules a written sitting after the dialog and the gradebook loses the result; a teacher is offered nothing", async () => {
     const { test, sitting } = await writtenTest("Admin: reschedule in the page");
     await fetchAs(teacher, `/exam/api/sittings/${sitting.id}/end`, { method: "POST" });
     assert.notEqual(await gradebookResult(test.id), undefined, "the result is in the gradebook");
@@ -9008,10 +9025,12 @@ describe("online tests: an admin's corrections", () => {
     await openPage(page, `/exam/tests/${test.id}`, `${line} .sl-exam-sitting-reschedule.sl-exam-admin`);
     await click(page, `${line} .sl-exam-sitting-reschedule`);
     await page.waitForSelector(".sl-exam-reschedule-save", { timeout: 5000 });
-    await click(page, ".sl-exam-reschedule-save");
-    assert.equal(await page.$eval(".sl-exam-reschedule-save", (b) => b.textContent), "Click again: delete 1 attempt and reschedule");
-    assert.equal((await fetchAs(admin, `/exam/api/tests/${test.id}`)).json.sittings[0].attempts, 1, "one click changes nothing");
-    await click(page, ".sl-exam-reschedule-save");
+    await confirmInDialog(page, ".sl-exam-reschedule-save", {
+      between: async (said) => {
+        assert.deepEqual([said.losses, said.confirm], [["1 attempt with its answers"], "Delete 1 attempt"]);
+        assert.equal((await fetchAs(admin, `/exam/api/tests/${test.id}`)).json.sittings[0].attempts, 1, "opening the dialog changes nothing");
+      },
+    });
     await page.waitForSelector(`${line}[data-state="scheduled"]`, { timeout: 10000 });
     assert.equal(await gradebookResult(test.id), undefined, "the result is gone");
   });
@@ -9345,11 +9364,13 @@ describe("the module's actions", () => {
   });
 
   test("a test's head carries its actions, Delete this test beside Rename above the questions, and a refused sitting change is told at that sitting", async () => {
+    // A fixed time of day: a start window closes on the day it opens, also when the check runs late at night.
+    const tomorrowAt = (hour) => new Date((Math.floor(Date.now() / 86400000) + 1) * 86400000 + hour * 3600000).toISOString();
     const created = (await fetchAs(teacher, `/exam/api/courses/${course.id}/tests`, { method: "POST", body: { name: "Head", questionIds: questions.map((q) => q.id) } })).json;
     const sitting = (
       await fetchAs(teacher, `/exam/api/tests/${created.id}/sittings`, {
         method: "POST",
-        body: { opensAt: new Date(Date.now() + 24 * 3600000).toISOString(), closesAt: new Date(Date.now() + 25 * 3600000).toISOString(), durationMinutes: 15 },
+        body: { opensAt: tomorrowAt(9), closesAt: tomorrowAt(10), durationMinutes: 15 },
       })
     ).json;
     const page = teacher.page;
@@ -9420,17 +9441,18 @@ describe("the module's actions", () => {
         ["grade-1", "grade-2", "grade-3", "grade-4", "grade-5"],
         "the scale shows the grade colours: light green, dark green, yellow, orange, red"
       );
-      assert.ok((await page.$eval("sl-exam-scale", (el) => el.textContent)).includes(text("en", "exam.classes.savedAsChanged")), "it says that it saves as it changes");
+      const status = () => page.$eval("sl-exam-scale .sl-exam-save-status", (el) => [el.dataset.state, el.querySelector(".sl-exam-save-text").textContent]);
+      assert.deepEqual(await status(), ["saved", "Everything is saved"], "it says that nothing is left to save");
 
       await enter(2, "74.5");
       await waitFor(async () => (await stored(2)) === 74.5, "a valid threshold is stored on leaving the field");
-      const saved = text("en", "exam.gradebook.scaleSaved");
-      await waitFor(() => page.$eval(".sl-exam-scale-status", (p, expected) => p.textContent === expected, saved), "the scale says it was saved");
+      await waitFor(async () => (await status())[0] === "saved", "the scale says it was saved");
 
       await enter(2, "95");
-      await waitFor(() => page.$eval(".sl-exam-scale-status", (p) => p.classList.contains("sl-embed-error") && p.textContent.length > 0), "the scale says why it is not saved");
+      await waitFor(async () => (await status())[0] === "refused", "the scale says that a change is not saved");
+      assert.deepEqual(await status(), ["refused", "1 field is not saved"]);
       assert.equal(
-        await page.$eval(".sl-exam-scale-status", (p) => p.textContent),
+        await page.$eval("sl-exam-scale .sl-exam-reason", (p) => p.textContent),
         text("en", "exam.errors.gradebook.thresholdOrder").replace("{grade}", "2").replace("{better}", "1")
       );
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -9441,10 +9463,10 @@ describe("the module's actions", () => {
     }
   });
 
-  test("the student's page in a course says that its fields are saved as they change", async () => {
+  test("the student's page in a course says whether everything is saved", async () => {
     const overview = (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json;
-    await openPage(teacher.page, `/exam/courses/${course.id}/students/${overview.students[0].username}`, ".sl-exam-saved-hint");
-    assert.equal(await teacher.page.$eval(".sl-exam-saved-hint", (p) => p.textContent), text("en", "exam.classes.savedAsChanged"));
+    await openPage(teacher.page, `/exam/courses/${course.id}/students/${overview.students[0].username}`, "sl-exam-gradebook-student .sl-exam-save-status");
+    assert.equal(await teacher.page.$eval("sl-exam-gradebook-student .sl-exam-save-status .sl-exam-save-text", (el) => el.textContent), text("en", "exam.frame.allSaved"));
   });
 
   test("with a course in the bar, every pool row's box follows the row's choice", async () => {
@@ -9669,14 +9691,15 @@ describe("the module's actions", () => {
     assert.equal(await page.$eval('.sl-exam-bar select[data-position="course"]', (select) => select.selectedOptions[0].textContent), "ZZ", "the bar shows the new name");
 
     await page.waitForSelector(".sl-exam-course-actions .sl-exam-record-delete", { visible: true, timeout: 20000 });
-    await click(page, ".sl-exam-course-actions .sl-exam-record-delete");
-    assert.match(await page.$eval(".sl-exam-course-actions .sl-exam-record-delete", (b) => b.textContent), /^Click again to delete ZZ/);
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, ".sl-exam-course-actions .sl-exam-record-delete")]);
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+      confirmInDialog(page, ".sl-exam-course-actions .sl-exam-record-delete", { between: (said) => assert.match(said.title, /^Delete course ZZ of /) }),
+    ]);
     assert.equal(new URL(page.url()).pathname, `/exam/classes/${gbClass.id}`, "the class page opens");
     assert.equal((await fetchAs(teacher, `/exam/api/courses/${created.id}`)).status, 404, "the course is gone");
   });
 
-  test("deleting a course with a result is refused, with the reason at the button", async () => {
+  test("deleting a course with a result is refused, with the reason in the dialog", async () => {
     const created = (await fetchAs(teacher, `/exam/api/classes/${gbClass.id}/courses`, { method: "POST", body: { subject: "ZR" } })).json;
     const column = (await fetchAs(teacher, `/exam/api/courses/${created.id}/assessments`, { method: "POST", body: { kind: "test", name: "Kept", date: "2026-10-20", maxPoints: 10 } })).json;
     assert.equal((await fetchAs(teacher, `/exam/api/assessments/${column.id}/results/gb-other-student`, { method: "PUT", body: { points: 4 } })).status, 200);
@@ -9685,10 +9708,9 @@ describe("the module's actions", () => {
       await openPage(page, `/exam/courses/${created.id}`, "#markdown-content");
       const remove = ".sl-exam-course-actions .sl-exam-record-delete";
       await page.waitForSelector(remove, { timeout: 20000 });
-      await click(page, remove);
-      await click(page, remove);
-      await page.waitForFunction(() => document.querySelector(".sl-exam-course-actions .sl-exam-message")?.textContent, { timeout: 10000 });
-      assert.match(await page.$eval(".sl-exam-course-actions .sl-exam-message", (el) => el.textContent), /gradebook columns 1, results 1/);
+      await confirmInDialog(page, remove);
+      await page.waitForFunction(() => document.querySelector("dialog[open] .sl-exam-danger-refusal")?.textContent, { timeout: 10000 });
+      assert.match(await page.$eval("dialog[open] .sl-exam-danger-refusal", (el) => el.textContent), /gradebook columns 1, results 1/);
       assert.equal((await fetchAs(teacher, `/exam/api/courses/${created.id}`)).status, 200, "nothing changed");
     } finally {
       await fetchAs(teacher, `/exam/api/assessments/${column.id}`, { method: "DELETE" });
@@ -9704,9 +9726,9 @@ describe("the module's actions", () => {
     await openLive(sitting);
     await teacher.page.waitForSelector(`${row}[data-status="writing"]`, { timeout: 20000 });
     await teacher.page.waitForSelector(".sl-exam-live-end", { visible: true, timeout: 10000 });
-    await click(teacher.page, ".sl-exam-live-end");
-    assert.match(await teacher.page.$eval(".sl-exam-live-end", (b) => b.textContent), /^Click again to end/);
-    await click(teacher.page, ".sl-exam-live-end");
+    await confirmInDialog(teacher.page, ".sl-exam-live-end", {
+      between: (said) => assert.deepEqual([said.title, said.losses], ["End the sitting now?", ["1 running attempt is submitted as it stands now"]]),
+    });
     await teacher.page.waitForSelector(`${row}[data-status="submitted"]`, { timeout: 15000 });
     assert.ok(database((db) => db.prepare("SELECT submitted_at FROM attempt WHERE id = ?").get(started.json.attempt).submitted_at), "submitted on the server");
   });
@@ -9721,15 +9743,14 @@ describe("the module's actions", () => {
       await openPage(student.page, "/exam/my", ".sl-exam-writing");
       // The test page offers the same button while the first sitting is open.
       await openPage(teacher.page, `/exam/tests/${test.id}`, ".sl-exam-test-discard");
-      await click(teacher.page, ".sl-exam-test-discard");
-      assert.equal(await teacher.page.$eval(".sl-exam-test-discard", (b) => b.textContent), "Click again: delete 1 result and discard the test");
+      assert.deepEqual((await openDangerDialog(teacher.page, ".sl-exam-test-discard")).losses, ["1 result"]);
       const row = `sl-exam-live tr[data-username="${student.username.toLowerCase()}"]`;
       await openLive(sitting);
       await teacher.page.waitForSelector(`${row}[data-status="writing"]`, { timeout: 20000 });
       await teacher.page.waitForSelector(".sl-exam-live-discard", { visible: true, timeout: 10000 });
-      await click(teacher.page, ".sl-exam-live-discard");
-      assert.equal(await teacher.page.$eval(".sl-exam-live-discard", (b) => b.textContent), "Click again: delete 1 result and discard the test");
-      await click(teacher.page, ".sl-exam-live-discard");
+      await confirmInDialog(teacher.page, ".sl-exam-live-discard", {
+        between: (said) => assert.deepEqual([said.title, said.losses, said.confirm], ["Discard the test “Discarded”?", ["1 result"], "Delete 1 result"]),
+      });
       discarded = true;
       await teacher.page.waitForSelector(".sl-exam-live-discarded", { timeout: 15000 });
       assert.equal(await teacher.page.$eval(".sl-exam-live-back", (a) => new URL(a.href).pathname), `/exam/tests/${test.id}`, "the way back to the test");
@@ -9770,7 +9791,7 @@ describe("the module's actions", () => {
       const page = teacher.page;
       await openPage(page, `/exam/tests/${test.id}`, ".sl-exam-sitting-makeup");
       await click(page, ".sl-exam-sitting-makeup");
-      await page.waitForSelector(".sl-exam-makeup-explanation", { timeout: 10000 });
+      await page.waitForSelector(".sl-exam-sitting-form input[name=retake]", { timeout: 10000 });
       assert.deepEqual(await page.$$eval(".sl-exam-sitting-form input[name=retake]", (boxes) => boxes.map((box) => box.value)), [username], "only the one who wrote");
       assert.equal(await page.$(".sl-exam-sitting-form input[name=participant]"), null, "no choice of participants");
       assert.equal(await page.$(".sl-exam-sitting-form input[name=whole]"), null);
@@ -9792,11 +9813,9 @@ describe("the module's actions", () => {
       assert.equal((await fetchAs(student, `/exam/api/attempts/${again.json.attempt}/submit`, { method: "POST" })).status, 200);
       assert.equal((await fetchAs(teacher, `/exam/api/sittings/${makeup.id}/end`, { method: "POST" })).status, 200);
 
-      // An online test that is over is discarded from its page, the count in the armed label.
+      // An online test that is over is discarded from its page, the count in the dialog.
       await openPage(page, `/exam/tests/${test.id}`, ".sl-exam-test-discard");
-      await click(page, ".sl-exam-test-discard");
-      assert.equal(await page.$eval(".sl-exam-test-discard", (b) => b.textContent), "Click again: delete 1 result and discard the test");
-      await click(page, ".sl-exam-test-discard");
+      await confirmInDialog(page, ".sl-exam-test-discard", { between: (said) => assert.deepEqual([said.losses, said.confirm], [["1 result"], "Delete 1 result"]) });
       await page.waitForFunction(() => !document.querySelector(".sl-exam-test-sittings li"), { timeout: 15000 });
       assert.equal(database((db) => db.prepare("SELECT COUNT(*) AS n FROM attempt WHERE test_id = ?").get(test.id).n), 0);
 
@@ -9816,9 +9835,7 @@ describe("the module's actions", () => {
       assert.equal((await fetchAs(teacher, `/exam/api/sittings/${paperMakeup.json.id}`, { method: "DELETE" })).status, 200);
       assert.equal((await fetchAs(teacher, `/exam/api/assessments/${offline.assessmentId}/results/${username}`, { method: "PUT", body: { percent: 40 } })).status, 200);
       await openPage(page, `/exam/tests/${offline.id}`, ".sl-exam-test-discard");
-      await click(page, ".sl-exam-test-discard");
-      assert.equal(await page.$eval(".sl-exam-test-discard", (b) => b.textContent), "Click again: delete 1 result and discard the test");
-      await click(page, ".sl-exam-test-discard");
+      await confirmInDialog(page, ".sl-exam-test-discard", { between: (said) => assert.deepEqual([said.losses, said.confirm], [["1 result"], "Delete 1 result"]) });
       await page.waitForFunction(() => !document.querySelector(".sl-exam-test-sittings li"), { timeout: 15000 });
       assert.equal(database((db) => db.prepare("SELECT COUNT(*) AS n FROM manual_entry WHERE assessment_id = ?").get(offline.assessmentId).n), 0, "the column has no result left");
     } finally {
@@ -10274,13 +10291,14 @@ describe("the year change", () => {
     assert.equal((await fetchAs(teacher, "/exam/api/years")).json.years.find((year) => year.id === past.id).closed, false, "the year stays open");
   });
 
-  test("an admin closes a past year on its overview by a second click", async () => {
+  test("an admin closes a past year on its overview in a dialog", async () => {
     const page = admin.page;
     await openPage(page, `/exam/?year=${past.id}`, ".sl-exam-year-close-button");
-    await click(page, ".sl-exam-year-close-button");
     const years = async () => (await fetchAs(teacher, "/exam/api/years")).json.years.find((year) => year.id === past.id);
-    assert.equal((await years()).closed, false, "the first click only asks");
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, ".sl-exam-year-close-button")]);
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+      confirmInDialog(page, ".sl-exam-year-close-button", { between: async () => assert.equal((await years()).closed, false, "opening the dialog closes nothing") }),
+    ]);
     await page.waitForSelector(".sl-exam-closed-note", { visible: true, timeout: 20000 });
     assert.equal((await years()).closed, true);
     assert.equal(await page.$(".sl-exam-year-close-button"), null, "a closed year offers no closing");
@@ -10403,9 +10421,12 @@ describe("the year change", () => {
     const listed = await page.$eval(".sl-exam-retention", (section) => section.textContent);
     assert.ok(!listed.includes(leaves), "the report names nobody");
     assert.match(listed, new RegExp(`${report.records.teacherNotes} teacher notes? from (a )?live views?`), "the teacher notes on a line of their own");
-    await click(page, ".sl-exam-retention-remove");
-    assert.deepEqual((await fetchAs(teacher, "/exam/api/retention")).json, report, "the first click only asks");
-    await click(page, ".sl-exam-retention-remove");
+    await confirmInDialog(page, ".sl-exam-retention-remove", {
+      between: async (said) => {
+        assert.ok(!said.title.includes(leaves), "the dialog names nobody either");
+        assert.deepEqual((await fetchAs(teacher, "/exam/api/retention")).json, report, "opening the dialog removes nothing");
+      },
+    });
     await page.waitForSelector(".sl-exam-retention-done", { timeout: 20000 });
 
     assert.equal((await fetchAs(teacher, "/exam/api/retention")).json.students, 0);
@@ -10571,8 +10592,8 @@ describe("finding a teacher by name", () => {
       await page.waitForSelector("dialog[open] .sl-exam-class-new-teachers", { timeout: 20000 });
       await page.type("dialog[open] input[name=name]", "9XLONG");
       await page.$eval("dialog[open]", (dialog) => {
-        const field = dialog.querySelector('input[aria-label="Add a student by username"]');
-        const add = field.parentElement.querySelector("button");
+        const add = [...dialog.querySelectorAll("button")].find((button) => button.textContent === "Add by username");
+        const field = add.parentElement.querySelector("input");
         for (let i = 1; i <= 40; i++) {
           field.value = `long-student-${String(i).padStart(2, "0")}`;
           add.click();
@@ -11087,7 +11108,6 @@ describe("copying a test into a course", () => {
     assert.deepEqual([copied.name, copied.course.id, copied.questions.length], ["TLS 9a", targetCourse.id, 3]);
     const first = copied.questions[0];
     const remove = `.sl-exam-test-questions > li[data-question="${first.id}"] .sl-exam-test-remove`;
-    await click(page, remove);
     await click(page, remove);
     await page.waitForFunction(() => document.querySelectorAll(".sl-exam-test-questions > li").length === 2, { timeout: 10000 });
     const planned = await fetchAs(teacher, `/exam/api/tests/${copyId}/sittings`, {

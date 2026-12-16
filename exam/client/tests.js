@@ -32,7 +32,31 @@
  */
 
 import { parseTime } from "../../i18n/format.js";
-import { button, confirmButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, format, gridArrowKeys, h, linkButton, markRows, readOnlyFor, saveOnChange, t } from "./frame.js";
+import {
+  button,
+  confirmButton,
+  dangerButton,
+  defineExamElement,
+  ExamApiError,
+  ExamElement,
+  examApi,
+  examMe,
+  formField,
+  format,
+  gridArrowKeys,
+  h,
+  helpSection,
+  linkButton,
+  markRows,
+  pageHelp,
+  readOnlyFor,
+  refusal,
+  saveOnChange,
+  saveStatus,
+  t,
+  undoableButton,
+} from "./frame.js";
+import { icon } from "./icons.js";
 import { displayClass, messageLine, personLabel, personName } from "./classes.js";
 import { releaseLine } from "./release.js";
 import { openCreatorOf } from "./bar.js";
@@ -244,7 +268,7 @@ function startButton(sitting) {
         window.location.reload();
       } catch (error) {
         start.disabled = false;
-        message.textContent = ` ${error instanceof ExamApiError && error.status < 500 ? error.message : t("exam.frame.saveFailed")}`;
+        message.textContent = ` ${refusal(error)}`;
       }
     },
   });
@@ -420,7 +444,7 @@ defineExamElement("tests", TestList);
  */
 function projectForm(courseId, year, close) {
   const name = h("input", { type: "text", name: "name", maxlength: "100", required: true, class: "sl-exam-project-new-name" });
-  const date = h("sl-date-input", { name: "date", required: true, min: year?.startsOn ?? "", max: year?.endsOn ?? "", class: "sl-exam-project-new-date", "aria-label": t("exam.projects.dueDate") });
+  const date = h("sl-date-input", { name: "date", required: true, min: year?.startsOn ?? "", max: year?.endsOn ?? "", class: "sl-exam-project-new-date" });
   const message = h("p", { class: "sl-exam-message", role: "status" });
   return h(
     "form",
@@ -437,9 +461,8 @@ function projectForm(courseId, year, close) {
       },
     },
     h("h3", {}, t("exam.projects.newProject")),
-    h("label", {}, `${t("exam.tests.nameLabel")} `, name),
-    " ",
-    h("label", {}, `${t("exam.projects.dueDate")} `, date),
+    formField({ label: t("exam.tests.nameLabel"), field: name }),
+    formField({ label: t("exam.projects.dueDate"), field: date }),
     h("p", {}, h("button", { type: "submit", class: "sl-exam-primary" }, t("exam.projects.create")), " ", h("button", { type: "button", class: "sl-exam-action", onClick: close }, t("exam.tests.cancel"))),
     message
   );
@@ -519,11 +542,9 @@ function offlineTestForm(courseId, kinds, close) {
       },
     },
     h("h3", {}, t("exam.offline.newTest")),
-    h("label", {}, `${t("exam.tests.nameLabel")} `, name),
-    " ",
-    h("label", {}, `${t("exam.offline.durationLabel")} `, minutes),
-    " ",
-    h("label", {}, `${t("exam.offline.gradebookKindLabel")} `, kind),
+    formField({ label: t("exam.tests.nameLabel"), field: name }),
+    formField({ label: t("exam.offline.durationLabel"), field: minutes }),
+    formField({ label: t("exam.offline.gradebookKindLabel"), field: kind }),
     optionHolder,
     h("p", {}, h("button", { type: "submit", class: "sl-exam-primary" }, t("exam.offline.create")), " ", h("button", { type: "button", class: "sl-exam-action", onClick: close }, t("exam.tests.cancel"))),
     message
@@ -535,11 +556,6 @@ function storedMarkup(html, className) {
   const container = h("div", { class: className });
   container.innerHTML = html;
   return container;
-}
-
-/** Why a request was refused, in a sentence for the teacher. */
-function refusal(error) {
-  return error instanceof ExamApiError && error.status < 500 ? error.message : t("exam.frame.saveFailed");
 }
 
 /** Where a copy's page learns which questions were left out (copy-test-to-course design D2). */
@@ -629,10 +645,9 @@ function copyForm(test, targets, close) {
       },
     },
     h("h3", {}, t("exam.tests.copyHeading")),
-    h("label", {}, `${t("exam.tests.copyTarget")} `, target),
-    " ",
-    h("label", {}, `${t("exam.tests.nameLabel")} `, name),
-    offline ? [" ", h("label", {}, `${t("exam.offline.gradebookKindLabel")} `, kind, kindNote)] : null,
+    formField({ label: t("exam.tests.copyTarget"), field: target }),
+    formField({ label: t("exam.tests.nameLabel"), field: name }),
+    offline ? formField({ label: t("exam.offline.gradebookKindLabel"), field: kind, beside: kindNote }) : null,
     option ? option.nodes : null,
     h("p", {}, submit, " ", h("button", { type: "button", class: "sl-exam-action", onClick: close }, t("exam.tests.cancel"))),
     message
@@ -658,7 +673,16 @@ function leftOutNotice(test) {
   );
 }
 
-/** One test for its teacher. */
+/** What discarding a test asks first, here and in the live view: `count` results go, the test stays. */
+export function discardDanger(name, count) {
+  return {
+    title: t("exam.danger.discardTitle", { name }),
+    losses: [count > 0 ? t("exam.danger.results", { count }) : null],
+    note: t("exam.danger.discardNote"),
+    confirm: count > 0 ? t("exam.danger.resultsConfirm", { count }) : t("exam.live.discard"),
+  };
+}
+
 /** A snapshot row's answers in their order, the correct ones marked. */
 function answerList(answers, en) {
   return h(
@@ -736,15 +760,16 @@ function correctionForm(test, question, done, close) {
       ? null
       : [
           h("fieldset", {}, h("legend", {}, t("exam.tests.correction.treatmentLegend", { count: held })), radios.map((radio) => h("p", {}, radio))),
-          h("p", {}, h("label", {}, `${t("exam.tests.correction.earlierWeight")} `, earlier)),
+          formField({ label: t("exam.tests.correction.earlierWeight"), field: earlier }),
         ],
-    h("p", {}, h("label", {}, `${t("exam.tests.correction.newWeight")} `, current)),
+    formField({ label: t("exam.tests.correction.newWeight"), field: current }),
     replaces ? null : h("p", { class: "sl-exam-quiet sl-exam-test-correction-regraded" }, t("exam.tests.correction.regraded", { count: held })),
     h("p", {}, h("button", { type: "submit", class: "sl-exam-primary" }, t("exam.tests.correction.submit")), " ", h("button", { type: "button", class: "sl-exam-action", onClick: close }, t("exam.tests.cancel"))),
     message
   );
 }
 
+/** One test for its teacher. */
 class TestDetail extends ExamElement {
   async load() {
     const [test, me] = await Promise.all([examApi(`/tests/${this.params.test}`), examMe()]);
@@ -810,22 +835,24 @@ class TestDetail extends ExamElement {
    * The test page's "Discard test" (makeup-for-everyone-not-written design
    * D4): whenever the server would discard the test now - an online test
    * once it has opened and no make-up is open, an offline one once started
-   * and not running -, its second click naming the results that go.
+   * and not running -, its dialog naming the results that go. A count that
+   * changed meanwhile is refused there, and the dialog then names the current one.
    */
   discardSection(test) {
     if (!test.discard?.allowed) return null;
-    this.discardLine = h("span", { class: "sl-exam-message", role: "status" });
     return h(
       "p",
       { class: "sl-exam-test-discard-row" },
-      confirmButton({
+      dangerButton({
         class: "sl-exam-test-discard",
         label: t("exam.live.discard"),
-        armed: () => t("exam.live.discardArmed", { count: test.discard.results }),
-        action: () => this.discardTest(test),
-      }),
-      " ",
-      this.discardLine
+        describe: () => discardDanger(test.name, test.discard.results),
+        action: () => examApi(`/tests/${test.id}/discard`, { method: "POST", body: { attempts: test.discard.results } }),
+        done: () => this.reload(),
+        onRefused: async (error) => {
+          if (error instanceof ExamApiError && error.status === 409) test.discard = (await examApi(`/tests/${test.id}`)).discard;
+        },
+      })
     );
   }
 
@@ -875,6 +902,8 @@ class TestDetail extends ExamElement {
         this.evaluationAction(test)
       ),
       h("p", { class: "sl-exam-quiet" }, `${t("exam.tests.tryAsStudentNote")} ${t("exam.tests.boardSolutionNote")}`),
+      // Weights and an earlier version's treatment are saved as they change.
+      !course.yearClosed && test.questions.some((question) => !test.started || question.versions?.length > 0) ? h("p", {}, saveStatus()) : null,
       leftOutNotice(test),
       this.renameForm(test),
       this.message,
@@ -910,18 +939,22 @@ class TestDetail extends ExamElement {
             test.questions.length === 1
               ? null
               : !test.started
-                ? confirmButton({
-                    class: "sl-exam-test-remove",
-                    label: t("exam.tests.removeQuestion"),
-                    armed: t("exam.tests.removeQuestionUnwrittenArmed"),
-                    action: () => this.removeQuestion(question.questionId),
+                ? this.removeButton(test, question, {
+                    // A copy whose pool question was deleted has no id left to choose it by.
+                    questionIds: test.questions.map((candidate) => candidate.questionId).filter((id) => id !== question.questionId && id !== null),
                   })
                 : this.admin
-                  ? confirmButton({
+                  ? // An admin's removal from a written test, by the snapshot row - its pool question may be gone.
+                    dangerButton({
                       class: "sl-exam-test-remove sl-exam-admin",
                       label: t("exam.tests.removeQuestion"),
-                      armed: t("exam.tests.removeQuestionArmed"),
-                      action: () => this.removeWrittenQuestion(question.id),
+                      describe: () => ({
+                        title: t("exam.danger.questionTitle", { name: en ? question.nameEn : question.nameDe }),
+                        losses: [t("exam.danger.questionScores", { count: test.attempts.submitted })],
+                        confirm: t("exam.danger.questionConfirm"),
+                      }),
+                      action: () => examApi(`/tests/${test.id}/questions/${question.id}`, { method: "DELETE" }),
+                      done: (changed) => this.show(this.render(changed)),
                     })
                   : null
           )
@@ -1092,10 +1125,12 @@ class TestDetail extends ExamElement {
           }
         },
       },
-      h("h3", {}, sitting ? t("exam.tests.changeSitting") : makeup ? t("exam.tests.scheduleMakeup") : t("exam.tests.scheduleSitting")),
+      makeup
+        ? helpSection({ id: "makeup", title: sitting ? t("exam.tests.changeSitting") : t("exam.tests.scheduleMakeup"), content: t("exam.tests.makeupExplanation"), level: "h3" })
+        : h("h3", {}, sitting ? t("exam.tests.changeSitting") : t("exam.tests.scheduleSitting")),
       windowEditor.element,
-      h("label", {}, `${t("exam.tests.minutesPerAttemptLabel")} `, duration),
-      makeup ? [h("p", { class: "sl-exam-quiet sl-exam-makeup-explanation" }, t("exam.tests.makeupExplanation")), retakes.element] : [h("label", {}, whole, ` ${t("exam.tests.wholeClass")}`), people],
+      formField({ label: t("exam.tests.minutesPerAttemptLabel"), field: duration }),
+      makeup ? retakes.element : [h("label", {}, whole, ` ${t("exam.tests.wholeClass")}`), people],
       h("p", {}, h("button", { type: "submit", class: "sl-exam-primary", disabled: !sitting && empty, title: !sitting && empty ? t("exam.tests.noQuestions") : null }, sitting ? t("exam.tests.save") : t("exam.tests.schedule")), sitting || makeup ? [" ", h("button", { type: "button", class: "sl-exam-action", onClick: () => this.drawSittingForm(test, null) }, t("exam.tests.cancel"))] : null),
       message
     );
@@ -1105,14 +1140,14 @@ class TestDetail extends ExamElement {
   /**
    * The form that reschedules `sitting`, which is over: the window proposed on
    * the next weekday, the minutes per attempt and the participants shown but
-   * not changed. Deleting attempts takes a second click on save, its label
-   * naming how many go.
+   * not changed. When attempts go, saving asks first and names how many.
    */
   rescheduleForm(sitting) {
     const windowEditor = this.windowEditor(this.proposedWindow(sitting, nextWeekday(viennaLocal(new Date()).date)), () => Math.round(sitting.durationS / 60));
+    const send = () => examApi(`/sittings/${sitting.id}/reschedule`, { method: "POST", body: { ...windowEditor.current(), attempts: sitting.attempts } });
     const save = async () => {
       try {
-        await examApi(`/sittings/${sitting.id}/reschedule`, { method: "POST", body: { ...windowEditor.current(), attempts: sitting.attempts } });
+        await send();
         this.reload();
       } catch (error) {
         this.sittingLine(sitting).textContent = refusal(error);
@@ -1121,11 +1156,16 @@ class TestDetail extends ExamElement {
     const submit =
       sitting.attempts === 0
         ? h("button", { type: "submit", class: "sl-exam-primary sl-exam-reschedule-save" }, t("exam.tests.save"))
-        : confirmButton({
+        : dangerButton({
             class: "sl-exam-reschedule-save sl-exam-admin",
             label: t("exam.tests.save"),
-            armed: t("exam.tests.rescheduleArmed", { count: sitting.attempts }),
-            action: save,
+            describe: () => ({
+              title: t("exam.danger.rescheduleTitle"),
+              losses: [t("exam.danger.attempts", { count: sitting.attempts })],
+              confirm: t("exam.danger.attemptsConfirm", { count: sitting.attempts }),
+            }),
+            action: send,
+            done: () => this.reload(),
           });
     const form = h(
       "form",
@@ -1133,7 +1173,7 @@ class TestDetail extends ExamElement {
         class: "sl-exam-reschedule",
         onSubmit: (event) => {
           event.preventDefault();
-          // With attempts only the armed button saves; Enter in a field does not.
+          // With attempts only the button's dialog saves; Enter in a field does not.
           if (sitting.attempts === 0) save();
         },
       },
@@ -1190,7 +1230,7 @@ class TestDetail extends ExamElement {
       const latest = Number.isInteger(minutes) && minutes > 0 ? new Date(Date.parse(windowState.closesAt) + minutes * 60000).toISOString() : null;
       summary.replaceChildren(
         displayStartWindow(windowState, periods),
-        latest ? h("span", { class: "sl-exam-sitting-latest" }, ` · ${t("exam.tests.latestEnd", { time: viennaLocal(latest).date === viennaLocal(windowState.closesAt).date ? format.time(latest) : displayTime(latest) })}`) : null
+        latest ? h("span", { class: "sl-exam-sitting-latest" }, ` · ${t("exam.tests.latestEnd", { time: viennaLocal(latest).date === viennaLocal(windowState.closesAt).date ? format.time(latest) : displayTime(latest) })}`) : ""
       );
     };
     const changed = (next) => {
@@ -1257,7 +1297,6 @@ class TestDetail extends ExamElement {
       inputmode: "numeric",
       autocomplete: "off",
       size: "5",
-      placeholder: t("exam.dateInput.timePattern"),
       class: "sl-exam-time",
       value: viennaLocal(windowState.opensAt).time,
     });
@@ -1265,7 +1304,6 @@ class TestDetail extends ExamElement {
     const update = () => {
       const from = parseTime(opens.value);
       opens.setCustomValidity(from === null ? t("exam.dateInput.unreadableTime") : "");
-      opens.setAttribute("aria-invalid", String(from === null));
       length.setCustomValidity("");
       const minutes = Number(length.value);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value) || from === null || !Number.isInteger(minutes) || minutes < 1 || minutes > 600) return;
@@ -1273,8 +1311,10 @@ class TestDetail extends ExamElement {
       const closesAt = new Date(opensAt.getTime() + minutes * 60000);
       if (viennaLocal(closesAt).date !== date.value) {
         length.setCustomValidity(t("exam.tests.startWindowMidnight"));
+        length.judge(true);
         return;
       }
+      length.judge();
       changed({ opensAt: opensAt.toISOString(), closesAt: closesAt.toISOString() });
     };
     date.addEventListener("change", update);
@@ -1283,11 +1323,9 @@ class TestDetail extends ExamElement {
       field.addEventListener("change", update);
     }
     return [
-      h("label", {}, `${t("exam.tests.date")} `, date),
-      " ",
-      h("label", {}, `${t("exam.tests.startTime")} `, opens),
-      " ",
-      h("label", {}, `${t("exam.tests.startWindowLength")} `, length),
+      formField({ label: t("exam.tests.date"), field: date }),
+      formField({ label: t("exam.tests.startTime"), hint: t("exam.dateInput.timePattern"), field: opens }),
+      formField({ label: t("exam.tests.startWindowLength"), field: length }),
     ];
   }
 
@@ -1324,8 +1362,10 @@ class TestDetail extends ExamElement {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value) || !offset.checkValidity() || !Number.isInteger(minutes) || minutes < 1 || minutes > 600) return;
       try {
         changed(startWindowFor(periods, date.value, n, minutesIn, minutes));
+        length.judge();
       } catch {
         length.setCustomValidity(t("exam.tests.startWindowMidnight"));
+        length.judge(true);
       }
     };
     for (const input of [date, period]) input.addEventListener("change", update);
@@ -1336,41 +1376,16 @@ class TestDetail extends ExamElement {
     offset.max = String(periodLength(current.n) - 1);
     times.replaceChildren(periodTimes(periods, current.n));
     return [
-      h("label", {}, `${t("exam.tests.date")} `, date),
-      " ",
-      h("label", {}, `${t("exam.tests.lessonLabel")} `, period, " ", times),
-      " ",
-      h("label", {}, `${t("exam.tests.offsetMinutes")} `, offset),
-      " ",
-      h("label", {}, `${t("exam.tests.startWindowLength")} `, length),
+      formField({ label: t("exam.tests.date"), field: date }),
+      formField({ label: t("exam.tests.lessonLabel"), field: period, beside: times }),
+      formField({ label: t("exam.tests.offsetMinutes"), field: offset }),
+      formField({ label: t("exam.tests.startWindowLength"), field: length }),
     ];
   }
 
   editSitting(test, sitting, reschedule = false) {
     this.drawSittingForm(test, sitting, reschedule);
     this.sittingForm.scrollIntoView({ block: "nearest" });
-  }
-
-  /**
-   * Discards the test with every result the page counted; the page then
-   * shows it without a sitting, editable again. A count that changed is
-   * refused beside the button, and the button's next armed label names the
-   * current one.
-   */
-  async discardTest(test) {
-    try {
-      await examApi(`/tests/${test.id}/discard`, { method: "POST", body: { attempts: test.discard.results } });
-      this.reload();
-    } catch (error) {
-      this.discardLine.textContent = refusal(error);
-      if (error instanceof ExamApiError && error.status === 409) {
-        try {
-          test.discard = (await examApi(`/tests/${test.id}`)).discard;
-        } catch {
-          // The refusal stays told; the next load counts again.
-        }
-      }
-    }
   }
 
   async deleteSitting(sitting) {
@@ -1396,7 +1411,7 @@ class TestDetail extends ExamElement {
         class: "sl-exam-test-rename",
         onSubmit: (event) => {
           event.preventDefault();
-          this.change({ name: name.value }, true);
+          this.change({ name: name.value }, { renamed: true });
         },
       },
       name,
@@ -1407,29 +1422,21 @@ class TestDetail extends ExamElement {
     );
   }
 
-  removeQuestion(questionId) {
-    // A copy whose pool question was deleted has no id left to choose it by.
-    const questionIds = this.test.questions.map((question) => question.questionId).filter((id) => id !== questionId && id !== null);
-    this.change({ questionIds });
-  }
-
-  /**
-   * An admin's removal from a written test, by the snapshot row - its pool
-   * question may be gone; the server scores the attempts again.
-   */
-  async removeWrittenQuestion(testQuestionId) {
-    try {
-      const test = await examApi(`/tests/${this.test.id}/questions/${testQuestionId}`, { method: "DELETE" });
-      this.show(this.render(test));
-    } catch (error) {
-      this.message.textContent = refusal(error);
-    }
+  /** Takes `question` out of a test nobody has written, at once and with Undo; `body` is the test's questions without it. */
+  removeButton(test, question, body) {
+    return undoableButton({
+      class: "sl-exam-test-remove",
+      label: t("exam.tests.removeQuestion"),
+      done: t("exam.tests.questionRemoved", { name: test.course.language === "en" ? question.nameEn : question.nameDe }),
+      onUndone: () => this.reload(),
+      action: (onUndo) => this.change(body, { onUndo }),
+    });
   }
 
   /** Sends a change of the test and draws what the server answers. A new name is a new page title. */
-  async change(body, renamed = false) {
+  async change(body, { renamed = false, onUndo } = {}) {
     try {
-      const test = await examApi(`/tests/${this.test.id}`, { method: "PUT", body });
+      const test = await examApi(`/tests/${this.test.id}`, { method: "PUT", body, onUndo });
       if (renamed) {
         const heading = document.querySelector("#markdown-content h1");
         if (heading) heading.textContent = test.name;
@@ -1441,25 +1448,42 @@ class TestDetail extends ExamElement {
   }
 
   /**
-   * Deleting takes a second click on the same button, so one click alone never
-   * deletes. A written test only an admin deletes, with its attempts.
+   * Deleting an unwritten test takes a second click. A written one only an
+   * admin deletes, after the dialog that names its attempts.
    */
   deleteButton(test) {
-    const written = test.attempts.started;
-    const button = confirmButton({
-      class: test.started ? "sl-exam-test-delete sl-exam-admin" : "sl-exam-test-delete",
+    const send = () => examApi(`/tests/${test.id}`, { method: "DELETE" });
+    const gone = () => window.location.assign(`/exam/tests?course=${test.course.id}`);
+    if (test.started) {
+      return dangerButton({
+        class: "sl-exam-test-delete sl-exam-admin",
+        label: t("exam.tests.deleteTest"),
+        describe: () => {
+          const count = test.attempts.started;
+          return {
+            title: t("exam.danger.testTitle", { name: test.name }),
+            losses: [count > 0 ? t("exam.danger.attempts", { count }) : null, t("exam.danger.sittings", { count: test.sittings.length })],
+            note: deleteNote(test.assignment),
+            confirm: count > 0 ? t("exam.danger.attemptsConfirm", { count }) : t("exam.tests.deleteTest"),
+          };
+        },
+        action: send,
+        done: gone,
+      });
+    }
+    return confirmButton({
+      class: "sl-exam-test-delete",
       label: t("exam.tests.deleteTest"),
-      armed: `${test.started ? t("exam.tests.deleteTestWrittenArmed", { count: written }) : t("exam.tests.deleteTestArmed")}${deleteNote(test.assignment)}`,
+      armed: [t("exam.tests.deleteTestArmed"), deleteNote(test.assignment)].filter(Boolean).join(" "),
       action: async () => {
         try {
-          await examApi(`/tests/${test.id}`, { method: "DELETE" });
-          window.location.assign(`/exam/tests?course=${test.course.id}`);
+          await send();
+          gone();
         } catch (error) {
           this.message.textContent = refusal(error);
         }
       },
     });
-    return button;
   }
 }
 
@@ -1475,7 +1499,7 @@ Object.assign(TestDetail.prototype, {
    */
   evaluationAction(test) {
     if (test.column === null || test.column === undefined) return null;
-    return button({ label: t("exam.evaluation.open"), class: "sl-exam-test-evaluation", action: () => openEvaluation(this, test.course.id, test.column) });
+    return button({ label: t("exam.evaluation.open"), class: "sl-exam-test-evaluation", action: () => openEvaluation(test.course.id, test.column) });
   },
 
   /**
@@ -1654,18 +1678,13 @@ Object.assign(TestDetail.prototype, {
                     test.begun
                       ? null
                       : [
-                          index > 0 ? button({ label: "↑", class: "sl-exam-paper-up", title: t("exam.paper.moveUp"), "aria-label": t("exam.paper.moveUp"), action: () => move(index, -1) }) : null,
+                          index > 0 ? button({ label: icon("arrow-up"), class: "sl-exam-paper-up", title: t("exam.paper.moveUp"), "aria-label": t("exam.paper.moveUp"), action: () => move(index, -1) }) : null,
                           index < questions.length - 1
-                            ? button({ label: "↓", class: "sl-exam-paper-down", title: t("exam.paper.moveDown"), "aria-label": t("exam.paper.moveDown"), action: () => move(index, 1) })
+                            ? button({ label: icon("arrow-down"), class: "sl-exam-paper-down", title: t("exam.paper.moveDown"), "aria-label": t("exam.paper.moveDown"), action: () => move(index, 1) })
                             : null,
                           question.questionId === null
                             ? null
-                            : confirmButton({
-                                class: "sl-exam-test-remove",
-                                label: t("exam.tests.removeQuestion"),
-                                armed: t("exam.tests.removeQuestionUnwrittenArmed"),
-                                action: () => this.change({ questionIds: ids.filter((id) => id !== null && id !== question.questionId), group }),
-                              }),
+                            : this.removeButton(test, question, { questionIds: ids.filter((id) => id !== null && id !== question.questionId), group }),
                         ]
                   ),
                   storedMarkup(en ? question.textEn : question.textDe, "sl-exam-pool-text")
@@ -1717,7 +1736,7 @@ Object.assign(TestDetail.prototype, {
     const section = h(
       "section",
       { class: "sl-exam-test-correction", id: "correction" },
-      h("h2", {}, t("exam.paper.correctionHeading")),
+      helpSection({ id: "correction", title: t("exam.paper.correctionHeading"), content: t("exam.paper.correctionNote") }),
       this.releaseSection(test, "sl-exam-correction-release"),
       holder
     );
@@ -1744,9 +1763,12 @@ Object.assign(TestDetail.prototype, {
           const r = rowIndex++;
           const result = h("td", { class: "sl-exam-correction-result", "data-result": row.username });
           const showResult = (answer) => {
+            // replaceChildren, unlike h(), turns null into the text "null".
             result.replaceChildren(
-              answer.value === null ? h("span", { class: "sl-exam-quiet" }, "–") : percentText(answer.value),
-              raised && answer.counted !== null && answer.counted !== answer.value ? h("span", { class: "sl-exam-quiet sl-exam-correction-counted" }, ` → ${percentText(answer.counted)}`) : null
+              ...[
+                answer.value === null ? h("span", { class: "sl-exam-quiet" }, "–") : percentText(answer.value),
+                raised && answer.counted !== null && answer.counted !== answer.value ? h("span", { class: "sl-exam-quiet sl-exam-correction-counted" }, ` → ${percentText(answer.counted)}`) : null,
+              ].filter(Boolean)
             );
           };
           showResult(row);
@@ -1812,8 +1834,7 @@ Object.assign(TestDetail.prototype, {
       "div",
       {},
       raised ? h("p", { class: "sl-exam-quiet sl-exam-correction-factor" }, t("exam.paper.factorNote", { a: format.fixed(table.factor.a, 2), b: format.fixed(table.factor.b, 2) })) : null,
-      groups.map(draw),
-      h("p", { class: "sl-exam-quiet" }, t("exam.paper.correctionNote"))
+      groups.map(draw)
     );
   },
 
@@ -1832,7 +1853,8 @@ Object.assign(TestDetail.prototype, {
           test.gradebookKind === "shorttest" ? t("exam.offline.countsAsShortTest") : t("exam.offline.countsAsTest")
         }`
       ),
-      h("p", { class: "sl-exam-quiet" }, test.paper ? t("exam.paper.explanation") : t("exam.offline.explanation")),
+      pageHelp({ id: test.paper ? "test-paper" : "test-offline", content: test.paper ? t("exam.paper.explanation") : t("exam.offline.explanation") }),
+      course.yearClosed ? null : h("p", {}, saveStatus()),
       test.column === null ? null : h("p", { class: "sl-exam-actions sl-exam-test-actions" }, this.evaluationAction(test)),
       leftOutNotice(test),
       this.offlineForm(test),
@@ -1887,7 +1909,7 @@ Object.assign(TestDetail.prototype, {
           event.preventDefault();
           const body = { name: name.value };
           if (Number(minutes.value) * 60 !== test.durationS) body.durationMinutes = Number(minutes.value);
-          this.change(body, true);
+          this.change(body, { renamed: true });
         },
       },
       name,
@@ -1940,10 +1962,9 @@ Object.assign(TestDetail.prototype, {
     return h(
       "section",
       { class: "sl-exam-test-handouts" },
-      h("h2", {}, t("exam.offline.handoutsHeading")),
+      helpSection({ id: "handouts", title: t("exam.offline.handoutsHeading"), content: t("exam.offline.handoutNote") }),
       rows.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.offline.noHandout")) : h("ul", { class: "sl-exam-handouts" }, rows),
-      next ? h("p", {}, button({ label: t("exam.offline.addHandout", { group: next }), class: "sl-exam-handout-add", "data-group": next, action: () => choose(next) })) : null,
-      h("p", { class: "sl-exam-quiet" }, t("exam.offline.handoutNote"))
+      next ? h("p", {}, button({ label: t("exam.offline.addHandout", { group: next }), class: "sl-exam-handout-add", "data-group": next, action: () => choose(next) })) : null
     );
   },
 
@@ -1987,7 +2008,6 @@ Object.assign(TestDetail.prototype, {
           h("span", { class: "sl-exam-quiet" }, variable.name === "CLASS" ? t("exam.offline.variableClassNote") : variable.name === "REPO_LINK" ? t("exam.submission.variableRepoLinkNote") : t("exam.offline.variableDateNote"))
         );
       }
-      const message = h("span", { class: "sl-exam-message", role: "status" });
       const input = h("input", {
         type: "text",
         class: "sl-exam-variable-value",
@@ -1996,10 +2016,9 @@ Object.assign(TestDetail.prototype, {
         value: variable.value ?? "",
         "aria-label": variable.name,
       });
-      input.addEventListener("change", async () => {
-        message.textContent = "";
-        try {
-          const answer = await examApi(`/tests/${test.id}/variables`, { method: "PUT", body: { values: { [variable.name]: input.value } } });
+      saveOnChange(input, {
+        save: (value) => examApi(`/tests/${test.id}/variables`, { method: "PUT", body: { values: { [variable.name]: value } } }),
+        onSaved: (answer, value) => {
           if (Array.isArray(answer.variables)) {
             test.variables = answer.variables;
             this.drawPrints(test);
@@ -2008,19 +2027,20 @@ Object.assign(TestDetail.prototype, {
           const missing = !now || now.missing;
           name.classList.toggle("is-missing", missing);
           name.title = missing ? t("exam.offline.variableMissing") : "";
-          if (now && now.value !== null) input.value = now.value;
-        } catch (error) {
-          message.textContent = ` ${refusal(error)}`;
-        }
+          // The value as it was stored, unless another has been typed since.
+          if (now && now.value !== null && input.value === value) {
+            input.value = now.value;
+            input.markSaved(now.value);
+          }
+        },
       });
-      return h("li", { "data-variable": variable.name }, h("label", {}, name, " ", input), message);
+      return h("li", { "data-variable": variable.name }, h("label", {}, name, " ", input));
     });
     return h(
       "section",
       { class: "sl-exam-test-variables" },
-      h("h2", {}, t("exam.offline.variablesHeading")),
-      rows.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.offline.noVariables")) : h("ul", { class: "sl-exam-variables" }, rows),
-      h("p", { class: "sl-exam-quiet" }, t("exam.offline.variablesNote"))
+      helpSection({ id: "test-variables", title: t("exam.offline.variablesHeading"), content: t("exam.offline.variablesNote") }),
+      rows.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.offline.noVariables")) : h("ul", { class: "sl-exam-variables" }, rows)
     );
   },
 
@@ -2101,7 +2121,9 @@ Object.assign(TestDetail.prototype, {
           }
         },
       },
-      h("h3", {}, sitting ? t("exam.tests.changeSitting") : makeup ? t("exam.tests.scheduleMakeup") : t("exam.offline.planSitting")),
+      makeup
+        ? helpSection({ id: "makeup-offline", title: sitting ? t("exam.tests.changeSitting") : t("exam.tests.scheduleMakeup"), content: t("exam.offline.makeupExplanation"), level: "h3" })
+        : h("h3", {}, sitting ? t("exam.tests.changeSitting") : t("exam.offline.planSitting")),
       earlier.length > 0
         ? h(
             "p",
@@ -2115,7 +2137,7 @@ Object.assign(TestDetail.prototype, {
         : null,
       planEditor.element,
       h("p", { class: "sl-exam-quiet" }, t("exam.offline.startNote")),
-      makeup ? [h("p", { class: "sl-exam-quiet sl-exam-makeup-explanation" }, t("exam.offline.makeupExplanation")), retakes.element] : [h("label", {}, whole, ` ${t("exam.tests.wholeClass")}`), people],
+      makeup ? retakes.element : [h("label", {}, whole, ` ${t("exam.tests.wholeClass")}`), people],
       h(
         "p",
         {},
@@ -2244,8 +2266,10 @@ Object.assign(TestDetail.prototype, {
       }
       if (viennaLocal(Date.parse(opensAt) + minutes * 60000).date !== chosen.date) {
         duration.setCustomValidity(t("exam.offline.endNotAfterStart"));
+        duration.judge(true);
         return;
       }
+      duration.judge();
       changed({ opensAt, durationMinutes: minutes }, chosen);
     };
     // A lesson or the minutes changed: the duration follows the end lesson.
@@ -2274,16 +2298,11 @@ Object.assign(TestDetail.prototype, {
     duration.addEventListener("change", emit);
     decorate();
     return [
-      h("label", {}, `${t("exam.tests.date")} `, date),
-      " ",
-      h("label", {}, `${t("exam.offline.startLesson")} `, from, " ", fromTimes),
-      " ",
-      h("label", {}, `${t("exam.tests.offsetMinutes")} `, offset),
-      " ",
-      h("label", {}, `${t("exam.offline.endLesson")} `, to, " ", toTimes),
-      " ",
-      h("label", {}, `${t("exam.offline.durationField")} `, duration),
-      h("p", { class: "sl-exam-quiet" }, t("exam.offline.durationNote")),
+      formField({ label: t("exam.tests.date"), field: date }),
+      formField({ label: t("exam.offline.startLesson"), field: from, beside: fromTimes }),
+      formField({ label: t("exam.tests.offsetMinutes"), field: offset }),
+      formField({ label: t("exam.offline.endLesson"), field: to, beside: toTimes }),
+      formField({ label: t("exam.offline.durationField"), hint: t("exam.offline.durationNote"), field: duration }),
     ];
   },
 
@@ -2298,7 +2317,7 @@ Object.assign(TestDetail.prototype, {
     const local = viennaLocal(initial.opensAt);
     const closes = viennaLocal(Date.parse(initial.opensAt) + initial.durationMinutes * 60000);
     const timeField = (name, value) =>
-      h("input", { type: "text", name, required: true, inputmode: "numeric", autocomplete: "off", size: "5", placeholder: t("exam.dateInput.timePattern"), class: "sl-exam-time", value });
+      h("input", { type: "text", name, required: true, inputmode: "numeric", autocomplete: "off", size: "5", class: "sl-exam-time", value });
     const date = h("sl-date-input", { name: "date", required: true, value: local.date });
     const opens = timeField("opensTime", local.time);
     const ends = timeField("endsTime", closes.date === local.date ? closes.time : "");
@@ -2306,7 +2325,6 @@ Object.assign(TestDetail.prototype, {
     const readable = (field) => {
       const parsed = parseTime(field.value);
       field.setCustomValidity(parsed === null ? t("exam.dateInput.unreadableTime") : "");
-      field.setAttribute("aria-invalid", String(parsed === null));
       return parsed;
     };
     const emit = (opensTime, minutes) => {
@@ -2317,14 +2335,16 @@ Object.assign(TestDetail.prototype, {
     const fromTimes = () => {
       const [start, end] = [readable(opens), readable(ends)];
       duration.setCustomValidity("");
+      ends.judge();
       if (start === null || end === null) return;
       const minutes = minutesOfTime(end) - minutesOfTime(start);
       if (minutes < 1) {
         ends.setCustomValidity(t("exam.offline.endNotAfterStart"));
-        ends.setAttribute("aria-invalid", "true");
+        ends.judge(true);
         return;
       }
       duration.value = String(minutes);
+      duration.judge();
       if (!validDuration(minutes)) return;
       emit(start, minutes);
     };
@@ -2337,10 +2357,12 @@ Object.assign(TestDetail.prototype, {
       const end = minutesOfTime(start) + minutes;
       if (end >= 24 * 60) {
         duration.setCustomValidity(t("exam.offline.endNotAfterStart"));
+        duration.judge(true);
         return;
       }
       ends.value = `${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`;
       readable(ends);
+      ends.judge();
       emit(start, minutes);
     };
     date.addEventListener("change", fromTimes);
@@ -2351,13 +2373,10 @@ Object.assign(TestDetail.prototype, {
     duration.addEventListener("input", fromDuration);
     duration.addEventListener("change", fromDuration);
     return [
-      h("label", {}, `${t("exam.tests.date")} `, date),
-      " ",
-      h("label", {}, `${t("exam.offline.plannedStart")} `, opens),
-      " ",
-      h("label", {}, `${t("exam.offline.plannedEnd")} `, ends),
-      " ",
-      h("label", {}, `${t("exam.offline.durationField")} `, duration),
+      formField({ label: t("exam.tests.date"), field: date }),
+      formField({ label: t("exam.offline.plannedStart"), hint: t("exam.dateInput.timePattern"), field: opens }),
+      formField({ label: t("exam.offline.plannedEnd"), hint: t("exam.dateInput.timePattern"), field: ends }),
+      formField({ label: t("exam.offline.durationField"), field: duration }),
     ];
   },
 });

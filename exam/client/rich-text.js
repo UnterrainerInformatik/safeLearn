@@ -15,6 +15,7 @@
  */
 
 import { apiError, ExamApiError, h, t } from "./frame.js";
+import { icon } from "./icons.js";
 
 /** What a paste keeps: these elements, without any attribute. Everything else is unwrapped. */
 const pastedTags = new Set(["P", "BR", "B", "STRONG", "I", "EM", "CODE", "PRE", "UL", "OL", "LI"]);
@@ -112,13 +113,13 @@ class RichText extends HTMLElement {
     this.toolbar = h(
       "div",
       { class: "sl-rich-text-toolbar", role: "toolbar", "aria-label": t("exam.richText.formatting") },
-      button(h("b", {}, "B"), t("exam.richText.bold"), () => document.execCommand("bold"), "bold"),
-      button(h("i", {}, "I"), t("exam.richText.italic"), () => document.execCommand("italic"), "italic"),
-      button(h("code", {}, "</>"), t("exam.richText.inlineCode"), () => this.toggleInlineCode(), "code"),
-      button("{ }", t("exam.richText.codeBlock"), () => this.toggleCodeBlock(), "codeblock"),
-      button("•", t("exam.richText.bulletedList"), () => document.execCommand("insertUnorderedList"), "ul"),
-      button("1.", t("exam.richText.numberedList"), () => document.execCommand("insertOrderedList"), "ol"),
-      button("🖼", t("exam.richText.image"), () => this.fileInput.click(), "image")
+      button(icon("bold"), t("exam.richText.bold"), () => document.execCommand("bold"), "bold"),
+      button(icon("italic"), t("exam.richText.italic"), () => document.execCommand("italic"), "italic"),
+      button(icon("code"), t("exam.richText.inlineCode"), () => this.toggleInlineCode(), "code"),
+      button(icon("braces"), t("exam.richText.codeBlock"), () => this.toggleCodeBlock(), "codeblock"),
+      button(icon("list"), t("exam.richText.bulletedList"), () => document.execCommand("insertUnorderedList"), "ul"),
+      button(icon("list-ordered"), t("exam.richText.numberedList"), () => document.execCommand("insertOrderedList"), "ol"),
+      button(icon("image"), t("exam.richText.image"), () => this.fileInput.click(), "image")
     );
     if (this.hasAttribute("aria-label")) this.area.setAttribute("aria-label", this.getAttribute("aria-label"));
     this.replaceChildren(this.toolbar, this.area, this.status, this.fileInput);

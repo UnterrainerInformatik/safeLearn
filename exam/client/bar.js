@@ -14,7 +14,7 @@
  * position, a link on a page.
  */
 
-import { elementFor, h, t } from "./frame.js";
+import { button, elementFor, openDialog, t } from "./frame.js";
 import { openSeatingPopup } from "./seating.js";
 
 /**
@@ -85,20 +85,13 @@ function openCreator(bar, what) {
   // Heading, body and action row: the dialog never grows taller than the window,
   // heading and actions stay in view, and only the body scrolls. The creator
   // moves its own create button and message line into the action row.
-  const dialog = h(
-    "dialog",
-    { class: "sl-exam-dialog sl-exam-creator sl-exam", "aria-label": creator.title() },
-    h("h3", {}, creator.title()),
-    h("div", { class: creator.scrolls ? "sl-exam-dialog-body is-scrolling" : "sl-exam-dialog-body" }, element),
-    h(
-      "div",
-      { class: "sl-exam-dialog-actions" },
-      h("button", { type: "button", class: "sl-exam-action sl-exam-dialog-cancel", onclick: () => dialog.close() }, t("exam.common.cancel"))
-    )
-  );
-  dialog.addEventListener("close", () => dialog.remove());
-  bar.after(dialog);
-  dialog.showModal();
+  const dialog = openDialog({
+    title: creator.title(),
+    class: "sl-exam-creator",
+    scrolls: creator.scrolls,
+    body: element,
+    actions: button({ label: t("exam.common.cancel"), class: "sl-exam-dialog-cancel", action: () => dialog.close() }),
+  });
 }
 
 /**
@@ -206,8 +199,8 @@ export function connectBar(bar) {
     window.location.assign(target);
   });
   bar.addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-create]");
-    if (button && !button.disabled) openCreator(bar, button.dataset.create);
+    const create = event.target.closest("button[data-create]");
+    if (create && !create.disabled) openCreator(bar, create.dataset.create);
     // The class's seating plan as a popup (`seating-plan`).
     const seating = event.target.closest("button[data-seating]");
     if (seating) openSeatingPopup(seating.dataset.seating);

@@ -2,8 +2,8 @@
  * The question pool's category tree, where the categories are also maintained
  * (`question-editor`, exam-ui-consistency design D3-D7):
  *
- * - a click on a category chooses it for the list, and its fold (▸/▾) folds;
- * - each category has one ⋯ button at the start of its row, before its name,
+ * - a click on a category chooses it for the list, and its fold folds;
+ * - each category has one menu button at the start of its row, before its name,
  *   so a long name or a deep path never pushes it out of the panel; it opens
  *   the tree's one menu with New question, New subcategory and Rename (both by
  *   a small name popup; Rename also by a double click on the name) and, only
@@ -14,7 +14,7 @@
  *   category to move it there (`tree-drag.js`);
  * - everything also by keyboard: an ARIA tree with one tab stop, ↑/↓ and ←/→,
  *   Ctrl+X and Ctrl+V for categories and questions, Alt+↑/↓ among siblings,
- *   F2, Insert or `+`, and Delete - listed under the tree; the menu itself
+ *   F2, Insert or `+`, and Delete - listed behind the "?" at the panel's title; the menu itself
  *   opens from its button by Enter, Space or ↓, moves by ↑/↓, and closes by
  *   Escape (back to its button), Tab or a click outside.
  *
@@ -22,7 +22,8 @@
  * the server, so a refused move leaves the tree as it was.
  */
 
-import { confirmButton, ExamApiError, examApi, h, t } from "./frame.js";
+import { confirmButton, ExamApiError, examApi, formField, h, helpSection, t } from "./frame.js";
+import { icon } from "./icons.js";
 import { enableTreeDrag } from "./tree-drag.js";
 
 /** Why a request was refused, in a sentence for the teacher. */
@@ -58,10 +59,10 @@ export class CategoryTree {
     this.element = h(
       "nav",
       { class: "sl-exam-pool-tree", "aria-label": t("exam.pool.categories") },
+      helpSection({ id: "pool-keys", title: t("exam.pool.categories"), content: t("exam.tree.keys"), class: "sl-exam-tree-heading" }),
       this.list,
       h("p", { class: "sl-exam-tree-end" }, h("button", { type: "button", class: "sl-exam-action sl-exam-tree-add-top", onClick: (event) => this.openPopup(event.currentTarget.parentElement, null, null) }, t("exam.tree.newTopCategory"))),
       this.status,
-      h("p", { class: "sl-exam-quiet sl-exam-tree-keys" }, t("exam.tree.keys")),
       this.menu
     );
     this.draw();
@@ -116,7 +117,7 @@ export class CategoryTree {
     const fold = h(
       "span",
       { class: "sl-exam-tree-fold", "aria-hidden": "true", onClick: hasChildren ? () => this.fold(node.id, open) : null },
-      hasChildren ? (open ? "▾" : "▸") : ""
+      hasChildren ? icon(open ? "chevron-down" : "chevron-right") : null
     );
     const menuButton = root
       ? null
@@ -132,7 +133,7 @@ export class CategoryTree {
             "aria-label": t("exam.tree.actions", { name: node.nameDe }),
             onClick: (event) => this.toggleMenu(event.currentTarget, node),
           },
-          "⋯"
+          icon("ellipsis")
         );
     const notice = this.notice && this.notice.id === node.id ? h("p", { class: "sl-exam-tree-message sl-embed-error", role: "alert" }, this.notice.text) : null;
     return h(
@@ -274,7 +275,7 @@ export class CategoryTree {
   }
 
   /**
-   * The menu of category `node` under its ⋯ button `anchor` (D4), or above it
+   * The menu of category `node` under its menu button `anchor` (D4), or above it
    * when there is no room below. The focus goes to its first entry, or to
    * Delete for `{ focus: "delete" }`.
    */
@@ -382,7 +383,8 @@ export class CategoryTree {
         return;
       }
       case "Delete":
-        if (this.menuDelete) this.menuDelete.click();
+        // A key held down is one press, not a first and a second.
+        if (this.menuDelete && !event.repeat) this.menuDelete.click();
         return done();
       default:
     }
@@ -397,8 +399,8 @@ export class CategoryTree {
   openPopup(anchor, parent, renamed) {
     this.closePopup();
     const title = renamed ? t("exam.tree.renameTitle", { name: renamed.nameDe }) : parent ? t("exam.tree.newUnder", { name: parent.nameDe }) : t("exam.tree.newAtTop");
-    const de = h("input", { type: "text", name: "nameDe", value: renamed?.nameDe ?? "", "aria-label": t("exam.categories.germanName"), placeholder: t("exam.categories.germanName"), required: true, maxlength: "200" });
-    const en = h("input", { type: "text", name: "nameEn", value: renamed?.nameEn ?? "", "aria-label": t("exam.categories.englishName"), placeholder: t("exam.categories.englishName"), required: true, maxlength: "200" });
+    const de = h("input", { type: "text", name: "nameDe", value: renamed?.nameDe ?? "", required: true, maxlength: "200" });
+    const en = h("input", { type: "text", name: "nameEn", value: renamed?.nameEn ?? "", required: true, maxlength: "200" });
     const message = h("p", { class: "sl-exam-message sl-embed-error", role: "alert" });
     const back = renamed?.id ?? parent?.id ?? null;
     const cancel = () => {
@@ -441,8 +443,8 @@ export class CategoryTree {
         },
       },
       h("strong", {}, title),
-      h("label", {}, `${t("exam.tree.german")} `, de),
-      h("label", {}, `${t("exam.tree.english")} `, en),
+      formField({ label: t("exam.categories.germanName"), field: de }),
+      formField({ label: t("exam.categories.englishName"), field: en }),
       h(
         "p",
         { class: "sl-exam-actions" },
@@ -490,7 +492,7 @@ export class CategoryTree {
       event.preventDefault();
       event.stopPropagation();
     };
-    // Enter and Space on the ⋯ button click it; ↓ opens its menu, too.
+    // Enter and Space on the menu button click it; ↓ opens its menu, too.
     if (entry && event.key === "ArrowDown" && event.target.classList.contains("sl-exam-tree-menu-button")) {
       this.openMenu(event.target, entry.node);
       return done();
@@ -531,7 +533,7 @@ export class CategoryTree {
         return done();
       case "Delete":
         // Armed in the category's menu: a second Delete there deletes it.
-        if (entry?.node.empty) {
+        if (entry?.node.empty && !event.repeat) {
           this.openMenu(li.querySelector(":scope > .sl-exam-tree-row .sl-exam-tree-menu-button"), entry.node, { focus: "delete" });
           this.menuDelete.click();
         }

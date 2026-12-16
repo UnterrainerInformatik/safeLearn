@@ -58,9 +58,10 @@
  * teacher - the student view switched on - is told so, and the view stops.
  */
 
-import { button, confirmButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, format, h, linkButton, saveOnChange, t } from "./frame.js";
+import { button, confirmButton, countedAsSaving, dangerButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, format, h, linkButton, refusal, saveOnChange, saveStatus, t } from "./frame.js";
+import { icon } from "./icons.js";
 import { candidateMark, candidateNote, displayClass, displayPerson, personLabel } from "./classes.js";
-import { displayOfflineWindow, displayStartWindow, handoutPrintControls, sheetPrintControls } from "./tests.js";
+import { displayOfflineWindow, discardDanger, displayStartWindow, handoutPrintControls, sheetPrintControls } from "./tests.js";
 import { gradeTone, setTone } from "./row-tone.js";
 import { seatingButton, SeatingGrid } from "./seating.js";
 
@@ -87,11 +88,11 @@ function browserCell(browser) {
   const full = h("small", { class: "sl-exam-live-ua-full", hidden: true }, browser.full);
   const toggle = h("button", {
     type: "button",
-    class: "sl-exam-live-ua-toggle",
+    class: "sl-exam-icon-button sl-exam-live-ua-toggle",
     "aria-expanded": "false",
     "aria-label": t("exam.live.showFullBrowser"),
     title: t("exam.live.showFullBrowser"),
-  }, "i");
+  }, icon("info"));
   toggle.addEventListener("click", () => {
     const open = full.hidden;
     full.hidden = !open;
@@ -189,11 +190,6 @@ export function explained(element, text) {
   return element;
 }
 
-/** The text of a refusal as the server gave it, or the general one. */
-function reasonOf(error) {
-  return error instanceof ExamApiError && error.status < 500 ? error.message : t("exam.frame.saveFailed");
-}
-
 /** The explanations on mouse-over (D3), one literal key each, so the catalog check sees every one. */
 const explanations = {
   student: () => t("exam.live.explain.student"),
@@ -226,6 +222,11 @@ const explanations = {
 /** The explanation of `key` under `exam.live.explain`. */
 function explain(key) {
   return explanations[key]();
+}
+
+/** The note column's head, with who sees a note. */
+function noteHead() {
+  return [t("exam.live.columnNote"), h("span", { class: "sl-exam-quiet sl-exam-live-note-hint" }, t("exam.live.noteHint"))];
 }
 
 /** A column header with its explanation. */
@@ -422,6 +423,8 @@ class LiveView extends ExamElement {
         `${t("exam.live.serverTime")} `,
         this.serverClock
       ),
+      // The notes, and an attendance, are saved as they change.
+      this.yearClosed || this.params.screen === "1" ? null : h("p", {}, saveStatus()),
       h("p", { class: "sl-exam-actions" }, this.screenLink, this.offline ? this.startControl(snapshot.sitting) : null, this.windowActions),
       this.windowMessage,
       h(
@@ -468,7 +471,7 @@ class LiveView extends ExamElement {
             headerCell(t("exam.live.columnBoundBrowser"), "boundBrowser"),
             headerCell(t("exam.live.columnOtherBrowsers"), "otherBrowsers"),
             headerCell("", "actions"),
-            headerCell(t("exam.live.columnNote"), "note")
+            headerCell(noteHead(), "note")
           )
         ),
         this.body
@@ -596,7 +599,7 @@ class LiveView extends ExamElement {
           : await examApi(seat, { method: "DELETE" });
       this.showArrangement(plan);
     } catch (error) {
-      this.message.textContent = t("exam.seating.notSaved", { reason: reasonOf(error) });
+      this.message.textContent = t("exam.seating.notSaved", { reason: refusal(error) });
       await this.loadPlan();
     }
   }
@@ -606,7 +609,7 @@ class LiveView extends ExamElement {
     try {
       this.showArrangement(await examApi(this.arrangementPath(), { method: "DELETE" }));
     } catch (error) {
-      this.message.textContent = reasonOf(error);
+      this.message.textContent = refusal(error);
     }
   }
 
@@ -635,7 +638,7 @@ class LiveView extends ExamElement {
       for (const changed of answer.participants) this.update({ ...this.participants.get(changed.username), ...changed });
       this.message.textContent = t("exam.offline.suggestGroupsResult", { a: answer.a, b: answer.b, kept: answer.kept });
     } catch (error) {
-      this.message.textContent = reasonOf(error);
+      this.message.textContent = refusal(error);
     }
   }
 
@@ -885,8 +888,8 @@ class LiveView extends ExamElement {
 
   /**
    * End now and the extensions, while the sitting is open
-   * (`exam-record-maintenance`): ending asks by a second click and submits
-   * every running attempt. An offline sitting has one Extend, which moves its
+   * (`exam-record-maintenance`): ending asks in a dialog that names how many
+   * running attempts it submits. An offline sitting has one Extend, which moves its
    * shared window's end; an online one extends its start window while that is
    * open, and the writing time of every running attempt while anyone writes
    * (sitting-start-window design D4). Each is told beside them.
@@ -899,7 +902,7 @@ class LiveView extends ExamElement {
         await examApi(`/sittings/${sitting.id}/${path}`, { method: "POST", body });
         await this.poll();
       } catch (error) {
-        this.windowMessage.textContent = error instanceof ExamApiError && error.status < 500 ? error.message : t("exam.frame.saveFailed");
+        this.windowMessage.textContent = refusal(error);
       }
     };
     const extension = ({ path, min, value, label, aria, className }) => {
@@ -920,31 +923,40 @@ class LiveView extends ExamElement {
       "span",
       { class: "sl-exam-actions sl-exam-live-window-actions", hidden: true },
       extensions,
-      confirmButton({ class: "sl-exam-live-end", label: t("exam.live.endNow"), armed: t("exam.live.endNowArmed"), action: () => send("end") }),
+      dangerButton({
+        class: "sl-exam-live-end",
+        label: t("exam.live.endNow"),
+        describe: () => {
+          const count = [...(this.participants?.values() ?? [])].filter((participant) => participant.status === "writing").length;
+          return {
+            title: t("exam.danger.endTitle"),
+            losses: [!this.offline && count > 0 ? t("exam.danger.endRunning", { count }) : null],
+            note: this.offline ? t("exam.danger.endOffline") : null,
+            confirm: t("exam.danger.endConfirm"),
+          };
+        },
+        action: () => examApi(`/sittings/${sitting.id}/end`, { method: "POST" }),
+        done: () => this.poll(),
+      }),
       // Discarding is the first sitting's alone, while it is open (discard-started-online-test D2).
       sitting.makeup || this.offline ? null : this.discardControl()
     );
   }
 
   /**
-   * Discard test, next to End now (discard-started-online-test D6): the second
-   * click names how many attempts go, the count the view last drew. A count
-   * that changed meanwhile is refused; the view then draws the current one.
+   * Discard test, next to End now (discard-started-online-test D6): its
+   * dialog names how many attempts go, the count the view last drew. A count
+   * that changed meanwhile is refused; view and dialog then draw the current one.
    */
   discardControl() {
-    return confirmButton({
+    return dangerButton({
       class: "sl-exam-live-discard",
       label: t("exam.live.discard"),
-      armed: () => t("exam.live.discardArmed", { count: this.testAttempts ?? 0 }),
-      action: async () => {
-        this.windowMessage.textContent = "";
-        try {
-          await examApi(`/tests/${this.testId}/discard`, { method: "POST", body: { attempts: this.testAttempts ?? 0 } });
-          this.discarded();
-        } catch (error) {
-          this.windowMessage.textContent = error instanceof ExamApiError && error.status < 500 ? error.message : t("exam.frame.saveFailed");
-          if (error instanceof ExamApiError && error.status === 409) await this.poll();
-        }
+      describe: () => discardDanger(this.testName, this.testAttempts ?? 0),
+      action: () => examApi(`/tests/${this.testId}/discard`, { method: "POST", body: { attempts: this.testAttempts ?? 0 } }),
+      done: () => this.discarded(),
+      onRefused: async (error) => {
+        if (error instanceof ExamApiError && error.status === 409) await this.poll();
       },
     });
   }
@@ -991,7 +1003,7 @@ class LiveView extends ExamElement {
           await examApi(`/sittings/${sitting.id}/start`, { method: "POST" });
           await this.poll();
         } catch (error) {
-          this.windowMessage.textContent = error instanceof ExamApiError && error.status < 500 ? error.message : t("exam.frame.saveFailed");
+          this.windowMessage.textContent = refusal(error);
         }
       },
     });
@@ -1078,7 +1090,7 @@ class LiveView extends ExamElement {
             groups ? h("th", {}, t("exam.offline.columnGroup")) : null,
             // The grade the sheet counts (offline-live-view-grade D5), teachers only.
             explained(h("th", {}, t("exam.live.columnGrade")), t("exam.offline.explain.grade")),
-            h("th", {}, t("exam.live.columnNote"))
+            h("th", {}, noteHead())
           )
         ),
         this.body
@@ -1100,11 +1112,11 @@ class LiveView extends ExamElement {
     const save = async (body) => {
       this.message.textContent = "";
       try {
-        const saved = await examApi(`/sittings/${this.sitting.id}/participants/${encodeURIComponent(username)}`, { method: "PUT", body });
+        const saved = await countedAsSaving(examApi(`/sittings/${this.sitting.id}/participants/${encodeURIComponent(username)}`, { method: "PUT", body }));
         // Merged into what is known of them now, so a note written meanwhile stays.
         this.update({ ...this.participants.get(username), ...saved });
       } catch (error) {
-        this.message.textContent = error instanceof ExamApiError && error.status < 500 ? error.message : t("exam.frame.saveFailed");
+        this.message.textContent = refusal(error);
         this.update(this.participants.get(username) ?? participant);
       }
     };
@@ -1213,11 +1225,15 @@ class LiveView extends ExamElement {
         : null;
     const remove =
       this.admin && participant.attemptId !== null
-        ? confirmButton({
+        ? dangerButton({
             class: "sl-exam-live-delete sl-exam-admin",
             label: t("exam.live.deleteAttempt"),
-            armed: t("exam.live.deleteAttemptArmed"),
-            action: () => this.deleteAttempt(participant),
+            describe: () => ({ title: t("exam.danger.attemptTitle", { name: displayPerson(participant) }), losses: [t("exam.danger.attemptLoss")], confirm: t("exam.danger.attemptConfirm") }),
+            action: () => examApi(`/attempts/${participant.attemptId}`, { method: "DELETE" }),
+            // An admin's correction: the participant counts as not started again.
+            done: () => {
+              this.message.textContent = t("exam.live.attemptDeleted", { name: displayPerson(participant) });
+            },
           })
         : null;
     const tr = h(
@@ -1294,7 +1310,6 @@ class LiveView extends ExamElement {
         class: "sl-exam-live-note",
         rows: "2",
         maxlength: "4000",
-        placeholder: t("exam.live.notePlaceholder"),
         "aria-label": t("exam.live.noteFor", { name: displayPerson(participant) }),
       });
       note = { field, cell: h("td", { class: "sl-exam-live-note-cell" }, field), stored: null };
@@ -1585,16 +1600,6 @@ class LiveView extends ExamElement {
       this.message.textContent = t("exam.live.released", { name: displayPerson(participant) });
     } catch (error) {
       this.message.textContent = error instanceof ExamApiError && error.status < 500 ? error.message : t("exam.live.releaseFailed");
-    }
-  }
-
-  /** An admin's correction: the attempt goes, and the participant counts as not started. */
-  async deleteAttempt(participant) {
-    try {
-      await examApi(`/attempts/${participant.attemptId}`, { method: "DELETE" });
-      this.message.textContent = t("exam.live.attemptDeleted", { name: displayPerson(participant) });
-    } catch (error) {
-      this.message.textContent = error instanceof ExamApiError && error.status < 500 ? error.message : t("exam.live.deleteFailed");
     }
   }
 

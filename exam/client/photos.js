@@ -9,12 +9,12 @@
  *   before anything is stored; storing sends one photo per confirmed match
  *   and reports the number stored. Below, the photos the module holds per
  *   class, those whose person the directory no longer holds, and the three
- *   deletions, each confirmed with its number.
+ *   deletions, each asking in a dialog that names how many go.
  *
  * The API refuses every other session; this element only draws what it answers.
  */
 
-import { apiError, button, confirmButton, defineExamElement, ExamApiError, ExamElement, examApi, format, h, t } from "./frame.js";
+import { apiError, button, dangerButton, defineExamElement, ExamApiError, ExamElement, examApi, format, h, t } from "./frame.js";
 import { displayClass } from "./classes.js";
 
 /** What the server stores at most: bytes and the longer side in pixels (`exam/photos.js`). */
@@ -299,7 +299,7 @@ class PhotoImport extends ExamElement {
     this.revokePreviews();
     this.result.replaceChildren(
       h("p", { class: "sl-exam-photos-stored", role: "status" }, t("exam.photos.stored", { count: stored })),
-      refused.length > 0 ? h("ul", { class: "sl-embed-error" }, refused.map((line) => h("li", {}, line))) : null
+      refused.length > 0 ? h("ul", { class: "sl-embed-error" }, refused.map((line) => h("li", {}, line))) : ""
     );
     await this.refreshSummary();
   }
@@ -312,25 +312,32 @@ class PhotoImport extends ExamElement {
     }
   }
 
-  /** One deletion, confirmed with its number; the server refuses a number that changed meanwhile. */
-  deleteButton(label, armed, body) {
-    return confirmButton({
+  /**
+   * One deletion: `title` is what its dialog asks, `body` what the request
+   * names, `countIn(summary)` how many go. The server refuses a number that
+   * changed meanwhile; the dialog then names the one it holds now.
+   */
+  deleteButton({ label, title, body, countIn }) {
+    const count = () => countIn(this.summary);
+    return dangerButton({
       class: "sl-exam-photos-delete",
       label,
-      armed,
-      action: async () => {
-        try {
-          const { deleted } = await examApi("/photos/delete", { method: "POST", body });
-          this.result.replaceChildren(h("p", { class: "sl-exam-photos-deleted", role: "status" }, t("exam.photos.deleted", { count: deleted })));
-        } catch (error) {
-          this.result.replaceChildren(h("p", { class: "sl-embed-error" }, error instanceof ExamApiError && error.status < 500 ? error.message : t("exam.photos.deleteFailed")));
-        }
-        await this.refreshSummary();
+      describe: () => ({
+        title,
+        losses: [t("exam.danger.photos", { count: count() })],
+        confirm: t("exam.danger.photosConfirm", { count: count() }),
+      }),
+      action: () => examApi("/photos/delete", { method: "POST", body: { ...body, expected: count() } }),
+      done: ({ deleted }) => {
+        this.result.replaceChildren(h("p", { class: "sl-exam-photos-deleted", role: "status" }, t("exam.photos.deleted", { count: deleted })));
+        return this.refreshSummary();
       },
+      onRefused: () => this.refreshSummary(),
     });
   }
 
   summarySection(summary) {
+    this.summary = summary;
     const notice =
       summary.directory === "ready"
         ? null
@@ -341,7 +348,12 @@ class PhotoImport extends ExamElement {
         { "data-class": name },
         h("td", {}, displayClass(name)),
         h("td", {}, format.number(photos)),
-        h("td", {}, this.deleteButton(t("exam.photos.deleteClass"), t("exam.photos.deleteClassArmed", { count: photos, name: displayClass(name) }), { scope: "class", className: name, expected: photos }))
+        h("td", {}, this.deleteButton({
+          label: t("exam.photos.deleteClass"),
+          title: t("exam.danger.photosClassTitle", { name: displayClass(name) }),
+          body: { scope: "class", className: name },
+          countIn: (now) => now.classes.find((candidate) => candidate.name === name)?.photos ?? 0,
+        }))
       )
     );
     const withoutPerson = summary.withoutPerson;
@@ -367,11 +379,11 @@ class PhotoImport extends ExamElement {
             withoutPerson.length > 0
               ? [
                   h("details", {}, h("summary", {}, t("exam.photos.showUsernames")), h("ul", {}, withoutPerson.map((username) => h("li", {}, username)))),
-                  h("p", { class: "sl-exam-actions" }, this.deleteButton(t("exam.photos.deleteWithout"), t("exam.photos.deleteWithoutArmed", { count: withoutPerson.length }), { scope: "withoutPerson", expected: withoutPerson.length })),
+                  h("p", { class: "sl-exam-actions" }, this.deleteButton({ label: t("exam.photos.deleteWithout"), title: t("exam.danger.photosWithoutTitle"), body: { scope: "withoutPerson" }, countIn: (now) => now.withoutPerson?.length ?? 0 })),
                 ]
               : null
           ),
-      summary.total > 0 ? h("p", { class: "sl-exam-actions" }, this.deleteButton(t("exam.photos.deleteAll"), t("exam.photos.deleteAllArmed", { count: summary.total }), { scope: "all", expected: summary.total })) : null,
+      summary.total > 0 ? h("p", { class: "sl-exam-actions" }, this.deleteButton({ label: t("exam.photos.deleteAll"), title: t("exam.danger.photosAllTitle"), body: { scope: "all" }, countIn: (now) => now.total })) : null,
       h("p", { class: "sl-exam-quiet sl-exam-photos-backups" }, t("exam.photos.backupsNote"))
     );
   }

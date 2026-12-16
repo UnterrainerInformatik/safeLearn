@@ -11,7 +11,8 @@
  *   both languages side by side. Switching the type hides the answers and
  *   keeps them until the save, which drops them for a free-text question.
  *
- * A refused save shows every problem at its field and keeps the input. A save
+ * A refused save says every problem at its field, and all of them above the
+ * save button, and keeps the input. A save
  * refused because somebody else saved in between keeps the input too and
  * offers the current version in a new tab. Above the save button, the editor
  * names the tests not yet begun that a save changes as well, and says that
@@ -23,7 +24,8 @@
  * draws what it answers.
  */
 
-import { confirmButton, defineExamElement, ExamApiError, ExamElement, examApi, h, linkButton, t } from "./frame.js";
+import { confirmButton, defineExamElement, ExamApiError, ExamElement, examApi, formField, h, linkButton, t } from "./frame.js";
+import { icon } from "./icons.js";
 import { displayClass } from "./classes.js";
 import "./rich-text.js";
 
@@ -77,12 +79,12 @@ class QuestionEditor extends ExamElement {
 
     this.type = h(
       "select",
-      { name: "type", "aria-label": t("exam.editor.typeLabel"), onChange: () => this.typeChanged() },
+      { name: "type", onChange: () => this.typeChanged() },
       Object.entries(typeLabels).map(([value, label]) => h("option", { value, selected: (stored?.type ?? "multichoice") === value }, label))
     );
     this.category = h(
       "select",
-      { name: "categoryId", "aria-label": t("exam.import.category"), required: true },
+      { name: "categoryId", required: true },
       initialCategory === null ? h("option", { value: "", selected: true }, t("exam.editor.chooseCategory")) : null,
       this.categories.map((category) => h("option", { value: String(category.id), selected: category.id === initialCategory }, category.label))
     );
@@ -125,8 +127,8 @@ class QuestionEditor extends ExamElement {
       h(
         "div",
         { class: "sl-exam-editor-meta" },
-        h("label", {}, `${t("exam.editor.typeLabel")} `, this.type),
-        h("label", {}, `${t("exam.import.category")} `, this.category)
+        formField({ label: t("exam.editor.typeLabel"), field: this.type }),
+        formField({ label: t("exam.import.category"), field: this.category })
       ),
       h("div", { class: "sl-exam-editor-row sl-exam-editor-head" }, h("div"), h("div", {}, "Deutsch"), h("div", {}, "English")),
       row(t("exam.editor.title"), this.nameDe, this.nameEn),
@@ -176,8 +178,10 @@ class QuestionEditor extends ExamElement {
     const pending = this.pendingCount();
     const begun = (stored?.usage.length ?? 0) + (stored?.usesElsewhere ?? 0) > pending;
     this.reach.replaceChildren(
-      pending > 0 ? h("p", { "data-reach": "pending" }, t("exam.editor.pendingTests", { tests: this.pendingNames() })) : null,
-      begun ? h("p", { "data-reach": "written" }, t("exam.editor.writtenKeepVersion")) : null
+      ...[
+        pending > 0 ? h("p", { "data-reach": "pending" }, t("exam.editor.pendingTests", { tests: this.pendingNames() })) : null,
+        begun ? h("p", { "data-reach": "written" }, t("exam.editor.writtenKeepVersion")) : null,
+      ].filter(Boolean)
     );
     this.reach.hidden = pending === 0 && !begun;
   }
@@ -269,8 +273,8 @@ class QuestionEditor extends ExamElement {
           h("label", {}, answer.correct, ` ${index + 1}`),
           h(
             "button",
-            { type: "button", class: "sl-exam-editor-remove", title: t("exam.editor.remove"), "aria-label": t("exam.editor.removeAnswer", { n: index + 1 }), onClick: () => this.removeAnswer(index) },
-            "✕"
+            { type: "button", class: "sl-exam-icon-button sl-exam-editor-remove", title: t("exam.editor.remove"), "aria-label": t("exam.editor.removeAnswer", { n: index + 1 }), onClick: () => this.removeAnswer(index) },
+            icon("x")
           )
         ),
         h("div", { class: "sl-exam-editor-de", lang: "de" }, answer.de),
@@ -330,17 +334,22 @@ class QuestionEditor extends ExamElement {
     for (const marked of this.querySelectorAll(".is-refused")) {
       marked.classList.remove("is-refused");
       marked.removeAttribute("aria-invalid");
+      marked.removeAttribute("aria-describedby");
     }
+    for (const reason of this.querySelectorAll(".sl-exam-editor-reason")) reason.remove();
   }
 
   showProblems(problems) {
     this.problemList.replaceChildren(...problems.map((problem) => h("li", {}, problem.message)));
-    for (const problem of problems) {
+    problems.forEach((problem, index) => {
       const field = this.fieldOf(problem);
-      if (!field) continue;
+      if (!field) return;
       field.classList.add("is-refused");
       field.setAttribute("aria-invalid", "true");
-    }
+      const reason = h("div", { class: "sl-exam-reason sl-exam-editor-reason", id: `sl-exam-editor-reason-${index}` }, problem.message);
+      field.setAttribute("aria-describedby", [field.getAttribute("aria-describedby"), reason.id].filter(Boolean).join(" "));
+      field.after(reason);
+    });
   }
 
   async save() {

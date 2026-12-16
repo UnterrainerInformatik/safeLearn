@@ -1503,6 +1503,60 @@ export async function click(target, selector, { timeout = clickTimeoutMs, stable
 }
 
 /**
+ * How long a check waits between the click that asks and the one that answers:
+ * longer than the module's 400 ms, within which a click counts as the second
+ * half of a double click (exam-ui-foundation-and-delete-tiers design D9).
+ */
+export const confirmPauseMs = 450;
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Confirms an action of the second tier, which asks by a second click on the
+ * same button. `between(label)` runs while the button is armed, with the label
+ * it then bears - for what one click alone must not have done.
+ */
+export async function confirmByClick(target, selector, { between, ...options } = {}) {
+  await click(target, selector, options);
+  await between?.(await target.$eval(selector, (button) => button.textContent));
+  await pause(confirmPauseMs);
+  await click(target, selector, options);
+}
+
+/**
+ * Opens the dialog of an action of the third tier and answers what it says:
+ * its title, the lines naming what is lost, the note, the confirming button's
+ * label, and the label of the button that holds the focus.
+ */
+export async function openDangerDialog(target, selector, options = {}) {
+  await click(target, selector, options);
+  await target.waitForSelector("dialog.sl-exam-danger[open]", { timeout: clickTimeoutMs });
+  return target.$eval("dialog.sl-exam-danger[open]", (dialog) => ({
+    title: dialog.querySelector(".sl-exam-dialog-title").textContent,
+    losses: [...dialog.querySelectorAll(".sl-exam-danger-losses li")].map((line) => line.textContent),
+    note: dialog.querySelector(".sl-exam-danger-note").textContent,
+    confirm: dialog.querySelector(".sl-exam-danger-confirm").textContent,
+    focused: document.activeElement?.textContent ?? null,
+  }));
+}
+
+/** Confirms an action of the third tier in its dialog; `between(said)` runs while the dialog is open. */
+export async function confirmInDialog(target, selector, { between, ...options } = {}) {
+  const said = await openDangerDialog(target, selector, options);
+  await between?.(said);
+  await pause(confirmPauseMs);
+  await click(target, "dialog.sl-exam-danger[open] .sl-exam-danger-confirm");
+}
+
+/** The reason the field `selector` shows for a value that was refused, or null: the text tied to it, as assistive technology reads it. */
+export async function refusalAt(target, selector) {
+  return target.$eval(selector, (field) => {
+    const described = (field.getAttribute("aria-describedby") ?? "").split(/\s+/).map((id) => document.getElementById(id));
+    return described.find((element) => element?.matches(".sl-exam-reason"))?.textContent ?? null;
+  });
+}
+
+/**
  * Scrolls an element out from under whatever lies on top of its centre. The
  * locator counts an element inside the viewport as visible, also one scrolled
  * under a sticky bar, table head or leading column, and its click then lands on

@@ -11,7 +11,7 @@
  */
 
 import { act, displayPerson, messageLine } from "./classes.js";
-import { button, examApi, examMe, format, h, t } from "./frame.js";
+import { button, examApi, examMe, format, formField, h, helpSection, openDialog, t } from "./frame.js";
 
 /** The instance's platform as `/me` names it (`{ id, label }`), or null. */
 export async function submissionPlatform() {
@@ -64,8 +64,8 @@ export async function bindingSection(course) {
   const { platform } = submission;
   const line = messageLine();
   const current = h("p", { class: "sl-exam-submission-binding-current" });
-  const org = h("input", { type: "text", name: "org", class: "sl-exam-submission-org", "aria-label": t("exam.submission.bindingOrg"), placeholder: "2627-WMC" });
-  const classroom = h("input", { type: "text", name: "classroom", class: "sl-exam-submission-classroom", "aria-label": t("exam.submission.bindingClassroom"), placeholder: "4ahif" });
+  const org = h("input", { type: "text", name: "org", class: "sl-exam-submission-org" });
+  const classroom = h("input", { type: "text", name: "classroom", class: "sl-exam-submission-classroom" });
   const show = (binding) => {
     current.textContent = binding ? t("exam.submission.bindingCurrent", { org: binding.org, classroom: binding.classroom }) : t("exam.submission.bindingNone");
     org.value = binding?.org ?? "";
@@ -127,7 +127,12 @@ export async function bindingSection(course) {
     h("h2", {}, t("exam.submission.bindingHeading", { platform: platform.label })),
     h("p", { class: "sl-exam-quiet" }, t("exam.submission.bindingHint")),
     current,
-    h("p", {}, h("label", {}, `${t("exam.submission.bindingOrg")} `, org), " ", h("label", {}, `${t("exam.submission.bindingClassroom")} `, classroom)),
+    h(
+      "div",
+      { class: "sl-exam-form" },
+      formField({ label: t("exam.submission.bindingOrg"), hint: t("exam.submission.bindingOrgExample"), field: org }),
+      formField({ label: t("exam.submission.bindingClassroom"), hint: t("exam.submission.bindingClassroomExample"), field: classroom })
+    ),
     h("p", {}, save, " ", remove),
     line,
     roster
@@ -149,9 +154,9 @@ export function assignmentOption(submission, { template = true, copy = false, pr
   const label = submission.platform.label;
   const box = h("input", { type: "checkbox", name: "assignment", class: "sl-exam-submission-option", checked: true });
   const repo = template
-    ? h("input", { type: "text", name: "template", class: "sl-exam-submission-template", placeholder: t("exam.submission.templatePlaceholder"), "aria-label": t("exam.submission.templateLabel") })
+    ? h("input", { type: "text", name: "template", class: "sl-exam-submission-template" })
     : null;
-  const repoLine = repo ? h("label", { class: "sl-exam-submission-template-line" }, `${t("exam.submission.templateLabel")} `, repo) : null;
+  const repoLine = repo ? formField({ label: t("exam.submission.templateLabel"), hint: t("exam.submission.templateHint"), field: repo, class: "sl-exam-submission-template-line" }) : null;
   const drawTemplate = () => {
     if (repoLine) repoLine.hidden = !box.checked || kind?.value() === "team_per_group";
     if (kind) kind.node.hidden = !box.checked;
@@ -304,19 +309,19 @@ export function assignmentPanel({ assessmentId, assignment, label, readOnly = fa
     if (!current) {
       parts.push(h("p", { class: "sl-exam-quiet sl-exam-submission-state", "data-state": "none" }, t("exam.submission.stateNone")));
       if (!readOnly) {
-        const repo = h("input", { type: "text", class: "sl-exam-submission-template", placeholder: t("exam.submission.templatePlaceholder"), "aria-label": t("exam.submission.templateLabel") });
+        const repo = h("input", { type: "text", class: "sl-exam-submission-template" });
         // A project's kind, while the platform keeps teams; for one assignment per group a template per handout.
         const kind = project?.teams ? kindChoice(project.kind ?? "individual") : null;
         const perHandout = (project?.handouts ?? []).map((handout) => ({
           position: handout.position,
-          input: h("input", { type: "text", class: "sl-exam-submission-handout-template", "data-group": String(handout.group), placeholder: t("exam.submission.templatePlaceholder"), "aria-label": t("exam.submission.groups.handoutTemplate") }),
+          input: h("input", { type: "text", class: "sl-exam-submission-handout-template", "data-group": String(handout.group) }),
           group: handout.group,
         }));
-        const repoLine = h("label", {}, `${t("exam.submission.templateLabel")} `, repo);
+        const repoLine = formField({ label: t("exam.submission.templateLabel"), hint: t("exam.submission.templateHint"), field: repo });
         const handoutLines = h(
           "ul",
           { class: "sl-exam-submission-handout-templates" },
-          perHandout.map((entry) => h("li", {}, h("label", {}, `${t("exam.submission.groups.groupName", { n: entry.group })}: `, entry.input)))
+          perHandout.map((entry) => h("li", {}, formField({ label: `${t("exam.submission.groups.groupName", { n: entry.group })}: ${t("exam.submission.groups.handoutTemplate")}`, hint: t("exam.submission.templateHint"), field: entry.input })))
         );
         const drawKind = () => {
           const perGroup = kind?.value() === "team_per_group";
@@ -343,7 +348,7 @@ export function assignmentPanel({ assessmentId, assignment, label, readOnly = fa
             }),
         });
         if (kind) parts.push(kind.node);
-        parts.push(h("p", {}, repoLine, " ", create), kind ? handoutLines : null);
+        parts.push(repoLine, kind ? handoutLines : null, h("p", {}, create));
       }
     } else {
       // One assignment per group with none made yet: they come with the handouts (`submission-groups`, D7).
@@ -400,7 +405,7 @@ function perGroupList(groups, { assessmentId, readOnly, line, draw, onChange }) 
       const name = t("exam.submission.groups.groupName", { n: group.group });
       if (!group.state) {
         if (readOnly) return h("li", { "data-group": String(group.group) }, `${name}: `, t("exam.submission.stateNone"));
-        const repo = h("input", { type: "text", class: "sl-exam-submission-handout-template", placeholder: t("exam.submission.templatePlaceholder"), "aria-label": t("exam.submission.groups.handoutTemplate") });
+        const repo = h("input", { type: "text", class: "sl-exam-submission-handout-template" });
         const create = button({
           label: t("exam.submission.groups.handoutCreate"),
           class: "sl-exam-submission-handout-create",
@@ -411,7 +416,7 @@ function perGroupList(groups, { assessmentId, readOnly, line, draw, onChange }) 
               onChange(answer.assignment);
             }),
         });
-        return h("li", { "data-group": String(group.group) }, `${name}: `, repo, " ", create);
+        return h("li", { "data-group": String(group.group) }, formField({ label: `${name}: ${t("exam.submission.groups.handoutTemplate")}`, hint: t("exam.submission.templateHint"), field: repo, beside: create }));
       }
       return h(
         "li",
@@ -473,8 +478,7 @@ export function teamsSection(project, { platformLabel, readOnly, onChange }) {
   return h(
     "section",
     { class: "sl-exam-project-teams" },
-    h("h2", {}, t("exam.submission.groups.heading")),
-    h("p", { class: "sl-exam-quiet" }, t("exam.submission.groups.note")),
+    helpSection({ id: "group-teams", title: t("exam.submission.groups.heading"), content: t("exam.submission.groups.note") }),
     h("ul", { class: "sl-exam-teams" }, rows),
     teams.orphans?.length ? h("p", { class: "sl-exam-quiet sl-exam-team-orphans" }, t("exam.submission.groups.orphans", { slugs: teams.orphans.map((team) => team.slug).join(", ") })) : null,
     retry ? h("p", {}, retry) : null,
@@ -484,7 +488,7 @@ export function teamsSection(project, { platformLabel, readOnly, onChange }) {
 
 /** The sentence a delete confirmation adds while the column has an assignment with a slug; empty otherwise. */
 export function deleteNote(assignment, label) {
-  return assignment?.slug ? ` ${t("exam.submission.deleteStays", { slug: assignment.slug, platform: label ?? assignment.label })}` : "";
+  return assignment?.slug ? t("exam.submission.deleteStays", { slug: assignment.slug, platform: label ?? assignment.label }) : "";
 }
 
 // ------------------------------------------------------- the roster sync
@@ -602,11 +606,10 @@ export async function rosterSyncSection(course, platform) {
       label: t("exam.submission.roster.syncButton", { platform: platform.label }),
       kind: "primary",
       class: "sl-exam-roster-sync-open",
-      action: () => openRosterPlan(section, course, platform, draw),
+      action: () => openRosterPlan(course, platform, draw),
     });
     parts.push(h("p", { class: "sl-exam-quiet" }, t("exam.submission.roster.botNote", { platform: platform.label })), h("p", {}, sync));
-    // An open plan dialog lives in the section and outlives a redraw.
-    section.replaceChildren(...parts, line, ...section.querySelectorAll(":scope > dialog"));
+    section.replaceChildren(...parts, line);
   };
   draw(initial);
   return section;
@@ -665,18 +668,15 @@ function lineText(plan, group, item) {
  * any action - and Apply, which answers with what was done. `onState(state)`
  * gets the course's state afterwards.
  */
-export async function openRosterPlan(host, course, platform, onState = () => {}) {
+export async function openRosterPlan(course, platform, onState = () => {}) {
   const body = h("div", { class: "sl-exam-roster-plan-body" }, h("p", { role: "status" }, t("exam.submission.roster.loading")));
-  const dialog = h("dialog", { class: "sl-exam-dialog sl-exam sl-exam-roster-plan", "aria-label": t("exam.submission.roster.planHeading", { platform: platform.label }) }, body);
-  dialog.addEventListener("close", () => dialog.remove());
-  host.append(dialog);
-  dialog.showModal();
-  const close = h("button", { type: "button", class: "sl-exam-roster-plan-close", onclick: () => dialog.close() }, t("exam.submission.roster.close"));
+  const close = button({ label: t("exam.submission.roster.close"), class: "sl-exam-roster-plan-close", action: () => dialog.close() });
+  const dialog = openDialog({ title: t("exam.submission.roster.planHeading", { platform: platform.label }), class: "sl-exam-roster-plan", scrolls: true, body, actions: close });
   let plan;
   try {
     plan = await examApi(`/courses/${course.id}/submission/roster/plan`, { method: "POST" });
   } catch (error) {
-    body.replaceChildren(h("p", { class: "sl-embed-error", role: "alert" }, error.message), h("p", {}, close));
+    body.replaceChildren(h("p", { class: "sl-embed-error", role: "alert" }, error.message));
     return dialog;
   }
   const boxes = new Map();
@@ -729,22 +729,21 @@ export async function openRosterPlan(host, course, platform, onState = () => {})
           h("p", { class: "sl-exam-roster-plan-result" }, done.length ? done.join(" · ") : t("exam.submission.roster.appliedNothing")),
           outcome.changed.length ? h("p", { class: "sl-embed-error" }, t("exam.submission.roster.changedSince", { count: outcome.changed.length })) : null,
           ...outcome.failed.map((failure) => h("p", { class: "sl-embed-error" }, t("exam.submission.roster.inviteFailed", { student: nameOf(plan, failure.username), reason: failure.error?.message ?? failure.error?.key ?? "" }))),
-          h("p", {}, close),
         ];
         body.replaceChildren(...summary.filter(Boolean));
+        apply.remove();
         dialog.dataset.applied = "1";
       }),
   });
   // DOM's replaceChildren writes a null as the text "null": only nodes go in.
   body.replaceChildren(
     ...[
-      h("h2", {}, t("exam.submission.roster.planHeading", { platform: platform.label })),
       plan.archived ? h("p", { class: "sl-embed-error" }, t("exam.submission.roster.archived")) : null,
       ...sections,
-      h("p", { class: "sl-exam-roster-plan-actions" }, plan.archived ? null : apply, " ", close),
       line,
     ].filter(Boolean)
   );
+  if (!plan.archived) close.after(apply);
   dialog.dataset.ready = "1";
   return dialog;
 }

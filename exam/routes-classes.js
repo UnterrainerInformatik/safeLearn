@@ -35,8 +35,6 @@ import {
   NotFoundError,
   normalizeClassName,
   refreshNames,
-  removeFromRoster,
-  removeTeacher,
   renameClass,
   renameYear,
   setCurrentYear,
@@ -60,6 +58,7 @@ import { withPhotoVersions } from "./photos.js";
 import { teacherShell } from "./bar.js";
 import { directoryServiceConfigured, heldDirectoryPeople } from "../middlewares/directory-service.js";
 import { rosterWithParticipations } from "./participants.js";
+import { createUndoStore, offerUndo, withoutStudent, withoutTeacher } from "./undo.js";
 
 /** A record id from the path; anything but a positive integer names nothing. */
 function idParam(value) {
@@ -102,13 +101,13 @@ export function resolveStudents(usernames, people) {
  * `directory` answers what the directory holds now; the checks pass one of
  * their own.
  */
-export function registerClassRoutes(router, { db, handle, startPage, retentionYears, directory = heldDirectory }) {
+export function registerClassRoutes(router, { db, handle, startPage, retentionYears, directory = heldDirectory, undo = createUndoStore() }) {
   const api = (method, path, fn, gate = requireTeacher) =>
     router[method](
       `/api${path}`,
       gate,
       handle(async (req, res) => {
-        res.json(await fn(req));
+        res.json(await fn(req, res));
       })
     );
   const adminApi = (method, path, fn) => api(method, path, fn, requireAdmin);
@@ -195,9 +194,10 @@ export function registerClassRoutes(router, { db, handle, startPage, retentionYe
   // sees the class, maintained by an admin from the directory's teachers.
   api("get", "/classes/:id/teachers", async (req) => listClassTeachers(db, await seen(req, "class", req.params.id), directory().people));
   adminApi("post", "/classes/:id/teachers", (req) => enterTeacher(db, idParam(req.params.id), req.body?.username, directory().people));
-  adminApi("delete", "/classes/:id/teachers/:username", (req) =>
-    removeTeacher(db, idParam(req.params.id), req.params.username, directory().people)
-  );
+  adminApi("delete", "/classes/:id/teachers/:username", (req, res) => {
+    const classId = idParam(req.params.id);
+    return offerUndo(undo, req, res, withoutTeacher(db, classId, req.params.username, directory().people), { kind: "class", id: classId, admin: true });
+  });
   // The admin's picker: the directory's teachers, by name.
   adminApi("get", "/directory/teachers", () => {
     const { people, state } = directory();
@@ -226,9 +226,10 @@ export function registerClassRoutes(router, { db, handle, startPage, retentionYe
     const [student] = resolveStudents([req.body?.username], people);
     return addToRoster(db, classId, student);
   });
-  api("delete", "/classes/:id/roster/:username", async (req) =>
-    removeFromRoster(db, await seen(req, "class", req.params.id), req.params.username)
-  );
+  api("delete", "/classes/:id/roster/:username", async (req, res) => {
+    const classId = await seen(req, "class", req.params.id);
+    return offerUndo(undo, req, res, withoutStudent(db, classId, req.params.username), { kind: "class", id: classId });
+  });
   // Names only, never membership.
   api("post", "/classes/:id/names", async (req) => {
     const classId = await seen(req, "class", req.params.id);

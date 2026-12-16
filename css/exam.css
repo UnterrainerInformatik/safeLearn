@@ -1,3 +1,144 @@
+/* The module's design values (exam-ui-foundation-and-delete-tiers design D1):
+   spacing, corner radii, the two sizes of secondary text, and every colour,
+   light here and dark below. On the root, so dialogs, popovers and the parts
+   outside `.sl-exam` see them, too. A rule names a variable, never a colour of
+   its own (`test/exam-css.test.js`). */
+:root {
+  --sl-exam-space-1: 4px;
+  --sl-exam-space-2: 8px;
+  --sl-exam-space-3: 12px;
+  --sl-exam-space-4: 16px;
+  --sl-exam-space-5: 24px;
+  --sl-exam-radius-s: 4px;
+  --sl-exam-radius-m: 6px;
+  --sl-exam-radius-l: 8px;
+  --sl-exam-text-secondary: 0.9em;
+  --sl-exam-text-small: 0.8em;
+  /* The height of a field and a button. */
+  --sl-exam-control: 32px;
+
+  --sl-exam-surface: #ffffff;
+  --sl-exam-surface-field: #ffffff;
+  --sl-exam-surface-subtle: #f1f1f1;
+  --sl-exam-surface-hover: rgba(27, 31, 35, 0.08);
+  --sl-exam-surface-strong: rgba(27, 31, 35, 0.12);
+  --sl-exam-surface-code: rgba(27, 31, 35, 0.06);
+  --sl-exam-surface-button: #fafbfc;
+  --sl-exam-surface-button-hover: #f3f4f6;
+  --sl-exam-surface-button-active: #edeff2;
+  --sl-exam-surface-button-disabled: #fafbfc;
+  --sl-exam-surface-pressed: rgba(27, 31, 35, 0.1);
+  --sl-exam-surface-primary: #e7f0f9;
+  --sl-exam-surface-primary-hover: #d6e6f6;
+  --sl-exam-surface-marked: #dfeffc;
+  --sl-exam-surface-chosen: #d3ecd9;
+  --sl-exam-surface-chosen-marked: #b9e0c3;
+  --sl-exam-surface-changed: #fff1c2;
+  --sl-exam-surface-notice: #fff4e0;
+  --sl-exam-surface-ghost: #ffffff;
+  --sl-exam-border: rgba(27, 31, 35, 0.15);
+  --sl-exam-border-button: rgba(27, 31, 35, 0.15);
+  --sl-exam-border-strong: rgba(27, 31, 35, 0.3);
+  --sl-exam-border-pressed: rgba(27, 31, 35, 0.45);
+  --sl-exam-border-field: #8c959f;
+  --sl-exam-border-solid: #d0d7de;
+  --sl-exam-border-rule: #5f5f5f;
+  --sl-exam-border-dashed: rgba(127, 127, 127, 0.5);
+  --sl-exam-text: #24292e;
+  --sl-exam-text-disabled: #959da5;
+  --sl-exam-text-quiet: #54595d;
+  --sl-exam-text-note: rgba(27, 31, 35, 0.7);
+  --sl-exam-text-on-fill: #ffffff;
+  --sl-exam-accent: #0969da;
+  --sl-exam-accent-border: rgba(9, 105, 218, 0.45);
+  --sl-exam-accent-tint: rgba(9, 105, 218, 0.15);
+  --sl-exam-accent-fill: #0969da;
+  --sl-exam-danger: #b42318;
+  --sl-exam-danger-border: rgba(180, 35, 24, 0.35);
+  --sl-exam-danger-fill: #b42318;
+  --sl-exam-danger-fill-border: #b42318;
+  --sl-exam-error: #c0392b;
+  --sl-exam-error-fill: #c0392b;
+  --sl-exam-error-tint: rgba(192, 57, 43, 0.12);
+  --sl-exam-tickdown: #c0392b;
+  --sl-exam-saving: rgba(127, 127, 127, 0.7);
+  --sl-exam-saved: #2e8b57;
+  --sl-exam-correct: #1a7f37;
+  --sl-exam-imported: #2e7d32;
+  --sl-exam-warning: #b35900;
+  --sl-exam-retired: #bf8700;
+  --sl-exam-note-dot: #c98a00;
+  --sl-exam-marked: #4a90d9;
+  --sl-exam-meter-good: #2e9e4f;
+  --sl-exam-meter-warn: #e0b000;
+  --sl-exam-meter-bad: #d0392b;
+  --sl-exam-chart-bar: #b4bcc6;
+  --sl-exam-open: #7c3aed;
+  --sl-exam-open-hover: #6d28d9;
+  --sl-exam-factor: #7c3aed;
+  --sl-exam-factor-mark: #7c3aed;
+  --sl-exam-paper: #ffffff;
+  --sl-exam-paper-ink: #000000;
+  --sl-exam-shadow: rgba(27, 31, 35, 0.15);
+  --sl-exam-shadow-button: rgba(27, 31, 35, 0.04);
+  --sl-exam-shadow-button-inset: rgba(255, 255, 255, 0.25);
+  --sl-exam-shadow-ghost: rgba(0, 0, 0, 0.3);
+  --sl-exam-backdrop: rgba(0, 0, 0, 0.4);
+  --sl-exam-text-on-light: #24292e;
+}
+
+.dark-mode,
+.sl-exam-drag-ghost.is-dark {
+  --sl-exam-surface: #1e1e1e;
+  --sl-exam-surface-field: #22272e;
+  --sl-exam-surface-subtle: #2a2a2a;
+  --sl-exam-surface-hover: rgba(255, 255, 255, 0.12);
+  --sl-exam-surface-strong: rgba(255, 255, 255, 0.15);
+  --sl-exam-surface-code: rgba(255, 255, 255, 0.08);
+  --sl-exam-surface-button: #2b2b2b;
+  --sl-exam-surface-button-hover: #383838;
+  --sl-exam-surface-button-active: #424242;
+  --sl-exam-surface-button-disabled: #252525;
+  --sl-exam-surface-pressed: rgba(255, 255, 255, 0.16);
+  --sl-exam-surface-primary: rgba(56, 139, 253, 0.22);
+  --sl-exam-surface-primary-hover: rgba(56, 139, 253, 0.32);
+  --sl-exam-surface-marked: #1f3a52;
+  --sl-exam-surface-chosen: #23402b;
+  --sl-exam-surface-chosen-marked: #2c5636;
+  --sl-exam-surface-changed: #5a4a12;
+  --sl-exam-surface-notice: #3a2a10;
+  --sl-exam-surface-ghost: #2d2d2d;
+  --sl-exam-border: rgba(255, 255, 255, 0.2);
+  --sl-exam-border-button: rgba(255, 255, 255, 0.25);
+  --sl-exam-border-strong: rgba(255, 255, 255, 0.35);
+  --sl-exam-border-pressed: rgba(255, 255, 255, 0.5);
+  --sl-exam-border-field: #545d68;
+  --sl-exam-border-solid: #545d68;
+  --sl-exam-text: #e6edf3;
+  --sl-exam-text-disabled: rgba(230, 237, 243, 0.45);
+  --sl-exam-text-quiet: #a2a9b1;
+  --sl-exam-text-note: rgba(255, 255, 255, 0.7);
+  --sl-exam-accent: #58a6ff;
+  --sl-exam-accent-border: rgba(88, 166, 255, 0.6);
+  --sl-exam-accent-tint: rgba(88, 166, 255, 0.2);
+  --sl-exam-danger: #ff7b72;
+  --sl-exam-danger-border: rgba(255, 123, 114, 0.45);
+  --sl-exam-danger-fill-border: #f85149;
+  --sl-exam-error: #ff7b72;
+  --sl-exam-tickdown: #ff6b5b;
+  --sl-exam-correct: #3fb950;
+  --sl-exam-imported: #81c784;
+  --sl-exam-warning: #f0a050;
+  --sl-exam-note-dot: #f0b429;
+  --sl-exam-chart-bar: #6b7480;
+  --sl-exam-factor: #a78bfa;
+  --sl-exam-factor-mark: #c4b5fd;
+  --sl-exam-shadow: rgba(0, 0, 0, 0.5);
+  --sl-exam-shadow-button: transparent;
+  --sl-exam-shadow-button-inset: transparent;
+  --sl-exam-backdrop: rgba(0, 0, 0, 0.6);
+}
+
 /* Embedded exam-module elements (`exam-embedding`). Here rather than in the
    module's own directory: the teacher notice renders on every instance,
    including one without the module, so its rules have to ship with every page.
@@ -7,39 +148,27 @@
 .sl-embed-notice {
   margin: 0.6em 0;
   padding: 4px 10px;
-  font-size: 0.85em;
+  font-size: var(--sl-exam-text-secondary);
   opacity: 0.75;
-  border: 1px dashed rgba(27, 31, 35, 0.3);
-  border-radius: 6px;
-}
-
-#markdown-content.dark-mode .sl-embed-notice {
-  border-color: rgba(255, 255, 255, 0.3);
+  border: 1px dashed var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-m);
 }
 
 .sl-embed {
   margin: 0.8em 0;
-  padding: 8px 12px;
-  border: 1px solid rgba(27, 31, 35, 0.15);
-  border-radius: 6px;
-}
-
-#markdown-content.dark-mode .sl-embed {
-  border-color: rgba(255, 255, 255, 0.2);
+  padding: var(--sl-exam-space-2) var(--sl-exam-space-3);
+  border: 1px solid var(--sl-exam-border);
+  border-radius: var(--sl-exam-radius-m);
 }
 
 .sl-embed-status {
-  font-size: 0.9em;
+  font-size: var(--sl-exam-text-secondary);
   opacity: 0.7;
 }
 
 .sl-embed-status.sl-embed-error {
   opacity: 1;
-  color: #c0392b;
-}
-
-#markdown-content.dark-mode .sl-embed-status.sl-embed-error {
-  color: #ff7b72;
+  color: var(--sl-exam-error);
 }
 
 /* The module's own pages: classes and courses. */
@@ -56,9 +185,32 @@
 
 .sl-exam-table th,
 .sl-exam-table td {
-  padding: 4px 12px 4px 0;
-  text-align: left;
   vertical-align: middle;
+}
+
+/* Rows parted by lines, without a grid; the head is bold, without a fill. The
+   ID outweighs the tables of a page's content (`markdown.css`), which stay
+   boxed. */
+#markdown-content .sl-exam-table {
+  border: none;
+}
+
+#markdown-content .sl-exam-table th,
+#markdown-content .sl-exam-table td {
+  padding: 6px var(--sl-exam-space-3) 6px 6px;
+  border: none;
+  border-bottom: 1px solid var(--sl-exam-border);
+  text-align: left;
+}
+
+#markdown-content .sl-exam-table th,
+#markdown-content.dark-mode .sl-exam-table th {
+  background-color: transparent;
+  font-weight: bold;
+}
+
+#markdown-content .sl-exam-table thead tr:last-child > th {
+  border-bottom: 2px solid var(--sl-exam-border-strong);
 }
 
 .sl-exam-left {
@@ -69,12 +221,8 @@
    (class-bound-teachers D8): listed first, its count marked in the danger
    colour, so the admin sees at once where teachers are missing. */
 .sl-exam-no-teachers-mark {
-  color: #b42318;
+  color: var(--sl-exam-danger);
   font-weight: 600;
-}
-
-#markdown-content.dark-mode .sl-exam-no-teachers-mark {
-  color: #ff7b72;
 }
 
 .sl-exam-teacher-list {
@@ -110,13 +258,13 @@
 .sl-exam-form {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
-  align-items: end;
+  gap: var(--sl-exam-space-2) var(--sl-exam-space-4);
+  align-items: start;
 }
 
 .sl-exam-quiet,
 .sl-exam-crumbs {
-  font-size: 0.9em;
+  font-size: var(--sl-exam-text-secondary);
   opacity: 0.7;
 }
 
@@ -134,36 +282,35 @@
 
    Their size is the element's text size, taken at `.sl-exam` rather than
    where a button stands, so one in a heading or a quiet line is as large as
-   any other: `--sl-exam-text` is registered as a length, which makes `1em`
+   any other: `--sl-exam-size` is registered as a length, which makes `1em`
    resolve where it is set. A browser without `@property` falls back to the
    text size around the button. */
 
-@property --sl-exam-text {
+@property --sl-exam-size {
   syntax: "<length>";
   inherits: true;
   initial-value: 16px;
 }
 
 .sl-exam {
-  --sl-exam-text: 1em;
+  --sl-exam-size: 1em;
 }
 
 .sl-exam-action,
-.sl-exam-primary,
-#markdown-content a.sl-exam-action,
-#markdown-content.dark-mode a.sl-exam-action {
+.sl-exam-primary {
+  --sl-exam-ink: var(--sl-exam-text);
   appearance: none;
   display: inline-block;
   box-sizing: border-box;
   margin: 2px 0;
   padding: 5px 12px;
-  border: 1px solid rgba(27, 31, 35, 0.15);
-  border-radius: 6px;
-  box-shadow: rgba(27, 31, 35, 0.04) 0 1px 0, rgba(255, 255, 255, 0.25) 0 1px 0 inset;
-  background-color: #fafbfc;
-  color: #24292e;
+  border: 1px solid var(--sl-exam-border-button);
+  border-radius: var(--sl-exam-radius-m);
+  box-shadow: var(--sl-exam-shadow-button) 0 1px 0, var(--sl-exam-shadow-button-inset) 0 1px 0 inset;
+  background-color: var(--sl-exam-surface-button);
+  color: var(--sl-exam-ink);
   font: inherit;
-  font-size: var(--sl-exam-text, 1em);
+  font-size: var(--sl-exam-size, 1em);
   font-weight: 500;
   line-height: 20px;
   text-align: center;
@@ -176,49 +323,52 @@
 }
 
 .sl-exam-action:hover,
-.sl-exam-primary:hover,
-#markdown-content a.sl-exam-action:hover {
-  background-color: #f3f4f6;
+.sl-exam-primary:hover {
+  background-color: var(--sl-exam-surface-button-hover);
+}
+
+/* A `linkButton` is a button in every state: its ink and no underline outweigh
+   the page's link colours (`movement.css`), which a theme's ID and
+   `:visited` carry. */
+#markdown-content a.sl-exam-action.sl-exam-action:is(:link, :visited, :hover, :active) {
+  color: var(--sl-exam-ink);
   text-decoration: none;
 }
 
 .sl-exam-action:active,
 .sl-exam-primary:active {
-  background-color: #edeff2;
+  background-color: var(--sl-exam-surface-button-active);
   transition: none;
 }
 
 .sl-exam-action:focus-visible,
 .sl-exam-primary:focus-visible {
-  outline: 2px solid #0969da;
+  outline: 2px solid var(--sl-exam-accent);
   outline-offset: 1px;
 }
 
 .sl-exam-action:disabled,
 .sl-exam-primary:disabled {
-  color: #959da5;
-  background-color: #fafbfc;
+  --sl-exam-ink: var(--sl-exam-text-disabled);
+  background-color: var(--sl-exam-surface-button-disabled);
   cursor: default;
 }
 
 .sl-exam-action-primary,
-.sl-exam-primary,
-#markdown-content a.sl-exam-action-primary {
-  background-color: #e7f0f9;
-  border-color: rgba(9, 105, 218, 0.45);
+.sl-exam-primary {
+  background-color: var(--sl-exam-surface-primary);
+  border-color: var(--sl-exam-accent-border);
   font-weight: 600;
 }
 
 .sl-exam-action-primary:hover,
-.sl-exam-primary:hover,
-#markdown-content a.sl-exam-action-primary:hover {
-  background-color: #d6e6f6;
+.sl-exam-primary:hover {
+  background-color: var(--sl-exam-surface-primary-hover);
 }
 
-.sl-exam-action-danger,
-#markdown-content a.sl-exam-action-danger {
-  color: #b42318;
-  border-color: rgba(180, 35, 24, 0.35);
+.sl-exam-action-danger {
+  --sl-exam-ink: var(--sl-exam-danger);
+  border-color: var(--sl-exam-danger-border);
 }
 
 /* A row of buttons: a page's or a record's actions, wrapping on a narrow
@@ -250,80 +400,306 @@
 
 /* A button that switches something on, such as a preview's language. */
 .sl-exam-action[aria-pressed="true"] {
-  background-color: rgba(27, 31, 35, 0.1);
-  border-color: rgba(27, 31, 35, 0.45);
+  background-color: var(--sl-exam-surface-pressed);
+  border-color: var(--sl-exam-border-pressed);
   font-weight: 600;
 }
 
-#markdown-content.dark-mode .sl-exam-action[aria-pressed="true"] {
-  background-color: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.5);
-}
-
 /* A confirmation button between its two clicks. */
-.sl-exam-action[data-armed="1"] {
-  color: #fff;
-  background-color: #b42318;
-  border-color: #b42318;
-}
-
-#markdown-content.dark-mode .sl-exam-action,
-#markdown-content.dark-mode .sl-exam-primary,
-#markdown-content.dark-mode a.sl-exam-action {
-  color: #e6edf3;
-  background-color: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.25);
-  box-shadow: none;
-}
-
-#markdown-content.dark-mode .sl-exam-action:hover,
-#markdown-content.dark-mode .sl-exam-primary:hover,
-#markdown-content.dark-mode a.sl-exam-action:hover {
-  background-color: rgba(255, 255, 255, 0.12);
-}
-
-#markdown-content.dark-mode .sl-exam-action:disabled,
-#markdown-content.dark-mode .sl-exam-primary:disabled {
-  color: rgba(230, 237, 243, 0.45);
-  background-color: rgba(255, 255, 255, 0.03);
-}
-
-#markdown-content.dark-mode .sl-exam-action:focus-visible,
-#markdown-content.dark-mode .sl-exam-primary:focus-visible {
-  outline-color: #58a6ff;
-}
-
-#markdown-content.dark-mode .sl-exam-action-primary,
-#markdown-content.dark-mode .sl-exam-primary,
-#markdown-content.dark-mode a.sl-exam-action-primary {
-  background-color: rgba(56, 139, 253, 0.22);
-  border-color: rgba(88, 166, 255, 0.6);
-}
-
-#markdown-content.dark-mode .sl-exam-action-primary:hover,
-#markdown-content.dark-mode .sl-exam-primary:hover,
-#markdown-content.dark-mode a.sl-exam-action-primary:hover {
-  background-color: rgba(56, 139, 253, 0.32);
-}
-
-#markdown-content.dark-mode .sl-exam-action-danger,
-#markdown-content.dark-mode a.sl-exam-action-danger {
-  color: #ff7b72;
-  border-color: rgba(255, 123, 114, 0.45);
-}
-
-#markdown-content.dark-mode .sl-exam-action[data-armed="1"] {
-  color: #fff;
-  background-color: #b42318;
-  border-color: #f85149;
+.sl-exam-action[data-armed="1"],
+.sl-exam-action.sl-exam-danger-confirm {
+  --sl-exam-ink: var(--sl-exam-text-on-fill);
+  background-color: var(--sl-exam-danger-fill);
+  border-color: var(--sl-exam-danger-fill-border);
 }
 
 .sl-exam .sl-embed-error {
-  color: #c0392b;
+  color: var(--sl-exam-error);
 }
 
-#markdown-content.dark-mode .sl-exam .sl-embed-error {
-  color: #ff7b72;
+.sl-exam-danger-confirm:disabled {
+  opacity: 0.6;
+}
+
+/* Fields (`exam-ui-conventions`, design D2): styled by element, so a new one
+   needs no class. `:where` keeps this at the weight of one class, so any rule
+   below may change a field. The exceptions set the variables: a dense sheet
+   its padding, a slider has no box, the rich text draws its own. */
+.sl-exam {
+  --sl-exam-field-y: 5px;
+  --sl-exam-field-x: 8px;
+}
+
+.dark-mode .sl-exam {
+  color-scheme: dark;
+}
+
+.sl-exam :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea) {
+  margin: 2px 0;
+  padding: var(--sl-exam-field-y) var(--sl-exam-field-x);
+  border: 1px solid var(--sl-exam-border-field);
+  border-radius: var(--sl-exam-radius-m);
+  background-color: var(--sl-exam-surface-field);
+  color: var(--sl-exam-text);
+  font: inherit;
+  font-size: var(--sl-exam-size, 1em);
+  line-height: 20px;
+}
+
+.sl-exam :where(select) {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: calc(22px + 2 * var(--sl-exam-field-y));
+  padding-inline: calc(var(--sl-exam-field-x) - 2px);
+  vertical-align: middle;
+}
+
+.sl-exam :where(textarea) {
+  box-sizing: border-box;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+/* A file field: its button is drawn as the module's buttons are. */
+.sl-exam :where(input[type="file"]) {
+  max-width: 100%;
+  min-height: 32px;
+  font: inherit;
+}
+
+.sl-exam :where(input[type="file"])::file-selector-button {
+  margin-right: var(--sl-exam-space-2);
+  padding: 5px 12px;
+  border: 1px solid var(--sl-exam-border-button);
+  border-radius: var(--sl-exam-radius-m);
+  background-color: var(--sl-exam-surface-button);
+  color: var(--sl-exam-text);
+  font: inherit;
+  font-weight: 500;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.sl-exam :where(input, select, textarea):focus-visible {
+  outline: 2px solid var(--sl-exam-accent);
+  outline-offset: 0;
+}
+
+.sl-exam :where(input, select, textarea):disabled {
+  color: var(--sl-exam-text-disabled);
+  background-color: var(--sl-exam-surface-button-disabled);
+}
+
+.sl-exam :where(input[type="checkbox"], input[type="radio"]) {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--sl-exam-accent);
+  vertical-align: middle;
+}
+
+/* In a label the label is the target, so the box itself may be smaller. */
+.sl-exam :where(label > input[type="checkbox"], label > input[type="radio"]) {
+  width: 18px;
+  height: 18px;
+}
+
+.sl-exam :where(label:has(> input[type="checkbox"], > input[type="radio"])) {
+  display: inline-block;
+  min-height: 24px;
+  min-width: 24px;
+}
+
+/* A form's field: label, field, hint, reason (`formField`). */
+.sl-exam-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sl-exam-space-1);
+  min-width: 0;
+}
+
+.sl-exam-field > label {
+  font-weight: 600;
+}
+
+.sl-exam .sl-exam-field > :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
+  margin: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.sl-exam-field-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sl-exam-space-2);
+  max-width: 100%;
+}
+
+#markdown-content :is(.sl-exam-field-hint, .sl-exam-field-message) {
+  margin: 0;
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-field-hint {
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-field-message {
+  color: var(--sl-exam-error);
+}
+
+.sl-exam :where(.was-left:invalid) {
+  border-color: var(--sl-exam-error);
+  outline: 1px solid var(--sl-exam-error);
+}
+
+/* A control that is only a symbol (`icons.js`). */
+.sl-exam-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  vertical-align: middle;
+}
+
+.sl-exam-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--sl-exam-radius-s);
+  background: none;
+  color: inherit;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.sl-exam-icon-button:hover {
+  background-color: var(--sl-exam-surface-hover);
+}
+
+.sl-exam-icon-button:focus-visible {
+  outline: 2px solid var(--sl-exam-accent);
+}
+
+/* A section's explanation behind its "?" (`helpSection`). */
+.sl-exam-help-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sl-exam-space-2);
+}
+
+.sl-exam-help[aria-expanded="true"] {
+  background-color: var(--sl-exam-surface-pressed);
+}
+
+.sl-exam-help-body {
+  max-width: 60em;
+  margin: var(--sl-exam-space-1) 0 var(--sl-exam-space-3);
+  padding: var(--sl-exam-space-2) var(--sl-exam-space-3);
+  border-left: 3px solid var(--sl-exam-accent-border);
+  background-color: var(--sl-exam-surface-code);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-help-body > :first-child {
+  margin-top: 0;
+}
+
+.sl-exam-help-body > :last-child {
+  margin-bottom: 0;
+}
+
+/* Whether the page's fields are saved (`saveStatus`). */
+.sl-exam-save-status {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--sl-exam-control);
+  font-size: var(--sl-exam-text-secondary);
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-save-first {
+  --sl-exam-ink: var(--sl-exam-danger);
+  border-color: var(--sl-exam-danger-border);
+}
+
+/* Why a field's value was refused: below it, or over a table (`reasonAt`). */
+.sl-exam-reason {
+  color: var(--sl-exam-error);
+  font-size: var(--sl-exam-text-secondary);
+  white-space: normal;
+}
+
+.sl-exam-reason[popover] {
+  position: fixed;
+  inset: auto;
+  max-width: min(22em, calc(100vw - 8px));
+  margin: 0;
+  padding: var(--sl-exam-space-1) var(--sl-exam-space-2);
+  border: 1px solid var(--sl-exam-error);
+  border-radius: var(--sl-exam-radius-s);
+  background-color: var(--sl-exam-surface);
+  box-shadow: 0 2px 8px var(--sl-exam-shadow);
+}
+
+/* What was done, with Undo, at the page's lower edge (design D12). */
+.sl-exam-undo-notices {
+  position: fixed;
+  bottom: var(--sl-exam-space-4);
+  left: 50%;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sl-exam-space-2);
+  width: max-content;
+  max-width: calc(100vw - 2em);
+  transform: translateX(-50%);
+}
+
+.sl-exam-undo-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sl-exam-space-4);
+  padding: var(--sl-exam-space-2) var(--sl-exam-space-4);
+  border: 1px solid var(--sl-exam-border-solid);
+  border-radius: var(--sl-exam-radius-l);
+  background-color: var(--sl-exam-surface);
+  color: var(--sl-exam-text);
+  box-shadow: 0 4px 16px var(--sl-exam-shadow);
+}
+
+/* What would be lost, before a dialog's red button (design D10). */
+.sl-exam-danger-losses {
+  margin: 0 0 var(--sl-exam-space-3);
+  padding-left: 1.4em;
+}
+
+#markdown-content .sl-exam-danger-note {
+  margin: 0;
+}
+
+.sl-exam-danger-refusal {
+  color: var(--sl-exam-error);
+}
+
+/* The date picker's grid is no table of the content. */
+#markdown-content .sl-date-input-grid {
+  display: table;
+  border: none;
+}
+
+#markdown-content .sl-date-input-grid :is(th, td) {
+  padding: 1px;
+  border: none;
+  background: none;
 }
 
 /* The gradebook. */
@@ -422,7 +798,7 @@ html.sl-previewing:fullscreen body::after {
   position: fixed;
   inset: 0;
   box-sizing: border-box;
-  border: 8px solid #7c3aed;
+  border: 8px solid var(--sl-exam-open);
   pointer-events: none;
   z-index: 2147483647;
 }
@@ -437,7 +813,7 @@ a.sl-exam-button,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #24292e;
+  color: var(--sl-exam-text-on-light);
   text-decoration: none;
 }
 
@@ -446,26 +822,26 @@ a.sl-exam-button,
 a.sl-exam-button.sl-exam-open,
 .dark-mode a.sl-exam-button.sl-exam-open:link,
 .dark-mode a.sl-exam-button.sl-exam-open:visited {
-  background-color: #7c3aed;
-  border-color: #6d28d9;
-  color: #ffffff;
+  background-color: var(--sl-exam-open);
+  border-color: var(--sl-exam-open-hover);
+  color: var(--sl-exam-text-on-fill);
 }
 a.sl-exam-button.sl-exam-open:hover,
 .dark-mode a.sl-exam-button.sl-exam-open:hover {
-  background-color: #6d28d9;
-  color: #ffffff;
+  background-color: var(--sl-exam-open-hover);
+  color: var(--sl-exam-text-on-fill);
 }
 
 /* The module's button stands left of the student/teacher switch, with room
    between the two. */
 .topbar-menu .sl-exam-button + .flipswitch {
-  margin-left: 12px;
+  margin-left: var(--sl-exam-space-3);
 }
 
 /* A student's button names its page beside the icon while there is room. */
 .sl-exam-button-label {
   margin-left: 6px;
-  margin-right: 4px;
+  margin-right: var(--sl-exam-space-1);
   position: relative;
   top: -1px;
 }
@@ -486,27 +862,12 @@ a.sl-exam-button.sl-exam-open:hover,
 
 /* A table, not the block that content tables are made scrollable as, so the
    wrapper is what scrolls. Separate borders: with collapsed ones, a sticky
-   cell's border stays behind when the cell moves. Each cell draws its right
-   and bottom edge; the first row and column the outer top and left. */
+   cell's border stays behind when the cell moves. */
 #markdown-content .sl-exam-scroll > .sl-exam-table {
   display: table;
   overflow: visible;
   border-collapse: separate;
   border-spacing: 0;
-}
-
-#markdown-content .sl-exam-scroll > .sl-exam-table th,
-#markdown-content .sl-exam-scroll > .sl-exam-table td {
-  border-width: 0 1px 1px 0;
-}
-
-#markdown-content .sl-exam-scroll > .sl-exam-table tr > :first-child {
-  border-left-width: 1px;
-}
-
-#markdown-content .sl-exam-scroll > .sl-exam-table thead tr:first-child > *,
-#markdown-content .sl-exam-scroll > .sl-exam-table > tbody:first-child tr:first-child > * {
-  border-top-width: 1px;
 }
 
 /* Leading columns that stay in place. Their `left` is measured by the client
@@ -515,46 +876,30 @@ a.sl-exam-button.sl-exam-open:hover,
 .sl-exam-sticky {
   position: sticky;
   z-index: 1;
-  background-color: #ffffff;
+  background-color: var(--sl-exam-surface);
 }
 
-#markdown-content.dark-mode .sl-exam-sticky {
-  background-color: #1e1e1e;
-}
-
-#markdown-content th.sl-exam-sticky {
-  background-color: #d0d0d0;
-}
-
-#markdown-content.dark-mode th.sl-exam-sticky {
-  background-color: #505050;
+#markdown-content .sl-exam-table th.sl-exam-sticky {
+  background-color: var(--sl-exam-surface);
 }
 
 /* The marked row: a reading aid, opaque so the sticky cells carry it too. */
 .sl-exam-table tbody tr.is-marked > td {
-  background-color: #dfeffc;
-}
-
-#markdown-content.dark-mode .sl-exam-table tbody tr.is-marked > td {
-  background-color: #1f3a52;
+  background-color: var(--sl-exam-surface-marked);
 }
 
 /* A field saved as it changes: saving, saved, refused. */
 .sl-exam .is-saving {
-  outline: 2px dashed rgba(127, 127, 127, 0.7);
+  outline: 2px dashed var(--sl-exam-saving);
 }
 
 .sl-exam .is-saved {
-  outline: 2px solid #2e8b57;
+  outline: 2px solid var(--sl-exam-saved);
 }
 
 .sl-exam .is-refused {
-  outline: 2px solid #c0392b;
-  background-color: rgba(192, 57, 43, 0.12);
-}
-
-#markdown-content.dark-mode .sl-exam .is-refused {
-  outline-color: #ff7b72;
+  outline: 2px solid var(--sl-exam-error);
+  background-color: var(--sl-exam-error-tint);
 }
 
 /* The sheet. */
@@ -562,7 +907,7 @@ a.sl-exam-button.sl-exam-open:hover,
 /* The grade, the last leading column, parted from the results by a thicker line. */
 .sl-exam-sheet .sl-exam-leading-end,
 #markdown-content .sl-exam-scroll > .sl-exam-sheet .sl-exam-leading-end {
-  border-right: 3px solid #5f5f5f;
+  border-right: 3px solid var(--sl-exam-border-rule);
 }
 
 .sl-exam-sheet td,
@@ -573,6 +918,12 @@ a.sl-exam-button.sl-exam-open:hover,
 #markdown-content .sl-exam-sheet td,
 #markdown-content .sl-exam-sheet th {
   padding: 3px 6px;
+}
+
+/* The sheet's cells stay dense: 24 px, less than a button. */
+.sl-exam-sheet {
+  --sl-exam-field-y: 1px;
+  --sl-exam-field-x: 3px;
 }
 
 .sl-exam-sheet .sl-exam-cell {
@@ -664,8 +1015,7 @@ a.sl-exam-button.sl-exam-open:hover,
 }
 
 .sl-exam-add {
-  margin-left: 0.5em;
-  font-weight: bold;
+  margin-left: var(--sl-exam-space-1);
 }
 
 /* A project's heading, in the row between the categories and the columns: its
@@ -675,8 +1025,8 @@ a.sl-exam-button.sl-exam-open:hover,
 .sl-exam-sheet th.sl-exam-project {
   font-weight: normal;
   white-space: normal;
-  border-left: 2px solid #c8ccd1;
-  border-right: 2px solid #c8ccd1;
+  border-left: 2px solid var(--sl-exam-border-solid);
+  border-right: 2px solid var(--sl-exam-border-solid);
 }
 
 .sl-exam-project-edit {
@@ -697,11 +1047,6 @@ a.sl-exam-button.sl-exam-open:hover,
   font-weight: bold;
 }
 
-#markdown-content.dark-mode .sl-exam-sheet th.sl-exam-project {
-  border-left-color: #545d68;
-  border-right-color: #545d68;
-}
-
 /* A project's marks in a results table: indented under their project, and
    quieter, since they count nowhere. */
 .sl-exam-entries tr.sl-exam-project-mark td:first-child {
@@ -709,11 +1054,7 @@ a.sl-exam-button.sl-exam-open:hover,
 }
 
 .sl-exam-entries tr.sl-exam-project-mark {
-  color: #54595d;
-}
-
-#markdown-content.dark-mode .sl-exam-entries tr.sl-exam-project-mark {
-  color: #a2a9b1;
+  color: var(--sl-exam-text-quiet);
 }
 
 /* The config sheet's note on a category at 0 % that still holds columns. */
@@ -727,7 +1068,27 @@ a.sl-exam-button.sl-exam-open:hover,
    fields and fit; the bar's creation dialogs split into a fixed heading, a
    body and a fixed action row instead (`.sl-exam-creator`, below). */
 .sl-exam-dialog {
+  box-sizing: border-box;
+  width: fit-content;
+  min-width: min(24em, calc(100vw - 2em));
+  max-width: min(44em, calc(100vw - 2em));
+  padding: var(--sl-exam-space-4) var(--sl-exam-space-5);
   overflow: visible;
+  border: 1px solid var(--sl-exam-border-solid);
+  border-radius: var(--sl-exam-radius-l);
+  background-color: var(--sl-exam-surface);
+  color: var(--sl-exam-text);
+  box-shadow: 0 8px 24px var(--sl-exam-shadow);
+}
+
+.sl-exam-dialog::backdrop {
+  background: var(--sl-exam-backdrop);
+}
+
+#markdown-content .sl-exam-dialog-title {
+  flex: none;
+  margin: 0 0 var(--sl-exam-space-3);
+  font-size: 1.15em;
 }
 
 /* A long checklist (a new class's directory members, 50 and more, and its
@@ -738,18 +1099,19 @@ a.sl-exam-button.sl-exam-open:hover,
   overscroll-behavior: contain;
 }
 
-/* The bar's creation dialogs (bar-dialog-pinned-actions D1, D2, D5): never
+/* A dialog with a scrolling body, and the bar's creation dialogs
+   (bar-dialog-pinned-actions D1, D2, D5): never
    taller than the window, heading and action row always in view. Only the
    class dialog's body scrolls (`is-scrolling`); the year dialog's body stays
    unclipped, so its date calendar can stand out over the dialog's edge. */
-.sl-exam-dialog.sl-exam-creator {
+.sl-exam-dialog:is(.sl-exam-creator, :has(> .is-scrolling)) {
   max-height: calc(100vh - 2em);
   max-height: calc(100dvh - 2em);
   box-sizing: border-box;
   flex-direction: column;
 }
 
-.sl-exam-dialog.sl-exam-creator[open] {
+.sl-exam-dialog:is(.sl-exam-creator, :has(> .is-scrolling))[open] {
   display: flex;
 }
 
@@ -777,11 +1139,12 @@ a.sl-exam-button.sl-exam-open:hover,
   flex: none;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--sl-exam-space-2);
   align-items: center;
-  margin-top: 8px;
-  padding-top: 10px;
-  border-top: 1px solid #d0d7de;
+  justify-content: flex-end;
+  margin-top: var(--sl-exam-space-4);
+  padding-top: var(--sl-exam-space-3);
+  border-top: 1px solid var(--sl-exam-border-solid);
 }
 
 .sl-exam-dialog-actions .sl-exam-message {
@@ -789,35 +1152,11 @@ a.sl-exam-button.sl-exam-open:hover,
   margin: 0;
 }
 
-#markdown-content.dark-mode .sl-exam-dialog-actions {
-  border-top-color: #545d68;
-}
-
 .sl-exam-dialog form,
 .sl-exam-dialog .sl-exam-column-form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-
-/* The dialog in dark mode: the page's dark pair and the date picker's dark
-   field colours. It is appended inside #markdown-content, so it follows the
-   mode as it is switched. `color-scheme` draws what is native in it dark too. */
-#markdown-content.dark-mode .sl-exam-dialog {
-  color-scheme: dark;
-  background-color: #1e1e1e;
-  color: #e2e2e2;
-  border-color: #545d68;
-}
-
-#markdown-content.dark-mode .sl-exam-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.6);
-}
-
-#markdown-content.dark-mode .sl-exam-dialog input {
-  background-color: #22272e;
-  color: #e6edf3;
-  border: 1px solid #545d68;
+  gap: var(--sl-exam-space-2);
 }
 
 /* The factor A:B of an offline test's column (offline-test-group-factor D5):
@@ -842,7 +1181,7 @@ a.sl-exam-button.sl-exam-open:hover,
   max-width: 50vw;
   margin: 0;
   padding: 0;
-  accent-color: #7c3aed;
+  accent-color: var(--sl-exam-factor);
   background: transparent;
   border: none;
 }
@@ -852,21 +1191,16 @@ a.sl-exam-button.sl-exam-open:hover,
   min-width: 9em;
 }
 
-.sl-exam-group-factor-hint {
+.sl-exam-group-factor-field > .sl-exam-help-body {
   flex-basis: 100%;
-}
-
-#markdown-content.dark-mode .sl-exam-dialog input.sl-exam-group-factor {
-  accent-color: #a78bfa;
-  background: transparent;
-  border: none;
+  box-sizing: border-box;
 }
 
 /* A raised result's counted value after its field, and the header's mark of
    a column with a factor A:B (offline-test-group-factor D6). */
 .sl-exam-counted {
-  margin-left: 4px;
-  font-size: 0.85em;
+  margin-left: var(--sl-exam-space-1);
+  font-size: var(--sl-exam-text-small);
   opacity: 0.7;
   white-space: nowrap;
 }
@@ -876,12 +1210,8 @@ a.sl-exam-button.sl-exam-open:hover,
    line above, its label over the leading columns. A weight other than 100 %
    stands out. */
 .sl-exam-sheet .sl-exam-weight-row > * {
-  background-color: #f1f1f1;
-  border-top: 2px solid #5f5f5f;
-}
-
-#markdown-content.dark-mode .sl-exam-sheet .sl-exam-weight-row > * {
-  background-color: #2a2a2a;
+  background-color: var(--sl-exam-surface-subtle);
+  border-top: 2px solid var(--sl-exam-border-rule);
 }
 
 .sl-exam-sheet .sl-exam-weight-label {
@@ -896,16 +1226,12 @@ a.sl-exam-button.sl-exam-open:hover,
 }
 
 .sl-exam-sheet .sl-exam-weight-unit {
-  font-size: 0.85em;
+  font-size: var(--sl-exam-text-small);
   opacity: 0.7;
 }
 
 .sl-exam-sheet .sl-exam-weight-row > .sl-exam-weight-changed {
-  background-color: #fff1c2;
-}
-
-#markdown-content.dark-mode .sl-exam-sheet .sl-exam-weight-row > .sl-exam-weight-changed {
-  background-color: #5a4a12;
+  background-color: var(--sl-exam-surface-changed);
 }
 
 .sl-exam-sheet .sl-exam-weight-changed .sl-exam-weight {
@@ -945,8 +1271,8 @@ a.sl-exam-button.sl-exam-open:hover,
 .sl-exam-sheet .sl-exam-points-cell:focus-within .sl-exam-points-grade {
   min-width: 0;
   min-height: 0;
-  margin-left: 4px;
-  font-size: 0.85em;
+  margin-left: var(--sl-exam-space-1);
+  font-size: var(--sl-exam-text-small);
   opacity: 0.7;
   white-space: nowrap;
 }
@@ -958,13 +1284,9 @@ a.sl-exam-button.sl-exam-open:hover,
 
 .sl-exam-group-factor-mark {
   display: block;
-  font-size: 0.8em;
+  font-size: var(--sl-exam-text-small);
   font-weight: 600;
-  color: #7c3aed;
-}
-
-#markdown-content.dark-mode .sl-exam-group-factor-mark {
-  color: #c4b5fd;
+  color: var(--sl-exam-factor-mark);
 }
 
 /* The release of a test, short test or homework column, an offline test's
@@ -1000,7 +1322,7 @@ a.sl-exam-button.sl-exam-open:hover,
   margin: 0.35em 0;
   padding: 0.45em 0.75em;
   border-left: 5px solid var(--sl-exam-tone-warn);
-  border-radius: 3px;
+  border-radius: var(--sl-exam-radius-s);
   background: var(--sl-exam-tone-warn-bg);
 }
 
@@ -1033,19 +1355,14 @@ a.sl-exam-button.sl-exam-open:hover,
   align-items: center;
   margin: 0 0 0.6em;
   padding: 6px 0;
-  background-color: #ffffff;
-  border-bottom: 1px solid rgba(27, 31, 35, 0.15);
-  font-size: 0.9em;
-}
-
-#markdown-content.dark-mode .sl-exam-bar {
-  background-color: #1e1e1e;
-  border-bottom-color: rgba(255, 255, 255, 0.2);
+  background-color: var(--sl-exam-surface);
+  border-bottom: 1px solid var(--sl-exam-border);
+  font-size: var(--sl-exam-text-secondary);
 }
 
 .sl-exam-bar-position {
   display: flex;
-  gap: 4px;
+  gap: var(--sl-exam-space-1);
   align-items: center;
 }
 
@@ -1056,26 +1373,16 @@ a.sl-exam-button.sl-exam-open:hover,
   min-width: 0;
   height: 32px;
   padding: 0 6px;
-  border: 1px solid rgba(27, 31, 35, 0.15);
-  border-radius: 6px;
-  background-color: #fafbfc;
-  color: #24292e;
+  border: 1px solid var(--sl-exam-border-button);
+  border-radius: var(--sl-exam-radius-m);
+  background-color: var(--sl-exam-surface-button);
+  color: var(--sl-exam-text);
   font: inherit;
   vertical-align: middle;
 }
 
 .sl-exam-bar select:disabled {
-  color: #959da5;
-}
-
-#markdown-content.dark-mode .sl-exam-bar select {
-  color: #e6edf3;
-  background-color: #2a2a2a;
-  border-color: rgba(255, 255, 255, 0.25);
-}
-
-#markdown-content.dark-mode .sl-exam-bar select:disabled {
-  color: rgba(230, 237, 243, 0.45);
+  color: var(--sl-exam-text-disabled);
 }
 
 /* A position's create button holds only its "+"; on a narrow screen the
@@ -1092,6 +1399,7 @@ a.sl-exam-button.sl-exam-open:hover,
    marked as a pressed button is. */
 .sl-exam-bar-pages {
   display: flex;
+  align-items: center;
   gap: 6px;
   margin-left: 14px;
 }
@@ -1101,35 +1409,15 @@ a.sl-exam-button.sl-exam-open:hover,
 }
 
 #markdown-content a.sl-exam-bar-page[aria-current="page"] {
-  background-color: rgba(27, 31, 35, 0.1);
-  border-color: rgba(27, 31, 35, 0.45);
+  background-color: var(--sl-exam-surface-pressed);
+  border-color: var(--sl-exam-border-pressed);
   font-weight: 600;
-}
-
-#markdown-content.dark-mode a.sl-exam-bar-page[aria-current="page"] {
-  background-color: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.5);
-}
-
-/* The seating plan's button is a button, not a link: it takes the ink the
-   theme's link colours (`movement.css`) give the page buttons beside it. */
-#markdown-content .sl-exam-bar button.sl-exam-bar-seating {
-  margin: 0;
-  color: #0000ee;
-}
-
-#markdown-content.dark-mode .sl-exam-bar button.sl-exam-bar-seating {
-  color: #b4b4ff;
-}
-
-#markdown-content.dark-mode .sl-exam-bar button.sl-exam-bar-seating:hover {
-  color: #d4d4ff;
 }
 
 @media screen and (max-width: 700px) {
   .sl-exam-bar {
-    padding-left: 8px;
-    padding-right: 8px;
+    padding-left: var(--sl-exam-space-2);
+    padding-right: var(--sl-exam-space-2);
   }
 
   .sl-exam-bar-position {
@@ -1151,8 +1439,8 @@ a.sl-exam-button.sl-exam-open:hover,
      a phone's width. */
   #markdown-content a.sl-exam-bar-page,
   .sl-exam-bar .sl-exam-bar-create {
-    padding-left: 8px;
-    padding-right: 8px;
+    padding-left: var(--sl-exam-space-2);
+    padding-right: var(--sl-exam-space-2);
   }
 
   #markdown-content a.sl-exam-bar-page {
@@ -1208,13 +1496,16 @@ a.sl-exam-button.sl-exam-open:hover,
   flex-direction: column;
   max-height: calc(100vh - var(--sl-exam-pool-top) - 8px);
   min-height: 20em;
+  overflow-y: auto;
 }
 
+/* The form above it never squeezes the list to nothing: below this height the
+   whole column scrolls. */
 .sl-exam-pool-list {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 20em;
 }
 
 .sl-exam-pool-scroll {
@@ -1252,7 +1543,8 @@ a.sl-exam-button.sl-exam-open:hover,
     max-height: none;
   }
 
-  .sl-exam-pool-main {
+  .sl-exam-pool-main,
+  .sl-exam-pool-list {
     min-height: 0;
   }
 
@@ -1280,7 +1572,7 @@ a.sl-exam-button.sl-exam-open:hover,
   padding: 2px 4px;
   text-align: left;
   cursor: pointer;
-  border-radius: 4px;
+  border-radius: var(--sl-exam-radius-s);
 }
 
 /* The question's name in its row: plain text that takes the focus, since
@@ -1292,11 +1584,7 @@ a.sl-exam-button.sl-exam-open:hover,
 
 .sl-exam-pool-category.is-chosen {
   font-weight: bold;
-  background: rgba(27, 31, 35, 0.08);
-}
-
-#markdown-content.dark-mode .sl-exam-pool-category.is-chosen {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--sl-exam-surface-hover);
 }
 
 .sl-exam-pool-search {
@@ -1307,13 +1595,9 @@ a.sl-exam-button.sl-exam-open:hover,
 
 .sl-exam-pool-question {
   margin-top: 0;
-  padding: 8px 16px;
-  border: 1px solid rgba(27, 31, 35, 0.15);
-  border-radius: 6px;
-}
-
-#markdown-content.dark-mode .sl-exam-pool-question {
-  border-color: rgba(255, 255, 255, 0.2);
+  padding: var(--sl-exam-space-2) var(--sl-exam-space-4);
+  border: 1px solid var(--sl-exam-border);
+  border-radius: var(--sl-exam-radius-m);
 }
 
 .sl-exam-pool-question img {
@@ -1345,25 +1629,17 @@ a.sl-exam-button.sl-exam-open:hover,
 
 .sl-exam-pool-answers li.is-correct .sl-exam-pool-mark {
   opacity: 1;
-  color: #1a7f37;
+  color: var(--sl-exam-correct);
   font-weight: bold;
-}
-
-#markdown-content.dark-mode .sl-exam-pool-answers li.is-correct .sl-exam-pool-mark {
-  color: #3fb950;
 }
 
 /* Assembling a test in the pool, with a course chosen in the bar. */
 
 .sl-exam-pool-assembly {
   margin-bottom: 1em;
-  padding: 8px 16px;
-  border: 1px solid rgba(27, 31, 35, 0.25);
-  border-radius: 6px;
-}
-
-#markdown-content.dark-mode .sl-exam-pool-assembly {
-  border-color: rgba(255, 255, 255, 0.3);
+  padding: var(--sl-exam-space-2) var(--sl-exam-space-4);
+  border: 1px solid var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-m);
 }
 
 .sl-exam-pool-assembly h2 {
@@ -1372,7 +1648,27 @@ a.sl-exam-button.sl-exam-open:hover,
 }
 
 .sl-exam-pool-create,
-.sl-exam-pool-add,
+.sl-exam-pool-add {
+  margin: 0.4em 0;
+}
+
+.sl-exam-pool-create {
+  align-items: end;
+}
+
+/* The form stands above the list, so it takes as few rows as it can. */
+.sl-exam-pool-create > .sl-exam-field:first-child {
+  flex: 1 1 8em;
+}
+
+.sl-exam-pool-create > .sl-exam-field:first-child > input {
+  width: 100%;
+}
+
+.sl-exam-pool-paper-fields[hidden] {
+  display: none;
+}
+
 .sl-exam-test-rename {
   display: flex;
   flex-wrap: wrap;
@@ -1381,7 +1677,6 @@ a.sl-exam-button.sl-exam-open:hover,
   margin: 0.4em 0;
 }
 
-.sl-exam-pool-create input,
 .sl-exam-test-rename input {
   font: inherit;
   flex: 1 1 14em;
@@ -1399,12 +1694,8 @@ a.sl-exam-button.sl-exam-open:hover,
 
 .sl-exam-test-questions > li {
   margin: 0.8em 0;
-  padding: 4px 12px;
-  border-left: 3px solid rgba(27, 31, 35, 0.15);
-}
-
-#markdown-content.dark-mode .sl-exam-test-questions > li {
-  border-left-color: rgba(255, 255, 255, 0.2);
+  padding: var(--sl-exam-space-1) var(--sl-exam-space-3);
+  border-left: 3px solid var(--sl-exam-border);
 }
 
 .sl-exam-test-questions h3 {
@@ -1516,7 +1807,7 @@ a.sl-exam-button.sl-exam-open:hover,
 
 #markdown-content .sl-exam-table tr[data-tone] > td:first-child,
 #markdown-content .sl-exam-table tr[data-flag="warn"] > td:first-child {
-  padding-left: 12px;
+  padding-left: var(--sl-exam-space-3);
 }
 
 #markdown-content .sl-exam-table tr[data-tone] > td:first-child {
@@ -1536,7 +1827,7 @@ a.sl-exam-button.sl-exam-open:hover,
 .sl-exam-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  gap: var(--sl-exam-space-1) var(--sl-exam-space-4);
 }
 
 .sl-exam-legend-item {
@@ -1550,16 +1841,6 @@ a.sl-exam-button.sl-exam-open:hover,
 
 .sl-exam-legend-item[data-flag="warn"] {
   border-left: 5px solid var(--sl-exam-tone-warn);
-}
-
-.sl-exam-test-delete[data-armed="1"],
-.sl-exam-admin[data-armed="1"] {
-  color: #c0392b;
-}
-
-#markdown-content.dark-mode .sl-exam-test-delete[data-armed="1"],
-#markdown-content.dark-mode .sl-exam-admin[data-armed="1"] {
-  color: #ff7b72;
 }
 
 /* An admin's correction of what students have written: marked as such. */
@@ -1620,7 +1901,7 @@ a.sl-exam-button.sl-exam-open:hover,
   flex-direction: column;
   gap: 6px;
   max-width: 40em;
-  margin-top: 8px;
+  margin-top: var(--sl-exam-space-2);
 }
 
 .sl-exam-test-correction-form h4,
@@ -1692,7 +1973,7 @@ a.sl-exam-button.sl-exam-open:hover,
 }
 
 .sl-exam-sitting-form .sl-exam-time[aria-invalid="true"] {
-  outline: 2px solid #c62828;
+  outline: 2px solid var(--sl-exam-error);
 }
 
 /* What rescheduling keeps: shown, not edited. */
@@ -1730,13 +2011,8 @@ a.sl-exam-button.sl-exam-open:hover,
   top: 50px;
   z-index: 1;
   padding: 6px 0;
-  background-color: #ffffff;
-  border-bottom: 1px solid rgba(27, 31, 35, 0.15);
-}
-
-#markdown-content.dark-mode .sl-exam-attempt-head {
-  background-color: #1e1e1e;
-  border-bottom-color: rgba(255, 255, 255, 0.2);
+  background-color: var(--sl-exam-surface);
+  border-bottom: 1px solid var(--sl-exam-border);
 }
 
 .sl-exam-countdown {
@@ -1747,12 +2023,8 @@ a.sl-exam-button.sl-exam-open:hover,
 .sl-exam-attempt-question {
   margin: 1em 0;
   padding: 6px 14px;
-  border: 1px solid rgba(27, 31, 35, 0.15);
-  border-radius: 6px;
-}
-
-#markdown-content.dark-mode .sl-exam-attempt-question {
-  border-color: rgba(255, 255, 255, 0.2);
+  border: 1px solid var(--sl-exam-border);
+  border-radius: var(--sl-exam-radius-m);
 }
 
 .sl-exam-attempt-answers {
@@ -1763,9 +2035,9 @@ a.sl-exam-button.sl-exam-open:hover,
 
 .sl-exam-attempt-answers label {
   display: flex;
-  gap: 8px;
+  gap: var(--sl-exam-space-2);
   align-items: baseline;
-  padding: 4px 0;
+  padding: var(--sl-exam-space-1) 0;
   cursor: pointer;
 }
 
@@ -1778,18 +2050,14 @@ a.sl-exam-button.sl-exam-open:hover,
 }
 
 .sl-exam-attempt-state {
-  font-size: 0.85em;
+  font-size: var(--sl-exam-text-secondary);
   font-weight: normal;
   opacity: 0.7;
 }
 
 .sl-exam-attempt-state[data-state="refused"] {
   opacity: 1;
-  color: #c0392b;
-}
-
-#markdown-content.dark-mode .sl-exam-attempt-state[data-state="refused"] {
-  color: #ff7b72;
+  color: var(--sl-exam-error);
 }
 
 .sl-exam-attempt-submit[data-armed="1"] {
@@ -1812,19 +2080,13 @@ a.sl-exam-button.sl-exam-open:hover,
 .sl-exam-review-question {
   margin: 1em 0;
   padding: 6px 14px;
-  border: 1px solid rgba(27, 31, 35, 0.15);
+  border: 1px solid var(--sl-exam-border);
   border-left: 4px solid var(--sl-exam-tone-bad);
-  border-radius: 6px;
+  border-radius: var(--sl-exam-radius-m);
 }
 
 .sl-exam-review-question.sl-exam-review-scored {
   border-left-color: var(--sl-exam-tone-good);
-}
-
-#markdown-content.dark-mode .sl-exam-review-question {
-  border-top-color: rgba(255, 255, 255, 0.2);
-  border-right-color: rgba(255, 255, 255, 0.2);
-  border-bottom-color: rgba(255, 255, 255, 0.2);
 }
 
 .sl-exam-review-question h3 {
@@ -1851,11 +2113,11 @@ a.sl-exam-button.sl-exam-open:hover,
 
 .sl-exam-review-answers li {
   display: flex;
-  gap: 8px;
+  gap: var(--sl-exam-space-2);
   align-items: baseline;
   margin: 2px 0;
-  padding: 4px 8px;
-  border-radius: 4px;
+  padding: var(--sl-exam-space-1) var(--sl-exam-space-2);
+  border-radius: var(--sl-exam-radius-s);
 }
 
 .sl-exam-review-answers li.sl-exam-review-correct {
@@ -1952,11 +2214,7 @@ a.sl-exam-button.sl-exam-open:hover,
 .sl-exam-live-head {
   margin-bottom: 0.6em;
   padding-bottom: 0.4em;
-  border-bottom: 1px solid rgba(27, 31, 35, 0.15);
-}
-
-#markdown-content.dark-mode .sl-exam-live-head {
-  border-bottom-color: rgba(255, 255, 255, 0.2);
+  border-bottom: 1px solid var(--sl-exam-border);
 }
 
 .sl-exam-live-head p {
@@ -1969,23 +2227,23 @@ a.sl-exam-button.sl-exam-open:hover,
   border-radius: 10px;
   font-weight: 700;
   letter-spacing: 0.03em;
-  background-color: rgba(27, 31, 35, 0.12);
+  background-color: var(--sl-exam-surface-strong);
 }
 
 /* A make-up's row whose student writes the test again
    (makeup-for-everyone-not-written D5): a quiet tag beside the name. */
 .sl-exam-retake-mark {
   display: inline-block;
-  padding: 0 8px;
-  border-radius: 8px;
-  font-size: 0.85em;
+  padding: 0 var(--sl-exam-space-2);
+  border-radius: var(--sl-exam-radius-l);
+  font-size: var(--sl-exam-text-secondary);
   font-weight: 600;
-  background-color: rgba(27, 31, 35, 0.1);
+  background-color: var(--sl-exam-surface-pressed);
 }
 
 .sl-exam-live-badge[data-state="open"] {
-  color: #ffffff;
-  background-color: #c0392b;
+  color: var(--sl-exam-text-on-fill);
+  background-color: var(--sl-exam-error-fill);
 }
 
 .sl-exam-live-window,
@@ -2006,12 +2264,8 @@ a.sl-exam-button.sl-exam-open:hover,
   height: 0.7em;
   vertical-align: middle;
   overflow: hidden;
-  border-radius: 3px;
-  background-color: rgba(27, 31, 35, 0.12);
-}
-
-#markdown-content.dark-mode .sl-exam-live-bar {
-  background-color: rgba(255, 255, 255, 0.15);
+  border-radius: var(--sl-exam-radius-s);
+  background-color: var(--sl-exam-surface-strong);
 }
 
 .sl-exam-live-bar-fill {
@@ -2020,15 +2274,15 @@ a.sl-exam-button.sl-exam-open:hover,
 }
 
 .sl-exam-live-focus[data-level="good"] .sl-exam-live-bar-fill {
-  background-color: #2e9e4f;
+  background-color: var(--sl-exam-meter-good);
 }
 
 .sl-exam-live-focus[data-level="warn"] .sl-exam-live-bar-fill {
-  background-color: #e0b000;
+  background-color: var(--sl-exam-meter-warn);
 }
 
 .sl-exam-live-focus[data-level="bad"] .sl-exam-live-bar-fill {
-  background-color: #d0392b;
+  background-color: var(--sl-exam-meter-bad);
 }
 
 .sl-exam-live-share {
@@ -2041,26 +2295,19 @@ a.sl-exam-button.sl-exam-open:hover,
 
 .sl-exam-live-tampered {
   display: inline-block;
-  padding: 0 8px;
+  padding: 0 var(--sl-exam-space-2);
   border-radius: 10px;
   font-weight: 700;
-  color: #ffffff;
-  background-color: #c0392b;
+  color: var(--sl-exam-text-on-fill);
+  background-color: var(--sl-exam-error-fill);
 }
 
 .sl-exam-live-hidden,
 .sl-exam-live-silent,
 .sl-exam-live-out,
 .sl-exam-live-unavailable {
-  color: #b35900;
+  color: var(--sl-exam-warning);
   font-variant-numeric: tabular-nums;
-}
-
-#markdown-content.dark-mode .sl-exam-live-hidden,
-#markdown-content.dark-mode .sl-exam-live-silent,
-#markdown-content.dark-mode .sl-exam-live-out,
-#markdown-content.dark-mode .sl-exam-live-unavailable {
-  color: #f0a050;
 }
 
 /* The tick rate of the writing page (exam-fullscreen-tick-rate D7): the
@@ -2073,11 +2320,7 @@ a.sl-exam-button.sl-exam-open:hover,
 
 .sl-exam-live-tickdown {
   font-weight: 700;
-  color: #c0392b;
-}
-
-#markdown-content.dark-mode .sl-exam-live-tickdown {
-  color: #ff6b5b;
+  color: var(--sl-exam-tickdown);
 }
 
 /* The browser an attempt is bound to, and the one refused last: the short
@@ -2088,32 +2331,13 @@ a.sl-exam-button.sl-exam-open:hover,
   white-space: nowrap;
 }
 
-.sl-exam-live-ua-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.6em;
-  height: 1.6em;
-  padding: 0;
-  border: 1px solid rgba(27, 31, 35, 0.3);
-  border-radius: 50%;
-  background: transparent;
-  color: inherit;
-  font: italic 700 0.8em/1 Georgia, serif;
-  vertical-align: middle;
-  cursor: pointer;
-}
-
 .sl-exam-live-ua-toggle[aria-expanded="true"] {
-  background-color: rgba(27, 31, 35, 0.12);
+  background-color: var(--sl-exam-surface-strong);
 }
 
-#markdown-content.dark-mode .sl-exam-live-ua-toggle {
-  border-color: rgba(255, 255, 255, 0.35);
-}
-
-#markdown-content.dark-mode .sl-exam-live-ua-toggle[aria-expanded="true"] {
-  background-color: rgba(255, 255, 255, 0.15);
+.sl-exam-live-note-hint {
+  display: block;
+  font-weight: 400;
 }
 
 .sl-exam-live-ua-full {
@@ -2136,31 +2360,23 @@ a.sl-exam-button.sl-exam-open:hover,
 }
 
 .sl-exam-pool-questions tbody tr.is-chosen > td {
-  background-color: #d3ecd9;
+  background-color: var(--sl-exam-surface-chosen);
 }
 
 .sl-exam-pool-questions tbody tr.is-chosen.is-marked > td {
-  background-color: #b9e0c3;
-}
-
-#markdown-content.dark-mode .sl-exam-pool-questions tbody tr.is-chosen > td {
-  background-color: #23402b;
-}
-
-#markdown-content.dark-mode .sl-exam-pool-questions tbody tr.is-chosen.is-marked > td {
-  background-color: #2c5636;
+  background-color: var(--sl-exam-surface-chosen-marked);
 }
 
 /* The question clicked last, chosen or not, keeps the marked row's edge. */
 .sl-exam-pool-questions tbody tr.is-marked > td {
-  box-shadow: inset 0 2px 0 #4a90d9, inset 0 -2px 0 #4a90d9;
+  box-shadow: inset 0 2px 0 var(--sl-exam-marked), inset 0 -2px 0 var(--sl-exam-marked);
 }
 
 /* A teacher trying a test: said at the top, before anything else. */
 .sl-exam-attempt-preview {
   padding: 6px 12px;
-  border: 2px dashed #e0b000;
-  border-radius: 6px;
+  border: 2px dashed var(--sl-exam-meter-warn);
+  border-radius: var(--sl-exam-radius-m);
   font-weight: 600;
 }
 
@@ -2173,25 +2389,17 @@ a.sl-exam-button.sl-exam-open:hover,
 }
 
 .sl-exam-attempt-gate {
-  margin: 24px 0;
-  padding: 16px;
-  border: 1px solid rgba(27, 31, 35, 0.15);
-  border-radius: 6px;
+  margin: var(--sl-exam-space-5) 0;
+  padding: var(--sl-exam-space-4);
+  border: 1px solid var(--sl-exam-border);
+  border-radius: var(--sl-exam-radius-m);
 }
 
 .sl-exam-attempt-fullscreen-bar {
-  margin: 8px 0;
+  margin: var(--sl-exam-space-2) 0;
   padding: 6px 12px;
-  border-radius: 6px;
-  background-color: #fff4e0;
-}
-
-#markdown-content.dark-mode .sl-exam-attempt-gate {
-  border-color: rgba(255, 255, 255, 0.2);
-}
-
-#markdown-content.dark-mode .sl-exam-attempt-fullscreen-bar {
-  background-color: #3a2a10;
+  border-radius: var(--sl-exam-radius-m);
+  background-color: var(--sl-exam-surface-notice);
 }
 
 .sl-exam-attempt-fullscreen-bar[hidden],
@@ -2200,7 +2408,7 @@ a.sl-exam-button.sl-exam-open:hover,
 }
 
 .sl-exam-pool-questions .sl-exam-quiet {
-  font-size: 0.85em;
+  font-size: var(--sl-exam-text-secondary);
 }
 
 .sl-exam-pool-questions td:nth-child(n + 2) {
@@ -2212,7 +2420,7 @@ a.sl-exam-button.sl-exam-open:hover,
 
 body.sl-exam-screen-page {
   margin: 0;
-  background-color: #ffffff;
+  background-color: var(--sl-exam-surface);
 }
 
 #markdown-content.sl-exam-screen-content {
@@ -2335,11 +2543,11 @@ body.sl-exam-screen-page {
 }
 
 .sl-exam-editor-label {
-  padding-top: 4px;
+  padding-top: var(--sl-exam-space-1);
 }
 
 .sl-exam-editor-remove {
-  margin-left: 4px;
+  margin-left: var(--sl-exam-space-1);
   padding: 0 6px;
 }
 
@@ -2361,14 +2569,14 @@ body.sl-exam-screen-page {
 .sl-exam-editor-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: var(--sl-exam-space-2) var(--sl-exam-space-4);
   align-items: center;
   margin-top: 1em;
 }
 
 .sl-exam-editor-lifecycle {
   display: flex;
-  gap: 8px;
+  gap: var(--sl-exam-space-2);
   margin-left: auto;
 }
 
@@ -2379,7 +2587,7 @@ body.sl-exam-screen-page {
 .sl-exam-editor-retired,
 .sl-exam-test-empty {
   padding: 4px 10px;
-  border-left: 3px solid #bf8700;
+  border-left: 3px solid var(--sl-exam-retired);
 }
 
 @media (max-width: 800px) {
@@ -2402,7 +2610,7 @@ body.sl-exam-screen-page {
   .sl-exam-editor-de::before,
   .sl-exam-editor-en::before {
     display: block;
-    font-size: 0.85em;
+    font-size: var(--sl-exam-text-secondary);
     opacity: 0.7;
   }
 }
@@ -2412,12 +2620,8 @@ body.sl-exam-screen-page {
 
 sl-rich-text {
   display: block;
-  border: 1px solid rgba(27, 31, 35, 0.3);
-  border-radius: 4px;
-}
-
-#markdown-content.dark-mode sl-rich-text {
-  border-color: rgba(255, 255, 255, 0.3);
+  border: 1px solid var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-s);
 }
 
 .sl-rich-text-toolbar {
@@ -2425,43 +2629,34 @@ sl-rich-text {
   flex-wrap: wrap;
   gap: 2px;
   padding: 2px;
-  border-bottom: 1px solid rgba(27, 31, 35, 0.15);
-}
-
-#markdown-content.dark-mode .sl-rich-text-toolbar {
-  border-bottom-color: rgba(255, 255, 255, 0.2);
+  border-bottom: 1px solid var(--sl-exam-border);
 }
 
 .sl-rich-text-toolbar button {
   font: inherit;
-  font-size: 0.85em;
+  font-size: var(--sl-exam-text-secondary);
   min-width: 2em;
-  padding: 0 4px;
+  padding: 0 var(--sl-exam-space-1);
   color: inherit;
   background: none;
   border: 1px solid transparent;
-  border-radius: 3px;
+  border-radius: var(--sl-exam-radius-s);
   cursor: pointer;
 }
 
 .sl-rich-text-toolbar button:hover,
 .sl-rich-text-toolbar button:focus-visible {
-  border-color: rgba(27, 31, 35, 0.3);
-}
-
-#markdown-content.dark-mode .sl-rich-text-toolbar button:hover,
-#markdown-content.dark-mode .sl-rich-text-toolbar button:focus-visible {
-  border-color: rgba(255, 255, 255, 0.4);
+  border-color: var(--sl-exam-border-strong);
 }
 
 .sl-rich-text-area {
   min-height: 2.4em;
-  padding: 4px 8px;
+  padding: var(--sl-exam-space-1) var(--sl-exam-space-2);
   overflow-wrap: anywhere;
 }
 
 .sl-rich-text-area:focus {
-  outline: 2px solid rgba(9, 105, 218, 0.5);
+  outline: 2px solid var(--sl-exam-accent);
   outline-offset: -2px;
 }
 
@@ -2479,14 +2674,10 @@ sl-rich-text {
 }
 
 .sl-rich-text-area pre {
-  padding: 4px 8px;
+  padding: var(--sl-exam-space-1) var(--sl-exam-space-2);
   overflow-x: auto;
-  background: rgba(27, 31, 35, 0.06);
-  border-radius: 4px;
-}
-
-#markdown-content.dark-mode .sl-rich-text-area pre {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--sl-exam-surface-code);
+  border-radius: var(--sl-exam-radius-s);
 }
 
 .sl-rich-text-status:empty {
@@ -2496,7 +2687,7 @@ sl-rich-text {
 .sl-rich-text-status {
   display: block;
   padding: 2px 8px;
-  font-size: 0.85em;
+  font-size: var(--sl-exam-text-secondary);
 }
 
 /* The pool's category tree (`pool-tree.js`): a row per category with its
@@ -2508,13 +2699,16 @@ sl-rich-text {
   display: flex;
   align-items: center;
   gap: 2px;
-  border-radius: 4px;
+  border-radius: var(--sl-exam-radius-s);
   touch-action: pan-y;
 }
 
 .sl-exam-tree-fold {
-  flex: 0 0 1em;
-  text-align: center;
+  display: inline-flex;
+  flex: 0 0 24px;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
   cursor: pointer;
   user-select: none;
 }
@@ -2528,7 +2722,11 @@ sl-rich-text {
 /* Before the name, so a long name never pushes it out of the panel; quiet
    until its row is hovered or focused. */
 .sl-exam-tree-menu-button {
-  flex: 0 0 auto;
+  display: inline-flex;
+  flex: 0 0 24px;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
   opacity: 0.35;
 }
 
@@ -2552,21 +2750,15 @@ li[role="treeitem"]:focus > .sl-exam-tree-row .sl-exam-tree-menu-button,
   display: flex;
   flex-direction: column;
   min-width: 11em;
-  padding: 4px;
-  border: 1px solid rgba(27, 31, 35, 0.25);
-  border-radius: 6px;
-  background: #fff;
-  box-shadow: 0 2px 8px rgba(27, 31, 35, 0.15);
+  padding: var(--sl-exam-space-1);
+  border: 1px solid var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-m);
+  background: var(--sl-exam-surface);
+  box-shadow: 0 2px 8px var(--sl-exam-shadow);
 }
 
 .sl-exam-tree-menu[hidden] {
   display: none;
-}
-
-#markdown-content.dark-mode .sl-exam-tree-menu {
-  border-color: rgba(255, 255, 255, 0.3);
-  background: #1e1e1e;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
 }
 
 /* Its entries read as a list, Delete among them, not as buttons. */
@@ -2576,7 +2768,7 @@ li[role="treeitem"]:focus > .sl-exam-tree-row .sl-exam-tree-menu-button,
   margin: 0;
   padding: 4px 10px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--sl-exam-radius-s);
   box-shadow: none;
   background: none;
   color: inherit;
@@ -2589,46 +2781,27 @@ li[role="treeitem"]:focus > .sl-exam-tree-row .sl-exam-tree-menu-button,
 }
 
 .sl-exam-tree-menu .sl-exam-tree-menu-item.sl-exam-action-danger {
-  color: #b42318;
-}
-
-#markdown-content.dark-mode .sl-exam-tree-menu .sl-exam-tree-menu-item.sl-exam-action {
-  border: none;
-  background: none;
-}
-
-#markdown-content.dark-mode .sl-exam-tree-menu .sl-exam-tree-menu-item.sl-exam-action-danger {
-  color: #ff7b72;
+  color: var(--sl-exam-danger);
 }
 
 .sl-exam-tree-menu-item:hover,
 .sl-exam-tree-menu-item:focus,
 .sl-exam-tree-menu .sl-exam-tree-menu-item.sl-exam-action:hover {
   outline: none;
-  background: rgba(27, 31, 35, 0.08);
+  background: var(--sl-exam-surface-hover);
   text-decoration: none;
 }
 
-#markdown-content.dark-mode .sl-exam-tree-menu-item:hover,
-#markdown-content.dark-mode .sl-exam-tree-menu-item:focus,
-#markdown-content.dark-mode .sl-exam-tree-menu .sl-exam-tree-menu-item.sl-exam-action:hover {
-  background: rgba(255, 255, 255, 0.12);
-}
-
 .sl-exam-tree-menu-item:focus-visible {
-  outline: 2px solid #0969da;
+  outline: 2px solid var(--sl-exam-accent);
   outline-offset: -2px;
-}
-
-#markdown-content.dark-mode .sl-exam-tree-menu-item:focus-visible {
-  outline-color: #58a6ff;
 }
 
 .sl-exam-tree-tool,
 #markdown-content a.sl-exam-tree-tool {
-  padding: 0 4px;
+  padding: 0 var(--sl-exam-space-1);
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--sl-exam-radius-s);
   background: none;
   color: inherit;
   font: inherit;
@@ -2639,11 +2812,7 @@ li[role="treeitem"]:focus > .sl-exam-tree-row .sl-exam-tree-menu-button,
 
 .sl-exam-tree-tool:hover,
 #markdown-content a.sl-exam-tree-tool:hover {
-  border-color: rgba(27, 31, 35, 0.3);
-}
-
-#markdown-content.dark-mode .sl-exam-tree-tool:hover {
-  border-color: rgba(255, 255, 255, 0.35);
+  border-color: var(--sl-exam-border-strong);
 }
 
 /* Delete between its two clicks says so in full, marked as every armed button is. */
@@ -2651,8 +2820,8 @@ li[role="treeitem"]:focus > .sl-exam-tree-row .sl-exam-tree-menu-button,
 #markdown-content.dark-mode .sl-exam-tree-menu .sl-exam-tree-menu-item.sl-exam-action[data-armed="1"] {
   max-width: 18em;
   white-space: normal;
-  color: #fff;
-  background-color: #b42318;
+  color: var(--sl-exam-text-on-fill);
+  background-color: var(--sl-exam-danger-fill);
 }
 
 li[role="treeitem"]:focus {
@@ -2660,12 +2829,8 @@ li[role="treeitem"]:focus {
 }
 
 li[role="treeitem"]:focus > .sl-exam-tree-row {
-  outline: 2px solid #0969da;
+  outline: 2px solid var(--sl-exam-accent);
   outline-offset: -2px;
-}
-
-#markdown-content.dark-mode li[role="treeitem"]:focus > .sl-exam-tree-row {
-  outline-color: #58a6ff;
 }
 
 li[role="treeitem"].is-cut > .sl-exam-tree-row,
@@ -2676,27 +2841,30 @@ tr.is-cut {
 
 .sl-exam-tree-message {
   margin: 2px 0 4px 1.2em;
-  font-size: 0.9em;
+  font-size: var(--sl-exam-text-secondary);
 }
 
 .sl-exam-tree-end {
   margin: 6px 0;
 }
 
-.sl-exam-tree-keys {
-  font-size: 0.85em;
+#markdown-content .sl-exam-tree-heading {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 1em;
 }
 
 .sl-exam-tree-popup {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--sl-exam-space-1);
   margin: 4px 0 6px 1.2em;
-  padding: 8px;
-  border: 1px solid rgba(27, 31, 35, 0.25);
-  border-radius: 6px;
-  background: #fff;
-  box-shadow: 0 2px 8px rgba(27, 31, 35, 0.15);
+  padding: var(--sl-exam-space-2);
+  border: 1px solid var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-m);
+  background: var(--sl-exam-surface);
+  box-shadow: 0 2px 8px var(--sl-exam-shadow);
 }
 
 .sl-exam-tree-popup input {
@@ -2705,42 +2873,23 @@ tr.is-cut {
   box-sizing: border-box;
 }
 
-#markdown-content.dark-mode .sl-exam-tree-popup {
-  border-color: rgba(255, 255, 255, 0.3);
-  background: #1e1e1e;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
-}
-
 .sl-exam-tree-row.is-dragged,
 tr.is-dragged {
   opacity: 0.5;
 }
 
 .sl-exam-tree-row.is-drop-into {
-  background: rgba(9, 105, 218, 0.15);
-  outline: 2px solid #0969da;
+  background: var(--sl-exam-accent-tint);
+  outline: 2px solid var(--sl-exam-accent);
   outline-offset: -2px;
 }
 
 .sl-exam-tree-row.is-drop-before {
-  box-shadow: inset 0 3px 0 #0969da;
+  box-shadow: inset 0 3px 0 var(--sl-exam-accent);
 }
 
 .sl-exam-tree-row.is-drop-after {
-  box-shadow: inset 0 -3px 0 #0969da;
-}
-
-#markdown-content.dark-mode .sl-exam-tree-row.is-drop-into {
-  background: rgba(88, 166, 255, 0.2);
-  outline-color: #58a6ff;
-}
-
-#markdown-content.dark-mode .sl-exam-tree-row.is-drop-before {
-  box-shadow: inset 0 3px 0 #58a6ff;
-}
-
-#markdown-content.dark-mode .sl-exam-tree-row.is-drop-after {
-  box-shadow: inset 0 -3px 0 #58a6ff;
+  box-shadow: inset 0 -3px 0 var(--sl-exam-accent);
 }
 
 /* The ghost lives on the body, outside the content and its theme. */
@@ -2750,21 +2899,21 @@ tr.is-dragged {
   max-width: 16em;
   padding: 2px 8px;
   overflow: hidden;
-  border: 1px solid rgba(27, 31, 35, 0.3);
-  border-radius: 4px;
-  background: #fff;
-  color: #24292e;
-  box-shadow: 0 2px 6px rgba(27, 31, 35, 0.25);
-  font-size: 0.9em;
+  border: 1px solid var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-s);
+  background: var(--sl-exam-surface-ghost);
+  color: var(--sl-exam-text);
+  box-shadow: 0 2px 6px var(--sl-exam-shadow);
+  font-size: var(--sl-exam-text-secondary);
   white-space: nowrap;
   text-overflow: ellipsis;
   pointer-events: none;
 }
 
 .sl-exam-drag-ghost.is-dark {
-  border-color: rgba(255, 255, 255, 0.35);
-  background: #2d2d2d;
-  color: #e6edf3;
+  border-color: var(--sl-exam-border-strong);
+  background: var(--sl-exam-surface-ghost);
+  color: var(--sl-exam-text);
 }
 
 /* Questions imported from a file and not reviewed yet (`question-import`): an
@@ -2786,11 +2935,11 @@ tr.is-dragged {
 
 .sl-exam-pool-questions tbody tr.is-unreviewed > td:first-child {
   box-shadow: inset 5px 0 0 var(--sl-exam-unreviewed);
-  padding-left: 12px;
+  padding-left: var(--sl-exam-space-3);
 }
 
 .sl-exam-pool-questions tbody tr.is-unreviewed.is-marked > td:first-child {
-  box-shadow: inset 5px 0 0 var(--sl-exam-unreviewed), inset 0 2px 0 #4a90d9, inset 0 -2px 0 #4a90d9;
+  box-shadow: inset 5px 0 0 var(--sl-exam-unreviewed), inset 0 2px 0 var(--sl-exam-marked), inset 0 -2px 0 var(--sl-exam-marked);
 }
 
 .sl-exam-pool-badge {
@@ -2798,8 +2947,8 @@ tr.is-dragged {
   margin-left: 0.5em;
   padding: 0 6px;
   border: 1px solid var(--sl-exam-unreviewed);
-  border-radius: 8px;
-  font-size: 0.8em;
+  border-radius: var(--sl-exam-radius-l);
+  font-size: var(--sl-exam-text-small);
   background-color: var(--sl-exam-unreviewed-badge-bg);
   color: var(--sl-exam-unreviewed-badge-text);
 }
@@ -2812,7 +2961,7 @@ tr.is-dragged {
   margin: 0.4em 0 0.6em;
   padding: 6px 10px;
   border-left: 5px solid var(--sl-exam-unreviewed);
-  border-radius: 4px;
+  border-radius: var(--sl-exam-radius-s);
   background-color: var(--sl-exam-unreviewed-badge-bg);
   color: var(--sl-exam-unreviewed-badge-text);
 }
@@ -2825,31 +2974,27 @@ tr.is-dragged {
 
 .sl-exam-import-drop {
   display: block;
-  padding: 16px;
-  border: 2px dashed rgba(127, 127, 127, 0.5);
-  border-radius: 6px;
+  padding: var(--sl-exam-space-4);
+  border: 2px dashed var(--sl-exam-border-dashed);
+  border-radius: var(--sl-exam-radius-m);
 }
 
 .sl-exam-import-drop.is-dragging {
-  border-color: #4a90d9;
-  background-color: rgba(74, 144, 217, 0.08);
+  border-color: var(--sl-exam-marked);
+  background-color: var(--sl-exam-accent-tint);
 }
 
 .sl-exam-import-problem-list {
-  font-size: 0.9em;
+  font-size: var(--sl-exam-text-secondary);
   user-select: text;
 }
 
 .sl-exam-import-new {
   margin-left: 0.5em;
   padding: 0 6px;
-  border: 1px solid #2e7d32;
-  border-radius: 8px;
-  font-size: 0.8em;
-}
-
-#markdown-content.dark-mode .sl-exam-import-new {
-  border-color: #81c784;
+  border: 1px solid var(--sl-exam-imported);
+  border-radius: var(--sl-exam-radius-l);
+  font-size: var(--sl-exam-text-small);
 }
 
 /* ------------------------------------------------ the module's date field */
@@ -2861,7 +3006,7 @@ sl-date-input {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: var(--sl-exam-space-1);
   position: relative;
   vertical-align: middle;
 }
@@ -2881,7 +3026,7 @@ sl-date-input .sl-date-input-toggle {
 
 sl-date-input.is-invalid .sl-date-input-text,
 sl-date-input.is-invalid .sl-date-input-time[aria-invalid="true"] {
-  outline: 2px solid #c62828;
+  outline: 2px solid var(--sl-exam-error);
 }
 
 sl-date-input .sl-date-input-message:empty {
@@ -2890,8 +3035,8 @@ sl-date-input .sl-date-input-message:empty {
 
 sl-date-input .sl-date-input-message {
   flex-basis: 100%;
-  color: #c62828;
-  font-size: 0.85em;
+  color: var(--sl-exam-error);
+  font-size: var(--sl-exam-text-secondary);
 }
 
 sl-date-input .sl-date-input-popup {
@@ -2899,33 +3044,27 @@ sl-date-input .sl-date-input-popup {
   top: 100%;
   left: 0;
   z-index: 50;
-  margin-top: 4px;
-  padding: 8px;
-  background: #ffffff;
-  color: #1f2328;
-  border: 1px solid #8c959f;
-  border-radius: 6px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  margin-top: var(--sl-exam-space-1);
+  padding: var(--sl-exam-space-2);
+  background: var(--sl-exam-surface);
+  color: var(--sl-exam-text);
+  border: 1px solid var(--sl-exam-border-field);
+  border-radius: var(--sl-exam-radius-m);
+  box-shadow: 0 4px 16px var(--sl-exam-shadow);
 }
 
 sl-date-input .sl-date-input-popup.is-above {
   top: auto;
   bottom: 100%;
   margin-top: 0;
-  margin-bottom: 4px;
-}
-
-.dark-mode sl-date-input .sl-date-input-popup {
-  background: #22272e;
-  color: #e6edf3;
-  border-color: #545d68;
+  margin-bottom: var(--sl-exam-space-1);
 }
 
 sl-date-input .sl-date-input-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--sl-exam-space-2);
   margin-bottom: 6px;
 }
 
@@ -2947,21 +3086,21 @@ sl-date-input .sl-date-input-grid td {
   padding: 1px;
   border: none;
   text-align: center;
-  font-size: 0.85em;
+  font-size: var(--sl-exam-text-secondary);
 }
 
 sl-date-input .sl-date-input-grid button {
   min-width: 2.75rem;
   min-height: 2.75rem;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--sl-exam-radius-s);
   background: transparent;
   color: inherit;
   cursor: pointer;
 }
 
 sl-date-input .sl-date-input-grid button:focus-visible {
-  outline: 2px solid #0969da;
+  outline: 2px solid var(--sl-exam-accent);
 }
 
 sl-date-input .sl-date-input-grid button.is-other-month {
@@ -2973,8 +3112,8 @@ sl-date-input .sl-date-input-grid button[aria-current="date"] {
 }
 
 sl-date-input .sl-date-input-grid button.is-selected {
-  background: #0969da;
-  color: #ffffff;
+  background: var(--sl-exam-accent-fill);
+  color: var(--sl-exam-text-on-fill);
 }
 
 sl-date-input .sl-date-input-grid button.is-disabled {
@@ -2986,13 +3125,9 @@ sl-date-input .sl-date-input-grid button.is-disabled {
    text like the correct answers are. */
 
 .sl-exam-pool-solution {
-  border-left: 3px solid #1a7f37;
+  border-left: 3px solid var(--sl-exam-correct);
   padding-left: 0.8em;
   margin: 0.8em 0;
-}
-
-#markdown-content.dark-mode .sl-exam-pool-solution {
-  border-left-color: #3fb950;
 }
 
 .sl-exam-pool-solution h3 {
@@ -3020,12 +3155,17 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   position: absolute;
   top: 0;
   right: 0;
-  width: 1.1em;
-  height: 1.1em;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   background: none;
   cursor: pointer;
+}
+
+/* Room for the corner, so it covers nothing of the result. */
+#markdown-content .sl-exam-sheet td:has(> button.sl-exam-note-mark:not([hidden])) {
+  padding-right: 26px;
 }
 
 .sl-exam-sheet .sl-exam-note-mark::after {
@@ -3035,16 +3175,12 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   right: 0;
   width: 0.65em;
   height: 0.65em;
-  background: #c98a00;
+  background: var(--sl-exam-note-dot);
   clip-path: polygon(0 0, 100% 0, 100% 100%);
 }
 
 .sl-exam-sheet .sl-exam-note-mark[hidden] {
   display: none;
-}
-
-#markdown-content.dark-mode .sl-exam-sheet .sl-exam-note-mark::after {
-  background: #f0b429;
 }
 
 .sl-exam-sheet .sl-exam-note {
@@ -3055,7 +3191,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   display: inline-block;
   width: 40ch;
   height: calc(1lh + 6px);
-  margin-left: 4px;
+  margin-left: var(--sl-exam-space-1);
   vertical-align: top;
   resize: none;
   overflow: hidden;
@@ -3096,11 +3232,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 .sl-exam-result-note {
   margin: 0;
   white-space: pre-line;
-  color: rgba(27, 31, 35, 0.7);
-}
-
-#markdown-content.dark-mode .sl-exam-result-note {
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--sl-exam-text-note);
 }
 
 /* The year change (`school-year-change`): the note on a closed year's pages,
@@ -3178,7 +3310,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   box-sizing: border-box;
   width: calc(var(--sl-exam-photo-height) * 0.67);
   height: var(--sl-exam-photo-height);
-  border-radius: 3px;
+  border-radius: var(--sl-exam-radius-s);
 }
 
 #markdown-content .sl-exam-person-initials {
@@ -3209,7 +3341,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   max-width: none;
   margin: 0;
   object-fit: cover;
-  border-radius: 3px;
+  border-radius: var(--sl-exam-radius-s);
 }
 
 /* The enlarged photo: one element at the end of the content, outside every
@@ -3224,7 +3356,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   height: auto;
   max-width: none;
   margin: 0;
-  border-radius: 3px;
+  border-radius: var(--sl-exam-radius-s);
   box-shadow: 0 4px 16px var(--sl-exam-photo-shadow);
   pointer-events: none;
 }
@@ -3250,7 +3382,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   height: 3em;
   max-width: none;
   margin: 0;
-  border-radius: 3px;
+  border-radius: var(--sl-exam-radius-s);
 }
 
 #markdown-content .sl-exam-photos-table td {
@@ -3296,14 +3428,14 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   display: inline-block;
   padding: 0 6px;
   border: 1px solid currentColor;
-  border-radius: 8px;
-  font-size: 0.8em;
+  border-radius: var(--sl-exam-radius-l);
+  font-size: var(--sl-exam-text-small);
   opacity: 0.8;
 }
 
 .sl-exam-handout-paths {
   display: block;
-  font-size: 0.85em;
+  font-size: var(--sl-exam-text-secondary);
 }
 
 .sl-exam-handout-path.is-broken {
@@ -3331,6 +3463,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 }
 
 .sl-exam-variable-value {
+  box-sizing: border-box;
   width: min(32em, 100%);
 }
 
@@ -3382,7 +3515,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 }
 
 .sl-exam-column-test-link {
-  margin-left: 4px;
+  margin-left: var(--sl-exam-space-1);
   text-decoration: none;
 }
 
@@ -3417,13 +3550,14 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   background: none;
   padding: 2px 0;
   color: inherit;
+  font: inherit;
   text-align: left;
   cursor: pointer;
   text-decoration: underline;
 }
 
 .sl-exam-picker-readable {
-  font-size: 0.8em;
+  font-size: var(--sl-exam-text-small);
   color: var(--sl-exam-group-b-fg);
 }
 
@@ -3434,21 +3568,11 @@ sl-date-input .sl-date-input-grid button.is-disabled {
    dialog's dark mode is `.sl-exam-dialog`'s; the bars take the dark tone
    colours there, and a neutral bar the page's muted grey. */
 .sl-exam-dialog.sl-exam-evaluation {
-  padding: 0;
   width: min(26em, calc(100vw - 32px));
 }
 
-.sl-exam-evaluation-body {
-  padding: 16px 20px;
-}
-
-.sl-exam-evaluation-title {
-  margin: 0 0 2px;
-  font-size: 1.15em;
-}
-
 .sl-exam-evaluation-meta {
-  margin: 0 0 12px;
+  margin: 0 0 var(--sl-exam-space-3);
   opacity: 0.8;
 }
 
@@ -3461,21 +3585,11 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 .sl-exam-evaluation-bars caption {
   text-align: left;
   font-weight: 600;
-  padding-bottom: 4px;
+  padding-bottom: var(--sl-exam-space-1);
 }
 
-.sl-exam-evaluation-bars th,
-.sl-exam-evaluation-bars td {
+#markdown-content .sl-exam-evaluation-bars :is(th, td) {
   padding: 3px 4px;
-  border: none;
-  background: none;
-}
-
-.sl-exam-evaluation-bars thead th {
-  font-weight: normal;
-  font-size: 0.85em;
-  opacity: 0.8;
-  text-align: left;
 }
 
 .sl-exam-evaluation-bars tbody th {
@@ -3492,27 +3606,27 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   height: 1.1em;
   min-width: 2px;
   border-radius: 2px;
-  background-color: #b4bcc6;
+  background-color: var(--sl-exam-chart-bar);
 }
 
 .sl-exam-evaluation-bar[data-tone] {
   background-color: var(--sl-exam-tone);
 }
 
-.sl-exam-evaluation-count {
+#markdown-content .sl-exam-evaluation-bars .sl-exam-evaluation-count {
   min-width: 2.5em;
   text-align: right;
 }
 
 .sl-exam-evaluation-empty {
-  margin: 8px 0 0;
+  margin: var(--sl-exam-space-2) 0 0;
 }
 
 .sl-exam-evaluation-summary {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 4px 12px;
-  margin: 12px 0 0;
+  gap: var(--sl-exam-space-1) var(--sl-exam-space-3);
+  margin: var(--sl-exam-space-3) 0 0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -3524,19 +3638,6 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   margin: 0;
   text-align: right;
   font-weight: 600;
-}
-
-.sl-exam-evaluation-actions {
-  margin: 16px 0 0;
-  text-align: right;
-}
-
-#markdown-content.dark-mode .sl-exam-evaluation-bar {
-  background-color: #6b7480;
-}
-
-#markdown-content.dark-mode .sl-exam-evaluation-bar[data-tone] {
-  background-color: var(--sl-exam-tone);
 }
 
 /* The header's evaluation button: one small glyph beside the header's button
@@ -3552,19 +3653,6 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   right: 1px;
   bottom: 2px;
   z-index: 1;
-  padding: 0 2px;
-  border: none;
-  background: none;
-  color: inherit;
-  font: inherit;
-  line-height: 1;
-  cursor: pointer;
-  opacity: 0.7;
-}
-
-.sl-exam-column-evaluation:hover,
-.sl-exam-column-evaluation:focus-visible {
-  opacity: 1;
 }
 
 /* A test on paper's printed sheet and solution (`offline-test-questions`,
@@ -3661,8 +3749,8 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 
 @media print {
   .sl-paper-sheet {
-    color: #000;
-    background: #fff;
+    color: var(--sl-exam-paper-ink);
+    background: var(--sl-exam-paper);
     max-width: none;
   }
 }
@@ -3753,7 +3841,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   --sl-seating-card: #ffffff;
   --sl-seating-gap: 4px;
   display: flex;
-  gap: 16px;
+  gap: var(--sl-exam-space-4);
   align-items: flex-start;
 }
 
@@ -3804,7 +3892,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   padding: 2px 0;
   margin-top: 6px;
   border-top: 3px solid var(--sl-seating-line);
-  font-size: 0.85em;
+  font-size: var(--sl-exam-text-small);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   opacity: 0.75;
@@ -3820,7 +3908,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 
 #markdown-content .sl-exam-seating-cell {
   border: 1px dashed var(--sl-seating-line);
-  border-radius: 3px;
+  border-radius: var(--sl-exam-radius-s);
 }
 
 #markdown-content .sl-exam-seating-cell[data-aim="ok"] {
@@ -3841,7 +3929,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   gap: 3px;
   padding: 3px;
   border: 1px solid var(--sl-seating-line);
-  border-radius: 4px;
+  border-radius: var(--sl-exam-radius-s);
   background-color: var(--sl-seating-bench);
   min-width: 0;
 }
@@ -3858,16 +3946,23 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   left: 50%;
   z-index: 2;
   transform: translateX(-50%);
-  padding: 0 8px;
+  padding: 0 var(--sl-exam-space-2);
   border: 1px solid var(--sl-seating-line);
-  border-radius: 8px;
+  border-radius: var(--sl-exam-radius-l);
   background-color: var(--sl-seating-bench);
-  font-size: 0.75em;
+  font-size: var(--sl-exam-text-small);
   line-height: 1.2;
   letter-spacing: 1px;
   cursor: grab;
   touch-action: none;
   opacity: 0.75;
+}
+
+/* Taken by the pointer a little around it, too: the strip itself is low. */
+#markdown-content .sl-exam-bench-grip::after {
+  position: absolute;
+  inset: -4px;
+  content: "";
 }
 
 #markdown-content .sl-exam-bench:hover .sl-exam-bench-grip {
@@ -3884,13 +3979,9 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   top: -8px;
   right: -8px;
   z-index: 2;
-  min-width: 0;
-  padding: 0 5px;
-  line-height: 1.3;
-  font-size: 0.8em;
 }
 
-#markdown-content .sl-exam-seating-remove-bench:not([data-armed="1"]) {
+#markdown-content .sl-exam-seating-remove-bench {
   opacity: 0;
 }
 
@@ -3902,7 +3993,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 #markdown-content .sl-exam-seat {
   display: flex;
   min-width: 0;
-  border-radius: 3px;
+  border-radius: var(--sl-exam-radius-s);
 }
 
 #markdown-content .sl-exam-seat[data-aim="ok"] {
@@ -3912,7 +4003,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 
 #markdown-content .sl-exam-seat-free {
   margin: auto;
-  font-size: 0.75em;
+  font-size: var(--sl-exam-text-small);
   opacity: 0.6;
 }
 
@@ -3926,9 +4017,9 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   min-width: 0;
   padding: 2px 3px;
   border: 1px solid var(--sl-seating-line);
-  border-radius: 3px;
+  border-radius: var(--sl-exam-radius-s);
   background-color: var(--sl-seating-card);
-  font-size: 0.75em;
+  font-size: var(--sl-exam-text-small);
   line-height: 1.15;
   text-align: center;
   overflow: hidden;
@@ -3958,12 +4049,12 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   z-index: 1001;
   pointer-events: none;
   opacity: 0.9;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 4px 14px var(--sl-exam-shadow-ghost);
 }
 
 /* The search: matches highlighted, the others dimmed. */
 #markdown-content .sl-exam-seat-card[data-match="1"] {
-  outline: 3px solid #4a90d9;
+  outline: 3px solid var(--sl-exam-marked);
   outline-offset: 0;
   font-weight: 600;
 }
@@ -3976,7 +4067,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   flex: 0 0 11rem;
   padding: 6px 8px;
   border: 1px dashed var(--sl-seating-line);
-  border-radius: 4px;
+  border-radius: var(--sl-exam-radius-s);
 }
 
 /* In the editor the list stays in view beside the room and scrolls on its
@@ -4004,7 +4095,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 #markdown-content .sl-exam-seating-unseated {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--sl-exam-space-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -4061,7 +4152,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   justify-content: center;
   align-items: center;
   gap: 2px 6px;
-  font-size: 0.9em;
+  font-size: var(--sl-exam-text-secondary);
 }
 
 #markdown-content .sl-exam-seat-figures:empty {
@@ -4091,6 +4182,8 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 
 #markdown-content .sl-exam-seating[data-live="1"] .sl-exam-seat-card {
   justify-content: flex-start;
+  /* A little smaller, so the name's two lines and the figures' three fit. */
+  font-size: 0.75em;
 }
 
 #markdown-content .sl-exam-seating[data-live="1"] .sl-exam-seat-figures,
@@ -4126,15 +4219,16 @@ sl-date-input .sl-date-input-grid button.is-disabled {
    little taller than the live view's, from the start, whether a grade is
    there yet or not. */
 #markdown-content .sl-exam-attendance .sl-exam-seating[data-live="1"] {
-  --sl-seating-cell-h: calc(7.6rem * var(--sl-seating-scale));
+  --sl-seating-cell-h: calc(8.4rem * var(--sl-seating-scale));
 }
 
 #markdown-content .sl-exam-attendance .sl-exam-seating[data-live="1"][data-photos="1"] {
-  --sl-seating-cell-h: calc(11.6rem * var(--sl-seating-scale));
+  --sl-seating-cell-h: calc(12.4rem * var(--sl-seating-scale));
 }
 
 #markdown-content .sl-exam-attendance .sl-exam-seating[data-live="1"] .sl-exam-seat-figures {
-  height: 4.8em;
+  /* Two rows to click, 24 px each, and the grade's line. */
+  height: calc(50px + 1.4em);
 }
 
 #markdown-content .sl-exam-seat-share .sl-exam-live-bar {
@@ -4142,15 +4236,15 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 }
 
 #markdown-content .sl-exam-seat-share[data-level="good"] .sl-exam-live-bar-fill {
-  background-color: #2e9e4f;
+  background-color: var(--sl-exam-meter-good);
 }
 
 #markdown-content .sl-exam-seat-share[data-level="warn"] .sl-exam-live-bar-fill {
-  background-color: #e0b000;
+  background-color: var(--sl-exam-meter-warn);
 }
 
 #markdown-content .sl-exam-seat-share[data-level="bad"] .sl-exam-live-bar-fill {
-  background-color: #d0392b;
+  background-color: var(--sl-exam-meter-bad);
 }
 
 #markdown-content .sl-exam-seat-grade {
@@ -4197,7 +4291,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   border-radius: 999px;
   background-color: var(--sl-exam-group-a-bg);
   color: var(--sl-exam-group-a-fg);
-  font-size: 0.85em;
+  font-size: var(--sl-exam-text-small);
   font-weight: 600;
 }
 
@@ -4250,9 +4344,11 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 }
 
 #markdown-content .sl-exam-seat-groups .sl-exam-action.sl-exam-attendance-group {
-  min-width: 1.8em;
-  padding: 0 4px;
-  font-size: 0.95em;
+  min-width: 24px;
+  min-height: 24px;
+  margin: 0;
+  padding: 0 var(--sl-exam-space-1);
+  font-size: var(--sl-exam-text-secondary);
   line-height: 1.35;
 }
 
@@ -4261,10 +4357,13 @@ sl-date-input .sl-date-input-grid button.is-disabled {
    exists - the state shows by shape, not by colour alone. */
 .sl-exam-sheet .sl-exam-notes-toggle {
   display: inline-flex;
+  align-items: center;
   gap: 2px;
+  box-sizing: border-box;
+  min-height: 24px;
   padding: 1px 3px;
   border: 1px solid transparent;
-  border-radius: 3px;
+  border-radius: var(--sl-exam-radius-s);
   background: none;
   color: inherit;
   cursor: pointer;
@@ -4273,12 +4372,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 
 .sl-exam-sheet .sl-exam-notes-toggle:hover,
 .sl-exam-sheet .sl-exam-notes-toggle[aria-expanded="true"] {
-  border-color: rgba(27, 31, 35, 0.3);
-}
-
-#markdown-content.dark-mode .sl-exam-sheet .sl-exam-notes-toggle:hover,
-#markdown-content.dark-mode .sl-exam-sheet .sl-exam-notes-toggle[aria-expanded="true"] {
-  border-color: rgba(255, 255, 255, 0.35);
+  border-color: var(--sl-exam-border-strong);
 }
 
 .sl-exam-notes-glyph {
@@ -4293,7 +4387,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
    while the sheet scrolls sideways. */
 .sl-exam-sheet .sl-exam-notes-row > td {
   white-space: normal;
-  padding: 4px 0;
+  padding: var(--sl-exam-space-1) 0;
 }
 
 .sl-exam-notes-panel {
@@ -4314,7 +4408,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 }
 
 .sl-exam-semester-note-part > span {
-  font-size: 0.9em;
+  font-size: var(--sl-exam-text-secondary);
 }
 
 .sl-exam-sheet .sl-exam-semester-note {
@@ -4379,7 +4473,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 .sl-exam-project-group-label {
   display: inline-block;
   padding: 0 6px;
-  border-radius: 6px;
+  border-radius: var(--sl-exam-radius-m);
 }
 
 .sl-exam-project-handouts .sl-exam-handouts li {

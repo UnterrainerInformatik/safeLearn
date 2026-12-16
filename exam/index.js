@@ -53,6 +53,7 @@ import { handoutAttachmentCheck } from "./handout.js";
 import { openTestsOf, scheduleSweep } from "./attempts.js";
 import { parsePeriods } from "./client/periods.js";
 import { parseRetentionYears } from "./retention.js";
+import { createUndoStore, registerUndoRoute } from "./undo.js";
 import { i18nOf } from "../i18n/server.js";
 
 const clientDir = path.join(import.meta.dirname, "client");
@@ -137,19 +138,22 @@ function buildRouter(db, startPage, periods, retentionYears, renderHandout, dire
 
   // `directory` is the checks' own, for the routes that ask the directory; the held one otherwise.
   const held = directory ? { directory } : {};
-  registerClassRoutes(router, { db, handle, startPage, retentionYears, ...held });
+  // What can be taken back for a minute (`undo.js`), one store for every route that offers it.
+  const undo = createUndoStore();
+  registerUndoRoute(router, { db, handle, undo });
+  registerClassRoutes(router, { db, handle, startPage, retentionYears, undo, ...held });
   registerGradebookRoutes(router, { db, handle, startPage });
   registerPoolRoutes(router, { db, handle, startPage });
   registerPoolEditRoutes(router, { db, handle, startPage });
   registerPoolImportRoutes(router, { db, handle, startPage });
-  registerTestRoutes(router, { db, handle, startPage });
+  registerTestRoutes(router, { db, handle, startPage, undo });
   registerAttemptRoutes(router, { db, handle, startPage });
   registerLiveRoutes(router, { db, handle, startPage });
   registerHandoutRoutes(router, { db, handle, startPage, renderHandout });
   registerProjectRoutes(router, { db, handle, startPage });
   registerPaperRoutes(router, { db, handle });
   registerPhotoRoutes(router, { db, handle, startPage, ...held });
-  registerSeatingRoutes(router, { db, handle, startPage });
+  registerSeatingRoutes(router, { db, handle, startPage, undo });
   registerSubmissionRoutes(router, { db, handle });
   registerReferenceRoutes(router, { db, handle });
 

@@ -138,11 +138,13 @@ export function registerGradebookRoutes(router, { db, handle, startPage }) {
     await flushAssignments(db);
     return getColumn(db, id);
   });
-  // Deleting leaves the platform untouched; the answer names the slug that stays there.
+  // Deleting leaves the platform untouched; the answer names the slug that stays there. With
+  // `expected` (`{ results, notes }`, what the teacher was told would go) it happens only for exactly that.
   api("delete", "/assessments/:id", async (req) => {
     const id = await seen(req, "assessment", req.params.id);
     const slug = slugLeftBehind(db, id);
-    return { ...deleteColumn(db, id), ...(slug ? { assignmentSlug: slug } : {}) };
+    const expected = req.body?.expected ?? null;
+    return { ...deleteColumn(db, id, expected && { results: expected.results, notes: expected.notes }), ...(slug ? { assignmentSlug: slug } : {}) };
   });
   // A homework's handout (`homework-handout`, design D4): its path, visible-from date and the values of its
   // variables, each field saved as the dialog changes it. Refused with 400 for a column of another kind and

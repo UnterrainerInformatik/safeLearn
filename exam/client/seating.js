@@ -39,7 +39,8 @@
  * the read-only plans show the photos whenever the session may see them.
  */
 
-import { button, confirmButton, defineExamElement, ExamApiError, ExamElement, examApi, h, linkButton, t } from "./frame.js";
+import { button, closeOnBackdrop, confirmButton, countedAsSaving, defineExamElement, ExamApiError, ExamElement, examApi, h, linkButton, openDialog, refusal, saveStatus, t, undoableButton } from "./frame.js";
+import { icon } from "./icons.js";
 import { displayClass, displayPerson, matchesPerson, personLabel } from "./classes.js";
 
 const photoKey = "sl-exam-seating-photos";
@@ -73,11 +74,6 @@ function planPath(classId, rest = "") {
   return `/classes/${encodeURIComponent(classId)}/seating${rest}`;
 }
 
-/** The text of a refusal as the server gave it, or the general one. */
-function reasonOf(error) {
-  return error instanceof ExamApiError && error.status < 500 ? error.message : t("exam.frame.saveFailed");
-}
-
 /** Whether a bench at `x`, `y` would lie on the grid without covering another bench than `except`. */
 function freeFor(plan, x, y, except = null) {
   if (x < 0 || y < 0 || x > plan.width - 2 || y > plan.height - 1) return false;
@@ -95,7 +91,8 @@ export class SeatingGrid {
    * `editable` turns dragging on and calls `onMove(operation)` on a drop,
    * where `operation` is `{ kind: "bench", benchId, x, y }`, `{ kind: "seat",
    * username, benchId, side }` or `{ kind: "unseat", username }`;
-   * `onRemoveBench(benchId)` removes one. `photos` shows the photos.
+   * `onRemoveBench(benchId, onUndo)` removes one, and `onBenchBack()`
+   * follows once that was undone. `photos` shows the photos.
    * `decorate(card, person)` adds to each card; `side(plan)` answers the
    * persons to list beside the grid, with `sideTitle`. `live` gives every
    * card the room for the live view's figures from the start, so no card
@@ -103,8 +100,8 @@ export class SeatingGrid {
    * benches where they are - no grip, no bench drag, no remove - while the
    * students still move: a sitting's arrangement (D6).
    */
-  constructor({ editable = false, benches = true, photos = false, live = false, decorate = null, side = null, sideTitle = null, onMove = null, onRemoveBench = null } = {}) {
-    Object.assign(this, { editable, photos, decorate, side, sideTitle, onMove, onRemoveBench });
+  constructor({ editable = false, benches = true, photos = false, live = false, decorate = null, side = null, sideTitle = null, onMove = null, onRemoveBench = null, onBenchBack = null } = {}) {
+    Object.assign(this, { editable, photos, decorate, side, sideTitle, onMove, onRemoveBench, onBenchBack });
     this.movesBenches = editable && benches;
     this.cards = new Map();
     this.grid = h("div", { class: "sl-exam-seating-grid" });
@@ -202,13 +199,14 @@ export class SeatingGrid {
     );
     const remove =
       this.movesBenches && this.onRemoveBench
-        ? confirmButton({
-            class: "sl-exam-seating-remove-bench",
-            label: "×",
+        ? undoableButton({
+            class: "sl-exam-icon-button sl-exam-seating-remove-bench",
+            label: icon("x"),
             "aria-label": t("exam.seating.removeBench"),
             title: t("exam.seating.removeBench"),
-            armed: t("exam.seating.removeBenchArmed"),
-            action: () => this.onRemoveBench(bench.id),
+            done: t("exam.seating.benchRemoved"),
+            onUndone: () => this.onBenchBack?.(),
+            action: (onUndo) => this.onRemoveBench(bench.id, onUndo),
           })
         : null;
     return h(
@@ -222,7 +220,7 @@ export class SeatingGrid {
         style: `grid-column: ${bench.x - this.box.minX + 1} / span 2; grid-row: ${this.box.maxY - bench.y + 1}`,
       },
       // The grip the bench is dragged by: with both seats taken, the cards cover the rest of it.
-      this.movesBenches ? h("span", { class: "sl-exam-bench-grip", title: t("exam.seating.dragBench"), "aria-hidden": "true" }, "⠿") : null,
+      this.movesBenches ? h("span", { class: "sl-exam-bench-grip", title: t("exam.seating.dragBench"), "aria-hidden": "true" }, icon("grip-vertical")) : null,
       seats,
       remove
     );
@@ -414,12 +412,12 @@ async function send(classId, operation) {
     seat: () => examApi(planPath(classId, `/seats/${encodeURIComponent(operation.username)}`), { method: "PUT", body: { benchId: operation.benchId, side: operation.side } }),
     unseat: () => examApi(planPath(classId, `/seats/${encodeURIComponent(operation.username)}`), { method: "DELETE" }),
     add: () => examApi(planPath(classId, "/benches"), { method: "POST", body: { x: operation.x, y: operation.y } }),
-    remove: () => examApi(planPath(classId, `/benches/${operation.benchId}`), { method: "DELETE" }),
+    remove: () => examApi(planPath(classId, `/benches/${operation.benchId}`), { method: "DELETE", onUndo: operation.onUndo }),
   }[operation.kind];
   try {
-    return { plan: await request() };
+    return { plan: await countedAsSaving(request()) };
   } catch (error) {
-    const refused = reasonOf(error);
+    const refused = refusal(error);
     try {
       return { plan: await examApi(planPath(classId)), refused };
     } catch {
@@ -471,7 +469,8 @@ class SeatingPlanView extends ExamElement {
       editable: !closed,
       photos: plan.photos && photosChosen(),
       onMove: (operation) => this.apply(operation),
-      onRemoveBench: (benchId) => this.apply({ kind: "remove", benchId }),
+      onRemoveBench: (benchId, onUndo) => this.apply({ kind: "remove", benchId, onUndo }),
+      onBenchBack: () => this.reload(),
     });
     this.grid.draw(plan);
     const actions = closed
@@ -484,6 +483,7 @@ class SeatingPlanView extends ExamElement {
         );
     this.content.replaceChildren(
       h("p", { class: "sl-exam-quiet" }, closed ? t("exam.seating.closed") : t("exam.seating.dragHint")),
+      ...(closed ? [] : [h("p", {}, saveStatus())]),
       h(
         "p",
         { class: "sl-exam-actions" },
@@ -522,7 +522,7 @@ class SeatingPlanView extends ExamElement {
     try {
       this.drawPlan(await examApi(planPath(this.params.class), { method: "POST" }));
     } catch (error) {
-      this.message.textContent = reasonOf(error);
+      this.message.textContent = refusal(error);
     }
   }
 
@@ -532,7 +532,7 @@ class SeatingPlanView extends ExamElement {
       await examApi(planPath(this.params.class), { method: "DELETE" });
       this.drawPlan(null);
     } catch (error) {
-      this.message.textContent = reasonOf(error);
+      this.message.textContent = refusal(error);
     }
   }
 }
@@ -558,31 +558,17 @@ export async function openSeatingPopup(classId, { sittingId = null } = {}) {
   });
   const found = h("span", { class: "sl-exam-quiet sl-exam-seating-found", role: "status" });
   const body = h("div", { class: "sl-exam-seating-popup-body" }, h("span", { class: "sl-embed-status" }, t("app.embed.loading")));
-  const heading = h("h3", {}, t("exam.seating.button"));
-  const dialog = h(
-    "dialog",
-    { class: "sl-exam-dialog sl-exam sl-exam-seating-popup", "aria-label": t("exam.seating.button") },
-    heading,
-    h("p", { class: "sl-exam-actions" }, search, found),
-    body,
-    h(
-      "p",
-      { class: "sl-exam-actions" },
-      linkButton({ label: t("exam.seating.edit"), href: `/exam/classes/${encodeURIComponent(classId)}/seating`, class: "sl-exam-seating-edit" }),
-      button({ label: t("exam.seating.close"), class: "sl-exam-seating-close", action: () => dialog.close() })
-    )
+  const dialog = closeOnBackdrop(
+    openDialog({
+      title: t("exam.seating.button"),
+      class: "sl-exam-seating-popup",
+      body: [h("p", { class: "sl-exam-actions" }, search, found), body],
+      actions: [
+        linkButton({ label: t("exam.seating.edit"), href: `/exam/classes/${encodeURIComponent(classId)}/seating`, class: "sl-exam-seating-edit" }),
+        button({ label: t("exam.seating.close"), class: "sl-exam-seating-close sl-exam-dialog-cancel", action: () => dialog.close() }),
+      ],
+    })
   );
-  dialog.addEventListener("close", () => dialog.remove());
-  // A click on the backdrop lands on the dialog itself, outside its box.
-  dialog.addEventListener("click", (event) => {
-    if (event.target !== dialog) return;
-    const box = dialog.getBoundingClientRect();
-    const inside = event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
-    if (!inside) dialog.close();
-  });
-  // Inside the content, where the module's styles apply, as the bar's dialogs are.
-  (document.querySelector("#markdown-content") ?? document.body).append(dialog);
-  dialog.showModal();
   search.focus();
 
   let grid = null;
@@ -604,7 +590,7 @@ export async function openSeatingPopup(classId, { sittingId = null } = {}) {
                 const created = await examApi(planPath(classId), { method: "POST" });
                 show(sittingId === null ? created : await examApi(shownPath));
               } catch (error) {
-                body.append(h("p", { class: "sl-exam-message" }, reasonOf(error)));
+                body.append(h("p", { class: "sl-exam-message" }, refusal(error)));
               }
             },
           })
@@ -613,7 +599,7 @@ export async function openSeatingPopup(classId, { sittingId = null } = {}) {
       return;
     }
     search.hidden = false;
-    heading.textContent = t("exam.seating.popupTitle", { class: displayClass(plan.className) });
+    dialog.rename(t("exam.seating.popupTitle", { class: displayClass(plan.className) }));
     // Read-only, so with photos whenever the session may see them; the switch is the editor's.
     grid = new SeatingGrid({ photos: plan.photos === true });
     grid.draw(plan);

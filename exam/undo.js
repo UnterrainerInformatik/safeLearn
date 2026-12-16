@@ -1,0 +1,247 @@
+/**
+ * Undo for the removals a teacher can take back (`exam-ui-conventions`,
+ * exam-ui-foundation-and-delete-tiers design D11): a student off the roster,
+ * a teacher off a class, a question out of a test nobody has begun, a bench
+ * off a class's plan.
+ *
+ * The removal runs as always; what it took with it is read before and kept in
+ * memory for a minute, under a random token only its user can use, once. The
+ * token travels in the response header `Exam-Undo`, so no answer changes.
+ * Nothing outlives a restart: the notice offering Undo stands for seconds.
+ *
+ * Each `without...` function below runs one removal and answers
+ * `{ answer, restore }`. `restore()` puts everything back in one transaction,
+ * or refuses with the reason and changes nothing when the data has moved on.
+ */
+
+import { randomBytes } from "node:crypto";
+
+import { ConflictError, inTransaction, NotFoundError, publishRosterChange, removeFromRoster, removeTeacher, rosterOf, visibleRecord } from "./classes.js";
+import { actsAsAdmin, classScope, identityOf, requireTeacher } from "./gate.js";
+import { refreshClassMakeups } from "./makeups.js";
+import { removeBench, checkFree } from "./seating.js";
+import { hasVersions, isPaper, refreshCopy, refreshUsageDate, testBegun, testStarted, updateTest } from "./tests.js";
+
+export const undoHeader = "Exam-Undo";
+const keptMs = 60 * 1000;
+
+const changed = () => new ConflictError("exam.errors.undo.changed");
+
+/** The removals that can be taken back now, by token. `clock` is the checks' own. */
+export function createUndoStore({ clock = Date.now } = {}) {
+  const entries = new Map();
+  const sweep = () => {
+    for (const [token, entry] of entries) if (entry.expires <= clock()) entries.delete(token);
+  };
+  setInterval(sweep, keptMs).unref();
+  return {
+    /** Keeps `entry` - `{ restore, kind, id, admin }` - for `username` and answers its token. */
+    offer(username, entry) {
+      sweep();
+      const token = randomBytes(24).toString("base64url");
+      entries.set(token, { ...entry, username, expires: clock() + keptMs });
+      return token;
+    },
+    /** The entry of `token`, which is used up by it; refused when it is gone, used or somebody else's. */
+    take(token, username) {
+      sweep();
+      const entry = entries.get(token);
+      if (!entry || entry.username !== username) throw new NotFoundError("exam.errors.undo.gone");
+      entries.delete(token);
+      return entry;
+    },
+  };
+}
+
+/**
+ * Offers the removal `{ answer, restore }` to be undone by the request's user
+ * and answers its `answer`. `kind` and `id` name the record whose class the
+ * user has to see when undoing; `admin` asks for an admin.
+ */
+export function offerUndo(store, req, res, { answer, restore }, { kind, id, admin = false }) {
+  if (restore) res.set(undoHeader, store.offer(identityOf(req), { restore, kind, id, admin }));
+  return answer;
+}
+
+export function registerUndoRoute(router, { db, handle, undo }) {
+  router.post(
+    "/api/undo/:token",
+    requireTeacher,
+    handle(async (req, res) => {
+      // Asked before the entry is taken, so nothing awaits between taking and restoring.
+      const [scope, admin] = [await classScope(db, req), await actsAsAdmin(req)];
+      const entry = undo.take(req.params.token, identityOf(req));
+      if (entry.admin && !admin) throw new NotFoundError("exam.errors.undo.gone");
+      visibleRecord(db, scope, entry.kind, entry.id);
+      entry.restore();
+      res.json({ undone: true });
+    })
+  );
+}
+
+/** Inserts `row` into `table`; with `freeId`, under its old id unless another row has taken that. Answers the id. */
+function putBack(db, table, row, { freeId = false } = {}) {
+  const values = { ...row };
+  if (freeId && db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(row.id)) delete values.id;
+  const columns = Object.keys(values);
+  const { lastInsertRowid } = db
+    .prepare(`INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`)
+    .run(...Object.values(values));
+  return Number(lastInsertRowid);
+}
+
+/** Takes a student off the roster (`removeFromRoster`); undone with the joining date and their place in the make-ups ahead. */
+export function withoutStudent(db, classId, username) {
+  const key = typeof username === "string" ? username.trim().toLowerCase() : "";
+  const rows = () =>
+    db
+      .prepare(
+        `SELECT p.* FROM sitting_participant p JOIN sitting s ON s.id = p.sitting_id JOIN test t ON t.id = s.test_id JOIN course c ON c.id = t.course_id
+         WHERE c.class_id = ? AND p.username = ?`
+      )
+      .all(classId, key);
+  const before = rows();
+  const answer = removeFromRoster(db, classId, username);
+  const entryOf = () => db.prepare("SELECT left_at FROM roster_entry WHERE class_id = ? AND username = ?").get(classId, key);
+  const left = entryOf().left_at;
+  const kept = new Set(rows().map((row) => row.sitting_id));
+  const dropped = before.filter((row) => !kept.has(row.sitting_id));
+  return {
+    answer,
+    restore() {
+      inTransaction(db, () => {
+        if (entryOf()?.left_at !== left) throw changed();
+        db.prepare("UPDATE roster_entry SET left_at = NULL WHERE class_id = ? AND username = ?").run(classId, key);
+        refreshClassMakeups(db, classId);
+        for (const row of dropped) {
+          if (!db.prepare("SELECT 1 FROM sitting WHERE id = ?").get(row.sitting_id)) continue;
+          db.prepare("DELETE FROM sitting_participant WHERE sitting_id = ? AND username = ?").run(row.sitting_id, key);
+          putBack(db, "sitting_participant", row);
+        }
+      });
+      publishRosterChange({ classId, username: key });
+      return rosterOf(db, classId);
+    },
+  };
+}
+
+/** Takes a teacher off a class (`removeTeacher`). */
+export function withoutTeacher(db, classId, username, people) {
+  const answer = removeTeacher(db, classId, username, people);
+  const key = username.trim().toLowerCase();
+  return {
+    answer,
+    restore() {
+      db.prepare("INSERT OR IGNORE INTO class_teacher (class_id, username) VALUES (?, ?)").run(classId, key);
+    },
+  };
+}
+
+/**
+ * Removes a bench (`removeBench`); undone with its students, in the class's
+ * plan and in the arrangements of the sittings that had their own seats. Who
+ * has been seated elsewhere meanwhile keeps the new seat.
+ */
+export function withoutBench(db, classId, benchId, options) {
+  const planOf = () => db.prepare("SELECT created_at FROM seating_plan WHERE class_id = ?").get(classId)?.created_at;
+  const plan = planOf();
+  const bench = db.prepare("SELECT * FROM seating_bench WHERE id = ? AND class_id = ?").get(benchId, classId);
+  const seats = db.prepare("SELECT * FROM seating_seat WHERE bench_id = ?").all(benchId);
+  const sittingSeats = db
+    .prepare("SELECT s.*, o.created_at AS own FROM sitting_seat s JOIN sitting_seating o ON o.sitting_id = s.sitting_id WHERE s.bench_id = ?")
+    .all(benchId);
+  const answer = removeBench(db, classId, benchId, options);
+  return {
+    answer,
+    restore() {
+      inTransaction(db, () => {
+        if (planOf() !== plan) throw changed();
+        checkFree(db, classId, bench, null, "exam.errors.undo.placeTaken");
+        const id = putBack(db, "seating_bench", bench, { freeId: true });
+        for (const seat of seats) {
+          const seated = db.prepare("SELECT 1 FROM seating_seat WHERE class_id = ? AND username = ?").get(classId, seat.username);
+          if (!seated) putBack(db, "seating_seat", { ...seat, bench_id: id });
+        }
+        for (const { own, ...seat } of sittingSeats) {
+          const now = db.prepare("SELECT created_at FROM sitting_seating WHERE sitting_id = ?").get(seat.sitting_id)?.created_at;
+          const seated = db.prepare("SELECT 1 FROM sitting_seat WHERE sitting_id = ? AND username = ?").get(seat.sitting_id, seat.username);
+          if (now === own && !seated) putBack(db, "sitting_seat", { ...seat, bench_id: id });
+        }
+      });
+    },
+  };
+}
+
+/** A test's copy as it stands: its questions with their answers, every column. */
+function copyOf(db, testId) {
+  const answers = db.prepare("SELECT * FROM test_answer WHERE test_question_id = ? ORDER BY id");
+  return db
+    .prepare("SELECT * FROM test_question WHERE test_id = ? ORDER BY id")
+    .all(testId)
+    .map((row) => ({ row, answers: answers.all(row.id) }));
+}
+
+/** The one question `input` takes out of its group of the test, leaving the others in their order; null for any other change. */
+function removedQuestion(db, testId, { questionIds, group = "A" }) {
+  if (!Array.isArray(questionIds)) return null;
+  const held = db
+    .prepare("SELECT question_id FROM test_question WHERE test_id = ? AND handout_group = ? AND question_id IS NOT NULL ORDER BY position, id")
+    .all(testId, group)
+    .map((row) => row.question_id);
+  const gone = held.filter((id) => !questionIds.includes(id));
+  if (gone.length !== 1 || questionIds.length !== held.length - 1) return null;
+  return held.filter((id) => id !== gone[0]).every((id, index) => id === questionIds[index]) ? gone[0] : null;
+}
+
+/**
+ * Changes a test (`updateTest`). A change that only takes one question out
+ * can be undone: the copy with its weights, answer lines and group, its usage
+ * records, and the images that went because nothing showed them any more.
+ */
+export function withoutQuestion(db, testId, input) {
+  const questionId = removedQuestion(db, testId, input);
+  if (questionId === null) return { answer: updateTest(db, testId, input), restore: null };
+  const versionOf = () => db.prepare("SELECT version FROM question WHERE id = ?").get(questionId)?.version;
+  const version = versionOf();
+  const before = copyOf(db, testId);
+  const usage = db.prepare("SELECT * FROM question_usage WHERE test_id = ?").all(testId);
+  const links = db.prepare("SELECT * FROM test_image WHERE test_id = ?").all(testId);
+  const orphans = db.prepare("SELECT i.* FROM image i JOIN test_image l ON l.image_id = i.id WHERE l.test_id = ? AND i.question_id IS NULL").all(testId);
+  const answer = updateTest(db, testId, input);
+  const imageThere = db.prepare("SELECT 1 FROM image WHERE id = ?");
+  const swept = orphans.filter((image) => !imageThere.get(image.id));
+  const after = JSON.stringify(copyOf(db, testId));
+  return {
+    answer,
+    restore() {
+      inTransaction(db, () => {
+        const test = db.prepare("SELECT * FROM test WHERE id = ?").get(testId);
+        if (!test) throw changed();
+        if (isPaper(test) ? testBegun(db, testId) : testStarted(db, testId)) throw new ConflictError("exam.errors.undo.begun");
+        if (versionOf() === undefined || JSON.stringify(copyOf(db, testId)) !== after) throw changed();
+        for (const image of swept) {
+          if (imageThere.get(image.id)) throw changed();
+          putBack(db, "image", image);
+        }
+        db.prepare("DELETE FROM test_image WHERE test_id = ?").run(testId);
+        db.prepare("DELETE FROM question_usage WHERE test_id = ?").run(testId);
+        db.prepare("DELETE FROM test_question WHERE test_id = ?").run(testId);
+        const ids = new Map();
+        for (const { row, answers } of before) {
+          const supersedes = hasVersions(db) && row.supersedes !== null ? { supersedes: ids.get(row.supersedes) ?? null } : {};
+          const id = putBack(db, "test_question", { ...row, ...supersedes }, { freeId: true });
+          ids.set(row.id, id);
+          for (const entry of answers) putBack(db, "test_answer", { ...entry, test_question_id: id }, { freeId: true });
+        }
+        for (const row of usage) putBack(db, "question_usage", row);
+        for (const row of links) putBack(db, "test_image", row);
+        refreshUsageDate(db, testId);
+        // Saved in the pool meanwhile: a test not yet begun follows it.
+        if (versionOf() !== version && !testBegun(db, testId)) {
+          refreshCopy(db, testId, db.prepare("SELECT * FROM question WHERE id = ?").get(questionId));
+        }
+        db.prepare("UPDATE test SET updated_at = ? WHERE id = ?").run(new Date().toISOString(), testId);
+      });
+    },
+  };
+}
