@@ -17,12 +17,6 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
 
 # Exam
 
-## Frageneditor zeigt das Wort „null“
-Im Editor einer Frage, die schon in einem geschriebenen Test steckt, aber in keinem noch offenen, steht unter „Antwort hinzufügen“ das Wort `null` vor dem Hinweis „Tests already written keep their version“. Ursache: `drawReach()` in `exam/client/question-editor.js` ruft `this.reach.replaceChildren(null, <p>)` auf, und `replaceChildren` macht aus `null` den Text „null“ (anders als der eigene Builder `h()`, der `null` weglässt). Die leeren Einträge vor dem Aufruf herausfiltern; andere `replaceChildren`/`append`-Aufrufe mit bedingten Kindern gleich mitprüfen.
-
-
-## Zu prüfen: Lösungsfolien werfen „Maximum call stack size exceeded“
-Beim Laden von `/exam/tests/:id/solution` (Lösung an der Tafel) stand im Testlauf vom 2026-12-16 wiederholt ein unbehandeltes „Maximum call stack size exceeded“ in der Konsole, am Desktop und bei 390 px; die Titelfolie wurde trotzdem gezeichnet. Nicht untersucht – die Test-Harness sperrt fremde Hosts, das kann mitspielen. Erst im echten Browser nachstellen, dann entscheiden, ob es ein Fehler ist.
 
 # MCP
 
@@ -33,86 +27,80 @@ Beim Laden von `/exam/tests/:id/solution` (Lösung an der Tafel) stand im Testla
 
 # UI/UX Lehrer-Bereich
 
-<!-- Durchsicht vom 2026-12-16: alle Lehrer-Seiten des Exam-Moduls mit synthetischen Daten (22 Schüler, 2 Kurse, 5 Tests,
-     laufende Sitzung) bei 1440 px und 390 px Breite fotografiert und gegen den Client-Code gelesen. Reihenfolge = Wirkung.
-     Wo ein Vorschlag einer Regel aus `exam-ui-conventions` oder `gradebook-sheet` widerspricht, steht das dabei. -->
+<!-- Sechs Proposals aus der Durchsicht vom 2026-12-16, in dieser Reihenfolge abzuarbeiten: jedes baut auf dem davor auf.
+     Ein Eintrag = ein OpenSpec-Change (/opsx:propose). Material dazu:
+     - Skizzen "nachher": AI/ui-review/sketches.html (im Browser öffnen; die Heute-Bilder darin fehlen im Repo,
+       die Skizzen selbst sind HTML). Dieselbe Seite mit Bildern: https://claude.ai/artifact/SZCopJ1hXKLc6XAtrEjYoj
+     - Screenshots "heute" neu erzeugen (Testinstanz auf 8089, synthetische Daten, ~25 min), vom Repo-Root:
+       node AI/ui-review/shots/driver.mjs shots.mjs      Ausgabe: AI/ui-review/shots/png/ (gitignored)
+       Teilmenge: SHOTS_FILTER='gradebook' davor. Messwerte: node AI/ui-review/shots/driver.mjs probe.mjs
+     Nach jedem Proposal dieselben Screenshots neu ziehen und gegen die Skizze halten.
+     Die Skizzen zeigen Aufbau und Dichte; Farben und Abstände sind nicht verbindlich. -->
 
-## Notenbuch: die Tabelle beginnt erst unter dem Falz
-Bei 1440×900 liegt die erste Schülerzeile bei y≈850 – auf dem ersten Bildschirm sieht man keine einzige Note. Davor stehen: Leiste (zwei Zeilen), eine Überschrift, die die Leiste wiederholt („Gradebook – WMC – 4AHIF – 2026/27 – Winter semester“), zwei Buttons, ein dreizeiliger Erklärtext, je ein gelber Balken pro nicht freigegebener Spalte (im Testfall drei) und ein Tabellenkopf von ~250 px Höhe, der zu zwei Dritteln leer ist.
-Vorschlag: (1) Erklärtext hinter ein „?“ bzw. ein aufklappbares „Bedienung“, einmal gelesen bleibt er zu. (2) Die Freigabe-Balken zu einer Zeile zusammenfassen („3 Spalten nicht freigegeben – anzeigen“), die Freigabe selbst sitzt ohnehin an der Spalte. (3) Kopfhöhe auf den Inhalt begrenzen. (4) Überschrift auf „Notenbuch“ kürzen, den Rest sagt die Leiste. Ziel: bei 900 px Höhe mindestens 12 Schülerzeilen sichtbar.
+## 1 · Grundlage: ein Stil für Felder, Dialoge, Tabellen und Rückmeldungen
+Zuerst, weil alle weiteren Proposals diese Bausteine verwenden. Betrifft `css/exam.css`, `exam/client/frame.js`, Spec `exam-ui-conventions` (erweitern).
+Heute sind nur Buttons gestaltet. Eingabefelder und Selects sind Browser-Standard in 13 px neben 18 px Text, Dialoge haben einen dicken schwarzen Rahmen, Tabellen ein Gitter mit grauem Kopf. `css/exam.css` hat 133 Farbwerte, neun Radien und über ein Dutzend Schriftgrößen ohne Variablen.
+Umfang:
+- Variablen für Abstände, Radien, Rahmen-, Flächen- und Textfarben (hell und dunkel), zwei Größen für Nebentext; bestehende Werte darauf umstellen.
+- Je ein Stil für Eingabefeld, Select, Checkbox, Textarea (mindestens so hoch wie Buttons), Dialog (weicher Rahmen, Schatten, Titel/Inhalt/Aktionen rechts unten) und Tabelle (Zeilenlinien statt Gitter, Kopf nur fett). Im Dunkelmodus dürfen Felder nicht reinweiß bleiben.
+- Formularfeld-Muster: Beschriftung über dem Feld, Hinweis darunter; Beispielwerte nicht als Platzhalter („5AHIF“, „WMC“, „2027/28“ sehen wie ausgefüllt aus). Pflichtfelder erst nach dem Verlassen rot („Enter a date“ im Projektformular erscheint heute sofort).
+- `linkButton()` sieht wirklich wie `button()` aus: Linkfarbe und Unterstreichung für `.sl-exam-action` aufheben.
+- Abgelehnte Eingabe (`saveOnChange`): Grund sichtbar am Feld und per `aria-describedby`, nicht nur als `title`. Dazu eine Statusanzeige pro Seite („Alles gespeichert“ / „Speichert …“ / „1 Feld nicht gespeichert“), die den Satz „Every field is saved as it changes“ ersetzt.
+- Ein Muster „Hilfe“: aufklappbarer Abschnitt oder „?“-Popover am Abschnittstitel, Zustand pro Benutzer gemerkt. Darauf umstellen: Bedienung im Notenbuch, Tastenkürzel im Pool, Erklärungen auf Projekt-, Nachtermin- und Spaltendialog-Seiten. Kurze Hinweise zu einer Entscheidung („Feedback – sieht der Schüler“) bleiben am Feld.
+- Klickziele mindestens 24×24 px (WCAG 2.2); Symbole aus dem vorhandenen Lucide-Satz statt Schriftzeichen („▤“, „⋯“, Schloss, Sprechblase), mit `aria-label`.
+Abnahme: kein Feld, Select oder Dialog im Modul trägt mehr Browser-Standardstil, in hell und dunkel; Skizze 4.
 
-## Notenbuch: Spalten zeigen ihren Namen nicht
-Ein Spaltenkopf zeigt nur Datum und Maximum („14.10. /48“), der Name („1. Test HTTP“) steht nur im Tooltip. Mit zwei Spalten am selben Tag oder am Tablet (kein Hover) ist nicht zu sehen, welche Spalte welche ist; der Kopf ist dabei hoch genug für den Namen. Das ist so spezifiziert (`gradebook-sheet`: „name and details in its tooltip“) – ich würde es ändern: Name als erste Zeile, auf zwei Zeilen begrenzt und abgeschnitten, oder um 60–90° gedreht wie in Tabellenkalkulationen; Datum und Maximum darunter klein.
+## 2 · Löschen in drei Stufen nach Schaden
+Braucht den Dialog aus 1. Betrifft `confirmButton` in `exam/client/frame.js` und alle Aufrufer, Spec `exam-ui-conventions` („One way to confirm a destructive action“ wird ersetzt).
+Heute gilt für alles der zweite Klick auf denselben Button. Ein Doppelklick löst beides aus (keine Sperrzeit), und „Test verwerfen, 20 Ergebnisse löschen“ kostet so viel wie „Schüler von der Liste nehmen“.
+Umfang:
+- Stufe a, rücknehmbar (Schüler von der Liste, Frage aus einem ungeschriebenen Test, Bank im Sitzplan): sofort ausführen, „Rückgängig“ für einige Sekunden anbieten. Wo der Server heute endgültig löscht, braucht es dafür ein Zurückholen.
+- Stufe b, endgültig ohne Schülerdaten (leere Kategorie, geplante Sitzung, Entwurf, Spalte ohne Ergebnisse): armierter Button wie bisher, aber erst nach ~400 ms scharf.
+- Stufe c, endgültig mit Schülerdaten (Test verwerfen, Sitzung beenden, Spalte mit Ergebnissen, Kurs, Klasse, Schuljahr): eigener `<dialog>`, der nennt, was verloren geht („20 Ergebnisse von 4AHIF“), mit rot beschriftetem Button. Kein Browser-Dialog.
+- Jede bestehende Löschaktion einer Stufe zuordnen; die Liste in der Spec ersetzt die heutige Aufzählung.
+Abnahme: ein Doppelklick löscht nirgends; jede Aktion der Stufe c nennt Zahl und Art der verlorenen Daten; Skizze 5.
 
-## Notenbuch: zu wenig Platz für die Ergebnisse
-Student, Proposal, Override und Grade bleiben stehen und belegen zusammen ~560 px; mit offener Seitenleiste (370 px) bleiben bei 1440 px noch ~440 px für alle Ergebnisspalten, also fünf von zwanzig. Am Handy (390 px) füllt die Namensspalte allein die Breite, die klebende Leiste dazu ein Viertel der Höhe – das Blatt ist dort nicht benutzbar.
-Vorschlag: (1) Auf Modulseiten die Korpus-Seitenleiste von selbst einklappen (sie zeigt dort nur den Dateibaum, der mit der Aufgabe nichts zu tun hat). (2) Proposal, Override und Grade zu einer Spalte „Note“ zusammenziehen: die geltende Note groß, der Vorschlag klein daneben, Override/Notiz in einem Popover an der Zelle – spart ~250 px. (3) Unter ~700 px nur die Namensspalte kleben lassen und Namen kürzen („Aigner L.“).
+## 3 · Navigation und Einstieg: Leiste, Startseite, Klassenseite
+Betrifft `exam/client/bar.js`, `exam/bar.js`, `exam/client/classes.js`, Seitenrahmen; Specs `exam-navigation` (Form der Leiste), `class-roster`.
+Umfang:
+- Leiste als Brotkrumenzeile („2026/27 › 4AHIF › WMC › Wintersemester“): jedes Glied öffnet seine Auswahl, „Neu …“ ist deren letzter Eintrag und sagt, was angelegt wird; nicht wählbare Glieder entfallen. Pool/Tests/Notenschlüssel/Sitzplan als Reiter rechts. Am Handy eine Zeile, die sich aufklappt, nicht klebend (heute vier klebende Zeilen).
+- Auf Modulseiten klappt die Korpus-Seitenleiste von selbst ein.
+- Überschriften nicht mehr die Leiste wiederholen („Gradebook – WMC – 4AHIF – 2026/27 – Winter semester“ → „Notenbuch“); kleinere `h1` unter 700 px. Browser-Titel mit Namen voran („4AHIF WMC – Notenbuch“ statt „Gradebook“).
+- Startseite `/exam/`: oben „Jetzt und diese Woche“ (laufende Sitzungen mit Live-Ansicht, Sitzungen der nächsten Tage, nicht freigegebene Spalten mit Ergebnissen), darunter die eigenen Kurse als Karten mit „Notenbuch“ und „Tests“. Schuljahr-Verwaltung und Aufbewahrung nach unten.
+- Klassenseite: Kurse als Karten nach oben; Schülerliste darunter, „Remove“ unauffällig (rot erst beim Zeigen/Fokus), „since“ nur bei späterem Eintritt. Die Verzeichnissuche gab im Testlauf nach Enter keine Rückmeldung – nachstellen und Treffer oder „nichts gefunden“ zeigen.
+- Schülerseite im Kurs und Klassenanzeige `/screen` sind bei 390 px breiter als der Bildschirm (563 bzw. 421 px).
+Abnahme: von `/exam/` ins Notenbuch und in die laufende Sitzung je ein Klick; Leiste bei 390 px einzeilig; Skizzen 3, 6, 8.
 
-## Notenbuch: Kopf verschwindet beim Scrollen, Fokus landet unter den stehenden Spalten
-Gemessen bei 1440 px: (1) Der Tabellenkopf bleibt beim Scrollen nach unten nicht stehen; ab der zehnten Zeile weiß man nicht mehr, in welcher Spalte man ist. (2) Die stehenden linken Kopfzellen werden dabei über die Titelzeile der Seite gezeichnet und verdecken den Seitentitel als grauer Block. (3) Wandert der Cursor mit der Tastatur nach links, liegt die Zelle halb unter den stehenden Spalten; in der letzten Spalte ist sie rechts abgeschnitten. (4) Öffnet eine Spalte ihre Notizfelder, wächst die Tabelle von 2.059 auf 2.587 px und alles rechts davon springt weg.
-Vorschlag: Kopf klebend unter der Leiste (mit sauberer Stapelreihenfolge unter der Titelzeile), `scroll-padding` in Breite der stehenden Spalten, damit eine fokussierte Zelle immer ganz sichtbar ist, und die Notiz als Popover an der Zelle statt als zusätzliche Spaltenbreite. Letzteres ändert `gradebook-note-field-active-row`.
+## 4 · Notenbuch
+Betrifft `exam/client/gradebook.js`, `css/exam.css`; Specs `gradebook-sheet`, `gradebook-note-field-active-row`, `column-grade-release`. Messwerte in `probe.mjs`.
+Heute bei 1440×900: keine Schülerzeile über dem Falz, ~440 px für alle Ergebnisspalten (fünf von zwanzig), bei 390 px kein Ergebnis erreichbar.
+Umfang:
+- Über dem Blatt: Erklärtext hinter „Bedienung“ (Muster aus 1), ein Hinweis statt eines Balkens pro nicht freigegebener Spalte, „Config sheet“/„Grading scale“ nur einmal. „Config sheet“ heißt „Gewichtung“.
+- Spaltenkopf: Name sichtbar (höchstens zwei Zeilen, abgeschnitten), Datum und Maximum klein darunter, Höhe nach Inhalt. Ändert die Regel „Name nur im Tooltip“.
+- Vorschlag, Override und Note als eine Spalte: geltende Note groß, Prozent daneben, Marke für überschrieben; Override und Semesternotiz in einem Popover an der Zelle. Spart ~250 px.
+- Kopf bleibt beim Scrollen unter der Leiste stehen und liegt nicht mehr über der Titelzeile der Seite (heute verdeckt ein grauer Block den Seitentitel).
+- `scroll-padding` in Breite der stehenden Spalten: eine per Tastatur erreichte Zelle ist immer ganz sichtbar (heute halb verdeckt bzw. rechts abgeschnitten).
+- Notiz zur Zelle als Popover statt als zusätzliche Spaltenbreite (heute wächst die Tabelle von 2.059 auf 2.587 px).
+- Unter ~700 px klebt nur die Namensspalte, Namen gekürzt („Aigner L.“).
+- Schülerseite im Kurs: „Whole year“ erst zeigen, wenn es dort etwas gibt.
+Abnahme: bei 1440×900 mindestens zwölf Schülerzeilen und zehn Ergebnisspalten sichtbar; bei 390 px mindestens zwei Ergebnisspalten neben dem Namen; Skizze 1.
 
-## Formularfelder, Dialoge und Tabellen haben keinen eigenen Stil
-Buttons sind gestaltet, alles andere ist Browser-Standard: Eingabefelder und Selects in 13 px Systemschrift neben 18 px Text und Buttons (Klassenseite „Add students“, Config sheet, Live-Ansicht „Extend“, alle Dialoge), Dialoge mit dickem schwarzem Rahmen und ohne Abstandsraster, Tabellen mit grauem Standard-Kopf und 2-px-Rahmen. In `css/exam.css` stehen 133 verschiedene Farbwerte, neun Radien und über ein Dutzend Schriftgrößen ohne gemeinsame Variablen. Das ist der größte einzelne Hebel für den Gesamteindruck.
-Vorschlag: eine kleine Grundlage aus Variablen (Abstände, Radien, Rahmen-, Flächen- und Textfarben für hell/dunkel, zwei Schriftgrößen für Nebentext) und darauf je ein Stil für Eingabefeld, Select, Checkbox, Dialog (weicher Rahmen, Schatten, Titel/Inhalt/Aktionen) und Tabelle (leichte Zeilenlinien statt Gitter, Kopf nur fett). Felder mindestens so hoch wie Buttons. Im Dunkelmodus bleiben Notizfelder, Ergebnisfelder und Selects heute reinweiß auf dunkel getönten Zeilen – die Variablen müssen auch die Felder erfassen. Eine Regel dazu in `exam-ui-conventions` aufnehmen.
+## 5 · Tests, Testseite und Live-Ansicht
+Betrifft `exam/client/tests.js`, `exam/client/live.js`, `exam/client/projects.js`; Specs `online-test`, `offline-test`.
+Umfang:
+- Testseite: Kopf mit Zustandsmarke (Entwurf / geplant / läuft / geschrieben) in den Zeilenfarben der Testliste und einer Aktionszeile (Vorschau, Lösung, Auswertung, ⋯ mit Umbenennen, Kopieren, Verwerfen). Umbenennen nicht mehr als immer offenes Feld. Sitzungen als Tabelle (Termin, Dauer, Teilnehmer, Stand, Aktionen) samt Nachtermin. Die Klammersätze werden Tooltips. Beim Papier-Test stehen zwei Überschriften „Questions“ hintereinander.
+- Live-Ansicht: einzeilige Zeilen (Verdacht als kurze Marke, Details und „Unbind browser“ im Zeilenmenü), Sortierung auffällig → schreibt → nicht begonnen → abgegeben, die Zähler als Filter, klebender Kopf. „Discard test“ raus aus der Live-Ansicht, „End now“ abgesetzt rechts (Stufe c aus 2), Verlängern als „+5 min“ mit Einheit. Unter 700 px Karten statt Tabelle.
+- Testliste: Kurse ohne Test einzeilig; Projekte als eigener Reiter oder Titel „Tests und Projekte“; im Projektformular heißt das Feld nicht „Name of the test“ (`exam.tests.nameLabel` in `projects.js`).
+- Erst nachstellen, dann entscheiden: `/exam/tests/:id/solution` warf im Testlauf wiederholt „Maximum call stack size exceeded“ in der Konsole (die Harness sperrt fremde Hosts, das kann mitspielen).
+Abnahme: Live-Ansicht zeigt bei 1440×900 mindestens fünfzehn Schüler, Auffällige zuoberst; Skizzen 2 und 7.
 
-## Link-Buttons sehen anders aus als Buttons
-`linkButton()` soll „genau wie ein Button“ aussehen (`exam-ui-conventions`), erbt aber im Inhalt Farbe und Unterstreichung der Links: „Question pool“, „Tests“, „New test“, „Live view“ sind blau unterstrichen im Button-Rahmen, „New offline test“ daneben schwarz ohne Strich. Auf der Tests-Seite stehen beide Arten nebeneinander und wirken wie zwei verschiedene Dinge. Unterstreichung und Linkfarbe für `.sl-exam-action` aufheben; wer wissen will, ob es ein Link ist, sieht es am Zeiger und am Kontextmenü.
-
-## Leiste: vier Selects, bis zu vier Zeilen, dreifach wiederholt
-Die Modulleiste braucht am Desktop zwei Zeilen, am Handy vier (die halbe erste Bildschirmhöhe, und sie klebt). Was sie zeigt, steht zusätzlich in der Titelzeile und in der Überschrift. Die „+“-Buttons sagen nicht, was sie anlegen; ausgegraute Selects mit „–“ nehmen Platz, ohne etwas zu bieten.
-Vorschlag: Leiste als Brotkrumenzeile („2026/27 › 4AHIF › WMC › Wintersemester“), jedes Glied öffnet beim Klick seine Auswahl samt „Neu …“ als letztem Eintrag; nicht wählbare Glieder entfallen. Pool/Tests/Notenschlüssel/Sitzplan als Reiter rechts. Am Handy eine Zeile, die sich aufklappt, und nicht klebend. Widerspricht `exam-navigation` („New records are created from the bar“ über eigene „+“-Buttons) nur in der Form, nicht im Weg.
-
-## Startseite zeigt nicht, was heute zu tun ist
-`/exam/` zeigt Schuljahr, Umbenennen/Löschen, eine Klassentabelle und die Aufbewahrungsregel. Der häufigste Weg – ins Notenbuch eines Kurses oder in die laufende Sitzung – braucht drei Schritte (Klasse → Kurs → Notenbuch). Löschen des Schuljahrs ist dagegen das Erste, was man sieht.
-Vorschlag: oben „Jetzt“: laufende Sitzungen mit Live-Ansicht, Sitzungen der nächsten Tage, nicht freigegebene Spalten mit Ergebnissen. Darunter die eigenen Kurse als Karten mit direkten Wegen „Notenbuch“ und „Tests“. Schuljahr-Verwaltung und Aufbewahrung nach unten bzw. für Admins.
-
-## Live-Ansicht: zu hohe Zeilen, falsche Reihenfolge, Gefährliches neben Harmlosem
-Eine Zeile ist drei bis vier Textzeilen hoch (Namen, „no heartbeat for 8 min 51 s“, Browser brechen um); 22 Schüler brauchen ~2.600 px, am Beamer oder Laptop sieht man sechs. Oben stehen die, die noch nicht begonnen haben, die Auffälligen erst nach Scrollen. In der Kopfzeile stehen „End now“ und „Discard test“ direkt neben „Extend writing time“; die Zahlenfelder davor haben keine Einheit.
-Vorschlag: (1) einzeilige Zeilen: Name ohne Umbruch, Verdacht als kurze Marke („kein Signal 8:51“) mit Details im Aufklappen, „Unbind browser“ ins Zeilenmenü. (2) Sortierung nach Handlungsbedarf: auffällig → schreibt → nicht begonnen → abgegeben, wählbar. (3) Die Zähler („10 writing · 5 submitted · 7 not started“) als Filter-Chips. (4) Tabellenkopf klebend. (5) „Discard test“ aus der Live-Ansicht nehmen (gehört auf die Testseite), „End now“ mit Abstand rechts; Felder als „+ 5 min“. (6) Unter 700 px Karten statt Tabelle – das ist die Seite, die man im Klassenraum am Handy offen hat.
-
-## Zerstörendes: zweiter Klick reicht nicht, wo Daten verloren gehen
-Die Regel „zweiter Klick auf denselben Button“ (`exam-ui-conventions`) hat zwei Schwächen. Erstens macht ein Doppelklick beides auf einmal: `confirmButton` kennt keine Sperrzeit, der zweite Klick landet an derselben Stelle. Zweitens ist sie für alles gleich – „Schüler von der Liste nehmen“ und „Test verwerfen, 20 Ergebnisse löschen“ kosten beide zwei Klicks.
-Vorschlag nach heutigem Stand, in drei Stufen: (a) Rücknehmbares (Schüler entfernen, Frage aus Test nehmen, Bank löschen) sofort ausführen und unten „Rückgängig“ für einige Sekunden anbieten – schneller und sicherer als jede Rückfrage. (b) Endgültiges ohne Schülerdaten: der armierte Button wie bisher, aber erst nach ~400 ms scharf. (c) Endgültiges mit Schülerdaten (Test verwerfen, Sitzung beenden, Spalte mit Ergebnissen, Klasse, Jahr): ein Dialog, der nennt, was verloren geht („20 Ergebnisse von 4AHIF“), mit rot beschriftetem Button. Das ändert die Regel „never a browser dialog / one way“ zu „drei Stufen nach Schaden“; ein eigener `<dialog>` ist kein Browser-Dialog.
-
-## Abgelehnte Eingaben nur im Tooltip
-Ein Feld, dessen Wert der Server ablehnt, wird rot und trägt den Grund als `title` (`saveOnChange` in `exam/client/frame.js`). Am Tablet und mit Tastatur ist der Grund nicht erreichbar, und ein rotes Feld weiter unten im Blatt fällt nicht auf. Dazu gibt es keine Stelle, die sagt, dass alles gespeichert ist.
-Vorschlag: Grund sichtbar am Feld (kleine Zeile darunter bzw. in der Notenbuch-Zelle ein Popover, das beim Fokus offen ist) und per `aria-describedby` angebunden; eine Statusanzeige pro Seite („Alles gespeichert“ / „Speichert …“ / „1 Feld nicht gespeichert – anzeigen“) ersetzt den Satz „Every field is saved as it changes“.
-
-## Testseite: Zustand und Aktionen ordnen
-Die Seite eines Tests zeigt unter dem Titel eine graue Metazeile, drei Buttons, einen Klammersatz, der zwei davon erklärt, ein immer offenes Umbenennen-Feld, die Sitzung als Aufzählungspunkt und darunter untereinander „Discard test“, „Copy to a course“, „Schedule a make-up sitting“. Der Zustand (Entwurf / geplant / läuft / vorbei) steht nur als Wort in der Sitzungszeile.
-Vorschlag: Kopf mit Zustandsmarke in der Zeilenfarbe der Testliste und einer Aktionszeile (Vorschau, Lösung, Auswertung | Kopieren, Nachtermin | ⋯ mit Umbenennen und Verwerfen). Umbenennen durch Klick auf den Titel. Sitzungen als kleine Tabelle (Termin, Dauer, Teilnehmer, Zustand, Aktionen). Die Erklärungen als Tooltip am jeweiligen Button.
-
-## Klassenseite: Kurse stehen unter der Schülerliste
-Die Kurse – der Weg ins Notenbuch – stehen als Aufzählung ganz unten, nach 22 Schülerzeilen und „Add students“. Jede Schülerzeile trägt einen roten „Remove“-Button und „since 16.12.2026“; das sind 22 rote Buttons für eine Aktion, die man ein paarmal im Jahr braucht.
-Vorschlag: Kurse nach oben, als Karten mit „Notenbuch“ und „Tests“. Schülerliste darunter; „Remove“ unauffällig (Symbol, rot erst beim Zeigen/Fokus) oder in einem Bearbeiten-Modus; „since“ nur zeigen, wenn es vom Schuljahresbeginn abweicht.
-
-## Erklärtexte dauerhaft im Blick
-Viele Seiten tragen ständig Absätze, die man einmal liest: Notenbuch (Bedienung), Pool (zehn Zeilen Tastenkürzel in der schmalen Baumspalte), Projekt (vier Absätze zu Handouts, Variablen, Gruppen), Nachtermin, Spaltendialog. Sie schieben den Inhalt nach unten und machen die Seiten textlastig.
-Vorschlag: ein einheitliches Muster „Hilfe“ – aufklappbarer Abschnitt oder „?“-Popover am Abschnittstitel, Zustand pro Benutzer gemerkt; Tastenkürzel im Pool als Popover hinter einem Tastatur-Symbol. Kurze Hinweise, die eine Entscheidung betreffen („Feedback – sieht der Schüler“), bleiben am Feld.
-
-## Fragenpool: drei Spalten sind zu eng
-Baum, Liste und Vorschau teilen sich die Breite; mit Seitenleiste bleibt der Liste ~470 px, eine Frage braucht fünf Zeilen (Titel, zwei Zeilen Text, Pfad, Typ), sichtbar sind vier Fragen. Im Baum steht vor jedem Eintrag „⋯“, was wie ein Platzhalter aussieht.
-Vorschlag: Listenzeile auf zwei Zeilen (Titel + Typ-Marke; Textanfang einzeilig abgeschnitten), der Pfad entfällt, wenn im Baum eine Kategorie gewählt ist. Menü-Symbol im Baum erst beim Zeigen/Fokus. Vorschau als Bereich, der sich über die Liste schiebt, wenn die Breite unter ~1.200 px liegt.
-
-## Frageneditor: Werkzeugleiste zwanzigmal
-Jedes Textfeld (Frage und jede Antwort, je Deutsch und Englisch) trägt eine eigene Werkzeugleiste; bei vier Antworten sind das zehn Leisten und die Felder wirken doppelt so hoch. Die Leiste nur am Feld mit dem Fokus zeigen (oder eine gemeinsame, klebende Leiste oben). Das Kategorie-Select zeigt nur das Blatt („Grundlagen / Basics“) ohne Pfad – bei gleichnamigen Unterkategorien nicht unterscheidbar; den Pfad zeigen.
-
-## Kleine Ziele und Symbole im Notenbuch
-In der Spalte „Override“ sitzen ein ~20 px breites Select und zwei ~12 px große Symbole (Schloss, Sprechblase) ohne sichtbare Beschriftung; im Spaltenkopf ein ~12 px großes „▤“ für die Auswertung. WCAG 2.2 verlangt 24×24 px als Mindestziel, am Tablet sind sie kaum zu treffen, und was sie bedeuten, verrät nur der Tooltip. Ziele auf 24 px bringen, Symbole aus dem vorhandenen Lucide-Satz statt Schriftzeichen, gefüllt = „vorhanden“.
-
-## Wortwahl und Kleinigkeiten
-- „New project“ fragt nach „Name of the test“ (`exam.tests.nameLabel` wiederverwendet in `exam/client/projects.js`).
-- „Config sheet“ sagt nicht, was es ist – „Gewichtung“ / „Weights“.
-- Die Seite „Tests“ enthält auch die Projekte, als Aufzählung unter der Testtabelle; der Seitentitel sagt das nicht. Reiter „Tests | Projekte“ oder Titel „Tests und Projekte“.
-- Kurse ohne Test nehmen auf der Tests-Seite so viel Platz wie Kurse mit Tests; leere Kurse einzeilig.
-- Schülerseite im Kurs: „Whole year“ zeigt im Wintersemester neun Zeilen mit „–“ und leere Felder; erst zeigen, wenn es etwas gibt.
-- Platzhalter als Beispielwerte („5AHIF“, „WMC“, „2027/28“) sehen in den kleinen Feldern wie ausgefüllt aus; Beispiel als Hinweis unter das Feld.
-- Die Testseite eines Papier-Tests hat zwei Überschriften „Questions“ hintereinander.
-- Das Formular „New project“ zeigt beim Öffnen sofort rot „Enter a date“, bevor man etwas getippt hat; erst nach dem Verlassen des Felds prüfen.
-- Im Pool sehen „show retired“ und „only the chosen ones“ gleich aus und stehen untereinander; das zweite leert die Liste, wenn noch nichts gewählt ist. Als Umschalter „Alle | Gewählte“ an der Liste.
-- „Config sheet“ und „Grading scale“ stehen im Notenbuch doppelt: in der Leiste und über dem Blatt.
-- Der Browser-Titel heißt nur „Class“, „Course“, „Student“, „Gradebook“ – bei mehreren Tabs nicht zu unterscheiden; den Namen voranstellen („4AHIF WMC – Notenbuch“).
-- Schülerseite im Kurs ist bei 390 px breiter als der Bildschirm (563 px); die Klassenanzeige `/screen` ebenso (421 px).
-- Auf der Klassenseite zeigte die Verzeichnissuche nach Eingabe und Enter keine Rückmeldung (weder Treffer noch „nichts gefunden“); nachstellen, ob Enter überhaupt sucht.
-- Überschriften am Handy brechen auf drei Zeilen in 2,5-facher Größe; Modulseiten brauchen dort eine kleinere `h1`.
+## 6 · Fragenpool und Frageneditor
+Betrifft `exam/client/pool.js`, `exam/client/pool-tree.js`, `exam/client/question-editor.js`; Specs `question-pool`, `question-editor`.
+Umfang:
+- Fehler: der Editor zeigt das Wort „null“ unter „Antwort hinzufügen“, wenn die Frage nur in geschriebenen Tests steckt. `drawReach()` ruft `replaceChildren(null, <p>)`, und das macht aus `null` Text. Leere Einträge herausfiltern, andere `replaceChildren`/`append` mit bedingten Kindern mitprüfen.
+- Pool-Liste: Eintrag auf zwei Zeilen (Titel + Typ-Marke, Textanfang einzeilig), Pfad nur ohne gewählte Kategorie. Heute sind bei 1440 px vier Fragen sichtbar.
+- Baum: Menü-Symbol erst beim Zeigen/Fokus; Tastenkürzel hinter das Hilfe-Muster aus 1.
+- Vorschau schiebt sich unter ~1.200 px über die Liste statt als dritte Spalte.
+- Beim Zusammenstellen eines Tests: „show retired“ und „only the chosen ones“ sehen gleich aus; das zweite als Umschalter „Alle | Gewählte“ an der Liste.
+- Editor: Werkzeugleiste nur am Feld mit dem Cursor (heute zehn Leisten bei vier Antworten); Kategorie-Select zeigt den ganzen Pfad.
+Abnahme: Pool zeigt bei 1440×900 mindestens zehn Fragen; kein „null“ im Editor.

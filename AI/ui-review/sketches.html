@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lehrer-Bereich vorher und nachher</title>
+<meta name="claude:search" content="Vorschläge zur Bedienung der Lehrer-Seiten eines Prüfungs- und Notenbuch-Moduls. Zu jedem Punkt steht ein Screenshot des heutigen Stands und darunter eine Skizze des Vorschlags: Notenbuch, Live-Ansicht, Startseite, Dialoge, Löschen, Navigationsleiste, Testseite, Klassenseite. Eine Vorher-nachher-Übersicht, ein UI-Review mit Mockups.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one reading column of numbered findings; each finding pairs a
+   framed screenshot ("Heute") with a framed live sketch ("Vorschlag"). */
+:root {
+  --bg: #f3f4f6;
+  --surface: #ffffff;
+  --ink: #171a1f;
+  --muted: #5b6470;
+  --line: #d9dde3;
+  --accent: #0b6e69;
+  --accent-soft: #dff0ee;
+  --today: #8a5a00;
+  --today-soft: #f6ead0;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-app: "Inter", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #14171b; --surface: #1d2126; --ink: #e9ecef; --muted: #9aa4b0; --line: #343a42;
+    --accent: #5cc4bc; --accent-soft: #17383a; --today: #e0b25a; --today-soft: #3a2f17;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #14171b; --surface: #1d2126; --ink: #e9ecef; --muted: #9aa4b0; --line: #343a42;
+  --accent: #5cc4bc; --accent-soft: #17383a; --today: #e0b25a; --today-soft: #3a2f17;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 var(--font-body); }
+main { max-width: 1180px; margin: 0 auto; padding: 32px 20px 80px; display: flex; flex-direction: column; gap: 56px; }
+h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 12px; font-weight: 600; text-wrap: balance; }
+h2 { font-size: 1.4rem; line-height: 1.25; margin: 0; font-weight: 600; text-wrap: balance; }
+p { margin: 0; max-width: 68ch; }
+.lead { color: var(--muted); }
+.intro { display: flex; flex-direction: column; gap: 12px; }
+nav.toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+nav.toc a { color: var(--ink); text-decoration: none; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 4px 12px; font-size: .9rem; }
+nav.toc a:hover, nav.toc a:focus-visible { border-color: var(--accent); color: var(--accent); outline: none; }
+section.finding { display: flex; flex-direction: column; gap: 16px; scroll-margin-top: 16px; }
+.head { display: flex; gap: 14px; align-items: baseline; }
+.num { font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 600; font-size: 1.4rem; }
+.spec { border-left: 3px solid var(--today); background: var(--today-soft); padding: 8px 12px; border-radius: 0 6px 6px 0; font-size: .93rem; max-width: 72ch; }
+ul.changes { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; max-width: 72ch; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+figcaption { font-size: .85rem; color: var(--muted); }
+.tag { display: inline-block; font-size: .75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 2px 8px; border-radius: 4px; margin-right: 8px; }
+.tag.today { background: var(--today-soft); color: var(--today); }
+.tag.after { background: var(--accent-soft); color: var(--accent); }
+.shot { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+.shot img { display: block; max-width: 100%; height: auto; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.phones { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.phones figure { width: 300px; max-width: 100%; }
+.frame { border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; background: #fff; }
+
+/* ---------- the sketches: fixed light look of the app, independent of the page theme ---------- */
+.mock { color-scheme: light; background: #fff; color: #1a1d21; font: 14px/1.4 var(--font-app); padding: 16px; min-width: 760px;
+  --m-line: #e3e6ea; --m-muted: #68717d; --m-soft: #f5f6f8; --m-primary: #1f5fbf; --m-danger: #b42318; }
+.mock.narrow { min-width: 0; width: 100%; padding: 12px; }
+.mock h3 { font-size: 20px; margin: 0; font-weight: 700; }
+.mock h4 { font-size: 12px; margin: 0; font-weight: 600; color: var(--m-muted); text-transform: uppercase; letter-spacing: .05em; }
+.mock .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mock .grow { flex: 1 1 auto; }
+.mock .muted { color: var(--m-muted); }
+.mock .small { font-size: 12px; }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid #cfd4da; border-radius: 6px; background: #fff; color: #1a1d21; font: 500 14px var(--font-app); white-space: nowrap; }
+.btn.primary { background: var(--m-primary); border-color: var(--m-primary); color: #fff; }
+.btn.danger { color: var(--m-danger); border-color: #e7b3ad; }
+.btn.danger.solid { background: var(--m-danger); border-color: var(--m-danger); color: #fff; }
+.btn.ghost { border-color: transparent; color: var(--m-muted); }
+.btn.sm { height: 26px; padding: 0 8px; font-size: 12px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: var(--m-soft); border: 1px solid var(--m-line); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.chip.on { background: #1a1d21; color: #fff; border-color: #1a1d21; }
+.chip.warn { background: #fdf1d7; border-color: #ecd08e; color: #6b4a00; }
+.chip.bad { background: #fbe4e1; border-color: #efb5ae; color: #8c1d14; }
+.chip.good { background: #e3f1e3; border-color: #b6d7b6; color: #1e5a24; }
+.crumbs { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.crumb { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 8px; border-radius: 6px; font-weight: 500; }
+.crumb:hover { background: var(--m-soft); }
+.crumb .car { color: var(--m-muted); font-size: 10px; }
+.sep { color: #a9b0b9; }
+.tabs { display: flex; gap: 2px; }
+.tab { height: 30px; padding: 0 10px; display: inline-flex; align-items: center; border-radius: 6px; color: var(--m-muted); font-weight: 500; }
+.tab.on { background: #e8eefb; color: var(--m-primary); }
+.topbar { display: flex; align-items: center; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--m-line); margin-bottom: 14px; flex-wrap: wrap; }
+.saved { color: #1e6a2b; font-size: 12px; font-weight: 500; }
+
+/* gradebook sketch */
+table.gb { border-collapse: separate; border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; }
+.gb th, .gb td { border-bottom: 1px solid var(--m-line); padding: 0 6px; height: 30px; text-align: center; white-space: nowrap; }
+.gb thead th { background: #fff; font-weight: 500; vertical-align: bottom; }
+.gb .cat th { height: 26px; font-size: 11px; font-weight: 600; color: var(--m-muted); text-transform: uppercase; letter-spacing: .04em; border-left: 2px solid #c9ced6; text-align: left; }
+.gb .cols th { height: 58px; padding: 4px 6px 6px; text-align: left; font-size: 12px; line-height: 1.25; min-width: 64px; max-width: 80px; white-space: normal; }
+.gb .cols th b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; }
+.gb .cols th span { display: block; color: var(--m-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gb .cols th em { display: block; font-style: normal; font-size: 10px; font-weight: 600; color: #6b4a00; }
+.gb .first { border-left: 2px solid #c9ced6; }
+.gb th.name, .gb td.name { text-align: left; min-width: 150px; position: sticky; left: 0; }
+.gb td.name { font-weight: 500; }
+.gb td.grade, .gb th.gradeh { text-align: left; min-width: 92px; position: sticky; left: 150px; border-right: 2px solid #c9ced6; }
+.gb td.grade b { font-size: 16px; margin-right: 6px; }
+.gb td.grade span { color: #4d5661; font-size: 12px; }
+.gb tr.g1 td { background: #edf6e7; } .gb tr.g2 td { background: #d3e7d3; } .gb tr.g3 td { background: #fbf2cd; }
+.gb tr.g4 td { background: #fce3d0; } .gb tr.g5 td { background: #fae3e0; }
+.gb tr.g1 td.name { box-shadow: inset 4px 0 #58b05c; } .gb tr.g2 td.name { box-shadow: inset 4px 0 #1f6b2a; }
+.gb tr.g3 td.name { box-shadow: inset 4px 0 #b79b00; } .gb tr.g4 td.name { box-shadow: inset 4px 0 #d35d0b; }
+.gb tr.g5 td.name { box-shadow: inset 4px 0 #c23a2e; }
+.gb th.unrel { background: #fdf1d7; }
+.gb td.unrel { background-image: linear-gradient(#fdf1d799, #fdf1d799); }
+.gb td.cur { outline: 2px solid var(--m-primary); outline-offset: -2px; background: #fff !important; text-align: right; position: relative; }
+.gb td.bad { outline: 2px solid var(--m-danger); outline-offset: -2px; background: #fff !important; position: relative; }
+.pop { position: absolute; left: -2px; top: 32px; z-index: 2; background: #1a1d21; color: #fff; font-size: 12px; padding: 6px 8px; border-radius: 6px; white-space: nowrap; text-align: left; font-weight: 400; }
+.pop.err { background: var(--m-danger); }
+.dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #d08a00; margin-left: 4px; vertical-align: 2px; }
+
+/* live sketch */
+table.lv { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.lv th { text-align: left; font-size: 11px; font-weight: 600; color: var(--m-muted); text-transform: uppercase; letter-spacing: .04em; padding: 6px 10px; border-bottom: 1px solid #c9ced6; }
+.lv td { padding: 0 10px; height: 34px; border-bottom: 1px solid var(--m-line); white-space: nowrap; }
+.lv td.n { font-weight: 500; }
+.lv tr.bad td { background: #fbe9e7; } .lv tr.bad td.n { box-shadow: inset 4px 0 #c23a2e; }
+.lv tr.warn td { background: #fdf4df; } .lv tr.warn td.n { box-shadow: inset 4px 0 #d08a00; }
+.lv tr.done td { background: #eef6ee; color: #4d5661; } .lv tr.done td.n { box-shadow: inset 4px 0 #58b05c; }
+.lv tr.idle td { color: #68717d; }
+.bar { display: inline-block; width: 70px; height: 6px; border-radius: 3px; background: #dfe3e8; vertical-align: 1px; margin-right: 6px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: #2f9e44; }
+.bar i.mid { background: #d08a00; } .bar i.low { background: #c23a2e; }
+.livebadge { background: #c23a2e; color: #fff; font-weight: 700; font-size: 12px; padding: 3px 8px; border-radius: 4px; }
+
+/* cards, dialog, forms */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.card { border: 1px solid var(--m-line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: #fff; }
+.card.now { border-left: 4px solid #c23a2e; } .card.soon { border-left: 4px solid #d08a00; } .card.todo { border-left: 4px solid #6b7a8c; }
+.card b { font-size: 15px; }
+.stack { display: flex; flex-direction: column; gap: 14px; }
+.dlg { width: 420px; max-width: 100%; border: 1px solid #d5d9df; border-radius: 10px; box-shadow: 0 12px 32px #0f172a2e; background: #fff; display: flex; flex-direction: column; }
+.dlg header { padding: 14px 16px 0; font-size: 16px; font-weight: 700; }
+.dlg .body { padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+.dlg footer { padding: 12px 16px; border-top: 1px solid var(--m-line); display: flex; justify-content: flex-end; gap: 8px; background: #fafbfc; border-radius: 0 0 10px 10px; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label { font-size: 12px; font-weight: 600; }
+.input { height: 32px; border: 1px solid #c3c9d1; border-radius: 6px; padding: 0 10px; display: flex; align-items: center; font-size: 14px; background: #fff; }
+.input.ph { color: #8b94a0; }
+.hint { font-size: 12px; color: var(--m-muted); }
+.check { display: flex; align-items: center; gap: 8px; }
+.box { width: 16px; height: 16px; border: 1px solid #aab2bd; border-radius: 4px; display: inline-block; }
+.box.on { background: var(--m-primary); border-color: var(--m-primary); box-shadow: inset 0 0 0 3px #fff; }
+.toast { display: inline-flex; align-items: center; gap: 14px; background: #1a1d21; color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 13px; }
+.toast u { color: #9cc3ff; font-weight: 600; text-underline-offset: 3px; }
+.tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; align-items: start; }
+.tier { display: flex; flex-direction: column; gap: 10px; }
+.menu { border: 1px solid #d5d9df; border-radius: 8px; box-shadow: 0 8px 24px #0f172a24; background: #fff; padding: 4px; width: 190px; font-size: 14px; }
+.menu div { padding: 6px 10px; border-radius: 5px; display: flex; justify-content: space-between; }
+.menu div.sel { background: #e8eefb; color: var(--m-primary); font-weight: 600; }
+.menu div.new { border-top: 1px solid var(--m-line); margin-top: 4px; color: var(--m-primary); border-radius: 0 0 5px 5px; }
+table.plain { border-collapse: collapse; width: 100%; }
+.plain th { text-align: left; font-size: 11px; font-weight: 600; color: var(--m-muted); text-transform: uppercase; letter-spacing: .04em; padding: 6px 10px; border-bottom: 1px solid #c9ced6; }
+.plain td { padding: 0 10px; height: 36px; border-bottom: 1px solid var(--m-line); }
+.pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.pill.done { background: #e3f1e3; color: #1e5a24; } .pill.live { background: #fbe4e1; color: #8c1d14; }
+.roster { columns: 2; column-gap: 24px; }
+.roster div { display: flex; justify-content: space-between; align-items: center; height: 30px; border-bottom: 1px solid var(--m-line); break-inside: avoid; }
+.roster .x { color: #a9b0b9; font-size: 16px; }
+.phone { width: 300px; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; background: #fff; }
+.pcard { border: 1px solid var(--m-line); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.pcard.bad { border-left: 4px solid #c23a2e; background: #fbe9e7; } .pcard.warn { border-left: 4px solid #d08a00; background: #fdf4df; }
+@media (max-width: 560px) { h1 { font-size: 1.6rem; } main { gap: 44px; } .roster { columns: 1; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="intro">
+    <h1>Lehrer-Bereich vorher und nachher</h1>
+    <p class="lead">Acht Vorschläge aus <code>AI/open-proposals.md</code> mit Bild. „Heute“ ist ein Screenshot der Testinstanz mit erfundenen Schülern bei 1440 px bzw. 390 px Breite. „Vorschlag“ ist eine Skizze, direkt in HTML gebaut und nirgends umgesetzt: Sie zeigt Aufbau und Dichte, Farben und Abstände sind verhandelbar.</p>
+    <nav class="toc" aria-label="Vorschläge">
+      <a href="#notenbuch">1 Notenbuch</a><a href="#live">2 Live-Ansicht</a><a href="#start">3 Startseite</a><a href="#felder">4 Felder und Dialoge</a>
+      <a href="#loeschen">5 Löschen</a><a href="#leiste">6 Leiste</a><a href="#testseite">7 Testseite</a><a href="#klasse">8 Klassenseite</a><a href="#rest">Ohne Skizze</a>
+    </nav>
+  </div>
+
+  <section class="finding" id="notenbuch">
+    <div class="head"><span class="num">1</span><h2>Notenbuch: Noten auf den ersten Blick</h2></div>
+    <p>Beim Öffnen sieht man heute keine einzige Note. Leiste, Überschrift, Erklärtext, drei Freigabe-Balken und ein hoher, großteils leerer Tabellenkopf füllen den Bildschirm. Die Spalten zeigen nur Datum und Maximum, der Name steht im Tooltip.</p>
+    <div class="pair">
+      <figure><div class="shot"><img src="img/gradebook-fold.jpg" alt="Notenbuch heute beim Öffnen: Leiste, Überschrift, Erklärtext, drei gelbe Balken, darunter nur der Tabellenkopf" width="1200" height="750"></div>
+        <figcaption><span class="tag today">Heute</span>1440×900 beim Öffnen. Die erste Schülerzeile liegt unter dem Bildrand.</figcaption></figure>
+      <figure><div class="frame"><div class="mock" id="gb-mock"></div></div>
+        <figcaption><span class="tag after">Vorschlag</span>Gleiche Fläche, zwölf Schülerzeilen und elf Spalten mit Namen. Eine Zelle zeigt eine abgelehnte Eingabe.</figcaption></figure>
+    </div>
+    <ul class="changes">
+      <li>Spaltenname im Kopf, höchstens zwei Zeilen; Datum und Maximum klein darunter.</li>
+      <li>Vorschlag, Override und Note werden eine Spalte: die geltende Note groß, der Prozentwert daneben, ein Punkt markiert eine überschriebene Note. Das spart rund 250 px.</li>
+      <li>Ein Hinweis statt drei Balken; die Freigabe sitzt an der Spalte, deren Kopf getönt bleibt.</li>
+      <li>Erklärtext hinter „Bedienung“. „Alles gespeichert“ ersetzt den Satz über das Speichern und meldet abgelehnte Felder.</li>
+      <li>Ein abgelehnter Wert zeigt seinen Grund sichtbar an der Zelle, nicht nur im Tooltip.</li>
+      <li>Der Kopf bleibt beim Scrollen stehen; die Korpus-Seitenleiste klappt auf Modulseiten von selbst ein.</li>
+    </ul>
+    <p class="spec">Widerspricht <code>gradebook-sheet</code>: dort steht der Spaltenname bewusst nur im Tooltip, und Vorschlag, Override und Note sind eigene Spalten.</p>
+    <div class="phones">
+      <figure style="flex:1 1 560px;width:auto"><div class="shot"><img src="img/gradebook-scrolled.jpg" alt="Notenbuch heute nach dem Scrollen: der Kopf ist weg, ein grauer Block liegt über dem Seitentitel" width="1200" height="750"></div>
+        <figcaption><span class="tag today">Heute</span>Nach 700 px Scrollen: Der Kopf ist weg, und die stehenden Kopfzellen verdecken oben den Seitentitel.</figcaption></figure>
+      <figure><div class="shot"><img src="img/gradebook-phone.jpg" alt="Notenbuch heute am Handy: die Namensspalte füllt die ganze Breite" width="390" height="550"></div>
+        <figcaption><span class="tag today">Heute</span>390 px: Die Namensspalte füllt die Breite, kein Ergebnis ist erreichbar.</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="finding" id="live">
+    <div class="head"><span class="num">2</span><h2>Live-Ansicht: wer braucht mich gerade?</h2></div>
+    <p>Eine Zeile ist heute drei bis vier Textzeilen hoch, 22 Schüler brauchen über 2.500 px. Oben stehen jene, die noch nicht begonnen haben. „Discard test“ steht in derselben Reihe wie „Extend writing time“.</p>
+    <div class="pair">
+      <figure><div class="shot"><img src="img/live-fold.jpg" alt="Live-Ansicht heute: Kopf mit vielen Zeilen, darunter zwei Schülerzeilen, beide nicht begonnen" width="1200" height="750"></div>
+        <figcaption><span class="tag today">Heute</span>1440×900: zwei Schüler sichtbar, beide „not started“.</figcaption></figure>
+      <figure><div class="frame"><div class="mock" id="lv-mock"></div></div>
+        <figcaption><span class="tag after">Vorschlag</span>Einzeilige Zeilen, sortiert nach Handlungsbedarf. Die Zähler filtern.</figcaption></figure>
+    </div>
+    <ul class="changes">
+      <li>Reihenfolge: auffällig, schreibt, nicht begonnen, abgegeben. Die Spaltenköpfe sortieren um.</li>
+      <li>Der Verdacht ist eine kurze Marke; Einzelheiten und „Browser lösen“ liegen im Zeilenmenü.</li>
+      <li>„Test verwerfen“ verschwindet aus der Live-Ansicht. „Jetzt beenden“ steht abgesetzt rechts und fragt mit Folgen nach (Punkt 5).</li>
+      <li>Verlängern als „+5 min“ mit Einheit statt eines Zahlenfelds ohne Beschriftung.</li>
+    </ul>
+    <div class="phones">
+      <figure><div class="shot"><img src="img/live-phone.jpg" alt="Live-Ansicht heute am Handy: die Leiste und der Kopf füllen den ersten Bildschirm" width="390" height="844"></div>
+        <figcaption><span class="tag today">Heute</span>390 px: kein Schüler auf dem ersten Bildschirm.</figcaption></figure>
+      <figure><div class="phone"><div class="mock narrow" id="lv-phone"></div></div>
+        <figcaption><span class="tag after">Vorschlag</span>Karten statt Tabelle, Auffällige zuerst.</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="finding" id="start">
+    <div class="head"><span class="num">3</span><h2>Startseite: was steht heute an?</h2></div>
+    <p>Die Startseite zeigt das Schuljahr mit „Umbenennen“ und „Löschen“, eine Klassentabelle und die Aufbewahrungsregel. Ins Notenbuch sind es drei Schritte, zur laufenden Sitzung führt kein Weg.</p>
+    <div class="pair">
+      <figure><div class="shot"><img src="img/home.jpg" alt="Startseite heute: Schuljahr mit Umbenennen und Löschen, Tabelle mit zwei Klassen, Absatz zur Aufbewahrung" width="1200" height="633"></div>
+        <figcaption><span class="tag today">Heute</span>Während in der 4AHIF ein Test läuft.</figcaption></figure>
+      <figure><div class="frame"><div class="mock">
+        <div class="stack">
+          <h4>Jetzt und diese Woche</h4>
+          <div class="cards">
+            <div class="card now"><div class="row"><span class="livebadge">Läuft</span><span class="muted small">bis spätestens 15:42</span></div><b>Online-Test JavaScript Async &amp; DOM</b><span class="muted">4AHIF WMC · 10 schreiben, 5 abgegeben, 3 auffällig</span><div class="row"><span class="btn primary">Live-Ansicht</span><span class="btn">Klassenanzeige</span></div></div>
+            <div class="card soon"><span class="muted small">Mo 21.12. · 09:00</span><b>Online-Test REST &amp; Statuscodes</b><span class="muted">4AHIF WMC · 6 Fragen · 20 min</span><div class="row"><span class="btn">Test öffnen</span></div></div>
+            <div class="card todo"><span class="muted small">Offen</span><b>2 Spalten nicht freigegeben</b><span class="muted">4AHIF WMC · 28 Ergebnisse sehen die Schüler noch nicht</span><div class="row"><span class="btn">Im Notenbuch ansehen</span></div></div>
+          </div>
+          <h4>Meine Kurse 2026/27</h4>
+          <div class="cards">
+            <div class="card"><b>4AHIF · WMC</b><span class="muted">22 Schüler · 5 Tests · 2 Projekte</span><div class="row"><span class="btn primary">Notenbuch</span><span class="btn">Tests</span></div></div>
+            <div class="card"><b>4AHIF · POS</b><span class="muted">22 Schüler · noch kein Test</span><div class="row"><span class="btn primary">Notenbuch</span><span class="btn">Tests</span></div></div>
+            <div class="card"><b>3BHIF · WMC</b><span class="muted">8 Schüler · noch kein Test</span><div class="row"><span class="btn primary">Notenbuch</span><span class="btn">Tests</span></div></div>
+          </div>
+          <div class="row muted small"><span>Schuljahr 2026/27 · 07.09.2026 – 02.07.2027</span><span class="grow"></span><span class="btn ghost sm">Klassen und Schuljahr verwalten</span></div>
+        </div>
+      </div></div>
+        <figcaption><span class="tag after">Vorschlag</span>Oben, was ansteht; darunter die eigenen Kurse mit direktem Weg. Die Verwaltung wandert nach unten.</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="finding" id="felder">
+    <div class="head"><span class="num">4</span><h2>Felder, Dialoge und Tabellen bekommen einen Stil</h2></div>
+    <p>Gestaltet sind heute nur die Buttons. Eingabefelder und Auswahllisten sind Browser-Standard in 13 px, Dialoge haben einen dicken schwarzen Rahmen, Tabellen ein Gitter mit grauem Kopf. Im Dunkelmodus bleiben die Felder reinweiß.</p>
+    <div class="pair">
+      <figure><div class="shot"><img src="img/dialog-class.jpg" alt="Dialog Neue Klasse heute: schwarzer Rahmen, winzige Felder mit Beispielwerten als Platzhalter" width="1070" height="640"></div>
+        <figcaption><span class="tag today">Heute</span>„Neue Klasse“. Die Platzhalter „5AHIF“ sehen wie ausgefüllt aus.</figcaption></figure>
+      <figure><div class="frame"><div class="mock" style="background:#eef0f3;display:flex;justify-content:center;padding:28px 16px">
+        <div class="dlg" role="img" aria-label="Skizze des Dialogs Neue Klasse">
+          <header>Neue Klasse im Schuljahr 2026/27</header>
+          <div class="body">
+            <div class="field"><label>Name der Klasse</label><div class="row"><div class="input grow">5AHIF</div><span class="btn">Mitglieder zeigen</span></div><span class="hint">Wie im Verzeichnis, z. B. 5AHIF. 24 Mitglieder gefunden.</span></div>
+            <div class="field"><label>Lehrkräfte</label><div class="input ph">Name oder Kürzel suchen</div>
+              <div class="check"><span class="box on"></span>Cher Tea <span class="muted small">teacher</span></div>
+              <div class="check"><span class="box"></span>Min Ad <span class="muted small">admin</span></div>
+              <div class="check"><span class="box"></span>Rale Plu <span class="muted small">pluralteacher</span></div></div>
+          </div>
+          <footer><span class="btn">Abbrechen</span><span class="btn primary">Klasse mit 24 Schülern anlegen</span></footer>
+        </div>
+      </div></div>
+        <figcaption><span class="tag after">Vorschlag</span>Beschriftung über dem Feld, Hinweis darunter, Felder so hoch wie Buttons, Aktionen rechts unten.</figcaption></figure>
+    </div>
+    <figure><div class="shot"><img src="img/dark-cell.jpg" alt="Notenbuch heute im Dunkelmodus: weiße Notizfelder auf dunklen Zeilen" width="1200" height="750"></div>
+      <figcaption><span class="tag today">Heute</span>Dunkelmodus: Notizfelder und Auswahllisten bleiben weiß.</figcaption></figure>
+  </section>
+
+  <section class="finding" id="loeschen">
+    <div class="head"><span class="num">5</span><h2>Löschen: drei Stufen nach Schaden</h2></div>
+    <p>Heute gilt für alles dieselbe Rückfrage: ein zweiter Klick auf denselben Button. Ein Doppelklick erledigt beides auf einmal, und „20 Ergebnisse löschen“ kostet so viel wie „Schüler von der Liste nehmen“.</p>
+    <div class="pair">
+      <figure><div class="shot"><img src="img/discard.jpg" alt="Testseite heute: roter Button Click again: delete 20 results and discard the test" width="1070" height="520"></div>
+        <figcaption><span class="tag today">Heute</span>Nach dem ersten Klick auf „Discard test“. Der zweite Klick an derselben Stelle löscht 20 Ergebnisse.</figcaption></figure>
+      <figure><div class="frame"><div class="mock">
+        <div class="tiers">
+          <div class="tier"><h4>Rücknehmbar</h4><span class="muted">Schüler entfernen, Frage aus dem Test nehmen, Bank löschen</span><div class="toast">Tobias Hofer von der Liste genommen <u>Rückgängig</u></div><span class="hint">Sofort ausgeführt, acht Sekunden lang zurückzuholen.</span></div>
+          <div class="tier"><h4>Endgültig, ohne Schülerdaten</h4><span class="muted">Leere Kategorie, geplante Sitzung, Entwurf</span><div class="row"><span class="btn danger solid">Nochmal klicken: Sitzung löschen</span></div><span class="hint">Wie heute, aber erst nach 400 ms scharf. Ein Doppelklick löscht nicht mehr.</span></div>
+          <div class="tier"><h4>Endgültig, mit Schülerdaten</h4>
+            <div class="dlg" style="width:100%"><header>Test verwerfen?</header><div class="body"><span>„Online-Test HTTP Grundlagen“ der 4AHIF wird gelöscht, samt</span><ul style="margin:0;padding-left:1.2em"><li><b>20 Ergebnissen</b> im Notenbuch</li><li>20 Abgaben mit allen Antworten</li></ul><span class="hint">Das lässt sich nicht zurückholen.</span></div><footer><span class="btn">Abbrechen</span><span class="btn danger solid">20 Ergebnisse löschen</span></footer></div></div>
+        </div>
+      </div></div>
+        <figcaption><span class="tag after">Vorschlag</span>Je größer der Schaden, desto deutlicher die Rückfrage.</figcaption></figure>
+    </div>
+    <p class="spec">Ändert <code>exam-ui-conventions</code>: aus „eine Art zu bestätigen, nie ein Dialog“ werden drei Stufen. Der Dialog ist ein eigenes Element der Seite, kein Browser-Dialog.</p>
+  </section>
+
+  <section class="finding" id="leiste">
+    <div class="head"><span class="num">6</span><h2>Leiste: eine Zeile statt vier</h2></div>
+    <p>Die Modulleiste hat vier Auswahllisten, zwei unbeschriftete „+“ und bis zu vier Link-Buttons. Am Handy sind das vier Zeilen, die stehen bleiben. Was sie zeigt, steht zusätzlich in der Titelzeile und in der Überschrift.</p>
+    <div class="phones">
+      <figure><div class="shot"><img src="img/bar-phone.jpg" alt="Leiste heute am Handy: vier Zeilen mit Auswahllisten und Buttons, darunter eine dreizeilige Überschrift" width="390" height="430"></div>
+        <figcaption><span class="tag today">Heute</span>390 px: Leiste und Überschrift füllen den halben Bildschirm.</figcaption></figure>
+      <figure><div class="phone"><div class="mock narrow">
+        <div class="row" style="justify-content:space-between"><span class="crumb" style="padding-left:0"><b>4AHIF · WMC · Winter</b> <span class="car">▼</span></span><span class="saved">✓ gespeichert</span></div>
+        <div class="tabs" style="overflow:hidden;margin-top:6px"><span class="tab on">Notenbuch</span><span class="tab">Tests</span><span class="tab">Pool</span><span class="tab">Sitzplan</span></div>
+        <div style="border-top:1px solid var(--m-line);margin-top:8px;padding-top:10px"><h3 style="font-size:18px">Notenbuch</h3></div>
+      </div></div>
+        <figcaption><span class="tag after">Vorschlag</span>Eine Zeile, die sich zur Auswahl aufklappt, und nicht klebend.</figcaption></figure>
+    </div>
+    <figure><div class="frame"><div class="mock" style="padding-bottom:150px">
+      <div class="topbar" style="margin:0;border:0;padding:0">
+        <div class="crumbs"><span class="crumb">2026/27 <span class="car">▼</span></span><span class="sep">›</span><span class="crumb">4AHIF <span class="car">▼</span></span><span class="sep">›</span>
+          <span class="crumb" style="background:var(--m-soft);position:relative">WMC <span class="car">▲</span>
+            <span class="menu" style="position:absolute;left:0;top:34px;font-weight:400"><div>POS</div><div class="sel">WMC <span>✓</span></div><div class="new">+ Neuer Kurs in 4AHIF</div></span></span>
+          <span class="sep">›</span><span class="crumb">Wintersemester <span class="car">▼</span></span></div>
+        <span class="grow"></span>
+        <div class="tabs"><span class="tab on">Notenbuch</span><span class="tab">Tests</span><span class="tab">Fragenpool</span><span class="tab">Sitzplan</span><span class="tab">Notenschlüssel</span></div>
+      </div>
+    </div></div>
+      <figcaption><span class="tag after">Vorschlag</span>Desktop: Jedes Glied öffnet seine Auswahl; „Neu“ ist der letzte Eintrag und sagt, was angelegt wird.</figcaption></figure>
+    <p class="spec">Berührt <code>exam-navigation</code>: Neues wird weiter aus der Leiste angelegt, aber über den Eintrag in der Auswahl statt über eigene „+“-Buttons.</p>
+  </section>
+
+  <section class="finding" id="testseite">
+    <div class="head"><span class="num">7</span><h2>Testseite: Zustand und Aktionen in einem Kopf</h2></div>
+    <p>Der Zustand eines Tests steht heute nur als Wort in der Sitzungszeile. Die Aktionen verteilen sich über die Seite: drei oben, ein immer offenes Umbenennen-Feld, darunter untereinander „Discard test“, „Copy to a course“ und „Schedule a make-up sitting“.</p>
+    <div class="pair">
+      <figure><div class="shot"><img src="img/test-page.jpg" alt="Testseite heute: Metazeile, drei Buttons, Klammersatz, Umbenennen-Feld, Sitzung als Aufzählungspunkt, drei Buttons untereinander" width="1200" height="833"></div>
+        <figcaption><span class="tag today">Heute</span>Ein geschriebener Test.</figcaption></figure>
+      <figure><div class="frame"><div class="mock">
+        <div class="stack">
+          <div class="row"><h3>Online-Test HTTP Grundlagen</h3><span class="pill done">Geschrieben</span><span class="grow"></span><span class="btn">Vorschau</span><span class="btn">Lösung an der Tafel</span><span class="btn primary">Auswertung</span><span class="btn">⋯</span></div>
+          <span class="muted">4AHIF WMC · Deutsch · 9 Fragen · 20 von 22 abgegeben · Schnitt 3,4</span>
+          <table class="plain"><thead><tr><th>Sitzung</th><th>Dauer</th><th>Wer</th><th>Stand</th><th></th></tr></thead><tbody>
+            <tr><td>Mi 18.11. · 09:05–09:20</td><td>25 min</td><td>ganze Klasse</td><td><span class="pill done">vorbei · 20 abgegeben</span></td><td style="text-align:right"><span class="btn sm">Live-Ansicht</span></td></tr>
+            <tr><td class="muted">Nachtermin für 2 Schüler</td><td class="muted">25 min</td><td class="muted">Kainz, Haas</td><td class="muted">noch nicht geplant</td><td style="text-align:right"><span class="btn sm">Nachtermin planen</span></td></tr>
+          </tbody></table>
+          <div class="row"><span class="muted small">Unter ⋯:</span><div class="menu" style="width:230px"><div>Umbenennen</div><div>In einen Kurs kopieren</div><div class="new" style="color:var(--m-danger)">Test verwerfen …</div></div></div>
+        </div>
+      </div></div>
+        <figcaption><span class="tag after">Vorschlag</span>Zustandsmarke am Titel, eine Aktionszeile, Sitzungen als Tabelle. Seltenes und Gefährliches liegt im Menü.</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="finding" id="klasse">
+    <div class="head"><span class="num">8</span><h2>Klassenseite: Kurse zuerst</h2></div>
+    <p>Die Kurse, also der Weg ins Notenbuch, stehen heute als Aufzählung ganz unten, nach 22 Schülerzeilen. Jede Zeile trägt einen roten „Remove“-Button für etwas, das man ein paarmal im Jahr braucht.</p>
+    <div class="phones">
+      <figure style="width:420px"><div class="shot"><img src="img/class-page.jpg" alt="Klassenseite heute: lange Schülerliste mit rotem Remove-Button in jeder Zeile, Kurse ganz unten" width="800" height="1141"></div>
+        <figcaption><span class="tag today">Heute</span>Die ganze Seite, verkleinert. Die Kurse sind die zwei Zeilen am unteren Rand.</figcaption></figure>
+      <figure style="flex:1 1 520px;width:auto"><div class="frame"><div class="mock" style="min-width:520px">
+        <div class="stack">
+          <div class="row"><h3>4AHIF</h3><span class="muted">2026/27 · Lehrkraft Cher Tea</span><span class="grow"></span><span class="btn">Sitzplan</span></div>
+          <div class="row"><h4>Kurse</h4><span class="grow"></span><span class="btn sm">+ Kurs</span></div>
+          <div class="cards">
+            <div class="card"><b>WMC</b><span class="muted">Deutsch · 5 Tests</span><div class="row"><span class="btn primary">Notenbuch</span><span class="btn">Tests</span></div></div>
+            <div class="card"><b>POS</b><span class="muted">Deutsch · noch kein Test</span><div class="row"><span class="btn primary">Notenbuch</span><span class="btn">Tests</span></div></div>
+          </div>
+          <div class="row"><h4>Schüler (22)</h4><span class="grow"></span><span class="btn sm">Schüler hinzufügen</span><span class="btn sm">Namen aktualisieren</span></div>
+          <div class="roster" id="roster"></div>
+          <span class="hint">Das × wird erst beim Zeigen rot. „seit“ steht nur dort, wo jemand später dazukam.</span>
+        </div>
+      </div></div>
+        <figcaption><span class="tag after">Vorschlag</span>Kurse als Karten oben, die Liste darunter zweispaltig und ruhig.</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="finding" id="rest">
+    <div class="head"><span class="num">+</span><h2>Ohne Skizze</h2></div>
+    <p>Diese Punkte stehen ebenfalls im Backlog. Für sie gibt es nur den heutigen Stand als Bild oder gar keines.</p>
+    <div class="pair">
+      <figure><div class="shot"><img src="img/pool.jpg" alt="Fragenpool heute: Baum, Liste mit vier sichtbaren Fragen und leere Vorschau nebeneinander" width="1200" height="750"></div>
+        <figcaption><span class="tag today">Heute</span>Fragenpool: drei Spalten, vier Fragen sichtbar, zehn Zeilen Tastenkürzel unter dem Baum. Vorschlag: zweizeilige Listeneinträge, Kürzel hinter einem Tastatur-Symbol, Vorschau schiebt sich bei wenig Breite über die Liste.</figcaption></figure>
+      <figure><div class="shot"><img src="img/editor.jpg" alt="Frageneditor heute: jedes Textfeld mit eigener Werkzeugleiste" width="1100" height="939"></div>
+        <figcaption><span class="tag today">Heute</span>Frageneditor: zehn Werkzeugleisten bei vier Antworten. Vorschlag: Leiste nur am Feld mit dem Cursor. Unter „Add answer“ steht in manchen Fällen das Wort „null“; das ist ein Fehler mit bekannter Ursache.</figcaption></figure>
+      <figure><div class="shot"><img src="img/cell-invalid.jpg" alt="Notenbuch heute mit abgelehntem Wert: nur ein roter Rahmen, kein Text" width="1200" height="750"></div>
+        <figcaption><span class="tag today">Heute</span>99 von 48 Punkten eingegeben: ein roter Rahmen, der Grund steht nur im Tooltip. Der Vorschlag dazu ist in Skizze 1 zu sehen.</figcaption></figure>
+    </div>
+    <ul class="changes">
+      <li>Link-Buttons sehen anders aus als Buttons: blau unterstrichen neben schwarz ohne Strich.</li>
+      <li>Erklärtexte stehen dauerhaft im Blick; ein einheitliches „Hilfe“-Muster klappt sie weg.</li>
+      <li>Kleine Ziele im Notenbuch: Schloss, Sprechblase und Auswertung sind rund 12 px groß.</li>
+      <li>Wortwahl und Kleinigkeiten, zwölf Punkte, etwa „Name of the test“ im Projektformular.</li>
+    </ul>
+  </section>
+</main>
+<script>
+(function () {
+  var el = function (html) { var t = document.createElement("template"); t.innerHTML = html.trim(); return t.content; };
+
+  // ---- gradebook sketch
+  var cats = [
+    { name: "Online-Tests 20 %", cols: [["HTTP Grundlagen", "18.11. · /9"], ["Async & DOM", "16.12. · /8"]] },
+    { name: "Schriftlich 30 %", plus: true, cols: [["1. Test HTTP", "14.10. · /48"], ["2. Test JavaScript", "16.12. · /50", "unrel"]] },
+    { name: "LZK 10 %", plus: true, cols: [["LZK REST", "04.11. · /12"], ["LZK Promises", "02.12. · /10", "unrel"]] },
+    { name: "Referate 10 %", plus: true, cols: [["Web-APIs", "11.11."]] },
+    { name: "Mitarbeit 10 %", plus: true, cols: [["Oktober", "09.10."], ["November", "20.11."]] },
+    { name: "Hausübung 10 %", plus: true, cols: [["HÜ 1 Fetch", "30.09. · /10"], ["HÜ 2 Async", "21.10. · /10"]] }
+  ];
+  var students = [["Aigner Lukas", 2, 84], ["Bauer Sophie", 5, 44], ["Berger Anna", 1, 96], ["Eder Maximilian", 4, 57], ["Fischer Lena", 4, 56],
+    ["Gruber David", 5, 44], ["Haas Marie", 2, 79], ["Hofer Tobias", 5, 30, true], ["Huber Emma", 2, 80], ["Kainz Jonas", 2, 88], ["Lechner Laura", 4, 51], ["Leitner Felix", 5, 38]];
+  var seed = 7; var rnd = function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  var catRow = '<tr class="cat"><th class="name" rowspan="2" style="vertical-align:bottom;text-transform:none;letter-spacing:0;font-size:14px;color:#1a1d21;border-left:0;height:auto;padding-bottom:6px">Schüler</th><th class="gradeh" rowspan="2" style="vertical-align:bottom;text-transform:none;letter-spacing:0;font-size:14px;color:#1a1d21;border-left:0;height:auto;padding-bottom:6px">Note</th>';
+  var colRow = '<tr class="cols">';
+  cats.forEach(function (c) {
+    catRow += '<th colspan="' + c.cols.length + '">' + c.name + (c.plus ? ' <span style="color:#1f5fbf;font-size:13px">+</span>' : '') + '</th>';
+    c.cols.forEach(function (col, i) {
+      colRow += '<th class="' + (i === 0 ? 'first ' : '') + (col[2] || '') + '"><b>' + col[0] + '</b><span>' + col[1] + '</span>' + (col[2] ? '<em>verborgen</em>' : '') + '</th>';
+    });
+  });
+  var body = '';
+  students.forEach(function (s, r) {
+    body += '<tr class="g' + s[1] + '"><td class="name">' + s[0] + '</td><td class="grade"><b>' + s[1] + '</b><span>' + s[2] + ' %</span>' + (s[3] ? '<span class="dot" title="überschrieben"></span>' : '') + '</td>';
+    var k = 0;
+    cats.forEach(function (c) {
+      c.cols.forEach(function (col, i) {
+        var g = Math.max(1, Math.min(5, s[1] + Math.round(rnd() * 2 - 1)));
+        var v = rnd() < 0.14 ? '' : String(g);
+        var cls = (i === 0 ? 'first ' : '') + (col[2] ? 'unrel ' : '');
+        if (r === 3 && k === 2) { cls += 'bad'; v = '99<span class="pop err">Höchstens 48 Punkte. Nicht gespeichert.</span>'; }
+        if (r === 7 && k === 4) { cls += 'cur'; v = '4,5<span class="pop">4,5 von 12 → Note 5</span>'; }
+        body += '<td class="' + cls + '">' + v + '</td>'; k++;
+      });
+    });
+    body += '</tr>';
+  });
+  document.getElementById("gb-mock").append(el(
+    '<div class="topbar"><div class="crumbs"><span class="crumb">2026/27 <span class="car">▼</span></span><span class="sep">›</span><span class="crumb">4AHIF <span class="car">▼</span></span><span class="sep">›</span><span class="crumb">WMC <span class="car">▼</span></span><span class="sep">›</span><span class="crumb">Wintersemester <span class="car">▼</span></span></div><span class="grow"></span><div class="tabs"><span class="tab on">Notenbuch</span><span class="tab">Tests</span><span class="tab">Fragenpool</span><span class="tab">Sitzplan</span><span class="tab">Notenschlüssel</span></div></div>' +
+    '<div class="row" style="margin-bottom:10px"><h3>Notenbuch</h3><span class="chip warn">2 Spalten verborgen · 28 Ergebnisse · freigeben</span><span class="grow"></span><span class="saved" style="color:#b42318">1 Feld nicht gespeichert</span><span class="btn sm">Gewichtung</span><span class="btn sm">? Bedienung</span></div>' +
+    '<table class="gb"><thead>' + catRow + '</tr>' + colRow + '</tr></thead><tbody>' + body + '</tbody></table>'));
+
+  // ---- live sketch
+  var live = [
+    ["bad", "Kainz Jonas", "schreibt", "36:10", 81, "low", "gerade weg · 1 min 41 s", "4", "Chrome · Windows"],
+    ["warn", "Hofer Tobias", "schreibt", "35:10", 97, "mid", "2× weg · 18 s", "5", "Chrome · Windows"],
+    ["", "Gruber David", "schreibt", "34:10", 100, "", "", "5", "Chrome · Windows"],
+    ["", "Haas Marie", "schreibt", "34:40", 100, "", "", "5", "Chrome · Windows"],
+    ["warn", "Huber Emma", "schreibt", "35:40", 100, "", "kein Vollbild", "4", "iPadOS"],
+    ["", "Lechner Laura", "schreibt", "36:40", 100, "", "", "5", "Chrome · Windows"],
+    ["", "Leitner Felix", "schreibt", "37:10", 100, "", "", "5", "Chrome · Windows"],
+    ["idle", "Reiter Simon", "nicht begonnen", "–", null, "", "", "–", "–"],
+    ["idle", "Schwarz Katharina", "nicht begonnen", "–", null, "", "", "–", "–"],
+    ["done", "Aigner Lukas", "abgegeben", "–", 100, "", "", "2", "Chrome · Windows"],
+    ["done", "Berger Anna", "abgegeben", "–", 100, "", "", "1", "Chrome · Windows"]
+  ];
+  var rows = live.map(function (l) {
+    var bar = l[4] === null ? '–' : '<span class="bar"><i class="' + l[5] + '" style="width:' + l[4] + '%"></i></span>' + l[4] + ' %';
+    var note = l[6] ? '<span class="chip ' + (l[0] === "bad" ? "bad" : "warn") + '">' + l[6] + '</span>' : '';
+    return '<tr class="' + l[0] + '"><td class="n">' + l[1] + '</td><td>' + l[2] + '</td><td>' + l[3] + '</td><td>' + bar + '</td><td>' + note + '</td><td>' + l[7] + '</td><td class="muted">' + l[8] + '</td><td style="text-align:right;color:#68717d">⋯</td></tr>';
+  }).join("");
+  document.getElementById("lv-mock").append(el(
+    '<div class="row" style="margin-bottom:6px"><span class="livebadge">Live</span><h3 style="font-size:18px">Online-Test JavaScript Async &amp; DOM</h3><span class="muted">4AHIF WMC · 45 min · endet spätestens 15:42</span></div>' +
+    '<div class="row" style="margin-bottom:12px"><span class="btn sm">+5 min Startfenster</span><span class="btn sm">+5 min Schreibzeit</span><span class="btn sm">Klassenanzeige</span><span class="grow"></span><span class="btn sm danger">Jetzt beenden …</span></div>' +
+    '<div class="row" style="margin-bottom:8px"><span class="chip on">Alle 22</span><span class="chip bad">Auffällig 3</span><span class="chip">Schreibt 10</span><span class="chip">Nicht begonnen 7</span><span class="chip good">Abgegeben 5</span><span class="grow"></span><span class="tabs"><span class="tab on">Liste</span><span class="tab">Sitzplan</span></span></div>' +
+    '<table class="lv"><thead><tr><th>Schüler</th><th>Stand</th><th>Restzeit</th><th>Im Fenster</th><th>Hinweis</th><th>Note</th><th>Browser</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>' +
+    '<div class="muted small" style="margin-top:8px">11 von 22 gezeigt</div>'));
+
+  document.getElementById("lv-phone").append(el(
+    '<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="livebadge">Live</span><b>Async &amp; DOM</b><span class="muted small">bis 15:42</span></div>' +
+    '<div class="row" style="margin-bottom:10px"><span class="chip bad">Auffällig 3</span><span class="chip">Schreibt 10</span><span class="chip">Offen 7</span></div>' +
+    '<div class="stack" style="gap:8px">' +
+    '<div class="pcard bad"><div class="row" style="justify-content:space-between"><b>Kainz Jonas</b><span>36:10</span></div><span class="small">gerade weg · 1 min 41 s · 81 % im Fenster</span></div>' +
+    '<div class="pcard warn"><div class="row" style="justify-content:space-between"><b>Hofer Tobias</b><span>35:10</span></div><span class="small">2× weg · 18 s · 97 % im Fenster</span></div>' +
+    '<div class="pcard warn"><div class="row" style="justify-content:space-between"><b>Huber Emma</b><span>35:40</span></div><span class="small">kein Vollbild · iPadOS</span></div>' +
+    '<div class="pcard"><div class="row" style="justify-content:space-between"><b>Gruber David</b><span>34:10</span></div><span class="small muted">schreibt · 100 % im Fenster</span></div>' +
+    '<div class="pcard"><div class="row" style="justify-content:space-between"><b>Haas Marie</b><span>34:40</span></div><span class="small muted">schreibt · 100 % im Fenster</span></div>' +
+    '</div><div class="row" style="margin-top:10px"><span class="btn sm">+5 min</span><span class="grow"></span><span class="btn sm danger">Beenden …</span></div>'));
+
+  // ---- roster sketch
+  var names = ["Aigner Lukas", "Bauer Sophie", "Berger Anna", "Eder Maximilian", "Fischer Lena", "Gruber David", "Haas Marie", "Hofer Tobias", "Huber Emma", "Kainz Jonas", "Lechner Laura", "Leitner Felix", "Mayr Hannah", "Moser Paul"];
+  document.getElementById("roster").append(el(names.map(function (n, i) {
+    return '<div><span>' + n + (i === 9 ? ' <span class="muted small">seit 03.11.</span>' : '') + '</span><span class="x">×</span></div>';
+  }).join("") + '<div class="muted"><span>… und 8 weitere</span><span></span></div>'));
+})();
+</script>
+</body>
+</html>
