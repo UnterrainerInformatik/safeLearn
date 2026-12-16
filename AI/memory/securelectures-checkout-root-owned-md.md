@@ -1,11 +1,11 @@
 ---
 name: securelectures-checkout-root-owned-md
-description: "On the /mnt/data machine the secureLectures checkout has a root-owned empty md/, so a merge that adds md/ files aborts half-way; merge in a temporary worktree instead"
+description: "Fixed 2026-12-17: md/ in the secureLectures checkout on the /mnt/data machine belonged to root and broke merges; merge there normally again, worktree only if it recurs"
 metadata:
   type: project
 ---
 
-In `/mnt/data/source/HTL/secureLectures` the folder `md/` belongs to root (empty, dated 2026-11-23; my guess: created by a container mount). On 2026-12-16 `git merge origin/master` aborted there with `unable to create file md/test-exam-homework-handout.md: Permission denied` and left 82 modified and 14 new files behind while HEAD stayed put.
+Fixed on 2026-12-17: Gerald changed the owner of `/mnt/data/source/HTL/secureLectures/md` and pulled, so the checkout is current and merges normally again.
 
-**Why:** The checkout was 62 commits behind and the fast-forward had to write into `md/`.
-**How to apply:** Do the sync without that working tree: `git worktree add --detach <scratch> origin/master`, merge `public/master` there, `git push origin HEAD:master`, remove the worktree. The local checkout stays behind until Gerald fixes the owner of `md/`. See [[commit-push-after-apply-archive]], [[securelectures-sync-order]].
+**Why:** Until then `md/` belonged to root (my guess: created by a container mount). On 2026-12-16 a merge aborted there with `Permission denied` and left changed files behind while HEAD stayed put.
+**How to apply:** Merge in the checkout as usual. If `stat -c %U md` says root again, merge in a temporary worktree instead (`git worktree add --detach <scratch> origin/master`, merge `public/master`, `git push origin HEAD:master`, remove the worktree) and tell Gerald. See [[commit-push-after-apply-archive]], [[securelectures-sync-order]].
