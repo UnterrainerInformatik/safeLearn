@@ -1,0 +1,43 @@
+## 1. Name pattern
+
+- [ ] 1.1 Add the parser for page and folder names (position, name, kind) and the order of kinds as one exported function set (design D1). Verify with a table-driven test over every scenario of `material-names` "A page's name…" and "A folder's name…".
+- [ ] 1.2 Add the comparator (positions first and as numbers, then name, subfolders before pages; design D3) and use it in the scan's sort. Verify that the order of the existing `md/` corpus is unchanged before and after (dump the tree's entries once before the change and compare).
+- [ ] 1.3 Add the grouping of a folder's pages into units, with the rules for a page without a kind (design D2). Verify with a test over every scenario of "Pages with the same position and name are one unit".
+- [ ] 1.4 Add fixtures to `md/`: a folder with positioned subfolders, units with one, two and three kinds, a page without a kind beside one with a kind, a teacher-only kind, a name with `(Gruppe A)`, a long name, and one file name that exists in two folders. Verify that `npm test`'s corpus checks that count files or attachments still pass with the fixtures in place.
+
+## 2. Navigation tree
+
+- [ ] 2.1 Render a folder's pages as unit rows: position column, name linking to the main page, kind links at the right, the open page marked (spec `page-navigation` "one row per unit"). Rows are block elements with padding per depth instead of non-breaking spaces (design D4). Verify in the browser as teacher and as student on the fixtures, including the teacher-only kind.
+- [ ] 2.2 Show a folder's name without its position and the count of visible pages at any depth at the right. Verify the count for a nested folder as teacher and as student.
+- [ ] 2.3 Style the rows: hanging indent, kinds and counts right-aligned and muted, touch area of 40 × 32 px for kind links on a coarse pointer. Verify at 250 px and 360 px sidebar width and in a 390 px viewport that no name is cut off and no line starts left of its row.
+- [ ] 2.4 Update the harness helpers and the existing checks that click tree entries or folders to the new markup. Verify by running only the affected check modules (`SAFELEARN_TEST_CHECKS=…`).
+- [ ] 2.5 Add the folder line (design D5): `data-path` on folders, the element at the top of the tree, filled on scroll, click scrolls to the folder's head. Verify both scenarios of "The tree names the folder being read".
+- [ ] 2.6 Split the sidebar into the tree pane and the Content pane (design D6), keep the resize handle over the full height, and adjust the phone overlay in `css/media.css`. Verify the three scenarios of "The Content list scrolls on its own" and "The navigation tree is reachable to its end" at 1440 px and 390 px.
+- [ ] 2.7 Add a check module for the tree (rows, kind links, counts, folder line, panes) and enter it in `test/coverage-map.json`.
+
+## 3. References
+
+- [ ] 3.1 Record each page's wiki links and embeds to notes during the scan, read with code masked as the renderer reads them (design D7). Verify that a rescan of an unchanged corpus reads no file again.
+- [ ] 3.2 Add the function that returns ambiguous and dead links from the index. Verify on the fixture name that exists twice: a short link is ambiguous, the full-path link is not listed, an embed is listed, a link in inline code is not.
+- [ ] 3.3 Add the exam module's list of stored handout paths that do not resolve (tests A and B, project handouts, homework handouts) within the session's scope, with candidates by file name (design D8, D9). Verify with a test that renames a fixture folder under a stored path.
+- [ ] 3.4 Add the correction route in the exam module with its three refusals, logging the path it replaces. Verify every scenario of "The page proposes where a stored path went…", including a test whose sitting has ended.
+- [ ] 3.5 Add the page `/admin/references` with its data route and client, the stored-path part only when the exam module is mounted, and the third button in the settings menu. Verify the gate for a student and for a teacher in student view.
+- [ ] 3.6 Add the strings to every language file under `i18n/` with equal keys. Verify with the i18n catalog check.
+- [ ] 3.7 Add the MCP tool `check_references` and name it in the server's instructions among the tools that only read. Verify the three scenarios of the `mcp-tools` requirement with the MCP test.
+- [ ] 3.8 Add checks for the page and the correction and enter them in `test/coverage-map.json`.
+
+## 4. Skills
+
+- [ ] 4.1 Write the shared reference text: the name pattern as default, and the step "same file name exists → tell the teacher, rewrite existing links to the full path, write own links with full paths" (design D11).
+- [ ] 4.2 Point `generate-exercise`, `generate-handout`, `generate-homework`, `generate-presentation`, `generate-shorttest`, `generate-test` and `translate-material` at it and change their default names to the pattern. Verify with `test/mcp-skills.test.js` and by reading each skill's README example.
+
+## 5. Documentation
+
+- [ ] 5.1 Write `docs-material-names.md` (pattern, what a kind is, order of kinds, units, what the tree shows, the note on file names that end in capitals in parentheses) and link it from `README.md`.
+- [ ] 5.2 Describe `check_references` in `docs-mcp.md` and the References page where the administration pages are described.
+- [ ] 5.3 Update `AI/architecture.md` (feature table, component map) and the Purpose of `teacher-admin-pages` in the main spec, which no longer covers read-only pages alone.
+
+## 6. Finish
+
+- [ ] 6.1 Run the full `npm test` once. After a failure, rerun only the affected checks.
+- [ ] 6.2 Deploy and look at the tree on htl.dev with `TOPICS/WMC 4` and `WMC 5` open, as teacher and on a phone. Verify that the current names (`JPA (04) Queries (PRES)`) show kind links and shared rows, and that the References page opens.

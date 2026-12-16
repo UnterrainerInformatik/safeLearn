@@ -1,0 +1,109 @@
+## ADDED Requirements
+
+### Requirement: The tree shows one row per unit, with its kinds as links
+
+The navigation tree SHALL show the pages of a folder as one row per unit (`material-names`). A row SHALL show the unit's position as written, if it has one, and its name, as a link to the unit's main page. A unit whose pages have kinds SHALL show each kind at the right of the row, in the order of kinds, as a link to that kind's page. A unit of one page without a kind SHALL show no kind. Only pages the reader may see SHALL count for a row. The page that is open SHALL be marked on its kind link, and on the row's name when it is the unit's main page.
+
+#### Scenario: A deck and its exercise
+
+- **WHEN** a folder holds `(04) State Hoisting (PRES).md` and `(04) State Hoisting (EXE).md` and the reader opens the folder
+- **THEN** one row shows `04`, `State Hoisting` and the links `PRES` and `EXE`
+- **AND** the name and `PRES` open the deck, and `EXE` opens the exercise
+
+#### Scenario: A page without position and kind
+
+- **WHEN** a folder holds `Change Log.md`
+- **THEN** its row shows the link `Change Log` and nothing else
+
+#### Scenario: A kind the reader may not see
+
+- **WHEN** a unit has a PRES page and an MTST page, and the MTST page is for teachers only
+- **THEN** a student's row shows `PRES` only, and a teacher's row shows `PRES` and `MTST`
+
+#### Scenario: The open page
+
+- **WHEN** the reader opens the exercise of that unit
+- **THEN** `EXE` is marked in the row, and the row's name is not
+
+### Requirement: A folder shows its name without its position, and the number of its pages
+
+A folder of the navigation tree SHALL show its name without its position. At the right of its row it SHALL show the number of pages inside it, at any depth, that the reader may see.
+
+#### Scenario: A folder with a position
+
+- **WHEN** the corpus holds the folder `(02) JPA` with 25 pages
+- **THEN** the tree shows `JPA` and, at the right, `25`
+
+#### Scenario: Pages in subfolders
+
+- **WHEN** `WMC 4` holds no page of its own and eight subfolders with 99 pages together
+- **THEN** its row shows `99`
+
+#### Scenario: A student
+
+- **WHEN** 5 of the 25 pages are for teachers only
+- **THEN** a student's tree shows `20` for that folder
+
+### Requirement: A long name wraps below its own text
+
+A name in the navigation tree that does not fit its row SHALL continue on the next line, starting where the name starts. It SHALL NOT be cut off, and the kinds of the row SHALL stay at the right.
+
+#### Scenario: A long name in a narrow sidebar
+
+- **WHEN** a row's name is `Podman - Containers, Compose and Podman Desktop` and the sidebar is 250 px wide
+- **THEN** the whole name is readable on several lines that start below the name's first letter
+- **AND** no line of it starts further left than the row's position
+
+### Requirement: The tree names the folder being read
+
+While the navigation tree is scrolled so that the head of the folder holding its topmost visible entry is out of view, one line at the top of the tree SHALL name that folder and its parent folder, without positions. A click on the line SHALL bring the folder's head into view. The line SHALL NOT be shown while that head is visible.
+
+#### Scenario: Deep in a long folder
+
+- **WHEN** the reader has opened `TOPICS`, `WMC 4` and `JPA` and scrolled until the row `JPA` is out of view
+- **THEN** the line at the top reads `WMC 4 › JPA`
+
+#### Scenario: Back to the head
+
+- **WHEN** the reader clicks that line
+- **THEN** the tree scrolls so that the row `JPA` is visible, and the line disappears
+
+### Requirement: Kind links can be hit with a finger
+
+On a device whose pointer is coarse, every kind link of the navigation tree SHALL offer an area of at least 40 px by 32 px.
+
+#### Scenario: A phone
+
+- **WHEN** a reader opens the sidebar on a phone and a row shows `PRES` and `EXE`
+- **THEN** each of the two can be tapped on an area of at least 40 px by 32 px, and the areas do not overlap
+
+### Requirement: The Content list scrolls on its own
+
+The sidebar SHALL show the navigation tree and the Content list in two parts that scroll independently. The Content list SHALL stand below the tree, be as high as its entries and at most 40 % of the sidebar's height, and SHALL stay in view however long the open tree is. On a page without a Content list the tree SHALL take the whole height.
+
+#### Scenario: A long tree
+
+- **WHEN** the reader opens folders several times as high as the window on a page with headings
+- **THEN** the Content list is visible below the tree without scrolling the tree to its end
+
+#### Scenario: A long Content list
+
+- **WHEN** a page has more headings than fit into 40 % of the sidebar
+- **THEN** the Content list scrolls by itself and the tree keeps its place
+
+#### Scenario: A page without headings of its own
+
+- **WHEN** the reader opens an administration page
+- **THEN** the tree uses the sidebar's whole height
+
+## MODIFIED Requirements
+
+### Requirement: The navigation tree is reachable to its end
+
+An open folder of the navigation tree SHALL show all of its content, whatever its length and however many folders inside it are open; nothing in it SHALL be cut off. The tree SHALL be scrollable to its last entry with one vertical scrollbar of its own, and the handle the sidebar is resized by SHALL stay in place, over the sidebar's full height, while the tree or the Content list scrolls.
+
+#### Scenario: A tree much longer than the window
+
+- **WHEN** the reader opens folders whose entries together are several times as high as the window and scrolls the tree to its end
+- **THEN** the last entry is visible and can be clicked
+- **AND** the resize handle still spans the sidebar's full height
