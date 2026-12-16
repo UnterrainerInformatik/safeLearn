@@ -21,6 +21,9 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
 Im Editor einer Frage, die schon in einem geschriebenen Test steckt, aber in keinem noch offenen, steht unter „Antwort hinzufügen“ das Wort `null` vor dem Hinweis „Tests already written keep their version“. Ursache: `drawReach()` in `exam/client/question-editor.js` ruft `this.reach.replaceChildren(null, <p>)` auf, und `replaceChildren` macht aus `null` den Text „null“ (anders als der eigene Builder `h()`, der `null` weglässt). Die leeren Einträge vor dem Aufruf herausfiltern; andere `replaceChildren`/`append`-Aufrufe mit bedingten Kindern gleich mitprüfen.
 
 
+## Zu prüfen: Lösungsfolien werfen „Maximum call stack size exceeded“
+Beim Laden von `/exam/tests/:id/solution` (Lösung an der Tafel) stand im Testlauf vom 2026-12-16 wiederholt ein unbehandeltes „Maximum call stack size exceeded“ in der Konsole, am Desktop und bei 390 px; die Titelfolie wurde trotzdem gezeichnet. Nicht untersucht – die Test-Harness sperrt fremde Hosts, das kann mitspielen. Erst im echten Browser nachstellen, dann entscheiden, ob es ein Fehler ist.
+
 # MCP
 
 # Server
@@ -45,9 +48,13 @@ Ein Spaltenkopf zeigt nur Datum und Maximum („14.10. /48“), der Name („1. 
 Student, Proposal, Override und Grade bleiben stehen und belegen zusammen ~560 px; mit offener Seitenleiste (370 px) bleiben bei 1440 px noch ~440 px für alle Ergebnisspalten, also fünf von zwanzig. Am Handy (390 px) füllt die Namensspalte allein die Breite, die klebende Leiste dazu ein Viertel der Höhe – das Blatt ist dort nicht benutzbar.
 Vorschlag: (1) Auf Modulseiten die Korpus-Seitenleiste von selbst einklappen (sie zeigt dort nur den Dateibaum, der mit der Aufgabe nichts zu tun hat). (2) Proposal, Override und Grade zu einer Spalte „Note“ zusammenziehen: die geltende Note groß, der Vorschlag klein daneben, Override/Notiz in einem Popover an der Zelle – spart ~250 px. (3) Unter ~700 px nur die Namensspalte kleben lassen und Namen kürzen („Aigner L.“).
 
+## Notenbuch: Kopf verschwindet beim Scrollen, Fokus landet unter den stehenden Spalten
+Gemessen bei 1440 px: (1) Der Tabellenkopf bleibt beim Scrollen nach unten nicht stehen; ab der zehnten Zeile weiß man nicht mehr, in welcher Spalte man ist. (2) Die stehenden linken Kopfzellen werden dabei über die Titelzeile der Seite gezeichnet und verdecken den Seitentitel als grauer Block. (3) Wandert der Cursor mit der Tastatur nach links, liegt die Zelle halb unter den stehenden Spalten; in der letzten Spalte ist sie rechts abgeschnitten. (4) Öffnet eine Spalte ihre Notizfelder, wächst die Tabelle von 2.059 auf 2.587 px und alles rechts davon springt weg.
+Vorschlag: Kopf klebend unter der Leiste (mit sauberer Stapelreihenfolge unter der Titelzeile), `scroll-padding` in Breite der stehenden Spalten, damit eine fokussierte Zelle immer ganz sichtbar ist, und die Notiz als Popover an der Zelle statt als zusätzliche Spaltenbreite. Letzteres ändert `gradebook-note-field-active-row`.
+
 ## Formularfelder, Dialoge und Tabellen haben keinen eigenen Stil
 Buttons sind gestaltet, alles andere ist Browser-Standard: Eingabefelder und Selects in 13 px Systemschrift neben 18 px Text und Buttons (Klassenseite „Add students“, Config sheet, Live-Ansicht „Extend“, alle Dialoge), Dialoge mit dickem schwarzem Rahmen und ohne Abstandsraster, Tabellen mit grauem Standard-Kopf und 2-px-Rahmen. In `css/exam.css` stehen 133 verschiedene Farbwerte, neun Radien und über ein Dutzend Schriftgrößen ohne gemeinsame Variablen. Das ist der größte einzelne Hebel für den Gesamteindruck.
-Vorschlag: eine kleine Grundlage aus Variablen (Abstände, Radien, Rahmen-, Flächen- und Textfarben für hell/dunkel, zwei Schriftgrößen für Nebentext) und darauf je ein Stil für Eingabefeld, Select, Checkbox, Dialog (weicher Rahmen, Schatten, Titel/Inhalt/Aktionen) und Tabelle (leichte Zeilenlinien statt Gitter, Kopf nur fett). Felder mindestens so hoch wie Buttons. Eine Regel dazu in `exam-ui-conventions` aufnehmen.
+Vorschlag: eine kleine Grundlage aus Variablen (Abstände, Radien, Rahmen-, Flächen- und Textfarben für hell/dunkel, zwei Schriftgrößen für Nebentext) und darauf je ein Stil für Eingabefeld, Select, Checkbox, Dialog (weicher Rahmen, Schatten, Titel/Inhalt/Aktionen) und Tabelle (leichte Zeilenlinien statt Gitter, Kopf nur fett). Felder mindestens so hoch wie Buttons. Im Dunkelmodus bleiben Notizfelder, Ergebnisfelder und Selects heute reinweiß auf dunkel getönten Zeilen – die Variablen müssen auch die Felder erfassen. Eine Regel dazu in `exam-ui-conventions` aufnehmen.
 
 ## Link-Buttons sehen anders aus als Buttons
 `linkButton()` soll „genau wie ein Button“ aussehen (`exam-ui-conventions`), erbt aber im Inhalt Farbe und Unterstreichung der Links: „Question pool“, „Tests“, „New test“, „Live view“ sind blau unterstrichen im Button-Rahmen, „New offline test“ daneben schwarz ohne Strich. Auf der Tests-Seite stehen beide Arten nebeneinander und wirken wie zwei verschiedene Dinge. Unterstreichung und Linkfarbe für `.sl-exam-action` aufheben; wer wissen will, ob es ein Link ist, sieht es am Zeiger und am Kontextmenü.
@@ -101,4 +108,11 @@ In der Spalte „Override“ sitzen ein ~20 px breites Select und zwei ~12 px gr
 - Kurse ohne Test nehmen auf der Tests-Seite so viel Platz wie Kurse mit Tests; leere Kurse einzeilig.
 - Schülerseite im Kurs: „Whole year“ zeigt im Wintersemester neun Zeilen mit „–“ und leere Felder; erst zeigen, wenn es etwas gibt.
 - Platzhalter als Beispielwerte („5AHIF“, „WMC“, „2027/28“) sehen in den kleinen Feldern wie ausgefüllt aus; Beispiel als Hinweis unter das Feld.
+- Die Testseite eines Papier-Tests hat zwei Überschriften „Questions“ hintereinander.
+- Das Formular „New project“ zeigt beim Öffnen sofort rot „Enter a date“, bevor man etwas getippt hat; erst nach dem Verlassen des Felds prüfen.
+- Im Pool sehen „show retired“ und „only the chosen ones“ gleich aus und stehen untereinander; das zweite leert die Liste, wenn noch nichts gewählt ist. Als Umschalter „Alle | Gewählte“ an der Liste.
+- „Config sheet“ und „Grading scale“ stehen im Notenbuch doppelt: in der Leiste und über dem Blatt.
+- Der Browser-Titel heißt nur „Class“, „Course“, „Student“, „Gradebook“ – bei mehreren Tabs nicht zu unterscheiden; den Namen voranstellen („4AHIF WMC – Notenbuch“).
+- Schülerseite im Kurs ist bei 390 px breiter als der Bildschirm (563 px); die Klassenanzeige `/screen` ebenso (421 px).
+- Auf der Klassenseite zeigte die Verzeichnissuche nach Eingabe und Enter keine Rückmeldung (weder Treffer noch „nichts gefunden“); nachstellen, ob Enter überhaupt sucht.
 - Überschriften am Handy brechen auf drei Zeilen in 2,5-facher Größe; Modulseiten brauchen dort eine kleinere `h1`.
