@@ -33,6 +33,7 @@ The realm's metadata (read 2026-12-16): `authorization_response_iss_parameter_su
 ## Risks / Trade-offs
 
 - [Connected tools see another authorization server and ask for a new sign-in] -> Checked in task 1 with a tool connected before the change. A single new sign-in is acceptable and is announced; a tool that stops working is not.
+- [Keycloak 27 removes the setting D3 relies on] -> Found 2026-12-16 in Keycloak's upgrade notes: "Exclude Issuer From Authentication Response" (`exclude.issuer.from.auth.response`) is deprecated since 26.8 and ignored from 27 on. From then on a client that checks `iss` refuses the sign-in, also one set up with the client id, because it reads the same metadata. `unterrainer` runs on 25.0.2. **Open: Gerald decides how to deal with it.**
 - [The open route is called by anyone] -> It returns a public constant, stores nothing, and bounds the body. The same id stands on `/ai`.
 - [A tool caches a failed registration] -> `/ai` keeps the fallback with the client id.
 

@@ -5,10 +5,10 @@
 
 ## 2. Server
 
-- [ ] 2.1 Serve the authorization server metadata at both addresses from the realm's own, with the replaced fields, and `503` while the realm cannot be read (design D2). Verify with unit tests.
-- [ ] 2.2 Serve the registration route with its form checks and size bound (design D1). Verify every scenario, and that nothing is stored.
-- [ ] 2.3 Name the instance as authorization server in the protected resource metadata.
-- [ ] 2.4 Check that the routes do not exist with `MCP` off and that they are reachable without a session.
+- [x] 2.1 Serve the authorization server metadata at both addresses from the realm's own, with the replaced fields, and `503` while the realm cannot be read (design D2). Verify with unit tests.
+- [x] 2.2 Serve the registration route with its form checks and size bound (design D1). Verify every scenario, and that nothing is stored.
+- [x] 2.3 Name the instance as authorization server in the protected resource metadata.
+- [x] 2.4 Check that the routes do not exist with `MCP` off and that they are reachable without a session.
 
 ## 3. Realm
 

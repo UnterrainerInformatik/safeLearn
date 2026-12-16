@@ -19,12 +19,14 @@ import path from "node:path";
 import { after, before, describe, test } from "node:test";
 
 import express from "express";
+import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { resolveMcpConfig } from "../middlewares/mcp/config.js";
 import { claudeCommand, rootAnswer, rootPointer, rootPointerHtml } from "../middlewares/mcp/ai-page.js";
 import { createMcpEndpoint, metadataUrlOf, teachersOnly } from "../middlewares/mcp/index.js";
+import { registrationRoutes } from "../middlewares/mcp/registration.js";
 import { openDatabase } from "../exam/db.js";
 import { examTools } from "../exam/mcp-tools/index.js";
 import { createTokenVerifier, maxCacheMs, mcpRequestFor, rolesOf } from "../middlewares/mcp/auth.js";
@@ -34,6 +36,22 @@ import { resolveCallerRoles } from "../middlewares/directory-service.js";
 
 const clientId = "safelearn-mcp";
 const issuer = "https://auth.example.test/realms/demo";
+
+/** The realm's metadata, as Keycloak publishes it, cut to what matters here. */
+const realm = {
+  issuer,
+  authorization_endpoint: `${issuer}/protocol/openid-connect/auth`,
+  token_endpoint: `${issuer}/protocol/openid-connect/token`,
+  revocation_endpoint: `${issuer}/protocol/openid-connect/revoke`,
+  jwks_uri: `${issuer}/protocol/openid-connect/certs`,
+  registration_endpoint: `${issuer}/clients-registrations/openid-connect`,
+  response_types_supported: ["code"],
+  subject_types_supported: ["public"],
+  id_token_signing_alg_values_supported: ["RS256"],
+  code_challenge_methods_supported: ["plain", "S256"],
+  token_endpoint_auth_methods_supported: ["client_secret_basic", "client_secret_post"],
+  authorization_response_iss_parameter_supported: true,
+};
 
 /** Claims as Keycloak's introspection answers them for an active token. */
 function claims({ username = "tdent", name = "Teacher Dent", ldap = "CN=Teacher Dent,OU=Teachers,DC=example", aud = [clientId, "account"], exp = Math.floor(Date.now() / 1000) + 300, roles = [] } = {}) {
@@ -99,6 +117,7 @@ describe("the realm import of the MCP client", () => {
     assert.equal(client.implicitFlowEnabled, false);
     assert.equal(client.serviceAccountsEnabled, false);
     assert.equal(client.attributes["pkce.code.challenge.method"], "S256");
+    assert.equal(client.attributes["exclude.issuer.from.auth.response"], "true", "the answer to a sign-in names no issuer, since the tool knows the instance as one");
     for (const uri of ["http://localhost:33418/*", "http://127.0.0.1:33418/*", "https://vscode.dev/redirect", "https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback", "https://callback.mistral.ai/v1/integrations_auth/oauth2_callback", "https://console.mistral.ai/connectors/debugger/oauth-callback", "https://chatgpt.com/connector_platform_oauth_redirect", "http://localhost:7777/*", "http://127.0.0.1:7777/*", "cursor://anysphere.cursor-mcp/oauth/callback", "http://localhost:8787/callback"]) {
       assert.ok(client.redirectUris.includes(uri), uri);
     }
@@ -209,6 +228,105 @@ describe("the roles of a verified token", () => {
   });
 });
 
+describe("a tool's registration", () => {
+  const servers = [];
+
+  /** The registration routes on a server of their own, named by the address they are reached at. */
+  async function serve(realmMetadata = () => realm) {
+    const app = express();
+    const server = await new Promise((resolve) => {
+      const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
+    });
+    servers.push(server);
+    const base = `http://127.0.0.1:${server.address().port}`;
+    app.use(registrationRoutes({ instanceUrl: base, clientId, realmMetadata }));
+    return base;
+  }
+
+  after(() => servers.forEach((server) => server.close()));
+
+  const register = (base, body, type = "application/json") =>
+    fetch(`${base}/mcp-oauth/register`, { method: "POST", headers: { "Content-Type": type }, body: typeof body === "string" ? body : JSON.stringify(body) });
+
+  test("is found through the realm's metadata, published by the instance at both addresses", async () => {
+    const base = await serve();
+    for (const where of ["/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"]) {
+      const response = await fetch(`${base}${where}`);
+      assert.equal(response.status, 200, where);
+      const { authorization_response_iss_parameter_supported: _announced, ...rest } = realm;
+      assert.deepEqual(await response.json(), { ...rest, issuer: base, registration_endpoint: `${base}/mcp-oauth/register`, token_endpoint_auth_methods_supported: ["none"] });
+    }
+  });
+
+  test("is answered with 503 until the realm can be read, then read once", async () => {
+    let reads = 0;
+    const answers = [
+      () => undefined,
+      () => {
+        throw new Error("not discovered");
+      },
+      () => realm,
+    ];
+    const base = await serve(() => answers[reads++]());
+    const statuses = [];
+    for (let i = 0; i < 4; i += 1) statuses.push((await fetch(`${base}/.well-known/oauth-authorization-server`)).status);
+    assert.deepEqual(statuses, [503, 503, 200, 200]);
+    assert.equal(reads, 3, "the realm's metadata is kept once it was read");
+  });
+
+  test("hands every tool the same public client, its callbacks and no secret", async () => {
+    const base = await serve();
+    for (const redirect_uris of [["https://claude.ai/api/mcp/auth_callback"], ["http://localhost:33418/callback", "https://elsewhere.test/cb"]]) {
+      const response = await register(base, { client_name: "A tool", redirect_uris, token_endpoint_auth_method: "client_secret_post" });
+      assert.equal(response.status, 201);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.deepEqual(await response.json(), { client_id: clientId, token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], redirect_uris });
+    }
+  });
+
+  test("is refused with 400 when its form is wrong", async () => {
+    const base = await serve();
+    const good = { redirect_uris: ["https://claude.ai/api/mcp/auth_callback"] };
+    const cases = [
+      ["no JSON", "{redirect_uris", "invalid_client_metadata"],
+      ["a list", [], "invalid_client_metadata"],
+      ["another content type", JSON.stringify(good), "invalid_client_metadata", "text/plain"],
+      ["too large", { ...good, client_name: "x".repeat(17 * 1024) }, "invalid_client_metadata"],
+      ["no callback", {}, "invalid_redirect_uri"],
+      ["an empty list", { redirect_uris: [] }, "invalid_redirect_uri"],
+      ["a callback that is no string", { redirect_uris: ["https://a.test/cb", 7] }, "invalid_redirect_uri"],
+    ];
+    for (const [what, body, error, type] of cases) {
+      const response = await register(base, body, type);
+      assert.equal(response.status, 400, what);
+      assert.equal((await response.json()).error, error, what);
+    }
+  });
+
+  test("leads the MCP SDK's own client to the realm's sign-in with the URL alone", async () => {
+    const base = await serve();
+    const redirectUrl = "http://localhost:33418/callback";
+    let saved = null;
+    let opened = null;
+    const provider = {
+      redirectUrl,
+      clientMetadata: { client_name: "A tool", redirect_uris: [redirectUrl] },
+      clientInformation: () => saved ?? undefined,
+      saveClientInformation: (information) => (saved = information),
+      tokens: () => undefined,
+      saveTokens: () => {},
+      saveCodeVerifier: () => {},
+      codeVerifier: () => "",
+      redirectToAuthorization: (url) => (opened = url),
+    };
+    assert.equal(await auth(provider, { serverUrl: base }), "REDIRECT");
+    assert.equal(saved.client_id, clientId);
+    assert.equal(opened.origin + opened.pathname, realm.authorization_endpoint);
+    assert.equal(opened.searchParams.get("client_id"), clientId);
+    assert.equal(opened.searchParams.get("code_challenge_method"), "S256");
+  });
+});
+
 describe("the endpoint", () => {
   let server;
   let base;
@@ -230,6 +348,7 @@ describe("the endpoint", () => {
       },
       clientRolesOf: (claimed) => claimed.resource_access?.safeLearn?.roles ?? null,
       issuer: () => issuer,
+      realmMetadata: () => realm,
     });
     app.use(endpoint.router);
     // The exam module's tools, as app.js attaches them once the module runs.
@@ -264,13 +383,13 @@ describe("the endpoint", () => {
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "x", version: "1" } } }),
     });
 
-  test("serves the protected resource metadata at both paths, naming the resource and the realm", async () => {
+  test("serves the protected resource metadata at both paths, naming the resource and the instance as authorization server", async () => {
     for (const where of ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"]) {
       const response = await fetch(`${base}${where}`);
       assert.equal(response.status, 200, where);
       const document = await response.json();
       assert.equal(document.resource, "http://127.0.0.1/mcp");
-      assert.deepEqual(document.authorization_servers, [issuer]);
+      assert.deepEqual(document.authorization_servers, ["http://127.0.0.1"]);
       assert.doesNotMatch(JSON.stringify(document), /secret/i);
     }
     assert.equal(metadataUrlOf("https://htl.dev/mcp"), "https://htl.dev/.well-known/oauth-protected-resource/mcp");

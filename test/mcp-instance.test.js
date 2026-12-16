@@ -93,9 +93,23 @@ describe("an instance with MCP switched on", () => {
     assert.ok(page.includes("--client-id safelearn-mcp --callback-port 33418"));
     const metadata = await (await fetch(`${applicationUrl}/.well-known/oauth-protected-resource/mcp`)).json();
     assert.equal(metadata.resource, `${applicationUrl}/mcp`);
-    assert.equal(metadata.authorization_servers.length, 1);
-    assert.match(metadata.authorization_servers[0], /\/realms\//);
-    assert.ok(page.includes(metadata.authorization_servers[0]), "/ai names the same realm");
+    assert.deepEqual(metadata.authorization_servers, [new URL(applicationUrl).origin]);
+    const server = await (await fetch(`${applicationUrl}/.well-known/oauth-authorization-server`)).json();
+    assert.equal(server.issuer, metadata.authorization_servers[0]);
+    const [realm] = server.authorization_endpoint.split("/protocol/");
+    assert.match(realm, /\/realms\//);
+    assert.ok(server.token_endpoint.startsWith(`${realm}/`), "tokens come from the realm itself");
+    assert.ok(page.includes(realm), "/ai names the same realm");
+  });
+
+  test("registers a tool without a session, with the client id and no secret", async () => {
+    const { registration_endpoint: where } = await (await fetch(`${applicationUrl}/.well-known/oauth-authorization-server`)).json();
+    const response = await fetch(where, { method: "POST", redirect: "manual", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ redirect_uris: ["http://localhost:33418/callback"] }) });
+    assert.equal(response.status, 201);
+    assert.equal(response.headers.get("set-cookie"), null, "no session is created");
+    const client = await response.json();
+    assert.equal(client.client_id, "safelearn-mcp");
+    assert.equal("client_secret" in client, false);
   });
 
   test("challenges a call without a token", async () => {

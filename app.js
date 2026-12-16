@@ -354,6 +354,7 @@ if (mcpConfig.enabled) {
     introspect: (token) => introspectToken(token, "MCP endpoint"),
     clientRolesOf: applicationClientRoles,
     issuer: () => keycloakIssuer.issuer,
+    realmMetadata: () => keycloakIssuer?.metadata,
   });
   app.use(mcpEndpoint.router);
   // The upload of a photo import started over MCP (mcp-write-tools D9): like

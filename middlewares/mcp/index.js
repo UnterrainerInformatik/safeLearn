@@ -9,6 +9,7 @@
  * its own JSON bodies, so the instance's general JSON limit stays as it is.
  *
  *   GET  /.well-known/oauth-protected-resource[/mcp]   open: the protected resource metadata (RFC 9728)
+ *   GET  /.well-known/oauth-authorization-server         open, with POST /mcp-oauth/register: `registration.js`
  *   GET  /ai                                             open: setup for an LLM tool, Markdown
  *   POST /mcp                                            bearer token of the MCP client, teachers and admins only
  *
@@ -26,6 +27,7 @@ import { aiPage, instanceUrlOf, serverInstructions } from "./ai-page.js";
 import { createTokenVerifier, mcpRequestFor, rolesOf } from "./auth.js";
 import { corpusTools } from "./corpus-tools.js";
 import { jsonResult, ToolRefusal, toolErrorResult } from "./errors.js";
+import { registrationRoutes } from "./registration.js";
 import { coreSkillsDir, createSkillSource, loadConventions, mimeTypeOf, skillBundle, skillFileText, skillManifest, skillResourceUri } from "./skills.js";
 
 /** The protected resource metadata's address for the endpoint at `resourceUrl` (RFC 9728: inserted before the path). */
@@ -143,9 +145,10 @@ function rpcError(message, code = -32001) {
  * The endpoint for `config` (`resolveMcpConfig`). `introspect(token)` resolves
  * to an active token's claims or null; `clientRolesOf(claims)` reads the
  * application client's roles from them; `issuer()` answers the realm's issuer
- * URL once Keycloak is discovered. The checks pass their own.
+ * URL once Keycloak is discovered, and `realmMetadata()` the realm's whole
+ * metadata. The checks pass their own.
  */
-export function createMcpEndpoint({ config, introspect, clientRolesOf, issuer, coreDir = coreSkillsDir }) {
+export function createMcpEndpoint({ config, introspect, clientRolesOf, issuer, realmMetadata, coreDir = coreSkillsDir }) {
   const { clientId, resourceUrl, skillsDir } = config;
   const metadataUrl = metadataUrlOf(resourceUrl);
   const instanceUrl = instanceUrlOf(resourceUrl);
@@ -161,7 +164,8 @@ export function createMcpEndpoint({ config, introspect, clientRolesOf, issuer, c
     res.set("Cache-Control", "no-store");
     res.json({
       resource: resourceUrl,
-      authorization_servers: [issuer()],
+      // The instance itself: its metadata leads on to the realm and names where to register.
+      authorization_servers: [instanceUrl],
       bearer_methods_supported: ["header"],
       scopes_supported: ["openid", "offline_access"],
       resource_name: `safeLearn ${instanceUrl}`,
@@ -170,6 +174,7 @@ export function createMcpEndpoint({ config, introspect, clientRolesOf, issuer, c
   };
   router.get("/.well-known/oauth-protected-resource", metadata);
   router.get("/.well-known/oauth-protected-resource/mcp", metadata);
+  router.use(registrationRoutes({ instanceUrl, clientId, realmMetadata }));
 
   router.get("/ai", (req, res) => {
     res.set({ "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-cache" });
