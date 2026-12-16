@@ -36,6 +36,9 @@ write any file, call the safeLearn server's tool `get_conventions` and read the 
 - **Teaching units**: where the conventions number units, a unit's material is every file with its topic and number -
   read all of it. A new file of an existing unit takes that unit's number; for a new unit propose the next free
   number and ask.
+- **Names and links**: the default name of a page is `(<position>) <Title> (<KIND>).md`. Before you write a page, follow
+  `<skills folder>/generate-presentation/names-and-links.md` (or the resource of that name): it states the kinds, and what
+  to do with the existing links when the file name is already taken in another folder.
 - **Before you write, show the teacher the full target path.** Never write outside the teacher's working folder.
 
 ## 1. Load the spec - it is the source of truth, not this file
@@ -132,10 +135,10 @@ Read one when unsure how much text belongs on a slide; `search_corpus` and
 
 ## 5. Write the deck
 
-By default file name and title are the same string: a file `Android - Jetpack
-Navigation 3.md` opens with `# Android - Jetpack Navigation 3`. Where the
-conventions name files by a pattern, the file follows the pattern and the title
-stays the readable name of the lesson. The vault resolves wikilinks by **file
+By default the file is called `(<position>) <Title> (PRES).md` and opens with its
+title alone: `(03) Android - Jetpack Navigation 3 (PRES).md` starts with
+`# Android - Jetpack Navigation 3`. Where the conventions name files by another
+pattern, the file follows that one and the title stays the readable name of the lesson. The vault resolves wikilinks by **file
 name**, so a link carries the file name, never the title.
 
 While writing, keep these in mind - they are where decks break:

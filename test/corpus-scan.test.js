@@ -20,6 +20,7 @@ import {
   mdFilesMap,
   scanFiles,
   unreferencedAttachments,
+  unresolvedWikiLinks,
 } from "../obsidian.js";
 
 let corpus;
@@ -222,4 +223,52 @@ test("only Nextcloud's pattern at the end of the name is an unfinished upload", 
   for (const name of ["archive.part", "notes.md", "a.ocTransferId.part", "a.ocTransferId12.part.md"]) {
     assert.equal(isUnfinishedUpload(name), false, name);
   }
+});
+
+// ---- wiki links that resolve to nothing (`corpus-references`) ----
+
+test("a short link to a name in two folders is ambiguous, one with the path is not, and code is no link", async () => {
+  write("JPA/(01) Basics (PRES).md");
+  write("plan.md", "[[(01) Basics (PRES)]]");
+  await scan();
+  assert.deepEqual(unresolvedWikiLinks().ambiguous, [], "one page of that name is meant by the link");
+
+  write("Docker/(01) Basics (PRES).md");
+  write(
+    "links.md",
+    [
+      "[[(01) Basics (PRES)|basics]]",
+      "[[JPA/(01) Basics (PRES)]]",
+      "[[JPA/(01) Basics (PRES)#Part|part]]",
+      "![[(01) Basics (PRES)]]",
+      "`[[(01) Basics (PRES)]]`",
+      "```\n[[(01) Basics (PRES)]]\n```",
+      "%% [[(01) Basics (PRES)]] %%",
+      "[[#Here]]",
+      "@@@ teacher\n[[Deleted Deck#Part]]\n@@@",
+      "[[kept.png]] ![[kept.png|100]] ![[missing.png]]",
+    ].join("\n\n")
+  );
+  await scan();
+  const candidates = ["Docker/(01) Basics (PRES).md", "JPA/(01) Basics (PRES).md"];
+  const { scannedAt, ambiguous, dead } = unresolvedWikiLinks();
+  assert.ok(scannedAt instanceof Date);
+  assert.deepEqual(ambiguous, [
+    { page: "links.md", link: "[[(01) Basics (PRES)|basics]]", candidates },
+    { page: "links.md", link: "![[(01) Basics (PRES)]]", candidates },
+    { page: "plan.md", link: "[[(01) Basics (PRES)]]", candidates },
+  ]);
+  assert.deepEqual(dead, [
+    { page: "links.md", link: "[[Deleted Deck#Part]]" },
+    { page: "links.md", link: "![[missing.png]]" },
+  ]);
+});
+
+test("a rescan of an unchanged corpus reads no file again and keeps its links", async () => {
+  write("links.md", "[[Nowhere]]");
+  await scan();
+  const reading = intercept(fs.promises, "readFile", () => {});
+  await scan();
+  assert.equal(reading.mock.callCount(), 0);
+  assert.deepEqual(unresolvedWikiLinks().dead, [{ page: "links.md", link: "[[Nowhere]]" }]);
 });

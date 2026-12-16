@@ -18,26 +18,208 @@
   position: fixed;
   border-top-right-radius: 10px;
   font-size: 12px;
-  overflow-y: auto;
-  overflow-x: hidden;
+  /* A column of fixed parts - Home and the search - and two panes that scroll
+     on their own, the tree and the Content list (page-navigation). */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   transition: background-color 0.3s ease-in-out, padding 0.3s ease, max-width 0.3s ease, opacity 0.3s ease-in-out, visibility 0.3s step-end;
 }
 
-/* The handle the column is resized by. Sticky, and taking no room of its own,
-   so it stays beside the visible part of a long tree: placed absolutely it
-   scrolled away with the list and stood there as a stub that looked like a
-   second scrollbar, one that could not be moved. */
+/* The handle the column is resized by, over its full height. It belongs to the
+   column and not to a pane, so it stays while either pane scrolls. */
 #sidebar::before {
   content: '';
-  display: block;
   background-color: #ccc;
-  position: sticky;
+  position: absolute;
+  z-index: 1;
   top: 0;
+  bottom: 0;
+  right: 0;
   width: 4px;
-  height: calc(100vh - 50px);
-  margin-left: auto;
-  margin-bottom: calc(50px - 100vh);
   cursor: ew-resize;
+}
+
+/* The overlay's `.width-reveal` shows an element as a block. */
+#sidebar.width-reveal {
+  display: flex !important;
+}
+
+#sidebar > * {
+  flex: 0 0 auto;
+}
+
+#sidebar > :first-child {
+  margin-top: 14px;
+}
+
+/* Beside the handle, so a pane's scrollbar can be grabbed. */
+.sl-tree-pane,
+.sl-content-pane {
+  margin-right: 5px;
+}
+
+#sidebar > .sl-tree-pane {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.sl-tree-scroll {
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* As high as its entries, up to 40 % of the column. */
+.sl-content-pane {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-height: 40%;
+  padding-bottom: 6px;
+  border-top: 1px solid rgba(127, 127, 127, 0.3);
+}
+
+.sl-content-pane .sidebar-title-content {
+  margin-top: 6px;
+}
+
+.sl-content-pane .sidebar-anchors {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* The line naming the folder being read. It lies over the tree's first visible
+   row instead of taking room of its own: pushing the tree down would change
+   which row is the first one. */
+.sl-folder-line {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  right: 14px;
+  padding: 3px 7px;
+  border: 0;
+  border-bottom: 1px solid rgba(127, 127, 127, 0.4);
+  background-color: #f4f4f4;
+  color: inherit;
+  font: inherit;
+  font-weight: bold;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.sl-folder-line[hidden] {
+  display: none;
+}
+
+#sidebar.dark-mode .sl-folder-line {
+  background-color: #2d2d2d;
+}
+
+/* The rows of the tree: folders and units. The name is a box of its own, so a
+   long one continues below its own first letter, and what stands at the right
+   never shrinks. */
+.folder-name,
+.sl-nav-row {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 1px 6px 1px calc(var(--sl-depth, 0) * 9px);
+}
+
+.folder-name {
+  cursor: pointer;
+}
+
+.sl-nav-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sl-nav-position {
+  flex: 0 0 auto;
+  min-width: 1.35em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.6;
+}
+
+.sl-nav-chevron {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  position: relative;
+  top: 1px;
+  transition: transform 0.3s ease;
+}
+
+.sl-nav-count,
+.sl-nav-kinds {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.sl-nav-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.6;
+}
+
+.sl-nav-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px 6px;
+  max-width: 60%;
+  font-size: 0.85em;
+}
+
+.sl-nav-kind {
+  opacity: 0.75;
+}
+
+.sl-nav-kind:hover,
+.sl-nav-kind:focus-visible,
+.sl-nav-kind.highlight {
+  opacity: 1;
+}
+
+.folder-files {
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height 0.3s ease;
+}
+
+/* A finger needs more room than a mouse pointer. */
+@media (pointer: coarse) {
+  .folder-name,
+  .sl-nav-row {
+    align-items: center;
+    min-height: 32px;
+  }
+
+  .sl-nav-chevron {
+    align-self: center;
+  }
+
+  .sl-nav-kinds {
+    gap: 0;
+  }
+
+  .sl-nav-kind {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-width: 40px;
+    min-height: 32px;
+  }
+
+  .sl-folder-line {
+    min-height: 32px;
+  }
 }
 
 /* The column folded away by the burger above 1024px (`toggleSidebar`). Folded

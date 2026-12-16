@@ -76,6 +76,7 @@ def main(argv):
         text = fh.read()
     lines = text.split("\n")
     stem = os.path.splitext(os.path.basename(path))[0]
+    stem = re.sub(r" \([A-Z]{2,6}\)$", "", stem)  # the kind, as in '... (MTST).md'
     findings = []
 
     def add(line, level, rule, msg):

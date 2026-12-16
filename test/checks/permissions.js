@@ -165,6 +165,11 @@ const blocks = [
  */
 const restrictedFiles = [
   {
+    path: "/md/navigation-tests/(02) Second/(04) Graded (MTST).md",
+    directive: ["teacher"],
+    content: "Graded: test for teachers only",
+  },
+  {
     path: "/md/test-fileperms-teachers.md",
     directive: ["teacher"],
     content: "Only visible to teachers",

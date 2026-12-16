@@ -23,6 +23,9 @@ write any file, call the safeLearn server's tool `get_conventions` and read the 
 - **Teaching units**: where the conventions number units, a unit's material is every file with its topic and number -
   read all of it. A new file of an existing unit takes that unit's number; for a new unit propose the next free
   number and ask.
+- **Names and links**: the default name of a page is `(<position>) <Title> (<KIND>).md`. Before you write a page, follow
+  `<skills folder>/generate-presentation/names-and-links.md` (or the resource of that name): it states the kinds, and what
+  to do with the existing links when the file name is already taken in another folder.
 - **Before you write, show the teacher the full target path.** Never write outside the teacher's working folder.
 
 ## When to use
@@ -61,7 +64,7 @@ Never modify, translate, or reformat:
 
 ## 4. Where to write the result
 - If the source is `input-document.md` inside a `<working folder>/translate-material/` folder, write the translation to `output-document.md` in that same folder (overwrite it - that folder is a two-slot staging area the user copies back into the Obsidian vault by hand).
-- For any other source file, write the translation next to it. Where the conventions name files by a pattern, the translation keeps folder, topic, number and kind and carries the translated title (e.g. `Java (06) Sammlungen (PRES).md` -> `Java (06) Collections (PRES).md`); if that name is taken or the title does not change, and by default, append " (EN)" to the title. Confirm the name with the user if it isn't obvious.
+- For any other source file, write the translation next to it. The translation keeps folder, position and kind and carries the translated title (e.g. `(06) Sammlungen (PRES).md` -> `(06) Collections (PRES).md`); if that name is taken in the folder or the title does not change, append " (EN)" to the title, in front of the kind (`(06) Streams (EN) (PRES).md`). Confirm the name with the user if it isn't obvious.
 - If multiple files were translated in one go, write each to its own matching destination.
 
 ## 5. When done

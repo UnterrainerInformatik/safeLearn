@@ -150,13 +150,13 @@ Nachfragen und Stoff außerhalb der Themen stehen als Regeln unter der Tabelle.
 ## Titel und Dateiname
 
 Ort und Dateiname bestimmen die Konventionen der Instanz (`get_conventions`). Standard ohne
-Konventionen: Dateiname und `#`-Titel sind derselbe String. Der Titel hat immer diese Form:
+Konventionen: Der Dateiname ist der `#`-Titel mit ` (HW)` dahinter. Der Titel hat immer diese Form:
 
 ```
 Hausübung <N> - <KLASSE> - Ausgabe <yyyy-mm-dd> - Abgabe <yyyy-mm-dd>
 ```
 
-z. B. `Hausübung 2 - 4AHIF - Ausgabe 2026-11-10 - Abgabe 2026-11-24.md`. Eine
+z. B. `Hausübung 2 - 4AHIF - Ausgabe 2026-11-10 - Abgabe 2026-11-24 (HW).md`. Eine
 englische Hausübung heißt `Homework <N> - <CLASS> - Issued <yyyy-mm-dd> - Due
 <yyyy-mm-dd>`. Die Nummer läuft pro Klasse und Schuljahr; sie ergibt sich aus
 den älteren Hausübungen der Klasse.

@@ -1,7 +1,8 @@
 /**
  * The administration pages for teachers (`teacher-admin-pages`): the menu's
- * Administration section, `/admin/attachments` and `/admin/directory`, their
- * two session data routes, and the gate all of them share.
+ * Administration section, `/admin/attachments`, `/admin/directory` and
+ * `/admin/references`, their session data routes, and the gate all share.
+ * What the references page does with the exam module is in `test/exam.test.js`.
  *
  * The attachments page is compared with what the server itself logged for
  * this run (`[Attachments] unreferenced: …`), so it proves the page shows the
@@ -20,13 +21,16 @@ import { after, before, describe, test } from "node:test";
 import { accessToken, applicationOutput, applicationUrl, click, render, setPreferences, sharedSession } from "../harness.js";
 import { createFormat } from "../../i18n/format.js";
 
-const pages = { attachments: "/admin/attachments", directory: "/admin/directory" };
-const dataRoutes = ["/admin/api/attachments", "/admin/api/directory/status"];
+const pages = { attachments: "/admin/attachments", directory: "/admin/directory", references: "/admin/references" };
+const dataRoutes = ["/admin/api/attachments", "/admin/api/directory/status", "/admin/api/references"];
 const unservedPath = "/no-route-is-registered-here-7d1f";
 const anyPage = "/md/test-md-file.md";
 
 /** A file of the test corpus nothing references (see `test/checks/attachments.js`). */
 const knownUnreferenced = "assets/test-attachment-unreferenced.png";
+
+/** Holds links of every kind the references page tells apart, one per line. */
+const referencesFixture = "navigation-tests/References.md";
 
 const catalogs = Object.fromEntries(
   ["en", "de"].map((lang) => [
@@ -265,6 +269,36 @@ describe("the administration pages", () => {
     assert.equal(afterwards.builtAt, settled.builtAt, "the held data was not rebuilt");
   });
 
+  test("the references page lists the links the last scan could not place, and no stored handouts without the exam module", async () => {
+    await setPreferences(teacher);
+    const data = await json(teacher, "/admin/api/references");
+    const onPage = (list) => list.filter((entry) => entry.page === referencesFixture);
+    const candidates = ["navigation-tests/(02) Second/(01) Basics (PRES).md", "navigation-tests/(10) Tenth/(01) Basics (PRES).md"];
+    assert.deepEqual(
+      onPage(data.ambiguous).map((entry) => entry.link),
+      ["[[(01) Basics (PRES)]]", "[[(01) Basics (PRES)|the basics]]", "![[(01) Basics (PRES)]]"],
+      "the link with the full path and the one in code are not listed"
+    );
+    for (const entry of onPage(data.ambiguous)) assert.deepEqual(entry.candidates, candidates);
+    assert.deepEqual(onPage(data.dead).map((entry) => entry.link), ["[[Navigation Test Deleted Deck]]"]);
+    assert.equal(data.handouts, null);
+
+    await openAdminPage(teacher, pages.references);
+    const shown = await teacher.page.$$eval(".sl-admin-references", (parts) =>
+      parts.map((part) => ({
+        id: part.dataset.part,
+        links: [...part.querySelectorAll(".sl-admin-reference > .sl-admin-reference-link")].map((code) => code.textContent),
+      }))
+    );
+    assert.deepEqual(shown, [
+      { id: "ambiguous", links: data.ambiguous.map((entry) => entry.link) },
+      { id: "dead", links: data.dead.map((entry) => entry.link) },
+    ]);
+    assert.equal(await teacher.page.$(".sl-admin-apply"), null, "nothing is offered for a wiki link: the corpus is not written");
+    const scanned = await teacher.page.$eval(".sl-admin-scanned", (element) => element.textContent);
+    assert.ok(scanned.includes(createFormat("de-AT", "en").dateTime(data.scannedAt)), `the scan time is shown: "${scanned}"`);
+  });
+
   test("a student gets neither the section, nor the pages, nor their data", async () => {
     await setPreferences(student);
     await assertRefused(student, "a student");
@@ -281,12 +315,12 @@ describe("the administration pages", () => {
     for (const route of dataRoutes) await json(teacher, route);
   });
 
-  test("the menu and both pages speak German to a German reader", async () => {
+  test("the menu and the pages speak German to a German reader", async () => {
     await setPreferences(teacher, { lang: "de" });
     try {
       await render(teacher, anyPage);
       const menu = await teacher.page.$eval(".sl-menu-admin", (element) => element.textContent);
-      for (const text of [catalogs.de.section, catalogs.de.attachments.title, catalogs.de.directory.title]) {
+      for (const text of [catalogs.de.section, catalogs.de.attachments.title, catalogs.de.directory.title, catalogs.de.references.title]) {
         assert.ok(menu.includes(text), `the menu should say "${text}"`);
       }
       await openAdminPage(teacher, pages.attachments);
@@ -301,12 +335,19 @@ describe("the administration pages", () => {
         assert.ok(directory.includes(text), `the directory page should say "${text}"`);
       }
       assert.ok(!directory.includes(catalogs.en.directory.heldHeading), "no English text is left on the page");
+
+      await openAdminPage(teacher, pages.references);
+      const references = await teacher.page.$eval("#markdown-content", (element) => element.textContent);
+      for (const text of [catalogs.de.references.title, catalogs.de.references.ambiguousHint, catalogs.de.references.dead]) {
+        assert.ok(references.includes(text), `the references page should say "${text}"`);
+      }
+      assert.ok(!references.includes(catalogs.en.references.ambiguousHint), "no English text is left on the page");
     } finally {
       await setPreferences(teacher);
     }
   });
 
-  test("both pages fit a 390px viewport without scrolling sideways", async () => {
+  test("the pages fit a 390px viewport without scrolling sideways", async () => {
     await setPreferences(teacher);
     await teacher.page.setViewport({ width: 390, height: 900 });
     try {

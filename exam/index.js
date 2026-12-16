@@ -22,7 +22,7 @@ import { embedPlaceholder } from "../obsidian.js";
 import { scheduleDailyBackups } from "./backup.js";
 import { databasePath, openDatabase } from "./db.js";
 import { SessionEndedError } from "../middlewares/keycloak-middleware.js";
-import { actsAsAdmin, actsAsTeacher, identityOf, teacherPage } from "./gate.js";
+import { actsAsAdmin, actsAsTeacher, classScope, identityOf, teacherPage } from "./gate.js";
 import { teacherShell } from "./bar.js";
 import { asRefusal, listYears, readableMessage } from "./classes.js";
 import { refusalStatus } from "./actions.js";
@@ -42,6 +42,8 @@ import { registerHandoutRoutes } from "./routes-handout.js";
 import { registerProjectRoutes } from "./routes-projects.js";
 import { registerPaperRoutes } from "./routes-paper.js";
 import { registerPhotoRoutes } from "./routes-photos.js";
+import { registerReferenceRoutes } from "./routes-references.js";
+import { unresolvedHandouts } from "./references.js";
 import { registerSeatingRoutes } from "./routes-seating.js";
 import { localizeAssignments, registerSubmissionRoutes } from "./routes-submission.js";
 import { configurePlatform, platform } from "./submission-platform/index.js";
@@ -149,6 +151,7 @@ function buildRouter(db, startPage, periods, retentionYears, renderHandout, dire
   registerPhotoRoutes(router, { db, handle, startPage, ...held });
   registerSeatingRoutes(router, { db, handle, startPage });
   registerSubmissionRoutes(router, { db, handle });
+  registerReferenceRoutes(router, { db, handle });
 
   // The module's home page, for teachers: the classes of one school year -
   // the current one unless `?year=` names another - which the bar chooses.
@@ -284,6 +287,9 @@ export async function init({ startPage, renderHandout, directory = null }) {
       const username = identityOf(req);
       return username !== null && openTestsOf(db, username).length > 0;
     },
+    // The stored handout paths that name no page, of the classes the request
+    // sees (`corpus-references`), for the administration page and its MCP tool.
+    unresolvedHandouts: async (req) => unresolvedHandouts(db, await classScope(db, req)),
     // Whether a handout this session is served right now references an
     // attachment (`attachment-access`, exam-offline-sittings design D7).
     // The module's MCP tools (`mcp-tools`), for the endpoint to offer when it is on.

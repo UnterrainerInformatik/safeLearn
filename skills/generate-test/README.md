@@ -15,7 +15,8 @@ Gilt für **beide** Test-Skills, `generate-test` und `grade-tests`:
   nicht mehr). Neuere Anweisungen überschreiben ihn.
 
 Angaben entstehen dort, wo die Konventionen der Instanz es sagen (`get_conventions`), ohne
-Konventionen in `<working folder>/generate-test/` (Standard) - nie hier. Die Besonderheiten
+Konventionen in `<working folder>/generate-test/` (Standard) als
+`Test - <KLASSE> - <yyyy-mm-dd> - <Inhalt> (MTST).md` - nie hier. Die Besonderheiten
 für einen konkreten Test stehen standardmäßig in `<working folder>/generate-test/Baue-einen-Test-start.md`.
 
 Der Check liegt bei der Skill:

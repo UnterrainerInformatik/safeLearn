@@ -11,7 +11,7 @@
 
 import { z } from "zod";
 
-import { listVisibleFiles, minimumQueryLength, normalizeCorpusPath, readCorpusFileForSession, searchCorpus } from "../../obsidian.js";
+import { listVisibleFiles, minimumQueryLength, normalizeCorpusPath, readCorpusFileForSession, searchCorpus, unresolvedWikiLinks } from "../../obsidian.js";
 import { ToolRefusal } from "./errors.js";
 
 const readOnly = Object.freeze({ readOnlyHint: true, destructiveHint: false, openWorldHint: false });
@@ -28,7 +28,11 @@ function corpusPathOf(raw) {
   }
 }
 
-export function corpusTools() {
+/**
+ * `unresolvedHandouts` is the exam module's list for a request of the stored
+ * handout paths that name no page, null while the module is off.
+ */
+export function corpusTools({ unresolvedHandouts = null } = {}) {
   return [
     {
       name: "list_files",
@@ -77,6 +81,23 @@ export function corpusTools() {
           throw new ToolRefusal(400, `A search needs at least ${minimumQueryLength} characters.`, [{ field: "query", message: "too short" }]);
         }
         return searchCorpus(req(), text);
+      },
+    },
+    {
+      name: "check_references",
+      title: "Check references",
+      description:
+        "Lists what points at nothing as of the last scan, as the page /admin/references shows it. Call it after you added, renamed " +
+        "or moved files, once the instance has picked them up. `ambiguous`: wiki links and embeds whose file name exists in several " +
+        "folders without saying which, with the `page` they stand on and the `candidates` - write the full path in the teacher's " +
+        "local copy. `dead`: links to a name no page or attachment has. `handouts` (with the exam module): stored handout paths of " +
+        "tests, projects and homework that name no page, with `candidates` of the same file name; correct one with the tool that sets " +
+        "that handout after the teacher agreed, or let the teacher apply it on the page `href` or /admin/references.",
+      inputSchema: {},
+      annotations: readOnly,
+      async handler(args, { req }) {
+        const links = unresolvedWikiLinks();
+        return unresolvedHandouts ? { ...links, handouts: await unresolvedHandouts(req()) } : links;
       },
     },
   ];

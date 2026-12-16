@@ -81,6 +81,7 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | Tool | Changes data | Like |
 | --- | --- | --- |
 | `list_files`, `read_file`, `search_corpus` | no | the navigation tree, an embed's reading of a note, `GET /search`. `read_file` returns frontmatter properties and the text without hidden blocks and `%%` comments; `variant` (`practice`/`exam`) is the exam-variant switch |
+| `check_references` | no | `GET /admin/api/references`, the page **References**: wiki links that are ambiguous or dead as of the last scan, and - with the exam module - the stored handout paths of the teacher's classes that name no page, with the pages of the same file name. An LLM calls it after it moved or added files, and repairs links in the teacher's local copy |
 | `get_question_format`, `list_categories` | no | `GET /exam/pool/import/format`, `GET /exam/api/pool/categories` |
 | `check_questions` | no | `POST /exam/api/pool/imports/check` |
 | `import_questions` | yes | `POST /exam/api/pool/imports` - all or nothing, marked not reviewed, recorded under the teacher |
@@ -226,7 +227,9 @@ missing one means the skill's default for that part:
 
 Every core skill that writes or looks for material carries the same section "Where files go", which
 `test/mcp-skills.test.js` keeps identical: read the conventions, let them win over the skill's default folders and
-names, show the teacher the full target path before writing. The check and build scripts accept a file of any name
+names, show the teacher the full target path before writing. For a page's default name - `(<position>) <Title> (<KIND>).md`,
+see [Names of Pages and Folders](docs-material-names.md) - and for what happens to existing links when a file name is
+already taken, it points at the one text `skills/generate-presentation/names-and-links.md`. The check and build scripts accept a file of any name
 in any folder; what they need (class, date, group, number) comes from an option, the document itself, or the
 default name.
 

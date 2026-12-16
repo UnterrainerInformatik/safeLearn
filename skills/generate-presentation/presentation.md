@@ -35,10 +35,10 @@ Key idea:
 ### Standard Flow
 1. Title Slide
 	-  Title after `#`
-	-  By default the same as the filename; where the conventions name files by a pattern, the readable name of the lesson
+	-  The readable name of the lesson, without position and kind of the filename
 		-  Example
-			-  filename: `Ex - Android - Jetpack Navigation 3`
-			-  title: `# Ex - Android - Jetpack Navigation 3`
+			-  filename: `(03) Android - Jetpack Navigation 3 (PRES)`
+			-  title: `# Android - Jetpack Navigation 3`
 	-  `##fragment` on the next line
 	-  Short description after that (teaser)
 2. Continue with sub-slides (vertical navigation)

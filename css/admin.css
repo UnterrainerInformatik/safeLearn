@@ -146,3 +146,53 @@
 #markdown-content.dark-mode .sl-admin-error {
   color: #ff7b72;
 }
+
+/* The References page: one entry per unresolved reference. */
+.sl-admin-reference-count {
+  font-weight: normal;
+  opacity: 0.75;
+}
+
+.sl-admin-reference-list,
+.sl-admin-reference-candidates {
+  margin: 0.4em 0;
+  padding-left: 0;
+  list-style: none;
+}
+
+.sl-admin-reference {
+  margin: 0.5em 0;
+  padding: 6px 12px;
+  border: 1px solid rgba(27, 31, 35, 0.15);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+#markdown-content.dark-mode .sl-admin-reference {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.sl-admin-reference-link {
+  display: block;
+  margin: 0.3em 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.sl-admin-reference-candidates li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0.3em 0;
+}
+
+.sl-admin-reference-candidates .sl-button {
+  margin: 0;
+}
+
+.sl-admin-choose {
+  display: block;
+  width: fit-content;
+  margin: 0.3em 0;
+}

@@ -33,6 +33,9 @@ write any file, call the safeLearn server's tool `get_conventions` and read the 
 - **Teaching units**: where the conventions number units, a unit's material is every file with its topic and number -
   read all of it. A new file of an existing unit takes that unit's number; for a new unit propose the next free
   number and ask.
+- **Names and links**: the default name of a page is `(<position>) <Title> (<KIND>).md`. Before you write a page, follow
+  `<skills folder>/generate-presentation/names-and-links.md` (or the resource of that name): it states the kinds, and what
+  to do with the existing links when the file name is already taken in another folder.
 - **Before you write, show the teacher the full target path.** Never write outside the teacher's working folder.
 
 ## 1. Load the definitions
@@ -101,13 +104,13 @@ homework for one class is a class issue, a reusable one belongs to its unit. By 
 the output is, in `<working folder>/generate-homework/`:
 
 ```
-Hausübung <N> - <KLASSE> - Ausgabe <yyyy-mm-dd> - Abgabe <yyyy-mm-dd>.md
+Hausübung <N> - <KLASSE> - Ausgabe <yyyy-mm-dd> - Abgabe <yyyy-mm-dd> (HW).md
 ```
 
 - Frontmatter with `lang`, `klasse`, `nummer`, `ausgabe`, `abgabe`, `fach`,
   `footer`, `themen` - the build script reads them, whatever the
   file is called.
-- `# ` title: the default name pattern above, whatever the file is called. For a sheet that
+- `# ` title: the default name above without `(HW)`, whatever the file is called. For a sheet that
   will be used again, write `%%var CLASS%%`, `%%var DATE%%` and `%%var DUE_DATE%%` instead of
   class and dates; safeLearn and the build script fill them.
 - Task headings `## Aufgabe N - Titel (ca. X h)`, each with **Anforderungen**

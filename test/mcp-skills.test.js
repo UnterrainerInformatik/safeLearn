@@ -18,6 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, test } from "node:test";
 
+import { parsePageName } from "../material-names.js";
 import { coreSkillsDir, conventionsFileName, createSkillSource, loadConventions, loadSkills, originFileName, skillBundle, skillFrontMatter, skillManifest } from "../middlewares/mcp/skills.js";
 
 const temporaryDirs = [];
@@ -123,7 +124,17 @@ describe("the material skills", () => {
       return section[0];
     });
     for (const [index, section] of sections.entries()) assert.equal(section, sections[0], `${materialSkills[index]}: differs from ${materialSkills[0]}`);
-    for (const hint of [/get_conventions/, /they win/, /\*\*default\*\*/, /full target path/]) assert.match(sections[0], hint);
+    for (const hint of [/get_conventions/, /they win/, /\*\*default\*\*/, /full target path/, /\(<position>\) <Title> \(<KIND>\)\.md/, /generate-presentation\/names-and-links\.md/]) assert.match(sections[0], hint);
+  });
+
+  test("share one text on names and links: the pattern, and what happens to the links when a file name is taken", () => {
+    const text = fs.readFileSync(path.join(coreSkillsDir, "generate-presentation", "names-and-links.md"), "utf8");
+    for (const hint of [/\(04\) State Hoisting \(EXE\)\.md/, /tell the teacher/, /check_references/, /change no other/]) assert.match(text, hint);
+    assert.ok(text.includes("`[[(01) Basics (PRES)|JPA basics]]` becomes `[[TOPICS/WMC 4/JPA/(01) Basics (PRES)|JPA basics]]`"));
+    // Every kind the text names is one the navigation tree reads.
+    const kinds = [...text.matchAll(/^\| `([A-Z]+)`/gm)].map((match) => match[1]);
+    assert.ok(kinds.length >= 8);
+    for (const kind of kinds) assert.equal(parsePageName(`(04) Title (${kind}).md`).kind, kind);
   });
 
   test("write questions per unit into the unit's own category, four at most unless told otherwise", () => {
@@ -154,7 +165,7 @@ describe("the skills' scripts take a file of any name in any folder", { skip: !p
   const homework = () => fs.readFileSync(skillFile("generate-homework", "Hausübung 1 - 3AHIF - Ausgabe 2026-11-10 - Abgabe 2026-11-24.md"), "utf8");
 
   test("build_homework.py", () => {
-    for (const file of bothNames(homework(), "Hausübung 1 - 3AHIF - Ausgabe 2026-11-10 - Abgabe 2026-11-24.md", "Java (08) Club (HW).md")) {
+    for (const file of bothNames(homework(), "Hausübung 1 - 3AHIF - Ausgabe 2026-11-10 - Abgabe 2026-11-24 (HW).md", "Java (08) Club (HW).md")) {
       const { status, out } = run("generate-homework", "build_homework.py", [file, "--check"]);
       assert.equal(status, 0, out);
       assert.doesNotMatch(out, /WARNING|ERROR/);
@@ -190,7 +201,7 @@ describe("the skills' scripts take a file of any name in any folder", { skip: !p
     for (const tool of ["pdftotext", "pdfinfo"]) fs.writeFileSync(path.join(bin, tool), "#!/bin/sh\n");
     for (const tool of fs.readdirSync(bin)) fs.chmodSync(path.join(bin, tool), 0o755);
     const env = { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
-    for (const file of bothNames(text, "Handout - JPA.md", "JPA (04) Queries (HAND).md")) {
+    for (const file of bothNames(text, "(04) JPA (HAND).md", "JPA (04) Queries (HAND).md")) {
       const beside = run("generate-handout", "build_handout.py", [file], env);
       assert.equal(beside.status, 0, beside.out);
       assert.ok(fs.existsSync(file.replace(/\.md$/, ".pdf")), "the PDF lands beside the source");
@@ -239,7 +250,7 @@ describe("the skills' scripts take a file of any name in any folder", { skip: !p
   test("check_test.py", () => {
     const template = fs.readFileSync(skillFile("generate-test", "test-template.md"), "utf8");
     const title = "Android Jetpack Compose & Navigation 3";
-    for (const file of bothNames(template, `Test - 4AHIF - 2026-04-20 - ${title}.md`, "Compose (05) Habit Tracker (MTST).md")) {
+    for (const file of bothNames(template, `Test - 4AHIF - 2026-04-20 - ${title} (MTST).md`, "Compose (05) Habit Tracker (MTST).md")) {
       const { status, out } = run("generate-test", "check_test.py", [file]);
       assert.equal(status, 0, out);
       assert.match(out, /0 error\(s\), 0 warning\(s\)/);

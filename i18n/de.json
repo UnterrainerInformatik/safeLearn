@@ -34,7 +34,35 @@
         "title": "Verzeichnis-Status"
       },
       "failed": "Diese Seite konnte nicht gelesen werden. Zum erneuten Versuch neu laden.",
-      "section": "Administration"
+      "section": "Administration",
+      "references": {
+        "ambiguous": "Mehrdeutige Links",
+        "ambiguousHint": "Eine Seite dieses Namens gibt es in mehreren Ordnern, und der Link sagt nicht, welche gemeint ist. In Obsidian den vollen Pfad schreiben.",
+        "ambiguousNone": "Kein Link ist mehrdeutig.",
+        "applied": "Korrigiert.",
+        "apply": "Diese Seite verwenden",
+        "candidates": "Möglich sind:",
+        "chooseHandout": "Andere Angabe wählen",
+        "dead": "Tote Links",
+        "deadHint": "Es gibt weder eine Seite noch einen Anhang mit diesem Namen.",
+        "deadNone": "Kein Link ist tot.",
+        "groupLabel": "Gruppe {label}",
+        "handoutLabel": "Angabe {label}",
+        "handouts": "Gespeicherte Angaben",
+        "handoutsHint": "Ein Test, ein Projekt oder eine Hausübung nennt eine Datei, die es nicht mehr gibt.",
+        "handoutsNone": "Jede gespeicherte Angabe ist vorhanden.",
+        "kindHomework": "Hausübung",
+        "kindProject": "Projekt",
+        "kindTest": "Test",
+        "movedTo": "Es gibt eine Seite mit diesem Namen:",
+        "movedToOne": "Die gemeinte Seite wählen:",
+        "noCandidate": "Es gibt keine Seite mit diesem Namen.",
+        "noScan": "Der Korpus wurde noch nicht gelesen. Diese Seite gleich noch einmal laden.",
+        "noneAtAll": "Jeder Verweis führt an sein Ziel.",
+        "scannedAt": "Letzter Scan: {time}",
+        "title": "Verweise",
+        "yearClosed": "Das Schuljahr ist abgeschlossen; es kann nichts mehr geändert werden."
+      }
     },
     "embed": {
       "loading": "Lädt…",
@@ -754,6 +782,11 @@
         "printVariablesMissing": "Die Angabe wird nicht gedruckt, solange diese Variablen keinen Wert haben: {names}. Füllen Sie sie im Dialog der Hausübung aus.",
         "visibleFrom": "Sichtbar ab ist ein Datum (JJJJ-MM-TT).",
         "visibleFromRange": "{date} liegt nicht im Schuljahr {year} ({from} bis {to})."
+      },
+      "references": {
+        "changed": "Diese Angabe hat sich inzwischen geändert. Die Seite neu laden.",
+        "gone": "Die Seite {path} gibt es nicht mehr. Die Verweise neu laden.",
+        "otherFile": "{path} hat einen anderen Dateinamen. Eine andere Angabe dort wählen, wo sie gesetzt wird."
       }
     },
     "frame": {

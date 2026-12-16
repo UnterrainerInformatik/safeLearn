@@ -69,8 +69,8 @@ diesem Verzeichnis. Das ist die Vorlage für Aufbau, Tonfall und Dichte.
 
 Ort und Dateiname bestimmen die Konventionen der Instanz (`get_conventions`). Standard ohne
 Konventionen: Der Dateiname nennt Klasse und Datum des ersten Einsatzes:
-`Kurztest <N> aus <Fach> - <KLASSE> - <yyyy-mm-dd> (Gruppe A)`, z. B.
-`Kurztest 1 aus POSE3-OO - 3BHIF - 2026-10-19 (Gruppe A).md`. Das PDF heißt wie
+`Kurztest <N> aus <Fach> - <KLASSE> - <yyyy-mm-dd> (Gruppe A) (STST)`, z. B.
+`Kurztest 1 aus POSE3-OO - 3BHIF - 2026-10-19 (Gruppe A) (STST).md`. Das PDF heißt wie
 die Datei, mit `.pdf`.
 
 Im `####`-Titel stehen Klasse und Datum als **Handout-Variablen**

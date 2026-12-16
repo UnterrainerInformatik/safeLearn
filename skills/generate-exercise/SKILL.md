@@ -31,6 +31,9 @@ write any file, call the safeLearn server's tool `get_conventions` and read the 
 - **Teaching units**: where the conventions number units, a unit's material is every file with its topic and number -
   read all of it. A new file of an existing unit takes that unit's number; for a new unit propose the next free
   number and ask.
+- **Names and links**: the default name of a page is `(<position>) <Title> (<KIND>).md`. Before you write a page, follow
+  `<skills folder>/generate-presentation/names-and-links.md` (or the resource of that name): it states the kinds, and what
+  to do with the existing links when the file name is already taken in another folder.
 - **Before you write, show the teacher the full target path.** Never write outside the teacher's working folder.
 
 ## 1. Load the specs and the sibling skill
@@ -155,15 +158,16 @@ and the code goes where their section Code says. The default, without convention
 
 ```
 <working folder>/generate-exercise/
-├── Ex - Quarkus - REST 1.md
-└── Ex - Quarkus - REST 1/
+├── (04) Quarkus REST (EXE).md
+└── (04) Quarkus REST (EXE)/
     ├── code/          -> becomes the starter repository
     └── final-code/    -> becomes its final-code branch
 ```
 
-By default deck filename and `#` title are the same string, prefixed `Ex - `, e.g.
-`Ex - Android - Jetpack Navigation 3`. Where the conventions name the file by a
-pattern, the title stays the readable `# Ex - <name>`.
+By default the deck is called `(<position>) <Title> (EXE).md`, with the position and
+the title of the presentation it belongs to, e.g. `(04) Quarkus REST (EXE).md` beside
+`(04) Quarkus REST (PRES).md`. Whatever the file is called, the `#` title stays the
+readable `# Ex - <Title>`.
 
 **Never invent a repository URL.** The user wires up GitHub afterwards and
 replaces the link, unless the conventions name the repository and you checked that

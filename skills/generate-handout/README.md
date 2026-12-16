@@ -13,8 +13,8 @@ Wo Präsentation und Übung liegen und wie sie heißen, sagen die Konventionen d
 (`get_conventions`): Sind Einheiten nummeriert, ist der Input die Einheit - alle ihre
 Präsentationen und Übungen. Ohne Konventionen gilt der Standard:
 
-- **Theorieteil**: die Präsentation `<working folder>/generate-presentation/<Thema>.md`
-- **Praxisteil**: die Übung `<working folder>/generate-exercise/Ex - <Thema>.md` samt ihrem `final-code/`
+- **Theorieteil**: die Präsentation `<working folder>/generate-presentation/(<Position>) <Thema> (PRES).md`
+- **Praxisteil**: die Übung `<working folder>/generate-exercise/(<Position>) <Thema> (EXE).md` samt ihrem `final-code/`
 - Das Thema der Präsentation und das Thema der Übung müssen übereinstimmen. Passen sie nicht
   zusammen, wird kein Handout erzeugt, sondern eine Fehlermeldung ausgegeben.
 - Nur Präsentationen und die dazugehörigen Übungen können in Handouts umgewandelt werden.
@@ -36,5 +36,5 @@ Präsentationen und Übungen. Ohne Konventionen gilt der Standard:
 Ort und Name des Handouts kommen aus den Konventionen der Instanz. Standard ohne
 Konventionen: Gearbeitet wird in `<working folder>/generate-handout/`: Inputs sind `<working folder>/generate-presentation/`
 und `<working folder>/generate-exercise/`, jeweils mit demselben Thema. Als Resultat entsteht
-`<working folder>/generate-handout/Handout - <Thema>.pdf`. Daneben bleibt
-`Handout - <Thema>.md` als bearbeitbare Quelle liegen, aus der das PDF neu gebaut wird.
+`<working folder>/generate-handout/(<Position>) <Thema> (HAND).pdf`. Daneben bleibt
+`(<Position>) <Thema> (HAND).md` als bearbeitbare Quelle liegen, aus der das PDF neu gebaut wird.

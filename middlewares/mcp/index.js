@@ -153,6 +153,7 @@ export function createMcpEndpoint({ config, introspect, clientRolesOf, issuer, c
   // Read again only when a file changed, so an edit shows on the next listing without a restart.
   const skillsOf = createSkillSource({ coreDir, instanceDir: skillsDir });
   let moduleTools = [];
+  let unresolvedHandouts = null;
 
   const router = express.Router();
 
@@ -214,7 +215,7 @@ export function createMcpEndpoint({ config, introspect, clientRolesOf, issuer, c
     try {
       const server = buildServer({
         claims: req.mcpClaims,
-        tools: [...corpusTools(), ...moduleTools, ...skillTools({ skillsOf, conventionsOf: () => loadConventions(skillsDir), instanceUrl })],
+        tools: [...corpusTools({ unresolvedHandouts }), ...moduleTools, ...skillTools({ skillsOf, conventionsOf: () => loadConventions(skillsDir), instanceUrl })],
         skills: skillsOf(),
         resourceUrl,
       });
@@ -239,9 +240,10 @@ export function createMcpEndpoint({ config, introspect, clientRolesOf, issuer, c
     router,
     /** The `/ai` guide as it is served now, for the instance's start (design D7). */
     guide: () => aiPage({ resourceUrl, clientId, issuer: issuer() }),
-    /** Hands the endpoint the exam module's tools (`examTools`), once the module has started. */
-    attach({ tools = [] } = {}) {
+    /** Hands the endpoint the exam module's tools (`examTools`) and its list of unresolved stored paths, once the module has started. */
+    attach({ tools = [], unresolvedHandouts: handouts = null } = {}) {
       moduleTools = tools;
+      unresolvedHandouts = handouts;
     },
     /** For the checks: the verifier's cache. */
     verifier,

@@ -9,6 +9,7 @@ import { getPermissionContext } from "./permission-context.js";
 import { withoutIdentity } from "./auth-mode.js";
 import { actsAsTeacherWithIdentity } from "./admin/gate.js";
 import { i18nOf } from "./i18n/server.js";
+import { compareCorpusFiles, groupUnits, parseFolderName } from "./material-names.js";
 import { createFormat } from "./i18n/format.js";
 import { languageNames, languages, locales } from "./i18n/t.js";
 import * as lucideIcons from "lucide-static";
@@ -61,7 +62,6 @@ let visibilityInterval = null;
 let visibilityChangeCallback = null;
 
 let codeList = [];
-let openNavTreeScript = "";
 
 export const callouts = {
   note: {
@@ -829,6 +829,7 @@ async function readCorpusFile(filePath) {
       line: block.line + bodyLineOffset,
     })),
     references: extractAttachmentReferences(text),
+    noteLinks: extractNoteLinks(text),
   };
 }
 
@@ -1259,8 +1260,8 @@ export async function scanFiles(prefix, dir, resetFonts = false, root = dir) {
         leaveOut(absPath, error);
         return {};
       }
-      const { permissions, directiveLine, text, propertyText, blocks, references } = derived;
-      currentEntries.set(relFullPath, { mtime, permissions, directiveLine, text, propertyText, blocks, references });
+      const { permissions, directiveLine, text, propertyText, blocks, references, noteLinks } = derived;
+      currentEntries.set(relFullPath, { mtime, permissions, directiveLine, text, propertyText, blocks, references, noteLinks });
       return {
         [file]: {
           path: file,
@@ -1303,18 +1304,9 @@ export async function scanFiles(prefix, dir, resetFonts = false, root = dir) {
   // Flatten
   mdFiles = Object.assign({}, ...mdFiles);
 
-  // Sort like before
+  // In the order the navigation tree lists them (`material-names`).
   mdFiles = Object.entries(mdFiles)
-    .sort(([keyA, valueA], [keyB, valueB]) => {
-      for (let i = 0; i < Math.min(valueA.folderArray.length, valueB.folderArray.length); i++) {
-        const comp = valueA.folderArray[i].localeCompare(valueB.folderArray[i], undefined, { sensitivity: "base" });
-        if (comp !== 0) return comp;
-      }
-      if (valueA.folderArray.length !== valueB.folderArray.length) {
-        return valueB.folderArray.length - valueA.folderArray.length;
-      }
-      return valueA.fileName.localeCompare(valueB.fileName, undefined, { sensitivity: "base" });
-    })
+    .sort(([, a], [, b]) => compareCorpusFiles(a, b))
     .reduce((acc, [key, value]) => {
       acc[key] = value;
       return acc;
@@ -2014,7 +2006,7 @@ async function answerFromFile(req, file, query) {
   const first = found[0];
   return {
     name: file.fileNameWithoutExtension,
-    path: `/${encodePathPreserveSlashes(file.fullPath)}`,
+    path: `/${encodePathPreservingSlashes(file.fullPath)}`,
     snippet: first ? snippetAround(first.segment, first.offset, query.length) : null,
     headings: underHeadings,
     // Not part of the answer - stripped before it is sent - but what the order of
@@ -3652,6 +3644,50 @@ export function unreferencedAttachments() {
   return unreferencedReport;
 }
 
+/**
+ * The wiki links and embeds of `markdown` that name something, in document
+ * order: `{ link, name }`, `link` as written and `name` as
+ * `parseWikiLink` reads it. Code is masked as the renderer masks it, so a link
+ * written as an example is none, and a place within the same page names nothing.
+ */
+function extractNoteLinks(markdown) {
+  const links = [];
+  const masked = maskCode(markdown);
+  const pattern = /!?\[\[([^\]\n]+)\]\]/g;
+  let match;
+  while ((match = pattern.exec(masked)) !== null) {
+    const link = markdown.slice(match.index, match.index + match[0].length);
+    const { name } = parseWikiLink(match[1]);
+    if (link === match[0] && name !== "") links.push({ link, name });
+  }
+  return links;
+}
+
+/**
+ * The wiki links and embeds a rendered page leaves unresolved, as of the last
+ * scan (`corpus-references`): `{ scannedAt, ambiguous, dead }`. An entry is
+ * `{ page, link }`, `page` relative to `md/`; an ambiguous one also names in
+ * `candidates` every page of that file name. Dead is a name that is neither a
+ * page nor an attachment; an attachment's name is never listed. Worked out
+ * from the index when asked, and read by the teachers' page only: a link
+ * inside a block counts like any other.
+ */
+export function unresolvedWikiLinks() {
+  const ambiguous = [];
+  const dead = [];
+  for (const page of Object.keys(mdFilesDirStructure)) {
+    for (const { link, name } of lastIndexEntries.get(dirPrefix + page)?.noteLinks ?? []) {
+      const fileName = name.split("/").pop();
+      if (Object.hasOwn(mdFilesMap, fileName)) {
+        if (resolveNote(name) === null) ambiguous.push({ page, link, candidates: [...mdFilesMap[fileName]].sort() });
+      } else if (!Object.hasOwn(filesMap, fileName)) {
+        dead.push({ page, link });
+      }
+    }
+  }
+  return { scannedAt: unreferencedReport.scannedAt, ambiguous, dead };
+}
+
 /** Resolves true at the first promise that resolves true, false when none does. */
 function firstTrue(promises) {
   if (promises.length === 0) {
@@ -3994,135 +4030,60 @@ function replacePreMarkCallouts(html) {
   });
 }
 
-function indentStringFor(indent) {
-  let r = "";
-  for (let j = 0; j < indent; j++) {
-    r += "&nbsp;&nbsp;";
-  }
-  return r;
-}
-
-function findFirstDifferentIndex(arr1, arr2) {
-  for (let i = 0; i < Math.min(arr1.length, arr2.length); i++) {
-    if (arr1[i] !== arr2[i]) {
-      return i;
-    }
-  }
-  // If no difference was found but the arrays are of different lengths
-  if (arr1.length !== arr2.length) {
-    return Math.min(arr1.length, arr2.length);
-  }
-  // If no difference was found and the arrays are of the same length
-  return -1;
-}
-
+/**
+ * The navigation tree for this session: the folders and pages it may see, in
+ * the index's order. Leaves the script opening the folders around the page
+ * shown on the request, for `wrapInPage` to place behind the page's own.
+ */
 async function getDirectoryListing(req) {
-  const allFiles = Object.values(mdFilesDirStructure);
   const files = await Promise.all(
-    allFiles.map(async (f) => {
-      const { visible } = await resolveFileVisibility(req, f.permissions);
-      return visible ? f : null;
+    Object.values(mdFilesDirStructure).map(async (file) => {
+      const { visible } = await resolveFileVisibility(req, file.permissions);
+      return visible ? file : null;
     })
   );
-  const filteredFiles = files.filter((f) => f !== null);
-  const p = await markPathForSelectedPage(req, files);
-
-  openNavTreeScript = '<script lang="javascript">\n';
-  openNavTreeScript += `toggleDirList('sidebar-dirlist');\n`;
-  let r = await getDirectoryListingInternal(p, req, filteredFiles, []);
-  openNavTreeScript += "</script>";
-  // console.log("openNavTreeScript", openNavTreeScript);
-
-  // A session may be allowed to see no file at all - a container bound to an
-  // empty vault reaches this with an empty set - and then there is no last entry
-  // to ask about and nothing was opened that would have to be closed.
-  const last = filteredFiles[filteredFiles.length - 1];
-  if (last && last.folders.length > 0) {
-    r += `</div></div>`;
-  }
-  return r;
-}
-
-async function markPathForSelectedPage(req, files) {
-  // console.log("getSelectedPage", req);
-  // console.log("getSelectedPage", files);
-  let path = decodeURIComponent(req.path);
-  if (path.startsWith("/md/")) {
-    path = path.slice(4);
-  }
-  while (path.startsWith("/")) {
-    path = path.slice(1);
-  }
-  const r = {
-    path: [],
-    file: null,
-  };
-  const splitPath = path.split("/");
-  r.file = splitPath.pop();
-  // The full path of every folder leading to the page, from the corpus root:
-  // `a`, `a/b`, `a/b/c`. A folder of the tree is opened when its own full path
-  // is one of these, so a namesake elsewhere in the tree never matches.
-  for (let i = 0; i < splitPath.length; i++) {
-    r.path.push(splitPath.slice(0, i + 1).join("/"));
-  }
-  return r;
-}
-
-function lookupAndMarkPath(folderPath, path) {
-  return path.includes(folderPath);
-}
-
-async function getDirectoryListingInternal(path, req, files, folders) {
-  let html = "";
-  let lastProcessedFileIndex = -1;
-  let lastFile = null;
-
-  for (let i = 0; i < files.length; i++) {
-    const file = files[i];
-    lastFile = file;
-    const diffIndex = findFirstDifferentIndex(file.folderArray, folders);
-    if (diffIndex > -1) {
-      // New folder section
-      if (folders.length > diffIndex) {
-        // Close not needed folder sections
-        for (let j = folders.length - 1; j >= diffIndex; j--) {
-          html += `</div></div>`;
-        }
+  const root = { path: "", depth: 0, count: 0, folders: new Map(), pages: [] };
+  for (const file of files) {
+    if (file === null) continue;
+    let folder = root;
+    for (const name of file.folderArray) {
+      if (!folder.folders.has(name)) {
+        const path = folder.path === "" ? name : `${folder.path}/${name}`;
+        folder.folders.set(name, { path, depth: folder.depth + 1, count: 0, folders: new Map(), pages: [] });
       }
-      // Insert as many folders as needed to reach the new folder
-      for (let j = diffIndex; j < file.folderArray.length; j++) {
-        const folder = file.folderArray[j];
-        const folderPath = file.folderArray.slice(0, j + 1).join("/");
-        html += insertDirFolder(folder, folderPath, j);
-        if (lookupAndMarkPath(folderPath, path.path)) {
-          openNavTreeScript += `toggleDirList('${getCssHashKey(folderPath)}');\n`;
-        }
-      }
-      folders = file.folderArray;
-
-      // Add the current file to the new folder section
-      html += insertDirLink(file, req, file.folderArray.length, i, files);
-
-      // Recursive call for subfolder
-      const subfolderFiles = files.filter(
-        (f, index) => f.folders.startsWith(folders) && index > i
-      );
-      html += await getDirectoryListingInternal(
-        path,
-        req,
-        subfolderFiles,
-        folders
-      );
-
-      // Update the last processed file index
-      lastProcessedFileIndex = i + subfolderFiles.length;
-      i = lastProcessedFileIndex; // Skip the files that have been processed
-    } else if (i > lastProcessedFileIndex) {
-      // Add file to current folder section
-      html += insertDirLink(file, req, file.folderArray.length, i, files);
+      folder = folder.folders.get(name);
+      folder.count += 1;
     }
+    folder.pages.push(file);
   }
-  return html;
+
+  const selected = selectedPath(req);
+  const opened = ["sidebar-dirlist"];
+  // The full path of every folder leading to the page, from the corpus root,
+  // so a namesake elsewhere in the tree is never opened.
+  const segments = selected.split("/").slice(0, -1);
+  let around = root;
+  for (const name of segments) {
+    around = around.folders.get(name);
+    if (!around) break;
+    opened.push(getCssHashKey(around.path));
+  }
+  req.openNavTreeScript = `<script lang="javascript">\n${opened.map((key) => `toggleDirList('${key}');\n`).join("")}</script>`;
+  return folderContents(root, selected);
+}
+
+/** The page shown, relative to `md/` as the index names it. */
+function selectedPath(req) {
+  return decodeURIComponent(req.path).replace(/^\/md\//, "").replace(/^\/+/, "");
+}
+
+/** What a folder of the tree holds: its subfolders, then its pages as unit rows. */
+function folderContents(folder, selected) {
+  const subfolders = [...folder.folders].map(([name, child]) => folderRow(name, child, selected));
+  const units = groupUnits(folder.pages);
+  // Names line up where the folder numbers any of its pages.
+  const numbered = units.some((unit) => unit.positionText !== null);
+  return subfolders.join("") + units.map((unit) => unitRow(unit, folder.depth, numbered, selected)).join("");
 }
 
 function hash32(str) {
@@ -4141,55 +4102,42 @@ function getCssHashKey(folderPath) {
   return `ff-${hash32(folderPath)}`;
 }
 
-function insertDirFolder(folder, folderPath, j) {
-  let r = "";
-  const key = getCssHashKey(folderPath);
-  r += `<div class="folder" style="margin: 0px; padding: 0px;">`;
-  r += `<div class="folder-name row" onclick="toggleDirList('${key}')" style="cursor: pointer;">${indentStringFor(
-    j
-  )}${folder}<div class="folder-files ${key}-chevron" style="
-          position: inline-block;
-          top: 1px;
-          padding: 0px;
-          margin: 0px;
-          transition: transform 0.3s ease;
-        ">${lucideIcon("ChevronRight", null, "12px")}</div></div>`;
-  r += `<div class="folder-files ${key}" style="
-          opacity: 1;
-          padding-top: 0px;
-          max-height: 0;
-          overflow: hidden;
-          transition: padding 0.3s ease, max-height 0.3s ease, opacity 0.3s ease, visibility 0.3s step-start;
-        ">`;
-  return r;
+/**
+ * A folder of the tree: its row - the name without its position, and the
+ * number of pages inside it, at any depth, that this reader may see - and what
+ * it holds. `data-path` is the folder's path from the corpus root.
+ */
+function folderRow(name, folder, selected) {
+  const key = getCssHashKey(folder.path);
+  return `<div class="folder" data-path="${escapeHtmlAttribute(folder.path)}">
+      <div class="folder-name" onclick="toggleDirList('${key}')" style="--sl-depth: ${folder.depth - 1}"><span class="sl-nav-name">${escapeHtmlAttribute(
+        parseFolderName(name).name
+      )}</span><span class="sl-nav-chevron ${key}-chevron">${lucideIcon("ChevronRight", null, "12px")}</span><span class="sl-nav-count">${folder.count}</span></div>
+      <div class="folder-files ${key}">${folderContents(folder, selected)}</div>
+    </div>`;
 }
 
-function encodePathPreserveSlashes(path) {
-  return path
-    .split("/")
-    .map(seg => encodeURIComponent(seg))
-    .join("/");
-}
-
-function insertDirLink(file, req, indent, i, files) {
-  let r = "";
-  let correctedPath = decodeURIComponent(req.path);
-  if (correctedPath.startsWith("/md/")) {
-    correctedPath = correctedPath.slice(4);
-  }
-  let highlight = "";
-
-  if (file.path === correctedPath) highlight = "highlight";
-  r += `<a href="/${
-    encodePathPreserveSlashes(dirPrefix + file.path)
-  }" class="${highlight}">${indentStringFor(
-    file.lastFolder === "" ? 0 : indent
-  )}${file.fileNameWithoutExtension}</a>`;
-  // Only add <br> if it isn't the last file in the folder
-  if (i < files.length - 1 && files[i + 1].folders === file.folders) {
-    r += "<br>";
-  }
-  return r;
+/**
+ * One unit of a folder as one row (`page-navigation`): its position as
+ * written, its name leading to the main page, and each kind as a link to that
+ * kind's page. The page shown is marked on its kind, and on the name when it
+ * is the main page.
+ */
+function unitRow(unit, depth, numbered, selected) {
+  const link = (page, className, text, label = null) => {
+    const marked = page.path === selected ? " highlight" : "";
+    return `<a href="/${encodePathPreservingSlashes(dirPrefix + page.path)}" class="${className}${marked}"${
+      marked ? ' aria-current="page"' : ""
+    }${label === null ? "" : ` aria-label="${escapeHtmlAttribute(label)}"`}>${escapeHtmlAttribute(text)}</a>`;
+  };
+  const kinds = unit.pages.filter(({ kind }) => kind !== null);
+  return `<div class="sl-nav-row" style="--sl-depth: ${depth}">${
+    numbered ? `<span class="sl-nav-position">${unit.positionText ?? ""}</span>` : ""
+  }${link(unit.pages[0].page, "sl-nav-name", unit.name)}${
+    kinds.length === 0
+      ? ""
+      : `<span class="sl-nav-kinds">${kinds.map(({ page, kind }) => link(page, "sl-nav-kind", kind, `${unit.name} (${kind})`)).join("")}</span>`
+  }</div>`;
 }
 
 // textContent has decoded the heading's entities, so a heading written as
@@ -4305,6 +4253,7 @@ async function getAdminMenuSection(req, t) {
       <span class="sl-menu-admin-label">${escapeHtmlAttribute(t("app.admin.section"))}</span>
       ${button("/admin/attachments", "Paperclip", t("app.admin.attachments.title"))}
       ${button("/admin/directory", "Users", t("app.admin.directory.title"))}
+      ${button("/admin/references", "Unlink", t("app.admin.references.title"))}
     </div>`;
 }
 
@@ -4603,14 +4552,24 @@ async function getSideBar(startPage, req) {
       null,
       "12px"
     )}</div></div>
-    <div class="sidebar-menu sidebar-dirlist">
-      ${await getDirectoryListing(req)}
+    <!-- The tree and the Content list scroll on their own (page-navigation).
+         The button over the tree names the folder being read while its row is
+         scrolled out; obsidian-page.js fills it. -->
+    <div class="sl-tree-pane">
+      <button type="button" class="sl-folder-line" hidden></button>
+      <div class="sl-tree-scroll">
+        <div class="sidebar-menu sidebar-dirlist">
+          ${await getDirectoryListing(req)}
+        </div>
+      </div>
     </div>
     ${
       req.contentListing
-        ? `<div class="sidebar-title sidebar-title-content"><b>${t("app.sidebar.content")}</b></div>
-    <div class="sidebar-menu sidebar-anchors">
-      ${getContentListing(req)}
+        ? `<div class="sl-content-pane">
+      <div class="sidebar-title sidebar-title-content"><b>${t("app.sidebar.content")}</b></div>
+      <div class="sidebar-menu sidebar-anchors">
+        ${getContentListing(req)}
+      </div>
     </div>`
         : ""
     }
@@ -5006,7 +4965,7 @@ export async function wrapInPage(html, startPage, req, options = {}) {
       <body style="display: none;">
         <div id="topbar" class="nav-font">${await getTopBar(startPage, req, title, properties)}</div>
         <div id="wrapper">
-          <div id="sidebar" class="nav-font">&nbsp;<br>${await getSideBar(
+          <div id="sidebar" class="nav-font">${await getSideBar(
             startPage,
             req
           )}</div>
@@ -5030,7 +4989,7 @@ export async function wrapInPage(html, startPage, req, options = {}) {
   )}', '${JSON.stringify(typefaces)}', '${JSON.stringify(defaultTypefaces)}');
         init();
         </script>
-        ${openNavTreeScript}
+        ${req.openNavTreeScript ?? ""}
         ${
           embedClientScript !== null && carriesEmbedPlaceholder(html)
             ? `<script type="module" src="${embedClientScript}"></script>`

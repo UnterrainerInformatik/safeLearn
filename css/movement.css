@@ -99,7 +99,6 @@
 .sidebar-dirlist {
   opacity: 0;
   visibility: visible;
-  width: var(--sl-sidebar-width);
   padding-top: 0px;
   margin-left: 7px;
   max-height: 0;

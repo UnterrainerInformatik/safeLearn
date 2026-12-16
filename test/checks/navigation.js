@@ -72,7 +72,7 @@ const treeState = (session, paths) =>
         const folder = [...scope.children].find(
           (child) =>
             child.classList.contains("folder") &&
-            child.querySelector(":scope > .folder-name").textContent.trim() === segment
+            child.querySelector(":scope > .folder-name > .sl-nav-name").textContent === segment
         );
         if (!folder) return { found: false, folders };
         folders.push({
@@ -91,7 +91,7 @@ const treeState = (session, paths) =>
         path: segments.join("/"),
         found: true,
         open: folders.map((folder) => isOpen(folder.contents)),
-        files: [...last.querySelectorAll(":scope > a")].map((link) => ({
+        files: [...last.querySelectorAll(":scope > .sl-nav-row > .sl-nav-name")].map((link) => ({
           name: link.textContent.trim(),
           visible: folders.every((folder) => isOpen(folder.contents)),
           highlighted: link.classList.contains("highlight"),
@@ -109,7 +109,7 @@ const clickFolder = (session, segments) =>
       const folder = [...scope.children].find(
         (child) =>
           child.classList.contains("folder") &&
-          child.querySelector(":scope > .folder-name").textContent.trim() === segment
+          child.querySelector(":scope > .folder-name > .sl-nav-name").textContent === segment
       );
       if (!folder) throw new Error(`no folder "${segments.join("/")}" in the navigation tree`);
       header = folder.querySelector(":scope > .folder-name");
@@ -517,9 +517,7 @@ describe("navigation", () => {
       files: [...document.querySelectorAll(".sidebar-dirlist a")].map((entry) =>
         decodeURIComponent(entry.getAttribute("href"))
       ),
-      folders: [...document.querySelectorAll(".sidebar-dirlist .folder-name")].map((folder) =>
-        folder.textContent.trim()
-      ),
+      folders: [...document.querySelectorAll(".sidebar-dirlist .folder")].map((folder) => folder.dataset.path),
     }));
 
     const expectedFiles = [];
@@ -557,13 +555,10 @@ describe("navigation", () => {
     const expectedFolders = new Set();
     for (const address of expectedFiles) {
       const segments = address.replace(/^\/md\//, "").split("/").slice(0, -1);
-      for (const segment of segments) expectedFolders.add(segment);
+      segments.forEach((_, index) => expectedFolders.add(segments.slice(0, index + 1).join("/")));
     }
     for (const folder of expectedFolders) {
-      assert.ok(
-        listed.folders.some((listedFolder) => listedFolder.endsWith(folder)),
-        `the folder "${folder}" should be listed in the navigation tree`
-      );
+      assert.ok(listed.folders.includes(folder), `the folder "${folder}" should be listed in the navigation tree`);
     }
   });
 
@@ -621,7 +616,7 @@ describe("navigation", () => {
     await settle();
     await session.page.evaluate((name) => {
       const folder = [...document.querySelectorAll(".sidebar-dirlist > .folder")].find(
-        (candidate) => candidate.querySelector(":scope > .folder-name").textContent.trim() === name
+        (candidate) => candidate.querySelector(":scope > .folder-name > .sl-nav-name").textContent === name
       );
       const contents = folder.querySelector(":scope > .folder-files");
       for (let i = 0; i < 300; i++) {
@@ -636,29 +631,31 @@ describe("navigation", () => {
 
     const end = await session.page.evaluate(() => {
       const sidebar = document.querySelector("#sidebar");
-      const column = sidebar.getBoundingClientRect();
+      const pane = document.querySelector(".sl-tree-scroll");
+      const column = pane.getBoundingClientRect();
       const entry = [...document.querySelectorAll(".added-entry")].pop();
-      // Scrolled the way a reader can, by the column alone: scrollIntoView would
+      // Scrolled the way a reader can, by the pane alone: scrollIntoView would
       // also scroll a clipped folder, which no reader is able to do.
-      sidebar.scrollTop += entry.getBoundingClientRect().bottom - column.bottom + 20;
+      pane.scrollTop += entry.getBoundingClientRect().bottom - column.bottom + 20;
       const box = entry.getBoundingClientRect();
       // A pseudo-element has no box to ask for, so the handle is read off its styles.
       const handle = getComputedStyle(sidebar, "::before");
       return {
-        scrolled: sidebar.scrollTop,
+        scrolled: pane.scrollTop,
+        sidebarScrolled: sidebar.scrollTop,
         reachable: document.elementFromPoint(box.left + 3, box.top + box.height / 2) === entry,
         entryBottom: box.bottom,
         columnBottom: column.bottom,
-        handle: { position: handle.position, height: parseFloat(handle.height), column: sidebar.clientHeight },
+        handle: { top: parseFloat(handle.top), height: parseFloat(handle.height), column: sidebar.clientHeight },
       };
     });
-    assert.ok(end.scrolled > 2500, `the column should scroll through the whole list, but stops at ${end.scrolled}px`);
+    assert.ok(end.scrolled > 2500, `the tree should scroll through the whole list, but stops at ${end.scrolled}px`);
     assert.ok(
       end.reachable,
-      `the last entry should be visible once the column is scrolled to it, but ends at ${end.entryBottom}px ` +
-        `in a column ending at ${end.columnBottom}px`
+      `the last entry should be visible once the tree is scrolled to it, but ends at ${end.entryBottom}px ` +
+        `in a pane ending at ${end.columnBottom}px`
     );
-    assert.equal(end.handle.position, "sticky", "the resize handle should not scroll away with the list");
+    assert.deepEqual([end.handle.top, end.sidebarScrolled], [0, 0], "the resize handle should not scroll away with the list");
     assert.equal(end.handle.height, end.handle.column, "the resize handle should be as high as the column");
 
     await clickFolder(session, namesakeA.slice(0, 1));

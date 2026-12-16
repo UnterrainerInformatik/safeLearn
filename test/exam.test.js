@@ -6079,6 +6079,54 @@ describe("a project's handouts", () => {
   });
 });
 
+describe("the References page with the module", () => {
+  test("lists a stored path whose page is gone, and stores the page the teacher clicks", async () => {
+    const teacher = await sharedSession("teacher");
+    const { course } = await examFixture(teacher);
+    const page = teacher.page;
+    const gone = "renamed-folder/test-exam-homework-handout.md";
+    const other = "renamed-folder/no-page-has-this-name.md";
+    const create = async (name, stored) => {
+      const column = await fetchAs(teacher, `/exam/api/courses/${course.id}/assessments`, { method: "POST", body: { kind: "homework", name, date: "2027-03-01" } });
+      assert.equal(column.status, 200, JSON.stringify(column.json));
+      const added = await fetchAs(teacher, `/exam/api/columns/${column.json.id}/handout`, { method: "PUT", body: { path: "test-exam-homework-handout.md" } });
+      assert.equal(added.status, 200, JSON.stringify(added.json));
+      // What a folder renamed in Obsidian leaves behind: the stored path is the old one.
+      const { db } = openDatabase(run.databasePath);
+      try {
+        db.prepare("UPDATE homework_handout SET path = ? WHERE assessment_id = ?").run(stored, column.json.id);
+      } finally {
+        db.close();
+      }
+      return column.json.id;
+    };
+    const moved = await create("References moved", gone);
+    const lost = await create("References lost", other);
+    const entry = (id) => `.sl-admin-references[data-part="handouts"] [data-handout="homework-${id}"]`;
+    try {
+      await openPage(page, "/admin/references", entry(moved));
+      const shown = await page.$eval(entry(moved), (element) => ({
+        text: element.textContent,
+        candidates: [...element.querySelectorAll(".sl-admin-apply")].map((button) => button.dataset.path),
+        choose: element.querySelector(".sl-admin-choose").getAttribute("href"),
+      }));
+      for (const said of ["References moved", "9XGB", "GB", gone]) assert.ok(shown.text.includes(said), `the entry names ${said}`);
+      assert.deepEqual(shown.candidates, ["test-exam-homework-handout.md"]);
+      assert.equal(shown.choose, `/exam/courses/${course.id}/gradebook?semester=ss`);
+      assert.equal(await page.$(`${entry(lost)} .sl-admin-apply`), null, "no page has that file name, so nothing is offered");
+      assert.ok(await page.$(`${entry(lost)} .sl-admin-choose`), "but the way to choose another handout is");
+
+      await click(page, `${entry(moved)} .sl-admin-apply`);
+      await page.waitForFunction((selector) => document.querySelector(selector) === null && document.querySelector(".sl-admin-applied") !== null, { timeout: 10000 }, entry(moved));
+      const handout = (await fetchAs(teacher, `/exam/api/columns/${moved}/handout`)).json;
+      assert.deepEqual([handout.path, handout.resolves], ["test-exam-homework-handout.md", true]);
+      assert.ok(await page.$(entry(lost)), "the other one is still listed");
+    } finally {
+      for (const id of [moved, lost]) await fetchAs(teacher, `/exam/api/assessments/${id}`, { method: "DELETE" });
+    }
+  });
+});
+
 describe("an offline test's handout variables", () => {
   const handout = "test-exam-variables-handout.md";
   let student;

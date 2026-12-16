@@ -106,10 +106,16 @@ The container keeps its sessions in memory: run exactly one, and expect every re
 The [Obsidian plugin](docs-obsidian.md#the-obsidian-plugin) can list classes and pick people from your directory — for invitation lists, for example — and teachers get a **Directory status** page. Both need a second, read-only Keycloak client and the two secrets `DIRECTORY_SERVICE_CLIENT_ID` and `DIRECTORY_SERVICE_CLIENT_SECRET`; see [Directory search client](docs-keycloak.md#directory-search-client). Without them everything else works, and the directory features stay quiet.
 
 ### Administration pages
-A teacher finds an **Administration** section in the settings menu, with two read-only pages:
+A teacher finds an **Administration** section in the settings menu, with three pages:
 
 - **Unreferenced attachments** (`/admin/attachments`) lists every file under `md/` that no page links to, grouped by folder, with a button that copies their paths — ready for a `git rm`.
 - **Directory status** (`/admin/directory`) shows how far the directory cache has got, with directory search configured.
+- **References** (`/admin/references`) lists what points at nothing since the last scan:
+  - **Ambiguous links** — a page of that name exists in several folders and the link does not say which. Write the full path in Obsidian; see [Links and Equal File Names](docs-material-names.md#links-and-equal-file-names).
+  - **Dead links** — there is neither a page nor an attachment of that name.
+  - **Stored handouts**, with the [exam module](docs-exam-module.md) — a test, project or homework of your classes names a file that was renamed or moved. Where a page of the same file name exists, **Use this page** stores its path, also for a test that has been written. Where several exist you choose; where none does, the page leads you to where the handout is chosen. Nothing is corrected by itself, and nothing can be changed in a closed school year.
+
+These pages never write your Markdown files.
 
 | Settings menu of a teacher | Unreferenced attachments |
 | --- | --- |

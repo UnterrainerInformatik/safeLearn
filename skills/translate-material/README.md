@@ -14,4 +14,5 @@ zweisprachig ergänzt - in Österreich muss die deutsche Fassung erhalten bleibe
 
 Ort und Name bestimmen die Konventionen der Instanz (`get_conventions`). Standard ohne
 Konventionen: Gearbeitet wird in `<working folder>/translate-material/`: `input-document.md` rein,
-`output-document.md` raus.
+`output-document.md` raus. Jede andere Datei bekommt ihre Übersetzung daneben, mit gleicher
+Position und Art: `(06) Sammlungen (PRES).md` -> `(06) Collections (PRES).md`.

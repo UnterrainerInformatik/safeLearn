@@ -1,7 +1,10 @@
 /**
  * The administration pages for teachers (`teacher-admin-pages`): the
- * attachments no page references, and the state of the directory data. Both
- * read process memory only and change nothing.
+ * attachments no page references, the state of the directory data, and the
+ * references that no longer resolve (`corpus-references`). They change
+ * nothing themselves: a stored handout path is corrected by the exam module's
+ * own route, and that module hands in the list of them, so nothing here
+ * depends on it.
  *
  * `app.js` mounts this only when readers log in (`AUTH=keycloak`), after
  * `checkAuthenticated` and before the catch-all, whether the exam module is on
@@ -11,7 +14,7 @@
 import express from "express";
 import path from "node:path";
 
-import { unreferencedAttachments, wrapInPage } from "../obsidian.js";
+import { unreferencedAttachments, unresolvedWikiLinks, wrapInPage } from "../obsidian.js";
 import { getDirectoryStatus } from "../middlewares/directory-service.js";
 import { i18nOf } from "../i18n/server.js";
 import { adminData, adminPage } from "./gate.js";
@@ -46,8 +49,10 @@ async function adminShell(req, startPage, title, client) {
 
 /**
  * `startPage` is `app.js`'s own resolver, for the page frame's "Home" link.
+ * `unresolvedHandouts` is the exam module's list for a request of the stored
+ * handout paths that name no page, null while the module is off.
  */
-export function registerAdminRoutes(app, { startPage }) {
+export function registerAdminRoutes(app, { startPage, unresolvedHandouts = null }) {
   const router = express.Router();
   const page = (title, client) => (req, res, next) => {
     adminShell(req, startPage, title, client)
@@ -61,6 +66,7 @@ export function registerAdminRoutes(app, { startPage }) {
 
   router.get("/attachments", adminPage, page((t) => t("app.admin.attachments.title"), "attachments.js"));
   router.get("/directory", adminPage, page((t) => t("app.admin.directory.title"), "directory.js"));
+  router.get("/references", adminPage, page((t) => t("app.admin.references.title"), "references.js"));
 
   // Exactly the list the last scan logged and the attachment gate refuses.
   router.get("/api/attachments", adminData, (req, res) => {
@@ -73,6 +79,14 @@ export function registerAdminRoutes(app, { startPage }) {
   // Memory only - asking never starts a fetch, so the page may poll it.
   router.get("/api/directory/status", adminData, (req, res) => {
     res.json(getDirectoryStatus());
+  });
+
+  // What the MCP tool `check_references` answers too. Without the exam module
+  // `handouts` is null and the page shows the wiki links only.
+  router.get("/api/references", adminData, (req, res, next) => {
+    Promise.resolve(unresolvedHandouts ? unresolvedHandouts(req) : null)
+      .then((handouts) => res.json({ ...unresolvedWikiLinks(), handouts }))
+      .catch(next);
   });
 
   app.use("/admin", router);

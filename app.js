@@ -428,7 +428,7 @@ async function registerRoutes(app, identity) {
   // first request on.
   const examModule = await loadExamModule();
   // The module's tools reach the MCP endpoint only while the module runs.
-  mcpEndpoint?.attach({ tools: examModule?.mcpTools ?? [] });
+  mcpEndpoint?.attach({ tools: examModule?.mcpTools ?? [], unresolvedHandouts: examModule?.unresolvedHandouts ?? null });
   photoUpload = examModule?.photoUpload ?? null;
 
   // The directory needs the identity provider twice over: its callers prove
@@ -836,7 +836,7 @@ async function registerRoutes(app, identity) {
   // a name, so the routes are not registered and every one of them lands in
   // the catch-all.
   if (identity.mode === "keycloak") {
-    registerAdminRoutes(app, { startPage: getStartPage });
+    registerAdminRoutes(app, { startPage: getStartPage, unresolvedHandouts: examModule?.unresolvedHandouts ?? null });
   }
 
   // The exam module's routes, behind the same authentication as everything

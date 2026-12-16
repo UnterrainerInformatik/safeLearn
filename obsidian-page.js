@@ -186,6 +186,71 @@ function toggleDirList(name) {
   }
 }
 
+/**
+ * The folder the reader is in: the one holding the tree's topmost visible
+ * entry, when its own row is scrolled out, else null. An open folder's row
+ * counts for that folder, a closed one is an entry of the folder around it.
+ */
+function folderBeingRead(scroller) {
+  const top = scroller.getBoundingClientRect().top;
+  // Half a row decides: a row cut at its upper edge by less is still readable.
+  const passed = (element) => {
+    const box = element.getBoundingClientRect();
+    return box.height === 0 || box.bottom - Math.min(box.height / 2, 8) <= top;
+  };
+  let folder = null;
+  let entries = scroller.querySelector(".sidebar-dirlist");
+  for (;;) {
+    const entry = [...entries.children].find((child) => !passed(child));
+    if (!entry) return null;
+    if (!entry.classList.contains("folder")) break;
+    const row = entry.querySelector(":scope > .folder-name");
+    const contents = entry.querySelector(":scope > .folder-files");
+    if (!passed(row)) {
+      if (contents.classList.contains("normal-reveal")) return null;
+      break;
+    }
+    folder = entry;
+    entries = contents;
+  }
+  return folder !== null && passed(folder.querySelector(":scope > .folder-name")) ? folder : null;
+}
+
+/** The line over the tree that names the folder being read; a click leads to its row. */
+function initFolderLine() {
+  const scroller = document.querySelector(".sl-tree-scroll");
+  const line = document.querySelector(".sl-folder-line");
+  if (!scroller || !line) return;
+  let folder = null;
+  let pending = false;
+  const nameOf = (element) => element.querySelector(":scope > .folder-name > .sl-nav-name").textContent;
+  const update = () => {
+    pending = false;
+    folder = folderBeingRead(scroller);
+    line.hidden = folder === null;
+    if (folder === null) return;
+    const parent = folder.parentElement.closest(".folder");
+    line.textContent = (parent ? [parent, folder] : [folder]).map(nameOf).join(" › ");
+    line.dataset.path = folder.dataset.path;
+  };
+  const schedule = () => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(update);
+  };
+  scroller.addEventListener("scroll", schedule, { passive: true });
+  // Opening and closing folders changes the rows without a scroll.
+  const size = new ResizeObserver(schedule);
+  size.observe(scroller);
+  size.observe(scroller.querySelector(".sidebar-dirlist"));
+  line.addEventListener("click", () => {
+    if (folder === null) return;
+    const row = folder.querySelector(":scope > .folder-name");
+    scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  });
+}
+initFolderLine();
+
 function toggleTopdownMenu() {
   const sidebar = document.querySelector("#topdown-menu");
   if (sidebar) {

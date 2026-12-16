@@ -41,6 +41,9 @@ write any file, call the safeLearn server's tool `get_conventions` and read the 
 - **Teaching units**: where the conventions number units, a unit's material is every file with its topic and number -
   read all of it. A new file of an existing unit takes that unit's number; for a new unit propose the next free
   number and ask.
+- **Names and links**: the default name of a page is `(<position>) <Title> (<KIND>).md`. Before you write a page, follow
+  `<skills folder>/generate-presentation/names-and-links.md` (or the resource of that name): it states the kinds, and what
+  to do with the existing links when the file name is already taken in another folder.
 - **Before you write, show the teacher the full target path.** Never write outside the teacher's working folder.
 
 ## 1. Follow the instruction chain
@@ -212,7 +215,7 @@ fine for notes to yourself, never for something the pupils need.
 
 Folder and file name come from the conventions: a paper for one class and date is a class
 issue, a reusable template belongs to its unit. The default is
-`<working folder>/generate-test/Test - <KLASSE> - <yyyy-mm-dd> - <content>.md`. The Angabe
+`<working folder>/generate-test/Test - <KLASSE> - <yyyy-mm-dd> - <content> (MTST).md`. The Angabe
 is German; code, comments and identifiers are English; cross-references are
 wikilinks such as `[[EX - Android - Navigation 3]]`; never use `—`, always `-`.
 See [[htl-schreibregeln]].

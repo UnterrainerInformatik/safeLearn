@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Gives a teacher read-only pages in the web app, opened from the settings menu with the browser session, for looking after the instance: the attachments no page references, and the state of the directory data.
+Gives a teacher pages in the web app, opened from the settings menu with the browser session, for looking after the instance: the attachments no page references, the state of the directory data, and the references that resolve to nothing. The pages change nothing themselves, except that a stored handout path is corrected on the teacher's click.
 
 ## Requirements
 

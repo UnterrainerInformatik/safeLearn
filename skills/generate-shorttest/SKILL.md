@@ -35,6 +35,9 @@ write any file, call the safeLearn server's tool `get_conventions` and read the 
 - **Teaching units**: where the conventions number units, a unit's material is every file with its topic and number -
   read all of it. A new file of an existing unit takes that unit's number; for a new unit propose the next free
   number and ask.
+- **Names and links**: the default name of a page is `(<position>) <Title> (<KIND>).md`. Before you write a page, follow
+  `<skills folder>/generate-presentation/names-and-links.md` (or the resource of that name): it states the kinds, and what
+  to do with the existing links when the file name is already taken in another folder.
 - **Before you write, show the teacher the full target path.** Never write outside the teacher's working folder.
 
 ## 1. Load the definitions
@@ -72,11 +75,11 @@ Do not generate before this is answered.
 
 Follow README.md exactly. Folder and file names come from the conventions: a pair for one
 class and date is a class issue, a reusable pair belongs to its unit. The names keep
-`(Gruppe A)` / `(Gruppe B)`. The default, both in `<working folder>/generate-shorttest/`:
+`(Gruppe A)` / `(Gruppe B)` in front of the kind. The default, both in `<working folder>/generate-shorttest/`:
 
 ```
-Kurztest <N> aus <Fach> - <KLASSE> - <yyyy-mm-dd> (Gruppe A).md
-Kurztest <N> aus <Fach> - <KLASSE> - <yyyy-mm-dd> (Gruppe B).md
+Kurztest <N> aus <Fach> - <KLASSE> - <yyyy-mm-dd> (Gruppe A) (STST).md
+Kurztest <N> aus <Fach> - <KLASSE> - <yyyy-mm-dd> (Gruppe B) (STST).md
 ```
 
 Design Group A first, then B as its twin: same topic, order and kind per task

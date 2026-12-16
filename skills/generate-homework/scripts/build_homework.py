@@ -126,7 +126,7 @@ def check(src, text, options=None, extra=None):
     """Returns (errors, meta, lang, hours, body): meta with the facts settled, body with
     the file's visibility line gone and its variables filled."""
     errors = []
-    stem = src.stem
+    stem = re.sub(r" \([A-Z]{2,6}\)$", "", src.stem)  # the kind, as in "... (HW).md"
     meta, body = frontmatter(text)
     body = re.sub(r"\A\s*@@@[^\n]*\n", "", body)  # the directive that scopes the file is not for the sheet
     lang = "en" if meta.get("lang", "de").lower().startswith("en") else "de"

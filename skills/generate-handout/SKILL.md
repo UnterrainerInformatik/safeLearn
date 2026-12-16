@@ -29,6 +29,9 @@ write any file, call the safeLearn server's tool `get_conventions` and read the 
 - **Teaching units**: where the conventions number units, a unit's material is every file with its topic and number -
   read all of it. A new file of an existing unit takes that unit's number; for a new unit propose the next free
   number and ask.
+- **Names and links**: the default name of a page is `(<position>) <Title> (<KIND>).md`. Before you write a page, follow
+  `<skills folder>/generate-presentation/names-and-links.md` (or the resource of that name): it states the kinds, and what
+  to do with the existing links when the file name is already taken in another folder.
 - **Before you write, show the teacher the full target path.** Never write outside the teacher's working folder.
 
 ## 1. Load the definitions
@@ -55,8 +58,9 @@ the teacher agrees.
 
 **By default**:
 
-- Theory: `<working folder>/generate-presentation/<Thema>.md`
-- Practice: `<working folder>/generate-exercise/Ex - <Thema>.md` and its `final-code/`
+- Theory: `<working folder>/generate-presentation/(<position>) <Thema> (PRES).md`
+- Practice: `<working folder>/generate-exercise/(<position>) <Thema> (EXE).md` and its `final-code/`
+  (older files: `<Thema>.md` and `Ex - <Thema>.md`)
 
 Here the two topics must be **the same string**. The user may name either file, or
 just the topic; derive the other one from it.
@@ -68,7 +72,7 @@ Stop with an error message, and generate nothing, when:
   other file. Say what it is and that only presentations with their exercise
   can become handouts;
 - (default layout) the counterpart does not exist. List the files in the other folder whose name
-  is *close* (e.g. `Java Basics.md` vs `Ex - Java Foundations.md`) so the user
+  is *close* (e.g. `(01) Java Basics (PRES).md` vs `(01) Java Foundations (EXE).md`) so the user
   can rename one, but do **not** pair them yourself - a near-match is exactly the
   case the rule is there to catch.
 
@@ -79,7 +83,7 @@ Then ask, in one block, only what is not already known:
 - **footer** - the course line on every page, e.g. `POSE-OO-3 - Java Stream API`
 - **cover image** - optional; a file beside the handout's source
 
-If earlier handouts exist (default name `Handout - *.md`), take subject and footer
+If earlier handouts exist (default name `* (HAND).md`, older ones `Handout - *.md`), take subject and footer
 pattern from their frontmatter and only confirm.
 
 ## 3. Structure
@@ -132,7 +136,7 @@ Practice          one chapter (#) per ## step of the exercise, same order
 ## 5. Build
 
 Write the source where the conventions say; by default as
-`<working folder>/generate-handout/Handout - <Thema>.md`. It has this frontmatter:
+`<working folder>/generate-handout/(<position>) <Thema> (HAND).md`. It has this frontmatter:
 
 ```yaml
 ---

@@ -34,7 +34,35 @@
         "title": "Directory status"
       },
       "failed": "This page could not be read. Reload it to try again.",
-      "section": "Administration"
+      "section": "Administration",
+      "references": {
+        "ambiguous": "Ambiguous links",
+        "ambiguousHint": "A page of this name exists in more than one folder, and the link does not say which one. Write the full path in Obsidian.",
+        "ambiguousNone": "No link is ambiguous.",
+        "applied": "Corrected.",
+        "apply": "Use this page",
+        "candidates": "Could mean:",
+        "chooseHandout": "Choose another handout",
+        "dead": "Dead links",
+        "deadHint": "Neither a page nor an attachment of this name exists.",
+        "deadNone": "No link is dead.",
+        "groupLabel": "Group {label}",
+        "handoutLabel": "Handout {label}",
+        "handouts": "Stored handouts",
+        "handoutsHint": "A test, project or homework names a file that is no longer there.",
+        "handoutsNone": "Every stored handout is there.",
+        "kindHomework": "Homework",
+        "kindProject": "Project",
+        "kindTest": "Test",
+        "movedTo": "A page of the same name exists:",
+        "movedToOne": "Choose the page that is meant:",
+        "noCandidate": "No page of this name exists.",
+        "noScan": "The corpus has not been scanned yet. Reload this page in a moment.",
+        "noneAtAll": "Every reference resolves.",
+        "scannedAt": "Last scan: {time}",
+        "title": "References",
+        "yearClosed": "The school year is closed; nothing can be changed."
+      }
     },
     "embed": {
       "loading": "Loading…",
@@ -754,6 +782,11 @@
         "printVariablesMissing": "The handout is not printed while these variables have no value: {names}. Fill them in in the homework's dialog.",
         "visibleFrom": "Visible from is a date (YYYY-MM-DD).",
         "visibleFromRange": "{date} is not in the school year {year} ({from} to {to})."
+      },
+      "references": {
+        "changed": "This handout has changed in the meantime. Reload the page.",
+        "gone": "The page {path} no longer exists. Reload the page.",
+        "otherFile": "{path} has another file name. Choose another handout where the handout is set."
       }
     },
     "frame": {
