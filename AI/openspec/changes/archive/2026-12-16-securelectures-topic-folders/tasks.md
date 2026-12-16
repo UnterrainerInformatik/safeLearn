@@ -1,6 +1,6 @@
 ## 1. Preconditions
 
-- [ ] 1.1 Confirm that `nav-name-parser-and-references` is deployed on htl.dev: the tree shows kind links for the current names and `/admin/references` opens.
+- [x] 1.1 Confirm that `nav-name-parser-and-references` is deployed on htl.dev: the tree shows kind links for the current names and `/admin/references` opens.
 - [x] 1.2 Save the answer of `check_references` on htl.dev as the baseline in the session's scratch folder. Verify that it lists no stored path; if it does, correct those first.
 
 ## 2. Mapping
@@ -19,8 +19,8 @@
 ## 4. Verification
 
 - [x] 4.1 Call `check_references` on htl.dev. Verify: the same dead links as the baseline, no ambiguous link, no stored path.
-- [ ] 4.2 Look at the tree on htl.dev as teacher and as student, on a desktop and a phone: topic folders with counts, unit rows with kind links, folder positions as set. Open one page of a name that exists twice through a link in a lesson plan.
-- [ ] 4.3 Open the share in Obsidian. Verify that a link to a page with a clashing name and one to a unique name both resolve, and that Obsidian offers nothing to update.
+- [x] 4.2 Look at the tree on htl.dev as teacher and as student, on a desktop and a phone: topic folders with counts, unit rows with kind links, folder positions as set. Open one page of a name that exists twice through a link in a lesson plan.
+- [x] 4.3 Open the share in Obsidian. Verify that a link to a page with a clashing name and one to a unique name both resolve, and that Obsidian offers nothing to update.
 
 ## 5. Conventions and skills
 

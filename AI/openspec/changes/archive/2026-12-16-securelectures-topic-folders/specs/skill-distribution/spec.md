@@ -7,7 +7,7 @@ A core skill that writes or looks for teaching material SHALL read the instance'
 #### Scenario: An exercise on secureLectures
 
 - **WHEN** a teacher asks for an exercise for the fourth JPA unit of the 4th year
-- **THEN** the skill writes it as `TOPICS/WMC 4/JPA/(04) <Title> (EXE).md`, with the topic folder as it is named in the share
+- **THEN** the skill writes it as `TOPICS/WMC 4/(04) JPA/(04) <Title> (EXE).md`, with the topic folder as it is named in the share
 
 #### Scenario: Building on the unit's deck
 

@@ -7,6 +7,8 @@ Two more than the 186 planned: `Java (10) Regular Expressions (EXE)` and `Java (
 
 The move script reads the two tables below and nothing else: edit a row and the move follows it.
 
+Moved by hand afterwards, at Gerald's request on 2026-12-16: `TOPICS/_template-quickie.md` to `teachers/_template-quickie.md` and `TOPICS/Anleitung.md` to `teachers/Anleitung Quickie.md`. Nothing linked to either.
+
 ## Topic folders
 
 `Position` is empty by default: such a folder is sorted by name, after those with a position. Two digits (`01`) name the folder `(01) <Folder>`.

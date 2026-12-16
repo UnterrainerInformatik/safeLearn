@@ -106,12 +106,12 @@ A core skill that writes or looks for teaching material SHALL read the instance'
 #### Scenario: An exercise on secureLectures
 
 - **WHEN** a teacher asks for an exercise for the fourth JPA unit of the 4th year
-- **THEN** the skill writes it as `TOPICS/WMC 4/JPA (04) <Title> (EXE).md`
+- **THEN** the skill writes it as `TOPICS/WMC 4/(04) JPA/(04) <Title> (EXE).md`, with the topic folder as it is named in the share
 
 #### Scenario: Building on the unit's deck
 
-- **WHEN** a teacher asks for a handout of `JPA (02)` on secureLectures
-- **THEN** the skill reads the presentations and the exercises of `JPA (02)` from `TOPICS/WMC 4/`
+- **WHEN** a teacher asks for a handout of the second JPA unit on secureLectures
+- **THEN** the skill reads the presentations and the exercises with position 02 from the JPA folder of `TOPICS/WMC 4/`
 
 #### Scenario: No conventions
 
