@@ -10,6 +10,7 @@ import { withoutIdentity } from "./auth-mode.js";
 import { actsAsTeacherWithIdentity } from "./admin/gate.js";
 import { i18nOf } from "./i18n/server.js";
 import { compareCorpusFiles, groupUnits, parseFolderName } from "./material-names.js";
+import { createPageSuggester } from "./page-suggestions.js";
 import { createFormat } from "./i18n/format.js";
 import { languageNames, languages, locales } from "./i18n/t.js";
 import * as lucideIcons from "lucide-static";
@@ -830,6 +831,8 @@ async function readCorpusFile(filePath) {
     })),
     references: extractAttachmentReferences(text),
     noteLinks: extractNoteLinks(text),
+    // Its first heading, which often still reads like the file's former name.
+    title: /^# +(.+?)\s*$/m.exec(maskCode(text))?.[1] ?? null,
   };
 }
 
@@ -1260,8 +1263,8 @@ export async function scanFiles(prefix, dir, resetFonts = false, root = dir) {
         leaveOut(absPath, error);
         return {};
       }
-      const { permissions, directiveLine, text, propertyText, blocks, references, noteLinks } = derived;
-      currentEntries.set(relFullPath, { mtime, permissions, directiveLine, text, propertyText, blocks, references, noteLinks });
+      const { permissions, directiveLine, text, propertyText, blocks, references, noteLinks, title } = derived;
+      currentEntries.set(relFullPath, { mtime, permissions, directiveLine, text, propertyText, blocks, references, noteLinks, title });
       return {
         [file]: {
           path: file,
@@ -3668,11 +3671,14 @@ function extractNoteLinks(markdown) {
  * scan (`corpus-references`): `{ scannedAt, ambiguous, dead }`. An entry is
  * `{ page, link }`, `page` relative to `md/`; an ambiguous one also names in
  * `candidates` every page of that file name. Dead is a name that is neither a
- * page nor an attachment; an attachment's name is never listed. Worked out
+ * page nor an attachment; an attachment's name is never listed. A dead entry
+ * names in `suggestions` the pages that read most like it, best first, a guess
+ * from names and titles (`createPageSuggester`). Worked out
  * from the index when asked, and read by the teachers' page only: a link
  * inside a block counts like any other.
  */
 export function unresolvedWikiLinks() {
+  const suggest = createPageSuggester(Object.keys(mdFilesDirStructure).map((page) => ({ page, title: lastIndexEntries.get(dirPrefix + page)?.title ?? null })));
   const ambiguous = [];
   const dead = [];
   for (const page of Object.keys(mdFilesDirStructure)) {
@@ -3681,7 +3687,7 @@ export function unresolvedWikiLinks() {
       if (Object.hasOwn(mdFilesMap, fileName)) {
         if (resolveNote(name) === null) ambiguous.push({ page, link, candidates: [...mdFilesMap[fileName]].sort() });
       } else if (!Object.hasOwn(filesMap, fileName)) {
-        dead.push({ page, link });
+        dead.push({ page, link, suggestions: suggest(fileName) });
       }
     }
   }

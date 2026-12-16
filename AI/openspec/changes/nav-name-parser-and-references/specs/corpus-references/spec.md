@@ -11,7 +11,7 @@ The page **References** SHALL list every wiki link and embed in the corpus that 
 - **ambiguous**: a page of that file name exists in more than one folder and the link does not carry the path of one of them;
 - **dead**: neither a page nor an attachment of that name exists.
 
-Each entry SHALL name the page the link stands on, as a link to that page, and the link as written. An ambiguous entry SHALL also name the paths of the pages the link could mean. Each group SHALL show its count, and the page SHALL show the time of the scan. A link written as code SHALL NOT be listed. The page SHALL NOT change any file.
+Each entry SHALL name the page the link stands on, as a link to that page, and the link as written. An ambiguous entry SHALL also name the paths of the pages the link could mean. A dead entry that does not name an attachment SHALL name up to five pages whose file name or title resembles it, the likeliest first, or none. They are a guess, and nothing SHALL apply them. Each group SHALL show its count, and the page SHALL show the time of the scan. A link written as code SHALL NOT be listed. The page SHALL NOT change any file.
 
 #### Scenario: A second page of the same name is added outside Obsidian
 
@@ -27,6 +27,11 @@ Each entry SHALL name the page the link stands on, as a link to that page, and t
 
 - **WHEN** a page links `[[Old Deck]]` and no page or attachment of that name exists
 - **THEN** the page lists the link under dead
+
+#### Scenario: A link to a renamed page
+
+- **WHEN** a page links `[[Project-AlpinNetz]]` and the file is now called `JPA (04) AlpinNetz (PROJ).md`
+- **THEN** the page lists the link under dead and names that page as one it could mean
 
 #### Scenario: An embed
 

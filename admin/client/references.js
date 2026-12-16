@@ -34,8 +34,8 @@ function part(id, heading, count, hint, none, entries) {
   return block;
 }
 
-/** An unresolved wiki link: the page it stands on, the link as written, and what it could mean. */
-function linkEntry({ page, link: written, candidates = [] }) {
+/** An unresolved wiki link: the page it stands on, the link as written, and what it could mean or may have meant. */
+function linkEntry({ page, link: written, suggestions = [], candidates = suggestions }) {
   const entry = element("li", "sl-admin-reference");
   entry.append(link(addressOf(page), page), element("code", "sl-admin-reference-link", written));
   if (candidates.length > 0) {

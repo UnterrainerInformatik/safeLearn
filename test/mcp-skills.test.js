@@ -64,10 +64,11 @@ describe("the core skills", () => {
     "generate-shorttest",
     "generate-test",
     "import-student-photos",
+    "maintain-material",
     "translate-material",
   ];
 
-  test("are the nine that target safeLearn, each with valid SKILL.md front matter", () => {
+  test("are the ten that target safeLearn, each with valid SKILL.md front matter", () => {
     const folders = fs.readdirSync(coreSkillsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
     assert.deepEqual(folders, expected);
     for (const name of folders) {
@@ -109,6 +110,7 @@ const materialSkills = [
   "generate-presentation",
   "generate-shorttest",
   "generate-test",
+  "maintain-material",
   "translate-material",
 ];
 

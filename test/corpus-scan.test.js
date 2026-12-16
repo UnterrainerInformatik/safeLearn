@@ -259,9 +259,17 @@ test("a short link to a name in two folders is ambiguous, one with the path is n
     { page: "plan.md", link: "[[(01) Basics (PRES)]]", candidates },
   ]);
   assert.deepEqual(dead, [
-    { page: "links.md", link: "[[Deleted Deck#Part]]" },
-    { page: "links.md", link: "![[missing.png]]" },
+    { page: "links.md", link: "[[Deleted Deck#Part]]", suggestions: [] },
+    { page: "links.md", link: "![[missing.png]]", suggestions: [] },
   ]);
+});
+
+test("a dead link names the page whose title still reads like it, also after a rescan", async () => {
+  write("Java (01) Foundations (PRES).md", "```\n# not a title\n```\n# The Java Beginnings\n");
+  write("links.md", "[[Java Beginnings]]");
+  await scan();
+  await scan();
+  assert.deepEqual(unresolvedWikiLinks().dead, [{ page: "links.md", link: "[[Java Beginnings]]", suggestions: ["Java (01) Foundations (PRES).md"] }]);
 });
 
 test("a rescan of an unchanged corpus reads no file again and keeps its links", async () => {
@@ -270,5 +278,5 @@ test("a rescan of an unchanged corpus reads no file again and keeps its links", 
   const reading = intercept(fs.promises, "readFile", () => {});
   await scan();
   assert.equal(reading.mock.callCount(), 0);
-  assert.deepEqual(unresolvedWikiLinks().dead, [{ page: "links.md", link: "[[Nowhere]]" }]);
+  assert.deepEqual(unresolvedWikiLinks().dead, [{ page: "links.md", link: "[[Nowhere]]", suggestions: [] }]);
 });

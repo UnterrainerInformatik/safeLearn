@@ -81,7 +81,8 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | Tool | Changes data | Like |
 | --- | --- | --- |
 | `list_files`, `read_file`, `search_corpus` | no | the navigation tree, an embed's reading of a note, `GET /search`. `read_file` returns frontmatter properties and the text without hidden blocks and `%%` comments; `variant` (`practice`/`exam`) is the exam-variant switch |
-| `check_references` | no | `GET /admin/api/references`, the page **References**: wiki links that are ambiguous or dead as of the last scan, and - with the exam module - the stored handout paths of the teacher's classes that name no page, with the pages of the same file name. An LLM calls it after it moved or added files, and repairs links in the teacher's local copy |
+| `check_references` | no | `GET /admin/api/references`, the page **References**: wiki links that are ambiguous or dead as of the last scan, and - with the exam module - the stored handout paths of the teacher's classes that name no page, with the pages of the same file name. A dead link carries `suggestions`, up to five pages whose name or title reads like it; they are guesses. An LLM calls it after it moved or added files, and repairs links in the teacher's local copy |
+| `correct_handout_path` | yes | `PUT /exam/api/references/handout` - the button "Use this page" of the page **References**: stores a page of the same file name in place of a stored handout path that names none, in every state of a test |
 | `get_question_format`, `list_categories` | no | `GET /exam/pool/import/format`, `GET /exam/api/pool/categories` |
 | `check_questions` | no | `POST /exam/api/pool/imports/check` |
 | `import_questions` | yes | `POST /exam/api/pool/imports` - all or nothing, marked not reviewed, recorded under the teacher |
@@ -185,7 +186,8 @@ The instance is the source of the Claude skills that target it.
 - **Core skills** live in the repository's `skills/` (moved from `htl-claude`) and ship with the image, so a skill
   always matches the server it describes: `generate-presentation`, `generate-exercise`, `generate-test`,
   `generate-shorttest`, `generate-homework`, `generate-handout`, `generate-online-test-questions`,
-  `translate-material`, `import-student-photos` (the photo import above; it carries a copy of
+  `translate-material`, `maintain-material` (repairing links and stored paths, renaming a page with its links, taking over
+  finished material), `import-student-photos` (the photo import above; it carries a copy of
   `tools/webuntis-photos.js`, which `test/mcp-skills.test.js` keeps identical).
 - **Instance extensions** live in a folder the deployment mounts read-only at `SKILLS_DIR`, apart from the corpus so
   no skill is ever rendered as a page. A shared catalogue a skill keeps up to date (`check-da-aba`'s

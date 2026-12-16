@@ -90,9 +90,11 @@ export function corpusTools({ unresolvedHandouts = null } = {}) {
         "Lists what points at nothing as of the last scan, as the page /admin/references shows it. Call it after you added, renamed " +
         "or moved files, once the instance has picked them up. `ambiguous`: wiki links and embeds whose file name exists in several " +
         "folders without saying which, with the `page` they stand on and the `candidates` - write the full path in the teacher's " +
-        "local copy. `dead`: links to a name no page or attachment has. `handouts` (with the exam module): stored handout paths of " +
-        "tests, projects and homework that name no page, with `candidates` of the same file name; correct one with the tool that sets " +
-        "that handout after the teacher agreed, or let the teacher apply it on the page `href` or /admin/references.",
+        "local copy. `dead`: links to a name no page or attachment has, with `suggestions`: the pages whose name or title reads most like it, " +
+        "likeliest first. They are guesses from words only and may all be wrong - read the sentence around the link and, if in doubt, " +
+        "the pages, and show the teacher old -> new before you write. `handouts` (with the exam module): stored handout paths of " +
+        "tests, projects and homework that name no page, with `candidates` of the same file name; after the teacher agreed, correct one with correct_handout_path. The skill " +
+        "maintain-material says how to repair links, rename files and take over finished material.",
       inputSchema: {},
       annotations: readOnly,
       async handler(args, { req }) {

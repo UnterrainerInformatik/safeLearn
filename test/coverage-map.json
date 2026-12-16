@@ -954,6 +954,7 @@
         "skills/generate-homework/SKILL.md",
         "skills/generate-test/SKILL.md",
         "skills/generate-shorttest/SKILL.md",
+        "skills/maintain-material/SKILL.md",
         "skills/translate-material/SKILL.md",
         "skills/generate-exercise/scripts/check_exercise.py",
         "skills/generate-handout/scripts/build_handout.py",
@@ -1141,12 +1142,20 @@
       ]
     },
     "test/exam-references.test.js": {
-      "what": "The stored handout paths that name no page (corpus-references): after a renamed folder those of a test's groups, a project and a homework are listed with their class, the page that sets them and the pages of the same file name, only for classes the session sees; the correction writes the path alone and logs the one it replaced, also for a test whose sitting has ended, and is refused for another class, a record changed or resolving again, a page that is gone, a page of another file name and a closed year. The route for a teacher of the class only, and the MCP tool check_references with and without the module. No browser, no login, no server.",
+      "what": "The stored handout paths that name no page (corpus-references): after a renamed folder those of a test's groups, a project and a homework are listed with their class, the page that sets them and the pages of the same file name, only for classes the session sees; the correction writes the path alone and logs the one it replaced, also for a test whose sitting has ended, and is refused for another class, a record changed or resolving again, a page that is gone, a page of another file name and a closed year. The route for a teacher of the class only, the MCP tool check_references with and without the module, and correct_handout_path with the button's refusals. No browser, no login, no server.",
       "guards": [
         "exam/references.js",
         "exam/routes-references.js",
+        "exam/mcp-tools/references.js",
         "middlewares/mcp/corpus-tools.js",
         "obsidian.js"
+      ],
+      "corpus": []
+    },
+    "test/page-suggestions.test.js": {
+      "what": "The pages offered for a dead wiki link (corpus-references): a renamed page found by the words of its name or title, the likeliest first, at most five, none for an unlike name or an attachment. No browser, no login, no server.",
+      "guards": [
+        "page-suggestions.js"
       ],
       "corpus": []
     }

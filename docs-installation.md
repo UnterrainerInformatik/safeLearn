@@ -112,7 +112,8 @@ A teacher finds an **Administration** section in the settings menu, with three p
 - **Directory status** (`/admin/directory`) shows how far the directory cache has got, with directory search configured.
 - **References** (`/admin/references`) lists what points at nothing since the last scan:
   - **Ambiguous links** — a page of that name exists in several folders and the link does not say which. Write the full path in Obsidian; see [Links and Equal File Names](docs-material-names.md#links-and-equal-file-names).
-  - **Dead links** — there is neither a page nor an attachment of that name.
+  - **Dead links** — there is neither a page nor an attachment of that name. Pages whose name or title reads like it are
+    shown as a guess.
   - **Stored handouts**, with the [exam module](docs-exam-module.md) — a test, project or homework of your classes names a file that was renamed or moved. Where a page of the same file name exists, **Use this page** stores its path, also for a test that has been written. Where several exist you choose; where none does, the page leads you to where the handout is chosen. Nothing is corrected by itself, and nothing can be changed in a closed school year.
 
 These pages never write your Markdown files.

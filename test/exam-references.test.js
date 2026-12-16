@@ -25,6 +25,8 @@ import { correctHandout, unresolvedHandouts } from "../exam/references.js";
 import { registerReferenceRoutes } from "../exam/routes-references.js";
 import { refusalStatus } from "../exam/actions.js";
 import { createOfflineTest, createSitting, endSitting, getSitting, startSitting } from "../exam/tests.js";
+import { examTools } from "../exam/mcp-tools/index.js";
+import { mcpRequestFor } from "../middlewares/mcp/auth.js";
 import { corpusTools } from "../middlewares/mcp/corpus-tools.js";
 import { scanFiles } from "../obsidian.js";
 import { enterTeacher } from "./exam-fixtures.js";
@@ -253,12 +255,32 @@ describe("the route and the MCP tool", () => {
     const answer = (options) => corpusTools(options).find((tool) => tool.name === "check_references").handler({}, { req: () => ({}) });
     const without = await answer();
     assert.deepEqual(without.ambiguous, [{ page: "plan.md", link: "[[(01) Twice]]", candidates: ["one/(01) Twice.md", "two/(01) Twice.md"] }]);
-    assert.deepEqual(without.dead, [{ page: "plan.md", link: "[[Nowhere]]" }]);
+    assert.deepEqual(without.dead, [{ page: "plan.md", link: "[[Nowhere]]", suggestions: [] }]);
     assert.ok(!("handouts" in without));
     const withModule = await answer({ unresolvedHandouts: async () => unresolvedHandouts(db, everyClass) });
     assert.equal(withModule.handouts.length, 4);
     fs.rmSync(path.join(corpus, "plan.md"));
     await scan();
     assert.deepEqual([(await answer()).ambiguous, (await answer()).dead], [[], []], "nothing unresolved is an answer with empty lists");
+  });
+
+  test("correct_handout_path stores a candidate for a teacher of the class, and refuses what the button refuses", async () => {
+    await renameTopic();
+    enterTeacher(db, ids.klass, "dent");
+    const claims = (username, unit) => ({ preferred_username: username, name: username, ldap: `CN=${username},OU=${unit},DC=example`, exp: Date.now() / 1000 + 3600 });
+    const tool = examTools(db).find((candidate) => candidate.name === "correct_handout_path");
+    assert.equal(tool.annotations.readOnlyHint, false);
+    const call = (who, entry, to) => tool.handler(correction(entry, to), { req: (views) => mcpRequestFor(who, views), claims: who });
+    const refused = async (promise) => {
+      const error = await promise.then(() => null, (thrown) => thrown);
+      return error?.status ?? null;
+    };
+    const dent = claims("dent", "Teachers");
+    assert.equal(await refused(call(claims("anna", "Students"), of("project"))), 403);
+    assert.equal(await refused(call(dent, of("homework"))), 404, "another teacher's class");
+    const project = of("project");
+    assert.equal((await call(dent, project)).path, moved(old.project));
+    assert.equal(of("project"), undefined);
+    assert.equal(await refused(call(dent, project)), 409, "it resolves again");
   });
 });

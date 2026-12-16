@@ -44,6 +44,12 @@
 - [x] 5a.3 Colour the kinds: `TECH` dark green, `PRES` light green, `EXE` and `ROUT` yellow, the others red.
 - [x] 5a.4 Keep the top bar on one line: ellipsis for a long name, the student/teacher switch in the settings menu and closer buttons on a phone.
 
+## 5b. The same through MCP
+
+- [x] 5b.1 Name for a dead link the pages that resemble it, by the words of file name and title, in the list, on the page and in `check_references`.
+- [x] 5b.2 Add the MCP tool `correct_handout_path` over the correction the page's button uses.
+- [x] 5b.3 Add the core skill `maintain-material`: repair references, rename or move a page, take over finished material.
+
 ## 6. Finish
 
 - [x] 6.1 Run the full `npm test` once. After a failure, rerun only the affected checks.

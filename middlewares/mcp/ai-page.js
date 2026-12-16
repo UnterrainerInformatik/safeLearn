@@ -339,6 +339,8 @@ The Markdown corpus (presentations, exercises, handouts) is never written by the
 
 Conventions: before you write teaching material or look for it - a deck, an exercise, a test, questions for the pool - call get_conventions. It returns where this instance keeps its material, how files are named and how the question pool is laid out, and wins over the folders and names a skill names as its defaults. Show the teacher the full target path before you write a file.
 
+References: after files were added, renamed or moved, or when the teacher reports a dead link, call check_references and follow the skill maintain-material.
+
 Skills: this server hands out the safeLearn skills that match its version - as prompts (always current) and as installable copies. On connect, call list_skills and compare it with the skills installed under ~/.claude/skills/:
 - a folder there with a ${".safelearn-skill.json"} whose instance is ${instance} and whose version differs from the manifest: call get_skill_bundle, delete the folder, and write the bundle's files into it - tell the teacher which skills you updated;
 - the same version: leave it as it is;

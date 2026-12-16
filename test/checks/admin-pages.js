@@ -281,6 +281,7 @@ describe("the administration pages", () => {
     );
     for (const entry of onPage(data.ambiguous)) assert.deepEqual(entry.candidates, candidates);
     assert.deepEqual(onPage(data.dead).map((entry) => entry.link), ["[[Navigation Test Deleted Deck]]"]);
+    assert.ok(data.dead.every((entry) => Array.isArray(entry.suggestions)), "every dead link carries its suggestions");
     assert.equal(data.handouts, null);
 
     await openAdminPage(teacher, pages.references);
