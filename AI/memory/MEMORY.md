@@ -55,6 +55,6 @@ Echter Ablageort: `/mnt/data/source/HTL/safeLearn/AI/memory/`
 - [Skills: core vs. Instanz](skills-core-vs-instance.md) — safeLearn `skills/` = UI fürs Backend (inkl. Foto-Import); ABA, DA-/Test-Grading, Classroom bleiben Instanz-Skills in Nextcloud
 - [UI vs. MCP](ui-vs-mcp-rule.md) — Faustregel: was die Lehrkraft eh mit dem LLM macht, nur MCP; "ohne KI" = der Server macht es allein
 - [Classroom-50-Bot](classroom50-bot-account.md) — GitHub-User boterainer (Org-Owner), PAT als Secret `CLASSROOM50_TOKEN` in beiden Repos; neue Jahres-Orgs brauchen ihn als Owner; zugleich legitimes Konto des Testschülers, nie ausschließen
-- [secureLectures: TOPICS/-Layout](securelectures-topics-layout.md) — seit 2026-12-15 `TOPICS/<Jahrgang>/<Thema> (NN) <Titel> (<ART>)`; Klassenangaben im Klassenordner, Code nach HTL-LEO-WMC
+- [secureLectures: TOPICS/-Layout](securelectures-topics-layout.md) — seit 2026-12-16 `TOPICS/<Jahrgang>/(NN) <Thema>/(NN) <Titel> (<ART>)`; Klassenangaben im Klassenordner, Code nach HTL-LEO-WMC
 - [CONVENTIONS.md von secureLectures](securelectures-conventions-file.md) — Ablage-/Namensschema liegt im Nextcloud-Skills-Ordner, Skills lesen es per `get_conventions`; dort ändern, nicht in den Core-Skills
 - [secureLectures-Checkout: md/ gehört root](securelectures-checkout-root-owned-md.md) — auf dem /mnt/data-Rechner bricht ein Merge dort halb ab; stattdessen in temporärem Worktree mergen und pushen
