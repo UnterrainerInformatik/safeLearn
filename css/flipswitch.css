@@ -62,7 +62,8 @@
   top: 0;
   bottom: 0;
   right: 75px;
-  transition: all 0.3s ease-in 0s;
+  /* Not `all`: it would hold back the hiding it inherits from a closed menu. */
+  transition: right 0.3s ease-in 0s;
 }
 
 .flipswitch-cb:checked + .flipswitch-label .flipswitch-inner {

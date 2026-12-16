@@ -274,6 +274,32 @@ describe("the rows of the navigation tree", () => {
       }
       await teacher.page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
       await open(teacher, long);
+      // Closed, the menu leaves nothing at the edge to see or to hit, in either
+      // position of the switch: its knob stands out over the menu's padding.
+      const leftAtTheEdge = () =>
+        teacher.page.evaluate(() => {
+          const menu = document.querySelector("#topdown-menu");
+          const box = menu.getBoundingClientRect();
+          const found = new Set();
+          for (let y = box.top; y < Math.min(box.bottom, innerHeight); y += 2) {
+            for (let x = innerWidth - 12; x < innerWidth; x += 1) {
+              const hit = document.elementFromPoint(x, y);
+              if (hit && menu.contains(hit)) found.add(hit.className || hit.id || hit.tagName);
+            }
+          }
+          return [...found];
+        });
+      for (const checked of [true, false]) {
+        await teacher.page.$eval("#studentTeacherMenuFs", (box, value) => (box.checked = value), checked);
+        await new Promise((resolve) => setTimeout(resolve, 400)); // the knob's slide
+        assert.deepEqual(await leftAtTheEdge(), [], `the closed menu, the switch ${checked ? "on" : "off"}`);
+      }
+      await click(teacher.page, ".topdown-menu-chevron");
+      await teacher.page.waitForFunction(() => document.querySelector("#topdown-menu").getBoundingClientRect().width > 200);
+      await click(teacher.page, ".topdown-menu-chevron");
+      await teacher.page.waitForFunction(() => getComputedStyle(document.querySelector("#topdown-menu")).visibility === "hidden");
+      assert.deepEqual(await leftAtTheEdge(), [], "closed again");
+      await teacher.page.$eval("#studentTeacherMenuFs", (box) => (box.checked = true));
       await click(teacher.page, ".topdown-menu-chevron");
       const navigated = teacher.page.waitForNavigation({ waitUntil: "domcontentloaded" });
       await click(teacher.page, ".sl-teacher-switch-menu .flipswitch-label");
