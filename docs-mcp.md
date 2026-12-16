@@ -38,8 +38,12 @@ sequenceDiagram
     C->>S: POST /mcp initialize (no token)
     S-->>C: 401, WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource/mcp"
     C->>S: GET /.well-known/oauth-protected-resource/mcp
-    S-->>C: resource .../mcp, authorization_servers [realm]
-    C->>K: discovery, then open the authorization URL (client safelearn-mcp, PKCE, loopback port 33418)
+    S-->>C: resource .../mcp, authorization_servers [instance]
+    C->>S: GET /.well-known/oauth-authorization-server
+    S-->>C: the realm's sign-in and token endpoints, registration_endpoint .../mcp-oauth/register
+    C->>S: POST /mcp-oauth/register (its callbacks)
+    S-->>C: 201, client_id safelearn-mcp, no secret
+    C->>K: open the authorization URL (client safelearn-mcp, PKCE, loopback port 33418)
     B->>K: the instance's usual login
     K-->>C: code -> access token + offline refresh token (audience safelearn-mcp)
     C->>S: POST /mcp initialize (Bearer access token)
@@ -50,11 +54,21 @@ sequenceDiagram
 
 - **Discovery.** `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` serve the
   same protected resource metadata (RFC 9728): `resource` is `MCP_RESOURCE_URL`, the only authorization server is the
-  instance's realm. Keycloak ignores the RFC 8707 `resource` parameter clients send; the token names the MCP client
+  instance itself. Keycloak ignores the RFC 8707 `resource` parameter clients send; the token names the MCP client
   through the client's audience mapper instead, which is what the endpoint checks.
-- **No dynamic client registration.** Every client uses the pre-registered public client; its id travels in the
-  `claude mcp add` line `/ai` spells out. Keycloak matches the loopback port literally, so Claude Code is told to
+- **Authorization server metadata.** `/.well-known/oauth-authorization-server` and `/.well-known/openid-configuration`
+  serve the realm's own metadata with the instance as `issuer`, its own `registration_endpoint` and `none` as the only
+  token endpoint authentication; sign-in, token and revocation stay the realm's URLs, so no password, code or token
+  passes through safeLearn. While the realm cannot be read the answer is `503`.
+- **Registration hands out the existing client.** `POST /mcp-oauth/register` (RFC 7591, `middlewares/mcp/registration.js`)
+  answers every well-formed registration with `MCP_CLIENT_ID`, without a secret. Nothing is created or stored, in
+  safeLearn or in Keycloak, whose own registration stays closed. A body that is no JSON object or larger than 16 KB, or
+  one without `redirect_uris`, gets `400`. Which callbacks are accepted is decided by the realm's client at sign-in, so
+  a new tool needs its callback added there. Keycloak matches the loopback port literally, so Claude Code is told to
   use port 33418.
+- **The issuer.** Keycloak adds `iss=<realm>` to the answer of a sign-in, while a tool knows the instance as issuer; one
+  that compares the two (RFC 9207) refuses. The client therefore leaves `iss` out, with a setting that Keycloak 27
+  removes - see [Keycloak](docs-keycloak.md#mcp-client) before upgrading.
 - **The gate.** A token is accepted while Keycloak's introspection says it is active, it has not expired, and its
   `aud` names `MCP_CLIENT_ID` - a token another application of the same realm was issued is refused with `401`. A
   browser session cookie is never looked at. Introspection results are kept by the token's SHA-256 until the token
@@ -249,11 +263,13 @@ no login at all: a skill reads them through `read_file` (`check-da-aba` reads ht
 
 `/ai` holds the exact steps; in short:
 
-- **Claude Code:** `claude mcp add --transport http --scope user <name> https://htl.dev/mcp --client-id safelearn-mcp --callback-port 33418`,
+- **Claude Code:** `claude mcp add --transport http --scope user <name> https://htl.dev/mcp --callback-port 33418`,
   then `/mcp` → the server → `Authenticate`.
-- **VS Code (Copilot):** add an `http` server with the URL; when asked for a client id, `safelearn-mcp`, no secret.
-- **Claude app:** `Settings` → `Connectors` → `Add custom connector`, the URL, and under `Advanced settings` the
-  client id `safelearn-mcp` without a secret.
+- **VS Code (Copilot):** add an `http` server with the URL.
+- **Claude app:** `Settings` → `Connectors` → `Add custom connector`, the URL, nothing else.
+
+A tool that asks for a client id gets `safelearn-mcp` without a secret (Claude Code: `--client-id safelearn-mcp`). Tools
+set up that way before the instance offered registration keep working, at most after one new sign-in.
 
 ## How long a connection lasts, and ending it
 
@@ -276,7 +292,7 @@ The client is committed as a partial import, [`keycloak/safelearn-mcp-client.jso
 
 ## Checks
 
-- `test/mcp-endpoint.test.js` - the switch, metadata, gate, cache, roles, teachers only, the protocol, prompts and
+- `test/mcp-endpoint.test.js` - the switch, metadata, registration, gate, cache, roles, teachers only, the protocol, prompts and
   resources, `/ai`.
 - `test/mcp-tools.test.js` - the error shape, the corpus tools, the exam tools against a fresh database, annotations.
 - `test/mcp-skills.test.js` - the core skills' layout, their shared section "Where files go", their scripts on files

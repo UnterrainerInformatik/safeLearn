@@ -76,7 +76,7 @@ describe("an instance with MCP switched on", () => {
     assert.match(response.headers.get("content-type"), /text\/markdown/);
     const text = await response.text();
     assert.ok(text.includes(`${new URL(applicationUrl).origin}/ai`));
-    assert.ok(text.includes("--client-id safelearn-mcp --callback-port 33418"), "the guide itself, so one fetch is enough");
+    assert.ok(text.includes("/mcp --callback-port 33418"), "the guide itself, so one fetch is enough");
   });
 
   test("hands an LLM tool that also takes HTML the guide as a page, with a refresh into the login", async () => {
@@ -84,13 +84,13 @@ describe("an instance with MCP switched on", () => {
     assert.equal(response.status, 200);
     assert.match(response.headers["content-type"], /text\/html/);
     assert.equal(response.headers.link, '</ai>; rel="help"');
-    assert.ok(response.body.includes("--client-id safelearn-mcp --callback-port 33418"));
+    assert.ok(response.body.includes("/mcp --callback-port 33418"));
     assert.match(response.body, /http-equiv="refresh" content="0; url=\/test"/);
   });
 
   test("serves /ai and the metadata openly, naming the realm the instance signs in against", async () => {
     const page = await (await fetch(`${applicationUrl}/ai`)).text();
-    assert.ok(page.includes("--client-id safelearn-mcp --callback-port 33418"));
+    assert.ok(page.includes("/mcp --callback-port 33418"));
     const metadata = await (await fetch(`${applicationUrl}/.well-known/oauth-protected-resource/mcp`)).json();
     assert.equal(metadata.resource, `${applicationUrl}/mcp`);
     assert.deepEqual(metadata.authorization_servers, [new URL(applicationUrl).origin]);

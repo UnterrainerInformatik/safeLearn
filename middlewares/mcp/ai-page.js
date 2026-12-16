@@ -18,15 +18,16 @@ export function instanceUrlOf(resourceUrl) {
   return new URL(resourceUrl).origin;
 }
 
-/** The one Claude Code command that adds the endpoint, flags included. */
-export function claudeCommand({ resourceUrl, clientId }) {
-  return `claude mcp add --transport http --scope user ${serverNameOf(resourceUrl)} ${resourceUrl} --client-id ${clientId} --callback-port ${callbackPort}`;
+/** The one Claude Code command that adds the endpoint. The tool gets the client id by registering (design D1). */
+export function claudeCommand({ resourceUrl }) {
+  return `claude mcp add --transport http --scope user ${serverNameOf(resourceUrl)} ${resourceUrl} --callback-port ${callbackPort}`;
 }
 
 /** The `/ai` page for the endpoint at `resourceUrl`, accepting tokens of `clientId`, signing in at `issuer`. */
 export function aiPage({ resourceUrl, clientId, issuer }) {
   const name = serverNameOf(resourceUrl);
   const instance = instanceUrlOf(resourceUrl);
+  const command = claudeCommand({ resourceUrl });
   const account = `${issuer.replace(/\/$/, "")}/account`;
   return `# Connect an LLM tool to the safeLearn instance ${instance}
 
@@ -37,12 +38,11 @@ tool. It is public documentation; it contains no token, secret or personal data.
 ## The command (Claude Code) - copy it exactly
 
 \`\`\`bash
-claude mcp add --transport http --scope user ${name} ${resourceUrl} --client-id ${clientId} --callback-port ${callbackPort}
+${command}
 \`\`\`
 
-\`--client-id ${clientId}\` and \`--callback-port ${callbackPort}\` are **required**. Without them the sign-in fails with
-"This service doesn't accept sign-ins from Claude Code". If your fetch tool shortened this page, read it verbatim
-with \`curl -s ${instance}/ai\` before running anything.
+\`--callback-port ${callbackPort}\` is **required**: the sign-in accepts no other local port. If your fetch tool shortened
+this page, read it verbatim with \`curl -s ${instance}/ai\` before running anything.
 
 The MCP server is for teachers. Through it the assistant reads the course material the teacher may see, works
 with the question pool, tests, sittings and results, and gets the safeLearn skills - always as the signed-in
@@ -61,10 +61,10 @@ teacher, with exactly that teacher's rights.
 - Server address: ${resourceUrl}
 - Transport: Streamable HTTP
 - Authentication: OAuth 2.1 authorization code with PKCE. The server answers 401 and points to its protected
-  resource metadata; the authorization server is the instance's Keycloak realm (${issuer}).
-- Client id: ${clientId}
+  resource metadata; from there the tool finds the sign-in at the instance's Keycloak realm (${issuer}).
+- Client registration: automatic. A tool that supports dynamic client registration needs the server address only.
+- Client id: ${clientId} - the same for everyone and no secret; only for a tool that asks for one
 - Client secret: none (leave the field empty)
-- Dynamic client registration: not offered. The client id must be entered.
 - Local clients: loopback callback on port ${callbackPort} (http://localhost:${callbackPort}/ or http://127.0.0.1:${callbackPort}/)
 - Sign-in: by the user, in the browser. It lasts as long as the tool is used at least once a year.
 
@@ -73,7 +73,7 @@ teacher, with exactly that teacher's rights.
 You can set this up yourself. Ask the user, then run this command unchanged (once; it applies to all projects):
 
 \`\`\`bash
-claude mcp add --transport http --scope user ${name} ${resourceUrl} --client-id ${clientId} --callback-port ${callbackPort}
+${command}
 \`\`\`
 
 If a server named ${name} already exists, ask the user before replacing it
@@ -103,9 +103,9 @@ Otherwise tell the user to add this server entry: \`Ctrl+Shift+P\` → \`MCP: Op
 }
 \`\`\`
 
-Then the user starts the server (\`Start\` above the entry, or \`MCP: List Servers\`). VS Code asks for a client id
-because dynamic client registration is not offered: the user enters \`${clientId}\` and leaves the client secret
-empty, then signs in in the browser. In the Copilot chat the user switches to \`Agent\` mode.
+Then the user starts the server (\`Start\` above the entry, or \`MCP: List Servers\`). The user
+signs in in the browser. If VS Code asks for a client id, the user enters \`${clientId}\` and leaves the client secret
+empty. In the Copilot chat the user switches to \`Agent\` mode.
 
 ## Claude app (claude.ai, Claude Desktop)
 
@@ -114,8 +114,11 @@ Enterprise only an owner of the organization adds the connector, members then on
 
 1. \`Settings\` → \`Connectors\` → \`Add custom connector\`.
 2. Name: \`safeLearn\`. Remote MCP server URL: \`${resourceUrl}\`.
-3. \`Advanced settings\`: OAuth Client ID \`${clientId}\`, OAuth Client Secret empty. Then \`Add\`.
-4. \`Connect\` next to the connector, and sign in with the instance's login.
+   Nothing else is needed. Then \`Add\`.
+3. \`Connect\` next to the connector, and sign in with the instance's login.
+
+If the app asks for a client id or the connection fails: remove the connector and add it again with, under
+\`Advanced settings\`, OAuth Client ID \`${clientId}\` and an empty OAuth Client Secret.
 
 With the Claude app, the sign-in (an offline token) is kept by Anthropic's servers, not on the user's computer.
 
@@ -125,8 +128,8 @@ You cannot add the connector yourself. Tell the user these steps.
 
 1. Add a custom MCP connector (\`Connectors\` → \`Add connector\` → \`Custom MCP connector\`).
 2. Server: \`${resourceUrl}\`. Title: \`safeLearn\`.
-3. Authentication method \`OAuth2.1\`, switch on \`Advanced OAuth Settings\`: Client ID \`${clientId}\`, Client Secret
-   empty. The redirect URI Mistral shows there is already accepted by the instance.
+3. Authentication method \`OAuth2.1\`. Only if it asks for a client id: \`Advanced OAuth Settings\`, Client ID
+   \`${clientId}\`, Client Secret empty.
 4. Connect, and sign in with the instance's login.
 
 With Le Chat, the sign-in is kept by Mistral's servers, not on the user's computer.
@@ -138,7 +141,7 @@ You cannot add the connector yourself. Tell the user these steps. Custom connect
 
 1. \`Settings\` → \`Apps & Connectors\` → \`Create\`.
 2. Name: \`safeLearn\`. MCP server URL: \`${resourceUrl}\`. Authentication: \`OAuth\`.
-3. In the advanced OAuth settings: Client ID \`${clientId}\`, Client Secret empty.
+3. Only if it asks for a client id: in the advanced OAuth settings Client ID \`${clientId}\`, Client Secret empty.
 4. Create, and sign in with the instance's login.
 
 With ChatGPT, the sign-in is kept by OpenAI's servers, not on the user's computer.
@@ -188,21 +191,22 @@ browser.
 
 ## Troubleshooting
 
-- **"This service doesn't accept sign-ins from Claude Code"** (or a client asking to register an app): the server was
-  added without the client id. Remove it and add it again with the exact command above:
-  \`claude mcp remove --scope user ${name}\`, then the command. Check with \`claude mcp get ${name}\`: it must show the
-  client id \`${clientId}\` and callback port ${callbackPort}.
+- **The tool asks for a client id, or "This service doesn't accept sign-ins from Claude Code":** the tool did not
+  register itself. Enter the client id \`${clientId}\` without a secret in its OAuth settings. Claude Code: remove the
+  server (\`claude mcp remove --scope user ${name}\`) and add it with the client id:
+  \`${command} --client-id ${clientId}\`
 - **The browser says the redirect URI is invalid:** the callback port is not ${callbackPort}; add the server again with
   \`--callback-port ${callbackPort}\`.
 - **"Policy 'Trusted Hosts' rejected request to client-registration service"** (403 while "registering a client"):
-  the tool tried dynamic client registration, which the instance does not offer. Enter the client id
-  \`${clientId}\` in the tool's OAuth settings instead.
+  the tool still holds the sign-in data from before this instance offered registration. Remove the server from the
+  tool and add it again, or enter the client id \`${clientId}\`.
 - **"This MCP endpoint is for teachers":** the account signed in is not a teacher at this instance.
 
 ## Any other MCP client
 
-Server address ${resourceUrl} (Streamable HTTP), OAuth with PKCE, client id \`${clientId}\`, no client secret, no
-dynamic client registration, loopback callback port ${callbackPort} if the client lets you choose it.
+Server address ${resourceUrl} (Streamable HTTP), OAuth with PKCE, loopback callback port ${callbackPort} if the client lets
+you choose it. A client that does not register itself gets the client id \`${clientId}\`, no client secret. The
+instance accepts only the callback addresses of the tools on this page.
 
 ## Ending the connection
 
@@ -311,7 +315,7 @@ export function rootPointerHtml({ resourceUrl, guide, command = null, loginPath 
 <body>
 <p>safeLearn ${escapeHtml(instance)} - <a href="${escapeHtml(loginPath)}">sign in</a>.</p>
 <p>AI assistants (Claude, Copilot): the connection guide for this instance's MCP server is below and at <a href="/ai">${escapeHtml(instance)}/ai</a>.</p>
-${command ? `<p>Claude Code - run exactly this, both flags are required: <code>${escapeHtml(command)}</code></p>\n` : ""}
+${command ? `<p>Claude Code - run exactly this, the callback port is required: <code>${escapeHtml(command)}</code></p>\n` : ""}
 <pre>${escapeHtml(guide)}</pre>
 </body>
 </html>

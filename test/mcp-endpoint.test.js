@@ -152,14 +152,14 @@ describe("the instance's start for an LLM tool", () => {
   });
 
   test("carries the whole guide, so one fetch of the address is enough, and sends a browser on into the login", () => {
-    const guide = "# Connect\n\nclaude mcp add --transport http --scope user htl-dev https://htl.dev/mcp --client-id safelearn-mcp --callback-port 33418 <x>\n";
+    const guide = "# Connect\n\nclaude mcp add --transport http --scope user htl-dev https://htl.dev/mcp --callback-port 33418 <x>\n";
     const markdown = rootPointer({ resourceUrl: "https://htl.dev/mcp", guide });
     assert.ok(markdown.includes(guide));
     assert.ok(markdown.includes("https://htl.dev/ai"));
-    const html = rootPointerHtml({ resourceUrl: "https://htl.dev/mcp", guide, command: claudeCommand({ resourceUrl: "https://htl.dev/mcp", clientId: "safelearn-mcp" }) });
+    const html = rootPointerHtml({ resourceUrl: "https://htl.dev/mcp", guide, command: claudeCommand({ resourceUrl: "https://htl.dev/mcp" }) });
     assert.ok(html.indexOf("<code>claude mcp add") < html.indexOf("<pre>"), "the command comes first, ahead of the guide");
     assert.match(html, /<meta http-equiv="refresh" content="0; url=\/test">/);
-    assert.ok(html.includes("claude mcp add --transport http --scope user htl-dev https://htl.dev/mcp --client-id safelearn-mcp --callback-port 33418 &lt;x&gt;"), "the guide, escaped");
+    assert.ok(html.includes("claude mcp add --transport http --scope user htl-dev https://htl.dev/mcp --callback-port 33418 &lt;x&gt;"), "the guide, escaped");
     assert.match(html, /href="\/ai"/);
   });
 });
@@ -534,7 +534,11 @@ describe("the endpoint", () => {
     assert.equal(response.status, 200);
     assert.match(response.headers.get("content-type"), /text\/markdown/);
     const page = await response.text();
-    assert.ok(page.includes("claude mcp add --transport http --scope user 127-0-0-1 http://127.0.0.1/mcp --client-id safelearn-mcp --callback-port 33418"));
+    assert.ok(page.includes("claude mcp add --transport http --scope user 127-0-0-1 http://127.0.0.1/mcp --callback-port 33418\n"), "the command, without a client id");
+    assert.ok(page.includes("http://127.0.0.1/mcp --callback-port 33418 --client-id safelearn-mcp"), "the fallback names it");
+    const app = page.slice(page.indexOf("## Claude app"), page.indexOf("## Mistral Le Chat"));
+    assert.ok(app.indexOf("Connect") < app.indexOf("safelearn-mcp"), "the Claude app's steps need the URL only; the client id comes after them");
+    assert.doesNotMatch(page, /registration: not offered|no\s+dynamic client registration/i);
     assert.ok(page.includes("Client id: safelearn-mcp"));
     assert.ok(page.includes(`${issuer}/account`), "names where access is removed");
     assert.match(page, /VS Code/);
@@ -543,7 +547,7 @@ describe("the endpoint", () => {
     for (const client of ["ChatGPT", "Gemini CLI", "Cursor"]) assert.match(page, new RegExp(`## ${client}`), client);
     assert.ok(page.includes("Client secret: none"));
     assert.doesNotMatch(page, /client_secret=|"secret"\s*:/i);
-    assert.ok(page.indexOf("--client-id safelearn-mcp") < page.indexOf("## Server data"), "the full command comes first");
+    assert.ok(page.indexOf("--callback-port 33418") < page.indexOf("## Server data"), "the full command comes first");
     assert.match(page, /doesn't accept sign-ins from Claude Code/, "the error a missing client id causes is named with its fix");
     for (const workflow of ["Ergebnisse eintragen", "Test zusammenstellen", "Schuljahr vorbereiten", "Fotos importieren"]) assert.ok(page.includes(workflow), workflow);
   });

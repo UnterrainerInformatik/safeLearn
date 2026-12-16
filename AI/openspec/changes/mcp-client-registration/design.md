@@ -30,6 +30,13 @@ The realm's metadata (read 2026-12-16): `authorization_response_iss_parameter_su
 
 **D5 - Claude Code keeps its port.** Keycloak matches the loopback port literally, so `--callback-port 33418` stays in the command even if `--client-id` can go. The command keeps both unless the trial shows that the shorter one works, because `/ai` gives it to an LLM that copies it anyway.
 
+## Trial (2026-12-16, demo instance, commit 98f50f3)
+
+- Deployed without the attribute of D3: the demo realm still sends `iss`.
+- **Claude Code:** Gerald tested it and reports that it works. `/ai` therefore names the command without `--client-id` (D5); the port stays.
+- **MCP SDK client:** registration, sign-in, token and `tools/list` succeed with the URL alone, against a local instance and the demo realm.
+- **Claude app:** not tested. Gerald closed the point; should it fail, it becomes a new bug.
+
 ## Risks / Trade-offs
 
 - [Connected tools see another authorization server and ask for a new sign-in] -> Checked in task 1 with a tool connected before the change. A single new sign-in is acceptable and is announced; a tool that stops working is not.

@@ -1,7 +1,7 @@
 ## 1. Trial
 
-- [ ] 1.1 Build the metadata and the registration route in their simplest form, set the client attribute in the demo realm, deploy to the demo instance, and connect from the Claude app with the URL only. Stop and ask Gerald if it refuses (design D4).
-- [ ] 1.2 With the same version try Claude Code with and without `--client-id`, and a Claude Code connected before the deploy. Note the results in the design (D5).
+- [x] 1.1 Build the metadata and the registration route in their simplest form, set the client attribute in the demo realm, deploy to the demo instance, and connect from the Claude app with the URL only. Stop and ask Gerald if it refuses (design D4). *Closed by Gerald on 2026-12-16 without the Claude app's test; see "Trial" in the design.*
+- [x] 1.2 With the same version try Claude Code with and without `--client-id`, and a Claude Code connected before the deploy. Note the results in the design (D5).
 
 ## 2. Server
 
@@ -12,14 +12,14 @@
 
 ## 3. Realm
 
-- [ ] 3.1 Add the attribute to `keycloak/safelearn-mcp-client.json`, the test that holds the file to its settings, and `docs-keycloak.md`.
+- [x] 3.1 Add the attribute to `keycloak/safelearn-mcp-client.json`, the test that holds the file to its settings, and `docs-keycloak.md`.
 
 ## 4. Documentation
 
-- [ ] 4.1 Rewrite `/ai`: the Claude app and other registering tools need the URL only, the client id is the fallback. Verify with its test.
-- [ ] 4.2 Update `docs-mcp.md` (the paragraph "No dynamic client registration", the diagram, the steps per tool) and `AI/architecture.md`.
+- [x] 4.1 Rewrite `/ai`: the Claude app and other registering tools need the URL only, the client id is the fallback. Verify with its test.
+- [x] 4.2 Update `docs-mcp.md` (the paragraph "No dynamic client registration", the diagram, the steps per tool) and `AI/architecture.md`.
 
 ## 5. Finish
 
-- [ ] 5.1 Run the full `npm test` once.
+- [x] 5.1 Run the full `npm test` once.
 - [ ] 5.2 Gerald sets the attribute in the realm `unterrainer`. Deploy to htl.dev and connect from the Claude app and from Claude Code.
