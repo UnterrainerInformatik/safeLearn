@@ -2,7 +2,7 @@
 
 ### Requirement: The tree shows one row per unit, with its kinds as links
 
-The navigation tree SHALL show the pages of a folder as one row per unit (`material-names`). A row SHALL show the unit's position as written, if it has one, and its name, as a link to the unit's main page. A unit whose pages have kinds SHALL show each kind at the right of the row, in the order of kinds, as a link to that kind's page. A unit of one page without a kind SHALL show no kind. Only pages the reader may see SHALL count for a row. The page that is open SHALL be marked on its kind link, and on the row's name when it is the unit's main page.
+The navigation tree SHALL show the pages of a folder as one row per unit (`material-names`). A row SHALL show the unit's position as written, if it has one, and its name, as a link to the unit's main page. A unit whose pages have kinds SHALL show each kind at the right of the row, in the order of kinds, as a link to that kind's page. A unit of one page without a kind SHALL show no kind. Only pages the reader may see SHALL count for a row. The page that is open SHALL be marked on its kind link, and on the row's name when it is the unit's main page. Pointing at the row's name or at the kind of its main page SHALL mark both, since they are the same link.
 
 #### Scenario: A deck and its exercise
 
@@ -24,6 +24,44 @@ The navigation tree SHALL show the pages of a folder as one row per unit (`mater
 
 - **WHEN** the reader opens the exercise of that unit
 - **THEN** `EXE` is marked in the row, and the row's name is not
+
+#### Scenario: Pointing at the name
+
+- **WHEN** the reader points at the name of a row with `PRES` and `MTST`, or at its `PRES`
+- **THEN** the name and `PRES` are both marked, and `MTST` is not
+- **AND** pointing at `MTST` marks `MTST` only
+
+### Requirement: A kind has the colour of what it is for
+
+The navigation tree SHALL show `TECH` in dark green, `PRES` in light green, the kinds a student works through (`EXE`, `ROUT`) in yellow and every other kind in red, the same on a light and on a dark page. The text of a kind SHALL have a contrast of at least 4.5:1 to its colour.
+
+#### Scenario: Four colours
+
+- **WHEN** a unit has the kinds `PRES`, `TECH`, `EXE` and `HW`
+- **THEN** they are light green, dark green, yellow and red
+
+### Requirement: The top bar stays on one line
+
+The top bar SHALL stay on one line at every width, with every one of its buttons inside it. A name that does not fit SHALL end in an ellipsis, the folders giving way before the file name, and SHALL be readable in full as the name's tooltip. At 700 px and below, the student/teacher switch SHALL stand in the settings menu instead of the top bar.
+
+#### Scenario: A long path on a phone
+
+- **WHEN** a teacher opens a page with a long folder path and a long file name at 390 px
+- **THEN** every button of the top bar can be clicked, and the name ends in an ellipsis
+
+#### Scenario: The switch on a phone
+
+- **WHEN** that teacher opens the settings menu
+- **THEN** it holds the student/teacher switch, and the top bar does not
+
+### Requirement: The tree opens at the page that is open
+
+When a page loads, the navigation tree SHALL be scrolled so that the row of the open page is in view. Where the sidebar is an overlay, this SHALL hold when it is opened. A tree whose open page is in view without scrolling SHALL stay at its top.
+
+#### Scenario: A page far down in a long folder
+
+- **WHEN** a reader opens a page whose row lies below the visible part of the tree
+- **THEN** the tree is scrolled to that row
 
 ### Requirement: A folder shows its name without its position, and the number of its pages
 

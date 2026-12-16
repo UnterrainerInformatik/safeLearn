@@ -37,7 +37,14 @@
 - [x] 5.2 Describe `check_references` in `docs-mcp.md` and the References page where the administration pages are described.
 - [x] 5.3 Update `AI/architecture.md` (feature table, component map) and the Purpose of `teacher-admin-pages` in the main spec, which no longer covers read-only pages alone.
 
+## 5a. After the first look on htl.dev
+
+- [x] 5a.1 Mark the name and the kind of its main page together when the pointer is on either.
+- [x] 5a.2 Scroll the tree to the open page on load, and when the overlay opens.
+- [x] 5a.3 Colour the kinds: `TECH` dark green, `PRES` light green, `EXE` and `ROUT` yellow, the others red.
+- [x] 5a.4 Keep the top bar on one line: ellipsis for a long name, the student/teacher switch in the settings menu and closer buttons on a phone.
+
 ## 6. Finish
 
 - [x] 6.1 Run the full `npm test` once. After a failure, rerun only the affected checks.
-- [ ] 6.2 Deploy and look at the tree on htl.dev with `TOPICS/WMC 4` and `WMC 5` open, as teacher and on a phone. Verify that the current names (`JPA (04) Queries (PRES)`) show kind links and shared rows, and that the References page opens.
+- [x] 6.2 Deploy and look at the tree on htl.dev with `TOPICS/WMC 4` and `WMC 5` open, as teacher and on a phone. Verify that the current names (`JPA (04) Queries (PRES)`) show kind links and shared rows, and that the References page opens.

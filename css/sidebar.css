@@ -176,14 +176,55 @@
   font-size: 0.85em;
 }
 
-.sl-nav-kind {
-  opacity: 0.75;
+/* A kind is a chip in the colour of what it is for: red unless named below.
+   Each pair reads at 4.5:1 or better, on a light page and on a dark one alike.
+   The !important beats the one css/fixes.css marks the open page with. */
+.sl-nav-row .sl-nav-kinds a.sl-nav-kind {
+  --sl-kind: #c62828;
+  --sl-kind-text: #ffffff;
+  padding: 0 4px;
+  border-radius: 4px;
+  background-color: var(--sl-kind) !important;
+  background-clip: padding-box;
+  color: var(--sl-kind-text);
+  text-decoration: none;
 }
 
-.sl-nav-kind:hover,
-.sl-nav-kind:focus-visible,
-.sl-nav-kind.highlight {
-  opacity: 1;
+.sl-nav-row .sl-nav-kinds a.sl-nav-kind[data-kind="TECH"] {
+  --sl-kind: #1b6e33;
+}
+
+.sl-nav-row .sl-nav-kinds a.sl-nav-kind[data-kind="PRES"] {
+  --sl-kind: #9be29b;
+  --sl-kind-text: #10361a;
+}
+
+/* What a student works through: an exercise, a learning route. */
+.sl-nav-row .sl-nav-kinds a.sl-nav-kind:is([data-kind="EXE"], [data-kind="ROUT"]) {
+  --sl-kind: #ffd740;
+  --sl-kind-text: #3a2c00;
+}
+
+/* The open page, and what the pointer is on: a ring in the chip's own text
+   colour, so the colour of the kind stays. */
+.sl-nav-row .sl-nav-kinds a.sl-nav-kind.highlight {
+  box-shadow: inset 0 0 0 1.5px var(--sl-kind-text);
+  font-weight: bold;
+}
+
+/* The name and the kind of its main page are one link in two places: pointing at
+   either marks both, so a row with several kinds shows which one the name opens. */
+.sl-nav-row > a.sl-nav-name:is(:hover, :focus-visible),
+.sl-nav-row:has(.sl-nav-main:is(:hover, :focus-visible)) > a.sl-nav-name {
+  text-decoration: underline;
+  border-radius: 3px;
+  background-color: rgba(127, 127, 127, 0.25);
+}
+
+.sl-nav-row .sl-nav-kinds a.sl-nav-kind:is(:hover, :focus-visible),
+.sl-nav-row:has(> .sl-nav-name:is(:hover, :focus-visible)) .sl-nav-kinds a.sl-nav-main {
+  text-decoration: underline;
+  box-shadow: inset 0 0 0 1.5px var(--sl-kind-text);
 }
 
 .folder-files {
@@ -208,7 +249,11 @@
     gap: 0;
   }
 
-  .sl-nav-kind {
+  /* The border is part of the area to touch and not of the chip. */
+  .sl-nav-row .sl-nav-kinds a.sl-nav-kind {
+    border: solid transparent;
+    border-width: 6px 2px;
+    border-radius: 8px;
     display: flex;
     align-items: center;
     justify-content: center;

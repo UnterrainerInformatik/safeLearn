@@ -204,11 +204,148 @@ describe("the rows of the navigation tree", () => {
     }
   });
 
+  for (const [what, viewport] of [
+    ["a low window", { width: 1440, height: 300 }],
+    ["a phone", { width: 390, height: 600, isMobile: true, hasTouch: true }],
+  ]) {
+    test(`in ${what} the tree is scrolled to the open page`, async () => {
+      await teacher.page.setViewport(viewport);
+      try {
+        for (const page of [manyHeadings, deck]) {
+          await open(teacher, page);
+          if (viewport.isMobile) {
+            await teacher.page.evaluate(() => toggleSidebar());
+            await new Promise((resolve) => setTimeout(resolve, 600));
+          }
+          const { scrolled, row, pane } = await teacher.page.evaluate(() => {
+            const pane = document.querySelector(".sl-tree-scroll");
+            const row = pane.querySelector('[aria-current="page"]').closest(".sl-nav-row");
+            return { scrolled: pane.scrollTop, row: row.getBoundingClientRect().toJSON(), pane: pane.getBoundingClientRect().toJSON() };
+          });
+          assert.ok(row.height > 0 && row.top >= pane.top - 1 && row.bottom <= pane.bottom + 1, `the row of ${page} should be in view: ${JSON.stringify({ row, pane })}`);
+          if (page === manyHeadings) assert.ok(scrolled > 0, "the row lies below the first view");
+        }
+      } finally {
+        await teacher.page.setViewport(desktop);
+      }
+    });
+  }
+
+  test("a tree whose open page is in view without scrolling stays at its top", async () => {
+    await teacher.page.setViewport({ width: 1440, height: 1400 });
+    try {
+      await open(teacher, deck);
+      assert.equal(await teacher.page.$eval(".sl-tree-scroll", (pane) => pane.scrollTop), 0);
+    } finally {
+      await teacher.page.setViewport(desktop);
+    }
+  });
+
+  test("a long path leaves the top bar on one line with every button in it, and on a phone the teacher switch is in the settings menu", async () => {
+    const long = `/md/${second}/(06) Podman - Containers, Compose and Podman Desktop (PRES).md`;
+    const shown = (selector) => teacher.page.$eval(selector, (element) => getComputedStyle(element).display !== "none");
+    try {
+      for (const [width, phone] of [[320, true], [390, true], [900, false], [1440, false]]) {
+        await teacher.page.setViewport({ width, height: 844, isMobile: phone, hasTouch: phone });
+        await open(teacher, long);
+        const { bar, buttons, title, cut } = await teacher.page.evaluate(() => {
+          const name = document.querySelector(".topbar-title-name");
+          return {
+            bar: document.querySelector("#topbar").getBoundingClientRect().toJSON(),
+            buttons: [...document.querySelectorAll("#topbar .sl-button, #topbar .sl-button-accent")].map((button) => {
+              const box = button.getBoundingClientRect();
+              const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+              return { ...box.toJSON(), reached: button.contains(hit) };
+            }),
+            title: document.querySelector(".topbar-title").title,
+            cut: name.scrollWidth > name.clientWidth,
+          };
+        });
+        assert.ok(buttons.length >= 3);
+        for (const button of buttons) {
+          assert.ok(button.top >= 0 && button.bottom <= bar.bottom && button.right <= width, `at ${width}px a button leaves the bar: ${JSON.stringify(button)}`);
+          assert.ok(button.reached, `at ${width}px a button is covered`);
+          assert.equal(button.top, buttons[0].top, `at ${width}px the buttons stand on one line`);
+        }
+        assert.equal(title, long.slice("/md/".length), "the tooltip names the whole path");
+        assert.equal(cut, phone, `at ${width}px only the folders give way`);
+        assert.equal(await shown(".sl-teacher-switch-bar"), !phone);
+        assert.equal(await shown(".sl-teacher-switch-menu"), phone);
+      }
+      await teacher.page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+      await open(teacher, long);
+      await click(teacher.page, ".topdown-menu-chevron");
+      const navigated = teacher.page.waitForNavigation({ waitUntil: "domcontentloaded" });
+      await click(teacher.page, ".sl-teacher-switch-menu .flipswitch-label");
+      await navigated;
+      assert.equal(await teacher.page.$(".sl-menu-admin"), null, "the switch leads to the student view");
+    } finally {
+      await setPreferences(teacher);
+      await teacher.page.setViewport(desktop);
+    }
+  });
+
+  test("pointing at a name marks the kind it opens, and pointing at that kind marks the name", async () => {
+    await open(teacher, exercise);
+    const marked = () =>
+      teacher.page.evaluate(() => {
+        const row = document.querySelector('[aria-label="Queries (EXE)"]').closest(".sl-nav-row");
+        return [...row.querySelectorAll("a")].filter((a) => getComputedStyle(a).textDecorationLine === "underline").map((a) => a.textContent);
+      });
+    const pointAt = async (text) => {
+      const target = await teacher.page.evaluateHandle((wanted) => {
+        const row = document.querySelector('[aria-label="Queries (EXE)"]').closest(".sl-nav-row");
+        return [...row.querySelectorAll("a")].find((a) => a.textContent === wanted);
+      }, text);
+      await target.hover();
+    };
+    await teacher.page.mouse.move(900, 400);
+    assert.deepEqual(await marked(), []);
+    for (const [text, expected] of [["Queries", ["Queries", "PRES"]], ["PRES", ["Queries", "PRES"]], ["EXE", ["EXE"]]]) {
+      await pointAt(text);
+      assert.deepEqual(await marked(), expected, `pointing at ${text}`);
+    }
+    await teacher.page.mouse.move(900, 400);
+  });
+
+  test("a kind has the colour of what it is for, readable on a light page and a dark one, also while it is open", async () => {
+    const luminance = (color) => {
+      const [r, g, b] = color.match(/\d+/g).map((part) => {
+        const value = Number(part) / 255;
+        return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const seen = [];
+    for (const dm of [0, 1]) {
+      await setPreferences(teacher, { dm });
+      await open(teacher, deck);
+      const kinds = await teacher.page.$$eval(".sl-nav-kind", (links) =>
+        links.map((a) => ({ kind: a.textContent, background: getComputedStyle(a).backgroundColor, text: getComputedStyle(a).color }))
+      );
+      for (const { kind, background, text } of kinds) {
+        const [light, dark] = [luminance(background), luminance(text)].sort((a, b) => b - a);
+        const contrast = (light + 0.05) / (dark + 0.05);
+        assert.ok(contrast >= 4.5, `${kind} has a contrast of ${contrast.toFixed(2)}`);
+      }
+      seen.push(Object.fromEntries(kinds.map(({ kind, background }) => [kind, background])));
+      for (const kind of new Set(kinds.map((entry) => entry.kind))) {
+        assert.equal(new Set(kinds.filter((entry) => entry.kind === kind).map((entry) => entry.background)).size, 1, `${kind} has one colour`);
+      }
+    }
+    await setPreferences(teacher);
+    const [colours] = seen;
+    assert.deepEqual(seen[1], colours, "the dark page keeps the colours");
+    assert.equal(new Set([colours.TECH, colours.PRES, colours.EXE, colours.HW]).size, 4);
+    assert.deepEqual([colours.MTST, colours.STST], [colours.HW, colours.HW], "every other kind has the one remaining colour");
+  });
+
   test("the line over the tree names the folder being read, and a click leads back to its row", async () => {
     await teacher.page.setViewport({ width: 1440, height: 420 });
     try {
       await open(teacher, deck);
-      assert.equal(await folderLine(teacher), null, "nothing is scrolled out yet");
+      await teacher.page.evaluate(() => (document.querySelector(".sl-tree-scroll").scrollTop = 0));
+      assert.equal(await eventually(() => folderLine(teacher), (text) => text === null), null, "nothing is scrolled out");
       const scrollTo = (name) =>
         teacher.page.evaluate((wanted) => {
           const pane = document.querySelector(".sl-tree-scroll");

@@ -131,6 +131,7 @@ function toggleSidebar() {
       sidebar.style.display = "";
       sidebar.style.visibility = "";
       sidebar.classList.add("width-reveal");
+      revealOpenPage(sidebarTransitionMs);
     }
   }
 
@@ -184,6 +185,46 @@ function toggleDirList(name) {
       chevron.classList.add("force-rotate-right");
     }
   }
+}
+
+/**
+ * Opens the folders leading to the page on load, at once and without their
+ * slide: where the page's row lies is known only when all of them are open.
+ * `names` are the ones `toggleDirList` takes, the outermost first. Runs while
+ * the page is still hidden, or after `init` has shown it.
+ */
+function openNavTree(names) {
+  for (const name of names) {
+    toggleDirList(name);
+    const list = document.querySelector(`.${name}`);
+    if (list) list.style.maxHeight = "none";
+  }
+  revealOpenPage();
+}
+
+// The length of the overlay's max-width transition, with some slack.
+const sidebarTransitionMs = 350;
+
+/**
+ * Scrolls the tree to the row of the page that is open, unless the row is in
+ * view already. The sidebar as an overlay has no room while it is closed and
+ * wraps its names anew while it slides open, so opening it asks for the place
+ * to be held for `duration` ms.
+ */
+function revealOpenPage(duration = 0) {
+  const scroller = document.querySelector(".sl-tree-scroll");
+  const row = scroller?.querySelector('[aria-current="page"]')?.closest(".sl-nav-row");
+  if (!row) return;
+  const start = performance.now();
+  const reveal = () => {
+    const pane = scroller.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    if (box.height > 0 && (box.top < pane.top || box.bottom > pane.bottom)) {
+      scroller.scrollTop += box.top - pane.top - (pane.height - box.height) / 2;
+    }
+    if (performance.now() - start < duration) requestAnimationFrame(reveal);
+  };
+  reveal();
 }
 
 /**
@@ -1065,6 +1106,7 @@ function revealPage() {
   revealBound = null;
 
   document.body.style.display = "";
+  revealOpenPage(); // Nothing had a height before
   const restored = window.safeLearnRestorePosition?.();
   if (!restored) window.safeLearnJumpToHeading?.();
 }
@@ -1158,13 +1200,14 @@ function applyAttributes() {
     slcb.checked = attributes.sl === 1;
   }
 
-  let tscb = document.getElementById("studentTeacherFs");
-  if (tscb) {
-    tscb.checked = attributes.vt === 0;
+  // In the top bar, and in the settings menu where that has no room for it.
+  for (const id of ["studentTeacherFs", "studentTeacherMenuFs"]) {
+    const teacherSwitch = document.getElementById(id);
+    if (teacherSwitch) teacherSwitch.checked = attributes.vt === 0;
   }
   // `va` drives the `#optional` blocks, `ve` the `#variant-private` /
   // `#variant-public` switch.
-  tscb = document.getElementById("optionalFs");
+  let tscb = document.getElementById("optionalFs");
   if (tscb) {
     tscb.checked = attributes.va === 0;
   }

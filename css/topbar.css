@@ -14,13 +14,35 @@
 .topbar-title {
   font-size: 18px;
   font-weight: 700;
-  text-align: center;
-  flex-grow: 1;
-  word-wrap: break-word;
-  overflow-wrap: anywhere;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+  margin: 0 6px;
+}
+
+/* One line, whatever the length: a name that is too long ends in an ellipsis.
+   The folders shrink first, so the file name stays readable the longest. */
+.topbar-title-folders,
+.topbar-title-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.topbar-title-folders {
+  flex: 0 1 auto;
+}
+
+.topbar-title-name {
+  flex: 0 0 auto;
+  max-width: 100%;
 }
 
 .topbar-menu {
+  flex: 0 0 auto;
+  white-space: nowrap;
   text-align: right;
   padding-right: 14px;
   font-size: 14px;
@@ -32,4 +54,35 @@
   padding-left: 10px;
   padding-right: 10px;
   transition: transform 0.3s ease, opacity 0.3s ease-in-out;
+}
+
+.sl-teacher-switch-bar {
+  display: inline-block;
+  top: 8px;
+}
+
+.sl-teacher-switch-menu {
+  display: none;
+}
+
+/* A phone: the buttons stand closer, and the student/teacher switch moves to
+   the settings menu, so the name keeps some room. */
+@media screen and (max-width: 700px) {
+  .topbar-menu > .sl-button,
+  .topbar-menu > .sl-button-accent {
+    margin: 6px 1px !important;
+  }
+
+  .topbar-title {
+    font-size: 16px;
+  }
+
+  .sl-teacher-switch-bar {
+    display: none;
+  }
+
+  .sl-teacher-switch-menu {
+    display: block;
+    margin-bottom: 14px;
+  }
 }

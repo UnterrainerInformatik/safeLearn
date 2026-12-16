@@ -1125,13 +1125,14 @@
       "corpus": []
     },
     "test/checks/navigation-tree.js": {
-      "what": "The rows of the navigation tree: pages of one position and name share a row with one link per kind in the fixed order, the folder's name without its position and the number of pages the reader may see - teacher and student differ -, long names wrapping under themselves at 250 and 360 px and on a phone, hit areas under a coarse pointer, the line naming the folder being read, and the Content list scrolling on its own beside the tree.",
+      "what": "The rows of the navigation tree: pages of one position and name share a row with one link per kind in the fixed order, the folder's name without its position and the number of pages the reader may see - teacher and student differ -, long names wrapping under themselves at 250 and 360 px and on a phone, hit areas under a coarse pointer, the line naming the folder being read, and the Content list scrolling on its own beside the tree. The tree scrolled to the open page on load and when the overlay opens, a name and the kind it opens marked together under the pointer, the colours of the kinds with their contrast on a light and a dark page, and the top bar on one line with a long path, the teacher switch in the settings menu on a phone.",
       "guards": [
         "obsidian.js",
         "material-names.js",
         "obsidian-page.js",
         "css/sidebar.css",
-        "css/movement.css"
+        "css/movement.css",
+        "css/topbar.css"
       ],
       "corpus": [
         "md/navigation-tests/(02) Second/Notes.md",

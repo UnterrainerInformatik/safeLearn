@@ -28,16 +28,19 @@ The last one shows that digits in parentheses are a position only at the very st
 ## Kinds
 Any two to six capitals are a kind; there is no list you have to register one in. These are the ones the [skills](docs-mcp.md#skills) use:
 
-| Kind | Material |
-| --- | --- |
-| `PRES` | presentation |
-| `TECH` | technical reference |
-| `EXE` | exercise |
-| `HW` | homework |
-| `HAND` | handout |
-| `STST` | short test |
-| `MTST` | test |
-| `PROJ` | project |
+| Kind | Material | Colour in the tree |
+| --- | --- | --- |
+| `PRES` | presentation | light green |
+| `TECH` | technical reference | dark green |
+| `EXE` | exercise | yellow |
+| `ROUT` | learning route | yellow |
+| `HW` | homework | red |
+| `HAND` | handout | red |
+| `STST` | short test | red |
+| `MTST` | test | red |
+| `PROJ` | project | red |
+
+Yellow is what a student works through on their own screen; every kind not listed is red.
 
 They are ordered `PRES`, `TECH`, `EXE`, then every other kind by alphabet.
 
@@ -57,7 +60,8 @@ The pages of one folder with **the same position and the same name**, letter for
 * If a file does not join the row you expect, compare the names letter for letter.
 
 ## What the Navigation Tree Shows
-* **A row per unit**: the position, the name, and at the right a link per kind. Only kinds you may read are shown.
+* **A row per unit**: the position, the name, and at the right a link per kind. Only kinds you may read are shown. The name opens the main page, so pointing at it also marks that page's kind, and the other way round.
+* **The tree opens at the page you are on**, however far down it stands.
 * **Folders** show their name — without the position, which only orders them — and how many pages you may read in them, subfolders included.
 * **The order**: subfolders before pages; entries with a position first, by number; the rest by name, as ever.
 * **A long name** continues on the next line instead of being cut off.

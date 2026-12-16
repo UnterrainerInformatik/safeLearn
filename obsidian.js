@@ -4068,7 +4068,8 @@ async function getDirectoryListing(req) {
     if (!around) break;
     opened.push(getCssHashKey(around.path));
   }
-  req.openNavTreeScript = `<script lang="javascript">\n${opened.map((key) => `toggleDirList('${key}');\n`).join("")}</script>`;
+  req.openNavTreeScript = `<script lang="javascript">\nopenNavTree(${JSON.stringify(opened)});
+</script>`;
   return folderContents(root, selected);
 }
 
@@ -4121,14 +4122,15 @@ function folderRow(name, folder, selected) {
  * One unit of a folder as one row (`page-navigation`): its position as
  * written, its name leading to the main page, and each kind as a link to that
  * kind's page. The page shown is marked on its kind, and on the name when it
- * is the main page.
+ * is the main page. The main page's kind carries `sl-nav-main`: it and the name
+ * are one link in two places, and light up together.
  */
 function unitRow(unit, depth, numbered, selected) {
-  const link = (page, className, text, label = null) => {
+  const link = (page, className, text, label = null, kind = null) => {
     const marked = page.path === selected ? " highlight" : "";
     return `<a href="/${encodePathPreservingSlashes(dirPrefix + page.path)}" class="${className}${marked}"${
       marked ? ' aria-current="page"' : ""
-    }${label === null ? "" : ` aria-label="${escapeHtmlAttribute(label)}"`}>${escapeHtmlAttribute(text)}</a>`;
+    }${label === null ? "" : ` aria-label="${escapeHtmlAttribute(label)}"`}${kind === null ? "" : ` data-kind="${kind}"`}>${escapeHtmlAttribute(text)}</a>`;
   };
   const kinds = unit.pages.filter(({ kind }) => kind !== null);
   return `<div class="sl-nav-row" style="--sl-depth: ${depth}">${
@@ -4136,7 +4138,7 @@ function unitRow(unit, depth, numbered, selected) {
   }${link(unit.pages[0].page, "sl-nav-name", unit.name)}${
     kinds.length === 0
       ? ""
-      : `<span class="sl-nav-kinds">${kinds.map(({ page, kind }) => link(page, "sl-nav-kind", kind, `${unit.name} (${kind})`)).join("")}</span>`
+      : `<span class="sl-nav-kinds">${kinds.map(({ page, kind }) => link(page, page === unit.pages[0].page ? "sl-nav-kind sl-nav-main" : "sl-nav-kind", kind, `${unit.name} (${kind})`, kind)).join("")}</span>`
   }</div>`;
 }
 
@@ -4268,6 +4270,7 @@ async function getTopdownMenu(req) {
       )}<span style="margin-left: 6px; margin-right: 6px; position: relative; top: -2px;">${t("app.menu.logout")}</span></button>`;
   return `
   <div style="padding: 0px; margin: 0px;">
+    ${(await hasSomeRoles(req, ["teacher"])) ? teacherSwitch(t, "studentTeacherMenuFs", "sl-teacher-switch-menu") : ""}
     ${logout}
     <button class="sl-button" onclick="toggleLightDark()">${lucideIcon(
       "SunMoon"
@@ -4431,21 +4434,45 @@ function propertiesDialog(properties, t) {
         </script>`;
 }
 
+/**
+ * What the top bar names: `title`, or the path of the page shown, its folders
+ * apart from its file name so that the folders give way first where the bar is
+ * too narrow for both. The whole text is the element's tooltip.
+ */
+function topBarTitle(req, title) {
+  let text = title;
+  if (text === null) {
+    const path = decodeURIComponent(req.path);
+    text = path.startsWith(`/${dirPrefix}`) ? path.slice(dirPrefix.length + 1) : path;
+  }
+  const split = title === null ? text.lastIndexOf("/") + 1 : 0;
+  const folders = split === 0 ? "" : `<span class="topbar-title-folders">${escapeHtmlAttribute(text.slice(0, split))}</span>`;
+  return `<div class="topbar-title nav-font" title="${escapeHtmlAttribute(text)}">${folders}<span class="topbar-title-name">${escapeHtmlAttribute(
+    text.slice(split)
+  )}</span></div>`;
+}
+
+/**
+ * The student/teacher switch. It stands in the top bar and, where that has no
+ * room for it, in the settings menu; css/topbar.css shows one of the two.
+ */
+function teacherSwitch(t, id, place) {
+  return `<div class="flipswitch ${place}">
+        <input checked="" onchange="toggleViewTeacher()" id="${id}" class="flipswitch-cb" name="flipswitch" type="checkbox">
+        <label for="${id}" class="flipswitch-label">
+            <div class="flipswitch-inner" data-off="${escapeHtmlAttribute(t("app.switch.student"))}" data-on="${escapeHtmlAttribute(t("app.switch.teacher"))}"></div>
+            <div class="flipswitch-switch"></div>
+        </label>
+      </div>`;
+}
+
 async function getTopBar(startPage, req, title = null, properties = null) {
   const { t } = await i18nOf(req);
   return `
     <button class="sl-button topbar-burger" style="height: 32px; margin: 6px; margin-left: 0px;" onclick="toggleSidebar()">${lucideIcon(
       "Menu"
     )}</button>
-    <div class="topbar-title nav-font">${
-      title !== null
-        ? escapeHtmlAttribute(title)
-        : decodeURIComponent(
-            req.path.startsWith(`/${dirPrefix}`)
-              ? req.path.slice(dirPrefix.length + 1)
-              : req.path
-          )
-    }</div>
+    ${topBarTitle(req, title)}
     <div class="topbar-menu">
       ${
         // The exam module's home, for a session acting as a teacher, on an
@@ -4474,15 +4501,7 @@ async function getTopBar(startPage, req, title = null, properties = null) {
           : ""
       }
       ${
-        (await hasSomeRoles(req, ["teacher"]))
-          ? `<div class="flipswitch" style="display: inline-block; top: 8px;">
-        <input checked="" onchange="toggleViewTeacher()" id="studentTeacherFs" class="flipswitch-cb" name="flipswitch" type="checkbox">
-        <label for="studentTeacherFs" class="flipswitch-label">
-            <div class="flipswitch-inner" data-off="${escapeHtmlAttribute(t("app.switch.student"))}" data-on="${escapeHtmlAttribute(t("app.switch.teacher"))}"></div>
-            <div class="flipswitch-switch"></div>
-        </label>
-      </div>`
-          : ""
+        (await hasSomeRoles(req, ["teacher"])) ? teacherSwitch(t, "studentTeacherFs", "sl-teacher-switch-bar") : ""
       }
       ${
         // The file's properties, shown on request; only a file that has any.
