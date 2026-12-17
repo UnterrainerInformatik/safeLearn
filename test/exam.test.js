@@ -45,7 +45,9 @@ import { purgeUploads } from "../exam/pool-edit.js";
 import { viennaInstant, viennaLocal } from "../exam/client/periods.js";
 import { enterTeacher } from "./exam-fixtures.js";
 import { barPath, barTabs, chooseInBar, createInBar, readBar } from "./exam-bar.js";
+import { closeGradeCell, gradeButton, gradePanel, markRow, noteField, noteMark, noticeLine, openCellNote, openGradeCell, openReleaseList, readGradeCell, releaseFromNotice, releaseSummaryText, setOverride, studentRow } from "./exam-sheet.js";
 import { createClass, createCourse } from "../exam/classes.js";
+import { createColumn, setResult, setSemesterGrade } from "../exam/gradebook.js";
 import { saveAnswer, startAttempt, submitAttempt, writingView } from "../exam/attempts.js";
 
 const run = useExamModule();
@@ -795,10 +797,10 @@ describe("the gradebook", () => {
     await teacher.page.waitForSelector("dialog[open] input[name=name]", { timeout: 5000 });
   }
 
-  /** A column's header in the sheet: its lines of text and its tooltip. */
+  /** A column's header in the sheet: its name, day and maximum as shown, and its tooltip. */
   function columnHeader(column) {
     return teacher.page.$eval(`th[data-column="${column.id}"]`, (th) => ({
-      lines: [...th.querySelectorAll(".sl-exam-column-edit > span")].map((line) => line.textContent),
+      lines: [...th.querySelectorAll(".sl-exam-column-name, .sl-exam-column-day, .sl-exam-column-max")].map((line) => line.textContent),
       title: th.title,
     }));
   }
@@ -1110,7 +1112,7 @@ describe("the gradebook", () => {
     await enter(target, "15");
     let row = await overviewRow(other);
     assert.deepEqual(row.results[test2.id], { value: 0.75, points: 15 }, "stored without any save action");
-    const shown = await teacher.page.evaluate((who) => document.querySelector(`tr[data-student="${who}"] .sl-exam-proposal`).textContent, other);
+    const shown = (await readGradeCell(teacher.page, other)).proposal;
     assert.ok(shown.startsWith(String(row.proposal.grade)), `the row's proposal follows: ${shown}`);
     assert.equal(await teacher.page.evaluate((s) => document.querySelector(s).classList.contains("is-saved"), target), true);
 
@@ -1129,21 +1131,26 @@ describe("the gradebook", () => {
     assert.equal(row.results[test2.id], undefined, "emptying the field removes the result");
   });
 
-  test("the sheet: the override is saved as it changes, and one row at a time is marked", async () => {
+  test("the sheet: the override is chosen in the grade cell's popover, saved as it changes, marked in the cell, and one row at a time is marked", async () => {
     await openSheet();
-    const select = `tr[data-student="${other}"] select.sl-exam-override`;
-    await teacher.page.select(select, "3");
-    await settled(select);
+    const before = await overviewRow(other);
+    assert.equal((await readGradeCell(teacher.page, other)).overridden, false, "no override mark without an override");
+    await setOverride(teacher.page, other, 3);
     const row = await overviewRow(other);
     assert.deepEqual([row.override, row.effective], [3, 3]);
-    assert.equal(await teacher.page.evaluate((who) => document.querySelector(`tr[data-student="${who}"] .sl-exam-grade`).textContent, other), "3");
-    await teacher.page.select(select, "");
-    await settled(select);
+    const cell = await readGradeCell(teacher.page, other);
+    assert.equal(cell.grade, "3", "the cell shows the override, large");
+    assert.equal(cell.overridden, true, "with the override mark");
+    assert.match(cell.title, /Override: 3/, "and hovering names the override");
+    assert.match(cell.title, new RegExp(`^Proposal: ${before.proposal ? before.proposal.grade : "–"}`), "and the proposal");
+    assert.match(cell.label, /overridden/, "the mark is named, not only coloured");
+    await setOverride(teacher.page, other, "");
     assert.equal((await overviewRow(other)).override, null);
+    assert.equal((await readGradeCell(teacher.page, other)).overridden, false, "removing it removes the mark");
 
     const username = student.username.toLowerCase();
-    await click(teacher.page, `tr[data-student="${username}"] .sl-exam-proposal`);
-    await click(teacher.page, `tr[data-student="${other}"] .sl-exam-proposal`);
+    await markRow(teacher.page, username);
+    await markRow(teacher.page, other);
     const marked = await teacher.page.evaluate(() => [...document.querySelectorAll(".sl-exam-sheet tr.is-marked")].map((tr) => tr.dataset.student));
     assert.deepEqual(marked, [other], "only the second row is marked");
   });
@@ -1173,7 +1180,7 @@ describe("the gradebook", () => {
       assert.notEqual(colours.sticky, "rgb(255, 255, 255)", "not the sticky cells' white");
       assert.notEqual(colours.sticky, colours.green, "red and green differ");
       assert.match(colours.stripe, /inset/, "with a stripe on its left edge");
-      await click(teacher.page, `tr[data-student="${other}"] .sl-exam-proposal`);
+      await markRow(teacher.page, other);
       const marked = await teacher.page.evaluate((red) => {
         const cell = document.querySelector(`tr[data-student="${red}"]`).cells[0];
         return { background: getComputedStyle(cell).backgroundColor, stripe: getComputedStyle(cell).boxShadow };
@@ -1197,12 +1204,9 @@ describe("the gradebook", () => {
       });
       assert.equal(new Set(tints).size, 5, `five grades, five tints: ${tints}`);
 
-      const select = `tr[data-student="${other}"] select.sl-exam-override`;
-      await teacher.page.select(select, "4");
-      await settled(select);
+      await setOverride(teacher.page, other, 4);
       assert.equal(await tone(other), "grade-4", "an override from 5 to 4 turns the red to orange at once");
-      await teacher.page.select(select, "");
-      await settled(select);
+      await setOverride(teacher.page, other, "");
       assert.equal(await tone(other), "grade-5", "and taking it back brings it back");
 
       await enter(field(test1, other), "24");
@@ -1236,7 +1240,7 @@ describe("the gradebook", () => {
     await whenStill(teacher.page, measureLefts);
     const before = await lefts();
     // The demo class is below the fifth year, so the sheet has no Matura toggle (the Matura candidates suite covers it).
-    assert.equal(before.sticky.length, 4, "name, proposal, override and grade");
+    assert.equal(before.sticky.length, 2, "name and grade");
     const scrolled = await teacher.page.evaluate(() => {
       const wrapper = document.querySelector(".sl-exam-scroll");
       wrapper.scrollLeft = 200;
@@ -1316,37 +1320,41 @@ describe("the gradebook", () => {
     assert.ok([first, second].includes(username));
   });
 
-  test("the sheet: the active column opens a note field per student, the arrows and Enter move through it, and the student sees the note", async () => {
+  test("the sheet: a cell's note opens in a popover at the focused cell, the arrows and Enter move through it, the sheet keeps its width, and the student sees the note", async () => {
     const page = teacher.page;
     const homework = await addColumn({ kind: "homework", name: "Greeting service", date: year.startsOn, maxPoints: 10 });
     const late = await addColumn({ kind: "homework", name: "Late lab", date: year.startsOn });
     const { students } = (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json;
     const [first, second] = students.map((row) => row.username);
     const username = student.username.toLowerCase();
-    const note = (column, who) => `td[data-column="${column.id}"]:has(${field(column, who)}) textarea.sl-exam-note`;
-    const mark = (column, who) => `td[data-column="${column.id}"]:has(${field(column, who)}) .sl-exam-note-mark`;
+    const note = noteField;
+    const mark = noteMark;
     const visible = (selector) => page.$eval(selector, (element) => element.offsetParent !== null && !element.hidden);
+    const open = () => page.$$eval(".sl-exam-sheet .sl-exam-note-popover", (popovers) => popovers.map((popover) => popover.closest("tr").dataset.student));
+    const width = () => page.$eval(".sl-exam-sheet", (table) => Math.round(table.getBoundingClientRect().width));
+    // How far the frame scrolls sideways beyond what it shows.
+    const overflow = () => page.$eval(".sl-exam-sheet-frame", (frame) => Math.max(0, frame.scrollWidth - Math.max(frame.clientWidth, frame.querySelector(".sl-exam-sheet").getBoundingClientRect().width)));
     const active = () => page.evaluate(() => ({ part: document.activeElement?.dataset.part ?? "result", student: document.activeElement?.dataset.student, value: document.activeElement?.value }));
+    const stored = async (who) => (await overviewRow(who)).notes?.[homework.id];
     try {
       await openSheet();
-      assert.equal(await visible(note(homework, first)), false, "no note field before the column is active");
-
-      // Focus in the column opens its note fields for every student.
-      await page.focus(field(homework, first));
-      await page.evaluate((s) => document.querySelector(s).select(), field(homework, first));
-      assert.deepEqual([await visible(note(homework, first)), await visible(note(homework, second)), await visible(note(late, first))], [true, true, false]);
+      assert.deepEqual(await open(), [], "no note field before a cell asks for one");
+      assert.equal(await page.$$eval(".sl-exam-sheet textarea.sl-exam-note", (areas) => areas.length), 0, "and none waiting in the cells");
 
       // A value, right into the note, a note, down to the next student's note.
+      await page.focus(field(homework, first));
+      await page.evaluate((s) => document.querySelector(s).select(), field(homework, first));
+      assert.deepEqual(await open(), [], "a cell without a note opens nothing while its result is entered");
       await page.keyboard.type("9");
       await page.keyboard.press("ArrowRight");
       assert.deepEqual(await active(), { part: "note", student: first, value: "" });
+      assert.deepEqual(await open(), [first], "the popover beside the focused cell");
       await page.keyboard.type("You forgot GreetingService.java (-1)");
       await page.keyboard.press("ArrowDown");
       assert.deepEqual(await active(), { part: "note", student: second, value: "" });
-      await settled(note(homework, first));
-      await settled(field(homework, first));
-      const row = await overviewRow(first);
-      assert.deepEqual([row.results[homework.id].points, row.notes[homework.id]], [9, "You forgot GreetingService.java (-1)"], "both saved without a further action");
+      assert.deepEqual(await open(), [second], "the first student's popover is closed");
+      assert.equal(await eventually(() => stored(first), "You forgot GreetingService.java (-1)"), "You forgot GreetingService.java (-1)");
+      assert.equal((await overviewRow(first)).results[homework.id].points, 9, "both saved without a further action");
       assert.equal(await visible(mark(homework, first)), true, "the first student's cell shows the note mark");
 
       // Enter in a note is a line break; up on its second line stays in it.
@@ -1356,12 +1364,26 @@ describe("the gradebook", () => {
       await page.keyboard.press("ArrowUp");
       assert.deepEqual(await active(), { part: "note", student: second, value: "Line one\nLine two" }, "two lines, and the focus stayed");
 
-      // Leaving the column closes its note fields and leaves the marks.
+      // Escape: saved, closed, back in the result field.
+      await page.keyboard.press("Escape");
+      assert.deepEqual(await focused(), { student: second, column: homework.id, value: "" });
+      assert.deepEqual(await open(), [], "the popover is closed");
+      assert.equal(await eventually(() => stored(second), "Line one\nLine two"), "Line one\nLine two");
+
+      // Reading the note while entering the result: the popover shows it, the focus stays in the field.
       await page.focus(field(late, first));
-      await settled(note(homework, second));
-      assert.deepEqual([await visible(note(homework, first)), await visible(note(late, first))], [false, true]);
+      assert.deepEqual(await open(), [], "a cell without a note leaves no popover open");
+      // The row is marked now; the popover adds nothing to the sheet's width.
+      const wide = await width();
+      await page.focus(field(homework, first));
+      assert.deepEqual(await open(), [first], "a noted cell opens its note beside the result field");
+      assert.equal(await page.$eval(note(homework, first), (area) => area.value), "You forgot GreetingService.java (-1)");
+      assert.equal((await active()).part, "result", "the focus stays in the result field");
+      assert.equal(await width(), wide, "the sheet is as wide as before");
+      assert.ok((await overflow()) <= 2, "and the popover does not widen what scrolls");
+      await page.keyboard.press("ArrowDown");
+      assert.deepEqual(await open(), [second], "down to the next noted cell moves the popover");
       assert.deepEqual([await visible(mark(homework, first)), await visible(mark(homework, second))], [true, true]);
-      assert.equal((await overviewRow(second)).notes[homework.id], "Line one\nLine two");
       assert.equal(await page.$eval(mark(homework, first), (button) => button.title), "You forgot GreetingService.java (-1)", "hovering the mark shows the note");
 
       // Enter in a result field saves it and moves down.
@@ -1397,6 +1419,16 @@ describe("the gradebook", () => {
       );
       assert.deepEqual(shown.find((n) => n.entry === "Late lab"), { entry: "Late lab", result: "–", note: "Not handed in, due Friday", lines: "pre-line" });
       assert.equal(shown.find((n) => n.entry === "Greeting service")?.note, own);
+
+      // Removing a note: emptied and left, it is gone, and so is its mark.
+      await openSheet();
+      const removed = await openCellNote(page, homework, second);
+      await page.$eval(removed, (area) => area.select());
+      await page.keyboard.press("Backspace");
+      await page.keyboard.press("Tab");
+      assert.equal(await eventually(() => stored(second), undefined), undefined);
+      assert.equal(await visible(mark(homework, second)), false, "the mark is gone");
+      assert.equal((await overviewRow(second)).results[homework.id], undefined, "the value is unchanged");
     } finally {
       for (const column of [homework, late]) await fetchAs(teacher, `/exam/api/assessments/${column.id}`, { method: "DELETE" });
     }
@@ -1458,13 +1490,13 @@ describe("the gradebook", () => {
     }
   });
 
-  test("the sheet: the marked row's note field is about 40 characters wide and shows its lines while the points are entered, the other rows keep one line", async () => {
+  test("the sheet: a noted cell's popover is about 40 characters wide and shows all its lines while the points are entered, and only the focused cell's is open", async () => {
     const page = teacher.page;
     const quiz = await addColumn({ kind: "test", name: "Note sizing", date: year.startsOn, maxPoints: 24 });
     const { students } = (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json;
     const [first, second] = students.map((row) => row.username);
     const text = "Task 1 fine\nTask 2 missing a test\nTask 3 off by one\nOtherwise great.";
-    const note = (who) => `td[data-column="${quiz.id}"]:has(${field(quiz, who)}) textarea.sl-exam-note`;
+    const note = (who) => noteField(quiz, who);
     // A note field's box in units of its own font: width in ch, height in lines.
     const box = (who) =>
       page.$eval(note(who), (area) => {
@@ -1476,28 +1508,33 @@ describe("the gradebook", () => {
         const rect = area.getBoundingClientRect();
         return { ch: rect.width / unit.width, lines: rect.height / unit.height };
       });
+    // The popover stands beside its cell: not over the cells of the same column below it.
+    const beside = (who) =>
+      page.$eval(note(who), (area) => {
+        const popover = area.closest(".sl-exam-popover").getBoundingClientRect();
+        const cell = area.closest("td").getBoundingClientRect();
+        return popover.left >= cell.right - 1 || popover.right <= cell.left + 1;
+      });
     try {
       assert.equal((await fetchAs(teacher, `/exam/api/courses/${course.id}/notes/${quiz.id}/${first}`, { method: "PUT", body: { text } })).status, 200);
       assert.equal((await fetchAs(teacher, `/exam/api/courses/${course.id}/notes/${quiz.id}/${second}`, { method: "PUT", body: { text } })).status, 200);
       await openSheet();
 
-      // The points field of the first student: the row is marked, its note shows all four lines.
       // Outside the marked row a points test shows its grade; a click on it goes into the points field.
       await click(page, `td[data-column="${quiz.id}"]:has(${field(quiz, first)}) .sl-exam-points-grade`);
       assert.equal(await page.$eval(field(quiz, first), (input) => input.closest("tr").classList.contains("is-marked")), true, "the row is marked");
-      const [open, other] = [await box(first), await box(second)];
+      const open = await box(first);
       assert.ok(open.ch > 38 && open.ch < 44, `about 40 characters wide: ${open.ch.toFixed(1)}ch`);
-      assert.ok(other.ch > 38 && other.ch < 44, `every open note field is: ${other.ch.toFixed(1)}ch`);
-      assert.ok(open.lines >= 4, `the marked row shows all four lines: ${open.lines.toFixed(2)} lines`);
-      assert.ok(other.lines < 2, `the other rows keep one line: ${other.lines.toFixed(2)} lines`);
+      assert.ok(open.lines >= 4, `all four lines: ${open.lines.toFixed(2)} lines`);
+      assert.equal(await beside(first), true, "beside the cell");
+      assert.equal(await page.$(note(second)), null, "the other rows' notes stay closed");
       assert.equal(await page.evaluate(() => document.activeElement?.dataset.part ?? "result"), "result", "the focus stayed in the points field");
 
-      // Down the column: the expansion moves with the marking.
+      // Down the column: the popover moves with the focus.
       await page.keyboard.press("ArrowDown");
       assert.deepEqual(await focused(), { student: second, column: quiz.id, value: "" });
-      const [left, now] = [await box(first), await box(second)];
-      assert.ok(now.lines >= 4, `the next row's note is expanded: ${now.lines.toFixed(2)} lines`);
-      assert.ok(left.lines < 2, `the previous row's note is one line again: ${left.lines.toFixed(2)} lines`);
+      assert.ok((await box(second)).lines >= 4, "the next row's note shows its lines");
+      assert.equal(await page.$(note(first)), null, "the previous row's note is closed");
     } finally {
       await fetchAs(teacher, `/exam/api/assessments/${quiz.id}`, { method: "DELETE" });
     }
@@ -1519,7 +1556,6 @@ describe("the gradebook", () => {
     const seen = await teacher.page.evaluate((who) => ({
       leading: [...document.querySelectorAll(".sl-exam-sheet thead th[data-sticky]")].map((th) => [th.textContent, th.title]),
       winter: document.querySelector(`tr[data-student="${who}"] .sl-exam-winter`).textContent,
-      proposal: document.querySelector(`tr[data-student="${who}"] .sl-exam-proposal`).textContent,
       columns: [...document.querySelectorAll("th.sl-exam-column-head:has(> .sl-exam-column-edit)")].map((th) => th.title.split("\n")[0]),
     }), username);
     assert.deepEqual(
@@ -1527,14 +1563,13 @@ describe("the gradebook", () => {
       [
         ["Student", ""],
         ["Winter", ""],
-        ["Proposal", "Calculated proposal"],
-        ["Override", "Teacher override"],
-        ["Grade", "Actual grade"],
+        ["Grade", "Grade: proposal, override, private note and feedback"],
       ],
-      "short headings, with their long form on hover"
+      "the winter grade before the one grade cell, short headings with their long form on hover"
     );
     assert.equal(seen.winter, "1 (override)");
-    assert.ok(seen.proposal.startsWith("2 ("), seen.proposal);
+    const proposal = (await readGradeCell(teacher.page, username)).proposal;
+    assert.ok(proposal.startsWith("2 ("), proposal);
     assert.deepEqual(seen.columns, ["summer test"], "the summer semester's columns only");
 
     const share = await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { winterShare: 100 } });
@@ -1566,18 +1601,33 @@ describe("the gradebook", () => {
     }
   });
 
-  test("the sheet: a column's header is its day and maximum, with its name, full date and maximum on hover, and the whole cell opens its dialog", async () => {
+  test("the sheet: a column's header is its name, cut after two lines, with day and maximum below, its details on hover, and the whole cell opens its dialog", async () => {
     const date = year.startsOn;
     const [y, m, d] = date.split("-");
     const quiz = await addColumn({ kind: "test", name: "Header check", date, maxPoints: 24 });
     const round = await addColumn({ kind: "plusminus", date });
     const percent = await addColumn({ kind: "homework", name: "In percent", date });
+    const long = await addColumn({ kind: "homework", name: "HÜ 4 Fetch, Promises and the event loop", date });
     await setPreferences(teacher, { lang: "en", loc: "en-GB" });
     try {
       await openSheet();
-      assert.deepEqual(await columnHeader(quiz), { lines: [`${d}/${m}`, "/24"], title: `Header check\n${d}/${m}/${y}\nout of 24 points` }, "the name on hover, not in the header");
+      assert.deepEqual(await columnHeader(quiz), { lines: ["Header check", `${d}/${m}`, "/24"], title: `Header check\n${d}/${m}/${y}\nout of 24 points` }, "the name, then day and maximum");
       assert.deepEqual(await columnHeader(round), { lines: [`${d}/${m}`], title: `${d}/${m}/${y}` }, "the date once, not the ISO name above it");
-      assert.deepEqual(await columnHeader(percent), { lines: [`${d}/${m}`], title: `In percent\n${d}/${m}/${y}\nin percent` });
+      assert.deepEqual(await columnHeader(percent), { lines: ["In percent", `${d}/${m}`], title: `In percent\n${d}/${m}/${y}\nin percent` });
+      // A long name: two lines at most, cut off, the column no wider than about twelve characters, the whole name on hover.
+      const clamp = await teacher.page.$eval(`th[data-column="${long.id}"]`, (th) => {
+        const name = th.querySelector(".sl-exam-column-name");
+        const line = parseFloat(getComputedStyle(name).lineHeight);
+        const probe = document.createElement("span");
+        probe.style.cssText = "position:absolute;visibility:hidden;width:1ch;font:inherit";
+        name.append(probe);
+        const ch = probe.getBoundingClientRect().width;
+        probe.remove();
+        return { lines: name.getBoundingClientRect().height / line, cut: name.scrollHeight > name.clientHeight + 1, ch: th.getBoundingClientRect().width / ch, title: th.title.split("\n")[0] };
+      });
+      assert.ok(clamp.lines <= 2.1 && clamp.cut, `two lines, cut off: ${JSON.stringify(clamp)}`);
+      assert.ok(clamp.ch <= 15, `about twelve characters wide: ${clamp.ch.toFixed(1)}ch`);
+      assert.equal(clamp.title, "HÜ 4 Fetch, Promises and the event loop");
       assert.equal(
         await teacher.page.$eval(`th[data-column="${quiz.id}"] button`, (button) => button.getAttribute("aria-label")),
         "Edit the column Header check",
@@ -1591,7 +1641,7 @@ describe("the gradebook", () => {
         // Inside the table's own scroller, whose edge may cut the cell off.
         th.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
         const cell = th.getBoundingClientRect();
-        const testCell = document.querySelector("th.sl-exam-column-head:has(> .sl-exam-column-edit) .sl-exam-column-day + span")?.closest("th");
+        const testCell = document.querySelector("th.sl-exam-column-head:has(> .sl-exam-column-edit) .sl-exam-column-max")?.closest("th");
         const corner = document.elementFromPoint(cell.right - 3, cell.bottom - 3);
         return {
           cell: [cell.left, cell.top, cell.right, cell.bottom],
@@ -1614,7 +1664,7 @@ describe("the gradebook", () => {
       );
     } finally {
       await setPreferences(teacher, {});
-      for (const column of [quiz, round, percent]) await fetchAs(teacher, `/exam/api/assessments/${column.id}`, { method: "DELETE" });
+      for (const column of [quiz, round, percent, long]) await fetchAs(teacher, `/exam/api/assessments/${column.id}`, { method: "DELETE" });
     }
   });
 
@@ -1896,6 +1946,279 @@ describe("the gradebook", () => {
     } finally {
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { weights: gbWeights } });
     }
+  });
+});
+
+describe("the dense sheet", () => {
+  // A class of 22 with 15 columns, as a teacher's sheet in December looks
+  // (gradebook-dense-sheet): seeded beside the instance, with names, so the
+  // short names and the long ones show.
+  const roster = [
+    ["lukas.aigner", "Lukas", "Aigner"],
+    ["anna.berger", "Anna", "Berger"],
+    ["sophie.bauer", "Sophie", "Bauer"],
+    ["maximilian.eder", "Maximilian", "Eder"],
+    ["leonie.fischer", "Leonie", "Fischer"],
+    ["david.gruber", "David", "Gruber"],
+    ["marie.haas", "Marie", "Haas"],
+    ["tobias.hofer", "Tobias", "Hofer"],
+    ["emma.huber", "Emma", "Huber"],
+    ["jonas.kainz", "Jonas", "Kainz"],
+    ["laura.lechner", "Laura", "Lechner"],
+    ["felix.leitner", "Felix", "Leitner"],
+    ["hannah.mayr", "Hannah", "Mayr"],
+    ["paul.moser", "Paul", "Moser"],
+    ["julia.pichler", "Julia", "Pichler"],
+    ["simon.reiter", "Simon", "Reiter"],
+    ["katharina.schwarz", "Katharina", "Schwarz"],
+    ["elias.steiner", "Elias", "Steiner"],
+    ["nina.wagner", "Nina", "Wagner"],
+    ["alexander.wimmer-hohenauer", "Alexander", "Wimmer-Hohenauer"],
+    ["mia.winkler", "Mia", "Winkler"],
+    ["theo.zach", "Theo", "Zach"],
+  ];
+  const columns = [
+    { kind: "homework", name: "HÜ 1 Fetch-API", maxPoints: 10 },
+    { kind: "plusminus", name: "Mitarbeit Okt" },
+    { kind: "test", name: "1. Test HTTP", maxPoints: 48 },
+    { kind: "homework", name: "HÜ 2 Express-Router" },
+    { kind: "shorttest", name: "LZK REST", maxPoints: 12 },
+    { kind: "presentation", name: "Referat Web-APIs" },
+    { kind: "plusminus", name: "Mitarbeit Nov" },
+    { kind: "homework", name: "HÜ 3 Async/Await", maxPoints: 10 },
+    { kind: "shorttest", name: "LZK Promises", maxPoints: 10 },
+    { kind: "test", name: "2. Test JavaScript", maxPoints: 24 },
+    { kind: "homework", name: "HÜ 4 Fetch, Promises and the event loop", maxPoints: 8 },
+    { kind: "plusminus", name: "Mitarbeit Dez" },
+    { kind: "shorttest", name: "LZK Storage", maxPoints: 12 },
+    { kind: "presentation", name: "Referat Caching" },
+    { kind: "homework", name: "HÜ 5 WebSockets", maxPoints: 10 },
+  ];
+  let teacher;
+  let year;
+  let course;
+
+  before(async () => {
+    teacher = await sharedSession("teacher");
+    await setPreferences(teacher, {});
+    ({ year } = await examFixture(teacher));
+    const { db } = openDatabase(run.databasePath);
+    try {
+      const klass = createClass(db, year.id, { name: "9XDENSE", students: roster.map(([username, givenName, familyName]) => ({ username, givenName, familyName })) });
+      enterTeacher(db, klass.id, teacher.username.toLowerCase());
+      course = createCourse(db, klass.id, { subject: "WMC", language: "en", weights: { onlineTests: 0, manualTests: 40, shortTests: 15, presentations: 15, projects: 0, participation: 15, homework: 15 } });
+      const start = new Date(`${year.startsOn}T12:00:00Z`);
+      columns.forEach((input, index) => {
+        const date = new Date(start.getTime() + (index + 1) * 6 * 86400000).toISOString().slice(0, 10);
+        const column = createColumn(db, course.id, { ...input, date });
+        roster.forEach(([username], row) => {
+          const share = ((row * 7 + index * 3) % 10) / 10;
+          if ((row + index) % 9 === 4) return;
+          const result =
+            input.kind === "plusminus" ? { mark: share > 0.6 ? "+" : share > 0.3 ? "o" : "-" }
+            : input.kind === "presentation" ? { grade: 1 + Math.floor(share * 5) }
+            : input.maxPoints ? { points: Math.round(share * input.maxPoints) }
+            : { percent: Math.round(share * 100) };
+          setResult(db, column.id, username, result);
+        });
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  /** Opens the course's winter sheet at a viewport, and answers a function that restores the viewport. */
+  async function openAt(viewport, semester = "ws") {
+    const page = teacher.page;
+    const before = page.viewport();
+    await page.setViewport(viewport);
+    await openPage(page, `/exam/courses/${course.id}/gradebook?semester=${semester}`, ".sl-exam-sheet");
+    await whenStill(page, () => [document.querySelector(".sl-exam-sheet").getBoundingClientRect().width, document.querySelector(".sl-exam-sheet-frame").getBoundingClientRect().top]);
+    return () => page.setViewport(before);
+  }
+
+  /**
+   * What the sheet shows without scrolling: the rows and result columns
+   * wholly inside the frame and the window, beside the cells that stay in
+   * place and below the headers.
+   */
+  function inView() {
+    return teacher.page.evaluate(() => {
+      const frame = document.querySelector(".sl-exam-sheet-frame").getBoundingClientRect();
+      const head = document.querySelector(".sl-exam-sheet thead").getBoundingClientRect();
+      const bottom = Math.min(frame.bottom, window.innerHeight);
+      const right = Math.min(frame.right, window.innerWidth);
+      const rows = [...document.querySelectorAll(".sl-exam-sheet tbody tr")];
+      const sticky = [...rows[0].cells].filter((cell) => getComputedStyle(cell).position === "sticky");
+      const left = Math.max(frame.left, ...sticky.map((cell) => cell.getBoundingClientRect().right));
+      const fits = (rect) => rect.top >= head.bottom - 1 && rect.bottom <= bottom + 1;
+      return {
+        rows: rows.filter((tr) => fits(tr.getBoundingClientRect())).length,
+        columns: [...rows[0].querySelectorAll("td[data-column]")].filter((cell) => {
+          const rect = cell.getBoundingClientRect();
+          return rect.left >= left - 1 && rect.right <= right + 1;
+        }).length,
+        sticky: sticky.map((cell) => cell.className.split(" ")[0]),
+        cells: [...rows[0].cells].slice(0, 5).map((cell) => `${cell.className.split(" ")[0] || cell.dataset.column}:${Math.round(cell.getBoundingClientRect().left)}-${Math.round(cell.getBoundingClientRect().right)}`),
+        frame: [Math.round(frame.left), Math.round(right)],
+      };
+    });
+  }
+
+  test("at 1440×900 the sheet of 22 students and 15 columns shows at least twelve rows and ten result columns, with name and grade in place", async () => {
+    const restore = await openAt({ width: 1440, height: 900 });
+    try {
+      assert.equal(await teacher.page.evaluate(() => document.querySelector("#sidebar").getBoundingClientRect().width), 0, "the sidebar is folded");
+      const seen = await inView();
+      assert.ok(seen.rows >= 12, `twelve rows or more: ${JSON.stringify(seen)}`);
+      assert.ok(seen.columns >= 10, `ten result columns or more: ${JSON.stringify(seen)}`);
+      assert.deepEqual(seen.sticky, ["sl-exam-name", "sl-exam-grade"], `name and grade cell stay in place: ${JSON.stringify(seen)}`);
+    } finally {
+      await restore();
+    }
+  });
+
+  test("the sheet: the name is cut off where it is long and whole on hover, the headers stay below the bar, the title is not covered, and a field reached by the keyboard is shown whole", async () => {
+    const page = teacher.page;
+    const restore = await openAt({ width: 1440, height: 900 });
+    try {
+      const names = await page.evaluate(() =>
+        Object.fromEntries(
+          ["lukas.aigner", "alexander.wimmer-hohenauer"].map((username) => {
+            const link = document.querySelector(`.sl-exam-sheet tbody tr[data-student="${username}"] .sl-exam-name a`);
+            return [username, { cut: link.scrollWidth > link.clientWidth + 1, title: link.title, label: link.getAttribute("aria-label") }];
+          })
+        )
+      );
+      assert.deepEqual(names["lukas.aigner"], { cut: false, title: "Aigner Lukas", label: "Aigner Lukas" });
+      assert.equal(names["alexander.wimmer-hohenauer"].cut, true, "the long name is cut off");
+      assert.equal(names["alexander.wimmer-hohenauer"].title, "Wimmer-Hohenauer Alexander", "and whole on hover");
+
+      // At the top the headers stand below the page's title, which they do not cover.
+      const top = await page.evaluate(() => ({
+        title: document.querySelector("#markdown-content h1").getBoundingClientRect().bottom,
+        head: document.querySelector(".sl-exam-sheet thead").getBoundingClientRect().top,
+      }));
+      assert.ok(top.head >= top.title, `the title is not covered: ${JSON.stringify(top)}`);
+
+      // 700 px down - the page as far as it goes, the rest in the sheet's frame:
+      // the headers stand directly below the bar, the rows pass beneath them.
+      await page.evaluate(() => {
+        window.scrollTo(0, 700);
+        const frame = document.querySelector(".sl-exam-sheet-frame");
+        frame.scrollTop = 700 - window.scrollY;
+      });
+      await whenStill(page, () => document.querySelector(".sl-exam-sheet thead").getBoundingClientRect().top);
+      const scrolled = await page.evaluate(() => {
+        const head = document.querySelector(".sl-exam-sheet thead").getBoundingClientRect();
+        const bar = document.querySelector(".sl-exam-bar").getBoundingClientRect();
+        const covered = [...document.querySelectorAll(".sl-exam-sheet tbody tr")].some((tr) => {
+          const rect = tr.getBoundingClientRect();
+          return rect.top < head.bottom && rect.bottom > head.top;
+        });
+        return { bar: Math.round(bar.bottom), head: Math.round(head.top), covered };
+      });
+      assert.ok(scrolled.head >= scrolled.bar && scrolled.head - scrolled.bar <= 12, `the headers stand below the bar: ${JSON.stringify(scrolled)}`);
+      assert.equal(scrolled.covered, true, "rows pass beneath the headers");
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+        document.querySelector(".sl-exam-sheet-frame").scrollTop = 0;
+      });
+
+      // The keyboard: the last column's field, then five fields back, each shown whole.
+      const whole = () =>
+        page.evaluate(() => {
+          const field = document.activeElement;
+          const rect = field.getBoundingClientRect();
+          const frame = document.querySelector(".sl-exam-sheet-frame").getBoundingClientRect();
+          const sticky = Math.max(...[...field.closest("tr").cells].filter((cell) => getComputedStyle(cell).position === "sticky").map((cell) => cell.getBoundingClientRect().right));
+          return { whole: rect.left >= sticky - 1 && rect.right <= frame.right + 1 && rect.top >= frame.top && rect.bottom <= Math.min(frame.bottom, window.innerHeight) + 1, field: field.dataset.assessment };
+        });
+      const fields = await page.$$eval('.sl-exam-sheet tbody tr[data-student="lukas.aigner"] input.sl-exam-cell', (inputs) => inputs.map((input) => input.dataset.assessment));
+      await page.focus(`.sl-exam-sheet tbody tr[data-student="lukas.aigner"] input.sl-exam-cell[data-assessment="${fields.at(-2)}"]`);
+      // Right at the end of a field opens its note; right again goes on to the next field, the last.
+      await page.keyboard.press("End");
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowRight");
+      assert.equal(await page.evaluate(() => document.activeElement?.dataset.assessment), fields.at(-1), "the last column's field");
+      let at = await eventually(whole, (seen) => seen.whole);
+      assert.equal(at.whole, true, `the last column's field is shown whole: ${JSON.stringify(at)}`);
+      for (let step = 1; step <= 5; step++) {
+        await page.keyboard.down("Shift");
+        await page.keyboard.press("Tab");
+        await page.keyboard.up("Shift");
+        at = await eventually(whole, (seen) => seen.whole);
+        assert.equal(at.whole, true, `Shift+Tab ${step}: the field is shown whole`);
+      }
+    } finally {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await restore();
+    }
+  });
+
+  test("at 390 px only the name stays in place, as `Aigner L.`, with two result columns beside it", async () => {
+    const page = teacher.page;
+    const restore = await openAt({ width: 390, height: 844 });
+    try {
+      const name = await page.$eval('.sl-exam-sheet tbody tr[data-student="lukas.aigner"] .sl-exam-name a', (link) => ({ shown: link.innerText.trim(), title: link.title, label: link.getAttribute("aria-label") }));
+      assert.deepEqual(name, { shown: "Aigner L.", title: "Aigner Lukas", label: "Aigner Lukas" });
+      const seen = await inView();
+      assert.deepEqual(seen.sticky, ["sl-exam-name"], `only the name stays in place: ${JSON.stringify(seen)}`);
+      assert.ok(seen.columns >= 2, `two result columns beside it: ${JSON.stringify(seen)}`);
+      const before = await page.$eval(".sl-exam-sheet tbody tr .sl-exam-name", (cell) => cell.getBoundingClientRect().left);
+      await page.$eval(".sl-exam-sheet-frame", (frame) => frame.scrollBy(300, 0));
+      await whenStill(page, () => document.querySelector(".sl-exam-sheet-frame").scrollLeft);
+      const after = await page.$eval(".sl-exam-sheet tbody tr .sl-exam-name", (cell) => cell.getBoundingClientRect().left);
+      assert.equal(Math.round(after), Math.round(before), "the name stays while the sheet scrolls sideways");
+    } finally {
+      await restore();
+    }
+  });
+
+  test("above the sheet one line: no grading scale on the page, which the embed keeps; and Weights", async () => {
+    const page = teacher.page;
+    const restore = await openAt({ width: 1440, height: 900 });
+    try {
+      const onPage = await page.$eval(".sl-exam-gradebook-actions", (line) => ({
+        scale: line.querySelector(".sl-exam-gradebook-scale") !== null,
+        weights: line.querySelector(".sl-exam-gradebook-config")?.textContent.trim(),
+        // A part that starts below the first part's bottom wrapped onto a line of its own.
+        lines: (() => {
+          const parts = [...line.children].filter((child) => child.offsetParent !== null).map((child) => child.getBoundingClientRect());
+          return 1 + parts.filter((rect) => rect.top >= parts[0].bottom - 1).length;
+        })(),
+      }));
+      assert.deepEqual(onPage, { scale: false, weights: "Weights", lines: 1 });
+      await openPage(page, "/md/test-exam-gradebook.md", ".sl-exam-gradebook-actions");
+      assert.equal(await page.$(".sl-exam-gradebook-actions .sl-exam-gradebook-scale") !== null, true, "the embed has no bar, so it keeps the grading scale");
+    } finally {
+      await restore();
+    }
+  });
+
+  test("a student's page shows the whole year only once it holds something", async () => {
+    const page = teacher.page;
+    const sections = async (username) => {
+      await openPage(page, `/exam/courses/${course.id}/students/${username}`, "sl-exam-gradebook-student h2");
+      return page.$$eval("sl-exam-gradebook-student h2", (headings) => headings.map((heading) => heading.textContent.trim()));
+    };
+    assert.deepEqual(await sections("paul.moser"), ["Winter semester"], "nothing in the summer yet: the winter only");
+
+    const { db } = openDatabase(run.databasePath);
+    try {
+      const summer = createColumn(db, course.id, { kind: "homework", name: "Summer lab", date: year.summerStartsOn, maxPoints: 10 });
+      setResult(db, summer.id, "paul.moser", { points: 7 });
+      setSemesterGrade(db, course.id, "julia.pichler", "ss", { feedback: "A good start into the year." });
+    } finally {
+      db.close();
+    }
+    assert.deepEqual(await sections("paul.moser"), ["Winter semester", "Whole year"], "a summer result shows the whole year");
+    assert.deepEqual(await sections("julia.pichler"), ["Winter semester", "Whole year"], "so does feedback on the year");
+    assert.equal(
+      await page.$$eval('sl-exam-gradebook-student textarea[data-part="feedback"]', (areas) => areas.map((area) => area.value).includes("A good start into the year.")),
+      true,
+      "with that feedback"
+    );
   });
 });
 
@@ -3390,13 +3713,13 @@ describe("online tests: writing", () => {
       fields: td.querySelectorAll("input, select").length,
       notes: td.querySelectorAll("textarea.sl-exam-note").length,
     }));
-    assert.deepEqual(cell, { text: "1", points: "2/2", fields: 0, notes: 1 }, "shown as its grade with the points on hover, nothing to type into but a note field");
+    assert.deepEqual(cell, { text: "1", points: "2/2", fields: 0, notes: 0 }, "shown as its grade with the points on hover, nothing to type into, and no note field until it is asked for");
     // The grade, the last leading column, is parted from the results by a thicker line.
     const parting = await teacher.page.$$eval(".sl-exam-sheet .sl-exam-leading-end", (cells) => cells.map((cell) => getComputedStyle(cell).borderRightWidth));
     assert.ok(parting.length >= 2 && parting.every((width) => width === "3px"), `the grade column's right edge: ${parting.join(",")}`);
     const head = await teacher.page.$eval(`th[data-column="${column.id}"]`, (th) => ({
       link: th.querySelector("a")?.getAttribute("href"),
-      linked: [...th.children].map((child) => child.className || child.localName).join() === "a,sl-exam-icon-button sl-exam-column-evaluation" && Boolean(th.querySelector("a > .sl-exam-column-day")),
+      linked: [...th.children].map((child) => child.className || child.localName).join() === "a,sl-exam-icon-button sl-exam-column-evaluation" && Boolean(th.querySelector("a .sl-exam-column-day")),
       edit: Boolean(th.querySelector("button.sl-exam-column-edit")),
     }));
     assert.deepEqual(head, { link: `/exam/tests/${written.id}`, linked: true, edit: false }, "its date links to the test, its evaluation button sits beside the link, and nothing in it opens a dialog");
@@ -3425,15 +3748,12 @@ describe("online tests: writing", () => {
     await teacher.page.evaluate(() => {
       document.querySelector(".sl-exam-scroll").scrollLeft = 0;
     });
-    await click(teacher.page, otherCell);
-    assert.deepEqual(
-      await teacher.page.evaluate((s) => ({ note: document.activeElement === document.querySelector(`${s} textarea.sl-exam-note`), open: document.querySelector(s).classList.contains("is-note-open") }), otherCell),
-      { note: true, open: true }
-    );
+    await openCellNote(teacher.page, column.id, "gb-other-student");
     await teacher.page.keyboard.type("Ill, make-up on 12 Dec");
     await teacher.page.keyboard.press("Tab");
-    await teacher.page.waitForFunction((s) => !document.querySelector(`${s} textarea`).classList.contains("is-saving"), { timeout: 10000 }, otherCell);
-    const noted = (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json.students.find((r) => r.username === "gb-other-student");
+    const notedRow = async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json.students.find((r) => r.username === "gb-other-student");
+    const noted = await eventually(notedRow, (row) => row.notes?.[column.id] !== undefined);
+    assert.equal(await teacher.page.$eval(otherCell, (td) => td.querySelector("input") === null && td.textContent.trim() === ""), true, "the cell still shows no result and cannot be typed into");
     assert.deepEqual([noted.results[column.id], noted.notes[column.id]], [undefined, "Ill, make-up on 12 Dec"], "a note and still no result");
     assert.equal((await fetchAs(teacher, `/exam/api/courses/${course.id}/notes/${column.id}/gb-other-student`, { method: "DELETE" })).status, 200);
 
@@ -3487,7 +3807,7 @@ describe("online tests: writing", () => {
       const row = await page.$eval("tfoot tr.sl-exam-weight-row", (tr) => ({ label: tr.querySelector("th[data-sticky]")?.textContent, fields: tr.querySelectorAll("input.sl-exam-weight").length }));
       assert.ok(row.label && row.fields >= 3, `the weight row below the students: ${JSON.stringify(row)}`);
       assert.equal(await page.$eval(weightField(empty.id), (input) => input.value), "100");
-      const proposalTitle = () => page.evaluate((who) => document.querySelector(`tbody tr[data-student="${who}"] .sl-exam-proposal`).title, username);
+      const proposalTitle = async () => (await readGradeCell(page, username)).proposalTitle;
       const titleBefore = await proposalTitle();
 
       await enter(weightField(empty.id), "90");
@@ -3498,7 +3818,7 @@ describe("online tests: writing", () => {
       assert.match(await page.$eval(`thead th[data-column="${empty.id}"]`, (th) => th.title), /90 %/, "the header's hover names the weight");
       const after = (await studentRow()).categories.homework.fraction;
       assert.ok(after > before, `the 0 % homework counts less: ${before} -> ${after}`);
-      await page.waitForFunction((who, old) => document.querySelector(`tbody tr[data-student="${who}"] .sl-exam-proposal`).title !== old, { timeout: 10000 }, username, titleBefore);
+      await eventually(proposalTitle, (title) => title !== titleBefore);
 
       await enter(weightField(online), "50");
       assert.equal((await columnOf(online)).weight, 50, "the online test's weight is saved through its test");
@@ -5783,7 +6103,7 @@ describe("offline tests and their handouts", () => {
     assert.equal((await fetchAs(teacher, `/exam/api/assessments/${column}`, { method: "PUT", body: { maxPoints: 24 } })).status, 200);
     const page = teacher.page;
     const head = `th[data-column="${column}"]`;
-    const notice = `.sl-exam-release-notice[data-test="${testId}"]`;
+    const notice = `${noticeLine(column)}[data-test="${testId}"]`;
     const studentSees = async () => {
       await openPage(student.page, `/exam/my`, "#markdown-content");
       await student.page.waitForFunction(() => document.querySelector(".sl-exam-results"), { timeout: 20000, polling: 250 });
@@ -5799,12 +6119,14 @@ describe("offline tests and their handouts", () => {
     assert.equal(marked.tinted, true, "the header is tinted");
     assert.match(marked.mark ?? "", /do not see these results|sehen diese Ergebnisse noch nicht/, "the mark says so on hover");
     assert.match(marked.title, /do not see these results|sehen diese Ergebnisse noch nicht/, "and so does the header's tooltip");
+    await openReleaseList(page);
     assert.match(await page.$eval(notice, (p) => p.textContent), /no results entered|kein Ergebnis eingetragen/, "an empty column's notice says nothing is entered yet");
-    assert.ok(await page.$(`${notice}[data-column="${column}"] .sl-exam-release-all`), "and carries Release all, naming the column too");
+    assert.ok(await page.$(`${notice} .sl-exam-release-all`), "and carries Release all, naming the column too");
 
     assert.equal((await fetchAs(teacher, `/exam/api/assessments/${column}/results/${username}`, { method: "PUT", body: { points: 18 } })).status, 200);
     assert.equal(await studentSees(), false, "the student does not see an unreleased result");
-    await openPage(page, `/exam/courses/${course.id}/gradebook`, notice);
+    await openPage(page, `/exam/courses/${course.id}/gradebook`, ".sl-exam-release-summary-toggle");
+    await openReleaseList(page);
     const noticeText = await page.$eval(notice, (p) => p.textContent);
     assert.match(noticeText, /POS Freigabe/, "the notice names the test");
     assert.match(noticeText, /\b1\b/, "and counts its result");
@@ -5813,7 +6135,7 @@ describe("offline tests and their handouts", () => {
     await page.evaluate(() => {
       window.slNoReload = true;
     });
-    await click(page, `${notice} .sl-exam-release-all`);
+    await releaseFromNotice(page, column);
     await page.waitForFunction((selector, th) => !document.querySelector(selector) && document.querySelector(`${th} .sl-exam-column-edit`) && !document.querySelector(`${th} .sl-exam-release-mark`), { timeout: 20000, polling: 250 }, notice, head);
     assert.equal(await page.evaluate(() => window.slNoReload === true), true, "the page was not reloaded");
     assert.equal(await page.$eval(head, (th) => th.classList.contains("sl-exam-unreleased")), false, "the tint went with it");
@@ -5854,12 +6176,13 @@ describe("offline tests and their handouts", () => {
     assert.equal(round.status, 200, JSON.stringify(round.json));
     assert.equal((await fetchAs(teacher, `/exam/api/assessments/${quickie.id}/results/${username}`, { method: "PUT", body: { points: 7 } })).status, 200);
     const page = teacher.page;
-    const notice = (column) => `.sl-exam-release-notice[data-column="${column.id}"]`;
+    const notice = noticeLine;
     const head = (column) => `th[data-column="${column.id}"]`;
     const columnState = async (column) =>
       (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json.columns.find((c) => c.id === column.id).released;
     try {
-      await openPage(page, `/exam/courses/${course.id}/gradebook?semester=ws`, notice(homework));
+      await openPage(page, `/exam/courses/${course.id}/gradebook?semester=ws`, ".sl-exam-release-summary-toggle");
+      await openReleaseList(page);
       const drawn = await page.evaluate(
         (ids) => ({
           notices: [...document.querySelectorAll(".sl-exam-release-notice")].map((p) => p.dataset.column),
@@ -5876,13 +6199,17 @@ describe("offline tests and their handouts", () => {
       assert.deepEqual(drawn.tinted, [true, true], "both headers are tinted");
       assert.equal(drawn.round, false, "participation's header is not");
       const inSheetOrder = drawn.heads.filter((id) => drawn.notices.includes(id));
-      assert.deepEqual(drawn.notices, inSheetOrder, "one notice per open column, in the sheet's order");
+      assert.deepEqual(drawn.notices, inSheetOrder, "one line per open column, in the sheet's order");
+      assert.equal(await page.$$eval(".sl-exam-release-summary", (notices) => notices.length), 1, "one notice above the sheet");
+      const columnsBefore = drawn.notices.length;
+      const countIn = (text) => text.match(/^(\d+) columns? hidden from students/)?.[1];
+      assert.equal(countIn(await releaseSummaryText(page)), String(columnsBefore), `it counts the open columns: ${await releaseSummaryText(page)}`);
 
       // Released from its notice, without a reload: only that notice and mark go.
       await page.evaluate(() => {
         window.slNoReload = true;
       });
-      await click(page, `${notice(homework)} .sl-exam-release-all`);
+      await releaseFromNotice(page, homework);
       await page.waitForFunction(
         (gone, th) => !document.querySelector(gone) && document.querySelector(`${th} .sl-exam-column-edit`) && !document.querySelector(`${th} .sl-exam-release-mark`),
         { timeout: 20000, polling: 250 },
@@ -5890,7 +6217,8 @@ describe("offline tests and their handouts", () => {
         head(homework)
       );
       assert.equal(await page.evaluate(() => window.slNoReload === true), true, "the page was not reloaded");
-      assert.ok(await page.$(notice(quickie)), "the other column's notice stays");
+      assert.ok(await page.$(notice(quickie)), "the other column's line stays");
+      assert.equal(countIn(await releaseSummaryText(page)), String(columnsBefore - 1), "and the notice counts one column less");
       assert.equal(await columnState(homework), true);
 
       // Take-back in the homework's dialog needs the second click; released again there.
@@ -9766,7 +10094,7 @@ describe("the module's actions", () => {
     );
   });
 
-  test("the sheet: the notes button opens a row per student whose fields save the private note and the feedback", async () => {
+  test("the sheet: the grade cell's popover saves the private note and the feedback, one popover at a time, Escape back to the cell, and the arrows never reach the grade cell", async () => {
     const grade = (username, body) => fetchAs(teacher, `/exam/api/courses/${course.id}/grades/${username}/ws`, { method: "PUT", body });
     const rows = (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json.students.filter((r) => !r.leftAt);
     const [first, second] = [rows.find((r) => r.username === "gb-other-student"), rows.find((r) => r.username !== "gb-other-student")].map((r) => r?.username);
@@ -9776,41 +10104,61 @@ describe("the module's actions", () => {
     assert.equal((await grade(first, { privateNote: "came late twice", feedback: null })).status, 200);
     assert.equal((await grade(second, { privateNote: null, feedback: null })).status, 200);
     const page = teacher.page;
+    const openPopovers = () => page.$$eval(".sl-exam-sheet .sl-exam-grade-popover", (popovers) => popovers.map((popover) => popover.dataset.gradeOf));
     try {
       await openPage(page, `/exam/courses/${course.id}/gradebook?semester=ws`, "#markdown-content");
-      const button = (u) => `.sl-exam-notes-toggle[data-notes-of="${u}"]`;
-      const notesRow = (u) => `tr[data-notes-row-of="${u}"]`;
-      await page.waitForSelector(button(second), { timeout: 20000 });
-      const glyphs = (u) => page.$eval(button(u), (b) => [b.querySelector(".sl-exam-notes-private").classList.contains("is-filled"), b.querySelector(".sl-exam-notes-feedback").classList.contains("is-filled")]);
-      assert.deepEqual(await glyphs(first), [true, false], "the lock is filled, the bubble is not");
-      assert.match(await page.$eval(button(first), (b) => b.title), /came late twice/, "the hover names the text");
-      assert.equal(await page.$(notesRow(first)), null);
+      await page.waitForSelector(studentRow(second), { timeout: 20000 });
+      const marks = async (u) => {
+        const cell = await readGradeCell(page, u);
+        return [cell.privateNote, cell.feedback];
+      };
+      assert.deepEqual(await marks(first), [true, false], "the lock is filled, the bubble is not");
+      assert.match((await readGradeCell(page, first)).title, /came late twice/, "the hover names the text");
+      assert.equal(await page.$(gradePanel(first)), null);
 
-      // A tap opens the row under the student, readable without hovering.
-      await page.tap(button(first));
-      await page.waitForSelector(notesRow(first));
-      assert.equal(await page.$eval(notesRow(first), (tr) => tr.previousElementSibling.dataset.student), first, "directly under the student");
-      assert.equal(await page.$eval(`${notesRow(first)} textarea[data-part="privateNote"]`, (t) => t.value), "came late twice");
+      // A tap opens the texts, readable without hovering.
+      const firstPanel = await openGradeCell(page, first, { tap: true });
+      assert.equal(await page.$eval(`${firstPanel} textarea[data-part="privateNote"]`, (t) => t.value), "came late twice");
+      assert.equal(await page.$eval(gradeButton(first), (button) => button.getAttribute("aria-expanded")), "true");
 
-      // The feedback of the second student, while the first row stays open.
-      await click(page, button(second));
-      await page.waitForSelector(notesRow(second));
-      const feedback = `${notesRow(second)} textarea[data-part="feedback"]`;
+      // Another student's cell: one popover at a time.
+      const secondPanel = await openGradeCell(page, second);
+      assert.deepEqual(await openPopovers(), [second], "the first student's popover closed");
+      assert.equal(await page.$eval(gradeButton(first), (button) => button.getAttribute("aria-expanded")), "false");
+
+      // The feedback of the second student, saved by leaving it.
+      const feedback = `${secondPanel} textarea[data-part="feedback"]`;
       await click(page, feedback);
       await page.keyboard.type("Gut gemacht!");
       await page.keyboard.press("Enter");
       await page.keyboard.type("Weiter so");
-      await click(page, `${notesRow(first)} textarea[data-part="privateNote"]`);
-      await page.waitForFunction((u) => document.querySelector(`.sl-exam-notes-toggle[data-notes-of="${u}"] .sl-exam-notes-feedback`)?.classList.contains("is-filled"), { timeout: 20000 }, second);
-      assert.ok(await page.$(notesRow(first)) && (await page.$(notesRow(second))), "both rows are open");
+      await page.keyboard.press("Tab");
+      await eventually(() => marks(second), (seen) => seen[1] === true, { timeout: 20000 });
       const stored = (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json.students.find((r) => r.username === second);
       assert.deepEqual([stored.feedback, stored.privateNote], ["Gut gemacht!\nWeiter so", null], "saved by leaving it, with its line break");
-      assert.deepEqual(await glyphs(second), [false, true]);
-      assert.equal(await page.evaluate(() => document.activeElement.dataset.part), "privateNote", "the focus went into the other row's field");
+      assert.deepEqual(await marks(second), [false, true]);
 
-      // Another tap closes the row again.
-      await page.tap(button(first));
-      assert.equal(await page.$(notesRow(first)), null, "and another tap hides it");
+      // Escape closes it and returns the focus to the grade cell.
+      await page.focus(feedback);
+      await page.keyboard.press("Escape");
+      assert.deepEqual(await openPopovers(), [], "closed");
+      assert.equal(await page.evaluate((s) => document.activeElement === document.querySelector(s), gradeButton(second)), true, "the focus is back on the grade cell");
+
+      // Down the class: the arrows move between result fields and never into a grade cell.
+      const firstField = await page.$eval(studentRow(second), (tr) => {
+        const input = tr.querySelector("input.sl-exam-cell");
+        return input ? `input.sl-exam-cell[data-assessment="${input.dataset.assessment}"][data-student="${input.dataset.student}"]` : null;
+      });
+      if (firstField) {
+        await page.focus(firstField);
+        await page.keyboard.press("Home");
+        for (const key of ["ArrowLeft", "ArrowUp", "ArrowDown", "ArrowLeft"]) {
+          await page.keyboard.press(key);
+          const at = await page.evaluate(() => document.activeElement?.className ?? "");
+          assert.doesNotMatch(at, /sl-exam-grade-button/, `${key} does not reach the grade cell`);
+        }
+        assert.deepEqual(await openPopovers(), [], "and opens no grade popover");
+      }
     } finally {
       await grade(first, kept[first]);
       await grade(second, kept[second]);
@@ -10208,7 +10556,7 @@ describe("the interface in the reader's language and format", () => {
   /** The column's header in the sheet: its lines of text and its tooltip. */
   const columnHeader = () =>
     teacher.page.$eval(`th[data-column="${column.id}"]`, (th) => ({
-      lines: [...th.querySelectorAll(".sl-exam-column-edit > span")].map((line) => line.textContent),
+      lines: [...th.querySelectorAll(".sl-exam-column-day, .sl-exam-column-max")].map((line) => line.textContent),
       title: th.title,
     }));
 
@@ -10580,6 +10928,17 @@ describe("the year change", () => {
       final.some(([grade, title]) => grade === "2" && /^15\/20 · 75\s?%$/.test(title)),
       `15/20 shows as the grade 2 with its points on hover: ${JSON.stringify(final)}`
     );
+    // The grade cell's popover shows the texts without a field; the release notice lists without a button.
+    const popover = await openGradeCell(page, stays);
+    const shown = await page.$eval(popover, (element) => ({
+      fields: element.querySelectorAll("select, textarea, input").length,
+      text: element.textContent,
+    }));
+    assert.equal(shown.fields, 0, `the popover holds no field: ${shown.text}`);
+    await closeGradeCell(page, stays);
+    await openReleaseList(page);
+    const list = await page.$$eval(".sl-exam-release-notice", (lines) => lines.map((line) => ({ column: line.dataset.column, buttons: line.querySelectorAll("button").length })));
+    assert.deepEqual(list, [{ column: String(column.id), buttons: 0 }], "the unreleased test is listed, without a release button");
 
     await openPage(page, `/exam/classes/${pastClass.id}`, "sl-exam-class .sl-exam-closed-note");
     const enabled = await page.$$eval("sl-exam-class button, sl-exam-class input", (controls) => controls.filter((control) => !control.disabled).length);

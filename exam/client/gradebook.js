@@ -23,7 +23,7 @@ import { releaseAllButton, releaseLine } from "./release.js";
 import { projectStateShort } from "./tests.js";
 import { assignmentOption, assignmentPanel, courseSubmission, deleteNote } from "./submission.js";
 import { pickHandout } from "./handout-picker.js";
-import { button, confirmButton, dangerButton, defineExamElement, ExamElement, examApi, formField, format, h, helpSection, helpToggle, linkButton, markRows, openDialog, pageHelp, readOnlyFor, saveOnChange, saveStatus, stickyColumns, t } from "./frame.js";
+import { button, confirmButton, dangerButton, defineExamElement, ExamElement, examApi, focusField, formField, format, h, helpSection, helpToggle, linkButton, markRows, openDialog, pageHelp, popover, readOnlyFor, saveOnChange, saveStatus, stickyColumns, t } from "./frame.js";
 import { icon } from "./icons.js";
 
 const categories = ["onlineTests", "manualTests", "shortTests", "presentations", "projects", "participation", "homework"];
@@ -190,18 +190,25 @@ function namedByDate(column) {
 }
 
 /**
- * A column's header as lines of text: its day without the year and its
- * maximum. The name is left to the header's tooltip and accessible label, so
- * the column is as narrow as its result fields.
+ * A column's header as lines of text (gradebook-dense-sheet D6): its name -
+ * left out for a column named by its date - and below it, smaller, its day
+ * without the year and its maximum. CSS cuts the name after two lines of
+ * about twelve characters, so the column stays as narrow as its result
+ * fields; the full name stays in the tooltip and the accessible label.
  */
 function columnLines(column) {
   // A project's end grade is headed as such; the project's heading above holds its name and date.
   if (column.kind === "project") return [h("span", { class: "sl-exam-column-day" }, t("exam.gradebook.endGrade"))];
   return [
-    h("span", { class: "sl-exam-column-day" }, format.dayMonth(column.date)),
-    column.maxPoints === null ? null : h("span", {}, `/${format.number(column.maxPoints)}`),
+    namedByDate(column) ? null : h("b", { class: "sl-exam-column-name" }, column.name),
+    h(
+      "span",
+      { class: "sl-exam-column-meta" },
+      h("span", { class: "sl-exam-column-day" }, format.dayMonth(column.date)),
+      column.maxPoints === null ? null : [" ", h("span", { class: "sl-exam-column-max" }, `/${format.number(column.maxPoints)}`)]
+    ),
     hasGroupFactor(column) ? h("span", { class: "sl-exam-group-factor-mark" }, t("exam.gradebook.groupFactorMark")) : null,
-    unreleased(column) ? releaseMark() : null,
+    unreleased(column) ? releaseMark(true) : null,
   ];
 }
 
@@ -219,13 +226,18 @@ function hasRelease(column) {
   return typeof column?.released === "boolean";
 }
 
-/** The closed-eye mark of an unreleased column's header, with its tooltip. */
-function releaseMark() {
+/**
+ * The closed-eye mark of an unreleased column, with its tooltip; in a
+ * column's header it also says "hidden" in words, so the header stands out by
+ * more than the icon (gradebook-dense-sheet D6).
+ */
+function releaseMark(labelled = false) {
   const text = t("exam.gradebook.releaseMark");
   return h(
     "span",
     { class: "sl-exam-release-mark", title: text, role: "img", "aria-label": text },
-    icon("eye-off")
+    icon("eye-off"),
+    labelled ? h("span", { class: "sl-exam-release-hidden", "aria-hidden": "true" }, t("exam.gradebook.releaseHidden")) : null
   );
 }
 
@@ -261,11 +273,16 @@ function courseTitle(course) {
   return `${course.subject} – ${displayClass(course.className)} – ${course.year.name}`;
 }
 
-/** A table in its own sideways-scrolling wrapper, with marked rows and its sticky cells kept in place. */
-function scrollingTable(table) {
+/**
+ * A table in its own sideways-scrolling wrapper, with marked rows and its
+ * sticky cells kept in place. The sheet's wrapper (`frame`) also scrolls
+ * down, at most one screen high, so its header can stay in view below the
+ * bar (gradebook-dense-sheet D4).
+ */
+function scrollingTable(table, { frame = false } = {}) {
   markRows(table);
   stickyColumns(table);
-  return h("div", { class: "sl-exam-scroll" }, table);
+  return h("div", { class: frame ? "sl-exam-scroll sl-exam-sheet-frame" : "sl-exam-scroll" }, table);
 }
 
 // ---------------------------------------------------------- the sheet
@@ -344,30 +361,9 @@ function readCell(column, text) {
   return { body: column.maxPoints !== null ? { points: value } : { percent: value } };
 }
 
-/**
- * Makes the column `key` the sheet's active one, the one showing its note
- * fields, and closes the one that was (gradebook-result-notes D5); null closes
- * it. Only classes change, so focus, fields in flight and scrolling stay. The
- * marked row's note field of the open column is expanded (by CSS, or by
- * `fitMarkedNotes` where `field-sizing` is missing).
- */
-function openNotes(table, key) {
-  const was = table.dataset.noteOpen ?? null;
-  if (was === key) return;
-  if (was !== null) for (const cell of table.querySelectorAll(`[data-column="${was}"]`)) cell.classList.remove("is-note-open");
-  if (key === null) delete table.dataset.noteOpen;
-  else {
-    table.dataset.noteOpen = key;
-    for (const cell of table.querySelectorAll(`[data-column="${key}"]`)) cell.classList.add("is-note-open");
-  }
-  fitMarkedNotes(table);
-}
-
-/** Puts the focus into a note field, opening its column first, with the cursor at its `caret` end. */
+/** Puts the focus into a note field with the cursor at its `caret` end. */
 function focusNote(field, caret = "end") {
-  const cell = field.closest("td[data-column]");
-  openNotes(field.closest("table"), cell.dataset.column);
-  field.focus();
+  focusField(field);
   const at = caret === "start" ? 0 : field.value.length;
   field.setSelectionRange(at, at);
 }
@@ -381,46 +377,34 @@ const semesterNoteLabels = {
   feedback: { label: () => t("exam.gradebook.feedbackLabel"), field: (person) => t("exam.gradebook.feedbackFor", { person }) },
 };
 
-/** The most lines an expanded note field grows to; more scroll inside it. */
+/** The most lines a note field grows to; more scroll inside it. */
 const noteLines = 6;
 
-/** Whether the browser sizes an expanded note field itself (`field-sizing: content`). */
+/** Whether the browser sizes a note field itself (`field-sizing: content`). */
 const sizesNotes = typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content");
 
-/** Sets a note field's height from its text, up to `noteLines` lines. */
-function fitNote(field) {
-  field.style.height = "auto";
-  const line = parseFloat(getComputedStyle(field).lineHeight) || 18;
-  field.style.height = `${Math.min(field.scrollHeight, line * noteLines + 8)}px`;
-}
-
 /**
- * Lets a note field grow with its text while focused, up to `noteLines`
- * lines, where the browser cannot (`field-sizing: content`): the height is
- * set from the text and dropped again on leaving. Where the focus moves to
- * another field of the marked row, `fitMarkedNotes` expands it again.
+ * Lets a note field grow with its text up to `noteLines` lines, where the
+ * browser cannot (`field-sizing: content`): its height is set from its text
+ * as it is shown and as it is typed into.
  */
 function growNote(field) {
   if (sizesNotes) return;
-  field.addEventListener("focus", () => fitNote(field));
-  field.addEventListener("input", () => fitNote(field));
-  field.addEventListener("blur", () => {
-    field.style.height = "";
-  });
+  const fit = () => {
+    field.style.height = "auto";
+    const line = parseFloat(getComputedStyle(field).lineHeight) || 18;
+    field.style.height = `${Math.min(field.scrollHeight, line * noteLines + 8)}px`;
+  };
+  field.addEventListener("focus", fit);
+  field.addEventListener("input", fit);
+  requestAnimationFrame(() => field.isConnected && fit());
 }
 
-/**
- * Expands the marked row's note field of the open column and returns every
- * other note field to one line, where the browser cannot (`field-sizing`);
- * with it the CSS rule for `tr.is-marked` does this and nothing happens here.
- * Runs when the column opens or closes and when the marking moves.
- */
-function fitMarkedNotes(table) {
-  if (sizesNotes) return;
-  for (const field of table.querySelectorAll(".sl-exam-note")) {
-    if (field.closest("tr.is-marked") && field.closest(".is-note-open")) fitNote(field);
-    else if (field !== document.activeElement) field.style.height = "";
-  }
+/** "Aigner L.": a student's family name and the first letter of the given name, for a narrow screen (gradebook-dense-sheet D9). */
+function shortName(person) {
+  const initial = typeof person.givenName === "string" ? [...person.givenName.trim()][0] : null;
+  if (!person.familyName || !initial) return displayPerson(person);
+  return t("exam.gradebook.shortName", { family: person.familyName, initial });
 }
 
 /** What a homework's delete says about its handout: the file stays in the corpus (`homework-handout`). */
@@ -545,16 +529,18 @@ class GradebookView extends ExamElement {
       "div",
       { class: "sl-exam" },
       onPage ? pageHelp({ id: "gradebook", content: explanation }) : helpSection({ id: "gradebook", title, content: explanation, level: "h3" }),
+      // One line above the sheet (gradebook-dense-sheet D8): on a page the bar's
+      // tab leads to the grading scale; an embed has no bar, so it keeps it.
       h(
-        "p",
+        "div",
         { class: "sl-exam-actions sl-exam-gradebook-actions" },
         picker,
+        open ? saveStatus() : null,
+        this.releaseSummary(overview, open),
         linkButton({ label: t("exam.gradebook.configSheet"), href: `/exam/courses/${course.id}`, class: "sl-exam-gradebook-config" }),
-        linkButton({ label: t("exam.gradebook.gradingScale"), href: `/exam/scale?course=${course.id}`, class: "sl-exam-gradebook-scale" }),
-        onPage ? null : linkButton({ label: t("exam.gradebook.openAsPage"), href: `/exam/courses/${course.id}/gradebook?semester=${semester}` }),
-        open ? saveStatus() : null
+        onPage ? null : linkButton({ label: t("exam.gradebook.gradingScale"), href: `/exam/scale?course=${course.id}`, class: "sl-exam-gradebook-scale" }),
+        onPage ? null : linkButton({ label: t("exam.gradebook.openAsPage"), href: `/exam/courses/${course.id}/gradebook?semester=${semester}` })
       ),
-      this.releaseNotices(overview, open),
       overview.students.length
         ? this.sheet(overview, groups, overview.students, open, true)
         : h("p", {}, t("exam.gradebook.emptyRoster"), " ", linkButton({ label: t("exam.gradebook.toRoster"), href: `/exam/classes/${course.classId}`, class: "sl-exam-to-roster" })),
@@ -564,42 +550,81 @@ class GradebookView extends ExamElement {
   }
 
   /**
-   * One notice per column of the semester shown that is not released, in the
-   * sheet's column order, whether it holds results or not (column-grade-release
-   * D6): the column, how many results its students do not see yet or that none
-   * is entered, and "Release all". Cannot be dismissed; after the release the
-   * sheet loads again, and the notice goes with the header's mark.
+   * The release notice (gradebook-dense-sheet D7): while the semester shown
+   * holds columns that are not released, one line says how many and how many
+   * results their students do not see. It cannot be dismissed. Choosing it
+   * opens a list with one line per such column in the sheet's order - the
+   * column, how many results its students do not see yet or that none is
+   * entered, and "Release all" (column-grade-release D6). A release takes the
+   * column's line and its header's mark away and recounts, without a reload;
+   * the notice goes with the last line. A closed year lists without buttons.
    */
-  releaseNotices(overview, open) {
+  releaseSummary(overview, open) {
     const pending = overview.columns.filter(unreleased);
     if (!pending.length) return null;
-    return h(
-      "div",
-      { class: "sl-exam-release-notices" },
-      pending.map((column) => {
-        const line = messageLine();
-        return h(
-          "p",
-          {
-            class: "sl-exam-release-notice",
-            "data-column": String(column.id),
-            // An offline test's notice keeps naming its test, for the checks that look for it.
-            ...(column.testId ? { "data-test": String(column.testId) } : {}),
-          },
-          releaseMark(),
-          " ",
-          h(
-            "span",
-            {},
-            column.results > 0
-              ? t("exam.gradebook.releaseNotice", { name: column.name, count: column.results })
-              : t("exam.gradebook.releaseNoticeEmpty", { name: column.name })
-          ),
-          open ? [" ", releaseAllButton(column.testId ? { testId: column.testId } : { columnId: column.id }, line, () => this.reload())] : null,
-          line
-        );
-      })
+    const text = h("span", { class: "sl-exam-release-summary-text" });
+    const list = h("ul", { class: "sl-exam-release-list", hidden: true });
+    const toggle = h(
+      "button",
+      {
+        type: "button",
+        class: "sl-exam-release-summary-toggle",
+        "aria-expanded": "false",
+        "data-sl-reads": "",
+        onclick: () => {
+          list.hidden = !list.hidden;
+          toggle.setAttribute("aria-expanded", String(!list.hidden));
+        },
+      },
+      releaseMark(),
+      text
     );
+    const summary = h("div", { class: "sl-exam-release-summary" }, toggle, list);
+    const count = () => {
+      const results = pending.reduce((sum, column) => sum + column.results, 0);
+      text.textContent = [
+        t("exam.gradebook.releaseSummary", { count: pending.length }),
+        results > 0 ? t("exam.gradebook.releaseSummaryResults", { count: results }) : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    };
+    const released = (column, item) => {
+      column.released = true;
+      pending.splice(pending.indexOf(column), 1);
+      item.remove();
+      for (const head of this.querySelectorAll(`thead th[data-column="${CSS.escape(String(column.id))}"]`)) {
+        head.classList.remove("sl-exam-unreleased");
+        for (const mark of head.querySelectorAll(".sl-exam-release-mark")) mark.remove();
+        head.title = columnTitle(column);
+      }
+      if (pending.length) count();
+      else summary.remove();
+    };
+    for (const column of pending) {
+      const line = messageLine();
+      const item = h(
+        "li",
+        {
+          class: "sl-exam-release-notice",
+          "data-column": String(column.id),
+          // An offline test's line keeps naming its test, for the checks that look for it.
+          ...(column.testId ? { "data-test": String(column.testId) } : {}),
+        },
+        h(
+          "span",
+          {},
+          column.results > 0
+            ? t("exam.gradebook.releaseNotice", { name: column.name, count: column.results })
+            : t("exam.gradebook.releaseNoticeEmpty", { name: column.name })
+        ),
+        open ? [" ", releaseAllButton(column.testId ? { testId: column.testId } : { columnId: column.id }, line, () => released(column, item))] : null,
+        line
+      );
+      list.append(item);
+    }
+    count();
+    return summary;
   }
 
   /**
@@ -609,12 +634,11 @@ class GradebookView extends ExamElement {
   leading(semester, toggle) {
     const student = { label: t("exam.gradebook.student") };
     const candidate = { label: t("exam.participant.column"), title: t("exam.participant.columnLong") };
-    const proposal = { label: t("exam.gradebook.proposal"), title: t("exam.gradebook.proposalLong") };
-    const override = { label: t("exam.gradebook.teacherOverride"), title: t("exam.gradebook.teacherOverrideLong") };
-    const grade = { label: t("exam.gradebook.actualGrade"), title: t("exam.gradebook.actualGradeLong") };
+    // One grade column holds proposal, override and grade (gradebook-dense-sheet D1).
+    const grade = { label: t("exam.gradebook.actualGrade"), title: t("exam.gradebook.gradeColumnLong") };
     const winter = { label: t("exam.gradebook.winter") };
     const names = toggle ? [student, candidate] : [student];
-    return semester === "ss" ? [...names, winter, proposal, override, grade] : [...names, proposal, override, grade];
+    return semester === "ss" ? [...names, winter, grade] : [...names, grade];
   }
 
   /**
@@ -677,22 +701,18 @@ class GradebookView extends ExamElement {
     // The row of weights below every student (column-weight D6): in `<tfoot>`, so row marking and the arrow keys keep to the students.
     const foot = weights ? h("tfoot", {}, this.weightRow(overview, groups, leading.length, editable)) : null;
     const table = h("table", { class: "sl-exam-table sl-exam-sheet sl-exam-gradebook", "data-columns": String(ordered.length) }, h("thead", {}, headRow, columnRow, projectRow), body, foot);
-    if (editable) {
-      table.addEventListener("keydown", (event) => this.arrowKey(table, event));
-      // The active column: the one holding the focus opens its note fields,
-      // by a class and without a redraw (gradebook-result-notes D5).
-      table.addEventListener("focusin", (event) => openNotes(table, event.target.closest("td[data-column]")?.dataset.column ?? null));
-      table.addEventListener("focusout", (event) => {
-        if (!table.contains(event.relatedTarget)) openNotes(table, null);
+    if (editable) table.addEventListener("keydown", (event) => this.arrowKey(table, event));
+    // A field reached in any way - Tab included - is shown whole once the
+    // marked row has taken its layout, which can widen the cells after the
+    // browser's own scroll (gradebook-dense-sheet D5).
+    table.addEventListener("focusin", (event) => {
+      const field = event.target;
+      if (!field.matches?.("input.sl-exam-cell, textarea.sl-exam-note")) return;
+      requestAnimationFrame(() => {
+        if (document.activeElement === field) field.scrollIntoView({ block: "nearest", inline: "nearest" });
       });
-    }
-    const wrapper = scrollingTable(table);
-    if (editable) {
-      // After `markRows` (registered by `scrollingTable`): the marked row's
-      // note field expands where `field-sizing` is missing.
-      for (const type of ["focusin", "click"]) table.addEventListener(type, () => fitMarkedNotes(table));
-    }
-    return wrapper;
+    });
+    return scrollingTable(table, { frame: true });
   }
 
   /**
@@ -716,11 +736,10 @@ class GradebookView extends ExamElement {
     // button or link, never inside it (test-evaluation design D4).
     const evaluation = evaluatedCategories.includes(column.category) ? evaluationButton(course.id, column.id, column.name) : null;
     if (column.readOnly && !column.paper) {
-      const [day, ...rest] = columnLines(column);
       return h(
         "th",
         { ...head, class: "sl-exam-column-head sl-exam-column-online" },
-        h("a", { href: `/exam/tests/${column.testId}`, "aria-label": t("exam.gradebook.openTest", { name: column.name }) }, day, rest),
+        h("a", { href: `/exam/tests/${column.testId}`, "aria-label": t("exam.gradebook.openTest", { name: column.name }) }, columnLines(column)),
         evaluation
       );
     }
@@ -837,55 +856,42 @@ class GradebookView extends ExamElement {
     }
   }
 
-  /** One student's row: the leading cells, then one field per column. */
+  /**
+   * One student's row: the leading cells - the name, the Matura toggle where
+   * the sheet offers it, the winter grade in the year view, and the grade
+   * cell - then one field per column.
+   */
   studentRow(overview, groups, ordered, row, rowIndex, editable, toggle) {
     const { course, semester } = overview;
-    const proposalCell = h("td", { class: "sl-exam-proposal" });
     const winterCell = semester === "ss" ? h("td", { class: "sl-exam-winter" }) : null;
     // The grade closes the leading columns; a thicker line parts them from the results.
-    const gradeCell = h("td", { class: "sl-exam-grade sl-exam-leading-end" });
+    const grade = this.gradeCell(overview, row, editable);
     // The row exists before the first draw; every redraw recolours it by the effective grade.
     let studentTr = null;
     const show = (values) => {
-      proposalCell.textContent = proposalText(values.proposal);
-      proposalCell.title = categoriesTitle(values.categories ?? {});
-      if (winterCell) winterCell.textContent = winterText(values.winter);
-      gradeCell.textContent = values.effective === null ? "–" : String(values.effective);
-      if (studentTr) setTone(studentTr, gradeTone(values.effective));
+      grade.show(values);
+      if (winterCell && values.winter !== undefined) winterCell.textContent = winterText(values.winter);
+      if (studentTr) setTone(studentTr, gradeTone(grade.effective()));
     };
 
-    let overrideCell;
-    if (editable) {
-      const override = h(
-        "select",
-        { "aria-label": t("exam.gradebook.overrideFor", { person: displayPerson(row) }), class: "sl-exam-override" },
-        h("option", { value: "" }, "–"),
-        [1, 2, 3, 4, 5].map((grade) => h("option", { value: String(grade), selected: row.override === grade }, String(grade)))
-      );
-      saveOnChange(override, {
-        save: (value) =>
-          examApi(`/courses/${course.id}/grades/${encodeURIComponent(row.username)}/${semester}`, {
-            method: "PUT",
-            body: { override: value ? Number(value) : null },
-          }),
-        onSaved: (record) => show(record.semesters[semester]),
-      });
-      overrideCell = h("td", {}, override, " ", this.notesButton(overview, row, editable));
-    } else {
-      // Read-only: the button only where there is a text to read.
-      const noted = row.privateNote || row.feedback;
-      overrideCell = h("td", {}, row.override === null ? "" : String(row.override), noted ? [" ", this.notesButton(overview, row, editable)] : "");
-    }
-
     // The photo or initials before the name (`student-photos`); the cell carries the candidate's marking.
-    const nameLink = h("a", { href: `/exam/courses/${course.id}/students/${encodeURIComponent(row.username)}?semester=${semester}` }, displayPerson(row));
-    const nameCell = h("td", {}, personLabel(row, { name: nameLink }));
+    // The name in full and short ("Aigner L."), which CSS shows up to 700 px (gradebook-dense-sheet D9).
+    const full = displayPerson(row);
+    const nameLink = h(
+      "a",
+      { href: `/exam/courses/${course.id}/students/${encodeURIComponent(row.username)}?semester=${semester}`, title: full },
+      h("span", { class: "sl-exam-name-full" }, full),
+      h("span", { class: "sl-exam-name-short", "aria-hidden": "true" }, shortName(row))
+    );
+    const nameCell = h("td", { class: "sl-exam-name" }, personLabel(row, { name: nameLink }));
     const markName = (held) => {
       nameCell.classList.toggle("sl-exam-participant", held);
       if (held) nameCell.title = t("exam.participant.candidate");
       else nameCell.removeAttribute("title");
       nameCell.querySelector(".sl-exam-visually-hidden")?.remove();
       if (held) nameLink.append(candidateNote());
+      // The accessible name is the full name, whichever form is shown.
+      nameLink.setAttribute("aria-label", held ? `${full}${candidateNote().textContent}` : full);
     };
     markName(row.examParticipant === true);
 
@@ -893,9 +899,7 @@ class GradebookView extends ExamElement {
       nameCell,
       toggle ? h("td", { class: "sl-exam-participant-cell" }, this.participantToggle(overview, row, markName)) : null,
       winterCell,
-      proposalCell,
-      overrideCell,
-      gradeCell,
+      grade.cell,
     ].filter(Boolean);
     leadingCells.forEach((cell, index) => cell.setAttribute("data-sticky", String(index)));
 
@@ -909,6 +913,141 @@ class GradebookView extends ExamElement {
     // A changed weight redraws every attending student's proposal through this (column-weight D6).
     if (editable) (this.rowShows ??= new Map()).set(row.username, show);
     return studentTr;
+  }
+
+  /**
+   * A student's grade cell (gradebook-dense-sheet D1): in one column what
+   * proposal, override and grade held - the effective grade, large; the
+   * percentage the proposal rests on; a dot where the override decides,
+   * named in words for a screen reader; and the marks of the semester's
+   * private note (a lock) and feedback (a speech bubble), each filled while
+   * its text exists, so the state shows by shape and not by colour alone.
+   * Hovering names the proposal, the override and the texts. The cell is one
+   * button that opens the grade popover (`gradePopover`). Answers `{ cell,
+   * show(values), effective() }`; `show` takes a row or a semester record as
+   * the server answers it, and keeps what it does not carry.
+   */
+  gradeCell(overview, row, editable) {
+    const person = displayPerson(row);
+    const state = { proposal: null, effective: null, override: null, categories: {}, privateNote: null, feedback: null };
+    const value = h("b", { class: "sl-exam-grade-value" });
+    const percentage = h("span", { class: "sl-exam-grade-percent" });
+    const dot = h("span", { class: "sl-exam-overridden", "aria-hidden": "true" }, "●");
+    const lock = icon("lock", "sl-exam-notes-glyph sl-exam-notes-private");
+    const bubble = icon("message-square", "sl-exam-notes-glyph sl-exam-notes-feedback");
+    const toggle = h(
+      "button",
+      { type: "button", class: "sl-exam-grade-button", "data-sl-reads": "", "data-grade-of": row.username, "aria-expanded": "false", "aria-haspopup": "true" },
+      value,
+      percentage,
+      dot,
+      h("span", { class: "sl-exam-grade-marks" }, lock, bubble)
+    );
+    const cell = h("td", { class: "sl-exam-grade sl-exam-leading-end" }, toggle);
+    const proposalLine = () => `${t("exam.gradebook.proposal")}: ${proposalText(state.proposal)}`;
+    const overrideLine = () => `${t("exam.gradebook.teacherOverride")}: ${state.override ?? "–"}`;
+    const draw = () => {
+      value.textContent = state.effective === null || state.effective === undefined ? "–" : String(state.effective);
+      percentage.textContent = state.proposal ? format.percent(state.proposal.fraction, 0) : "";
+      dot.hidden = state.override === null;
+      lock.classList.toggle("is-filled", state.privateNote !== null);
+      bubble.classList.toggle("is-filled", state.feedback !== null);
+      toggle.title = [
+        proposalLine(),
+        state.override === null ? null : overrideLine(),
+        categoriesTitle(state.categories ?? {}) || null,
+        state.privateNote === null ? null : `${t("exam.gradebook.privateNote")}: ${state.privateNote}`,
+        state.feedback === null ? null : `${t("exam.gradebook.feedback")}: ${state.feedback}`,
+      ]
+        .filter(Boolean)
+        .join("\n");
+      toggle.setAttribute(
+        "aria-label",
+        [
+          t("exam.gradebook.gradeCellLabel", { person, grade: value.textContent }),
+          state.proposal ? t("exam.gradebook.gradeCellProposal", { proposal: proposalText(state.proposal) }) : null,
+          state.override === null ? null : t("exam.gradebook.overriddenMark"),
+          state.privateNote === null ? null : t("exam.gradebook.privateNote"),
+          state.feedback === null ? null : t("exam.gradebook.feedback"),
+        ]
+          .filter(Boolean)
+          .join(", ")
+      );
+    };
+    // Every save in the popover redraws the cell and recolours its row by the effective grade.
+    const show = (values) => {
+      for (const key of Object.keys(state)) if (values[key] !== undefined) state[key] = values[key] ?? (key === "categories" ? {} : null);
+      draw();
+      const tr = cell.closest("tr");
+      if (tr) setTone(tr, gradeTone(state.effective));
+    };
+    let open = null;
+    toggle.addEventListener("click", () => {
+      if (open?.open) {
+        open.close();
+        return;
+      }
+      open = this.gradePopover(overview, row, editable, { toggle, state, show, proposalLine });
+    });
+    return { cell, show, effective: () => state.effective };
+  }
+
+  /**
+   * The grade popover at a student's grade cell (`gradebook-sheet`): the
+   * proposal with its percentage, the override and the two texts of the
+   * semester shown, the private note and the feedback, each labelled with who
+   * sees it. Editable, the override is a choice and the texts are fields, each
+   * saved as it changes; the cell's grade, marks and the row's colour follow
+   * each save. Read-only, it shows the same as text. The focus goes into it as
+   * it opens, and back to the cell when Escape closes it.
+   */
+  gradePopover(overview, row, editable, { toggle, state, show, proposalLine }) {
+    const { course, semester } = overview;
+    const person = displayPerson(row);
+    const put = (body) => examApi(`/courses/${course.id}/grades/${encodeURIComponent(row.username)}/${semester}`, { method: "PUT", body });
+    const saved = (record) => show(record.semesters[semester]);
+    let first = null;
+    const override = () => {
+      if (!editable) return h("p", { class: "sl-exam-grade-popover-override" }, `${t("exam.gradebook.teacherOverride")}: ${state.override ?? t("exam.gradebook.noOverride")}`);
+      const select = h(
+        "select",
+        { "aria-label": t("exam.gradebook.overrideFor", { person }), class: "sl-exam-override" },
+        h("option", { value: "" }, t("exam.gradebook.noOverride")),
+        [1, 2, 3, 4, 5].map((grade) => h("option", { value: String(grade), selected: state.override === grade }, String(grade)))
+      );
+      saveOnChange(select, { save: (value) => put({ override: value ? Number(value) : null }), onSaved: saved });
+      first = select;
+      return h("label", { class: "sl-exam-semester-note-part" }, h("span", {}, t("exam.gradebook.teacherOverride")), select);
+    };
+    const part = (kind) => {
+      if (!editable) {
+        return h(
+          "div",
+          { class: "sl-exam-semester-note-part" },
+          h("span", {}, semesterNoteLabels[kind].label()),
+          h("p", { class: "sl-exam-semester-note-text", "data-part": kind }, state[kind] ?? "–")
+        );
+      }
+      const area = h("textarea", { class: "sl-exam-semester-note", rows: "2", "data-part": kind, "aria-label": semesterNoteLabels[kind].field(person) });
+      area.value = state[kind] ?? "";
+      saveOnChange(area, { save: (value) => put({ [kind]: value }), onSaved: saved });
+      growNote(area);
+      return h("label", { class: "sl-exam-semester-note-part" }, h("span", {}, semesterNoteLabels[kind].label()), area);
+    };
+    const shown = popover({
+      anchor: toggle,
+      content: [h("p", { class: "sl-exam-grade-popover-proposal" }, proposalLine()), override(), part("privateNote"), part("feedback")],
+      returnFocus: toggle,
+      label: t("exam.gradebook.gradePopover", { person }),
+      class: "sl-exam-grade-popover",
+      onClose: () => toggle.setAttribute("aria-expanded", "false"),
+    });
+    shown.element.dataset.gradeOf = row.username;
+    toggle.setAttribute("aria-expanded", "true");
+    // The texts are readable at once; an editable popover takes the focus.
+    if (first) first.focus({ preventScroll: true });
+    shown.place();
+    return shown;
   }
 
   /**
@@ -943,95 +1082,11 @@ class GradebookView extends ExamElement {
   }
 
   /**
-   * The notes button of a student's semester (`gradebook-sheet`): a lock for
-   * the private note and a speech bubble for the feedback, each filled while
-   * its text exists, with both texts labelled on hover. It opens and closes a
-   * row of its own under the student's row - readable on a tablet, where a
-   * tooltip never shows. Editable, the row holds a field per text, each saved
-   * as it changes; read-only, it holds the texts. Several rows can be open.
-   */
-  notesButton(overview, row, editable) {
-    const { course, semester } = overview;
-    const person = displayPerson(row);
-    const texts = { privateNote: row.privateNote ?? null, feedback: row.feedback ?? null };
-    const lock = icon("lock", "sl-exam-notes-glyph sl-exam-notes-private");
-    const bubble = icon("message-square", "sl-exam-notes-glyph sl-exam-notes-feedback");
-    const toggle = h("button", {
-      type: "button",
-      class: "sl-exam-notes-toggle",
-      "data-sl-reads": "",
-      "data-notes-of": row.username,
-      "aria-expanded": "false",
-      "aria-label": t("exam.gradebook.notesFor", { person }),
-    }, lock, bubble);
-    const refresh = () => {
-      lock.classList.toggle("is-filled", texts.privateNote !== null);
-      bubble.classList.toggle("is-filled", texts.feedback !== null);
-      const lines = [
-        texts.privateNote !== null ? `${t("exam.gradebook.privateNote")}: ${texts.privateNote}` : null,
-        texts.feedback !== null ? `${t("exam.gradebook.feedback")}: ${texts.feedback}` : null,
-      ].filter(Boolean);
-      toggle.title = lines.length ? lines.join("\n\n") : t("exam.gradebook.notesNone");
-    };
-    refresh();
-
-    const field = (kind) => {
-      const area = h("textarea", {
-        class: "sl-exam-semester-note",
-        rows: "2",
-        "data-part": kind,
-        "aria-label": semesterNoteLabels[kind].field(person),
-      });
-      area.value = texts[kind] ?? "";
-      saveOnChange(area, {
-        save: (value) =>
-          examApi(`/courses/${course.id}/grades/${encodeURIComponent(row.username)}/${semester}`, { method: "PUT", body: { [kind]: value } }),
-        onSaved: (record) => {
-          const saved = record.semesters[semester];
-          texts.privateNote = saved.privateNote ?? null;
-          texts.feedback = saved.feedback ?? null;
-          refresh();
-        },
-      });
-      if (!sizesNotes) area.addEventListener("input", () => fitNote(area));
-      return area;
-    };
-    const part = (kind) =>
-      editable
-        ? h("label", { class: "sl-exam-semester-note-part" }, h("span", {}, semesterNoteLabels[kind].label()), field(kind))
-        : h(
-            "div",
-            { class: "sl-exam-semester-note-part" },
-            h("span", {}, semesterNoteLabels[kind].label()),
-            h("p", { class: "sl-exam-semester-note-text", "data-part": kind }, texts[kind] ?? "–")
-          );
-
-    let shown = null;
-    toggle.addEventListener("click", () => {
-      if (shown) {
-        shown.remove();
-        shown = null;
-      } else {
-        const tr = toggle.closest("tr");
-        shown = h(
-          "tr",
-          { class: "sl-exam-notes-row", "data-notes-row-of": row.username },
-          h("td", { colspan: String(tr.children.length) }, h("div", { class: "sl-exam-notes-panel" }, part("privateNote"), part("feedback")))
-        );
-        tr.after(shown);
-        if (!sizesNotes) for (const area of shown.querySelectorAll("textarea")) fitNote(area);
-      }
-      toggle.setAttribute("aria-expanded", String(shown !== null));
-    });
-    return toggle;
-  }
-
-  /**
-   * A student's field in one column, saved as it changes, with the cell's note
-   * field beside it - shown only while the column is the active one - and the
-   * note's mark while it holds one (gradebook-result-notes D5). Read-only text
-   * for someone who left. An online test's result is the attempt's, shown as
-   * text; its note is the one thing set there, and a click on the cell opens it.
+   * A student's field in one column, saved as it changes, with the note's mark
+   * while the cell holds one; the note itself opens in a popover beside the
+   * cell (`notePopover`). Read-only text for someone who left. An online
+   * test's result is the attempt's, shown as text; its note is the one thing
+   * set there, and a click on the cell opens it.
    */
   resultCell(course, column, columnIndex, row, rowIndex, editable, show) {
     const result = row.results[column.id] ?? null;
@@ -1059,22 +1114,23 @@ class GradebookView extends ExamElement {
       showCounted(counted, result);
       return h("td", { class: mark ? "sl-exam-noted-cell" : null }, cellText(column, result), counted, mark);
     }
-    const note = this.noteField(course, column, columnIndex, row, rowIndex, noted);
+    const at = { "data-cell": `${rowIndex}:${columnIndex}` };
+    const inPopover = (event) => Boolean(event.target.closest?.(".sl-exam-popover"));
     if (column.readOnly) {
+      // Focusable by script only, so Escape in its note has a place to go back to.
       const cell = h(
         "td",
-        { class: "sl-exam-online-result sl-exam-noted-cell", "data-column": String(column.id), "data-student": row.username },
-        h("span", { class: "sl-exam-online-text", title: testResultTitle(column, result) }, cellText(column, result, this.scale)),
-        note.mark,
-        note.field
+        { class: "sl-exam-online-result sl-exam-noted-cell", "data-column": String(column.id), "data-student": row.username, tabindex: "-1", ...at },
+        h("span", { class: "sl-exam-online-text", title: testResultTitle(column, result) }, cellText(column, result, this.scale))
       );
-      // The press itself moves no focus: closing the column open so far would
-      // shift the sheet under the pointer before the click arrives.
+      const note = this.notePopover(course, column, columnIndex, row, rowIndex, noted, cell, null);
+      cell.append(note.mark);
+      // The press itself moves no focus, so the sheet does not shift under the pointer before the click arrives.
       cell.addEventListener("mousedown", (event) => {
-        if (event.target !== note.field) event.preventDefault();
+        if (!inPopover(event)) event.preventDefault();
       });
       cell.addEventListener("click", (event) => {
-        if (event.target !== note.field) focusNote(note.field);
+        if (!inPopover(event)) note.open({ focus: true });
       });
       return cell;
     }
@@ -1155,20 +1211,20 @@ class GradebookView extends ExamElement {
     }
     const cell = h(
       "td",
-      { class: pointsGrade ? "sl-exam-noted-cell sl-exam-points-cell" : "sl-exam-noted-cell", "data-column": String(column.id) },
+      { class: pointsGrade ? "sl-exam-noted-cell sl-exam-points-cell" : "sl-exam-noted-cell", "data-column": String(column.id), ...at },
       field,
       counted,
-      pointsGrade,
-      note.mark,
-      note.field
+      pointsGrade
     );
+    const note = this.notePopover(course, column, columnIndex, row, rowIndex, noted, cell, field);
+    cell.append(note.mark);
     if (pointsGrade) {
       showPointsGrade();
       // Outside the marked row the field is collapsed: a press anywhere else
       // in the cell - on the grade, or an empty cell - moves no focus itself,
       // so the sheet does not shift under the pointer, and the click then
       // focuses the points field, which marks the row and shows it (design D3).
-      const own = (event) => event.target === field || event.target === note.field || note.mark.contains(event.target);
+      const own = (event) => event.target === field || note.mark.contains(event.target) || inPopover(event);
       cell.addEventListener("mousedown", (event) => {
         if (!own(event)) event.preventDefault();
       });
@@ -1180,23 +1236,25 @@ class GradebookView extends ExamElement {
   }
 
   /**
-   * A cell's note field and its mark. The field is saved as it changes, an
-   * emptied one removing the note; the mark shows while the cell holds a note,
-   * with the note as its tooltip, and a click on it opens the note field. It
-   * stays out of Tab order: an open column's note fields are reached anyway.
+   * A cell's note (gradebook-dense-sheet D3): its mark, shown while the cell
+   * holds a note, with the note as its tooltip, and its field, which opens in
+   * a popover beside the cell - one textarea for the cell that asks for it,
+   * made on the first opening, never one per cell. While the result field
+   * has the focus the popover shows a note the cell holds, so it is read while
+   * the result is entered; the right arrow at the field's end, a click on the
+   * mark, and for an online test a click on the cell put the focus into it.
+   * The field is saved as it changes, an emptied one removing the note; the
+   * mark follows. The popover closes as the focus leaves the cell, and Escape
+   * in it goes back to the result field (`arrowKey`). Answers `{ mark, open }`,
+   * and the cell carries `open` for the arrow keys as `slOpenNote`.
    */
-  noteField(course, column, columnIndex, row, rowIndex, noted) {
+  notePopover(course, column, columnIndex, row, rowIndex, noted, cell, resultField) {
     const label = { person: displayPerson(row), column: column.name };
-    const field = h("textarea", {
-      class: "sl-exam-note",
-      rows: "1",
-      "data-part": "note",
-      "data-row": String(rowIndex),
-      "data-col": String(columnIndex),
-      "data-student": row.username,
-      "aria-label": t("exam.gradebook.noteFor", label),
-    });
-    field.value = noted ?? "";
+    let text = noted;
+    let field = null;
+    let shown = null;
+    // Escape went back to the result field: that one focus does not open the note again.
+    let quiet = false;
     const mark = h("button", {
       type: "button",
       class: "sl-exam-note-mark",
@@ -1205,26 +1263,67 @@ class GradebookView extends ExamElement {
       title: noted ?? "",
       "aria-label": t("exam.gradebook.noteMark", label),
     });
-    // As for an online test's cell: no focus on the press, so the column opens on the click.
+    const path = `/courses/${course.id}/notes/${encodeURIComponent(String(column.id))}/${encodeURIComponent(row.username)}`;
+    const noteField = () => {
+      if (field) return field;
+      field = h("textarea", {
+        class: "sl-exam-note",
+        rows: "1",
+        "data-part": "note",
+        "data-row": String(rowIndex),
+        "data-col": String(columnIndex),
+        "data-student": row.username,
+        "aria-label": t("exam.gradebook.noteFor", label),
+      });
+      field.value = text ?? "";
+      saveOnChange(field, {
+        save: (value) => examApi(path, { method: "PUT", body: { text: value } }),
+        onSaved: (answer) => {
+          const note = answer?.note ?? null;
+          const change = Number(note !== null) - Number(text !== null);
+          // A project counts the notes of its `+`/`−` columns as its own.
+          const project = isMark(column) ? this.columns.find((candidate) => candidate.id === column.projectId) : null;
+          for (const counted of [column, project]) if (counted) counted.notes = (counted.notes ?? 0) + change;
+          text = note;
+          mark.hidden = note === null;
+          mark.title = note ?? "";
+        },
+      });
+      growNote(field);
+      return field;
+    };
+    const open = ({ focus = false, caret = "end" } = {}) => {
+      if (!shown?.open) {
+        shown = popover({
+          anchor: cell,
+          host: cell,
+          content: noteField(),
+          returnFocus: resultField ?? cell,
+          leave: true,
+          label: t("exam.gradebook.notePopover", label),
+          class: "sl-exam-note-popover",
+          onClose: (byKey) => {
+            quiet = byKey && resultField !== null;
+          },
+        });
+      }
+      if (focus) focusNote(field, caret);
+      shown.place();
+    };
     mark.addEventListener("mousedown", (event) => event.preventDefault());
     mark.addEventListener("click", (event) => {
       event.stopPropagation();
-      focusNote(field);
+      open({ focus: true });
     });
-    const path = `/courses/${course.id}/notes/${encodeURIComponent(String(column.id))}/${encodeURIComponent(row.username)}`;
-    saveOnChange(field, {
-      save: (text) => examApi(path, { method: "PUT", body: { text } }),
-      onSaved: (answer) => {
-        const change = Number(Boolean(answer?.note)) - Number(!mark.hidden);
-        // A project counts the notes of its `+`/`−` columns as its own.
-        const project = isMark(column) ? this.columns.find((candidate) => candidate.id === column.projectId) : null;
-        for (const counted of [column, project]) if (counted) counted.notes = (counted.notes ?? 0) + change;
-        mark.hidden = !answer?.note;
-        mark.title = answer?.note ?? "";
-      },
+    // While the result field has the focus the popover is open if the cell holds a note, and closed if not.
+    resultField?.addEventListener("focus", () => {
+      const holds = field ? field.value.trim() !== "" : text !== null;
+      if (quiet) quiet = false;
+      else if (holds) open();
+      else if (shown?.open) shown.close();
     });
-    growNote(field);
-    return { field, mark };
+    cell.slOpenNote = open;
+    return { mark, open };
   }
 
   /**
@@ -1232,13 +1331,15 @@ class GradebookView extends ExamElement {
    * column, left and right along a row - but only with the cursor at the
    * value's end or start, so they still move the cursor inside a value. The
    * focus leaving a field fires its `change`, which saves it. Enter in a result
-   * field moves down like the down arrow.
+   * field moves down like the down arrow. The grade cell is no result field:
+   * the arrows never reach it.
    *
-   * In the active column each cell has a second position, its note field
-   * (gradebook-result-notes D6): right from the result goes into it, right from
-   * it to the next column's result, left back the same way. Up and down move
-   * between the column's note fields, but only from the note's first or last
-   * line. Enter in a note is the textarea's own: a new line.
+   * Each cell has a second position, its note field in the popover beside it
+   * (gradebook-dense-sheet D3): right from the result opens it, right from it
+   * goes to the next column's result, left back the same way. Up and down
+   * open the note of the student above or below in the same column, but only
+   * from the note's first or last line. Enter in a note is the textarea's
+   * own: a new line.
    */
   arrowKey(table, event) {
     const field = event.target;
@@ -1257,22 +1358,26 @@ class GradebookView extends ExamElement {
     const atEnd = whole || (start === end && end === value.length);
     const atStart = whole || (start === end && start === 0);
     const resultAt = (r, c) => table.querySelector(`input.sl-exam-cell[data-row="${r}"][data-col="${c}"]`);
-    const noteAt = (r, c) => table.querySelector(`textarea.sl-exam-note[data-row="${r}"][data-col="${c}"]`);
+    const cellAt = (r, c) => table.querySelector(`td[data-cell="${r}:${c}"]`);
     let next = null;
-    let caret = "end";
     if (note && (key === "ArrowUp" || key === "ArrowDown")) {
       // Only from the first line up, and from the last line down.
       const edge = key === "ArrowUp" ? whole || !value.slice(0, start).includes("\n") : whole || !value.slice(end).includes("\n");
       if (!edge) return;
       event.preventDefault();
-      next = noteAt(key === "ArrowUp" ? row - 1 : row + 1, col);
-      caret = key === "ArrowUp" ? "end" : "start";
-    } else if (key === "ArrowDown" || key === "ArrowUp") {
+      cellAt(key === "ArrowUp" ? row - 1 : row + 1, col)?.slOpenNote({ focus: true, caret: key === "ArrowUp" ? "end" : "start" });
+      return;
+    }
+    if (key === "ArrowDown" || key === "ArrowUp") {
       event.preventDefault();
       next = resultAt(key === "ArrowUp" ? row - 1 : row + 1, col);
     } else if (key === "ArrowRight" && atEnd) {
       event.preventDefault();
-      next = note ? this.alongRow(table, row, col, 1) : noteAt(row, col);
+      if (!note) {
+        cellAt(row, col)?.slOpenNote({ focus: true, caret: "end" });
+        return;
+      }
+      next = this.alongRow(table, row, col, 1);
     } else if (key === "ArrowLeft" && atStart) {
       event.preventDefault();
       // From a note back to its own result; an online test's cell has none.
@@ -1285,11 +1390,7 @@ class GradebookView extends ExamElement {
       if (event.key === "Enter") field.saveNow?.();
       return;
     }
-    if (next instanceof HTMLTextAreaElement) {
-      focusNote(next, caret);
-      return;
-    }
-    next.focus();
+    focusField(next);
     next.select();
   }
 
@@ -1708,8 +1809,19 @@ class GradebookStudent extends ExamElement {
       this.neighbours(record),
       course.year.closed ? null : h("p", {}, saveStatus()),
       student.leftAt ? h("p", { class: "sl-exam-quiet" }, t("exam.gradebook.leftOn", { date: displayDate(student.leftAt) })) : null,
-      ["ws", "ss"].map((semester) => this.semesterSection(record, semester))
+      ["ws", "ss"].filter((semester) => semester === "ws" || this.holdsSummer(record)).map((semester) => this.semesterSection(record, semester))
     ));
+  }
+
+  /**
+   * Whether the whole year holds something for the student yet
+   * (gradebook-dense-sheet D10): a result or a note dated in the summer, or
+   * an override, a private note or feedback on the year. Until then the page
+   * shows the winter semester only.
+   */
+  holdsSummer({ semesters, entries }) {
+    const year = semesters.ss ?? {};
+    return entries.some((entry) => entry.semester === "ss") || (year.override ?? null) !== null || Boolean(year.privateNote) || Boolean(year.feedback);
   }
 
   /**

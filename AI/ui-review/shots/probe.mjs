@@ -29,6 +29,18 @@ export default async function probe(ctx) {
         stickyColumnsRight: Math.max(0, ...sticky.map((th) => th.getBoundingClientRect().right)),
         stickyColumnCount: sticky.length,
         active: active && active !== document.body ? { label: active.getAttribute("aria-label"), rect: r(active) } : null,
+        title: r(document.querySelector("#markdown-content h1")),
+        ...(() => {
+          // What a teacher sees without scrolling: whole student rows below the header and above the screen's bottom, and whole result cells right of the sticky columns.
+          const headBottom = Math.max(0, table.tHead.getBoundingClientRect().bottom);
+          const view = scroller ? scroller.getBoundingClientRect() : { left: 0, right: innerWidth };
+          const stickyCells = [...table.querySelectorAll("tbody tr:first-child > [data-sticky]")].filter((cell) => getComputedStyle(cell).position === "sticky");
+          const stickyRight = Math.max(view.left, ...stickyCells.map((cell) => cell.getBoundingClientRect().right));
+          const rows = [...table.querySelectorAll("tbody > tr[data-student]")].filter((tr) => { const b = tr.getBoundingClientRect(); return b.top >= headBottom - 1 && b.bottom <= innerHeight + 1; });
+          const first = rows[0] ?? table.querySelector("tbody > tr[data-student]");
+          const cols = first ? [...first.querySelectorAll(":scope > td[data-column]")].filter((td) => { const b = td.getBoundingClientRect(); return b.left >= stickyRight - 1 && b.right <= Math.min(view.right, innerWidth) + 1; }).length : 0;
+          return { rowsVisible: rows.length, resultColumnsVisible: cols, theadHeight: Math.round(table.tHead.getBoundingClientRect().height), stickyCellsRight: Math.round(stickyRight) };
+        })(),
       };
     });
   const out = {};

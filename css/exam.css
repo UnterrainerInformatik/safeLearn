@@ -934,6 +934,13 @@ a.sl-exam-button.sl-exam-open:hover,
   text-align: right;
 }
 
+/* Rows of about 36 px (gradebook-dense-sheet): a field as high as a line,
+   without the content's taller line height and the fields' outer margin. */
+#markdown-content .sl-exam-sheet .sl-exam-cell {
+  margin: 0;
+  line-height: 20px;
+}
+
 .sl-exam-sheet .sl-exam-cell.sl-exam-mark {
   width: 2em;
   text-align: center;
@@ -944,17 +951,53 @@ a.sl-exam-button.sl-exam-open:hover,
   vertical-align: top;
 }
 
-/* A column's header is text: its day and maximum on lines of their own, with
-   the name and the details in its tooltip. An editable column's header is a
-   button that looks like that text and opens the column's dialog. An empty
-   `::after` stretched over the cell makes it and an online test's link cover
-   the whole cell, so pointing anywhere in it marks and chooses the column.
-   (A cell with `height: 1px` and a child at `height: 100%` does this in
-   Chromium only: Firefox keeps the row at 1px and the text runs out of it.) */
+/* A column's header is text (gradebook-dense-sheet D6): its name on at most
+   two lines of about twelve characters, cut off with an ellipsis, and below
+   it, smaller, its day and maximum; the full name and the details are in its
+   tooltip. The row is as high as its highest header. An editable column's
+   header is a button that looks like that text and opens the column's
+   dialog. An empty `::after` stretched over the cell makes it and an online
+   test's link cover the whole cell, so pointing anywhere in it marks and
+   chooses the column. (A cell with `height: 1px` and a child at
+   `height: 100%` does this in Chromium only: Firefox keeps the row at 1px and
+   the text runs out of it.) */
 .sl-exam-sheet .sl-exam-column-head > span,
 .sl-exam-column-edit > span,
 .sl-exam-column-online a > span {
   display: block;
+}
+
+.sl-exam-sheet .sl-exam-column-name {
+  display: -webkit-box;
+  max-width: 12ch;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-size: var(--sl-exam-text-secondary);
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sl-exam-sheet .sl-exam-column-meta,
+.sl-exam-sheet .sl-exam-column-head .sl-exam-release-hidden {
+  font-size: var(--sl-exam-text-secondary);
+  color: var(--sl-exam-text-quiet);
+}
+
+/* The evaluation's icon sits at the header's lower right: "hidden" keeps clear
+   of it. A percentage does not count towards the column's width, so the icon
+   widens no column; where the room is short the word is cut. */
+.sl-exam-sheet th.sl-exam-column-head:has(> .sl-exam-column-evaluation) .sl-exam-release-mark {
+  max-width: calc(100% - 22px);
+  overflow: hidden;
+}
+
+.sl-exam-sheet th.sl-exam-column-head:has(> .sl-exam-column-evaluation) .sl-exam-release-hidden {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 #markdown-content .sl-exam-sheet th.sl-exam-column-head:has(> .sl-exam-column-edit),
@@ -988,11 +1031,265 @@ a.sl-exam-button.sl-exam-open:hover,
   text-decoration: none;
 }
 
-.sl-exam-column-edit:hover .sl-exam-column-day,
-.sl-exam-column-edit:focus-visible .sl-exam-column-day,
-.sl-exam-column-online a:hover .sl-exam-column-day,
-.sl-exam-column-online a:focus-visible .sl-exam-column-day {
+.sl-exam-column-edit:hover :is(.sl-exam-column-name, .sl-exam-column-day),
+.sl-exam-column-edit:focus-visible :is(.sl-exam-column-name, .sl-exam-column-day),
+.sl-exam-column-online a:hover :is(.sl-exam-column-name, .sl-exam-column-day),
+.sl-exam-column-online a:focus-visible :is(.sl-exam-column-name, .sl-exam-column-day) {
   text-decoration: underline;
+}
+
+/* The sheet's frame (gradebook-dense-sheet D4): it scrolls both ways and is
+   at most one screen high below the bar, so its header can stick at its top
+   and stands below the bar once the page has brought the sheet there; before
+   that the header stands in its place and covers nothing above the sheet.
+   `scroll-padding` from the measured sticky columns and header (D5) keeps a
+   field reached by the keyboard or a script fully in view. */
+.sl-exam-sheet-frame {
+  max-height: calc(100dvh - var(--sl-exam-bar-bottom, 50px) - 28px);
+  overflow: auto;
+  overscroll-behavior-x: contain;
+  scroll-padding: var(--sl-sticky-top, 0px) 8px 8px var(--sl-sticky-left, 0px);
+}
+
+#markdown-content .sl-exam-sheet-frame > .sl-exam-sheet > thead {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+
+#markdown-content .sl-exam-sheet-frame > .sl-exam-sheet > thead th {
+  background-color: var(--sl-exam-surface);
+}
+
+/* The leading headings stay above the headers that scroll beneath them. */
+#markdown-content .sl-exam-sheet > thead th.sl-exam-sticky {
+  z-index: 2;
+}
+
+/* A category with columns keeps its heading and its + on one line; an empty
+   one wraps between words (below). A project's heading likewise, its name cut
+   off where it is long. */
+#markdown-content .sl-exam-sheet th.sl-exam-category:not([colspan="1"]) {
+  white-space: nowrap;
+}
+
+.sl-exam-sheet .sl-exam-project-edit {
+  display: inline-block;
+  max-width: 7ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+/* A long name is cut off; the full name is the link's tooltip and accessible name. */
+.sl-exam-sheet .sl-exam-name a {
+  display: inline-block;
+  max-width: 10em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+/* An offline test's link sits at the header's lower right, beside its evaluation. */
+#markdown-content .sl-exam-sheet th.sl-exam-column-head:has(> .sl-exam-column-test-link) {
+  position: relative;
+}
+
+.sl-exam-sheet .sl-exam-column-test-link {
+  position: absolute;
+  right: 22px;
+  bottom: 2px;
+  z-index: 1;
+  margin: 0;
+}
+
+.sl-exam-sheet th.sl-exam-column-head:not(:has(> .sl-exam-column-evaluation)) > .sl-exam-column-test-link {
+  right: 1px;
+}
+
+/* The grade cell (gradebook-dense-sheet D1): the effective grade large, the
+   proposal's percentage beside it, a dot where the override decides, and
+   the two text marks; the whole cell is the button that opens its popover. */
+.sl-exam-grade-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: var(--sl-exam-radius-s);
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.sl-exam-grade-button:hover,
+.sl-exam-grade-button[aria-expanded="true"] {
+  border-color: var(--sl-exam-border-strong);
+}
+
+.sl-exam-grade-value {
+  min-width: 1ch;
+  font-size: 1.15em;
+  text-align: center;
+}
+
+.sl-exam-grade-percent {
+  min-width: 2.6em;
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+  font-weight: normal;
+  text-align: right;
+}
+
+.sl-exam-overridden {
+  font-size: 0.6em;
+  line-height: 1;
+}
+
+.sl-exam-overridden[hidden] {
+  display: inline;
+  visibility: hidden;
+}
+
+.sl-exam-grade-marks {
+  display: inline-flex;
+  gap: 1px;
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-grade-marks svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* A popover beside a cell (gradebook-dense-sheet D2): placed by the client
+   inside the cell, so it scrolls with the sheet and takes no room in it. Its
+   cell stands above the cells around it while it is open. */
+#markdown-content .sl-exam-sheet td.has-popover {
+  z-index: 4;
+}
+
+#markdown-content .sl-exam-sheet td.has-popover:not(.sl-exam-sticky) {
+  position: relative;
+}
+
+.sl-exam-popover {
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sl-exam-space-2);
+  width: max-content;
+  max-width: min(46ch, calc(100vw - 16px));
+  padding: var(--sl-exam-space-2);
+  border: 1px solid var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-m);
+  background-color: var(--sl-exam-surface);
+  box-shadow: 0 4px 14px var(--sl-exam-shadow);
+  color: var(--sl-exam-text);
+  font-weight: normal;
+  text-align: left;
+  white-space: normal;
+}
+
+.sl-exam-note-popover {
+  padding: var(--sl-exam-space-1);
+}
+
+.sl-exam-popover p {
+  margin: 0;
+}
+
+/* The name in full, and up to 700 px in short ("Aigner L."). */
+.sl-exam-sheet .sl-exam-name-short {
+  display: none;
+}
+
+@media screen and (max-width: 700px) {
+  /* Only the name stays in place; the grade cell scrolls with the results (D9). */
+  #markdown-content .sl-exam-sheet .sl-exam-sticky:not([data-sticky="0"]) {
+    position: static;
+  }
+
+  .sl-exam-sheet .sl-exam-name-full {
+    display: none;
+  }
+
+  .sl-exam-sheet .sl-exam-name-short {
+    display: inline;
+  }
+
+  .sl-exam-sheet .sl-exam-name a {
+    max-width: 6em;
+  }
+
+  /* The grade cell narrows: the percentage below the grade, the marks of the
+     texts one above the other beside them. */
+  .sl-exam-sheet .sl-exam-grade-button {
+    display: inline-grid;
+    grid-template-columns: auto auto auto;
+    align-items: center;
+    column-gap: 2px;
+    line-height: 1;
+  }
+
+  .sl-exam-sheet .sl-exam-grade-value {
+    grid-area: 1 / 1;
+  }
+
+  .sl-exam-sheet .sl-exam-grade-percent {
+    grid-area: 2 / 1;
+    min-width: 0;
+    text-align: center;
+  }
+
+  .sl-exam-sheet .sl-exam-overridden {
+    grid-area: 1 / 2 / 3;
+  }
+
+  .sl-exam-sheet .sl-exam-grade-button .sl-exam-notes-private {
+    grid-area: 1 / 3;
+  }
+
+  .sl-exam-sheet .sl-exam-grade-button .sl-exam-notes-feedback {
+    grid-area: 2 / 3;
+  }
+
+  .sl-exam-sheet .sl-exam-column-name {
+    max-width: 6ch;
+  }
+}
+
+@media screen and (max-width: 480px) {
+  #markdown-content .sl-exam-sheet .sl-exam-name :is(.sl-exam-person-photo, .sl-exam-person-initials) {
+    display: none;
+  }
+
+  /* Two result columns beside the name on a phone (gradebook-dense-sheet D9):
+     tighter cells, and an unreleased header marked by its tint and icon. */
+  #markdown-content .sl-exam-sheet {
+    font-size: 0.9em;
+  }
+
+  #markdown-content .sl-exam-sheet :is(td, th) {
+    padding-inline: 3px;
+  }
+
+  .sl-exam-sheet .sl-exam-column-head .sl-exam-release-hidden {
+    display: none;
+  }
+
+  /* A category's heading wraps rather than widen its columns. */
+  #markdown-content .sl-exam-sheet th.sl-exam-category:not([colspan="1"]) {
+    white-space: normal;
+  }
 }
 
 /* A category's heading wraps between words, so a category without columns is
@@ -1261,7 +1558,9 @@ a.sl-exam-button.sl-exam-open:hover,
   display: inline-block;
   min-width: 3.5em;
   text-align: center;
-  min-height: 1lh;
+  min-height: 20px;
+  line-height: 20px;
+  vertical-align: middle;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1313,19 +1612,57 @@ a.sl-exam-button.sl-exam-open:hover,
 
 .sl-exam-column-head .sl-exam-release-mark {
   display: flex;
+  gap: 2px;
+  justify-content: flex-start;
   margin-top: 2px;
 }
 
-.sl-exam-release-notices {
-  margin: 0.5em 0;
+/* One notice on the actions line (gradebook-dense-sheet D7): a button with
+   the counts that opens the list of the columns, one line each with its
+   "Release all"; the list opens below and pushes nothing aside. */
+.sl-exam-release-summary {
+  position: relative;
+}
+
+.sl-exam-release-summary-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sl-exam-space-1);
+  min-height: 24px;
+  padding: 2px var(--sl-exam-space-2);
+  border: 0;
+  border-left: 4px solid var(--sl-exam-tone-warn);
+  border-radius: var(--sl-exam-radius-s);
+  background: var(--sl-exam-tone-warn-bg);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+#markdown-content .sl-exam-release-list {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 4px);
+  left: 0;
+  width: max-content;
+  max-width: min(40em, calc(100vw - 24px));
+  margin: 0;
+  padding: var(--sl-exam-space-1) 0;
+  list-style: none;
+  border: 1px solid var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-m);
+  background: var(--sl-exam-surface);
+  box-shadow: 0 4px 12px var(--sl-exam-shadow);
+}
+
+#markdown-content .sl-exam-release-list[hidden] {
+  display: none;
 }
 
 #markdown-content .sl-exam-release-notice {
-  margin: 0.35em 0;
-  padding: 0.45em 0.75em;
-  border-left: 5px solid var(--sl-exam-tone-warn);
-  border-radius: var(--sl-exam-radius-s);
-  background: var(--sl-exam-tone-warn-bg);
+  margin: 0;
+  padding: var(--sl-exam-space-1) var(--sl-exam-space-2);
+  border-left: 4px solid var(--sl-exam-tone-warn);
 }
 
 #markdown-content .sl-exam-release-notice .sl-exam-message:empty {
@@ -3454,9 +3791,10 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   text-align: center;
 }
 
-/* A cell's note (gradebook-result-notes D5): a mark in the cell's corner
-   while it holds one, its text on hover, and a note field that only the
-   active column - the one holding the focus - shows, right of the result. */
+/* A cell's note (gradebook-dense-sheet D3): a mark in the cell's corner
+   while it holds one, its text on hover, and one note field in a popover
+   beside the cell that asks for it - the sheet gives notes no room of their
+   own, so no column widens for them. */
 
 .sl-exam-sheet .sl-exam-noted-cell {
   position: relative;
@@ -3495,43 +3833,26 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   display: none;
 }
 
-.sl-exam-sheet .sl-exam-note {
-  display: none;
-}
-
-.sl-exam-sheet .is-note-open .sl-exam-note {
-  display: inline-block;
+/* The note's field: about 40 characters wide, growing with its text up to
+   six lines and scrolling beyond. `growNote` does the same where
+   `field-sizing` is missing. */
+.sl-exam-note-popover .sl-exam-note {
+  display: block;
+  box-sizing: border-box;
   width: 40ch;
-  height: calc(1lh + 6px);
-  margin-left: var(--sl-exam-space-1);
-  vertical-align: top;
-  resize: none;
-  overflow: hidden;
-  font: inherit;
-  white-space: pre-wrap;
-}
-
-/* In the marked row, and wherever it is focused, it grows with its text up
-   to six lines: the teacher reads the note while entering the points, and
-   the line the arrows move to stays in view. Every other row keeps one
-   line. `fitMarkedNotes` and `growNote` do the same where `field-sizing` is
-   missing. */
-.sl-exam-sheet tr.is-marked .is-note-open .sl-exam-note,
-.sl-exam-sheet .is-note-open .sl-exam-note:focus {
-  field-sizing: content;
-  height: auto;
+  max-width: calc(100vw - 32px);
   min-height: calc(1lh + 6px);
   max-height: calc(6lh + 6px);
+  margin: 0;
+  resize: none;
   overflow-y: auto;
+  font: inherit;
+  white-space: pre-wrap;
+  field-sizing: content;
 }
 
-/* The online test's result text keeps its place beside an open note field. */
-.sl-exam-sheet .sl-exam-online-result.is-note-open {
-  text-align: left;
-  cursor: text;
-}
-
-.sl-exam-sheet .sl-exam-online-result.sl-exam-noted-cell:has(.sl-exam-note) {
+/* An online test's cell takes a click anywhere for its note. */
+.sl-exam-sheet .sl-exam-online-result.sl-exam-noted-cell {
   cursor: pointer;
 }
 
@@ -4664,29 +4985,9 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   line-height: 1.35;
 }
 
-/* The notes button of a student's semester in the sheet: a lock for the
-   private note, a speech bubble for the feedback, each filled while its text
-   exists - the state shows by shape, not by colour alone. */
-.sl-exam-sheet .sl-exam-notes-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  box-sizing: border-box;
-  min-height: 24px;
-  padding: 1px 3px;
-  border: 1px solid transparent;
-  border-radius: var(--sl-exam-radius-s);
-  background: none;
-  color: inherit;
-  cursor: pointer;
-  vertical-align: middle;
-}
-
-.sl-exam-sheet .sl-exam-notes-toggle:hover,
-.sl-exam-sheet .sl-exam-notes-toggle[aria-expanded="true"] {
-  border-color: var(--sl-exam-border-strong);
-}
-
+/* The marks of a student's private note (a lock) and feedback (a speech
+   bubble) in the grade cell, each filled while its text exists - the state
+   shows by shape, not by colour alone. */
 .sl-exam-notes-glyph {
   fill: none;
 }
@@ -4695,24 +4996,8 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   fill: currentColor;
 }
 
-/* The row the notes button opens: both texts side by side, kept in view
-   while the sheet scrolls sideways. */
-.sl-exam-sheet .sl-exam-notes-row > td {
-  white-space: normal;
-  padding: var(--sl-exam-space-1) 0;
-}
-
-.sl-exam-notes-panel {
-  position: sticky;
-  left: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5em 1.5em;
-  width: max-content;
-  max-width: min(100%, 90vw);
-  padding: 0 0.5em;
-}
-
+/* The texts in the grade popover: label above field, the field growing with
+   its text up to six lines. */
 .sl-exam-semester-note-part {
   display: flex;
   flex-direction: column;
@@ -4723,7 +5008,8 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   font-size: var(--sl-exam-text-secondary);
 }
 
-.sl-exam-sheet .sl-exam-semester-note {
+.sl-exam-grade-popover .sl-exam-semester-note {
+  box-sizing: border-box;
   width: 40ch;
   max-width: 100%;
   resize: none;
@@ -4736,6 +5022,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 
 .sl-exam-semester-note-text {
   width: 40ch;
+  max-width: 100%;
   margin: 0;
   white-space: pre-line;
 }

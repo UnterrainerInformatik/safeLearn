@@ -703,33 +703,152 @@ export function markRows(table) {
  * it. Fixed widths would cut long names, so the offsets are measured - once
  * the table is drawn, and again whenever its size changes, which is what a new
  * font size or typeface does without a redraw (design.md, D5).
+ *
+ * The sticky columns' right edge and the header's height go to the wrapper as
+ * `--sl-sticky-left` and `--sl-sticky-top`, from which its `scroll-padding`
+ * keeps a field reached by the keyboard clear of both (gradebook-dense-sheet
+ * D5). Where the CSS lets only the first column stick (up to 700 px, D9), only
+ * the columns that do stick are measured.
  */
 export function stickyColumns(table) {
+  const sticks = (cell) => getComputedStyle(cell).position === "sticky";
   const measure = () => {
     const cells = [...table.querySelectorAll("[data-sticky]")];
     if (cells.length === 0 || !table.isConnected) return;
+    for (const cell of cells) cell.classList.add("sl-exam-sticky");
     const first = new Map();
     for (const cell of cells) {
       const index = Number(cell.dataset.sticky);
-      if (!first.has(index)) first.set(index, cell);
+      if (!first.has(index) && sticks(cell)) first.set(index, cell);
     }
     const indices = [...first.keys()].sort((a, b) => a - b);
+    const frame = table.parentElement;
+    if (indices.length === 0) {
+      frame?.style.setProperty("--sl-sticky-left", "0px");
+      return;
+    }
     const origin = first.get(indices[0]).getBoundingClientRect().left;
     const offsets = new Map(indices.map((index) => [index, first.get(index).getBoundingClientRect().left - origin]));
+    let right = 0;
     for (const cell of cells) {
-      cell.classList.add("sl-exam-sticky");
-      cell.style.left = `${offsets.get(Number(cell.dataset.sticky))}px`;
+      const offset = offsets.get(Number(cell.dataset.sticky));
+      cell.style.left = offset === undefined ? "" : `${offset}px`;
+      if (offset !== undefined && cell.closest("tbody")) right = Math.max(right, offset + cell.getBoundingClientRect().width);
     }
+    frame?.style.setProperty("--sl-sticky-left", `${Math.ceil(right)}px`);
+  };
+  const measureHead = () => {
+    if (table.tHead) table.parentElement?.style.setProperty("--sl-sticky-top", `${Math.ceil(table.tHead.getBoundingClientRect().height)}px`);
   };
   if (typeof ResizeObserver === "function") {
     new ResizeObserver(() => {
       // Measured from the cells' natural places, so the old offsets go first.
       for (const cell of table.querySelectorAll("[data-sticky]")) cell.style.left = "";
       measure();
+      measureHead();
     }).observe(table);
+    if (table.tHead) new ResizeObserver(measureHead).observe(table.tHead);
   }
-  requestAnimationFrame(measure);
+  requestAnimationFrame(() => {
+    measure();
+    measureHead();
+  });
   return table;
+}
+
+/**
+ * Puts the focus on `field` by a script - an arrow key, Enter, the save
+ * status's way to a refused field, a popover closing - and scrolls only as
+ * far as it takes to show the whole field: `scrollIntoView` with "nearest"
+ * honours the scroll frame's `scroll-padding`, so the field is not left under
+ * the sticky columns or the sticky header (gradebook-dense-sheet D5).
+ */
+export function focusField(field) {
+  if (!field) return;
+  field.focus({ preventScroll: true });
+  field.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+/**
+ * A small box beside `anchor` (gradebook-dense-sheet D2): the sheet's grade
+ * popover and a cell's note. Not a modal dialog - there is no focus trap, and
+ * Tab goes on from it into the sheet. It is placed absolutely inside `host`
+ * (the anchor's table cell by default), so it scrolls with the sheet, stands
+ * between that cell and the next in the order of Tab, and takes no room in
+ * the table's layout. It stands right of the cell, or left of it where the
+ * scroll frame or the screen has no room, and is moved up as far as it takes
+ * to stay inside both; so it never widens the sheet.
+ *
+ * One popover per scroll frame: opening one closes the one open there.
+ * Escape closes it and puts the focus on `returnFocus`; a press outside it
+ * and its anchor closes it, and so does the focus leaving host and popover
+ * while `leave` is set. Every field in it is saved as it closes, as leaving a
+ * field would. Answers `{ element, close, place, open }`; closing runs
+ * `onClose(byKey)`, `byKey` true for Escape.
+ */
+export function popover({ anchor, content, onClose = () => {}, returnFocus = null, host = anchor.closest("td, th") ?? anchor.parentElement, label = null, class: className = null, leave = false }) {
+  const frame = host.closest(".sl-exam-scroll") ?? document.body;
+  frame.slPopover?.close();
+  const element = h("div", { class: className ? `sl-exam-popover ${className}` : "sl-exam-popover", role: "group", "aria-label": label }, content);
+  let open = true;
+  const place = () => {
+    if (!open) return;
+    element.style.left = "0px";
+    element.style.top = "0px";
+    const own = element.getBoundingClientRect();
+    const cell = host.getBoundingClientRect();
+    const bounds = frame === document.body ? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight } : frame.getBoundingClientRect();
+    const right = Math.min(bounds.right, window.innerWidth) - 4;
+    const left = Math.max(bounds.left, 0) + 4;
+    const bottom = Math.min(frame === document.body ? window.innerHeight : bounds.top + frame.clientHeight, window.innerHeight) - 4;
+    const top = Math.max(bounds.top, 0) + 4;
+    // Beside the cell: right of it, else left of it, else where it fits best.
+    let x = cell.right + 2;
+    if (x + own.width > right) x = cell.left - own.width - 2 >= left ? cell.left - own.width - 2 : Math.max(left, right - own.width);
+    let y = cell.top;
+    if (y + own.height > bottom) y = Math.max(top, bottom - own.height);
+    element.style.left = `${Math.round(x - own.left)}px`;
+    element.style.top = `${Math.round(y - own.top)}px`;
+  };
+  const outside = (event) => {
+    if (!element.contains(event.target) && !anchor.contains(event.target)) close();
+  };
+  const keys = (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    event.preventDefault();
+    event.stopPropagation();
+    close(true);
+    focusField(returnFocus);
+  };
+  const left = () =>
+    setTimeout(() => {
+      if (open && !host.contains(document.activeElement)) close();
+    });
+  function close(byKey = false) {
+    if (!open) return;
+    open = false;
+    // Every field is saved as leaving it would save it.
+    for (const field of element.querySelectorAll("input, select, textarea")) field.saveNow?.();
+    element.remove();
+    host.classList.remove("has-popover");
+    document.removeEventListener("pointerdown", outside, true);
+    anchor.removeEventListener("keydown", keys);
+    if (leave) host.removeEventListener("focusout", left);
+    if (frame.slPopover === api) frame.slPopover = null;
+    onClose(byKey);
+  }
+  host.classList.add("has-popover");
+  host.append(element);
+  // Escape closes it from inside and from its anchor too: a popover without a
+  // field (a closed year's) leaves the focus on the anchor.
+  element.addEventListener("keydown", keys);
+  anchor.addEventListener("keydown", keys);
+  document.addEventListener("pointerdown", outside, true);
+  if (leave) host.addEventListener("focusout", left);
+  const api = { element, close, place, get open() { return open; } };
+  frame.slPopover = api;
+  place();
+  return api;
 }
 
 /**
@@ -771,7 +890,7 @@ export function gridArrowKeys(table) {
       if (event.key === "Enter") field.saveNow?.();
       return;
     }
-    next.focus();
+    focusField(next);
     next.select();
   });
   return table;
@@ -839,7 +958,7 @@ export function saveStatus() {
               class: "sl-exam-save-first",
               action: () => {
                 const first = [...refused].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))[0];
-                (first?.matches("table") ? first.querySelector("input, select") : first)?.focus();
+                focusField(first?.matches("table") ? first.querySelector("input, select") : first);
               },
             })
           : text

@@ -14,7 +14,7 @@ export default async function shots(ctx, { filter = process.env.SHOTS_FILTER ? n
   const st = async (session, name, route, note, act, options) => {
     if (wants(name)) await state(ctx, session, name, route, note, act, options).catch((error) => ctx.log("FAILED", name, String(error.message).slice(0, 200)));
   };
-  // The focused cell brought back into the middle, once its column has opened its note fields.
+  // The focused cell brought back into the middle, once its popover is open.
   const recenter = async (page, selector = null) => {
     await sleep(500);
     await page.evaluate((selector) => {
@@ -22,7 +22,7 @@ export default async function shots(ctx, { filter = process.env.SHOTS_FILTER ? n
       if (!cell) return;
       cell.scrollIntoView({ block: "center", inline: "nearest" });
       // Out from under the sticky columns, as a teacher would scroll the sheet by hand.
-      const scroller = cell.closest(".sl-exam-scroll");
+      const scroller = cell.closest(".sl-exam-sheet-frame, .sl-exam-scroll");
       const sticky = [...cell.closest("table").querySelectorAll("thead tr:first-child th")].filter((th) => getComputedStyle(th).position === "sticky");
       const edge = Math.max(0, ...sticky.map((th) => th.getBoundingClientRect().right));
       if (scroller) scroller.scrollLeft += cell.getBoundingClientRect().left - (edge + 60);
@@ -131,9 +131,16 @@ export default async function shots(ctx, { filter = process.env.SHOTS_FILTER ? n
   });
   await st(teacher, "d-gradebook-column-edit", gradebook, "gradebook: click on a column header (1. Test HTTP) - column editor", (page) => clickNth(page, "button.sl-exam-column-edit", 0));
   await st(teacher, "d-gradebook-column-edit-homework", gradebook, "gradebook: click on a homework column header (HÜ 3, with handout)", (page) => clickNth(page, "button.sl-exam-column-edit", 0, { text: "25.11." }));
-  await st(teacher, "d-gradebook-cell-open", gradebook, "gradebook: cursor in a result cell - the column's note fields open", async (page) => {
+  await st(teacher, "d-gradebook-cell-open", gradebook, "gradebook: cursor in a noted result cell - its note's popover beside it", async (page) => {
     await clickNth(page, 'input.sl-exam-cell[aria-label="Hofer Tobias – 1. Test HTTP"]');
     await recenter(page);
+  });
+  await st(teacher, "d-gradebook-cell-note-typing", gradebook, "gradebook: right arrow at a result's end - the note's popover, typing in it", async (page) => {
+    await clickNth(page, 'input.sl-exam-cell[aria-label="Huber Emma – 1. Test HTTP"]');
+    await page.keyboard.press("End");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type("Aufgabe 2 nur teilweise");
+    await recenter(page, 'input.sl-exam-cell[aria-label="Huber Emma – 1. Test HTTP"]');
   });
   await st(teacher, "d-gradebook-cell-invalid", gradebook, "gradebook: an out-of-range value typed into a cell (99 of 48)", async (page) => {
     await clickNth(page, 'input.sl-exam-cell[aria-label="Haas Marie – 1. Test HTTP"]');
@@ -142,17 +149,16 @@ export default async function shots(ctx, { filter = process.env.SHOTS_FILTER ? n
     await sleep(1200);
     await recenter(page, 'input.sl-exam-cell[aria-label="Haas Marie – 1. Test HTTP"]');
   });
-  await st(teacher, "d-gradebook-semester-notes", gradebook, "gradebook: private note and feedback of a student opened (speech-bubble icon)", (page) => clickNth(page, "button.sl-exam-notes-toggle", 7));
+  await st(teacher, "d-gradebook-semester-notes", gradebook, "gradebook: a student's grade cell chosen - proposal, override, private note and feedback", (page) => clickNth(page, "button.sl-exam-grade-button", 7));
   await st(teacher, "d-gradebook-note-mark", gradebook, "gradebook: click on a cell's note corner", (page) => clickNth(page, "button.sl-exam-note-mark", 0));
   await st(teacher, "d-gradebook-evaluation", gradebook, "gradebook: evaluation icon of the finished online test's column", (page) => clickNth(page, "button.sl-exam-column-evaluation", 0));
   await st(teacher, "d-gradebook-project-edit", gradebook, "gradebook: click on the project's header", (page) => clickNth(page, "button.sl-exam-project-edit", 0));
-  await st(teacher, "d-gradebook-override-select", gradebook, "gradebook: the override select of a row focused", async (page) => {
-    await page.evaluate(() => {
-      const el = document.querySelectorAll("select.sl-exam-override")[3];
-      el.scrollIntoView({ block: "center" });
-      el.focus();
-    });
-  });
+  await st(teacher, "d-gradebook-override-select", gradebook, "gradebook: the overridden grade cell (Wagner Nina) opened - its override chosen", (page) =>
+    clickNth(page, 'tr[data-student="nina.wagner"] button.sl-exam-grade-button', 0)
+  );
+  await st(teacher, "d-gradebook-release-list", gradebook, "gradebook: the release notice above the sheet opened - one line per hidden column", (page) =>
+    clickNth(page, "button.sl-exam-release-summary-toggle", 0)
+  );
   await st(teacher, "d-bar-gradebook-menu", gradebook, "bar: the selects (year, class, course, gradebook) - course select focused", async (page) => {
     await page.focus('select[data-position="course"]');
   });
