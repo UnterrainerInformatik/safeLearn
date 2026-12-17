@@ -1204,6 +1204,8 @@
       "choosePrompt": "Choose a question to see it.",
       "chooseQuestion": "Choose {name} for the test",
       "chosenColumn": "Chosen for the test",
+      "openPreview": "Open the preview of “{name}”",
+      "previewColumn": "Preview",
       "chosenUnreviewedOne": "{count} of {total} chosen question is not reviewed yet.",
       "chosenUnreviewed_one": "{count} of {total} chosen questions is not reviewed yet.",
       "chosenUnreviewed_other": "{count} of {total} chosen questions are not reviewed yet.",

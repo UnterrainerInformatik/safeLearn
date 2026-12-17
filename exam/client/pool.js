@@ -133,6 +133,14 @@ class PoolView extends ExamElement {
     this.list = h("div", { class: "sl-exam-pool-list" });
     // Below 1200 px the preview is a panel over the list, opened by a question and closed by its button or Escape (design D2).
     this.overlay = window.matchMedia(overlayQuery);
+    // Crossing 1200 px: going narrow, an open preview does not suddenly lie
+    // over the list; going wide, the preview beside it shows the question
+    // clicked last, which over the list only got chosen.
+    this.overlay.addEventListener("change", () => {
+      if (!this.isConnected) return;
+      if (this.overlay.matches) delete this.preview.dataset.open;
+      else if (this.clicked != null && this.clicked !== this.shown) this.showQuestion(this.clicked);
+    });
     this.previewBody = h("div", { class: "sl-exam-pool-preview-body" }, h("p", { class: "sl-exam-quiet" }, t("exam.pool.choosePrompt")));
     this.preview = h(
       "div",
@@ -666,8 +674,9 @@ class PoolView extends ExamElement {
           {},
           this.course ? h("th", { class: "sl-exam-pool-pick" }, h("span", { class: "sl-exam-visually-hidden" }, t("exam.pool.chosenColumn"))) : null,
           h("th", {}, t("exam.pool.question")),
-          h("th", {}, t("exam.pool.used")),
-          h("th", {}, t("exam.pool.lastUsed"))
+          h("th", { class: "sl-exam-pool-use" }, t("exam.pool.used")),
+          h("th", { class: "sl-exam-pool-use" }, t("exam.pool.lastUsed")),
+          h("th", { class: "sl-exam-pool-open" }, h("span", { class: "sl-exam-visually-hidden" }, t("exam.pool.previewColumn")))
         )
       ),
       h(
@@ -687,19 +696,17 @@ class PoolView extends ExamElement {
                   .filter(Boolean)
                   .join(" ") || null,
               "aria-selected": this.course ? String(this.chosen.has(question.id)) : null,
-              // Anywhere on the row: the preview, and with a course in the
-              // bar, choosing or unchoosing the question for the test. Where
-              // the preview lies over the list, a row chosen for a test only
-              // toggles, and its name opens the preview (design D2).
+              // Anywhere on the row: with a course in the bar, choosing or
+              // unchoosing the question for the test; beside the list the
+              // preview follows. Where the preview lies over the list, only
+              // the row's own button opens it, so a row chosen for a test
+              // only toggles (design D2); without a course there is nothing
+              // to choose, and the row opens it too.
               onClick: (event) => {
                 const row = event.currentTarget;
+                this.clicked = question.id;
                 const choosing = this.course && this.tickable(question.type);
-                if (this.course && this.overlay.matches) {
-                  if (event.target.closest(".sl-exam-pool-name")) this.showQuestion(question.id, row);
-                  else if (choosing) this.toggle(question.id, row);
-                  return;
-                }
-                this.showQuestion(question.id, row);
+                if (!(this.course && this.overlay.matches)) this.showQuestion(question.id, row);
                 if (choosing) this.toggle(question.id, row);
               },
             },
@@ -727,8 +734,31 @@ class PoolView extends ExamElement {
                 h("span", { class: "sl-exam-pool-excerpt" }, question.excerptDe)
               )
             ),
-            h("td", {}, `${question.uses}×`),
-            h("td", {}, displayDate(question.lastUsedOn))
+            h("td", { class: "sl-exam-pool-use" }, `${question.uses}×`),
+            h("td", { class: "sl-exam-pool-use" }, displayDate(question.lastUsedOn)),
+            // The question's own way into its preview, at every width; it never chooses.
+            h(
+              "td",
+              { class: "sl-exam-pool-open" },
+              h(
+                "button",
+                {
+                  type: "button",
+                  class: "sl-exam-pool-open-button",
+                  title: t("exam.pool.openPreview", { name: question.nameDe }),
+                  "aria-label": t("exam.pool.openPreview", { name: question.nameDe }),
+                  onClick: (event) => {
+                    event.stopPropagation();
+                    const row = event.currentTarget.closest("tr");
+                    this.clicked = question.id;
+                    for (const marked of this.list.querySelectorAll("tr.is-marked")) marked.classList.remove("is-marked");
+                    row.classList.add("is-marked");
+                    this.showQuestion(question.id, row);
+                  },
+                },
+                icon("eye")
+              )
+            )
           ))
         )
       )
@@ -775,7 +805,7 @@ class PoolView extends ExamElement {
   closePreview() {
     delete this.preview.dataset.open;
     const row = this.previewRow?.isConnected ? this.previewRow : this.list.querySelector(`tr[data-question="${this.shown}"]`);
-    row?.querySelector(".sl-exam-pool-name")?.focus();
+    row?.querySelector(".sl-exam-pool-open-button")?.focus();
   }
 
   drawPreview() {

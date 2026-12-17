@@ -65,7 +65,7 @@ The import SHALL sanitize question and answer HTML with the same sanitizer the r
 
 A teacher SHALL be able to browse the pool by its category tree, search question texts, narrow the shown questions to one type with a type selector, and open a preview showing the question in either language. The preview SHALL mark a choice question's correct answers and SHALL show a free-text question's model solution. The type selector SHALL offer every type and all types together, SHALL default to all types, and SHALL combine with the search and the category chosen. Every question in the list SHALL show its type. Students SHALL have no access to the pool, its preview or its images outside a test they are writing.
 
-Each question in the list SHALL take two lines: its name with its type and its marks on the first, the beginning of its text on one line on the second. Every mark SHALL explain itself when pointed at or focused. The list SHALL show a question's category path only while no category is chosen. At a window of 1440 × 900 px without a course chosen, the list SHALL show at least ten questions. Below a width of 1200 px the preview SHALL lie over the list instead of standing beside it, and SHALL be closable, returning the focus to the question it shows.
+Each question in the list SHALL take two lines: its name with its type and its marks on the first, the beginning of its text on one line on the second. Every mark SHALL explain itself when pointed at or focused. The list SHALL show a question's category path only while no category is chosen. At a window of 1440 × 900 px without a course chosen, the list SHALL show at least ten questions. Below a width of 1200 px the preview SHALL lie over the list instead of standing beside it, and SHALL be closable, returning the focus to the question it shows. The list SHALL span the whole width of its column in every browser, however short its questions; the question SHALL take the width the counts and dates leave, and their heads SHALL break rather than widen their columns. Every question SHALL have its own control that opens its preview at any width and never chooses it. Below 1200 px with a course chosen, a click anywhere else on the row, its name included, SHALL only choose it. When the window grows past 1200 px, the preview beside the list SHALL show the question clicked last; when it shrinks below, an open preview SHALL NOT lie over the list on its own.
 
 #### Scenario: A student requests the pool
 
@@ -96,6 +96,16 @@ Each question in the list SHALL take two lines: its name with its type and its m
 
 - **WHEN** a teacher at a window 1100 px wide opens the preview of a question and closes it again
 - **THEN** the preview lies over the list while open, the list keeps its width, and after closing the focus is on that question's row
+
+#### Scenario: One short question on a wide screen
+
+- **WHEN** a teacher opens a category holding one question with a short name and text at a window 1920 px wide
+- **THEN** the list's table spans the whole list, and the question takes most of its row
+
+#### Scenario: Choosing over a narrow window, then widening it
+
+- **WHEN** a teacher with a course chosen clicks a question's row at a window 1100 px wide and then widens the window to 1440 px
+- **THEN** the question is chosen, no preview opened while narrow, and after widening the preview beside the list shows that question
 
 ### Requirement: A question shows where it has been used
 

@@ -7858,7 +7858,7 @@ describe("the pool in two lines, its switch and its preview, and the editor's on
     };
     const web = await category(null, "Web", "Web");
     const rest = await category(web, "HTTP und REST", "HTTP and REST");
-    categories = { web, rest, caching: await category(rest, "Caching", "Caching"), many: await category(web, "Viele", "Many") };
+    categories = { web, rest, caching: await category(rest, "Caching", "Caching"), many: await category(web, "Viele", "Many"), short: await category(web, "Kurz", "Short") };
     ids = {};
     ids.cache = await question(categories.caching, "Cache-Control");
     ids.etag = await question(categories.caching, "ETag", { type: "multichoiceset" });
@@ -7876,6 +7876,8 @@ describe("the pool in two lines, its switch and its preview, and the editor's on
     ids.unreviewed = await question(categories.caching, "Ungeprüft");
     ids.put = await question(categories.rest, "PUT idempotent");
     ids.web = await question(categories.web, "Web allgemein");
+    // A category with one short question: nothing in its row is wide.
+    ids.short = await question(categories.short, "Thr", { textDe: "<p>Was?</p>", textEn: "<p>What?</p>" });
     many = [];
     for (let index = 1; index <= 22; index++) many.push(await question(categories.many, `Viele ${String(index).padStart(2, "0")}`));
     // The class had Cache-Control on a day of November.
@@ -7895,7 +7897,7 @@ describe("the pool in two lines, its switch and its preview, and the editor's on
     // The pool is left as it was found.
     for (const id of tests) await fetchAs(teacher, `/exam/api/tests/${id}`, { method: "DELETE" });
     for (const id of [...Object.values(ids), ...many]) await fetchAs(teacher, `/exam/api/pool/questions/${id}`, { method: "DELETE" });
-    for (const id of [categories.caching, categories.rest, categories.many, categories.web]) await fetchAs(teacher, `/exam/api/pool/categories/${id}`, { method: "DELETE" });
+    for (const id of [categories.caching, categories.rest, categories.many, categories.short, categories.web]) await fetchAs(teacher, `/exam/api/pool/categories/${id}`, { method: "DELETE" });
   });
 
   test("each question takes two lines: its name with a type mark and its marks, then its text; the path only without a chosen category", async () => {
@@ -7946,6 +7948,32 @@ describe("the pool in two lines, its switch and its preview, and the editor's on
     assert.ok(found.line2.startsWith("Web / HTTP und REST / Caching · Was gilt für Cache-Control?"), found.line2);
   });
 
+  test("the list's table spans the whole list, also with one short question on a wide screen, and the heads of the counts break rather than widen them", async () => {
+    await at({ width: 1920, height: 1000 }, async (page) => {
+      for (const route of [`/exam/pool?category=${categories.short}&course=${course.id}`, `/exam/pool?category=${categories.short}`, `/exam/pool?course=${course.id}`]) {
+        await openPage(page, route, rows);
+        const measured = await page.evaluate(() => {
+          const list = document.querySelector(".sl-exam-pool-scroll");
+          const table = document.querySelector(".sl-exam-pool-questions");
+          const cell = table.querySelector("tbody .sl-exam-pool-cell");
+          const uses = [...table.querySelectorAll("thead th.sl-exam-pool-use")].map((th) => Math.round(th.getBoundingClientRect().width));
+          return { list: list.clientWidth, table: Math.round(table.getBoundingClientRect().width), cell: Math.round(cell.getBoundingClientRect().width), uses };
+        });
+        assert.ok(Math.abs(measured.table - measured.list) <= 2, `${route}: the table is as wide as the list: ${JSON.stringify(measured)}`);
+        assert.ok(measured.cell >= measured.table / 2, `${route}: the question takes most of the row: ${JSON.stringify(measured)}`);
+      }
+      // In German "Zuletzt verwendet" breaks onto two lines; the column is no wider than its date.
+      await setPreferences(teacher, { lang: "de" });
+      try {
+        await openPage(page, `/exam/pool?category=${categories.short}`, rows);
+        const widths = await page.evaluate(() => [...document.querySelectorAll(".sl-exam-pool-questions thead th.sl-exam-pool-use")].map((th) => Math.round(th.getBoundingClientRect().width)));
+        assert.ok(widths.every((width) => width <= 120), `the count and date columns stay narrow: ${JSON.stringify(widths)}`);
+      } finally {
+        await setPreferences(teacher, {});
+      }
+    });
+  });
+
   test("the switch counts the choice, shows the chosen across three categories, and a category sets it back; Show retired filters apart from it", async () => {
     const page = teacher.page;
     await openPage(page, `/exam/pool?category=${categories.caching}&course=${course.id}`, rowOf(ids.cache));
@@ -7988,7 +8016,7 @@ describe("the pool in two lines, its switch and its preview, and the editor's on
     assert.equal(await page.$eval(".sl-exam-pool-retired-box", (box) => box.checked), true, "the filter is still on");
   });
 
-  test("at 1100 px the preview lies over the list and gives the focus back; with a course the row chooses and the name previews; at 1440 px it stands beside", async () => {
+  test("at 1100 px the preview lies over the list and gives the focus back; with a course the row and its name choose and the row's button previews; at 1440 px it stands beside", async () => {
     await at({ width: 1100, height: 900 }, async (page) => {
       await openPage(page, `/exam/pool?category=${categories.caching}`, rowOf(ids.cache));
       const box = (selector) => page.$eval(selector, (element) => { const b = element.getBoundingClientRect(); return { left: Math.round(b.left), right: Math.round(b.right), width: Math.round(b.width) }; });
@@ -8012,9 +8040,25 @@ describe("the pool in two lines, its switch and its preview, and the editor's on
       await click(page, `${rowOf(ids.etag)} .sl-exam-pool-line2`);
       assert.deepEqual(await chosenRows(), [ids.etag], "a click on the row chooses");
       assert.equal(await previewOpen(), false, "and opens no preview");
+      await click(page, `${rowOf(ids.cache)} .sl-exam-pool-name`);
+      assert.deepEqual(await chosenRows(), [ids.cache, ids.etag].sort((a, b) => a - b), "the name chooses too");
+      assert.equal(await previewOpen(), false, "and opens no preview either");
       await openPreview(page, "ETag");
-      assert.deepEqual(await chosenRows(), [ids.etag], "the name previews without choosing");
+      assert.deepEqual(await chosenRows(), [ids.cache, ids.etag].sort((a, b) => a - b), "the row's button previews without choosing");
       await closePreview(page);
+      assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("sl-exam-pool-open-button")), true, "the focus is back on the button that opened it");
+
+      // Chosen over the list, then the window widened: the preview beside the list shows the question clicked last.
+      await click(page, `${rowOf(ids.cache)} .sl-exam-pool-line2`);
+      await page.setViewport({ width: 1440, height: 900 });
+      await page.waitForFunction(
+        (selector) => document.querySelector(selector)?.querySelector(".sl-exam-pool-question h2")?.textContent === "Cache-Control",
+        { timeout: 10000 },
+        poolPreview
+      );
+      // Narrowed again, the preview does not lie over the list on its own.
+      await page.setViewport({ width: 1100, height: 900 });
+      await page.waitForFunction(() => getComputedStyle(document.querySelector(".sl-exam-pool-preview")).display === "none", { timeout: 5000 });
     });
     await at({ width: 1440, height: 900 }, async (page) => {
       await openPage(page, `/exam/pool?category=${categories.caching}`, rowOf(ids.cache));
@@ -8083,7 +8127,7 @@ describe("the pool in two lines, its switch and its preview, and the editor's on
     assert.deepEqual(category, {
       shown: "Web / HTTP und REST / Caching",
       title: "Web / HTTP and REST / Caching",
-      order: ["Web", "Web / HTTP und REST", "Web / HTTP und REST / Caching", "Web / Viele"],
+      order: ["Web", "Web / HTTP und REST", "Web / HTTP und REST / Caching", "Web / Viele", "Web / Kurz"],
     });
   });
 

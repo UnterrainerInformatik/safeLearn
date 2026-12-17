@@ -1204,6 +1204,8 @@
       "choosePrompt": "Eine Frage wählen, um sie anzuzeigen.",
       "chooseQuestion": "{name} für den Test wählen",
       "chosenColumn": "Für den Test gewählt",
+      "openPreview": "Vorschau von „{name}“ öffnen",
+      "previewColumn": "Vorschau",
       "chosenUnreviewedOne": "Die gewählte Frage ist noch ungeprüft.",
       "chosenUnreviewed_one": "{count} von {total} gewählten Fragen ist noch ungeprüft.",
       "chosenUnreviewed_other": "{count} von {total} gewählten Fragen sind noch ungeprüft.",

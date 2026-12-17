@@ -3155,9 +3155,16 @@ a.sl-exam-button.sl-exam-open:hover,
 /* A question in two lines (question-pool-and-editor D1): the name and its
    marks, then the path and the excerpt, each cut to its line. The question's
    cell takes what the other columns leave, so its lines cut rather than
-   widen the table. */
-.sl-exam-pool-questions {
+   widen the table. `markdown.css` makes every table of a page's content a
+   block of `fit-content` width, behind the ID; which some browsers size
+   without the question's cell, leaving the table as wide as its counts and
+   dates. The pool's table is a table across the whole list. */
+.sl-exam-pool-questions,
+#markdown-content .sl-exam-pool-questions {
+  display: table;
   width: 100%;
+  max-width: none;
+  overflow: visible;
 }
 
 #markdown-content .sl-exam-pool-questions tbody td {
@@ -3168,6 +3175,47 @@ a.sl-exam-button.sl-exam-open:hover,
 
 #markdown-content .sl-exam-pool-questions thead th {
   white-space: nowrap;
+}
+
+/* The counts and dates are short; their heads break onto two lines rather
+   than widen the columns past them ("Zuletzt verwendet"). */
+#markdown-content .sl-exam-pool-questions thead th.sl-exam-pool-use {
+  white-space: normal;
+  width: 1%;
+  line-height: 1.15;
+}
+
+#markdown-content .sl-exam-pool-questions th.sl-exam-pool-use,
+#markdown-content .sl-exam-pool-questions td.sl-exam-pool-use {
+  padding-right: var(--sl-exam-space-2);
+}
+
+/* A question's own way into its preview: a small button at the end of its row. */
+#markdown-content .sl-exam-pool-questions td.sl-exam-pool-open,
+#markdown-content .sl-exam-pool-questions th.sl-exam-pool-open {
+  width: 1%;
+  padding-left: 0;
+  padding-right: 2px;
+}
+
+.sl-exam-pool-open-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 2px;
+  color: inherit;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--sl-exam-radius-s);
+  cursor: pointer;
+}
+
+.sl-exam-pool-open-button:hover,
+.sl-exam-pool-open-button:focus-visible {
+  background-color: var(--sl-exam-surface-hover);
+  border-color: var(--sl-exam-border-strong);
 }
 
 .sl-exam-pool-questions td.sl-exam-pool-cell {

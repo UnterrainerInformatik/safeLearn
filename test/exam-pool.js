@@ -70,14 +70,14 @@ export function poolViewLabel(page) {
 export const poolPreview = ".sl-exam-pool-preview";
 
 /**
- * Opens the preview of the listed question named `name` by its name, and
- * waits until the preview shows it. Answers the selector of its row.
+ * Opens the preview of the listed question named `name` by its row's own
+ * button, and waits until the preview shows it. Answers the selector of its row.
  */
 export async function openPreview(page, name) {
   const id = await page.$$eval(rows, (trs, wanted) => trs.find((tr) => tr.querySelector(".sl-exam-pool-name").textContent === wanted)?.dataset.question ?? null, name);
   if (id === null) throw new Error(`no listed question is named ${name}`);
   const row = `.sl-exam-pool-questions tr[data-question="${id}"]`;
-  await click(page, `${row} .sl-exam-pool-name`);
+  await click(page, `${row} .sl-exam-pool-open-button`);
   await page.waitForFunction(
     (selector, wanted) => {
       const preview = document.querySelector(selector);
