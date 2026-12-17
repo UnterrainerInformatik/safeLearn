@@ -58,3 +58,4 @@ Echter Ablageort: `/mnt/data/source/HTL/safeLearn/AI/memory/`
 - [secureLectures: TOPICS/-Layout](securelectures-topics-layout.md) — seit 2026-12-16 `TOPICS/<Jahrgang>/(NN) <Thema>/(NN) <Titel> (<ART>)`; Klassenangaben im Klassenordner, Code nach HTL-LEO-WMC
 - [CONVENTIONS.md von secureLectures](securelectures-conventions-file.md) — Ablage-/Namensschema liegt im Nextcloud-Skills-Ordner, Skills lesen es per `get_conventions`; dort ändern, nicht in den Core-Skills
 - [secureLectures-Checkout: md/ gehörte root](securelectures-checkout-root-owned-md.md) — seit 2026-12-17 behoben, normal im Checkout mergen; nur falls `md/` wieder root gehört, über einen temporären Worktree
+- [Gerald nutzt Firefox](gerald-uses-firefox.md) — Harness ist nur Chromium; Layout-Änderungen zusätzlich headless in Firefox messen (statische Seite mit echtem CSS)
