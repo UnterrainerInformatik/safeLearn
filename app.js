@@ -323,7 +323,7 @@ registerVisibilityChangeCallback((filesChanged) => {
 
 const basePath = process.env.NEXT_PUBLIC_IS_APP_FOLDER ? '/app/' : '.';
 
-// Watch md/ folder and trigger scanFiles on changes if NEXT_AUTOSCAN is true
+// Watch md/ and rescan it after changes if NEXT_AUTOSCAN is true (corpus-watcher.js)
 const isAutoScan = process.env.NEXT_AUTOSCAN === "true";
 console.log(`AutoScan is set to ${isAutoScan}`);
 if (isAutoScan) {

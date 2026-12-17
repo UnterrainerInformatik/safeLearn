@@ -1128,7 +1128,7 @@
       "corpus": []
     },
     "test/corpus-watcher.test.js": {
-      "what": "The watcher behind NEXT_AUTOSCAN on a temporary folder with a stand-in for the scan: a change runs a scan and hands over its difference, a failing scan is logged and the next change scans again, an error event of the watcher is logged and does not throw, an unfinished Nextcloud upload runs no scan and its final name does.",
+      "what": "The watcher behind NEXT_AUTOSCAN on a temporary folder with a stand-in for the scan: a change runs a scan and hands over its difference, a failing scan is logged and the next change scans again, an error event of the watcher is logged and does not throw, an unfinished Nextcloud upload runs no scan and its final name does, a burst of 50 changes runs at most two scans, a burst that does not end is scanned after the longest wait, a change during a scan runs exactly one more, a folder the watcher dropped is noticed and watched anew, and the safety net scans without a change.",
       "guards": [
         "corpus-watcher.js",
         "obsidian.js"

@@ -22,11 +22,6 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
 
 # Server
 
-## Der Watcher verliert Ordner, wenn viele Dateien auf einmal umziehen
-Beobachtet am 2026-12-16 auf htl.dev beim Umzug von 188 Seiten in Themenordner (Change `securelectures-topic-folders`): chokidar 4.0.3 meldete für sechs neue, vorhandene Ordner von `TOPICS/WMC 4` `unlinkDir` und beobachtet sie seither nicht mehr. In zwei weiteren Ordnern (`(02) Java`, `(02) Quarkus`) fehlen die Watches für einen Teil der Dateien. Gemessen an den inotify-Einträgen des Prozesses. Der Index stimmt, weil jeder Scan die Platte liest. Eine spätere Änderung in einem solchen Ordner löst aber keinen Scan aus, bis irgendwo anders etwas passiert oder der Container neu startet. Zu überlegen: ein seltener Scan als Sicherheitsnetz, oder den Watcher nach einem `unlinkDir` auf einen vorhandenen Ordner neu aufsetzen.
-
-Dabei auch gesehen: jedes Ereignis löst sofort einen vollen Scan aus, ohne Zusammenfassen. Der Umzug erzeugte über 400 Scans und 66.000 Logzeilen in einer Minute.
-
 
 # Skills
 
