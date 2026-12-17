@@ -543,7 +543,9 @@
         "exam/references.js",
         "admin/client/references.js",
         "exam/undo.js",
-        "exam/client/icons.js"
+        "exam/client/icons.js",
+        "test/exam-bar.js",
+        "exam/home.js"
       ],
       "corpus": [
         "md/test-exam-embedding.md",
@@ -571,7 +573,9 @@
         "exam/client/gradebook.js",
         "exam/client/tests.js",
         "exam/client/seating.js",
-        "test/harness.js"
+        "test/harness.js",
+        "test/exam-bar.js",
+        "exam/home.js"
       ],
       "corpus": []
     },
@@ -728,7 +732,18 @@
         "exam/tests.js",
         "exam/index.js",
         "exam/roster-source.js",
-        "test/exam-fixtures.js"
+        "test/exam-fixtures.js",
+        "exam/home.js"
+      ],
+      "corpus": []
+    },
+    "test/exam-home.test.js": {
+      "what": "The module start page's data (exam-home) as GET /exam/api/home answers it, without a browser: a teacher's running and upcoming sittings and unreleased results cover only the classes they see and their course cards only the classes they are entered in, with students, tests and projects counted; a sitting is due up to the end of the seventh day ahead in Vienna's calendar and not a minute later; a release column without a result or already released is not counted; an admin sees every class's sittings but gets course cards only for classes they are entered in; another school year than the current one has nothing due.",
+      "guards": [
+        "exam/home.js",
+        "exam/routes-classes.js",
+        "exam/live.js",
+        "exam/tests.js"
       ],
       "corpus": []
     },

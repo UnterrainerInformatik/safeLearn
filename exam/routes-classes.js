@@ -53,7 +53,8 @@ import {
   isKnownTeacher,
   searchPeople,
 } from "./roster-source.js";
-import { actsAsAdmin, classScope, holdsStudentImages, requireAdmin, requireTeacher, teacherPage } from "./gate.js";
+import { actsAsAdmin, classScope, holdsStudentImages, identityOf, requireAdmin, requireTeacher, teacherPage } from "./gate.js";
+import { homeOverview } from "./home.js";
 import { withPhotoVersions } from "./photos.js";
 import { teacherShell } from "./bar.js";
 import { directoryServiceConfigured, heldDirectoryPeople } from "../middlewares/directory-service.js";
@@ -161,6 +162,16 @@ export function registerClassRoutes(router, { db, handle, startPage, retentionYe
     return removed;
   });
 
+  // The start page's "Now and this week" and the user's own course cards
+  // (`exam-home`, design D8): one read, limited to the request's class scope.
+  api("get", "/home", async (req) =>
+    homeOverview(db, {
+      yearId: typeof req.query.year === "string" && req.query.year !== "" ? idParam(req.query.year) : null,
+      scope: await classScope(db, req),
+      username: identityOf(req),
+    })
+  );
+
   // ----------------------------------------------------------------- classes
 
   // The classes the session sees; for an admin with the teachers entered in
@@ -181,8 +192,11 @@ export function registerClassRoutes(router, { db, handle, startPage, retentionYe
   api("get", "/classes/:id", async (req) => {
     const klass = getClass(db, await seen(req, "class", req.params.id));
     const roster = rosterWithParticipations(db, klass);
+    // Each course says how many tests it holds, for the class page's course cards (exam-home D11).
+    const tests = db.prepare("SELECT COUNT(*) AS n FROM test WHERE course_id = ?");
     return {
       ...klass,
+      courses: klass.courses.map((course) => ({ ...course, tests: tests.get(course.id).n })),
       teachers: listClassTeachers(db, klass.id, directory().people),
       roster: (await holdsStudentImages(req)) ? withPhotoVersions(db, roster) : roster,
     };

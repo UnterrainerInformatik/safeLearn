@@ -19,6 +19,7 @@ import { button, confirmButton, dangerButton, defineExamElement, ExamApiError, E
 import { openCreatorOf } from "./bar.js";
 import { bindingSection, rosterSyncState, studentSyncState } from "./submission.js";
 import { viennaLocal } from "./periods.js";
+import { icon } from "./icons.js";
 import "./date-input.js";
 
 export const categoryLabels = {
@@ -369,20 +370,178 @@ function nextYearSuggestion(years) {
   };
 }
 
+/**
+ * A course as a card (`exam-home`, `class-roster`): its title, a few quiet
+ * lines of counts, and the links Gradebook and Tests.
+ */
+function courseCard({ course, title, lines }) {
+  return h(
+    "article",
+    { class: "sl-exam-course-card", "data-course": String(course.id) },
+    h("h3", {}, h("a", { href: `/exam/courses/${course.id}` }, title)),
+    h("p", { class: "sl-exam-quiet" }, lines.filter(Boolean).join(" · ")),
+    h(
+      "p",
+      { class: "sl-exam-course-card-links" },
+      linkButton({ label: t("exam.bar.grades"), href: `/exam/courses/${course.id}/gradebook`, class: "sl-exam-course-card-gradebook" }),
+      " ",
+      linkButton({ label: t("exam.bar.tests"), href: `/exam/tests?course=${course.id}`, class: "sl-exam-course-card-tests" })
+    )
+  );
+}
+
 // ------------------------------------------------------------------ the home
 
 class ClassesHome extends ExamElement {
   async load() {
     const [{ years, current }, me] = await Promise.all([examApi("/years"), examMe()]);
     const selected = years.find((year) => String(year.id) === this.params.year) ?? current ?? years.at(-1) ?? null;
-    const classes = selected ? await examApi(`/years/${selected.id}/classes`) : [];
+    const [classes, home] = selected ? await Promise.all([examApi(`/years/${selected.id}/classes`), examApi(`/home?year=${selected.id}`)]) : [[], null];
     // Starting the next year creates classes: an admin's (class-bound-teachers, task 3.3).
     const next = me.admin && selected && !selected.closed ? await examApi(`/years/${selected.id}/next-classes`) : null;
     const retention = selected?.current ? await examApi("/retention") : null;
-    return { selected, classes, next, retention, admin: me.admin };
+    return { selected, classes, next, retention, admin: me.admin, home, username: me.username };
   }
 
-  render({ selected, classes, next, retention, admin }) {
+  /**
+   * The start page (`exam-home`): what is due now and this week, the
+   * teacher's own courses as cards, and below them the school year's
+   * administration, folded on the current year (design D9).
+   */
+  render({ selected, classes, next, retention, admin, home, username }) {
+    if (!selected) return this.administration({ selected, classes, next, retention, admin });
+    return h(
+      "div",
+      { class: "sl-exam sl-exam-home" },
+      home?.due ? this.dueSection(home) : null,
+      this.courseCards(home?.courses ?? []),
+      this.folded(selected, username, this.administration({ selected, classes, next, retention, admin }))
+    );
+  }
+
+  /**
+   * **Now and this week** (design D8): the running sittings, the ones
+   * scheduled up to the end of the seventh day ahead, and per course the
+   * results that are not released yet; one line when there is none.
+   */
+  dueSection({ running, upcoming, unreleased }) {
+    const where = (entry) => `${displayClass(entry.class.name)} · ${entry.course.subject}`;
+    const items = [
+      ...running.map((sitting) =>
+        h(
+          "li",
+          { class: "sl-exam-home-running", "data-sitting": String(sitting.id) },
+          h("span", { class: "sl-exam-home-when sl-exam-home-live" }, t("exam.home.runningUntil", { time: format.time(sitting.endsAt) })),
+          " ",
+          h("a", { href: `/exam/sittings/${sitting.id}/live`, class: "sl-exam-home-test" }, sitting.test.name),
+          " ",
+          h("span", { class: "sl-exam-quiet" }, where(sitting)),
+          sitting.offline ? null : [" ", h("span", { class: "sl-exam-home-counts" }, t("exam.home.runningCounts", { writing: sitting.writing, submitted: sitting.submitted, flagged: sitting.flagged }))],
+          " ",
+          h("span", { class: "sl-exam-home-links" }, linkButton({ label: t("exam.home.liveView"), href: `/exam/sittings/${sitting.id}/live`, class: "sl-exam-home-live-link" }), " ", linkButton({ label: t("exam.home.classScreen"), href: `/exam/sittings/${sitting.id}/screen`, newWindow: true }))
+        )
+      ),
+      ...upcoming.map((sitting) =>
+        h(
+          "li",
+          { class: "sl-exam-home-upcoming", "data-sitting": String(sitting.id) },
+          h("span", { class: "sl-exam-home-when" }, `${format.weekdayDay(sitting.opensAt)} ${format.time(sitting.opensAt)}`),
+          " ",
+          h("a", { href: `/exam/tests/${sitting.test.id}`, class: "sl-exam-home-test" }, sitting.test.name),
+          " ",
+          h("span", { class: "sl-exam-quiet" }, where(sitting))
+        )
+      ),
+      ...unreleased.map((entry) =>
+        h(
+          "li",
+          { class: "sl-exam-home-unreleased", "data-course": String(entry.course.id) },
+          h("span", { class: "sl-exam-home-when" }, where(entry)),
+          " ",
+          h(
+            "a",
+            { href: `/exam/courses/${entry.course.id}/gradebook` },
+            t("exam.home.unreleased", { columns: t("exam.home.columns", { count: entry.columns }), results: t("exam.home.results", { count: entry.results }) })
+          )
+        )
+      ),
+    ];
+    return h(
+      "section",
+      { class: "sl-exam-home-due" },
+      h("h2", {}, t("exam.home.dueHeading")),
+      items.length ? h("ul", { class: "sl-exam-home-due-list" }, items) : h("p", { class: "sl-exam-quiet sl-exam-home-quiet" }, t("exam.home.nothingDue"))
+    );
+  }
+
+  /** The courses of the classes the user is entered in, as cards; a note when there is none. */
+  courseCards(courses) {
+    return h(
+      "section",
+      { class: "sl-exam-home-courses" },
+      h("h2", {}, t("exam.home.coursesHeading")),
+      courses.length
+        ? h(
+            "div",
+            { class: "sl-exam-course-cards" },
+            courses.map((course) =>
+              courseCard({
+                course,
+                title: `${displayClass(course.class.name)} · ${course.subject}`,
+                lines: [
+                  t("exam.home.students", { count: course.students }),
+                  course.tests ? t("exam.home.tests", { count: course.tests }) : t("exam.home.noTest"),
+                  course.projects ? t("exam.home.projects", { count: course.projects }) : null,
+                ],
+              })
+            )
+          )
+        : h("p", { class: "sl-exam-quiet sl-exam-home-no-courses" }, t("exam.home.noCourses"))
+    );
+  }
+
+  /**
+   * The school year's administration in one disclosure (design D9): folded
+   * on the current year until the user opens it, which is remembered for
+   * them in this browser, as the module's help is; open on any other year.
+   */
+  folded(selected, username, content) {
+    const key = `sl-exam-help:${username}:exam-home-admin`;
+    let open = !selected.current;
+    if (selected.current) {
+      try {
+        open = window.localStorage.getItem(key) === "1";
+      } catch {
+        // Folded then.
+      }
+    }
+    const details = h(
+      "details",
+      { class: "sl-exam-home-admin", open },
+      h(
+        "summary",
+        {},
+        h("span", { class: "sl-exam-home-admin-title" }, t("exam.home.adminTitle", { name: selected.name, start: displayDate(selected.startsOn), end: displayDate(selected.endsOn) })),
+        " ",
+        h("span", { class: "sl-exam-quiet" }, t("exam.home.adminManage"))
+      ),
+      content
+    );
+    if (selected.current) {
+      details.addEventListener("toggle", () => {
+        try {
+          if (details.open) window.localStorage.setItem(key, "1");
+          else window.localStorage.removeItem(key);
+        } catch {
+          // Without storage the state lasts as long as the page.
+        }
+      });
+    }
+    return details;
+  }
+
+  /** The school year's administration as it was the whole start page: its heading, actions, dates and classes, the next year, closing it and retention. */
+  administration({ selected, classes, next, retention, admin }) {
     if (!selected) {
       return h(
         "div",
@@ -832,8 +991,6 @@ class ClassView extends ExamElement {
   }
 
   render({ klass, directory, admin, teachers }) {
-    const heading = document.querySelector("#markdown-content h1");
-    if (heading) heading.textContent = t("exam.classes.classHeading", { name: displayClass(klass.name), year: klass.year.name });
     const head = recordActions({
       name: displayClass(klass.name),
       label: t("exam.records.className"),
@@ -852,11 +1009,33 @@ class ClassView extends ExamElement {
       removed: () => window.location.assign(`/exam/?year=${klass.year.id}`),
     });
     this.roster = this.rosterSection(klass);
-    // Renaming and deleting a class are an admin's (`exam-record-maintenance`).
-    const page = readOnlyFor(klass.year, h("div", { class: "sl-exam" }, admin ? head : null, this.roster, this.addSection(klass, directory), this.courseSection(klass)));
+    // The page names the class in its heading; the line below names the year, the
+    // teachers and the seating plan. Then the courses, the roster and adding
+    // students (design D11). Renaming and deleting a class are an admin's
+    // (`exam-record-maintenance`).
+    const courses = this.courseSection(klass);
+    const page = readOnlyFor(klass.year, h("div", { class: "sl-exam sl-exam-class-page" }, admin ? head : null, courses, this.roster, this.addSection(klass, directory)));
     // The teachers' list is no record of the year: an admin keeps it in a closed year too (class-bound-teachers D1).
-    page.insertBefore(this.teacherSection(klass, admin, teachers), this.roster);
+    page.insertBefore(this.headLine(klass), admin ? head : courses);
+    if (admin) page.insertBefore(this.teacherSection(klass, admin, teachers), courses);
     return page;
+  }
+
+  /** The line under the class's name: its school year, its teachers and its seating plan. */
+  headLine(klass) {
+    const names = klass.teachers.map((teacher) => displayPerson(teacher)).join(", ");
+    return h(
+      "p",
+      { class: "sl-exam-class-head", "data-sl-reads": "" },
+      h("span", { class: "sl-exam-class-name" }, displayClass(klass.name)),
+      " · ",
+      h("span", {}, klass.year.name),
+      " · ",
+      h("span", { class: "sl-exam-class-teacher-names" }, names || t("exam.classes.noTeachersEntered")),
+      " ",
+      // The class's seating plan (`seating-plan`), to edit or to create.
+      linkButton({ label: t("exam.seating.openPlan"), href: `/exam/classes/${klass.id}/seating`, class: "sl-exam-class-seating" })
+    );
   }
 
   /**
@@ -930,14 +1109,17 @@ class ClassView extends ExamElement {
           )
         : h("p", { class: "sl-exam-quiet" }, directoryNotice(directory?.state) ?? t("exam.classes.directoryLoading"));
     }
-    return h(
-      "section",
-      { class: "sl-exam-class-teachers", "data-sl-reads": "" },
-      h("h2", {}, t("exam.classes.teachers")),
+    // An admin's way to enter and remove teachers, folded until opened; it stays open over a reload.
+    const details = h(
+      "details",
+      { class: "sl-exam-class-teachers", "data-sl-reads": "", open: this.teachersOpen === true },
+      h("summary", {}, t("exam.classes.manageTeachers")),
       items.length ? h("ul", { class: "sl-exam-teacher-list" }, items) : h("p", { class: "sl-exam-quiet" }, t("exam.classes.noTeachersEntered")),
       picker,
       line
     );
+    details.addEventListener("toggle", () => (this.teachersOpen = details.open));
+    return details;
   }
 
   rosterSection(klass) {
@@ -973,12 +1155,14 @@ class ClassView extends ExamElement {
           { class: entry.leftAt ? "sl-exam-left" : null, "data-username": entry.username },
           nameCell(entry),
           h("td", {}, entry.username),
-          h("td", {}, entry.leftAt ? t("exam.classes.leftOn", { date: displayDate(entry.leftAt) }) : t("exam.classes.since", { date: displayDate(entry.joinedAt) })),
+          h("td", { class: "sl-exam-roster-date" }, entry.leftAt ? t("exam.classes.leftOn", { date: displayDate(entry.leftAt) }) : lateJoiner(entry) ? t("exam.classes.since", { date: displayDate(entry.joinedAt) }) : null),
           h("td", {}, removable
             ? undoableButton({
-                kind: "danger",
+                // Drawn without colour, red only under the pointer or the focus (design D11).
                 class: "sl-exam-roster-remove",
-                label: t("exam.classes.remove"),
+                label: icon("x"),
+                "aria-label": t("exam.classes.removeStudent", { name: displayPerson(entry) }),
+                title: t("exam.classes.removeStudent", { name: displayPerson(entry) }),
                 done: t("exam.classes.studentRemoved", { name: displayPerson(entry) }),
                 onUndone: () => this.reload(),
                 action: remove(entry),
@@ -986,15 +1170,28 @@ class ClassView extends ExamElement {
             : null)
         )
       );
+    // A date only for a student who joined after the year began - for the class, once its
+    // roster was there: a class set up after the first day of school has its first
+    // roster from its own first day.
+    const rosterBegan = klass.roster.map((entry) => entry.joinedAt?.slice(0, 10)).filter(Boolean).sort()[0] ?? klass.year.startsOn;
+    const began = rosterBegan > klass.year.startsOn ? rosterBegan : klass.year.startsOn;
+    const lateJoiner = (entry) => Boolean(entry.joinedAt) && entry.joinedAt.slice(0, 10) > began;
+    // Above 1024 px the roster stands in two columns, the first half on the left, so the reading order stays top to bottom.
+    const halves = (entries) => {
+      const half = Math.ceil(entries.length / 2);
+      return h(
+        "div",
+        { class: "sl-exam-roster-columns" },
+        [entries.slice(0, half), entries.slice(half)]
+          .filter((part) => part.length > 0)
+          .map((part) => conventionalTable(h("table", { class: "sl-exam-table sl-exam-roster" }, h("tbody", {}, rows(part, true)))))
+      );
+    };
     const section = h(
       "section",
       {},
       h("h2", {}, t("exam.classes.roster", { number: attending.length })),
-      // The class's seating plan (`seating-plan`), to edit or to create.
-      h("p", { class: "sl-exam-actions" }, linkButton({ label: t("exam.seating.openPlan"), href: `/exam/classes/${klass.id}/seating`, class: "sl-exam-class-seating" })),
-      attending.length
-        ? conventionalTable(h("table", { class: "sl-exam-table sl-exam-roster" }, h("tbody", {}, rows(attending, true))))
-        : h("p", {}, t("exam.classes.rosterEmpty")),
+      attending.length ? halves(attending) : h("p", {}, t("exam.classes.rosterEmpty")),
       left.length ? h("h3", {}, t("exam.classes.leftRoster", { number: left.length })) : null,
       left.length ? conventionalTable(h("table", { class: "sl-exam-table sl-exam-roster" }, h("tbody", {}, rows(left, false)))) : null,
       h("p", {}, h("button", { type: "button", class: "sl-exam-action", onclick: refresh }, t("exam.classes.refreshNames"))),
@@ -1092,20 +1289,41 @@ class ClassView extends ExamElement {
         ? h("details", {}, h("summary", {}, t("exam.classes.missingMembers", { count: missing.length, name: displayClass(klass.name) })), h("ul", { class: "sl-exam-checklist" }, missing.map(personRow)))
         : h("p", { class: "sl-exam-quiet" }, t("exam.classes.everyoneOnRoster", { name: displayClass(klass.name) }));
 
-    const results = h("ul", { class: "sl-exam-checklist" });
+    const results = h("ul", { class: "sl-exam-checklist sl-exam-directory-results" });
     const query = h("input", { type: "search", placeholder: t("exam.classes.searchPlaceholder"), "aria-label": t("exam.classes.searchLabel") });
-    const search = (event) =>
-      act(event.target, line, async () => {
+    const searchButton = h("button", { type: "submit", class: "sl-exam-action" }, t("exam.classes.searchDirectory"));
+    // Every search ends in an answer (design D12): the people found who are not on the
+    // roster, nobody found, everyone found already there, or the directory's notice.
+    const search = () =>
+      act(searchButton, line, async () => {
         const answer = await examApi(`/directory/people?q=${encodeURIComponent(query.value)}`);
         const waiting = directoryNotice(answer.state);
+        const offered = (answer.people ?? []).filter((person) => !onRoster.has(person.username));
+        const quiet = (text) => [h("li", { class: "sl-exam-quiet sl-exam-directory-answer" }, text)];
         results.replaceChildren(
           ...(waiting
-            ? [h("li", { class: "sl-exam-quiet" }, waiting)]
-            : answer.people.length
-              ? answer.people.filter((person) => !onRoster.has(person.username)).map(personRow)
-              : [h("li", { class: "sl-exam-quiet" }, t("exam.classes.nobodyFound"))])
+            ? quiet(waiting)
+            : offered.length
+              ? offered.map(personRow)
+              : answer.people?.length
+                ? quiet(t("exam.classes.everyoneFoundOnRoster"))
+                : quiet(t("exam.classes.nobodyFound")))
         );
       });
+    // A form, so Enter in the field searches as the button does.
+    const searchForm = h(
+      "form",
+      {
+        class: "sl-exam-directory-search",
+        onsubmit: (event) => {
+          event.preventDefault();
+          search();
+        },
+      },
+      query,
+      " ",
+      searchButton
+    );
     const username = h("input", { class: "sl-exam-add-username" });
 
     section = h(
@@ -1113,7 +1331,7 @@ class ClassView extends ExamElement {
       {},
       h("h2", {}, t("exam.classes.addStudents")),
       unit,
-      h("p", {}, query, " ", h("button", { type: "button", class: "sl-exam-action", onclick: search }, t("exam.classes.searchDirectory"))),
+      searchForm,
       results,
       formField({
         label: t("exam.classes.username"),
@@ -1125,13 +1343,24 @@ class ClassView extends ExamElement {
     return section;
   }
 
+  /** The class's courses as cards, first on the page (design D11), with `+ Course` at their heading. */
   courseSection(klass) {
     return h(
       "section",
       { class: "sl-exam-class-courses" },
       h("h2", {}, t("exam.classes.courses"), " ", button({ label: t("exam.classes.addCourse"), class: "sl-exam-course-add", action: () => openCreatorOf("course") })),
       klass.courses.length
-        ? h("ul", {}, klass.courses.map((course) => h("li", {}, h("a", { href: `/exam/courses/${course.id}` }, course.subject), ` (${languageLabels[course.language]}) · `, h("a", { href: `/exam/courses/${course.id}/gradebook` }, t("exam.pages.gradebook")))))
+        ? h(
+            "div",
+            { class: "sl-exam-course-cards" },
+            klass.courses.map((course) =>
+              courseCard({
+                course,
+                title: course.subject,
+                lines: [languageLabels[course.language], course.tests ? t("exam.home.tests", { count: course.tests }) : t("exam.home.noTest")],
+              })
+            )
+          )
         : h("p", {}, t("exam.classes.noCourses"))
     );
   }
@@ -1189,8 +1418,7 @@ class CourseView extends ExamElement {
    * then the sum says what is missing.
    */
   render(course) {
-    const heading = document.querySelector("#markdown-content h1");
-    if (heading) heading.textContent = `${course.subject} – ${displayClass(course.className)} – ${course.year.name}`;
+    // The heading names the page; the bar names course, class and year (design D6).
     const put = (body) => examApi(`/courses/${course.id}`, { method: "PUT", body });
     const language = h("select", { "aria-label": t("exam.classes.language") }, Object.entries(languageLabels).map(([value, label]) => h("option", { value, selected: value === course.language }, label)));
     saveOnChange(language, { save: (value) => put({ language: value }) });

@@ -148,9 +148,7 @@
       "course": "Course",
       "currentYear": "{name} (current)",
       "grades": "Gradebook",
-      "newClass": "New class in this school year",
       "newClassDialog": "New class",
-      "newCourse": "New course in this class",
       "newCourseDialog": "New course",
       "newYear": "New school year",
       "pool": "Question pool",
@@ -159,7 +157,17 @@
       "wholeYear": "Whole year",
       "winterSemester": "Winter semester",
       "year": "Year",
-      "photos": "Photos"
+      "photos": "Photos",
+      "chooseYear": "Choose a school year",
+      "chooseClass": "Choose a class",
+      "chooseCourse": "Choose a course",
+      "chooseSemester": "Choose a semester",
+      "newClassIn": "New class in {year}",
+      "newCourseIn": "New course in {className}",
+      "semester": "Semester",
+      "winterShort": "Winter",
+      "wholeYearShort": "Year",
+      "summaryLabel": "Module bar: {path}"
     },
     "categories": {
       "backToPool": "Back to the pool",
@@ -206,9 +214,9 @@
       "missingMembers_one": "{count} member(s) of {name} in the directory are not on the roster",
       "missingMembers_other": "{count} member(s) of {name} in the directory are not on the roster",
       "name": "Name",
-      "noClasses": "This school year has no classes yet. Create one with the + beside Class above.",
+      "noClasses": "This school year has no classes yet. An admin creates one under “New class” in the bar's class list.",
       "noCourses": "This class has no courses yet.",
-      "noYear": "There is no school year yet. Create the first one with the + beside Year above.",
+      "noYear": "There is no school year yet. Create the first one here or under “New school year” in the bar.",
       "nobodyFound": "Nobody found.",
       "openGradebook": "Open the gradebook",
       "presentedIn": "Tests are presented in",
@@ -253,7 +261,10 @@
       "subjectExample": "For example WMC",
       "username": "Username",
       "teacherRemoved": "{name} removed from the class.",
-      "studentRemoved": "{name} taken off the roster."
+      "studentRemoved": "{name} taken off the roster.",
+      "manageTeachers": "Teachers of this class",
+      "removeStudent": "Remove {name}",
+      "everyoneFoundOnRoster": "Everyone found is already on the roster."
     },
     "common": {
       "cancel": "Cancel",
@@ -896,7 +907,6 @@
       "outOfMax": "out of {max} points",
       "overridden": "{grade} (override)",
       "overrideFor": "Override for {person}",
-      "pageHeading": "Gradebook – {course} – {semester}",
       "participationRefused": "Participation is a grade from 1 to 5, or +, o or −.",
       "previousStudent": "Previous student",
       "privateNote": "Private note",
@@ -1120,8 +1130,7 @@
       "tests": "Tests",
       "tryTest": "Try: {name}",
       "photos": "Student photos",
-      "seating": "Seating plan",
-      "scaleOf": "Grading scale: {subject} {className}"
+      "seating": "Seating plan"
     },
     "participant": {
       "candidate": "Matura candidate",
@@ -1928,6 +1937,30 @@
       "photos_other": "{count} photos",
       "photosConfirm_one": "Delete {count} photo",
       "photosConfirm_other": "Delete {count} photos"
+    },
+    "home": {
+      "dueHeading": "Now and this week",
+      "nothingDue": "Nothing is due this week.",
+      "runningUntil": "running until {time}",
+      "runningCounts": "{writing} writing · {submitted} submitted · {flagged} flagged",
+      "liveView": "Live view",
+      "classScreen": "Class screen",
+      "unreleased": "{columns} with {results} not released yet",
+      "columns_one": "{count} column",
+      "columns_other": "{count} columns",
+      "results_one": "{count} result",
+      "results_other": "{count} results",
+      "coursesHeading": "My courses",
+      "noCourses": "You are entered in no class of this school year. The year's classes are listed below.",
+      "students_one": "{count} student",
+      "students_other": "{count} students",
+      "tests_one": "{count} test",
+      "tests_other": "{count} tests",
+      "projects_one": "{count} project",
+      "projects_other": "{count} projects",
+      "noTest": "no test yet",
+      "adminTitle": "School year {name} · {start} – {end}",
+      "adminManage": "Manage classes and school year"
     }
   }
 }

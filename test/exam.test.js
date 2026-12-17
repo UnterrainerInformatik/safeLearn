@@ -44,6 +44,7 @@ import { importPool, poolImported } from "../exam/pool-import.js";
 import { purgeUploads } from "../exam/pool-edit.js";
 import { viennaInstant, viennaLocal } from "../exam/client/periods.js";
 import { enterTeacher } from "./exam-fixtures.js";
+import { barPath, barTabs, chooseInBar, createInBar, readBar } from "./exam-bar.js";
 import { createClass, createCourse } from "../exam/classes.js";
 import { saveAnswer, startAttempt, submitAttempt, writingView } from "../exam/attempts.js";
 
@@ -548,19 +549,56 @@ describe("classes and courses", () => {
     assert.equal(wrong.status, 400, "weights that do not make 100 % are refused");
   });
 
-  test("the class page draws the class for a teacher", async () => {
-    await openPage(teacher.page, `/exam/classes/${klass.id}`, "#markdown-content");
-    await teacher.page.waitForFunction(() => document.querySelector("#markdown-content h1")?.textContent.startsWith("Class "), {
-      timeout: 20000,
+  test("the class page draws the class for a teacher: its courses as cards first, then a quiet roster", async () => {
+    await openPage(teacher.page, `/exam/classes/${klass.id}`, "sl-exam-class .sl-exam-roster");
+    const seen = await teacher.page.evaluate(() => {
+      const card = document.querySelector(".sl-exam-class-courses .sl-exam-course-card");
+      const firstRow = document.querySelector(".sl-exam-roster tr");
+      return {
+        heading: document.querySelector("#markdown-content h1").textContent,
+        title: document.title,
+        head: document.querySelector(".sl-exam-class-head").textContent,
+        rows: document.querySelectorAll(".sl-exam-roster tr").length,
+        courses: [...document.querySelectorAll(".sl-exam-course-card h3")].map((h3) => h3.textContent),
+        cardFirst: Boolean(card.compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING),
+        links: [...card.querySelectorAll(".sl-exam-course-card-links a")].map((a) => a.textContent),
+        dates: [...document.querySelectorAll(".sl-exam-roster tr:not(.sl-exam-left) .sl-exam-roster-date")].map((cell) => cell.textContent),
+        remove: (() => {
+          const button = document.querySelector(".sl-exam-roster-remove");
+          return { name: button.getAttribute("aria-label"), color: getComputedStyle(button).color };
+        })(),
+      };
     });
-    const seen = await teacher.page.evaluate(() => ({
-      heading: document.querySelector("#markdown-content h1").textContent,
-      rows: document.querySelectorAll(".sl-exam-roster tr").length,
-      courses: [...document.querySelectorAll('a[href^="/exam/courses/"]:not([href$="/gradebook"])')].map((a) => a.textContent),
-    }));
-    assert.equal(seen.heading, `Class ${klass.name.toUpperCase()} – 2026/27`);
+    assert.equal(seen.heading, "Class");
+    assert.equal(seen.title, `${klass.name.toUpperCase()} – Class`);
+    assert.ok(seen.head.includes(klass.name.toUpperCase()) && seen.head.includes("2026/27"), `the line under the heading: ${seen.head}`);
     assert.equal(seen.rows, candidates.length + 1, "the attending members and the one who left");
     assert.deepEqual(seen.courses, ["WMC"]);
+    assert.equal(seen.cardFirst, true, "the course card stands above the first student");
+    assert.deepEqual(seen.links, ["Gradebook", "Tests"]);
+    assert.ok(seen.dates.every((date) => date === ""), `no date for students there from the start: ${seen.dates}`);
+    assert.match(seen.remove.name, /^Remove /, "the remove control names the student");
+    await teacher.page.hover(".sl-exam-roster-remove");
+    const hovered = await teacher.page.$eval(".sl-exam-roster-remove", (button) => getComputedStyle(button).color);
+    assert.notEqual(hovered, seen.remove.color, "it turns red under the pointer");
+  });
+
+  test("the directory search answers Enter, and says when nobody is found or everyone found is on the roster already", async () => {
+    await openPage(teacher.page, `/exam/classes/${klass.id}`, "sl-exam-class .sl-exam-directory-search input");
+    const field = ".sl-exam-directory-search input";
+    const answer = async (query) => {
+      await teacher.page.$eval(field, (input) => (input.value = ""));
+      await teacher.page.type(field, query);
+      await teacher.page.$eval(".sl-exam-directory-results", (list) => list.replaceChildren());
+      await teacher.page.focus(field);
+      await teacher.page.keyboard.press("Enter");
+      await teacher.page.waitForSelector(".sl-exam-directory-results li", { visible: true, timeout: 20000 });
+      return teacher.page.$$eval(".sl-exam-directory-results li", (items) => items.map((item) => item.dataset.username ?? item.textContent.trim()));
+    };
+    // The longest username is the least likely to be part of anyone else's.
+    const onRoster = [...candidates].sort((a, b) => b.username.length - a.username.length)[0];
+    assert.deepEqual(await answer(onRoster.username), ["Everyone found is already on the roster."], `${onRoster.username} is on the roster`);
+    assert.deepEqual(await answer("zzqxjvw"), ["Nobody found."]);
   });
 
   test("no route of classes and courses answers a student, or a teacher in student view", async () => {
@@ -1874,28 +1912,11 @@ describe("the module bar", () => {
     return session.page.evaluate(async (address) => (await fetch(address, { credentials: "include" })).text(), `${applicationUrl}${reference}`);
   }
 
-  /** The bar's positions as the page shows them: chosen text, link and whether a new one can be created. */
-  function bar(page) {
-    return page.evaluate(() =>
-      Object.fromEntries(
-        [...document.querySelectorAll(".sl-exam-bar-position")].map((position) => {
-          const select = position.querySelector("select");
-          return [
-            position.dataset.position,
-            {
-              chosen: select.value ? select.selectedOptions[0].textContent : null,
-              link: position.querySelector("a")?.getAttribute("href") ?? null,
-              create: position.querySelector("button") ? !position.querySelector("button").disabled : null,
-            },
-          ];
-        })
-      )
-    );
-  }
-
   async function open(reference) {
     await openPage(teacher.page, `${reference}`, ".sl-exam-bar");
   }
+
+  const address = () => `${new URL(teacher.page.url()).pathname}${new URL(teacher.page.url()).search}`;
 
   before(async () => {
     student = await sharedSession("student");
@@ -1908,7 +1929,7 @@ describe("the module bar", () => {
     spare = created.json;
   });
 
-  test("every teacher page carries the bar as it is first shown, with the right values and links", async () => {
+  test("every teacher page carries the bar as it is first shown, as a path of the chosen positions", async () => {
     for (const reference of [
       "/exam/",
       `/exam/classes/${gbClass.id}`,
@@ -1921,65 +1942,64 @@ describe("the module bar", () => {
     }
 
     await open(`/exam/courses/${course.id}/gradebook?semester=ws`);
-    assert.deepEqual(await bar(teacher.page), {
-      year: { chosen: `${year.name} (current)`, link: `/exam/?year=${year.id}`, create: true },
-      // Creating a class is an admin's: a teacher's class position offers none (class-bound-teachers).
-      class: { chosen: "9XGB", link: `/exam/classes/${gbClass.id}`, create: null },
-      course: { chosen: "GB", link: `/exam/courses/${course.id}`, create: true },
-      gradebook: { chosen: "Winter semester", link: `/exam/courses/${course.id}/gradebook?semester=ws`, create: null },
-    });
+    assert.equal(await barPath(teacher.page), `${year.name} › 9XGB › GB › Winter semester`);
+    const seen = await readBar(teacher.page);
+    assert.deepEqual(
+      Object.fromEntries(Object.entries(seen).map(([name, position]) => [name, [position.chosen, position.create]])),
+      {
+        year: [`${year.name} (current)`, "New school year"],
+        // Creating a class is an admin's: a teacher's class list offers none (class-bound-teachers).
+        class: ["9XGB", null],
+        course: ["GB", "New course in 9XGB"],
+        semester: ["Winter semester", null],
+      }
+    );
+    assert.ok(seen.class.offered.includes("9XGB") && seen.class.offered.includes("9XBAR"), `the classes the teacher sees: ${seen.class.offered}`);
 
+    // Nothing chosen to the left: the path ends in a crumb that names the next level.
     await open("/exam/");
-    const home = await bar(teacher.page);
-    assert.equal(home.year.chosen, `${year.name} (current)`, "the current school year when nothing else is chosen");
-    assert.deepEqual([home.class.chosen, home.course.create], [null, false], "no course is offered without a class");
+    assert.equal(await barPath(teacher.page), `${year.name} › Choose a class`);
+    const home = await readBar(teacher.page);
+    assert.deepEqual(Object.keys(home), ["year", "class"], "no course or semester position without a class");
+    assert.equal(home.class.chosen, null);
+    assert.equal(home.class.create, null, "no new class for a teacher");
+    await open(`/exam/classes/${spare.id}`);
+    assert.equal(await barPath(teacher.page), `${year.name} › 9XBAR › Choose a course`, "a class without courses still offers its New course");
     const admin = await sharedSession("admin");
-    await openPage(admin.page, "/exam/", ".sl-exam-bar");
-    assert.equal((await bar(admin.page)).class.create, true, "an admin is offered a new class");
+    await openPage(admin.page, `/exam/?year=${year.id}`, ".sl-exam-bar");
+    assert.equal((await readBar(admin.page)).class.create, `New class in ${year.name}`, "an admin is offered a new class, named with its year");
   });
 
-  test("the buttons to the pool and the tests are on every teacher page and keep what the bar has chosen", async () => {
-    for (const reference of [
-      "/exam/",
-      `/exam/classes/${gbClass.id}`,
-      `/exam/courses/${course.id}`,
-      `/exam/courses/${course.id}/gradebook`,
-      `/exam/scale?course=${course.id}`,
-      "/exam/pool",
-      "/exam/tests",
-    ]) {
+  test("the tabs lead to the gradebook, the tests, the pool and the scale, keep what is chosen and mark the page shown", async () => {
+    for (const reference of ["/exam/", `/exam/classes/${gbClass.id}`, `/exam/courses/${course.id}`, `/exam/courses/${course.id}/gradebook`, `/exam/scale?course=${course.id}`, "/exam/pool", "/exam/tests"]) {
       const served = await html(teacher, reference);
-      assert.match(served, /class="sl-exam-action sl-exam-bar-page" data-page="pool"/, `${reference} carries the pool's button`);
-      assert.match(served, /class="sl-exam-action sl-exam-bar-page" data-page="tests"/, `${reference} carries the tests' button`);
+      assert.match(served, /class="sl-exam-bar-page" data-page="pool"/, `${reference} carries the pool's tab`);
+      assert.match(served, /class="sl-exam-bar-page" data-page="tests"/, `${reference} carries the tests' tab`);
     }
-    // The scale is a course's (mcp-write-tools D5): its button is there once the bar has a course.
+    // The gradebook and the scale are a course's (mcp-write-tools D5): their tabs are there once the bar has a course.
     for (const reference of [`/exam/courses/${course.id}`, `/exam/courses/${course.id}/gradebook`, `/exam/scale?course=${course.id}`]) {
-      assert.match(await html(teacher, reference), /class="sl-exam-action sl-exam-bar-page" data-page="scale"/, `${reference} carries the scale's button`);
+      assert.match(await html(teacher, reference), /data-page="scale"/, `${reference} carries the scale's tab`);
+      assert.match(await html(teacher, reference), /data-page="gradebook"/, `${reference} carries the gradebook's tab`);
     }
     for (const reference of ["/exam/", `/exam/classes/${gbClass.id}`]) {
-      assert.doesNotMatch(await html(teacher, reference), /data-page="scale"/, `${reference} has no course, so no scale's button`);
+      assert.doesNotMatch(await html(teacher, reference), /data-page="(scale|gradebook)"/, `${reference} has no course, so no scale's or gradebook's tab`);
     }
 
-    const buttons = () =>
-      teacher.page.evaluate(() =>
-        Object.fromEntries(
-          [...document.querySelectorAll(".sl-exam-bar-page")].map((a) => [a.dataset.page, { href: a.getAttribute("href"), current: a.getAttribute("aria-current") }])
-        )
-      );
     await open("/exam/");
-    assert.deepEqual(await buttons(), {
-      pool: { href: `/exam/pool?year=${year.id}`, current: null },
+    assert.deepEqual(await barTabs(teacher.page), {
       tests: { href: `/exam/tests?year=${year.id}`, current: null },
+      pool: { href: `/exam/pool?year=${year.id}`, current: null },
     });
 
     await open(`/exam/courses/${course.id}/gradebook?semester=ws`);
-    assert.deepEqual(await buttons(), {
-      pool: { href: `/exam/pool?course=${course.id}`, current: null },
+    assert.deepEqual(await barTabs(teacher.page), {
+      gradebook: { href: `/exam/courses/${course.id}/gradebook?semester=ws`, current: "page" },
       tests: { href: `/exam/tests?course=${course.id}`, current: null },
+      pool: { href: `/exam/pool?course=${course.id}`, current: null },
       scale: { href: `/exam/scale?course=${course.id}`, current: null },
     });
     const chosen = async () => {
-      const seen = await bar(teacher.page);
+      const seen = await readBar(teacher.page);
       return [seen.year.chosen, seen.class.chosen, seen.course.chosen];
     };
     const expected = [`${year.name} (current)`, "9XGB", "GB"];
@@ -1988,46 +2008,78 @@ describe("the module bar", () => {
     await teacher.page.waitForSelector(".sl-exam-bar", { visible: true });
     assert.equal(new URL(teacher.page.url()).pathname, "/exam/pool");
     assert.deepEqual(await chosen(), expected, "the pool's bar keeps year, class and course");
-    assert.equal((await buttons()).pool.current, "page", "the pool's button is marked");
+    assert.equal((await barTabs(teacher.page)).pool.current, "page", "the pool's tab is marked");
 
     await Promise.all([teacher.page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(teacher.page, '.sl-exam-bar-page[data-page="tests"]')]);
     await teacher.page.waitForSelector(".sl-exam-bar", { visible: true });
     assert.equal(new URL(teacher.page.url()).pathname, "/exam/tests");
     assert.deepEqual(await chosen(), expected, "the tests' bar keeps year, class and course");
-    assert.deepEqual(Object.values(await buttons()).map((b) => b.current), [null, "page", null], "the tests' button is marked");
+    assert.deepEqual(Object.entries(await barTabs(teacher.page)).filter(([, tab]) => tab.current).map(([name]) => name), ["tests"], "only the tests' tab is marked");
     await teacher.page.waitForSelector(`.sl-exam-tests-course[data-course="${course.id}"]`, { timeout: 20000 });
 
-    // Emptying the course on the tests page stays there; with the class but
-    // no course chosen, that class's courses are listed, one group each.
-    await Promise.all([
-      teacher.page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-      teacher.page.select('.sl-exam-bar select[data-position="course"]', ""),
-    ]);
-    assert.equal(new URL(teacher.page.url()).pathname, "/exam/tests");
+    // The gradebook's tab leads back to the sheet, for the semester running today.
+    await Promise.all([teacher.page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(teacher.page, '.sl-exam-bar-page[data-page="gradebook"]')]);
+    assert.equal(new URL(teacher.page.url()).pathname, `/exam/courses/${course.id}/gradebook`);
+    await teacher.page.waitForSelector(".sl-exam-bar", { visible: true });
+    assert.equal((await barTabs(teacher.page)).gradebook.current, "page", "the gradebook's tab is marked");
+
+    // With the class but no course chosen, the tests of that class's courses are listed, one group each.
+    await open(`/exam/classes/${gbClass.id}`);
+    await Promise.all([teacher.page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(teacher.page, '.sl-exam-bar-page[data-page="tests"]')]);
+    assert.equal(address(), `/exam/tests?class=${gbClass.id}`);
     await teacher.page.waitForSelector(".sl-exam-tests-course h2", { visible: true, timeout: 20000 });
     const groups = await teacher.page.evaluate(() => [...document.querySelectorAll(".sl-exam-tests-course h2")].map((h2) => h2.textContent));
     assert.ok(groups.includes("9XGB GB"), `the class's courses are listed: ${groups.join(", ")}`);
     assert.ok(groups.every((group) => group.startsWith("9XGB ")), `and only the class's: ${groups.join(", ")}`);
-    assert.deepEqual((await chosen()).slice(0, 2), expected.slice(0, 2), "the class stays chosen");
   });
 
-  test("choosing a class opens its page and clears the course", async () => {
+  test("choosing a class opens its page, and the class chosen already opens its overview", async () => {
     await open(`/exam/courses/${course.id}/gradebook?semester=ws`);
-    await Promise.all([
-      teacher.page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-      teacher.page.select('.sl-exam-bar select[data-position="class"]', String(spare.id)),
-    ]);
+    await chooseInBar(teacher.page, "class", "9XBAR");
     assert.equal(new URL(teacher.page.url()).pathname, `/exam/classes/${spare.id}`);
     await teacher.page.waitForSelector(".sl-exam-bar", { visible: true });
-    const seen = await bar(teacher.page);
-    assert.deepEqual([seen.class.chosen, seen.course.chosen, seen.gradebook.chosen], ["9XBAR", null, null]);
-    const offered = await teacher.page.evaluate(() => [...document.querySelectorAll('.sl-exam-bar select[data-position="course"] option')].map((o) => o.textContent));
-    assert.deepEqual(offered, ["–"], "the course position offers the courses of 9XBAR - none yet");
+    assert.equal(await barPath(teacher.page), `${year.name} › 9XBAR › Choose a course`);
+    assert.deepEqual((await readBar(teacher.page)).course.offered, [], "the course list offers the courses of 9XBAR - none yet");
+
+    // On a tab's page the class chosen already is the way back to its overview.
+    await open(`/exam/pool?course=${course.id}`);
+    await chooseInBar(teacher.page, "class", "9XGB");
+    assert.equal(address(), `/exam/classes/${gbClass.id}`, "the class's page with its courses and roster");
   });
 
-  test("a new course is created from the bar and chosen afterwards", async () => {
+  test("the lists work with the keyboard: Enter opens with the chosen entry active, arrows move, Escape closes", async () => {
+    await open(`/exam/courses/${course.id}`);
+    const crumb = '.sl-exam-bar .sl-exam-bar-crumb[data-position="class"]';
+    await teacher.page.focus(crumb);
+    await teacher.page.keyboard.press("Enter");
+    const state = () =>
+      teacher.page.evaluate((selector) => {
+        const button = document.querySelector(selector);
+        const list = document.getElementById(button.getAttribute("aria-controls"));
+        return {
+          expanded: button.getAttribute("aria-expanded"),
+          open: !list.hidden,
+          active: document.getElementById(button.getAttribute("aria-activedescendant"))?.textContent.trim() ?? null,
+          focused: document.activeElement === button,
+        };
+      }, crumb);
+    assert.deepEqual(await state(), { expanded: "true", open: true, active: "9XGB", focused: true }, "open, the chosen class active, the focus on the crumb");
+    await teacher.page.keyboard.press("Escape");
+    assert.deepEqual(await state(), { expanded: "false", open: false, active: null, focused: true }, "closed, the focus back on the crumb");
+
+    // To 9XBAR with the arrows, then Enter.
+    await teacher.page.keyboard.press("ArrowDown");
+    const offered = (await readBar(teacher.page)).class.offered;
+    const steps = offered.indexOf("9XBAR") - offered.indexOf("9XGB");
+    for (let step = 0; step < Math.abs(steps); step += 1) await teacher.page.keyboard.press(steps > 0 ? "ArrowDown" : "ArrowUp");
+    assert.equal((await state()).active, "9XBAR");
+    await Promise.all([teacher.page.waitForNavigation({ waitUntil: "domcontentloaded" }), teacher.page.keyboard.press("Enter")]);
+    assert.equal(new URL(teacher.page.url()).pathname, `/exam/classes/${spare.id}`, "Enter chooses the active entry");
+  });
+
+  test("a new course is created from the course list and chosen afterwards", async () => {
     await open(`/exam/classes/${spare.id}`);
-    await click(teacher.page, '.sl-exam-bar button[data-create="course"]');
+    await createInBar(teacher.page, "course");
     await teacher.page.waitForSelector("dialog[open] input[name=subject]", { timeout: 20000 });
     await teacher.page.type("dialog[open] input[name=subject]", "NVS");
     await Promise.all([teacher.page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(teacher.page, "dialog[open] button[type=submit]")]);
@@ -2035,9 +2087,9 @@ describe("the module bar", () => {
     assert.ok(created, "the course exists");
     assert.equal(new URL(teacher.page.url()).pathname, `/exam/courses/${created.id}`, "its config sheet is open");
     await teacher.page.waitForSelector(".sl-exam-bar", { visible: true });
-    assert.equal((await bar(teacher.page)).course.chosen, "NVS");
+    assert.equal((await readBar(teacher.page)).course.chosen, "NVS");
 
-    await click(teacher.page, '.sl-exam-bar button[data-create="course"]');
+    await createInBar(teacher.page, "course");
     await teacher.page.waitForSelector("dialog[open] input[name=subject]", { timeout: 20000 });
     await teacher.page.type("dialog[open] input[name=subject]", "nvs");
     await click(teacher.page, "dialog[open] button[type=submit]");
@@ -2048,29 +2100,97 @@ describe("the module bar", () => {
   test("choosing another class keeps the course of the same subject, the semester and the page", async () => {
     const kept = await fetchAs(teacher, `/exam/api/classes/${spare.id}/courses`, { method: "POST", body: { subject: "gb" } });
     assert.equal(kept.status, 200, JSON.stringify(kept.json));
-    const choose = (position, value) =>
-      Promise.all([
-        teacher.page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-        teacher.page.select(`.sl-exam-bar select[data-position="${position}"]`, value),
-      ]);
 
     await open(`/exam/courses/${course.id}/gradebook?semester=ws`);
-    await choose("class", String(spare.id));
-    const url = new URL(teacher.page.url());
-    assert.equal(`${url.pathname}${url.search}`, `/exam/courses/${kept.json.id}/gradebook?semester=ws`, "the other class's GB, winter semester");
+    await chooseInBar(teacher.page, "class", "9XBAR");
+    assert.equal(address(), `/exam/courses/${kept.json.id}/gradebook?semester=ws`, "the other class's GB, winter semester");
     await teacher.page.waitForSelector(".sl-exam-bar");
-    const seen = await bar(teacher.page);
-    assert.deepEqual([seen.class.chosen, seen.course.chosen, seen.gradebook.chosen], ["9XBAR", "gb", "Winter semester"]);
+    const seen = await readBar(teacher.page);
+    assert.deepEqual([seen.class.chosen, seen.course.chosen, seen.semester.chosen], ["9XBAR", "gb", "Winter semester"]);
 
     await open(`/exam/pool?course=${kept.json.id}`);
-    await choose("class", String(gbClass.id));
-    assert.equal(`${new URL(teacher.page.url()).pathname}${new URL(teacher.page.url()).search}`, `/exam/pool?course=${course.id}`, "the pool stays open, for GB");
+    await chooseInBar(teacher.page, "class", "9XGB");
+    assert.equal(address(), `/exam/pool?course=${course.id}`, "the pool stays open, for GB");
 
     const created = await createClassFor(teacher, year.id, { name: "9XBAR2", students: [] });
     assert.equal(created.status, 200, JSON.stringify(created.json));
     await open(`/exam/courses/${kept.json.id}`);
-    await choose("class", String(created.json.id));
+    await chooseInBar(teacher.page, "class", "9XBAR2");
     assert.equal(new URL(teacher.page.url()).pathname, `/exam/classes/${created.json.id}`, "a class without the subject opens as before");
+    assert.equal(await barPath(teacher.page), `${year.name} › 9XBAR2 › Choose a course`);
+  });
+
+  test("the bar is one line at 1440 px, and on a phone one line that scrolls away and opens the rest", async () => {
+    const viewport = teacher.page.viewport();
+    try {
+      await teacher.page.setViewport({ width: 1440, height: 900 });
+      await open(`/exam/courses/${course.id}/gradebook?semester=ws`);
+      const wide = await teacher.page.evaluate(() => {
+        const bar = document.querySelector(".sl-exam-bar");
+        const crumbs = [...bar.querySelectorAll(".sl-exam-bar-crumb, .sl-exam-bar-page")].map((element) => Math.round(element.getBoundingClientRect().top));
+        return { lines: new Set(crumbs).size, position: getComputedStyle(bar).position };
+      });
+      assert.deepEqual(wide, { lines: 1, position: "sticky" }, "one line, staying in view");
+
+      await teacher.page.setViewport({ width: 390, height: 844 });
+      await open(`/exam/courses/${course.id}/gradebook?semester=ws`);
+      const phone = () =>
+        teacher.page.evaluate(() => {
+          const bar = document.querySelector(".sl-exam-bar");
+          const summary = bar.querySelector(".sl-exam-bar-summary");
+          return {
+            height: Math.round(bar.getBoundingClientRect().height),
+            summary: summary.offsetHeight,
+            text: summary.textContent.trim(),
+            path: bar.querySelector(".sl-exam-bar-path").offsetParent !== null,
+            bottom: Math.round(bar.getBoundingClientRect().bottom),
+          };
+        });
+      const folded = await phone();
+      assert.ok(folded.height <= folded.summary + 2, `one line high: ${JSON.stringify(folded)}`);
+      assert.equal(folded.path, false, "the path is folded behind the line");
+      assert.match(folded.text, /9XGB · GB · Winter/, "the line names class, course and semester");
+      // A short sheet gets room to scroll.
+      await teacher.page.evaluate(() => {
+        document.querySelector("#markdown-content").append(Object.assign(document.createElement("div"), { style: "height: 2000px" }));
+        window.scrollTo(0, 300);
+      });
+      await teacher.page.waitForFunction(() => document.querySelector(".sl-exam-bar").getBoundingClientRect().bottom <= 50, { timeout: 5000 });
+
+      await teacher.page.evaluate(() => window.scrollTo(0, 0));
+      await click(teacher.page, ".sl-exam-bar-summary");
+      assert.equal((await phone()).path, true, "the line opens the full bar");
+      await chooseInBar(teacher.page, "semester", "Whole year");
+      assert.equal(address(), `/exam/courses/${course.id}/gradebook?semester=ss`);
+      assert.equal((await phone()).path, false, "the new page's bar is closed again");
+    } finally {
+      await teacher.page.setViewport(viewport);
+    }
+  });
+
+  test("a page's heading names the page, its title names the record first, and the sidebar is folded", async () => {
+    await open(`/exam/courses/${course.id}/gradebook?semester=ws`);
+    await teacher.page.waitForSelector(".sl-exam-sheet", { visible: true, timeout: 20000 });
+    assert.deepEqual(
+      await teacher.page.evaluate(() => ({ heading: document.querySelector("#markdown-content h1").textContent.trim(), title: document.title })),
+      { heading: "Gradebook", title: "9XGB GB – Gradebook" }
+    );
+    await open("/exam/pool");
+    assert.deepEqual(await teacher.page.evaluate(() => [document.querySelector("#markdown-content h1").textContent.trim(), document.title]), ["Question pool", "Question pool"]);
+
+    const viewport = teacher.page.viewport();
+    try {
+      await teacher.page.setViewport({ width: 1600, height: 900 });
+      await open(`/exam/courses/${course.id}/gradebook?semester=ws`);
+      const sidebar = () => teacher.page.evaluate(() => document.querySelector("#sidebar").getBoundingClientRect().width);
+      assert.equal(await sidebar(), 0, "folded on a module page");
+      await click(teacher.page, "#topbar .topbar-burger");
+      await teacher.page.waitForFunction(() => document.querySelector("#sidebar").getBoundingClientRect().width > 100, { timeout: 5000 });
+      await render(teacher, plainPage);
+      assert.ok((await sidebar()) > 100, "shown again on the next corpus page");
+    } finally {
+      await teacher.page.setViewport(viewport);
+    }
   });
 
   test("no bar for a student, a teacher in student view, or anyone's own results", async () => {
@@ -2089,6 +2209,107 @@ describe("the module bar", () => {
     } finally {
       await setPreferences(teacher, {});
     }
+  });
+});
+
+describe("the module's start page", () => {
+  let teacher;
+  let admin;
+  let course;
+  let questions;
+
+  before(async () => {
+    teacher = await sharedSession("teacher");
+    admin = await sharedSession("admin");
+    await setPreferences(teacher, {});
+    ({ course, questions } = await examFixture(teacher));
+  });
+
+  test("a running sitting reaches its live view in one click, and one scheduled this week its test", async () => {
+    const running = (await fetchAs(teacher, `/exam/api/courses/${course.id}/tests`, { method: "POST", body: { name: "Home: running", questionIds: questions.map((q) => q.id) } })).json;
+    const later = (await fetchAs(teacher, `/exam/api/courses/${course.id}/tests`, { method: "POST", body: { name: "Home: tomorrow", questionIds: questions.map((q) => q.id) } })).json;
+    try {
+      const open = await fetchAs(teacher, `/exam/api/tests/${running.id}/sittings`, {
+        method: "POST",
+        body: { opensAt: new Date(Date.now() - 60000).toISOString(), closesAt: new Date(Date.now() + 50 * 60000).toISOString(), durationMinutes: 15 },
+      });
+      assert.equal(open.status, 200, JSON.stringify(open.json));
+      const tomorrow = await fetchAs(teacher, `/exam/api/tests/${later.id}/sittings`, {
+        method: "POST",
+        body: { opensAt: new Date(Date.now() + 24 * 3600000).toISOString(), closesAt: new Date(Date.now() + 25 * 3600000).toISOString(), durationMinutes: 15 },
+      });
+      assert.equal(tomorrow.status, 200, JSON.stringify(tomorrow.json));
+
+      await openPage(teacher.page, "/exam/", `.sl-exam-home-running[data-sitting="${open.json.id}"]`);
+      const seen = await teacher.page.evaluate((ids) => {
+        const entries = [...document.querySelectorAll(".sl-exam-home-due-list > li")];
+        const index = (id) => entries.findIndex((entry) => entry.dataset.sitting === String(id));
+        const row = entries[index(ids.open)];
+        return {
+          order: index(ids.open) < index(ids.tomorrow),
+          text: row.textContent,
+          testLink: document.querySelector(`.sl-exam-home-upcoming[data-sitting="${ids.tomorrow}"] a`).getAttribute("href"),
+        };
+      }, { open: open.json.id, tomorrow: tomorrow.json.id });
+      assert.equal(seen.order, true, "the running sitting comes before the scheduled one");
+      assert.match(seen.text, /Home: running/);
+      assert.match(seen.text, /9XGB · GB/);
+      assert.match(seen.text, /0 writing · 0 submitted · 0 flagged/);
+      assert.equal(seen.testLink, `/exam/tests/${later.id}`);
+      await Promise.all([teacher.page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(teacher.page, `.sl-exam-home-running[data-sitting="${open.json.id}"] a.sl-exam-home-test`)]);
+      assert.equal(new URL(teacher.page.url()).pathname, `/exam/sittings/${open.json.id}/live`, "one click to the live view");
+    } finally {
+      for (const test of [running, later]) await fetchAs(teacher, `/exam/api/tests/${test.id}`, { method: "DELETE" });
+    }
+  });
+
+  test("the start page, a class's page, a student's page in a course and the class screen fit a phone's width", async () => {
+    const student = await sharedSession("student");
+    const { gbClass } = await examFixture(teacher);
+    const made = (await fetchAs(teacher, `/exam/api/courses/${course.id}/tests`, { method: "POST", body: { name: "Home: a long name for the class screen on a phone", questionIds: questions.map((q) => q.id) } })).json;
+    const viewport = teacher.page.viewport();
+    try {
+      const sitting = await fetchAs(teacher, `/exam/api/tests/${made.id}/sittings`, {
+        method: "POST",
+        body: { opensAt: new Date(Date.now() - 60000).toISOString(), closesAt: new Date(Date.now() + 50 * 60000).toISOString(), durationMinutes: 15 },
+      });
+      assert.equal(sitting.status, 200, JSON.stringify(sitting.json));
+      await teacher.page.setViewport({ width: 390, height: 844 });
+      for (const [reference, ready] of [
+        ["/exam/", ".sl-exam-home-courses"],
+        [`/exam/classes/${gbClass.id}`, ".sl-exam-roster"],
+        [`/exam/courses/${course.id}/students/${student.username.toLowerCase()}`, "sl-exam-gradebook-student .sl-exam-save-status"],
+        [`/exam/sittings/${sitting.json.id}/screen`, ".sl-exam-screen"],
+      ]) {
+        await openPage(teacher.page, reference, ready);
+        const width = await teacher.page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+        assert.ok(width[0] <= width[1], `${reference} is ${width[0]} px wide at ${width[1]} px`);
+      }
+    } finally {
+      await teacher.page.setViewport(viewport);
+      await fetchAs(teacher, `/exam/api/tests/${made.id}`, { method: "DELETE" });
+    }
+  });
+
+  test("the school year's administration is folded on the current year, and its state is remembered", async () => {
+    const page = admin.page;
+    const details = "sl-exam-classes-home details.sl-exam-home-admin";
+    await openPage(page, "/exam/", `${details} > summary`);
+    await page.evaluate(() => Object.keys(localStorage).filter((key) => key.endsWith(":exam-home-admin")).forEach((key) => localStorage.removeItem(key)));
+    await openPage(page, "/exam/", `${details} > summary`);
+    const state = () => page.$eval(details, (element) => ({ open: element.open, table: element.querySelector(".sl-exam-classes")?.checkVisibility() === true }));
+    assert.deepEqual(await state(), { open: false, table: false }, "folded below the course cards");
+    assert.ok(
+      await page.$eval(details, (element) => Boolean(document.querySelector(".sl-exam-home-courses").compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)),
+      "below the course cards"
+    );
+    await click(page, `${details} > summary`);
+    assert.deepEqual(await state(), { open: true, table: true }, "opening it shows the table of classes");
+    await openPage(page, "/exam/", `${details} > summary`);
+    assert.equal((await state()).open, true, "remembered after a reload");
+    await click(page, `${details} > summary`);
+    await openPage(page, "/exam/", `${details} > summary`);
+    assert.equal((await state()).open, false, "and folded again");
   });
 });
 
@@ -2286,7 +2507,7 @@ describe("online tests: assembly", () => {
     const page = await teacher.page.evaluate(() => ({
       heading: document.querySelector("#markdown-content h1")?.textContent,
       current: document.querySelector(".sl-exam-bar-page[aria-current]")?.dataset.page,
-      course: document.querySelector('.sl-exam-bar select[data-position="course"]').selectedOptions[0].textContent,
+      course: document.querySelector('.sl-exam-bar .sl-exam-bar-position[data-position="course"] [aria-selected="true"]').textContent.trim(),
       questions: document.querySelectorAll(".sl-exam-test-questions > li").length,
       correct: document.querySelectorAll(".sl-exam-test-questions .is-correct").length,
     }));
@@ -6908,10 +7129,10 @@ describe("students' photos", () => {
     assert.ok(await page.$('.sl-exam-bar a[data-page="photos"][aria-current="page"]'), "the module bar offers the page to this session");
     // A class chosen in the bar keeps the import open, with the class chosen, as on the pool.
     await openPage(page, `/exam/photos?year=${yearId}`, ".sl-exam-photos input[type=file]");
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.select('.sl-exam-bar select[data-position="class"]', String(classId))]);
+    await chooseInBar(page, "class", { value: classId });
     await page.waitForSelector(".sl-exam-photos input[type=file]", { timeout: 10000 });
     assert.equal(new URL(page.url()).pathname, "/exam/photos", "the import stays open");
-    assert.equal(await page.$eval('.sl-exam-bar select[data-position="class"]', (select) => select.value), String(classId), "the bar shows the class chosen");
+    assert.equal(await page.$eval('.sl-exam-bar .sl-exam-bar-position[data-position="class"] [aria-selected="true"]', (entry) => entry.dataset.value), String(classId), "the bar shows the class chosen");
     assert.ok(await page.$('.sl-exam-bar a[data-page="photos"][aria-current="page"]'), "the import's button stays marked");
     const input = await page.$(".sl-exam-photos input[type=file]");
     await input.uploadFile(path.join(scratch, `${username}.png`), path.join(scratch, "export.json"));
@@ -9317,7 +9538,7 @@ describe("the module's actions", () => {
       })
     ).json;
     const pages = [
-      ["/exam/", ".sl-exam-actions"],
+      ["/exam/", ".sl-exam-home-courses"],
       // A teacher's class page has no rename or delete (an admin's); its roster's buttons are measured.
       [`/exam/classes/${gbClass.id}`, ".sl-exam-course-add"],
       [`/exam/pool?course=${course.id}`, ".sl-exam-pool-questions tbody tr"],
@@ -9434,7 +9655,7 @@ describe("the module's actions", () => {
     };
     try {
       await openPage(page, `/exam/scale?course=${course.id}`, field(2));
-      assert.ok((await page.$$eval("h1", (hs) => hs.map((h) => h.textContent).join(" "))).includes(course.subject), "the heading names the course");
+      assert.ok((await page.title()).includes(course.subject), "the browser's title names the course; the heading names the page (exam-breadcrumb-and-start-page D6)");
       assert.equal(await page.$$eval("sl-exam-scale button", (buttons) => buttons.length), 0, "the scale has no Save button");
       assert.deepEqual(
         await page.$$eval(".sl-exam-scale tbody tr", (rows) => rows.map((row) => row.dataset.tone ?? null)),
@@ -9687,8 +9908,9 @@ describe("the module's actions", () => {
     });
     await page.type(".sl-exam-course-actions input", "ZZ");
     await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.keyboard.press("Enter")]);
-    await page.waitForFunction(() => document.querySelector("#markdown-content h1")?.textContent.startsWith("ZZ –"), { timeout: 20000 });
-    assert.equal(await page.$eval('.sl-exam-bar select[data-position="course"]', (select) => select.selectedOptions[0].textContent), "ZZ", "the bar shows the new name");
+    await page.waitForSelector(".sl-exam-bar", { visible: true, timeout: 20000 });
+    assert.equal((await readBar(page)).course.chosen, "ZZ", "the bar shows the new name");
+    assert.match(await page.title(), /ZZ – Course$/, "and so does the browser's title");
 
     await page.waitForSelector(".sl-exam-course-actions .sl-exam-record-delete", { visible: true, timeout: 20000 });
     await Promise.all([
@@ -10181,17 +10403,14 @@ describe("the interface in the reader's language and format", () => {
     for (const lang of ["en", "de"]) {
       await setPreferences(teacher, { lang });
       await openPage(teacher.page, `/exam/courses/${course.id}/gradebook?semester=ss`, ".sl-exam-sheet");
-      const shown = await teacher.page.evaluate(() => {
-        const position = document.querySelector('.sl-exam-bar-position[data-position="gradebook"]');
-        return {
-          bar: position.querySelector("a, span").textContent.trim(),
-          chosen: position.querySelector("select").selectedOptions[0].textContent.trim(),
-          heading: document.querySelector("#markdown-content h1").textContent.trim(),
-        };
-      });
-      assert.equal(shown.bar, text(lang, "exam.pages.gradebook"), `${lang}: the bar names the gradebook as its page does`);
-      assert.equal(shown.chosen, text(lang, "exam.bar.wholeYear"), `${lang}: the bar chooses the whole year`);
-      assert.ok(shown.heading.startsWith(`${shown.bar} – `) && shown.heading.endsWith(` – ${shown.chosen}`), `${lang}: the heading uses the bar's names: ${shown.heading}`);
+      const shown = await teacher.page.evaluate(() => ({
+        tab: document.querySelector('.sl-exam-bar .sl-exam-bar-page[data-page="gradebook"]').textContent.trim(),
+        crumb: document.querySelector('.sl-exam-bar .sl-exam-bar-crumb[data-position="semester"]').textContent.trim(),
+        heading: document.querySelector("#markdown-content h1").textContent.trim(),
+      }));
+      assert.equal(shown.tab, text(lang, "exam.pages.gradebook"), `${lang}: the bar's tab names the gradebook as its page does`);
+      assert.equal(shown.crumb, text(lang, "exam.bar.wholeYear"), `${lang}: the bar chooses the whole year`);
+      assert.equal(shown.heading, shown.tab, `${lang}: the heading names the page only`);
     }
   });
 
@@ -10417,7 +10636,10 @@ describe("the year change", () => {
     assert.deepEqual((await fetchAs(teacher, "/exam/api/retention")).json, report, "and nothing was removed");
 
     const page = teacher.page;
-    await openPage(page, `/exam/`, ".sl-exam-retention-remove");
+    // The school year's administration is folded on the current year (exam-home): opened first.
+    await openPage(page, `/exam/`, "details.sl-exam-home-admin > summary");
+    if (!(await page.$eval("details.sl-exam-home-admin", (details) => details.open))) await click(page, "details.sl-exam-home-admin > summary");
+    await page.waitForSelector(".sl-exam-retention-remove", { visible: true, timeout: 10000 });
     const listed = await page.$eval(".sl-exam-retention", (section) => section.textContent);
     assert.ok(!listed.includes(leaves), "the report names nobody");
     assert.match(listed, new RegExp(`${report.records.teacherNotes} teacher notes? from (a )?live views?`), "the teacher notes on a line of their own");
@@ -10531,7 +10753,11 @@ describe("finding a teacher by name", () => {
     made.push(klass);
     const wanted = teachers.find((person) => person.givenName && person.familyName) ?? teachers[0];
     const page = admin.page;
-    await openPage(page, `/exam/classes/${klass.id}`, "sl-exam-class .sl-exam-teacher-filter");
+    // An admin's way to enter teachers is folded until opened (exam-breadcrumb-and-start-page D11).
+    await openPage(page, `/exam/classes/${klass.id}`, "sl-exam-class .sl-exam-class-teachers > summary");
+    assert.equal(await page.$eval(".sl-exam-teacher-filter", (input) => input.checkVisibility()), false, "folded at first");
+    await click(page, ".sl-exam-class-teachers > summary");
+    await page.waitForSelector(".sl-exam-teacher-filter", { visible: true, timeout: 5000 });
     assert.deepEqual(await shown(page, ".sl-exam-teacher-matches"), [], "nothing is offered before typing");
 
     await typeInto(page, ".sl-exam-teacher-filter", piecesOf(wanted));
@@ -10557,8 +10783,8 @@ describe("finding a teacher by name", () => {
     const other = teachers.find((person) => person !== ticked && !matchesHere(ticked, person.username));
     assert.ok(other, `a teacher whose username does not find ${ticked.username}`);
     const page = admin.page;
-    await openPage(page, `/exam/?year=${year.id}`, '.sl-exam-bar button[data-create="class"]');
-    await click(page, '.sl-exam-bar button[data-create="class"]');
+    await openPage(page, `/exam/?year=${year.id}`, '.sl-exam-bar .sl-exam-bar-crumb[data-position="class"]');
+    await createInBar(page, "class");
     await page.waitForSelector("dialog[open] .sl-exam-class-new-teachers", { timeout: 20000 });
     await page.type("dialog[open] input[name=name]", "9XTN");
     await click(page, `dialog[open] .sl-exam-class-new-teachers input[value="${ticked.username}"]`);
@@ -10587,8 +10813,8 @@ describe("finding a teacher by name", () => {
     const viewport = page.viewport();
     await page.setViewport({ width: 1280, height: 600 });
     try {
-      await openPage(page, `/exam/?year=${year.id}`, '.sl-exam-bar button[data-create="class"]');
-      await click(page, '.sl-exam-bar button[data-create="class"]');
+      await openPage(page, `/exam/?year=${year.id}`, '.sl-exam-bar .sl-exam-bar-crumb[data-position="class"]');
+      await createInBar(page, "class");
       await page.waitForSelector("dialog[open] .sl-exam-class-new-teachers", { timeout: 20000 });
       await page.type("dialog[open] input[name=name]", "9XLONG");
       await page.$eval("dialog[open]", (dialog) => {
@@ -10637,8 +10863,8 @@ describe("finding a teacher by name", () => {
 
   test("the new school year dialog's last date opens its calendar in full, over the dialog's edge", async () => {
     const page = admin.page;
-    await openPage(page, `/exam/?year=${year.id}`, '.sl-exam-bar button[data-create="year"]');
-    await click(page, '.sl-exam-bar button[data-create="year"]');
+    await openPage(page, `/exam/?year=${year.id}`, '.sl-exam-bar .sl-exam-bar-crumb[data-position="year"]');
+    await createInBar(page, "year");
     await page.waitForSelector('dialog[open] sl-date-input[name="endsOn"] .sl-date-input-toggle', { timeout: 20000 });
     await click(page, 'dialog[open] sl-date-input[name="endsOn"] .sl-date-input-toggle');
     await page.waitForSelector('dialog[open] sl-date-input[name="endsOn"] .sl-date-input-popup:not([hidden]) [role=grid]', { timeout: 5000 });
@@ -10701,13 +10927,16 @@ describe("the module bar chooses a single choice", () => {
   }
 
   /** What the bar shows chosen in the class and the course position. */
-  function chosen(page) {
-    return page.evaluate(() =>
-      ["class", "course"].map((position) => {
-        const select = document.querySelector(`.sl-exam-bar select[data-position="${position}"]`);
-        return select?.value ? select.selectedOptions[0].textContent : null;
-      })
-    );
+  async function chosen(page) {
+    const seen = await readBar(page);
+    return [seen.class?.chosen ?? null, seen.course?.chosen ?? null];
+  }
+
+  /** Another school year than the run's, to choose the run's from. */
+  async function otherYear() {
+    const { years } = (await fetchAs(teacher, "/exam/api/years")).json;
+    const other = years.find((candidate) => candidate.id !== year.id);
+    return other ?? (await fetchAs(teacher, "/exam/api/years", { method: "POST", body: { name: "2019/20", startsOn: "2019-09-02", summerStartsOn: "2020-02-10", endsOn: "2020-07-03" } })).json;
   }
 
   before(async () => {
@@ -10736,27 +10965,31 @@ describe("the module bar chooses a single choice", () => {
     }
   });
 
-  test("a teacher with one class and one course lands on the course's config sheet; the class position's link stays on the class", async () => {
+  test("a teacher with one class and one course stays on the start page, whose card leads to the gradebook in one click", async () => {
     enteredIn([single.id]);
     const course = (await fetchAs(teacher, `/exam/api/classes/${single.id}`)).json.courses[0];
     const page = teacher.page;
-    // Waits for the page the bar leads on to, not for the start page it leaves.
-    await openPage(page, "/exam/", "sl-exam-course .sl-exam-course-gradebook");
-    assert.equal(await settled(page), `/exam/courses/${course.id}`, "the config sheet of PSA 9XPS is open");
-    assert.deepEqual(await chosen(page), ["9XPS", "PSA"]);
-    await page.waitForSelector(".sl-exam-bar-position[data-position='class'] a", { visible: true, timeout: 20000 });
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, ".sl-exam-bar-position[data-position='class'] a")]);
+    await openPage(page, "/exam/", `.sl-exam-home-courses .sl-exam-course-card[data-course="${course.id}"]`);
+    assert.equal(await settled(page), "/exam/", "the start page stays open (exam-breadcrumb-and-start-page D10)");
+    assert.deepEqual(await chosen(page), [null, null]);
+    assert.equal(await page.$eval(".sl-exam-home-quiet", (line) => line.textContent), "Nothing is due this week.", "9XPS has nothing due: one quiet line");
+    assert.equal(await page.$eval(`.sl-exam-course-card[data-course="${course.id}"] h3`, (heading) => heading.textContent.trim()), "9XPS · PSA");
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, `.sl-exam-course-card[data-course="${course.id}"] .sl-exam-course-card-gradebook`)]);
+    assert.equal(new URL(page.url()).pathname, `/exam/courses/${course.id}/gradebook`, "one click to the gradebook of PSA 9XPS");
+    // The class chosen already is the way back to the class overview: it stays open.
+    await page.waitForSelector(".sl-exam-bar", { visible: true, timeout: 20000 });
+    await chooseInBar(page, "class", "9XPS");
     assert.equal(await settled(page), `/exam/classes/${single.id}`, "Back to the class overview: it stays open");
     assert.deepEqual(await chosen(page), ["9XPS", null]);
   });
 
-  test("a teacher with one class and several courses lands on the class page with no course chosen", async () => {
+  test("a year chosen in the bar leads a teacher with one class and several courses to the class page with no course chosen", async () => {
     enteredIn([single.id]);
     const extra = (await fetchAs(teacher, `/exam/api/classes/${single.id}/courses`, { method: "POST", body: { subject: "PSB", language: "de" } })).json;
     try {
       const page = teacher.page;
-      // Waits for the page the bar leads on to, not for the start page it leaves.
-    await openPage(page, "/exam/", "sl-exam-class .sl-exam-course-add");
+      await openPage(page, `/exam/?year=${(await otherYear()).id}`, ".sl-exam-bar");
+      await chooseInBar(page, "year", { value: year.id });
       assert.equal(await settled(page), `/exam/classes/${single.id}`);
       assert.deepEqual(await chosen(page), ["9XPS", null]);
     } finally {
@@ -10764,15 +10997,15 @@ describe("the module bar chooses a single choice", () => {
     }
   });
 
-  test("a teacher with several classes stays on the year's overview with no class chosen", async () => {
+  test("a year chosen in the bar leaves a teacher with several classes on the year's start page with no class chosen", async () => {
     enteredIn([single.id, second.id]);
     const page = teacher.page;
-    // Waits for the page the bar leads on to, not for the start page it leaves.
-    await openPage(page, "/exam/", "sl-exam-classes-home .sl-exam-year-actions");
-    assert.equal(await settled(page), "/exam/");
+    await openPage(page, `/exam/?year=${(await otherYear()).id}`, ".sl-exam-bar");
+    await chooseInBar(page, "year", { value: year.id });
+    assert.equal(await settled(page), `/exam/?year=${year.id}`);
     assert.deepEqual(await chosen(page), [null, null]);
     // A class the teacher chooses in the bar stays open, even with a single course (teacher-search-and-class-switch D5).
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.select(".sl-exam-bar select[data-position='class']", String(single.id))]);
+    await chooseInBar(page, "class", "9XPS");
     assert.equal(await settled(page), `/exam/classes/${single.id}`, "choosing the class with one course stays on its class page");
     assert.deepEqual(await chosen(page), ["9XPS", null]);
   });
@@ -10782,7 +11015,7 @@ describe("the module bar chooses a single choice", () => {
     const page = teacher.page;
     await openPage(page, `/exam/classes/${second.id}`, "sl-exam-class .sl-exam-course-add");
     assert.equal(await settled(page), `/exam/classes/${second.id}`);
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.select(".sl-exam-bar select[data-position='class']", String(single.id))]);
+    await chooseInBar(page, "class", "9XPS");
     assert.equal(await settled(page), `/exam/classes/${single.id}`, "the class page of 9XPS opens and stays open");
     assert.deepEqual(await chosen(page), ["9XPS", null], "with no course chosen");
   });
@@ -10790,13 +11023,11 @@ describe("the module bar chooses a single choice", () => {
   test("a year chosen in the bar still leads through a single class to its single course", async () => {
     enteredIn([single.id]);
     const course = (await fetchAs(teacher, `/exam/api/classes/${single.id}`)).json.courses[0];
-    const { years } = (await fetchAs(teacher, "/exam/api/years")).json;
-    let other = years.find((candidate) => candidate.id !== year.id);
-    if (!other) other = (await fetchAs(teacher, "/exam/api/years", { method: "POST", body: { name: "2019/20", startsOn: "2019-09-02", summerStartsOn: "2020-02-10", endsOn: "2020-07-03" } })).json;
+    const other = await otherYear();
     const page = teacher.page;
     await openPage(page, `/exam/?year=${other.id}`, ".sl-exam-bar");
     assert.equal(await settled(page), `/exam/?year=${other.id}`, "the other year's overview stays: it was named");
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.select(".sl-exam-bar select[data-position='year']", String(year.id))]);
+    await chooseInBar(page, "year", { value: year.id });
     assert.equal(await settled(page), `/exam/courses/${course.id}`, "the config sheet of PSA 9XPS opens");
     assert.deepEqual(await chosen(page), ["9XPS", "PSA"]);
   });
@@ -11101,7 +11332,7 @@ describe("copying a test into a course", () => {
     const copyId = Number(new URL(page.url()).pathname.split("/").pop());
     assert.notEqual(copyId, tls.id);
     await page.waitForSelector(".sl-exam-test-questions .sl-exam-test-remove", { timeout: 20000 });
-    assert.equal(await page.$eval('.sl-exam-bar select[data-position="course"]', (select) => select.value), String(targetCourse.id), "the target course chosen in the bar");
+    assert.equal(await page.$eval('.sl-exam-bar .sl-exam-bar-position[data-position="course"] [aria-selected="true"]', (entry) => entry.dataset.value), String(targetCourse.id), "the target course chosen in the bar");
     assert.equal(await page.$(".sl-exam-test-copy-left-out"), null, "nothing was left out");
 
     const copied = (await fetchAs(teacher, `/exam/api/tests/${copyId}`)).json;

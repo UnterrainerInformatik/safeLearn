@@ -28,6 +28,7 @@ import {
 } from "./harness.js";
 import { openDatabase } from "../exam/db.js";
 import { enterTeacher } from "./exam-fixtures.js";
+import { createInBar } from "./exam-bar.js";
 
 const run = useExamModule();
 keepEvidenceOnFailure(import.meta.filename, { beforeEach, afterEach });
@@ -297,7 +298,10 @@ describe("the module's shared interface", () => {
     assert.deepEqual(await benches(), before);
 
     const remove = ".sl-exam-teacher-remove";
-    await openPage(admin.page, `/exam/classes/${klass.id}`, remove);
+    // The teachers' list is folded for an admin until opened; it stays open over the redraws.
+    await openPage(admin.page, `/exam/classes/${klass.id}`, ".sl-exam-class-teachers > summary");
+    await click(admin.page, ".sl-exam-class-teachers > summary");
+    await admin.page.waitForSelector(remove, { visible: true, timeout: 10000 });
     const teachers = async () => (await api(admin, `/classes/${klass.id}`)).teachers.map((entry) => entry.username);
     const entered = await teachers();
     await click(admin.page, remove);
@@ -377,9 +381,8 @@ describe("the module's shared interface", () => {
   // ---------------------------------------------------------------- forms
 
   test("a form marks a missing field only after it was left, and gives its example below the field", async () => {
-    const create = '.sl-exam-bar button[data-create="class"]';
-    await openPage(admin.page, "/exam/", create);
-    await click(admin.page, create);
+    await openPage(admin.page, "/exam/", '.sl-exam-bar .sl-exam-bar-crumb[data-position="class"]');
+    await createInBar(admin.page, "class");
     const name = 'dialog[open] input[name="name"]';
     await admin.page.waitForSelector(name, { visible: true, timeout: 10000 });
     const seen = await admin.page.$eval(name, (input) => {

@@ -986,8 +986,13 @@ class TestDetail extends ExamElement {
                 displayStartWindow(sitting, this.periods),
                 `, ${t("exam.tests.minutesPerAttempt", { minutes: Math.round(sitting.durationS / 60) })} · ${stateLabels[sitting.state]()} · `,
                 this.sittingParticipants(sitting),
-                sittingLinks(sitting),
-                sitting.state === "scheduled"
+                // The actions on a line of their own: an armed Delete grows to the right, never onto the next line
+                // under the pointer (exam-breadcrumb-and-start-page: a full-width line no longer wraps them).
+                h(
+                  "span",
+                  { class: "sl-exam-sitting-actions" },
+                  sittingLinks(sitting),
+                  sitting.state === "scheduled"
                   ? [
                       " ",
                       h("button", { type: "button", class: "sl-exam-action sl-exam-sitting-edit", onClick: () => this.editSitting(test, sitting) }, t("exam.tests.change")),
@@ -1013,7 +1018,8 @@ class TestDetail extends ExamElement {
                         t("exam.tests.reschedule")
                       ),
                     ]
-                  : null,
+                  : null
+                ),
                 this.sittingLine(sitting)
               )
             )
@@ -2067,14 +2073,18 @@ Object.assign(TestDetail.prototype, {
                 ` · ${offlineState("offline", sitting)} · `,
                 this.sittingParticipants(sitting),
                 sitting.absent.length > 0 ? [h("br", {}), h("span", { class: "sl-exam-quiet" }, `${t("exam.offline.absentList")} `, this.participantNames(sitting.absent))] : null,
-                sittingLinks(sitting, true),
-                sitting.startedAt
-                  ? null
-                  : [" ", h("button", { type: "button", class: "sl-exam-action sl-exam-sitting-edit", onClick: () => this.drawOfflineForm(test, sitting) }, t("exam.tests.change"))],
-                // Planned, or in an emergency once over; never while it runs.
-                sitting.startedAt && sitting.state === "open"
-                  ? null
-                  : [" ", confirmButton({ class: "sl-exam-sitting-delete", label: t("exam.tests.delete"), armed: t("exam.tests.deleteSittingArmed"), action: () => this.deleteSitting(sitting) })],
+                h(
+                  "span",
+                  { class: "sl-exam-sitting-actions" },
+                  sittingLinks(sitting, true),
+                  sitting.startedAt
+                    ? null
+                    : [" ", h("button", { type: "button", class: "sl-exam-action sl-exam-sitting-edit", onClick: () => this.drawOfflineForm(test, sitting) }, t("exam.tests.change"))],
+                  // Planned, or in an emergency once over; never while it runs.
+                  sitting.startedAt && sitting.state === "open"
+                    ? null
+                    : [" ", confirmButton({ class: "sl-exam-sitting-delete", label: t("exam.tests.delete"), armed: t("exam.tests.deleteSittingArmed"), action: () => this.deleteSitting(sitting) })]
+                ),
                 this.sittingLine(sitting)
               )
             )

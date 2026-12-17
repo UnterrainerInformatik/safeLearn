@@ -202,8 +202,8 @@ export function registerGradebookRoutes(router, { db, handle, startPage }) {
       path,
       teacherPage,
       handle(async (req, res) => {
-        const { kind, params, context, current = null, heading = null } = await element(req);
-        res.send(await teacherShell({ db, startPage, req, title: heading ?? title, context, kind, params, current }));
+        const { kind, params, context, current = null } = await element(req);
+        res.send(await teacherShell({ db, startPage, req, title, context, kind, params, current }));
       })
     );
 
@@ -211,7 +211,7 @@ export function registerGradebookRoutes(router, { db, handle, startPage }) {
     const courseId = await seen(req, "course", req.params.id);
     // A page asking for no semester, or for one there is not, shows the one running now.
     const semester = semesters.includes(req.query.semester) ? req.query.semester : semesterToday(getCourse(db, courseId).year);
-    return { kind: "gradebook", params: { course: String(courseId), semester, page: "1" }, context: { courseId, semester } };
+    return { kind: "gradebook", params: { course: String(courseId), semester, page: "1" }, context: { courseId, semester }, current: "gradebook" };
   });
   page("/courses/:id/students/:username", (t) => t("exam.pages.student"), async (req) => {
     const courseId = await seen(req, "course", req.params.id);
@@ -231,18 +231,11 @@ export function registerGradebookRoutes(router, { db, handle, startPage }) {
       context: { courseId },
     };
   });
-  // One of the bar's buttons: the scale of the course the bar has chosen, named in the heading.
+  // One of the bar's tabs: the scale of the course the bar has chosen, which the browser's title names.
   // Without a course, or with one the session does not see, there is no page (mcp-write-tools D5).
   page("/scale", (t) => t("exam.pages.scale"), async (req) => {
     const courseId = await seen(req, "course", req.query.course);
-    const course = getCourse(db, courseId);
-    return {
-      kind: "scale",
-      params: { course: String(courseId) },
-      context: { courseId },
-      current: "scale",
-      heading: (t) => t("exam.pages.scaleOf", { subject: course.subject, className: course.className.toUpperCase() }),
-    };
+    return { kind: "scale", params: { course: String(courseId) }, context: { courseId }, current: "scale" };
   });
 
   // Everyone's own results, a teacher's included - a teacher is on no roster

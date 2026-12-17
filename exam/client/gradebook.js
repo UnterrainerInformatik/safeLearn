@@ -509,11 +509,8 @@ class GradebookView extends ExamElement {
   render(overview) {
     this.rowShows = new Map();
     const { course, semester } = overview;
+    // On a page the heading names the page only; the bar names course and semester (design D6).
     const onPage = this.params.page === "1";
-    if (onPage) {
-      const heading = document.querySelector("#markdown-content h1");
-      if (heading) heading.textContent = t("exam.gradebook.pageHeading", { course: courseTitle(course), semester: semesterLabels[semester] });
-    }
     // On a page the module bar chooses the semester; an embed has no bar.
     const picker = onPage
       ? null
@@ -1699,7 +1696,8 @@ class GradebookStudent extends ExamElement {
     const { course, student } = record;
     const heading = document.querySelector("#markdown-content h1");
     if (heading) {
-      heading.replaceChildren(personLabel(student, { name: `${displayPerson(student)} – ${courseTitle(course)}` }));
+      // The student's name: the bar names the course (design D6).
+      heading.replaceChildren(personLabel(student, { name: displayPerson(student) }));
       // A Matura candidate's name stands out here too (`exam-participant-role`).
       heading.classList.toggle("sl-exam-participant", student.examParticipant === true);
       if (student.examParticipant) heading.append(candidateNote());

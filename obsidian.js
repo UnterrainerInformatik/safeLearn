@@ -4939,6 +4939,10 @@ function getAutoReloadScript() {
  * /exam/ - in the top bar and the tab, where a corpus page shows its path.
  * `options.wide` lets the content use the whole width beside the sidebar
  * instead of the reading column, for the module's tables.
+ * `options.sidebarFolded` opens the page with the sidebar folded away above
+ * 1024px, as the burger folds it (`toggleSidebar`), so it is folded on first
+ * paint; the burger brings it back. Nothing is stored: the next page opens as
+ * it would.
  * `options.writing` marks a page on which a test is being written: `<html>`
  * carries `sl-writing` from the first byte, which hides the sidebar, the
  * burger, the top bar's buttons and the settings menu (css/exam.css) and makes
@@ -4989,7 +4993,7 @@ export async function wrapInPage(html, startPage, req, options = {}) {
            same way for the same reason. -->
       <body style="display: none;">
         <div id="topbar" class="nav-font">${await getTopBar(startPage, req, title, properties)}</div>
-        <div id="wrapper">
+        <div id="wrapper"${options.sidebarFolded ? ' class="sl-sidebar-folded"' : ""}>
           <div id="sidebar" class="nav-font">${await getSideBar(
             startPage,
             req

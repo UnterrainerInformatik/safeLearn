@@ -148,9 +148,7 @@
       "course": "Kurs",
       "currentYear": "{name} (aktuell)",
       "grades": "Notenbuch",
-      "newClass": "Neue Klasse in diesem Schuljahr",
       "newClassDialog": "Neue Klasse",
-      "newCourse": "Neuer Kurs in dieser Klasse",
       "newCourseDialog": "Neuer Kurs",
       "newYear": "Neues Schuljahr",
       "pool": "Fragenpool",
@@ -159,7 +157,17 @@
       "wholeYear": "Ganzes Jahr",
       "winterSemester": "Wintersemester",
       "year": "Schuljahr",
-      "photos": "Fotos"
+      "photos": "Fotos",
+      "chooseYear": "Schuljahr wählen",
+      "chooseClass": "Klasse wählen",
+      "chooseCourse": "Kurs wählen",
+      "chooseSemester": "Semester wählen",
+      "newClassIn": "Neue Klasse in {year}",
+      "newCourseIn": "Neuer Kurs in {className}",
+      "semester": "Semester",
+      "winterShort": "Winter",
+      "wholeYearShort": "Jahr",
+      "summaryLabel": "Modulleiste: {path}"
     },
     "categories": {
       "backToPool": "Zurück zum Fragenpool",
@@ -206,9 +214,9 @@
       "missingMembers_one": "{count} Mitglied von {name} im Verzeichnis steht nicht auf der Klassenliste",
       "missingMembers_other": "{count} Mitglieder von {name} im Verzeichnis stehen nicht auf der Klassenliste",
       "name": "Name",
-      "noClasses": "Dieses Schuljahr hat noch keine Klassen. Eine oben mit dem + neben Klasse anlegen.",
+      "noClasses": "Dieses Schuljahr hat noch keine Klassen. Ein Admin legt eine über „Neue Klasse“ in der Klassenliste der Leiste an.",
       "noCourses": "Diese Klasse hat noch keine Kurse.",
-      "noYear": "Es gibt noch kein Schuljahr. Das erste oben mit dem + neben Schuljahr anlegen.",
+      "noYear": "Es gibt noch kein Schuljahr. Das erste hier oder über „Neues Schuljahr“ in der Leiste anlegen.",
       "nobodyFound": "Niemand gefunden.",
       "openGradebook": "Notenbuch öffnen",
       "presentedIn": "Tests werden angezeigt auf",
@@ -253,7 +261,10 @@
       "subjectExample": "Zum Beispiel WMC",
       "username": "Benutzername",
       "teacherRemoved": "{name} aus der Klasse entfernt.",
-      "studentRemoved": "{name} von der Klassenliste genommen."
+      "studentRemoved": "{name} von der Klassenliste genommen.",
+      "manageTeachers": "Lehrkräfte dieser Klasse",
+      "removeStudent": "{name} entfernen",
+      "everyoneFoundOnRoster": "Alle Gefundenen stehen schon auf der Liste."
     },
     "common": {
       "cancel": "Abbrechen",
@@ -896,7 +907,6 @@
       "outOfMax": "von {max} Punkten",
       "overridden": "{grade} (festgelegt)",
       "overrideFor": "Festgelegte Note für {person}",
-      "pageHeading": "Notenbuch – {course} – {semester}",
       "participationRefused": "Eine Mitarbeit ist eine Note von 1 bis 5 oder +, o bzw. −.",
       "previousStudent": "Vorige Schülerin, voriger Schüler",
       "privateNote": "Private Notiz",
@@ -1120,8 +1130,7 @@
       "tests": "Tests",
       "tryTest": "Ausprobieren: {name}",
       "photos": "Schülerfotos",
-      "seating": "Sitzplan",
-      "scaleOf": "Notenschlüssel: {subject} {className}"
+      "seating": "Sitzplan"
     },
     "participant": {
       "candidate": "Tritt zur Matura an",
@@ -1928,6 +1937,30 @@
       "photos_other": "{count} Fotos",
       "photosConfirm_one": "{count} Foto löschen",
       "photosConfirm_other": "{count} Fotos löschen"
+    },
+    "home": {
+      "dueHeading": "Jetzt und diese Woche",
+      "nothingDue": "Diese Woche steht nichts an.",
+      "runningUntil": "läuft bis {time}",
+      "runningCounts": "{writing} schreiben · {submitted} abgegeben · {flagged} markiert",
+      "liveView": "Live-Ansicht",
+      "classScreen": "Klassenanzeige",
+      "unreleased": "{columns} mit {results} noch nicht freigegeben",
+      "columns_one": "{count} Spalte",
+      "columns_other": "{count} Spalten",
+      "results_one": "{count} Ergebnis",
+      "results_other": "{count} Ergebnissen",
+      "coursesHeading": "Meine Kurse",
+      "noCourses": "Sie sind in keiner Klasse dieses Schuljahres eingetragen. Die Klassen des Jahres stehen unten.",
+      "students_one": "{count} Schüler",
+      "students_other": "{count} Schüler",
+      "tests_one": "{count} Test",
+      "tests_other": "{count} Tests",
+      "projects_one": "{count} Projekt",
+      "projects_other": "{count} Projekte",
+      "noTest": "noch kein Test",
+      "adminTitle": "Schuljahr {name} · {start} – {end}",
+      "adminManage": "Klassen und Schuljahr verwalten"
     }
   }
 }

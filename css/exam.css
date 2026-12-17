@@ -16,6 +16,8 @@
   --sl-exam-text-small: 0.8em;
   /* The height of a field and a button. */
   --sl-exam-control: 32px;
+  /* A module page's heading on a phone. */
+  --sl-exam-heading-small: 1.4em;
 
   --sl-exam-surface: #ffffff;
   --sl-exam-surface-field: #ffffff;
@@ -1344,108 +1346,405 @@ a.sl-exam-button.sl-exam-open:hover,
 }
 
 /* The module bar (`exam-navigation`): directly under the instance's top bar,
-   which is fixed and 50px high, and staying there while the page scrolls. */
+   which is fixed and 50px high, and staying there while the page scrolls. One
+   line: the path on the left, school year › class › course › semester, each a
+   crumb that opens its list, and the tabs at the right end. */
 .sl-exam-bar {
   position: sticky;
   top: 50px;
-  z-index: 2;
+  z-index: 3;
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px 18px;
   align-items: center;
   margin: 0 0 0.6em;
-  padding: 6px 0;
+  padding: var(--sl-exam-space-1) 0;
   background-color: var(--sl-exam-surface);
   border-bottom: 1px solid var(--sl-exam-border);
   font-size: var(--sl-exam-text-secondary);
 }
 
-.sl-exam-bar-position {
-  display: flex;
-  gap: var(--sl-exam-space-1);
-  align-items: center;
+/* The phone's line (design D5), hidden at full width. */
+.sl-exam-bar-summary {
+  display: none;
 }
 
-/* The bar's choices stand as high as its buttons (`.sl-exam-action`), so a
-   row of label, choice and button keeps one line. */
-.sl-exam-bar select {
-  box-sizing: border-box;
+.sl-exam-bar-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sl-exam-space-1) var(--sl-exam-space-4);
   min-width: 0;
-  height: 32px;
-  padding: 0 6px;
-  border: 1px solid var(--sl-exam-border-button);
+}
+
+.sl-exam-bar-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#markdown-content .sl-exam-bar-path > li {
+  margin: 0;
+}
+
+.sl-exam-bar-sep {
+  padding: 0 2px;
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-bar-position {
+  position: relative;
+}
+
+/* A crumb reads as the name it holds, with a small mark that it opens a list. */
+.sl-exam-bar-crumb {
+  box-sizing: border-box;
+  height: var(--sl-exam-control);
+  margin: 0;
+  padding: 0 var(--sl-exam-space-2);
+  border: 1px solid transparent;
   border-radius: var(--sl-exam-radius-m);
-  background-color: var(--sl-exam-surface-button);
+  background: none;
   color: var(--sl-exam-text);
   font: inherit;
-  vertical-align: middle;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.sl-exam-bar select:disabled {
-  color: var(--sl-exam-text-disabled);
+.sl-exam-bar-crumb::after {
+  content: "▾";
+  margin-left: var(--sl-exam-space-1);
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+  font-weight: 400;
 }
 
-/* A position's create button holds only its "+"; on a narrow screen the
-   choice beside it gives way, not the button. */
-.sl-exam-bar .sl-exam-bar-create {
-  flex: none;
+.sl-exam-bar-crumb:hover {
+  background-color: var(--sl-exam-surface-hover);
+}
+
+.sl-exam-bar-crumb:focus-visible {
+  outline: 2px solid var(--sl-exam-accent);
+  outline-offset: 1px;
+}
+
+.sl-exam-bar-crumb[aria-expanded="true"] {
+  background-color: var(--sl-exam-surface-pressed);
+}
+
+/* The crumb that names the next level to choose ("Choose a class"). */
+.sl-exam-bar-next .sl-exam-bar-crumb {
+  color: var(--sl-exam-accent);
+  font-weight: 400;
+}
+
+#markdown-content .sl-exam-bar-list {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  z-index: 5;
+  box-sizing: border-box;
+  min-width: 12em;
+  max-width: calc(100vw - 2 * var(--sl-exam-space-2));
+  max-height: 60vh;
   margin: 0;
-  padding: 5px 10px;
+  padding: var(--sl-exam-space-1) 0;
+  overflow-y: auto;
+  list-style: none;
+  background-color: var(--sl-exam-surface);
+  border: 1px solid var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-m);
+  box-shadow: 0 4px 12px var(--sl-exam-shadow);
 }
 
-/* The buttons to the question pool, the online tests and the scale, a little
-   apart after the gradebook's choice rather than at the bar's right end, so
-   they do not move with the window's width; the one of the page shown is
-   marked as a pressed button is. */
+#markdown-content .sl-exam-bar-list[hidden] {
+  display: none;
+}
+
+#markdown-content .sl-exam-bar-list > li {
+  margin: 0;
+  padding: 6px var(--sl-exam-space-3);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#markdown-content .sl-exam-bar-list > li.is-active {
+  background-color: var(--sl-exam-surface-hover);
+}
+
+#markdown-content .sl-exam-bar-list > li[aria-selected="true"] {
+  font-weight: 600;
+}
+
+#markdown-content .sl-exam-bar-list > li[aria-selected="true"]::before {
+  content: "✓";
+  margin-right: var(--sl-exam-space-2);
+}
+
+/* "New …" closes the list, apart from the choices. */
+#markdown-content .sl-exam-bar-list > li.sl-exam-bar-new {
+  margin-top: var(--sl-exam-space-1);
+  border-top: 1px solid var(--sl-exam-border);
+  color: var(--sl-exam-accent);
+}
+
+/* The tabs at the right end; the one of the page shown is underlined. */
 .sl-exam-bar-pages {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin-left: 14px;
+  gap: 2px;
+  margin-left: auto;
 }
 
-#markdown-content a.sl-exam-bar-page {
+#markdown-content .sl-exam-bar .sl-exam-bar-page {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: var(--sl-exam-control);
   margin: 0;
+  padding: 0 var(--sl-exam-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--sl-exam-radius-m);
+  background: none;
+  color: var(--sl-exam-text);
+  font: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-#markdown-content a.sl-exam-bar-page[aria-current="page"] {
-  background-color: var(--sl-exam-surface-pressed);
-  border-color: var(--sl-exam-border-pressed);
+#markdown-content .sl-exam-bar .sl-exam-bar-page:hover {
+  background-color: var(--sl-exam-surface-hover);
+}
+
+#markdown-content .sl-exam-bar .sl-exam-bar-page[aria-current="page"] {
+  border-radius: 0;
+  box-shadow: inset 0 -2px 0 var(--sl-exam-accent);
+  color: var(--sl-exam-accent);
   font-weight: 600;
 }
 
 @media screen and (max-width: 700px) {
+  /* One line that scrolls away with the page and opens the full bar below it. */
   .sl-exam-bar {
-    padding-left: var(--sl-exam-space-2);
-    padding-right: var(--sl-exam-space-2);
+    position: static;
+    display: block;
+    padding: 0 var(--sl-exam-space-2);
   }
 
-  .sl-exam-bar-position {
-    flex: 1 1 40%;
-    min-width: 0;
+  .sl-exam-bar-summary {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: var(--sl-exam-space-2);
+    width: 100%;
+    min-height: var(--sl-exam-control);
+    margin: 0;
+    padding: var(--sl-exam-space-1) 0;
+    border: none;
+    background: none;
+    color: var(--sl-exam-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
   }
 
-  .sl-exam-bar-position select {
-    flex: 1 1 auto;
+  .sl-exam-bar-summary-path {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sl-exam-bar-summary-page {
+    margin-left: auto;
+    color: var(--sl-exam-text-quiet);
+    white-space: nowrap;
+  }
+
+  .sl-exam-bar-summary::after {
+    content: "▾";
+    color: var(--sl-exam-text-quiet);
+  }
+
+  .sl-exam-bar.is-open .sl-exam-bar-summary::after {
+    content: "▴";
+  }
+
+  .sl-exam-bar-body {
+    display: none;
+  }
+
+  .sl-exam-bar.is-open .sl-exam-bar-body {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sl-exam-space-2);
+    padding-bottom: var(--sl-exam-space-2);
   }
 
   .sl-exam-bar-pages {
-    flex: 1 1 100%;
-    flex-wrap: wrap;
     margin-left: 0;
   }
 
-  /* Narrower buttons, so the three pages and a choice beside its "+" fit
-     a phone's width. */
-  #markdown-content a.sl-exam-bar-page,
-  .sl-exam-bar .sl-exam-bar-create {
-    padding-left: var(--sl-exam-space-2);
-    padding-right: var(--sl-exam-space-2);
+  /* The page's heading is smaller on a phone (design D6). */
+  .sl-exam-bar ~ h1 {
+    font-size: var(--sl-exam-heading-small);
   }
+}
 
-  #markdown-content a.sl-exam-bar-page {
-    flex: 1 1 auto;
+/* The module's start page (`exam-home`) and a class's page (`class-roster`). */
+
+/* Courses as cards, as many to a line as fit. */
+.sl-exam-course-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15em, 1fr));
+  gap: var(--sl-exam-space-3);
+  margin: var(--sl-exam-space-2) 0 var(--sl-exam-space-4);
+}
+
+.sl-exam-course-card {
+  padding: var(--sl-exam-space-3);
+  border: 1px solid var(--sl-exam-border);
+  border-radius: var(--sl-exam-radius-l);
+  background-color: var(--sl-exam-surface);
+}
+
+#markdown-content .sl-exam-course-card h3 {
+  margin: 0 0 var(--sl-exam-space-1);
+  font-size: 1.05em;
+}
+
+#markdown-content .sl-exam-course-card p {
+  margin: 0 0 var(--sl-exam-space-2);
+}
+
+#markdown-content .sl-exam-course-card .sl-exam-course-card-links {
+  margin: 0;
+}
+
+/* Now and this week: one line per entry, the time first. */
+#markdown-content .sl-exam-home-due-list {
+  margin: var(--sl-exam-space-2) 0 var(--sl-exam-space-4);
+  padding: 0;
+  list-style: none;
+}
+
+#markdown-content .sl-exam-home-due-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sl-exam-space-1) var(--sl-exam-space-2);
+  margin: 0;
+  padding: var(--sl-exam-space-2) 0;
+  border-bottom: 1px solid var(--sl-exam-border);
+}
+
+.sl-exam-home-when {
+  min-width: 9em;
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-home-live {
+  color: var(--sl-exam-correct);
+  font-weight: 600;
+}
+
+.sl-exam-home-test {
+  font-weight: 600;
+}
+
+.sl-exam-home-links {
+  margin-left: auto;
+}
+
+/* The school year's administration, folded below the courses (design D9). */
+.sl-exam-home-admin {
+  margin-top: var(--sl-exam-space-5);
+  border-top: 1px solid var(--sl-exam-border);
+  padding-top: var(--sl-exam-space-2);
+}
+
+.sl-exam-home-admin > summary {
+  padding: var(--sl-exam-space-2) 0;
+  cursor: pointer;
+}
+
+.sl-exam-home-admin-title {
+  font-weight: 600;
+}
+
+/* A class's page: the line under its name. */
+.sl-exam-class-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sl-exam-space-1) var(--sl-exam-space-2);
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-class-name {
+  color: var(--sl-exam-text);
+  font-weight: 600;
+}
+
+.sl-exam-class-teachers > summary {
+  margin-bottom: var(--sl-exam-space-2);
+  cursor: pointer;
+}
+
+/* The roster in two columns above 1024 px, the first half on the left; below
+   one column, the two tables read as one. */
+.sl-exam-roster-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sl-exam-roster-columns > .sl-exam-scroll,
+.sl-exam-roster-columns .sl-exam-roster {
+  width: 100%;
+}
+
+@media screen and (min-width: 1025px) {
+  .sl-exam-roster-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 var(--sl-exam-space-5);
+    align-items: start;
   }
+}
+
+/* Taking a student off the roster: drawn without colour, red only under the
+   pointer or the focus (design D11). */
+#markdown-content .sl-exam-action.sl-exam-roster-remove {
+  padding-left: var(--sl-exam-space-2);
+  padding-right: var(--sl-exam-space-2);
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  color: var(--sl-exam-text-quiet);
+}
+
+#markdown-content .sl-exam-action.sl-exam-roster-remove:hover,
+#markdown-content .sl-exam-action.sl-exam-roster-remove:focus-visible {
+  border-color: var(--sl-exam-danger-border);
+  color: var(--sl-exam-danger);
+}
+
+.sl-exam-roster-date {
+  color: var(--sl-exam-text-quiet);
+  white-space: nowrap;
+}
+
+.sl-exam-directory-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sl-exam-space-2);
+  margin: var(--sl-exam-space-2) 0;
 }
 
 /* The question pool: the category tree beside the list and the preview. */
@@ -1999,6 +2298,13 @@ a.sl-exam-button.sl-exam-open:hover,
   padding-left: 1.2em;
 }
 
+/* A sitting's buttons on a line of their own below its description, so an
+   armed Delete widens to the right instead of wrapping away from the pointer. */
+.sl-exam-sitting-actions {
+  display: block;
+  margin: 0.3em 0 0.6em;
+}
+
 .sl-exam-test-sittings li[data-state="open"] {
   font-weight: 600;
 }
@@ -2423,7 +2729,11 @@ body.sl-exam-screen-page {
   background-color: var(--sl-exam-surface);
 }
 
+/* Its padding inside its width, so a phone's screen is not scrolled sideways
+   (exam-navigation: teacher pages fit a phone's width). */
 #markdown-content.sl-exam-screen-content {
+  box-sizing: border-box;
+  width: 100%;
   max-width: none;
   margin: 0;
   padding: 3vh 4vw;
@@ -2445,7 +2755,9 @@ body.sl-exam-screen-page {
 }
 
 .sl-exam-screen p {
+  max-width: 100%;
   margin: 0.3em 0;
+  overflow-wrap: anywhere;
 }
 
 .sl-exam-screen-test {

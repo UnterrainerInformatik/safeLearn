@@ -1,16 +1,17 @@
 /**
- * The module's bar (`exam-navigation`): school year, class, course and
- * gradebook, from left to right, on every teacher page of the module, and
- * after them the buttons to the question pool and the online tests, and -
- * whenever a class is chosen - the one that opens its seating plan as a
- * popup (`seating-plan`).
+ * The module's bar (`exam-navigation`): a path of school year, class, course
+ * and semester, from left to right, on every teacher page of the module, each
+ * position a list of its choices, and at its right end the tabs to the
+ * gradebook, the tests, the question pool, the grading scale, the photo
+ * import and - whenever a class is chosen - the button that opens its seating
+ * plan as a popup (`seating-plan`).
  *
  * Built here, in the page shell, from the database - synchronously, like
  * every other module read - so it is part of the page as it is first shown and
  * costs no request of its own (design.md, D7). It is only ever built inside a
  * `teacherPage` route, so a student, or a teacher in student view, never
- * receives it. `client/bar.js` turns a choice into navigation and opens the
- * creation dialogs.
+ * receives it. `client/bar.js` opens the lists, turns a choice into
+ * navigation and opens the creation dialogs.
  */
 
 import { currentYear, getClass, getCourse, getYear, listClasses, listCourses, listYears, visibleRecord } from "./classes.js";
@@ -60,12 +61,12 @@ export function barState(db, { yearId = null, classId = null, courseId = null, s
   };
 }
 
-function option(value, label, selected, keep = {}) {
-  const kept = Object.entries(keep)
+/** The `data-keep-*` attributes of a choice: what of the positions to its right it keeps. */
+function keptAttributes(keep = {}) {
+  return Object.entries(keep)
     .filter(([, id]) => id !== null && id !== undefined)
     .map(([key, id]) => ` data-keep-${key}="${escapeHtml(id)}"`)
     .join("");
-  return `<option value="${escapeHtml(value)}"${selected ? " selected" : ""}${kept}>${escapeHtml(label)}</option>`;
 }
 
 const sameName = (a, b) => a.localeCompare(b, undefined, { sensitivity: "accent" }) === 0;
@@ -91,28 +92,34 @@ function keptInYear(db, yearId, klass, course, scope) {
 }
 
 /**
- * One position: its name, a link to its overview while it has a value, the
- * choice, and - for the first three - a button to create a new one, offered
- * only once every position to its left has a value. A year's or a class's
+ * One position of the path (design D1): a crumb button that opens the list
+ * of its choices, the chosen one marked, and - where creating is offered - a
+ * last entry that creates a new one and names where. A crumb without a value
+ * names the level to choose next ("Choose a class", D3). A year's or a class's
  * choice names, as `data-keep-class` and `data-keep-course`, what of the
  * positions to its right it keeps: the class of the same name, the course of
- * the same subject.
+ * the same subject. `client/bar.js` opens the list and turns a choice into
+ * navigation.
  */
-function position({ name, label, href, choices, chosen, enabled, create }) {
-  const title = href ? `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>` : `<span>${escapeHtml(label)}</span>`;
-  const select = `<select data-position="${name}" aria-label="${escapeHtml(label)}"${enabled ? "" : " disabled"}>
-      ${option("", "–", chosen === null)}
-      ${choices.map((choice) => option(choice.value, choice.label, choice.value === chosen, choice.keep)).join("")}
-    </select>`;
-  const button =
-    create === undefined
-      ? ""
-      : `<button type="button" class="sl-exam-action sl-exam-bar-create" data-create="${name}" title="${escapeHtml(create.title)}" aria-label="${escapeHtml(create.title)}"${create.offered ? "" : " disabled"}>+</button>`;
-  return `<span class="sl-exam-bar-position" data-position="${name}">${title} ${select} ${button}</span>`;
+function position({ name, label, text, choices, chosen, create }) {
+  const list = `sl-exam-bar-list-${name}`;
+  const options = choices.map((choice) => {
+    const selected = choice.value === chosen;
+    return `<li role="option" id="sl-exam-bar-${name}-${escapeHtml(choice.value)}" data-value="${escapeHtml(choice.value)}" aria-selected="${selected}"${keptAttributes(choice.keep)}>${escapeHtml(choice.label)}</li>`;
+  });
+  if (create) {
+    options.push(`<li role="option" id="sl-exam-bar-${name}-new" class="sl-exam-bar-new" data-create="${name}" aria-selected="false">${escapeHtml(create)}</li>`);
+  }
+  const next = chosen === null;
+  return `<li class="sl-exam-bar-position${next ? " sl-exam-bar-next" : ""}" data-position="${name}">
+      <button type="button" class="sl-exam-bar-crumb" data-position="${name}" aria-haspopup="listbox" aria-expanded="false" aria-controls="${list}"
+        aria-label="${escapeHtml(next ? text : `${label}: ${text}`)}">${escapeHtml(text)}</button>
+      <ul role="listbox" id="${list}" class="sl-exam-bar-list" aria-label="${escapeHtml(label)}" tabindex="-1" hidden>${options.join("")}</ul>
+    </li>`;
 }
 
 /**
- * The query that keeps what the bar has chosen when one of its buttons leads
+ * The query that keeps what the bar has chosen when one of its tabs leads
  * to another page: the rightmost position with a value names the others.
  */
 function contextQuery({ year, klass, course }) {
@@ -122,91 +129,140 @@ function contextQuery({ year, klass, course }) {
   return "";
 }
 
-/** A button after the bar's positions, marked while its page is the one shown. */
-function pageButton({ name, label, href, current }) {
-  return `<a class="sl-exam-action sl-exam-bar-page" data-page="${name}" href="${escapeHtml(href)}"${current === name ? ' aria-current="page"' : ""}>${escapeHtml(label)}</a>`;
+/** A tab at the bar's right end, marked while its page is the one shown (design D4). */
+function tab({ name, label, href, current }) {
+  return `<a class="sl-exam-bar-page" data-page="${name}" href="${escapeHtml(href)}"${current === name ? ' aria-current="page"' : ""}>${escapeHtml(label)}</a>`;
 }
 
 /**
- * The bar's markup for `context`, as `barState` resolves it. `current` names
- * the page shown when it is one of the bar's buttons (`pool`, `tests`,
- * `scale`, `photos`); the
- * bar's choices then stay on that page. `t` speaks the reader's language.
- * `photos` offers the photo import, to a session `requirePhotoAdmin` lets
- * through (student-photos design D4). `scope` is the request's class scope,
- * and `admin` whether it acts as an admin, the only one offered a new class
- * (class-bound-teachers, task 5.2).
+ * The bar's markup for `context`, as `barState` resolves it (`exam-navigation`).
+ * On its left the path, school year › class › course › semester, up to the
+ * last position with a value and one crumb more that names the next level -
+ * left out when its list would offer nothing (design D3). On its right the
+ * tabs to the module's pages (D4). In front, for a phone, one line with the
+ * path in short form and the page shown, which opens the rest (D5).
+ *
+ * `current` names the page shown when it is one of the tabs (`gradebook`,
+ * `tests`, `pool`, `scale`, `photos`); the bar's choices then stay on that
+ * page, except the gradebook's, which is a course's overview. `page` is the
+ * page's own name, shown on the phone's line when no tab is current. `t`
+ * speaks the reader's language. `photos` offers the photo import, to a
+ * session `requirePhotoAdmin` lets through (student-photos design D4).
+ * `scope` is the request's class scope, and `admin` whether it acts as an
+ * admin, the only one offered a new class (class-bound-teachers, task 5.2).
  */
-export function renderBar(db, context, current, t, { photos = false, scope = null, admin = false } = {}) {
+export function renderBar(db, context, current, t, { photos = false, scope = null, admin = false, page = null } = {}) {
   const { years, year, classes, klass, courses, course, semester } = barState(db, context, scope);
   const shownSemester = semester ?? (course ? semesterToday(course.year) : null);
   const query = contextQuery({ year, klass, course });
-  return `<nav class="sl-exam-bar" aria-label="${escapeHtml(t("app.topbar.examModule"))}"
-      data-year="${year?.id ?? ""}" data-class="${klass?.id ?? ""}" data-course="${course?.id ?? ""}" data-semester="${semester ?? ""}" data-current="${current ?? ""}">
-    ${position({
+  const labels = semesterLabels(t);
+  const positions = [
+    {
       name: "year",
       label: t("exam.bar.year"),
-      href: year ? `/exam/?year=${year.id}` : null,
+      text: year ? year.name : t("exam.bar.chooseYear"),
       choices: years.map((candidate) => ({
         value: String(candidate.id),
         label: candidate.current ? t("exam.bar.currentYear", { name: candidate.name }) : candidate.name,
         keep: keptInYear(db, candidate.id, klass, course, scope),
       })),
       chosen: year ? String(year.id) : null,
-      enabled: years.length > 0,
-      create: { title: t("exam.bar.newYear"), offered: true },
-    })}
-    ${position({
+      create: t("exam.bar.newYear"),
+    },
+    year && {
       name: "class",
       label: t("exam.bar.class"),
-      href: klass ? `/exam/classes/${klass.id}` : null,
+      text: klass ? klass.name.toUpperCase() : t("exam.bar.chooseClass"),
       choices: classes.map((candidate) => ({ value: String(candidate.id), label: candidate.name.toUpperCase(), keep: keptInClass(db, candidate.id, course) })),
       chosen: klass ? String(klass.id) : null,
-      enabled: year !== null,
-      create: admin ? { title: t("exam.bar.newClass"), offered: year !== null } : undefined,
-    })}
-    ${position({
+      // Creating a class is an admin's (class-bound-teachers).
+      create: admin ? t("exam.bar.newClassIn", { year: year.name }) : null,
+    },
+    klass && {
       name: "course",
       label: t("exam.bar.course"),
-      href: course ? `/exam/courses/${course.id}` : null,
+      text: course ? course.subject : t("exam.bar.chooseCourse"),
       choices: courses.map((candidate) => ({ value: String(candidate.id), label: candidate.subject })),
       chosen: course ? String(course.id) : null,
-      enabled: klass !== null,
-      create: { title: t("exam.bar.newCourse"), offered: klass !== null },
-    })}
-    ${position({
-      name: "gradebook",
-      label: t("exam.bar.grades"),
-      href: course ? `/exam/courses/${course.id}/gradebook?semester=${shownSemester}` : null,
-      choices: course ? semesters.map((value) => ({ value, label: semesterLabels(t)[value] })) : [],
+      create: t("exam.bar.newCourseIn", { className: klass.name.toUpperCase() }),
+    },
+    course && {
+      name: "semester",
+      label: t("exam.bar.semester"),
+      text: semester ? labels[semester] : t("exam.bar.chooseSemester"),
+      choices: semesters.map((value) => ({ value, label: labels[value] })),
       chosen: semester,
-      enabled: course !== null,
-    })}
-    <span class="sl-exam-bar-pages">
-      ${pageButton({ name: "pool", label: t("exam.bar.pool"), href: `/exam/pool${query}`, current })}
-      ${pageButton({ name: "tests", label: t("exam.bar.tests"), href: `/exam/tests${query}`, current })}
-      ${course ? pageButton({ name: "scale", label: t("exam.bar.scale"), href: `/exam/scale?course=${course.id}`, current }) : ""}
-      ${photos ? pageButton({ name: "photos", label: t("exam.bar.photos"), href: `/exam/photos${query}`, current }) : ""}
-      ${klass ? `<button type="button" class="sl-exam-action sl-exam-bar-seating" data-seating="${klass.id}">${escapeHtml(t("exam.seating.button"))}</button>` : ""}
-    </span>
+      create: null,
+    },
+  ]
+    .filter(Boolean)
+    // Positions after the first one without a value are not shown, nor is that one when it offers nothing.
+    .filter((entry, index, all) => all.slice(0, index).every((left) => left.chosen !== null))
+    .filter((entry) => entry.chosen !== null || entry.choices.length > 0 || entry.create);
+  const path = positions
+    .map((entry, index) => `${index > 0 ? '<li class="sl-exam-bar-sep" aria-hidden="true">›</li>' : ""}${position(entry)}`)
+    .join("");
+
+  const tabs = [
+    course && { name: "gradebook", label: t("exam.bar.grades"), href: `/exam/courses/${course.id}/gradebook?semester=${shownSemester}` },
+    { name: "tests", label: t("exam.bar.tests"), href: `/exam/tests${query}` },
+    { name: "pool", label: t("exam.bar.pool"), href: `/exam/pool${query}` },
+    course && { name: "scale", label: t("exam.bar.scale"), href: `/exam/scale?course=${course.id}` },
+  ].filter(Boolean);
+  const tabMarkup = [
+    ...tabs.map((entry) => tab({ ...entry, current })),
+    // The class's seating plan opens as a popup (`seating-plan`), so it is a button and never marked.
+    klass ? `<button type="button" class="sl-exam-bar-page sl-exam-bar-seating" data-seating="${klass.id}">${escapeHtml(t("exam.seating.button"))}</button>` : "",
+    photos ? tab({ name: "photos", label: t("exam.bar.photos"), href: `/exam/photos${query}`, current }) : "",
+  ].join("");
+
+  // The phone's line: class · course · semester in short form, or the year alone, and the page shown.
+  const shortSemester = { ws: t("exam.bar.winterShort"), ss: t("exam.bar.wholeYearShort") };
+  const summary = [klass?.name.toUpperCase(), course?.subject, semester ? shortSemester[semester] : null].filter(Boolean).join(" · ") || year?.name || "";
+  const currentTab = [...tabs, { name: "photos", label: t("exam.bar.photos") }].find((entry) => entry.name === current);
+  const summaryPage = currentTab?.label ?? page ?? "";
+  return `<nav class="sl-exam-bar" aria-label="${escapeHtml(t("app.topbar.examModule"))}"
+      data-year="${year?.id ?? ""}" data-class="${klass?.id ?? ""}" data-course="${course?.id ?? ""}" data-semester="${semester ?? ""}" data-current="${current ?? ""}">
+    <button type="button" class="sl-exam-bar-summary" aria-expanded="false" aria-controls="sl-exam-bar-body"
+      aria-label="${escapeHtml(t("exam.bar.summaryLabel", { path: [summary, summaryPage].filter(Boolean).join(" – ") }))}"><span class="sl-exam-bar-summary-path">${escapeHtml(summary)}</span>${summaryPage ? `<span class="sl-exam-bar-summary-page">${escapeHtml(summaryPage)}</span>` : ""}</button>
+    <div class="sl-exam-bar-body" id="sl-exam-bar-body">
+      <ol class="sl-exam-bar-path">${path}</ol>
+      <div class="sl-exam-bar-pages">${tabMarkup}</div>
+    </div>
   </nav>`;
 }
 
 /**
+ * The record a page is about, as the bar has it chosen: class and course
+ * ("4AHIF WMC"), the class alone ("4AHIF"), or null. The browser's title
+ * names it first (design D6).
+ */
+export function barRecord(db, context, scope) {
+  const { klass, course } = barState(db, context, scope);
+  if (!klass) return null;
+  return course ? `${klass.name.toUpperCase()} ${course.subject}` : klass.name.toUpperCase();
+}
+
+/**
  * A teacher page of the module: the bar for `context`, the heading and one
- * element, in the instance's frame at the whole width. Only for routes behind
- * `teacherPage`. `current` marks the bar's button of this page, if it has one.
- * `title` is the heading, or a function of the reader's `t` returning it.
+ * element, in the instance's frame at the whole width, with the corpus's
+ * sidebar folded (page-navigation, design D7). Only for routes behind
+ * `teacherPage`. `current` marks the bar's tab of this page, if it has one.
+ * `title` is the page's own name ("Gradebook"), or a function of the reader's
+ * `t` returning it: the heading names the page only, and the browser's title
+ * puts the record the bar has chosen before it ("4AHIF WMC – Gradebook",
+ * design D6).
  */
 export async function teacherShell({ db, startPage, req, title, context, kind, params, current = null }) {
   const { t } = await i18nOf(req);
   const heading = typeof title === "function" ? title(t) : title;
   const [images, admin, scope] = await Promise.all([holdsStudentImages(req), actsAsAdmin(req), classScope(db, req)]);
+  const record = barRecord(db, context, scope);
   const body = `
-    ${renderBar(db, context, current, t, { photos: images && admin, scope, admin })}
+    ${renderBar(db, context, current, t, { photos: images && admin, scope, admin, page: heading })}
     <h1>${escapeHtml(heading)}</h1>
     ${embedPlaceholder(kind, params, t("app.embed.loading"))}`;
-  return wrapInPage(body, startPage(), req, { title: heading, wide: true });
+  return wrapInPage(body, startPage(), req, { title: record ? `${record} – ${heading}` : heading, wide: true, sidebarFolded: true });
 }
 
 /**
