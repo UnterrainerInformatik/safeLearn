@@ -36,14 +36,3 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
        Teilmenge: SHOTS_FILTER='gradebook' davor. Messwerte: node AI/ui-review/shots/driver.mjs probe.mjs
      Nach jedem Proposal dieselben Screenshots neu ziehen und gegen die Skizze halten.
      Die Skizzen zeigen Aufbau und Dichte; Farben und Abstände sind nicht verbindlich. -->
-
-## 6 · Fragenpool und Frageneditor
-Betrifft `exam/client/pool.js`, `exam/client/pool-tree.js`, `exam/client/question-editor.js`; Specs `question-pool`, `question-editor`.
-Umfang:
-- Fehler: der Editor zeigt das Wort „null“ unter „Antwort hinzufügen“, wenn die Frage nur in geschriebenen Tests steckt. `drawReach()` ruft `replaceChildren(null, <p>)`, und das macht aus `null` Text. Leere Einträge herausfiltern, andere `replaceChildren`/`append` mit bedingten Kindern mitprüfen.
-- Pool-Liste: Eintrag auf zwei Zeilen (Titel + Typ-Marke, Textanfang einzeilig), Pfad nur ohne gewählte Kategorie. Heute sind bei 1440 px vier Fragen sichtbar.
-- Baum: Menü-Symbol erst beim Zeigen/Fokus; Tastenkürzel hinter das Hilfe-Muster aus 1.
-- Vorschau schiebt sich unter ~1.200 px über die Liste statt als dritte Spalte.
-- Beim Zusammenstellen eines Tests: „show retired“ und „only the chosen ones“ sehen gleich aus; das zweite als Umschalter „Alle | Gewählte“ an der Liste.
-- Editor: Werkzeugleiste nur am Feld mit dem Cursor (heute zehn Leisten bei vier Antworten); Kategorie-Select zeigt den ganzen Pfad.
-Abnahme: Pool zeigt bei 1440×900 mindestens zehn Fragen; kein „null“ im Editor.
