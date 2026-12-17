@@ -928,7 +928,7 @@ describe("the follow-ups of the first rollout", () => {
     const { db, course } = await seeded();
     const column = await createColumnWithAssignment(db, course.id, { kind: "project", name: "Web Shop", date: "2027-01-20", assignmentKind: "team", lang: "en", by: "tdent" });
     const written = entry(column.assignment.slug);
-    assert.match(written.description, new RegExp(`^safeLearn / created by tdent on \\d{4}-\\d{2}-\\d{2} · 4ahif WMC · Project "Web Shop", group assignment, one template · #${column.id}$`));
+    assert.match(written.description, new RegExp(`^safeLearn / Project "Web Shop", group assignment, one template · 4ahif WMC · created by tdent on \\d{4}-\\d{2}-\\d{2} · #${column.id}$`));
     const adapter = classroom50({ client: githubClient({ token: github.token, baseUrl: github.url }) });
     const again = await adapter.upsertAssignment({ org, classroom: "4ahif" }, { slug: null, name: "Web Shop", date: "2027-01-20", marker: `safeLearn #${column.id}`, description: "ignored", fallbackSlug: "project-x" });
     assert.equal(again.slug, column.assignment.slug, "adopted, not created twice");

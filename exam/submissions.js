@@ -255,15 +255,31 @@ const assignmentKindWords = { team: "group assignment, one template", team_per_g
 /**
  * The description of the row's assignment on the platform: where it comes
  * from and some facts a teacher reading Classroom 50 wants, ending in the
- * marker's reference that lets a lost answer be adopted (design D6):
- * `safeLearn / created by gerald on 2026-12-13 · 4ahif WMC · Project "Web Shop", group assignment, one template · #16`.
+ * marker's reference that lets a lost answer be adopted (design D6). What
+ * the column is comes first, so a list that cuts the description still
+ * shows it:
+ * `safeLearn / Project "Web Shop", group assignment, one template · 4ahif WMC · created by gerald on 2026-12-13 · #16`.
  */
 export function assignmentDescription(row, marker) {
   const day = String(row.created_at ?? "").slice(0, 10);
   const who = row.created_by ? `created by ${row.created_by} on ${day}` : `created on ${day}`;
   const what = [`${columnKindWords[row.column_kind] ?? "Column"} "${row.column_name}"`, assignmentKindWords[row.kind] ?? null].filter(Boolean).join(", ");
   const course = [row.class_name, row.course_subject].filter(Boolean).join(" ");
-  return ["safeLearn / " + who, course || null, what, marker.replace(/^safeLearn /, "")].filter(Boolean).join(" · ");
+  return ["safeLearn / " + what, course || null, who, marker.replace(/^safeLearn /, "")].filter(Boolean).join(" · ");
+}
+
+/** A name that already says it is a homework: "HW - CDI", "hw2 - Diagrams", "HÜ 3", "Hausübung 1". */
+const homeworkPrefix = /^\s*(hw|hü|hausübung)(\s*\d+[a-z]?)?(?![\p{L}\p{N}])/iu;
+
+/**
+ * The assignment's name on the platform: the column's, a homework's with
+ * `HW - ` in front unless it already starts so. The gradebook shows a
+ * homework under its category, Classroom 50 does not; the slug follows
+ * the name (`hw-cdi-1`).
+ */
+export function assignmentName(row) {
+  const name = row.column_name;
+  return row.column_kind === "homework" && !homeworkPrefix.test(name) ? `HW - ${name}` : name;
 }
 
 /** What the platform is asked for the row: name, slug base, marker, description and mode (`submission-groups`, design D7). */
@@ -272,7 +288,7 @@ function specOf(row) {
   const group = perGroup ? groupName(row.project_lang, row.position) : null;
   const marker = perGroup ? `safeLearn #${row.assessment_id}/${row.handout_id}` : `safeLearn #${row.assessment_id}`;
   return {
-    name: perGroup ? `${row.column_name} – ${group}` : row.column_name,
+    name: perGroup ? `${row.column_name} – ${group}` : assignmentName(row),
     ...(perGroup ? { slugBase: `${row.column_name} ${row.position}` } : {}),
     marker,
     description: assignmentDescription(row, marker),

@@ -368,6 +368,33 @@ describe("the assignment service", () => {
     assert.equal(entries().length, 1);
   });
 
+  test("a homework's assignment is named HW - unless its name says so, its description starts with what it is, and an older one learns both", async () => {
+    const { db, course } = await seeded();
+    const plain = await createColumnWithAssignment(db, course.id, { kind: "homework", name: "Quarkus First Backend 2 (REST)", date: "2027-01-22" });
+    const named = await createColumnWithAssignment(db, course.id, { kind: "homework", name: "hw2 - Diagrams 3", date: "2027-01-22" });
+    const project = await createColumnWithAssignment(db, course.id, { kind: "project", name: "Web Shop", date: "2027-01-20" });
+    const of = (slug) => entries().find((entry) => entry.slug === slug);
+    assert.equal(plain.assignment.slug, "hw-quarkus-first-backend-2-rest");
+    assert.equal(of("hw-quarkus-first-backend-2-rest").name, "HW - Quarkus First Backend 2 (REST)");
+    assert.match(of("hw-quarkus-first-backend-2-rest").description, new RegExp(`^safeLearn / Homework "Quarkus First Backend 2 \\(REST\\)" · 4ahif \\S+ · created .* · #${plain.id}$`));
+    assert.deepEqual([named.assignment.slug, of(named.assignment.slug).name], ["hw2-diagrams-3", "hw2 - Diagrams 3"], "a name that says homework stays");
+    const german = await createColumnWithAssignment(db, course.id, { kind: "homework", name: "HÜ Abgabe", date: "2027-01-22" });
+    assert.equal(german.assignment.slug, "hue-abgabe", "HÜ says homework as well");
+    assert.equal(of(project.assignment.slug).name, "Web Shop", "a project keeps its name");
+
+    // An entry written before: the column's bare name and the older description.
+    const file = structuredClone(github.assignments(org, "4ahif"));
+    const older = file.assignments.find((entry) => entry.slug === plain.assignment.slug);
+    Object.assign(older, { name: "Quarkus First Backend 2 (REST)", description: `safeLearn / created on 2026-12-14 · 4ahif WMC · Homework "Quarkus First Backend 2 (REST)" · #${plain.id}` });
+    github.writeAssignments(org, "4ahif", file);
+    updateColumn(db, plain.id, { date: "2027-01-29" });
+    await flushAssignments(db);
+    const learnt = of("hw-quarkus-first-backend-2-rest");
+    assert.equal(learnt.name, "HW - Quarkus First Backend 2 (REST)");
+    assert.match(learnt.description, /^safeLearn \/ Homework "Quarkus First Backend 2 \(REST\)"/);
+    assert.equal(entries().length, 4, "renamed in place, the slug stays");
+  });
+
   test("REPO_LINK is the accept link while the assignment exists, read-only; the teacher's value comes back without it", async () => {
     const { db, course } = await seeded();
     const project = createColumn(db, course.id, { kind: "project", name: "Web Shop", date: "2027-01-20" });

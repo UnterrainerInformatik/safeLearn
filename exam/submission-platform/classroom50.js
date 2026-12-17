@@ -354,7 +354,9 @@ export function classroom50({ client, log = { warn: () => {} } }) {
           if (index >= 0) {
             const entry = entries[index];
             const raised = spec.mode === "team" && entry.mode === "team" && groupSize(spec.maxGroupSize) > (Number(entry.max_group_size) || 0) ? { max_group_size: groupSize(spec.maxGroupSize) } : {};
-            const next = ordered({ ...entry, name: spec.name, ...due, ...raised });
+            // Our own entry's description follows too, so an older one learns the newer form.
+            const described = spec.description && carriesMarker(entry.description, spec.marker) ? { description: spec.description } : {};
+            const next = ordered({ ...entry, name: spec.name, ...described, ...due, ...raised });
             entries[index] = next;
             return { text: encode(file), result: { slug, created: false, locked: Boolean(next.locked) } };
           }
