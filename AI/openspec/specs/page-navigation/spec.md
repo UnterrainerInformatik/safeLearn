@@ -38,13 +38,17 @@ The sidebar's **Content** section SHALL list the headings of the page it is draw
 
 ### Requirement: The ☰ button shows and hides the sidebar at every width
 
-The ☰ button SHALL toggle the sidebar at every viewport width, and a single click SHALL always change what is visible. Above 1024 px the sidebar SHALL be shown when a page opens; a click SHALL fold it away and the content SHALL take the freed width, and a second click SHALL bring it back. At 1024 px and below the sidebar SHALL remain an overlay that is hidden when a page opens and that the button opens and closes, as before. The folded state SHALL NOT be carried to the next page load.
+The ☰ button SHALL toggle the sidebar at every viewport width, and a single click SHALL always change what is visible. Above 1024 px the sidebar SHALL be shown when a page opens, except on a teacher page of the exam module (`exam-navigation`), where it SHALL be folded when the page opens. A click SHALL fold a shown sidebar away and the content SHALL take the freed width, and a further click SHALL bring it back. At 1024 px and below the sidebar SHALL remain an overlay that is hidden when a page opens and that the button opens and closes, as before. The folded or shown state SHALL NOT be carried to the next page load.
 
 #### Scenario: Folding on a wide module page
 
-- **WHEN** a teacher on the gradebook at 1600 px clicks ☰ once
-- **THEN** the sidebar is no longer visible
-- **AND** the gradebook's table starts at the page's left margin rather than beside an empty column
+- **WHEN** a teacher opens the gradebook at 1600 px
+- **THEN** the sidebar is not visible and the gradebook's table starts at the page's left margin
+
+#### Scenario: Bringing it back on a module page
+
+- **WHEN** the teacher on the gradebook at 1600 px clicks ☰ once
+- **THEN** the sidebar is shown and the content moves beside it
 
 #### Scenario: Folding on a reading page
 
@@ -63,7 +67,7 @@ The ☰ button SHALL toggle the sidebar at every viewport width, and a single cl
 
 #### Scenario: The next page
 
-- **WHEN** a reader who folded the sidebar at 1600 px follows a link to another page
+- **WHEN** a reader who folded the sidebar at 1600 px follows a link to a corpus page
 - **THEN** that page opens with the sidebar shown
 
 ### Requirement: Each folder of the navigation tree opens on its own

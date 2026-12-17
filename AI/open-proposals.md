@@ -37,17 +37,6 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
      Nach jedem Proposal dieselben Screenshots neu ziehen und gegen die Skizze halten.
      Die Skizzen zeigen Aufbau und Dichte; Farben und Abstände sind nicht verbindlich. -->
 
-## 3 · Navigation und Einstieg: Leiste, Startseite, Klassenseite
-Betrifft `exam/client/bar.js`, `exam/bar.js`, `exam/client/classes.js`, Seitenrahmen; Specs `exam-navigation` (Form der Leiste), `class-roster`.
-Umfang:
-- Leiste als Brotkrumenzeile („2026/27 › 4AHIF › WMC › Wintersemester“): jedes Glied öffnet seine Auswahl, „Neu …“ ist deren letzter Eintrag und sagt, was angelegt wird; nicht wählbare Glieder entfallen. Pool/Tests/Notenschlüssel/Sitzplan als Reiter rechts. Am Handy eine Zeile, die sich aufklappt, nicht klebend (heute vier klebende Zeilen).
-- Auf Modulseiten klappt die Korpus-Seitenleiste von selbst ein.
-- Überschriften nicht mehr die Leiste wiederholen („Gradebook – WMC – 4AHIF – 2026/27 – Winter semester“ → „Notenbuch“); kleinere `h1` unter 700 px. Browser-Titel mit Namen voran („4AHIF WMC – Notenbuch“ statt „Gradebook“).
-- Startseite `/exam/`: oben „Jetzt und diese Woche“ (laufende Sitzungen mit Live-Ansicht, Sitzungen der nächsten Tage, nicht freigegebene Spalten mit Ergebnissen), darunter die eigenen Kurse als Karten mit „Notenbuch“ und „Tests“. Schuljahr-Verwaltung und Aufbewahrung nach unten.
-- Klassenseite: Kurse als Karten nach oben; Schülerliste darunter, „Remove“ unauffällig (rot erst beim Zeigen/Fokus), „since“ nur bei späterem Eintritt. Die Verzeichnissuche gab im Testlauf nach Enter keine Rückmeldung – nachstellen und Treffer oder „nichts gefunden“ zeigen.
-- Schülerseite im Kurs und Klassenanzeige `/screen` sind bei 390 px breiter als der Bildschirm (563 bzw. 421 px).
-Abnahme: von `/exam/` ins Notenbuch und in die laufende Sitzung je ein Klick; Leiste bei 390 px einzeilig; Skizzen 3, 6, 8.
-
 ## 4 · Notenbuch
 Betrifft `exam/client/gradebook.js`, `css/exam.css`; Specs `gradebook-sheet`, `gradebook-note-field-active-row`, `column-grade-release`. Messwerte in `probe.mjs`.
 Heute bei 1440×900: keine Schülerzeile über dem Falz, ~440 px für alle Ergebnisspalten (fünf von zwanzig), bei 390 px kein Ergebnis erreichbar.
