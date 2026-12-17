@@ -37,20 +37,6 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
      Nach jedem Proposal dieselben Screenshots neu ziehen und gegen die Skizze halten.
      Die Skizzen zeigen Aufbau und Dichte; Farben und Abstände sind nicht verbindlich. -->
 
-## 4 · Notenbuch
-Betrifft `exam/client/gradebook.js`, `css/exam.css`; Specs `gradebook-sheet`, `gradebook-note-field-active-row`, `column-grade-release`. Messwerte in `probe.mjs`.
-Heute bei 1440×900: keine Schülerzeile über dem Falz, ~440 px für alle Ergebnisspalten (fünf von zwanzig), bei 390 px kein Ergebnis erreichbar.
-Umfang:
-- Über dem Blatt: Erklärtext hinter „Bedienung“ (Muster aus 1), ein Hinweis statt eines Balkens pro nicht freigegebener Spalte, „Config sheet“/„Grading scale“ nur einmal. „Config sheet“ heißt „Gewichtung“.
-- Spaltenkopf: Name sichtbar (höchstens zwei Zeilen, abgeschnitten), Datum und Maximum klein darunter, Höhe nach Inhalt. Ändert die Regel „Name nur im Tooltip“.
-- Vorschlag, Override und Note als eine Spalte: geltende Note groß, Prozent daneben, Marke für überschrieben; Override und Semesternotiz in einem Popover an der Zelle. Spart ~250 px.
-- Kopf bleibt beim Scrollen unter der Leiste stehen und liegt nicht mehr über der Titelzeile der Seite (heute verdeckt ein grauer Block den Seitentitel).
-- `scroll-padding` in Breite der stehenden Spalten: eine per Tastatur erreichte Zelle ist immer ganz sichtbar (heute halb verdeckt bzw. rechts abgeschnitten).
-- Notiz zur Zelle als Popover statt als zusätzliche Spaltenbreite (heute wächst die Tabelle von 2.059 auf 2.587 px).
-- Unter ~700 px klebt nur die Namensspalte, Namen gekürzt („Aigner L.“).
-- Schülerseite im Kurs: „Whole year“ erst zeigen, wenn es dort etwas gibt.
-Abnahme: bei 1440×900 mindestens zwölf Schülerzeilen und zehn Ergebnisspalten sichtbar; bei 390 px mindestens zwei Ergebnisspalten neben dem Namen; Skizze 1.
-
 ## 5 · Tests, Testseite und Live-Ansicht
 Betrifft `exam/client/tests.js`, `exam/client/live.js`, `exam/client/projects.js`; Specs `online-test`, `offline-test`.
 Umfang:
