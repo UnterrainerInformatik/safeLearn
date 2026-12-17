@@ -508,7 +508,7 @@ class LiveView extends ExamElement {
         explained(h("span", { class: "sl-exam-legend-item sl-exam-live-legend-flagged" }, t("exam.live.legendFlagged")), explain("legendFlagged"))
       ),
     });
-    this.chips = h("span", { class: "sl-exam-live-filters", role: "group", "aria-label": t("exam.live.filterLabel") });
+    this.chips = h("span", { class: "sl-exam-switch sl-exam-live-filters", role: "group", "aria-label": t("exam.live.filterLabel") });
     this.shownCount = h("span", { class: "sl-exam-quiet sl-exam-live-shown", role: "status" });
     const view = h(
       "div",

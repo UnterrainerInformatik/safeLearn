@@ -205,6 +205,21 @@ export default async function shots(ctx, { filter = process.env.SHOTS_FILTER ? n
     await page.type(".sl-exam-pool-search", "promise");
     await sleep(900);
   });
+  // question-pool-and-editor: the switch, the preview over the list at 1100 px, and the editor's one toolbar.
+  await st(teacher, "d-pool-chosen-view", `/exam/pool?course=${c.wmc}`, "pool: four questions chosen, the switch on 'Chosen (4)'", async (page) => {
+    for (const index of [0, 3, 5, 8]) await clickNth(page, ".sl-exam-pool-box", index);
+    await clickNth(page, '.sl-exam-pool-view button[data-view="chosen"]', 0);
+    await sleep(600);
+  });
+  await st(teacher, "d-pool-1100-preview", "/exam/pool", "pool at 1100 px: a question's preview over the list", (page) => clickNth(page, ".sl-exam-pool-name", 0), { viewport: { width: 1100, height: 900, deviceScaleFactor: 1 } });
+  await st(teacher, "d-pool-1100-course", `/exam/pool?course=${c.wmc}`, "pool at 1100 px with a course: two rows clicked - chosen, no preview", async (page) => {
+    for (const index of [0, 2]) await clickNth(page, ".sl-exam-pool-line2", index);
+  }, { viewport: { width: 1100, height: 900, deviceScaleFactor: 1 } });
+  await st(teacher, "m-pool-preview", "/exam/pool", "pool at 390 px: a question's preview over the whole width", (page) => clickNth(page, ".sl-exam-pool-name", 0), { viewport: mobile });
+  await st(teacher, "d-question-edit-toolbar", `/exam/pool/questions/${ids.questions.withImage}`, "question editor: the cursor in answer 2 (English) - one toolbar, above that field", async (page) => {
+    await page.focus('.sl-exam-editor-answer[data-answer="2"] .sl-exam-editor-en .sl-rich-text-area');
+    await page.evaluate(() => document.activeElement.scrollIntoView({ block: "center" }));
+  });
   await st(teacher, "d-question-editor-validation", "/exam/pool/questions/new", "new question: 'Create question' pressed on the empty form", (page) => clickNth(page, "button.sl-exam-primary", 0));
   await st(teacher, "d-project-add-handout", `/exam/projects/${ids.columns.project2 ?? ids.columns.project}`, "project: 'Add handout' - the handout picker", (page) => clickNth(page, ".sl-exam-handout-add", 0));
   await st(teacher, "d-seating-add-bench", `/exam/classes/${ids.classes.k4a}/seating`, "seating plan: 'Add bench' pressed", (page) => clickNth(page, ".sl-exam-seating-add-bench", 0));

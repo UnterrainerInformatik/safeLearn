@@ -147,8 +147,83 @@ async function liveProbe(ctx) {
   return out;
 }
 
+/**
+ * The pool and the editor (question-pool-and-editor): how many questions the
+ * list shows without scrolling and how high a row is, at 1440x900 without and
+ * with a course, at 1100 px (also with a preview open) and at 390 px; and how
+ * many formatting toolbars the editor of a question with four answers shows.
+ */
+async function poolProbe(ctx) {
+  const { open, sleep, desktop, mobile } = await import("./lib.mjs");
+  const { ids, teacher } = ctx;
+  const page = teacher.page;
+  const measurePool = () =>
+    page.evaluate(() => {
+      const box = (el) => (el ? el.getBoundingClientRect() : null);
+      const table = document.querySelector(".sl-exam-pool-questions");
+      const rows = [...(table?.querySelectorAll("tbody tr[data-question]") ?? [])];
+      const frame = box(document.querySelector(".sl-exam-pool-scroll"));
+      const headBottom = table?.tHead ? box(table.tHead).bottom : 0;
+      const top = Math.max(headBottom, frame?.top ?? 0, 0);
+      const bottom = Math.min(frame?.bottom ?? innerHeight, innerHeight);
+      const visible = rows.filter((tr) => { const b = box(tr); return b.top >= top - 1 && b.bottom <= bottom + 1; });
+      const heights = rows.map((tr) => Math.round(box(tr).height)).sort((a, b) => a - b);
+      const cell = rows[0]?.querySelector("td:not(.sl-exam-pool-pick)");
+      const preview = document.querySelector(".sl-exam-pool-preview");
+      const previewBox = preview && !preview.hidden && getComputedStyle(preview).display !== "none" ? box(preview) : null;
+      return {
+        viewport: [innerWidth, innerHeight],
+        sidebarFolded: document.querySelector("#wrapper")?.classList.contains("sl-sidebar-folded") === true,
+        rows: rows.length,
+        rowsVisible: visible.length,
+        rowHeightMedian: heights.length ? heights[Math.floor(heights.length / 2)] : null,
+        rowHeightMax: heights.length ? heights[heights.length - 1] : null,
+        lineHeight: cell ? parseFloat(getComputedStyle(cell).lineHeight) || null : null,
+        listTop: frame ? Math.round(frame.top) : null,
+        listWidth: table ? Math.round(box(document.querySelector(".sl-exam-pool-list")).width) : null,
+        preview: previewBox ? { left: Math.round(previewBox.left), width: Math.round(previewBox.width), position: getComputedStyle(preview).position } : null,
+      };
+    });
+  const out = {};
+  for (const [name, route] of [["no-course", "/exam/pool"], ["course", `/exam/pool?course=${ids.courses.wmc}`]]) {
+    await open(ctx, teacher, route, desktop);
+    out[`desktop-${name}`] = await measurePool();
+  }
+  const narrow = { width: 1100, height: 900, deviceScaleFactor: 1 };
+  for (const [name, route] of [["no-course", "/exam/pool"], ["course", `/exam/pool?course=${ids.courses.wmc}`]]) {
+    await open(ctx, teacher, route, narrow);
+    out[`1100-${name}`] = await measurePool();
+  }
+  await open(ctx, teacher, "/exam/pool", narrow);
+  await page.evaluate(() => document.querySelector(".sl-exam-pool-name")?.click());
+  await sleep(900);
+  out["1100-preview-open"] = await measurePool();
+  await open(ctx, teacher, "/exam/pool", mobile);
+  out["mobile-no-course"] = await measurePool();
+
+  const measureEditor = () =>
+    page.evaluate(() => {
+      const bars = [...document.querySelectorAll(".sl-rich-text-toolbar")];
+      const shown = bars.filter((bar) => { const b = bar.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(bar).visibility === "visible"; });
+      return {
+        fields: document.querySelectorAll("sl-rich-text").length,
+        answers: document.querySelectorAll(".sl-exam-editor-answer").length,
+        toolbarsVisible: shown.length,
+        fieldTops: [...document.querySelectorAll("sl-rich-text .sl-rich-text-area")].map((area) => Math.round(area.getBoundingClientRect().top + scrollY)),
+        category: (() => { const select = document.querySelector("select[name=categoryId]"); return select ? select.selectedOptions[0]?.textContent ?? null : null; })(),
+      };
+    });
+  await open(ctx, teacher, `/exam/pool/questions/${ids.questions.withImage}`, desktop);
+  out["editor-four-answers"] = await measureEditor();
+  await page.evaluate(() => document.querySelector('.sl-exam-editor-answer[data-answer="2"] .sl-exam-editor-en .sl-rich-text-area')?.focus());
+  await sleep(300);
+  out["editor-four-answers-focused"] = await measureEditor();
+  await page.setViewport(desktop);
+  return out;
+}
+
 export default async function probe(ctx) {
-  const out = process.env.PROBE === "gradebook" ? await gradebookProbe(ctx) : await liveProbe(ctx);
+  const out = process.env.PROBE === "gradebook" ? await gradebookProbe(ctx) : process.env.PROBE === "pool" ? await poolProbe(ctx) : await liveProbe(ctx);
   const file = process.env.PROBE_OUT || "probe.json";
   fs.writeFileSync(path.join(ctx.here, file), JSON.stringify(out, null, 2));
   ctx.log("probe", out);

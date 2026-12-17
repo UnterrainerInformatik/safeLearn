@@ -1,7 +1,9 @@
 /**
  * `<sl-rich-text>`: the editor's narrow formatted-text field (exam-question-editor
  * design D3) - a `contenteditable` region under a toolbar with bold, italic,
- * inline code, code block, bulleted and numbered list, and image. Its `value`
+ * inline code, code block, bulleted and numbered list, and image. The toolbar
+ * floats above the field and shows only while the focus is in it
+ * (question-pool-and-editor D5), so a form of many fields shows one. Its `value`
  * is its HTML, which the server sanitizes again on every save; the filter on
  * paste only keeps the field tidy and protects nothing.
  *
@@ -282,6 +284,10 @@ class RichText extends HTMLElement {
       const src = await uploadImage(file);
       this.status.textContent = "";
       if (range) {
+        // The file dialog took the focus away: back into the field, so the
+        // image lands at the caret and the field's toolbar shows again (D5).
+        // Without a caret here, `insertHtml` focuses and appends.
+        this.area.focus({ preventScroll: true });
         window.getSelection().removeAllRanges();
         window.getSelection().addRange(range);
       }

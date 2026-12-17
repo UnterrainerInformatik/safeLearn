@@ -36,12 +36,20 @@ export const typeLabels = {
   freetext: t("exam.pool.type.freetext"),
 };
 
-/** The category tree as a flat list of `{ id, label }`, indented by depth. */
-export function flatCategories(tree, depth = 0) {
-  return tree.flatMap((node) => [
-    { id: node.id, label: `${"  ".repeat(depth)}${node.nameDe} / ${node.nameEn}` },
-    ...flatCategories(node.children, depth + 1),
-  ]);
+/**
+ * The category tree as a flat list of `{ id, label, title }` in the tree's
+ * order, depth first: the label is the German path, the title the English
+ * one (question-pool-and-editor D6), so a closed select says where a question
+ * lives.
+ */
+export function flatCategories(tree, path = []) {
+  return tree.flatMap((node) => {
+    const here = [...path, node];
+    return [
+      { id: node.id, label: here.map((category) => category.nameDe).join(" / "), title: here.map((category) => category.nameEn).join(" / ") },
+      ...flatCategories(node.children, here),
+    ];
+  });
 }
 
 /** The pool browser, with the category chosen and the bar's course kept. */
@@ -82,12 +90,17 @@ class QuestionEditor extends ExamElement {
       { name: "type", onChange: () => this.typeChanged() },
       Object.entries(typeLabels).map(([value, label]) => h("option", { value, selected: (stored?.type ?? "multichoice") === value }, label))
     );
+    // The chosen category's English path is the select's own tooltip, also while it is closed.
+    const categoryTitle = () => {
+      this.category.title = this.category.selectedOptions[0]?.title ?? "";
+    };
     this.category = h(
       "select",
-      { name: "categoryId", required: true },
+      { name: "categoryId", required: true, onChange: categoryTitle },
       initialCategory === null ? h("option", { value: "", selected: true }, t("exam.editor.chooseCategory")) : null,
-      this.categories.map((category) => h("option", { value: String(category.id), selected: category.id === initialCategory }, category.label))
+      this.categories.map((category) => h("option", { value: String(category.id), title: category.title, selected: category.id === initialCategory }, category.label))
     );
+    categoryTitle();
     this.nameDe = h("input", { type: "text", name: "nameDe", value: stored?.nameDe ?? "", "aria-label": t("exam.editor.germanTitle"), maxlength: "200" });
     this.nameEn = h("input", { type: "text", name: "nameEn", value: stored?.nameEn ?? "", "aria-label": t("exam.editor.englishTitle"), maxlength: "200" });
     this.textDe = richText(t("exam.editor.germanText"), stored?.textDe);

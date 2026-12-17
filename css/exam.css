@@ -2088,7 +2088,9 @@ a.sl-exam-button.sl-exam-open:hover,
 
 /* Three columns: the tree, the list in the middle, the chosen question on the
    right. The list scrolls on its own; the tree and the question stay in view
-   below the module bar (`--sl-exam-bar-bottom`, set by the bar's client). */
+   below the module bar (`--sl-exam-bar-bottom`, set by the bar's client).
+   Below 1200px the preview leaves the grid and lies over the list
+   (question-pool-and-editor D2). */
 .sl-exam-pool {
   --sl-exam-pool-top: calc(var(--sl-exam-bar-bottom, 140px) + 8px);
   display: grid;
@@ -2158,6 +2160,8 @@ a.sl-exam-button.sl-exam-open:hover,
   position: sticky;
   top: 0;
   z-index: 2;
+  /* Scrolled rows must not show through the sticky head. */
+  background-color: var(--sl-exam-surface);
 }
 
 .sl-exam-pool-questions tbody tr.is-marked > td {
@@ -2167,13 +2171,74 @@ a.sl-exam-button.sl-exam-open:hover,
   z-index: 1;
 }
 
+/* Its close button only where it lies over the list. */
+.sl-exam-pool-preview-close {
+  display: none;
+}
+
+/* 1000-1199px: tree and list; the preview is a panel at the window's right
+   edge, from below the bar to the bottom, shown while a question is open. */
+@media (max-width: 1199.98px) {
+  .sl-exam-pool {
+    grid-template-columns: minmax(8em, 13em) minmax(0, 1fr);
+  }
+
+  .sl-exam-pool-preview {
+    position: fixed;
+    z-index: 4;
+    top: var(--sl-exam-pool-top);
+    right: 0;
+    bottom: 0;
+    width: min(36em, 60vw);
+    max-height: none;
+    padding: var(--sl-exam-space-2) var(--sl-exam-space-3);
+    background-color: var(--sl-exam-surface);
+    border-left: 1px solid var(--sl-exam-border-strong);
+    box-shadow: -4px 0 16px var(--sl-exam-shadow);
+  }
+
+  .sl-exam-pool-preview:not([data-open="true"]) {
+    display: none;
+  }
+
+  .sl-exam-pool-preview-close {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: inline-flex;
+    float: right;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
+    min-height: 32px;
+    margin-left: var(--sl-exam-space-2);
+    padding: 4px;
+    color: inherit;
+    background-color: var(--sl-exam-surface);
+    border: 1px solid var(--sl-exam-border-strong);
+    border-radius: var(--sl-exam-radius-s);
+    cursor: pointer;
+  }
+
+  .sl-exam-pool-preview-close:hover,
+  .sl-exam-pool-preview-close:focus-visible {
+    background-color: var(--sl-exam-surface-hover);
+  }
+}
+
+/* Below 1000px one column; the open preview takes the whole width. */
 @media (max-width: 1000px) {
   .sl-exam-pool {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .sl-exam-pool-preview {
+    left: 0;
+    width: auto;
+    border-left: none;
+  }
+
   .sl-exam-pool-side,
-  .sl-exam-pool-preview,
   .sl-exam-pool-main {
     position: static;
     max-height: none;
@@ -2272,10 +2337,19 @@ a.sl-exam-button.sl-exam-open:hover,
 /* Assembling a test in the pool, with a course chosen in the bar. */
 
 .sl-exam-pool-assembly {
-  margin-bottom: 1em;
-  padding: var(--sl-exam-space-2) var(--sl-exam-space-4);
+  margin-bottom: 0.5em;
+  padding: var(--sl-exam-space-1) var(--sl-exam-space-4);
   border: 1px solid var(--sl-exam-border-strong);
   border-radius: var(--sl-exam-radius-m);
+}
+
+/* The heading and the count on one line, the forms below in one row where
+   they fit (question-pool-and-editor D4), so the list keeps its height. */
+.sl-exam-pool-assembly-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sl-exam-space-3);
+  align-items: baseline;
 }
 
 .sl-exam-pool-assembly h2 {
@@ -2283,9 +2357,60 @@ a.sl-exam-button.sl-exam-open:hover,
   font-size: 1.1em;
 }
 
+.sl-exam-pool-forms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sl-exam-space-2) var(--sl-exam-space-4);
+  align-items: end;
+}
+
 .sl-exam-pool-create,
 .sl-exam-pool-add {
-  margin: 0.4em 0;
+  margin: 0.2em 0;
+}
+
+.sl-exam-pool-create {
+  flex: 1 1 22em;
+}
+
+/* Each field's label beside it, so a form takes one line where it fits. */
+.sl-exam-pool-assembly .sl-exam-field {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sl-exam-space-2);
+}
+
+.sl-exam-pool-assembly .sl-exam-field > label {
+  font-weight: normal;
+}
+
+.sl-exam-pool-create.sl-exam-form {
+  gap: var(--sl-exam-space-2) var(--sl-exam-space-3);
+  align-items: center;
+}
+
+.sl-exam-pool-create > .sl-exam-field:first-child > input {
+  flex: 1 1 6em;
+  width: auto;
+  min-width: 6em;
+}
+
+.sl-exam-pool-mode-field > label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sl-exam-pool-assembly-head .sl-exam-pool-count {
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-pool-assembly .sl-exam-message:empty {
+  display: none;
 }
 
 .sl-exam-pool-create {
@@ -2295,10 +2420,6 @@ a.sl-exam-button.sl-exam-open:hover,
 /* The form stands above the list, so it takes as few rows as it can. */
 .sl-exam-pool-create > .sl-exam-field:first-child {
   flex: 1 1 8em;
-}
-
-.sl-exam-pool-create > .sl-exam-field:first-child > input {
-  width: 100%;
 }
 
 .sl-exam-pool-paper-fields[hidden] {
@@ -3031,6 +3152,118 @@ a.sl-exam-button.sl-exam-open:hover,
   white-space: nowrap;
 }
 
+/* A question in two lines (question-pool-and-editor D1): the name and its
+   marks, then the path and the excerpt, each cut to its line. The question's
+   cell takes what the other columns leave, so its lines cut rather than
+   widen the table. */
+.sl-exam-pool-questions {
+  width: 100%;
+}
+
+#markdown-content .sl-exam-pool-questions tbody td {
+  padding-top: 1px;
+  padding-bottom: 1px;
+  line-height: 1.15;
+}
+
+#markdown-content .sl-exam-pool-questions thead th {
+  white-space: nowrap;
+}
+
+.sl-exam-pool-questions td.sl-exam-pool-cell {
+  width: 100%;
+  max-width: 0;
+}
+
+.sl-exam-pool-line1 {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* The name's target is its whole first line, 2px beyond it above and below
+   (24px, the name itself is one line of text): an empty `::after` over the
+   line, the marks above it so their tooltips stay reachable. */
+.sl-exam-pool-line1 {
+  position: relative;
+}
+
+.sl-exam-pool-line1 .sl-exam-pool-name::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -2px;
+  bottom: -2px;
+}
+
+.sl-exam-pool-line1 .sl-exam-pool-mark {
+  position: relative;
+  z-index: 1;
+}
+
+.sl-exam-pool-line1 .sl-exam-pool-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sl-exam-pool-questions .sl-exam-pool-line2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A mark: a small pill after the name, its tooltip says what it means. */
+.sl-exam-pool-line1 .sl-exam-pool-mark {
+  flex: none;
+  margin: 0;
+  padding: 0 5px;
+  font-size: var(--sl-exam-text-small);
+  font-weight: normal;
+  line-height: 1.25;
+  opacity: 1;
+  background-color: var(--sl-exam-surface-hover);
+  border: 1px solid var(--sl-exam-border);
+  border-radius: var(--sl-exam-radius-l);
+  cursor: help;
+}
+
+.sl-exam-pool-line1 .sl-exam-pool-mark[data-mark="retired"] {
+  border-style: dashed;
+  background-color: transparent;
+}
+
+.sl-exam-pool-line1 .sl-exam-pool-mark[data-mark="class-had"] {
+  color: var(--sl-exam-accent);
+  border-color: var(--sl-exam-accent);
+  background-color: transparent;
+}
+
+.sl-exam-pool-line1 .sl-exam-pool-mark[data-mark="paper-only"] {
+  background-color: var(--sl-exam-surface-notice);
+  border-color: var(--sl-exam-border-strong);
+}
+
+.sl-exam-pool-line1 .sl-exam-pool-mark[data-mark="unreviewed"] {
+  color: var(--sl-exam-unreviewed-badge-text);
+  background-color: var(--sl-exam-unreviewed-badge-bg);
+  border-color: var(--sl-exam-unreviewed);
+}
+
+.sl-exam-pool-line1 .sl-exam-pool-mark:focus-visible {
+  outline: 2px solid var(--sl-exam-accent);
+  outline-offset: 1px;
+}
+
+.sl-exam-pool-list > p {
+  margin: 0.2em 0;
+}
+
 /* The view for the class (`/exam/sittings/<id>/screen`), for a projector:
    nothing but the sitting's state and time, readable from the back row. */
 
@@ -3126,7 +3359,29 @@ body.sl-exam-screen-page {
 }
 
 .sl-exam-pool-tools .sl-exam-pool-search {
-  flex: 1 1 14em;
+  flex: 1 1 12em;
+}
+
+/* The filters as a group of their own, apart from the switch at the list. */
+.sl-exam-pool-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--sl-exam-space-3);
+  align-items: center;
+}
+
+.sl-exam-pool-filters [hidden] {
+  display: none;
+}
+
+.sl-exam-pool-filters-label {
+  font-size: var(--sl-exam-text-secondary);
+  font-weight: 600;
+}
+
+/* "Add all displayed", the number listed, then the switch "All | Chosen (n)". */
+.sl-exam-pool-choice .sl-exam-pool-view {
+  margin-inline-start: auto;
 }
 
 .sl-exam-pool-questions tbody tr.is-retired > td {
@@ -3237,21 +3492,39 @@ body.sl-exam-screen-page {
   }
 }
 
-/* The rich-text field: a toolbar over an editable area that looks like an
-   input. Stored text keeps no classes, so the area styles its children. */
+/* The rich-text field: an editable area that looks like an input, and its
+   toolbar floating above its right edge while the focus is in the field
+   (question-pool-and-editor D5): one toolbar at a time, and showing it moves
+   nothing. `visibility`, not `display`, so it keeps its size and Tab skips it
+   while hidden. Stored text keeps no classes, so the area styles its
+   children. */
 
 sl-rich-text {
+  position: relative;
   display: block;
   border: 1px solid var(--sl-exam-border-strong);
   border-radius: var(--sl-exam-radius-s);
 }
 
 .sl-rich-text-toolbar {
+  position: absolute;
+  z-index: 3;
+  right: -1px;
+  bottom: 100%;
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
   padding: 2px;
-  border-bottom: 1px solid var(--sl-exam-border);
+  visibility: hidden;
+  background-color: var(--sl-exam-surface);
+  border: 1px solid var(--sl-exam-border-strong);
+  border-bottom: none;
+  border-radius: var(--sl-exam-radius-s) var(--sl-exam-radius-s) 0 0;
+  box-shadow: 0 -2px 6px var(--sl-exam-shadow);
+}
+
+sl-rich-text:focus-within > .sl-rich-text-toolbar {
+  visibility: visible;
 }
 
 .sl-rich-text-toolbar button {
@@ -5347,12 +5620,14 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   padding-bottom: var(--sl-exam-space-1);
 }
 
-.sl-exam-live-filters {
+/* A switch of buttons, one of them pressed: the live view's filters and the
+   pool's "All | Chosen (n)" (question-pool-and-editor D3). */
+.sl-exam-switch {
   display: flex;
   gap: var(--sl-exam-space-1);
 }
 
-#markdown-content .sl-exam-live-filter[aria-pressed="true"] {
+#markdown-content .sl-exam-switch [aria-pressed="true"] {
   font-weight: 600;
   box-shadow: inset 0 -2px 0 currentColor;
   background-color: var(--sl-exam-surface-pressed);

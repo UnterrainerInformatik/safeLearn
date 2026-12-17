@@ -15,9 +15,15 @@
  *   `data-sl-test` and `data-sl-group`, the browser chooses that group's
  *   questions instead, starting from the ones it holds (pool-quickie D7).
  *   "Add all displayed" chooses every question the list shows at once - or
- *   unchooses them - and "Only the chosen ones" shows the choice across all
- *   categories; a question the course's class already had says when
+ *   unchooses them - and the switch "All | Chosen (n)" shows the choice across
+ *   all categories; a question the course's class already had says when
  *   (pool-by-teaching-unit).
+ *   Each question takes two lines: its name with marks for its type and its
+ *   state, then its category path - only while no category is chosen - and
+ *   the beginning of its text. Below 1200 px the preview lies over the list
+ *   and closes again by its button or Escape; with a course there, a click on
+ *   a row only chooses it, and its name opens the preview
+ *   (question-pool-and-editor).
  *   It leads into the editor (`question-editor`): "Edit" on the preview, and
  *   "New question" always, in the chosen category if there is one; retired
  *   questions are listed, marked, only when asked for. The tree is also where
@@ -39,6 +45,7 @@
 
 import { defineExamElement, ExamApiError, ExamElement, examApi, formField, format, h, linkButton, markRows, t } from "./frame.js";
 import { displayClass } from "./classes.js";
+import { icon } from "./icons.js";
 import { CategoryTree } from "./pool-tree.js";
 
 const typeLabels = {
@@ -47,6 +54,17 @@ const typeLabels = {
   truefalse: t("exam.pool.type.truefalse"),
   freetext: t("exam.pool.type.freetext"),
 };
+
+/** The types' short marks in a list row; the full label is their tooltip. */
+const typeShortLabels = {
+  multichoiceset: t("exam.pool.typeShort.multichoiceset"),
+  multichoice: t("exam.pool.typeShort.multichoice"),
+  truefalse: t("exam.pool.typeShort.truefalse"),
+  freetext: t("exam.pool.typeShort.freetext"),
+};
+
+/** Below this width the preview lies over the list instead of beside it (question-pool-and-editor D2). */
+const overlayQuery = "(max-width: 1199.98px)";
 
 /** Whether an online test can hold a question of `type`: a choice question only. */
 function onlineType(type) {
@@ -113,7 +131,26 @@ class PoolView extends ExamElement {
     this.typeFilter = "";
     this.language = "de";
     this.list = h("div", { class: "sl-exam-pool-list" });
-    this.preview = h("div", { class: "sl-exam-pool-preview" }, h("p", { class: "sl-exam-quiet" }, t("exam.pool.choosePrompt")));
+    // Below 1200 px the preview is a panel over the list, opened by a question and closed by its button or Escape (design D2).
+    this.overlay = window.matchMedia(overlayQuery);
+    this.previewBody = h("div", { class: "sl-exam-pool-preview-body" }, h("p", { class: "sl-exam-quiet" }, t("exam.pool.choosePrompt")));
+    this.preview = h(
+      "div",
+      {
+        class: "sl-exam-pool-preview",
+        onKeydown: (event) => {
+          if (event.key !== "Escape" || !this.overlay.matches || this.preview.dataset.open !== "true") return;
+          event.preventDefault();
+          this.closePreview();
+        },
+      },
+      h(
+        "button",
+        { type: "button", class: "sl-exam-pool-preview-close", title: t("exam.pool.closePreview"), "aria-label": t("exam.pool.closePreview"), onClick: () => this.closePreview() },
+        icon("x")
+      ),
+      this.previewBody
+    );
 
     const search = h("input", {
       type: "search",
@@ -151,6 +188,7 @@ class PoolView extends ExamElement {
     this.updateNewQuestion();
     const retired = h("input", {
       type: "checkbox",
+      class: "sl-exam-pool-retired-box",
       onChange: () => {
         this.includeRetired = retired.checked;
         this.leaveChosenView();
@@ -207,8 +245,14 @@ class PoolView extends ExamElement {
           { class: "sl-exam-pool-tools" },
           search,
           typeSelect,
-          h("label", { class: "sl-exam-quiet" }, retired, ` ${t("exam.pool.showRetired")}`),
-          this.unreviewedFilter,
+          // Filters narrow the list; the switch at the list says what the list is about (design D3).
+          h(
+            "div",
+            { class: "sl-exam-pool-filters", role: "group", "aria-label": t("exam.pool.filters") },
+            h("span", { class: "sl-exam-pool-filters-label", "aria-hidden": "true" }, `${t("exam.pool.filters")}:`),
+            h("label", { class: "sl-exam-quiet sl-exam-pool-retired-filter" }, retired, ` ${t("exam.pool.showRetired")}`),
+            this.unreviewedFilter
+          ),
           this.newQuestion
         ),
         choiceTools,
@@ -270,7 +314,8 @@ class PoolView extends ExamElement {
         },
       },
       formField({ label: t("exam.pool.testName"), field: name }),
-      formField({ label: t("exam.paper.modeLabel"), field: mode }),
+      // "online" and "on paper" say what they choose; the label is there for a screen reader.
+      formField({ label: t("exam.paper.modeLabel"), field: mode, class: "sl-exam-pool-mode-field" }),
       paperFields,
       h("button", { type: "submit", class: "sl-exam-action sl-exam-action-primary" }, t("exam.pool.createTest"))
     );
@@ -299,13 +344,12 @@ class PoolView extends ExamElement {
         formField({ label: t("exam.pool.orAddTo"), field: target, beside: h("button", { type: "submit", class: "sl-exam-action" }, t("exam.pool.add")) })
       );
     }
+    // Heading and count on one line, the two forms side by side where they fit, so the list keeps its height (design D4).
     return h(
       "section",
       { class: "sl-exam-pool-assembly", "aria-label": t("exam.pool.assemble") },
-      h("h2", {}, t("exam.pool.testFor", { course: `${displayClass(course.className)} ${course.subject}` })),
-      h("p", {}, this.count),
-      create,
-      add,
+      h("div", { class: "sl-exam-pool-assembly-head" }, h("h2", {}, t("exam.pool.testFor", { course: `${displayClass(course.className)} ${course.subject}` })), this.count),
+      h("div", { class: "sl-exam-pool-forms" }, create, add),
       this.message
     );
   }
@@ -344,32 +388,62 @@ class PoolView extends ExamElement {
     return h(
       "section",
       { class: "sl-exam-pool-assembly sl-exam-pool-assembly-target", "aria-label": t("exam.pool.assemble"), "data-test": String(test.id), "data-group": group },
-      h("h2", {}, t("exam.paper.chooseFor", { group, name: test.name, course: `${displayClass(course.className)} ${course.subject}` })),
-      h("p", {}, this.count),
+      h("div", { class: "sl-exam-pool-assembly-head" }, h("h2", {}, t("exam.paper.chooseFor", { group, name: test.name, course: `${displayClass(course.className)} ${course.subject}` })), this.count),
       save,
       this.message
     );
   }
 
-  /** Above the list while questions are chosen: all displayed at once, and the view of only the chosen ones. */
+  /**
+   * Above the list while questions are chosen: all displayed at once, and
+   * the switch "All | Chosen (n)" between all questions and only the chosen
+   * ones - a switch, not a filter, since it changes what the list is about
+   * (design D3).
+   */
   choiceTools() {
     this.bulk = h("button", { type: "button", class: "sl-exam-action sl-exam-pool-bulk", onClick: () => this.toggleDisplayed() });
-    this.onlyChosenBox = h("input", {
-      type: "checkbox",
-      onChange: () => {
-        this.onlyChosen = this.onlyChosenBox.checked;
-        this.refreshList();
-      },
-    });
+    const view = (name) =>
+      h("button", {
+        type: "button",
+        class: "sl-exam-action",
+        "data-view": name,
+        "aria-pressed": "false",
+        onClick: () => {
+          const onlyChosen = name === "chosen";
+          if (onlyChosen === this.onlyChosen) return;
+          this.onlyChosen = onlyChosen;
+          this.updateView();
+          this.refreshList();
+        },
+      });
+    this.viewButtons = { all: view("all"), chosen: view("chosen") };
+    // How many the list shows stands in this line rather than above the list, which keeps its height.
+    this.total = h("span", { class: "sl-exam-quiet sl-exam-pool-total" });
     this.updateBulk();
-    return h("div", { class: "sl-exam-pool-choice" }, this.bulk, h("label", { class: "sl-exam-quiet sl-exam-pool-only-chosen" }, this.onlyChosenBox, ` ${t("exam.pool.onlyChosen")}`));
+    this.updateView();
+    return h(
+      "div",
+      { class: "sl-exam-pool-choice" },
+      this.bulk,
+      this.total,
+      h("div", { class: "sl-exam-switch sl-exam-pool-view", role: "group", "aria-label": t("exam.pool.view") }, this.viewButtons.all, this.viewButtons.chosen)
+    );
+  }
+
+  /** The switch as the view stands, with the number chosen. */
+  updateView() {
+    if (!this.viewButtons) return;
+    this.viewButtons.all.textContent = t("exam.pool.viewAll");
+    this.viewButtons.chosen.textContent = t("exam.pool.viewChosen", { count: this.chosen.size });
+    this.viewButtons.all.setAttribute("aria-pressed", String(!this.onlyChosen));
+    this.viewButtons.chosen.setAttribute("aria-pressed", String(this.onlyChosen));
   }
 
   /** Leaves the view of only the chosen questions; answers whether it was on. */
   leaveChosenView() {
     if (!this.onlyChosen) return false;
     this.onlyChosen = false;
-    this.onlyChosenBox.checked = false;
+    this.updateView();
     return true;
   }
 
@@ -445,6 +519,7 @@ class PoolView extends ExamElement {
   /** How many questions are chosen, and how many of them are not reviewed yet. */
   updateCount() {
     this.updateBulk();
+    this.updateView();
     if (!this.count) return;
     const n = this.chosen.size;
     const unreviewed = [...this.chosen].filter((id) => this.unreviewedIds.has(id)).length;
@@ -521,6 +596,7 @@ class PoolView extends ExamElement {
       this.loaded = null;
       this.displayed = [];
       this.updateBulk();
+      if (this.total) this.total.textContent = "";
       this.list.replaceChildren(h("p", { class: "sl-embed-error" }, t("exam.pool.questionsLoadFailed")));
       return;
     }
@@ -535,12 +611,46 @@ class PoolView extends ExamElement {
     this.drawList();
   }
 
+  /**
+   * A row's marks after the name (design D1): its type, short, with the full
+   * label as its tooltip; then whether it awaits review, is retired, the
+   * class had it - class and day, the full sentence as tooltip - and, while
+   * an online test is assembled, that a free-text question goes on paper
+   * only. A mark whose tooltip adds a fact takes the focus, so the keyboard
+   * reaches the fact too.
+   */
+  rowMarks(question) {
+    const mark = (name, text, title, { className = "", focusable = false, label = null } = {}) =>
+      h("span", { class: `sl-exam-pool-mark ${className}`.trim(), "data-mark": name, title, "aria-label": label, tabindex: focusable ? "0" : null }, text);
+    const typeLabel = typeLabels[question.type] ?? question.type;
+    const classHad = question.usedInClassOn && this.course
+      ? { name: displayClass(this.course.className), day: format.dayMonth(question.usedInClassOn), date: displayDate(question.usedInClassOn) }
+      : null;
+    return [
+      mark("type", typeShortLabels[question.type] ?? question.type, typeLabel, { className: "sl-exam-pool-kind", label: typeLabel }),
+      question.unreviewed ? mark("unreviewed", t("exam.pool.badge"), t("exam.pool.markUnreviewedTitle"), { className: "sl-exam-pool-badge" }) : null,
+      question.retired ? mark("retired", t("exam.pool.retired"), t("exam.pool.markRetiredTitle")) : null,
+      classHad
+        ? mark("class-had", t("exam.pool.markClassHad", { class: classHad.name, date: classHad.day }), t("exam.pool.markClassHadTitle", { class: classHad.name, date: classHad.date }), {
+            className: "sl-exam-pool-used-in-class",
+            focusable: true,
+          })
+        : null,
+      this.course && !this.tickable(question.type)
+        ? mark("paper-only", t("exam.pool.markPaperOnly"), t("exam.pool.freetextNotOnline"), { className: "sl-exam-pool-not-online", focusable: true })
+        : null,
+    ];
+  }
+
   /** The questions loaded last, narrowed to the type chosen - not in the view of the chosen ones -, as the list's table. */
   drawList() {
     if (!this.loaded) return;
+    // The path repeats the tree's choice, so a row shows it only while no category is chosen (design D1).
+    const showPath = this.onlyChosen || this.categoryId === null;
     const questions = this.typeFilter === "" || this.onlyChosen ? this.loaded : this.loaded.filter((question) => question.type === this.typeFilter);
     this.displayed = questions;
     this.updateBulk();
+    if (this.total) this.total.textContent = questions.length === 0 ? "" : t("exam.pool.questionCount", { count: questions.length });
     if (questions.length === 0) {
       this.list.replaceChildren(h("p", { class: "sl-exam-quiet" }, this.onlyChosen ? t("exam.pool.noneChosenShown") : t("exam.pool.noMatch")));
       return;
@@ -578,10 +688,19 @@ class PoolView extends ExamElement {
                   .join(" ") || null,
               "aria-selected": this.course ? String(this.chosen.has(question.id)) : null,
               // Anywhere on the row: the preview, and with a course in the
-              // bar, choosing or unchoosing the question for the test.
+              // bar, choosing or unchoosing the question for the test. Where
+              // the preview lies over the list, a row chosen for a test only
+              // toggles, and its name opens the preview (design D2).
               onClick: (event) => {
-                this.showQuestion(question.id);
-                if (this.course && this.tickable(question.type)) this.toggle(question.id, event.currentTarget);
+                const row = event.currentTarget;
+                const choosing = this.course && this.tickable(question.type);
+                if (this.course && this.overlay.matches) {
+                  if (event.target.closest(".sl-exam-pool-name")) this.showQuestion(question.id, row);
+                  else if (choosing) this.toggle(question.id, row);
+                  return;
+                }
+                this.showQuestion(question.id, row);
+                if (choosing) this.toggle(question.id, row);
               },
             },
             // The row's choice as a box: a click on it reaches the row, which
@@ -596,21 +715,17 @@ class PoolView extends ExamElement {
                     : null
                 )
               : null,
+            // Two lines (design D1): the name and its marks, then the path while no category is chosen and the excerpt, each cut to its line.
             h(
               "td",
-              {},
-              h("button", { type: "button", class: "sl-exam-pool-name" }, question.nameDe),
-              question.unreviewed ? h("span", { class: "sl-exam-pool-badge" }, t("exam.pool.badge")) : null,
-              h("div", { class: "sl-exam-quiet" }, question.excerptDe),
+              { class: "sl-exam-pool-cell" },
+              h("div", { class: "sl-exam-pool-line1" }, h("button", { type: "button", class: "sl-exam-pool-name", title: question.nameDe }, question.nameDe), this.rowMarks(question)),
               h(
                 "div",
-                { class: "sl-exam-quiet sl-exam-pool-kind" },
-                `${question.category.de.join(" / ")} · ${typeLabels[question.type] ?? question.type}${question.retired ? ` · ${t("exam.pool.retired")}` : ""}`
-              ),
-              this.course && !this.tickable(question.type) ? h("div", { class: "sl-exam-quiet sl-exam-pool-not-online" }, t("exam.pool.freetextNotOnline")) : null,
-              question.usedInClassOn
-                ? h("div", { class: "sl-exam-quiet sl-exam-pool-used-in-class" }, t("exam.pool.usedInClass", { class: displayClass(this.course.className), date: displayDate(question.usedInClassOn) }))
-                : null
+                { class: "sl-exam-quiet sl-exam-pool-line2", title: [showPath ? question.category.de.join(" / ") : null, question.excerptDe].filter(Boolean).join(" · ") },
+                showPath ? [h("span", { class: "sl-exam-pool-path" }, question.category.de.join(" / ")), " · "] : null,
+                h("span", { class: "sl-exam-pool-excerpt" }, question.excerptDe)
+              )
             ),
             h("td", {}, `${question.uses}×`),
             h("td", {}, displayDate(question.lastUsedOn))
@@ -618,25 +733,49 @@ class PoolView extends ExamElement {
         )
       )
     );
-    this.list.replaceChildren(h("p", { class: "sl-exam-quiet" }, t("exam.pool.questionCount", { count: questions.length })), h("div", { class: "sl-exam-scroll sl-exam-pool-scroll" }, markRows(table)));
+    const scroll = h("div", { class: "sl-exam-scroll sl-exam-pool-scroll" }, markRows(table));
+    if (this.total) this.list.replaceChildren(scroll);
+    else this.list.replaceChildren(h("p", { class: "sl-exam-quiet sl-exam-pool-total" }, t("exam.pool.questionCount", { count: questions.length })), scroll);
     // The question chosen last stays in view while the list scrolls: its
     // row sticks just below the list's sticky head.
     requestAnimationFrame(() => table.style.setProperty("--sl-exam-pool-head", `${table.tHead.offsetHeight}px`));
   }
 
-  async showQuestion(id) {
+  /**
+   * Shows the question `id` in the preview. Where the preview lies over the
+   * list it opens, takes the focus to its close button and remembers `row`,
+   * to give the focus back when it closes (design D2).
+   */
+  async showQuestion(id, row = null) {
     this.shown = id;
+    if (row) this.previewRow = row;
     let question;
     try {
       question = await examApi(`/pool/questions/${id}`);
     } catch (error) {
       console.error("[exam] the question could not be loaded:", error);
-      this.preview.replaceChildren(h("p", { class: "sl-embed-error" }, t("exam.pool.questionLoadFailed")));
+      this.previewBody.replaceChildren(h("p", { class: "sl-embed-error" }, t("exam.pool.questionLoadFailed")));
+      this.openPreview();
       return;
     }
     if (this.shown !== id) return;
     this.question = question;
     this.drawPreview();
+    this.openPreview();
+  }
+
+  /** Opens the preview; over the list, the focus goes to its close button. */
+  openPreview() {
+    const opening = this.preview.dataset.open !== "true";
+    this.preview.dataset.open = "true";
+    if (opening && this.overlay.matches) this.preview.querySelector(".sl-exam-pool-preview-close").focus({ preventScroll: true });
+  }
+
+  /** Closes the preview over the list and gives the focus back to the row of the question it showed. */
+  closePreview() {
+    delete this.preview.dataset.open;
+    const row = this.previewRow?.isConnected ? this.previewRow : this.list.querySelector(`tr[data-question="${this.shown}"]`);
+    row?.querySelector(".sl-exam-pool-name")?.focus();
   }
 
   drawPreview() {
@@ -677,7 +816,7 @@ class PoolView extends ExamElement {
           ),
       elsewhere > 0 ? h("p", { class: "sl-exam-quiet sl-exam-pool-usage-elsewhere" }, t("exam.pool.usedElsewhere", { count: elsewhere })) : null,
     ];
-    this.preview.replaceChildren(
+    this.previewBody.replaceChildren(
       h(
         "article",
         { class: "sl-exam-pool-question", lang: this.language },
@@ -753,7 +892,7 @@ class PoolView extends ExamElement {
     const row = rows.find((candidate) => candidate.dataset.question === String(id));
     if (row) {
       row.classList.remove("is-unreviewed");
-      row.querySelector(".sl-exam-pool-badge")?.remove();
+      row.querySelector('[data-mark="unreviewed"]')?.remove();
     }
     this.countUnreviewed();
     const start = row ? rows.indexOf(row) : -1;
@@ -762,7 +901,7 @@ class PoolView extends ExamElement {
       for (const marked of this.list.querySelectorAll("tr.is-marked")) marked.classList.remove("is-marked");
       next.classList.add("is-marked");
       next.scrollIntoView({ block: "nearest" });
-      this.showQuestion(Number(next.dataset.question));
+      this.showQuestion(Number(next.dataset.question), next);
     } else {
       this.showQuestion(id);
     }
