@@ -36,7 +36,7 @@ An action SHALL be placed at the structure it acts on: a record's actions in tha
 #### Scenario: Deleting a test
 
 - **WHEN** a teacher opens an unwritten test with ten questions
-- **THEN** Delete this test stands in the test's head beside Rename, above the questions
+- **THEN** Delete test… stands with Rename in the menu at the end of the test's action line, in the head above the questions
 
 #### Scenario: A refusal at its action
 

@@ -37,15 +37,6 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
      Nach jedem Proposal dieselben Screenshots neu ziehen und gegen die Skizze halten.
      Die Skizzen zeigen Aufbau und Dichte; Farben und Abstände sind nicht verbindlich. -->
 
-## 5 · Tests, Testseite und Live-Ansicht
-Betrifft `exam/client/tests.js`, `exam/client/live.js`, `exam/client/projects.js`; Specs `online-test`, `offline-test`.
-Umfang:
-- Testseite: Kopf mit Zustandsmarke (Entwurf / geplant / läuft / geschrieben) in den Zeilenfarben der Testliste und einer Aktionszeile (Vorschau, Lösung, Auswertung, ⋯ mit Umbenennen, Kopieren, Verwerfen). Umbenennen nicht mehr als immer offenes Feld. Sitzungen als Tabelle (Termin, Dauer, Teilnehmer, Stand, Aktionen) samt Nachtermin. Die Klammersätze werden Tooltips. Beim Papier-Test stehen zwei Überschriften „Questions“ hintereinander.
-- Live-Ansicht: einzeilige Zeilen (Verdacht als kurze Marke, Details und „Unbind browser“ im Zeilenmenü), Sortierung auffällig → schreibt → nicht begonnen → abgegeben, die Zähler als Filter, klebender Kopf. „Discard test“ raus aus der Live-Ansicht, „End now“ abgesetzt rechts (Stufe c aus 2), Verlängern als „+5 min“ mit Einheit. Unter 700 px Karten statt Tabelle.
-- Testliste: Kurse ohne Test einzeilig; Projekte als eigener Reiter oder Titel „Tests und Projekte“; im Projektformular heißt das Feld nicht „Name of the test“ (`exam.tests.nameLabel` in `projects.js`).
-- Erst nachstellen, dann entscheiden: `/exam/tests/:id/solution` warf im Testlauf wiederholt „Maximum call stack size exceeded“ in der Konsole (die Harness sperrt fremde Hosts, das kann mitspielen).
-Abnahme: Live-Ansicht zeigt bei 1440×900 mindestens fünfzehn Schüler, Auffällige zuoberst; Skizzen 2 und 7.
-
 ## 6 · Fragenpool und Frageneditor
 Betrifft `exam/client/pool.js`, `exam/client/pool-tree.js`, `exam/client/question-editor.js`; Specs `question-pool`, `question-editor`.
 Umfang:

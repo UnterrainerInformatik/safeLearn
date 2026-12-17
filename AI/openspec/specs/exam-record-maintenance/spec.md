@@ -59,6 +59,8 @@ For a sitting of an online test, the live view SHALL offer two separate ways to 
 
 A sitting of an offline test SHALL keep its single extension: its window, which all its participants share, SHALL close that many minutes later (`offline-test`).
 
+The live view SHALL offer each extension as a button that names its amount with its unit: "+5 min start window" and "+5 min writing time" for an online sitting, "+5 min" for an offline one. Another amount SHALL be entered in a field labelled in minutes beside them. End now SHALL stand apart from the extensions, at the end of the view's action line, and, up to 700 px, below the participants.
+
 Every one of these actions SHALL be announced to the live view, to the view for the class and to the students' pages like any other change of the sitting. A refused request SHALL change nothing.
 
 #### Scenario: Ending early
@@ -80,6 +82,16 @@ Every one of these actions SHALL be announced to the live view, to the view for 
 
 - **WHEN** a request extends the start window of a sitting whose start window has closed
 - **THEN** it is refused, also while attempts are still running
+
+#### Scenario: Five more minutes
+
+- **WHEN** a teacher clicks "+5 min writing time" while two students are writing
+- **THEN** both deadlines move 5 minutes later, without a number to enter first
+
+#### Scenario: Another amount
+
+- **WHEN** a teacher enters 12 in the minutes field beside the extensions and extends the writing time
+- **THEN** the deadlines of the running attempts move 12 minutes later
 
 #### Scenario: Extending the writing time
 
@@ -148,7 +160,7 @@ Make-up sittings of the test SHALL NOT change. The test's gradebook column and t
 
 ### Requirement: A test can be discarded
 
-A teacher SHALL be able to discard a test, online or offline, so that it can be written again from the start, for example after the whole class failed it. The teacher need not be an admin. An online test SHALL be discardable while its first sitting is open, in the sitting's live view and on the test's page, and once its first sitting is over, on the test's page. An offline test SHALL be discardable on the test's page once a sitting of it has been started. Discarding SHALL be confirmed in the dialog for actions that destroy student data (`exam-ui-conventions`). The dialog SHALL name the number of results to be deleted: for an online test its attempts, for an offline test the results entered in its column. The server SHALL refuse the request if that number differs from the confirmed number.
+A teacher SHALL be able to discard a test, online or offline, so that it can be written again from the start, for example after the whole class failed it. The teacher need not be an admin. An online test SHALL be discardable on the test's page while its first sitting is open and once it is over. The sitting's live view SHALL NOT offer discarding; an open live view SHALL learn of a discard made on the test's page. An offline test SHALL be discardable on the test's page once a sitting of it has been started. Discarding SHALL be confirmed in the dialog for actions that destroy student data (`exam-ui-conventions`). The dialog SHALL name the number of results to be deleted: for an online test its attempts, for an offline test the results entered in its column. The server SHALL refuse the request if that number differs from the confirmed number.
 
 Discarding SHALL do the following in one transaction:
 - end an open sitting;
@@ -165,10 +177,15 @@ Discarding SHALL be refused while a make-up sitting is open, while an offline si
 
 #### Scenario: Discarding while students write
 
-- **WHEN** a teacher who is not an admin clicks "Discard test" in the live view of an open first sitting in which three students have started
+- **WHEN** a teacher who is not an admin chooses "Discard test…" in the menu of the test's page while its first sitting is open and three students have started
 - **THEN** nothing changes yet, and a dialog says that the test will be discarded with 3 results
 - **WHEN** the teacher confirms in the dialog
 - **THEN** the three attempts and the sitting are gone, the gradebook has no column for the test, and the test page shows the test with its questions and no sitting
+
+#### Scenario: The live view while discarding
+
+- **WHEN** a teacher follows the open first sitting in its live view, and the test is discarded on the test's page
+- **THEN** the live view offers no Discard test of its own, says that the test was discarded and leads back to the test
 
 #### Scenario: A student is writing
 
