@@ -29,6 +29,7 @@ import {
 import { openDatabase } from "../exam/db.js";
 import { enterTeacher } from "./exam-fixtures.js";
 import { createInBar } from "./exam-bar.js";
+import { sittingRow } from "./exam-live.js";
 
 const run = useExamModule();
 keepEvidenceOnFailure(import.meta.filename, { beforeEach, afterEach });
@@ -139,7 +140,7 @@ describe("the module's shared interface", () => {
   test("a double click and a held Enter delete no sitting; a second click later does", async () => {
     const { id } = await testOf("Second click");
     const sitting = await sittingOf(id);
-    const button = `li[data-sitting="${sitting.id}"] .sl-exam-sitting-delete`;
+    const button = `${sittingRow(sitting.id)} .sl-exam-sitting-delete`;
     const label = () => page.$eval(button, (element) => element.textContent);
     const sittings = async () => (await api(teacher, `/tests/${id}`)).sittings.length;
 
@@ -549,7 +550,7 @@ describe("the module's shared interface", () => {
     for (const dark of [false, true]) {
       await setDark(dark);
       const [link, button] = await page.evaluate(() => {
-        const plain = (element) => element.checkVisibility() && !element.closest(".sl-exam-bar") && element.className.split(/\s+/).every((name) => !/primary|danger|icon|bar-page/.test(name));
+        const plain = (element) => element.checkVisibility() && !element.closest(".sl-exam-bar") && element.className.split(/\s+/).every((name) => !/primary|danger|icon|bar-page/.test(name)) && !element.querySelector("svg");
         return ["a.sl-exam-action", "button.sl-exam-action"].map((selector) => {
           const found = [...document.querySelectorAll(`#markdown-content ${selector}`)].find(plain);
           const style = getComputedStyle(found);

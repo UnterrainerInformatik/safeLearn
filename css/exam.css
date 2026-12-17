@@ -2305,20 +2305,6 @@ a.sl-exam-button.sl-exam-open:hover,
   display: none;
 }
 
-.sl-exam-test-rename {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-  margin: 0.4em 0;
-}
-
-.sl-exam-test-rename input {
-  font: inherit;
-  flex: 1 1 14em;
-  max-width: 24em;
-}
-
 /* Plain controls only: `font` also resets the line height a module button keeps. */
 .sl-exam-pool-assembly select,
 .sl-exam-pool-assembly button:not(.sl-exam-action, .sl-exam-primary),
@@ -2631,18 +2617,16 @@ a.sl-exam-button.sl-exam-open:hover,
   list-style: none;
 }
 
-.sl-exam-test-sittings {
-  padding-left: 1.2em;
-}
-
-/* A sitting's buttons on a line of their own below its description, so an
-   armed Delete widens to the right instead of wrapping away from the pointer. */
+/* A sitting's buttons in its row's last cell (test-page-and-live-view D3):
+   they wrap within the cell, and an armed Delete widens to the right. */
 .sl-exam-sitting-actions {
-  display: block;
-  margin: 0.3em 0 0.6em;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sl-exam-space-1);
+  align-items: center;
 }
 
-.sl-exam-test-sittings li[data-state="open"] {
+.sl-exam-test-sittings tr[data-state="open"] > td {
   font-weight: 600;
 }
 
@@ -2831,8 +2815,9 @@ a.sl-exam-button.sl-exam-open:hover,
   font-variant-numeric: tabular-nums;
 }
 
-/* The teacher's note at the end of a row: narrow, a few lines, growing with
-   its text up to six while focused (exam-live-teacher-notes D3). */
+/* The teacher's note: in the attendance table at the end of a row, narrow,
+   a few lines, growing with its text up to six while focused
+   (exam-live-teacher-notes D3); in the live view in its popover, wider. */
 .sl-exam-live-note {
   width: 22ch;
   min-height: calc(2lh + 6px);
@@ -2967,15 +2952,10 @@ a.sl-exam-button.sl-exam-open:hover,
 }
 
 /* The browser an attempt is bound to, and the one refused last: the short
-   label on one line, a small round toggle beside it, and the full string
-   wrapping in place below when it is shown. */
+   label on one line; in the details the full string beside it, wrapping. */
 
 .sl-exam-live-ua-short {
   white-space: nowrap;
-}
-
-.sl-exam-live-ua-toggle[aria-expanded="true"] {
-  background-color: var(--sl-exam-surface-strong);
 }
 
 .sl-exam-live-note-hint {
@@ -2984,15 +2964,8 @@ a.sl-exam-button.sl-exam-open:hover,
 }
 
 .sl-exam-live-ua-full {
-  display: block;
-  max-width: 28em;
-  margin-top: 0.2em;
   overflow-wrap: anywhere;
   opacity: 0.8;
-}
-
-.sl-exam-live-ua-full[hidden] {
-  display: none;
 }
 
 /* A question chosen for the test being assembled. Opaque, so the chosen
@@ -5120,4 +5093,513 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 .sl-exam-submission-handout-templates {
   list-style: none;
   padding-left: 0;
+}
+
+/* ------------------------------------------------- test-page-and-live-view */
+
+/* A menu behind "⋯" (D1): the rarer and the dangerous actions of a record or
+   a row, in a popover beside the button. */
+.sl-exam-menu-holder {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.sl-exam-menu-holder.has-popover {
+  z-index: 6;
+}
+
+.sl-exam-menu-button[aria-expanded="true"] {
+  background-color: var(--sl-exam-surface-pressed);
+}
+
+.sl-exam-popover.sl-exam-menu-popover {
+  min-width: 16ch;
+  padding: var(--sl-exam-space-1);
+}
+
+.sl-exam-menu[role="menu"] {
+  display: flex;
+  flex-direction: column;
+}
+
+#markdown-content .sl-exam-menu-item {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px var(--sl-exam-space-3);
+  border: none;
+  border-radius: var(--sl-exam-radius-s);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#markdown-content .sl-exam-menu-item:hover,
+#markdown-content .sl-exam-menu-item:focus-visible {
+  background-color: var(--sl-exam-surface-hover);
+}
+
+#markdown-content .sl-exam-menu-item.is-danger {
+  color: var(--sl-exam-danger);
+}
+
+.sl-exam-menu-question {
+  max-width: 32ch;
+}
+
+/* A test's state at its title (D2): the word in the colours of the list's
+   rows, small beside the name. */
+#markdown-content h1 .sl-exam-state {
+  display: inline-block;
+  padding: 1px 10px;
+  border-left: 5px solid var(--sl-exam-tone, var(--sl-exam-border-strong));
+  border-radius: var(--sl-exam-radius-s);
+  background-color: var(--sl-exam-tone-bg, var(--sl-exam-surface-subtle));
+  font-size: 0.45em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+
+/* The head of a test's page: one meta line, one line of actions ending in
+   the menu, and the slot where Copy opens its form. */
+.sl-exam-record-head {
+  margin-bottom: var(--sl-exam-space-3);
+}
+
+.sl-exam-record-head .sl-exam-test-head {
+  margin: 0 0 var(--sl-exam-space-2);
+}
+
+.sl-exam-record-head .sl-exam-test-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sl-exam-space-2);
+  align-items: center;
+  margin: 0;
+}
+
+.sl-exam-test-duration {
+  display: inline-flex;
+  gap: var(--sl-exam-space-1);
+  align-items: center;
+  margin: 0;
+}
+
+.sl-exam-test-rename-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sl-exam-space-2);
+  min-width: 28ch;
+}
+
+.sl-exam-test-rename-form input {
+  font: inherit;
+}
+
+/* The sittings as a table (D3): the answer about a sitting in a row of its
+   own, hidden while empty; the make-up row in the info colour. */
+#markdown-content .sl-exam-test-sittings td {
+  vertical-align: top;
+}
+
+#markdown-content .sl-exam-test-sittings .sl-exam-sitting-message-row > td {
+  padding-top: 0;
+}
+
+.sl-exam-sitting-message-row[hidden] {
+  display: none;
+}
+
+#markdown-content .sl-exam-test-sittings .sl-exam-sitting-makeup-row > td {
+  background-color: var(--sl-exam-tone-info-bg);
+}
+
+#markdown-content .sl-exam-test-sittings .sl-exam-sitting-makeup-row > td:first-child {
+  box-shadow: inset 5px 0 0 var(--sl-exam-tone-info);
+}
+
+.sl-exam-sitting-duration {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+@media screen and (max-width: 700px) {
+  #markdown-content .sl-exam-test-sittings,
+  #markdown-content .sl-exam-test-sittings tbody {
+    display: block;
+  }
+
+  #markdown-content .sl-exam-test-sittings thead {
+    display: none;
+  }
+
+  #markdown-content .sl-exam-test-sittings tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--sl-exam-space-2);
+    padding: var(--sl-exam-space-1) 0;
+    border-bottom: 1px solid var(--sl-exam-border);
+  }
+
+  #markdown-content .sl-exam-test-sittings tr[hidden] {
+    display: none;
+  }
+
+  #markdown-content .sl-exam-test-sittings td {
+    padding: 2px 0;
+    border: none;
+  }
+
+  #markdown-content .sl-exam-test-sittings .sl-exam-sitting-when,
+  #markdown-content .sl-exam-test-sittings .sl-exam-sitting-actions-cell,
+  #markdown-content .sl-exam-test-sittings .sl-exam-sitting-makeup-row > td {
+    flex: 1 1 100%;
+  }
+}
+
+/* A course without a test in a list of several: one line (D11). */
+.sl-exam-tests-course-empty {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sl-exam-space-1) var(--sl-exam-space-3);
+  align-items: center;
+  padding: var(--sl-exam-space-2) 0;
+  border-bottom: 1px solid var(--sl-exam-border);
+}
+
+.sl-exam-tests-course-name {
+  font-weight: 600;
+}
+
+.sl-exam-tests-course-empty .sl-exam-actions {
+  margin: 0;
+}
+
+/* The live view's head in two lines and its actions (D5); End now apart at
+   the end of the line. */
+.sl-exam-live-head .sl-exam-live-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sl-exam-space-2);
+  align-items: baseline;
+}
+
+.sl-exam-live-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.sl-exam-live-about .sl-exam-live-saving {
+  margin-inline-start: auto;
+}
+
+.sl-exam-live-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sl-exam-space-2);
+  align-items: center;
+  margin: var(--sl-exam-space-2) 0 0;
+}
+
+.sl-exam-live-window-actions:not([hidden]) {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sl-exam-space-2);
+  align-items: center;
+}
+
+.sl-exam-live-actions .sl-exam-live-end {
+  margin-inline-start: auto;
+}
+
+.sl-exam-live-extend-other-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sl-exam-space-2);
+  align-items: flex-end;
+  margin-top: var(--sl-exam-space-2);
+}
+
+.sl-exam-live-extend-other-panel[hidden] {
+  display: none;
+}
+
+.sl-exam-live-extend-other-panel .sl-exam-field {
+  margin: 0;
+}
+
+/* The filter chips with the legend's "?" and the switch between list and
+   plan at the right (D9). */
+.sl-exam-live-chip-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sl-exam-space-2);
+  align-items: center;
+  margin: var(--sl-exam-space-1) 0;
+}
+
+.sl-exam-live .sl-exam-live-head {
+  margin-bottom: var(--sl-exam-space-1);
+  padding-bottom: var(--sl-exam-space-1);
+}
+
+.sl-exam-live-filters {
+  display: flex;
+  gap: var(--sl-exam-space-1);
+}
+
+#markdown-content .sl-exam-live-filter[aria-pressed="true"] {
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 currentColor;
+  background-color: var(--sl-exam-surface-pressed);
+}
+
+.sl-exam-live-chip-line .sl-exam-live-mode-line {
+  margin: 0 0 0 auto;
+}
+
+.sl-exam-live-legend-flagged {
+  border-left: 5px solid var(--sl-exam-tone-bad);
+}
+
+/* The live table is no scrolling block (`markdown.css` makes every table
+   one), so its header can stick to the page below the module bar (D9). */
+#markdown-content .sl-exam-live .sl-exam-live-table:not([hidden]) {
+  display: table;
+  width: 100%;
+  max-width: none;
+  margin-top: 0;
+  overflow: visible;
+  /* The photo or initials no higher than the line, so a row stays one line high. */
+  --sl-exam-photo-height: 24px;
+}
+
+/* One line per participant (D7): nothing wraps, the name is cut. */
+#markdown-content .sl-exam-live .sl-exam-live-table th,
+#markdown-content .sl-exam-live .sl-exam-live-table td {
+  padding: 3px var(--sl-exam-space-2) 3px 6px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+#markdown-content .sl-exam-live-table > tbody > tr:not(.sl-exam-live-details) > td:first-child {
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#markdown-content .sl-exam-live-table > tbody > tr[hidden] {
+  display: none;
+}
+
+/* The header stays in view below the module bar while the page scrolls. */
+#markdown-content .sl-exam-live .sl-exam-live-table thead th {
+  position: sticky;
+  top: var(--sl-exam-bar-bottom, 0px);
+  z-index: 3;
+  background-color: var(--sl-exam-surface);
+}
+
+#markdown-content .sl-exam-live-table td.has-popover {
+  position: relative;
+  z-index: 4;
+}
+
+.sl-exam-live-note-cell,
+.sl-exam-live-menu-cell {
+  width: 28px;
+}
+
+.sl-exam-live-sign-mark {
+  color: var(--sl-exam-warning);
+}
+
+.sl-exam-live-sign-mark[data-now="1"] {
+  font-weight: 700;
+  color: var(--sl-exam-error);
+}
+
+.sl-exam-live-sign-more {
+  font-variant-numeric: tabular-nums;
+}
+
+#markdown-content .sl-exam-live-focus {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The note mark: empty without a note, filled while one exists (D8). */
+.sl-exam-live-note-mark {
+  opacity: 0.45;
+}
+
+.sl-exam-live-note-mark[aria-pressed="true"] {
+  opacity: 1;
+  color: var(--sl-exam-text-on-fill);
+  background-color: var(--sl-exam-accent-fill);
+}
+
+.sl-exam-live-note-popover .sl-exam-live-note {
+  width: 40ch;
+  max-width: calc(100vw - 48px);
+  min-height: calc(4lh + 6px);
+}
+
+/* A participant's details below their row (D7): every figure with its label. */
+#markdown-content .sl-exam-live-table tr.sl-exam-live-details > td {
+  padding: var(--sl-exam-space-2) var(--sl-exam-space-3) var(--sl-exam-space-3);
+  background-color: var(--sl-exam-surface-subtle);
+  white-space: normal;
+}
+
+#markdown-content .sl-exam-live-table tr[data-details="open"] > td {
+  border-bottom-color: transparent;
+}
+
+.sl-exam-live-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sl-exam-space-2);
+  padding: 1px 0;
+}
+
+.sl-exam-live-detail-label {
+  min-width: 16ch;
+  color: var(--sl-exam-text-quiet);
+}
+
+/* Up to 700 px one card per participant (D10): the same rows, laid out by
+   grid - name and time left on top, sign and clean share below, the note
+   mark and the menu at the top right. */
+@media screen and (max-width: 700px) {
+  #markdown-content .sl-exam-live .sl-exam-live-table,
+  #markdown-content .sl-exam-live .sl-exam-live-table tbody {
+    display: block;
+    overflow: visible;
+  }
+
+  #markdown-content .sl-exam-live .sl-exam-live-table thead {
+    display: none;
+  }
+
+  #markdown-content .sl-exam-live .sl-exam-live-table tbody > tr:not(.sl-exam-live-details) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-areas:
+      "name left note menu"
+      "sign clean clean clean";
+    align-items: center;
+    padding: var(--sl-exam-space-1) 0;
+    border-bottom: 1px solid var(--sl-exam-border);
+  }
+
+  #markdown-content .sl-exam-live .sl-exam-live-table tbody > tr[hidden] {
+    display: none;
+  }
+
+  /* A card's tone fills the card and not only its cells, which leave gaps
+     in the grid; the stripe of a flagged card runs down its left edge. */
+  #markdown-content .sl-exam-live .sl-exam-live-table tbody > tr[data-tone]:not(.is-marked) {
+    background-color: var(--sl-exam-tone-bg);
+  }
+
+  #markdown-content .sl-exam-live .sl-exam-live-table tbody > tr[data-now="1"]:not(.is-marked) {
+    background-color: var(--sl-exam-tone-bad-bg);
+  }
+
+  #markdown-content .sl-exam-live .sl-exam-live-table tbody > tr[data-tone] {
+    box-shadow: inset 5px 0 0 var(--sl-exam-tone);
+  }
+
+  #markdown-content .sl-exam-live .sl-exam-live-table tbody > tr[data-flag="warn"] {
+    box-shadow: inset 5px 0 0 var(--sl-exam-tone-warn);
+  }
+
+  #markdown-content .sl-exam-live .sl-exam-live-table tbody > tr:is([data-tone], [data-flag="warn"]) {
+    padding-left: var(--sl-exam-space-2);
+  }
+
+  #markdown-content .sl-exam-live .sl-exam-live-table tbody > tr:is([data-tone], [data-flag="warn"]) > td:first-child {
+    box-shadow: none;
+  }
+
+  #markdown-content .sl-exam-live .sl-exam-live-table tbody > tr > td {
+    border: none;
+  }
+
+  #markdown-content .sl-exam-live .sl-exam-live-table tbody > tr > td:first-child {
+    grid-area: name;
+    max-width: none;
+  }
+
+  #markdown-content .sl-exam-live-table td.sl-exam-live-left {
+    grid-area: left;
+  }
+
+  #markdown-content .sl-exam-live-table td.sl-exam-live-sign {
+    grid-area: sign;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #markdown-content .sl-exam-live-table td.sl-exam-live-focus {
+    grid-area: clean;
+    justify-self: end;
+  }
+
+  #markdown-content .sl-exam-live-table td.sl-exam-live-focus .sl-exam-live-bar {
+    width: 3.5em;
+  }
+
+  /* The head as short as it can be on a phone: the connection's words go,
+     the actions are smaller, and the chips take a line of their own. */
+  .sl-exam-live-head .sl-exam-live-state {
+    display: none;
+  }
+
+  #markdown-content .sl-exam-live-actions .sl-exam-action {
+    padding: 2px 8px;
+    font-size: 0.9em;
+  }
+
+  .sl-exam-live-chip-line .sl-exam-live-filters {
+    flex: 1 1 100%;
+  }
+
+  #markdown-content .sl-exam-live-table td.sl-exam-live-note-cell {
+    grid-area: note;
+  }
+
+  #markdown-content .sl-exam-live-table td.sl-exam-live-menu-cell {
+    grid-area: menu;
+  }
+
+  #markdown-content .sl-exam-live-table td.sl-exam-live-status,
+  #markdown-content .sl-exam-live-table td.sl-exam-live-grade,
+  #markdown-content .sl-exam-live-table td.sl-exam-live-bound {
+    display: none;
+  }
+
+  #markdown-content .sl-exam-live .sl-exam-live-table tr.sl-exam-live-details,
+  #markdown-content .sl-exam-live .sl-exam-live-table tr.sl-exam-live-details > td {
+    display: block;
+  }
+
+  /* The chips scroll sideways; the actions wrap with End now on a line of its own at the end. */
+  .sl-exam-live-filters {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .sl-exam-live-actions .sl-exam-live-end {
+    order: 9;
+    margin-inline-start: 0;
+  }
+
+  .sl-exam-live-about .sl-exam-live-saving {
+    margin-inline-start: 0;
+  }
 }

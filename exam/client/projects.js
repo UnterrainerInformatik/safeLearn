@@ -447,7 +447,7 @@ function copyForm(project, targets, close) {
     },
     h("h3", {}, t("exam.projects.copyHeading")),
     formField({ label: t("exam.tests.copyTarget"), field: target }),
-    formField({ label: t("exam.tests.nameLabel"), field: name }),
+    formField({ label: t("exam.projects.nameLabel"), field: name }),
     dateSlot,
     note,
     option.nodes,

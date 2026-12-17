@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { viennaInstant } from "../exam/client/periods.js";
-import { testTiming } from "../exam/client/test-timing.js";
+import { testState, testTiming } from "../exam/client/test-timing.js";
 
 const at = Date.parse("2026-11-07T10:00:00Z");
 const sitting = (state, opensAt) => ({ state, opensAt: new Date(opensAt).toISOString() });
@@ -69,5 +69,34 @@ describe("testTiming", () => {
 
   test("a planned offline sitting past its time, never started, is soon", () => {
     assert.equal(testTiming({ sittings: [sitting("scheduled", at - day)] }, at), "soon");
+  });
+});
+
+describe("testState", () => {
+  const online = (...sittings) => ({ kind: "online", sittings });
+  const offline = (...sittings) => ({ kind: "offline", sittings });
+  const first = (state) => ({ state, makeup: false, opensAt: new Date(at).toISOString() });
+  const makeup = (state) => ({ state, makeup: true, opensAt: new Date(at).toISOString() });
+
+  test("a test without a sitting is a draft", () => {
+    assert.equal(testState(online()), "draft");
+    assert.equal(testState(offline()), "draft");
+  });
+
+  test("a test whose sittings have not opened is planned", () => {
+    assert.equal(testState(online(first("scheduled"))), "planned");
+    assert.equal(testState(offline(first("scheduled"))), "planned", "an offline sitting not started, whatever its planned time");
+  });
+
+  test("a test with an open sitting is running, a make-up's included", () => {
+    assert.equal(testState(online(first("open"))), "running");
+    assert.equal(testState(online(first("over"), makeup("open"))), "running");
+    assert.equal(testState(offline(first("open"))), "running", "an offline sitting once started");
+  });
+
+  test("a test whose first sitting is over is written, a later make-up not changing it", () => {
+    assert.equal(testState(online(first("over"))), "written");
+    assert.equal(testState(online(first("over"), makeup("scheduled"))), "written");
+    assert.equal(testState(offline(first("scheduled"), makeup("over"))), "written", "offline: once any sitting is over");
   });
 });

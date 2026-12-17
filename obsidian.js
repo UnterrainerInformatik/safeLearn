@@ -5266,6 +5266,18 @@ export async function wrapInReveal(reveal, req, options = {}) {
     <!-- The engine and the one plugin this deck uses, both from the installed
          package. A plugin is a script loaded here and named in \`plugins\` below;
          there is no loader to bootstrap, which is what headjs used to do. -->
+    <!-- Reveal's own "resize" event, which it dispatches on .reveal and lets
+         bubble, ends at .reveal (test-page-and-live-view D12). Bubbling on, it
+         reaches window, where Reveal's window-resize handler lays the deck out
+         again and dispatches it again whenever the scale changed. While the body
+         is still hidden the scale comes out NaN, which never equals itself, so
+         the two called each other until the stack overflowed - on every deck.
+         Listeners added with Reveal.on sit on .reveal itself and still hear it. -->
+    <script>
+      document.querySelector(".reveal").addEventListener("resize", function (event) {
+        event.stopPropagation();
+      });
+    </script>
     <script src="/node_modules/reveal.js/dist/reveal.js"></script>
     <script src="/node_modules/reveal.js/plugin/notes/notes.js"></script>
 

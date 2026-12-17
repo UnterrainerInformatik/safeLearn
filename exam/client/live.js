@@ -1,19 +1,22 @@
 /**
  * The teacher's live view of a sitting (`online-test`):
  *
- * - `live`: at the top whether the sitting is live, its window with the time
- *   until it opens or closes, and the server's time in Vienna; per participant not started, writing with the time left, or
- *   submitted; once submitted their grade; the clean share of their attempt
- *   - the part counted in none of the four signs - as a bar, with how often
- *   and how long they left the page; the suspicious signal;
- *   the tick rate of the writing page (exam-fullscreen-tick-rate design D7)
- *   and how often and how long it was down; requests refused from
- *   another browser, with the browser refused last; the browser the attempt
- *   is bound to; and the button that unbinds it, so the next browser that
- *   opens the attempt is bound instead; and at the end of the row the
- *   teacher's note on them (exam-live-teacher-notes D3). Every header,
- *   legend entry and figure explains itself on mouse-over, and a writing row
- *   is tinted red while a sign is current (live-view-and-seating-plan D3/D6).
+ * - `live`: at the top, in two lines, whether the sitting is live, its
+ *   window with the time until it opens or closes, its latest end and the
+ *   server's time in Vienna; then the test, the course and the duration; then
+ *   the extensions and End now (test-page-and-live-view D5/D6). One line per
+ *   participant (D7): not started, writing with the time left, or submitted;
+ *   the clean share of their attempt - the part counted in none of the four
+ *   signs - as a bar; one short mark of their signs (left the page, the
+ *   suspicious signal, the tick rate down, refused browsers) with all of
+ *   them on mouse-over; their grade; the browser the attempt is bound to;
+ *   the mark of the teacher's note on them (exam-live-teacher-notes D3); and
+ *   a menu with Details - every figure in place below the row -, Unbind
+ *   browser, Note and an admin's Delete attempt. Flagged participants stand
+ *   on top, and filter chips with the counts show one group alone (D9).
+ *   Every header, legend entry and figure explains itself on mouse-over, and
+ *   a writing row is tinted red while a sign is current (live-view-and-
+ *   seating-plan D3/D6). Up to 700 px the rows are cards (D10).
  *   With a seating plan for the class the same figures can be shown seat by
  *   seat instead of the list (D10). The plan is the sitting's arrangement
  *   (seating-groups-and-sitting-arrangement D6): students are dragged there
@@ -32,10 +35,11 @@
  *
  * The teacher's note belongs to the student and the test, so every sitting
  * of the test shows the same one. It is saved as it changes, like a field of
- * the sheet, and reaches the other open live views as a `note` change. A
- * row's note cell is kept across redraws - the rest of the row is drawn anew
- * around it - so a field being typed in keeps its focus and its text, and
- * while a note field has the focus the rows do not move. A change from
+ * the sheet, and reaches the other open live views as a `note` change. In
+ * the live view it opens in a popover from the row's note mark (D8). A row's
+ * note cell and menu cell are kept across redraws - the rest of the row is
+ * drawn anew around them - so a field being typed in keeps its focus and its
+ * text, and while a note is being written the rows do not move. A change from
  * outside does not overwrite a field that has the focus; it shows once the
  * field is left. In a closed year the field is disabled. The note counts in
  * nothing: no order, status, colour or stripe reads it.
@@ -58,10 +62,10 @@
  * teacher - the student view switched on - is told so, and the view stops.
  */
 
-import { button, confirmButton, countedAsSaving, dangerButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, format, h, linkButton, refusal, saveOnChange, saveStatus, t } from "./frame.js";
+import { button, confirmButton, countedAsSaving, dangerButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, format, formField, h, helpToggle, linkButton, menu, popover, refusal, saveOnChange, saveStatus, t } from "./frame.js";
 import { icon } from "./icons.js";
 import { candidateMark, candidateNote, displayClass, displayPerson, personLabel } from "./classes.js";
-import { displayOfflineWindow, discardDanger, displayStartWindow, handoutPrintControls, sheetPrintControls } from "./tests.js";
+import { displayOfflineWindow, displayStartWindow, handoutPrintControls, sheetPrintControls } from "./tests.js";
 import { gradeTone, setTone } from "./row-tone.js";
 import { seatingButton, SeatingGrid } from "./seating.js";
 
@@ -77,31 +81,23 @@ const statusLabels = {
   submitted: () => t("exam.live.statusSubmitted"),
 };
 
+/** A browser's short label as the participant snapshot names it (`boundBrowser`, `refusedBrowser`); "Other browser" when the server recognized none. */
+function browserLabel(browser) {
+  return browser.short ?? (browser.os ? `${t("exam.live.otherBrowser")} · ${browser.os}` : t("exam.live.otherBrowser"));
+}
+
 /**
- * A browser as the participant snapshot names it (`boundBrowser`,
- * `refusedBrowser`): the short label, with the full string on mouse-over and
- * behind a small toggle that shows it in place, for touch and keyboard. No
- * browser dialog. "Other browser" when the server recognized none.
+ * A browser in a row: the short label, with the full string on mouse-over.
+ * With `full` - in a participant's details - the full string follows in
+ * place, for touch and keyboard (test-page-and-live-view D7). No dialog.
  */
-function browserCell(browser) {
-  const label = browser.short ?? (browser.os ? `${t("exam.live.otherBrowser")} · ${browser.os}` : t("exam.live.otherBrowser"));
-  const full = h("small", { class: "sl-exam-live-ua-full", hidden: true }, browser.full);
-  const toggle = h("button", {
-    type: "button",
-    class: "sl-exam-icon-button sl-exam-live-ua-toggle",
-    "aria-expanded": "false",
-    "aria-label": t("exam.live.showFullBrowser"),
-    title: t("exam.live.showFullBrowser"),
-  }, icon("info"));
-  toggle.addEventListener("click", () => {
-    const open = full.hidden;
-    full.hidden = !open;
-    toggle.setAttribute("aria-expanded", String(open));
-    const text = open ? t("exam.live.hideFullBrowser") : t("exam.live.showFullBrowser");
-    toggle.setAttribute("aria-label", text);
-    toggle.title = text;
-  });
-  return h("span", { class: "sl-exam-live-ua" }, h("span", { class: "sl-exam-live-ua-short", title: browser.full }, label), " ", toggle, full);
+function browserCell(browser, { full = false } = {}) {
+  return h(
+    "span",
+    { class: "sl-exam-live-ua" },
+    h("span", { class: "sl-exam-live-ua-short", title: browser.full }, browserLabel(browser)),
+    full && browser.full ? [" ", h("small", { class: "sl-exam-live-ua-full" }, browser.full)] : null
+  );
 }
 
 /** "12:05" for a number of milliseconds. */
@@ -136,18 +132,17 @@ function duration(ms) {
 const silentWarnMs = 20000;
 
 /**
- * Flags a participant's row with the amber stripe while its suspicious cell
- * shows a sign or its tick rate was down (exam-fullscreen-tick-rate D7);
- * clears it otherwise. The row carries no tooltip of its own: each sign has
- * one (live-view-and-seating-plan D4). Nothing to do before the cells are in
- * a row (`row()` calls it once they are).
+ * Flags a participant's row with the amber stripe while a suspicious sign
+ * was recorded or its tick rate was down (exam-fullscreen-tick-rate D7), as
+ * its sign cell carries them; clears it otherwise. The row carries no
+ * tooltip of its own: its sign mark lists every sign (live-view-and-seating-
+ * plan D4). Nothing to do before the cells are in a row, nor for the details
+ * row (`row()` calls it once they are).
  */
 function flagRow(tr) {
-  if (!tr) return;
-  const suspicious = tr.querySelector(".sl-exam-live-suspicious");
-  const tick = tr.querySelector(".sl-exam-live-tick");
-  if (!suspicious || !tick) return;
-  if (suspicious.dataset.suspicious === "1" || tick.dataset.down === "1") tr.dataset.flag = "warn";
+  const sign = tr?.querySelector(":scope > .sl-exam-live-sign");
+  if (!sign) return;
+  if (sign.dataset.suspicious === "1" || sign.dataset.down === "1") tr.dataset.flag = "warn";
   else delete tr.dataset.flag;
 }
 
@@ -202,6 +197,11 @@ const explanations = {
   tickRate: () => t("exam.live.explain.tickRate"),
   boundBrowser: () => t("exam.live.explain.boundBrowser"),
   otherBrowsers: () => t("exam.live.explain.otherBrowsers"),
+  sign: () => t("exam.live.explain.sign"),
+  browser: () => t("exam.live.explain.browser"),
+  refused: () => t("exam.live.explain.refused"),
+  filter: () => t("exam.live.explain.filter"),
+  legendFlagged: () => t("exam.live.explain.legendFlagged"),
   actions: () => t("exam.live.explain.actions"),
   note: () => t("exam.live.explain.note"),
   share: () => t("exam.live.explain.share"),
@@ -335,11 +335,34 @@ const streamRetryMs = 60000;
 const resortMs = 10000;
 
 /**
- * The participants are always ordered the same way: by status, not started
- * first and submitted last; within a status by the clean share, lowest
- * first; and then by name, as the server sends them (D2).
+ * The participants are always ordered by what needs the teacher
+ * (test-page-and-live-view D9): flagged first, then the others who write,
+ * then those not started, those submitted last; within each by the clean
+ * share, lowest first; and then by name, as the server sends them.
  */
-const statusRank = { "not started": 0, writing: 1, submitted: 2 };
+const statusRank = { writing: 1, "not started": 2, submitted: 3 };
+
+/** The filters above the table, each with what it shows (D9); All first. */
+const filters = ["all", "flagged", "writing", "not started", "submitted"];
+const filterLabels = {
+  all: () => t("exam.live.filter.all"),
+  flagged: () => t("exam.live.filter.flagged"),
+  writing: () => t("exam.live.filter.writing"),
+  "not started": () => t("exam.live.filter.notStarted"),
+  submitted: () => t("exam.live.filter.submitted"),
+};
+
+/** The short word of each sign in the sign column, one literal key each, so the catalog check sees every one. */
+const signLabels = {
+  away: (count) => t("exam.live.sign.away", { count }),
+  tampered: () => t("exam.live.sign.tampered"),
+  hidden: (count) => t("exam.live.sign.hidden", { count }),
+  out: (count) => t("exam.live.sign.out", { count }),
+  unavailable: () => t("exam.live.sign.unavailable"),
+  silent: () => t("exam.live.sign.silent"),
+  tickDown: (count) => t("exam.live.sign.tickDown", { count }),
+  refused: (count) => t("exam.live.sign.refused", { count }),
+};
 
 /** The "Retake" marker of a make-up's row whose student writes the test again (makeup-for-everyone-not-written D5). */
 function retakeMark(participant) {
@@ -393,6 +416,12 @@ class LiveView extends ExamElement {
     this.message = h("p", { class: "sl-exam-message", role: "status" });
     this.windowActions = this.windowControls(snapshot.sitting);
     this.screenLink = linkButton({ label: t("exam.live.classScreenLink"), href: `/exam/sittings/${snapshot.sitting.id}/screen`, newWindow: true, class: "sl-exam-live-screen-link" });
+    // The kept cells of each row - its note mark and its menu - by username (D7/D8).
+    this.menus = new Map();
+    // The one details row open, and whose (D7); the chosen filter, never stored (D9).
+    this.detailsFor = null;
+    this.detailsRow = null;
+    this.filter = "all";
     this.body = h("tbody", {});
     // A sort held back while the mouse was on a button follows once it leaves.
     this.body.addEventListener("pointerout", (event) => {
@@ -401,6 +430,14 @@ class LiveView extends ExamElement {
     // And one held back while a note field had the focus, once it is left.
     this.body.addEventListener("focusout", (event) => {
       if (this.sortHeld && event.target.classList?.contains("sl-exam-live-note")) setTimeout(() => this.sort());
+    });
+    // Escape in the open details closes them and goes back to the row's menu.
+    this.body.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented || !this.detailsRow?.contains(event.target)) return;
+      event.preventDefault();
+      const username = this.detailsFor;
+      this.closeDetails();
+      this.menus.get(username)?.holder.trigger.focus();
     });
     this.summary = h("p", { class: "sl-exam-live-summary" });
     this.draw(snapshot);
@@ -411,47 +448,74 @@ class LiveView extends ExamElement {
     // now and then, not every second, so a row stays put under the cursor.
     if (!this.resorter) this.resorter = setInterval(() => this.sort(), resortMs);
     const { sitting, test, course } = snapshot;
+    // Two lines above the actions (test-page-and-live-view D5): the state, the
+    // window, the latest end and the server's time; then the test, the course
+    // and the duration, with the save status at the right. End now stands
+    // apart at the end of the actions.
     const head = h(
       "div",
       { class: "sl-exam-live-head" },
-      h("p", {}, this.badge, " ", this.state),
-      h("p", {}, this.windowLine),
-      this.endsLine ? h("p", {}, this.endsLine) : null,
       h(
         "p",
-        { class: "sl-exam-quiet" },
-        `${t("exam.live.serverTime")} `,
-        this.serverClock
+        { class: "sl-exam-live-line" },
+        this.badge,
+        " ",
+        this.state,
+        " ",
+        this.windowLine,
+        this.endsLine ? [h("span", { class: "sl-exam-quiet", "aria-hidden": "true" }, " · "), this.endsLine] : null,
+        " ",
+        h("small", { class: "sl-exam-quiet sl-exam-live-time" }, `${t("exam.live.serverTime")} `, this.serverClock)
       ),
-      // The notes, and an attendance, are saved as they change.
-      this.yearClosed || this.params.screen === "1" ? null : h("p", {}, saveStatus()),
-      h("p", { class: "sl-exam-actions" }, this.screenLink, this.offline ? this.startControl(snapshot.sitting) : null, this.windowActions),
+      h(
+        "p",
+        { class: "sl-exam-quiet sl-exam-live-line sl-exam-live-about" },
+        h(
+          "span",
+          {},
+          h("a", { href: `/exam/tests/${test.id}` }, test.name),
+          ` · ${displayClass(course.className)} ${course.subject} · ${sitting.makeup ? `${t("exam.live.makeupSitting")} · ` : ""}${
+            this.offline ? t("exam.offline.minutes", { minutes: Math.round(sitting.durationS / 60) }) : t("exam.tests.minutesPerAttempt", { minutes: Math.round(sitting.durationS / 60) })
+          }`
+        ),
+        // The notes, and an attendance, are saved as they change.
+        this.yearClosed || this.params.screen === "1" ? null : h("span", { class: "sl-exam-live-saving" }, saveStatus())
+      ),
+      h(
+        "div",
+        { class: "sl-exam-actions sl-exam-live-actions" },
+        this.windowActions,
+        this.screenLink,
+        this.offline ? this.startControl(snapshot.sitting) : null,
+        this.endControl
+      ),
+      this.otherAmount,
       this.windowMessage,
-      h(
-        "p",
-        { class: "sl-exam-quiet" },
-        h("a", { href: `/exam/tests/${test.id}` }, test.name),
-        ` · ${displayClass(course.className)} ${course.subject} · ${sitting.makeup ? `${t("exam.live.makeupSitting")} · ` : ""}${
-          this.offline ? t("exam.offline.minutes", { minutes: Math.round(sitting.durationS / 60) }) : t("exam.tests.minutesPerAttempt", { minutes: Math.round(sitting.durationS / 60) })
-        }`
-      ),
       this.offline ? this.handoutLine() : null
     );
     if (this.params.screen === "1") return this.screenView(snapshot);
     if (this.offline) return this.attendanceView(head, snapshot);
-    const view = h(
-      "div",
-      { class: "sl-exam sl-exam-live" },
-      head,
-      this.summary,
-      h(
+    // The legend behind its "?" on the line of the filter chips, the switch between list and plan at its right (D9).
+    const legend = helpToggle({
+      id: "live-legend",
+      title: t("exam.live.legendTitle"),
+      content: h(
         "p",
         { class: "sl-exam-quiet sl-exam-legend sl-exam-live-legend" },
         explained(h("span", { class: "sl-exam-legend-item", "data-tone": "good" }, t("exam.live.legendSubmitted")), explain("legendSubmitted")),
         explained(h("span", { class: "sl-exam-legend-item", "data-now": "1" }, t("exam.live.legendNow")), explain("legendNow")),
-        explained(h("span", { class: "sl-exam-legend-item", "data-flag": "warn" }, t("exam.live.legendSuspicious")), explain("legendSuspicious"))
+        explained(h("span", { class: "sl-exam-legend-item", "data-flag": "warn" }, t("exam.live.legendSuspicious")), explain("legendSuspicious")),
+        explained(h("span", { class: "sl-exam-legend-item sl-exam-live-legend-flagged" }, t("exam.live.legendFlagged")), explain("legendFlagged"))
       ),
-      this.modeSwitch(snapshot),
+    });
+    this.chips = h("span", { class: "sl-exam-live-filters", role: "group", "aria-label": t("exam.live.filterLabel") });
+    this.shownCount = h("span", { class: "sl-exam-quiet sl-exam-live-shown", role: "status" });
+    const view = h(
+      "div",
+      { class: "sl-exam sl-exam-live" },
+      head,
+      h("div", { class: "sl-exam-live-chip-line" }, this.chips, legend.button, this.shownCount, this.modeSwitch(snapshot)),
+      legend.body,
       (this.table = h(
         "table",
         { class: "sl-exam-table sl-exam-live-table" },
@@ -463,15 +527,13 @@ class LiveView extends ExamElement {
             {},
             headerCell(t("exam.live.columnStudent"), "student"),
             headerCell(t("exam.live.columnStatus"), "status"),
-            headerCell(t("exam.live.columnGrade"), "grade"),
             headerCell(t("exam.live.columnTimeLeft"), "timeLeft"),
             headerCell(t("exam.live.columnClean"), "clean"),
-            headerCell(t("exam.live.columnSuspicious"), "suspicious"),
-            headerCell(t("exam.live.columnTickRate"), "tickRate"),
-            headerCell(t("exam.live.columnBoundBrowser"), "boundBrowser"),
-            headerCell(t("exam.live.columnOtherBrowsers"), "otherBrowsers"),
-            headerCell("", "actions"),
-            headerCell(noteHead(), "note")
+            headerCell(t("exam.live.columnSign"), "sign"),
+            headerCell(t("exam.live.columnGrade"), "grade"),
+            headerCell(t("exam.live.columnBrowser"), "browser"),
+            explained(h("th", { class: "sl-exam-live-note-head" }, h("span", { class: "sl-exam-visually-hidden" }, t("exam.live.columnNote"))), `${t("exam.live.noteHint")}\n${explain("note")}`),
+            explained(h("th", { class: "sl-exam-live-menu-head" }, h("span", { class: "sl-exam-visually-hidden" }, t("exam.live.columnMenu"))), explain("actions"))
           )
         ),
         this.body
@@ -753,10 +815,11 @@ class LiveView extends ExamElement {
     figures.replaceChildren(...[h("label", { class: "sl-exam-seat-present" }, present), groups ? h("span", { class: "sl-exam-seat-groups" }, ...groups) : null, gradeSpan].filter(Boolean));
   }
 
-  /** Whether a note field in the table has the focus. */
+  /** Whether a note is being written: a note field in the table has the focus, or a note's popover is open (D8). */
   noteFocused() {
     const active = document.activeElement;
-    return Boolean(active && this.body?.contains(active) && active.classList.contains("sl-exam-live-note"));
+    if (active && this.body?.contains(active) && active.classList.contains("sl-exam-live-note")) return true;
+    return [...(this.notes?.values() ?? [])].some((note) => note.popover?.open);
   }
 
   /**
@@ -772,11 +835,13 @@ class LiveView extends ExamElement {
     this.sortHeld = Boolean(this.body.querySelector("button:hover")) || this.noteFocused();
     if (this.sortHeld) return;
     const ordered = [...this.participants.values()]
-      .map((participant) => ({ participant, rank: statusRank[participant.status], key: this.orderKey(participant) }))
+      .map((participant) => ({ participant, rank: this.rank(participant), key: this.orderKey(participant) }))
       // Not started all share `Infinity`, which compares as equal only by `===`.
       .sort((a, b) => a.rank - b.rank || (a.key === b.key ? 0 : a.key - b.key) || this.order.get(a.participant.username) - this.order.get(b.participant.username))
       .map(({ participant }) => this.rows.get(participant.username))
-      .filter(Boolean);
+      .filter(Boolean)
+      // The open details move with their row (D7).
+      .flatMap((row) => (this.detailsRow && row.dataset.username === this.detailsFor ? [row, this.detailsRow] : [row]));
     if (ordered.some((row, index) => this.body.children[index] !== row)) this.body.append(...ordered);
   }
 
@@ -858,8 +923,11 @@ class LiveView extends ExamElement {
     }
     this.serverClock.textContent = format.clock(new Date(now));
     if (this.windowActions) this.windowActions.hidden = state !== "open";
-    if (this.extendStart) this.extendStart.hidden = !startOpen;
-    if (this.extendWriting) this.extendWriting.hidden = state !== "open" || ![...(this.participants?.values() ?? [])].some((participant) => participant.status === "writing");
+    if (this.endControl) this.endControl.hidden = state !== "open";
+    if (this.otherAmount && state !== "open") this.otherAmount.hidden = true;
+    for (const control of this.extendStart ?? []) control.hidden = !startOpen;
+    const writing = [...(this.participants?.values() ?? [])].some((participant) => participant.status === "writing");
+    for (const control of this.extendWriting ?? []) control.hidden = state !== "open" || !writing;
     // The board has nothing to show once the sitting is over.
     if (this.screenLink) this.screenLink.hidden = state === "over";
     const key = `${this.sitting.opensAt} ${this.sitting.closesAt} ${this.sitting.durationS} ${this.sitting.startedAt}`;
@@ -889,76 +957,83 @@ class LiveView extends ExamElement {
   /**
    * End now and the extensions, while the sitting is open
    * (`exam-record-maintenance`): ending asks in a dialog that names how many
-   * running attempts it submits. An offline sitting has one Extend, which moves its
-   * shared window's end; an online one extends its start window while that is
-   * open, and the writing time of every running attempt while anyone writes
-   * (sitting-start-window design D4). Each is told beside them.
+   * running attempts it submits. An offline sitting has one "+5 min", which
+   * moves its shared window's end; an online one has "+5 min start window"
+   * while that is open, and "+5 min writing time" for every running attempt
+   * while anyone writes (sitting-start-window design D4). Another amount goes
+   * into one minutes field behind "Other…", beside the same buttons with that
+   * amount (test-page-and-live-view D6). Each is told beside them. Answers
+   * the extensions; End now is `this.endControl`, apart at the end of the line.
    */
   windowControls(sitting) {
     this.windowMessage = h("p", { class: "sl-exam-message sl-exam-live-window-message", role: "status" });
-    const send = async (path, body) => {
+    const send = async (path, minutes) => {
       this.windowMessage.textContent = "";
       try {
-        await examApi(`/sittings/${sitting.id}/${path}`, { method: "POST", body });
+        await examApi(`/sittings/${sitting.id}/${path}`, { method: "POST", body: { minutes } });
         await this.poll();
       } catch (error) {
         this.windowMessage.textContent = refusal(error);
       }
     };
-    const extension = ({ path, min, value, label, aria, className }) => {
-      const minutes = h("input", { type: "number", min: String(min), max: "120", step: "1", value: String(value), class: `sl-exam-number ${className}-minutes`, "aria-label": aria });
-      return h("span", { class: `sl-exam-actions ${className}-control` }, minutes, button({ label, class: className, action: () => send(path, { minutes: Number(minutes.value) }) }));
-    };
-    let extensions;
+    const amount = h("input", { type: "number", min: "1", max: "120", step: "1", value: "10", class: "sl-exam-number sl-exam-live-extend-minutes" });
+    // Each extension twice: "+5 min …" in the line, and the same with the amount of the field behind "Other…".
+    const extension = ({ path, label, other, className }) => [
+      button({ label, class: className, action: () => send(path, 5) }),
+      button({ label: other, class: `${className}-by`, action: () => send(path, Number(amount.value)) }),
+    ];
+    let quick;
+    let byAmount;
     if (this.offline) {
-      extensions = extension({ path: "extend", min: 5, value: 5, label: t("exam.live.extend"), aria: t("exam.live.extendMinutes"), className: "sl-exam-live-extend" });
+      const [five, by] = extension({ path: "extend", label: t("exam.live.extendFive"), other: t("exam.live.extendBy"), className: "sl-exam-live-extend" });
+      this.extendAny = [five, by];
+      quick = [five];
+      byAmount = [by];
     } else {
-      this.extendStart = extension({ path: "extend-start", min: 5, value: 5, label: t("exam.live.extendStart"), aria: t("exam.live.extendStartMinutes"), className: "sl-exam-live-extend-start" });
-      this.extendWriting = extension({ path: "extend-writing", min: 1, value: 5, label: t("exam.live.extendWriting"), aria: t("exam.live.extendWritingMinutes"), className: "sl-exam-live-extend-writing" });
-      this.extendStart.hidden = true;
-      this.extendWriting.hidden = true;
-      extensions = [this.extendStart, this.extendWriting];
+      this.extendStart = extension({ path: "extend-start", label: t("exam.live.extendStartFive"), other: t("exam.live.extendStartBy"), className: "sl-exam-live-extend-start" });
+      this.extendWriting = extension({ path: "extend-writing", label: t("exam.live.extendWritingFive"), other: t("exam.live.extendWritingBy"), className: "sl-exam-live-extend-writing" });
+      for (const control of [...this.extendStart, ...this.extendWriting]) control.hidden = true;
+      quick = [this.extendStart[0], this.extendWriting[0]];
+      byAmount = [this.extendStart[1], this.extendWriting[1]];
     }
-    return h(
-      "span",
-      { class: "sl-exam-actions sl-exam-live-window-actions", hidden: true },
-      extensions,
-      dangerButton({
-        class: "sl-exam-live-end",
-        label: t("exam.live.endNow"),
-        describe: () => {
-          const count = [...(this.participants?.values() ?? [])].filter((participant) => participant.status === "writing").length;
-          return {
-            title: t("exam.danger.endTitle"),
-            losses: [!this.offline && count > 0 ? t("exam.danger.endRunning", { count }) : null],
-            note: this.offline ? t("exam.danger.endOffline") : null,
-            confirm: t("exam.danger.endConfirm"),
-          };
-        },
-        action: () => examApi(`/sittings/${sitting.id}/end`, { method: "POST" }),
-        done: () => this.poll(),
-      }),
-      // Discarding is the first sitting's alone, while it is open (discard-started-online-test D2).
-      sitting.makeup || this.offline ? null : this.discardControl()
+    this.otherAmount = h(
+      "div",
+      { class: "sl-exam-actions sl-exam-live-extend-other-panel", hidden: true },
+      formField({ label: t("exam.live.extendOtherLabel"), field: amount, beside: h("span", { class: "sl-exam-unit" }, t("exam.live.minutesUnit")) }),
+      byAmount
     );
-  }
-
-  /**
-   * Discard test, next to End now (discard-started-online-test D6): its
-   * dialog names how many attempts go, the count the view last drew. A count
-   * that changed meanwhile is refused; view and dialog then draw the current one.
-   */
-  discardControl() {
-    return dangerButton({
-      class: "sl-exam-live-discard",
-      label: t("exam.live.discard"),
-      describe: () => discardDanger(this.testName, this.testAttempts ?? 0),
-      action: () => examApi(`/tests/${this.testId}/discard`, { method: "POST", body: { attempts: this.testAttempts ?? 0 } }),
-      done: () => this.discarded(),
-      onRefused: async (error) => {
-        if (error instanceof ExamApiError && error.status === 409) await this.poll();
+    const other = h(
+      "button",
+      {
+        type: "button",
+        class: "sl-exam-action sl-exam-live-extend-other",
+        "aria-expanded": "false",
+        onClick: () => {
+          const open = this.otherAmount.hidden;
+          this.otherAmount.hidden = !open;
+          other.setAttribute("aria-expanded", String(open));
+          if (open) amount.focus();
+        },
       },
+      t("exam.live.extendOther")
+    );
+    this.endControl = dangerButton({
+      class: "sl-exam-live-end",
+      label: t("exam.live.endNow"),
+      describe: () => {
+        const count = [...(this.participants?.values() ?? [])].filter((participant) => participant.status === "writing").length;
+        return {
+          title: t("exam.danger.endTitle"),
+          losses: [!this.offline && count > 0 ? t("exam.danger.endRunning", { count }) : null],
+          note: this.offline ? t("exam.danger.endOffline") : null,
+          confirm: t("exam.danger.endConfirm"),
+        };
+      },
+      action: () => examApi(`/sittings/${sitting.id}/end`, { method: "POST" }),
+      done: () => this.poll(),
     });
+    this.endControl.hidden = true;
+    return h("span", { class: "sl-exam-actions sl-exam-live-window-actions", hidden: true }, quick, other);
   }
 
   /** The test was discarded: the sitting is gone, so the view stops and leads back to the test. */
@@ -1205,66 +1280,46 @@ class LiveView extends ExamElement {
     this.participants = new Map(snapshot.participants.map((participant) => [participant.username, { ...participant, at: performance.now() }]));
     this.order = new Map(snapshot.participants.map((participant, index) => [participant.username, index]));
     const rows = snapshot.participants.map((participant) => this.place(participant.username));
+    // Details of somebody no longer listed close.
+    if (this.detailsFor !== null && !this.participants.has(this.detailsFor)) this.closeDetails();
     if (this.noteFocused()) {
       // Every row stays where it is; only those gone and those new change.
-      for (const row of [...this.body.children]) if (!rows.includes(row)) row.remove();
+      for (const row of [...this.body.children]) if (!rows.includes(row) && row !== this.detailsRow) row.remove();
       for (const row of rows) if (!row.isConnected) this.body.append(row);
-    } else this.body.replaceChildren(...rows);
+    } else this.body.replaceChildren(...rows.flatMap((row) => (this.detailsRow && row.dataset.username === this.detailsFor ? [row, this.detailsRow] : [row])));
     this.sort();
     this.summarize();
     this.drawPlan();
   }
 
-  /** One participant's row, drawn from what is known of them now. */
+  /**
+   * One participant's row, drawn from what is known of them now, on one line
+   * (test-page-and-live-view D7): student, status, time left, the clean
+   * share, the mark of their signs, grade, the bound browser, the note mark
+   * and the row's menu. Every other figure is in their details.
+   */
   row(username) {
     const participant = this.participants.get(username);
     if (this.offline) return this.attendanceRow(participant);
-    const release =
-      participant.status === "writing" && participant.attemptId !== null
-        ? h("button", { type: "button", class: "sl-exam-action sl-exam-live-release", onClick: () => this.release(participant) }, t("exam.live.release"))
-        : null;
-    const remove =
-      this.admin && participant.attemptId !== null
-        ? dangerButton({
-            class: "sl-exam-live-delete sl-exam-admin",
-            label: t("exam.live.deleteAttempt"),
-            describe: () => ({ title: t("exam.danger.attemptTitle", { name: displayPerson(participant) }), losses: [t("exam.danger.attemptLoss")], confirm: t("exam.danger.attemptConfirm") }),
-            action: () => examApi(`/attempts/${participant.attemptId}`, { method: "DELETE" }),
-            // An admin's correction: the participant counts as not started again.
-            done: () => {
-              this.message.textContent = t("exam.live.attemptDeleted", { name: displayPerson(participant) });
-            },
-          })
-        : null;
     const tr = h(
       "tr",
       { "data-username": username, "data-status": participant.status },
       // A Matura candidate of the course stands out (`exam-participant-role`); the class's screen shows no names at all.
       this.nameCell(participant),
       explained(h("td", { class: "sl-exam-live-status" }, statusLabels[participant.status]()), explain("status")),
-      this.gradeCell(participant),
       explained(h("td", { class: "sl-exam-live-left" }, participant.remainingMs === null ? "" : clock(participant.remainingMs)), explain("timeLeft")),
       this.focusCell(participant),
-      this.suspiciousCell(participant),
-      this.tickCell(participant),
+      this.signCell(participant),
+      this.gradeCell(participant),
       this.boundCell(participant),
-      explained(h(
-        "td",
-        { class: "sl-exam-live-refused" },
-        participant.refused === 0
-          ? "–"
-          : participant.bound === false
-            ? t("exam.live.refusedReleased", { count: participant.refused })
-            : t("exam.live.refused", { count: participant.refused }),
-        participant.refused > 0 && participant.refusedBrowser ? [h("br", {}), browserCell(participant.refusedBrowser)] : null
-      ), explain("otherBrowsers")),
-      h("td", {}, release, release && remove ? " " : null, remove),
-      this.noteCell(participant)
+      this.noteCell(participant),
+      this.menuCell(participant)
     );
-    // A submitted row is green; the suspicious and tick-rate cells were filled before the row existed, so its flag follows here.
+    // A submitted row is green; the sign cell was filled before the row existed, so its flag follows here.
     setTone(tr, participant.status === "submitted" ? "good" : null);
     flagRow(tr);
     flagNow(tr, participant);
+    tr.hidden = !this.passesFilter(participant);
     this.rows.set(username, tr);
     return tr;
   }
@@ -1272,23 +1327,28 @@ class LiveView extends ExamElement {
   /**
    * The row of `username` drawn from what is known of them now, and kept as
    * the row of record. A row already on the page is drawn anew around its
-   * note cell - its attributes and every other cell replaced in place - so
-   * the note field never leaves the page and keeps its focus (design D3).
+   * kept cells - the note's and the menu's, the last two - so a popover open
+   * from them never leaves the page and keeps its focus (exam-live-teacher-
+   * notes D3, test-page-and-live-view D8): its attributes and every other
+   * cell are replaced in place. Its open details follow.
    */
   place(username) {
     const old = this.rows.get(username);
     const fresh = this.row(username);
-    const slot = fresh.querySelector(":scope > [data-note-slot]");
-    if (old && slot) {
+    const slots = [...fresh.querySelectorAll(":scope > [data-keep]")];
+    if (old && slots.length > 0) {
       this.rows.set(username, old);
-      const note = this.notes.get(username).cell;
+      const kept = [...old.children].filter((cell) => cell.matches("[data-kept]"));
       for (const name of old.getAttributeNames()) if (!fresh.hasAttribute(name)) old.removeAttribute(name);
       for (const name of fresh.getAttributeNames()) old.setAttribute(name, fresh.getAttribute(name));
-      for (const cell of [...old.children]) if (cell !== note) cell.remove();
-      slot.remove();
-      note.before(...fresh.children);
+      for (const cell of [...old.children]) if (!kept.includes(cell)) cell.remove();
+      for (const slot of slots) slot.remove();
+      if (kept.length > 0) kept[0].before(...fresh.children);
+      else old.append(...fresh.children);
+      this.refreshDetails(username);
       return old;
     }
+    this.refreshDetails(username);
     return fresh;
   }
 
@@ -1297,9 +1357,15 @@ class LiveView extends ExamElement {
    * D3): a field that takes line breaks, saved as it changes with the marks
    * of the sheet's fields, disabled in a closed year. Made once per
    * participant and kept; drawing it again takes the note the server sent -
-   * into the field only while it is not being typed in. While the cell is on
-   * the page a placeholder stands in for it, and `place` keeps the cell.
-   * Nothing on the view for the class.
+   * into the field only while it is not being typed in. Nothing on the view
+   * for the class.
+   *
+   * In the attendance table of an offline sitting the field stands in the
+   * row. In the live view of an online sitting the row holds a mark instead,
+   * filled while a note exists and with the note on mouse-over; the mark, or
+   * Note in the row's menu, opens the field in a popover at the row
+   * (test-page-and-live-view D8). While the cell is on the page a placeholder
+   * stands in for it, and `place` keeps the cell.
    */
   noteCell(participant) {
     if (this.params.screen === "1") return null;
@@ -1308,11 +1374,25 @@ class LiveView extends ExamElement {
     if (!note) {
       const field = h("textarea", {
         class: "sl-exam-live-note",
-        rows: "2",
+        rows: this.offline ? "2" : "4",
         maxlength: "4000",
         "aria-label": t("exam.live.noteFor", { name: displayPerson(participant) }),
       });
-      note = { field, cell: h("td", { class: "sl-exam-live-note-cell" }, field), stored: null };
+      note = { field, stored: null, popover: null };
+      if (this.offline) note.cell = h("td", { class: "sl-exam-live-note-cell", "data-kept": "" }, field);
+      else {
+        note.mark = h(
+          "button",
+          {
+            type: "button",
+            class: "sl-exam-icon-button sl-exam-live-note-mark",
+            "aria-label": t("exam.live.noteFor", { name: displayPerson(participant) }),
+            onClick: () => this.openNote(username),
+          },
+          icon("message-square")
+        );
+        note.cell = h("td", { class: "sl-exam-live-note-cell", "data-kept": "" }, note.mark);
+      }
       // While it is typed in, saving or refused, the field holds what the teacher wrote.
       note.busy = () => document.activeElement === field || field.classList.contains("is-saving") || field.classList.contains("is-refused");
       note.show = () => {
@@ -1323,6 +1403,7 @@ class LiveView extends ExamElement {
         save: (text) => examApi(`/tests/${this.testId}/teacher-notes/${encodeURIComponent(username)}`, { method: "PUT", body: { text } }),
         onSaved: (answer) => {
           note.stored = answer?.teacherNote ?? null;
+          this.markNote(note);
           if (document.activeElement !== field) note.show();
         },
       });
@@ -1338,19 +1419,117 @@ class LiveView extends ExamElement {
     }
     note.stored = participant.teacherNote ?? null;
     note.field.disabled = this.yearClosed;
-    note.cell.dataset.noted = note.stored === null ? "0" : "1";
+    this.markNote(note);
     if (!note.busy()) note.show();
-    return note.cell.isConnected ? h("td", { "data-note-slot": "" }) : note.cell;
+    if (!note.cell.isConnected) return note.cell;
+    return h("td", { "data-keep": "note" });
+  }
+
+  /** The note mark follows the stored note: filled with the note as its tooltip, empty without one. */
+  markNote(note) {
+    note.cell.dataset.noted = note.stored === null ? "0" : "1";
+    if (!note.mark) return;
+    note.mark.setAttribute("aria-pressed", String(note.stored !== null));
+    note.mark.title = note.stored ?? t("exam.live.noNote");
   }
 
   /**
-   * The browser an open attempt is bound to: its label, "unknown" for a
-   * binding from before browser strings were kept, and after an unbind that
-   * the attempt waits for the next browser - replaced by that browser's
-   * label as soon as the change arrives. Nothing once there is no open attempt.
+   * Opens the note on `username` in a popover at their row's mark: the
+   * field, saved as it changes. Escape puts the focus back on the mark, a
+   * click outside closes it, and while it is open the rows stay where they
+   * are; closing it lets them follow.
    */
-  boundCell(participant) {
-    const cell = explained(h("td", { class: "sl-exam-live-bound" }), explain("boundBrowser"));
+  openNote(username) {
+    const note = this.notes.get(username);
+    if (!note?.mark) return;
+    if (note.popover?.open) {
+      note.popover.close();
+      return;
+    }
+    note.popover = popover({
+      anchor: note.mark,
+      host: note.cell,
+      content: [h("p", { class: "sl-exam-quiet sl-exam-live-note-hint" }, t("exam.live.noteHint")), note.field],
+      label: note.field.getAttribute("aria-label"),
+      class: "sl-exam-live-note-popover",
+      returnFocus: note.mark,
+      leave: true,
+      onClose: () => {
+        note.popover = null;
+        setTimeout(() => this.sort());
+      },
+    });
+    note.field.focus();
+  }
+
+  /**
+   * The row's menu (D7): Details, Unbind browser while the attempt is open,
+   * Note, and for an admin Delete attempt with today's dialog. Its items are
+   * read from what is known of the participant when it opens. Kept like the
+   * note's cell, so it stays open while the row is drawn anew.
+   */
+  menuCell(participant) {
+    if (this.params.screen === "1") return null;
+    const username = participant.username;
+    let entry = this.menus.get(username);
+    if (!entry) {
+      const holder = menu({
+        label: t("exam.live.menuFor", { name: displayPerson(participant) }),
+        class: "sl-exam-live-menu",
+        items: () => this.rowItems(username),
+      });
+      entry = { holder, cell: h("td", { class: "sl-exam-live-menu-cell", "data-kept": "" }, holder) };
+      this.menus.set(username, entry);
+    }
+    if (!entry.cell.isConnected) return entry.cell;
+    return h("td", { "data-keep": "menu" });
+  }
+
+  /** The items of the menu of `username`'s row, as they stand now. */
+  rowItems(username) {
+    const participant = this.participants.get(username);
+    const open = participant.attemptId !== null;
+    return [
+      {
+        key: "details",
+        label: this.detailsFor === username ? t("exam.live.hideDetails") : t("exam.live.details"),
+        class: "sl-exam-live-details-item",
+        action: () => this.toggleDetails(username),
+      },
+      {
+        key: "release",
+        label: t("exam.live.release"),
+        class: "sl-exam-live-release",
+        hidden: !(participant.status === "writing" && open),
+        action: () => this.release(participant),
+      },
+      { key: "note", label: t("exam.live.noteItem"), class: "sl-exam-live-note-item", action: () => this.openNote(username) },
+      {
+        key: "delete",
+        label: t("exam.live.deleteAttempt"),
+        class: "sl-exam-live-delete sl-exam-admin",
+        hidden: !(this.admin && open),
+        danger: {
+          describe: () => ({ title: t("exam.danger.attemptTitle", { name: displayPerson(participant) }), losses: [t("exam.danger.attemptLoss")], confirm: t("exam.danger.attemptConfirm") }),
+          action: () => examApi(`/attempts/${participant.attemptId}`, { method: "DELETE" }),
+          // An admin's correction: the participant counts as not started again.
+          done: () => {
+            this.message.textContent = t("exam.live.attemptDeleted", { name: displayPerson(participant) });
+          },
+        },
+      },
+    ];
+  }
+
+  /**
+   * The browser an open attempt is bound to, shortened: its label, "unknown"
+   * for a binding from before browser strings were kept, and after an unbind
+   * that the attempt waits for the next browser - replaced by that browser's
+   * label as soon as the change arrives. Nothing once there is no open
+   * attempt. The full string is in the details.
+   */
+  boundCell(participant, { full = false, element = "td" } = {}) {
+    const cell = explained(h(element, { class: "sl-exam-live-bound" }), explain(full ? "boundBrowser" : "browser"));
     if (participant.status !== "writing") cell.append("–");
     else if (participant.bound === false) {
       cell.dataset.bound = "waiting";
@@ -1360,9 +1539,26 @@ class LiveView extends ExamElement {
       cell.append(h("span", { class: "sl-exam-quiet" }, t("exam.live.boundUnknown")));
     } else {
       cell.dataset.bound = "known";
-      cell.append(browserCell(participant.boundBrowser));
+      cell.append(browserCell(participant.boundBrowser, { full }));
     }
     return cell;
+  }
+
+  /** The requests refused from another browser, with the browser refused last in full: a figure of the details. */
+  refusedFigure(participant) {
+    return explained(
+      h(
+        "span",
+        { class: "sl-exam-live-refused" },
+        participant.refused === 0
+          ? t("exam.live.refusedNone")
+          : participant.bound === false
+            ? t("exam.live.refusedReleased", { count: participant.refused })
+            : t("exam.live.refused", { count: participant.refused }),
+        participant.refused > 0 && participant.refusedBrowser ? [" · ", browserCell(participant.refusedBrowser, { full: true })] : null
+      ),
+      explain("otherBrowsers")
+    );
   }
 
   /**
@@ -1411,6 +1607,10 @@ class LiveView extends ExamElement {
     ];
   }
 
+  /**
+   * The clean share in one line, the bar and its percentage (D7); how often
+   * and how long the page was left stands in its tooltip and in the details.
+   */
   fillFocus(cell, participant) {
     if (!cell) return;
     if (participant.startedAt === null) {
@@ -1420,10 +1620,93 @@ class LiveView extends ExamElement {
       return;
     }
     const { awayMs } = this.cleanFigures(participant);
-    cell.replaceChildren(
-      ...this.shareBar(cell, participant),
-      h("span", { class: "sl-exam-quiet sl-exam-live-left-page sl-exam-explained", title: explain("focusLog") }, ` · ${focusText(participant, awayMs)}`)
-    );
+    cell.replaceChildren(...this.shareBar(cell, participant));
+    cell.title = `${cell.title}\n${focusText(participant, awayMs)}`;
+  }
+
+  /** The focus log as the details show it: how often and how long the page was left, explained. */
+  fillFocusLog(element, participant) {
+    if (!element) return;
+    const figures = this.cleanFigures(participant);
+    element.textContent = figures === null ? "–" : focusText(participant, figures.awayMs);
+  }
+
+  /**
+   * Every sign of `participant` (D7): left the page, a manipulated browser,
+   * hidden by timing, out of full screen, full screen not available, without
+   * a heartbeat, the tick rate down, and requests refused from another
+   * browser - each `{ key, text, detail, now, ms }`, in the order the sign
+   * mark takes them: a current one first, then the one with the most time,
+   * then the others in this order.
+   */
+  signs(participant) {
+    const signs = [];
+    const figures = this.cleanFigures(participant);
+    if (participant.focusCount > 0 && figures) {
+      signs.push({ key: "away", explain: "focusLog", text: signLabels.away(participant.focusCount), detail: focusText(participant, figures.awayMs), now: Boolean(participant.away), ms: figures.awayMs });
+    }
+    if (participant.tampered?.length > 0) {
+      signs.push({ key: "tampered", explain: "tampered", text: signLabels.tampered(), detail: t("exam.live.browserManipulated", { names: participant.tampered.join(", ") }), now: false, ms: 0 });
+    }
+    if (participant.hiddenCount > 0) {
+      signs.push({ key: "hidden", explain: "hidden", text: signLabels.hidden(participant.hiddenCount), detail: t("exam.live.hiddenByTiming", { count: participant.hiddenCount, time: duration(participant.hiddenMs) }), now: Boolean(participant.nowHidden), ms: participant.hiddenMs ?? 0 });
+    }
+    if (participant.outCount > 0) {
+      signs.push({ key: "out", explain: "out", text: signLabels.out(participant.outCount), detail: t("exam.live.outOfFullscreen", { count: participant.outCount, time: duration(participant.outMs) }), now: Boolean(participant.nowOut), ms: participant.outMs ?? 0 });
+    }
+    const silent = this.silentFor(participant);
+    if (silent !== null && silent > silentWarnMs) {
+      signs.push({ key: "silent", explain: "silent", text: signLabels.silent(), detail: t("exam.live.noHeartbeat", { time: duration(silent) }), now: true, ms: silent });
+    }
+    if ((participant.slowCount ?? 0) > 0) {
+      signs.push({ key: "tickDown", explain: "tickDown", text: signLabels.tickDown(participant.slowCount), detail: t("exam.live.tickRateDown", { count: participant.slowCount, time: duration(participant.slowMs) }), now: Boolean(participant.nowSlow), ms: participant.slowMs ?? 0 });
+    }
+    if (participant.fullscreenUnavailable) {
+      signs.push({ key: "unavailable", explain: "unavailable", text: signLabels.unavailable(), detail: t("exam.live.fullscreenUnavailable"), now: false, ms: 0 });
+    }
+    if (participant.refused > 0) {
+      signs.push({ key: "refused", explain: "refused", text: signLabels.refused(participant.refused), detail: t("exam.live.refused", { count: participant.refused }), now: false, ms: 0 });
+    }
+    // A sign counts as current only while they write.
+    const writing = participant.status === "writing";
+    return signs
+      .map((sign, index) => ({ ...sign, now: writing && sign.now, index }))
+      .sort((a, b) => Number(b.now) - Number(a.now) || b.ms - a.ms || a.index - b.index);
+  }
+
+  /**
+   * The sign column (D7): one short mark - the first of the participant's
+   * signs - and "+n" for the others, every sign with its figures and its
+   * explanation in the tooltip. Carries `data-suspicious` and `data-down`,
+   * which the amber stripe reads.
+   */
+  signCell(participant) {
+    const cell = h("td", { class: "sl-exam-live-sign" });
+    this.fillSign(cell, participant);
+    return cell;
+  }
+
+  fillSign(cell, participant) {
+    if (!cell) return;
+    const signs = this.signs(participant);
+    const suspicious = signs.some((sign) => ["tampered", "hidden", "out", "unavailable", "silent"].includes(sign.key));
+    cell.dataset.suspicious = suspicious ? "1" : "0";
+    cell.dataset.down = (participant.slowCount ?? 0) > 0 ? "1" : "0";
+    if (signs.length === 0) {
+      cell.removeAttribute("title");
+      cell.classList.remove("sl-exam-explained");
+      delete cell.dataset.sign;
+      cell.replaceChildren("–");
+    } else {
+      const [first, ...rest] = signs;
+      cell.dataset.sign = first.key;
+      cell.replaceChildren(
+        h("span", { class: "sl-exam-live-sign-mark", "data-now": first.now ? "1" : null }, first.text),
+        ...(rest.length > 0 ? [" ", h("span", { class: "sl-exam-quiet sl-exam-live-sign-more" }, t("exam.live.signMore", { count: rest.length }))] : [])
+      );
+      explained(cell, signs.map((sign) => `${sign.detail} - ${explain(sign.explain)}`).join("\n"));
+    }
+    flagRow(cell.closest("tr"));
   }
 
   /**
@@ -1446,19 +1729,6 @@ class LiveView extends ExamElement {
       return explained(cell, `${gradePoints(participant)}\n${explain("gradeRunning")}`);
     }
     return explained(cell, `${gradePoints(participant)}\n${explain("grade")}`);
-  }
-
-  /**
-   * The suspicious signal (exam-hidden-page-signals design D6), apart from the
-   * focus figures: a manipulated browser with the properties found, how often
-   * and how long the page was hidden by timing and out of full screen, full
-   * screen not available (exam-fullscreen-tick-rate D7), and while writing
-   * how long no heartbeat has come. Empty for a clean attempt.
-   */
-  suspiciousCell(participant) {
-    const cell = h("td", { class: "sl-exam-live-suspicious" });
-    this.fillSuspicious(cell, participant);
-    return cell;
   }
 
   /** How long a writing attempt has gone without a heartbeat now; null once it is not writing. */
@@ -1486,12 +1756,116 @@ class LiveView extends ExamElement {
         for (const key of ["hiddenMs", "outMs", "slowMs"]) if (typeof current[key] === "number") participant[key] = current[key];
       }
       const row = this.rows.get(username);
-      this.fillSuspicious(row?.querySelector(".sl-exam-live-suspicious"), participant);
-      this.fillTick(row?.querySelector(".sl-exam-live-tick"), participant);
-      this.fillFocus(row?.querySelector(".sl-exam-live-focus"), participant);
+      this.fillSign(row?.querySelector(":scope > .sl-exam-live-sign"), participant);
+      this.fillFocus(row?.querySelector(":scope > .sl-exam-live-focus"), participant);
       flagNow(row, participant);
+      if (this.detailsFor === username) this.fillDetails(participant);
     }
     this.drawPlan();
+  }
+
+  /**
+   * Whether `participant` is flagged (D9): writing, and a sign is current,
+   * their row carries the amber stripe - a sign was recorded or the tick
+   * rate was down - or their clean share's bar is not green.
+   */
+  flagged(participant) {
+    if (participant.status !== "writing") return false;
+    if (signNow(participant) || hadSign(participant, this.silentFor(participant))) return true;
+    const figures = this.cleanFigures(participant);
+    return figures !== null && focusLevel(figures.share) !== "good";
+  }
+
+  /** Where `participant` stands in the order (D9): flagged 0, writing 1, not started 2, submitted 3. */
+  rank(participant) {
+    return this.flagged(participant) ? 0 : statusRank[participant.status];
+  }
+
+  /** Whether `participant` is shown under the chosen filter; a flagged participant counts under Writing too. */
+  passesFilter(participant) {
+    if (this.offline || this.filter === "all") return true;
+    if (this.filter === "flagged") return this.flagged(participant);
+    return participant.status === this.filter;
+  }
+
+  // ------------------------------------------------------------ the details
+
+  /**
+   * Opens the details of `username` below their row, or closes them when
+   * they are open (D7): one details row at a time.
+   */
+  toggleDetails(username) {
+    if (this.detailsFor === username) {
+      this.closeDetails();
+      return;
+    }
+    this.closeDetails();
+    const row = this.rows.get(username);
+    if (!row) return;
+    this.detailsFor = username;
+    this.detailsParts = {
+      focus: explained(h("span", { class: "sl-exam-live-left-page" }), explain("focusLog")),
+      suspicious: h("span", { class: "sl-exam-live-suspicious" }),
+      tick: h("span", { class: "sl-exam-live-tick" }),
+      bound: h("span", { class: "sl-exam-live-detail-bound" }),
+      refused: h("span", { class: "sl-exam-live-detail-refused" }),
+    };
+    const item = (label, value) => h("div", { class: "sl-exam-live-detail" }, h("span", { class: "sl-exam-live-detail-label" }, label), " ", value);
+    const parts = this.detailsParts;
+    this.detailsRow = h(
+      "tr",
+      { class: "sl-exam-live-details", "data-details-for": username },
+      h(
+        "td",
+        { colspan: String(row.children.length), tabindex: "-1" },
+        item(t("exam.live.detailFocus"), parts.focus),
+        item(t("exam.live.columnSuspicious"), parts.suspicious),
+        item(t("exam.live.columnTickRate"), parts.tick),
+        item(t("exam.live.columnBoundBrowser"), parts.bound),
+        item(t("exam.live.columnOtherBrowsers"), parts.refused)
+      )
+    );
+    row.after(this.detailsRow);
+    row.dataset.details = "open";
+    this.fillDetails(this.participants.get(username));
+    this.detailsRow.firstElementChild.focus({ preventScroll: true });
+  }
+
+  closeDetails() {
+    if (this.detailsFor === null) return;
+    delete this.rows.get(this.detailsFor)?.dataset.details;
+    this.detailsRow?.remove();
+    this.detailsRow = null;
+    this.detailsFor = null;
+    this.detailsParts = null;
+  }
+
+  /**
+   * Fills the open details with every figure of `participant`, each with its
+   * explanation: the focus log, the suspicious signs, the tick rate, and the
+   * bound and refused browsers with their full strings.
+   */
+  fillDetails(participant) {
+    const parts = this.detailsParts;
+    if (!parts || !participant || participant.username !== this.detailsFor) return;
+    this.fillFocusLog(parts.focus, participant);
+    this.fillSuspicious(parts.suspicious, participant);
+    this.fillTick(parts.tick, participant);
+    parts.bound.replaceChildren(this.boundCell(participant, { full: true, element: "span" }));
+    parts.refused.replaceChildren(this.refusedFigure(participant));
+  }
+
+  /** After a row is drawn anew: its open details follow, or close when it is hidden. */
+  refreshDetails(username) {
+    if (this.detailsFor !== username) return;
+    const row = this.rows.get(username);
+    const participant = this.participants.get(username);
+    if (!row || row.hidden || !participant) {
+      this.closeDetails();
+      return;
+    }
+    row.dataset.details = "open";
+    this.fillDetails(participant);
   }
 
   /**
@@ -1509,11 +1883,6 @@ class LiveView extends ExamElement {
    * share below it. After the attempt only the figures. Nothing before the
    * start or while the share is not known yet.
    */
-  tickCell(participant) {
-    const cell = h("td", { class: "sl-exam-live-tick" });
-    this.fillTick(cell, participant);
-    return cell;
-  }
 
   fillTick(cell, participant) {
     if (!cell) return;
@@ -1526,9 +1895,8 @@ class LiveView extends ExamElement {
       ? h("span", { class: "sl-exam-live-tickdown sl-exam-explained", title: explain("tickDown") }, t("exam.live.tickRateDown", { count: participant.slowCount, time: duration(participant.slowMs) }))
       : null;
     cell.dataset.down = down ? "1" : "0";
-    const parts = [warning, warning && share ? h("br", {}) : null, share].filter(Boolean);
+    const parts = [warning, warning && share ? " · " : null, share].filter(Boolean);
     cell.replaceChildren(...(parts.length > 0 ? parts : ["–"]));
-    flagRow(cell.closest("tr"));
   }
 
   fillSuspicious(cell, participant) {
@@ -1551,8 +1919,7 @@ class LiveView extends ExamElement {
       signs.push(h("span", { class: "sl-exam-live-silent sl-exam-explained", title: explain("silent") }, t("exam.live.noHeartbeat", { time: duration(silent) })));
     }
     cell.dataset.suspicious = signs.length > 0 ? "1" : "0";
-    cell.replaceChildren(...signs.flatMap((sign, index) => (index === 0 ? [sign] : [h("br", {}), sign])));
-    flagRow(cell.closest("tr"));
+    cell.replaceChildren(...(signs.length === 0 ? ["–"] : signs.flatMap((sign, index) => (index === 0 ? [sign] : [" · ", sign]))));
   }
 
   /** Puts a changed participant in place of their row. */
@@ -1575,9 +1942,58 @@ class LiveView extends ExamElement {
       this.summary.textContent = t("exam.offline.summary", { present, absent: this.participants.size - present });
       return;
     }
-    const counts = { "not started": 0, writing: 0, submitted: 0 };
-    for (const participant of this.participants.values()) counts[participant.status] += 1;
+    const counts = { all: this.participants.size, flagged: 0, "not started": 0, writing: 0, submitted: 0 };
+    for (const participant of this.participants.values()) {
+      counts[participant.status] += 1;
+      if (this.flagged(participant)) counts.flagged += 1;
+    }
+    // The class's screen shows the counts in words, no list to filter.
     this.summary.textContent = t("exam.live.summary", { writing: counts.writing, submitted: counts.submitted, notStarted: counts["not started"] });
+    if (!this.chips) return;
+    this.drawChips(counts);
+  }
+
+  /**
+   * The filter chips (D9): All, Flagged, Writing, Not started and Submitted,
+   * each with its count. A chip already there is changed in place, so it
+   * keeps the focus while the counts follow. While a filter other than All is
+   * chosen, the line says how many of how many it shows.
+   */
+  drawChips(counts) {
+    if (this.chips.children.length !== filters.length) {
+      this.chips.replaceChildren(
+        ...filters.map((filter) =>
+          explained(
+            h("button", { type: "button", class: "sl-exam-action sl-exam-live-filter", "data-filter": filter, "aria-pressed": "false", onClick: () => this.chooseFilter(filter) }),
+            explain("filter")
+          )
+        )
+      );
+    }
+    for (const chip of this.chips.children) {
+      const filter = chip.dataset.filter;
+      chip.textContent = `${filterLabels[filter]()} ${counts[filter]}`;
+      chip.setAttribute("aria-pressed", String(filter === this.filter));
+    }
+    const shown = [...this.participants.values()].filter((participant) => this.passesFilter(participant)).length;
+    this.shownCount.textContent = this.filter === "all" ? "" : t("exam.live.shownOf", { shown, total: counts.all });
+  }
+
+  /** Shows only the participants of `filter`; the open details of a row now hidden close. Not stored. */
+  chooseFilter(filter) {
+    this.filter = filter;
+    this.applyFilter();
+    this.summarize();
+  }
+
+  /** Hides the rows the chosen filter does not show, and their details. */
+  applyFilter() {
+    if (!this.participants) return;
+    for (const participant of this.participants.values()) {
+      const row = this.rows.get(participant.username);
+      if (row) row.hidden = !this.passesFilter(participant);
+    }
+    if (this.detailsFor !== null && this.rows.get(this.detailsFor)?.hidden) this.closeDetails();
   }
 
   /** Counts the time left down between changes. */
@@ -1586,10 +2002,16 @@ class LiveView extends ExamElement {
     for (const participant of this.participants?.values() ?? []) {
       const row = this.rows.get(participant.username);
       if (!row || participant.status !== "writing") continue;
-      const cell = row.querySelector(".sl-exam-live-left");
+      const cell = row.querySelector(":scope > .sl-exam-live-left");
       if (cell && participant.remainingMs !== null) cell.textContent = clock(participant.remainingMs - (performance.now() - participant.at));
-      this.fillFocus(row.querySelector(".sl-exam-live-focus"), participant);
-      this.fillSuspicious(row.querySelector(".sl-exam-live-suspicious"), participant);
+      this.fillFocus(row.querySelector(":scope > .sl-exam-live-focus"), participant);
+      this.fillSign(row.querySelector(":scope > .sl-exam-live-sign"), participant);
+      if (this.detailsFor === participant.username) this.fillDetails(participant);
+    }
+    // Who is flagged follows the figures: the chips' counts, and the rows the Flagged filter shows.
+    if (this.chips && !this.offline && this.params.screen !== "1") {
+      if (this.filter === "flagged") this.applyFilter();
+      this.summarize();
     }
     this.drawPlan();
   }

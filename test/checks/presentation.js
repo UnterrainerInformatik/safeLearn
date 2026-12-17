@@ -19,6 +19,7 @@ import path from "node:path";
 import { before, describe, test } from "node:test";
 
 import {
+  consoleErrors,
   hostKinds,
   hostsContactedWhile,
   render,
@@ -234,6 +235,24 @@ describe("presentation and document", () => {
       "a deck must render out of the deployment alone: everything it needs — engine, styles, " +
         "plugins, fonts — is served by the application. A host listed here means a lesson depends " +
         "on that host being reachable, and that opening a deck tells it so."
+    );
+  });
+
+  test("a deck lays itself out without an uncaught error and at a real scale", async () => {
+    // Reveal dispatches its own "resize" on .reveal and lets it bubble. It used
+    // to reach window, where Reveal's window-resize handler laid the deck out
+    // again; with the body still hidden the scale came out NaN, never equal to
+    // itself, and the two called each other until the stack overflowed - on
+    // every deck (test-page-and-live-view D12).
+    const before = consoleErrors(session.page).length;
+    await render(session, deckPath, { view: "presentation" });
+    await session.page.waitForFunction(() => document.body.style.display === "" && document.querySelector(".reveal.ready"), { timeout: 30000 });
+    const scale = await session.page.evaluate(() => window.Reveal.getScale());
+    assert.ok(Number.isFinite(scale) && scale > 0, `the deck is scaled to its viewport, not ${scale}`);
+    assert.deepEqual(
+      consoleErrors(session.page).slice(before).filter((error) => error.startsWith("uncaught:")),
+      [],
+      "opening a deck throws nothing"
     );
   });
 

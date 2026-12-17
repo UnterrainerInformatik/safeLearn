@@ -34,3 +34,19 @@ export function testTiming(test, at = Date.now()) {
   const today = viennaDay(at);
   return pending.some((sitting) => viennaDay(Date.parse(sitting.opensAt)) - today <= SOON_DAYS) ? "soon" : "later";
 }
+
+/**
+ * What a test is, as its page's title marks it (test-page-and-live-view D2):
+ * "draft" without a sitting; "running" while one of its sittings is open (an
+ * offline one once started and until its window closes); "written" once its
+ * first sitting is over - for an offline test, once one of its sittings is
+ * over - and none runs; "planned" otherwise. A make-up does not make a test
+ * written, nor keep it from being so.
+ */
+export function testState(test) {
+  const sittings = test.sittings ?? [];
+  if (sittings.length === 0) return "draft";
+  if (sittings.some((sitting) => sitting.state === "open")) return "running";
+  const written = test.kind === "offline" ? sittings.some((sitting) => sitting.state === "over") : sittings.find((sitting) => !sitting.makeup)?.state === "over";
+  return written ? "written" : "planned";
+}

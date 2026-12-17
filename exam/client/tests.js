@@ -48,7 +48,9 @@ import {
   helpSection,
   linkButton,
   markRows,
+  menu,
   pageHelp,
+  popover,
   readOnlyFor,
   refusal,
   saveOnChange,
@@ -62,7 +64,7 @@ import { releaseLine } from "./release.js";
 import { openCreatorOf } from "./bar.js";
 import { defaultLength, defaultOffset, defaultPeriods, defaultStart, matchPlan, matchStart, matchWindow, nextWeekday, periodTimes, planFor, startWindowFor, viennaInstant, viennaLocal } from "./periods.js";
 import { pickHandout } from "./handout-picker.js";
-import { testTiming } from "./test-timing.js";
+import { testState, testTiming } from "./test-timing.js";
 import { timingTone } from "./row-tone.js";
 import { openEvaluation } from "./evaluation.js";
 import { assignmentOption, assignmentPanel, copyAssignmentOption, courseSubmission, deleteNote } from "./submission.js";
@@ -71,6 +73,25 @@ const stateLabels = {
   scheduled: () => t("exam.tests.stateScheduled"),
   open: () => t("exam.tests.stateOpen"),
   over: () => t("exam.tests.stateOver"),
+};
+
+/** The headers of the table of a test's sittings (test-page-and-live-view D3), one literal key each. */
+function sittingColumns() {
+  return {
+    when: t("exam.tests.sittingColumns.when"),
+    duration: t("exam.tests.sittingColumns.duration"),
+    who: t("exam.tests.sittingColumns.who"),
+    state: t("exam.tests.sittingColumns.state"),
+    actions: t("exam.tests.sittingColumns.actions"),
+  };
+}
+
+/** The word of each state a test's title marks (`testState`). */
+const testStateLabels = {
+  draft: () => t("exam.tests.stateDraft"),
+  planned: () => t("exam.tests.statePlanned"),
+  running: () => t("exam.tests.stateRunning"),
+  written: () => t("exam.tests.stateWritten"),
 };
 
 /** A timestamp as a teacher in Vienna reads it, in the reader's format. */
@@ -371,6 +392,24 @@ class TestList extends ExamElement {
       group.offlineKinds.length === 0
         ? null
         : button({ label: t("exam.offline.newTest"), class: "sl-exam-tests-new-offline", action: () => offlineForm.replaceChildren(offlineTestForm(group.courseId, group.offlineKinds, () => offlineForm.replaceChildren())) });
+    // A course without a test is one line among the others (test-page-and-live-view D11); its projects follow as before.
+    if (group.tests.length === 0 && !single) {
+      return h(
+        "section",
+        { class: "sl-exam-tests-course is-empty", "data-course": String(group.courseId) },
+        h(
+          "div",
+          { class: "sl-exam-tests-course-empty" },
+          h("a", { class: "sl-exam-tests-course-name", href: `/exam/tests?course=${group.courseId}` }, title),
+          " ",
+          h("span", { class: "sl-exam-quiet" }, t("exam.tests.noTestYet")),
+          " ",
+          h("span", { class: "sl-exam-actions" }, newTest, newOffline ? [" ", newOffline] : null)
+        ),
+        offlineForm,
+        this.projects(group)
+      );
+    }
     return h(
       "section",
       { class: "sl-exam-tests-course", "data-course": String(group.courseId) },
@@ -461,7 +500,7 @@ function projectForm(courseId, year, close) {
       },
     },
     h("h3", {}, t("exam.projects.newProject")),
-    formField({ label: t("exam.tests.nameLabel"), field: name }),
+    formField({ label: t("exam.projects.nameLabel"), field: name }),
     formField({ label: t("exam.projects.dueDate"), field: date }),
     h("p", {}, h("button", { type: "submit", class: "sl-exam-primary" }, t("exam.projects.create")), " ", h("button", { type: "button", class: "sl-exam-action", onClick: close }, t("exam.tests.cancel"))),
     message
@@ -832,46 +871,136 @@ class TestDetail extends ExamElement {
   }
 
   /**
-   * The test page's "Discard test" (makeup-for-everyone-not-written design
-   * D4): whenever the server would discard the test now - an online test
-   * once it has opened and no make-up is open, an offline one once started
-   * and not running -, its dialog naming the results that go. A count that
-   * changed meanwhile is refused there, and the dialog then names the current one.
+   * The test's state as its title marks it (test-page-and-live-view D2): the
+   * word - draft, planned, running, written - in a mark beside the page's
+   * name, in the row colours of the list of tests. Written into the page's
+   * own heading, as `pageHelp` writes its "?" there.
    */
-  discardSection(test) {
-    if (!test.discard?.allowed) return null;
+  markTitle(test) {
+    const heading = document.querySelector("#markdown-content h1");
+    if (!heading) return;
+    const state = testState(test);
+    const tone = state === "running" ? "bad" : state === "written" ? "good" : timingTone[testTiming(test)];
+    heading.querySelector(".sl-exam-state")?.remove();
+    const mark = h("span", { class: "sl-exam-state", "data-state": state, "data-tone": tone }, testStateLabels[state]());
+    const help = heading.querySelector(".sl-exam-help");
+    if (help) help.before(mark, " ");
+    else heading.append(" ", mark);
+  }
+
+  /**
+   * The head of a test's page (test-page-and-live-view D2): the state mark at
+   * the title, one line `meta`, one line of `actions` ending in the menu of
+   * the rarer and the dangerous actions, and below it the place where Copy to
+   * a course opens its form. Explanations are the actions' tooltips.
+   */
+  recordHead(test, { meta, actions }) {
+    this.markTitle(test);
+    this.copySlot = h("div", { class: "sl-exam-test-copy-slot", "data-sl-reads": "" });
+    this.testMenu = this.headMenu(test);
     return h(
-      "p",
-      { class: "sl-exam-test-discard-row" },
-      dangerButton({
-        class: "sl-exam-test-discard",
-        label: t("exam.live.discard"),
-        describe: () => discardDanger(test.name, test.discard.results),
-        action: () => examApi(`/tests/${test.id}/discard`, { method: "POST", body: { attempts: test.discard.results } }),
-        done: () => this.reload(),
-        onRefused: async (error) => {
-          if (error instanceof ExamApiError && error.status === 409) test.discard = (await examApi(`/tests/${test.id}`)).discard;
-        },
-      })
+      "div",
+      { class: "sl-exam-record-head" },
+      h("p", { class: "sl-exam-quiet sl-exam-test-head" }, meta),
+      h("div", { class: "sl-exam-actions sl-exam-test-actions" }, actions, this.testMenu),
+      this.copySlot
     );
   }
 
   /**
-   * The test page's "Copy to a course" (`test-copy`, copy-test-to-course
-   * design D4), in every state of the test and in a closed year too: it opens
-   * the form below it with the courses the server offers.
+   * The head's menu: Rename, Copy to a course, Discard test… while the server
+   * would discard it now (makeup-for-everyone-not-written design D4), and
+   * Delete test… while the teacher may delete it - asked inside the menu for
+   * an unwritten test, in the dialog that names the attempts for a written
+   * one, which only an admin deletes. A closed year offers Copy alone; the
+   * menu itself only shows something there, so it stays open to a click.
    */
-  copySection(test) {
-    const slot = h("div", { class: "sl-exam-test-copy-slot" });
-    const open = async () => {
-      try {
-        const targets = await examApi(`/tests/${test.id}/copy-targets`);
-        slot.replaceChildren(copyForm(test, targets, () => slot.replaceChildren()));
-      } catch (error) {
-        slot.replaceChildren(h("p", { class: "sl-exam-message", role: "status" }, refusal(error)));
-      }
-    };
-    return h("div", { class: "sl-exam-test-copy-row", "data-sl-reads": "" }, h("p", {}, button({ label: t("exam.tests.copy"), class: "sl-exam-test-copy", action: open })), slot);
+  headMenu(test) {
+    const closed = test.course.yearClosed === true;
+    const holder = menu({
+      label: t("exam.tests.menu"),
+      class: "sl-exam-test-menu",
+      items: () => [
+        { key: "rename", label: t("exam.tests.renameItem"), class: "sl-exam-test-rename", hidden: closed, action: () => this.openRename(test, holder) },
+        { key: "copy", label: t("exam.tests.copyItem"), class: "sl-exam-test-copy", action: () => this.openCopy(test) },
+        {
+          key: "discard",
+          label: t("exam.tests.discardItem"),
+          class: "sl-exam-test-discard",
+          hidden: closed || !test.discard?.allowed,
+          danger: {
+            describe: () => discardDanger(test.name, test.discard.results),
+            action: () => examApi(`/tests/${test.id}/discard`, { method: "POST", body: { attempts: test.discard.results } }),
+            done: () => this.reload(),
+            onRefused: async (error) => {
+              if (error instanceof ExamApiError && error.status === 409) test.discard = (await examApi(`/tests/${test.id}`)).discard;
+            },
+          },
+        },
+        this.deleteItem(test, closed),
+      ],
+    });
+    holder.dataset.slReads = "";
+    return holder;
+  }
+
+  /** Rename, in a small form beside the menu: the name and Save; a refusal is told inside it. */
+  openRename(test, holder) {
+    const name = h("input", { type: "text", name: "name", value: test.name, maxlength: "80", required: true, class: "sl-exam-test-rename-name" });
+    const message = h("p", { class: "sl-exam-message", role: "status" });
+    let open = null;
+    const form = h(
+      "form",
+      {
+        class: "sl-exam-test-rename-form",
+        onSubmit: async (event) => {
+          event.preventDefault();
+          message.textContent = "";
+          if (await this.change({ name: name.value }, { renamed: true, message })) {
+            open.close();
+            this.testMenu?.trigger.focus();
+          }
+        },
+      },
+      formField({ label: t("exam.tests.nameLabel"), field: name }),
+      h(
+        "p",
+        { class: "sl-exam-actions" },
+        h("button", { type: "submit", class: "sl-exam-action sl-exam-action-primary sl-exam-test-rename-save" }, t("exam.tests.save")),
+        button({ label: t("exam.tests.cancel"), action: () => {
+          open.close();
+          holder.trigger.focus();
+        } })
+      ),
+      message
+    );
+    open = popover({ anchor: holder.trigger, host: holder, content: form, label: t("exam.tests.renameItem"), class: "sl-exam-rename-popover", returnFocus: holder.trigger });
+    name.focus();
+    name.select();
+  }
+
+  /**
+   * Copy to a course (`test-copy`, copy-test-to-course design D4), in every
+   * state of the test and in a closed year too: its form opens right below
+   * the head with the courses the server offers.
+   */
+  async openCopy(test) {
+    try {
+      const targets = await examApi(`/tests/${test.id}/copy-targets`);
+      this.copySlot.replaceChildren(copyForm(test, targets, () => this.copySlot.replaceChildren()));
+    } catch (error) {
+      this.copySlot.replaceChildren(h("p", { class: "sl-exam-message", role: "status" }, refusal(error)));
+    }
+    this.copySlot.scrollIntoView({ block: "nearest" });
+    this.copySlot.querySelector("select, input")?.focus({ preventScroll: true });
+  }
+
+  /** The page's heading takes a new name; the state mark follows with the page drawn again. */
+  retitle(test) {
+    const heading = document.querySelector("#markdown-content h1");
+    if (!heading) return;
+    const help = heading.querySelector(".sl-exam-help");
+    heading.replaceChildren(test.name, ...(help ? [" ", help] : []));
   }
 
   render(test) {
@@ -884,28 +1013,25 @@ class TestDetail extends ExamElement {
     return readOnlyFor({ name: course.yearName, closed: course.yearClosed }, h(
       "div",
       { class: "sl-exam sl-exam-test" },
-      h(
-        "p",
-        { class: "sl-exam-quiet sl-exam-test-head" },
-        h("a", { href: `/exam/tests?course=${course.id}` }, `${displayClass(course.className)} ${course.subject}`),
-        ` (${course.yearName}) · ${en ? t("exam.classes.languageEnglish") : t("exam.classes.languageGerman")} · ${t("exam.tests.questionCount", { count: test.questions.length })} · `,
-        h("span", { class: "sl-exam-test-total-weight" }, t("exam.paper.totalWeight", { weight: test.totalWeight?.A ?? test.questions.length })),
-        " · ",
-        test.started ? t("exam.tests.writtenBy", { started: test.attempts.started, submitted: test.attempts.submitted }) : t("exam.tests.notWrittenYet")
-      ),
-      h(
-        "p",
-        { class: "sl-exam-actions sl-exam-test-actions" },
-        linkButton({ label: t("exam.tests.tryAsStudent"), href: `/exam/tests/${test.id}/preview`, newWindow: true, title: t("exam.tests.tryAsStudentNote"), class: "sl-exam-test-preview" }),
-        linkButton({ label: t("exam.tests.boardSolution"), href: `/exam/tests/${test.id}/solution`, newWindow: true, title: t("exam.tests.boardSolutionNote"), class: "sl-exam-test-solution" }),
-        test.started ? null : linkButton({ label: t("exam.tests.addFromPool"), href: `/exam/pool?course=${course.id}`, class: "sl-exam-test-add" }),
-        this.evaluationAction(test)
-      ),
-      h("p", { class: "sl-exam-quiet" }, `${t("exam.tests.tryAsStudentNote")} ${t("exam.tests.boardSolutionNote")}`),
+      this.recordHead(test, {
+        meta: [
+          h("a", { href: `/exam/tests?course=${course.id}` }, `${displayClass(course.className)} ${course.subject}`),
+          ` (${course.yearName}) · ${en ? t("exam.classes.languageEnglish") : t("exam.classes.languageGerman")} · ${t("exam.tests.questionCount", { count: test.questions.length })} · `,
+          h("span", { class: "sl-exam-test-total-weight" }, t("exam.paper.totalWeight", { weight: test.totalWeight?.A ?? test.questions.length })),
+          " · ",
+          test.started ? t("exam.tests.writtenBy", { started: test.attempts.started, submitted: test.attempts.submitted }) : t("exam.tests.notWrittenYet"),
+        ],
+        // Preview and the solution only open a page, in a closed year too; their notes are their tooltips.
+        actions: [
+          linkButton({ label: t("exam.tests.tryAsStudent"), href: `/exam/tests/${test.id}/preview`, newWindow: true, title: t("exam.tests.tryAsStudentNote"), class: "sl-exam-test-preview sl-exam-explained" }),
+          linkButton({ label: t("exam.tests.boardSolution"), href: `/exam/tests/${test.id}/solution`, newWindow: true, title: t("exam.tests.boardSolutionNote"), class: "sl-exam-test-solution sl-exam-explained" }),
+          test.started || course.yearClosed ? null : linkButton({ label: t("exam.tests.addFromPool"), href: `/exam/pool?course=${course.id}`, class: "sl-exam-test-add" }),
+          this.evaluationAction(test),
+        ],
+      }),
       // Weights and an earlier version's treatment are saved as they change.
       !course.yearClosed && test.questions.some((question) => !test.started || question.versions?.length > 0) ? h("p", {}, saveStatus()) : null,
       leftOutNotice(test),
-      this.renameForm(test),
       this.message,
       this.sittingsSection(test),
       h("h2", {}, t("exam.tests.questionsHeading")),
@@ -972,27 +1098,19 @@ class TestDetail extends ExamElement {
    * only, since they are deleted.
    */
   sittingsSection(test) {
-    const list =
+    const table =
       test.sittings.length === 0
         ? h("p", { class: "sl-exam-quiet" }, t("exam.tests.noSittingYet"))
-        : h(
-            "ul",
-            { class: "sl-exam-test-sittings" },
-            test.sittings.map((sitting) =>
-              h(
-                "li",
-                { "data-sitting": String(sitting.id), "data-state": sitting.state },
-                h("strong", {}, `${sitting.makeup ? t("exam.tests.makeupLabel") : t("exam.tests.sittingLabel")} `),
-                displayStartWindow(sitting, this.periods),
-                `, ${t("exam.tests.minutesPerAttempt", { minutes: Math.round(sitting.durationS / 60) })} · ${stateLabels[sitting.state]()} · `,
-                this.sittingParticipants(sitting),
-                // The actions on a line of their own: an armed Delete grows to the right, never onto the next line
-                // under the pointer (exam-breadcrumb-and-start-page: a full-width line no longer wraps them).
-                h(
-                  "span",
-                  { class: "sl-exam-sitting-actions" },
-                  sittingLinks(sitting),
-                  sitting.state === "scheduled"
+        : this.sittingsTable(
+            test.sittings.map((sitting) => ({
+              sitting,
+              state: sitting.state,
+              when: displayStartWindow(sitting, this.periods),
+              who: this.sittingParticipants(sitting),
+              stateText: [stateLabels[sitting.state](), sitting.state === "over" ? ` · ${t("exam.tests.submittedCount", { count: sitting.attempts })}` : null],
+              actions: [
+                sittingLinks(sitting),
+                sitting.state === "scheduled"
                   ? [
                       " ",
                       h("button", { type: "button", class: "sl-exam-action sl-exam-sitting-edit", onClick: () => this.editSitting(test, sitting) }, t("exam.tests.change")),
@@ -1018,22 +1136,111 @@ class TestDetail extends ExamElement {
                         t("exam.tests.reschedule")
                       ),
                     ]
-                  : null
-                ),
-                this.sittingLine(sitting)
-              )
-            )
+                  : null,
+              ],
+            })),
+            this.makeupRow(test)
           );
     this.sittingForm = h("div", { class: "sl-exam-sitting-form" });
     this.drawSittingForm(test, null);
+    return h("section", { class: "sl-exam-test-sittings-section" }, h("h2", {}, t("exam.tests.sittingsHeading")), table, this.sittingForm);
+  }
+
+  /**
+   * The sittings as a table (test-page-and-live-view D3): when, duration,
+   * who, state and actions, one row per sitting with its `data-sitting` and
+   * `data-state`, and below each a row across all columns for what is
+   * answered about it, hidden while empty. `extra` is a last row, the
+   * make-up's, or null.
+   */
+  sittingsTable(rows, extra = null) {
+    const columns = sittingColumns();
     return h(
-      "section",
-      { class: "sl-exam-test-sittings-section" },
-      h("h2", {}, t("exam.tests.sittingsHeading")),
-      list,
-      this.discardSection(test),
-      this.copySection(test),
-      this.sittingForm
+      "table",
+      { class: "sl-exam-table sl-exam-test-sittings" },
+      h("thead", {}, h("tr", {}, Object.entries(columns).map(([column, label]) => h("th", { scope: "col", class: `sl-exam-sitting-${column}-head` }, label)))),
+      h(
+        "tbody",
+        {},
+        rows.flatMap(({ sitting, state, when, who, stateText, actions }) => [
+          h(
+            "tr",
+            { "data-sitting": String(sitting.id), "data-state": state },
+            h("td", { class: "sl-exam-sitting-when" }, h("strong", { class: "sl-exam-sitting-kind" }, sitting.makeup ? t("exam.tests.makeupLabel") : t("exam.tests.sittingLabel")), " ", when),
+            h("td", { class: "sl-exam-sitting-duration" }, t("exam.offline.minutes", { minutes: Math.round(sitting.durationS / 60) })),
+            h("td", { class: "sl-exam-sitting-who" }, who),
+            h("td", { class: "sl-exam-sitting-state" }, stateText),
+            // The actions keep their classes; an armed Delete grows to the right on its own line of the cell.
+            h("td", { class: "sl-exam-sitting-actions-cell" }, h("span", { class: "sl-exam-sitting-actions" }, actions))
+          ),
+          this.messageRow(sitting, Object.keys(columns).length),
+        ]),
+        extra
+      )
+    );
+  }
+
+  /** The row below a sitting where what is done to it is answered; hidden while it says nothing. */
+  messageRow(sitting, span) {
+    const line = this.sittingLine(sitting);
+    const row = h("tr", { class: "sl-exam-sitting-message-row", "data-message-for": String(sitting.id) }, h("td", { colspan: String(span) }, line));
+    const show = () => {
+      row.hidden = line.textContent.trim() === "";
+    };
+    new MutationObserver(show).observe(line, { childList: true, characterData: true, subtree: true });
+    show();
+    return row;
+  }
+
+  /**
+   * Who has not written an online test and is in no make-up planned yet
+   * (test-page-and-live-view D3): the roster less those who have written and
+   * less the participants of a make-up that is not over. Empty until the
+   * first sitting is over.
+   */
+  missingWriters(test) {
+    const first = test.sittings.find((sitting) => !sitting.makeup) ?? null;
+    if (first?.state !== "over") return [];
+    const written = new Set(test.written ?? []);
+    const planned = new Set(test.sittings.filter((sitting) => sitting.makeup && sitting.state !== "over").flatMap((sitting) => sitting.participants));
+    return this.roster.map((entry) => entry.username).filter((username) => !written.has(username) && !planned.has(username));
+  }
+
+  /**
+   * The make-up row: "Make-up for n students", their names and "Plan
+   * make-up", while the first sitting is over, someone has not written and
+   * no make-up is planned that is not over. Null otherwise; the form's own
+   * button then stays below the table, for retakes.
+   */
+  makeupRow(test) {
+    const missing = this.missingWriters(test);
+    const planned = test.sittings.some((sitting) => sitting.makeup && sitting.state !== "over");
+    this.makeupOffered = missing.length > 0 && !planned && test.questions.length > 0 && !test.course.yearClosed;
+    if (!this.makeupOffered) return null;
+    return h(
+      "tr",
+      { class: "sl-exam-sitting-makeup-row" },
+      h(
+        "td",
+        { colspan: "4" },
+        h("strong", {}, t("exam.tests.makeupFor", { count: missing.length })),
+        " ",
+        h("span", { class: "sl-exam-quiet sl-exam-sitting-missing" }, this.participantNames(missing))
+      ),
+      h(
+        "td",
+        { class: "sl-exam-sitting-actions-cell" },
+        button({
+          label: t("exam.tests.planMakeup"),
+          kind: "primary",
+          class: "sl-exam-sitting-plan-makeup",
+          action: () => {
+            this.drawSittingForm(test, null, false, true);
+            this.sittingForm.scrollIntoView({ block: "nearest" });
+            this.sittingForm.querySelector("input, select")?.focus({ preventScroll: true });
+          },
+        })
+      )
     );
   }
 
@@ -1079,8 +1286,9 @@ class TestDetail extends ExamElement {
     // A test without questions cannot be scheduled; the server refuses it too.
     const empty = test.questions.length === 0;
     if (!sitting && makeup && !openMakeup) {
+      // The make-up row above offers it already; the button stays for retakes when there is none.
       this.sittingForm.replaceChildren(
-        h("p", {}, h("button", { type: "button", class: "sl-exam-action sl-exam-sitting-makeup", disabled: empty, onClick: () => this.drawSittingForm(test, null, false, true) }, t("exam.tests.scheduleMakeup")))
+        this.makeupOffered ? "" : h("p", {}, h("button", { type: "button", class: "sl-exam-action sl-exam-sitting-makeup", disabled: empty, onClick: () => this.drawSittingForm(test, null, false, true) }, t("exam.tests.scheduleMakeup")))
       );
       return;
     }
@@ -1409,25 +1617,6 @@ class TestDetail extends ExamElement {
     return this.sittingLines.get(sitting.id);
   }
 
-  renameForm(test) {
-    const name = h("input", { type: "text", name: "name", value: test.name, maxlength: "80", "aria-label": t("exam.tests.nameLabel"), required: true });
-    return h(
-      "form",
-      {
-        class: "sl-exam-test-rename",
-        onSubmit: (event) => {
-          event.preventDefault();
-          this.change({ name: name.value }, { renamed: true });
-        },
-      },
-      name,
-      " ",
-      h("button", { type: "submit", class: "sl-exam-action" }, t("exam.tests.rename")),
-      " ",
-      test.started && !this.admin ? null : this.deleteButton(test)
-    );
-  }
-
   /** Takes `question` out of a test nobody has written, at once and with Undo; `body` is the test's questions without it. */
   removeButton(test, question, body) {
     return undoableButton({
@@ -1440,47 +1629,56 @@ class TestDetail extends ExamElement {
   }
 
   /** Sends a change of the test and draws what the server answers. A new name is a new page title. */
-  async change(body, { renamed = false, onUndo } = {}) {
+  /**
+   * Saves `body` to the test and draws the page again. A refusal is told in
+   * `message` - the page's message line unless the caller has its own, as
+   * Rename's popover. Answers whether it was saved.
+   */
+  async change(body, { renamed = false, onUndo, message = this.message } = {}) {
     try {
       const test = await examApi(`/tests/${this.test.id}`, { method: "PUT", body, onUndo });
-      if (renamed) {
-        const heading = document.querySelector("#markdown-content h1");
-        if (heading) heading.textContent = test.name;
-      }
+      if (renamed) this.retitle(test);
       this.show(this.render(test));
+      return true;
     } catch (error) {
-      this.message.textContent = refusal(error);
+      message.textContent = refusal(error);
+      return false;
     }
   }
 
   /**
-   * Deleting an unwritten test takes a second click. A written one only an
-   * admin deletes, after the dialog that names its attempts.
+   * Delete test… in the head's menu (test-page-and-live-view D1): an
+   * unwritten test is deleted once confirmed inside the menu; a written one
+   * only an admin deletes, after the dialog that names its attempts. Not
+   * offered to a teacher once the test is written, nor in a closed year.
    */
-  deleteButton(test) {
+  deleteItem(test, closed) {
     const send = () => examApi(`/tests/${test.id}`, { method: "DELETE" });
     const gone = () => window.location.assign(`/exam/tests?course=${test.course.id}`);
+    const base = { key: "delete", label: t("exam.tests.deleteItem"), hidden: closed || (test.started && !this.admin) };
     if (test.started) {
-      return dangerButton({
+      return {
+        ...base,
         class: "sl-exam-test-delete sl-exam-admin",
-        label: t("exam.tests.deleteTest"),
-        describe: () => {
-          const count = test.attempts.started;
-          return {
-            title: t("exam.danger.testTitle", { name: test.name }),
-            losses: [count > 0 ? t("exam.danger.attempts", { count }) : null, t("exam.danger.sittings", { count: test.sittings.length })],
-            note: deleteNote(test.assignment),
-            confirm: count > 0 ? t("exam.danger.attemptsConfirm", { count }) : t("exam.tests.deleteTest"),
-          };
+        danger: {
+          describe: () => {
+            const count = test.attempts.started;
+            return {
+              title: t("exam.danger.testTitle", { name: test.name }),
+              losses: [count > 0 ? t("exam.danger.attempts", { count }) : null, t("exam.danger.sittings", { count: test.sittings.length })],
+              note: deleteNote(test.assignment),
+              confirm: count > 0 ? t("exam.danger.attemptsConfirm", { count }) : t("exam.tests.deleteTest"),
+            };
+          },
+          action: send,
+          done: gone,
         },
-        action: send,
-        done: gone,
-      });
+      };
     }
-    return confirmButton({
+    return {
+      ...base,
       class: "sl-exam-test-delete",
-      label: t("exam.tests.deleteTest"),
-      armed: [t("exam.tests.deleteTestArmed"), deleteNote(test.assignment)].filter(Boolean).join(" "),
+      confirm: { question: [t("exam.tests.deleteTestQuestion"), deleteNote(test.assignment)].filter(Boolean).join(" "), label: t("exam.tests.deleteTest") },
       action: async () => {
         try {
           await send();
@@ -1489,7 +1687,7 @@ class TestDetail extends ExamElement {
           this.message.textContent = refusal(error);
         }
       },
-    });
+    };
   }
 }
 
@@ -1505,7 +1703,8 @@ Object.assign(TestDetail.prototype, {
    */
   evaluationAction(test) {
     if (test.column === null || test.column === undefined) return null;
-    return button({ label: t("exam.evaluation.open"), class: "sl-exam-test-evaluation", action: () => openEvaluation(test.course.id, test.column) });
+    // Only shows, so it opens in a closed year too.
+    return button({ label: t("exam.evaluation.open"), class: "sl-exam-test-evaluation", "data-sl-reads": "", action: () => openEvaluation(test.course.id, test.column) });
   },
 
   /**
@@ -1656,7 +1855,8 @@ Object.assign(TestDetail.prototype, {
       return h(
         "section",
         { class: "sl-exam-paper-group", "data-group": group },
-        h("h3", {}, test.twoGroups ? t("exam.paper.groupHeading", { group }) : t("exam.tests.questionsHeading")),
+        // One group needs no heading of its own below the section's (test-page-and-live-view D4).
+        test.twoGroups ? h("h3", {}, t("exam.paper.groupHeading", { group })) : null,
         h(
           "p",
           { class: "sl-exam-quiet sl-exam-paper-group-head" },
@@ -1849,22 +2049,21 @@ Object.assign(TestDetail.prototype, {
     return readOnlyFor({ name: course.yearName, closed: course.yearClosed }, h(
       "div",
       { class: "sl-exam sl-exam-test sl-exam-test-offline" },
-      h(
-        "p",
-        { class: "sl-exam-quiet sl-exam-test-head" },
-        h("a", { href: `/exam/tests?course=${course.id}` }, `${displayClass(course.className)} ${course.subject}`),
-        ` (${course.yearName}) · `,
-        kindMarker(),
-        ` · ${t("exam.offline.minutes", { minutes: Math.round(test.durationS / 60) })} · ${
-          test.gradebookKind === "shorttest" ? t("exam.offline.countsAsShortTest") : t("exam.offline.countsAsTest")
-        }`
-      ),
+      this.recordHead(test, {
+        meta: [
+          h("a", { href: `/exam/tests?course=${course.id}` }, `${displayClass(course.className)} ${course.subject}`),
+          ` (${course.yearName}) · `,
+          kindMarker(),
+          ` · ${t("exam.offline.minutes", { minutes: Math.round(test.durationS / 60) })} · ${
+            test.gradebookKind === "shorttest" ? t("exam.offline.countsAsShortTest") : t("exam.offline.countsAsTest")
+          }`,
+        ],
+        actions: [test.column === null ? null : this.evaluationAction(test), this.durationForm(test)],
+      }),
+      this.releaseSection(test, "sl-exam-test-release"),
       pageHelp({ id: test.paper ? "test-paper" : "test-offline", content: test.paper ? t("exam.paper.explanation") : t("exam.offline.explanation") }),
       course.yearClosed ? null : h("p", {}, saveStatus()),
-      test.column === null ? null : h("p", { class: "sl-exam-actions sl-exam-test-actions" }, this.evaluationAction(test)),
       leftOutNotice(test),
-      this.offlineForm(test),
-      this.releaseSection(test, "sl-exam-test-release"),
       this.message,
       test.paper ? this.paperSection(test) : this.handoutsSection(test),
       test.paper ? null : this.variablesSection(test),
@@ -1903,28 +2102,25 @@ Object.assign(TestDetail.prototype, {
     );
   },
 
-  /** Name and duration; the duration stays once a sitting has started, as the server says. */
-  offlineForm(test) {
-    const name = h("input", { type: "text", name: "name", value: test.name, maxlength: "80", "aria-label": t("exam.tests.nameLabel"), required: true });
-    const minutes = h("input", { type: "number", name: "durationMinutes", min: "1", max: "600", required: true, class: "sl-exam-number", value: String(Math.round(test.durationS / 60)), "aria-label": t("exam.offline.durationLabel") });
+  /**
+   * The duration, a field of the head's actions while no sitting has started
+   * (the server refuses it after); the name is changed through Rename.
+   */
+  durationForm(test) {
+    if (test.course.yearClosed || test.sittings.some((sitting) => sitting.startedAt)) return null;
+    const minutes = h("input", { type: "number", name: "durationMinutes", min: "1", max: "600", required: true, class: "sl-exam-number", value: String(Math.round(test.durationS / 60)) });
     return h(
       "form",
       {
-        class: "sl-exam-test-rename",
+        class: "sl-exam-test-duration",
         onSubmit: (event) => {
           event.preventDefault();
-          const body = { name: name.value };
-          if (Number(minutes.value) * 60 !== test.durationS) body.durationMinutes = Number(minutes.value);
-          this.change(body, { renamed: true });
+          if (Number(minutes.value) * 60 !== test.durationS) this.change({ durationMinutes: Number(minutes.value) });
         },
       },
-      name,
-      " ",
       h("label", {}, `${t("exam.offline.durationLabel")} `, minutes),
       " ",
-      h("button", { type: "submit", class: "sl-exam-action" }, t("exam.tests.save")),
-      " ",
-      this.deleteButton(test)
+      h("button", { type: "submit", class: "sl-exam-action sl-exam-test-duration-save" }, t("exam.tests.save"))
     );
   },
 
@@ -2058,40 +2254,36 @@ Object.assign(TestDetail.prototype, {
    * present before, the retakes ticked among those who were.
    */
   offlineSittingsSection(test) {
-    const list =
+    // No make-up row: an offline make-up stays offered, never required.
+    this.makeupOffered = false;
+    const table =
       test.sittings.length === 0
         ? h("p", { class: "sl-exam-quiet" }, t("exam.tests.noSittingYet"))
-        : h(
-            "ul",
-            { class: "sl-exam-test-sittings" },
-            test.sittings.map((sitting) =>
-              h(
-                "li",
-                { "data-sitting": String(sitting.id), "data-state": sitting.startedAt ? sitting.state : "planned" },
-                h("strong", {}, `${sitting.makeup ? t("exam.tests.makeupLabel") : t("exam.tests.sittingLabel")} `),
-                displayOfflineWindow(sitting, this.periods),
-                ` · ${offlineState("offline", sitting)} · `,
+        : this.sittingsTable(
+            test.sittings.map((sitting) => ({
+              sitting,
+              state: sitting.startedAt ? sitting.state : "planned",
+              when: displayOfflineWindow(sitting, this.periods),
+              who: [
                 this.sittingParticipants(sitting),
-                sitting.absent.length > 0 ? [h("br", {}), h("span", { class: "sl-exam-quiet" }, `${t("exam.offline.absentList")} `, this.participantNames(sitting.absent))] : null,
-                h(
-                  "span",
-                  { class: "sl-exam-sitting-actions" },
-                  sittingLinks(sitting, true),
-                  sitting.startedAt
-                    ? null
-                    : [" ", h("button", { type: "button", class: "sl-exam-action sl-exam-sitting-edit", onClick: () => this.drawOfflineForm(test, sitting) }, t("exam.tests.change"))],
-                  // Planned, or in an emergency once over; never while it runs.
-                  sitting.startedAt && sitting.state === "open"
-                    ? null
-                    : [" ", confirmButton({ class: "sl-exam-sitting-delete", label: t("exam.tests.delete"), armed: t("exam.tests.deleteSittingArmed"), action: () => this.deleteSitting(sitting) })]
-                ),
-                this.sittingLine(sitting)
-              )
-            )
+                sitting.absent.length > 0 ? h("span", { class: "sl-exam-quiet sl-exam-sitting-absent" }, ` · ${t("exam.offline.absentList")} `, this.participantNames(sitting.absent)) : null,
+              ],
+              stateText: offlineState("offline", sitting),
+              actions: [
+                sittingLinks(sitting, true),
+                sitting.startedAt
+                  ? null
+                  : [" ", h("button", { type: "button", class: "sl-exam-action sl-exam-sitting-edit", onClick: () => this.drawOfflineForm(test, sitting) }, t("exam.tests.change"))],
+                // Planned, or in an emergency once over; never while it runs.
+                sitting.startedAt && sitting.state === "open"
+                  ? null
+                  : [" ", confirmButton({ class: "sl-exam-sitting-delete", label: t("exam.tests.delete"), armed: t("exam.tests.deleteSittingArmed"), action: () => this.deleteSitting(sitting) })],
+              ],
+            }))
           );
     this.sittingForm = h("div", { class: "sl-exam-sitting-form" });
     this.drawOfflineForm(test, null);
-    return h("section", { class: "sl-exam-test-sittings-section" }, h("h2", {}, t("exam.tests.sittingsHeading")), list, this.discardSection(test), this.copySection(test), this.sittingForm);
+    return h("section", { class: "sl-exam-test-sittings-section" }, h("h2", {}, t("exam.tests.sittingsHeading")), table, this.sittingForm);
   },
 
   /**

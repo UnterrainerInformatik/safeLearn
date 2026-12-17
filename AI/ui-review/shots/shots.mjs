@@ -172,19 +172,31 @@ export default async function shots(ctx, { filter = process.env.SHOTS_FILTER ? n
     await clickNth(page, ".sl-date-input-toggle", 0);
   });
   await st(teacher, "d-test-planned-sitting-edit", `/exam/tests/${t.planned}`, "planned test: 'Change' on the sitting", (page) => clickNth(page, ".sl-exam-sitting-edit", 0));
-  await st(teacher, "d-test-copy", `/exam/tests/${t.planned}`, "test: 'Copy to a course' opened", (page) => clickNth(page, ".sl-exam-test-copy", 0));
-  await st(teacher, "d-test-makeup", `/exam/tests/${t.finished}`, "finished test: 'Schedule a make-up sitting' opened", (page) => clickNth(page, ".sl-exam-sitting-makeup", 0));
+  await st(teacher, "d-test-menu", `/exam/tests/${t.finished}`, "finished test: its '⋯' menu opened", (page) => clickNth(page, ".sl-exam-test-menu", 0));
+  await st(teacher, "d-test-copy", `/exam/tests/${t.planned}`, "test: 'Copy to a course' opened", async (page) => {
+    await clickNth(page, ".sl-exam-test-menu", 0);
+    await clickNth(page, ".sl-exam-menu .sl-exam-test-copy", 0);
+  });
+  await st(teacher, "d-test-makeup", `/exam/tests/${t.finished}`, "finished test: 'Plan make-up' opened", (page) => clickNth(page, ".sl-exam-sitting-plan-makeup, .sl-exam-sitting-makeup", 0));
   await st(teacher, "d-test-evaluation", `/exam/tests/${t.finished}`, "finished test: 'Evaluation' dialog", (page) => clickNth(page, ".sl-exam-test-evaluation", 0));
   await st(teacher, "d-test-discard-confirm", `/exam/tests/${t.finished}`, "finished test: 'Discard test' pressed (confirmation, not confirmed)", async (page) => {
     page.once("dialog", (dialog) => dialog.dismiss().catch(() => {}));
-    await clickNth(page, ".sl-exam-test-discard", 0);
+    await clickNth(page, ".sl-exam-test-menu", 0);
+    await clickNth(page, ".sl-exam-menu .sl-exam-test-discard", 0);
   });
   await st(teacher, "d-live-plan-mode", `/exam/sittings/${s.open}/live`, "live view: 'Plan' mode (seating plan with states)", (page) => clickNth(page, '.sl-exam-live-mode[data-mode="plan"]'));
   if (wants("d-live-plan-mode")) await clickNth(teacher.page, '.sl-exam-live-mode[data-mode="list"]').catch(() => {});
   await st(admin, "d-live-plan-mode-admin-photos", `/exam/sittings/${s.open}/live`, "live view as admin in 'Plan' mode, with photos", (page) => clickNth(page, '.sl-exam-live-mode[data-mode="plan"]'));
   if (wants("d-live-plan-mode-admin-photos")) await clickNth(admin.page, '.sl-exam-live-mode[data-mode="list"]').catch(() => {});
   await st(teacher, "d-live-seating-dialog", `/exam/sittings/${s.open}/live`, "live view: 'Seating plan' button", (page) => clickNth(page, ".sl-exam-seating-button", 0));
-  await st(teacher, "d-live-ua-toggle", `/exam/sittings/${s.open}/live`, "live view: 'i' beside a browser - full browser string", (page) => clickNth(page, ".sl-exam-live-ua-toggle", 0));
+  await st(teacher, "d-live-details", `/exam/sittings/${s.open}/live`, "live view: a row's 'Details' - every figure, the full browser string", async (page) => {
+    await clickNth(page, ".sl-exam-live-menu", 0);
+    await clickNth(page, ".sl-exam-menu .sl-exam-live-details-item", 0);
+  });
+  await st(teacher, "d-live-menu", `/exam/sittings/${s.open}/live`, "live view: a row's '⋯' menu", (page) => clickNth(page, ".sl-exam-live-menu", 0));
+  await st(teacher, "d-live-note", `/exam/sittings/${s.open}/live`, "live view: a row's note mark - the note in its popover", (page) => clickNth(page, ".sl-exam-live-note-mark", 0));
+  await st(teacher, "d-live-filter-flagged", `/exam/sittings/${s.open}/live`, "live view: the 'Flagged' chip chosen", (page) => clickNth(page, '.sl-exam-live-filter[data-filter="flagged"]', 0));
+  await st(teacher, "d-live-extend-other", `/exam/sittings/${s.open}/live`, "live view: 'Other…' beside the extensions", (page) => clickNth(page, ".sl-exam-live-extend-other", 0));
   await st(teacher, "d-pool-tree-menu", "/exam/pool", "pool: '...' menu of a category", (page) => clickNth(page, ".sl-exam-tree-menu-button", 1));
   await st(teacher, "d-pool-question-expanded", "/exam/pool", "pool: a question's name clicked (preview in the list)", (page) => clickNth(page, ".sl-exam-pool-name", 0));
   await st(teacher, "d-pool-add-category", "/exam/pool", "pool: '+ Category'", (page) => clickNth(page, ".sl-exam-tree-add-top", 0));

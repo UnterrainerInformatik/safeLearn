@@ -1,9 +1,12 @@
-// Measurements on the gradebook sheet that a picture does not settle: what the
-// sticky header and the sticky columns cover once the page is scrolled or a
-// cell far to the right takes the cursor.
+// Measurements a picture does not settle. By default the live view and the
+// test page (test-page-and-live-view): how many participants a teacher sees
+// without scrolling, how high the head and a row are, and how high the test
+// page's head and its sittings are. `PROBE=gradebook` measures the gradebook
+// sheet instead: what the sticky header and the sticky columns cover once the
+// page is scrolled or a cell far to the right takes the cursor.
 import fs from "node:fs";
 import path from "node:path";
-export default async function probe(ctx) {
+async function gradebookProbe(ctx) {
   const { open, snap, sleep, desktop, mobile } = await import("./lib.mjs");
   const { ids, teacher } = ctx;
   const route = `/exam/courses/${ids.courses.wmc}/gradebook`;
@@ -73,6 +76,80 @@ export default async function probe(ctx) {
     await teacher.page.screenshot({ path: path.join(ctx.out, `${name === "desktop" ? "d" : "m"}-gradebook-keyboard-walk-left.png`) });
   }
   await teacher.page.setViewport(desktop);
-  fs.writeFileSync(path.join(ctx.here, "probe.json"), JSON.stringify(out, null, 2));
+  return out;
+}
+
+/** The live view of the open sitting of 22 and the test pages, at 1440x900 and 390 px. */
+async function liveProbe(ctx) {
+  const { open, sleep, desktop, mobile } = await import("./lib.mjs");
+  const { ids, teacher } = ctx;
+  const measureLive = () =>
+    teacher.page.evaluate(() => {
+      const box = (el) => (el ? el.getBoundingClientRect() : null);
+      const table = document.querySelector(".sl-exam-live-table");
+      const head = document.querySelector(".sl-exam-live-head");
+      const rows = [...(table?.querySelectorAll("tbody > tr[data-username]") ?? [])].filter((tr) => !tr.hidden && tr.getClientRects().length > 0);
+      const theadBottom = table?.tHead && getComputedStyle(table.tHead).display !== "none" ? Math.max(0, box(table.tHead).bottom) : 0;
+      const visible = rows.filter((tr) => { const b = box(tr); return b.top >= theadBottom - 1 && b.bottom <= innerHeight + 1; });
+      const heights = rows.map((tr) => Math.round(box(tr).height)).sort((a, b) => a - b);
+      return {
+        viewport: [innerWidth, innerHeight],
+        rows: rows.length,
+        rowsVisible: visible.length,
+        firstVisible: visible.slice(0, 4).map((tr) => `${tr.dataset.username}:${tr.dataset.status}${tr.dataset.now ? "+now" : ""}${tr.dataset.flag ? "+flag" : ""}`),
+        headHeight: head ? Math.round(box(head).height) : null,
+        headTop: head ? Math.round(box(head).top) : null,
+        tableTop: table ? Math.round(box(table).top) : null,
+        firstRowTop: rows[0] ? Math.round(box(rows[0]).top) : null,
+        rowHeightMedian: heights.length ? heights[Math.floor(heights.length / 2)] : null,
+        rowHeightMax: heights.length ? heights[heights.length - 1] : null,
+        sidebarFolded: document.querySelector("#wrapper")?.classList.contains("sl-sidebar-folded") === true,
+        // What makes a row as high as it is: each cell of the first row, and its tallest child.
+        cells: rows[0]
+          ? [...rows[0].children].map((td) => {
+              const tallest = [...td.querySelectorAll("*")].sort((a, b) => box(b).height - box(a).height)[0];
+              return `${td.className || td.tagName}:${Math.round(box(td).height)}/${tallest ? `${tallest.tagName.toLowerCase()}.${String(tallest.className?.baseVal ?? tallest.className).split(" ")[0]}=${Math.round(box(tallest).height)}` : "-"}`;
+            })
+          : [],
+        person: (() => { const p = rows[0]?.querySelector(".sl-exam-person"); return p ? [...p.querySelectorAll("*")].map((el) => `${el.tagName.toLowerCase()}.${el.className}:${Math.round(box(el).height)}:${getComputedStyle(el).lineHeight}:${getComputedStyle(el).fontSize}`) : null; })(),
+        theadHeight: table?.tHead ? Math.round(box(table.tHead).height) : null,
+        theadTop: table?.tHead ? Math.round(box(table.tHead).top) : null,
+        chipLine: (() => { const b = box(document.querySelector(".sl-exam-live-chip-line")); return b ? [Math.round(b.top), Math.round(b.height)] : null; })(),
+      };
+    });
+  const measureTest = () =>
+    teacher.page.evaluate(() => {
+      const box = (el) => (el ? el.getBoundingClientRect() : null);
+      const title = document.querySelector("#markdown-content h1");
+      const sittings = document.querySelector(".sl-exam-test-sittings-section");
+      const questions = [...document.querySelectorAll(".sl-exam-test h2")].find((h2) => !h2.closest(".sl-exam-test-sittings-section"));
+      return {
+        viewport: [innerWidth, innerHeight],
+        titleTop: title ? Math.round(box(title).top) : null,
+        // From the title to the sittings' heading: the head with everything above the sittings.
+        headHeight: title && sittings ? Math.round(box(sittings).top - box(title).top) : null,
+        sittingsTop: sittings ? Math.round(box(sittings).top) : null,
+        sittingsHeight: sittings ? Math.round(box(sittings).height) : null,
+        questionsTop: questions ? Math.round(box(questions).top) : null,
+      };
+    });
+  const out = {};
+  for (const [name, viewport] of [["desktop", desktop], ["mobile", mobile]]) {
+    await open(ctx, teacher, `/exam/sittings/${ids.sittings.open}/live`, viewport);
+    await sleep(800);
+    out[`${name}-live-open`] = await measureLive();
+    for (const test of ["draft", "finished", "open"]) {
+      await open(ctx, teacher, `/exam/tests/${ids.tests[test]}`, viewport);
+      out[`${name}-test-${test}`] = await measureTest();
+    }
+  }
+  await teacher.page.setViewport(desktop);
+  return out;
+}
+
+export default async function probe(ctx) {
+  const out = process.env.PROBE === "gradebook" ? await gradebookProbe(ctx) : await liveProbe(ctx);
+  const file = process.env.PROBE_OUT || "probe.json";
+  fs.writeFileSync(path.join(ctx.here, file), JSON.stringify(out, null, 2));
   ctx.log("probe", out);
 }
