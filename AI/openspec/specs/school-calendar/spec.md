@@ -252,21 +252,22 @@ A school year that holds no filled-in entry SHALL say so on the school's calenda
 
 ### Requirement: Time off is marked with single clicks
 
-The calendar page SHALL have a switch for marking time off, off when a user first opens the calendar and remembered per user afterwards. A user who may not change the page's level, and every user in a closed school year, SHALL not be offered it.
+The calendar page SHALL have a switch for marking, off when a user first opens the calendar and remembered per user afterwards. A user who may not change the page's level, and every user in a closed school year, SHALL not be offered it.
+
+While the switch is on, the page SHALL offer beside it the choice of what to mark, set to free whenever the page is opened. On the school's calendar, the choice SHALL be one of the three kinds of time off or one of the four kinds of event (`calendar-events`). On a class's or a course's calendar, it SHALL be free or one of the four kinds of event. With a kind of time off chosen, every mark made SHALL be time off of that kind. With a kind of event chosen, every mark made SHALL be an event of that kind, and time off SHALL stay unchanged.
 
 While the switch is on, in the year view:
 
-- a click on a day SHALL mark it off on the page's level when it is not off, and SHALL clear it when it is off on that level; on a day that is off only by a level above it SHALL change nothing, and the page SHALL say which level the day is off for;
+- a click on a day SHALL mark it on the page's level when it is not marked with the choice there, and SHALL clear it when it is. For time off, "marked" means off on that level. For an event, it means holding an event of the chosen kind on that level. On a day that is marked so only by a level above, a click SHALL change nothing, and the page SHALL say which level the day is marked for;
 - pressing on one day and releasing on another SHALL do to the whole range what a click would do to the day it began on;
-- a click on a week's number SHALL act on that week's Monday to Friday, and a click on a month's name on that month: it SHALL mark the range, unless every Monday to Friday in it is already off on the page's level or above, in which case it SHALL clear the page's level in it.
+- a click on a week's number SHALL act on that week's Monday to Friday, and a click on a month's name on that month. It SHALL mark the range, unless every Monday to Friday in it is already marked with the choice on the page's level or above; in that case it SHALL clear the page's level in it;
+- with the grade deadline chosen, a range of more than one day SHALL change nothing, and the page SHALL say that a grade deadline is a single day.
 
-Each of these SHALL be saved as it is made, without a separate save button, and SHALL offer Undo (`exam-ui-conventions`); Undo SHALL restore the level's time off as it was before, names and kinds included. After marking, the page SHALL offer a field for the name at the marked range, which is saved as it changes and SHALL NOT have to be filled in.
-
-On the school's calendar, while the switch is on, the page SHALL offer the kind to mark with beside the switch, set to free whenever the page is opened. Every mark made SHALL be of the kind chosen there. On a class's or a course's calendar the page SHALL offer no kind, and every mark SHALL be of the kind free.
+Each of these SHALL be saved as it is made, without a separate save button, and SHALL offer Undo (`exam-ui-conventions`). Undo SHALL restore the level's time off or events as they were before, names and kinds included. After marking, the page SHALL offer a field for the name at the marked range. The field SHALL be saved as it changes and SHALL NOT have to be filled in.
 
 While the switch is off, a click on a day or on a week's number SHALL change nothing and SHALL open that week in the week view, where there is one.
 
-Everything SHALL be reachable by keyboard: the arrow keys SHALL move between days, Space and Enter SHALL act as a click, and Shift with an arrow key SHALL extend a range that Space or Enter then acts on. The switch SHALL tell assistive technology whether it is on.
+Everything SHALL be reachable by keyboard: the arrow keys SHALL move between days, Space and Enter SHALL act as a click, and Shift with an arrow key SHALL extend a range that Space or Enter then acts on. The switch and the choice SHALL tell assistive technology their state.
 
 #### Scenario: One day
 
@@ -275,7 +276,7 @@ Everything SHALL be reachable by keyboard: the arrow keys SHALL move between day
 
 #### Scenario: Marking with a kind
 
-- **WHEN** an admin switches marking on in the school's calendar, chooses school holidays as the kind to mark with, clicks Friday 2027-05-07 and types `Schulautonomer Tag` into the field that appears
+- **WHEN** an admin switches marking on in the school's calendar, chooses school holidays as what to mark, clicks Friday 2027-05-07 and types `Schulautonomer Tag` into the field that appears
 - **THEN** the school holds that day as school holidays named `Schulautonomer Tag`, the day is drawn as school holidays, and Undo in the notice clears it again
 
 #### Scenario: The kind starts as free
@@ -285,8 +286,18 @@ Everything SHALL be reachable by keyboard: the arrow keys SHALL move between day
 
 #### Scenario: No kind below the school
 
-- **WHEN** a teacher of `4BHIF` marks a day in the class's calendar
-- **THEN** the page offers no kind to mark with, the day is off for the class with the kind free, and the field for the name appears
+- **WHEN** a teacher of `4BHIF` switches marking on in the class's calendar
+- **THEN** the choice offers free and the four kinds of event and no other kind of time off, and a click with free makes the day off for the class with the kind free
+
+#### Scenario: Marking an event
+
+- **WHEN** a teacher of `5AHIF` chooses Matura written in the class's calendar and clicks the number of the week of 2027-05-03
+- **THEN** the class holds Matura written from 2027-05-03 to 2027-05-07, the days are not off, and Undo in the notice removes the event
+
+#### Scenario: A grade deadline by dragging
+
+- **WHEN** an admin chooses grade deadline and presses on 2027-06-24 and releases on 2027-06-25
+- **THEN** nothing is marked, and the page says that a grade deadline is a single day
 
 #### Scenario: A week in one click
 
@@ -321,7 +332,7 @@ Everything SHALL be reachable by keyboard: the arrow keys SHALL move between day
 #### Scenario: A teacher on the school's calendar
 
 - **WHEN** a teacher who is not an admin opens the school's calendar
-- **THEN** the page shows the time off and offers no switch
+- **THEN** the page shows the time off and the events and offers no switch
 
 #### Scenario: By keyboard
 
