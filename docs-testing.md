@@ -59,7 +59,7 @@ npm test
 Each check reports on its own, and the process exits non-zero if any of them failed.
 
 ### Running part of it
-A full run takes a quarter of an hour, most of it in the checks that log in. Three commands run part of it; `npm test` stays the full run.
+A full run takes about a quarter of an hour, most of it in the checks that log in. Three commands run part of it; `npm test` stays the full run.
 
 ```bash
 npm run test:unit        # every test file that needs no server and no browser — no login
@@ -67,6 +67,7 @@ npm run test:browser     # every test file that uses the server harness
 npm run test:changed     # only the checks that guard the files you changed
 ```
 
+* **What runs side by side.** `npm test` starts `tools/test-run.mjs --all`: first the unit files, up to four at once, then the browser files one at a time, because they share the port the realm redirects to and the demo accounts' preferences. Only `test/anonymous.test.js`, which has a port of its own and no login, runs beside them; its output is printed when it is over. The last lines name each part with its verdict and time, and the exit code is non-zero if any part failed. So a unit file must not rely on a fixed port or on timing that a busy machine breaks.
 * **The two groups.** A file under `test/*.test.js` is in the browser group if it imports the server harness (`from "./harness.js"`), otherwise in the unit group. Nobody assigns a file by hand: `tools/test-run.mjs` reads the files every time, and `test/test-run.test.js` fails if the two groups together are not exactly what `npm test` runs, or if a unit file imports `puppeteer`. The unit group still needs the plugin checkout for `test/directive-grammar.test.js`, but no identity provider.
 * **The targeted run.** `npm run test:changed` takes the changed files from the working tree against `HEAD`, untracked files included; when the tree is clean, from the last commit (`HEAD~1..HEAD`). Paths can be given explicitly: `npm run test:changed -- test/checks/rendering.js`. It looks each file up in [the coverage record](#the-coverage-record) and starts exactly the checks named there, each once. A changed check file runs itself. Files no check guards are listed as unguarded; if nothing is guarded at all, nothing starts and the command exits 0.
 * **See the plan first.** `npm run test:changed -- --dry-run` prints which checks would run and why, and starts nothing.
@@ -301,7 +302,7 @@ assert.equal(text.includes("Exam-question"), carried.has("teacher") || carried.h
 
 `session.page` is a Puppeteer page. Note that SafeLearn renders `<body style="display: none;">` and reveals it afterwards, so read text with `textContent`, not `innerText`. Two scripts reveal it and they disagree on how: `init()` in `obsidian-page.js` sets `display: block` once it has read the preferences, while the hot-reload script clears the property on `DOMContentLoaded`. Wait for `display !== "none"` rather than for a particular value, and only when you are about to measure geometry.
 
-Test files live in `test/` and are named `*.test.js`; `node --test` runs them one file at a time, because they all share the one port the redirect URI names.
+Test files live in `test/` and are named `*.test.js`; `npm test` runs the ones with a browser one file at a time, because they share the one port the redirect URI names.
 
 ### What the harness gives you
 

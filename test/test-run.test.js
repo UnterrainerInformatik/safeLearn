@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { classify, contentSuite, plan, testFiles } from "../tools/test-run.mjs";
+import { classify, contentSuite, plan, stages, standalone, testFiles } from "../tools/test-run.mjs";
 
 const projectRoot = path.resolve(import.meta.dirname, "..");
 const map = JSON.parse(readFileSync(path.join(projectRoot, "test", "coverage-map.json"), "utf8"));
@@ -42,6 +42,19 @@ test("no unit file starts a browser", () => {
         `than through ./harness.js, so the classification in tools/test-run.mjs misses it.`
     );
   }
+});
+
+test("the stages hold every file once: unit files side by side, browser files one at a time but for the one on its own port", () => {
+  const full = testFiles(projectRoot);
+  const [first, second, ...rest] = stages(full, groups, 4);
+  assert.deepEqual(rest, []);
+  assert.deepEqual([...first, ...second].flatMap((lane) => lane.files).sort(), full);
+  assert.deepEqual(first.map((lane) => [lane.files, lane.concurrency]), [[groups.unit, 4]]);
+  assert.deepEqual(second.map((lane) => [lane.files.length, lane.concurrency]), [[groups.browser.length - 1, 1], [1, 1]]);
+  assert.deepEqual(second[1].files, [standalone]);
+  assert.deepEqual(stages(["test/frontmatter.test.js"], groups, 4).length, 1, "no empty stage");
+  const source = readFileSync(path.join(projectRoot, standalone), "utf8");
+  assert.ok(!/\b(sharedSession|openSession|useExamModule)\b/.test(source), `${standalone} logs in or uses the shared port and may no longer run beside the others`);
 });
 
 test("a single content module selects only that module", () => {

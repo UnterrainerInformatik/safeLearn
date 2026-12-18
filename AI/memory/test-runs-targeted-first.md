@@ -13,3 +13,5 @@ Run the full `npm test` suite only once, as the final run. After a failure, fix 
 **Why:** Gerald asked on 2026-11-11 (change frontmatter-properties) why the whole suite ran twice. Each full run takes long and logs in live against the shared Keycloak demo accounts.
 
 **How to apply:** During implementation use the unit tests and targeted checks. Run the full suite at the end, and run it a second time only when the fixes after the first run reach far, or when the user asks for it. Before treating a failure as real, check [[flaky-content-checks]].
+
+Gerald raised it again on 2026-12-18 (22 minutes). Since then `npm test` runs the unit files in parallel (`npm run test:unit` takes about 90 s: use it freely) and `anonymous.test.js` beside the other browser files. Picking groups of `exam.test.js` by coverage was measured and dropped, see the comment under "Tests" in `AI/open-proposals.md`. During the work, name the groups a change touches with `--test-name-pattern`.

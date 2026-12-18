@@ -1,24 +1,26 @@
 #!/usr/bin/env node
 /**
- * Runs part of the verification: one of the two groups, or the checks that
+ * Runs the verification: all of it, one of the two groups, or the checks that
  * guard the files a change touched.
  *
+ *   node tools/test-run.mjs --all              the full run, `npm test`
  *   node tools/test-run.mjs --group unit       every test file that needs no server and no browser
  *   node tools/test-run.mjs --group browser    every test file that uses the server harness
  *   node tools/test-run.mjs [--dry-run] [--] [paths…]
  *                                              the checks test/coverage-map.json names for the
  *                                              changed files (or for the paths given)
  *
- * `npm test` stays the full run. This tool only decides which part of it to
- * start, and its decisions — `classify` and `plan` — are pure exported
+ * This tool only decides which files to start and which of them side by side,
+ * and its decisions — `classify`, `stages` and `plan` — are pure exported
  * functions that `test/test-run.test.js` checks against fixed inputs.
  *
  * It lives in `tools/` rather than `test/` so that `test/coverage.test.js`
  * does not count it as a check.
  */
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -174,20 +176,71 @@ export function changedPaths(root = defaultRoot, explicit = []) {
   return { source: "the last commit (HEAD~1..HEAD), the working tree is clean", paths: last };
 }
 
-/** Starts `node --test` on `files`, inheriting the terminal, and returns its exit code. */
-function runNodeTest(root, files, env = {}) {
-  const result = spawnSync(process.execPath, ["--test", "--test-concurrency=1", ...files], {
-    cwd: root,
-    stdio: "inherit",
-    env: Object.fromEntries(
-      Object.entries({ ...process.env, ...env }).filter(([, value]) => value !== undefined)
-    ),
+/** The browser file that needs neither Keycloak nor the port of the others, so it can run beside them. */
+export const standalone = "test/anonymous.test.js";
+
+/** How many unit files run at once. Each is a process of its own, with files and ports of its own. */
+const unitWorkers = Math.max(1, Math.min(4, availableParallelism() - 1));
+
+/**
+ * What runs when: a list of stages, one after the other, each a list of lanes
+ * that run side by side. The unit files come first, several at once. Then the
+ * browser files one at a time, since they share the port the realm redirects to
+ * and the demo accounts' preferences; only `standalone` runs beside them.
+ */
+export function stages(files, groups, workers = unitWorkers) {
+  const unit = files.filter((file) => groups.unit.includes(file));
+  const shared = files.filter((file) => !unit.includes(file) && file !== standalone);
+  const alone = files.filter((file) => file === standalone);
+  return [
+    [{ name: "unit", files: unit, concurrency: workers }],
+    [
+      { name: "browser", files: shared, concurrency: 1 },
+      { name: "browser without an identity provider", files: alone, concurrency: 1 },
+    ],
+  ]
+    .map((lanes) => lanes.filter((lane) => lane.files.length > 0))
+    .filter((lanes) => lanes.length > 0);
+}
+
+/** Runs one lane and resolves to its exit code. A `quiet` one is printed as a whole once it is over. */
+function runLane(root, lane, env, quiet) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, ["--test", "--test-reporter=spec", `--test-concurrency=${lane.concurrency}`, ...lane.files], {
+      cwd: root,
+      stdio: quiet ? ["ignore", "pipe", "pipe"] : "inherit",
+      env: Object.fromEntries(Object.entries({ ...process.env, ...env }).filter(([, value]) => value !== undefined)),
+    });
+    const output = [];
+    for (const stream of quiet ? [child.stdout, child.stderr] : []) stream.on("data", (chunk) => output.push(chunk));
+    child.once("error", (error) => {
+      console.error(`could not start node --test: ${error.message}`);
+      resolve(1);
+    });
+    child.once("close", (code) => {
+      lane.print = () => quiet && process.stdout.write(Buffer.concat(output));
+      resolve(code ?? 1);
+    });
   });
-  if (result.error) {
-    console.error(`could not start node --test: ${result.error.message}`);
-    return 1;
+}
+
+/** Runs `files` in their stages, every stage whatever the one before said, and returns 0 if all were green. */
+async function runFiles(root, files, env = {}) {
+  const results = [];
+  for (const lanes of stages(files, classify(root))) {
+    const started = Date.now();
+    const codes = await Promise.all(
+      lanes.map(async (lane, index) => {
+        const code = await runLane(root, lane, env, index > 0);
+        results.push(`  ${code === 0 ? "✔" : "✖"} ${lane.name}: ${lane.files.length} file(s), ${Math.round((Date.now() - started) / 1000)} s`);
+        return code;
+      })
+    );
+    for (const lane of lanes) lane.print?.();
+    if (codes.some((code) => code !== 0)) process.exitCode = 1;
   }
-  return result.status ?? 1;
+  console.log(`\n${results.join("\n")}`);
+  return process.exitCode ?? 0;
 }
 
 function describePlan(source, planned, dryRun) {
@@ -212,7 +265,7 @@ function describePlan(source, planned, dryRun) {
   return lines.join("\n");
 }
 
-function main(argv) {
+async function main(argv) {
   const root = defaultRoot;
   const args = [...argv];
   let dryRun = false;
@@ -225,6 +278,8 @@ function main(argv) {
       break;
     } else if (arg === "--dry-run") {
       dryRun = true;
+    } else if (arg === "--all") {
+      group = "all";
     } else if (arg === "--group") {
       group = args[++index];
     } else if (arg.startsWith("--group=")) {
@@ -238,7 +293,7 @@ function main(argv) {
   }
 
   if (group !== null) {
-    const groups = classify(root);
+    const groups = { ...classify(root), all: testFiles(root) };
     if (!(group in groups)) {
       console.error(`unknown group "${group}". Known groups: ${Object.keys(groups).join(", ")}.`);
       return 2;
@@ -248,7 +303,7 @@ function main(argv) {
       console.log(`the ${group} group:\n${files.map((file) => `  - ${file}`).join("\n")}`);
       return 0;
     }
-    return runNodeTest(root, files, { [checksVariable]: undefined });
+    return runFiles(root, files, { [checksVariable]: undefined });
   }
 
   const { source, paths } = changedPaths(root, explicit);
@@ -280,9 +335,9 @@ function main(argv) {
       : undefined,
   };
   console.log("");
-  return runNodeTest(root, planned.files, env);
+  return runFiles(root, planned.files, env);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exitCode = main(process.argv.slice(2));
+  process.exitCode = await main(process.argv.slice(2));
 }

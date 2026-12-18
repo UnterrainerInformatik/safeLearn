@@ -96,26 +96,17 @@ Offen: wie ein Forecast auf Klassen passt, deren Wocheneinheiten anders liegen o
 
 # Tests
 
-## Testsuite: schneller und gezielter
-`npm test` dauert 22 Minuten (gemessen 2026-12-18: 1.943 Checks, 1.326 s, alles nacheinander auf einem von 8 Kernen). Ziel: während der Arbeit wenige Minuten, der volle Lauf deutlich unter 22.
+## Content- und Exam-Suite gleichzeitig laufen lassen
+Der größte verbliebene Zeitgewinn bei `npm test`. Seit 2026-12-18 laufen die Unit-Dateien parallel und `test/anonymous.test.js` neben den anderen Browser-Dateien; der Rest läuft nacheinander (Exam-Suite gut 8 min, Content-Suite grob 5-6 min).
 
-**Wo die Zeit bleibt:**
-- `test/exam.test.js`: gut 8 min, 35 Gruppen in einer Datei mit 13.000 Zeilen. Größter Posten: Live-Ansicht 109 s, Schreiben 99 s.
-- Content-Suite (`test/checks/*`): grob 5-6 min, davon Permissions 71 s.
-- `test/anonymous.test.js`: knapp 3 min für 7 Checks, weil es immer neue Instanzen startet.
-- Unit-Dateien (kein Browser, 1.301 Checks): nacheinander grob 4 min, **mit 4 Workern 83 s**.
+**Was im Weg steht:** Beide Suiten melden sich mit denselben Demo-Konten an, und deren Einstellungen (Sprache, dunkles Design, zuletzt besuchte Seite) hängen am Konto - die Läufe würden sie sich gegenseitig umstellen. Die Ports sind schon getrennt (8080, 8089).
 
-**Warum `npm run test:changed` heute wenig hilft:** Die Coverage-Map wählt ganze Dateien. `exam.test.js` bewacht 96 Dateien; 13 der letzten 16 Code-Commits hätten sie komplett mitgezogen.
+**Offen für Gerald:** ob die Demo-Realm ein zweites Kontenpaar (student, teacher, admin) bekommt. Mit weiteren registrierten Ports und Konten ließe sich auch `exam.test.js` auf zwei oder drei Prozesse teilen, denn jede Gruppe läuft schon für sich.
 
-**Schritte, jeder für sich nützlich:**
-1. **Unit-Dateien parallel** (4 Worker), danach die Browser-Dateien wie bisher. Spart rund 2-3 min. Vorher `test/corpus-watcher.test.js` („a burst that does not end …") von der echten Uhr lösen: unter Last einmal rot, allein grün.
-2. **`exam.test.js` nach Gruppen auswählen:** die Coverage-Map bekommt Guards je Gruppe (`describe`), `test:changed` startet nur die passenden über `--test-name-pattern`. Die Gruppen laufen schon heute einzeln. Beispiel course-timetable: die zwei betroffenen Gruppen brauchten je unter einer Minute statt 8. Bei breit genutzten Dateien (`frame.js`, `exam.css`, `harness.js`) weiterhin alle.
-3. **`anonymous.test.js` neben den anderen Browser-Dateien** laufen lassen: eigener Port 8090, kein Keycloak, keine geteilten Konten. Spart bis knapp 3 min.
-4. **Content-Suite (8080) und Exam-Suite (8089) gleichzeitig:** größter Gewinn, aber erst nach einer Klärung: Beide melden sich mit denselben Demo-Konten an, und deren Einstellungen (Sprache, dunkles Design, zuletzt besuchte Seite) hängen am Konto - die Läufe würden sie sich gegenseitig umstellen. Braucht eigene Demo-Konten je Lauf oder Einstellungen außerhalb des Kontos.
-
-**Wann der volle Lauf nötig bleibt (Vorschlag):** einmal am Ende eines Changes, der Server-Grundlagen, Harness, Anmeldung oder geteilte Client-Dateien anfasst. Sonst reichen Unit-Dateien plus `test:changed`, sobald Schritt 2 steht. Voraussetzung ist eine ehrliche Map; ein regelmäßiger voller Lauf (z. B. nachts) fängt auf, was sie übersieht.
-
-**Offen für Gerald:** ob nach Schritt 2 der volle Lauf pro Change entfallen darf; ob die Demo-Realm ein zweites Kontenpaar bekommt (Schritt 4).
+<!-- Geprüft und verworfen (2026-12-18): exam.test.js nach Gruppen auswählen. Mit V8-Coverage je Gruppe gemessen:
+     auf Dateiebene nutzen fast alle Gruppen dieselben Dateien (frame.js, classes.js, tests.js); auf Funktionsebene
+     sparen kleine Korrekturen viel (0-100 s statt 633 s), größere UI-Änderungen fast nichts (450-633 s), und die Karte
+     müsste immer wieder 20 min lang neu vermessen werden und sieht CSS und Übersetzungen nicht. -->
 
 # Skills
 
