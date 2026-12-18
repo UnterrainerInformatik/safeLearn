@@ -1,0 +1,274 @@
+/**
+ * The routes of curricula and lesson plans (`curriculum`, `lesson-plan`,
+ * curriculum-and-lesson-plan design D5, D7): the curricula's pages and API
+ * for every teacher, a course's plan for whoever sees its class, and the
+ * students' page of the plan of each of their courses with the course's info
+ * page below it.
+ *
+ * A removal, a drag, a shift and "Not finished" offer Undo (`undo.js`): a
+ * curriculum's under the record kind `curriculum`, which every teacher sees,
+ * a plan's under its course. Field edits offer none, as elsewhere.
+ */
+
+import { asRefusal, getCourse, NotFoundError, visibleRecord } from "./classes.js";
+import {
+  addBlock,
+  addItems,
+  createCurriculum,
+  curriculumOfBlock,
+  curriculumOfItem,
+  deleteCurriculum,
+  getCurriculum,
+  listCurricula,
+  moveBlock,
+  moveItem,
+  removeBlock,
+  removeItem,
+  renameBlock,
+  renameCurriculum,
+  updateItem,
+} from "./curriculum.js";
+import { addEntry, addWeekNote, continuableLessons, continueEntry, movePlan, pagesOfPlan, planOf, removeEntry, setHeld, shiftPlan, studentPlan, updateEntry } from "./plan.js";
+import { classScope, identityOf, requireTeacher, teacherPage } from "./gate.js";
+import { teacherShell } from "./bar.js";
+import { corpusFiles } from "./handout.js";
+import { servableHomeworkHandout } from "./homework.js";
+import { createUndoStore, offerUndo, withCurriculumChange, withPlanChange } from "./undo.js";
+import { heldDirectory } from "./routes-classes.js";
+import { embedPlaceholder, mdFilesDirStructure, resolveFileVisibility, wrapInPage } from "../obsidian.js";
+import { i18nOf } from "../i18n/server.js";
+
+/** A record id; anything but a positive integer names nothing. */
+function idOf(value) {
+  const id = typeof value === "string" && /^[1-9]\d{0,9}$/.test(value) ? Number(value) : null;
+  if (id === null) throw new NotFoundError("exam.errors.noSuchRecord");
+  return id;
+}
+
+function escapeHtml(text) {
+  return String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
+
+/** An optional `YYYY-MM-DD` of a query, or null. */
+const dateQuery = (value) => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null);
+
+/**
+ * The course `courseId` for `username` as a student: a course of a class
+ * whose roster holds them, in a school year that is not closed; not found
+ * otherwise, for a teacher too.
+ */
+export function studentCourse(db, username, courseId) {
+  const row = db
+    .prepare(
+      `SELECT k.id FROM course k JOIN class c ON c.id = k.class_id JOIN school_year y ON y.id = c.school_year_id
+       JOIN roster_entry r ON r.class_id = c.id AND r.username = ? AND r.left_at IS NULL
+       WHERE k.id = ? AND y.closed_at IS NULL`
+    )
+    .get(String(username ?? "").toLowerCase(), courseId);
+  if (!row) throw new NotFoundError("exam.errors.classes.noCourse", { id: courseId });
+  return getCourse(db, row.id);
+}
+
+/**
+ * The courses of `username`'s classes in open years that have lessons, for
+ * the links on `/exam/my`: `{ id, subject, className }`. None without periods.
+ */
+export function myPlanCourses(db, username, periods) {
+  if (periods.length === 0 || !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'plan_entry'").get()) return [];
+  const configured = periods.map((period) => period.n);
+  return db
+    .prepare(
+      `SELECT DISTINCT k.id, k.subject, c.name AS className FROM course k JOIN class c ON c.id = k.class_id
+       JOIN school_year y ON y.id = c.school_year_id
+       JOIN roster_entry r ON r.class_id = c.id AND r.username = ? AND r.left_at IS NULL
+       JOIN course_lesson l ON l.course_id = k.id AND l.period IN (${configured.map(() => "?").join(", ")})
+       WHERE y.closed_at IS NULL ORDER BY y.starts_on, c.name COLLATE NOCASE, k.subject COLLATE NOCASE`
+    )
+    .all(String(username ?? "").toLowerCase(), ...configured)
+    .map((row) => ({ ...row }));
+}
+
+/**
+ * The plan of `course` as the student of `req` sees it (design D3): each
+ * page linked only when the corpus's own permission check lets this request
+ * read it, the homework's handout while it is served to them, their own
+ * make-ups.
+ */
+export async function studentPlanFor(db, req, course, periods, people = null) {
+  const username = identityOf(req);
+  const plan = planOf(db, course, periods, { people });
+  const readable = new Set();
+  for (const corpusPath of pagesOfPlan(plan)) {
+    const file = mdFilesDirStructure[corpusPath];
+    if (file && (await resolveFileVisibility(req, file.permissions)).visible) readable.add(corpusPath);
+  }
+  const handoutLinks = new Map();
+  for (const week of plan.weeks) {
+    for (const item of week.homework.handedOut) {
+      if (servableHomeworkHandout(db, username, item.id)) handoutLinks.set(item.id, `/exam/my/homework/${item.id}/handout`);
+    }
+  }
+  const makeups = new Set(
+    db
+      .prepare("SELECT p.sitting_id FROM sitting_participant p JOIN sitting s ON s.id = p.sitting_id WHERE s.makeup = 1 AND p.username = ?")
+      .all(username)
+      .map((row) => row.sitting_id)
+  );
+  return studentPlan(plan, { readable, handoutLinks, makeups });
+}
+
+/**
+ * Registers the routes. `periods` are the school's; `undo` the module's one
+ * store; `directory` names the lessons' teachers; `renderPage` renders a
+ * corpus page for a request under its own permissions, or null (`app.js`).
+ */
+export function registerPlanRoutes(router, { db, handle, startPage, periods = [], undo = createUndoStore(), directory = heldDirectory, renderPage = async () => null }) {
+  const api = (method, path, fn) =>
+    router[method](
+      `/api${path}`,
+      requireTeacher,
+      handle(async (req, res) => {
+        res.json(await fn(req, res));
+      })
+    );
+  const people = () => directory().people;
+  /** The course of a plan route, refused as not found outside the request's scope. */
+  const courseOf = async (req) => getCourse(db, visibleRecord(db, await classScope(db, req), "course", idOf(req.params.id)));
+  const write = (fn) => {
+    try {
+      return fn();
+    } catch (error) {
+      throw asRefusal(error);
+    }
+  };
+
+  // ----------------------------------------------------------------- curricula
+
+  api("get", "/curricula", async (req) => ({ curricula: listCurricula(db, await classScope(db, req)) }));
+  api("post", "/curricula", (req) => createCurriculum(db, req.body ?? {}));
+  api("get", "/curricula/:id", async (req) => getCurriculum(db, idOf(req.params.id), await classScope(db, req)));
+  api("patch", "/curricula/:id", (req) => renameCurriculum(db, idOf(req.params.id), req.body ?? {}));
+  // Confirmed on the page with the number of courses that use it; cannot be undone.
+  api("delete", "/curricula/:id", async (req) => deleteCurriculum(db, idOf(req.params.id), await classScope(db, req)));
+  api("post", "/curricula/:id/blocks", (req) => addBlock(db, idOf(req.params.id), req.body ?? {}));
+  api("patch", "/curriculum-blocks/:id", (req) => renameBlock(db, idOf(req.params.id), req.body ?? {}));
+  api("put", "/curriculum-blocks/:id/move", (req) => moveBlock(db, idOf(req.params.id), req.body ?? {}));
+  api("delete", "/curriculum-blocks/:id", (req, res) => {
+    const id = idOf(req.params.id);
+    const curriculumId = curriculumOfBlock(db, id);
+    return offerUndo(undo, req, res, withCurriculumChange(db, curriculumId, () => removeBlock(db, id)), { kind: "curriculum", id: curriculumId });
+  });
+  api("post", "/curriculum-blocks/:id/items", (req) => addItems(db, idOf(req.params.id), req.body ?? {}));
+  api("patch", "/curriculum-items/:id", (req) => updateItem(db, idOf(req.params.id), req.body ?? {}));
+  api("put", "/curriculum-items/:id/move", (req) => moveItem(db, idOf(req.params.id), req.body ?? {}));
+  api("delete", "/curriculum-items/:id", (req, res) => {
+    const id = idOf(req.params.id);
+    const curriculumId = curriculumOfItem(db, id);
+    return offerUndo(undo, req, res, withCurriculumChange(db, curriculumId, () => removeItem(db, id)), { kind: "curriculum", id: curriculumId });
+  });
+  // The picker's list without a class: a curriculum has none (design D7).
+  api("get", "/corpus-files", () => ({ files: corpusFiles(null) }));
+
+  // ---------------------------------------------------------------- the plan
+
+  api("get", "/courses/:id/plan", async (req) => {
+    const course = await courseOf(req);
+    const plan = planOf(db, course, periods, { from: dateQuery(req.query.from), to: dateQuery(req.query.to), people: people() });
+    return { ...plan, canWrite: !course.year.closed && periods.length > 0, username: identityOf(req), continuable: [...continuableLessons(db, course, periods)] };
+  });
+  api("post", "/courses/:id/plan/entries", async (req) => {
+    const course = await courseOf(req);
+    return write(() => addEntry(db, course, periods, req.body ?? {}));
+  });
+  api("post", "/courses/:id/plan/notes", async (req) => {
+    const course = await courseOf(req);
+    return write(() => addWeekNote(db, course, periods, req.body ?? {}));
+  });
+  api("patch", "/courses/:id/plan/entries/:entry", async (req) => {
+    const course = await courseOf(req);
+    return write(() => updateEntry(db, course, periods, idOf(req.params.entry), req.body ?? {}));
+  });
+  api("delete", "/courses/:id/plan/entries/:entry", async (req, res) => {
+    const course = await courseOf(req);
+    const id = idOf(req.params.entry);
+    return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, () => removeEntry(db, course, periods, id))), { kind: "course", id: course.id });
+  });
+  api("post", "/courses/:id/plan/entries/:entry/continue", async (req, res) => {
+    const course = await courseOf(req);
+    const id = idOf(req.params.entry);
+    return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, () => ({ changed: [continueEntry(db, course, periods, id)] }))), { kind: "course", id: course.id });
+  });
+  api("put", "/courses/:id/plan/move", async (req, res) => {
+    const course = await courseOf(req);
+    return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, () => ({ changed: movePlan(db, course, periods, req.body ?? {}) }))), { kind: "course", id: course.id });
+  });
+  api("put", "/courses/:id/plan/shift", async (req, res) => {
+    const course = await courseOf(req);
+    return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, () => ({ changed: shiftPlan(db, course, periods, req.body ?? {}) }))), { kind: "course", id: course.id });
+  });
+  api("put", "/courses/:id/plan/held", async (req) => {
+    const course = await courseOf(req);
+    return write(() => setHeld(db, course, periods, req.body ?? {}, { username: identityOf(req) }));
+  });
+
+  // ------------------------------------------------------------ the student's
+
+  router.get(
+    "/api/my/courses/:id/plan",
+    (req, res, next) => (identityOf(req) ? next() : res.status(403).json({ error: "Forbidden" })),
+    handle(async (req, res) => {
+      const course = studentCourse(db, identityOf(req), idOf(req.params.id));
+      res.json(await studentPlanFor(db, req, course, periods, people()));
+    })
+  );
+
+  // The students' page of a plan (design D7): like `/my`, no bar, a way back
+  // to it, the grid read-only, and the course's info page below it rendered
+  // under its own permissions for the reader - nothing for one it does not admit.
+  router.get(
+    "/my/courses/:id/plan",
+    (req, res, next) => (identityOf(req) ? next() : next("router")),
+    handle(async (req, res) => {
+      const course = studentCourse(db, identityOf(req), idOf(req.params.id));
+      const { t } = await i18nOf(req);
+      let info = "";
+      if (course.infoPage && !course.infoPage.dead) {
+        try {
+          const html = await renderPage(course.infoPage.path, req);
+          if (html) info = `<section class="sl-exam-plan-info" data-info-page="${escapeHtml(course.infoPage.path)}">${html}</section>`;
+        } catch (error) {
+          console.error(`[exam] The info page of course ${course.id} could not be rendered: ${error.message}`);
+        }
+      }
+      const title = t("exam.plan.myTitle", { subject: course.subject });
+      const body = `
+        <p class="sl-exam-review-back"><a href="/exam/my">${escapeHtml(t("exam.plan.backToMy"))}</a></p>
+        <h1>${escapeHtml(title)}</h1>
+        ${embedPlaceholder("my-plan", { course: String(course.id) }, t("app.embed.loading"))}
+        ${info}`;
+      res.send(await wrapInPage(body, startPage(), req, { title, wide: true }));
+    })
+  );
+
+  // ------------------------------------------------------------------- pages
+
+  const page = (path, title, element) =>
+    router.get(
+      path,
+      teacherPage,
+      handle(async (req, res) => {
+        const { kind, params, context } = await element(req);
+        res.send(await teacherShell({ db, startPage, req, title, context, kind, params }));
+      })
+    );
+  page("/curricula", (t) => t("exam.pages.curricula"), async () => ({ kind: "curricula", params: {}, context: {} }));
+  page("/curricula/:id", (t) => t("exam.pages.curriculum"), async (req) => {
+    const id = getCurriculum(db, idOf(req.params.id)).id;
+    return { kind: "curriculum", params: { curriculum: String(id) }, context: {} };
+  });
+  page("/courses/:id/plan", (t) => t("exam.pages.plan"), async (req) => {
+    const course = await courseOf(req);
+    return { kind: "plan", params: { course: String(course.id) }, context: { courseId: course.id } };
+  });
+
+}

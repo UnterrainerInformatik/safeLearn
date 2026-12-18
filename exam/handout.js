@@ -139,14 +139,15 @@ export function readableByClassAt(corpusPath, className) {
 /**
  * Every Markdown file of the corpus for the teacher's picker: its path, its
  * folder and name, and whether the class can read it already. The tree and
- * the search are built on the client.
+ * the search are built on the client. Without a class - a curriculum's
+ * picker - the flag is left out.
  */
-export function corpusFiles(className) {
+export function corpusFiles(className = null) {
   return Object.values(mdFilesDirStructure).map((file) => ({
     path: file.path,
     folder: file.folders,
     name: file.fileName,
-    classReadable: readableByClass(file.permissions, className),
+    ...(className === null ? {} : { classReadable: readableByClass(file.permissions, className) }),
   }));
 }
 

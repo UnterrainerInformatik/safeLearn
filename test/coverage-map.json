@@ -787,6 +787,24 @@
       ],
       "corpus": []
     },
+    "test/exam-curriculum.test.js": {
+      "what": "Curricula unit by unit, on a temporary database and corpus: WMC 4 in two semesters with kinds read from the pages' names and links; a note and a text line; a taken, empty or too long name; a moved page kept and marked dead; refused paths, kinds, semesters and titles storing nothing; a closed year leaving the curriculum editable and deletable; adding three pages at once, dragging an item into another block with dense positions, reordering, moving a block between semesters, renaming; removing a block and its Undo under its old ids, Undo refused after a second change; three parallel classes using one curriculum with the teacher's scope; a next year's course copying neither curriculum nor info page; the course's choice refused in a closed year; deleting a curriculum in use leaving courses without one and plans untouched; writing a curriculum as a whole, all or nothing with every refused part named, replacing it while the plans keep their entries.",
+      "guards": [
+        "exam/curriculum.js",
+        "exam/migrations/045-curriculum-and-plan.sql"
+      ],
+      "corpus": []
+    },
+    "test/exam-plan.test.js": {
+      "what": "The lesson plan unit by unit, on a temporary database and corpus: entries on dated lessons, a colleague's lesson, a date without a lesson, a cancelled lesson keeping its entries, a closed year; the grid's columns, weeks, semesters and week numbers, two teachers in one column, the Christmas break and a single cancelled lesson, a test over two lessons and one outside any, homework in Info, a range, orphans after unticking a lesson and their return; the students' projection field by field with links only where the page is readable, their own make-ups and the homework's handout link; the next lesson across the holidays and on its day; the arithmetic of rotate, push and pull; moving entries, lessons, across columns, past the holidays and weeks, a held lesson passed over, Undo and its refusal; push in a column and across all, content of a cancelled lesson pushed on, pulling back, the end of the year, push then pull as identity; held marks, Not finished across the holidays; writing a plan over MCP all or nothing. Over the module's router: the rights of every route for the class's teacher, a teacher outside it, an admin and a student of the class and of none, Undo of a removal and a shift, a closed year, the students' page with the info page rendered or left out, and the link on /exam/my.",
+      "guards": [
+        "exam/plan.js",
+        "exam/plan-moves.js",
+        "exam/routes-plan.js",
+        "exam/undo.js"
+      ],
+      "corpus": []
+    },
     "test/exam-holidays.test.js": {
       "what": "The holiday rules of the school calendar unit by unit, without a database: Easter 2024 to 2030 by the computus; the school year 2026/27 against the national holiday calendar for Upper Austria (every entry), Vienna (first week of February, 15 November) and Tyrol (semester break moved to the third week by ordinance, 19 March); Burgenland and Carinthia in the second week, Carinthia's 10 October; 15 August and the holidays within a break not entered; 2027/28 by the rule; clipping at both ends of a year; no region; the nine states and an unknown one refused; every code at most once a year.",
       "guards": [

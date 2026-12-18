@@ -284,3 +284,64 @@ describe("the route and the MCP tool", () => {
     assert.equal(await refused(call(dent, project)), 409, "it resolves again");
   });
 });
+
+describe("curricula, lesson plans and info pages", () => {
+  const queries = "TOPICS/JPA/(04) Queries (PRES).md";
+
+  /** `WMC 4` with the page in one item, and the plans of the three courses with two entries each. */
+  async function planned() {
+    write(queries);
+    await scan();
+    const third = createCourse(db, createClass(db, ids.year, { name: "4ihif" }).id, { subject: "WMC", language: "de", weights });
+    ids.third = third.id;
+    const curriculum = db.prepare("INSERT INTO curriculum (name) VALUES ('WMC 4') RETURNING id").get().id;
+    const block = db.prepare("INSERT INTO curriculum_block (curriculum_id, semester, position, title) VALUES (?, 1, 0, 'JPA') RETURNING id").get(curriculum).id;
+    db.prepare("INSERT INTO curriculum_item (block_id, position, kind, path, text) VALUES (?, 0, 'page', ?, 'bis Contexts')").run(block, queries);
+    for (const course of [ids.course, ids.otherCourse, third.id]) {
+      db.prepare("INSERT INTO plan_entry (course_id, date, period, position, path, text) VALUES (?, '2026-11-09', 1, 0, ?, 'Teil 1'), (?, '2026-11-16', 1, 0, ?, 'Teil 2')").run(course, queries, course, queries);
+    }
+    db.prepare("UPDATE course SET info_page = ? WHERE id = ?").run(queries, ids.otherCourse);
+    ids.curriculum = curriculum;
+    await renameTopic();
+  }
+
+  const grouped = (scope = everyClass) =>
+    unresolvedHandouts(db, scope)
+      .filter((entry) => ["curriculum", "plan", "course-info"].includes(entry.kind))
+      .map((entry) => `${entry.kind} ${entry.className ?? entry.name} ${entry.count}`);
+
+  test("a page used in a curriculum and in three plans: once for the curriculum, once per course", async () => {
+    await planned();
+    assert.deepEqual(grouped(), ["curriculum WMC 4 1", "plan 4ahif 2", "plan 4bhif 2", "plan 4ihif 2", "course-info 4bhif 1"]);
+    const entry = of("plan").href;
+    assert.equal(entry, `/exam/courses/${ids.course}/plan`);
+    assert.deepEqual(of("curriculum").candidates, [moved(queries)]);
+  });
+
+  test("a teacher outside the class gets the curriculum but not the course's rows", async () => {
+    await planned();
+    assert.deepEqual(grouped({ all: false, classIds: new Set([ids.klass]) }), ["curriculum WMC 4 1", "plan 4ahif 2"]);
+    assert.equal(keyOf(() => correctHandout(db, { all: false, classIds: new Set([ids.klass]) }, { kind: "plan", id: ids.otherCourse, from: queries, to: moved(queries) })), "exam.errors.classes.noCourse");
+  });
+
+  test("correcting a plan's entries: both entries, their notes kept, the other rows still listed", async () => {
+    await planned();
+    const answer = correctHandout(db, everyClass, { kind: "plan", id: ids.otherCourse, from: queries, to: moved(queries) });
+    assert.equal(answer.count, 2);
+    assert.deepEqual(db.prepare("SELECT path, text FROM plan_entry WHERE course_id = ? ORDER BY date").all(ids.otherCourse).map((row) => `${row.path} ${row.text}`), [`${moved(queries)} Teil 1`, `${moved(queries)} Teil 2`]);
+    assert.deepEqual(grouped(), ["curriculum WMC 4 1", "plan 4ahif 2", "plan 4ihif 2", "course-info 4bhif 1"]);
+    correctHandout(db, everyClass, { kind: "curriculum", id: ids.curriculum, from: queries, to: moved(queries) });
+    correctHandout(db, everyClass, { kind: "course-info", id: ids.otherCourse, from: queries, to: moved(queries) });
+    assert.equal(db.prepare("SELECT text FROM curriculum_item").get().text, "bis Contexts");
+    assert.deepEqual(grouped(), ["plan 4ahif 2", "plan 4ihif 2"]);
+    assert.equal(keyOf(() => correctHandout(db, everyClass, { kind: "plan", id: ids.otherCourse, from: queries, to: moved(queries) })), "exam.errors.references.changed");
+  });
+
+  test("a plan of a closed year is not listed and not corrected; the curriculum still is", async () => {
+    await planned();
+    setCurrentYear(db, createYear(db, { name: "2027/28", startsOn: "2027-09-06", summerStartsOn: "2028-02-14", endsOn: "2028-06-30" }).id);
+    closeYear(db, ids.year, "2027-08-01");
+    assert.deepEqual(grouped(), ["curriculum WMC 4 1"]);
+    assert.equal(keyOf(() => correctHandout(db, everyClass, { kind: "plan", id: ids.course, from: queries, to: moved(queries) })), "exam.errors.years.closed");
+  });
+});

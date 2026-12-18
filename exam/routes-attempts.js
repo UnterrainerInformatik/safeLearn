@@ -18,6 +18,7 @@ import { checkDevice, keptUserAgent, nextOpenTestsChange, openTestsOf, ownAttemp
 import { NotFoundError, viennaToday } from "./classes.js";
 import { runningProjectsOf } from "./projects.js";
 import { homeworkOf } from "./homework.js";
+import { myPlanCourses } from "./routes-plan.js";
 import { actsAsTeacher, identityOf, requireStudent, sessionNow } from "./gate.js";
 import { listenTests } from "./live.js";
 import { openEventStream } from "../event-stream.js";
@@ -71,7 +72,7 @@ function requireIdentity(req, res, next) {
 
 const heartbeatMs = 25000;
 
-export function registerAttemptRoutes(router, { db, handle, startPage }) {
+export function registerAttemptRoutes(router, { db, handle, startPage, periods = [] }) {
   /**
    * The asker's attempt from the path, finalized if due, and - while it is
    * open - checked against the browser's cookie. A browser the attempt binds
@@ -253,6 +254,7 @@ export function registerAttemptRoutes(router, { db, handle, startPage }) {
         <h1>${escapeHtml(title)}</h1>
         <h2>${escapeHtml(t("exam.my.openTests"))}</h2>
         ${embedPlaceholder("test", {}, loading)}
+        ${plansSection(identityOf(req), await i18nOf(req), writing)}
         ${homeworkSection(identityOf(req), await i18nOf(req), writing)}
         ${projectsSection(identityOf(req), await i18nOf(req), writing)}
         <section class="sl-exam-my-results"${writing ? " hidden" : ""}>
@@ -262,6 +264,24 @@ export function registerAttemptRoutes(router, { db, handle, startPage }) {
       res.send(await wrapInPage(body, startPage(), req, { title, wide: true, writing }));
     })
   );
+
+  /**
+   * The lesson plans of the student's courses (`lesson-plan`): a link per
+   * course of their classes that has lessons, to the plan's page. Nothing
+   * without one; hidden like the results while a test is written.
+   */
+  const plansSection = (username, { t }, writing) => {
+    const courses = myPlanCourses(db, username, periods);
+    if (courses.length === 0) return "";
+    const items = courses
+      .map((course) => `<li data-course="${course.id}"><a class="sl-exam-my-plan-link" href="/exam/my/courses/${course.id}/plan">${escapeHtml(t("exam.plan.myLink", { subject: course.subject, className: course.className.toUpperCase() }))}</a></li>`)
+      .join("");
+    return `
+        <section class="sl-exam-my-plans"${writing ? " hidden" : ""}>
+          <h2>${escapeHtml(t("exam.plan.myHeading"))}</h2>
+          <ul class="sl-exam-my-plan-list">${items}</ul>
+        </section>`;
+  };
 
   /**
    * The homework of the student's courses (`exam-navigation`,

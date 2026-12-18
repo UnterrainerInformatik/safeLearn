@@ -146,6 +146,12 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `get_calendar` | no | `GET /exam/api/calendar?year=\|class=\|course=` - the time off a level sees, each entry with its level and `name`; for a class or course also the dated lessons from `from` to `to` (default today and the 27 days after, at most 366 days) with `cancelled` and `cancelledBy` |
 | `set_time_off` | yes | `PUT /exam/api/calendar?…` - marks a range off or clears it on one level (`yearId` an admin's), periods on a single date only, `kind` other than `free` on the school's level only; the same call twice changes nothing; answers the level's entries |
 | `fill_holidays` | yes, admin | `POST /exam/api/years/:id/holidays` - sets the federal state (`region`) and fills in the year's public holidays and school holidays |
+| `list_curricula`, `get_curriculum` | no | `GET /exam/api/curricula`, `GET /exam/api/curricula/:id` |
+| `set_curriculum` | yes | the curriculum's page as a whole: creates one, or replaces a curriculum's name, blocks and items; all or nothing |
+| `delete_curriculum` | yes, destructive | `DELETE /exam/api/curricula/:id` - the courses that used it have none afterwards |
+| `get_lesson_plan` | no | `GET /exam/api/courses/:id/plan` - a course's plan for its year or the weeks from `from` to `to` |
+| `set_lesson_plan` | yes | the plan's page: writes the entries of the lessons named and the notes of the weeks named; all or nothing |
+| `shift_lesson_plan` | yes | `PUT /exam/api/courses/:id/plan/shift` - push or pull from a lesson on, in its column or across all |
 | `create_assignment` | yes, only with a submission platform | `POST /exam/api/assessments/:id/assignment`, `…/assignment/retry` - creates the missing assignment of a homework, project or offline test column (optional `template`), or sends a failed or out-of-date one again; a created one `409` |
 | `set_assignment_closed` | yes, only with a platform that closes assignments | `PUT /exam/api/assessments/:id/assignment/window` - closes (`closed: true`) or reopens a column's assignment for new acceptances, as the teacher's switch; a platform failure leaves it out of date (`stale`) with the reason, never refuses; no assignment or a closed year `409` |
 | `retry_project_teams` | yes, only with a platform that keeps teams | `POST /exam/api/projects/:id/teams/retry` - sends a project's failed or out-of-date group assignments again, then brings its group teams in line with its groups; no group assignment `409` |
@@ -189,6 +195,27 @@ one write: `from`, `to`, optional `fromPeriod`/`toPeriod`, `off`, `label` and `k
 `free` without one, and the only one a class or a course takes); a class or course the caller does not see is not
 found, the school's level of a teacher who is no admin `403`, a closed year `409`, a range outside the year, periods
 over two days or a kind other than `free` below the school `400`. An admin enters a school-autonomous day as `vacation`.
+
+**Curricula and lesson plans** (`docs-exam-module.md`, Curricula and The Lesson Plan): `get_curriculum` returns
+the `blocks` in order, each with `semester`, `title` and `items` - a page (`path`, `name`, `materialKind`, `note`, `dead`),
+a `text` or a divider - and `usedBy`. `set_curriculum` sends the whole curriculum; to transfer a Markdown curriculum the
+client reads it, maps every linked page to its corpus path and sends the blocks in order. A refusal names every refused
+part, nothing is stored. `get_lesson_plan` returns `columns`, `weeks` (Monday, `notes`, `homework`, sittings outside the
+lessons, and per column the dated lesson with `cancelled`, `cancelledBy`, `held`, its sittings and `entries`), `orphans`,
+`curriculum`, `infoPage` and `next`. `set_lesson_plan` gives each lesson named by `date` and `period` exactly the `entries`
+sent (a page by `path` with an optional `note`, or a `text`) and optionally `held`; each week named by its Monday gets the
+`notes` sent; nothing else changes. `shift_lesson_plan` takes `date`, `period`, `direction` (`push`, `pull`) and `scope`
+(`column`, `all`). `update_course` takes `curriculumId` and `infoPage` (a corpus path, `null` removes it), and `get_course`
+returns them with `nextLesson`. Without `SCHOOL_PERIODS` there are no plans; `get_lesson_plan` says so.
+
+*Worked example: moving a Markdown lesson plan over.* A class file holds the year as a table (`| KW | Datum | Thema |`)
+and the subject's curriculum as a list of links. The client reads both with `read_file`, finds each linked page's corpus
+path with `search_corpus`, and shows the teacher the curriculum it will write; after they agree, one `set_curriculum`
+creates it. It then reads the course's plan with `get_lesson_plan` (columns, dated lessons, cancelled ones), maps each row
+of the table to the lesson of that date and column, shows the mapping, and writes it with one `set_lesson_plan` -
+lessons already taught with `held: true`. A refused part names the row to fix; nothing was stored. Finally
+`update_course` sets `curriculumId` and the `infoPage` the class file's remaining text was moved into, and
+`check_references` finds links that still point at the old file.
 
 **The submission platform** (`docs-exam-module.md`, Submission Platform) adds to the tools only while the instance
 has one. `update_course` takes `binding` (`{ org, classroom }`, checked against GitHub first; `null` unbinds) and

@@ -17,6 +17,8 @@ import { refreshClassMakeups } from "./makeups.js";
 import { defaultScale, storedScale, writeScale } from "./scale.js";
 // A cycle (calendar.js imports this module): harmless, as both only call each other inside functions.
 import { fillYearHolidays } from "./calendar.js";
+import { curriculumOfCourse, pageHref } from "./curriculum.js";
+import { handoutPath, handoutResolves, readableByClassAt } from "./handout.js";
 
 const { t: englishT, format: englishFormat } = i18nFor("en", "de-AT");
 
@@ -676,6 +678,8 @@ export function scopeSql(scope, column) {
 const recordKinds = {
   // A school year belongs to no class: every teacher sees it (the school's calendar, `school-calendar`).
   year: { sql: "SELECT NULL AS class_id FROM school_year WHERE id = ?", missing: (id) => new NotFoundError("exam.errors.classes.noYear", { id }) },
+  // A curriculum belongs to no class either: every teacher reads and changes it (`curriculum`).
+  curriculum: { sql: "SELECT NULL AS class_id FROM curriculum WHERE id = ?", missing: () => new NotFoundError("exam.errors.curriculum.noCurriculum") },
   class: { sql: "SELECT id AS class_id FROM class WHERE id = ?", missing: (id) => new NotFoundError("exam.errors.classes.noClass", { id }) },
   course: { sql: "SELECT class_id FROM course WHERE id = ?", missing: (id) => new NotFoundError("exam.errors.classes.noCourse", { id }) },
   assessment: {
@@ -884,7 +888,20 @@ function courseFromRow(row) {
     language: row.language,
     weights: { ...defaultWeights, ...JSON.parse(row.weights) },
     winterShare: row.winter_share,
+    curriculumId: row.curriculum_id ?? null,
+    infoPagePath: row.info_page ?? null,
   };
+}
+
+/**
+ * A course's info page as its page shows it (`lesson-plan`): its path,
+ * whether it names no page (`dead`), whether the course's class can read it
+ * under its own directive, and its link; null without one.
+ */
+function infoPageOf(corpusPath, className) {
+  if (corpusPath === null || corpusPath === undefined) return null;
+  const dead = !handoutResolves(corpusPath);
+  return { path: corpusPath, dead, classReadable: !dead && readableByClassAt(corpusPath, className), href: dead ? null : pageHref(corpusPath) };
 }
 
 export function listCourses(db, classId) {
@@ -995,6 +1012,9 @@ export function getCourse(db, id, { periods = null, people = null } = {}) {
     className: klass.name,
     year: getYear(db, klass.school_year_id),
     categoriesInUse: categoriesInUse(course),
+    // The curriculum it uses and its info page (`curriculum`, `lesson-plan`).
+    curriculum: curriculumOfCourse(db, course.curriculumId),
+    infoPage: infoPageOf(course.infoPagePath, klass.name),
     ...(periods ? { lessons: courseLessons(db, id, periods, people) } : {}),
   };
 }
@@ -1040,20 +1060,30 @@ export function createCourse(db, classId, { subject, language = "de", weights = 
  * every semester of the course; proposals are computed on read, so they follow
  * at once, and overrides are not touched.
  */
-export function updateCourse(db, id, { subject, language, weights, winterShare } = {}) {
+export function updateCourse(db, id, { subject, language, weights, winterShare, curriculumId, infoPage } = {}) {
   const course = getCourse(db, id);
   const next = {
     subject: subject === undefined ? course.subject : normalizeSubject(subject),
     language: language === undefined ? course.language : normalizeLanguage(language),
     weights: weights === undefined ? course.weights : normalizeWeights(weights),
     winterShare: winterShare === undefined ? course.winterShare : normalizeWinterShare(winterShare),
+    curriculumId: curriculumId === undefined ? course.curriculumId : checkedCurriculumId(db, curriculumId),
+    infoPage: infoPage === undefined ? course.infoPagePath : checkedInfoPage(infoPage),
   };
+  // A curriculum or an info page in a closed year is refused like any change of it (`school-year-change`).
+  if ((curriculumId !== undefined || infoPage !== undefined) && course.year.closed) throw new ConflictError("exam.errors.years.closed");
   try {
-    db.prepare("UPDATE course SET subject = ?, language = ?, weights = ?, winter_share = ? WHERE id = ?").run(
+    // The plan's choices are written only when given, so the rest stays a write of what it always was.
+    const plan = [
+      ...(curriculumId === undefined ? [] : [["curriculum_id", next.curriculumId]]),
+      ...(infoPage === undefined ? [] : [["info_page", next.infoPage]]),
+    ];
+    db.prepare(`UPDATE course SET subject = ?, language = ?, weights = ?, winter_share = ?${plan.map(([column]) => `, ${column} = ?`).join("")} WHERE id = ?`).run(
       next.subject,
       next.language,
       JSON.stringify(next.weights),
       next.winterShare,
+      ...plan.map(([, value]) => value),
       id
     );
   } catch (error) {
@@ -1061,6 +1091,28 @@ export function updateCourse(db, id, { subject, language, weights, winterShare }
     throw error;
   }
   return getCourse(db, id);
+}
+
+/** A curriculum id a course may use: null for none, else one that exists. */
+function checkedCurriculumId(db, value) {
+  if (value === null) return null;
+  if (!Number.isInteger(value) || !db.prepare("SELECT 1 FROM curriculum WHERE id = ?").get(value)) {
+    throw new NotFoundError("exam.errors.curriculum.noCurriculum");
+  }
+  return value;
+}
+
+/** An info page as stored: null for none, else a corpus path that names a page now. */
+function checkedInfoPage(value) {
+  if (value === null || value === "") return null;
+  let corpusPath;
+  try {
+    corpusPath = handoutPath(value);
+  } catch {
+    throw new InvalidInputError("exam.errors.curriculum.path", { path: String(value) });
+  }
+  if (!handoutResolves(corpusPath)) throw new InvalidInputError("exam.errors.curriculum.path", { path: corpusPath });
+  return corpusPath;
 }
 
 /**

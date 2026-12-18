@@ -1,7 +1,8 @@
 /**
  * The stored handout paths that no longer name a page (`corpus-references`,
  * nav-name-parser-and-references design D8, D9): of offline tests, projects
- * and homework. A renamed or moved file leaves them behind; nothing here
+ * and homework, and the pages of curricula, lesson plans and courses' info
+ * pages (curriculum-and-lesson-plan design D10). A renamed or moved file leaves them behind; nothing here
  * follows a rename by itself. The References page lists them, and the teacher
  * applies one of the pages carrying the same file name.
  */
@@ -45,6 +46,40 @@ const places = Object.freeze({
   },
 });
 
+/**
+ * The places that hold one path in several rows (design D10), listed once
+ * per record and path with the number of rows: `rows` selects `{ id, path,
+ * count, courseId }` - `courseId` null for a curriculum, which belongs to no
+ * class -, `record` is the kind `visibleRecord` scopes the id by, `update`
+ * writes the new path into every row of the record that holds the old one.
+ */
+const groupedPlaces = Object.freeze({
+  curriculum: {
+    record: "curriculum",
+    rows: `SELECT b.curriculum_id AS id, i.path, COUNT(*) AS count, NULL AS courseId, c.name
+           FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id JOIN curriculum c ON c.id = b.curriculum_id
+           WHERE i.kind = 'page' GROUP BY b.curriculum_id, i.path`,
+    update: `UPDATE curriculum_item SET path = ? WHERE kind = 'page' AND path = ?
+             AND block_id IN (SELECT id FROM curriculum_block WHERE curriculum_id = ?)`,
+    href: (row) => `/exam/curricula/${row.id}`,
+  },
+  plan: {
+    record: "course",
+    rows: "SELECT course_id AS id, path, COUNT(*) AS count, course_id AS courseId FROM plan_entry WHERE path IS NOT NULL GROUP BY course_id, path",
+    update: "UPDATE plan_entry SET path = ? WHERE path = ? AND course_id = ?",
+    href: (row) => `/exam/courses/${row.id}/plan`,
+  },
+  "course-info": {
+    record: "course",
+    rows: "SELECT id, info_page AS path, 1 AS count, id AS courseId FROM course WHERE info_page IS NOT NULL",
+    update: "UPDATE course SET info_page = ? WHERE info_page = ? AND id = ?",
+    href: (row) => `/exam/courses/${row.id}`,
+  },
+});
+
+/** Whether the schema has the curricula and plans yet (045). */
+const hasGroupedPlaces = (db) => db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'plan_entry'").get() !== undefined;
+
 /** The pages whose file name is the one of `corpusPath`, by their full path. */
 function pagesOfTheSameName(corpusPath) {
   const name = path.posix.basename(corpusPath, ".md");
@@ -86,6 +121,35 @@ export function unresolvedHandouts(db, scope) {
       });
     }
   }
+  if (!hasGroupedPlaces(db)) return found;
+  for (const [kind, place] of Object.entries(groupedPlaces)) {
+    // A curriculum is every teacher's; a plan and an info page of an open year only, in the scope's classes.
+    const sql =
+      kind === "curriculum"
+        ? `SELECT * FROM (${place.rows}) ORDER BY id, path`
+        : `SELECT p.* FROM (${place.rows}) p JOIN course k ON k.id = p.courseId JOIN class c ON c.id = k.class_id
+           JOIN school_year y ON y.id = c.school_year_id WHERE y.closed_at IS NULL${filter.sql} ORDER BY p.id, p.path`;
+    const rows = kind === "curriculum" ? db.prepare(sql).all() : db.prepare(sql).all(...filter.params);
+    for (const row of rows) {
+      if (handoutResolves(row.path)) continue;
+      const course = row.courseId === null ? null : getCourse(db, row.courseId);
+      found.push({
+        kind,
+        id: row.id,
+        part: null,
+        label: null,
+        count: row.count,
+        name: course ? course.subject : row.name,
+        className: course ? course.className : null,
+        subject: course ? course.subject : null,
+        year: course ? course.year.name : null,
+        path: row.path,
+        href: place.href(row),
+        editable: true,
+        candidates: pagesOfTheSameName(row.path),
+      });
+    }
+  }
   return found;
 }
 
@@ -98,6 +162,7 @@ export function unresolvedHandouts(db, scope) {
  * resolves again, or `to` is no page.
  */
 export function correctHandout(db, scope, { kind, id, part = null, from, to } = {}) {
+  if (typeof kind === "string" && Object.hasOwn(groupedPlaces, kind)) return correctGroup(db, scope, { kind, id, from, to });
   const place = typeof kind === "string" && Object.hasOwn(places, kind) ? places[kind] : null;
   if (!place || !Number.isInteger(id)) throw new NotFoundError("exam.errors.noSuchRecord");
   visibleRecord(db, scope, place.record, id);
@@ -112,4 +177,23 @@ export function correctHandout(db, scope, { kind, id, part = null, from, to } = 
   else db.prepare(place.update).run(to, id);
   console.log(`[exam] Handout of ${kind} ${id}${part === null ? "" : ` (${part})`} corrected: ${from} -> ${to}`);
   return { kind, id, part, path: to };
+}
+
+/**
+ * Stores the page `to` in place of `from` in every row of one curriculum, one
+ * course's plan or one course's info page that holds it (design D10), in one
+ * statement, changing no note and no order. Refused as `correctHandout` is.
+ */
+function correctGroup(db, scope, { kind, id, from, to }) {
+  const place = groupedPlaces[kind];
+  if (!Number.isInteger(id) || !hasGroupedPlaces(db)) throw new NotFoundError("exam.errors.noSuchRecord");
+  visibleRecord(db, scope, place.record, id);
+  if (place.record === "course" && getCourse(db, id).year.closed) throw new ConflictError("exam.errors.years.closed");
+  const row = db.prepare(`SELECT * FROM (${place.rows}) WHERE id = ? AND path = ?`).get(id, String(from ?? ""));
+  if (!row || handoutResolves(row.path)) throw new ConflictError("exam.errors.references.changed", { path: String(from ?? "") });
+  if (!handoutResolves(to)) throw new ConflictError("exam.errors.references.gone", { path: String(to ?? "") });
+  if (!pagesOfTheSameName(row.path).includes(to)) throw new InvalidInputError("exam.errors.references.otherFile", { path: to });
+  const changed = db.prepare(place.update).run(to, from, id).changes;
+  console.log(`[exam] ${changed} path(s) of ${kind} ${id} corrected: ${from} -> ${to}`);
+  return { kind, id, part: null, path: to, count: Number(changed) };
 }

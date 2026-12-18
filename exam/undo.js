@@ -282,3 +282,70 @@ export function withoutQuestion(db, testId, input) {
     },
   };
 }
+
+/** A course's plan rows - entries and held marks - every column, by id. */
+function planRows(db, courseId) {
+  return {
+    entries: db.prepare("SELECT * FROM plan_entry WHERE course_id = ? ORDER BY id").all(courseId).map((row) => ({ ...row })),
+    held: db.prepare("SELECT * FROM plan_held WHERE course_id = ? ORDER BY date, period").all(courseId).map((row) => ({ ...row })),
+  };
+}
+
+/**
+ * Runs `change()`, a change of the plan of course `courseId` - a removal, a
+ * drag, a push or pull, "Not finished" (curriculum-and-lesson-plan design
+ * D5); undone by putting back the course's plan rows as they were. Refused
+ * when the rows are no longer what the change left behind.
+ */
+export function withPlanChange(db, courseId, change) {
+  const before = planRows(db, courseId);
+  const answer = change();
+  const after = JSON.stringify(planRows(db, courseId));
+  if (after === JSON.stringify(before)) return { answer, restore: null };
+  return {
+    answer,
+    restore() {
+      inTransaction(db, () => {
+        if (JSON.stringify(planRows(db, courseId)) !== after) throw changed();
+        db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(courseId);
+        db.prepare("DELETE FROM plan_held WHERE course_id = ?").run(courseId);
+        for (const row of before.entries) putBack(db, "plan_entry", row, { freeId: true });
+        for (const row of before.held) putBack(db, "plan_held", row);
+      });
+    },
+  };
+}
+
+/** A curriculum's blocks and items, every column, by id. */
+function curriculumRows(db, curriculumId) {
+  const blocks = db.prepare("SELECT * FROM curriculum_block WHERE curriculum_id = ? ORDER BY id").all(curriculumId).map((row) => ({ ...row }));
+  const items = db
+    .prepare("SELECT i.* FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE b.curriculum_id = ? ORDER BY i.id")
+    .all(curriculumId)
+    .map((row) => ({ ...row }));
+  return { blocks, items };
+}
+
+/**
+ * Runs `change()`, a removal in curriculum `curriculumId` (design D5); undone
+ * by putting back its blocks and items as they were, under their ids, so the
+ * plans' ticks by item follow again. Refused when the curriculum changed since.
+ */
+export function withCurriculumChange(db, curriculumId, change) {
+  const before = curriculumRows(db, curriculumId);
+  const answer = change();
+  const after = JSON.stringify(curriculumRows(db, curriculumId));
+  if (after === JSON.stringify(before)) return { answer, restore: null };
+  return {
+    answer,
+    restore() {
+      inTransaction(db, () => {
+        if (!db.prepare("SELECT 1 FROM curriculum WHERE id = ?").get(curriculumId)) throw changed();
+        if (JSON.stringify(curriculumRows(db, curriculumId)) !== after) throw changed();
+        db.prepare("DELETE FROM curriculum_block WHERE curriculum_id = ?").run(curriculumId);
+        for (const row of before.blocks) putBack(db, "curriculum_block", row);
+        for (const row of before.items) putBack(db, "curriculum_item", row);
+      });
+    },
+  };
+}

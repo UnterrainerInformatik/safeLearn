@@ -1,0 +1,778 @@
+/**
+ * A course's lesson plan (`lesson-plan`, curriculum-and-lesson-plan design
+ * D2-D8): `<sl-exam-plan>` for teachers and `<sl-exam-my-plan>` for students,
+ * one grid of the school year's weeks (rows) and the course's weekly lessons
+ * (columns), with Info per week. The students' grid, and a teacher's of a
+ * closed year, only read.
+ *
+ * A teacher fills the chosen lesson from the curriculum beside the grid - a
+ * click adds an item and moves on to the next empty lesson, Shift keeps the
+ * choice - or in the cell from the corpus picker and as text. Entries,
+ * lessons and weeks are moved by dragging (`grid-drag.js`) and by Alt with
+ * the arrow keys on their handle; each move is one intent the server computes
+ * (design D4) and offers Undo. The lesson's menu pushes and pulls everything
+ * from it on and marks it as held; an entry's offers "Not finished".
+ *
+ * After every change the plan is asked anew and drawn with the scroll and the
+ * focus where they were.
+ */
+
+import { button, countedAsSaving, defineExamElement, ExamElement, examApi, examMe, focusField, format, h, menu, pageHelp, refusal, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
+import { enableGridDrag, halfOf } from "./grid-drag.js";
+import { pickPages } from "./handout-picker.js";
+import { icon } from "./icons.js";
+import { kindBadge, pageLine } from "./curriculum.js";
+import { entryName } from "./calendar-names.js";
+
+/** The name of the time off that cancels a lesson: its own name, the holiday's, or its kind's (`school-calendar`). */
+const offName = (by) => (by ? entryName(by, t) : null) || t("exam.plan.cancelled");
+
+const keyOf = (date, period) => `${date}|${period}`;
+/** Where the panel's folding is remembered for `username` (lesson-plan). */
+const panelKey = (username) => `sl-exam-plan-panel:${username}`;
+
+/** A lesson that a click or a shift may fill: it takes place and was not held. */
+const isSlot = (lesson) => lesson && !lesson.cancelled && !lesson.held;
+
+/** The lesson's name for assistive technology: date, lesson, and whether it is cancelled or held. */
+function lessonName(lesson, column) {
+  const parts = [format.longDate(lesson.date), t("exam.plan.lessonOf", { title: column.title, period: column.period })];
+  if (lesson.cancelled) parts.push(t("exam.plan.cancelledBy", { label: offName(lesson.cancelledBy) }));
+  if (lesson.held) parts.push(t("exam.plan.held"));
+  return parts.join(", ");
+}
+
+/** A week whose every lesson is cancelled and none holds content: one band with the time off's name. */
+function bandOf(week) {
+  const lessons = week.lessons.filter(Boolean);
+  if (lessons.length === 0 || !lessons.every((lesson) => lesson.cancelled && lesson.entries.length === 0)) return null;
+  return offName(lessons[0].cancelledBy);
+}
+
+/** A test's sitting in a cell or in Info: its name, linked where the payload links it. */
+function sittingLine(sitting, withTime = false) {
+  const name = sitting.href ? h("a", { href: sitting.href }, sitting.name) : h("span", {}, sitting.name);
+  const time = withTime && sitting.opensAt ? ` ${format.weekdayDay(sitting.opensAt)} ${format.time(sitting.opensAt)}` : "";
+  return h("li", { class: "sl-exam-plan-sitting" }, h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.test")), " ", name, time);
+}
+
+class PlanView extends ExamElement {
+  /** Whether this is the students' read-only element. */
+  get student() {
+    return false;
+  }
+
+  async load() {
+    const id = encodeURIComponent(this.params.course);
+    const [plan, me] = await Promise.all([examApi(this.student ? `/my/courses/${id}/plan` : `/courses/${id}/plan`), examMe()]);
+    this.me = me;
+    let curriculum = null;
+    let curricula = null;
+    if (!this.student && plan.canWrite) {
+      if (plan.curriculum) curriculum = await examApi(`/curricula/${plan.curriculum.id}`).catch(() => null);
+      else curricula = (await examApi("/curricula")).curricula;
+    }
+    return { plan, curriculum, curricula };
+  }
+
+  render({ plan, curriculum, curricula }) {
+    this.plan = plan;
+    this.curriculum = curriculum;
+    this.curricula = curricula;
+    this.writable = !this.student && plan.canWrite === true;
+    this.continuable = new Set(plan.continuable ?? []);
+    this.lessons = new Map();
+    for (const week of plan.weeks) for (const lesson of week.lessons) if (lesson) this.lessons.set(keyOf(lesson.date, lesson.period), lesson);
+    this.order = [...this.lessons.values()].sort((a, b) => a.date.localeCompare(b.date) || a.period - b.period);
+    if (!this.chosen || !this.lessons.has(this.chosen)) this.chosen = this.firstEmptyFrom(plan.today);
+    this.root ??= h("div", { class: `sl-exam sl-exam-plan${this.student ? " is-student" : ""}` });
+    this.status ??= this.writable ? saveStatus() : null;
+    this.draw();
+    if (this.writable && !this.dragging) {
+      this.dragging = true;
+      enableGridDrag(this.root, { sourceOf: (element) => this.sourceOf(element), targetAt: (x, y, item) => this.targetAt(x, y, item), drop: (item, element, zone) => this.dropAt(item, element, zone), scroller: null });
+    }
+    if (!this.scrolled) {
+      this.scrolled = true;
+      // The week a link names (`?week=`, the course page's next lesson), else the current one.
+      const named = new URLSearchParams(window.location.search).get("week");
+      requestAnimationFrame(() => (this.root.querySelector(`.sl-exam-plan-week[data-monday="${CSS.escape(named ?? "")}"]`) ?? this.root.querySelector(".sl-exam-plan-week.is-current"))?.scrollIntoView({ block: "center" }));
+    }
+    return this.root;
+  }
+
+  // ----------------------------------------------------------- the choice
+
+  /** The first lesson from `date` on that takes place, was not held and holds nothing. */
+  firstEmptyFrom(date) {
+    const found = this.order.find((lesson) => lesson.date >= date && isSlot(lesson) && lesson.entries.length === 0);
+    return found ? keyOf(found.date, found.period) : null;
+  }
+
+  /** The next empty lesson after the one of `key`. */
+  nextEmptyAfter(key) {
+    const at = this.order.findIndex((lesson) => keyOf(lesson.date, lesson.period) === key);
+    const found = this.order.slice(at + 1).find((lesson) => isSlot(lesson) && lesson.entries.length === 0);
+    return found ? keyOf(found.date, found.period) : null;
+  }
+
+  choose(key, focus = true) {
+    this.chosen = key;
+    for (const cell of this.root.querySelectorAll(".sl-exam-plan-cell")) {
+      const on = cell.dataset.key === key;
+      cell.classList.toggle("is-chosen", on);
+      cell.tabIndex = on ? 0 : -1;
+      cell.querySelector(".sl-exam-plan-chosen-mark")?.remove();
+      if (on) cell.prepend(h("span", { class: "sl-exam-visually-hidden sl-exam-plan-chosen-mark" }, t("exam.plan.chosen")));
+    }
+    this.drawCellTools();
+    if (focus) this.root.querySelector(`.sl-exam-plan-cell[data-key="${CSS.escape(key)}"]`)?.focus();
+  }
+
+  // ----------------------------------------------------------- changes
+
+  /** The `data-focus` key of the focused control. */
+  focusKey() {
+    return this.root.contains(document.activeElement) ? document.activeElement.closest("[data-focus]")?.dataset.focus ?? null : null;
+  }
+
+  /** Sends a change, asks the plan anew and draws it with focus and scroll kept; offers Undo when the server does. */
+  async change(path, method, body, { undoText = null, focusKey = this.focusKey(), after = null } = {}) {
+    let token = null;
+    const scroll = this.scrollState();
+    try {
+      const answer = await countedAsSaving(examApi(`/courses/${this.plan.course.id}${path}`, { method, body, onUndo: (given) => (token = given) }));
+      after?.(answer);
+      await this.refresh(focusKey, scroll);
+      if (token) undoNotice({ text: undoText ?? t("exam.plan.changed"), token, onUndone: () => this.refresh(null, this.scrollState()) });
+      return answer;
+    } catch (error) {
+      this.tell(refusal(error));
+      return null;
+    }
+  }
+
+  /** Where the grid and the page are scrolled to, to keep them there across a redraw. */
+  scrollState() {
+    return { left: this.scroller?.scrollLeft ?? 0, top: this.scroller?.scrollTop ?? 0, page: window.scrollY };
+  }
+
+  async refresh(focusKey, scroll) {
+    const data = await this.load();
+    this.render(data);
+    if (scroll && this.scroller) {
+      this.scroller.scrollLeft = scroll.left;
+      this.scroller.scrollTop = scroll.top;
+    }
+    if (scroll) window.scrollTo({ top: scroll.page });
+    if (focusKey) focusField(this.root.querySelector(`[data-focus="${CSS.escape(focusKey)}"]`));
+  }
+
+  tell(text) {
+    if (!this.notice) return;
+    this.notice.textContent = text;
+    this.notice.hidden = false;
+  }
+
+  // ------------------------------------------------------------- drawing
+
+  draw() {
+    const { plan } = this;
+    this.notice = h("p", { class: "sl-exam-message", role: "alert", hidden: true });
+    const parts = [];
+    if (!this.student) {
+      parts.push(
+        h("p", { class: "sl-exam-plan-back" }, h("a", { href: `/exam/courses/${plan.course.id}` }, t("exam.plan.backToCourse", { subject: plan.course.subject, className: plan.course.className.toUpperCase() }))),
+        pageHelp({ id: "plan", content: [h("p", {}, t("exam.plan.help")), h("p", {}, t("exam.plan.helpKeys"))] })
+      );
+      if (this.status) parts.push(h("div", { class: "sl-exam-plan-status" }, this.status));
+      if (plan.year.closed) parts.push(h("p", { class: "sl-exam-closed-note", role: "note" }, t("exam.frame.yearClosed", { name: plan.year.name })));
+    }
+    parts.push(this.notice);
+    if (!plan.hasPeriods) {
+      parts.push(h("p", { class: "sl-exam-empty" }, t("exam.plan.noPeriods")));
+      this.root.replaceChildren(...parts);
+      return;
+    }
+    if (plan.columns.length === 0) {
+      parts.push(
+        h("p", { class: "sl-exam-empty" }, (this.student ? t("exam.plan.noLessonsStudent") : t("exam.plan.noLessons"))),
+        this.student ? null : h("p", {}, h("a", { href: `/exam/courses/${plan.course.id}#timetable` }, t("exam.plan.enterLessons")))
+      );
+    }
+    if (!this.student) parts.push(this.cancelledNotice(), this.orphansList());
+    if (plan.columns.length > 0) {
+      this.scroller = h("div", { class: "sl-exam-plan-scroll sl-exam-scroll" }, this.table());
+      const panel = this.writable ? this.panel() : null;
+      parts.push(h("div", { class: `sl-exam-plan-layout${panel ? " has-panel" : ""}${this.folded ? " is-folded" : ""}` }, panel, this.scroller));
+    }
+    this.root.replaceChildren(...parts.filter(Boolean));
+    if (this.writable) this.drawCellTools();
+  }
+
+  /** Above the grid: how many cancelled lessons hold content, with the jump to the first. */
+  cancelledNotice() {
+    const holding = this.order.filter((lesson) => lesson.cancelled && lesson.entries.length > 0);
+    if (holding.length === 0) return null;
+    const first = holding[0];
+    return h(
+      "p",
+      { class: "sl-exam-plan-cancelled-notice", role: "note" },
+      t("exam.plan.cancelledContent", { count: holding.length }),
+      " ",
+      button({
+        label: t("exam.plan.toFirst"),
+        class: "sl-exam-plan-to-first",
+        action: () => {
+          const cell = this.root.querySelector(`.sl-exam-plan-cell[data-key="${CSS.escape(keyOf(first.date, first.period))}"]`);
+          cell?.scrollIntoView({ block: "center" });
+          cell?.focus();
+        },
+      })
+    );
+  }
+
+  /** Above the grid: the entries on a date and period that is no lesson of the course any more. */
+  orphansList() {
+    const { orphans } = this.plan;
+    if (!orphans || orphans.length === 0) return null;
+    return h(
+      "section",
+      { class: "sl-exam-plan-orphans", "aria-label": t("exam.plan.orphans") },
+      h("h2", {}, t("exam.plan.orphans")),
+      h("p", { class: "sl-exam-quiet" }, t("exam.plan.orphansHelp")),
+      h(
+        "ul",
+        { class: "sl-exam-plan-orphan-list" },
+        orphans.map((entry) =>
+          h(
+            "li",
+            { class: "sl-exam-plan-orphan", "data-entry": String(entry.id) },
+            this.writable ? this.entryHandle(entry) : null,
+            h("span", { class: "sl-exam-plan-orphan-when" }, `${format.weekdayDay(entry.date)}, ${t("exam.plan.periodN", { period: entry.period })}`),
+            " ",
+            entry.kind === "page" ? pageLine(entry) : h("span", {}, entry.text),
+            this.writable
+              ? h(
+                  "button",
+                  { type: "button", class: "sl-exam-icon-button sl-exam-plan-remove", "aria-label": t("exam.plan.removeEntry"), title: t("exam.plan.removeEntry"), onClick: () => this.change(`/plan/entries/${entry.id}`, "DELETE", undefined, { undoText: t("exam.plan.entryRemoved") }) },
+                  icon("x")
+                )
+              : null
+          )
+        )
+      )
+    );
+  }
+
+  table() {
+    const { plan } = this;
+    const weekdays = format.weekdayNames();
+    const head = h(
+      "tr",
+      {},
+      h("th", { scope: "col", class: "sl-exam-plan-week-head" }, t("exam.plan.week")),
+      plan.columns.map((column) =>
+        h(
+          "th",
+          { scope: "col", class: "sl-exam-plan-column-head", "data-column": column.key },
+          h("span", { class: "sl-exam-plan-column-title" }, column.title),
+          h("span", { class: "sl-exam-plan-column-when" }, `${weekdays[column.weekday - 1]}, ${t("exam.plan.periodN", { period: column.period })}`),
+          h("span", { class: "sl-exam-plan-column-teachers" }, column.teachers.map((teacher) => teacher.name ?? teacher.username).filter(Boolean).join(", "))
+        )
+      ),
+      h("th", { scope: "col", class: "sl-exam-plan-info-head" }, t("exam.plan.info"))
+    );
+    const body = [];
+    let semester = null;
+    const currentMonday = mondayOf(plan.today);
+    for (const week of plan.weeks) {
+      if (week.semester !== semester) {
+        semester = week.semester;
+        body.push(h("tr", { class: "sl-exam-plan-semester" }, h("th", { scope: "rowgroup", colspan: String(plan.columns.length + 2) }, (semester === 1 ? t("exam.plan.semester1") : t("exam.plan.semester2")))));
+      }
+      body.push(this.weekRow(week, week.monday === currentMonday));
+    }
+    const table = h("table", { class: "sl-exam-plan-grid", "aria-label": t("exam.plan.gridLabel", { subject: plan.course.subject }) }, h("thead", {}, head), h("tbody", {}, body));
+    table.addEventListener("keydown", (event) => this.keys(event));
+    table.addEventListener("click", (event) => {
+      if (!this.writable || event.target.closest("button, a, input, textarea, select, label")) return;
+      const cell = event.target.closest(".sl-exam-plan-cell");
+      if (cell && this.lessons.has(cell.dataset.key)) this.choose(cell.dataset.key, false);
+    });
+    return table;
+  }
+
+  weekRow(week, current) {
+    const { plan } = this;
+    const band = bandOf(week);
+    const label = t("exam.plan.weekOf", { date: format.date(week.monday), number: week.number });
+    const head = h(
+      "th",
+      { scope: "row", class: "sl-exam-plan-week-cell" },
+      this.writable ? this.weekHandle(week) : null,
+      h("span", { class: "sl-exam-plan-week-date" }, format.date(week.monday)),
+      h("span", { class: "sl-exam-plan-week-number" }, t("exam.plan.weekNumber", { number: week.number })),
+      current ? h("span", { class: "sl-exam-plan-current-mark" }, t("exam.plan.currentWeek")) : null
+    );
+    const cells = band
+      ? [h("td", { colspan: String(plan.columns.length), class: "sl-exam-plan-band" }, h("span", { class: "sl-exam-plan-band-label" }, band))]
+      : week.lessons.map((lesson, index) => this.cell(lesson, plan.columns[index]));
+    return h("tr", { class: `sl-exam-plan-week${current ? " is-current" : ""}${band ? " is-band" : ""}`, "data-monday": week.monday, "aria-label": label }, head, cells, this.info(week));
+  }
+
+  cell(lesson, column) {
+    if (!lesson) return h("td", { class: "sl-exam-plan-cell is-none", "data-label": column.title });
+    const key = keyOf(lesson.date, lesson.period);
+    const next = this.plan.next && keyOf(this.plan.next.date, this.plan.next.period) === key;
+    const chosen = this.writable && this.chosen === key;
+    const classes = ["sl-exam-plan-cell", lesson.cancelled ? "is-cancelled" : null, lesson.held ? "is-held" : null, next ? "is-next" : null, chosen ? "is-chosen" : null, lesson.cancelled && lesson.entries.length > 0 ? "has-cancelled-content" : null];
+    const marks = [];
+    if (lesson.cancelled) marks.push(h("span", { class: "sl-exam-plan-mark sl-exam-plan-cancelled-mark" }, offName(lesson.cancelledBy)));
+    if (lesson.held) marks.push(h("span", { class: "sl-exam-plan-mark sl-exam-plan-held-mark" }, "✓ ", t("exam.plan.held")));
+    if (next) marks.push(h("span", { class: "sl-exam-plan-mark sl-exam-plan-next-mark" }, t("exam.plan.nextLesson")));
+    const tools = this.writable && !lesson.cancelled ? h("span", { class: "sl-exam-plan-cell-tools" }, isSlot(lesson) ? this.lessonHandle(lesson, column) : null, this.lessonMenu(lesson, column)) : null;
+    const cancelledTools = this.writable && lesson.cancelled && lesson.entries.length > 0 ? h("span", { class: "sl-exam-plan-cell-tools" }, this.lessonMenu(lesson, column)) : null;
+    const entries = h("ol", { class: "sl-exam-plan-entries" }, lesson.entries.map((entry, index) => this.entry(entry, lesson, index)));
+    return h(
+      "td",
+      {
+        class: classes.filter(Boolean).join(" "),
+        "data-key": key,
+        "data-date": lesson.date,
+        "data-period": String(lesson.period),
+        "data-label": `${column.title} · ${format.weekdayNames()[column.weekday - 1]}, ${t("exam.plan.periodN", { period: column.period })}`,
+        "data-focus": `cell-${key}`,
+        tabindex: this.writable ? (chosen ? "0" : "-1") : null,
+        "aria-label": lessonName(lesson, column),
+      },
+      chosen ? h("span", { class: "sl-exam-visually-hidden sl-exam-plan-chosen-mark" }, t("exam.plan.chosen")) : null,
+      h("div", { class: "sl-exam-plan-cell-head" }, marks, tools ?? cancelledTools),
+      lesson.cancelled && lesson.entries.length > 0 ? h("p", { class: "sl-exam-plan-cancelled-content" }, t("exam.plan.cancelledContentHere")) : null,
+      entries,
+      lesson.sittings.length > 0 ? h("ul", { class: "sl-exam-plan-sittings" }, lesson.sittings.map((sitting) => sittingLine(sitting))) : null,
+      h("div", { class: "sl-exam-plan-cell-add" })
+    );
+  }
+
+  entry(entry, lesson, index) {
+    const label = entry.kind === "page" ? (entry.dead ? entry.path : entry.name) : entry.text;
+    const continued = entry.continued ? h("span", { class: "sl-exam-plan-continued" }, "↳ ", t("exam.plan.continued")) : null;
+    if (!this.writable) {
+      return h(
+        "li",
+        { class: `sl-exam-plan-entry${entry.continued ? " is-continued" : ""}` },
+        continued,
+        entry.kind === "page" ? pageLine(entry) : h("span", { class: "sl-exam-plan-text" }, entry.text),
+        entry.note ? h("span", { class: "sl-exam-plan-note" }, entry.note) : null
+      );
+    }
+    let body;
+    if (entry.kind === "page") {
+      const note = h("input", { type: "text", maxlength: "200", value: entry.note ?? "", class: "sl-exam-plan-note-field", "data-focus": `note-${entry.id}`, placeholder: t("exam.curriculum.notePlaceholder"), "aria-label": t("exam.plan.noteOf", { label }) });
+      saveOnChange(note, { save: (value) => examApi(`/courses/${this.plan.course.id}/plan/entries/${entry.id}`, { method: "PATCH", body: { note: value } }) });
+      body = [pageLine(entry), note];
+    } else {
+      const text = h("input", { type: "text", maxlength: "200", value: entry.text, class: "sl-exam-plan-text-field", "data-focus": `text-${entry.id}`, "aria-label": t("exam.plan.textOf") });
+      saveOnChange(text, { save: (value) => examApi(`/courses/${this.plan.course.id}/plan/entries/${entry.id}`, { method: "PATCH", body: { text: value } }), check: (value) => (value.trim() === "" ? t("exam.curriculum.textMissing") : null) });
+      body = [text];
+    }
+    const key = keyOf(lesson.date, lesson.period);
+    const items = [
+      { key: "up", label: t("exam.plan.entryUp"), hidden: index === 0, action: () => this.change("/plan/move", "PUT", { kind: "entry", from: { id: entry.id }, to: { date: lesson.date, period: lesson.period, position: index - 1 } }, { focusKey: `entry-${entry.id}` }) },
+      { key: "down", label: t("exam.plan.entryDown"), hidden: index === lesson.entries.length - 1, action: () => this.change("/plan/move", "PUT", { kind: "entry", from: { id: entry.id }, to: { date: lesson.date, period: lesson.period, position: index + 1 } }, { focusKey: `entry-${entry.id}` }) },
+      { key: "continue", label: t("exam.plan.notFinished"), hidden: lesson.cancelled || !this.continuable.has(key), action: () => this.change(`/plan/entries/${entry.id}/continue`, "POST", undefined, { undoText: t("exam.plan.continuedNotice", { label }) }) },
+      { key: "remove", label: t("exam.plan.removeEntry"), action: () => this.change(`/plan/entries/${entry.id}`, "DELETE", undefined, { focusKey: `cell-${key}`, undoText: t("exam.plan.entryRemoved") }) },
+    ];
+    return h(
+      "li",
+      { class: `sl-exam-plan-entry${entry.continued ? " is-continued" : ""}`, "data-entry": String(entry.id) },
+      this.entryHandle(entry, lesson),
+      h("div", { class: "sl-exam-plan-entry-body" }, continued, body),
+      menu({ label: t("exam.plan.entryMenu", { label }), items, class: "sl-exam-plan-entry-menu" })
+    );
+  }
+
+  entryHandle(entry, lesson = null) {
+    const label = entry.kind === "page" ? (entry.dead ? entry.path : entry.name) : entry.text;
+    const handle = h(
+      "button",
+      { type: "button", class: "sl-exam-icon-button sl-exam-drag-handle sl-exam-plan-entry-handle", "data-entry-handle": String(entry.id), "data-focus": `entry-${entry.id}`, "aria-label": t("exam.plan.entryHandle", { label }), title: t("exam.plan.handleHint") },
+      icon("grip-vertical")
+    );
+    if (lesson) handle.addEventListener("keydown", (event) => this.moveByKey(event, { kind: "entry", id: entry.id, lesson }));
+    return handle;
+  }
+
+  lessonHandle(lesson, column) {
+    const handle = h(
+      "button",
+      { type: "button", class: "sl-exam-icon-button sl-exam-drag-handle sl-exam-plan-lesson-handle", "data-lesson-handle": keyOf(lesson.date, lesson.period), "data-focus": `lesson-${keyOf(lesson.date, lesson.period)}`, "aria-label": t("exam.plan.lessonHandle", { name: lessonName(lesson, column) }), title: t("exam.plan.handleHint") },
+      icon("grip-vertical")
+    );
+    handle.addEventListener("keydown", (event) => this.moveByKey(event, { kind: "lesson", lesson }));
+    return handle;
+  }
+
+  weekHandle(week) {
+    const handle = h(
+      "button",
+      { type: "button", class: "sl-exam-icon-button sl-exam-drag-handle sl-exam-plan-week-handle", "data-week-handle": week.monday, "data-focus": `week-${week.monday}`, "aria-label": t("exam.plan.weekHandle", { date: format.date(week.monday) }), title: t("exam.plan.handleHint") },
+      icon("grip-vertical")
+    );
+    handle.addEventListener("keydown", (event) => this.moveByKey(event, { kind: "week", monday: week.monday }));
+    return handle;
+  }
+
+  lessonMenu(lesson, column) {
+    const from = { date: lesson.date, period: lesson.period };
+    const shift = (direction, scope) => () => this.change("/plan/shift", "PUT", { from, direction, scope }, { undoText: direction === "push" ? t("exam.plan.pushed") : t("exam.plan.pulled") });
+    const empty = lesson.entries.length === 0;
+    const future = lesson.date > this.plan.today;
+    const items = [
+      { key: "push-column", label: t("exam.plan.pushColumn"), action: shift("push", "column") },
+      { key: "push-all", label: t("exam.plan.pushAll"), action: shift("push", "all") },
+      { key: "pull-column", label: t("exam.plan.pullColumn"), hidden: !empty || lesson.cancelled, action: shift("pull", "column") },
+      { key: "pull-all", label: t("exam.plan.pullAll"), hidden: !empty || lesson.cancelled, action: shift("pull", "all") },
+      { key: "held", label: (lesson.held ? t("exam.plan.notHeld") : t("exam.plan.markHeld")), hidden: lesson.cancelled || (future && !lesson.held), action: () => this.change("/plan/held", "PUT", { ...from, held: !lesson.held }, { focusKey: `cell-${keyOf(lesson.date, lesson.period)}` }) },
+    ];
+    // A held lesson is no slot: it neither pushes nor pulls.
+    if (lesson.held) for (const item of items) if (item.key !== "held") item.hidden = true;
+    return menu({ label: t("exam.plan.lessonMenu", { name: lessonName(lesson, column) }), items, class: "sl-exam-plan-lesson-menu" });
+  }
+
+  info(week) {
+    const parts = [];
+    for (const item of week.homework.handedOut) parts.push(h("li", { class: "sl-exam-plan-homework" }, h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.homework")), " ", item.href ? h("a", { href: item.href }, item.name) : item.name, ` (${t("exam.plan.dueOn", { date: format.date(item.dueDate) })})`));
+    for (const item of week.homework.due) parts.push(h("li", { class: "sl-exam-plan-homework is-due" }, h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.due")), " ", item.href && !this.student ? h("a", { href: item.href }, item.name) : item.name, ` ${format.date(item.dueDate)}`));
+    for (const sitting of week.sittings ?? []) parts.push(sittingLine(sitting, true));
+    const notes = (week.notes ?? []).map((note) => {
+      if (!this.writable) return h("li", { class: "sl-exam-plan-week-note" }, note.text);
+      const field = h("input", { type: "text", maxlength: "200", value: note.text, class: "sl-exam-plan-week-note-field", "data-focus": `week-note-${note.id}`, "aria-label": t("exam.plan.weekNote") });
+      saveOnChange(field, { save: (value) => examApi(`/courses/${this.plan.course.id}/plan/entries/${note.id}`, { method: "PATCH", body: { text: value } }), check: (value) => (value.trim() === "" ? t("exam.curriculum.textMissing") : null) });
+      return h(
+        "li",
+        { class: "sl-exam-plan-week-note" },
+        field,
+        h("button", { type: "button", class: "sl-exam-icon-button sl-exam-plan-remove", "aria-label": t("exam.plan.removeWeekNote"), title: t("exam.plan.removeWeekNote"), onClick: () => this.change(`/plan/entries/${note.id}`, "DELETE", undefined, { focusKey: `week-note-new-${week.monday}`, undoText: t("exam.plan.weekNoteRemoved") }) }, icon("x"))
+      );
+    });
+    let add = null;
+    if (this.writable) {
+      const field = h("input", { type: "text", maxlength: "200", class: "sl-exam-plan-week-note-new", "data-focus": `week-note-new-${week.monday}`, "aria-label": t("exam.plan.addWeekNote", { date: format.date(week.monday) }), placeholder: t("exam.plan.weekNotePlaceholder") });
+      add = h(
+        "form",
+        {
+          class: "sl-exam-plan-week-note-add",
+          onSubmit: (event) => {
+            event.preventDefault();
+            if (field.value.trim() === "") return;
+            this.change("/plan/notes", "POST", { monday: week.monday, text: field.value }, { focusKey: `week-note-new-${week.monday}` });
+          },
+        },
+        field
+      );
+    }
+    return h("td", { class: "sl-exam-plan-info", "data-label": t("exam.plan.info") }, parts.length > 0 ? h("ul", { class: "sl-exam-plan-derived" }, parts) : null, notes.length > 0 ? h("ul", { class: "sl-exam-plan-notes" }, notes) : null, add);
+  }
+
+  /** The chosen cell's own tools: a page from the picker and a text. */
+  drawCellTools() {
+    for (const holder of this.root.querySelectorAll(".sl-exam-plan-cell-add")) holder.replaceChildren();
+    const lesson = this.chosen && this.lessons.get(this.chosen);
+    if (!lesson || lesson.cancelled) return;
+    const holder = this.root.querySelector(`.sl-exam-plan-cell[data-key="${CSS.escape(this.chosen)}"] .sl-exam-plan-cell-add`);
+    if (!holder) return;
+    const at = { date: lesson.date, period: lesson.period };
+    const text = h("input", { type: "text", maxlength: "200", class: "sl-exam-plan-new-text", "data-focus": `new-text-${this.chosen}`, "aria-label": t("exam.plan.newText"), placeholder: t("exam.plan.newText") });
+    holder.replaceChildren(
+      button({
+        label: t("exam.plan.addPages"),
+        class: "sl-exam-plan-add-pages",
+        "data-focus": `add-pages-${this.chosen}`,
+        action: async () => {
+          const paths = await pickPages({ courseId: this.plan.course.id });
+          for (const [index, path] of paths.entries()) {
+            const last = index === paths.length - 1;
+            if (!last) {
+              try {
+                await countedAsSaving(examApi(`/courses/${this.plan.course.id}/plan/entries`, { method: "POST", body: { ...at, path } }));
+              } catch (error) {
+                this.tell(refusal(error));
+                return;
+              }
+            } else await this.change("/plan/entries", "POST", { ...at, path }, { focusKey: `add-pages-${keyOf(at.date, at.period)}` });
+          }
+        },
+      }),
+      h(
+        "form",
+        {
+          class: "sl-exam-plan-add-text",
+          onSubmit: (event) => {
+            event.preventDefault();
+            if (text.value.trim() === "") return;
+            this.change("/plan/entries", "POST", { ...at, text: text.value }, { focusKey: `new-text-${keyOf(at.date, at.period)}` });
+          },
+        },
+        text
+      )
+    );
+  }
+
+  // ----------------------------------------------------------- the panel
+
+  get folded() {
+    try {
+      return window.localStorage.getItem(panelKey(this.me?.username)) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  panel() {
+    const folded = this.folded;
+    const toggle = h(
+      "button",
+      {
+        type: "button",
+        class: "sl-exam-plan-panel-toggle",
+        "aria-expanded": folded ? "false" : "true",
+        "aria-controls": "sl-exam-plan-panel-body",
+        onClick: () => {
+          try {
+            window.localStorage.setItem(panelKey(this.me?.username), folded ? "0" : "1");
+          } catch {
+            // Not remembered; it still folds now.
+          }
+          this.draw();
+        },
+      },
+      icon(folded ? "chevron-right" : "chevron-left"),
+      " ",
+      t("exam.plan.curriculum")
+    );
+    const body = h("div", { class: "sl-exam-plan-panel-body", id: "sl-exam-plan-panel-body", hidden: folded }, this.curriculum ? this.curriculumList() : this.curriculumChoice());
+    return h("aside", { class: "sl-exam-plan-panel", "aria-label": t("exam.plan.curriculum") }, toggle, body);
+  }
+
+  /** The number of lessons an item is planned in (design D6): entries made from it or of the same page. */
+  countsOf() {
+    const counts = new Map();
+    for (const lesson of this.lessons.values()) {
+      for (const entry of lesson.entries) {
+        for (const block of this.curriculum.blocks) {
+          for (const item of block.items) {
+            if (item.id === entry.itemId || (item.kind === "page" && entry.kind === "page" && item.path === entry.path)) counts.set(item.id, (counts.get(item.id) ?? 0) + 1);
+          }
+        }
+      }
+    }
+    return counts;
+  }
+
+  curriculumList() {
+    const counts = this.countsOf();
+    const semesters = [1, 2].map((semester) => {
+      const blocks = this.curriculum.blocks.filter((block) => block.semester === semester);
+      if (blocks.length === 0) return null;
+      return h(
+        "section",
+        { class: "sl-exam-plan-panel-semester" },
+        h("h3", {}, (semester === 1 ? t("exam.plan.semester1") : t("exam.plan.semester2"))),
+        blocks.map((block) =>
+          h(
+            "div",
+            { class: "sl-exam-plan-panel-block" },
+            h("h4", {}, block.title),
+            h(
+              "ul",
+              { class: "sl-exam-plan-panel-items" },
+              block.items.map((item) => {
+                if (item.kind === "divider") return h("li", { class: "sl-exam-plan-panel-divider" }, h("hr", { "aria-label": t("exam.curriculum.divider") }));
+                const count = counts.get(item.id) ?? 0;
+                const label = item.kind === "page" ? (item.dead ? item.path : item.name) : item.text;
+                return h(
+                  "li",
+                  { class: `sl-exam-plan-panel-item${count > 0 ? " is-ticked" : ""}${item.dead ? " is-dead" : ""}` },
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      class: "sl-exam-plan-panel-add",
+                      "data-item": String(item.id),
+                      "data-focus": `panel-item-${item.id}`,
+                      disabled: item.dead,
+                      "aria-label": t("exam.plan.addItem", { label, count }),
+                      onClick: (event) => this.addItem(item, event.shiftKey),
+                    },
+                    h("span", { class: "sl-exam-plan-tick", "aria-hidden": "true" }, count > 0 ? "✓" : ""),
+                    item.kind === "page" ? [kindBadge(item.materialKind), " "] : null,
+                    h("span", { class: "sl-exam-plan-panel-label" }, label),
+                    item.note ? h("span", { class: "sl-exam-plan-panel-note" }, ` – ${item.note}`) : null,
+                    count > 0 ? h("span", { class: "sl-exam-plan-count" }, t("exam.plan.plannedIn", { count })) : null
+                  )
+                );
+              })
+            )
+          )
+        )
+      );
+    });
+    return [h("p", { class: "sl-exam-plan-panel-name" }, h("a", { href: `/exam/curricula/${this.curriculum.id}` }, this.curriculum.name)), h("p", { class: "sl-exam-quiet sl-exam-plan-panel-hint" }, t("exam.plan.panelHint")), semesters.filter(Boolean)];
+  }
+
+  curriculumChoice() {
+    const curricula = this.curricula ?? [];
+    if (curricula.length === 0) return [h("p", {}, t("exam.plan.noCurricula")), h("p", {}, h("a", { href: "/exam/curricula" }, t("exam.plan.toCurricula")))];
+    const select = h("select", { class: "sl-exam-plan-curriculum-choice", "aria-label": t("exam.plan.chooseCurriculum") }, h("option", { value: "" }, t("exam.plan.chooseCurriculumNone")), curricula.map((curriculum) => h("option", { value: String(curriculum.id) }, curriculum.name)));
+    select.addEventListener("change", async () => {
+      if (select.value === "") return;
+      try {
+        await countedAsSaving(examApi(`/courses/${this.plan.course.id}`, { method: "PUT", body: { curriculumId: Number(select.value) } }));
+        await this.refresh(null, this.scrollState());
+      } catch (error) {
+        this.tell(refusal(error));
+      }
+    });
+    return [h("p", {}, t("exam.plan.noCurriculum")), h("label", {}, t("exam.plan.chooseCurriculum"), " ", select)];
+  }
+
+  async addItem(item, keep) {
+    const lesson = this.chosen && this.lessons.get(this.chosen);
+    if (!lesson || !isSlot(lesson)) {
+      this.tell(t("exam.plan.chooseFirst"));
+      return;
+    }
+    const at = this.chosen;
+    const answer = await this.change("/plan/entries", "POST", { date: lesson.date, period: lesson.period, itemId: item.id }, { focusKey: `panel-item-${item.id}` });
+    if (answer && !keep) {
+      const next = this.nextEmptyAfter(at);
+      if (next) this.choose(next, false);
+    } else if (answer) this.choose(at, false);
+  }
+
+  // ------------------------------------------------------------- the keys
+
+  /** The arrow keys on the chosen cell move the choice; Enter opens its first control. */
+  keys(event) {
+    if (!this.writable) return;
+    const cell = event.target;
+    if (!(cell instanceof HTMLElement) || !cell.classList.contains("sl-exam-plan-cell") || event.altKey || event.ctrlKey || event.metaKey) return;
+    const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const target = this.neighbour(cell.dataset.key, step);
+    if (target) this.choose(target);
+  }
+
+  /** The key of the lesson next to `key` by `[rows, columns]`, skipping weeks without that lesson. */
+  neighbour(key, [rows, columns]) {
+    const here = this.root.querySelector(`.sl-exam-plan-cell[data-key="${CSS.escape(key)}"]`);
+    if (!here) return null;
+    const row = here.closest("tr");
+    if (columns !== 0) {
+      const inRow = [...row.querySelectorAll(".sl-exam-plan-cell[data-key]")];
+      return inRow[inRow.indexOf(here) + columns]?.dataset.key ?? null;
+    }
+    const index = [...row.children].indexOf(here);
+    const rowsAll = [...this.root.querySelectorAll(".sl-exam-plan-week")];
+    for (let at = rowsAll.indexOf(row) + rows; at >= 0 && at < rowsAll.length; at += rows) {
+      const candidate = rowsAll[at].children[index];
+      if (candidate?.dataset.key) return candidate.dataset.key;
+    }
+    return null;
+  }
+
+  /** Alt with an arrow key on a handle: the move to the neighbouring lesson or week. */
+  moveByKey(event, what) {
+    if (!event.altKey) return;
+    const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (what.kind === "week") {
+      if (step[0] === 0) return;
+      const weeks = this.plan.weeks.map((week) => week.monday);
+      const to = weeks[weeks.indexOf(what.monday) + step[0]];
+      if (to) this.change("/plan/move", "PUT", { kind: "week", from: { monday: what.monday }, to: { monday: to } }, { focusKey: `week-${to}`, undoText: t("exam.plan.weekMoved") });
+      return;
+    }
+    // The neighbouring lesson that takes place: an entry may go to a held one, a lesson only to a slot.
+    let key = keyOf(what.lesson.date, what.lesson.period);
+    for (;;) {
+      key = this.neighbour(key, step);
+      if (!key) return;
+      const lesson = this.lessons.get(key);
+      if (what.kind === "entry" ? !lesson.cancelled : isSlot(lesson)) break;
+    }
+    const target = this.lessons.get(key);
+    if (what.kind === "entry") {
+      this.change("/plan/move", "PUT", { kind: "entry", from: { id: what.id }, to: { date: target.date, period: target.period } }, { focusKey: `entry-${what.id}`, undoText: t("exam.plan.entryMoved") });
+    } else {
+      this.change("/plan/move", "PUT", { kind: "lesson", from: { date: what.lesson.date, period: what.lesson.period }, to: { date: target.date, period: target.period } }, { focusKey: `lesson-${key}`, undoText: t("exam.plan.lessonMoved") });
+    }
+  }
+
+  // ------------------------------------------------------------- dragging
+
+  sourceOf(element) {
+    const entry = element.closest("[data-entry-handle]");
+    if (entry) {
+      const holder = entry.closest(".sl-exam-plan-entry, .sl-exam-plan-orphan");
+      return { kind: "entry", id: Number(entry.dataset.entryHandle), element: holder, label: holder.textContent.trim().slice(0, 60) };
+    }
+    const lesson = element.closest("[data-lesson-handle]");
+    if (lesson) return { kind: "lesson", key: lesson.dataset.lessonHandle, element: lesson.closest("td"), label: lesson.getAttribute("aria-label") };
+    const week = element.closest("[data-week-handle]");
+    if (week) return { kind: "week", monday: week.dataset.weekHandle, element: week.closest("tr"), label: week.getAttribute("aria-label") };
+    return null;
+  }
+
+  targetAt(x, y, dragged) {
+    const under = document.elementFromPoint(x, y);
+    if (!under || !this.root.contains(under)) return null;
+    if (dragged.kind === "week") {
+      const row = under.closest(".sl-exam-plan-week");
+      return row && row.dataset.monday !== dragged.monday ? { element: row, zone: "into" } : null;
+    }
+    const cell = under.closest(".sl-exam-plan-cell[data-key]");
+    if (!cell) return null;
+    const lesson = this.lessons.get(cell.dataset.key);
+    if (dragged.kind === "lesson") return isSlot(lesson) && cell.dataset.key !== dragged.key ? { element: cell, zone: "into" } : null;
+    if (lesson.cancelled) return null;
+    const li = under.closest(".sl-exam-plan-entry");
+    if (li && Number(li.dataset.entry) !== dragged.id) return { element: li, zone: halfOf(li, y) };
+    return { element: cell, zone: "into" };
+  }
+
+  dropAt(dragged, element, zone) {
+    if (dragged.kind === "week") return this.change("/plan/move", "PUT", { kind: "week", from: { monday: dragged.monday }, to: { monday: element.dataset.monday } }, { undoText: t("exam.plan.weekMoved") });
+    if (dragged.kind === "lesson") {
+      const [date, period] = dragged.key.split("|");
+      return this.change("/plan/move", "PUT", { kind: "lesson", from: { date, period: Number(period) }, to: { date: element.dataset.date, period: Number(element.dataset.period) } }, { undoText: t("exam.plan.lessonMoved") });
+    }
+    const cell = element.closest(".sl-exam-plan-cell");
+    const others = [...cell.querySelectorAll(".sl-exam-plan-entry")].filter((li) => Number(li.dataset.entry) !== dragged.id);
+    const position = zone === "into" ? others.length : others.indexOf(element) + (zone === "after" ? 1 : 0);
+    return this.change("/plan/move", "PUT", { kind: "entry", from: { id: dragged.id }, to: { date: cell.dataset.date, period: Number(cell.dataset.period), position } }, { focusKey: `entry-${dragged.id}`, undoText: t("exam.plan.entryMoved") });
+  }
+}
+
+/** The Monday of the ISO week `date` lies in. */
+function mondayOf(date) {
+  const [year, month, day] = date.split("-").map(Number);
+  const at = new Date(Date.UTC(year, month - 1, day));
+  at.setUTCDate(at.getUTCDate() - ((at.getUTCDay() + 6) % 7));
+  return at.toISOString().slice(0, 10);
+}
+
+/** The students' grid: the same, read-only, fed by `/my/courses/:id/plan`. */
+class MyPlanView extends PlanView {
+  get student() {
+    return true;
+  }
+}
+
+defineExamElement("plan", PlanView);
+defineExamElement("my-plan", MyPlanView);

@@ -47,6 +47,7 @@ import {
 } from "./classes.js";
 import { columnCounts } from "./gradebook.js";
 import { courseTimeOff } from "./calendar.js";
+import { nextLessonOf } from "./plan.js";
 import { purgeLeavers, retentionReport } from "./retention.js";
 import {
   asRosterPerson,
@@ -263,7 +264,15 @@ export function registerClassRoutes(router, { db, handle, startPage, retentionYe
   api("get", "/courses/:id", async (req) => {
     const id = await seen(req, "course", req.params.id);
     const course = getCourse(db, id, { periods, people: directory().people });
-    return { ...course, lessons: withMine(course.lessons, identityOf(req)), timeOff: courseTimeOff(db, id), categories: weightCategories, columnCounts: columnCounts(db, id) };
+    return {
+      ...course,
+      lessons: withMine(course.lessons, identityOf(req)),
+      timeOff: courseTimeOff(db, id),
+      categories: weightCategories,
+      columnCounts: columnCounts(db, id),
+      // The session's next lesson in the course with what is planned in it (`lesson-plan`, design D8).
+      nextLesson: nextLessonOf(db, course, identityOf(req), new Date().toISOString(), periods, directory().people),
+    };
   });
   // The session's own lessons in the course, the whole set at once (`course-timetable` D3); no parameter names another teacher.
   api("put", "/courses/:id/lessons", async (req) => {

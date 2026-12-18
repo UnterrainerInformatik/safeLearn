@@ -31,6 +31,7 @@ import { createPhotoImports, photoUploadHandler } from "./photo-imports.js";
 import { heldDirectory } from "./routes-classes.js";
 import { registerClassRoutes } from "./routes-classes.js";
 import { registerCalendarRoutes } from "./routes-calendar.js";
+import { registerPlanRoutes } from "./routes-plan.js";
 import { registerGradebookRoutes } from "./routes-gradebook.js";
 import { registerPoolRoutes } from "./routes-pool.js";
 import { registerPoolEditRoutes } from "./routes-pool-edit.js";
@@ -89,7 +90,7 @@ function buildEmbedHandlers() {
   };
 }
 
-function buildRouter(db, startPage, periods, retentionYears, renderHandout, directory) {
+function buildRouter(db, startPage, periods, retentionYears, renderHandout, renderPage, directory) {
   const router = express.Router();
 
   // The module's client: its directory and nothing beside it. Mounted here, so
@@ -144,12 +145,13 @@ function buildRouter(db, startPage, periods, retentionYears, renderHandout, dire
   registerUndoRoute(router, { db, handle, undo });
   registerClassRoutes(router, { db, handle, startPage, retentionYears, periods, undo, ...held });
   registerCalendarRoutes(router, { db, handle, startPage, periods, undo, ...held });
+  registerPlanRoutes(router, { db, handle, startPage, periods, undo, renderPage, ...held });
   registerGradebookRoutes(router, { db, handle, startPage });
   registerPoolRoutes(router, { db, handle, startPage });
   registerPoolEditRoutes(router, { db, handle, startPage });
   registerPoolImportRoutes(router, { db, handle, startPage });
   registerTestRoutes(router, { db, handle, startPage, periods, undo, ...held });
-  registerAttemptRoutes(router, { db, handle, startPage });
+  registerAttemptRoutes(router, { db, handle, startPage, periods });
   registerLiveRoutes(router, { db, handle, startPage });
   registerHandoutRoutes(router, { db, handle, startPage, renderHandout });
   registerProjectRoutes(router, { db, handle, startPage });
@@ -229,10 +231,11 @@ function buildRouter(db, startPage, periods, retentionYears, renderHandout, dire
 /**
  * `startPage` is `app.js`'s own resolver, for the page frame's "Home" link;
  * `renderHandout` its rendering of a corpus file as an exam handout
- * (`exam-handout`). `directory`, for the checks only, stands in for what the
+ * (`exam-handout`), `renderPage` its rendering of a corpus page under the
+ * page's own permissions (a course's info page, `lesson-plan`). `directory`, for the checks only, stands in for what the
  * directory service holds: a function answering `{ people, state }`.
  */
-export async function init({ startPage, renderHandout, directory = null }) {
+export async function init({ startPage, renderHandout, renderPage = async () => null, directory = null }) {
   // The school's periods, checked before anything is opened: a value nobody
   // can read would otherwise fall back to clock times unnoticed.
   let periods;
@@ -284,7 +287,7 @@ export async function init({ startPage, renderHandout, directory = null }) {
   setInterval(() => photoImports.sweep(), 60 * 1000).unref();
   return {
     active: true,
-    router: buildRouter(db, startPage, periods, retentionYears, renderHandout, directory),
+    router: buildRouter(db, startPage, periods, retentionYears, renderHandout, renderPage, directory),
     embedHandlers: buildEmbedHandlers(),
     clientScript,
     // Whether the session has a test open for it right now, for the colour of

@@ -266,6 +266,12 @@ Once connected, suggest one of these to the user:
 - **Schuljahr vorbereiten** (preparing a school year, an admin's): \`create_year\`, \`propose_next_classes\` and
   \`create_next_class\` carry the classes over, \`search_directory\` and \`update_roster\` fill the rosters,
   \`set_class_teachers\` enters the teachers, \`create_course\` the courses; \`close_year\` closes the old year.
+- **Lehrplan und Stundentabelle** (curriculum and lesson plan): \`set_curriculum\` writes a curriculum - blocks per
+  semester with the corpus pages, texts and dividers of a subject's year - in one call, e.g. transferred from a
+  Markdown file; \`update_course\` chooses it for a course (\`curriculumId\`) and the course's \`infoPage\`.
+  \`get_lesson_plan\` reads the course's plan week by week, \`set_lesson_plan\` writes the lessons it names (entries,
+  held) and the weeks' notes, all or nothing, and \`shift_lesson_plan\` pushes or pulls everything from a lesson on
+  when one fell out. \`get_course\` carries your \`nextLesson\` with what is planned in it.
 - **Fotos importieren** (importing student photos, an admin's holding \`student-images\`): the core skill
   \`import-student-photos\` exports them in the teacher's WebUntis tab, uploads the file straight to a one-time URL
   (never through the conversation), shows the counts per class and stores them only after the teacher agrees.
@@ -339,6 +345,7 @@ Working with the data:
 - Classes, their teachers and closing a school year are an admin's; a teacher's call is refused.
 - A course's lessons (get_course) say when it is taught, with the clock times: asked for a test "in the second WMC lesson on Monday", take its window from there instead of asking. update_course replaces the teacher's own lessons in a course, all at once.
 - Before you propose a date for a test or a sitting, read get_calendar for the course: it lists the holidays, the school holidays and the days off, and each dated lesson with whether it is cancelled. set_time_off marks a class's or a course's days off (the school's only for an admin, who can give a kind: holiday, vacation or free - a school-autonomous day is vacation); fill_holidays fills in a school year's holidays and is an admin's.
+- Lesson plans: a course's lesson plan (get_lesson_plan) holds per dated lesson the pages and texts planned in it, filled from the course's curriculum (list_curricula, get_curriculum). Read the plan before you write it and show the teacher what a write or a shift will change. set_lesson_plan replaces the entries of every lesson it names and leaves the others alone; shift_lesson_plan pushes or pulls everything from a lesson on by one lesson. To transfer a Markdown curriculum or table, read it, map its links to corpus paths, and write it in one call. delete_curriculum cannot be undone.
 - Photos never travel in tool arguments: the photo import uploads its file straight to a one-time URL, and its tools report counts and usernames, never names or images.
 
 The Markdown corpus (presentations, exercises, handouts) is never written by the server - there is no tool for it. read_file returns a file's source as the teacher may see it; write new or corrected files into the teacher's local copy instead (for an instance like secureLectures the local copy of its Nextcloud share). Ask the teacher once where that working folder is. The instance picks synced files up by itself.

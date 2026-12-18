@@ -56,6 +56,7 @@ import { resolveStudents } from "../routes-classes.js";
 import { destroys, id, platformSchema, reads, writes } from "./shared.js";
 import { platform } from "../submission-platform/index.js";
 import { bindCourse, courseBinding, unbindCourse } from "../submissions.js";
+import { nextLessonOf } from "../plan.js";
 
 const usernames = (what) => z.array(z.string()).describe(`Usernames of ${what}, as the directory names them.`);
 const date = (what) => z.string().describe(`${what}, YYYY-MM-DD.`);
@@ -114,7 +115,9 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
       const { start, end } = periods.find((candidate) => candidate.n === period);
       return { weekday, period, start, end, ...lesson };
     });
-    return { ...course, lessons };
+    // The caller's next lesson with what is planned in it (`lesson-plan`, design D8), as on the course's page.
+    const nextLesson = nextLessonOf(db, course, identityOf(req), new Date().toISOString(), periods, directory().people);
+    return { ...course, lessons, nextLesson };
   };
   return [
     // ------------------------------------------------------------ reading
@@ -157,7 +160,10 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
       description:
         "Returns a course with its subject, language, weights, winter share, grading scale, its tests and its `lessons`: " +
         "when it is taught, every week, as each teacher entered it - `weekday` (1 Monday to 5 Friday), `period` with its `start` and " +
-        "`end` in Vienna time, the teacher, `mine` for your own, and `title`, the name it goes by (`label`, or else the subject)." +
+        "`end` in Vienna time, the teacher, `mine` for your own, and `title`, the name it goes by (`label`, or else the subject). " +
+        "`curriculum` is the curriculum it uses (`{ id, name }`, read it with get_curriculum), `infoPage` the corpus page its students " +
+        "see below their lesson plan (`path`, `dead`, `classReadable`), and `nextLesson` your next lesson in it that takes place, " +
+        "with its `entries` from the lesson plan - null when you teach none in it." +
         (adapter ? ` \`binding\` is the ${adapter.label} classroom it is bound to (\`org\`, \`classroom\`), null when unbound.` : ""),
       inputSchema: { courseId: id("course") },
       annotations: reads,
@@ -486,7 +492,9 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
       description:
         "Changes a course's subject, language, weights, winter share or your own lessons in it; what is left out stays. Proposals " +
         "follow at once. `lessons` replaces all of your lessons in the course - never a colleague's - with the list, an empty one " +
-        "removes them: read them with get_course first and send the whole set." +
+        "removes them: read them with get_course first and send the whole set. `curriculumId` chooses the curriculum the course's lesson " +
+        "plan is filled from, `infoPage` a corpus page shown to its students below their lesson plan; null removes either, and neither " +
+        "changes the plan." +
         (adapter
           ? ` \`binding\` binds it to a ${adapter.label} classroom (\`{ org, classroom }\`), checked first: a classroom the instance ` +
             "cannot read is refused naming the field, and the old binding stays. `binding: null` removes it; assignments already " +
@@ -498,6 +506,8 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
         language: z.enum(["de", "en"]).optional(),
         weights,
         winterShare: z.number().int().optional(),
+        curriculumId: z.number().int().positive().nullable().optional().describe("The curriculum the course uses, from list_curricula; null for none."),
+        infoPage: z.string().nullable().optional().describe("The corpus path of the course's info page, e.g. WMC 4/Beurteilung.md; null for none."),
         lessons: z
           .array(
             z.object({

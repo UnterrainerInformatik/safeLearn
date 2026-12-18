@@ -211,6 +211,38 @@ async function renderHandout(corpusPath, req, { variantPrivate = false, optional
 }
 
 /**
+ * The corpus page at `corpusPath` (relative to `md/`) rendered for this
+ * request as the page itself would be (`lesson-plan`, curriculum-and-lesson-plan
+ * design D7): its own whole-file directive decides, and a session it does not
+ * admit gets null instead of the page. Embedded module elements render their
+ * defaults. What it addresses is granted as when the page is opened. For a
+ * course's info page below the students' lesson plan. Rejects when the file
+ * cannot be read.
+ */
+async function renderPage(corpusPath, req) {
+  const data = await fs.promises.readFile(path.join(__dirname, "md", corpusPath), "utf8");
+  const permissions = parseFirstLineForPermissions(splitFrontmatter(data, corpusPath).body.split("\n")[0]);
+  if (permissions !== null && !(await resolveFileVisibility(req, permissions)).visible) return null;
+  const { html } = await renderMarkdown(path.join(__dirname, "md", corpusPath), data, req, { embedDefaults: true });
+  return html;
+}
+
+/** The corpus: the directory whose files are pages. */
+const corpusRoot = path.join(__dirname, "md") + path.sep;
+
+/**
+ * Markdown at `filePath` rendered for this request. The body of a corpus file
+ * is what this session was just allowed to see, so the attachments it
+ * addresses are granted to it; nothing else the renderer is handed may grant
+ * anything (`attachment-access`). Every grant of the application is made here.
+ */
+async function renderMarkdown(filePath, data, req, options) {
+  const { html, properties } = await sanitizeAndParseMarkdown(data, req, options);
+  if (filePath.startsWith(corpusRoot)) recordAttachmentGrants(req, html);
+  return { html, properties };
+}
+
+/**
  * Stores the page this request served, so `/` can resolve to it when the
  * session asked for that.
  *
@@ -394,7 +426,7 @@ async function loadExamModule() {
   }
   try {
     const { init } = await import("./exam/index.js");
-    const started = await init({ startPage: getStartPage, renderHandout });
+    const started = await init({ startPage: getStartPage, renderHandout, renderPage });
     if (!started.active) {
       console.error(`Exam module: disabled - ${started.reason}`);
       return null;
@@ -547,7 +579,6 @@ async function registerRoutes(app, identity) {
   });
   app.use(fileNameExtractor);
 
-  const corpusRoot = path.join(__dirname, "md") + path.sep;
   // The skills the MCP endpoint hands to teachers (`skill-distribution`) are
   // no page: their Markdown is never rendered, and a request for it lands
   // where a path with nothing behind it lands.
@@ -560,18 +591,11 @@ async function registerRoutes(app, identity) {
       return;
     }
     if (path.extname(filePath) === ".md") {
-      // The body of a corpus file is what this session was just allowed to see,
-      // so the attachments it addresses are granted to it. Nothing else the
-      // renderer is handed may grant anything (`attachment-access`).
+      // A corpus file's body grants what it addresses (`renderMarkdown`).
       // `options` reaches preParse: the presentation and document views render
       // embedded module elements as they would with the module off.
-      const render = filePath.startsWith(corpusRoot)
-        ? (data, options) =>
-            sanitizeAndParseMarkdown(data, req, options).then(({ html, properties }) => {
-              recordAttachmentGrants(req, html);
-              return { html, properties };
-            })
-        : (data, options) => sanitizeAndParseMarkdown(data, req, options);
+      const pagePath = filePath;
+      const render = (data, options) => renderMarkdown(pagePath, data, req, options);
       fs.readFile(filePath, "utf8", (err, data) => {
         if (err) {
           console.error(`Error reading file ${filePath}`, err);

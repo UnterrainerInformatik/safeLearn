@@ -1,0 +1,116 @@
+## Purpose
+
+Keeps, per subject and grade, the ordered stock of topics a teacher may teach — blocks of pages of the corpus and lines of text — as a record outside any school year, so that the courses that teach it plan their lessons from one list instead of a Markdown file each.
+
+## ADDED Requirements
+
+### Requirement: A curriculum is a named record outside the school year
+
+The exam module SHALL hold curricula. A curriculum SHALL have a name of 1 to 80 characters, unique among the curricula whatever its capitalization, and SHALL belong to no school year and no class: closing a school year, deleting a class or deleting a course SHALL leave it as it is. A name that is empty, only whitespace, too long or taken SHALL be refused.
+
+A curriculum SHALL hold blocks in an order. A block SHALL have a title of 1 to 80 characters and SHALL belong to the first or the second semester. A block SHALL hold items in an order. An item SHALL be one of:
+
+- a page: a page of the corpus, stored by its path, with an optional note of up to 200 characters;
+- a text: a line of 1 to 200 characters;
+- a divider, which separates two topic areas and holds nothing.
+
+A page item's kind (`material-names`) SHALL be read from the page's name and SHALL NOT be stored. A page item whose path names no page of the corpus SHALL be kept and SHALL count as dead. The same page SHALL be allowed in several items.
+
+Every teacher SHALL be able to read and to change every curriculum. A student SHALL be refused.
+
+#### Scenario: A curriculum of two semesters
+
+- **WHEN** a teacher creates the curriculum `WMC 4` with the block `JPA` in the first semester holding the pages `(01) Basics (PRES)` and `(04) Queries (PRES)`, a divider and the page `(01) First JPA (EXE)`, and the block `Kubernetes` in the second semester
+- **THEN** the curriculum holds both blocks with their items in that order, and the kinds read `PRES`, `PRES` and `EXE`
+
+#### Scenario: A note on a page
+
+- **WHEN** a teacher gives the item of `(01) Diagrams (TECH)` the note `Crowfoot ERD`
+- **THEN** the item is shown as that page with `Crowfoot ERD` beside it
+
+#### Scenario: A name that is taken
+
+- **WHEN** a teacher creates a curriculum named `wmc 4` while `WMC 4` exists
+- **THEN** it is refused and no curriculum is created
+
+#### Scenario: A page that was moved
+
+- **WHEN** the folder of `(04) Queries (PRES)` is renamed in the corpus
+- **THEN** the item is kept with its stored path and counts as dead until the path is corrected (`corpus-references`)
+
+#### Scenario: The school year is closed
+
+- **WHEN** an admin closes the school year `2026/27`, in which three courses use `WMC 4`
+- **THEN** the curriculum is unchanged and can still be edited
+
+#### Scenario: A student asks
+
+- **WHEN** a student asks for the list of curricula or for one of them
+- **THEN** the request is refused
+
+### Requirement: Curricula are listed and edited on pages of their own
+
+The module SHALL have a page that lists the curricula by name, each with the number of its items and of the courses of the current school year that use it, and that creates a new one; the page SHALL be reachable from the module's start page and from a course's page. An empty list SHALL lead to creating the first curriculum (`exam-ui-conventions`).
+
+A curriculum's page SHALL show its blocks under their semesters, each with its items: a page item with its kind, its name as a link to the page and its note; a dead page item marked as dead, not by colour alone, with its stored path; a text item as its text; a divider as a line. On that page a teacher SHALL be able to:
+
+- rename the curriculum, and a block, in a field that saves as it changes;
+- add a block to a semester and move it to the other;
+- add an item to a block — a page chosen in the corpus picker, in which several pages can be chosen at once and are added in the picker's order, a text typed into a field, or a divider;
+- change an item's note or text in a field that saves as it changes;
+- reorder blocks within a semester, and items within and between blocks, by dragging and by keyboard;
+- remove an item or a block, which SHALL offer Undo;
+- delete the curriculum, which SHALL be confirmed with the number of courses that use it.
+
+Each change SHALL be saved as it is made, without a separate save button, with the page's save status telling the outcome. Every control SHALL be reachable by keyboard and named for assistive technology.
+
+Deleting a curriculum SHALL leave the courses that used it without one and SHALL leave their lesson plans as they are.
+
+#### Scenario: Adding three pages at once
+
+- **WHEN** a teacher opens the corpus picker in the block `JPA`, ticks `(02) In Depth (PRES)`, `(03) Transactions (PRES)` and `(04) Queries (PRES)` and confirms
+- **THEN** the block ends with those three items in that order, and they are still there after a reload
+
+#### Scenario: Dragging an item into another block
+
+- **WHEN** a teacher drags `(02) Docker Compose (TECH)` from the block `Docker` to the second place of the block `JPA`
+- **THEN** it is the second item of `JPA`, `Docker` no longer holds it, and the save status confirms it
+
+#### Scenario: Reordering by keyboard
+
+- **WHEN** a teacher focuses an item's handle and presses the key that moves it up
+- **THEN** the item stands one place earlier, and the focus stays on its handle
+
+#### Scenario: Removing a block by mistake
+
+- **WHEN** a teacher removes the block `Docker` with its five items and chooses Undo in the notice
+- **THEN** the block is back at its place with its five items
+
+#### Scenario: A dead item
+
+- **WHEN** a teacher opens a curriculum one of whose pages no longer exists
+- **THEN** that item is marked as dead and shows its stored path, and the other items link to their pages
+
+#### Scenario: Deleting a curriculum in use
+
+- **WHEN** a teacher deletes `WMC 4`, which the courses of `4AHIF`, `4BHIF` and `4IHIF` use, and confirms the question that names three courses
+- **THEN** the curriculum is gone, the three courses have no curriculum, and the entries of their lesson plans are unchanged
+
+### Requirement: A course uses one curriculum
+
+A course SHALL be able to use one curriculum, or none, chosen on the course's page among all curricula by every teacher who may see the course's class (`class-teachers`); the choice SHALL be saved as it is made. Several courses SHALL be able to use the same curriculum. A course SHALL start without one, and copying a course into the class of the next school year SHALL NOT copy the choice. In a closed school year the choice SHALL be shown and SHALL NOT be changeable (`school-year-change`). Changing a course's curriculum SHALL change nothing in its lesson plan.
+
+#### Scenario: Three parallel classes
+
+- **WHEN** the teachers of `4AHIF`, `4BHIF` and `4IHIF` each choose `WMC 4` for their course `WMC`
+- **THEN** all three courses use the same curriculum, and an item added to it is offered in all three plans
+
+#### Scenario: The next year's course
+
+- **WHEN** an admin creates `5BHIF 2027/28` with the course `WMC` of `4BHIF 2026/27` ticked for copying
+- **THEN** the new course has no curriculum
+
+#### Scenario: A class the teacher does not see
+
+- **WHEN** a teacher who is not entered in `4BHIF` and is not an admin sends a curriculum for its course `WMC`
+- **THEN** the course is answered as not found

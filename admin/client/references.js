@@ -54,6 +54,16 @@ const kindLabels = {
   test: () => t("app.admin.references.kindTest"),
   project: () => t("app.admin.references.kindProject"),
   homework: () => t("app.admin.references.kindHomework"),
+  curriculum: () => t("app.admin.references.kindCurriculum"),
+  plan: () => t("app.admin.references.kindPlan"),
+  "course-info": () => t("app.admin.references.kindCourseInfo"),
+};
+
+/** Where a curriculum's, a plan's and a course's path is chosen anew. */
+const groupLinks = {
+  curriculum: () => t("app.admin.references.openCurriculum"),
+  plan: () => t("app.admin.references.openPlan"),
+  "course-info": () => t("app.admin.references.openCourse"),
 };
 
 const partLabels = {
@@ -91,7 +101,10 @@ function handoutEntry(handout) {
   entry.dataset.handout = [handout.kind, handout.id, handout.part].filter((value) => value !== null).join("-");
   const names = [kindLabels[handout.kind](), handout.name];
   if (handout.label !== null) names.push(partLabels[handout.kind](handout.label));
-  const head = element("div", null, `${names.join(" - ")} - ${handout.className.toUpperCase()} ${handout.subject}, ${handout.year}`);
+  // A curriculum belongs to no class; a curriculum and a plan name how many of their rows hold the path.
+  const owner = handout.className === null ? names.join(" - ") : `${names.join(" - ")} - ${handout.className.toUpperCase()} ${handout.subject}, ${handout.year}`;
+  const counted = handout.count > 1 || handout.kind === "curriculum" || handout.kind === "plan" ? ` (${t("app.admin.references.rows", { count: handout.count })})` : "";
+  const head = element("div", null, `${owner}${counted}`);
   entry.append(head, element("code", "sl-admin-reference-link", handout.path));
 
   const actions = element("div", "sl-admin-reference-actions");
@@ -118,7 +131,7 @@ function handoutEntry(handout) {
     }
     actions.append(element("span", null, several ? t("app.admin.references.movedToOne") : t("app.admin.references.movedTo")), list, status);
   }
-  actions.append(link(handout.href, t("app.admin.references.chooseHandout"), "sl-admin-choose"));
+  actions.append(link(handout.href, handout.kind in groupLinks ? groupLinks[handout.kind]() : t("app.admin.references.chooseHandout"), "sl-admin-choose"));
   entry.append(actions);
   return entry;
 }

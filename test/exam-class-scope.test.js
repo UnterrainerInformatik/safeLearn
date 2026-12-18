@@ -194,8 +194,17 @@ function twoClasses(db) {
     const timeOff = db
       .prepare("INSERT INTO time_off (school_year_id, class_id, from_date, to_date, kind, label) VALUES (?, ?, '2026-11-10', '2026-11-10', 'free', ?) RETURNING id")
       .get(year.id, klass.id, `${testName} Tag`).id;
-    return { klass, course, column, test, sitting, attempt, offline, offlineSitting, testQuestion, student, project, timeOff };
+    // A lesson plan's entry (`lesson-plan`), named so that an answer carrying it would show; the course uses the shared curriculum.
+    const planEntry = db
+      .prepare("INSERT INTO plan_entry (course_id, date, period, position, text) VALUES (?, '2026-11-09', 1, 0, ?) RETURNING id")
+      .get(course.id, `${testName} Eintrag`).id;
+    db.prepare("UPDATE course SET curriculum_id = ?, info_page = 'POS/Info.md' WHERE id = ?").run(curriculum.id, course.id);
+    return { klass, course, column, test, sitting, attempt, offline, offlineSitting, testQuestion, student, project, timeOff, planEntry };
   };
+  // A curriculum belongs to no class (`curriculum`): every teacher reads and changes it; both courses use it.
+  const curriculum = db.prepare("INSERT INTO curriculum (name) VALUES ('Shared') RETURNING id").get();
+  curriculum.block = db.prepare("INSERT INTO curriculum_block (curriculum_id, semester, position, title) VALUES (?, 1, 0, 'Block') RETURNING id").get(curriculum.id).id;
+  curriculum.item = db.prepare("INSERT INTO curriculum_item (block_id, position, kind, text) VALUES (?, 0, 'text', 'Item') RETURNING id").get(curriculum.block).id;
   const spare = createQuestion(db, {
     categoryId: category,
     type: "multichoice",
@@ -213,6 +222,7 @@ function twoClasses(db) {
     question,
     spare,
     category,
+    curriculum,
     own: build("4ahif", "anna", "tdent", "WMC", "Owntest"),
     foreign: build("9zzz", "foreignkid", "fremd", "FOREIGNSUBJ", "Foreigntest"),
   };
@@ -227,7 +237,7 @@ const markers = ["9zzz", "9ZZZ", "FOREIGNSUBJ", "Foreigntest", "foreignkid"];
  * parameter the walk does not know, which fails the walk.
  */
 function filled(routePath, fixture) {
-  const { foreign, year, spare, category } = fixture;
+  const { foreign, year, spare, category, curriculum } = fixture;
   const segments = routePath.split("/");
   let namesForeign = false;
   const byPrevious = {
@@ -249,6 +259,10 @@ function filled(routePath, fixture) {
     categories: () => category,
     imports: () => 1,
     images: () => 1,
+    // Curricula belong to no class: the walk's writes go to the shared one.
+    curricula: () => curriculum.id,
+    "curriculum-blocks": () => curriculum.block,
+    "curriculum-items": () => curriculum.item,
   };
   const byName = {
     testId: () => ((namesForeign = true), foreign.test.id),
@@ -265,6 +279,8 @@ function filled(routePath, fixture) {
     bench: () => 1,
     // A project's handout (`project-handout`): the project in the path decides first.
     position: () => 1,
+    // A lesson plan's entry (`lesson-plan`): the course in the path decides first.
+    entry: () => foreign.planEntry,
   };
   for (let index = 0; index < segments.length; index++) {
     const segment = segments[index];
@@ -315,6 +331,9 @@ describe("a teacher of another class", () => {
              (SELECT COUNT(*) FROM project_handout h JOIN assessment a ON a.id = h.assessment_id JOIN course k ON k.id = a.course_id WHERE k.class_id = :class) AS handouts,
              (SELECT COUNT(*) FROM project_run r JOIN assessment a ON a.id = r.assessment_id JOIN course k ON k.id = a.course_id WHERE k.class_id = :class AND r.ended_at IS NULL) AS running,
              (SELECT COUNT(*) || ':' || GROUP_CONCAT(label) FROM time_off WHERE class_id = :class) AS timeOff,
+             (SELECT COUNT(*) || ':' || GROUP_CONCAT(text) FROM plan_entry e JOIN course k ON k.id = e.course_id WHERE k.class_id = :class) AS plan,
+             -- Not the curriculum: deleting the shared one takes it from every course, by design (\`curriculum\`).
+             (SELECT GROUP_CONCAT(COALESCE(info_page, '-')) FROM course WHERE class_id = :class) AS infoPage,
              (SELECT name FROM class WHERE id = :class) AS name`
         )
         .get({ class: fixture.foreign.klass.id });

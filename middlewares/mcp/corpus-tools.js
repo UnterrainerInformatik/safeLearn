@@ -93,7 +93,8 @@ export function corpusTools({ unresolvedHandouts = null } = {}) {
         "local copy. `dead`: links to a name no page or attachment has, with `suggestions`: the pages whose name or title reads most like it, " +
         "likeliest first. They are guesses from words only and may all be wrong - read the sentence around the link and, if in doubt, " +
         "the pages, and show the teacher old -> new before you write. `handouts` (with the exam module): stored handout paths of " +
-        "tests, projects and homework that name no page, with `candidates` of the same file name; after the teacher agreed, correct one with correct_handout_path. The skill " +
+        "tests, projects and homework, and the pages of curricula, lesson plans (`count` entries per course) and courses' info pages " +
+        "that name no page, with `candidates` of the same file name; after the teacher agreed, correct one with correct_handout_path. The skill " +
         "maintain-material says how to repair links, rename files and take over finished material.",
       inputSchema: {},
       annotations: readOnly,

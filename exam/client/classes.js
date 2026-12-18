@@ -20,6 +20,8 @@ import { openCreatorOf } from "./bar.js";
 import { bindingSection, rosterSyncState, studentSyncState } from "./submission.js";
 import { viennaLocal } from "./periods.js";
 import { icon } from "./icons.js";
+import { pickHandout } from "./handout-picker.js";
+import { pageLine } from "./curriculum.js";
 import "./date-input.js";
 
 export const categoryLabels = {
@@ -623,7 +625,13 @@ class ClassesHome extends ExamElement {
       h("h2", {}, selected.current ? t("exam.classes.currentYearHeading", { name: selected.name }) : t("exam.classes.yearHeading", { name: selected.name }), " ", makeCurrent),
       readOnlyFor(selected, yearActions),
       // The school's calendar of this year (`school-calendar`): holidays and the days off of the school.
-      h("p", {}, linkButton({ label: t("exam.calendar.openYear"), href: `/exam/calendar?year=${selected.id}`, class: "sl-exam-year-calendar", "data-sl-reads": "" })),
+      h(
+        "p",
+        { class: "sl-exam-actions" },
+        linkButton({ label: t("exam.calendar.openYear"), href: `/exam/calendar?year=${selected.id}`, class: "sl-exam-year-calendar", "data-sl-reads": "" }),
+        // The curricula belong to no year (`curriculum`): reachable from here and from a course.
+        linkButton({ label: t("exam.curriculum.open"), href: "/exam/curricula", class: "sl-exam-curricula-link", "data-sl-reads": "" })
+      ),
       h(
         "p",
         { class: "sl-exam-quiet" },
@@ -1499,10 +1507,70 @@ function timetableSection(course, periods) {
   );
 }
 
+/**
+ * The course's lesson plan on its page (`lesson-plan`, `curriculum`): the
+ * session's next lesson with what is planned in it, the way to the plan, the
+ * curriculum the course uses and its info page for the students.
+ */
+function planSection(course, curricula, put) {
+  const parts = [h("h2", { id: "plan" }, t("exam.plan.title"))];
+  const next = course.nextLesson;
+  if (next) {
+    const what = next.entries.length === 0
+      ? h("span", { class: "sl-exam-quiet" }, t("exam.plan.nothingPlanned"))
+      : h("ul", { class: "sl-exam-next-entries" }, next.entries.map((entry) => h("li", {}, entry.kind === "page" ? pageLine(entry) : entry.text, entry.note ? ` – ${entry.note}` : "")));
+    parts.push(
+      h(
+        "div",
+        { class: "sl-exam-next-lesson" },
+        h("h3", {}, t("exam.plan.yourNext")),
+        h("p", {}, `${format.longDate(next.date)}, ${t("exam.plan.lessonOf", { title: next.title, period: next.period })} `, h("a", { href: `/exam/courses/${course.id}/plan?week=${next.monday}`, class: "sl-exam-next-week" }, t("exam.plan.toWeek"))),
+        what
+      )
+    );
+  }
+  parts.push(h("p", { class: "sl-exam-actions" }, linkButton({ label: t("exam.plan.open"), href: `/exam/courses/${course.id}/plan`, class: "sl-exam-course-plan", "data-sl-reads": "" }), linkButton({ label: t("exam.curriculum.open"), href: "/exam/curricula", class: "sl-exam-curricula-link", "data-sl-reads": "" })));
+
+  const choice = h(
+    "select",
+    { class: "sl-exam-course-curriculum", "aria-label": t("exam.plan.curriculum") },
+    h("option", { value: "", selected: course.curriculum === null }, t("exam.plan.chooseCurriculumNone")),
+    (curricula ?? []).map((curriculum) => h("option", { value: String(curriculum.id), selected: course.curriculum?.id === curriculum.id }, curriculum.name))
+  );
+  saveOnChange(choice, { save: (value) => put({ curriculumId: value === "" ? null : Number(value) }) });
+  parts.push(h("p", {}, h("label", {}, t("exam.plan.curriculum"), " ", choice)));
+
+  const info = h("div", { class: "sl-exam-info-page" });
+  const drawInfo = (page) => {
+    const line = page === null
+      ? [h("span", { class: "sl-exam-quiet" }, t("exam.plan.noInfoPage"))]
+      : [
+          page.dead ? pageLine({ ...page, dead: true }) : h("a", { href: page.href }, page.path),
+          page.dead || page.classReadable ? null : h("p", { class: "sl-exam-message sl-exam-info-unreadable", role: "note" }, t("exam.plan.infoUnreadable")),
+        ];
+    const choose = button({
+      label: (page === null ? t("exam.plan.chooseInfoPage") : t("exam.plan.changeInfoPage")),
+      class: "sl-exam-info-choose",
+      action: async () => {
+        const path = await pickHandout(course.id, { warnReadable: false, title: t("exam.plan.chooseInfoPage") });
+        if (path === null) return;
+        const answer = await put({ infoPage: path });
+        drawInfo(answer.infoPage ?? null);
+      },
+    });
+    const remove = page === null ? null : button({ label: t("exam.plan.removeInfoPage"), class: "sl-exam-info-remove", action: async () => drawInfo((await put({ infoPage: null })).infoPage ?? null) });
+    info.replaceChildren(h("h3", {}, t("exam.plan.infoPage")), h("p", { class: "sl-exam-quiet" }, t("exam.plan.infoPageHelp")), h("div", { class: "sl-exam-info-page-line" }, line), h("p", { class: "sl-exam-actions" }, choose, remove));
+  };
+  drawInfo(course.infoPage ?? null);
+  parts.push(info);
+  return h("section", { class: "sl-exam-course-plan-section" }, parts);
+}
+
 class CourseView extends ExamElement {
   async load() {
-    const [course, me] = await Promise.all([examApi(`/courses/${encodeURIComponent(this.params.course)}`), examMe()]);
+    const [course, me, curricula] = await Promise.all([examApi(`/courses/${encodeURIComponent(this.params.course)}`), examMe(), examApi("/curricula").catch(() => ({ curricula: [] }))]);
     this.periods = me.periods ?? [];
+    this.curricula = curricula.curricula;
     return course;
   }
 
@@ -1605,6 +1673,7 @@ class CourseView extends ExamElement {
         h("label", {}, t("exam.classes.winterCountsBefore"), " ", share, " ", t("exam.classes.winterCountsAfter"))
       ),
       timetableSection(course, this.periods),
+      planSection(course, this.curricula, put),
       submission
     ));
   }
