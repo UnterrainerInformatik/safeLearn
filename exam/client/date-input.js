@@ -9,10 +9,12 @@
  * Its `value` is what the native inputs gave: "YYYY-MM-DD", or with `time`
  * "YYYY-MM-DDTHH:MM" in Vienna local time; "" while nothing valid is entered.
  * `min` and `max` are ISO dates. `marks`, a function from an ISO date to null
- * or `{ tone, title }`, marks days of the grid: a filled dot for the tone
- * `own`, a ring for `other`, the number struck through for `off` (a day the
- * calendar takes off, `school-calendar`), the title on hover and in the day's
- * accessible name; what a mark means is the caller's. Form-associated through `ElementInternals`,
+ * or `{ tone, title, events }`, marks days of the grid: a filled dot for the
+ * tone `own`, a ring for `other`, the number struck through for `off` (a day
+ * the calendar takes off, `school-calendar`), the title on hover and in the
+ * day's accessible name; what a mark means is the caller's. `events`, a list
+ * of `{ kind, name }` (`calendar-events`, `withEvents`), draws each kind's
+ * mark in the day's corner. Form-associated through `ElementInternals`,
  * so it takes part in a form's submission and validity like a native input.
  *
  * Light DOM, so the page's styles and dark mode reach it. It sends `change`
@@ -26,6 +28,7 @@ import { readDate, parseTime } from "../../i18n/format.js";
 import { format, t } from "./frame.js";
 import { icon } from "./icons.js";
 import { viennaLocal } from "./periods.js";
+import { eventMark } from "./calendar-names.js";
 
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -505,9 +508,19 @@ class DateInput extends HTMLElement {
         }
         const mark = this.marking?.(iso) ?? null;
         if (mark) {
-          dayButton.dataset.mark = mark.tone;
-          dayButton.title = mark.title;
-          dayButton.setAttribute("aria-label", `${format.longDate(iso)}, ${mark.title}`);
+          if (mark.tone) dayButton.dataset.mark = mark.tone;
+          if (mark.title) {
+            dayButton.title = mark.title;
+            dayButton.setAttribute("aria-label", `${format.longDate(iso)}, ${mark.title}`);
+          }
+          const kinds = [...new Set((mark.events ?? []).map((event) => event.kind))];
+          if (kinds.length > 0) {
+            dayButton.dataset.events = kinds.join(" ");
+            const row = document.createElement("span");
+            row.className = "sl-date-input-events";
+            row.append(...kinds.map((kind) => eventMark(kind)));
+            dayButton.append(row);
+          }
         }
         dayButton.addEventListener("click", () => this.pick(iso));
         cell.append(dayButton);

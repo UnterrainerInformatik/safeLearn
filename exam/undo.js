@@ -209,6 +209,37 @@ export function withTimeOff(db, resolved, input, periods) {
   };
 }
 
+/** The event rows of exactly the level `resolved` names (`calendar.js`), every column, by id. */
+function eventRows(db, resolved) {
+  if (resolved.level === "course") return db.prepare("SELECT * FROM calendar_event WHERE course_id = ? ORDER BY id").all(resolved.courseId);
+  if (resolved.level === "class") return db.prepare("SELECT * FROM calendar_event WHERE class_id = ? ORDER BY id").all(resolved.classId);
+  return db.prepare("SELECT * FROM calendar_event WHERE school_year_id = ? AND class_id IS NULL AND course_id IS NULL ORDER BY id").all(resolved.year.id);
+}
+
+/**
+ * Runs `change` - marking, clearing or removing events of the level
+ * `resolved` (calendar-events design D3) - and answers what it answers;
+ * undone by putting back the level's events as they were, kinds and names
+ * included. Refused when the level's events are no longer what the change
+ * left behind.
+ */
+export function withEventChange(db, resolved, change) {
+  const before = eventRows(db, resolved);
+  const answer = change();
+  const after = JSON.stringify(eventRows(db, resolved));
+  if (after === JSON.stringify(before)) return { answer, restore: null };
+  return {
+    answer,
+    restore() {
+      inTransaction(db, () => {
+        if (JSON.stringify(eventRows(db, resolved)) !== after) throw changed();
+        for (const row of eventRows(db, resolved)) db.prepare("DELETE FROM calendar_event WHERE id = ?").run(row.id);
+        for (const row of before) putBack(db, "calendar_event", row, { freeId: true });
+      });
+    },
+  };
+}
+
 /** A test's copy as it stands: its questions with their answers, every column. */
 function copyOf(db, testId) {
   const answers = db.prepare("SELECT * FROM test_answer WHERE test_question_id = ? ORDER BY id");

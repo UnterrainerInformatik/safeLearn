@@ -841,7 +841,12 @@
         "kindBelowSchool": "Feiertage und Ferien gibt es nur auf der Ebene der Schule; eine Klasse oder ein Kurs hat nur frei.",
         "noEntry": "Diesen freien Zeitraum gibt es nicht (mehr).",
         "region": "Das ist keines der neun österreichischen Bundesländer.",
-        "rangeTooLong": "Stunden werden für höchstens {days} Tage auf einmal aufgelistet."
+        "rangeTooLong": "Stunden werden für höchstens {days} Tage auf einmal aufgelistet.",
+        "eventKind": "Eine Terminart ist matura-written (Matura schriftlich), matura-oral (Matura mündlich), grade-deadline (Notenschluss) oder other (Sonstiges).",
+        "eventOn": "Gib an, ob der Zeitraum mit der Art markiert (true) oder von ihr befreit (false) werden soll.",
+        "eventWholeDays": "Ein Termin umfasst ganze Tage; er hat keine Einheiten.",
+        "gradeDeadlineSingleDay": "Ein Notenschluss ist ein einzelner Tag.",
+        "noEvent": "Diesen Termin gibt es nicht (mehr)."
       },
       "curriculum": {
         "name": "Der Name eines Lehrplans hat 1 bis {max} Zeichen.",
@@ -2171,9 +2176,9 @@
       "open": "Kalender",
       "openYear": "Schulkalender",
       "help": "Der Kalender zeigt die Feiertage, die Ferien und die freien Tage des Schuljahres: die der Schule, einer Klasse und eines Kurses. Was die Schule frei hat, hat jede Klasse frei; was eine Klasse frei hat, jeder ihrer Kurse. Ein Kurs sieht die Stunden, die ihm entfallen.",
-      "helpMarking": "Mit „Frei markieren“ änderst du die Ebene dieser Seite: Ein Klick markiert oder löscht einen Tag, Ziehen einen Zeitraum, die Nummer einer Woche ihren Montag bis Freitag, der Name eines Monats den ganzen Monat. In der Wochenansicht markiert eine Zelle eine einzelne Einheit. Mit den Pfeiltasten wechselst du zwischen den Tagen; Umschalt erweitert einen Zeitraum, Leertaste oder Enter markiert ihn.",
-      "mark": "Frei markieren",
-      "markAs": "Markieren als",
+      "helpMarking": "Mit „Tage markieren“ änderst du die Ebene dieser Seite: Ein Klick markiert oder löscht einen Tag, Ziehen einen Zeitraum, die Nummer einer Woche ihren Montag bis Freitag, der Name eines Monats den ganzen Monat. In der Wochenansicht markiert eine Zelle eine einzelne Einheit. Mit den Pfeiltasten wechselst du zwischen den Tagen; Umschalt erweitert einen Zeitraum, Leertaste oder Enter markiert ihn.",
+      "helpEvents": "Termine sind Tage, die für die Planung zählen, aber keine Stunde entfallen lassen: die schriftliche und die mündliche Matura, der Notenschluss eines Semesters (ein einzelner Tag) und Sonstiges mit eigenem Namen. Wähle einen unter „Was markieren“ und markiere ihn wie freie Tage. Eine Ebene sieht die Termine der Ebenen darüber; auch die Datumsauswahl, die Startseite und der Stundenverlauf zeigen sie, und ein Test oder eine Spalte nach dem Notenschluss des Semesters wird angemerkt.",
+      "mark": "Tage markieren",
       "path": "Ebene des Kalenders",
       "legend": "Legende",
       "fromAbove": "Auf höherer Ebene frei",
@@ -2260,6 +2265,27 @@
         "tyrol": "Tirol",
         "vorarlberg": "Vorarlberg",
         "vienna": "Wien"
+      },
+      "events": {
+        "kinds": {
+          "maturaWritten": "Matura schriftlich",
+          "maturaOral": "Matura mündlich",
+          "gradeDeadline": "Notenschluss",
+          "other": "Sonstiges"
+        },
+        "whatToMark": "Was markieren",
+        "timeOffGroup": "Frei",
+        "eventsGroup": "Termine",
+        "named": "{kind}: {name}",
+        "described": "{event} ({level})",
+        "markedAbove": "{kind} ist an diesem Tag für {level} markiert und lässt sich nur dort ändern.",
+        "singleDay": "Ein Notenschluss ist ein einzelner Tag: Klicke einen Tag an.",
+        "marked": "Termin markiert.",
+        "cleared": "Termin entfernt.",
+        "heading": "Termine dieser Ebene",
+        "none": "Auf dieser Ebene gibt es noch keine Termine.",
+        "removed": "Termin entfernt.",
+        "afterDeadline": "Nach dem Notenschluss am {date}"
       }
     },
     "curriculum": {

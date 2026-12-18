@@ -23,6 +23,9 @@ import { releaseAllButton, releaseLine } from "./release.js";
 import { projectStateShort } from "./tests.js";
 import { assignmentOption, assignmentPanel, courseSubmission, deleteNote } from "./submission.js";
 import { pickHandout } from "./handout-picker.js";
+import { eventMark } from "./calendar-names.js";
+import { withEvents } from "./event-marks.js";
+import { deadlineHint, deadlineText } from "./deadline-hint.js";
 import { button, confirmButton, dangerButton, defineExamElement, ExamElement, examApi, focusField, formField, format, h, helpSection, helpToggle, linkButton, markRows, openDialog, pageHelp, popover, readOnlyFor, saveOnChange, saveStatus, stickyColumns, t } from "./frame.js";
 import { icon } from "./icons.js";
 
@@ -492,6 +495,8 @@ class GradebookView extends ExamElement {
 
   render(overview) {
     this.rowShows = new Map();
+    // The events the course sees (`calendar-events`): marked in the date pickers, and the grade deadline's hint at a column.
+    this.events = overview.events ?? [];
     const { course, semester } = overview;
     // On a page the heading names the page only; the bar names course and semester (design D6).
     const onPage = this.params.page === "1";
@@ -727,6 +732,12 @@ class GradebookView extends ExamElement {
     const cell = this.columnHeadCell(course, column, editable, semester, rowspan);
     // An unreleased offline test's header is tinted, not only marked (offline-test-grade-release D6).
     if (unreleased(column)) cell.classList.add("sl-exam-unreleased");
+    // A column after the grade deadline of its semester: a mark with the hint as its tooltip (`calendar-events`, D7).
+    const hint = column.date ? deadlineText(this.events, course.year, column.date) : null;
+    if (hint) {
+      cell.append(h("span", { class: "sl-exam-column-deadline", role: "img", "aria-label": hint, title: hint }, eventMark("grade-deadline")));
+      cell.title = [cell.title, hint].filter(Boolean).join("\n");
+    }
     return cell;
   }
 
@@ -1514,6 +1525,7 @@ class GradebookView extends ExamElement {
     // A homework's or project's date is its due date (`DUE_DATE`), so say so.
     const dateLabel = kind === "homework" || kind === "project" ? t("exam.projects.dueDate") : t("exam.gradebook.date");
     const date = h("sl-date-input", { name: "date", required: true, min: course.year.startsOn, max: course.year.endsOn, value: proposed });
+    date.marks = withEvents(null, this.events, t);
     // Marks and grades have no maximum (design D6), nor has a test on paper's computed column.
     const max =
       ["plusminus", "projectmark", "presentation", "project"].includes(kind) || column?.paper
@@ -1543,6 +1555,8 @@ class GradebookView extends ExamElement {
         label: dateLabel,
         hint: column || proposed < from || proposed > to ? null : `${semesterLabels[semester]}: ${displayDate(from)} – ${displayDate(to)}`,
         field: date,
+        // After the grade deadline of its semester: a hint, nothing refused (`calendar-events`).
+        beside: deadlineHint(date, this.events, course.year),
       }),
       max ? formField({ label: t("exam.gradebook.maxPoints"), hint: t("exam.gradebook.maxHint"), field: max }) : null,
       // Only an offline test's column with two handouts has a factor A:B (offline-test-group-factor D5).
@@ -1714,6 +1728,7 @@ class GradebookView extends ExamElement {
           value: handout.visibleFrom ?? "",
           disabled: readOnly,
         });
+        visibleFrom.marks = withEvents(null, this.events, t);
         if (!readOnly) saveOnChange(visibleFrom, { save: (value) => put({ visibleFrom: value }), onSaved: taken });
         nodes.push(
           formField({

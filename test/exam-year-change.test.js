@@ -199,6 +199,10 @@ function filledYear(db) {
     db.prepare("INSERT INTO plan_entry (course_id, date, period, position, text) VALUES (?, '2026-09-14', 2, 0, 'Intro')").run(course.id);
     db.prepare("INSERT INTO plan_held (course_id, date, period, username, marked_at) VALUES (?, '2026-09-14', 2, 'tdent', 'x')").run(course.id);
   }
+  // An event of the class once the schema has them (047).
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'calendar_event'").get()) {
+    db.prepare("INSERT INTO calendar_event (school_year_id, class_id, from_date, to_date, kind) VALUES (?, ?, '2027-05-03', '2027-05-07', 'matura-written')").run(year.id, klass.id);
+  }
   return { year, klass, course, column, quiz, sitting, attemptId, startedAt };
 }
 

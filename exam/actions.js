@@ -14,6 +14,7 @@ import { QuestionProblemsError } from "./pool-edit.js";
 import { semesters } from "./grading.js";
 import { flagParticipant, participantHolders, participantSetup } from "./participants.js";
 import { withPhotoVersions } from "./photos.js";
+import { courseEvents } from "./calendar.js";
 
 /** `answer` after telling the students' streams of open tests that a sitting changed. */
 export function announced(answer) {
@@ -126,6 +127,8 @@ export function gradebookView(db, courseId, semester, { photos = false } = {}) {
     participants: participantSetup(overview.course),
     students: withPhotos(overview.students.map((row) => flagParticipant(row, holders))),
     left: withPhotos(overview.left.map((row) => flagParticipant(row, holders))),
+    // The events the course sees, for the date pickers and the grade-deadline hint (`calendar-events`).
+    events: courseEvents(db, courseId),
   };
 }
 

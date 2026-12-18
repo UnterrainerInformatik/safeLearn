@@ -21,6 +21,8 @@ import { button, confirmButton, countedAsSaving, defineExamElement, ExamElement,
 import { icon } from "./icons.js";
 import { displayClass, personName } from "./classes.js";
 import { pickHandout } from "./handout-picker.js";
+import { withEvents } from "./event-marks.js";
+import { deadlineHint } from "./deadline-hint.js";
 import { handoutPrintControls } from "./tests.js";
 import { assignmentPanel, copyAssignmentOption, submissionPlatform, teamsSection } from "./submission.js";
 
@@ -117,6 +119,8 @@ class ProjectPage extends ExamElement {
       max: "2100-12-31",
       value: project.plannedStart ?? "",
     });
+    // The events the course sees, marked in the grid (`calendar-events`).
+    planned.marks = withEvents(null, project.events, t);
     saveOnChange(planned, {
       save: (value) => examApi(`/projects/${project.id}/planned-start`, { method: "PUT", body: { date: value || null } }),
       onSaved: (answer) => {
@@ -420,7 +424,9 @@ function copyForm(project, targets, close) {
       max: course?.year.endsOn ?? "",
       value: inYear ? project.date : "",
     });
-    dateSlot.replaceChildren(formField({ label: t("exam.projects.dueDate"), field: date }));
+    // The events the target course sees, and the hint after its grade deadline (`calendar-events`).
+    date.marks = withEvents(null, course?.events, t);
+    dateSlot.replaceChildren(formField({ label: t("exam.projects.dueDate"), field: date, beside: course ? deadlineHint(date, course.events, course.year) : null }));
     note.textContent = course && !course.projectsInUse ? t("exam.projects.copyNotInUseNote") : "";
     submit.disabled = !course || !course.projectsInUse;
   };

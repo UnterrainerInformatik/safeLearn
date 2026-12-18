@@ -64,6 +64,8 @@ import { releaseLine } from "./release.js";
 import { openCreatorOf } from "./bar.js";
 import { dayTimetable, defaultLength, defaultOffset, defaultPeriods, defaultStart, lessonsOn, matchPlan, matchStart, matchWindow, nextWeekday, periodTimes, planFor, startWindowFor, viennaInstant, viennaLocal } from "./periods.js";
 import { entryName } from "./calendar-names.js";
+import { withEvents } from "./event-marks.js";
+import { deadlineHint, deadlineNote } from "./deadline-hint.js";
 import { lessonMark, lessonText, periodPopup } from "./period-input.js";
 import { pickHandout } from "./handout-picker.js";
 import { testState, testTiming } from "./test-timing.js";
@@ -360,7 +362,7 @@ class TestList extends ExamElement {
   projects(group) {
     if (!group.projectsInUse && group.projects.length === 0) return null;
     const form = h("div", { class: "sl-exam-project-new-form" });
-    const open = () => form.replaceChildren(projectForm(group.courseId, this.year, () => form.replaceChildren()));
+    const open = () => form.replaceChildren(projectForm(group.courseId, this.year, () => form.replaceChildren(), group.events ?? []));
     return h(
       "div",
       { class: "sl-exam-tests-projects", "data-course": String(group.courseId) },
@@ -483,9 +485,11 @@ defineExamElement("tests", TestList);
  * gradebook's column route, so it is a project of the sheet like any other.
  * Its page opens after.
  */
-function projectForm(courseId, year, close) {
+function projectForm(courseId, year, close, events = []) {
   const name = h("input", { type: "text", name: "name", maxlength: "100", required: true, class: "sl-exam-project-new-name" });
   const date = h("sl-date-input", { name: "date", required: true, min: year?.startsOn ?? "", max: year?.endsOn ?? "", class: "sl-exam-project-new-date" });
+  // The events the course sees, marked in the grid, and the hint after the grade deadline (`calendar-events`).
+  date.marks = withEvents(null, events, t);
   const message = h("p", { class: "sl-exam-message", role: "status" });
   return h(
     "form",
@@ -503,7 +507,7 @@ function projectForm(courseId, year, close) {
     },
     h("h3", {}, t("exam.projects.newProject")),
     formField({ label: t("exam.projects.nameLabel"), field: name }),
-    formField({ label: t("exam.projects.dueDate"), field: date }),
+    formField({ label: t("exam.projects.dueDate"), field: date, beside: year ? deadlineHint(date, events, year) : null }),
     h("p", {}, h("button", { type: "submit", class: "sl-exam-primary" }, t("exam.projects.create")), " ", h("button", { type: "button", class: "sl-exam-action", onClick: close }, t("exam.tests.cancel"))),
     message
   );
@@ -854,6 +858,9 @@ class TestDetail extends ExamElement {
     // The time off the course sees and that of the class's other courses (`school-calendar`).
     this.timeOff = test.course.timeOff ?? [];
     this.otherTimeOff = test.course.otherTimeOff ?? [];
+    // The events the course sees and its year's semesters, for the date picker and the grade-deadline hint (`calendar-events`).
+    this.events = test.course.events ?? [];
+    this.semesters = { startsOn: test.course.startsOn, summerStartsOn: test.course.summerStartsOn, endsOn: test.course.endsOn };
     const klass = await examApi(`/classes/${test.course.classId}`);
     this.roster = klass.roster.filter((entry) => !entry.leftAt);
     return test;
@@ -1206,7 +1213,15 @@ class TestDetail extends ExamElement {
           h(
             "tr",
             { "data-sitting": String(sitting.id), "data-state": state },
-            h("td", { class: "sl-exam-sitting-when" }, h("strong", { class: "sl-exam-sitting-kind" }, sitting.makeup ? t("exam.tests.makeupLabel") : t("exam.tests.sittingLabel")), " ", when),
+            h(
+              "td",
+              { class: "sl-exam-sitting-when" },
+              h("strong", { class: "sl-exam-sitting-kind" }, sitting.makeup ? t("exam.tests.makeupLabel") : t("exam.tests.sittingLabel")),
+              " ",
+              when,
+              // After the grade deadline of its semester (`calendar-events`): a hint, nothing refused.
+              sitting.opensAt ? deadlineNote(this.events, this.semesters, viennaLocal(sitting.opensAt).date) : null
+            ),
             h("td", { class: "sl-exam-sitting-duration" }, t("exam.offline.minutes", { minutes: Math.round(sitting.durationS / 60) })),
             h("td", { class: "sl-exam-sitting-who" }, who),
             h("td", { class: "sl-exam-sitting-state" }, stateText),
@@ -1311,10 +1326,15 @@ class TestDetail extends ExamElement {
     return dayTimetable(this.periods, this.lessons, this.classLessons, date, this.timeOff, this.otherTimeOff);
   }
 
-  /** The date field of a sitting form, the days with a lesson of the course marked. */
+  /**
+   * The date field of a sitting form, the days with a lesson of the course
+   * marked and the events the course sees (`calendar-events`); its
+   * `deadlineHint` goes beside it.
+   */
   sittingDate(value) {
     const date = h("sl-date-input", { name: "date", required: true, value });
-    date.marks = lessonDays(this.lessons, this.test.course, this.timeOff);
+    date.marks = withEvents(lessonDays(this.lessons, this.test.course, this.timeOff), this.events, t);
+    date.deadlineHint = deadlineHint(date, this.events, this.semesters);
     return date;
   }
 
@@ -1640,7 +1660,7 @@ class TestDetail extends ExamElement {
       field.addEventListener("change", update);
     }
     return [
-      formField({ label: t("exam.tests.date"), field: date }),
+      formField({ label: t("exam.tests.date"), field: date, beside: date.deadlineHint }),
       formField({ label: t("exam.tests.startTime"), hint: t("exam.dateInput.timePattern"), field: opens, beside: this.periodPicker(opens, date) }),
       formField({ label: t("exam.tests.startWindowLength"), field: length }),
     ];
@@ -1686,7 +1706,7 @@ class TestDetail extends ExamElement {
     }
     offset.max = String(periodLength(current.n) - 1);
     return [
-      formField({ label: t("exam.tests.date"), field: date }),
+      formField({ label: t("exam.tests.date"), field: date, beside: date.deadlineHint }),
       formField({ label: t("exam.tests.lessonLabel"), field: period, beside: note }),
       formField({ label: t("exam.tests.offsetMinutes"), field: offset }),
       formField({ label: t("exam.tests.startWindowLength"), field: length }),
@@ -2589,7 +2609,7 @@ Object.assign(TestDetail.prototype, {
     duration.addEventListener("change", emit);
     decorate();
     return [
-      formField({ label: t("exam.tests.date"), field: date }),
+      formField({ label: t("exam.tests.date"), field: date, beside: date.deadlineHint }),
       formField({ label: t("exam.offline.startLesson"), field: from, beside: note }),
       formField({ label: t("exam.tests.offsetMinutes"), field: offset }),
       formField({ label: t("exam.offline.endLesson"), field: to }),
@@ -2664,7 +2684,7 @@ Object.assign(TestDetail.prototype, {
     duration.addEventListener("input", fromDuration);
     duration.addEventListener("change", fromDuration);
     return [
-      formField({ label: t("exam.tests.date"), field: date }),
+      formField({ label: t("exam.tests.date"), field: date, beside: date.deadlineHint }),
       formField({ label: t("exam.offline.plannedStart"), hint: t("exam.dateInput.timePattern"), field: opens, beside: this.periodPicker(opens, date) }),
       formField({ label: t("exam.offline.plannedEnd"), hint: t("exam.dateInput.timePattern"), field: ends }),
       formField({ label: t("exam.offline.durationField"), field: duration }),

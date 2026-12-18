@@ -18,8 +18,14 @@ import path from "node:path";
 import { afterEach, describe, test } from "node:test";
 
 import {
+  calendarEventsOf,
   calendarOf,
   checkAccess,
+  deleteEvent,
+  levelEvents,
+  mergeEvents,
+  renameEvent,
+  setEvent,
   datedLessons,
   fillHolidays,
   levelEntries,
@@ -35,6 +41,7 @@ import { closeYear, ConflictError, copyCourse, createClass, createCourse, create
 import { openDatabase } from "../exam/db.js";
 import { init } from "../exam/index.js";
 import { parsePeriods } from "../exam/client/periods.js";
+import { gradeDeadline, withEvents } from "../exam/client/event-marks.js";
 import express from "express";
 
 const temporaryDirs = [];
@@ -414,6 +421,172 @@ describe("class, course and the year", () => {
   });
 });
 
+/** `events` as `"from..to kind label"`, for readable diffs. */
+const eventLines = (events) => events.map((e) => `${e.fromDate}..${e.toDate} ${e.kind} ${e.label ?? "-"}`);
+
+describe("events (calendar-events)", () => {
+  test("the written Matura for a class: its courses see it, its lessons stay", () => {
+    const { db, bhif, wmc, at } = school();
+    setCourseLessons(db, wmc.id, "amaier", [{ weekday: 1, period: 2 }], periods);
+    setEvent(db, at({ classId: bhif.id }), { from: "2027-05-03", to: "2027-05-07", kind: "matura-written", on: true });
+    assert.deepEqual(eventLines(calendarEventsOf(db, { courseId: wmc.id })), ["2027-05-03..2027-05-07 matura-written -"]);
+    assert.equal(calendarEventsOf(db, { courseId: wmc.id })[0].level, "class");
+    const lessons = datedLessons(db, at({ courseId: wmc.id }), "2027-05-03", "2027-05-03", periods);
+    assert.deepEqual(cancelled(lessons, "2027-05-03"), ["WMC 2 held"]);
+  });
+
+  test("the school's grade deadline is seen by every class and course; a class sees its courses'", () => {
+    const { db, bhif, ahif, wmc, dbi, other, schoolLevel, at } = school();
+    setEvent(db, schoolLevel, { from: "2027-06-25", kind: "grade-deadline", on: true });
+    setEvent(db, at({ courseId: dbi.id }), { from: "2027-04-20", kind: "other", on: true, label: "Company visit" });
+    for (const target of [{ classId: bhif.id }, { classId: ahif.id }, { courseId: wmc.id }, { courseId: other.id }]) {
+      assert.ok(calendarEventsOf(db, target).some((event) => event.kind === "grade-deadline" && event.level === "school"));
+    }
+    assert.deepEqual(eventLines(calendarEventsOf(db, { classId: bhif.id })), ["2027-04-20..2027-04-20 other Company visit", "2027-06-25..2027-06-25 grade-deadline -"]);
+    assert.deepEqual(eventLines(calendarEventsOf(db, { courseId: wmc.id })), ["2027-06-25..2027-06-25 grade-deadline -"], "not a sibling course's");
+  });
+
+  test("refusals: a grade deadline over two days, outside the year, periods, an unknown kind, a long name", () => {
+    const { db, bhif, schoolLevel, at } = school();
+    const level = at({ classId: bhif.id });
+    const refused = (input, key) => assert.throws(() => setEvent(db, level, { on: true, ...input }), (error) => error.key === key);
+    refused({ from: "2027-06-24", to: "2027-06-25", kind: "grade-deadline" }, "exam.errors.calendar.gradeDeadlineSingleDay");
+    refused({ from: "2027-07-08", to: "2027-07-12", kind: "other" }, "exam.errors.calendar.outsideYear");
+    refused({ from: "2027-05-03", fromPeriod: 2, kind: "other" }, "exam.errors.calendar.eventWholeDays");
+    refused({ from: "2027-05-03", kind: "holiday" }, "exam.errors.calendar.eventKind");
+    refused({ from: "2027-05-03", kind: "other", label: "x".repeat(61) }, "exam.errors.calendar.label");
+    assert.throws(() => setEvent(db, level, { from: "2027-05-03", kind: "other" }), (error) => error.key === "exam.errors.calendar.eventOn");
+    assert.deepEqual(levelEvents(db, level), []);
+    assert.deepEqual(levelEvents(db, schoolLevel), []);
+    assert.throws(
+      () => db.prepare("INSERT INTO calendar_event (school_year_id, from_date, to_date, kind) VALUES (?, '2027-06-24', '2027-06-25', 'grade-deadline')").run(schoolLevel.year.id),
+      /CHECK/
+    );
+  });
+
+  test("an event on a day off: the day stays off and holds the event", () => {
+    const { db, schoolLevel } = school();
+    setTimeOff(db, schoolLevel, { from: "2027-05-27", off: true, kind: "holiday" }, periods);
+    setEvent(db, schoolLevel, { from: "2027-05-27", kind: "other", on: true, label: "Open day" });
+    assert.ok(calendarOf(db, schoolLevel).some((entry) => entry.fromDate === "2027-05-27"));
+    assert.deepEqual(eventLines(levelEvents(db, schoolLevel)), ["2027-05-27..2027-05-27 other Open day"]);
+  });
+
+  test("two kinds on one day; clearing one day out of a range keeps the rest with its name", () => {
+    const { db, bhif, at } = school();
+    const level = at({ classId: bhif.id });
+    setEvent(db, level, { from: "2027-05-03", to: "2027-05-07", kind: "matura-written", on: true, label: "Schriftlich" });
+    setEvent(db, level, { from: "2027-05-03", kind: "matura-oral", on: true });
+    assert.deepEqual(eventLines(levelEvents(db, level)), ["2027-05-03..2027-05-07 matura-written Schriftlich", "2027-05-03..2027-05-03 matura-oral -"]);
+    setEvent(db, level, { from: "2027-05-05", kind: "matura-written", on: false });
+    assert.deepEqual(eventLines(levelEvents(db, level)), [
+      "2027-05-03..2027-05-04 matura-written Schriftlich",
+      "2027-05-03..2027-05-03 matura-oral -",
+      "2027-05-06..2027-05-07 matura-written Schriftlich",
+    ]);
+  });
+
+  test("merging across a weekend, not across a weekday, not with another name; grade deadlines never", () => {
+    const { db, bhif, schoolLevel, at } = school();
+    const level = at({ classId: bhif.id });
+    setEvent(db, level, { from: "2027-04-30", kind: "other", on: true, label: "Trip" });
+    setEvent(db, level, { from: "2027-05-03", kind: "other", on: true, label: "Trip" });
+    assert.deepEqual(eventLines(levelEvents(db, level)), ["2027-04-30..2027-05-03 other Trip"]);
+    setEvent(db, level, { from: "2027-05-05", kind: "other", on: true, label: "Trip" });
+    setEvent(db, level, { from: "2027-05-06", kind: "other", on: true, label: "Visit" });
+    assert.equal(levelEvents(db, level).length, 3);
+    setEvent(db, schoolLevel, { from: "2027-02-05", kind: "grade-deadline", on: true });
+    setEvent(db, schoolLevel, { from: "2027-02-08", kind: "grade-deadline", on: true });
+    assert.equal(levelEvents(db, schoolLevel).length, 2);
+    assert.deepEqual(
+      eventLines(mergeEvents([{ fromDate: "2027-02-05", toDate: "2027-02-05", kind: "grade-deadline", label: null }, { fromDate: "2027-02-05", toDate: "2027-02-05", kind: "grade-deadline", label: null }])),
+      ["2027-02-05..2027-02-05 grade-deadline -"]
+    );
+  });
+
+  test("marking twice and clearing nothing change nothing, ids included", () => {
+    const { db, bhif, at } = school();
+    const level = at({ classId: bhif.id });
+    const first = setEvent(db, level, { from: "2027-05-03", to: "2027-05-07", kind: "matura-written", on: true });
+    assert.deepEqual(setEvent(db, level, { from: "2027-05-03", to: "2027-05-07", kind: "matura-written", on: true }), first);
+    assert.deepEqual(setEvent(db, level, { from: "2027-06-01", kind: "matura-oral", on: false }), first);
+  });
+
+  test("naming, renaming and removing an event", () => {
+    const { db, ahif, at } = school();
+    const level = at({ classId: ahif.id });
+    const [event] = setEvent(db, level, { from: "2027-04-20", kind: "other", on: true });
+    assert.equal(event.label, null);
+    assert.equal(renameEvent(db, event.id, "Company visit").label, "Company visit");
+    assert.equal(renameEvent(db, event.id, "   ").label, null);
+    assert.deepEqual(deleteEvent(db, event.id), []);
+    assert.throws(() => renameEvent(db, event.id, "x"), NotFoundError);
+  });
+
+  test("deleting a class or a course removes its events; the next year copies none", () => {
+    const { db, year, wmc, at } = school();
+    const klass = createClass(db, year.id, { name: "1AHIF" });
+    const course = createCourse(db, klass.id, { subject: "POS" });
+    setEvent(db, at({ classId: klass.id }), { from: "2027-03-01", kind: "other", on: true });
+    setEvent(db, at({ courseId: course.id }), { from: "2027-03-02", kind: "other", on: true });
+    deleteCourse(db, course.id);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM calendar_event WHERE course_id = ?").get(course.id).n, 0);
+    deleteClass(db, klass.id);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM calendar_event WHERE class_id = ?").get(klass.id).n, 0);
+
+    setEvent(db, at({ courseId: wmc.id }), { from: "2027-03-02", kind: "other", on: true });
+    const next = createYear(db, { name: "2027/28", startsOn: "2027-09-13", summerStartsOn: "2028-02-28", endsOn: "2028-07-07" });
+    const nextClass = createClass(db, next.id, { name: "5BHIF" });
+    const copy = copyCourse(db, wmc.id, nextClass.id);
+    assert.deepEqual(levelEvents(db, at({ courseId: copy.id })), []);
+    assert.deepEqual(levelEvents(db, at({ yearId: next.id })), []);
+  });
+
+  test("a closed year shows its events and refuses every change", () => {
+    const db = freshDatabase();
+    createYear(db, year2026);
+    const old = createYear(db, { name: "2025/26", startsOn: "2025-09-08", summerStartsOn: "2026-02-16", endsOn: "2026-07-10" });
+    const [event] = setEvent(db, resolveTarget(db, { yearId: old.id }), { from: "2026-06-26", kind: "grade-deadline", on: true });
+    closeYear(db, old.id, "2026-12-18");
+    const closed = resolveTarget(db, { yearId: old.id });
+    assert.deepEqual(eventLines(calendarEventsOf(db, closed)), ["2026-06-26..2026-06-26 grade-deadline -"]);
+    assert.throws(() => setEvent(db, closed, { from: "2026-06-19", kind: "other", on: true }), ConflictError);
+    assert.throws(() => renameEvent(db, event.id, "x"), ConflictError);
+    assert.throws(() => deleteEvent(db, event.id), ConflictError);
+  });
+
+  test("the grade deadline of a date's semester: the earliest wins, winter's does not reach into summer", () => {
+    const year = { startsOn: "2026-09-14", summerStartsOn: "2027-02-22", endsOn: "2027-07-09" };
+    const events = [
+      { fromDate: "2027-06-25", toDate: "2027-06-25", kind: "grade-deadline", level: "school" },
+      { fromDate: "2027-04-30", toDate: "2027-04-30", kind: "grade-deadline", level: "class" },
+      { fromDate: "2027-02-05", toDate: "2027-02-05", kind: "grade-deadline", level: "school" },
+      { fromDate: "2027-05-03", toDate: "2027-05-07", kind: "matura-written", level: "class" },
+    ];
+    assert.equal(gradeDeadline(events, year, "2027-05-10"), "2027-04-30");
+    assert.equal(gradeDeadline(events, year, "2027-03-01"), "2027-04-30");
+    assert.equal(gradeDeadline(events, year, "2026-12-01"), "2027-02-05");
+    assert.equal(gradeDeadline(events.slice(0, 1), year, "2027-01-10"), null, "no deadline in winter");
+    assert.equal(gradeDeadline([], year, "2027-06-29"), null);
+  });
+
+  test("a date picker's mark carries the events of its day beside the lesson's tone", () => {
+    const t = (key) => ({ "exam.calendar.events.kinds.maturaWritten": "Matura written", "exam.calendar.events.kinds.gradeDeadline": "Grade deadline" })[key] ?? key;
+    const events = [
+      { fromDate: "2027-05-03", toDate: "2027-05-07", kind: "matura-written", label: null },
+      { fromDate: "2027-06-25", toDate: "2027-06-25", kind: "grade-deadline", label: null },
+    ];
+    const marks = withEvents((iso) => (iso === "2027-05-03" ? { tone: "own", title: "WMC 2" } : null), events, t);
+    assert.deepEqual(marks("2027-05-03"), { tone: "own", title: "WMC 2 · Matura written", events: [{ kind: "matura-written", name: "Matura written" }] });
+    assert.deepEqual(marks("2027-06-25"), { tone: null, title: "Grade deadline", events: [{ kind: "grade-deadline", name: "Grade deadline" }] });
+    assert.equal(marks("2027-06-24"), null);
+    assert.equal(withEvents(null, [], t), null);
+  });
+});
+
+let servedForEvents;
+let servedSchoolForEvents;
+
 describe("the routes", () => {
   /** The module's router on a port of its own, asked as `X-As` with the roles of `X-Role`, with SCHOOL_PERIODS set. */
   async function served(s) {
@@ -476,6 +649,8 @@ describe("the routes", () => {
     db.prepare("INSERT INTO class_teacher (class_id, username) VALUES (?, 'amaier')").run(bhif.id);
     return { db, dbPath, year, bhif, wmc };
   }
+  servedForEvents = served;
+  servedSchoolForEvents = servedSchool;
 
   test("the rights of every route for a teacher of the class, a teacher outside it, an admin and a student", async () => {
     const s = servedSchool();
@@ -569,6 +744,53 @@ describe("the routes", () => {
       // The school's level is undone by an admin only.
       const day = await ask("PUT", `/calendar?year=${s.year.id}`, { as: "root", role: "teacher,admin", body: { from: "2026-12-07", off: true } });
       assert.equal((await ask("POST", `/undo/${day.token}`, { as: "root", role: "teacher,admin" })).status, 200);
+    } finally {
+      close();
+    }
+  });
+});
+
+describe("the event routes (calendar-events)", () => {
+  test("the rights of every event route, the same as for time off, and Undo after marking and after removing", async () => {
+    const s = servedSchoolForEvents();
+    const { ask, close } = await servedForEvents(s);
+    const classEvents = () => levelEvents(s.db, resolveTarget(s.db, { classId: s.bhif.id })).map((e) => `${e.fromDate}..${e.toDate} ${e.kind} ${e.label ?? "-"}`);
+    try {
+      const matura = { from: "2027-05-03", to: "2027-05-07", kind: "matura-written", on: true };
+      // The school's level: an admin's, for events as for time off.
+      const deadline = { from: "2027-06-25", kind: "grade-deadline", on: true };
+      assert.equal((await ask("PUT", `/calendar/events?year=${s.year.id}`, { body: deadline })).status, 403);
+      assert.equal((await ask("PUT", `/calendar?year=${s.year.id}`, { body: { from: "2027-06-25", off: true } })).status, 403);
+      const set = await ask("PUT", `/calendar/events?year=${s.year.id}`, { as: "root", role: "teacher,admin", body: deadline });
+      assert.equal(set.status, 200);
+      assert.deepEqual(set.body.events.map((e) => [e.level, e.kind, e.fromDate]), [["school", "grade-deadline", "2027-06-25"]]);
+      assert.equal((await ask("PUT", `/calendar/events?year=${s.year.id}`, { as: "root", role: "teacher,admin", body: { ...deadline, from: "2027-06-24", to: "2027-06-25" } })).status, 400);
+      // A class's level: its teacher; not found for another teacher; refused for a student.
+      assert.equal((await ask("PUT", `/calendar/events?class=${s.bhif.id}`, { as: "tdent", body: matura })).status, 404);
+      assert.equal((await ask("PUT", `/calendar/events?class=${s.bhif.id}`, { as: "kstudent", role: "student", body: matura })).status, 403);
+      assert.equal((await ask("PUT", `/calendar/events?course=${s.wmc.id}`, { as: "tdent", body: matura })).status, 404);
+      const marked = await ask("PUT", `/calendar/events?class=${s.bhif.id}`, { body: matura });
+      assert.equal(marked.status, 200);
+      assert.ok(marked.token, "marking offers Undo");
+      assert.deepEqual(marked.body.events.map((e) => e.level).sort(), ["class", "school"], "the class's view holds its own and the school's");
+      assert.equal((await ask("POST", `/undo/${marked.token}`)).status, 200);
+      assert.deepEqual(classEvents(), []);
+      // The name and Remove, with Undo bringing the event back with its name.
+      const again = await ask("PUT", `/calendar/events?class=${s.bhif.id}`, { body: matura });
+      const event = again.body.events.find((e) => e.level === "class");
+      assert.equal((await ask("PATCH", `/calendar/events/${event.id}`, { as: "tdent", body: { label: "x" } })).status, 404);
+      assert.equal((await ask("PATCH", `/calendar/events/${event.id}`, { body: { label: "Schriftliche Reife" } })).body.label, "Schriftliche Reife");
+      assert.equal((await ask("DELETE", `/calendar/events/${event.id}`, { as: "tdent" })).status, 404);
+      const removed = await ask("DELETE", `/calendar/events/${event.id}`);
+      assert.equal(removed.status, 200);
+      assert.deepEqual(classEvents(), []);
+      assert.equal((await ask("POST", `/undo/${removed.token}`)).status, 200);
+      assert.deepEqual(classEvents(), ["2027-05-03..2027-05-07 matura-written Schriftliche Reife"]);
+      // A student reads no calendar.
+      assert.equal((await ask("GET", `/calendar?class=${s.bhif.id}`, { as: "kstudent", role: "student" })).status, 403);
+      // The course's payloads carry what the course sees.
+      const course = await ask("GET", `/courses/${s.wmc.id}`);
+      assert.deepEqual(course.body.events.map((e) => e.kind).sort(), ["grade-deadline", "matura-written"]);
     } finally {
       close();
     }

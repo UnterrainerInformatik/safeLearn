@@ -19,7 +19,7 @@
  */
 
 import { asRefusal, ConflictError, courseLessons, inTransaction, InvalidInputError, NotFoundError, now, problemAt, validDate, viennaToday } from "./classes.js";
-import { datedLessons, resolveTarget } from "./calendar.js";
+import { calendarEventsOf, datedLessons, resolveTarget } from "./calendar.js";
 import { checkedNote, checkedPage, checkedText, pageView } from "./curriculum.js";
 import { addDays } from "./holidays.js";
 import { semesterOf } from "./grading.js";
@@ -260,8 +260,9 @@ export function unprepared(lesson) {
 /**
  * The plan of a course (design D3): `{ course, year, hasPeriods, today,
  * columns, weeks, orphans, next, curriculum, infoPage }`. A week is `{
- * monday, number, semester, notes, homework: { handedOut, due }, sittings,
- * lessons }` with `lessons` one per column, null where that column has no
+ * monday, number, semester, notes, events, homework: { handedOut, due },
+ * sittings, lessons }` - `events` those the course sees that touch the week
+ * (`calendar-events`, design D8) - with `lessons` one per column, null where that column has no
  * dated lesson that week. A lesson is `{ date, period, start, end, title,
  * teachers, cancelled, cancelledBy, held, entries, sittings }`. `from` and
  * `to` limit the weeks and lessons answered; `at` is now.
@@ -286,6 +287,7 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
   const model = loadPlan(db, course, periods, people);
   const sittings = sittingsOf(db, course.id);
   const homework = homeworkOfCourse(db, course.id);
+  const events = calendarEventsOf(db, { courseId: course.id }).map((event) => ({ level: event.level, kind: event.kind, label: event.label, fromDate: event.fromDate, toDate: event.toDate }));
   const layout = forecastLayout(db, course, model, sittings, today);
   const titleOf = (lesson) => lesson.titles.join(" / ");
   const placed = new Set();
@@ -320,6 +322,7 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
       number: isoWeek(monday),
       semester: sunday >= year.summerStartsOn ? 2 : 1,
       notes: (model.notes.get(monday) ?? []).map((row) => ({ id: row.id, text: row.text })),
+      events: events.filter((event) => event.fromDate <= sunday && event.toDate >= monday),
       homework: {
         handedOut: homework.filter((item) => item.handoutFrom !== null && inWeek(item.handoutFrom)).map((item) => ({ ...item, href: homeworkHref(course, item) })),
         due: homework.filter((item) => inWeek(item.dueDate)).map((item) => ({ ...item, href: homeworkHref(course, item) })),
@@ -393,6 +396,8 @@ export function studentPlan(plan, viewer) {
       number: week.number,
       semester: week.semester,
       notes: week.notes.map((note) => ({ text: note.text })),
+      // The events the course sees (`calendar-events`): what students see of the calendar, nothing else.
+      events: (week.events ?? []).map((event) => ({ kind: event.kind, label: event.label, fromDate: event.fromDate, toDate: event.toDate })),
       homework: {
         handedOut: week.homework.handedOut.map((item) => ({ name: item.name, dueDate: item.dueDate, href: links.get(item.id) ?? null })),
         due: week.homework.due.map((item) => ({ name: item.name, dueDate: item.dueDate })),

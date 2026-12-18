@@ -853,6 +853,40 @@ describe("the calendar tools (school-calendar)", () => {
     assert.deepEqual(byCode["patron-saint"], ["2028-05-04", "2028-05-04", "vacation"]);
     assert.equal(answer.lessons, undefined, "the school's level lists no lessons");
   });
+
+  test("events (calendar-events): marked on a class, read from a course with the school's grade deadline, the same call twice changes nothing", async () => {
+    const input = { classId: klass.id, from: "2027-05-03", to: "2027-05-07", kind: "matura-written", on: true };
+    const first = await call("set_event", input);
+    assert.deepEqual(first, { level: "class", events: [{ level: "class", fromDate: "2027-05-03", toDate: "2027-05-07", kind: "matura-written", name: "Matura written" }] });
+    assert.deepEqual(await call("set_event", input), first, "the same call again changes nothing");
+    await call("set_event", { yearId: year.id, from: "2027-06-25", kind: "grade-deadline", on: true, label: "Notenschluss" }, admin);
+    const read = await call("get_calendar", { courseId: course.id, from: "2027-05-03", to: "2027-05-03" });
+    assert.deepEqual(
+      read.events.map((event) => [event.level, event.fromDate, event.toDate, event.kind, event.name]),
+      [
+        ["class", "2027-05-03", "2027-05-07", "matura-written", "Matura written"],
+        ["school", "2027-06-25", "2027-06-25", "grade-deadline", "Notenschluss"],
+      ]
+    );
+    assert.deepEqual(read.lessons.map((lesson) => lesson.cancelled), [false], "an event cancels no lesson");
+    const cleared = await call("set_event", { classId: klass.id, from: "2027-05-05", kind: "matura-written", on: false });
+    assert.deepEqual(cleared.events.map((event) => [event.fromDate, event.toDate]), [["2027-05-03", "2027-05-04"], ["2027-05-06", "2027-05-07"]]);
+  });
+
+  test("events: the school's level is an admin's, a grade deadline over two days and an outside class are refused, nothing changes", async () => {
+    const school = async () => (await call("get_calendar", { yearId: year.id })).events;
+    const before = await school();
+    const teacherRefused = await refusal(call("set_event", { yearId: year.id, from: "2027-06-18", kind: "grade-deadline", on: true }));
+    assert.equal(teacherRefused.status, 403);
+    assert.deepEqual(await school(), before);
+    const range = await refusal(call("set_event", { yearId: year.id, from: "2027-06-24", to: "2027-06-25", kind: "grade-deadline", on: true }, admin));
+    assert.equal(range.status, 400);
+    assert.match(range.message, /single day/);
+    assert.deepEqual(await school(), before);
+    assert.equal((await refusal(call("set_event", { classId: klass.id, from: "2027-04-20", kind: "other", on: true }, otherTeacher))).status, 404, "a class the teacher does not see");
+    assert.equal((await refusal(call("set_time_off", { classId: klass.id, from: "2027-04-20", off: true }, otherTeacher))).status, 404, "time off alike");
+    assert.equal((await refusal(call("set_time_off", { yearId: year.id, from: "2027-04-20", off: true }, otherTeacher))).status, 403, "time off on the school's level alike");
+  });
 });
 
 describe("the pool tools", () => {

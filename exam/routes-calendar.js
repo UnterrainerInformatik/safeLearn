@@ -10,11 +10,27 @@
  */
 
 import { actsAsAdmin, classScope, identityOf, requireTeacher, teacherPage } from "./gate.js";
-import { calendarOf, checkAccess, checkedKind, checkedLabel, fillHolidays, levelEntries, renameTimeOff, resolveTarget, setTimeOffKind, timeOffEntry } from "./calendar.js";
+import {
+  calendarEvent,
+  calendarEventsOf,
+  calendarOf,
+  checkAccess,
+  checkedKind,
+  checkedLabel,
+  deleteEvent,
+  fillHolidays,
+  levelEntries,
+  renameEvent,
+  resolveTarget,
+  setEvent,
+  setTimeOffKind,
+  renameTimeOff,
+  timeOffEntry,
+} from "./calendar.js";
 import { courseLessons, currentYear, InvalidInputError, listCourses, NotFoundError, withMine } from "./classes.js";
 import { regions } from "./holidays.js";
 import { contextFromQuery, teacherShell } from "./bar.js";
-import { createUndoStore, offerUndo, withTimeOff } from "./undo.js";
+import { createUndoStore, offerUndo, withEventChange, withTimeOff } from "./undo.js";
 import { heldDirectory } from "./routes-classes.js";
 
 /** A record id; anything but a positive integer names nothing. */
@@ -47,6 +63,9 @@ export function registerCalendarRoutes(router, { db, handle, startPage, periods 
         res.json(await fn(req, res));
       })
     );
+  /** What a level's Undo checks: the year (an admin's) or the class or course. */
+  const undoKind = (resolved) =>
+    resolved.level === "school" ? { kind: "year", id: resolved.year.id, admin: true } : { kind: resolved.level, id: resolved.level === "class" ? resolved.classId : resolved.courseId };
   const access = async (req) => ({ scope: await classScope(db, req), admin: await actsAsAdmin(req) });
 
   /** The level a request names, refused as not found when its class is not the session's. */
@@ -84,6 +103,7 @@ export function registerCalendarRoutes(router, { db, handle, startPage, periods 
       regions,
       filled: school.some((entry) => entry.code !== null),
       entries: calendarOf(db, resolved),
+      events: calendarEventsOf(db, resolved),
       lessons,
     };
   };
@@ -96,9 +116,36 @@ export function registerCalendarRoutes(router, { db, handle, startPage, periods 
   api("put", "/calendar", async (req, res) => {
     const resolved = await level(req, targetOf(db, req.query), { write: true });
     const input = req.body ?? {};
-    const kind = resolved.level === "school" ? { kind: "year", id: resolved.year.id, admin: true } : { kind: resolved.level, id: resolved.level === "class" ? resolved.classId : resolved.courseId };
-    offerUndo(undo, req, res, withTimeOff(db, resolved, input, periods), kind);
+    offerUndo(undo, req, res, withTimeOff(db, resolved, input, periods), undoKind(resolved));
     return view(req, resolveTarget(db, targetOf(db, req.query)));
+  });
+
+  // Events (calendar-events design D3): a level, a range of whole days, a
+  // kind, `on` and a name. Marks or clears that kind in the range on the
+  // level, with Undo. Answers the page's view.
+  api("put", "/calendar/events", async (req, res) => {
+    const resolved = await level(req, targetOf(db, req.query), { write: true });
+    const input = req.body ?? {};
+    offerUndo(undo, req, res, withEventChange(db, resolved, () => setEvent(db, resolved, input)), undoKind(resolved));
+    return view(req, resolveTarget(db, targetOf(db, req.query)));
+  });
+
+  // An event's name, saved as it changes (`exam-ui-conventions`).
+  api("patch", "/calendar/events/:id", async (req) => {
+    const id = idOf(req.params.id);
+    const { resolved } = calendarEvent(db, id);
+    checkAccess(resolved, await access(req), { write: true });
+    const body = req.body ?? {};
+    if (!("label" in body) || (typeof body.label !== "string" && body.label !== null)) throw new InvalidInputError("exam.errors.calendar.label");
+    return renameEvent(db, id, body.label);
+  });
+
+  // Removing an event, with Undo. Answers its level's events.
+  api("delete", "/calendar/events/:id", async (req, res) => {
+    const id = idOf(req.params.id);
+    const { resolved } = calendarEvent(db, id);
+    checkAccess(resolved, await access(req), { write: true });
+    return offerUndo(undo, req, res, withEventChange(db, resolved, () => deleteEvent(db, id)), undoKind(resolved));
   });
 
   // An entry's name and/or kind, saved as they change (`exam-ui-conventions`).

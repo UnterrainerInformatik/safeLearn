@@ -23,6 +23,7 @@ import { icon } from "./icons.js";
 import { pickHandout } from "./handout-picker.js";
 import { pageLine } from "./curriculum.js";
 import { seatingButton } from "./seating.js";
+import { eventLine } from "./event-line.js";
 import "./date-input.js";
 
 export const categoryLabels = {
@@ -500,27 +501,33 @@ class ClassesHome extends ExamElement {
         return;
       }
       const heading = h("h2", {}, t("exam.home.lessonsHeading"), answer.unprepared > 0 ? [" ", h("span", { class: "sl-exam-home-unprepared-count" }, t("exam.home.unpreparedCount", { count: answer.unprepared }))] : null);
-      if (!answer.hasLessons) {
-        section.replaceChildren(heading, h("p", { class: "sl-exam-quiet sl-exam-home-no-lessons" }, t("exam.home.noLessonsEntered"), " ", h("a", { href: "#sl-exam-home-courses", class: "sl-exam-home-to-courses" }, t("exam.home.toCourses"))));
-        return;
-      }
-      if (answer.lessons.length === 0) {
-        section.replaceChildren(heading, h("p", { class: "sl-exam-quiet sl-exam-home-no-lessons" }, t("exam.home.noLessonsAhead")));
-        return;
-      }
+      // The events of the seven days (`calendar-events`): under the first of their days, above its lessons; never counted as lessons.
+      const events = answer.events ?? [];
+      const note = !answer.hasLessons
+        ? h("p", { class: "sl-exam-quiet sl-exam-home-no-lessons" }, t("exam.home.noLessonsEntered"), " ", h("a", { href: "#sl-exam-home-courses", class: "sl-exam-home-to-courses" }, t("exam.home.toCourses")))
+        : answer.lessons.length === 0
+          ? h("p", { class: "sl-exam-quiet sl-exam-home-no-lessons" }, t("exam.home.noLessonsAhead"))
+          : null;
       const days = new Map();
-      for (const lesson of answer.lessons) {
-        if (!days.has(lesson.date)) days.set(lesson.date, []);
-        days.get(lesson.date).push(lesson);
-      }
+      const day = (date) => {
+        if (!days.has(date)) days.set(date, { lessons: [], events: [] });
+        return days.get(date);
+      };
+      for (const event of events) day(event.date).events.push(event);
+      for (const lesson of answer.lessons) day(lesson.date).lessons.push(lesson);
+      const where = (event) => (event.course ? `${displayClass(event.class.name)} · ${event.course.subject}` : event.class ? displayClass(event.class.name) : null);
       section.replaceChildren(
         heading,
-        ...[...days].map(([date, lessons]) =>
+        note,
+        ...[...days]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([date, { lessons, events: dayEvents }]) =>
           h(
             "div",
             { class: "sl-exam-home-day", "data-date": date },
             h("h3", {}, format.longDate(date)),
-            h(
+            dayEvents.length > 0 ? h("ul", { class: "sl-exam-home-events" }, dayEvents.map((event) => eventLine(event, { where: where(event) }))) : null,
+            lessons.length === 0 ? null : h(
               "ul",
               { class: "sl-exam-home-lesson-list" },
               lessons.map((lesson) => {

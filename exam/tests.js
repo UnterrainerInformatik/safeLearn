@@ -47,7 +47,7 @@ import {
   withMine,
 } from "./classes.js";
 import { viennaLocal } from "./client/periods.js";
-import { calendarOf, hasTimeOff } from "./calendar.js";
+import { calendarOf, courseEvents, hasTimeOff } from "./calendar.js";
 import { effectiveTreatment, finalizeDue, heldWeight, latestVersion, versionsMatch } from "./attempts.js";
 import { entryCategory } from "./grading.js";
 import { setColumnRelease } from "./gradebook.js";
@@ -1088,7 +1088,10 @@ export function getTest(db, id, timetable = null) {
       yearName: course.year.name,
       yearClosed: course.year.closed,
       startsOn: course.year.startsOn,
+      summerStartsOn: course.year.summerStartsOn,
       endsOn: course.year.endsOn,
+      // The events the course sees, for the date pickers and the grade-deadline hint (`calendar-events`).
+      events: courseEvents(db, course.id),
       ...(timetable ? lessonsFor(db, course, timetable) : {}),
     },
     // The test's column in its course's sheet, by the sheet's key, or null
@@ -1211,7 +1214,7 @@ export function listTests(db, scope = {}, visible = null) {
   const { scope: kind, year, klass, courses } = coursesInScope(db, scope, visible);
   return {
     scope: kind,
-    year: year ? { id: year.id, name: year.name, startsOn: year.startsOn, endsOn: year.endsOn } : null,
+    year: year ? { id: year.id, name: year.name, startsOn: year.startsOn, summerStartsOn: year.summerStartsOn, endsOn: year.endsOn } : null,
     class: klass ? { id: klass.id, name: klass.name } : null,
     groups: courses.map((course) => ({
       courseId: course.id,
@@ -1224,6 +1227,8 @@ export function listTests(db, scope = {}, visible = null) {
       // The course's projects with their handouts (`project-handout`), and whether a new one can be created.
       projectsInUse: categoriesInUse(course).includes("projects"),
       projects: courseProjects(db, course.id),
+      // The events the course sees, for the new project's date picker (`calendar-events`).
+      events: courseEvents(db, course.id),
     })),
   };
 }

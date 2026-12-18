@@ -143,8 +143,9 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `update_roster`, `refresh_names` | yes, admin | `POST /exam/api/classes/:id/roster`, `DELETE …/roster/:username`, `POST …/names` - only students the directory holds |
 | `create_course`, `update_course` | yes | `POST /exam/api/classes/:id/courses`, `PUT /exam/api/courses/:id`; `lessons` as `PUT …/:id/lessons` |
 | `delete_course` | yes, destructive | `DELETE /exam/api/courses/:id` |
-| `get_calendar` | no | `GET /exam/api/calendar?year=\|class=\|course=` - the time off a level sees, each entry with its level and `name`; for a class or course also the dated lessons from `from` to `to` (default today and the 27 days after, at most 366 days) with `cancelled` and `cancelledBy` |
+| `get_calendar` | no | `GET /exam/api/calendar?year=\|class=\|course=` - the time off a level sees, each entry with its level and `name`, and its `events` (level, dates, kind, name); for a class or course also the dated lessons from `from` to `to` (default today and the 27 days after, at most 366 days) with `cancelled` and `cancelledBy` |
 | `set_time_off` | yes | `PUT /exam/api/calendar?…` - marks a range off or clears it on one level (`yearId` an admin's), periods on a single date only, `kind` other than `free` on the school's level only; the same call twice changes nothing; answers the level's entries |
+| `set_event` | yes | `PUT /exam/api/calendar/events?…` - marks a range of whole days with a kind of event (`matura-written`, `matura-oral`, `grade-deadline` on a single date, `other`) or clears that kind in it on one level (`yearId` an admin's); time off and other kinds stay; the same call twice changes nothing; answers the level's events |
 | `fill_holidays` | yes, admin | `POST /exam/api/years/:id/holidays` - sets the federal state (`region`) and fills in the year's public holidays and school holidays |
 | `list_curricula`, `get_curriculum` | no | `GET /exam/api/curricula`, `GET /exam/api/curricula/:id` |
 | `set_curriculum` | yes | the curriculum's page as a whole: creates one, or replaces a curriculum's name, blocks and items; all or nothing |
@@ -196,7 +197,12 @@ skills `generate-test` and `generate-shorttest` read it before they propose a da
 one write: `from`, `to`, optional `fromPeriod`/`toPeriod`, `off`, `label` and `kind` (`holiday`, `vacation`, `free`;
 `free` without one, and the only one a class or a course takes); a class or course the caller does not see is not
 found, the school's level of a teacher who is no admin `403`, a closed year `409`, a range outside the year, periods
-over two days or a kind other than `free` below the school `400`. An admin enters a school-autonomous day as `vacation`.
+over two days or a kind other than `free` below the school `400`. An admin enters a school-autonomous day as `vacation`. Its `events` are what the level sees of the events (`calendar-events`): each with `level`,
+`fromDate`, `toDate`, `kind` (`matura-written`, `matura-oral`, `grade-deadline`, `other`) and `name`, the name it was
+given or else its kind's in the caller's language. `set_event` marks or clears one kind of event: `from`, `to`, `kind`,
+`on` and `label`, with the rights and refusals of `set_time_off`; a grade deadline over more than one date is `400`. A
+level holds one event per kind and day. An event cancels no lesson; an assistant points out a test it proposes after
+the grade deadline of its semester.
 
 **Names.** The tools carry the names a teacher sees: a **curriculum** (*Lehrplan*), its **lesson plan** (*Stoffplanung*,
 the expected course of the year, which the code and the routes call the forecast) and a course's **lesson log**

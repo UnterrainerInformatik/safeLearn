@@ -42,8 +42,8 @@ import {
   weightCategories,
   withMine,
 } from "../classes.js";
-import { calendarOf, checkAccess, datedLessons, fillHolidays, resolveTarget, setTimeOff } from "../calendar.js";
-import { entryName, regionName } from "../client/calendar-names.js";
+import { calendarEventsOf, calendarOf, checkAccess, datedLessons, eventKinds, fillHolidays, levelEvents, resolveTarget, setEvent, setTimeOff } from "../calendar.js";
+import { entryName, eventName, regionName } from "../client/calendar-names.js";
 import { viennaLocal } from "../client/periods.js";
 import { addDays, regions } from "../holidays.js";
 import { i18nOf } from "../../i18n/server.js";
@@ -107,6 +107,11 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
   const named = async (req, entries) => {
     const { t } = await i18nOf(req);
     return entries.map((entry) => ({ ...entry, name: entryName(entry, t) }));
+  };
+  /** Events as a tool answers them (`calendar-events`, design D9): level, dates, kind and the name in the caller's language. */
+  const namedEvents = async (req, events) => {
+    const { t } = await i18nOf(req);
+    return events.map((event) => ({ level: event.level, fromDate: event.fromDate, toDate: event.toDate, kind: event.kind, name: eventName(event, t) }));
   };
   // A course with its lessons, each with its period's clock times: an assistant has no other way to learn them.
   const courseWithLessons = (req, courseId) => {
@@ -230,8 +235,10 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
         "course), `fromDate`, `toDate`, `fromPeriod`/`toPeriod` when it covers only some periods of a single date (null at an " +
         "open end), `kind` (holiday, vacation, free) and `name`. For a class or a course also `lessons`: each dated lesson from " +
         "`from` to `to` (default today and the 27 days after, at most 366 days) with its `date`, `period`, `start` and `end` in " +
-        "Vienna time, course, teacher, `title` and `cancelled` with the entry that cancels it in `cancelledBy`. Read it before " +
-        "you propose a date for a test: a cancelled lesson is no lesson.",
+        "Vienna time, course, teacher, `title` and `cancelled` with the entry that cancels it in `cancelledBy`. Also `events`: " +
+        "the dates that matter for planning but cancel no lesson, each with its `level`, `fromDate`, `toDate`, `kind` " +
+        "(matura-written, matura-oral, grade-deadline, other) and `name`. Read it before you propose a date for a test: a " +
+        "cancelled lesson is no lesson, and a test after the grade deadline of its semester counts too late.",
       inputSchema: { ...levelSchema, from: date("The first date of the lessons").optional(), to: date("The last date of the lessons").optional() },
       annotations: reads,
       handler: async ({ from, to, ...level }, req) => {
@@ -242,6 +249,7 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
           year: resolved.year,
           region: resolved.year.region ? { code: resolved.year.region, name: regionName(resolved.year.region, t) } : null,
           entries: await named(req, calendarOf(db, resolved)),
+          events: await namedEvents(req, calendarEventsOf(db, resolved)),
         };
         if (resolved.level === "school") return answer;
         const first = from ?? viennaLocal(new Date()).date;
@@ -277,6 +285,30 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
       handler: async ({ yearId, classId, courseId, ...input }, req) => {
         const resolved = await calendarLevel(req, { yearId, classId, courseId }, true);
         return { level: resolved.level, entries: await named(req, setTimeOff(db, resolved, input, periods)) };
+      },
+    }),
+    tool({
+      name: "set_event",
+      title: "Mark an event in the calendar or clear it",
+      description:
+        "Marks a range of whole days with a kind of event (`on: true`) or clears that kind in the range (`on: false`) on one " +
+        "level - exactly one of `yearId` (the school's level, admins only), `classId` or `courseId`. Kinds: matura-written, " +
+        "matura-oral, grade-deadline (a single date only) and other. An event cancels no lesson and leaves time off and other " +
+        "kinds alone; clearing touches only this kind on this level. `label` names it, e.g. Open day; without one it reads as " +
+        "its kind. The same call twice changes nothing. Returns the level's events after the call.",
+      inputSchema: {
+        ...levelSchema,
+        from: date("The first date"),
+        to: date("The last date").optional(),
+        kind: z.enum(eventKinds).describe("The kind of event."),
+        on: z.boolean().describe("true marks the range with the kind, false clears the kind in it."),
+        label: z.string().nullable().optional().describe("The name of the event, 60 characters at most."),
+      },
+      annotations: writes,
+      handler: async ({ yearId, classId, courseId, ...input }, req) => {
+        const resolved = await calendarLevel(req, { yearId, classId, courseId }, true);
+        setEvent(db, resolved, input);
+        return { level: resolved.level, events: await namedEvents(req, levelEvents(db, resolved)) };
       },
     }),
     tool({

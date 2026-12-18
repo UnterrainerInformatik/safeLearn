@@ -424,6 +424,197 @@ export function fillHolidays(db, yearId, region = undefined) {
   return levelEntries(db, resolveTarget(db, { yearId }));
 }
 
+// ------------------------------------------------------------------ events
+
+/** The kinds of event (`calendar-events`, design D1), fixed in code. */
+export const eventKinds = Object.freeze(["matura-written", "matura-oral", "grade-deadline", "other"]);
+
+function eventFromRow(row) {
+  return {
+    id: row.id,
+    level: row.course_id !== null ? "course" : row.class_id !== null ? "class" : "school",
+    yearId: row.school_year_id,
+    classId: row.class_id,
+    courseId: row.course_id,
+    fromDate: row.from_date,
+    toDate: row.to_date,
+    kind: row.kind,
+    label: row.label,
+  };
+}
+
+const eventsByDate = (a, b) =>
+  a.fromDate.localeCompare(b.fromDate) || levelOrder[a.level] - levelOrder[b.level] || eventKinds.indexOf(a.kind) - eventKinds.indexOf(b.kind) || (a.id ?? 0) - (b.id ?? 0);
+
+/** Whether the database holds events yet (migration 047). */
+export function hasEvents(db) {
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'calendar_event'").get());
+}
+
+/** The event rows of exactly the level `resolved` names. */
+function eventLevelRows(db, resolved) {
+  if (resolved.level === "course") return db.prepare("SELECT * FROM calendar_event WHERE course_id = ? ORDER BY id").all(resolved.courseId);
+  if (resolved.level === "class") return db.prepare("SELECT * FROM calendar_event WHERE class_id = ? ORDER BY id").all(resolved.classId);
+  return db.prepare("SELECT * FROM calendar_event WHERE school_year_id = ? AND class_id IS NULL AND course_id IS NULL ORDER BY id").all(resolved.year.id);
+}
+
+/** The events of exactly the level `resolved` names, in order of date. */
+export function levelEvents(db, resolved) {
+  if (!hasEvents(db)) return [];
+  return eventLevelRows(db, resolved).map(eventFromRow).sort(eventsByDate);
+}
+
+/**
+ * The events the level `target` sees, each with its `level` (design D2), as
+ * `calendarOf` answers time off: a year sees the school's; a class the
+ * school's, its own and those of its courses; a course the school's, its
+ * class's and its own.
+ */
+export function calendarEventsOf(db, target) {
+  if (!hasEvents(db)) return [];
+  const resolved = target.level ? target : resolveTarget(db, target);
+  const school = "school_year_id = ? AND class_id IS NULL AND course_id IS NULL";
+  let rows;
+  if (resolved.level === "school") {
+    rows = db.prepare(`SELECT * FROM calendar_event WHERE ${school}`).all(resolved.year.id);
+  } else if (resolved.level === "class") {
+    rows = db
+      .prepare(`SELECT * FROM calendar_event WHERE (${school}) OR class_id = ? OR course_id IN (SELECT id FROM course WHERE class_id = ?)`)
+      .all(resolved.year.id, resolved.classId, resolved.classId);
+  } else {
+    rows = db.prepare(`SELECT * FROM calendar_event WHERE (${school}) OR class_id = ? OR course_id = ?`).all(resolved.year.id, resolved.classId, resolved.courseId);
+  }
+  return rows.map(eventFromRow).sort(eventsByDate);
+}
+
+/** The events a course sees, for the course payloads (`events`). */
+export function courseEvents(db, courseId) {
+  if (!hasEvents(db)) return [];
+  return calendarEventsOf(db, { courseId });
+}
+
+/**
+ * `events` with those of one level that touch or overlap and agree in kind
+ * and name merged into one (design D2): no Monday to Friday between them, as
+ * `mergeTouching` does for time off. Grade deadlines stay single dates. An
+ * event that is not merged keeps its id. Pure, for the unit checks.
+ */
+export function mergeEvents(events) {
+  const keyOf = (event) => JSON.stringify([event.kind, event.label]);
+  const merged = [];
+  for (const event of [...events].sort((a, b) => a.fromDate.localeCompare(b.fromDate))) {
+    const previous = event.kind === "grade-deadline" ? undefined : merged.findLast((candidate) => keyOf(candidate) === keyOf(event));
+    if (previous && (event.fromDate <= previous.toDate || noWeekdayBetween(previous.toDate, event.fromDate))) {
+      const index = merged.indexOf(previous);
+      merged[index] = { ...previous, id: undefined, toDate: event.toDate > previous.toDate ? event.toDate : previous.toDate };
+    } else if (event.kind === "grade-deadline" && merged.some((other) => other.kind === event.kind && other.fromDate === event.fromDate && other.label === event.label)) {
+      // the same deadline twice is one
+    } else {
+      merged.push(event);
+    }
+  }
+  return merged;
+}
+
+/** What is left of `event` once the dates `from`..`to` are taken out of it. */
+function subtractDates(event, from, to) {
+  if (to < event.fromDate || from > event.toDate) return [event];
+  const pieces = [];
+  if (event.fromDate < from) pieces.push({ ...event, toDate: addDays(from, -1) });
+  if (event.toDate > to) pieces.push({ ...event, fromDate: addDays(to, 1) });
+  return pieces;
+}
+
+const eventContentOf = (event) => JSON.stringify([event.fromDate, event.toDate, event.kind, event.label]);
+
+/** Brings the event rows of the level `resolved` to `events`, keeping the rows that stay (as `writeLevel`). */
+function writeEventLevel(db, resolved, events) {
+  const rows = eventLevelRows(db, resolved).map(eventFromRow);
+  const wanted = events.map(eventContentOf);
+  const kept = new Set();
+  for (const row of rows) {
+    const index = wanted.findIndex((content, at) => content === eventContentOf(row) && !kept.has(at));
+    if (index >= 0) kept.add(index);
+    else db.prepare("DELETE FROM calendar_event WHERE id = ?").run(row.id);
+  }
+  const insert = db.prepare("INSERT INTO calendar_event (school_year_id, class_id, course_id, from_date, to_date, kind, label) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  events.forEach((event, at) => {
+    if (kept.has(at)) return;
+    insert.run(resolved.year.id, resolved.level === "class" ? resolved.classId : null, resolved.courseId, event.fromDate, event.toDate, event.kind, event.label);
+  });
+}
+
+/** A kind of event, or refused. */
+export function checkedEventKind(kind) {
+  if (!eventKinds.includes(kind)) throw new InvalidInputError("exam.errors.calendar.eventKind");
+  return kind;
+}
+
+/**
+ * Marks a range of whole days with the event kind `kind` or clears that kind
+ * in it on the level `resolved` (design D2), in one transaction: the range is
+ * taken out of the level's events of that kind, with `on` one event of that
+ * kind and the name `label` is put in, and events of that kind that touch and
+ * agree are merged. Events of other kinds and other levels never change. A
+ * grade deadline is a single date. Idempotent. Answers the level's events.
+ */
+export function setEvent(db, resolved, { from, to, kind, on, label, fromPeriod, toPeriod } = {}) {
+  if (typeof on !== "boolean") throw new InvalidInputError("exam.errors.calendar.eventOn");
+  if ((fromPeriod ?? null) !== null || (toPeriod ?? null) !== null) throw new InvalidInputError("exam.errors.calendar.eventWholeDays");
+  checkOpen(resolved.year);
+  const markedKind = checkedEventKind(kind);
+  const rect = checkedRange(resolved.year, { from, to }, []);
+  if (markedKind === "grade-deadline" && rect.fromDate !== rect.toDate) throw new InvalidInputError("exam.errors.calendar.gradeDeadlineSingleDay");
+  const name = checkedLabel(label);
+  try {
+    inTransaction(db, () => {
+      const current = levelEvents(db, resolved);
+      const others = current.filter((event) => event.kind !== markedKind);
+      let same = current.filter((event) => event.kind === markedKind).flatMap((event) => subtractDates(event, rect.fromDate, rect.toDate));
+      if (on) same.push({ fromDate: rect.fromDate, toDate: rect.toDate, kind: markedKind, label: name });
+      same = mergeEvents(same);
+      writeEventLevel(db, resolved, [...others, ...same]);
+    });
+  } catch (error) {
+    throw asRefusal(error);
+  }
+  return levelEvents(db, resolved);
+}
+
+/** The event `id` with its level resolved, or not found. */
+export function calendarEvent(db, id) {
+  const row = hasEvents(db) ? db.prepare("SELECT * FROM calendar_event WHERE id = ?").get(id) : undefined;
+  if (!row) throw new NotFoundError("exam.errors.calendar.noEvent");
+  const event = eventFromRow(row);
+  const resolved = resolveTarget(db, event.level === "course" ? { courseId: event.courseId } : event.level === "class" ? { classId: event.classId } : { yearId: event.yearId });
+  return { event, resolved };
+}
+
+/** Names the event `id` (`label` empty for none); answers it. */
+export function renameEvent(db, id, label) {
+  const { resolved } = calendarEvent(db, id);
+  checkOpen(resolved.year);
+  const name = checkedLabel(label);
+  try {
+    db.prepare("UPDATE calendar_event SET label = ? WHERE id = ?").run(name, id);
+  } catch (error) {
+    throw asRefusal(error);
+  }
+  return eventFromRow(db.prepare("SELECT * FROM calendar_event WHERE id = ?").get(id));
+}
+
+/** Removes the event `id`; answers its level's events afterwards. */
+export function deleteEvent(db, id) {
+  const { resolved } = calendarEvent(db, id);
+  checkOpen(resolved.year);
+  try {
+    db.prepare("DELETE FROM calendar_event WHERE id = ?").run(id);
+  } catch (error) {
+    throw asRefusal(error);
+  }
+  return levelEvents(db, resolved);
+}
+
 // ---------------------------------------------------------- dated lessons
 
 /**

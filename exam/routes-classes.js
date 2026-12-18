@@ -46,7 +46,7 @@ import {
   withMine,
 } from "./classes.js";
 import { columnCounts } from "./gradebook.js";
-import { courseTimeOff } from "./calendar.js";
+import { courseEvents, courseTimeOff } from "./calendar.js";
 import { nextLessonOf } from "./plan.js";
 import { purgeLeavers, retentionReport } from "./retention.js";
 import {
@@ -271,6 +271,7 @@ export function registerClassRoutes(router, { db, handle, startPage, retentionYe
       ...course,
       lessons: withMine(course.lessons, identityOf(req)),
       timeOff: courseTimeOff(db, id),
+      events: courseEvents(db, id),
       categories: weightCategories,
       columnCounts: columnCounts(db, id),
       // The session's next lesson in the course with what is planned in it (`lesson-plan`, design D8).

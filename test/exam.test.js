@@ -10791,7 +10791,8 @@ describe("the school calendar", () => {
     year = created.json;
     const filled = await fetchAs(admin, `/exam/api/years/${year.id}/holidays`, { method: "POST", body: { region: "upper-austria" } });
     assert.equal(filled.status, 200, JSON.stringify(filled.json));
-    const made = await createClassFor(teacher, year.id, { name: "8XCA", students: [] });
+    // One student, so a course's gradebook draws its sheet (calendar-events: a column's date picker).
+    const made = await createClassFor(teacher, year.id, { name: "8XCA", students: ["tt-calendar-student"] });
     assert.equal(made.status, 200, JSON.stringify(made.json));
     klass = made.json;
     const newCourse = async (subject) => (await fetchAs(teacher, `/exam/api/classes/${klass.id}/courses`, { method: "POST", body: { subject, language: "en" } })).json;
@@ -10823,7 +10824,7 @@ describe("the school calendar", () => {
     assert.deepEqual((({ off, kind }) => [off, kind])(await dayState(page, "2032-12-08")), [true, "holiday"]);
     assert.deepEqual((({ off, kind }) => [off, kind])(await dayState(page, "2033-03-15")), [false, null]);
     assert.equal(await page.$eval(".sl-exam-calendar-path [aria-current]", (step) => step.textContent), "2032/33");
-    assert.deepEqual(await page.$$eval(".sl-exam-calendar-legend li", (items) => items.map((item) => item.textContent)), ["Public holiday", "School holidays", "Free", "Off in part", "Semester boundary"]);
+    assert.deepEqual(await page.$$eval(".sl-exam-calendar-legend li", (items) => items.map((item) => item.textContent)), ["Public holiday", "School holidays", "Free", "Off in part", "Semester boundary", "Matura written", "Matura oral", "Grade deadline", "Other"]);
 
     await put(teacher, `class=${klass.id}`, { from: "2033-03-07", to: "2033-03-11", off: true, label: "Ski course" });
     await put(teacher, `course=${wmc.id}`, { from: "2033-03-14", fromPeriod: 3, toPeriod: 3, off: true, label: "Assembly" });
@@ -11007,10 +11008,10 @@ describe("the school calendar", () => {
       assert.equal(await page.$(".sl-exam-calendar-entry-kind"), null);
       assert.ok((await page.$$eval(".sl-exam-calendar-entries tbody tr", (rows) => rows.map((one) => one.cells[2].textContent))).includes("Public holiday"));
 
-      // No kind below the school: the class's page offers none, and a mark is free with the name's field.
+      // No kind of time off below the school: the class's page offers free and the four kinds of event (calendar-events), and a mark is free with the name's field.
       await openCalendar(page, `/exam/classes/${klass.id}/calendar`);
       await switchOn(page);
-      assert.equal(await page.$(".sl-exam-calendar-kinds"), null);
+      assert.deepEqual(await page.$$eval(".sl-exam-calendar-kinds [data-kind]", (buttons) => buttons.map((button) => button.dataset.kind)), ["free", "matura-written", "matura-oral", "grade-deadline", "other"]);
       await click(page, day("2033-05-10"));
       await page.waitForSelector(".sl-exam-calendar-name", { timeout: 10000 });
       await page.keyboard.press("Escape");
@@ -11052,6 +11053,73 @@ describe("the school calendar", () => {
       assert.ok(heads.slice(2).every((text) => !/semester/.test(text)), heads.join(" | "));
     } finally {
       await put(admin, `year=${year.id}`, { from: "2033-02-14", off: false });
+    }
+  });
+
+  test("events (calendar-events): Matura written by a week's number with Undo and a name, its mark and tooltip, the list, a grade deadline by dragging refused, and the school's deadline in a column's date picker with the hint", async () => {
+    const query = `class=${klass.id}`;
+    const eventsOf = async (session, levelQuery, level) =>
+      (await fetchAs(session, `/exam/api/calendar?${levelQuery}`)).json.events.filter((event) => event.level === level).map(({ fromDate, toDate, kind, label }) => [fromDate, toDate, kind, label]);
+    const putEvent = async (session, levelQuery, body) => {
+      const answer = await fetchAs(session, `/exam/api/calendar/events?${levelQuery}`, { method: "PUT", body });
+      assert.equal(answer.status, 200, JSON.stringify(answer.json));
+    };
+    let column = null;
+    try {
+      await openCalendar(page, `/exam/classes/${klass.id}/calendar`);
+      await switchOn(page);
+      await click(page, '.sl-exam-calendar-event-kind[data-kind="matura-written"]');
+      assert.equal(await page.$eval('.sl-exam-calendar-event-kind[data-kind="matura-written"]', (button) => button.getAttribute("aria-pressed")), "true");
+      await click(page, '.sl-exam-calendar-week[data-week="2033-05-02"]');
+      await eventually(() => eventsOf(teacher, query, "class"), [["2033-05-02", "2033-05-06", "matura-written", null]]);
+      await eventually(async () => Boolean(await page.$(`${day("2033-05-03")} .sl-exam-event-mark[data-event-kind="matura-written"]`)), true);
+      const marked = await dayState(page, "2033-05-03");
+      assert.deepEqual([marked.off, marked.title], [false, "Matura written (class 8XCA)"], "an event is no time off, and its tooltip names kind and level");
+      assert.match(marked.label, /, Matura written \(class 8XCA\)$/);
+      assert.equal(await page.$eval(".sl-exam-undo-notice:last-child .sl-exam-undo-text", (text) => text.textContent), "Event marked.");
+      await page.keyboard.press("Escape");
+      await click(page, ".sl-exam-undo-notice:last-child .sl-exam-undo");
+      await eventually(() => eventsOf(teacher, query, "class"), []);
+
+      // Once more, named in the field that appears; listed below the time off.
+      await openCalendar(page, `/exam/classes/${klass.id}/calendar`);
+      await click(page, '.sl-exam-calendar-event-kind[data-kind="matura-written"]');
+      await click(page, '.sl-exam-calendar-week[data-week="2033-05-02"]');
+      await page.waitForSelector(".sl-exam-calendar-name", { timeout: 10000 });
+      await page.keyboard.type("Schriftliche Reife");
+      await page.keyboard.press("Enter");
+      await eventually(() => eventsOf(teacher, query, "class"), [["2033-05-02", "2033-05-06", "matura-written", "Schriftliche Reife"]]);
+      await eventually(() => page.$$eval(".sl-exam-calendar-events tbody tr", (rows) => rows.map((row) => [row.dataset.eventKind, row.querySelector("input").value])), [["matura-written", "Schriftliche Reife"]]);
+
+      // A grade deadline is a single day: a drag over two changes nothing.
+      await click(page, '.sl-exam-calendar-event-kind[data-kind="grade-deadline"]');
+      await drag(page, day("2033-06-22"), day("2033-06-23"));
+      await eventually(() => message(page), "A grade deadline is a single day: click one day.");
+      assert.equal((await eventsOf(teacher, query, "class")).length, 1);
+
+      // The school's grade deadline, an admin's, in a column's date picker, and the hint at a column after it.
+      await putEvent(admin, `year=${year.id}`, { from: "2033-06-17", kind: "grade-deadline", on: true });
+      const created = await fetchAs(teacher, `/exam/api/courses/${wmc.id}/assessments`, { method: "POST", body: { kind: "test", name: "Late test", date: "2033-06-21", maxPoints: 10 } });
+      assert.equal(created.status, 200, JSON.stringify(created.json));
+      column = created.json;
+      await openPage(page, `/exam/courses/${wmc.id}/gradebook?semester=ss`, ".sl-exam-sheet");
+      const head = `th[data-column="${column.id}"]`;
+      assert.match(await page.$eval(`${head} .sl-exam-column-deadline`, (mark) => mark.getAttribute("aria-label")), /^After the grade deadline of 17\D06\D2033$/);
+      await click(page, `${head} button.sl-exam-column-edit`);
+      await page.waitForSelector("dialog[open] sl-date-input[name=date]", { timeout: 10000 });
+      assert.match(await page.$eval("dialog[open] .sl-exam-deadline-hint", (hint) => hint.textContent), /^After the grade deadline of 17\D06\D2033$/);
+      await click(page, "dialog[open] sl-date-input[name=date] .sl-date-input-toggle");
+      const deadlineDay = 'dialog[open] .sl-date-input-grid button[data-day="2033-06-17"]';
+      await page.waitForSelector(deadlineDay, { timeout: 10000 });
+      assert.deepEqual(await page.$eval(deadlineDay, (button) => [button.dataset.events, button.title, Boolean(button.querySelector(".sl-exam-event-mark"))]), ["grade-deadline", "Grade deadline", true]);
+      // Choosing a day before it takes the hint away; nothing is refused.
+      await click(page, 'dialog[open] .sl-date-input-grid button[data-day="2033-06-16"]');
+      await eventually(() => page.$eval("dialog[open] .sl-exam-deadline-hint", (hint) => hint.textContent), "");
+      await page.keyboard.press("Escape");
+    } finally {
+      if (column) await fetchAs(teacher, `/exam/api/assessments/${column.id}`, { method: "DELETE" });
+      await putEvent(admin, `year=${year.id}`, { from: "2033-06-17", kind: "grade-deadline", on: false });
+      await putEvent(teacher, query, { from: yearBody.startsOn, to: yearBody.endsOn, kind: "matura-written", on: false });
     }
   });
 
@@ -14171,6 +14239,20 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       db.close();
     }
     await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { infoPage: null } });
+
+    // The class's oral Matura in the student's lesson log (calendar-events); the calendar itself stays a teacher's.
+    const matura = await fetchAs(teacher, `/exam/api/calendar/events?class=${klass.id}`, { method: "PUT", body: { from: "2027-03-01", to: "2027-03-03", kind: "matura-oral", on: true } });
+    assert.equal(matura.status, 200, JSON.stringify(matura.json));
+    try {
+      await openPage(target, `/exam/my/courses/${course.id}/plan`, ".sl-exam-plan.is-student .sl-exam-plan-grid");
+      const info = await target.$eval('.sl-exam-plan-week[data-monday="2027-03-01"] .sl-exam-plan-info .sl-exam-event-line', (line) => [line.dataset.eventKind, line.textContent, line.querySelector("a")]);
+      assert.equal(info[0], "matura-oral");
+      assert.match(info[1], /^Matura oral01\D03\D2027 – 03\D03\D2027$/);
+      assert.equal(info[2], null, "no link to the calendar");
+      assert.equal((await fetchAs(student, `/exam/api/calendar?class=${klass.id}`)).status, 403);
+    } finally {
+      await fetchAs(teacher, `/exam/api/calendar/events?class=${klass.id}`, { method: "PUT", body: { from: "2027-03-01", to: "2027-03-03", kind: "matura-oral", on: false } });
+    }
   });
 
   test("the course page: the curriculum's choice, the info page with the class's readability, the next lesson and nothing planned", async () => {

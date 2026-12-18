@@ -24,6 +24,7 @@ import { icon } from "./icons.js";
 import { kindBadge, pageLine, planningFlow } from "./curriculum.js";
 import { barQuery } from "./bar.js";
 import { entryName } from "./calendar-names.js";
+import { eventLine } from "./event-line.js";
 
 /** The name of the time off that cancels a lesson: its own name, the holiday's, or its kind's (`school-calendar`). */
 const offName = (by) => (by ? entryName(by, t) : null) || t("exam.plan.cancelled");
@@ -575,6 +576,8 @@ class PlanView extends ExamElement {
 
   info(week) {
     const parts = [];
+    // The week's events first (`calendar-events`, design D8); no link to the calendar.
+    for (const event of week.events ?? []) parts.push(eventLine(event));
     for (const item of week.homework.handedOut) parts.push(h("li", { class: "sl-exam-plan-homework" }, h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.homework")), " ", item.href ? h("a", { href: item.href }, item.name) : item.name, ` (${t("exam.plan.dueOn", { date: format.date(item.dueDate) })})`));
     for (const item of week.homework.due) parts.push(h("li", { class: "sl-exam-plan-homework is-due" }, h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.due")), " ", item.href && !this.student ? h("a", { href: item.href }, item.name) : item.name, ` ${format.date(item.dueDate)}`));
     for (const sitting of week.sittings ?? []) parts.push(sittingLine(sitting, true));

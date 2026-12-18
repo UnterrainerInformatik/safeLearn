@@ -33,6 +33,7 @@ import {
   validDate,
 } from "./classes.js";
 import { handoutPath, handoutResolves, hasSolution, readableByClassAt, variableNamesOf } from "./handout.js";
+import { courseEvents } from "./calendar.js";
 import { viennaLocal } from "./client/periods.js";
 import { handoutVariableName } from "../obsidian.js";
 import { assignmentView, projectKind, repoLink, repoLinkVariable } from "./submission-link.js";
@@ -225,7 +226,20 @@ export function getProject(db, id) {
   return {
     id: row.id,
     courseId: course.id,
-    course: { id: course.id, classId: course.classId, className: course.className, subject: course.subject, yearId: course.year.id, yearName: course.year.name, yearClosed: course.year.closed },
+    course: {
+      id: course.id,
+      classId: course.classId,
+      className: course.className,
+      subject: course.subject,
+      yearId: course.year.id,
+      yearName: course.year.name,
+      yearClosed: course.year.closed,
+      startsOn: course.year.startsOn,
+      summerStartsOn: course.year.summerStartsOn,
+      endsOn: course.year.endsOn,
+    },
+    // The events the course sees, for the date pickers (`calendar-events`).
+    events: courseEvents(db, course.id),
     name: row.name,
     date: row.held_on,
     weight: row.weight ?? 100,
@@ -656,12 +670,13 @@ export function projectCopyTargets(db, sourceId, visible = null) {
       id: year.id,
       name: year.name,
       startsOn: year.startsOn,
+      summerStartsOn: year.summerStartsOn,
       endsOn: year.endsOn,
       classes: listClasses(db, year.id, visible)
         .map((klass) => ({
           id: klass.id,
           name: klass.name,
-          courses: listCourses(db, klass.id).map((course) => ({ id: course.id, subject: course.subject, projectsInUse: categoriesInUse(course).includes("projects") })),
+          courses: listCourses(db, klass.id).map((course) => ({ id: course.id, subject: course.subject, projectsInUse: categoriesInUse(course).includes("projects"), events: courseEvents(db, course.id) })),
         }))
         .filter((klass) => klass.courses.length > 0),
     }))

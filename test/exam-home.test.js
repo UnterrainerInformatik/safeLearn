@@ -219,7 +219,37 @@ test("your next lessons: by day with what is planned, the unprepared one counted
   // A lesson that has started is no longer ahead.
   assert.equal(lessonsAhead(db, { username: "amaier", at: at("2026-12-21", "08:10"), periods }).lessons[0].period, 5);
   // In the Christmas break nothing takes place in the next seven days.
-  assert.deepEqual(lessonsAhead(db, { username: "amaier", at: at("2026-12-28"), periods }), { hasLessons: true, lessons: [], unprepared: 0 });
-  assert.deepEqual(lessonsAhead(db, { username: "tdent", at: friday, periods }), { hasLessons: false, lessons: [], unprepared: 0 });
+  assert.deepEqual(lessonsAhead(db, { username: "amaier", at: at("2026-12-28"), periods }), { hasLessons: true, lessons: [], unprepared: 0, events: [] });
+  assert.deepEqual(lessonsAhead(db, { username: "tdent", at: friday, periods }), { hasLessons: false, lessons: [], unprepared: 0, events: [] });
   assert.equal(lessonsAhead(db, { username: "amaier", at: friday, periods: [] }), null);
+});
+
+test("your next lessons name the events of the seven days the teacher sees, a range once under its first day, never as a lesson (calendar-events)", async () => {
+  const { parsePeriods, viennaInstant } = await import("../exam/client/periods.js");
+  const { setCourseLessons } = await import("../exam/classes.js");
+  const { resolveTarget, setEvent } = await import("../exam/calendar.js");
+  const { lessonsAhead } = await import("../exam/home.js");
+  const periods = parsePeriods("1=08:00-08:50,2=08:55-09:45,3=10:00-10:50");
+  const at = (date, time = "12:00") => new Date(viennaInstant(date, time)).toISOString();
+  const db = freshDatabase();
+  const year = createYear(db, { name: "2026/27", startsOn: "2026-09-14", summerStartsOn: "2027-02-22", endsOn: "2027-07-09" });
+  setCurrentYear(db, year.id);
+  const fifth = createClass(db, year.id, { name: "5AHIF" });
+  const other = createClass(db, year.id, { name: "4BHIF" });
+  enterTeacher(db, fifth.id, "amaier");
+  const course = createCourse(db, fifth.id, { subject: "WMC" });
+  setCourseLessons(db, course.id, "amaier", [{ weekday: 1, period: 1 }], periods);
+  setEvent(db, resolveTarget(db, { classId: fifth.id }), { from: "2027-05-03", to: "2027-05-07", kind: "matura-written", on: true });
+  setEvent(db, resolveTarget(db, { classId: other.id }), { from: "2027-05-04", kind: "other", on: true, label: "Not mine" });
+  setEvent(db, resolveTarget(db, { yearId: year.id }), { from: "2027-06-25", kind: "grade-deadline", on: true });
+
+  const ahead = lessonsAhead(db, { username: "amaier", at: at("2027-04-30"), periods });
+  assert.deepEqual(ahead.events.map((event) => [event.date, event.kind, event.fromDate, event.toDate, event.class?.name ?? null]), [["2027-05-03", "matura-written", "2027-05-03", "2027-05-07", "5ahif"]]);
+  assert.deepEqual(ahead.lessons.map((lesson) => lesson.date), ["2027-05-03"]);
+  // Seen from the middle of the Matura: once, under the first day within the window.
+  assert.deepEqual(lessonsAhead(db, { username: "amaier", at: at("2027-05-05"), periods }).events.map((event) => [event.date, event.kind]), [["2027-05-05", "matura-written"]]);
+  // A grade deadline on a day without lessons is listed; events are not lessons.
+  const june = lessonsAhead(db, { username: "amaier", at: at("2027-06-22"), periods });
+  assert.deepEqual(june.events.map((event) => [event.date, event.kind, event.level]), [["2027-06-25", "grade-deadline", "school"]]);
+  assert.ok(june.lessons.every((lesson) => lesson.date !== "2027-06-25"));
 });

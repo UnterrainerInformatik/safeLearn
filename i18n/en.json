@@ -841,7 +841,12 @@
         "kindBelowSchool": "Public holidays and school holidays exist on the school's level only; a class or a course only has time off of the kind free.",
         "noEntry": "This entry of time off does not exist (any more).",
         "region": "That is not one of Austria's nine federal states.",
-        "rangeTooLong": "Lessons are listed for at most {days} days at once."
+        "rangeTooLong": "Lessons are listed for at most {days} days at once.",
+        "eventKind": "A kind of event is matura-written, matura-oral, grade-deadline or other.",
+        "eventOn": "Say whether the range is to be marked with the kind (true) or cleared of it (false).",
+        "eventWholeDays": "An event takes whole days; it has no periods.",
+        "gradeDeadlineSingleDay": "A grade deadline is a single day.",
+        "noEvent": "This event does not exist (any more)."
       },
       "curriculum": {
         "name": "A curriculum's name has 1 to {max} characters.",
@@ -2171,9 +2176,9 @@
       "open": "Calendar",
       "openYear": "School calendar",
       "help": "The calendar shows the school year's public holidays, school holidays and the days off of the school, of a class and of a course. What the school has off is off for every class; what a class has off is off for every course of it. A course sees the lessons it loses.",
-      "helpMarking": "Turn on “Mark time off” to change this page's level: a click marks or clears a day, a drag a range, a week's number its Monday to Friday, a month's name the whole month. In the week view a cell marks a single period. With the arrow keys you move between the days; Shift extends a range, Space or Enter marks it.",
-      "mark": "Mark time off",
-      "markAs": "Mark as",
+      "helpMarking": "Turn on “Mark days” to change this page's level: a click marks or clears a day, a drag a range, a week's number its Monday to Friday, a month's name the whole month. In the week view a cell marks a single period. With the arrow keys you move between the days; Shift extends a range, Space or Enter marks it.",
+      "helpEvents": "Events are dates that matter for planning but cancel no lesson: the written and the oral Matura, the grade deadline of a semester (a single day) and others with a name of their own. Choose one under “What to mark” and mark it as you mark time off. A level sees the events of the levels above it; date pickers, the start page and the lesson log show them, too, and a test or column after its semester's grade deadline is pointed out.",
+      "mark": "Mark days",
       "path": "Level of the calendar",
       "legend": "Legend",
       "fromAbove": "Off at a higher level",
@@ -2260,6 +2265,27 @@
         "tyrol": "Tyrol",
         "vorarlberg": "Vorarlberg",
         "vienna": "Vienna"
+      },
+      "events": {
+        "kinds": {
+          "maturaWritten": "Matura written",
+          "maturaOral": "Matura oral",
+          "gradeDeadline": "Grade deadline",
+          "other": "Other"
+        },
+        "whatToMark": "What to mark",
+        "timeOffGroup": "Time off",
+        "eventsGroup": "Events",
+        "named": "{kind}: {name}",
+        "described": "{event} ({level})",
+        "markedAbove": "{kind} is marked for {level} on this day; it can only be changed there.",
+        "singleDay": "A grade deadline is a single day: click one day.",
+        "marked": "Event marked.",
+        "cleared": "Event cleared.",
+        "heading": "Events of this level",
+        "none": "No events on this level yet.",
+        "removed": "Event removed.",
+        "afterDeadline": "After the grade deadline of {date}"
       }
     },
     "curriculum": {

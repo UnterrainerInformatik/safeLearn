@@ -63,3 +63,42 @@ export function kindName(kind, t) {
 export function entryName(entry, t) {
   return entry.label ?? (entry.code ? holidayName(entry.code, t) : null) ?? kindName(entry.kind, t);
 }
+
+/** The kinds of event (`calendar-events`, design D4), in the order the legend and the choice show them. */
+export const eventKinds = Object.freeze(["matura-written", "matura-oral", "grade-deadline", "other"]);
+
+/** The name of a kind of event: Matura written, Matura oral, grade deadline, other. */
+export function eventKindName(kind, t) {
+  if (kind === "matura-written") return t("exam.calendar.events.kinds.maturaWritten");
+  if (kind === "matura-oral") return t("exam.calendar.events.kinds.maturaOral");
+  if (kind === "grade-deadline") return t("exam.calendar.events.kinds.gradeDeadline");
+  return t("exam.calendar.events.kinds.other");
+}
+
+/** The name an event is shown by: the one a person gave, else its kind's. */
+export function eventName(event, t) {
+  return event.label ?? eventKindName(event.kind, t);
+}
+
+const eventShapes = {
+  "matura-written": '<rect x="1.5" y="1.5" width="9" height="9"/>',
+  "matura-oral": '<circle cx="6" cy="6" r="4.75"/>',
+  "grade-deadline": '<path d="M6 0.8 L11.3 10.8 L0.7 10.8 Z"/>',
+  other: '<path d="M6 0.6 L11.4 6 L6 11.4 L0.6 6 Z"/>',
+};
+
+/**
+ * The mark of a kind of event (design D4): a small shape of its own, in its
+ * own colour (`--sl-exam-event-<kind>`), so the colour never carries the
+ * meaning alone. Decorative: whoever shows it names the event in words.
+ * The calendar, the date picker, the start page and the lesson log share it.
+ */
+export function eventMark(kind) {
+  const known = eventShapes[kind] ? kind : "other";
+  const mark = document.createElement("span");
+  mark.className = `sl-exam-event-mark sl-exam-event-${known}`;
+  mark.dataset.eventKind = known;
+  mark.setAttribute("aria-hidden", "true");
+  mark.innerHTML = `<svg viewBox="0 0 12 12" focusable="false">${eventShapes[known]}</svg>`;
+  return mark;
+}

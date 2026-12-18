@@ -1,13 +1,15 @@
 /**
  * `<sl-exam-calendar>`, the school calendar's page (`school-calendar`,
  * design D5-D7): one view for a school year, a class and a course. Above it
- * the path of levels; then the switch "Mark time off", the year view or the
- * week view, a legend, and the level's entries with their names.
+ * the path of levels; then the switch for marking with the choice of what to
+ * mark, the year view or the week view, a legend, the level's time off and
+ * the level's events (`calendar-events`) with their names.
  *
  * The level of the page is the one that is changed. Every change is one call
- * of the server's write (`PUT /exam/api/calendar`, design D2) with `off`
- * decided here from what the page shows; the answer is the page's view, drawn
- * anew, and the notice offers Undo.
+ * of the server's write - `PUT /exam/api/calendar` for time off (design D2),
+ * `PUT /exam/api/calendar/events` for an event (calendar-events D3) - with
+ * `off` or `on` decided here from what the page shows; the answer is the
+ * page's view, drawn anew, and the notice offers Undo.
  */
 
 import {
@@ -29,7 +31,7 @@ import {
   undoableButton,
   undoNotice,
 } from "./frame.js";
-import { entryName, kindName, regionName } from "./calendar-names.js";
+import { entryName, eventKindName, eventKinds, eventMark, eventName, kindName, regionName } from "./calendar-names.js";
 import { offAt, weekdayOf } from "./periods.js";
 
 const rank = { school: 1, class: 2, course: 3 };
@@ -91,7 +93,7 @@ class CalendarView extends ExamElement {
   render(data) {
     this.data = data;
     this.root = h("div", { class: "sl-exam sl-exam-calendar" });
-    this.helpBody ??= pageHelp({ id: "calendar", content: [h("p", {}, t("exam.calendar.help")), h("p", {}, t("exam.calendar.helpMarking"))] });
+    this.helpBody ??= pageHelp({ id: "calendar", content: [h("p", {}, t("exam.calendar.help")), h("p", {}, t("exam.calendar.helpMarking")), h("p", {}, t("exam.calendar.helpEvents"))] });
     this.draw();
     return this.root;
   }
@@ -106,9 +108,34 @@ class CalendarView extends ExamElement {
     return this.data.year;
   }
 
-  /** The kind a mark is made with: the chosen one on the school's level, free below. */
+  /** The kind of time off a mark is made with: the chosen one on the school's level, free below. */
   get kindToMark() {
     return this.level === "school" ? this.markKind : "free";
+  }
+
+  /** The kind of event chosen as what to mark (calendar-events D5), or null while time off is chosen. */
+  get eventToMark() {
+    return eventKinds.includes(this.markKind) ? this.markKind : null;
+  }
+
+  /** The events of `kind` on `date`: `{ own, above }` - of this level, and the nearest of a level above. */
+  eventInfo(date, kind) {
+    const covering = (this.data.events ?? []).filter((event) => event.kind === kind && event.fromDate <= date && event.toDate >= date);
+    const own = covering.find((event) => this.own(event)) ?? null;
+    const above = covering.filter((event) => this.above(event)).sort((a, b) => rank[b.level] - rank[a.level])[0] ?? null;
+    return { own, above };
+  }
+
+  /** Every event on `date` the page shows: this level's, those above and those of a class's courses. */
+  eventsOn(date) {
+    return (this.data.events ?? []).filter((event) => event.fromDate <= date && event.toDate >= date);
+  }
+
+  /** An event as a tooltip says it: "Kind: name (level)", the name left out while it is the kind's. */
+  describeEvent(event) {
+    const kind = eventKindName(event.kind, t);
+    const name = event.label ? t("exam.calendar.events.named", { kind, name: event.label }) : kind;
+    return t("exam.calendar.events.described", { event: name, level: this.levelName(event) });
   }
 
   /** The semester boundary `date` is (`start`, `summer`, `end`), or null (design D4). */
@@ -200,6 +227,7 @@ class CalendarView extends ExamElement {
       this.viewHolder,
       this.legend(),
       this.entryList(),
+      this.eventList(),
       this.level === "school" && this.data.filled && this.data.admin ? h("section", { class: "sl-exam-calendar-region" }, this.regionForm()) : null
     );
     this.root.replaceChildren(readOnlyFor(this.year, content));
@@ -241,27 +269,48 @@ class CalendarView extends ExamElement {
           t("exam.calendar.mark")
         )
       : null;
-    return h("p", { class: "sl-exam-actions sl-exam-calendar-toolbar" }, toggle, this.marks && this.level === "school" ? this.kindChoice() : null, saveStatus());
+    return h("p", { class: "sl-exam-actions sl-exam-calendar-toolbar" }, toggle, this.marks ? this.kindChoice() : null, saveStatus());
   }
 
-  /** The kind every mark on the school's level is made with (design D3): one pressed button of three. */
+  /**
+   * What every mark is made with (calendar-events D5): one pressed button,
+   * grouped as time off - free, and on the school's level school holidays and
+   * public holidays (calendar-refill-and-kinds D3) - and the four kinds of
+   * event. Free whenever the page opens.
+   */
   kindChoice() {
-    const choice = (kind) =>
+    const choice = (kind, className, text, mark = null) =>
       h(
         "button",
         {
           type: "button",
-          class: "sl-exam-action sl-exam-calendar-kind",
+          class: `sl-exam-action ${className}`,
           "data-kind": kind,
           "aria-pressed": String(this.markKind === kind),
           onClick: (event) => {
             this.markKind = kind;
-            for (const other of event.currentTarget.parentElement.querySelectorAll("[data-kind]")) other.setAttribute("aria-pressed", String(other.dataset.kind === kind));
+            for (const other of this.root.querySelectorAll(".sl-exam-calendar-kinds [data-kind]")) other.setAttribute("aria-pressed", String(other.dataset.kind === kind));
+            // The week view's heads and cells act on the choice.
+            if (this.view === "week") this.drawView();
           },
         },
-        kindName(kind, t)
+        mark,
+        text
       );
-    return h("span", { class: "sl-exam-calendar-kinds", role: "group", "aria-label": t("exam.calendar.markAs") }, t("exam.calendar.markAs"), " ", ["free", "vacation", "holiday"].map(choice));
+    const timeOff = this.level === "school" ? ["free", "vacation", "holiday"] : ["free"];
+    return h(
+      "span",
+      { class: "sl-exam-calendar-kinds", role: "group", "aria-label": t("exam.calendar.events.whatToMark") },
+      t("exam.calendar.events.whatToMark"),
+      " ",
+      h("span", { class: "sl-exam-calendar-kind-group", role: "group", "aria-label": t("exam.calendar.events.timeOffGroup") }, timeOff.map((kind) => choice(kind, "sl-exam-calendar-kind", kindName(kind, t)))),
+      " ",
+      h(
+        "span",
+        { class: "sl-exam-calendar-kind-group", role: "group", "aria-label": t("exam.calendar.events.eventsGroup") },
+        eventKinds.map((kind) => choice(kind, "sl-exam-calendar-event-kind", eventKindName(kind, t), eventMark(kind)))
+      )
+    );
   }
 
   /** A year without filled-in holidays (design D3): the federal state and "Fill in holidays" for an admin. */
@@ -310,7 +359,8 @@ class CalendarView extends ExamElement {
       item("is-off kind-free", kindName("free", t)),
       this.level === "school" ? null : item("is-off kind-vacation is-above", t("exam.calendar.fromAbove")),
       this.periods.length > 0 ? item("is-partial", t("exam.calendar.inPart")) : null,
-      item("is-semester-edge", t("exam.calendar.semesterEdge"))
+      item("is-semester-edge", t("exam.calendar.semesterEdge")),
+      eventKinds.map((kind) => h("li", { "data-event-kind": kind }, eventMark(kind), eventKindName(kind, t)))
     );
   }
 
@@ -414,6 +464,11 @@ class CalendarView extends ExamElement {
       classes.push("is-partial");
       for (const entry of info.partial) notes.push(this.describe(entry));
     }
+    // Events: a mark per kind in the day's corner, over the time-off pattern (calendar-events D4).
+    const events = this.eventsOn(date);
+    for (const event of events) notes.push(this.describeEvent(event));
+    const kindsOn = eventKinds.filter((kind) => events.some((event) => event.kind === kind));
+    if (kindsOn.includes("grade-deadline")) classes.push("has-grade-deadline");
     const label = [format.longDate(date), ...notes].join(", ");
     return h(
       "button",
@@ -434,7 +489,8 @@ class CalendarView extends ExamElement {
           this.dayAct(date);
         },
       },
-      String(Number(date.slice(8, 10)))
+      String(Number(date.slice(8, 10))),
+      kindsOn.length > 0 ? h("span", { class: "sl-exam-calendar-day-events", "data-events": kindsOn.join(" ") }, kindsOn.map((kind) => eventMark(kind))) : null
     );
   }
 
@@ -496,16 +552,18 @@ class CalendarView extends ExamElement {
       const note = info.own ?? info.above;
       const edge = this.semesterEdge(date);
       const edgeText = this.semesterText(edge);
+      const events = this.eventsOn(date);
       const content = [
         text,
         edgeText ? h("span", { class: "sl-exam-calendar-head-note sl-exam-calendar-semester-note", "data-semester": edge }, edgeText) : null,
         note ? h("span", { class: "sl-exam-calendar-head-note" }, entryName(note, t)) : null,
+        events.map((event) => h("span", { class: "sl-exam-calendar-head-note sl-exam-calendar-head-event", "data-event-kind": event.kind }, eventMark(event.kind), eventName(event, t))),
       ];
       return h(
         "th",
         { scope: "col", class: note ? `is-off kind-${note.kind}${info.own ? "" : " is-above"}` : null },
         this.marks && this.inYear(date)
-          ? h("button", { type: "button", class: "sl-exam-calendar-day-head", "data-head": date, "aria-label": [format.longDate(date), edgeText, note ? this.describe(note) : null].filter(Boolean).join(", "), onClick: () => this.dayAct(date) }, content)
+          ? h("button", { type: "button", class: "sl-exam-calendar-day-head", "data-head": date, "aria-label": [format.longDate(date), edgeText, note ? this.describe(note) : null, ...events.map((event) => this.describeEvent(event))].filter(Boolean).join(", "), onClick: () => this.dayAct(date) }, content)
           : content
       );
     });
@@ -559,7 +617,7 @@ class CalendarView extends ExamElement {
   cell(date, period) {
     const lessons = this.lessonsAt(date, period.n);
     const off = offAt(this.seen, date, period.n);
-    const markable = this.inYear(date) && (this.level !== "course" || lessons.length > 0);
+    const markable = this.inYear(date) && (this.level !== "course" || lessons.length > 0) && !this.eventToMark;
     const lines = lessons.map((lesson) =>
       h(
         "span",
@@ -633,6 +691,10 @@ class CalendarView extends ExamElement {
       return;
     }
     if (!this.inYear(date)) return;
+    if (this.eventToMark) {
+      this.eventAct(date, date, date);
+      return;
+    }
     const info = this.dayInfo(date);
     if (info.own) this.change({ from: date, to: date, off: false });
     else if (info.above) this.say(t("exam.calendar.offAbove", { level: this.levelName(info.above) }));
@@ -643,6 +705,10 @@ class CalendarView extends ExamElement {
   rangeAct(start, end) {
     const [from, to] = [start, end].sort();
     const range = { from: from < this.year.startsOn ? this.year.startsOn : from, to: to > this.year.endsOn ? this.year.endsOn : to };
+    if (this.eventToMark) {
+      this.eventAct(start, range.from, range.to);
+      return;
+    }
     const info = this.dayInfo(start);
     if (info.own) this.change({ ...range, off: false });
     else if (info.above) this.say(t("exam.calendar.offAbove", { level: this.levelName(info.above) }));
@@ -664,6 +730,18 @@ class CalendarView extends ExamElement {
   spanAct(from, to) {
     if (to < from) return;
     const weekdays = daysBetween(from, to).filter((date) => weekdayOf(date) <= 5);
+    if (this.eventToMark) {
+      if (this.eventToMark === "grade-deadline" && from !== to) {
+        this.say(t("exam.calendar.events.singleDay"));
+        return;
+      }
+      const allMarked = weekdays.length > 0 && weekdays.every((date) => {
+        const info = this.eventInfo(date, this.eventToMark);
+        return info.own || info.above;
+      });
+      this.changeEvent({ from, to, kind: this.eventToMark, on: !allMarked });
+      return;
+    }
     const allOff = weekdays.length > 0 && weekdays.every((date) => {
       const info = this.dayInfo(date);
       return info.own || info.above;
@@ -673,13 +751,85 @@ class CalendarView extends ExamElement {
 
   /** A cell, or a drag down a day's column: those periods of `date`, as a click on the first one means. */
   periodsAct(date, first, last) {
-    if (!this.marks) return;
+    if (!this.marks || this.eventToMark) return;
     const [fromPeriod, toPeriod] = [first, last].sort((a, b) => a - b);
     const ownEntry = offAt(this.data.entries.filter((entry) => this.own(entry)), date, first);
     const aboveEntry = offAt(this.data.entries.filter((entry) => this.above(entry)), date, first);
     if (ownEntry) this.change({ from: date, to: date, fromPeriod, toPeriod, off: false });
     else if (aboveEntry) this.say(t("exam.calendar.offAbove", { level: this.levelName(aboveEntry) }));
     else this.change({ from: date, to: date, fromPeriod, toPeriod, off: true });
+  }
+
+  /**
+   * A click, drag or Shift range with an event chosen (calendar-events D5):
+   * what a click would do to `start` for the range `from`..`to` - clear the
+   * kind where this level holds it on `start`, say so where only a level
+   * above does, mark it otherwise. A grade deadline is a single day.
+   */
+  eventAct(start, from, to) {
+    const kind = this.eventToMark;
+    if (kind === "grade-deadline" && from !== to) {
+      this.say(t("exam.calendar.events.singleDay"));
+      return;
+    }
+    const info = this.eventInfo(start, kind);
+    if (info.own) this.changeEvent({ from, to, kind, on: false });
+    else if (info.above) this.say(t("exam.calendar.events.markedAbove", { kind: eventKindName(kind, t), level: this.levelName(info.above) }));
+    else this.changeEvent({ from, to, kind, on: true });
+  }
+
+  /** One call of the events' write, as `change` makes one of time off's. */
+  async changeEvent(body) {
+    let token = null;
+    this.say("");
+    try {
+      this.data = await countedAsSaving(examApi(`/calendar/events?${this.query}`, { method: "PUT", body, onUndo: (given) => (token = given) }));
+    } catch (error) {
+      this.say(refusal(error));
+      return;
+    }
+    this.redrawKeepingFocus();
+    if (token) undoNotice({ text: body.on ? t("exam.calendar.events.marked") : t("exam.calendar.events.cleared"), token, onUndone: () => this.reload() });
+    if (body.on) this.offerEventName(body);
+  }
+
+  /** The page drawn anew, the focus where it was: the day, the week's number, the cell, the head. */
+  redrawKeepingFocus() {
+    const focus = document.activeElement?.dataset ?? {};
+    this.draw();
+    const again =
+      (focus.day && this.viewHolder.querySelector(`[data-day="${focus.day}"]`)) ||
+      (focus.cell && this.viewHolder.querySelector(`[data-cell="${focus.cell}"]`)) ||
+      (focus.head && this.viewHolder.querySelector(`[data-head="${focus.head}"]`));
+    again?.focus();
+  }
+
+  /** The field for an event's name at the range just marked, as `offerName` for time off. */
+  offerEventName(body) {
+    const event = (this.data.events ?? []).find((candidate) => this.own(candidate) && candidate.kind === body.kind && candidate.fromDate <= body.from && candidate.toDate >= body.to);
+    const anchor = this.viewHolder.querySelector(`[data-day="${body.from}"]`) ?? this.viewHolder.querySelector(`[data-head="${body.from}"]`);
+    if (!event || !anchor) return;
+    this.nameBox(anchor, event.label, eventKindName(event.kind, t), (value) => examApi(`/calendar/events/${event.id}`, { method: "PATCH", body: { label: value } }), (answer) => {
+      const stored = this.data.events.find((candidate) => candidate.id === answer.id);
+      if (stored) stored.label = answer.label;
+      this.refreshNames();
+    });
+  }
+
+  /** A small field for a name at `anchor`; saved as it changes, gone with Enter or the next click. */
+  nameBox(anchor, value, placeholder, save, onSaved) {
+    const field = h("input", { type: "text", class: "sl-exam-calendar-name", maxlength: "60", autocomplete: "off", value: value ?? "", placeholder, "aria-label": t("exam.calendar.name") });
+    saveOnChange(field, { save, onSaved });
+    field.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        field.saveNow();
+        box.close();
+        anchor.focus();
+      }
+    });
+    const box = popover({ anchor, content: h("label", { class: "sl-exam-calendar-name-label" }, t("exam.calendar.name"), " ", field), label: t("exam.calendar.name"), returnFocus: anchor, class: "sl-exam-calendar-name-box" });
+    field.focus();
   }
 
   /**
@@ -698,14 +848,8 @@ class CalendarView extends ExamElement {
       this.say(refusal(error));
       return;
     }
-    const focus = document.activeElement?.dataset ?? {};
-    this.draw();
     // The focus stays where it was: the day, the week's number, the cell.
-    const again =
-      (focus.day && this.viewHolder.querySelector(`[data-day="${focus.day}"]`)) ||
-      (focus.cell && this.viewHolder.querySelector(`[data-cell="${focus.cell}"]`)) ||
-      (focus.head && this.viewHolder.querySelector(`[data-head="${focus.head}"]`));
-    again?.focus();
+    this.redrawKeepingFocus();
     if (token) undoNotice({ text: body.off ? t("exam.calendar.marked") : t("exam.calendar.cleared"), token, onUndone: () => this.reload() });
     if (body.off) this.offerName(body);
   }
@@ -719,25 +863,11 @@ class CalendarView extends ExamElement {
       this.viewHolder.querySelector(body.fromPeriod !== undefined ? `[data-cell="${body.from}:${body.fromPeriod}"]` : `[data-day="${body.from}"]`) ??
       this.viewHolder.querySelector(`[data-head="${body.from}"]`);
     if (!entry || !anchor) return;
-    const field = h("input", { type: "text", class: "sl-exam-calendar-name", maxlength: "60", autocomplete: "off", value: entry.label ?? "", placeholder: t("exam.calendar.namePlaceholder"), "aria-label": t("exam.calendar.name") });
-    saveOnChange(field, {
-      save: (value) => examApi(`/time-off/${entry.id}`, { method: "PATCH", body: { label: value } }),
-      onSaved: (answer) => {
-        const stored = this.data.entries.find((candidate) => candidate.id === answer.id);
-        if (stored) stored.label = answer.label;
-        this.refreshNames();
-      },
+    this.nameBox(anchor, entry.label, t("exam.calendar.namePlaceholder"), (value) => examApi(`/time-off/${entry.id}`, { method: "PATCH", body: { label: value } }), (answer) => {
+      const stored = this.data.entries.find((candidate) => candidate.id === answer.id);
+      if (stored) stored.label = answer.label;
+      this.refreshNames();
     });
-    field.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") {
-        event.preventDefault();
-        field.saveNow();
-        box.close();
-        anchor.focus();
-      }
-    });
-    const box = popover({ anchor, content: h("label", { class: "sl-exam-calendar-name-label" }, t("exam.calendar.name"), " ", field), label: t("exam.calendar.name"), returnFocus: anchor, class: "sl-exam-calendar-name-box" });
-    field.focus();
   }
 
   /** After a name was saved: the view's tooltips and the list's fields follow, the focus stays. */
@@ -822,6 +952,90 @@ class CalendarView extends ExamElement {
         "table",
         { class: "sl-exam-table sl-exam-calendar-entry-table" },
         h("thead", {}, h("tr", {}, h("th", { scope: "col" }, t("exam.calendar.dates")), h("th", { scope: "col" }, t("exam.calendar.periods")), h("th", { scope: "col" }, t("exam.calendar.kind")), h("th", { scope: "col" }, t("exam.calendar.name")), h("th", { scope: "col" }, h("span", { class: "sl-exam-visually-hidden" }, t("exam.calendar.remove"))))),
+        h("tbody", {}, rows)
+      )
+    );
+  }
+
+  // ------------------------------------------------------------- the events
+
+  /**
+   * The events of the page's level (calendar-events): dates, kind, the name
+   * as a field saved as it changes, and Remove with Undo; text only for whoever
+   * may not change the level and in a closed year.
+   */
+  eventList() {
+    const own = (this.data.events ?? []).filter((event) => this.own(event));
+    const heading = h("h2", {}, t("exam.calendar.events.heading"));
+    if (own.length === 0) return h("section", { class: "sl-exam-calendar-events" }, heading, h("p", { class: "sl-exam-quiet" }, t("exam.calendar.events.none")));
+    const writable = this.data.canWrite;
+    const rows = own.map((event) => {
+      const dates = event.fromDate === event.toDate ? format.date(event.fromDate) : `${format.date(event.fromDate)} – ${format.date(event.toDate)}`;
+      let nameCell = event.label ?? "";
+      let removeCell = null;
+      if (writable) {
+        nameCell = h("input", {
+          type: "text",
+          class: "sl-exam-calendar-event-name",
+          maxlength: "60",
+          autocomplete: "off",
+          value: event.label ?? "",
+          placeholder: eventKindName(event.kind, t),
+          "aria-label": t("exam.calendar.nameOf", { dates }),
+        });
+        saveOnChange(nameCell, {
+          save: (value) => examApi(`/calendar/events/${event.id}`, { method: "PATCH", body: { label: value } }),
+          onSaved: (answer) => {
+            event.label = answer.label;
+            this.drawView();
+          },
+        });
+        removeCell = undoableButton({
+          label: t("exam.calendar.remove"),
+          class: "sl-exam-calendar-event-remove",
+          "aria-label": t("exam.calendar.removeOf", { dates }),
+          done: t("exam.calendar.events.removed"),
+          action: async (onUndo) => {
+            try {
+              await countedAsSaving(examApi(`/calendar/events/${event.id}`, { method: "DELETE", onUndo }));
+            } catch (error) {
+              this.say(refusal(error));
+              return;
+            }
+            this.data.events = this.data.events.filter((candidate) => candidate.id !== event.id);
+            this.draw();
+          },
+          onUndone: () => this.reload(),
+        });
+      }
+      return h(
+        "tr",
+        { "data-event": String(event.id), "data-event-kind": event.kind },
+        h("td", {}, dates),
+        h("td", {}, eventMark(event.kind), " ", eventKindName(event.kind, t)),
+        h("td", {}, nameCell),
+        writable ? h("td", {}, removeCell) : null
+      );
+    });
+    return h(
+      "section",
+      { class: "sl-exam-calendar-events" },
+      heading,
+      h(
+        "table",
+        { class: "sl-exam-table sl-exam-calendar-event-table" },
+        h(
+          "thead",
+          {},
+          h(
+            "tr",
+            {},
+            h("th", { scope: "col" }, t("exam.calendar.dates")),
+            h("th", { scope: "col" }, t("exam.calendar.kind")),
+            h("th", { scope: "col" }, t("exam.calendar.name")),
+            writable ? h("th", { scope: "col" }, h("span", { class: "sl-exam-visually-hidden" }, t("exam.calendar.remove"))) : null
+          )
+        ),
         h("tbody", {}, rows)
       )
     );

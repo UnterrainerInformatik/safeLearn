@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { createClass, createCourse, createYear, closeYear, ConflictError, setCourseLessons, setCurrentYear } from "../exam/classes.js";
 import { getCourse } from "../exam/classes.js";
-import { resolveTarget, setTimeOff } from "../exam/calendar.js";
+import { resolveTarget, setEvent, setTimeOff } from "../exam/calendar.js";
 import { openDatabase } from "../exam/db.js";
 import { createColumn } from "../exam/gradebook.js";
 import { readableByClassAt } from "../exam/handout.js";
@@ -147,6 +147,18 @@ describe("a course's plan holds entries on its dated lessons", () => {
     closeYear(db, year.id, "2027-08-01");
     assert.equal(keyOf(() => addEntry(db, course(), periods, { date: "2026-12-14", period: 1, text: "x" })), "exam.errors.years.closed");
     assert.equal(weekOf(planOf(db, course(), periods), "2026-12-14").lessons[0].entries[0].text, "A");
+  });
+
+  test("a week's Info names the events the course sees that touch the week, for the teacher and the student alike (calendar-events)", () => {
+    const { year, klass, course } = school();
+    setEvent(db, resolveTarget(db, { classId: klass.id }), { from: "2027-06-14", to: "2027-06-16", kind: "matura-oral", on: true });
+    setEvent(db, resolveTarget(db, { yearId: year.id }), { from: "2027-06-25", kind: "grade-deadline", on: true });
+    const plan = planOf(db, course(), periods);
+    assert.deepEqual(weekOf(plan, "2027-06-14").events.map((event) => [event.level, event.kind, event.fromDate, event.toDate]), [["class", "matura-oral", "2027-06-14", "2027-06-16"]]);
+    assert.deepEqual(weekOf(plan, "2027-06-21").events.map((event) => [event.level, event.kind, event.fromDate]), [["school", "grade-deadline", "2027-06-25"]]);
+    assert.deepEqual(weekOf(plan, "2027-06-07").events, []);
+    const seen = studentPlan(plan, { readable: new Set() });
+    assert.deepEqual(weekOf(seen, "2027-06-14").events, [{ kind: "matura-oral", label: null, fromDate: "2027-06-14", toDate: "2027-06-16" }]);
   });
 
   test("notes, changes and removals of entries and of a week's notes", () => {

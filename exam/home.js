@@ -26,6 +26,7 @@ import { runningUntil, sittingState } from "./tests.js";
 import { nextDate, viennaInstant, viennaLocal } from "./client/periods.js";
 import { hasPlans, mondayOf, planOf, unprepared } from "./plan.js";
 import { addDays } from "./holidays.js";
+import { hasEvents } from "./calendar.js";
 
 /** How long a writing participant may go without a heartbeat before the live view flags them (`client/live.js`). */
 const silentWarnMs = 20000;
@@ -177,13 +178,53 @@ export function homeOverview(db, { yearId = null, scope = null, username = null,
 }
 
 /**
+ * The events (`calendar-events`, design D8) from `from` to `to` that the
+ * teacher `key` sees in the year `yearId`: the school's, those of the classes
+ * they are entered in, and those of `courseIds`. Each once, under `date`, the
+ * first of its days within the window, with its class or course; in order of
+ * date.
+ */
+function eventsAhead(db, yearId, key, courseIds, from, to) {
+  if (!hasEvents(db)) return [];
+  const rows = db
+    .prepare(
+      `SELECT e.*, c.name AS class_name, k.subject AS course_subject, kc.id AS course_class_id, kc.name AS course_class_name
+       FROM calendar_event e
+       LEFT JOIN class c ON c.id = e.class_id
+       LEFT JOIN course k ON k.id = e.course_id
+       LEFT JOIN class kc ON kc.id = k.class_id
+       WHERE e.school_year_id = ? AND e.from_date <= ? AND e.to_date >= ?
+         AND ((e.class_id IS NULL AND e.course_id IS NULL)
+           OR e.class_id IN (SELECT class_id FROM class_teacher WHERE username = ?)
+           OR e.course_id IN (${courseIds.map(() => "?").join(", ") || "NULL"}))`
+    )
+    .all(yearId, to, from, key, ...courseIds);
+  const order = ["matura-written", "matura-oral", "grade-deadline", "other"];
+  return rows
+    .map((row) => ({
+      id: row.id,
+      level: row.course_id !== null ? "course" : row.class_id !== null ? "class" : "school",
+      kind: row.kind,
+      label: row.label,
+      fromDate: row.from_date,
+      toDate: row.to_date,
+      date: row.from_date < from ? from : row.from_date,
+      class: row.class_id !== null ? { id: row.class_id, name: row.class_name } : row.course_id !== null ? { id: row.course_class_id, name: row.course_class_name } : null,
+      course: row.course_id !== null ? { id: row.course_id, subject: row.course_subject } : null,
+    }))
+    .sort((a, b) => a.date.localeCompare(b.date) || order.indexOf(a.kind) - order.indexOf(b.kind) || a.id - b.id);
+}
+
+/**
  * The teacher's own dated lessons of the current school year that start from
  * `at` to the end of the seventh day ahead and take place, earliest first,
  * each with what is planned in it as the plan shows it - entries, the
  * forecast, sittings - and `warning`, the reason it is unprepared
  * (lesson-forecast design D6). One plan reading per course the teacher has
- * lessons in, for those days only. Null without periods or a current year;
- * `{ hasLessons: false }` for a teacher who entered no lesson.
+ * lessons in, for those days only. `events` are the events of those days the
+ * teacher sees (`eventsAhead`); they never count as lessons. Null without
+ * periods or a current year; `{ hasLessons: false }` for a teacher who
+ * entered no lesson.
  */
 export function lessonsAhead(db, { username, at = new Date().toISOString(), periods = [], people = null } = {}) {
   if (periods.length === 0 || !username || !hasPlans(db)) return null;
@@ -198,9 +239,10 @@ export function lessonsAhead(db, { username, at = new Date().toISOString(), peri
     )
     .all(year.id, key, ...configured)
     .map((row) => row.id);
-  if (courseIds.length === 0) return { hasLessons: false, lessons: [], unprepared: 0 };
   const local = viennaLocal(at);
   const last = addDays(local.date, 7);
+  const events = eventsAhead(db, year.id, key, courseIds, local.date, last);
+  if (courseIds.length === 0) return { hasLessons: false, lessons: [], unprepared: 0, events };
   const lessons = [];
   for (const id of courseIds) {
     const course = getCourse(db, id);
@@ -228,5 +270,5 @@ export function lessonsAhead(db, { username, at = new Date().toISOString(), peri
     }
   }
   lessons.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start) || a.class.name.localeCompare(b.class.name));
-  return { hasLessons: true, lessons, unprepared: lessons.filter((lesson) => lesson.warning).length };
+  return { hasLessons: true, lessons, unprepared: lessons.filter((lesson) => lesson.warning).length, events };
 }
