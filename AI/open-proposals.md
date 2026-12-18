@@ -21,19 +21,6 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
      Entschieden (Gerald, 2026-12-18): Lehrplan, Forecast und Stundentabelle erzeugt und verwaltet künftig der
      Server, nicht der Markdown-Korpus; der Bestand wird übertragen, sobald das Feature steht. -->
 
-## Forecast als Vorlage, Kachel und Warnung
-Folgechange zur Stundentabelle. Gerald unterrichtet heuer denselben WMC-Stoff in allen vierten Klassen; damit die Tabelle nicht pro Klasse neu befüllt wird, gibt es den **Forecast** (`4-WMC-forcast/forcast.md`): dasselbe Raster, aber für das Fach und den Jahrgang, heute abgeleitet aus dem Lehrplan und dem Tempo des Vorjahrs, mit zwei Tests pro Semester und Pufferwochen.
-
-- **Forecast erzeugen oder selbst bauen:** aus dem Lehrplan (Reihenfolge und Themengebiete) und wahlweise aus der Stundentabelle einer Klasse des Vorjahrs; danach bearbeitbar wie eine Stundentabelle. Er rechnet in Unterrichtswochen, nicht in Kalenderdaten.
-- **Auf eine Klasse anwenden:** der Forecast legt sich auf die echten Einheiten des Kurses und überspringt, was frei ist oder entfällt. Die Klasse hält nur ihre echten Einträge; der Forecast scheint dahinter durch (keine Kopie) und die Klasse darf abweichen (Tempo, Vorbildung).
-- **Der blasse Teil rückt mit** (Gerald, 2026-12-18): wird in der Klasse geschoben, rückt der noch nicht geplante Forecast dahinter mit, damit er nie Stoff zeigt, der schon dran war.
-- **Forecast in Geisterschrift:** in der Tabelle der Klasse steht für die noch nicht geplanten Einheiten der Forecast blass da, trotzdem verlinkt. So wissen die Schüler ungefähr, was kommt, und können vorlesen; sobald die Lehrkraft die Einheit plant, ersetzt der echte Eintrag den blassen.
-- **Abweichung sichtbar:** pro Klasse steht, wie weit sie gegenüber dem Forecast vor oder zurück ist; ein geänderter Forecast lässt sich auf die noch nicht gehaltenen Einheiten erneut anwenden.
-- **Kachel** auf der Startseite der Lehrkraft: die nächsten Einheiten mit ihrem Inhalt.
-- **Warnung**, wenn für die nächste Einheit oder die nächste Woche noch nichts oder zu wenig eingetragen ist.
-
-Offen: wie ein Forecast auf Klassen passt, deren Wocheneinheiten anders liegen oder anders auf die Lehrkräfte verteilt sind (Spalten nach Rolle statt nach Wochentag?); ob „zu wenig vorbereitet" nur leere Einheiten meint oder auch Einträge ohne Unterlage.
-
 # Permissions
 
 # Gradebook
