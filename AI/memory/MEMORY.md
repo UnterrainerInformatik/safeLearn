@@ -59,4 +59,5 @@ Echter Ablageort: `/mnt/data/source/HTL/safeLearn/AI/memory/`
 - [CONVENTIONS.md von secureLectures](securelectures-conventions-file.md) — Ablage-/Namensschema liegt im Nextcloud-Skills-Ordner, Skills lesen es per `get_conventions`; dort ändern, nicht in den Core-Skills
 - [secureLectures-Checkout: md/ gehörte root](securelectures-checkout-root-owned-md.md) — seit 2026-12-17 behoben, normal im Checkout mergen; nur falls `md/` wieder root gehört, über einen temporären Worktree
 - [Gerald nutzt Firefox](gerald-uses-firefox.md) — Harness ist nur Chromium; Layout-Änderungen zusätzlich headless in Firefox messen (statische Seite mit echtem CSS)
+- [Kanban-Standard-Board](kanban-default-board.md) — neue Karten auf Board `cms`, außer Gerald nennt ein anderes
 - [Zweite Demo-Konten](demo-realm-second-accounts.md) — student2/teacher2/admin2 seit 2026-12-18 für die parallele Exam-Suite; neue Rollen immer auch am Zwilling setzen
