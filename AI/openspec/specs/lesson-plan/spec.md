@@ -318,6 +318,20 @@ The page SHALL fit a phone's width without scrolling sideways: there each week S
 - **WHEN** a student opens the plan at a width of 390 pixels
 - **THEN** each week is a block naming its date, with its lessons below each other, and the page does not scroll sideways
 
+### Requirement: Teachers preview the students' plan
+
+The teacher's page of a course's plan SHALL offer "View as a student", which opens the students' page of that plan as a student of the course's class would see it, for every teacher who may see the class and for nobody else. A page SHALL be linked when its own whole-file directive admits the class, `student` or `students` with an open window, and shown by its name otherwise. A homework's handout SHALL be linked to the teachers' preview of it while it is served to the course's students. No make-up SHALL be shown. The course's info page SHALL be shown below the grid when the class may read it, rendered as a student's handout is: the private variant and the optional blocks hidden. The preview SHALL say that it is one, and it SHALL change nothing.
+
+#### Scenario: Previewing the plan
+
+- **WHEN** the teacher of `WMC` of `4BHIF` chooses "View as a student" on the plan, in which one lesson names a page readable by `4BHIF` and one readable by teachers only
+- **THEN** the students' grid opens with the first page linked and the second by its name, and a note says that it is a preview for `4BHIF`
+
+#### Scenario: A teacher outside the class
+
+- **WHEN** a teacher who is not entered in `4BHIF` and is not an admin asks for the preview
+- **THEN** it is answered as not found
+
 ### Requirement: A course's info page stands below the students' plan
 
 A course SHALL be able to name one page of the corpus as its info page, chosen in the corpus picker on the course's page by every teacher who may see the course's class, and removable there; in a closed school year it SHALL NOT be changeable. The students' page of the plan SHALL show that page's content below the grid, rendered as when the page is opened on its own and under the page's own permissions for the reader: a reader who may not read the page SHALL be shown nothing in its place. The teacher's page of the plan SHALL link to the info page. An info page whose path names no page of the corpus SHALL be shown to teachers as dead on the course's page and SHALL show nothing to students. Copying a course into the class of the next school year SHALL NOT copy the info page.

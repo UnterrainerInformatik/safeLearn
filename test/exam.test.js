@@ -14147,6 +14147,16 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     assert.equal(lesson[1][1], null, "a teachers' page without a link");
     assert.match(await target.$eval('.sl-exam-plan-week[data-monday="2026-09-07"] .sl-exam-plan-info', (td) => td.innerHTML), /\/exam\/my\/homework\/\d+\/handout/);
     assert.ok(await target.$(`section.sl-exam-plan-info[data-info-page="${pages.info}"]`), "the info page below the grid");
+    // The teachers' preview from the lesson log: the same grid, links and info page as the student's.
+    await openPage(teacher.page, `/exam/courses/${course.id}/plan`, ".sl-exam-plan-grid");
+    await click(teacher.page, ".sl-exam-plan-student-view a");
+    await teacher.page.waitForSelector(".sl-exam-plan.is-student .sl-exam-plan-grid", { timeout: 15000 });
+    assert.ok(teacher.page.url().endsWith(`/exam/courses/${course.id}/plan/student-view`));
+    assert.ok(await teacher.page.$(".sl-exam-plan-preview-note"));
+    assert.equal(await teacher.page.$$eval(".sl-exam-plan input, .sl-exam-plan .sl-exam-drag-handle, .sl-exam-plan .sl-exam-menu-button, .sl-exam-plan-panel", (found) => found.length), 0);
+    const previewed = await teacher.page.$eval(cell("2027-02-22", 1), (td) => [...td.querySelectorAll(".sl-exam-plan-entry")].map((li) => li.querySelector("a")?.getAttribute("href") ?? null));
+    assert.deepEqual(previewed, lesson.map(([, href]) => href), "linked as for the student");
+    assert.ok(await teacher.page.$(`section.sl-exam-plan-info[data-info-page="${pages.info}"]`), "the info page in the preview");
     await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { infoPage: pages.hidden } });
     await openPage(target, `/exam/my/courses/${course.id}/plan`, ".sl-exam-plan-grid");
     assert.equal(await target.$("section.sl-exam-plan-info"), null, "a page the student may not read: nothing");

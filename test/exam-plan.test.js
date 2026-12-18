@@ -21,6 +21,7 @@ import { getCourse } from "../exam/classes.js";
 import { resolveTarget, setTimeOff } from "../exam/calendar.js";
 import { openDatabase } from "../exam/db.js";
 import { createColumn } from "../exam/gradebook.js";
+import { readableByClassAt } from "../exam/handout.js";
 import { parsePeriods, viennaInstant } from "../exam/client/periods.js";
 import { pull, push, rotate } from "../exam/plan-moves.js";
 import {
@@ -511,13 +512,13 @@ describe("the routes", () => {
   });
 
   /** The module's router on a port of its own, asked as `X-As` with the roles of `X-Role`. */
-  async function served(dbPath, renderPage = async () => "<p>Rules of the course</p>") {
+  async function served(dbPath, renderPage = async () => "<p>Rules of the course</p>", renderHandout = async () => "") {
     const { default: express } = await import("express");
     const { init } = await import("../exam/index.js");
     const saved = { path: process.env.EXAM_DB_PATH, periods: process.env.SCHOOL_PERIODS, fetch: global.fetch };
     process.env.EXAM_DB_PATH = dbPath;
     process.env.SCHOOL_PERIODS = periods.map((p) => `${p.n}=${p.start}-${p.end}`).join(",");
-    const started = await init({ startPage: () => "/index.html", renderHandout: async () => "", renderPage, directory: () => ({ people: null, state: "unavailable" }) });
+    const started = await init({ startPage: () => "/index.html", renderHandout, renderPage, directory: () => ({ people: null, state: "unavailable" }) });
     assert.equal(started.active, true, started.reason);
     global.fetch = async (url, options) =>
       String(url).startsWith("http://127.0.0.1") ? saved.fetch(url, options) : { ok: true, json: async () => ({ attributes: { config: [JSON.stringify({ vt: 1 })] } }) };
@@ -710,6 +711,41 @@ describe("the routes", () => {
       assert.match((await open(`/my/courses/${s.course().id}/plan`, { as: "schueler1", role: "student" })).html, /Rules of WMC 4/);
       admits = false;
       assert.doesNotMatch((await open(`/my/courses/${s.course().id}/plan`, { as: "schueler1", role: "student" })).html, /Rules of/);
+    } finally {
+      close();
+    }
+  });
+
+  test("the teachers' preview of the students' plan: the class's teachers only, rendered for the class, the info page with the views fixed", async () => {
+    const s = servedSchool();
+    const course = s.course().id;
+    db.prepare("UPDATE course SET info_page = ? WHERE id = ?").run(pages.queries, course);
+    const views = [];
+    const { ask, open, close } = await served(s.dbPath, async () => "<p>Rendered for the session</p>", async (corpusPath, req, options) => {
+      views.push(options);
+      return `<p>Fixed views of ${corpusPath}</p>`;
+    });
+    try {
+      assert.equal((await ask("POST", `/courses/${course}/plan/entries`, { body: { date: "2026-12-14", period: 1, text: "Intro" } })).status, 200);
+      const preview = await ask("GET", `/courses/${course}/plan/student-view`);
+      assert.equal(preview.status, 200);
+      assert.equal(preview.body.readOnly, true);
+      assert.equal("canWrite" in preview.body, false, "the students' shape, not the teacher's");
+      assert.deepEqual(Object.keys(preview.body).sort(), Object.keys((await ask("GET", `/my/courses/${course}/plan`, { as: "schueler1", role: "student" })).body).sort());
+      assert.equal((await ask("GET", `/courses/${course}/plan/student-view`, { as: "tdent" })).status, 404);
+      assert.equal((await ask("GET", `/courses/${course}/plan/student-view`, { as: "schueler1", role: "student" })).status, 403);
+      const page = await open(`/courses/${course}/plan/student-view`);
+      assert.equal(page.status, 200);
+      assert.match(page.html, /data-sl-preview="1"/);
+      assert.match(page.html, /sl-exam-plan-preview-note/);
+      assert.doesNotMatch(page.html, /Rendered for the session/, "never rendered with the teacher's own permissions");
+      if (readableByClassAt(pages.queries, s.course().className)) {
+        assert.match(page.html, /Fixed views of WMC 4/);
+        assert.deepEqual(views.at(-1), { variantPrivate: false, optional: false });
+      } else {
+        assert.doesNotMatch(page.html, /Fixed views of/);
+      }
+      assert.equal((await open(`/courses/${course}/plan/student-view`, { as: "tdent" })).status, 404);
     } finally {
       close();
     }

@@ -113,6 +113,8 @@ A lesson's menu **pushes** everything from it on by one lesson - in its column o
 
 **Students** find their courses' lesson logs on `/exam/my`, each at `/exam/my/courses/<id>/plan`: the same grid without the panel, any handle or field. A page they may not read stands there by name without a link, homework links to its handout, and the course's info page follows below the grid if they may read it. On a phone the grid becomes one block per week with a line per lesson. A course of a class the student is not on is not found.
 
+A teacher previews this page from the lesson log with **View as a student** (`/exam/courses/<id>/plan/student-view`). It decides for the class what the students' page decides for each student: a page is linked when its own directive admits the class, `student` or `students` in an open window; a homework's handout is linked to the teachers' preview while it is served; no make-up is shown. The info page appears when the class may read it, rendered with the views fixed as for a student, as the preview of a test's handout is: the private variant and the optional blocks hidden. Inline blocks follow the teacher's session, as in that preview.
+
 Lesson logs belong to their school year and are kept, closed with it; copying a course into the next year copies no lesson log. The page **References** lists the paths of curricula, of lesson logs and of info pages that name no page, once per curriculum or course and path, and **Use this page** corrects every entry of one at once.
 
 ### The Lesson Plan

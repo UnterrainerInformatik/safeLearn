@@ -17,7 +17,7 @@
  * focus where they were.
  */
 
-import { button, countedAsSaving, defineExamElement, ExamElement, examApi, examMe, focusField, format, h, menu, openDialog, pageHelp, refusal, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
+import { button, countedAsSaving, defineExamElement, ExamElement, examApi, examMe, focusField, format, h, linkButton, menu, openDialog, pageHelp, refusal, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
 import { enableGridDrag, halfOf } from "./grid-drag.js";
 import { pickPages } from "./handout-picker.js";
 import { icon } from "./icons.js";
@@ -65,7 +65,7 @@ class PlanView extends ExamElement {
 
   async load() {
     const id = encodeURIComponent(this.params.course);
-    const [plan, me] = await Promise.all([examApi(this.student ? `/my/courses/${id}/plan` : `/courses/${id}/plan`), examMe()]);
+    const [plan, me] = await Promise.all([examApi(this.student ? (this.params.preview ? `/courses/${id}/plan/student-view` : `/my/courses/${id}/plan`) : `/courses/${id}/plan`), examMe()]);
     this.me = me;
     let curriculum = null;
     let curricula = null;
@@ -199,7 +199,8 @@ class PlanView extends ExamElement {
     if (!this.student) {
       parts.push(
         h("p", { class: "sl-exam-plan-back" }, h("a", { href: `/exam/courses/${plan.course.id}` }, t("exam.plan.backToCourse", { subject: plan.course.subject, className: plan.course.className.toUpperCase() }))),
-        pageHelp({ id: "plan", content: [h("p", {}, t("exam.plan.help")), h("p", {}, t("exam.plan.helpKeys")), ...planningFlow()] })
+        pageHelp({ id: "plan", content: [h("p", {}, t("exam.plan.help")), h("p", {}, t("exam.plan.helpKeys")), ...planningFlow()] }),
+        h("p", { class: "sl-exam-actions sl-exam-plan-student-view" }, linkButton({ label: t("exam.plan.studentView"), href: `/exam/courses/${plan.course.id}/plan/student-view`, title: t("exam.plan.studentViewTitle") }))
       );
       if (this.status) parts.push(h("div", { class: "sl-exam-plan-status" }, this.status));
       if (plan.year.closed) parts.push(h("p", { class: "sl-exam-closed-note", role: "note" }, t("exam.frame.yearClosed", { name: plan.year.name })));
@@ -898,7 +899,7 @@ function mondayOf(date) {
   return at.toISOString().slice(0, 10);
 }
 
-/** The students' grid: the same, read-only, fed by `/my/courses/:id/plan`. */
+/** The students' grid: the same, read-only, fed by `/my/courses/:id/plan`; with `preview`, a teacher's preview of it fed by `/courses/:id/plan/student-view`. */
 class MyPlanView extends PlanView {
   get student() {
     return true;

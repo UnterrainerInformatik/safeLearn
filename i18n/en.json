@@ -2417,7 +2417,11 @@
       "myHeading": "Lesson logs",
       "myLink": "{subject} {className}",
       "myTitle": "Lesson log {subject}",
-      "backToMy": "Back to my overview"
+      "backToMy": "Back to my overview",
+      "studentView": "View as a student",
+      "studentViewTitle": "The lesson log as the students of the class see it",
+      "backToLog": "Back to the lesson log",
+      "previewNote": "Preview: the lesson log as a student of {className} sees it. Pages are linked when the class may read them; make-ups of single students are not shown."
     },
     "forecast": {
       "addFirst": "Add the first lesson",

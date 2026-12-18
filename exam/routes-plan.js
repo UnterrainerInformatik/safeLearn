@@ -63,8 +63,8 @@ import {
 } from "./forecast.js";
 import { classScope, identityOf, requireTeacher, teacherPage } from "./gate.js";
 import { contextFromQuery, teacherShell } from "./bar.js";
-import { corpusFiles } from "./handout.js";
-import { servableHomeworkHandout } from "./homework.js";
+import { corpusFiles, readableByClassAt } from "./handout.js";
+import { getHomeworkHandout, servableHomeworkHandout } from "./homework.js";
 import { createUndoStore, offerUndo, withCurriculumChange, withForecastChange, withPlanChange } from "./undo.js";
 import { heldDirectory } from "./routes-classes.js";
 import { embedPlaceholder, mdFilesDirStructure, resolveFileVisibility, wrapInPage } from "../obsidian.js";
@@ -150,11 +150,32 @@ export async function studentPlanFor(db, req, course, periods, people = null) {
 }
 
 /**
+ * The plan of `course` as a student of its class sees it, for its teachers'
+ * preview: what `studentPlanFor` decides per student, decided for the class.
+ * A page is linked when its own whole-file directive admits the class
+ * (`readableByClassAt`: the class, `student` or `students` in an open
+ * window); a homework's handout while it is served to the course's students,
+ * linked to the teachers' preview of it; no make-up, since those belong to
+ * single students.
+ */
+export function studentPreviewFor(db, course, periods, people = null) {
+  const plan = planOf(db, course, periods, { people });
+  const readable = new Set([...pagesOfPlan(plan)].filter((corpusPath) => readableByClassAt(corpusPath, course.className)));
+  const handoutLinks = new Map();
+  for (const week of plan.weeks) {
+    for (const item of week.homework.handedOut) {
+      if (getHomeworkHandout(db, item.id).served) handoutLinks.set(item.id, `/exam/homework/${item.id}/handout/preview`);
+    }
+  }
+  return studentPlan(plan, { readable, handoutLinks, makeups: new Set() });
+}
+
+/**
  * Registers the routes. `periods` are the school's; `undo` the module's one
  * store; `directory` names the lessons' teachers; `renderPage` renders a
  * corpus page for a request under its own permissions, or null (`app.js`).
  */
-export function registerPlanRoutes(router, { db, handle, startPage, periods = [], undo = createUndoStore(), directory = heldDirectory, renderPage = async () => null }) {
+export function registerPlanRoutes(router, { db, handle, startPage, periods = [], undo = createUndoStore(), directory = heldDirectory, renderPage = async () => null, renderHandout = async () => null }) {
   const api = (method, path, fn) =>
     router[method](
       `/api${path}`,
@@ -234,6 +255,8 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const plan = planOf(db, course, periods, { from: dateQuery(req.query.from), to: dateQuery(req.query.to), people: people() });
     return { ...plan, canWrite: !course.year.closed && periods.length > 0, username: identityOf(req), continuable: [...continuableLessons(db, course, periods)] };
   });
+  // The students' view of the plan, for the course's teachers (studentPreviewFor).
+  api("get", "/courses/:id/plan/student-view", async (req) => studentPreviewFor(db, await courseOf(req), periods, people()));
   api("post", "/courses/:id/plan/entries", async (req) => {
     const course = await courseOf(req);
     return write(() => addEntry(db, course, periods, req.body ?? {}));
@@ -314,6 +337,36 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
         <p class="sl-exam-review-back"><a href="/exam/my">${escapeHtml(t("exam.plan.backToMy"))}</a></p>
         <h1>${escapeHtml(title)}</h1>
         ${embedPlaceholder("my-plan", { course: String(course.id) }, t("app.embed.loading"))}
+        ${info}`;
+      res.send(await wrapInPage(body, startPage(), req, { title, wide: true }));
+    })
+  );
+
+  // The teachers' preview of the students' page: the same page, the grid from
+  // studentPreviewFor, and the info page shown when the class may read it,
+  // rendered with the views fixed as for a student - the private variant and
+  // the optional blocks hidden, as the preview of a test's handout does.
+  router.get(
+    "/courses/:id/plan/student-view",
+    teacherPage,
+    handle(async (req, res) => {
+      const course = await courseOf(req);
+      const { t } = await i18nOf(req);
+      let info = "";
+      if (course.infoPage && !course.infoPage.dead && readableByClassAt(course.infoPage.path, course.className)) {
+        try {
+          const html = await renderHandout(course.infoPage.path, req, { variantPrivate: false, optional: false });
+          if (html) info = `<section class="sl-exam-plan-info" data-info-page="${escapeHtml(course.infoPage.path)}">${html}</section>`;
+        } catch (error) {
+          console.error(`[exam] The info page of course ${course.id} could not be rendered: ${error.message}`);
+        }
+      }
+      const title = t("exam.plan.myTitle", { subject: course.subject });
+      const body = `
+        <p class="sl-exam-review-back"><a href="/exam/courses/${course.id}/plan">${escapeHtml(t("exam.plan.backToLog"))}</a></p>
+        <p class="sl-exam-plan-preview-note" role="note">${escapeHtml(t("exam.plan.previewNote", { className: course.className.toUpperCase() }))}</p>
+        <h1>${escapeHtml(title)}</h1>
+        ${embedPlaceholder("my-plan", { course: String(course.id), preview: "1" }, t("app.embed.loading"))}
         ${info}`;
       res.send(await wrapInPage(body, startPage(), req, { title, wide: true }));
     })
