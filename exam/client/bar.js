@@ -66,6 +66,22 @@ function destination(position, value, { year, class: klass, course, current }) {
   }
 }
 
+/**
+ * The query that keeps what the page's bar has chosen - `?course=`, `?class=`
+ * or `?year=`, the rightmost with a value - for a link of a page to a page
+ * the bar does not name by its route, such as a curriculum's: that page's bar
+ * then shows the same choice (planning-names-and-tabs). Empty without a bar.
+ */
+export function barQuery() {
+  const bar = document.querySelector(".sl-exam-bar");
+  if (!bar) return "";
+  const { course, class: klass, year } = bar.dataset;
+  if (course) return `?course=${encodeURIComponent(course)}`;
+  if (klass) return `?class=${encodeURIComponent(klass)}`;
+  if (year) return `?year=${encodeURIComponent(year)}`;
+  return "";
+}
+
 /** The element a "New …" entry opens, and the parameters it needs. */
 const creators = {
   year: { kind: "year-new", title: () => t("exam.bar.newYear"), params: () => ({}) },

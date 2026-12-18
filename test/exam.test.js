@@ -14265,6 +14265,19 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.equal(planning.current, true, "the lesson log marks Planning");
       assert.equal(await page.$eval("#markdown-content h1", (heading) => heading.textContent.trim()), "Lesson log");
 
+      // The pages' own links keep the bar's choice too: lesson log → curriculum → lesson plan → back to the curriculum.
+      const follow = async (selector, path) => {
+        await page.waitForSelector(selector, { visible: true, timeout: 10000 });
+        await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, selector)]);
+        await page.waitForSelector(".sl-exam-bar", { visible: true });
+        assert.equal(`${new URL(page.url()).pathname}${new URL(page.url()).search}`, `${path}?course=${course.id}`);
+        assert.equal((await readBar(page)).course.chosen, "WMC", `${path} keeps the course`);
+      };
+      await follow(".sl-exam-plan-panel-name a", `/exam/curricula/${made.id}`);
+      await follow(".sl-exam-curriculum-forecast", `/exam/curricula/${made.id}/forecast`);
+      await follow(".sl-exam-plan-back a", `/exam/curricula/${made.id}`);
+      await openPlan(page);
+
       await chooseInMenu(page, "planning", "lesson-plan");
       assert.equal(new URL(page.url()).pathname, `/exam/curricula/${made.id}/forecast`);
       await page.waitForSelector(".sl-exam-bar", { visible: true });

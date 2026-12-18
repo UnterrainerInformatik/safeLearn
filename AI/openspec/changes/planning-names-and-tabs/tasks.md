@@ -11,6 +11,7 @@
 - [x] 2.3 `current` for the curricula, curriculum, forecast, plan and calendar pages; the list and its entry marked; the phone's summary line names the marked entry
 - [x] 2.4 `exam/client/bar.js`: an option with `data-href` navigates, one with `data-seating` opens the popup; mouse and keyboard as for positions; the photo import keeps following the bar's choices
 - [x] 2.5 The bar's CSS: the two entries look like tabs, their lists like the positions' lists; measured at 1440 × 900 and 390 px, light and dark, headless in Chromium and Firefox
+- [x] 2.6 The links of the curricula, lesson plan and lesson log pages (and the course and year pages' links to them) carry the bar's choice (`barQuery` in `exam/client/bar.js`), checked on the way lesson log → curriculum → lesson plan → curriculum
 
 ## 3. The course page
 

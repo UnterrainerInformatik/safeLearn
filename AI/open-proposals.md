@@ -21,6 +21,20 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
      Entschieden (Gerald, 2026-12-18): Lehrplan, Forecast und Stundentabelle erzeugt und verwaltet künftig der
      Server, nicht der Markdown-Korpus; der Bestand wird übertragen, sobald das Feature steht. -->
 
+## Mehrere Stoffplanungen pro Lehrplan, der Kurs wählt eine
+Heute hat ein Lehrplan genau eine Stoffplanung (`forecast_lesson.curriculum_id`), und ein Kurs kann sie nur ein- oder ausblenden (`course.forecast`, ein Boolean). Ein Lehrer oder ein Lehrer-Gespann, das „etwas anderes macht“, kann damit nur die gemeinsame Stoffplanung ändern und trifft alle Kurse dieses Lehrplans.
+
+Gewünscht (Gerald, 2026-12-18):
+- Ein Lehrplan hat beliebig viele **Stoffplanungen**, jede ein eigener Datensatz mit Namen. Jede speist sich immer aus genau diesem einen Lehrplan; was neu ist, wird in den Lehrplan eingetragen, nicht an ihm vorbei in die Stoffplanung.
+- **Ein Kurs (eine Klasse in einem Fach) wählt eine** Stoffplanung (`course.lesson_plan_id` statt des Booleans); mehrere Kurse/Klassen können dieselbe teilen.
+- „Wir machen etwas anderes“: Stoffplanung kopieren, umbenennen, den eigenen Kurs darauf umhängen.
+- **Rechte:** jede Lehrkraft darf alles, wie bei Lehrplänen.
+- Die Lehrplan-Seite listet seine Stoffplanungen mit den Kursen, die sie verwenden. Wählt man dort eine, die genau einer der eigenen Kurse verwendet, wählt die Bar diesen Kurs mit; verwenden sie mehrere, bleibt die aktuelle Wahl der Bar.
+- Die Bar (Planung → Stoffplanung) führt zur Stoffplanung *des Kurses*.
+- Migration: die bestehende Stoffplanung jedes Lehrplans wird seine erste benannte; Kurse, die sie heute einblenden, zeigen auf sie.
+- MCP: `list_lesson_plans`; `get_lesson_plan`/`set_lesson_plan` nehmen eine `lessonPlanId` (Anlegen ohne, mit `curriculumId`); `update_course` wählt die Stoffplanung des Kurses. Der Skill `generate-lesson-plan` legt eine neue an oder überschreibt eine bestehende.
+- Folgt auf planning-names-and-tabs (Namen: Lehrplan / Stoffplanung / Lehrstoff).
+
 # Permissions
 
 # Gradebook

@@ -15,6 +15,7 @@ import { button, countedAsSaving, defineExamElement, ExamElement, examApi, focus
 import { enableGridDrag, halfOf } from "./grid-drag.js";
 import { pickPages } from "./handout-picker.js";
 import { icon } from "./icons.js";
+import { barQuery } from "./bar.js";
 
 /** A page's kind as a short badge, its full word for assistive technology. */
 export function kindBadge(kind) {
@@ -52,7 +53,7 @@ class CurriculaView extends ExamElement {
       message.hidden = true;
       try {
         const created = await examApi("/curricula", { method: "POST", body: { name: name.value } });
-        window.location.assign(`/exam/curricula/${created.id}`);
+        window.location.assign(`/exam/curricula/${created.id}${barQuery()}`);
       } catch (error) {
         message.textContent = refusal(error);
         message.hidden = false;
@@ -74,7 +75,7 @@ class CurriculaView extends ExamElement {
       h(
         "tr",
         { "data-curriculum": String(curriculum.id) },
-        h("th", { scope: "row" }, h("a", { href: `/exam/curricula/${curriculum.id}` }, curriculum.name)),
+        h("th", { scope: "row" }, h("a", { href: `/exam/curricula/${curriculum.id}${barQuery()}` }, curriculum.name)),
         h("td", { class: "sl-exam-number" }, String(curriculum.items)),
         h("td", {}, curriculum.courses.length === 0 ? h("span", { class: "sl-exam-quiet" }, t("exam.curriculum.noCourses")) : curriculum.courses.map((course) => `${course.className.toUpperCase()} ${course.subject}`).join(", "))
       )
@@ -157,7 +158,7 @@ class CurriculumView extends ExamElement {
           action: async () => {
             try {
               await examApi(`/curricula/${data.id}`, { method: "DELETE" });
-              window.location.assign("/exam/curricula");
+              window.location.assign(`/exam/curricula${barQuery()}`);
             } catch (error) {
               this.notice.textContent = refusal(error);
               this.notice.hidden = false;
@@ -172,10 +173,10 @@ class CurriculumView extends ExamElement {
       h("label", { class: "sl-exam-curriculum-name-label" }, t("exam.curriculum.name"), " ", name),
       this.status,
       // Its forecast (`lesson-forecast`): the expected course of the year in lessons.
-      linkButton({ label: t("exam.forecast.open"), href: `/exam/curricula/${data.id}/forecast`, class: "sl-exam-curriculum-forecast", "data-sl-reads": "" }),
+      linkButton({ label: t("exam.forecast.open"), href: `/exam/curricula/${data.id}/forecast${barQuery()}`, class: "sl-exam-curriculum-forecast", "data-sl-reads": "" }),
       actions
     );
-    const back = h("p", { class: "sl-exam-curriculum-back" }, h("a", { href: "/exam/curricula" }, t("exam.curriculum.allCurricula")));
+    const back = h("p", { class: "sl-exam-curriculum-back" }, h("a", { href: `/exam/curricula${barQuery()}` }, t("exam.curriculum.allCurricula")));
     const semesters = [1, 2].map((semester) => this.semester(semester));
     this.root.replaceChildren(back, this.help, head, h("p", { class: "sl-exam-curriculum-used" }, used), this.notice, ...semesters);
   }

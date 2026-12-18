@@ -22,6 +22,7 @@ import { enableGridDrag, halfOf } from "./grid-drag.js";
 import { pickPages } from "./handout-picker.js";
 import { icon } from "./icons.js";
 import { kindBadge, pageLine } from "./curriculum.js";
+import { barQuery } from "./bar.js";
 import { entryName } from "./calendar-names.js";
 
 /** The name of the time off that cancels a lesson: its own name, the holiday's, or its kind's (`school-calendar`). */
@@ -495,7 +496,7 @@ class PlanView extends ExamElement {
     if (!plan.curriculum) {
       parts.push(h("span", { class: "sl-exam-quiet sl-exam-plan-forecast-missing" }, t("exam.forecast.noCurriculum")));
     } else if (!plan.curriculum.hasForecast) {
-      parts.push(h("span", { class: "sl-exam-quiet sl-exam-plan-forecast-missing" }, t("exam.forecast.curriculumWithout"), " ", h("a", { href: `/exam/curricula/${plan.curriculum.id}/forecast` }, t("exam.forecast.open"))));
+      parts.push(h("span", { class: "sl-exam-quiet sl-exam-plan-forecast-missing" }, t("exam.forecast.curriculumWithout"), " ", h("a", { href: `/exam/curricula/${plan.curriculum.id}/forecast${barQuery()}` }, t("exam.forecast.open"))));
     } else {
       const field = h("input", { type: "checkbox", class: "sl-exam-plan-forecast-switch", "data-focus": "forecast-switch", checked: plan.usesForecast, disabled: !this.writable });
       field.addEventListener("change", async () => {
@@ -507,7 +508,7 @@ class PlanView extends ExamElement {
           this.tell(refusal(error));
         }
       });
-      parts.push(h("label", { class: "sl-exam-plan-forecast-toggle" }, field, " ", t("exam.forecast.switch", { name: plan.curriculum.name })), " ", h("a", { href: `/exam/curricula/${plan.curriculum.id}/forecast`, class: "sl-exam-plan-forecast-link" }, t("exam.forecast.open")));
+      parts.push(h("label", { class: "sl-exam-plan-forecast-toggle" }, field, " ", t("exam.forecast.switch", { name: plan.curriculum.name })), " ", h("a", { href: `/exam/curricula/${plan.curriculum.id}/forecast${barQuery()}`, class: "sl-exam-plan-forecast-link" }, t("exam.forecast.open")));
     }
     const deviation = plan.deviation;
     const lines = [];
@@ -749,12 +750,12 @@ class PlanView extends ExamElement {
         )
       );
     });
-    return [h("p", { class: "sl-exam-plan-panel-name" }, h("a", { href: `/exam/curricula/${this.curriculum.id}` }, this.curriculum.name)), h("p", { class: "sl-exam-quiet sl-exam-plan-panel-hint" }, t("exam.plan.panelHint")), semesters.filter(Boolean)];
+    return [h("p", { class: "sl-exam-plan-panel-name" }, h("a", { href: `/exam/curricula/${this.curriculum.id}${barQuery()}` }, this.curriculum.name)), h("p", { class: "sl-exam-quiet sl-exam-plan-panel-hint" }, t("exam.plan.panelHint")), semesters.filter(Boolean)];
   }
 
   curriculumChoice() {
     const curricula = this.curricula ?? [];
-    if (curricula.length === 0) return [h("p", {}, t("exam.plan.noCurricula")), h("p", {}, h("a", { href: "/exam/curricula" }, t("exam.plan.toCurricula")))];
+    if (curricula.length === 0) return [h("p", {}, t("exam.plan.noCurricula")), h("p", {}, h("a", { href: `/exam/curricula${barQuery()}` }, t("exam.plan.toCurricula")))];
     const select = h("select", { class: "sl-exam-plan-curriculum-choice", "aria-label": t("exam.plan.chooseCurriculum") }, h("option", { value: "" }, t("exam.plan.chooseCurriculumNone")), curricula.map((curriculum) => h("option", { value: String(curriculum.id) }, curriculum.name)));
     select.addEventListener("change", async () => {
       if (select.value === "") return;
@@ -984,7 +985,7 @@ class ForecastView extends PlanView {
     });
     const empty = forecast.semesters.every((semester) => semester.lessons.length === 0);
     const parts = [
-      h("p", { class: "sl-exam-plan-back" }, h("a", { href: `/exam/curricula/${forecast.curriculumId}` }, t("exam.forecast.backToCurriculum", { name: forecast.name }))),
+      h("p", { class: "sl-exam-plan-back" }, h("a", { href: `/exam/curricula/${forecast.curriculumId}${barQuery()}` }, t("exam.forecast.backToCurriculum", { name: forecast.name }))),
       pageHelp({ id: "forecast", content: [h("p", {}, t("exam.forecast.help")), h("p", {}, t("exam.plan.helpKeys"))] }),
       h("div", { class: "sl-exam-plan-status sl-exam-forecast-head" }, h("label", { class: "sl-exam-forecast-per-week-label" }, t("exam.forecast.perWeek"), " ", perWeek), this.status),
       this.notice,

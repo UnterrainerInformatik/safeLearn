@@ -16,7 +16,7 @@
  */
 
 import { button, confirmButton, countedAsSaving, dangerButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, formField, format, h, helpSection, helpToggle, linkButton, markRows, readOnlyFor, refusal, saveOnChange, saveStatus, stickyColumns, t, undoableButton, undoNotice } from "./frame.js";
-import { openCreatorOf } from "./bar.js";
+import { barQuery, openCreatorOf } from "./bar.js";
 import { bindingSection, rosterSyncState, studentSyncState } from "./submission.js";
 import { viennaLocal } from "./periods.js";
 import { icon } from "./icons.js";
@@ -709,7 +709,7 @@ class ClassesHome extends ExamElement {
         { class: "sl-exam-actions" },
         linkButton({ label: t("exam.calendar.openYear"), href: `/exam/calendar?year=${selected.id}`, class: "sl-exam-year-calendar", "data-sl-reads": "" }),
         // The curricula belong to no year (`curriculum`): reachable from here and from a course.
-        linkButton({ label: t("exam.curriculum.open"), href: "/exam/curricula", class: "sl-exam-curricula-link", "data-sl-reads": "" })
+        linkButton({ label: t("exam.curriculum.open"), href: `/exam/curricula${barQuery()}`, class: "sl-exam-curricula-link", "data-sl-reads": "" })
       ),
       h(
         "p",
@@ -1682,7 +1682,7 @@ function planSection(course, curricula, put) {
   };
   drawNext(course.nextLesson);
   parts.push(nextHolder);
-  parts.push(h("p", { class: "sl-exam-actions" }, linkButton({ label: t("exam.plan.open"), href: `/exam/courses/${course.id}/plan`, class: "sl-exam-course-plan", "data-sl-reads": "" }), linkButton({ label: t("exam.curriculum.open"), href: "/exam/curricula", class: "sl-exam-curricula-link", "data-sl-reads": "" })));
+  parts.push(h("p", { class: "sl-exam-actions" }, linkButton({ label: t("exam.plan.open"), href: `/exam/courses/${course.id}/plan`, class: "sl-exam-course-plan", "data-sl-reads": "" }), linkButton({ label: t("exam.curriculum.open"), href: `/exam/curricula${barQuery()}`, class: "sl-exam-curricula-link", "data-sl-reads": "" })));
 
   const choice = h(
     "select",
@@ -1698,7 +1698,7 @@ function planSection(course, curricula, put) {
       return;
     }
     if (!current.curriculum.hasForecast) {
-      forecastLine.replaceChildren(h("span", { class: "sl-exam-quiet" }, t("exam.forecast.curriculumWithout"), " ", h("a", { href: `/exam/curricula/${current.curriculum.id}/forecast` }, t("exam.forecast.open"))));
+      forecastLine.replaceChildren(h("span", { class: "sl-exam-quiet" }, t("exam.forecast.curriculumWithout"), " ", h("a", { href: `/exam/curricula/${current.curriculum.id}/forecast${barQuery()}` }, t("exam.forecast.open"))));
       return;
     }
     const field = h("input", { type: "checkbox", class: "sl-exam-course-forecast-switch", checked: current.forecast === true });
