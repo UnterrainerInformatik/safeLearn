@@ -38,21 +38,17 @@ Gewünscht (Gerald, 2026-12-18):
 ## Termine (Events) im Kalender: Matura, Notenschluss
 Heute kennt der Kalender (`school-calendar`) nur **freie Zeit**: `time_off` (044) hält Einträge der Schule, einer Klasse oder eines Kurses mit `kind` holiday / vacation / free, ganze Tage oder Einheiten eines Tages, und an ihnen findet kein Unterricht statt. Die Jahresansicht zeigt sie als Schraffur bzw. Muster je Art. Die Datumsauswahl (`sl-date-input`, `marks`: `{ tone, title }`) markiert Tage mit Punkt (`own`), Ring (`other`) oder durchgestrichen (`off`), mit `title` als Tooltip und im zugänglichen Namen.
 
-Gewünscht (Gerald, 2026-12-18): **Termine**, die keine freie Zeit sind und den Unterricht nicht ausfallen lassen, im Kalender eintragen, etwa:
-- **Matura schriftlich** und **Matura mündlich** (Termine bzw. Zeiträume);
-- **Notenschluss**: ein Tag **mit Uhrzeit**, farblich besonders hervorgehoben.
+Gewünscht (Gerald, 2026-12-18): **Termine**, die keine freie Zeit sind und den Unterricht nicht ausfallen lassen, im Kalender eintragen.
 
-Darstellung:
-- Im Kalender **Punkte** (oder ein ähnliches Zeichen) statt Schraffur, damit ein Termin auf einem freien Tag und auf einem Unterrichtstag lesbar bleibt.
-- In den **Datumsauswahlen** (Termin eines Tests, Spaltendatum, Abgabe einer Hausübung, geplanter Projektstart …) markiert, mit **Mouseover-Erklärung** (Name, ggf. Uhrzeit), wie heute `marks` mit `title`.
-- Der Notenschluss sticht farblich heraus (eigene Farbe, nicht nur Form).
-
-Zu klären vor dem Proposal:
-- Ebenen wie bei `time_off` (Schule / Klasse / Kurs)? Matura betrifft die Abschlussklassen, der Notenschluss die ganze Schule (je Semester).
-- Feste Arten (Matura schriftlich, Matura mündlich, Notenschluss) mit festen Farben, oder freie Termine mit Namen und wählbarer Farbe?
-- Wer trägt ein: auf Schulebene nur ein Admin (wie heute die Art einer freien Zeit), auf Klassen-/Kursebene die Lehrkräfte?
-- Wirkt ein Termin weiter: Hinweis, wenn ein Test nach dem Notenschluss liegt; Anzeige auf der Startseite („Deine nächsten Stunden“), im Lehrstoff (Info-Spalte) oder für Schüler?
-- MCP: `get_calendar` liefert die Termine mit, ein Tool zum Setzen (`set_event`?) wie `set_time_off`.
+Entschieden (Gerald, 2026-12-18):
+- **Arten:** drei feste mit je eigener fester Farbe - **Matura schriftlich**, **Matura mündlich**, **Notenschluss** (farblich besonders hervorgehoben) - und eine vierte Art **Sonstiges** mit Freitext-Namen in einer weiteren eigenen Farbe.
+- **Keine Uhrzeiten:** Termine sind ganze Tage bzw. Zeiträume von Tagen (auch der Notenschluss hat keine Uhrzeit).
+- **Ebenen** wie bei `time_off`: Schule, Klasse, Kurs. Matura betrifft typischerweise die Abschlussklassen, der Notenschluss die ganze Schule (je Semester).
+- **Rechte:** auf Schulebene nur ein Admin, auf Klassen- und Kursebene die Lehrkräfte, die die Klasse sehen. Für freie Tage gilt das heute schon (`checkAccess` in `exam/calendar.js`: Schulebene schreibt nur ein Admin); im Proposal für Termine und freie Tage gleich halten und in UI und MCP prüfen.
+- **Darstellung:** im Kalender **Punkte** (oder ein ähnliches Zeichen) statt Schraffur, damit ein Termin auf einem freien Tag und auf einem Unterrichtstag lesbar bleibt; in den **Datumsauswahlen** (Termin eines Tests, Spaltendatum, Abgabe einer Hausübung, geplanter Projektstart …) markiert, mit **Mouseover-Erklärung** (Art und Name), wie heute `marks` mit `title`. Farbe nie allein: Form bzw. Text tragen die Bedeutung mit.
+- **Wirkung:** ein **Hinweis, wenn ein Test (Termin, Spalte) nach dem Notenschluss** seines Semesters liegt.
+- **Sichtbar** auch auf der Startseite („Deine nächsten Stunden“ bzw. die nächsten Tage), im Lehrstoff (Info-Spalte der Woche) und **für Schüler** (ihr Lehrstoff, ggf. `/exam/my`).
+- **MCP:** `get_calendar` liefert die Termine mit; ein Tool zum Setzen und Löschen (etwa `set_event`) wie `set_time_off`, mit denselben Rechten.
 
 # Permissions
 
