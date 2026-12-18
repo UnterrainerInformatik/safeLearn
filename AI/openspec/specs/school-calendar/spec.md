@@ -14,7 +14,7 @@ A level SHALL inherit the time off of the levels above it: a class is off when t
 
 Without periods configured, time off SHALL be whole days only, and an entry of periods SHALL be refused.
 
-Students SHALL NOT be shown time off or the calendar.
+Students SHALL NOT be shown the calendar. A student SHALL be shown time off only in the plan of a course of a class whose roster holds them (`lesson-plan`), and only as far as it cancels a lesson of that course: that the lesson is cancelled, and the name of the time off.
 
 #### Scenario: A public holiday cancels a lesson
 
@@ -36,6 +36,11 @@ Students SHALL NOT be shown time off or the calendar.
 - **WHEN** period 2 of Monday 2027-01-11 is off for the course `WMC` of `4BHIF`
 - **THEN** the lesson of `WMC` in that period is cancelled, and a lesson of `DBI` of the same class in that period takes place
 
+#### Scenario: A student reads the plan
+
+- **WHEN** 2027-03-01 to 2027-03-05 is off for `4BHIF` with the name `Ski course`, and a student of `4BHIF` opens the plan of `WMC`
+- **THEN** the lessons of that week read as cancelled with `Ski course`, and the student's request for the calendar of `4BHIF` is refused
+
 #### Scenario: Outside the school year
 
 - **WHEN** time off from 2027-07-05 to 2027-07-16 is sent for a school year that ends on 2027-07-09
@@ -48,7 +53,9 @@ Students SHALL NOT be shown time off or the calendar.
 
 ### Requirement: Marking and clearing change only the level they are made on
 
-Time off SHALL be changed by marking a range off or clearing it, on one level: a range of dates, or a range of periods on one date. Marking SHALL make that range one entry of the kind free on that level, with the name given, replacing whatever that level held in the range. Clearing SHALL remove that level's time off in the range and nothing else: an entry that reaches beyond the range SHALL keep its parts outside it, with its kind and its name. Neither SHALL change an entry of another level, and marking a range that is already off on a level above SHALL be accepted. Marking a range that is already marked, and clearing one that holds nothing, SHALL change nothing and SHALL NOT be an error.
+Time off SHALL be changed by marking a range off or clearing it, on one level: a range of dates, or a range of periods on one date. Marking SHALL make that range one entry on that level, with the name given and the kind given, replacing whatever that level held in the range. Without a kind, the entry SHALL be of the kind free. On the school's level every one of the three kinds SHALL be accepted. On a class or a course only free SHALL be accepted; another kind SHALL be refused, and nothing SHALL be stored. Clearing SHALL remove that level's time off in the range and nothing else: an entry that reaches beyond the range SHALL keep its parts outside it, with its kind and its name. Neither SHALL change an entry of another level, and marking a range that is already off on a level above SHALL be accepted. Marking a range that is already marked with the same kind and name, and clearing one that holds nothing, SHALL change nothing and SHALL NOT be an error.
+
+The kind of an entry SHALL be changeable afterwards, as its name is, under the same rule: any of the three on the school's level, only free below.
 
 Whole-day entries of one level that follow each other without a Monday to Friday between them and agree in kind and name SHALL be one entry.
 
@@ -82,11 +89,26 @@ Whole-day entries of one level that follow each other without a Monday to Friday
 - **WHEN** a teacher marks 2026-10-19 to 2026-10-30 off for `4BHIF`, which includes the public holiday 2026-10-26
 - **THEN** the class holds one entry over the whole range, and the school's entry is unchanged
 
+#### Scenario: A school-autonomous day as school holidays
+
+- **WHEN** an admin marks Friday 2027-05-07 off for the school with the kind school holidays and the name `Schulautonomer Tag`
+- **THEN** the school holds that day as school holidays named `Schulautonomer Tag`, and every lesson of that day is cancelled
+
+#### Scenario: Changing the kind afterwards
+
+- **WHEN** an admin has marked Friday 2027-05-07 off for the school without a kind, and then sets the entry's kind to school holidays
+- **THEN** the entry is of the kind school holidays, with its dates and its name unchanged
+
+#### Scenario: Kind below the school
+
+- **WHEN** a teacher of `4BHIF` marks 2027-03-01 off for the class with the kind school holidays
+- **THEN** it is refused, and the class's time off is unchanged
+
 ### Requirement: Public holidays and school holidays are filled in by rule
 
 The instance SHALL compute, for a school year, Austria's public holidays that fall within it: 1 January, 6 January, Easter Monday, 1 May, Ascension Day, Whit Monday, Corpus Christi, 15 August, 26 October, 1 November, 8 December, 25 December and 26 December. It SHALL compute the school holidays and school-free days of Austrian school law that fall within it: the autumn break from 27 to 31 October, All Souls' Day on 2 November, the Christmas break from 24 December to 6 January, the Easter break from the Saturday before Palm Sunday to Easter Monday, the Whitsun break from the Saturday before Whit Sunday to Whit Monday, and, for the school year's federal state, the semester break of one week, Monday to Saturday, in the week the law gives the state or a week an ordinance moved it to for that school year, and the day of the state's patron saint.
 
-A school year SHALL carry its federal state, one of Austria's nine or none. A new school year SHALL take the federal state of the school year before it and SHALL be filled with the computed entries when it is created. An admin SHALL be able to set the federal state of a school year and to fill in its holidays at any time; filling in SHALL add the computed entries the year does not hold yet as time off of the school, of the kind public holiday or school holidays, and SHALL leave every other entry as it is. Without a federal state, the semester break and the patron saint's day SHALL be left out.
+A school year SHALL carry its federal state, one of Austria's nine or none. A new school year SHALL take the federal state of the school year before it and SHALL be filled with the computed entries when it is created. An admin SHALL be able to set the federal state of a school year and to fill in its holidays at any time. Filling in SHALL enter, as time off of the school, every day of a computed entry on which the school holds no time off, wholly or in part, with the computed entry's kind. This SHALL hold whether the computed entry is missing altogether or was cleared in part. A day entered this way SHALL take the name that the school's remaining entries of the same computed entry carry, so that it joins them as one entry. Filling in SHALL leave every entry the school already holds as it is. Filling in a year that is complete SHALL change nothing. Without a federal state, the semester break and the patron saint's day SHALL be left out.
 
 A filled-in entry SHALL be named by what it is, in the reader's language (`ui-language`), as long as nobody has given it a name. Once filled in, it SHALL be an entry like any other: an admin SHALL be able to clear it, wholly or in part, and to name it.
 
@@ -119,6 +141,21 @@ A filled-in entry SHALL be named by what it is, in the reader's language (`ui-la
 
 - **WHEN** an admin has cleared the autumn break of `2026/27`, named the Christmas break `Christmas`, and fills in the holidays again
 - **THEN** the autumn break is entered again, the Christmas break is still named `Christmas`, and no entry exists twice
+
+#### Scenario: Filling in a block cleared in part
+
+- **WHEN** an admin has named the Christmas break of `2026/27` `Christmas`, cleared the week of 2026-12-28 for the school, and fills in the holidays again
+- **THEN** the school holds one entry `Christmas` of the kind school holidays from 2026-12-24 to 2027-01-06
+
+#### Scenario: Filling in keeps what the admin entered
+
+- **WHEN** an admin has cleared 2026-10-30 out of the autumn break, marked periods 1 to 4 of that day off for the school with the name `Sports day`, and fills in the holidays again
+- **THEN** 2026-10-30 holds only `Sports day` in periods 1 to 4, and the rest of the autumn break is unchanged
+
+#### Scenario: Filling in a complete year
+
+- **WHEN** an admin fills in the holidays of a year whose computed days are all off for the school
+- **THEN** the school's time off is unchanged
 
 #### Scenario: Names in the reader's language
 
@@ -157,7 +194,9 @@ The module SHALL have a calendar page for a school year, for a class and for a c
 
 Its year view SHALL show every month of the school year, from the month it starts in to the month it ends in, each with its days from Monday to Sunday and the numbers of its weeks; on a wide screen the whole school year SHALL be visible without scrolling at 1440 × 900. A day SHALL show whether it is off: by an entry of the page's level, by an entry inherited from a level above, which SHALL look quieter and SHALL NOT be changeable there, or in some periods only. The three kinds SHALL be told apart, and none of this SHALL rely on colour alone; a legend SHALL name the marks. A day's tooltip and accessible name SHALL give the name of its time off, the level it comes from, and its periods when it does not cover the whole day. The calendar of a class SHALL also show the time off of the class's courses, without letting it be changed there. Days outside the school year SHALL be shown as such and SHALL NOT be markable.
 
-Below the calendar the page SHALL list the entries of its level in order of date, each with its dates, its periods if any, its name as a field that saves as it changes (`exam-ui-conventions`), and an action that removes it.
+The year view SHALL mark the semester boundaries on every level: the first day of the school year, the first day of the summer semester and the last day of the school year. Each SHALL carry a mark that does not rely on colour alone and does not hide whether the day is off, and its tooltip and accessible name SHALL say which boundary it is. The legend SHALL name the mark. The week view SHALL name the boundary in the head of the day that is one.
+
+Below the calendar the page SHALL list the entries of its level in order of date, each with its dates, its periods if any, its name as a field that saves as it changes (`exam-ui-conventions`), and an action that removes it. On the school's calendar, for an admin in an open school year, each entry SHALL also have its kind as a field that saves as it changes; elsewhere the list SHALL show the kind as text.
 
 A school year that holds no filled-in entry SHALL say so on the school's calendar and SHALL offer an admin the choice of the federal state and filling in the holidays.
 
@@ -181,6 +220,11 @@ A school year that holds no filled-in entry SHALL say so on the school's calenda
 - **WHEN** a teacher types `Ski course` into the name field of the class's entry and leaves it
 - **THEN** the name is stored, the save status confirms it, and the days' tooltips read `Ski course`
 
+#### Scenario: Changing the kind in the list
+
+- **WHEN** an admin sets the kind of the school's entry on 2027-05-07 to school holidays in the list
+- **THEN** the kind is stored, the save status confirms it, and the day is drawn as school holidays
+
 #### Scenario: Removing an entry
 
 - **WHEN** the teacher removes that entry in the list and chooses Undo in the notice
@@ -190,6 +234,21 @@ A school year that holds no filled-in entry SHALL say so on the school's calenda
 
 - **WHEN** an admin opens the calendar of a school year created before the calendar existed
 - **THEN** the page says that no holidays are entered and offers the federal state and "Fill in holidays", and a teacher who is not an admin reads that an admin can fill them in
+
+#### Scenario: Semester boundaries
+
+- **WHEN** a teacher opens the calendar of `4BHIF` in `2026/27` (2026-09-14 to 2027-07-09), whose summer semester starts on 2027-02-22
+- **THEN** 2026-09-14, 2027-02-22 and 2027-07-09 carry the semester mark, and the tooltip of 2027-02-22 names the start of the summer semester
+
+#### Scenario: A boundary on a day off
+
+- **WHEN** the first day of the summer semester is off for the school
+- **THEN** the day carries the semester mark and is drawn as off, and its tooltip names both
+
+#### Scenario: Semester boundary in the week view
+
+- **WHEN** a teacher opens the week of 2027-02-22 in the calendar of `4BHIF`
+- **THEN** the head of Monday names the start of the summer semester
 
 ### Requirement: Time off is marked with single clicks
 
@@ -201,7 +260,9 @@ While the switch is on, in the year view:
 - pressing on one day and releasing on another SHALL do to the whole range what a click would do to the day it began on;
 - a click on a week's number SHALL act on that week's Monday to Friday, and a click on a month's name on that month: it SHALL mark the range, unless every Monday to Friday in it is already off on the page's level or above, in which case it SHALL clear the page's level in it.
 
-Each of these SHALL be saved as it is made, without a separate save button, and SHALL offer Undo (`exam-ui-conventions`); Undo SHALL restore the level's time off as it was before, names included. After marking, the page SHALL offer a field for the name at the marked range, which is saved as it changes and SHALL NOT have to be filled in.
+Each of these SHALL be saved as it is made, without a separate save button, and SHALL offer Undo (`exam-ui-conventions`); Undo SHALL restore the level's time off as it was before, names and kinds included. After marking, the page SHALL offer a field for the name at the marked range, which is saved as it changes and SHALL NOT have to be filled in.
+
+On the school's calendar, while the switch is on, the page SHALL offer the kind to mark with beside the switch, set to free whenever the page is opened. Every mark made SHALL be of the kind chosen there. On a class's or a course's calendar the page SHALL offer no kind, and every mark SHALL be of the kind free.
 
 While the switch is off, a click on a day or on a week's number SHALL change nothing and SHALL open that week in the week view, where there is one.
 
@@ -211,6 +272,21 @@ Everything SHALL be reachable by keyboard: the arrow keys SHALL move between day
 
 - **WHEN** an admin switches marking on in the school's calendar and clicks Monday 2026-12-07
 - **THEN** that day is off for the school, the notice offers Undo, and the day is still off after a reload
+
+#### Scenario: Marking with a kind
+
+- **WHEN** an admin switches marking on in the school's calendar, chooses school holidays as the kind to mark with, clicks Friday 2027-05-07 and types `Schulautonomer Tag` into the field that appears
+- **THEN** the school holds that day as school holidays named `Schulautonomer Tag`, the day is drawn as school holidays, and Undo in the notice clears it again
+
+#### Scenario: The kind starts as free
+
+- **WHEN** the admin reloads the school's calendar and clicks Monday 2027-05-10
+- **THEN** that day is off for the school with the kind free
+
+#### Scenario: No kind below the school
+
+- **WHEN** a teacher of `4BHIF` marks a day in the class's calendar
+- **THEN** the page offers no kind to mark with, the day is off for the class with the kind free, and the field for the name appears
 
 #### Scenario: A week in one click
 

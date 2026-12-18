@@ -13,7 +13,7 @@ A lesson SHALL be able to carry a display name: a free text of 1 to 40 character
 
 A lesson whose period the deployment no longer configures SHALL be left out wherever lessons are shown, offered or returned. Without periods configured, no lessons SHALL be shown, offered or accepted.
 
-Students SHALL NOT be shown lessons.
+A student SHALL be shown lessons only in the plan of a course of a class whose roster holds them (`lesson-plan`): each lesson's weekday, period, display name and teachers. The course's page, its timetable grid and the lessons of other classes SHALL stay closed to students.
 
 #### Scenario: Two lessons on Monday
 
@@ -44,6 +44,11 @@ Students SHALL NOT be shown lessons.
 
 - **WHEN** `amaier` has entered Tuesday, period 1 as `POSE` and `mhuber` enters the same weekday and period without a display name
 - **THEN** `amaier`'s lesson is named `POSE` and `mhuber`'s `WMC`
+
+#### Scenario: A student's own course
+
+- **WHEN** a student on the roster of `4BHIF` opens the plan of `WMC` of `4BHIF`, in which `amaier` has entered Tuesday, period 1 as `POSE`
+- **THEN** the plan names that lesson `POSE` with Tuesday, period 1 and `amaier`, and the student's request for the course's page is still refused
 
 #### Scenario: A weekday outside the week
 
