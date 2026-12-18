@@ -17,6 +17,26 @@ import { pickPages } from "./handout-picker.js";
 import { icon } from "./icons.js";
 import { barQuery } from "./bar.js";
 
+/**
+ * The way from curriculum to lesson plan to lesson log, and why there are
+ * three: the same explanation in the help of every planning page, so a
+ * reader meets it wherever they start.
+ */
+export function planningFlow() {
+  const step = (name, text) => h("li", {}, h("strong", {}, name), " – ", text);
+  return [
+    h("p", {}, t("exam.curriculum.flowIntro")),
+    h(
+      "ol",
+      { class: "sl-exam-planning-flow" },
+      step(t("exam.curriculum.flowCurriculumName"), t("exam.curriculum.flowCurriculum")),
+      step(t("exam.curriculum.flowLessonPlanName"), t("exam.curriculum.flowLessonPlan")),
+      step(t("exam.curriculum.flowLessonLogName"), t("exam.curriculum.flowLessonLog"))
+    ),
+    h("p", {}, t("exam.curriculum.flowWhy")),
+  ];
+}
+
 /** A page's kind as a short badge, its full word for assistive technology. */
 export function kindBadge(kind) {
   if (!kind) return null;
@@ -67,7 +87,7 @@ class CurriculaView extends ExamElement {
       h("div", { class: "sl-exam-field-line" }, Object.assign(name, { id: "sl-exam-curricula-new" }), button({ label: t("exam.curriculum.create"), kind: "primary", type: "submit" })),
       message
     );
-    const help = pageHelp({ id: "curricula", content: [h("p", {}, t("exam.curriculum.listHelp"))] });
+    const help = pageHelp({ id: "curricula", content: [h("p", {}, t("exam.curriculum.listHelp")), ...planningFlow()] });
     if (curricula.length === 0) {
       return h("div", { class: "sl-exam sl-exam-curricula" }, help, h("p", { class: "sl-exam-empty" }, t("exam.curriculum.empty")), form);
     }
@@ -106,7 +126,7 @@ class CurriculumView extends ExamElement {
     this.data = data;
     this.root ??= h("div", { class: "sl-exam sl-exam-curriculum" });
     this.status ??= saveStatus();
-    this.help ??= pageHelp({ id: "curriculum", content: [h("p", {}, t("exam.curriculum.help")), h("p", {}, t("exam.curriculum.helpKeys"))] });
+    this.help ??= pageHelp({ id: "curriculum", content: [h("p", {}, t("exam.curriculum.help")), h("p", {}, t("exam.curriculum.helpKeys")), ...planningFlow()] });
     this.draw();
     if (!this.dragging) {
       this.dragging = true;

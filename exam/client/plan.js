@@ -21,7 +21,7 @@ import { button, countedAsSaving, defineExamElement, ExamElement, examApi, examM
 import { enableGridDrag, halfOf } from "./grid-drag.js";
 import { pickPages } from "./handout-picker.js";
 import { icon } from "./icons.js";
-import { kindBadge, pageLine } from "./curriculum.js";
+import { kindBadge, pageLine, planningFlow } from "./curriculum.js";
 import { barQuery } from "./bar.js";
 import { entryName } from "./calendar-names.js";
 
@@ -199,7 +199,7 @@ class PlanView extends ExamElement {
     if (!this.student) {
       parts.push(
         h("p", { class: "sl-exam-plan-back" }, h("a", { href: `/exam/courses/${plan.course.id}` }, t("exam.plan.backToCourse", { subject: plan.course.subject, className: plan.course.className.toUpperCase() }))),
-        pageHelp({ id: "plan", content: [h("p", {}, t("exam.plan.help")), h("p", {}, t("exam.plan.helpKeys"))] })
+        pageHelp({ id: "plan", content: [h("p", {}, t("exam.plan.help")), h("p", {}, t("exam.plan.helpKeys")), ...planningFlow()] })
       );
       if (this.status) parts.push(h("div", { class: "sl-exam-plan-status" }, this.status));
       if (plan.year.closed) parts.push(h("p", { class: "sl-exam-closed-note", role: "note" }, t("exam.frame.yearClosed", { name: plan.year.name })));
@@ -986,7 +986,7 @@ class ForecastView extends PlanView {
     const empty = forecast.semesters.every((semester) => semester.lessons.length === 0);
     const parts = [
       h("p", { class: "sl-exam-plan-back" }, h("a", { href: `/exam/curricula/${forecast.curriculumId}${barQuery()}` }, t("exam.forecast.backToCurriculum", { name: forecast.name }))),
-      pageHelp({ id: "forecast", content: [h("p", {}, t("exam.forecast.help")), h("p", {}, t("exam.plan.helpKeys"))] }),
+      pageHelp({ id: "forecast", content: [h("p", {}, t("exam.forecast.help")), h("p", {}, t("exam.plan.helpKeys")), ...planningFlow()] }),
       h("div", { class: "sl-exam-plan-status sl-exam-forecast-head" }, h("label", { class: "sl-exam-forecast-per-week-label" }, t("exam.forecast.perWeek"), " ", perWeek), this.status),
       this.notice,
       empty ? h("div", { class: "sl-exam-forecast-empty" }, h("p", {}, t("exam.forecast.empty")), h("p", { class: "sl-exam-quiet" }, t("exam.forecast.derive"))) : null,
