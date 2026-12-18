@@ -62,7 +62,8 @@ import { icon } from "./icons.js";
 import { displayClass, messageLine, personLabel, personName } from "./classes.js";
 import { releaseLine } from "./release.js";
 import { openCreatorOf } from "./bar.js";
-import { defaultLength, defaultOffset, defaultPeriods, defaultStart, matchPlan, matchStart, matchWindow, nextWeekday, periodTimes, planFor, startWindowFor, viennaInstant, viennaLocal } from "./periods.js";
+import { dayTimetable, defaultLength, defaultOffset, defaultPeriods, defaultStart, lessonsOn, matchPlan, matchStart, matchWindow, nextWeekday, periodTimes, planFor, startWindowFor, viennaInstant, viennaLocal } from "./periods.js";
+import { lessonMark, lessonText, periodPopup } from "./period-input.js";
 import { pickHandout } from "./handout-picker.js";
 import { testState, testTiming } from "./test-timing.js";
 import { timingTone } from "./row-tone.js";
@@ -808,12 +809,38 @@ function correctionForm(test, question, done, close) {
   );
 }
 
+/**
+ * What the date field of a sitting form marks (`course-timetable`, design
+ * D6): each day of the course's school year on whose weekday the course has a
+ * lesson, `own` when the reader teaches one then, with the lessons by name.
+ * Null for a course without lessons.
+ */
+function lessonDays(lessons, { startsOn, endsOn }) {
+  if (lessons.length === 0) return null;
+  return (iso) => {
+    const held = iso < startsOn || iso > endsOn ? [] : lessonsOn(lessons, iso);
+    if (held.length === 0) return null;
+    const byName = new Map();
+    for (const lesson of held) {
+      const name = lessonText(lesson);
+      byName.set(name, [...(byName.get(name) ?? []), lesson.n]);
+    }
+    return {
+      tone: held.some((lesson) => lesson.mine) ? "own" : "other",
+      title: [...byName].map(([subject, numbers]) => t("exam.timetable.dayTitle", { subject, list: numbers.join(", "), count: numbers.length })).join(" · "),
+    };
+  };
+}
+
 /** One test for its teacher. */
 class TestDetail extends ExamElement {
   async load() {
     const [test, me] = await Promise.all([examApi(`/tests/${this.params.test}`), examMe()]);
     this.periods = me.periods ?? [];
     this.admin = me.admin === true;
+    // Kept from here: the answers of later saves, which the page is redrawn from, carry no lessons (`course-timetable`).
+    this.lessons = test.course.lessons ?? [];
+    this.classLessons = test.course.classLessons ?? [];
     const klass = await examApi(`/classes/${test.course.classId}`);
     this.roster = klass.roster.filter((entry) => !entry.leftAt);
     return test;
@@ -1266,6 +1293,63 @@ class TestDetail extends ExamElement {
     return { whole, people };
   }
 
+  /** The periods on `date` with what the test's class has in each (`dayTimetable`). */
+  dayRows(date) {
+    return dayTimetable(this.periods, this.lessons, this.classLessons, date);
+  }
+
+  /** The date field of a sitting form, the days with a lesson of the course marked. */
+  sittingDate(value) {
+    const date = h("sl-date-input", { name: "date", required: true, value });
+    date.marks = lessonDays(this.lessons, this.test.course);
+    return date;
+  }
+
+  /**
+   * A period field of a sitting form on `date`, and - for the one that says
+   * when the sitting starts - the note beside it: the course's lesson then,
+   * or that there is none, while the course has lessons at all.
+   * `follow()` draws both anew for the fields as they stand.
+   */
+  periodField(name, value, date) {
+    const field = h("sl-period-input", { name });
+    const note = h("span", { class: "sl-exam-sitting-lesson", "aria-live": "polite" });
+    const follow = () => {
+      const rows = this.dayRows(date.value || viennaLocal(new Date()).date);
+      field.rows = rows;
+      const lesson = rows.find((row) => String(row.n) === field.value)?.course;
+      const none = () => h("span", { class: "sl-exam-quiet" }, t("exam.timetable.noLesson", { subject: this.test.course.subject }));
+      note.replaceChildren(date.value === "" || this.lessons.length === 0 ? "" : lesson ? lessonMark(lesson) : none());
+    };
+    field.value = String(value);
+    follow();
+    return { field, note, follow };
+  }
+
+  /**
+   * The button beside a start time that offers the day's periods (design D7);
+   * choosing one writes its start into `time` as if typed. Null without
+   * periods.
+   */
+  periodPicker(time, date) {
+    if (this.periods.length === 0) return null;
+    const label = t("exam.timetable.pick");
+    const toggle = h("button", { type: "button", class: "sl-exam-icon-button", "aria-label": label, title: label }, icon("list"));
+    const host = h("span", { class: "sl-exam-period-picker" }, toggle);
+    periodPopup(host, toggle, {
+      rows: () => this.dayRows(date.value || viennaLocal(new Date()).date),
+      chosen: () => {
+        const at = parseTime(time.value);
+        return this.periods.find((period) => period.start <= at && at < period.end)?.n ?? null;
+      },
+      choose: (row) => {
+        time.value = row.start;
+        time.dispatchEvent(new Event("input", { bubbles: true }));
+      },
+    });
+    return host;
+  }
+
   /**
    * The form for a new sitting, for changing `sitting`, or for rescheduling it
    * once it is over. Its window is one state that two editors read and write:
@@ -1297,7 +1381,7 @@ class TestDetail extends ExamElement {
     if (sitting) {
       windowState = { opensAt: sitting.opensAt, closesAt: sitting.closesAt };
     } else if (periods.length > 0) {
-      const proposed = defaultStart(periods);
+      const proposed = defaultStart(periods, new Date(), this.lessons);
       windowState = startWindowFor(periods, proposed.date, proposed.n, proposed.offset, proposed.length);
     } else {
       const start = new Date(Date.now() + 60 * 60 * 1000);
@@ -1469,7 +1553,7 @@ class TestDetail extends ExamElement {
               // and gets the period a new sitting would, 5 minutes in.
               const date = viennaLocal(windowState.opensAt).date;
               const length = Math.round((Date.parse(windowState.closesAt) - Date.parse(windowState.opensAt)) / 60000);
-              const proposed = defaultStart(periods);
+              const proposed = defaultStart(periods, new Date(), this.lessons);
               try {
                 windowState = startWindowFor(periods, date, proposed.n, defaultOffset, length);
               } catch {
@@ -1503,7 +1587,7 @@ class TestDetail extends ExamElement {
    * form does not submit.
    */
   clockEditor(windowState, changed) {
-    const date = h("sl-date-input", { name: "date", required: true, value: viennaLocal(windowState.opensAt).date });
+    const date = this.sittingDate(viennaLocal(windowState.opensAt).date);
     const opens = h("input", {
       type: "text",
       name: "opensTime",
@@ -1538,30 +1622,24 @@ class TestDetail extends ExamElement {
     }
     return [
       formField({ label: t("exam.tests.date"), field: date }),
-      formField({ label: t("exam.tests.startTime"), hint: t("exam.dateInput.timePattern"), field: opens }),
+      formField({ label: t("exam.tests.startTime"), hint: t("exam.dateInput.timePattern"), field: opens, beside: this.periodPicker(opens, date) }),
       formField({ label: t("exam.tests.startWindowLength"), field: length }),
     ];
   }
 
   /**
-   * The periods editor (design D5): a date, one period - each choice with its
-   * clock times as its tooltip -, the minutes after the period's start the
+   * The periods editor (design D5): a date, one period picked from the day's
+   * timetable (`course-timetable`), the minutes after the period's start the
    * start window opens, from 0 up to the period's length, and its length.
    * Hands every new start window to `changed`.
    */
   periodsEditor(windowState, changed) {
     const periods = this.periods;
     const current = matchStart(periods, windowState.opensAt, windowState.closesAt);
-    const period = h(
-      "select",
-      { name: "period", required: true },
-      periods.map((candidate) => h("option", { value: String(candidate.n), title: periodTimes(periods, candidate.n) }, String(candidate.n)))
-    );
-    period.value = String(current.n);
-    const date = h("sl-date-input", { name: "date", required: true, value: current.date });
+    const date = this.sittingDate(current.date);
+    const { field: period, note, follow } = this.periodField("period", current.n, date);
     const offset = h("input", { type: "number", name: "offsetMinutes", min: "0", step: "1", required: true, class: "sl-exam-number", value: String(current.offset) });
     const length = this.lengthField(current.length);
-    const times = h("span", { class: "sl-exam-quiet sl-exam-sitting-times" });
     const periodLength = (n) => {
       const chosen = periods.find((candidate) => candidate.n === n);
       const [start, end] = [chosen.start, chosen.end].map((time) => time.split(":").map(Number)).map(([hour, minute]) => hour * 60 + minute);
@@ -1570,7 +1648,7 @@ class TestDetail extends ExamElement {
     const update = () => {
       const n = Number(period.value);
       offset.max = String(periodLength(n) - 1);
-      times.replaceChildren(periodTimes(periods, n));
+      follow();
       length.setCustomValidity("");
       const [minutesIn, minutes] = [Number(offset.value), Number(length.value)];
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value) || !offset.checkValidity() || !Number.isInteger(minutes) || minutes < 1 || minutes > 600) return;
@@ -1588,10 +1666,9 @@ class TestDetail extends ExamElement {
       input.addEventListener("change", update);
     }
     offset.max = String(periodLength(current.n) - 1);
-    times.replaceChildren(periodTimes(periods, current.n));
     return [
       formField({ label: t("exam.tests.date"), field: date }),
-      formField({ label: t("exam.tests.lessonLabel"), field: period, beside: times }),
+      formField({ label: t("exam.tests.lessonLabel"), field: period, beside: note }),
       formField({ label: t("exam.tests.offsetMinutes"), field: offset }),
       formField({ label: t("exam.tests.startWindowLength"), field: length }),
     ];
@@ -2357,13 +2434,14 @@ Object.assign(TestDetail.prototype, {
    * are configured, the clock editor otherwise; below them the plan as it
    * will be listed. A planned `sitting` opens with its lessons when its plan
    * matches them, otherwise with its clock times; a new one with the lesson
-   * running now or next, 0 minutes and `proposedMinutes`. `current()`
+   * running now or next - the reader's next one of the course once they
+   * entered any -, 0 minutes and `proposedMinutes`. `current()`
    * answers `{ opensAt, durationMinutes }`.
    */
   planEditor(sitting, proposedMinutes) {
     const periods = this.periods;
     const proposal = (date) => {
-      const proposed = defaultPeriods(periods);
+      const proposed = defaultPeriods(periods, new Date(), this.lessons);
       return { date: date ?? proposed.date, from: proposed.from, offset: 0, to: proposed.from };
     };
     let lessons = null;
@@ -2421,29 +2499,19 @@ Object.assign(TestDetail.prototype, {
 
   /**
    * The lessons editor of an offline plan: a date, a start lesson, the
-   * minutes after its start, an end lesson from the start lesson on - each
-   * choice with its clock times as its tooltip - and the duration. A change
+   * minutes after its start, an end lesson from the start lesson on - both
+   * picked from the day's timetable - and the duration. A change
    * of a lesson or the minutes sets the duration to the end lesson's end
    * minus the planned start; the date and a typed duration leave the rest.
    * Hands the plan, with the lessons it was chosen by, to `changed`.
    */
   planLessonsEditor(initial, durationMinutes, changed) {
     const periods = this.periods;
-    const lessonOptions = (select, fromN) =>
-      select.replaceChildren(
-        ...periods.filter((candidate) => candidate.n >= fromN).map((candidate) => h("option", { value: String(candidate.n), title: periodTimes(periods, candidate.n) }, String(candidate.n)))
-      );
-    const date = h("sl-date-input", { name: "date", required: true, value: initial.date });
-    const from = h("select", { name: "fromPeriod", required: true });
-    lessonOptions(from, -Infinity);
-    from.value = String(initial.from);
+    const date = this.sittingDate(initial.date);
+    const { field: from, note, follow: followFrom } = this.periodField("fromPeriod", initial.from, date);
     const offset = h("input", { type: "number", name: "offsetMinutes", min: "0", step: "1", required: true, class: "sl-exam-number", value: String(initial.offset) });
-    const to = h("select", { name: "toPeriod", required: true });
-    lessonOptions(to, initial.from);
-    to.value = String(initial.to);
+    const { field: to, follow: followTo } = this.periodField("toPeriod", initial.to, date);
     const duration = planDurationField(durationMinutes);
-    const fromTimes = h("span", { class: "sl-exam-quiet sl-exam-sitting-times" });
-    const toTimes = h("span", { class: "sl-exam-quiet sl-exam-sitting-times" });
     const periodLength = (n) => {
       const chosen = periods.find((candidate) => candidate.n === n);
       return minutesOfTime(chosen.end) - minutesOfTime(chosen.start);
@@ -2451,8 +2519,9 @@ Object.assign(TestDetail.prototype, {
     const fields = () => ({ date: date.value, from: Number(from.value), offset: Number(offset.value), to: Number(to.value) });
     const decorate = () => {
       offset.max = String(periodLength(Number(from.value)) - 1);
-      fromTimes.replaceChildren(periodTimes(periods, Number(from.value)));
-      toTimes.replaceChildren(periodTimes(periods, Number(to.value)));
+      to.min = Number(from.value);
+      followFrom();
+      followTo();
     };
     // Hands the plan on from the fields as they stand.
     const emit = () => {
@@ -2477,9 +2546,7 @@ Object.assign(TestDetail.prototype, {
     // A lesson or the minutes changed: the duration follows the end lesson.
     const recompute = () => {
       const n = Number(from.value);
-      const end = Math.max(Number(to.value), n);
-      lessonOptions(to, n);
-      to.value = String(end);
+      to.value = String(Math.max(Number(to.value), n));
       decorate();
       const chosen = fields();
       if (/^\d{4}-\d{2}-\d{2}$/.test(chosen.date) && offset.checkValidity()) {
@@ -2492,18 +2559,21 @@ Object.assign(TestDetail.prototype, {
       }
       emit();
     };
-    for (const select of [from, to]) select.addEventListener("change", recompute);
+    for (const field of [from, to]) field.addEventListener("change", recompute);
     offset.addEventListener("input", recompute);
     offset.addEventListener("change", recompute);
-    date.addEventListener("change", emit);
+    date.addEventListener("change", () => {
+      decorate();
+      emit();
+    });
     duration.addEventListener("input", emit);
     duration.addEventListener("change", emit);
     decorate();
     return [
       formField({ label: t("exam.tests.date"), field: date }),
-      formField({ label: t("exam.offline.startLesson"), field: from, beside: fromTimes }),
+      formField({ label: t("exam.offline.startLesson"), field: from, beside: note }),
       formField({ label: t("exam.tests.offsetMinutes"), field: offset }),
-      formField({ label: t("exam.offline.endLesson"), field: to, beside: toTimes }),
+      formField({ label: t("exam.offline.endLesson"), field: to }),
       formField({ label: t("exam.offline.durationField"), hint: t("exam.offline.durationNote"), field: duration }),
     ];
   },
@@ -2520,7 +2590,7 @@ Object.assign(TestDetail.prototype, {
     const closes = viennaLocal(Date.parse(initial.opensAt) + initial.durationMinutes * 60000);
     const timeField = (name, value) =>
       h("input", { type: "text", name, required: true, inputmode: "numeric", autocomplete: "off", size: "5", class: "sl-exam-time", value });
-    const date = h("sl-date-input", { name: "date", required: true, value: local.date });
+    const date = this.sittingDate(local.date);
     const opens = timeField("opensTime", local.time);
     const ends = timeField("endsTime", closes.date === local.date ? closes.time : "");
     const duration = planDurationField(initial.durationMinutes);
@@ -2576,7 +2646,7 @@ Object.assign(TestDetail.prototype, {
     duration.addEventListener("change", fromDuration);
     return [
       formField({ label: t("exam.tests.date"), field: date }),
-      formField({ label: t("exam.offline.plannedStart"), hint: t("exam.dateInput.timePattern"), field: opens }),
+      formField({ label: t("exam.offline.plannedStart"), hint: t("exam.dateInput.timePattern"), field: opens, beside: this.periodPicker(opens, date) }),
       formField({ label: t("exam.offline.plannedEnd"), hint: t("exam.dateInput.timePattern"), field: ends }),
       formField({ label: t("exam.offline.durationField"), field: duration }),
     ];

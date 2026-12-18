@@ -561,14 +561,37 @@ export function enterTeacher(db, classId, username, people) {
   return listClassTeachers(db, classId, people);
 }
 
-/** Removes a teacher from a class; their open live views of it are closed (design D5). */
+/**
+ * Removes a teacher from a class; their open live views of it are closed
+ * (design D5). Their lessons in the class's courses go with them
+ * (`course-timetable`), except in a closed year: there the list may still
+ * change, but the lessons are part of the year's record and stay.
+ */
 export function removeTeacher(db, classId, username, people = null) {
   getClass(db, classId);
   const key = teacherKey(username);
-  const { changes } = db.prepare("DELETE FROM class_teacher WHERE class_id = ? AND username = ?").run(classId, key);
-  if (changes === 0) throw new NotFoundError("exam.errors.classes.notEntered", { username: key });
+  inTransaction(db, () => {
+    const { changes } = db.prepare("DELETE FROM class_teacher WHERE class_id = ? AND username = ?").run(classId, key);
+    if (changes === 0) throw new NotFoundError("exam.errors.classes.notEntered", { username: key });
+    const lessons = db.prepare("DELETE FROM course_lesson WHERE course_id = ? AND username = ?");
+    for (const { course_id } of removableLessons(db, classId, key)) lessons.run(course_id, key);
+  });
   publishAccessChange({ classId, username: key });
   return listClassTeachers(db, classId, people);
+}
+
+/**
+ * The lessons that go when `username` is removed from the class `classId`:
+ * theirs in its courses, none while the class's year is closed. Read by the
+ * undo before the removal (`undo.js`).
+ */
+export function removableLessons(db, classId, username) {
+  return db
+    .prepare(
+      `SELECT l.* FROM course_lesson l JOIN course k ON k.id = l.course_id JOIN class c ON c.id = k.class_id JOIN school_year y ON y.id = c.school_year_id
+       WHERE k.class_id = ? AND l.username = ? AND y.closed_at IS NULL`
+    )
+    .all(classId, username);
 }
 
 /** Whether the schema has the teachers' list (schema 26); the checks of earlier migrations read through here. */
@@ -854,8 +877,98 @@ export function listCourses(db, classId) {
     .map(courseFromRow);
 }
 
-/** A course with the class and school year it belongs to. */
-export function getCourse(db, id) {
+// --------------------------------------------------------------------- lessons
+
+/**
+ * `rows` of `course_lesson` with their course's subject as lessons
+ * (`course-timetable`, design D2): only those whose period is configured, the
+ * teacher by name where the directory (`people`) knows them, and `title`, the
+ * name the lesson is shown by: its display name, or else the subject.
+ */
+function lessonsFrom(rows, periods, people) {
+  const configured = new Set(periods.map((period) => period.n));
+  return rows
+    .filter((row) => configured.has(row.period))
+    .map((row) => {
+      const person = findPerson(people, row.username);
+      return {
+        weekday: row.weekday,
+        period: row.period,
+        username: row.username,
+        name: [person?.lastName, person?.firstName].filter(Boolean).join(" ") || row.username,
+        label: row.label,
+        title: row.label ?? row.subject,
+      };
+    });
+}
+
+/** The lessons of a course by weekday, period and teacher; none without `periods`. */
+export function courseLessons(db, courseId, periods, people = null) {
+  if (periods.length === 0) return [];
+  const rows = db
+    .prepare("SELECT l.*, k.subject FROM course_lesson l JOIN course k ON k.id = l.course_id WHERE l.course_id = ? ORDER BY l.weekday, l.period, l.username")
+    .all(courseId);
+  return lessonsFrom(rows, periods, people);
+}
+
+/** The lessons of the other courses of the class of `course`, each with its course's `subject`. */
+export function otherClassLessons(db, course, periods, people = null) {
+  if (periods.length === 0) return [];
+  return listCourses(db, course.classId)
+    .filter((other) => other.id !== course.id)
+    .flatMap((other) => courseLessons(db, other.id, periods, people).map((lesson) => ({ ...lesson, subject: other.subject })));
+}
+
+/** `lessons`, each saying whether it is `username`'s own. */
+export function withMine(lessons, username) {
+  return lessons.map((lesson) => ({ ...lesson, mine: lesson.username === username }));
+}
+
+/**
+ * The list of one teacher's lessons `{ weekday, period, label? }` as it is
+ * stored, refused as a whole for a weekday outside Monday to Friday, a period
+ * the deployment does not configure, or a display name over 40 characters. A
+ * weekday and period named twice is one lesson, the later one's.
+ */
+export function checkedLessons(lessons, periods) {
+  if (!Array.isArray(lessons)) throw new InvalidInputError("exam.errors.classes.lessonList");
+  if (lessons.length > 0 && periods.length === 0) throw new InvalidInputError("exam.errors.classes.lessonsWithoutPeriods");
+  const checked = new Map();
+  for (const lesson of lessons) {
+    const { weekday, period, label = null } = lesson ?? {};
+    if (!Number.isInteger(weekday) || weekday < 1 || weekday > 5) throw new InvalidInputError("exam.errors.classes.lessonWeekday");
+    if (!periods.some((candidate) => candidate.n === period)) throw new InvalidInputError("exam.errors.classes.lessonPeriod", { period: String(period) });
+    if (label !== null && typeof label !== "string") throw new InvalidInputError("exam.errors.classes.lessonLabel");
+    const name = (label ?? "").replace(/\p{Cc}+/gu, " ").trim();
+    if ([...name].length > 40) throw new InvalidInputError("exam.errors.classes.lessonLabel");
+    checked.set(`${weekday}-${period}`, { weekday, period, label: name || null });
+  }
+  return [...checked.values()];
+}
+
+/**
+ * Replaces the lessons of the teacher `username` in a course with `lessons`,
+ * all or nothing (design D3); the other teachers' stay as they are, and so
+ * does a lesson in a period the deployment no longer configures, which
+ * nobody is shown (D1).
+ */
+export function setCourseLessons(db, courseId, username, lessons, periods) {
+  if (getCourse(db, courseId).year.closed) throw new ConflictError("exam.errors.years.closed");
+  const checked = checkedLessons(lessons, periods);
+  inTransaction(db, () => {
+    const remove = db.prepare("DELETE FROM course_lesson WHERE course_id = ? AND username = ? AND period = ?");
+    for (const period of periods) remove.run(courseId, username, period.n);
+    const insert = db.prepare("INSERT INTO course_lesson (course_id, username, weekday, period, label) VALUES (?, ?, ?, ?, ?)");
+    for (const { weekday, period, label } of checked) insert.run(courseId, username, weekday, period, label);
+  });
+}
+
+/**
+ * A course with the class and school year it belongs to; with `periods`, the
+ * school's, also its lessons (`course-timetable`), their teachers named from
+ * the directory `people`.
+ */
+export function getCourse(db, id, { periods = null, people = null } = {}) {
   const row = db.prepare("SELECT * FROM course WHERE id = ?").get(id);
   if (!row) throw new NotFoundError("exam.errors.classes.noCourse", { id });
   const klass = db.prepare("SELECT * FROM class WHERE id = ?").get(row.class_id);
@@ -865,6 +978,7 @@ export function getCourse(db, id) {
     className: klass.name,
     year: getYear(db, klass.school_year_id),
     categoriesInUse: categoriesInUse(course),
+    ...(periods ? { lessons: courseLessons(db, id, periods, people) } : {}),
   };
 }
 

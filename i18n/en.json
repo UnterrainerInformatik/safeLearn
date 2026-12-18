@@ -390,7 +390,12 @@
         "notATeacher": "{username} is no teacher in the directory.",
         "notEntered": "{username} is not entered in this class.",
         "notADirectoryStudent": "{username} is no student in the directory.",
-        "rosterRefused": "{count} usernames cannot be put on the roster; nothing was changed."
+        "rosterRefused": "{count} usernames cannot be put on the roster; nothing was changed.",
+        "lessonLabel": "A lesson's display name is a text of at most 40 characters.",
+        "lessonList": "The lessons are a list of weekdays and periods.",
+        "lessonPeriod": "There is no period {period}.",
+        "lessonWeekday": "A lesson is on a weekday from 1 (Monday) to 5 (Friday).",
+        "lessonsWithoutPeriods": "This instance has no school periods, so a course has no lessons."
       },
       "failed": "The exam module could not answer this request.",
       "gradebook": {
@@ -2042,6 +2047,20 @@
       "noTest": "no test yet",
       "adminTitle": "School year {name} · {start} – {end}",
       "adminManage": "Manage classes and school year"
+    },
+    "timetable": {
+      "heading": "Timetable",
+      "help": "Tick the lessons you teach in this course; they repeat every week. The forms that schedule a test mark them and propose the next one. If the school's timetable calls a lesson differently, type that name into its field. Colleagues' lessons are shown with their names and can only be changed by them.",
+      "lesson": "Lesson",
+      "tick": "{weekday}, lesson {n}",
+      "label": "Display name, {weekday}, lesson {n}",
+      "dayTitle_one": "{subject}: lesson {list}",
+      "dayTitle_other": "{subject}: lessons {list}",
+      "noLesson": "no lesson of {subject}",
+      "pick": "Pick a period",
+      "list": "The day's periods",
+      "own": "your lesson",
+      "ofColleague": "a colleague's lesson"
     }
   }
 }

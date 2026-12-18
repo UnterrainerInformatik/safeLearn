@@ -337,6 +337,7 @@ Working with the data:
 - Every course has its own grading scale: set_grade_scale changes the grades of every column of that course at once.
 - A test, short test or homework column starts not released: releasing it (release_column, or release_test for an offline test) shows its results and notes to its students. Participation, presentations and projects reach them at once.
 - Classes, their teachers and closing a school year are an admin's; a teacher's call is refused.
+- A course's lessons (get_course) say when it is taught, with the clock times: asked for a test "in the second WMC lesson on Monday", take its window from there instead of asking. update_course replaces the teacher's own lessons in a course, all at once.
 - Photos never travel in tool arguments: the photo import uploads its file straight to a one-time URL, and its tools report counts and usernames, never names or images.
 
 The Markdown corpus (presentations, exercises, handouts) is never written by the server - there is no tool for it. read_file returns a file's source as the teacher may see it; write new or corrected files into the teacher's local copy instead (for an instance like secureLectures the local copy of its Nextcloud share). Ask the teacher once where that working folder is. The instance picks synced files up by itself.

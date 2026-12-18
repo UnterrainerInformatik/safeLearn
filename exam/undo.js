@@ -16,7 +16,7 @@
 
 import { randomBytes } from "node:crypto";
 
-import { ConflictError, inTransaction, NotFoundError, publishRosterChange, removeFromRoster, removeTeacher, rosterOf, visibleRecord } from "./classes.js";
+import { ConflictError, inTransaction, NotFoundError, publishRosterChange, removeFromRoster, removableLessons, removeTeacher, rosterOf, visibleRecord } from "./classes.js";
 import { actsAsAdmin, classScope, identityOf, requireTeacher } from "./gate.js";
 import { refreshClassMakeups } from "./makeups.js";
 import { removeBench, checkFree } from "./seating.js";
@@ -125,14 +125,20 @@ export function withoutStudent(db, classId, username) {
   };
 }
 
-/** Takes a teacher off a class (`removeTeacher`). */
+/** Takes a teacher off a class (`removeTeacher`); undone with the lessons they had in its courses. */
 export function withoutTeacher(db, classId, username, people) {
-  const answer = removeTeacher(db, classId, username, people);
   const key = username.trim().toLowerCase();
+  const lessons = removableLessons(db, classId, key);
+  const answer = removeTeacher(db, classId, username, people);
   return {
     answer,
     restore() {
       db.prepare("INSERT OR IGNORE INTO class_teacher (class_id, username) VALUES (?, ?)").run(classId, key);
+      // A course deleted since is left out, and a lesson entered anew since keeps its name.
+      const enter = db.prepare(
+        "INSERT OR IGNORE INTO course_lesson (course_id, username, weekday, period, label) SELECT id, ?, ?, ?, ? FROM course WHERE id = ?"
+      );
+      for (const lesson of lessons) enter.run(key, lesson.weekday, lesson.period, lesson.label, lesson.course_id);
     },
   };
 }

@@ -48,6 +48,7 @@ import { i18nOf } from "../i18n/server.js";
 import { InvalidInputError, NotFoundError, visibleRecord } from "./classes.js";
 import { actsAsAdmin, classScope, identityOf, requireAdmin, requireTeacher, teacherPage } from "./gate.js";
 import { contextFromQuery, teacherShell } from "./bar.js";
+import { heldDirectory } from "./routes-classes.js";
 import { createUndoStore, offerUndo, withoutQuestion } from "./undo.js";
 import { copyTestWithAssignment, createOfflineTestWithAssignment, flushAssignments, slugLeftBehind } from "./submissions.js";
 
@@ -111,7 +112,7 @@ function solutionSlides(test, shares) {
   return title + slides.join("");
 }
 
-export function registerTestRoutes(router, { db, handle, startPage, undo = createUndoStore() }) {
+export function registerTestRoutes(router, { db, handle, startPage, periods = [], directory = heldDirectory, undo = createUndoStore() }) {
   const api = (method, path, fn) =>
     router[method](
       `/api${path}`,
@@ -128,7 +129,10 @@ export function registerTestRoutes(router, { db, handle, startPage, undo = creat
   // An offline test (`offline-test`): no questions, a duration, a gradebook category and its handouts.
   // In a course bound to a submission platform with its column's assignment (`submission-platform`).
   api("post", "/courses/:id/offline-tests", async (req) => createOfflineTestWithAssignment(db, await seen(req, "course", req.params.id), { ...(req.body ?? {}), by: identityOf(req) }));
-  api("get", "/tests/:id", async (req) => getTest(db, await seen(req, "test", req.params.id)));
+  // With the lessons of the course and its class, which the sitting forms mark (`course-timetable`).
+  api("get", "/tests/:id", async (req) =>
+    getTest(db, await seen(req, "test", req.params.id), { periods, people: directory().people, username: identityOf(req) })
+  );
   // An offline test's new name renames its column's assignment before the answer.
   // Taking one question out can be undone (`undo.js`).
   api("put", "/tests/:id", async (req, res) => {

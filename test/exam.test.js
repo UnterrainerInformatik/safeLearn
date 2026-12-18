@@ -43,11 +43,12 @@ import {
 import { openDatabase } from "../exam/db.js";
 import { importPool, poolImported } from "../exam/pool-import.js";
 import { purgeUploads } from "../exam/pool-edit.js";
-import { viennaInstant, viennaLocal } from "../exam/client/periods.js";
+import { defaultPeriods, defaultStart, nextDate, parsePeriods, viennaInstant, viennaLocal, weekdayOf } from "../exam/client/periods.js";
 import { enterTeacher } from "./exam-fixtures.js";
 import { barPath, barTabs, chooseInBar, createInBar, readBar } from "./exam-bar.js";
 import {
   chooseLiveFilter,
+  choosePeriod,
   closeLiveDetails,
   extend,
   extensionButton,
@@ -65,6 +66,8 @@ import {
   liveRow,
   liveRowButton,
   openLiveNote,
+  periodOf,
+  periodRows,
   planMakeup,
   renameTest,
   sittingMessage,
@@ -75,7 +78,7 @@ import {
 } from "./exam-live.js";
 import { closePreview, openPreview, poolPreview, poolRow, poolRows, poolView, poolViewLabel } from "./exam-pool.js";
 import { closeGradeCell, gradeButton, gradePanel, markRow, noteField, noteMark, noticeLine, openCellNote, openGradeCell, openReleaseList, readGradeCell, releaseFromNotice, releaseSummaryText, setOverride, studentRow } from "./exam-sheet.js";
-import { createClass, createCourse } from "../exam/classes.js";
+import { createClass, createCourse, setCourseLessons } from "../exam/classes.js";
 import { createColumn, setResult, setSemesterGrade } from "../exam/gradebook.js";
 import { createOfflineTest, createSitting, createTest, setAttendance, startSitting } from "../exam/tests.js";
 import { saveAnswer, startAttempt, submitAttempt, writingView } from "../exam/attempts.js";
@@ -9830,7 +9833,7 @@ describe("the school's periods", () => {
   /** The fields of the sitting form by name, with their values. */
   const fields = (page) =>
     page.$eval(".sl-exam-sitting-form form", (form) =>
-      Object.fromEntries([...form.querySelectorAll("sl-date-input[name], input[name], select[name]")].filter((field) => field.type !== "checkbox").map((field) => [field.getAttribute("name"), field.value]))
+      Object.fromEntries([...form.querySelectorAll("sl-date-input[name], sl-period-input, input[name]")].filter((field) => field.type !== "checkbox").map((field) => [field.getAttribute("name"), field.value]))
     );
   const weekday = (time) => new RegExp(`^[A-Z][a-z]{2} ${date.slice(8, 10)}\\.${date.slice(5, 7)}\\. · ${time}$`);
 
@@ -9852,9 +9855,15 @@ describe("the school's periods", () => {
     assert.deepEqual(form.fields.slice(0, 4), ["date", "opensTime", "lengthMinutes", "durationMinutes"], "one date, a start time and a length - a start window never runs across midnight");
     assert.equal(form.fields.includes("period"), false);
     assert.equal(form.toggle, false, "no switch");
+    assert.equal(await teacher.page.$(".sl-exam-sitting-form .sl-exam-period-picker"), null, "no list of periods beside the start time");
     await click(teacher.page, ".sl-exam-sitting-form form p > button.sl-exam-action");
     assert.equal(await teacher.page.$(".sl-exam-sitting-form form"), null, "cancel folds the make-up away again");
     assert.ok(await teacher.page.$(".sl-exam-sitting-plan-makeup, .sl-exam-sitting-form .sl-exam-sitting-makeup"), "and offers it again");
+  });
+
+  test("without SCHOOL_PERIODS a course's page shows no timetable", async () => {
+    await openPage(teacher.page, `/exam/courses/${course.id}`, "sl-exam-course .sl-exam-config");
+    assert.equal(await teacher.page.$(".sl-exam-timetable-section"), null);
   });
 
   test("in clock times a sitting is scheduled by a date, a start time and a length, and an unreadable time or midnight is refused", async () => {
@@ -9911,26 +9920,25 @@ describe("the school's periods", () => {
   test("lesson 4, 5 minutes in, for 10 minutes with 20-minute attempts stores 11:00 to 11:10 and shows the latest end 11:30", async () => {
     byForm = await newTest("Periods: by form");
     const page = teacher.page;
-    await openPage(page, `/exam/tests/${byForm.id}`, ".sl-exam-sitting-form select[name=period]");
+    await openPage(page, `/exam/tests/${byForm.id}`, ".sl-exam-sitting-form sl-period-input[name=period]");
     const fresh = await page.$eval(".sl-exam-sitting-form form", (form) => ({
       opensTime: Boolean(form.querySelector("input[name=opensTime]")),
-      to: Boolean(form.querySelector("select[name=toPeriod]")),
+      to: Boolean(form.querySelector("[name=toPeriod]")),
       offset: form.querySelector("input[name=offsetMinutes]").value,
       length: form.querySelector("input[name=lengthMinutes]").value,
       toggle: form.querySelector(".sl-exam-sitting-mode")?.textContent,
     }));
     assert.deepEqual(fresh, { opensTime: false, to: false, offset: "5", length: "10", toggle: "Exact times instead" }, "a new sitting starts with one period, 5 minutes in, for 10 minutes");
     await fill(page, { date, period: "4", offsetMinutes: "5", lengthMinutes: "10", durationMinutes: "20" });
+    assert.equal(await periodOf(page, "period"), "4 · 10:55–11:45");
     const chosen = await page.$eval(".sl-exam-sitting-form form", (form) => ({
-      times: form.querySelector(".sl-exam-sitting-times").textContent,
-      four: form.querySelector('select[name=period] option[value="4"]').title,
       max: form.querySelector("input[name=offsetMinutes]").max,
       summary: form.querySelector(".sl-exam-sitting-summary").textContent,
       tooltip: form.querySelector(".sl-exam-sitting-summary .sl-exam-periods")?.title,
     }));
     assert.deepEqual(
       { ...chosen, summary: chosen.summary.replace(/^.*? · lesson/, "lesson") },
-      { times: "10:55–11:45", four: "10:55–11:45", max: "49", summary: "lesson 4 · start 11:00–11:10 · the last attempt ends at 11:30 at the latest", tooltip: "10:55–11:45" }
+      { max: "49", summary: "lesson 4 · start 11:00–11:10 · the last attempt ends at 11:30 at the latest", tooltip: "10:55–11:45" }
     );
     // An offset as long as the period is not inside it.
     await fill(page, { offsetMinutes: "50" });
@@ -10030,7 +10038,7 @@ describe("the school's periods", () => {
   test("an offline sitting is planned by start and end lesson; the lessons set the duration and a typed one stays", async () => {
     offlineByLessons = await newOfflineTest("Periods: offline by lessons", 100);
     const page = teacher.page;
-    await openPage(page, `/exam/tests/${offlineByLessons.id}`, ".sl-exam-sitting-form select[name=fromPeriod]");
+    await openPage(page, `/exam/tests/${offlineByLessons.id}`, ".sl-exam-sitting-form sl-period-input[name=fromPeriod]");
     const fresh = await fields(page);
     assert.equal(fresh.offsetMinutes, "0");
     assert.equal(fresh.toPeriod, fresh.fromPeriod, "the same lesson as end lesson");
@@ -10106,7 +10114,7 @@ describe("the school's periods", () => {
     const page = teacher.page;
     await openPage(page, `/exam/tests/${offlineByLessons.id}`, ".sl-exam-sitting-form");
     await planMakeup(page);
-    await page.waitForSelector(".sl-exam-sitting-form select[name=fromPeriod]", { timeout: 10000 });
+    await page.waitForSelector(".sl-exam-sitting-form sl-period-input[name=fromPeriod]", { timeout: 10000 });
     const proposed = await fields(page);
     assert.equal(proposed.durationMinutes, "155", "the first sitting's, not the test's 100");
     assert.equal(proposed.offsetMinutes, "0");
@@ -10159,6 +10167,379 @@ describe("the school's periods", () => {
     } finally {
       await setPreferences(teacher, {});
     }
+  });
+});
+
+// After the periods, whose instance it keeps: the lessons of a course in its page and in the sitting forms.
+describe("a course's timetable", () => {
+  const periodList =
+    "0=07:05-07:55,1=08:00-08:50,2=08:55-09:45,3=10:00-10:50,4=10:55-11:45,5=11:50-12:40,6=12:45-13:35,7=13:40-14:30," +
+    "8=14:35-15:25,9=15:30-16:20,10=16:25-17:15,11=17:20-18:05,12=18:05-18:50,13=19:00-19:45,14=19:45-20:30,15=20:40-21:25,16=21:25-22:10";
+  const periods = parsePeriods(periodList);
+  /** A colleague the directory does not know, so every page names them by username. */
+  const colleague = "tt-colleague";
+  const form = ".sl-exam-sitting-form form";
+  // The Monday at least a week ahead, with its week: every lesson of it is still to come.
+  let monday = viennaLocal(Date.now() + 7 * 24 * 60 * 60 * 1000).date;
+  while (weekdayOf(monday) !== 1) monday = nextDate(monday);
+  const [tuesday, wednesday] = [nextDate(monday), nextDate(nextDate(monday))];
+  let teacher;
+  let page;
+  let klass;
+  let wmc;
+  let dbi;
+  let bare;
+  let questions;
+
+  /** The teacher's own lessons in `course`, each `[weekday, period, label?]`. */
+  async function setOwn(course, ...lessons) {
+    const body = { lessons: lessons.map(([weekday, period, label]) => ({ weekday, period, label })) };
+    const answer = await fetchAs(teacher, `/exam/api/courses/${course.id}/lessons`, { method: "PUT", body });
+    assert.equal(answer.status, 200, JSON.stringify(answer.json));
+  }
+  /** The colleague's, beside the instance: no route sets another teacher's. */
+  function setColleagues(course, ...lessons) {
+    const { db } = openDatabase(run.databasePath);
+    try {
+      setCourseLessons(db, course.id, colleague, lessons.map(([weekday, period, label]) => ({ weekday, period, label })), periods);
+    } finally {
+      db.close();
+    }
+  }
+  const standard = async () => {
+    await setOwn(wmc, [1, 2], [1, 3], [2, 1, "POSE"]);
+    setColleagues(wmc, [2, 5]);
+    setColleagues(dbi, [1, 4]);
+  };
+  const ownLessons = async (course) => (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.lessons.filter((lesson) => lesson.mine).map((lesson) => [lesson.weekday, lesson.period, lesson.label]);
+
+  async function newTest(course, name, offlineMinutes = null) {
+    const [path, body] = offlineMinutes === null ? ["tests", { name, questionIds: questions.map((q) => q.id) }] : ["offline-tests", { name, durationMinutes: offlineMinutes, gradebookKind: "test" }];
+    const created = await fetchAs(teacher, `/exam/api/courses/${course.id}/${path}`, { method: "POST", body });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    return created.json;
+  }
+  const setDate = (value) =>
+    page.$eval(
+      `${form} sl-date-input[name=date]`,
+      (field, value) => {
+        field.value = value;
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+      },
+      value
+    );
+  const type = (name, value) =>
+    page.$eval(
+      `${form} input[name=${name}]`,
+      (field, value) => {
+        field.value = value;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      },
+      value
+    );
+  const valueOf = (name) => page.$eval(`${form} [name=${name}]`, (field) => field.value);
+  const note = () => page.$eval(`${form} .sl-exam-sitting-lesson`, (span) => ({ text: span.querySelector(".sl-exam-lesson-title, .sl-exam-quiet")?.textContent ?? "", mark: span.querySelector("[data-mark]")?.dataset.mark ?? null }));
+  const summary = () => page.$eval(`${form} .sl-exam-sitting-summary`, (p) => p.textContent.replace(/^.*? · (?=lesson|start|planned)/, ""));
+  /** The month the open calendar shows: its own days with a mark, as `{ day: { tone, title, label } }`. */
+  async function markedDays() {
+    await click(page, `${form} sl-date-input .sl-date-input-toggle`);
+    const marked = await page.$$eval(`${form} sl-date-input .sl-date-input-grid button:not(.is-other-month)`, (days) =>
+      Object.fromEntries(days.filter((day) => day.dataset.mark).map((day) => [day.dataset.day, { tone: day.dataset.mark, title: day.title, label: day.getAttribute("aria-label"), dot: getComputedStyle(day, "::after").width }]))
+    );
+    await page.keyboard.press("Escape");
+    return marked;
+  }
+  /** Every day of the month of `date` that `toneOf` gives a tone for its weekday. */
+  const expectedTones = (date, toneOf) => {
+    const tones = {};
+    for (let day = `${date.slice(0, 8)}01`; day.slice(0, 7) === date.slice(0, 7); day = nextDate(day)) {
+      const tone = day >= currentYear.startsOn && day <= currentYear.endsOn ? toneOf[weekdayOf(day)] : undefined;
+      if (tone) tones[day] = tone;
+    }
+    return tones;
+  };
+  const tones = (marked) => Object.fromEntries(Object.entries(marked).map(([day, { tone }]) => [day, tone]));
+
+  before(async () => {
+    teacher = await sharedSession("teacher");
+    page = teacher.page;
+    await page.emulateTimezone("Europe/Vienna");
+    const fixture = await examFixture(teacher);
+    questions = fixture.questions;
+    if ((await fetchAs(teacher, "/exam/api/me")).json.periods.length === 0) {
+      await restartApplication({ env: { SCHOOL_PERIODS: periodList } });
+      await reauthenticate(teacher);
+    }
+    // The instance was restarted, here or by the checks before; the admin's session ended with it.
+    await reauthenticate(await sharedSession("admin"));
+    const created = await createClassFor(teacher, fixture.year.id, { name: "8XTT", students: [gbOther] });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    klass = created.json;
+    seedTeacher(klass.id, colleague);
+    const newCourse = async (subject) => (await fetchAs(teacher, `/exam/api/classes/${klass.id}/courses`, { method: "POST", body: { subject, language: "de" } })).json;
+    [wmc, dbi, bare] = [await newCourse("WMC"), await newCourse("DBI"), await newCourse("NVS")];
+  });
+
+  test("on the course's page a lesson is ticked, named and unticked, each saved as it is made; a colleague's is shown and not touched", async () => {
+    setColleagues(wmc, [2, 5], [2, 1]);
+    const tick = (weekday, n) => `.sl-exam-timetable tr[data-period="${n}"] td[data-weekday="${weekday}"] input[type=checkbox]`;
+    const label = (weekday, n) => `.sl-exam-timetable tr[data-period="${n}"] td[data-weekday="${weekday}"] .sl-exam-timetable-label`;
+    const saved = (expected) => eventually(() => ownLessons(wmc), expected);
+    const status = () => eventually(() => page.$eval("sl-exam-course .sl-exam-save-status", (el) => el.dataset.state), "saved");
+    const open = () => openPage(page, `/exam/courses/${wmc.id}`, ".sl-exam-timetable");
+    await open();
+    const grid = await page.$eval(".sl-exam-timetable", (table) => ({
+      head: [...table.querySelectorAll("thead th")].map((th) => th.textContent),
+      rows: table.querySelectorAll("tbody tr").length,
+      second: table.querySelector('tr[data-period="2"] th').textContent.replace(/\s+/g, " ").trim(),
+      name: table.querySelector('tr[data-period="2"] td[data-weekday="1"] input').getAttribute("aria-label"),
+      five: table.querySelector('tr[data-period="5"] td[data-weekday="2"]').textContent,
+      labels: [...table.querySelectorAll(".sl-exam-timetable-label")].filter((field) => field.checkVisibility()).length,
+    }));
+    assert.deepEqual(grid, { head: ["Lesson", "Mon", "Tue", "Wed", "Thu", "Fri"], rows: 17, second: "2 08:55–09:45", name: "Monday, lesson 2", five: colleague, labels: 0 });
+
+    await click(page, tick(1, 2));
+    assert.deepEqual(await saved([[1, 2, null]]), [[1, 2, null]]);
+    assert.equal(await status(), "saved");
+    // By keyboard, and two quick ones: the last set counts.
+    await page.focus(tick(2, 1));
+    await page.keyboard.press("Space");
+    await page.focus(tick(3, 4));
+    await page.keyboard.press("Space");
+    assert.deepEqual(await saved([[1, 2, null], [2, 1, null], [3, 4, null]]), [[1, 2, null], [2, 1, null], [3, 4, null]]);
+    assert.equal(await page.$eval(label(2, 1), (field) => field.placeholder), "WMC", "the subject, while it is empty");
+    await page.type(label(2, 1), "POSE");
+    await page.keyboard.press("Enter");
+    await saved([[1, 2, null], [2, 1, "POSE"], [3, 4, null]]);
+    await click(page, tick(3, 4));
+    assert.deepEqual(await saved([[1, 2, null], [2, 1, "POSE"]]), [[1, 2, null], [2, 1, "POSE"]]);
+
+    await open();
+    assert.deepEqual(
+      await page.$$eval(".sl-exam-timetable td:has(input:checked)", (cells) => cells.map((cell) => [cell.parentElement.dataset.period, cell.dataset.weekday, cell.querySelector(".sl-exam-timetable-label").value, cell.querySelector(".sl-exam-timetable-colleagues").textContent])),
+      [["1", "2", "POSE", colleague], ["2", "1", "", ""]],
+      "after a reload, the colleague beside the own lesson"
+    );
+    await page.$eval(label(2, 1), (field) => field.select());
+    await page.type(label(2, 1), " ");
+    await page.keyboard.press("Tab");
+    assert.deepEqual(await saved([[1, 2, null], [2, 1, null]]), [[1, 2, null], [2, 1, null]], "emptied: named by the subject again");
+    await click(page, tick(2, 1));
+    await saved([[1, 2, null]]);
+    const others = (await fetchAs(teacher, `/exam/api/courses/${wmc.id}`)).json.lessons.filter((lesson) => !lesson.mine);
+    assert.deepEqual(others.map((lesson) => [lesson.weekday, lesson.period, lesson.username]), [[2, 1, colleague], [2, 5, colleague]], "the colleague keeps both");
+  });
+
+  test("a refused change puts the cell back and says why, and a closed year's timetable cannot be changed", async () => {
+    await setOwn(wmc, [1, 2]);
+    // The course's page with its answers changed on the way: the server's own refusals are the unit checks'.
+    const patched = await page.evaluateOnNewDocument(() => {
+      const original = window.fetch;
+      window.fetch = async (url, options) => {
+        if (options?.method === "PUT" && String(url).endsWith("/lessons")) return new Response(JSON.stringify({ error: "Refused for the check." }), { status: 400 });
+        return original(url, options);
+      };
+    });
+    const monday3 = '.sl-exam-timetable tr[data-period="3"] td[data-weekday="1"] input[type=checkbox]';
+    try {
+      await openPage(page, `/exam/courses/${wmc.id}`, ".sl-exam-timetable");
+      await click(page, monday3);
+      assert.equal(await eventually(() => page.$eval(monday3, (tick) => tick.checked), false), false);
+      assert.match(await page.$eval(".sl-exam-timetable-section", (section) => section.textContent), /Refused for the check\./);
+    } finally {
+      await page.removeScriptToEvaluateOnNewDocument(patched.identifier);
+    }
+    const closed = await page.evaluateOnNewDocument((id) => {
+      const original = window.fetch;
+      window.fetch = async (url, options) => {
+        const response = await original(url, options);
+        if (!String(url).endsWith(`/exam/api/courses/${id}`)) return response;
+        const course = await response.json();
+        course.year.closed = true;
+        return new Response(JSON.stringify(course), { status: 200 });
+      };
+    }, wmc.id);
+    try {
+      await openPage(page, `/exam/courses/${wmc.id}`, ".sl-exam-timetable");
+      const inputs = await page.$$eval(".sl-exam-timetable input", (all) => ({ ticked: all.filter((input) => input.checked).length, enabled: all.filter((input) => !input.disabled).length }));
+      assert.deepEqual(inputs, { ticked: 1, enabled: 0 });
+    } finally {
+      await page.removeScriptToEvaluateOnNewDocument(closed.identifier);
+    }
+  });
+
+  test("the date picker marks the days with a lesson, strongly the own and quietly a colleague's, within the school year and in both modes", async () => {
+    await setOwn(wmc, [1, 2], [1, 3], [4, 5]);
+    setColleagues(wmc, [2, 5]);
+    const marking = await newTest(wmc, "Timetable: marks");
+    await openPage(page, `/exam/tests/${marking.id}`, `${form} sl-period-input[name=period]`);
+    await setDate(monday);
+    const expected = expectedTones(monday, { 1: "own", 2: "other", 4: "own" });
+    const marked = await markedDays();
+    assert.deepEqual(tones(marked), expected);
+    assert.equal(marked[monday].title, "WMC: lessons 2, 3");
+    assert.ok(marked[monday].label.startsWith("Monday, ") && marked[monday].label.endsWith(", WMC: lessons 2, 3"), marked[monday].label);
+    assert.equal(marked[monday].dot, "8px");
+    const aTuesday = Object.keys(expected).find((day) => expected[day] === "other");
+    assert.equal(marked[aTuesday].title, `WMC (${colleague}): lesson 5`);
+
+    // A day without a mark is taken like any other.
+    await click(page, `${form} sl-date-input .sl-date-input-toggle`);
+    await click(page, `${form} sl-date-input button[data-day="${wednesday}"]`);
+    assert.equal(await valueOf("date"), wednesday);
+    await click(page, `${form} .sl-exam-sitting-mode`);
+    assert.deepEqual(tones(await markedDays()), expectedTones(wednesday, { 1: "own", 2: "other", 4: "own" }), "in clock times too");
+
+    await setDate("2027-08-10");
+    assert.deepEqual(await markedDays(), {}, "after the school year");
+    await setDate(currentYear.endsOn);
+    assert.deepEqual(tones(await markedDays()), expectedTones(currentYear.endsOn, { 1: "own", 2: "other", 4: "own" }), "only up to its last day");
+  });
+
+  test("an online sitting proposes the next own lesson, and its period is picked from the day's timetable", async () => {
+    await standard();
+    const online = await newTest(wmc, "Timetable: online");
+    const { lessons } = (await fetchAs(teacher, `/exam/api/tests/${online.id}`)).json.course;
+    await openPage(page, `/exam/tests/${online.id}`, `${form} sl-period-input[name=period]`);
+    const proposed = defaultStart(periods, new Date(), lessons);
+    assert.deepEqual([await valueOf("date"), await valueOf("period"), await valueOf("offsetMinutes"), await valueOf("lengthMinutes")], [proposed.date, String(proposed.n), "5", "10"]);
+    assert.equal((await note()).mark, "own");
+    assert.equal((await periodRows(page, "period")).find((row) => row.chosen).mark, "own", "the list is the proposed day's from the start");
+
+    await setDate(monday);
+    await choosePeriod(page, "period", 4);
+    assert.deepEqual(await note(), { text: "no lesson of WMC", mark: null });
+    const rows = await periodRows(page, "period");
+    assert.equal(rows.length, 17);
+    assert.deepEqual(rows[2], { n: 2, times: "08:55–09:45", lesson: "WMC", mark: "own", others: [], chosen: false });
+    assert.deepEqual(rows[3], { n: 3, times: "10:00–10:50", lesson: "WMC", mark: "own", others: [], chosen: false });
+    assert.deepEqual(rows[4], { n: 4, times: "10:55–11:45", lesson: null, mark: null, others: [`DBI (${colleague})`], chosen: true });
+    assert.deepEqual(rows[5], { n: 5, times: "11:50–12:40", lesson: null, mark: null, others: [], chosen: false });
+    await choosePeriod(page, "period", 2);
+    assert.equal(await periodOf(page, "period"), "2 · 08:55–09:45");
+    assert.match(await summary(), /^lesson 2 · start 09:00–09:10/);
+    assert.deepEqual(await note(), { text: "WMC", mark: "own" });
+
+    await setDate(tuesday);
+    const tuesdays = await periodRows(page, "period");
+    assert.deepEqual([tuesdays[1].lesson, tuesdays[1].mark], ["POSE", "own"], "by its display name");
+    assert.deepEqual([tuesdays[5].lesson, tuesdays[5].mark], [`WMC (${colleague})`, "other"]);
+    assert.deepEqual(await note(), { text: "no lesson of WMC", mark: null }, "the note follows the date");
+    await choosePeriod(page, "period", 1);
+    assert.deepEqual(await note(), { text: "POSE", mark: "own" });
+    assert.equal((await markedDays())[tuesday]?.title ?? "another month", `POSE: lesson 1 · WMC (${colleague}): lesson 5`);
+
+    // By keyboard: two rows down, Escape, and a number typed.
+    const toggle = `${form} sl-period-input[name=period] .sl-exam-period-toggle`;
+    const focusedOn = () => page.evaluate(() => [document.activeElement.className, document.activeElement.dataset.period ?? null]);
+    await page.focus(toggle);
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await focusedOn(), ["sl-exam-period-row", "1"], "opened on the chosen row");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    assert.equal(await valueOf("period"), "3");
+    assert.match((await focusedOn())[0], /sl-exam-period-toggle/);
+    assert.equal(await page.$eval(toggle, (button) => button.getAttribute("aria-expanded")), "false");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("1");
+    await page.keyboard.press("2");
+    assert.equal((await focusedOn())[1], "12");
+    await page.keyboard.press("End");
+    assert.equal((await focusedOn())[1], "16");
+    await page.keyboard.press("Escape");
+    assert.equal(await valueOf("period"), "3", "Escape chooses nothing");
+    assert.match((await focusedOn())[0], /sl-exam-period-toggle/);
+
+    // Renaming redraws the page from the answer of the save; the lessons stay.
+    await renameTest(page, "Timetable: online, renamed");
+    await page.waitForSelector(`${form} sl-period-input[name=period]`);
+    await setDate(monday);
+    assert.equal((await periodRows(page, "period"))[2].mark, "own");
+
+    // Outside the lessons a sitting is scheduled as before.
+    await setDate(wednesday);
+    await choosePeriod(page, "period", 4);
+    assert.ok((await periodRows(page, "period")).every((row) => row.mark === null));
+    await click(page, `${form} button[type=submit]`);
+    await page.waitForSelector(sittingRow(), { timeout: 10000 });
+    const [stored] = (await fetchAs(teacher, `/exam/api/tests/${online.id}`)).json.sittings;
+    assert.equal(stored.opensAt, viennaInstant(wednesday, "11:00").toISOString());
+  });
+
+  test("an offline sitting proposes the next own lesson with the test's duration, and the end lesson's list starts at the start lesson", async () => {
+    await standard();
+    const offline = await newTest(wmc, "Timetable: offline", 20);
+    const { lessons } = (await fetchAs(teacher, `/exam/api/tests/${offline.id}`)).json.course;
+    await openPage(page, `/exam/tests/${offline.id}`, `${form} sl-period-input[name=fromPeriod]`);
+    const proposed = defaultPeriods(periods, new Date(), lessons);
+    assert.deepEqual(
+      await Promise.all(["date", "fromPeriod", "toPeriod", "offsetMinutes", "durationMinutes"].map(valueOf)),
+      [proposed.date, String(proposed.from), String(proposed.from), "0", "20"]
+    );
+    await setDate(monday);
+    assert.equal(await valueOf("durationMinutes"), "20", "the date leaves the duration");
+    await choosePeriod(page, "fromPeriod", 2);
+    assert.deepEqual(await note(), { text: "WMC", mark: "own" });
+    const ends = await periodRows(page, "toPeriod");
+    assert.deepEqual([ends[0].n, ends.length, ends[1].mark, ends[2].others], [2, 15, "own", [`DBI (${colleague})`]]);
+    await choosePeriod(page, "toPeriod", 3);
+    assert.equal(await valueOf("durationMinutes"), "115");
+    assert.equal(await summary(), "lessons 2–3 · planned 08:55–10:50 · 115 min");
+    await choosePeriod(page, "fromPeriod", 4);
+    assert.deepEqual([await valueOf("toPeriod"), await valueOf("durationMinutes")], ["4", "50"], "the end lesson is taken along");
+    assert.deepEqual(await note(), { text: "no lesson of WMC", mark: null });
+  });
+
+  test("beside a start time the day's periods write their start, online and offline, and typing still works", async () => {
+    await standard();
+    const pick = async (n) => {
+      await click(page, `${form} .sl-exam-period-picker > button`);
+      await click(page, `${form} .sl-exam-period-picker .sl-exam-period-row[data-period="${n}"]`);
+    };
+    const online = await newTest(wmc, "Timetable: clock, online");
+    await openPage(page, `/exam/tests/${online.id}`, `${form} .sl-exam-sitting-mode`);
+    await click(page, `${form} .sl-exam-sitting-mode`);
+    await setDate(monday);
+    await type("opensTime", "11:07");
+    await click(page, `${form} .sl-exam-period-picker > button`);
+    const row = await page.$eval(`${form} .sl-exam-period-row[data-period="2"]`, (element) => [element.querySelector("[data-mark]").dataset.mark, element.querySelector(".sl-exam-lesson-title").textContent]);
+    assert.deepEqual(row, ["own", "WMC"]);
+    await click(page, `${form} .sl-exam-period-row[data-period="2"]`);
+    assert.equal(await valueOf("opensTime"), "08:55");
+    assert.match(await summary(), /start 08:55–09:05/);
+    await type("opensTime", "07:58");
+    assert.match(await summary(), /start 07:58–08:08/);
+
+    const offline = await newTest(wmc, "Timetable: clock, offline", 50);
+    await openPage(page, `/exam/tests/${offline.id}`, `${form} .sl-exam-sitting-mode`);
+    await click(page, `${form} .sl-exam-sitting-mode`);
+    await setDate(monday);
+    await type("opensTime", "11:00");
+    await type("endsTime", "13:35");
+    await pick(3);
+    assert.deepEqual([await valueOf("opensTime"), await valueOf("endsTime"), await valueOf("durationMinutes")], ["10:00", "13:35", "215"]);
+  });
+
+  test("a colleague's lessons alone change no proposal; without any in the class the list is plain and says nothing", async () => {
+    await setOwn(wmc);
+    setColleagues(wmc, [2, 5]);
+    const theirs = await newTest(wmc, "Timetable: a colleague's only");
+    const proposal = async () => {
+      const plain = defaultStart(periods);
+      assert.deepEqual([await valueOf("date"), await valueOf("period")], [plain.date, String(plain.n)]);
+    };
+    await openPage(page, `/exam/tests/${theirs.id}`, `${form} sl-period-input[name=period]`);
+    await proposal();
+
+    setColleagues(wmc);
+    setColleagues(dbi);
+    const none = await newTest(bare, "Timetable: none");
+    await openPage(page, `/exam/tests/${none.id}`, `${form} sl-period-input[name=period]`);
+    await proposal();
+    assert.deepEqual(await note(), { text: "", mark: null });
+    assert.ok((await periodRows(page, "period")).every((row) => row.lesson === null && row.others.length === 0));
+    assert.deepEqual(await markedDays(), {});
   });
 });
 

@@ -37,11 +37,13 @@ import {
   refreshNames,
   renameClass,
   renameYear,
+  setCourseLessons,
   setCurrentYear,
   updateCourse,
   viennaToday,
   visibleRecord,
   weightCategories,
+  withMine,
 } from "./classes.js";
 import { columnCounts } from "./gradebook.js";
 import { purgeLeavers, retentionReport } from "./retention.js";
@@ -100,9 +102,9 @@ export function resolveStudents(usernames, people) {
  * Registers the routes on the module's router. `handle` wraps an async handler
  * so a throw reaches the module's error handler; `db` is the open database.
  * `directory` answers what the directory holds now; the checks pass one of
- * their own.
+ * their own. `periods` are the school's (`school-periods`).
  */
-export function registerClassRoutes(router, { db, handle, startPage, retentionYears, directory = heldDirectory, undo = createUndoStore() }) {
+export function registerClassRoutes(router, { db, handle, startPage, retentionYears, periods = [], directory = heldDirectory, undo = createUndoStore() }) {
   const api = (method, path, fn, gate = requireTeacher) =>
     router[method](
       `/api${path}`,
@@ -259,7 +261,14 @@ export function registerClassRoutes(router, { db, handle, startPage, retentionYe
   // Every category for the config sheet, and how many columns each holds, for the note on a hidden one.
   api("get", "/courses/:id", async (req) => {
     const id = await seen(req, "course", req.params.id);
-    return { ...getCourse(db, id), categories: weightCategories, columnCounts: columnCounts(db, id) };
+    const course = getCourse(db, id, { periods, people: directory().people });
+    return { ...course, lessons: withMine(course.lessons, identityOf(req)), categories: weightCategories, columnCounts: columnCounts(db, id) };
+  });
+  // The session's own lessons in the course, the whole set at once (`course-timetable` D3); no parameter names another teacher.
+  api("put", "/courses/:id/lessons", async (req) => {
+    const id = await seen(req, "course", req.params.id);
+    setCourseLessons(db, id, identityOf(req), req.body?.lessons, periods);
+    return { lessons: withMine(getCourse(db, id, { periods, people: directory().people }).lessons, identityOf(req)) };
   });
   api("put", "/courses/:id", async (req) => updateCourse(db, await seen(req, "course", req.params.id), req.body ?? {}));
   api("delete", "/courses/:id", async (req) => deleteCourse(db, await seen(req, "course", req.params.id)));

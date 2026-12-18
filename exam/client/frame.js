@@ -208,7 +208,7 @@ export function elementFor(kind) {
  */
 export function readOnlyFor(year, content) {
   if (!year?.closed) return content;
-  for (const control of content.querySelectorAll("button, input, select, textarea, sl-date-input")) {
+  for (const control of content.querySelectorAll("button, input, select, textarea, sl-date-input, sl-period-input")) {
     if (!control.closest("[data-sl-reads]")) control.disabled = true;
   }
   content.prepend(h("p", { class: "sl-exam-closed-note", role: "note" }, t("exam.frame.yearClosed", { name: year.name })));

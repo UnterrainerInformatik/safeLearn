@@ -10,6 +10,7 @@ import { z } from "zod";
 
 import {
   addToRoster,
+  checkedLessons,
   closeYear,
   createClass,
   createCourse,
@@ -35,13 +36,15 @@ import {
   removeTeacher,
   renameClass,
   renameYear,
+  setCourseLessons,
   setCurrentYear,
   updateCourse,
   weightCategories,
+  withMine,
 } from "../classes.js";
 import { columnCounts, readScale } from "../gradebook.js";
 import { listTests } from "../tests.js";
-import { actsAsAdmin, classScope } from "../gate.js";
+import { actsAsAdmin, classScope, identityOf } from "../gate.js";
 import { rosterWithParticipations } from "../participants.js";
 import { classCandidates, directoryClassNames, findPerson, isKnownTeacher, searchPeople } from "../roster-source.js";
 import { resolveStudents } from "../routes-classes.js";
@@ -79,8 +82,17 @@ function rosterAdditions(add, people) {
   return resolveStudents(add, people);
 }
 
-export function schoolYearTools(db, { tool, seen, directory }) {
+export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
   const adapter = platform();
+  // A course with its lessons, each with its period's clock times: an assistant has no other way to learn them.
+  const courseWithLessons = (req, courseId) => {
+    const course = getCourse(db, courseId, { periods, people: directory().people });
+    const lessons = withMine(course.lessons, identityOf(req)).map(({ weekday, period, ...lesson }) => {
+      const { start, end } = periods.find((candidate) => candidate.n === period);
+      return { weekday, period, start, end, ...lesson };
+    });
+    return { ...course, lessons };
+  };
   return [
     // ------------------------------------------------------------ reading
     tool({
@@ -120,7 +132,9 @@ export function schoolYearTools(db, { tool, seen, directory }) {
       name: "get_course",
       title: "Get a course",
       description:
-        "Returns a course with its subject, language, weights, winter share, grading scale and its tests." +
+        "Returns a course with its subject, language, weights, winter share, grading scale, its tests and its `lessons`: " +
+        "when it is taught, every week, as each teacher entered it - `weekday` (1 Monday to 5 Friday), `period` with its `start` and " +
+        "`end` in Vienna time, the teacher, `mine` for your own, and `title`, the name it goes by (`label`, or else the subject)." +
         (adapter ? ` \`binding\` is the ${adapter.label} classroom it is bound to (\`org\`, \`classroom\`), null when unbound.` : ""),
       inputSchema: { courseId: id("course") },
       annotations: reads,
@@ -128,7 +142,7 @@ export function schoolYearTools(db, { tool, seen, directory }) {
         const course = await seen(req, "course", courseId);
         const tests = listTests(db, { courseId: course }, await classScope(db, req)).groups[0]?.tests ?? [];
         return {
-          ...getCourse(db, course),
+          ...courseWithLessons(req, course),
           categories: weightCategories,
           columnCounts: columnCounts(db, course),
           scale: readScale(db, course),
@@ -368,7 +382,9 @@ export function schoolYearTools(db, { tool, seen, directory }) {
       name: "update_course",
       title: "Change a course",
       description:
-        "Changes a course's subject, language, weights or winter share; what is left out stays. Proposals follow at once." +
+        "Changes a course's subject, language, weights, winter share or your own lessons in it; what is left out stays. Proposals " +
+        "follow at once. `lessons` replaces all of your lessons in the course - never a colleague's - with the list, an empty one " +
+        "removes them: read them with get_course first and send the whole set." +
         (adapter
           ? ` \`binding\` binds it to a ${adapter.label} classroom (\`{ org, classroom }\`), checked first: a classroom the instance ` +
             "cannot read is refused naming the field, and the old binding stays. `binding: null` removes it; assignments already " +
@@ -380,17 +396,33 @@ export function schoolYearTools(db, { tool, seen, directory }) {
         language: z.enum(["de", "en"]).optional(),
         weights,
         winterShare: z.number().int().optional(),
+        lessons: z
+          .array(
+            z.object({
+              weekday: z.number().int().describe("1 Monday to 5 Friday."),
+              period: z.number().int().describe("The number of one of the school's periods."),
+              label: z.string().nullable().optional().describe("What the timetable calls the lesson when not by the course's subject, e.g. POSE; 40 characters at most."),
+            })
+          )
+          .optional()
+          .describe("All lessons you teach in this course, repeated every week."),
         ...(adapter
           ? { binding: z.object({ org: z.string().describe("The GitHub org, e.g. 2627-WMC."), classroom: z.string().describe("The classroom's short name, e.g. 4ahif.") }).nullable().optional() }
           : {}),
       }),
       annotations: writes,
-      handler: async ({ courseId, binding, ...input }, req) => {
+      handler: async ({ courseId, binding, lessons, ...input }, req) => {
         const course = await seen(req, "course", courseId);
+        // Refused lessons change nothing, the binding included.
+        if (lessons !== undefined) checkedLessons(lessons, periods);
         // The binding first: its check may refuse, and then nothing else changes either.
         if (binding === null) unbindCourse(db, course);
         else if (binding !== undefined) await bindCourse(db, course, binding);
-        const updated = updateCourse(db, course, input);
+        inTransaction(db, () => {
+          updateCourse(db, course, input);
+          if (lessons !== undefined) setCourseLessons(db, course, identityOf(req), lessons, periods);
+        });
+        const updated = courseWithLessons(req, course);
         return adapter ? { ...updated, binding: courseBinding(db, course) } : updated;
       },
     }),

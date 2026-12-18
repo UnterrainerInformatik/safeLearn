@@ -78,12 +78,14 @@ const directory = () => ({ configured: true, people, state: "ready" });
 /**
  * The module's router in a local app, every request as the session `X-As`
  * names with the roles `X-Role` lists; the stored preferences say teacher
- * view. Answers the app's base and a `close`.
+ * view. `periods` is its `SCHOOL_PERIODS`, none unless given. Answers the
+ * app's base and a `close`.
  */
-async function serveModule(dbPath) {
+async function serveModule(dbPath, { periods = null } = {}) {
   const saved = { path: process.env.EXAM_DB_PATH, periods: process.env.SCHOOL_PERIODS, fetch: global.fetch };
   process.env.EXAM_DB_PATH = dbPath;
   delete process.env.SCHOOL_PERIODS;
+  if (periods) process.env.SCHOOL_PERIODS = periods;
   const started = await init({ startPage: () => "/index.html", renderHandout: async () => "<p>handout</p>", directory });
   assert.equal(started.active, true, started.reason);
   global.fetch = async (url, options) => {
@@ -137,6 +139,7 @@ async function serveModule(dbPath) {
       global.fetch = saved.fetch;
       if (saved.path === undefined) delete process.env.EXAM_DB_PATH;
       else process.env.EXAM_DB_PATH = saved.path;
+      delete process.env.SCHOOL_PERIODS;
       if (saved.periods !== undefined) process.env.SCHOOL_PERIODS = saved.periods;
     },
   };
@@ -401,6 +404,43 @@ describe("a teacher of another class", () => {
       }
       assert.equal((await app.ask("/photos/anna", "tdent", "teacher,student-images")).status, 200, "the own class's photo is served");
       assert.equal((await app.ask("/photos/foreignkid", "tdent", "teacher,student-images")).status, 404, "the foreign class's is not");
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe("a course's lessons", () => {
+  test("are the asker's own to set, marked as theirs, shown with the class's in a test, and neither a stranger's nor a student's", async () => {
+    const dbPath = temporaryPath();
+    const { db } = openDatabase(dbPath);
+    openDatabases.push(db);
+    const { own, year } = twoClasses(db);
+    enterTeacher(db, own.klass.id, "mhuber");
+    const dbi = createCourse(db, own.klass.id, { subject: "DBI", language: "de" });
+    const app = await serveModule(dbPath, { periods: "1=08:00-08:50,2=08:55-09:45" });
+    const put = (as, lessons, { course = own.course, roles = "teacher" } = {}) => app.ask(`/api/courses/${course.id}/lessons`, as, roles, { method: "PUT", body: { lessons, username: "amaier" } });
+    const brief = (lessons) => lessons.map((lesson) => [lesson.weekday, lesson.period, lesson.name, lesson.title, lesson.mine]);
+    try {
+      assert.equal((await put("tdent", [{ weekday: 1, period: 2, label: "POSE" }])).status, 200);
+      const second = await put("mhuber", [{ weekday: 1, period: 2 }]);
+      assert.deepEqual(brief(second.json.lessons), [[1, 2, "Huber Max", "WMC", true], [1, 2, "Dent Tina", "POSE", false]], "the session's username, whatever the body names");
+      assert.equal((await put("mhuber", [{ weekday: 2, period: 1 }], { course: dbi })).status, 200);
+      const course = (await app.ask(`/api/courses/${own.course.id}`, "tdent", "teacher")).json;
+      assert.deepEqual(brief(course.lessons), [[1, 2, "Huber Max", "WMC", false], [1, 2, "Dent Tina", "POSE", true]]);
+      const test1 = (await app.ask(`/api/tests/${own.test.id}`, "tdent", "teacher")).json.course;
+      assert.deepEqual(test1.lessons, course.lessons);
+      assert.deepEqual(test1.classLessons.map((lesson) => [lesson.subject, lesson.weekday, lesson.period, lesson.mine]), [["DBI", 2, 1, false]]);
+      assert.deepEqual([test1.startsOn, test1.endsOn], [year.startsOn, year.endsOn]);
+
+      const refused = await put("tdent", [{ weekday: 1, period: 7 }]);
+      assert.equal(refused.status, 400);
+      assert.match(refused.json.error, /7/);
+      assert.equal((await put("fremd", [{ weekday: 1, period: 1 }])).status, 404, "a class the teacher does not see");
+      assert.equal((await put("anna", [{ weekday: 1, period: 1 }], { roles: "student" })).status, 403, "a student");
+      assert.equal((await app.ask(`/api/courses/${own.course.id}`, "anna", "student")).status, 403);
+      assert.equal((await put("boss", [{ weekday: 5, period: 1 }], { roles: "teacher,admin" })).status, 200, "an admin not entered in the class");
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM course_lesson").get().n, 4);
     } finally {
       await app.close();
     }

@@ -141,7 +141,7 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `create_class`, `rename_class`, `set_class_teachers`, `propose_next_classes`, `create_next_class` | yes, admin | the class routes of the school-year page |
 | `delete_class` | yes, destructive, admin | `DELETE /exam/api/classes/:id` |
 | `update_roster`, `refresh_names` | yes, admin | `POST /exam/api/classes/:id/roster`, `DELETE …/roster/:username`, `POST …/names` - only students the directory holds |
-| `create_course`, `update_course` | yes | `POST /exam/api/classes/:id/courses`, `PUT /exam/api/courses/:id` |
+| `create_course`, `update_course` | yes | `POST /exam/api/classes/:id/courses`, `PUT /exam/api/courses/:id`; `lessons` as `PUT …/:id/lessons` |
 | `delete_course` | yes, destructive | `DELETE /exam/api/courses/:id` |
 | `create_assignment` | yes, only with a submission platform | `POST /exam/api/assessments/:id/assignment`, `…/assignment/retry` - creates the missing assignment of a homework, project or offline test column (optional `template`), or sends a failed or out-of-date one again; a created one `409` |
 | `set_assignment_closed` | yes, only with a platform that closes assignments | `PUT /exam/api/assessments/:id/assignment/window` - closes (`closed: true`) or reopens a column's assignment for new acceptances, as the teacher's switch; a platform failure leaves it out of date (`stale`) with the reason, never refuses; no assignment or a closed year `409` |
@@ -168,6 +168,12 @@ photos, candidate usernames; never a name or an image.
 Every tool carries `readOnlyHint` and `destructiveHint`. A call the route would answer with `400`, `403`, `404`,
 `409` or `422` comes back as a tool result with `isError: true`: the message, then one `field: message` (or
 `line N: message`) line per problem. Nothing has changed and the session stays usable.
+
+**A course's lessons** (`docs-exam-module.md`, A Course's Timetable): `get_course` returns `lessons`, each with
+`weekday` (1 Monday to 5 Friday), `period`, its clock times `start` and `end`, the teacher, `mine`, `label` (the
+display name, or `null`) and `title` (the name to show). `update_course` takes `lessons` and replaces the calling
+teacher's own as a whole; an empty list removes them, leaving it out changes none, and one invalid lesson refuses
+the call. Without `SCHOOL_PERIODS` the list is empty and entering a lesson is refused.
 
 **The submission platform** (`docs-exam-module.md`, Submission Platform) adds to the tools only while the instance
 has one. `update_course` takes `binding` (`{ org, classroom }`, checked against GitHub first; `null` unbinds) and

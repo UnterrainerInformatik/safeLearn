@@ -28,6 +28,7 @@
 import {
   categoriesInUse,
   ConflictError,
+  courseLessons,
   currentYear,
   ForbiddenError,
   getClass,
@@ -40,8 +41,10 @@ import {
   listYears,
   NotFoundError,
   now,
+  otherClassLessons,
   rosterOf,
   visibleRecord,
+  withMine,
 } from "./classes.js";
 import { viennaLocal } from "./client/periods.js";
 import { effectiveTreatment, finalizeDue, heldWeight, latestVersion, versionsMatch } from "./attempts.js";
@@ -1060,9 +1063,11 @@ function attemptCounts(db, testId) {
 
 /**
  * One test as its teacher page shows it: the course, the snapshot with correct
- * flags, the sittings, and whether it has been written.
+ * flags, the sittings, and whether it has been written. With `timetable` -
+ * `{ periods, people, username }` - the course carries its lessons and those
+ * of its class's other courses, for the sitting forms (`course-timetable`).
  */
-export function getTest(db, id) {
+export function getTest(db, id, timetable = null) {
   const row = testRow(db, id);
   const course = getCourse(db, row.course_id);
   const { started, submitted } = attemptCounts(db, id);
@@ -1081,6 +1086,9 @@ export function getTest(db, id) {
       language: course.language,
       yearName: course.year.name,
       yearClosed: course.year.closed,
+      startsOn: course.year.startsOn,
+      endsOn: course.year.endsOn,
+      ...(timetable ? lessonsFor(db, course, timetable) : {}),
     },
     // The test's column in its course's sheet, by the sheet's key, or null
     // while it has none (`test-evaluation`, design D2).
@@ -1101,6 +1109,14 @@ export function getTest(db, id) {
     discard: discardable(db, row),
     // An offline test's assignment on the submission platform, null without one; absent without a platform.
     ...withAssignment(db, row.kind === "offline" ? row.assessment_id : null),
+  };
+}
+
+/** The lessons of `course` and of its class's other courses, each saying whether it is `username`'s own. */
+function lessonsFor(db, course, { periods, people, username }) {
+  return {
+    lessons: withMine(courseLessons(db, course.id, periods, people), username),
+    classLessons: withMine(otherClassLessons(db, course, periods, people), username),
   };
 }
 

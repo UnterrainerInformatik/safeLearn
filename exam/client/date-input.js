@@ -8,7 +8,10 @@
  * button that opens a month grid. With `time`, an "HH:MM" field beside it.
  * Its `value` is what the native inputs gave: "YYYY-MM-DD", or with `time`
  * "YYYY-MM-DDTHH:MM" in Vienna local time; "" while nothing valid is entered.
- * `min` and `max` are ISO dates. Form-associated through `ElementInternals`,
+ * `min` and `max` are ISO dates. `marks`, a function from an ISO date to null
+ * or `{ tone, title }`, marks days of the grid: a filled dot for the tone
+ * `own`, a ring for `other`, the title on hover and in the day's accessible
+ * name; what a mark means is the caller's. Form-associated through `ElementInternals`,
  * so it takes part in a form's submission and validity like a native input.
  *
  * Light DOM, so the page's styles and dark mode reach it. It sends `change`
@@ -42,6 +45,30 @@ function viennaToday() {
   return viennaLocal(new Date()).date;
 }
 
+/**
+ * Keeps `popup`, placed below `field` by its style, inside the window, so it
+ * is seen whole without scrolling - in a dialog, say: below the field where
+ * it fits, else above it, else moved up just as far as the window needs, over
+ * the field; and moved left when it would leave the window on the right.
+ */
+export function placePopup(popup, field) {
+  popup.classList.remove("is-above");
+  popup.style.top = "";
+  popup.style.left = "";
+  const box = popup.getBoundingClientRect();
+  const around = field.getBoundingClientRect();
+  const over = box.right + 4 - document.documentElement.clientWidth;
+  if (over > 0) popup.style.left = `${Math.max(4 - around.left, box.left - around.left - over)}px`;
+  if (box.bottom <= window.innerHeight) return;
+  if (around.top - box.height - 4 >= 0) {
+    popup.classList.add("is-above");
+    return;
+  }
+  // The popup keeps its 4px margin above; 8 leaves 4 below it too.
+  const top = Math.max(0, window.innerHeight - box.height - 8);
+  popup.style.top = `${top - around.top}px`;
+}
+
 let counter = 0;
 
 class DateInput extends HTMLElement {
@@ -54,6 +81,7 @@ class DateInput extends HTMLElement {
     this.current = "";
     this.built = false;
     this.left = false;
+    this.marking = null;
   }
 
   connectedCallback() {
@@ -253,7 +281,8 @@ class DateInput extends HTMLElement {
 
   /** "YYYY-MM-DD", or with `time` "YYYY-MM-DDTHH:MM"; "" while nothing valid is entered. */
   get value() {
-    return this.current;
+    // Before it is in the page, what it was given: a form reads its fields while it is being built.
+    return this.built ? this.current : (this.getAttribute("value") ?? "");
   }
 
   set value(value) {
@@ -271,6 +300,15 @@ class DateInput extends HTMLElement {
       if (this.clock) this.clock.value = "";
     }
     this.validate();
+  }
+
+  get marks() {
+    return this.marking;
+  }
+
+  set marks(marks) {
+    this.marking = marks;
+    if (this.built && !this.popup.hidden) this.drawGrid();
   }
 
   /** The date part alone, for a caller of a `time` field. */
@@ -351,28 +389,8 @@ class DateInput extends HTMLElement {
     this.popup.hidden = false;
     this.toggle.setAttribute("aria-expanded", "true");
     this.drawGrid();
-    this.place();
+    placePopup(this.popup, this);
     this.popup.querySelector("[data-day][tabindex='0']")?.focus();
-  }
-
-  /**
-   * Keeps the calendar inside the window, so it is seen whole without
-   * scrolling - in a dialog, say: below the field where it fits, else above
-   * it, else moved up just as far as the window needs, over the field.
-   */
-  place() {
-    this.popup.classList.remove("is-above");
-    this.popup.style.top = "";
-    const box = this.popup.getBoundingClientRect();
-    if (box.bottom <= window.innerHeight) return;
-    const field = this.getBoundingClientRect();
-    if (field.top - box.height - 4 >= 0) {
-      this.popup.classList.add("is-above");
-      return;
-    }
-    // The popup keeps its 4px margin above; 8 leaves 4 below it too.
-    const top = Math.max(0, window.innerHeight - box.height - 8);
-    this.popup.style.top = `${top - field.top}px`;
   }
 
   close(returnFocus) {
@@ -483,6 +501,12 @@ class DateInput extends HTMLElement {
         if (!this.inRange(iso)) {
           dayButton.setAttribute("aria-disabled", "true");
           dayButton.classList.add("is-disabled");
+        }
+        const mark = this.marking?.(iso) ?? null;
+        if (mark) {
+          dayButton.dataset.mark = mark.tone;
+          dayButton.title = mark.title;
+          dayButton.setAttribute("aria-label", `${format.longDate(iso)}, ${mark.title}`);
         }
         dayButton.addEventListener("click", () => this.pick(iso));
         cell.append(dayButton);

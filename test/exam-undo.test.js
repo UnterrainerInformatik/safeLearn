@@ -16,7 +16,7 @@ import path from "node:path";
 import { afterEach, describe, test } from "node:test";
 import express from "express";
 
-import { addToRoster, closeYear, createClass, createCourse, createYear, rosterOf, setCurrentYear } from "../exam/classes.js";
+import { addToRoster, closeYear, createClass, createCourse, createYear, deleteCourse, rosterOf, setCourseLessons, setCurrentYear } from "../exam/classes.js";
 import { openDatabase } from "../exam/db.js";
 import { createQuestion } from "../exam/pool-edit.js";
 import { addBench, createSeatingPlan, deleteSeatingPlan, moveBench, placeInSitting, placeStudent, seatingPlan, sittingArrangement } from "../exam/seating.js";
@@ -138,6 +138,23 @@ test("undoing a removed teacher enters them again", () => {
   assert.deepEqual(answer.map((teacher) => teacher.username), ["tdent"]);
   restore();
   assert.deepEqual(rowsOf(db, "class_teacher"), before);
+});
+
+describe("undoing a removed teacher", () => {
+  test("brings back the lessons they had in the class's courses, but for a course deleted since", () => {
+    const { db, klass, course } = seeded();
+    enterTeacher(db, klass.id, "mhuber");
+    const periods = [{ n: 1, start: "08:00", end: "08:50" }];
+    const gone = createCourse(db, klass.id, { subject: "DBI" });
+    for (const id of [course.id, gone.id]) setCourseLessons(db, id, "mhuber", [{ weekday: 2, period: 1, label: "POSE" }], periods);
+    const before = db.prepare("SELECT * FROM course_lesson WHERE course_id = ?").all(course.id);
+    const { restore } = withoutTeacher(db, klass.id, "mhuber", null);
+    assert.deepEqual(db.prepare("SELECT * FROM course_lesson").all(), []);
+    deleteCourse(db, gone.id);
+    restore();
+    assert.deepEqual(db.prepare("SELECT * FROM course_lesson").all(), before);
+    assert.ok(db.prepare("SELECT 1 FROM class_teacher WHERE username = 'mhuber'").get());
+  });
 });
 
 describe("undoing a removed bench", () => {

@@ -97,6 +97,37 @@ export async function planMakeup(page) {
   await page.waitForSelector(".sl-exam-sitting-form form", { timeout: 10000 });
 }
 
+/** The period field `name` (`period`, `fromPeriod`, `toPeriod`) of the open sitting form. */
+const periodField = (name) => `.sl-exam-sitting-form sl-period-input[name=${name}]`;
+
+/** Picks period `n` in the field `name` of the open sitting form, from its list. */
+export async function choosePeriod(page, name, n) {
+  await click(page, `${periodField(name)} .sl-exam-period-toggle`);
+  await click(page, `${periodField(name)} .sl-exam-period-row[data-period="${n}"]`);
+}
+
+/** What the period field `name` shows: "2 · 08:55–09:45". */
+export async function periodOf(page, name) {
+  return page.$eval(`${periodField(name)} .sl-exam-period-value`, (value) => value.textContent);
+}
+
+/** The rows the list of the period field `name` offers, opened for it and closed again. */
+export async function periodRows(page, name) {
+  await click(page, `${periodField(name)} .sl-exam-period-toggle`);
+  const rows = await page.$$eval(`${periodField(name)} .sl-exam-period-row`, (rows) =>
+    rows.map((row) => ({
+      n: Number(row.dataset.period),
+      times: row.querySelector(".sl-exam-period-times").textContent,
+      lesson: row.querySelector(".sl-exam-lesson-title")?.textContent ?? null,
+      mark: row.querySelector("[data-mark]")?.dataset.mark ?? null,
+      others: [...row.querySelectorAll(".sl-exam-period-other")].map((other) => other.textContent),
+      chosen: row.getAttribute("aria-selected") === "true",
+    }))
+  );
+  await page.keyboard.press("Escape");
+  return rows;
+}
+
 // -------------------------------------------------------------- live view
 
 /** The selector of a participant's row in the live view or the attendance table. */

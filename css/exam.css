@@ -2699,8 +2699,172 @@ a.sl-exam-button.sl-exam-open:hover,
   margin: 0;
 }
 
-.sl-exam-sitting-times {
+/* A lesson of the course (`course-timetable`): a filled dot for the reader's
+   own, a ring for one only colleagues entered. The shape tells them apart. */
+.sl-exam-lesson {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sl-exam-lesson-dot,
+sl-date-input .sl-date-input-grid button[data-mark]::after {
+  box-sizing: border-box;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--sl-exam-accent);
+  border-radius: 50%;
+}
+
+.sl-exam-lesson[data-mark="own"] {
+  font-weight: 600;
+}
+
+.sl-exam-lesson[data-mark="own"] .sl-exam-lesson-dot,
+sl-date-input .sl-date-input-grid button[data-mark="own"]::after {
+  background: var(--sl-exam-accent);
+}
+
+/* The period field of a sitting form and the day's list it opens, which the
+   clock-time fields open from a button. */
+sl-period-input,
+.sl-exam-period-picker {
+  display: inline-flex;
+  position: relative;
+  vertical-align: middle;
+}
+
+.sl-exam-period-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sl-exam-space-2);
   font-variant-numeric: tabular-nums;
+}
+
+.sl-exam-period-popup {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 50;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(32rem, calc(100vw - 8px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-top: var(--sl-exam-space-1);
+  padding: var(--sl-exam-space-1);
+  background: var(--sl-exam-surface);
+  color: var(--sl-exam-text);
+  border: 1px solid var(--sl-exam-border-field);
+  border-radius: var(--sl-exam-radius-m);
+  box-shadow: 0 4px 16px var(--sl-exam-shadow);
+}
+
+.sl-exam-period-popup[hidden] {
+  display: none;
+}
+
+.sl-exam-period-popup.is-above {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: var(--sl-exam-space-1);
+}
+
+/* Three columns over all rows: number, clock times, what the class has. */
+.sl-exam-period-list {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+}
+
+.sl-exam-period-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  column-gap: var(--sl-exam-space-3);
+  align-items: center;
+  min-height: 30px;
+  padding: 2px var(--sl-exam-space-2);
+  box-sizing: border-box;
+  border-radius: var(--sl-exam-radius-s);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.sl-exam-period-row:hover {
+  background: var(--sl-exam-surface-hover);
+}
+
+.sl-exam-period-row[aria-selected="true"] {
+  background: var(--sl-exam-surface-marked);
+}
+
+.sl-exam-period-row:focus-visible {
+  outline: 2px solid var(--sl-exam-accent);
+  outline-offset: -2px;
+}
+
+.sl-exam-period-number {
+  font-weight: 600;
+  text-align: right;
+}
+
+.sl-exam-period-lessons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sl-exam-space-3);
+}
+
+.sl-exam-period-other {
+  color: var(--sl-exam-text-quiet);
+}
+
+/* The timetable on a course's page: a tick per lesson, once set with the
+   field of its display name, and the colleagues in the same cell. */
+#markdown-content .sl-exam-timetable :is(th, td) {
+  padding-block: 1px;
+}
+
+#markdown-content .sl-exam-timetable tbody th {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.sl-exam-timetable-number {
+  display: inline-block;
+  min-width: 1.4em;
+  text-align: right;
+}
+
+.sl-exam-timetable-times {
+  margin-left: var(--sl-exam-space-2);
+  font-weight: normal;
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-timetable-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--sl-exam-space-1);
+  min-height: 26px;
+  white-space: nowrap;
+}
+
+.sl-exam-timetable-cell label {
+  display: inline-flex;
+  align-items: center;
+}
+
+.sl-exam .sl-exam-timetable-label {
+  width: 5.5em;
+  min-height: 22px;
+  padding: 0 4px;
+}
+
+.sl-exam .sl-exam-timetable-label[hidden] {
+  display: none;
 }
 
 /* A period or range of periods; its clock times are its tooltip. */
@@ -4040,6 +4204,27 @@ sl-date-input .sl-date-input-grid button {
   background: transparent;
   color: inherit;
   cursor: pointer;
+}
+
+/* A day its caller marks: a dot or a ring below the number, in the number's
+   own colour on the chosen day. */
+sl-date-input .sl-date-input-grid button[data-mark] {
+  position: relative;
+}
+
+sl-date-input .sl-date-input-grid button[data-mark]::after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  left: calc(50% - 4px);
+}
+
+sl-date-input .sl-date-input-grid button.is-selected[data-mark]::after {
+  border-color: currentColor;
+}
+
+sl-date-input .sl-date-input-grid button.is-selected[data-mark="own"]::after {
+  background: currentColor;
 }
 
 sl-date-input .sl-date-input-grid button:focus-visible {

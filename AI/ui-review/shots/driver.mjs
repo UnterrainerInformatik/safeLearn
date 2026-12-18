@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 const here = import.meta.dirname;
 const harness = await import(path.resolve(here, "../../../test/harness.js"));
-const { seed, seedSeating, seedPhotos, seedThroughApi } = await import(path.join(here, "seed.mjs"));
+const { schoolPeriods, seed, seedSeating, seedPhotos, seedThroughApi } = await import(path.join(here, "seed.mjs"));
 
 const log = (...parts) => {
   const line = parts.map((part) => (typeof part === "string" ? part : JSON.stringify(part))).join(" ");
@@ -18,7 +18,7 @@ const log = (...parts) => {
   console.log(line);
 };
 
-const run = harness.useExamModule();
+const run = harness.useExamModule({ env: { SCHOOL_PERIODS: schoolPeriods } });
 const base = `http://localhost:${process.env.SAFELEARN_TEST_EXAM_PORT || "8089"}`;
 let ctx;
 try {

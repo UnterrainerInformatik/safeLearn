@@ -160,6 +160,12 @@ export function createFormat(locale, lang = "en") {
         // 2026-10-19 is a Monday.
         return Array.from({ length: 7 }, (_, index) => formatter.format(new Date(Date.UTC(2026, 9, 19 + index))));
       }),
+    /** The seven weekdays from Monday in full, as a screen reader announces them, in the language. */
+    weekdayLongNames: () =>
+      cached("weekdayLongNames", weekdayLocale, () => {
+        const formatter = new Intl.DateTimeFormat(weekdayLocale, { weekday: "long", timeZone: "UTC" });
+        return Array.from({ length: 7 }, (_, index) => formatter.format(new Date(Date.UTC(2026, 9, 19 + index))));
+      }),
     /** "1,5" / "1.5", with at most `digits` decimals. */
     number: (n, digits = 2) =>
       cached(`number${digits}`, locale, () => new Intl.NumberFormat(locale, { maximumFractionDigits: digits })).format(n),

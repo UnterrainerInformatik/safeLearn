@@ -41,7 +41,7 @@ export default async function shots(ctx, { filter = process.env.SHOTS_FILTER ? n
   await page2(teacher, "class-4ahif", `/exam/classes/${ids.classes.k4a}`, "class page: roster of 22, courses");
   await page2(admin, "class-4ahif-admin", `/exam/classes/${ids.classes.k4a}`, "class page as admin: teachers, rename/delete");
   await page2(teacher, "class-3bhif", `/exam/classes/${ids.classes.k3b}`, "class page: small class, one course");
-  await page2(teacher, "course-wmc-config", `/exam/courses/${c.wmc}`, "course page: language, config sheet (weights), year grade");
+  await page2(teacher, "course-wmc-config", `/exam/courses/${c.wmc}`, "course page: language, config sheet (weights), year grade, timetable");
   await page2(teacher, "scale-wmc", `/exam/scale?course=${c.wmc}`, "grading scale of the course");
   await page2(teacher, "gradebook-wmc-winter", gradebook, "gradebook sheet, winter semester, 22 students x 15 columns");
   await page2(teacher, "gradebook-wmc-year", `${gradebook}?semester=year`, "gradebook sheet, whole year");
@@ -171,6 +171,14 @@ export default async function shots(ctx, { filter = process.env.SHOTS_FILTER ? n
   await st(teacher, "d-test-draft-schedule-datepicker", `/exam/tests/${t.draft}`, "draft test: schedule form with the calendar opened", async (page) => {
     await clickNth(page, ".sl-date-input-toggle", 0);
   });
+  for (const [prefix, viewport] of [["d", desktop], ["m", mobile]]) {
+    await st(teacher, `${prefix}-test-draft-schedule-periods`, `/exam/tests/${t.draft}`, "draft test: schedule form with the day's timetable opened at the lesson", (page) => clickNth(page, ".sl-exam-period-toggle", 0), { viewport });
+  }
+  await st(teacher, "d-test-draft-schedule-clock-periods", `/exam/tests/${t.draft}`, "draft test: exact times with the periods opened beside the start time", async (page) => {
+    await clickNth(page, ".sl-exam-sitting-mode", 0);
+    await clickNth(page, ".sl-exam-period-picker > button", 0);
+  });
+  await st(teacher, "m-test-draft-schedule-datepicker", `/exam/tests/${t.draft}`, "draft test at 390 px: the calendar opened", (page) => clickNth(page, ".sl-date-input-toggle", 0), { viewport: mobile });
   await st(teacher, "d-test-planned-sitting-edit", `/exam/tests/${t.planned}`, "planned test: 'Change' on the sitting", (page) => clickNth(page, ".sl-exam-sitting-edit", 0));
   await st(teacher, "d-test-menu", `/exam/tests/${t.finished}`, "finished test: its '⋯' menu opened", (page) => clickNth(page, ".sl-exam-test-menu", 0));
   await st(teacher, "d-test-copy", `/exam/tests/${t.planned}`, "test: 'Copy to a course' opened", async (page) => {

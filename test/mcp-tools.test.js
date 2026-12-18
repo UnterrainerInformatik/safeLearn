@@ -663,6 +663,42 @@ describe("the school year tools", () => {
     assert.ok(["anna", "ben", "cara"].every((username) => listed.includes(username)) && !listed.includes("tdent"), "the class's students, no teacher");
   });
 
+  test("a course's lessons are read with their clock times and set for the caller alone, all or nothing", async () => {
+    const periods = [
+      { n: 1, start: "08:00", end: "08:50" },
+      { n: 2, start: "08:55", end: "09:45" },
+      { n: 5, start: "11:50", end: "12:40" },
+    ];
+    const timed = caller(examTools(db, { periods, directory: () => ({ people, state: "ready" }) }));
+    enterTeacher(db, klass.id, "tother");
+    try {
+      await timed("update_course", { courseId: course.id, lessons: [{ weekday: 2, period: 5 }] }, otherTeacher);
+      const changed = await timed("update_course", { courseId: course.id, lessons: [{ weekday: 1, period: 2 }, { weekday: 2, period: 1, label: "POSE" }] });
+      assert.deepEqual(changed.lessons, [
+        { weekday: 1, period: 2, start: "08:55", end: "09:45", username: "tdent", name: "Dent Teacher", label: null, title: "WMC", mine: true },
+        { weekday: 2, period: 1, start: "08:00", end: "08:50", username: "tdent", name: "Dent Teacher", label: "POSE", title: "POSE", mine: true },
+        { weekday: 2, period: 5, start: "11:50", end: "12:40", username: "tother", name: "Other Teacher", label: null, title: "WMC", mine: false },
+      ]);
+      const read = async () => (await timed("get_course", { courseId: course.id })).lessons;
+      assert.deepEqual(await read(), changed.lessons);
+
+      const refused = await refusal(timed("update_course", { courseId: course.id, winterShare: 10, lessons: [{ weekday: 1, period: 40 }] }));
+      assert.equal(refused.status, 400);
+      assert.match(refused.message, /40/);
+      await timed("update_course", { courseId: course.id, language: "en" });
+      assert.deepEqual(await read(), changed.lessons, "a refused list and a call without one change nothing");
+      assert.notEqual((await timed("get_course", { courseId: course.id })).winterShare, 10);
+
+      assert.deepEqual((await call("get_course", { courseId: course.id })).lessons, [], "without periods there are none");
+      assert.equal((await refusal(call("update_course", { courseId: course.id, lessons: [{ weekday: 1, period: 2 }] }))).status, 400);
+      await timed("update_course", { courseId: course.id, lessons: [] });
+      assert.deepEqual((await read()).map((lesson) => lesson.username), ["tother"], "an empty list removes the caller's");
+    } finally {
+      db.prepare("DELETE FROM course_lesson").run();
+      db.prepare("DELETE FROM class_teacher WHERE username = 'tother'").run();
+    }
+  });
+
   test("a teacher who is no admin is refused a class tool with 403, and no class exists", async () => {
     const refused = await refusal(call("create_class", { yearId: year.id, name: "4BHIF" }));
     assert.equal(refused.status, 403);

@@ -141,12 +141,12 @@ function buildRouter(db, startPage, periods, retentionYears, renderHandout, dire
   // What can be taken back for a minute (`undo.js`), one store for every route that offers it.
   const undo = createUndoStore();
   registerUndoRoute(router, { db, handle, undo });
-  registerClassRoutes(router, { db, handle, startPage, retentionYears, undo, ...held });
+  registerClassRoutes(router, { db, handle, startPage, retentionYears, periods, undo, ...held });
   registerGradebookRoutes(router, { db, handle, startPage });
   registerPoolRoutes(router, { db, handle, startPage });
   registerPoolEditRoutes(router, { db, handle, startPage });
   registerPoolImportRoutes(router, { db, handle, startPage });
-  registerTestRoutes(router, { db, handle, startPage, undo });
+  registerTestRoutes(router, { db, handle, startPage, periods, undo, ...held });
   registerAttemptRoutes(router, { db, handle, startPage });
   registerLiveRoutes(router, { db, handle, startPage });
   registerHandoutRoutes(router, { db, handle, startPage, renderHandout });
@@ -297,7 +297,7 @@ export async function init({ startPage, renderHandout, directory = null }) {
     // Whether a handout this session is served right now references an
     // attachment (`attachment-access`, exam-offline-sittings design D7).
     // The module's MCP tools (`mcp-tools`), for the endpoint to offer when it is on.
-    mcpTools: examTools(db, { photoImports, ...(directory ? { directory } : {}) }),
+    mcpTools: examTools(db, { photoImports, periods, ...(directory ? { directory } : {}) }),
     // The one-time upload of a photo import's export file, for `app.js` to
     // mount ahead of every browser session: its token alone authorizes it.
     photoUpload: photoUploadHandler({ db, store: photoImports, directory: directory ?? heldDirectory }),

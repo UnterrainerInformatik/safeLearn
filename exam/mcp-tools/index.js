@@ -76,9 +76,10 @@ export const asPhotoAdmin = (req, fn) => asGate("photoAdmin", req, fn);
  * The tools over the database `db`. Each handler gets `{ req }`, a function
  * building the call's request. `directory` answers what the directory holds
  * now (`{ people, state }`), as for the class routes; `photoImports` the
- * store of photo imports the upload route shares. The checks pass their own.
+ * store of photo imports the upload route shares, `periods` the school's
+ * (`school-periods`). The checks pass their own.
  */
-export function examTools(db, { directory = heldDirectory, photoImports = createPhotoImports() } = {}) {
+export function examTools(db, { directory = heldDirectory, photoImports = createPhotoImports(), periods = [] } = {}) {
   // The id of a record of `kind`, refused as missing outside the request's scope - as every route asks it.
   const seen = async (req, kind, value) => visibleRecord(db, await classScope(db, req), kind, value);
   /**
@@ -98,6 +99,6 @@ export function examTools(db, { directory = heldDirectory, photoImports = create
     },
   });
 
-  const helpers = { tool, seen, directory, photoImports };
+  const helpers = { tool, seen, directory, photoImports, periods };
   return [...poolTools(db, helpers), ...schoolYearTools(db, helpers), ...gradebookTools(db, helpers), ...projectTools(db, helpers), ...photoTools(db, helpers), ...submissionTools(db, helpers), ...referenceTools(db, helpers)];
 }

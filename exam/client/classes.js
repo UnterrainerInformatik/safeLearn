@@ -15,7 +15,7 @@
  * teachers (`class-teachers`) - is offered only while `/me` says admin.
  */
 
-import { button, confirmButton, dangerButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, formField, format, h, helpToggle, linkButton, markRows, readOnlyFor, saveOnChange, saveStatus, stickyColumns, t, undoableButton } from "./frame.js";
+import { button, confirmButton, dangerButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, formField, format, h, helpSection, helpToggle, linkButton, markRows, readOnlyFor, saveOnChange, saveStatus, stickyColumns, t, undoableButton } from "./frame.js";
 import { openCreatorOf } from "./bar.js";
 import { bindingSection, rosterSyncState, studentSyncState } from "./submission.js";
 import { viennaLocal } from "./periods.js";
@@ -1407,9 +1407,95 @@ class CourseNew extends ExamElement {
 
 // ------------------------------------------------------------- one course
 
+/**
+ * The timetable of a course (`course-timetable`, design D9): a row per
+ * period, a column per weekday, in each cell the reader's own lesson as a
+ * tick - once ticked with a field for its display name - and the colleagues
+ * who entered that lesson, by name. Every change saves the reader's whole
+ * set; a refused one puts the cells back to what is stored and says why.
+ * Null without periods.
+ */
+function timetableSection(course, periods) {
+  if (periods.length === 0) return null;
+  const [short, long] = [format.weekdayNames(), format.weekdayLongNames()].map((names) => names.slice(0, 5));
+  let stored = course.lessons;
+  const cells = [];
+  const cell = (weekday, { n }) => {
+    const place = { weekday: long[weekday - 1], n };
+    const tick = h("input", { type: "checkbox", "aria-label": t("exam.timetable.tick", place) });
+    const label = h("input", { type: "text", class: "sl-exam-timetable-label", maxlength: "40", autocomplete: "off", placeholder: course.subject, "aria-label": t("exam.timetable.label", place) });
+    const colleagues = h("span", { class: "sl-exam-quiet sl-exam-timetable-colleagues" });
+    const follow = () => {
+      label.hidden = !tick.checked;
+      if (!tick.checked) label.value = "";
+    };
+    tick.addEventListener("change", follow);
+    const here = () => stored.filter((lesson) => lesson.weekday === weekday && lesson.period === n);
+    cells.push({
+      own: () => (tick.checked ? [{ weekday, period: n, label: label.value.trim() || null }] : []),
+      restoreOwn: () => {
+        const own = here().find((lesson) => lesson.mine);
+        tick.checked = own !== undefined;
+        label.value = own?.label ?? "";
+        follow();
+      },
+      showColleagues: () => {
+        const others = here().filter((lesson) => !lesson.mine);
+        colleagues.textContent = others.map((lesson) => (lesson.label ? `${lesson.name} (${lesson.label})` : lesson.name)).join(", ");
+      },
+    });
+    return h("td", { "data-weekday": String(weekday) }, h("div", { class: "sl-exam-timetable-cell" }, h("label", {}, tick), label, colleagues));
+  };
+  const table = h(
+    "table",
+    { class: "sl-exam-table sl-exam-timetable" },
+    h("thead", {}, h("tr", {}, h("th", { scope: "col" }, t("exam.timetable.lesson")), short.map((name, index) => h("th", { scope: "col", abbr: long[index] }, name)))),
+    h(
+      "tbody",
+      {},
+      periods.map((period) =>
+        h(
+          "tr",
+          { "data-period": String(period.n) },
+          h("th", { scope: "row" }, h("span", { class: "sl-exam-timetable-number" }, String(period.n)), " ", h("span", { class: "sl-exam-timetable-times" }, `${period.start}–${period.end}`)),
+          short.map((_, index) => cell(index + 1, period))
+        )
+      )
+    )
+  );
+  for (const each of cells) {
+    each.restoreOwn();
+    each.showColleagues();
+  }
+  const own = () => JSON.stringify(cells.flatMap((each) => each.own()));
+  // One save for the whole grid: the `change` events of its fields reach the table.
+  saveOnChange(table, {
+    value: own,
+    save: async (sent) => {
+      try {
+        const answer = await examApi(`/courses/${course.id}/lessons`, { method: "PUT", body: { lessons: JSON.parse(sent) } });
+        stored = answer.lessons;
+        for (const each of cells) each.showColleagues();
+      } catch (error) {
+        // Unless the teacher has gone on meanwhile; then the next save decides.
+        if (own() === sent) for (const each of cells) each.restoreOwn();
+        throw error;
+      }
+    },
+  });
+  return h(
+    "section",
+    { class: "sl-exam-timetable-section" },
+    helpSection({ id: "timetable", title: t("exam.timetable.heading"), content: t("exam.timetable.help") }),
+    conventionalTable(table)
+  );
+}
+
 class CourseView extends ExamElement {
   async load() {
-    return examApi(`/courses/${encodeURIComponent(this.params.course)}`);
+    const [course, me] = await Promise.all([examApi(`/courses/${encodeURIComponent(this.params.course)}`), examMe()]);
+    this.periods = me.periods ?? [];
+    return course;
   }
 
   /**
@@ -1510,6 +1596,7 @@ class CourseView extends ExamElement {
         {},
         h("label", {}, t("exam.classes.winterCountsBefore"), " ", share, " ", t("exam.classes.winterCountsAfter"))
       ),
+      timetableSection(course, this.periods),
       submission
     ));
   }

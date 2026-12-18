@@ -361,7 +361,7 @@ async function stopServer({ keepExamDir = false } = {}) {
  * adopted: an instance this run did not start holds a database this run did
  * not create.
  */
-export function useExamModule() {
+export function useExamModule({ env = {} } = {}) {
   if (server || browser) {
     throw new Error("useExamModule() has to be called before the first session of a run.");
   }
@@ -372,7 +372,7 @@ export function useExamModule() {
   instance = {
     // No school periods unless a check restarts with them, and the default
     // retention period, whatever the shell running the suite has set.
-    env: { EXAM_MODULE: "on", EXAM_DB_PATH: path.join(examDir, "exam.sqlite"), SCHOOL_PERIODS: "", EXAM_RETENTION_YEARS: "" },
+    env: { EXAM_MODULE: "on", EXAM_DB_PATH: path.join(examDir, "exam.sqlite"), SCHOOL_PERIODS: "", EXAM_RETENTION_YEARS: "", ...env },
     adopt: false,
     examDir,
   };

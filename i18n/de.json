@@ -390,7 +390,12 @@
         "notATeacher": "{username} ist laut Verzeichnis keine Lehrkraft.",
         "notEntered": "{username} ist in dieser Klasse nicht eingetragen.",
         "notADirectoryStudent": "{username} ist im Verzeichnis kein Schüler.",
-        "rosterRefused": "{count} Benutzernamen können nicht in die Klassenliste; nichts wurde geändert."
+        "rosterRefused": "{count} Benutzernamen können nicht in die Klassenliste; nichts wurde geändert.",
+        "lessonLabel": "Der Anzeigename einer Stunde ist ein Text mit höchstens 40 Zeichen.",
+        "lessonList": "Die Stunden sind eine Liste aus Wochentagen und Einheiten.",
+        "lessonPeriod": "Es gibt keine Einheit {period}.",
+        "lessonWeekday": "Eine Stunde liegt an einem Wochentag von 1 (Montag) bis 5 (Freitag).",
+        "lessonsWithoutPeriods": "Diese Instanz kennt keine Einheiten, daher hat ein Kurs keine Stunden."
       },
       "failed": "Das Prüfungsmodul konnte diese Anfrage nicht beantworten.",
       "gradebook": {
@@ -2042,6 +2047,20 @@
       "noTest": "noch kein Test",
       "adminTitle": "Schuljahr {name} · {start} – {end}",
       "adminManage": "Klassen und Schuljahr verwalten"
+    },
+    "timetable": {
+      "heading": "Stundenplan",
+      "help": "Hake die Stunden an, die du in diesem Kurs unterrichtest; sie wiederholen sich jede Woche. Die Formulare, mit denen ein Test angesetzt wird, markieren sie und schlagen die nächste vor. Heißt eine Stunde im Stundenplan der Schule anders, trage diesen Namen in ihr Feld ein. Stunden von Kollegen stehen mit deren Namen da und können nur von ihnen geändert werden.",
+      "lesson": "Einheit",
+      "tick": "{weekday}, {n}. Einheit",
+      "label": "Anzeigename, {weekday}, {n}. Einheit",
+      "dayTitle_one": "{subject}: {list}. Einheit",
+      "dayTitle_other": "{subject}: Einheiten {list}",
+      "noLesson": "keine Stunde von {subject}",
+      "pick": "Einheit wählen",
+      "list": "Die Einheiten des Tages",
+      "own": "deine Stunde",
+      "ofColleague": "Stunde einer anderen Lehrkraft"
     }
   }
 }

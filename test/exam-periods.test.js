@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { defaultPeriods, defaultStart, matchPlan, matchStart, matchWindow, nextWeekday, parsePeriods, periodTimes, planFor, startWindowFor, viennaInstant, windowFor } from "../exam/client/periods.js";
+import { dayTimetable, defaultPeriods, defaultStart, lessonsOn, matchPlan, matchStart, matchWindow, nextWeekday, parsePeriods, periodTimes, planFor, startWindowFor, viennaInstant, weekdayOf, windowFor } from "../exam/client/periods.js";
 
 /** The school's list, from Gerald on 2026-10-18. */
 const schoolList = [
@@ -243,6 +243,72 @@ describe("start windows and periods", () => {
     assert.deepEqual(at("06:00"), { date: "2026-10-19", n: 0, offset: 5, length: 10 }, "before the first period");
     assert.deepEqual(at("22:30"), { date: "2026-10-20", n: 1, offset: 5, length: 10 }, "in the evening");
     assert.deepEqual(defaultStart(parsePeriods("0=07:05-07:55"), viennaInstant("2026-10-19", "22:30")), { date: "2026-10-20", n: 0, offset: 5, length: 10 });
+  });
+});
+
+describe("a course's lessons", () => {
+  const lesson = (weekday, period, name = null, title = "WMC") => ({ weekday, period, mine: name === null, name: name ?? "Maier Anna", title });
+  const mondays = [lesson(1, 2), lesson(1, 3)];
+  const start = (date, time, lessons = mondays) => {
+    const { date: day, n, offset, length } = defaultStart(periods, viennaInstant(date, time), lessons);
+    assert.deepEqual([offset, length], [5, 10]);
+    return [day, n];
+  };
+  const plan = (date, time, lessons = mondays) => {
+    const { date: day, from, to } = defaultPeriods(periods, viennaInstant(date, time), lessons);
+    assert.equal(from, to);
+    return [day, from];
+  };
+
+  test("a weekday is Monday 1 to Sunday 7", () => {
+    assert.deepEqual(["2026-12-21", "2026-12-25", "2026-12-26", "2026-12-27"].map(weekdayOf), [1, 5, 6, 7]);
+  });
+
+  test("a new online sitting proposes the first own lesson whose default start window has not closed", () => {
+    assert.deepEqual(start("2026-12-18", "10:20"), ["2026-12-21", 2], "Friday to Monday");
+    assert.deepEqual(start("2026-12-21", "09:05"), ["2026-12-21", 2], "during the lesson");
+    assert.deepEqual(start("2026-12-21", "09:20"), ["2026-12-21", 3], "after its start window");
+    assert.deepEqual(start("2026-12-21", "10:30"), ["2026-12-28", 2], "after the last one: a week later");
+    assert.deepEqual(start("2026-12-21", "10:30", [lesson(1, 2), lesson(4, 5)]), ["2026-12-24", 5]);
+  });
+
+  test("a new offline sitting proposes the first own lesson that has not ended", () => {
+    assert.deepEqual(plan("2026-12-18", "10:20"), ["2026-12-21", 2]);
+    assert.deepEqual(plan("2026-12-21", "09:20"), ["2026-12-21", 2], "running");
+    assert.deepEqual(plan("2026-12-21", "09:45"), ["2026-12-21", 3], "the minute it ends");
+    assert.deepEqual(plan("2026-12-21", "12:00"), ["2026-12-28", 2]);
+  });
+
+  test("only a colleague's lessons, or own ones in no configured period, change no proposal", () => {
+    for (const lessons of [[lesson(1, 2, "Huber Max")], [lesson(1, 99)], []]) {
+      assert.deepEqual(start("2026-10-19", "10:20", lessons), ["2026-10-19", 4]);
+      assert.deepEqual(plan("2026-10-19", "10:20", lessons), ["2026-10-19", 3]);
+    }
+  });
+
+  test("across both DST changeovers a lesson keeps its day and its period", () => {
+    assert.deepEqual(start("2026-10-23", "23:30"), ["2026-10-26", 2]);
+    assert.deepEqual(start("2026-10-25", "02:30"), ["2026-10-26", 2]);
+    assert.deepEqual(start("2027-03-26", "23:30"), ["2027-03-29", 2]);
+    assert.deepEqual(plan("2027-03-28", "23:30"), ["2027-03-29", 2]);
+  });
+
+  test("the lessons of a day are one per period, the reader's own name first, colleagues beside it", () => {
+    const lessons = [lesson(2, 5, "Huber Max"), lesson(2, 1, null, "POSE"), lesson(2, 1, "Huber Max"), lesson(1, 2)];
+    assert.deepEqual(lessonsOn(lessons, "2026-12-22"), [
+      { n: 1, mine: true, title: "POSE", names: ["Huber Max (WMC)"] },
+      { n: 5, mine: false, title: "WMC", names: ["Huber Max"] },
+    ]);
+    assert.deepEqual(lessonsOn(lessons, "2026-12-26"), [], "a Saturday");
+  });
+
+  test("a day's timetable has every period with its times, the course's lesson and the class's others", () => {
+    const others = [{ ...lesson(1, 4, "Huber Max", "DBI"), subject: "DBI" }, { ...lesson(1, 4, "Dent Tina", "DBI"), subject: "DBI" }, { ...lesson(1, 2, "Dent Tina", "Lab"), subject: "NVS" }];
+    const day = dayTimetable(periods, mondays, others, "2026-12-21");
+    assert.equal(day.length, 17);
+    assert.deepEqual(day[2], { n: 2, start: "08:55", end: "09:45", course: { mine: true, title: "WMC", names: [] }, others: [{ title: "Lab", names: ["Dent Tina"] }] });
+    assert.deepEqual(day[4], { n: 4, start: "10:55", end: "11:45", course: null, others: [{ title: "DBI", names: ["Huber Max", "Dent Tina"] }] });
+    assert.ok(dayTimetable(periods, mondays, others, "2026-12-23").every((row) => row.course === null && row.others.length === 0), "a day with nothing entered");
   });
 });
 

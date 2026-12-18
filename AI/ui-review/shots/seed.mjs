@@ -7,6 +7,7 @@ import path from "node:path";
 const repo = path.resolve(import.meta.dirname, "../../..");
 const { openDatabase } = await import(`${repo}/exam/db.js`);
 const classes = await import(`${repo}/exam/classes.js`);
+const { parsePeriods } = await import(`${repo}/exam/client/periods.js`);
 const gradebook = await import(`${repo}/exam/gradebook.js`);
 const tests = await import(`${repo}/exam/tests.js`);
 const attempts = await import(`${repo}/exam/attempts.js`);
@@ -15,6 +16,11 @@ const projects = await import(`${repo}/exam/projects.js`);
 const poolImport = await import(`${repo}/exam/pool-import.js`);
 const poolEdit = await import(`${repo}/exam/pool-edit.js`);
 const { enterTeacher } = await import(`${repo}/test/exam-fixtures.js`);
+
+/** The school's periods the instance runs with, so the sitting forms offer lessons. */
+export const schoolPeriods =
+  "0=07:05-07:55,1=08:00-08:50,2=08:55-09:45,3=10:00-10:50,4=10:55-11:45,5=11:50-12:40,6=12:45-13:35,7=13:40-14:30," +
+  "8=14:35-15:25,9=15:30-16:20,10=16:25-17:15,11=17:20-18:05,12=18:05-18:50,13=19:00-19:45,14=19:45-20:30,15=20:40-21:25,16=21:25-22:10";
 
 // ------------------------------------------------------------------ helpers
 
@@ -223,6 +229,13 @@ export function seed({ databasePath, teacher, student }) {
     const pos = classes.createCourse(db, k4a.id, { subject: "POS", language: "de" });
     const wmc3 = classes.createCourse(db, k3b.id, { subject: "WMC", language: "en" });
     out.courses = { wmc: wmc.id, pos: pos.id, wmc3: wmc3.id };
+    // The timetable: the teacher's lessons of WMC, one under another name, and a colleague's beside them.
+    enterTeacher(db, k4a.id, "max.huber");
+    const lessons = (course, username, ...entries) =>
+      classes.setCourseLessons(db, course.id, username, entries.map(([weekday, period, label]) => ({ weekday, period, label })), parsePeriods(schoolPeriods));
+    lessons(wmc, teacher, [1, 2], [1, 3], [4, 5, "1POSEVS"]);
+    lessons(wmc, "max.huber", [1, 2], [2, 6]);
+    lessons(pos, "max.huber", [1, 4], [4, 6]);
 
     // The pool.
     poolImport.importPool(db, poolXml("de", diagram().toString("base64")), poolXml("en", diagram().toString("base64")));
