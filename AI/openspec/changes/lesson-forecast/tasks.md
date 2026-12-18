@@ -49,6 +49,7 @@
 
 - [ ] 7.1 `css/exam.css`: the ghost entry (pale plus a mark that is not colour or opacity alone), the deviation line, the warning, the start page's section, the forecast page's numbered cells; light and dark
 - [ ] 7.2 i18n keys in `i18n/en.json` and `i18n/de.json` (BabelEdit, same keys): the forecast page, the switch, the ghost's mark and its explanation, take over and back, the deviation sentences, the three warning reasons, the start page's section, the refusals of 1.2
+- [ ] 7.3 `css/exam.css`: `.sl-exam-plan-tag` and `.sl-exam-plan-cancelled-notice` take `--sl-exam-text` instead of `--sl-exam-text-on-light`, so the tags "Test", "Homework", "Due" and the cancelled-lesson notice are readable on `--sl-exam-surface-notice` in dark mode; a static check in `test/exam-css.test.js`: no rule sets `--sl-exam-text-on-light` on a background that is a theme surface (`--sl-exam-surface*`); measured with 9.5, light and dark
 
 ## 8. References, MCP and skill
 
