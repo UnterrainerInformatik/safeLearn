@@ -112,7 +112,9 @@ Lessons SHALL belong to the year's record of their course: in a closed school ye
 
 ### Requirement: The date picker of a sitting form marks the days with lessons
 
-With periods configured, every form that plans, changes or reschedules a sitting of a test — online and offline, make-ups included, with the lesson fields and with the clock-time fields alike — SHALL mark, in the month grid of its date picker, each day of the course's school year whose weekday holds a lesson of the test's course. A day with a lesson of the signed-in teacher SHALL be marked strongly; a day on which only colleagues have entered lessons of the course SHALL be marked quietly. The mark SHALL NOT rely on colour alone, and a marked day SHALL say in its accessible name and its tooltip that the course has a lesson then, with the periods and, for a lesson with a display name, that name. Every day SHALL stay choosable, and typing a date SHALL work as before. The marks SHALL NOT know holidays or days off. A course without lessons SHALL mark no day.
+With periods configured, every form that plans, changes or reschedules a sitting of a test — online and offline, make-ups included, with the lesson fields and with the clock-time fields alike — SHALL mark, in the month grid of its date picker, each day of the course's school year whose weekday holds a lesson of the test's course. A day with a lesson of the signed-in teacher SHALL be marked strongly; a day on which only colleagues have entered lessons of the course SHALL be marked quietly. The mark SHALL NOT rely on colour alone, and a marked day SHALL say in its accessible name and its tooltip that the course has a lesson then, with the periods and, for a lesson with a display name, that name. Every day SHALL stay choosable, and typing a date SHALL work as before. A course without lessons SHALL mark no day as a day with lessons.
+
+The marks SHALL know time off (`school-calendar`). A day of the course's school year on which no lesson of the course takes place because of it — a day that is off as a whole for the school, the class or the course, whether or not the course has a lesson on its weekday, or a day whose lessons of the course are all cancelled — SHALL carry a third mark instead of a lesson's mark. That mark SHALL NOT rely on colour alone, and the day SHALL say in its accessible name and its tooltip that it is off, with the name of the time off when it has one. A day on which only some lessons of the course are cancelled SHALL keep its lesson mark, and its tooltip and accessible name SHALL name the cancelled periods.
 
 #### Scenario: Mondays and Thursdays
 
@@ -137,7 +139,22 @@ With periods configured, every form that plans, changes or reschedules a sitting
 #### Scenario: A course without lessons
 
 - **WHEN** no teacher has entered a lesson in the test's course
-- **THEN** the date picker marks no day
+- **THEN** the date picker marks no day as a day with lessons
+
+#### Scenario: Mondays in the Christmas break
+
+- **WHEN** `amaier` has entered Monday, periods 2 and 3 in `WMC` of `4BHIF`, the Christmas break runs from 2026-12-24 to 2027-01-06, and the date picker shows December 2026
+- **THEN** Monday 21 carries the strong mark, Monday 28 carries the mark of a day off and its tooltip names the Christmas break, and so does Thursday 24, on which the course has no lesson anyway
+
+#### Scenario: One of two lessons cancelled
+
+- **WHEN** period 3 of Monday 2027-01-11 is off for the school with the name `Conference`, and the date picker shows January 2027
+- **THEN** Monday 11 keeps the strong mark, and its tooltip names `WMC` with lessons 2 and 3 and says that lesson 3 is cancelled
+
+#### Scenario: A day off is still taken
+
+- **WHEN** the teacher picks Monday 2026-12-28, which carries the mark of a day off
+- **THEN** the form takes the date as before
 
 ### Requirement: The period is picked from the day's timetable
 
@@ -149,6 +166,8 @@ With periods configured, each period field of those forms — the period of an o
 A row SHALL show everything entered for it; a period with nothing entered SHALL show its number and times only. Changing the date SHALL update the rows. Every row SHALL be choosable, whatever it shows; the end lesson's list SHALL offer the periods from the start lesson on, as before. The list SHALL open and be operated by keyboard — arrow keys move, Enter chooses, Escape closes and returns the focus — and SHALL tell assistive technology which row is chosen. The marks SHALL NOT rely on colour alone. With no lesson entered in any course of the class, the list SHALL show the periods with their times only.
 
 Beside the period field of an online sitting and the start lesson of an offline sitting, the form SHALL show the lesson's name when the chosen date and period are a lesson of the course, marked as in the list, and SHALL say that the period is not a lesson of the course when the course has lessons and this is none. A period that is no lesson SHALL NOT be refused.
+
+A row whose period is off on the form's date (`school-calendar`) SHALL say so, with the name of the time off when it has one: a lesson of the test's course in it SHALL be shown as cancelled and without its mark, and a lesson of another course of the class as cancelled when it is off for that course too. The note beside the field SHALL then say that the chosen lesson is cancelled, with that name, instead of naming it as a lesson of the course. A row that is off SHALL stay choosable.
 
 #### Scenario: Monday's list
 
@@ -194,6 +213,16 @@ Beside the period field of an online sitting and the start lesson of an offline 
 
 - **WHEN** no course of the class has lessons
 - **THEN** the list shows the periods with their numbers and times only, and the form says nothing about lessons
+
+#### Scenario: A cancelled lesson in the list
+
+- **WHEN** `amaier` has entered Monday, periods 2 and 3 in `WMC` of `4BHIF`, the class is away on Monday 2027-03-01 with the name `Ski course`, and the teacher opens the period field with that date
+- **THEN** rows 2 and 3 name `WMC` as cancelled with `Ski course` and carry no mark, and every row can still be chosen
+
+#### Scenario: Choosing a cancelled lesson
+
+- **WHEN** the teacher chooses row 2 on that date
+- **THEN** the field shows period 2, and beside it the form says that the lesson is cancelled, with `Ski course`
 
 ### Requirement: The clock-time fields offer the day's periods
 

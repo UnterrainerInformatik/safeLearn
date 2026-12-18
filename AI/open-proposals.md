@@ -21,32 +21,6 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
      Entschieden (Gerald, 2026-12-18): Lehrplan, Forecast und Stundentabelle erzeugt und verwaltet künftig der
      Server, nicht der Markdown-Korpus; der Bestand wird übertragen, sobald das Feature steht. -->
 
-## Freie Tage: Kalender für Schule, Klasse und Fach
-Die Instanz soll wissen, wann kein Unterricht ist. Einen Kalender gibt es heute nicht - nur den Date-Picker der Testtermine und den Semester-Übersichts-Generator im Obsidian-Plugin. Dieser Change bringt die Kalenderansicht mit.
-
-**Was frei ist, auf drei Ebenen; jede erbt von der darüber:**
-- **Schule:** gesetzliche Feiertage (vorberechnet: 1.1., 6.1., 1.5., 15.8., 26.10., 1.11., 8.12., 25.12., 26.12. und über die Osterformel Ostermontag, Christi Himmelfahrt, Pfingstmontag, Fronleichnam), Ferien (rechnen und/oder importieren, hängen am Bundesland), schulautonome Tage (von Hand), Konferenzen (einzelne Einheiten).
-- **Klasse:** Schullandwoche, Schikurs, Exkursion.
-- **Fach (Kurs):** eine einzelne Einheit entfällt.
-
-**Granularität (Gerald):** Einheiten stehen auf „entfällt". Ein freier Tag ist nur die Abkürzung für „alle Einheiten des Tages", eine Woche für alle ihrer Tage. Gespeichert wird deshalb kein Eintrag pro Einheit, sondern ein Bereich: Ebene (Schule/Klasse/Kurs), von-bis Datum, optional von-bis Einheit, optional eine Bezeichnung („Schikurs"). Ob eine Einheit entfällt, ergibt sich daraus.
-
-**Darstellung, auf wenige Klicks ausgelegt:**
-- Oben ein Umschalter der Ebene: `Schule | 4BHIF | 4BHIF WMC`. Was von oben geerbt ist, steht grau und fest da; was auf der gewählten Ebene liegt, ist farbig und änderbar. Aus einem Kurs oder einer Klasse geöffnet, steht die Ebene schon richtig.
-- **Jahresansicht** als Einstieg: das ganze Schuljahr (September bis Juli) als kleine Monate auf einem Schirm, weil Ferien Bereiche sind und man sie nur so auf einen Blick sieht. Geralds „Entfällt-Modus" ist hier ein Schalter in der Kopfzeile (Stift); solange er an ist, malt jeder Klick:
-  - Tag anklicken = Tag frei / wieder Unterricht; über Tage ziehen = Bereich;
-  - Kalenderwoche (Zahl links) anklicken = die Woche; Monatsname = der Monat.
-  - Nach dem Malen steht neben dem Bereich ein kleines Feld für die Bezeichnung; Enter oder einfach weiterklicken, es ist nie Pflicht.
-- **Wochenansicht** (Klick auf eine Woche bei ausgeschaltetem Stift, oder Umschalter Jahr | Woche): Matrix Wochentage × Einheiten der Schule. Die Stunden der Klasse (alle eingetragenen Kurse) bzw. des Kurses stehen als Kästchen drin. Kästchen anklicken = diese Einheit entfällt; Kopf des Wochentags = der ganze Tag; in einer Spalte nach unten ziehen = „ab der 5. Einheit". Auf Ebene Schule sind alle Einheiten anklickbar, nicht nur belegte (Konferenz).
-- Kein Speichern-Knopf: jeder Klick gilt sofort und lässt sich über das vorhandene Undo (60 s) zurücknehmen.
-- Zählprobe: Weihnachtsferien 0 Klicks (vorberechnet), schulautonomer Tag 1, Schikurs-Woche einer Klasse 1 (Wochenzahl) + Bezeichnung, Konferenz ab der 5. Einheit 2 (Woche öffnen, in der Spalte ziehen).
-
-**Wer von den freien Tagen erfährt:** der Date-Picker und die Schnellauswahl der Sitzungsformulare (überspringen oder kennzeichnen - zu entscheiden), MCP (ein Assistent rechnet Termine), das Plugin, und der Lehrplan im nächsten Eintrag.
-
-Entschieden (Gerald, 2026-12-18): freie Tage einer Klasse darf jede Lehrkraft setzen.
-
-Offen: wer die Ebene Schule ändert (Admin?); Bundesland als Einstellung der Instanz oder des Schuljahrs; ob Semestergrenzen und Stichtage wie „Noteneintragungsende" (steht heute in den Tabellen) hier mit gepflegt werden; ob Schüler den Kalender ihrer Klasse sehen.
-
 ## Lehrplan und Stundentabelle im Server
 Folgechange zu den freien Tagen. Heute drei Markdown-Dateien pro Fach und Klasse, von Hand gepflegt:
 
