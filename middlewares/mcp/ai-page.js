@@ -266,16 +266,17 @@ Once connected, suggest one of these to the user:
 - **Schuljahr vorbereiten** (preparing a school year, an admin's): \`create_year\`, \`propose_next_classes\` and
   \`create_next_class\` carry the classes over, \`search_directory\` and \`update_roster\` fill the rosters,
   \`set_class_teachers\` enters the teachers, \`create_course\` the courses; \`close_year\` closes the old year.
-- **Lehrplan und Stundentabelle** (curriculum and lesson plan): \`set_curriculum\` writes a curriculum - blocks per
+- **Lehrplan und Lehrstoff** (curriculum and lesson log): \`set_curriculum\` writes a curriculum - blocks per
   semester with the corpus pages, texts and dividers of a subject's year - in one call, e.g. transferred from a
   Markdown file; \`update_course\` chooses it for a course (\`curriculumId\`) and the course's \`infoPage\`.
-  \`get_lesson_plan\` reads the course's plan week by week, \`set_lesson_plan\` writes the lessons it names (entries,
-  held) and the weeks' notes, all or nothing, and \`shift_lesson_plan\` pushes or pulls everything from a lesson on
-  when one fell out. \`get_course\` carries your \`nextLesson\` with what is planned in it.
-- **Prognose** (forecast): \`get_forecast\` reads a curriculum's expected course of the year in lessons,
-  \`set_forecast\` writes it as a whole - derived with the core skill \`generate-forecast\` from the curriculum and the
-  pace of earlier years, after the teacher has seen it; \`update_course\` switches it on for a course (\`forecast\`),
-  and \`get_lesson_plan\` then carries the forecast each open lesson shows and how far the class is from it.
+  \`get_lesson_log\` reads the course's lesson log week by week, \`set_lesson_log\` writes the lessons it names
+  (entries, held) and the weeks' notes, all or nothing, and \`shift_lesson_log\` pushes or pulls everything from a
+  lesson on when one fell out. \`get_course\` carries your \`nextLesson\` with what is planned in it.
+- **Stoffplanung** (lesson plan): \`get_lesson_plan\` reads a curriculum's expected course of the year in lessons,
+  \`set_lesson_plan\` writes it as a whole - derived with the core skill \`generate-lesson-plan\` from the curriculum
+  and the pace of earlier years, after the teacher has seen it; \`update_course\` shows it in a course's lesson log
+  (\`showLessonPlan\`), and \`get_lesson_log\` then carries the lesson plan each open lesson shows and how far the
+  class is from it.
 - **Fotos importieren** (importing student photos, an admin's holding \`student-images\`): the core skill
   \`import-student-photos\` exports them in the teacher's WebUntis tab, uploads the file straight to a one-time URL
   (never through the conversation), shows the counts per class and stores them only after the teacher agrees.
@@ -349,8 +350,9 @@ Working with the data:
 - Classes, their teachers and closing a school year are an admin's; a teacher's call is refused.
 - A course's lessons (get_course) say when it is taught, with the clock times: asked for a test "in the second WMC lesson on Monday", take its window from there instead of asking. update_course replaces the teacher's own lessons in a course, all at once.
 - Before you propose a date for a test or a sitting, read get_calendar for the course: it lists the holidays, the school holidays and the days off, and each dated lesson with whether it is cancelled. set_time_off marks a class's or a course's days off (the school's only for an admin, who can give a kind: holiday, vacation or free - a school-autonomous day is vacation); fill_holidays fills in a school year's holidays and is an admin's.
-- Lesson plans: a course's lesson plan (get_lesson_plan) holds per dated lesson the pages and texts planned in it, filled from the course's curriculum (list_curricula, get_curriculum). Read the plan before you write it and show the teacher what a write or a shift will change. set_lesson_plan replaces the entries of every lesson it names and leaves the others alone; shift_lesson_plan pushes or pulls everything from a lesson on by one lesson. To transfer a Markdown curriculum or table, read it, map its links to corpus paths, and write it in one call. delete_curriculum cannot be undone.
-- Forecasts: a curriculum's forecast (get_forecast) is the expected course of the year in lessons, without dates; a course with \`forecast\` on shows it in its lessons not yet planned and moves it along with the class. Write a forecast with set_forecast only after the teacher has seen all of it: it replaces both semesters. Deriving one is your work, not the server's - follow the skill generate-forecast.
+- Three planning records, by the names the teacher sees: a curriculum (Lehrplan), its lesson plan (Stoffplanung) and a course's lesson log (Lehrstoff).
+- Lesson logs: a course's lesson log (get_lesson_log) holds per dated lesson the pages and texts planned in it, filled from the course's curriculum (list_curricula, get_curriculum). Read the lesson log before you write it and show the teacher what a write or a shift will change. set_lesson_log replaces the entries of every lesson it names and leaves the others alone; shift_lesson_log pushes or pulls everything from a lesson on by one lesson. To transfer a Markdown curriculum or table, read it, map its links to corpus paths, and write it in one call. delete_curriculum cannot be undone.
+- Lesson plans: a curriculum's lesson plan (get_lesson_plan) is the expected course of the year in lessons, without dates; a course with \`showLessonPlan\` on shows it in the lessons of its lesson log not yet planned and moves it along with the class. get_lesson_plan and set_lesson_plan take a curriculum, never a course. Write a lesson plan with set_lesson_plan only after the teacher has seen all of it: it replaces both semesters. Deriving one is your work, not the server's - follow the skill generate-lesson-plan.
 - Photos never travel in tool arguments: the photo import uploads its file straight to a one-time URL, and its tools report counts and usernames, never names or images.
 
 The Markdown corpus (presentations, exercises, handouts) is never written by the server - there is no tool for it. read_file returns a file's source as the teacher may see it; write new or corrected files into the teacher's local copy instead (for an instance like secureLectures the local copy of its Nextcloud share). Ask the teacher once where that working folder is. The instance picks synced files up by itself.
@@ -363,7 +365,8 @@ Skills: this server hands out the safeLearn skills that match its version - as p
 - a folder there with a ${".safelearn-skill.json"} whose instance is ${instance} and whose version differs from the manifest: call get_skill_bundle, delete the folder, and write the bundle's files into it - tell the teacher which skills you updated;
 - the same version: leave it as it is;
 - a folder of the same name without that file: do not touch it, tell the teacher it is not managed by this server;
-- a skill not installed yet: offer to install it, do not install unasked.
+- a skill not installed yet: offer to install it, do not install unasked;
+- a folder with a ${".safelearn-skill.json"} whose instance is ${instance} but whose name the manifest no longer lists (the skill was renamed or retired): name it to the teacher as no longer offered and offer to delete it, do not delete it unasked.
 Write a bundle's files exactly as given (encoding utf8 or base64), including ${".safelearn-skill.json"}.
 
 Refused calls come back as tool errors with the reason and one line per invalid field; correct the arguments and try again.`;

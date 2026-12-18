@@ -57,9 +57,9 @@ function warningsOf(fn) {
 describe("the core skills", () => {
   const expected = [
     "generate-exercise",
-    "generate-forecast",
     "generate-handout",
     "generate-homework",
+    "generate-lesson-plan",
     "generate-online-test-questions",
     "generate-presentation",
     "generate-shorttest",

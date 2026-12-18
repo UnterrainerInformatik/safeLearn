@@ -105,6 +105,17 @@ test("both catalogs hold the same keys", () => {
   }
 });
 
+// The planning records' names (planning-names-and-tabs, D4): the expected
+// course of a curriculum's year is the Lesson plan / Stoffplanung, a course's
+// dated lessons the Lesson log / Lehrstoff. The old names are gone from every text.
+test("no text names the planning records by their old names", () => {
+  const old = /forecast|prognose|stundentabelle/i;
+  for (const lang of languages) {
+    const found = [...keysOf[lang]].filter((key) => old.test(key.split(".").reduce((node, segment) => node[segment], catalogs[lang])));
+    assert.deepEqual(found, [], `i18n/${lang}.json still names Forecast, Prognose or Stundentabelle`);
+  }
+});
+
 test("no text in a catalog is empty", () => {
   for (const lang of languages) {
     const empty = [...keysOf[lang]].filter((key) => {

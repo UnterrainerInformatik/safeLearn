@@ -2,7 +2,8 @@
  * The exam module's MCP tools (`mcp-tools`): the question pool, tests and
  * sittings, results and the gradebook, a project's handouts, school years,
  * classes and courses, the photo import, the correction of a stored
- * handout path, and curricula and lesson plans, for a teacher's LLM.
+ * handout path, and curricula, their lesson plans and courses' lesson logs,
+ * for a teacher's LLM.
  *
  * Each tool is an adapter over what the matching browser route calls (design
  * D4): the same gate (`requireTeacher`, `requireAdmin`, `requirePhotoAdmin`),

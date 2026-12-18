@@ -2,9 +2,13 @@
  * The module's bar (`exam-navigation`): a path of school year, class, course
  * and semester, from left to right, on every teacher page of the module, each
  * position a list of its choices, and at its right end the tabs to the
- * gradebook, the tests, the question pool, the grading scale, the photo
- * import and - whenever a class is chosen - the button that opens its seating
- * plan as a popup (`seating-plan`).
+ * gradebook, the exams and the questions, followed by two lists drawn like
+ * tabs: Planning (curriculum, lesson plan, lesson log) and Misc (seating plan
+ * as a popup, calendar, photo import) (planning-names-and-tabs D1, D2).
+ *
+ * Names: the reader sees "Lesson plan" for what the code and the routes call
+ * the forecast (`/exam/curricula/:id/forecast`), and "Lesson log" for what
+ * they call a course's plan (`/exam/courses/:id/plan`).
  *
  * Built here, in the page shell, from the database - synchronously, like
  * every other module read - so it is part of the page as it is first shown and
@@ -135,6 +139,75 @@ function tab({ name, label, href, current }) {
 }
 
 /**
+ * One of the bar's lists drawn like a tab (planning-names-and-tabs D1): a
+ * button that opens a listbox as a position's crumb does, so `client/bar.js`
+ * opens, walks and closes it the same way. An entry carries its target in
+ * `data-href`, or `data-seating` for the seating plan's popup. The entry of
+ * the page shown is selected and the button marked as the current page.
+ * Without entries nothing is drawn.
+ */
+function menu({ name, label, entries, current }) {
+  if (entries.length === 0) return "";
+  const list = `sl-exam-bar-list-${name}`;
+  const marked = entries.some((entry) => entry.pages?.includes(current));
+  const options = entries.map((entry) => {
+    const selected = Boolean(entry.pages?.includes(current));
+    const target = entry.href ? ` data-href="${escapeHtml(entry.href)}"` : ` data-seating="${escapeHtml(entry.seating)}"`;
+    return `<li role="option" id="sl-exam-bar-${name}-${entry.name}" data-entry="${entry.name}"${target} aria-selected="${selected}">${escapeHtml(entry.label)}</li>`;
+  });
+  return `<div class="sl-exam-bar-position sl-exam-bar-menu" data-position="${name}">
+      <button type="button" class="sl-exam-bar-crumb sl-exam-bar-page" data-position="${name}" data-page="${name}" aria-haspopup="listbox" aria-expanded="false" aria-controls="${list}"${marked ? ' aria-current="page"' : ""}>${escapeHtml(label)}</button>
+      <ul role="listbox" id="${list}" class="sl-exam-bar-list" aria-label="${escapeHtml(label)}" tabindex="-1" hidden>${options.join("")}</ul>
+    </div>`;
+}
+
+/**
+ * The school's periods per instance, keyed by its database: the Lesson log
+ * is only offered where the course's plan has periods (`lesson-plan`).
+ * Set by the module's router (`exam/index.js`).
+ */
+const barSettings = new WeakMap();
+
+export function configureBar(db, { periods = [] } = {}) {
+  barSettings.set(db, { periods });
+}
+
+function hasPeriods(db) {
+  return (barSettings.get(db)?.periods ?? []).length > 0;
+}
+
+/**
+ * The entries of the Planning list (planning-names-and-tabs D2): the course's
+ * curriculum, its lesson plan and the course's lesson log; the list of
+ * curricula where no course with a curriculum is chosen. `pages` are the
+ * `current` names that mark an entry.
+ */
+function planningEntries(db, { year, klass, course }, t) {
+  const keep = course ? `?course=${course.id}` : klass ? `?class=${klass.id}` : year ? `?year=${year.id}` : "";
+  const curriculumId = course?.curriculumId ?? null;
+  return [
+    {
+      name: "curriculum",
+      label: t("exam.bar.curriculum"),
+      href: curriculumId ? `/exam/curricula/${curriculumId}${keep}` : `/exam/curricula${keep}`,
+      pages: ["curriculum"],
+    },
+    curriculumId && { name: "lesson-plan", label: t("exam.bar.lessonPlan"), href: `/exam/curricula/${curriculumId}/forecast${keep}`, pages: ["forecast"] },
+    course && hasPeriods(db) && { name: "lesson-log", label: t("exam.bar.lessonLog"), href: `/exam/courses/${course.id}/plan`, pages: ["plan"] },
+  ].filter(Boolean);
+}
+
+/** The entries of the Misc list (D2): the class's seating plan, the year's calendar, the photo import. */
+function miscEntries({ year, klass, course }, t, { photos, query }) {
+  const keep = course ? `&course=${course.id}` : klass ? `&class=${klass.id}` : "";
+  return [
+    klass && { name: "seating", label: t("exam.bar.seating"), seating: String(klass.id) },
+    year && { name: "calendar", label: t("exam.bar.calendar"), href: `/exam/calendar?year=${year.id}${keep}`, pages: ["calendar"] },
+    photos && { name: "photos", label: t("exam.bar.photos"), href: `/exam/photos${query}`, pages: ["photos"] },
+  ].filter(Boolean);
+}
+
+/**
  * The bar's markup for `context`, as `barState` resolves it (`exam-navigation`).
  * On its left the path, school year › class › course › semester, up to the
  * last position with a value and one crumb more that names the next level -
@@ -143,9 +216,10 @@ function tab({ name, label, href, current }) {
  * path in short form and the page shown, which opens the rest (D5).
  *
  * `current` names the page shown when it is one of the tabs (`gradebook`,
- * `tests`, `pool`, `scale`, `photos`); the bar's choices then stay on that
- * page, except the gradebook's, which is a course's overview. `page` is the
- * page's own name, shown on the phone's line when no tab is current. `t`
+ * `tests`, `pool`) or an entry of the lists (`curriculum`, `forecast`,
+ * `plan`, `calendar`, `photos`); the choices on `pool`, `tests`, `scale` and
+ * `photos` stay on that page. `page` is the page's own name, shown on the
+ * phone's line when no tab or entry is current. `t`
  * speaks the reader's language. `photos` offers the photo import, to a
  * session `requirePhotoAdmin` lets through (student-photos design D4).
  * `scope` is the request's class scope, and `admin` whether it acts as an
@@ -207,19 +281,19 @@ export function renderBar(db, context, current, t, { photos = false, scope = nul
     course && { name: "gradebook", label: t("exam.bar.grades"), href: `/exam/courses/${course.id}/gradebook?semester=${shownSemester}` },
     { name: "tests", label: t("exam.bar.tests"), href: `/exam/tests${query}` },
     { name: "pool", label: t("exam.bar.pool"), href: `/exam/pool${query}` },
-    course && { name: "scale", label: t("exam.bar.scale"), href: `/exam/scale?course=${course.id}` },
   ].filter(Boolean);
+  const planning = planningEntries(db, { year, klass, course }, t);
+  const misc = miscEntries({ year, klass, course }, t, { photos, query });
   const tabMarkup = [
     ...tabs.map((entry) => tab({ ...entry, current })),
-    // The class's seating plan opens as a popup (`seating-plan`), so it is a button and never marked.
-    klass ? `<button type="button" class="sl-exam-bar-page sl-exam-bar-seating" data-seating="${klass.id}">${escapeHtml(t("exam.seating.button"))}</button>` : "",
-    photos ? tab({ name: "photos", label: t("exam.bar.photos"), href: `/exam/photos${query}`, current }) : "",
+    menu({ name: "planning", label: t("exam.bar.planning"), entries: planning, current }),
+    menu({ name: "misc", label: t("exam.bar.misc"), entries: misc, current }),
   ].join("");
 
   // The phone's line: class · course · semester in short form, or the year alone, and the page shown.
   const shortSemester = { ws: t("exam.bar.winterShort"), ss: t("exam.bar.wholeYearShort") };
   const summary = [klass?.name.toUpperCase(), course?.subject, semester ? shortSemester[semester] : null].filter(Boolean).join(" · ") || year?.name || "";
-  const currentTab = [...tabs, { name: "photos", label: t("exam.bar.photos") }].find((entry) => entry.name === current);
+  const currentTab = tabs.find((entry) => entry.name === current) ?? [...planning, ...misc].find((entry) => entry.pages?.includes(current));
   const summaryPage = currentTab?.label ?? page ?? "";
   return `<nav class="sl-exam-bar" aria-label="${escapeHtml(t("app.topbar.examModule"))}"
       data-year="${year?.id ?? ""}" data-class="${klass?.id ?? ""}" data-course="${course?.id ?? ""}" data-semester="${semester ?? ""}" data-current="${current ?? ""}">

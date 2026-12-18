@@ -1352,14 +1352,14 @@ describe("the planning tools (mcp-planning-tools)", () => {
     const [curriculum] = (await call("list_curricula")).curricula;
     await call("update_course", { courseId: course.id, curriculumId: curriculum.id, infoPage: pages.queries });
     const read = await call("get_course", { courseId: course.id });
-    assert.deepEqual(read.curriculum, { id: curriculum.id, name: "WMC 4", hasForecast: false });
-    assert.equal(read.forecast, false);
+    assert.deepEqual(read.curriculum, { id: curriculum.id, name: "WMC 4", hasLessonPlan: false });
+    assert.equal(read.showLessonPlan, false);
     assert.equal(read.infoPage.path, pages.queries);
     assert.ok("nextLesson" in read);
   });
 
   test("writing a class's table: named lessons replaced, others unchanged; one wrong date refuses all", async () => {
-    await call("set_lesson_plan", {
+    await call("set_lesson_log", {
       courseId: course.id,
       lessons: [
         { date: "2026-09-14", period: 1, entries: [{ path: pages.queries, note: "bis Contexts" }], held: true },
@@ -1369,30 +1369,30 @@ describe("the planning tools (mcp-planning-tools)", () => {
       ],
       weeks: [{ monday: "2026-09-14", notes: ["Start"] }],
     });
-    const refused = await refusal(call("set_lesson_plan", { courseId: course.id, lessons: [{ date: "2026-09-21", period: 1, entries: [{ text: "x" }] }, { date: "2026-09-22", period: 1, entries: [] }] }));
+    const refused = await refusal(call("set_lesson_log", { courseId: course.id, lessons: [{ date: "2026-09-21", period: 1, entries: [{ text: "x" }] }, { date: "2026-09-22", period: 1, entries: [] }] }));
     assert.deepEqual(refused.problems.map((problem) => problem.field), ["lessons[1]"]);
-    const week = await call("get_lesson_plan", { courseId: course.id, from: "2026-09-21", to: "2026-09-27" });
+    const week = await call("get_lesson_log", { courseId: course.id, from: "2026-09-21", to: "2026-09-27" });
     assert.deepEqual(week.weeks[0].lessons.map((lesson) => lesson.entries.length), [0, 0, 0], "nothing of the refused call stored");
   });
 
   test("what is planned next week, and the holidays in the answer", async () => {
-    const next = await call("get_lesson_plan", { courseId: course.id, from: "2026-12-21", to: "2026-12-27" });
+    const next = await call("get_lesson_log", { courseId: course.id, from: "2026-12-21", to: "2026-12-27" });
     assert.deepEqual(next.weeks.map((week) => week.monday), ["2026-12-21"]);
     assert.deepEqual(next.weeks[0].lessons.map((lesson) => `${lesson.period} ${lesson.entries.map((entry) => entry.text).join()}`), ["1 A", "4 B", "5 "]);
-    const holidays = await call("get_lesson_plan", { courseId: course.id, from: "2026-12-28", to: "2027-01-03" });
+    const holidays = await call("get_lesson_log", { courseId: course.id, from: "2026-12-28", to: "2027-01-03" });
     assert.ok(holidays.weeks[0].lessons.every((lesson) => lesson.cancelled && lesson.cancelledBy.code === "christmas-break"));
   });
 
   test("a course the teacher does not see is answered as one that does not exist", async () => {
-    const refused = await refusal(call("get_lesson_plan", { courseId: other.id }));
+    const refused = await refusal(call("get_lesson_log", { courseId: other.id }));
     assert.equal(refused.status, 404);
-    assert.equal((await refusal(call("set_lesson_plan", { courseId: other.id, lessons: [] }))).status, 404);
+    assert.equal((await refusal(call("set_lesson_log", { courseId: other.id, lessons: [] }))).status, 404);
   });
 
   test("pushing over MCP answers the lessons whose content changed", async () => {
-    const answer = await call("shift_lesson_plan", { courseId: course.id, date: "2026-12-21", period: 1, direction: "push" });
+    const answer = await call("shift_lesson_log", { courseId: course.id, date: "2026-12-21", period: 1, direction: "push" });
     assert.deepEqual(answer.changed.slice(0, 2), [{ date: "2026-12-21", period: 1 }, { date: "2027-01-11", period: 1 }]);
-    const after = await call("get_lesson_plan", { courseId: course.id, from: "2027-01-11", to: "2027-01-17" });
+    const after = await call("get_lesson_log", { courseId: course.id, from: "2027-01-11", to: "2027-01-17" });
     assert.equal(after.weeks[0].lessons[0].entries[0].text, "A");
   });
 
@@ -1400,41 +1400,41 @@ describe("the planning tools (mcp-planning-tools)", () => {
     const [curriculum] = (await call("list_curricula")).curricula;
     const lessons = (count, prefix) => Array.from({ length: count }, (_, index) => ({ entries: index % 10 === 9 ? [] : [{ text: `${prefix}${index + 1}` }] }));
     const gone = "WMC 4/API/(08) Gone (PRES).md";
-    const refused = await refusal(call("set_forecast", { curriculumId: curriculum.id, lessonsPerWeek: 3, firstSemester: [{ entries: [{ path: gone }] }], secondSemester: [] }));
+    const refused = await refusal(call("set_lesson_plan", { curriculumId: curriculum.id, lessonsPerWeek: 3, firstSemester: [{ entries: [{ path: gone }] }], secondSemester: [] }));
     assert.equal(refused.status, 400);
     assert.ok(refused.problems.some((problem) => problem.field === "firstSemester[0].entries[0]" && problem.message.includes("(08) Gone")));
-    assert.deepEqual((await call("get_forecast", { curriculumId: curriculum.id })).semesters.map((semester) => semester.lessons.length), [0, 0]);
-    const written = await call("set_forecast", { curriculumId: curriculum.id, lessonsPerWeek: 3, firstSemester: lessons(54, "W"), secondSemester: [{ entries: [{ path: pages.compose, note: "Teil 1" }] }, ...lessons(47, "S")] });
+    assert.deepEqual((await call("get_lesson_plan", { curriculumId: curriculum.id })).semesters.map((semester) => semester.lessons.length), [0, 0]);
+    const written = await call("set_lesson_plan", { curriculumId: curriculum.id, lessonsPerWeek: 3, firstSemester: lessons(54, "W"), secondSemester: [{ entries: [{ path: pages.compose, note: "Teil 1" }] }, ...lessons(47, "S")] });
     assert.deepEqual([written.perWeek, written.semesters[0].lessons.length, written.semesters[1].lessons.length], [3, 54, 48]);
-    const read = await call("get_forecast", { curriculumId: curriculum.id });
+    const read = await call("get_lesson_plan", { curriculumId: curriculum.id });
     assert.deepEqual(read.semesters[1].lessons[0].entries[0], { ...read.semesters[1].lessons[0].entries[0], kind: "page", name: "Docker Compose", materialKind: "TECH", note: "Teil 1", dead: false });
-    assert.equal((await refusal(call("get_forecast", { curriculumId: curriculum.id }, student))).status, 403);
-    assert.equal((await refusal(call("set_forecast", { curriculumId: curriculum.id, firstSemester: [], secondSemester: [] }, student))).status, 403);
+    assert.equal((await refusal(call("get_lesson_plan", { curriculumId: curriculum.id }, student))).status, 403);
+    assert.equal((await refusal(call("set_lesson_plan", { curriculumId: curriculum.id, firstSemester: [], secondSemester: [] }, student))).status, 403);
   });
 
   test("switching the forecast on keeps the stored entries; the plan of a week carries the forecast apart and the deviation", async () => {
     const entries = () => JSON.stringify(db.prepare("SELECT * FROM plan_entry WHERE course_id = ? ORDER BY id").all(course.id));
     const was = entries();
-    const switched = await call("update_course", { courseId: course.id, forecast: true });
-    assert.deepEqual([switched.forecast, switched.curriculum.hasForecast, entries()], [true, true, was]);
-    const week = await call("get_lesson_plan", { courseId: course.id, from: "2027-06-07", to: "2027-06-13" });
+    const switched = await call("update_course", { courseId: course.id, showLessonPlan: true });
+    assert.deepEqual([switched.showLessonPlan, switched.curriculum.hasLessonPlan, entries()], [true, true, was]);
+    const week = await call("get_lesson_log", { courseId: course.id, from: "2027-06-07", to: "2027-06-13" });
     const lessons = week.weeks[0].lessons.filter(Boolean);
-    assert.ok(lessons.length > 0 && lessons.every((lesson) => lesson.entries.length === 0 && lesson.forecast.length > 0 && lesson.forecastLesson.semester === 2), JSON.stringify(lessons));
-    assert.match(lessons[0].forecast[0].text ?? lessons[0].forecast[0].name, /^S\d+$/);
+    assert.ok(lessons.length > 0 && lessons.every((lesson) => lesson.entries.length === 0 && lesson.lessonPlan.length > 0 && lesson.lessonPlanLesson.semester === 2), JSON.stringify(lessons));
+    assert.match(lessons[0].lessonPlan[0].text ?? lessons[0].lessonPlan[0].name, /^S\d+$/);
     assert.deepEqual(Object.keys(week.deviation).sort(), ["behind", "reached", "semester", "semesters", "tookPlace", "unfit"]);
   });
 
   test("replacing the forecast leaves the entries a plan took over from it", async () => {
     const [curriculum] = (await call("list_curricula")).curricula;
     const today = new Date().toISOString();
-    const shown = (await call("get_lesson_plan", { courseId: course.id })).weeks.flatMap((week) => week.lessons).filter((lesson) => lesson?.forecast?.length);
+    const shown = (await call("get_lesson_log", { courseId: course.id })).weeks.flatMap((week) => week.lessons).filter((lesson) => lesson?.lessonPlan?.length);
     const twelfth = shown[11];
     takeOver(db, getCourse(db, course.id), periods, { date: twelfth.date, period: twelfth.period, upTo: true }, { at: today });
     const taken = () => db.prepare("SELECT COUNT(*) AS n FROM plan_entry WHERE course_id = ? AND forecast_entry_id IS NOT NULL").get(course.id).n;
     assert.equal(taken(), 12);
-    await call("set_forecast", { curriculumId: curriculum.id, firstSemester: [{ entries: [{ text: "new" }] }], secondSemester: [] });
+    await call("set_lesson_plan", { curriculumId: curriculum.id, firstSemester: [{ entries: [{ text: "new" }] }], secondSemester: [] });
     assert.equal(taken(), 12);
-    await call("update_course", { courseId: course.id, forecast: false });
+    await call("update_course", { courseId: course.id, showLessonPlan: false });
   });
 
   test("replacing keeps the plans; deleting names the courses that used it", async () => {
@@ -1442,7 +1442,7 @@ describe("the planning tools (mcp-planning-tools)", () => {
     const without = structuredClone(wmc4);
     without.blocks[0].items.pop();
     await call("set_curriculum", { curriculumId: curriculum.id, ...without });
-    const plan = await call("get_lesson_plan", { courseId: course.id, from: "2026-12-14", to: "2026-12-20" });
+    const plan = await call("get_lesson_log", { courseId: course.id, from: "2026-12-14", to: "2026-12-20" });
     assert.equal(plan.weeks[0].lessons[1].entries[0].path, pages.graphql);
     const deleted = await call("delete_curriculum", { curriculumId: curriculum.id });
     assert.deepEqual(deleted.courses.map((each) => each.className), ["4bhif"]);

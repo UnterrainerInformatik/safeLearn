@@ -1052,6 +1052,7 @@
         "skills/generate-shorttest/SKILL.md",
         "skills/maintain-material/SKILL.md",
         "skills/translate-material/SKILL.md",
+        "skills/generate-lesson-plan/SKILL.md",
         "skills/generate-exercise/scripts/check_exercise.py",
         "skills/generate-handout/scripts/build_handout.py",
         "skills/generate-homework/scripts/build_homework.py",

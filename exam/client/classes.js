@@ -22,6 +22,7 @@ import { viennaLocal } from "./periods.js";
 import { icon } from "./icons.js";
 import { pickHandout } from "./handout-picker.js";
 import { pageLine } from "./curriculum.js";
+import { seatingButton } from "./seating.js";
 import "./date-input.js";
 
 export const categoryLabels = {
@@ -1815,6 +1816,10 @@ class CourseView extends ExamElement {
         "p",
         { class: "sl-exam-actions" },
         linkButton({ label: t("exam.classes.openGradebook"), href: `/exam/courses/${course.id}/gradebook`, class: "sl-exam-course-gradebook" }),
+        // The grading scale and the class's seating plan left the bar for here (planning-names-and-tabs D3).
+        linkButton({ label: t("exam.classes.gradingScale"), href: `/exam/scale?course=${course.id}`, class: "sl-exam-course-scale" }),
+        // Only reads: open in a closed year as well.
+        h("span", { "data-sl-reads": "" }, seatingButton(course.classId)),
         saveStatus()
       ),
       recordActions({

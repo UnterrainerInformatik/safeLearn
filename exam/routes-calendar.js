@@ -13,7 +13,7 @@ import { actsAsAdmin, classScope, identityOf, requireTeacher, teacherPage } from
 import { calendarOf, checkAccess, checkedKind, checkedLabel, fillHolidays, levelEntries, renameTimeOff, resolveTarget, setTimeOffKind, timeOffEntry } from "./calendar.js";
 import { courseLessons, currentYear, InvalidInputError, listCourses, NotFoundError, withMine } from "./classes.js";
 import { regions } from "./holidays.js";
-import { teacherShell } from "./bar.js";
+import { contextFromQuery, teacherShell } from "./bar.js";
 import { createUndoStore, offerUndo, withTimeOff } from "./undo.js";
 import { heldDirectory } from "./routes-classes.js";
 
@@ -141,12 +141,20 @@ export function registerCalendarRoutes(router, { db, handle, startPage, periods 
       teacherPage,
       handle(async (req, res) => {
         const { params, context } = await element(req);
-        res.send(await teacherShell({ db, startPage, req, title: (t) => t("exam.pages.calendar"), context, kind: "calendar", params }));
+        res.send(await teacherShell({ db, startPage, req, title: (t) => t("exam.pages.calendar"), context, kind: "calendar", params, current: "calendar" }));
       })
     );
 
+  // The year's calendar. The bar's Misc list adds the class or course it has
+  // chosen, which the bar keeps and the calendar does not narrow to
+  // (planning-names-and-tabs D2); one outside the session's scope is refused.
   page("/calendar", async (req) => {
     const resolved = await level(req, targetOf(db, { year: req.query.year }));
+    const kept = contextFromQuery(req.query);
+    if (kept.courseId !== null || kept.classId !== null) {
+      const named = await level(req, kept.courseId !== null ? { courseId: kept.courseId } : { classId: kept.classId });
+      if (named.year.id === resolved.year.id) return { params: { year: String(resolved.year.id) }, context: { courseId: kept.courseId, classId: kept.classId } };
+    }
     return { params: { year: String(resolved.year.id) }, context: { yearId: resolved.year.id } };
   });
   page("/classes/:id/calendar", async (req) => {

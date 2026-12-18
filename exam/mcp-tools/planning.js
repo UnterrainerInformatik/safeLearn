@@ -1,12 +1,16 @@
 /**
- * Curricula and lesson plans over MCP (`mcp-planning-tools`,
+ * Curricula, lesson plans and lesson logs over MCP (`mcp-planning-tools`,
  * curriculum-and-lesson-plan design D9), over the services the pages call:
  * the curricula for every teacher, a course's plan within the classes the
  * teacher sees. No tool for single drags: an assistant reads the plan and
  * writes the lessons it changes, or shifts.
  *
- * A curriculum's forecast (`lesson-forecast`, design D7) is read and written
- * as a whole; deriving one is the LLM's work (skill `generate-forecast`).
+ * The tools carry the names a reader sees (planning-names-and-tabs D5): a
+ * curriculum's forecast (`lesson-forecast`) is its "lesson plan"
+ * (get_lesson_plan, set_lesson_plan), read and written as a whole - deriving
+ * one is the LLM's work (skill `generate-lesson-plan`); a course's plan
+ * (`lesson-plan`) is its "lesson log" (get_lesson_log, set_lesson_log,
+ * shift_lesson_log). Answers name the forecast's fields `lessonPlan…`.
  */
 
 import { z } from "zod";
@@ -16,7 +20,7 @@ import { deleteCurriculum, getCurriculum, listCurricula, setCurriculum } from ".
 import { classScope, identityOf } from "../gate.js";
 import { planOf, setLessonPlan, shiftPlan } from "../plan.js";
 import { getForecast, setForecast } from "../forecast.js";
-import { destroys, id, reads, writes } from "./shared.js";
+import { destroys, id, reads, withLessonPlanNames, writes } from "./shared.js";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
 
@@ -37,10 +41,10 @@ const planEntry = z
   })
   .describe("A page with an optional note, or a text.");
 
-const forecastLessons = (semester) =>
+const lessonPlanLessons = (semester) =>
   z
     .array(z.object({ entries: z.array(planEntry).describe("The lesson's entries in order; an empty list keeps the lesson free (a buffer).") }))
-    .describe(`The lessons of the ${semester} semester in order; an empty list leaves it without a forecast.`);
+    .describe(`The lessons of the ${semester} semester in order; an empty list leaves it without a lesson plan.`);
 
 export function planningTools(db, { tool, seen, directory, periods = [] }) {
   const courseOf = async (req, courseId) => getCourse(db, await seen(req, "course", courseId));
@@ -75,7 +79,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "curriculum's name, blocks and items by what you send. To transfer a Markdown curriculum, read it with read_file, map each " +
         "linked page to its corpus path (search_corpus or list_files) and send every block with its items in order. All or " +
         "nothing: a taken or empty name, a block without title or semester, a text or note over 200 characters or a path that names " +
-        "no page stores nothing, and the refusal names every refused part. Lesson plans keep their entries made from items that go. " +
+        "no page stores nothing, and the refusal names every refused part. Lesson logs keep their entries made from items that go. " +
         "Show the teacher what you will write before you call it.",
       inputSchema: {
         curriculumId: id("curriculum").optional().describe("The curriculum to replace; leave it out to create one."),
@@ -98,58 +102,62 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       title: "Delete a curriculum",
       description:
         "Deletes a curriculum. This cannot be undone. The courses that used it have none afterwards - the answer names them - and " +
-        "their lesson plans stay as they are. Name the curriculum and its courses to the teacher and call it only after they agreed.",
+        "their lesson logs stay as they are. Name the curriculum and its courses to the teacher and call it only after they agreed.",
       inputSchema: { curriculumId: id("curriculum") },
       annotations: destroys,
       handler: async ({ curriculumId }, req) => deleteCurriculum(db, curriculumId, await classScope(db, req)),
     }),
     tool({
-      name: "get_forecast",
-      title: "Get a curriculum's forecast",
+      name: "get_lesson_plan",
+      title: "Get a curriculum's lesson plan",
       description:
-        "Returns the forecast of a curriculum: the expected course of its school year in lessons, without dates. `perWeek` is the " +
-        "number of lessons a teaching week of it is laid out in; `semesters` holds both semesters, each with its `lessons` in order " +
-        "(`number` from 1), each with its `entries` in order - a page (`path`, `name`, `materialKind`, `note`, `dead` when the path " +
-        "names no page any more) or a `text`. A lesson without entries is kept free. A curriculum without lessons has no forecast.",
+        "Returns the lesson plan (German Stoffplanung) of a curriculum: the expected course of its school year in lessons, without " +
+        "dates. `perWeek` is the number of lessons a teaching week of it is laid out in; `semesters` holds both semesters, each with " +
+        "its `lessons` in order (`number` from 1), each with its `entries` in order - a page (`path`, `name`, `materialKind`, `note`, " +
+        "`dead` when the path names no page any more) or a `text`. A lesson without entries is kept free. A curriculum without lessons " +
+        "has no lesson plan. A course's dated lessons are its lesson log: read them with get_lesson_log.",
       inputSchema: { curriculumId: id("curriculum") },
       annotations: reads,
-      handler: async ({ curriculumId }) => getForecast(db, curriculumId),
+      handler: async ({ curriculumId }) => withLessonPlanNames(getForecast(db, curriculumId)),
     }),
     tool({
-      name: "set_forecast",
-      title: "Write a curriculum's forecast",
+      name: "set_lesson_plan",
+      title: "Write a curriculum's lesson plan",
       description:
-        "Writes the forecast of a curriculum as a whole: both semesters' lessons and, when sent, the lessons a week replace what it " +
-        "held. A lesson is one lesson of the class, in order; a page that takes three lessons is in three lessons, a test or a buffer " +
-        "is a text or a lesson without entries. Every course that uses the curriculum and has the forecast switched on shows it at " +
-        "once in its lessons not yet planned; entries a plan took over from the old forecast stay. All or nothing: a path that names " +
-        "no page, a text or note over 200 characters or lessons a week outside 1 to 10 stores nothing, and the refusal names every " +
-        "refused part. Show the teacher the whole forecast as a table and call this only after they agreed.",
+        "Writes the lesson plan (German Stoffplanung) of a curriculum as a whole: both semesters' lessons and, when sent, the lessons " +
+        "a week replace what it held. A lesson is one lesson of the class, in order; a page that takes three lessons is in three " +
+        "lessons, a test or a buffer is a text or a lesson without entries. Every course that uses the curriculum and shows its lesson " +
+        "plan (`showLessonPlan`) shows it at once in the lessons of its lesson log not yet planned; entries a lesson log took over " +
+        "from the old lesson plan stay. All or nothing: a path that names no page, a text or note over 200 characters or lessons a " +
+        "week outside 1 to 10 stores nothing, and the refusal names every refused part. Show the teacher the whole lesson plan as a " +
+        "table and call this only after they agreed. It takes a curriculum, never a course: a course's lessons are written with " +
+        "set_lesson_log.",
       inputSchema: {
         curriculumId: id("curriculum"),
-        lessonsPerWeek: z.number().int().optional().describe("How many lessons a teaching week of the forecast has, 1 to 10; left out it stays."),
-        firstSemester: forecastLessons("first"),
-        secondSemester: forecastLessons("second"),
+        lessonsPerWeek: z.number().int().optional().describe("How many lessons a teaching week of the lesson plan has, 1 to 10; left out it stays."),
+        firstSemester: lessonPlanLessons("first"),
+        secondSemester: lessonPlanLessons("second"),
       },
       annotations: writes,
-      handler: async ({ curriculumId, ...input }) => setForecast(db, curriculumId, input),
+      handler: async ({ curriculumId, ...input }) => withLessonPlanNames(setForecast(db, curriculumId, input)),
     }),
     tool({
-      name: "get_lesson_plan",
-      title: "Get a course's lesson plan",
+      name: "get_lesson_log",
+      title: "Get a course's lesson log",
       description:
-        "Returns the lesson plan of a course for its school year, or for the weeks from `from` to `to`: `columns`, its weekly " +
-        "lessons (weekday 1 Monday to 5 Friday, period, title, teachers); per week (`weeks`) its Monday, `notes`, the `homework` " +
-        "handed out and due in it and the `sittings` of tests that overlap no lesson; per dated lesson (`lessons`, one per column, " +
-        "null where the date lies outside the range) its date, period, `cancelled` with `cancelledBy.label` (the time off's name), " +
-        "`held`, the sittings in it, and its `entries` in order - a page (`path`, `materialKind`, `note`, `dead`) or a `text`, " +
+        "Returns the lesson log (German Lehrstoff) of a course for its school year, or for the weeks from `from` to `to`: `columns`, " +
+        "its weekly lessons (weekday 1 Monday to 5 Friday, period, title, teachers); per week (`weeks`) its Monday, `notes`, the " +
+        "`homework` handed out and due in it and the `sittings` of tests that overlap no lesson; per dated lesson (`lessons`, one per " +
+        "column, null where the date lies outside the range) its date, period, `cancelled` with `cancelledBy.label` (the time off's " +
+        "name), `held`, the sittings in it, and its `entries` in order - a page (`path`, `materialKind`, `note`, `dead`) or a `text`, " +
         "`continued` for a continuation. Also `orphans`, entries on a date and period that is no lesson any more, the course's " +
-        "`curriculum` and `infoPage`, and `next`, the next lesson that takes place. For a course that uses the forecast " +
-        "(`usesForecast`), each open lesson - from today, taking place, not held, without entries and without a test - carries " +
-        "apart from its entries the `forecast` entries it shows (`forecastEntryId`, a page or a text) and `forecastLesson` (`semester`, " +
-        "`number`), and `deviation` tells for the current semester how many lessons took place (`tookPlace`), the forecast lesson " +
-        "reached (`reached`), `behind` (negative when ahead), `unfit` (forecast lessons that no longer fit) and `semesters` with " +
-        "`reached` per semester. Forecast entries are not entries of the plan: write them with set_lesson_plan to plan them.",
+        "`curriculum` and `infoPage`, and `next`, the next lesson that takes place. For a course that shows its curriculum's lesson " +
+        "plan (`usesLessonPlan`), each open lesson - from today, taking place, not held, without entries and without a test - carries " +
+        "apart from its entries the `lessonPlan` entries it shows (`lessonPlanEntryId`, a page or a text) and `lessonPlanLesson` " +
+        "(`semester`, `number`), and `deviation` tells for the current semester how many lessons took place (`tookPlace`), the lesson " +
+        "of the lesson plan reached (`reached`), `behind` (negative when ahead), `unfit` (lessons of the lesson plan that no longer " +
+        "fit) and `semesters` with `reached` per semester. Lesson plan entries are not entries of the lesson log: write them with " +
+        "set_lesson_log to plan them.",
       inputSchema: {
         courseId: id("course"),
         from: isoDate.optional().describe("The first date of the range, YYYY-MM-DD."),
@@ -158,20 +166,21 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       annotations: reads,
       handler: async ({ courseId, from = null, to = null }, req) => {
         const course = await courseOf(req, courseId);
-        const plan = planOf(db, course, periods, { from, to, people: directory().people });
-        return plan.hasPeriods ? plan : { ...plan, note: "This instance has no periods configured, so there are no lesson plans." };
+        const plan = withLessonPlanNames(planOf(db, course, periods, { from, to, people: directory().people }));
+        return plan.hasPeriods ? plan : { ...plan, note: "This instance has no periods configured, so there are no lesson logs." };
       },
     }),
     tool({
-      name: "set_lesson_plan",
-      title: "Write a course's lesson plan",
+      name: "set_lesson_log",
+      title: "Write a course's lesson log",
       description:
-        "Writes dated lessons of a course: each lesson you name by `date` and `period` gets exactly the `entries` you send, in that " +
-        "order, replacing what it held; `held` marks it as held (only on or before today) or not. Each week you name by its Monday " +
-        "gets the `notes` you send. Lessons and weeks you do not name stay as they are. Read the plan with get_lesson_plan first and " +
-        "show the teacher what will change. All or nothing: a date and period that is no lesson of the course, a path that names no " +
-        "page, a text or note over 200 characters, a future lesson marked as held or a closed school year stores nothing, and the " +
-        "refusal names every refused part. A cancelled lesson is written and named in the answer's `cancelled`.",
+        "Writes dated lessons of a course's lesson log (German Lehrstoff): each lesson you name by `date` and `period` gets exactly " +
+        "the `entries` you send, in that order, replacing what it held; `held` marks it as held (only on or before today) or not. " +
+        "Each week you name by its Monday gets the `notes` you send. Lessons and weeks you do not name stay as they are. Read the " +
+        "lesson log with get_lesson_log first and show the teacher what will change. All or nothing: a date and period that is no " +
+        "lesson of the course, a path that names no page, a text or note over 200 characters, a future lesson marked as held or a " +
+        "closed school year stores nothing, and the refusal names every refused part. A cancelled lesson is written and named in " +
+        "the answer's `cancelled`.",
       inputSchema: {
         courseId: id("course"),
         lessons: z
@@ -191,17 +200,19 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
           .describe("The weeks whose notes to replace."),
       },
       annotations: writes,
-      handler: async ({ courseId, lessons = [], weeks = [] }, req) => setLessonPlan(db, await courseOf(req, courseId), periods, { lessons, weeks }, { username: identityOf(req) }),
+      handler: async ({ courseId, lessons = [], weeks = [] }, req) =>
+        withLessonPlanNames(setLessonPlan(db, await courseOf(req, courseId), periods, { lessons, weeks }, { username: identityOf(req) })),
     }),
     tool({
-      name: "shift_lesson_plan",
-      title: "Shift a course's lesson plan",
+      name: "shift_lesson_log",
+      title: "Shift a course's lesson log",
       description:
-        "Shifts everything from a lesson on by one lesson, as the lesson's menu on the plan's page does. `push` moves the lesson's " +
-        "entries to the next lesson that takes place and was not held, and so on to the end of the year, where the last lesson keeps " +
-        "both - for a lesson that fell out. `pull` moves the following entries back into this lesson, which must be empty - to close " +
-        "a gap. `scope` `column` keeps to the lesson's weekday and period, `all` runs across all columns in order of date and period. " +
-        "Cancelled and held lessons are passed over. Answers the lessons whose content changed. Tell the teacher first what moves.",
+        "Shifts everything of a course's lesson log from a lesson on by one lesson, as the lesson's menu on the lesson log's page " +
+        "does. `push` moves the lesson's entries to the next lesson that takes place and was not held, and so on to the end of the " +
+        "year, where the last lesson keeps both - for a lesson that fell out. `pull` moves the following entries back into this " +
+        "lesson, which must be empty - to close a gap. `scope` `column` keeps to the lesson's weekday and period, `all` runs across " +
+        "all columns in order of date and period. Cancelled and held lessons are passed over. Answers the lessons whose content " +
+        "changed. Tell the teacher first what moves.",
       inputSchema: {
         courseId: id("course"),
         date: isoDate,
@@ -211,7 +222,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       },
       annotations: writes,
       handler: async ({ courseId, date, period, direction, scope = "column" }, req) => ({
-        changed: shiftPlan(db, await courseOf(req, courseId), periods, { from: { date, period }, direction, scope }),
+        changed: withLessonPlanNames(shiftPlan(db, await courseOf(req, courseId), periods, { from: { date, period }, direction, scope })),
       }),
     }),
   ];

@@ -74,3 +74,16 @@ export function groupArgs(adapter, { kindName = "assignmentKind", templates = tr
 export function teamsSchema(adapter, shape) {
   return keepsGroupTeams(adapter) ? shape : z.object(shape).strict();
 }
+
+/**
+ * An answer with the planning records' names a reader sees
+ * (planning-names-and-tabs D5): every key that names the forecast names the
+ * lesson plan instead - `forecast` → `lessonPlan`, `forecastEntryId` →
+ * `lessonPlanEntryId`, `usesForecast` → `usesLessonPlan`, `hasForecast` →
+ * `hasLessonPlan`. The services and the pages keep the code's names.
+ */
+export function withLessonPlanNames(value) {
+  if (Array.isArray(value)) return value.map(withLessonPlanNames);
+  if (value === null || typeof value !== "object" || value instanceof Date) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key.replace(/^forecast/, "lessonPlan").replace(/Forecast/g, "LessonPlan"), withLessonPlanNames(inner)]));
+}

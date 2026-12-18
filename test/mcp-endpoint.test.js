@@ -444,6 +444,28 @@ describe("the endpoint", () => {
     }
   });
 
+  // planning-names-and-tabs D5: the tools carry the names a reader sees, without aliases.
+  test("names the planning tools after the lesson plan and the lesson log, and refuses an older client's call by its schema", async () => {
+    const client = await connect("teacher");
+    try {
+      const names = (await client.listTools()).tools.map((tool) => tool.name);
+      for (const name of ["get_lesson_plan", "set_lesson_plan", "get_lesson_log", "set_lesson_log", "shift_lesson_log"]) assert.ok(names.includes(name), name);
+      for (const gone of ["get_forecast", "set_forecast", "shift_lesson_plan"]) assert.ok(!names.includes(gone), `${gone} is no longer listed`);
+      const instructions = client.getInstructions();
+      assert.match(instructions, /whose name the manifest no longer lists[^\n]*offer to delete it, do not delete it unasked/);
+      assert.doesNotMatch(instructions, /forecast|Prognose|Stundentabelle/i);
+      const stored = () => ["plan_entry", "forecast_lesson", "forecast_entry"].map((table) => db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n);
+      const before = stored();
+      // What a client that still knows the old names sends: a course and its lessons.
+      const answer = await client.callTool({ name: "set_lesson_plan", arguments: { courseId: 1, lessons: [{ date: "2026-12-21", period: 1, entries: [{ text: "A" }] }] } });
+      assert.equal(answer.isError, true);
+      assert.match(JSON.stringify(answer.content), /curriculumId/);
+      assert.deepEqual(stored(), before, "nothing changed");
+    } finally {
+      await client.close();
+    }
+  });
+
   test("lets an admin in", async () => {
     const client = await connect("admin");
     await client.listTools();

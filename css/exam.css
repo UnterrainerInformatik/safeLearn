@@ -1872,6 +1872,18 @@ a.sl-exam-button.sl-exam-open:hover,
   font-weight: 600;
 }
 
+/* The Planning and Misc lists (planning-names-and-tabs D1): a tab with the
+   crumb's mark that it opens a list, the list itself as a position's, opened
+   toward the bar's left so it never leaves the page at its right end. */
+.sl-exam-bar-menu {
+  display: inline-flex;
+}
+
+#markdown-content .sl-exam-bar-menu .sl-exam-bar-list {
+  right: 0;
+  left: auto;
+}
+
 @media screen and (max-width: 700px) {
   /* One line that scrolls away with the page and opens the full bar below it. */
   .sl-exam-bar {
@@ -1932,7 +1944,19 @@ a.sl-exam-button.sl-exam-open:hover,
   }
 
   .sl-exam-bar-pages {
+    position: relative;
     margin-left: 0;
+  }
+
+  /* The Planning and Misc lists open below the row of tabs, from its left
+     edge: anchored to their own entry they would leave the screen. */
+  .sl-exam-bar-pages .sl-exam-bar-menu {
+    position: static;
+  }
+
+  #markdown-content .sl-exam-bar-menu .sl-exam-bar-list {
+    right: auto;
+    left: 0;
   }
 
   /* The page's heading is smaller on a phone (design D6). */

@@ -4,7 +4,10 @@
  * and tabs. This opens and closes the lists - with the pointer and with the
  * keyboard, as a listbox (design D2) -, turns a choice into navigation to the
  * page for it, and opens the creation dialogs, each holding the element that
- * creates the record. The element navigates to the new record once it
+ * creates the record. The Planning and Misc lists at the bar's right end are
+ * opened the same way; their entries lead to the page they name
+ * (`data-href`) or open the class's seating plan as a popup (`data-seating`,
+ * planning-names-and-tabs D1). The element navigates to the new record once it
  * exists, and that page's bar has it chosen. On a phone the bar is one line
  * that opens the rest (D5).
  *
@@ -188,7 +191,7 @@ export function singleChoice(bar) {
 }
 
 /**
- * The lists of the bar's path (design D2): one open at a time, opened by the
+ * The lists of the bar's path and its Planning and Misc lists (design D2): one open at a time, opened by the
  * crumb's click or by Enter, Space or Down with the chosen entry active, and
  * walked with the arrow keys, Home and End while the focus stays on the crumb
  * (`aria-activedescendant`). Enter chooses the active entry, Escape closes the
@@ -329,6 +332,15 @@ function targetOf(entry, dataset) {
 export function connectBar(bar) {
   publishBottom(bar);
   connectLists(bar, (entry) => {
+    // An entry of the Planning or Misc list (D1).
+    if (entry.dataset.seating) {
+      openSeatingPopup(entry.dataset.seating);
+      return;
+    }
+    if (entry.dataset.href) {
+      window.location.assign(entry.dataset.href);
+      return;
+    }
     if (entry.dataset.create) {
       openCreator(bar, entry.dataset.create);
       return;
@@ -346,11 +358,6 @@ export function connectBar(bar) {
   summary?.addEventListener("click", () => {
     const opened = bar.classList.toggle("is-open");
     summary.setAttribute("aria-expanded", String(opened));
-  });
-  bar.addEventListener("click", (event) => {
-    // The class's seating plan as a popup (`seating-plan`).
-    const seating = event.target.closest("button[data-seating]");
-    if (seating) openSeatingPopup(seating.dataset.seating);
   });
   // A position with a single choice is chosen at once, one position after the other,
   // only on a page reached by choosing a year or by the bar's own choice (D10).

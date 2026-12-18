@@ -62,7 +62,7 @@ import {
   updateForecastEntry,
 } from "./forecast.js";
 import { classScope, identityOf, requireTeacher, teacherPage } from "./gate.js";
-import { teacherShell } from "./bar.js";
+import { contextFromQuery, teacherShell } from "./bar.js";
 import { corpusFiles } from "./handout.js";
 import { servableHomeworkHandout } from "./homework.js";
 import { createUndoStore, offerUndo, withCurriculumChange, withForecastChange, withPlanChange } from "./undo.js";
@@ -326,22 +326,26 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
       path,
       teacherPage,
       handle(async (req, res) => {
-        const { kind, params, context } = await element(req);
-        res.send(await teacherShell({ db, startPage, req, title, context, kind, params }));
+        const { kind, params, context, current } = await element(req);
+        res.send(await teacherShell({ db, startPage, req, title, context, kind, params, current }));
       })
     );
-  page("/curricula", (t) => t("exam.pages.curricula"), async () => ({ kind: "curricula", params: {}, context: {} }));
+  // A curriculum belongs to no class: its pages keep what the bar had chosen
+  // through the query the bar's Planning list adds (planning-names-and-tabs D2).
+  page("/curricula", (t) => t("exam.pages.curricula"), async (req) => ({ kind: "curricula", params: {}, context: contextFromQuery(req.query), current: "curriculum" }));
   page("/curricula/:id", (t) => t("exam.pages.curriculum"), async (req) => {
     const id = getCurriculum(db, idOf(req.params.id)).id;
-    return { kind: "curriculum", params: { curriculum: String(id) }, context: {} };
+    return { kind: "curriculum", params: { curriculum: String(id) }, context: contextFromQuery(req.query), current: "curriculum" };
   });
+  // The forecast, shown to the reader as the curriculum's "Lesson plan".
   page("/curricula/:id/forecast", (t) => t("exam.pages.forecast"), async (req) => {
     const id = getCurriculum(db, idOf(req.params.id)).id;
-    return { kind: "forecast", params: { curriculum: String(id) }, context: {} };
+    return { kind: "forecast", params: { curriculum: String(id) }, context: contextFromQuery(req.query), current: "forecast" };
   });
+  // A course's plan, shown to the reader as its "Lesson log".
   page("/courses/:id/plan", (t) => t("exam.pages.plan"), async (req) => {
     const course = await courseOf(req);
-    return { kind: "plan", params: { course: String(course.id) }, context: { courseId: course.id } };
+    return { kind: "plan", params: { course: String(course.id) }, context: { courseId: course.id }, current: "plan" };
   });
 
 }

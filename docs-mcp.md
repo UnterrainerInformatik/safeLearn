@@ -149,11 +149,11 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `list_curricula`, `get_curriculum` | no | `GET /exam/api/curricula`, `GET /exam/api/curricula/:id` |
 | `set_curriculum` | yes | the curriculum's page as a whole: creates one, or replaces a curriculum's name, blocks and items; all or nothing |
 | `delete_curriculum` | yes, destructive | `DELETE /exam/api/curricula/:id` - the courses that used it have none afterwards |
-| `get_lesson_plan` | no | `GET /exam/api/courses/:id/plan` - a course's plan for its year or the weeks from `from` to `to` |
-| `set_lesson_plan` | yes | the plan's page: writes the entries of the lessons named and the notes of the weeks named; all or nothing |
-| `shift_lesson_plan` | yes | `PUT /exam/api/courses/:id/plan/shift` - push or pull from a lesson on, in its column or across all |
-| `get_forecast` | no | `GET /exam/api/curricula/:id/forecast` - a curriculum's forecast: lessons a week and both semesters' lessons with their entries |
-| `set_forecast` | yes | the forecast's page as a whole: replaces lessons a week and both semesters' lessons; all or nothing |
+| `get_lesson_log` | no | `GET /exam/api/courses/:id/plan` - a course's lesson log (*Lehrstoff*) for its year or the weeks from `from` to `to` |
+| `set_lesson_log` | yes | the lesson log's page: writes the entries of the lessons named and the notes of the weeks named; all or nothing |
+| `shift_lesson_log` | yes | `PUT /exam/api/courses/:id/plan/shift` - push or pull from a lesson on, in its column or across all |
+| `get_lesson_plan` | no | `GET /exam/api/curricula/:id/forecast` - a curriculum's lesson plan (*Stoffplanung*): lessons a week and both semesters' lessons with their entries |
+| `set_lesson_plan` | yes | the lesson plan's page as a whole: replaces lessons a week and both semesters' lessons; all or nothing |
 | `create_assignment` | yes, only with a submission platform | `POST /exam/api/assessments/:id/assignment`, `…/assignment/retry` - creates the missing assignment of a homework, project or offline test column (optional `template`), or sends a failed or out-of-date one again; a created one `409` |
 | `set_assignment_closed` | yes, only with a platform that closes assignments | `PUT /exam/api/assessments/:id/assignment/window` - closes (`closed: true`) or reopens a column's assignment for new acceptances, as the teacher's switch; a platform failure leaves it out of date (`stale`) with the reason, never refuses; no assignment or a closed year `409` |
 | `retry_project_teams` | yes, only with a platform that keeps teams | `POST /exam/api/projects/:id/teams/retry` - sends a project's failed or out-of-date group assignments again, then brings its group teams in line with its groups; no group assignment `409` |
@@ -198,34 +198,46 @@ one write: `from`, `to`, optional `fromPeriod`/`toPeriod`, `off`, `label` and `k
 found, the school's level of a teacher who is no admin `403`, a closed year `409`, a range outside the year, periods
 over two days or a kind other than `free` below the school `400`. An admin enters a school-autonomous day as `vacation`.
 
-**Curricula and lesson plans** (`docs-exam-module.md`, Curricula and The Lesson Plan): `get_curriculum` returns
+**Names.** The tools carry the names a teacher sees: a **curriculum** (*Lehrplan*), its **lesson plan** (*Stoffplanung*,
+the expected course of the year, which the code and the routes call the forecast) and a course's **lesson log**
+(*Lehrstoff*, its dated lessons, which the routes call the plan). *Breaking since planning-names-and-tabs:* the course's
+tools were `get_lesson_plan`, `set_lesson_plan` and `shift_lesson_plan` and are now `get_lesson_log`, `set_lesson_log`
+and `shift_lesson_log`; the curriculum's were `get_forecast` and `set_forecast` and are now `get_lesson_plan` and
+`set_lesson_plan`. There are no aliases. `get_forecast` and `set_forecast` are unknown tools now, and a call of
+`get_lesson_plan` or `set_lesson_plan` with a course's arguments (`courseId`) is refused for the missing `curriculumId`
+before anything is read or written. Answers name the forecast's fields `lessonPlan…`; `update_course.forecast` is
+`showLessonPlan`, `curriculum.hasForecast` is `hasLessonPlan`. A client lists the tools on every connect, so only skills
+stored with it carry old names; the core skill `generate-forecast` became `generate-lesson-plan`.
+
+**Curricula and lesson logs** (`docs-exam-module.md`, Curricula and The Lesson Log): `get_curriculum` returns
 the `blocks` in order, each with `semester`, `title` and `items` - a page (`path`, `name`, `materialKind`, `note`, `dead`),
 a `text` or a divider - and `usedBy`. `set_curriculum` sends the whole curriculum; to transfer a Markdown curriculum the
 client reads it, maps every linked page to its corpus path and sends the blocks in order. A refusal names every refused
-part, nothing is stored. `get_lesson_plan` returns `columns`, `weeks` (Monday, `notes`, `homework`, sittings outside the
+part, nothing is stored. `get_lesson_log` returns `columns`, `weeks` (Monday, `notes`, `homework`, sittings outside the
 lessons, and per column the dated lesson with `cancelled`, `cancelledBy`, `held`, its sittings and `entries`), `orphans`,
-`curriculum`, `infoPage` and `next`. `set_lesson_plan` gives each lesson named by `date` and `period` exactly the `entries`
+`curriculum`, `infoPage` and `next`. `set_lesson_log` gives each lesson named by `date` and `period` exactly the `entries`
 sent (a page by `path` with an optional `note`, or a `text`) and optionally `held`; each week named by its Monday gets the
-`notes` sent; nothing else changes. `shift_lesson_plan` takes `date`, `period`, `direction` (`push`, `pull`) and `scope`
+`notes` sent; nothing else changes. `shift_lesson_log` takes `date`, `period`, `direction` (`push`, `pull`) and `scope`
 (`column`, `all`). `update_course` takes `curriculumId` and `infoPage` (a corpus path, `null` removes it), and `get_course`
-returns them with `nextLesson`. Without `SCHOOL_PERIODS` there are no plans; `get_lesson_plan` says so.
+returns them with `nextLesson`. Without `SCHOOL_PERIODS` there are no lesson logs; `get_lesson_log` says so.
 
-**Forecasts** (`docs-exam-module.md`, The Forecast): `get_forecast` returns `perWeek` and `semesters`, each with its
-`lessons` in order (`id`, `number`, `entries` - a page with `path`, `name`, `materialKind`, `note`, `dead`, or a `text`).
-`set_forecast` takes `curriculumId`, optionally `lessonsPerWeek` (1 to 10), and `firstSemester` and `secondSemester`,
-each a list of `{ entries }` (an empty list is a free lesson); it replaces both, all or nothing, the refusal naming each
-part (`firstSemester[3].entries[0]`). Entries a plan took over from the old forecast stay. `update_course` takes
-`forecast` (a boolean), `get_course` returns it and `curriculum.hasForecast`. For a course with the forecast on,
-`get_lesson_plan` returns `usesForecast`, per open lesson the `forecast` entries it shows (with `forecastEntryId`) and
-`forecastLesson` (`semester`, `number`), and `deviation` (`semester`, `tookPlace`, `reached`, `behind` - negative when
-ahead -, `unfit`, and `semesters`). The core skill `generate-forecast` derives a forecast from the curriculum, the length
-of a lesson and the pace of earlier years' plans, shows it as a table and writes it with `set_forecast`.
+**Lesson plans** (`docs-exam-module.md`, The Lesson Plan): `get_lesson_plan` returns `perWeek` and `semesters`, each
+with its `lessons` in order (`id`, `number`, `entries` - a page with `path`, `name`, `materialKind`, `note`, `dead`, or a
+`text`). `set_lesson_plan` takes `curriculumId`, optionally `lessonsPerWeek` (1 to 10), and `firstSemester` and
+`secondSemester`, each a list of `{ entries }` (an empty list is a free lesson); it replaces both, all or nothing, the
+refusal naming each part (`firstSemester[3].entries[0]`). Entries a lesson log took over from the old lesson plan stay.
+`update_course` takes `showLessonPlan` (a boolean), `get_course` returns it and `curriculum.hasLessonPlan`. For a course
+that shows the lesson plan, `get_lesson_log` returns `usesLessonPlan`, per open lesson the `lessonPlan` entries it shows
+(with `lessonPlanEntryId`) and `lessonPlanLesson` (`semester`, `number`), and `deviation` (`semester`, `tookPlace`,
+`reached`, `behind` - negative when ahead -, `unfit`, and `semesters`). The core skill `generate-lesson-plan` derives a
+lesson plan from the curriculum, the length of a lesson and the pace of earlier years' lesson logs, shows it as a table
+and writes it with `set_lesson_plan`.
 
-*Worked example: moving a Markdown lesson plan over.* A class file holds the year as a table (`| KW | Datum | Thema |`)
+*Worked example: moving a Markdown table of lessons over.* A class file holds the year as a table (`| KW | Datum | Thema |`)
 and the subject's curriculum as a list of links. The client reads both with `read_file`, finds each linked page's corpus
 path with `search_corpus`, and shows the teacher the curriculum it will write; after they agree, one `set_curriculum`
-creates it. It then reads the course's plan with `get_lesson_plan` (columns, dated lessons, cancelled ones), maps each row
-of the table to the lesson of that date and column, shows the mapping, and writes it with one `set_lesson_plan` -
+creates it. It then reads the course's lesson log with `get_lesson_log` (columns, dated lessons, cancelled ones), maps each
+row of the table to the lesson of that date and column, shows the mapping, and writes it with one `set_lesson_log` -
 lessons already taught with `held: true`. A refused part names the row to fix; nothing was stored. Finally
 `update_course` sets `curriculumId` and the `infoPage` the class file's remaining text was moved into, and
 `check_references` finds links that still point at the old file.
@@ -261,8 +273,8 @@ The instance is the source of the Claude skills that target it.
 - **Core skills** live in the repository's `skills/` (moved from `htl-claude`) and ship with the image, so a skill
   always matches the server it describes: `generate-presentation`, `generate-exercise`, `generate-test`,
   `generate-shorttest`, `generate-homework`, `generate-handout`, `generate-online-test-questions`,
-  `translate-material`, `generate-forecast` (a curriculum's forecast from the pace of earlier years, written with
-  `set_forecast`), `maintain-material` (repairing links and stored paths, renaming a page with its links, taking over
+  `translate-material`, `generate-lesson-plan` (a curriculum's lesson plan from the pace of earlier years, written with
+  `set_lesson_plan`), `maintain-material` (repairing links and stored paths, renaming a page with its links, taking over
   finished material), `import-student-photos` (the photo import above; it carries a copy of
   `tools/webuntis-photos.js`, which `test/mcp-skills.test.js` keeps identical).
 - **Instance extensions** live in a folder the deployment mounts read-only at `SKILLS_DIR`, apart from the corpus so
@@ -281,7 +293,9 @@ They go out three ways: as MCP prompts (the current `SKILL.md`), their files as 
 and `get_skill_bundle` answers every file (text as `utf8`, anything else as `base64`) plus `.safelearn-skill.json`
 naming the instance and version. The server instructions tell the client to compare its `~/.claude/skills/` with the
 manifest on connect: replace a copy of this instance whose version differs, leave an equal one, never touch a folder
-without the origin file, and offer - not force - new ones.
+without the origin file, and offer - not force - new ones. A copy of this instance whose name the manifest no longer
+lists, because the skill was renamed or retired (`generate-forecast`), is named to the teacher with an offer to delete
+it, never deleted unasked.
 
 ### The instance's conventions
 

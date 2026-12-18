@@ -21,12 +21,12 @@ export function referenceTools(db, { tool }) {
         "`handouts`, and `to` from that entry's `candidates`; show the teacher both paths first. Works in every state of a test, " +
         "also after its sitting, and changes nothing else. Refused when the path resolves again, the page is gone, its file name " +
         "differs, or the school year is closed. A renamed file has no candidates: choose its handout anew with update_test, " +
-        "set_project_handouts or update_column; for a curriculum, a lesson plan or a course's info page set_curriculum, set_lesson_plan " +
-        "or update_course.",
+        "set_project_handouts or update_column; for a curriculum, its lesson plan, a course's lesson log or its info page " +
+        "set_curriculum, set_lesson_plan, set_lesson_log or update_course.",
       inputSchema: {
         kind: z
           .enum(["test", "project", "homework", "curriculum", "plan", "course-info"])
-          .describe("What the path belongs to. For curriculum and plan every item or entry of that curriculum or course's plan holding `from` is corrected at once."),
+          .describe("What the path belongs to. For curriculum and plan (a course's lesson log) every item or entry of that curriculum or lesson log holding `from` is corrected at once."),
         id: z.number().int().positive().describe("The entry's `id`."),
         part: z
           .union([z.string(), z.number().int()])

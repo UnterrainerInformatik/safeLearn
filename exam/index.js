@@ -23,7 +23,7 @@ import { scheduleDailyBackups } from "./backup.js";
 import { databasePath, openDatabase } from "./db.js";
 import { SessionEndedError } from "../middlewares/keycloak-middleware.js";
 import { actsAsAdmin, actsAsTeacher, classScope, identityOf, teacherPage } from "./gate.js";
-import { teacherShell } from "./bar.js";
+import { configureBar, teacherShell } from "./bar.js";
 import { asRefusal, listYears, readableMessage } from "./classes.js";
 import { refusalStatus } from "./actions.js";
 import { examTools } from "./mcp-tools/index.js";
@@ -92,6 +92,8 @@ function buildEmbedHandlers() {
 
 function buildRouter(db, startPage, periods, retentionYears, renderHandout, renderPage, directory) {
   const router = express.Router();
+  // The bar offers the Lesson log only where the school has periods.
+  configureBar(db, { periods });
 
   // The module's client: its directory and nothing beside it. Mounted here, so
   // it exists only while the module is active.

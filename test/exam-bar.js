@@ -13,12 +13,13 @@ import { click } from "./harness.js";
  * The bar's positions as the page shows them: per position (`year`, `class`,
  * `course`, `semester`) the crumb's text, the chosen entry's text or null,
  * the choices offered and the "New …" entry's text or null. Only the
- * positions the path shows are there.
+ * positions the path shows are there; the Planning and Misc lists are read
+ * with `readMenus`.
  */
 export function readBar(page) {
   return page.evaluate(() =>
     Object.fromEntries(
-      [...document.querySelectorAll(".sl-exam-bar .sl-exam-bar-position")].map((position) => {
+      [...document.querySelectorAll(".sl-exam-bar .sl-exam-bar-path .sl-exam-bar-position")].map((position) => {
         const entries = [...position.querySelectorAll('[role="option"]')];
         const chosen = entries.find((entry) => entry.getAttribute("aria-selected") === "true");
         return [
@@ -56,6 +57,48 @@ export function barTabs(page) {
       ])
     )
   );
+}
+
+/**
+ * The bar's Planning and Misc lists (planning-names-and-tabs D1): per list
+ * (`planning`, `misc`) whether it is marked as the current page, and its
+ * entries in order, each with its name (`curriculum`, `lesson-plan`,
+ * `lesson-log`, `seating`, `calendar`, `photos`), text, target and whether
+ * it is selected. A list the bar does not draw is missing.
+ */
+export function readMenus(page) {
+  return page.evaluate(() =>
+    Object.fromEntries(
+      [...document.querySelectorAll(".sl-exam-bar .sl-exam-bar-menu")].map((menu) => [
+        menu.dataset.position,
+        {
+          current: menu.querySelector(".sl-exam-bar-crumb").getAttribute("aria-current") === "page",
+          entries: [...menu.querySelectorAll('[role="option"]')].map((entry) => ({
+            name: entry.dataset.entry,
+            text: entry.textContent.trim(),
+            href: entry.dataset.href ?? null,
+            seating: entry.dataset.seating ?? null,
+            selected: entry.getAttribute("aria-selected") === "true",
+          })),
+        },
+      ])
+    )
+  );
+}
+
+/**
+ * Chooses the entry `name` of the Planning or Misc list `menu` with the
+ * pointer. Waits for the page it opens unless `navigate` is false (the
+ * seating plan opens a popup).
+ */
+export async function chooseInMenu(page, menu, name, { navigate = true } = {}) {
+  await openInBar(page, menu);
+  const selector = `.sl-exam-bar .sl-exam-bar-menu[data-position="${menu}"] [role="option"][data-entry="${name}"]`;
+  if (!navigate) {
+    await click(page, selector);
+    return;
+  }
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, selector)]);
 }
 
 /** Opens the bar's line on a phone, where the path is folded behind it. */
