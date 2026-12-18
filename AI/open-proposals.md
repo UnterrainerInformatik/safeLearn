@@ -44,11 +44,11 @@ Gewünscht (Gerald, 2026-12-18):
 - In jeder angehakten Zelle des Stundenplans steht neben dem optionalen Anzeigenamen eine **Mehrfachauswahl der Lehrkräfte** dieser Stunde: meist 1, oft 2, selten 3.
 - Damit kann eine Lehrkraft (und ein Admin) den Kollegen das Eintragen abnehmen; die Warnungen bekommen nur die, deren Stunde es ist.
 
-Vorschlag zu den offenen Punkten (noch zu bestätigen):
+Entschieden (Gerald, 2026-12-19):
 - **Auswahl:** die in der Klasse eingetragenen Lehrkräfte (`class-teachers`); beim Anhaken ist man selbst vorausgewählt.
 - **Rechte:** jede Lehrkraft, die die Klasse sieht, darf die Lehrkräfte jeder Stunde des Kurses setzen, wie Lehrpläne „jede Lehrkraft darf alles“; Undo wie überall.
 - **Admin ohne Eintrag in der Klasse:** darf Stunden setzen, aber nicht sich selbst wählen (er steht nicht in der Auswahl) - genau der Fall oben.
-- **Anzeigename** gehört zur Stunde (Zelle), nicht mehr zu einer Lehrkraft; heute je Zeile `course_lesson` (Lehrkraft, Wochentag, Einheit, Name) - Datenmodell prüfen (Zelle mit n Lehrkräften).
+- **Anzeigename** gehört zur Stunde (Zelle: Kurs, Wochentag, Einheit), nicht mehr zu einer Lehrkraft; heute steht er je Zeile `course_lesson` (Lehrkraft, Wochentag, Einheit, Name), das Datenmodell wird also umgestellt (eine Stunde mit n Lehrkräften).
 - **MCP:** `update_course` nimmt je Stunde `teachers` statt nur der eigenen; `get_course` liefert sie.
 - Startseite und Kursseite zählen weiter nur Stunden, deren Lehrkraft man ist.
 
