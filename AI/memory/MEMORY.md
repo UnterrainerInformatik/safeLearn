@@ -61,3 +61,4 @@ Echter Ablageort: `/mnt/data/source/HTL/safeLearn/AI/memory/`
 - [Gerald nutzt Firefox](gerald-uses-firefox.md) — Harness ist nur Chromium; Layout-Änderungen zusätzlich headless in Firefox messen (statische Seite mit echtem CSS)
 - [Kanban-Standard-Board](kanban-default-board.md) — neue Karten auf Board `cms`, außer Gerald nennt ein anderes
 - [Zweite Demo-Konten](demo-realm-second-accounts.md) — student2/teacher2/admin2 seit 2026-12-18 für die parallele Exam-Suite; neue Rollen immer auch am Zwilling setzen
+- [Vor Archive clearen](clear-before-archive.md) — nach dem Apply nicht selbst archivieren; Gerald macht `/clear`, dann `/opsx:archive` in frischer Session
