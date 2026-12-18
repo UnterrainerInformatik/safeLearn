@@ -63,6 +63,7 @@ import { displayClass, messageLine, personLabel, personName } from "./classes.js
 import { releaseLine } from "./release.js";
 import { openCreatorOf } from "./bar.js";
 import { dayTimetable, defaultLength, defaultOffset, defaultPeriods, defaultStart, lessonsOn, matchPlan, matchStart, matchWindow, nextWeekday, periodTimes, planFor, startWindowFor, viennaInstant, viennaLocal } from "./periods.js";
+import { entryName } from "./calendar-names.js";
 import { lessonMark, lessonText, periodPopup } from "./period-input.js";
 import { pickHandout } from "./handout-picker.js";
 import { testState, testTiming } from "./test-timing.js";
@@ -813,21 +814,30 @@ function correctionForm(test, question, done, close) {
  * What the date field of a sitting form marks (`course-timetable`, design
  * D6): each day of the course's school year on whose weekday the course has a
  * lesson, `own` when the reader teaches one then, with the lessons by name.
- * Null for a course without lessons.
+ * A day whose every lesson the course's `timeOff` cancels is `off`, named by
+ * the entry (`school-calendar`, design D9); a day that keeps a lesson keeps
+ * its mark, the cancelled ones named in its title. Null for a course without
+ * lessons.
  */
-function lessonDays(lessons, { startsOn, endsOn }) {
+function lessonDays(lessons, { startsOn, endsOn }, timeOff = []) {
   if (lessons.length === 0) return null;
   return (iso) => {
-    const held = iso < startsOn || iso > endsOn ? [] : lessonsOn(lessons, iso);
+    const held = iso < startsOn || iso > endsOn ? [] : lessonsOn(lessons, iso, timeOff);
     if (held.length === 0) return null;
+    const kept = held.filter((lesson) => !lesson.cancelled);
+    if (kept.length === 0) return { tone: "off", title: t("exam.timetable.offNamed", { name: entryName(held[0].cancelled, t) }) };
     const byName = new Map();
-    for (const lesson of held) {
+    for (const lesson of kept) {
       const name = lessonText(lesson);
       byName.set(name, [...(byName.get(name) ?? []), lesson.n]);
     }
+    const cancelled = [...new Map(held.filter((lesson) => lesson.cancelled).map((lesson) => [lesson.n, lesson.cancelled]))];
     return {
-      tone: held.some((lesson) => lesson.mine) ? "own" : "other",
-      title: [...byName].map(([subject, numbers]) => t("exam.timetable.dayTitle", { subject, list: numbers.join(", "), count: numbers.length })).join(" · "),
+      tone: kept.some((lesson) => lesson.mine) ? "own" : "other",
+      title: [
+        ...[...byName].map(([subject, numbers]) => t("exam.timetable.dayTitle", { subject, list: numbers.join(", "), count: numbers.length })),
+        ...cancelled.map(([n, entry]) => t("exam.timetable.lessonCancelled", { n, name: entryName(entry, t) })),
+      ].join(" · "),
     };
   };
 }
@@ -841,6 +851,9 @@ class TestDetail extends ExamElement {
     // Kept from here: the answers of later saves, which the page is redrawn from, carry no lessons (`course-timetable`).
     this.lessons = test.course.lessons ?? [];
     this.classLessons = test.course.classLessons ?? [];
+    // The time off the course sees and that of the class's other courses (`school-calendar`).
+    this.timeOff = test.course.timeOff ?? [];
+    this.otherTimeOff = test.course.otherTimeOff ?? [];
     const klass = await examApi(`/classes/${test.course.classId}`);
     this.roster = klass.roster.filter((entry) => !entry.leftAt);
     return test;
@@ -1295,13 +1308,13 @@ class TestDetail extends ExamElement {
 
   /** The periods on `date` with what the test's class has in each (`dayTimetable`). */
   dayRows(date) {
-    return dayTimetable(this.periods, this.lessons, this.classLessons, date);
+    return dayTimetable(this.periods, this.lessons, this.classLessons, date, this.timeOff, this.otherTimeOff);
   }
 
   /** The date field of a sitting form, the days with a lesson of the course marked. */
   sittingDate(value) {
     const date = h("sl-date-input", { name: "date", required: true, value });
-    date.marks = lessonDays(this.lessons, this.test.course);
+    date.marks = lessonDays(this.lessons, this.test.course, this.timeOff);
     return date;
   }
 
@@ -1317,9 +1330,15 @@ class TestDetail extends ExamElement {
     const follow = () => {
       const rows = this.dayRows(date.value || viennaLocal(new Date()).date);
       field.rows = rows;
-      const lesson = rows.find((row) => String(row.n) === field.value)?.course;
+      const row = rows.find((candidate) => String(candidate.n) === field.value);
+      const lesson = row?.course;
       const none = () => h("span", { class: "sl-exam-quiet" }, t("exam.timetable.noLesson", { subject: this.test.course.subject }));
-      note.replaceChildren(date.value === "" || this.lessons.length === 0 ? "" : lesson ? lessonMark(lesson) : none());
+      // A lesson the calendar cancels is no lesson to write in (`school-calendar`, design D9).
+      const cancelled = () => h("span", { class: "sl-exam-sitting-cancelled" }, t("exam.timetable.lessonCancelled", { n: row.n, name: entryName(row.off ?? lesson.cancelled, t) }));
+      const off = () => h("span", { class: "sl-exam-quiet" }, t("exam.timetable.offNamed", { name: entryName(row.off, t) }));
+      note.replaceChildren(
+        date.value === "" || this.lessons.length === 0 ? "" : lesson?.cancelled ? cancelled() : lesson ? lessonMark(lesson) : row?.off ? off() : none()
+      );
     };
     field.value = String(value);
     follow();
@@ -1381,7 +1400,7 @@ class TestDetail extends ExamElement {
     if (sitting) {
       windowState = { opensAt: sitting.opensAt, closesAt: sitting.closesAt };
     } else if (periods.length > 0) {
-      const proposed = defaultStart(periods, new Date(), this.lessons);
+      const proposed = defaultStart(periods, new Date(), this.lessons, this.timeOff);
       windowState = startWindowFor(periods, proposed.date, proposed.n, proposed.offset, proposed.length);
     } else {
       const start = new Date(Date.now() + 60 * 60 * 1000);
@@ -1553,7 +1572,7 @@ class TestDetail extends ExamElement {
               // and gets the period a new sitting would, 5 minutes in.
               const date = viennaLocal(windowState.opensAt).date;
               const length = Math.round((Date.parse(windowState.closesAt) - Date.parse(windowState.opensAt)) / 60000);
-              const proposed = defaultStart(periods, new Date(), this.lessons);
+              const proposed = defaultStart(periods, new Date(), this.lessons, this.timeOff);
               try {
                 windowState = startWindowFor(periods, date, proposed.n, defaultOffset, length);
               } catch {
@@ -2441,7 +2460,7 @@ Object.assign(TestDetail.prototype, {
   planEditor(sitting, proposedMinutes) {
     const periods = this.periods;
     const proposal = (date) => {
-      const proposed = defaultPeriods(periods, new Date(), this.lessons);
+      const proposed = defaultPeriods(periods, new Date(), this.lessons, this.timeOff);
       return { date: date ?? proposed.date, from: proposed.from, offset: 0, to: proposed.from };
     };
     let lessons = null;

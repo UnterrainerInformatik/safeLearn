@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { dayTimetable, defaultPeriods, defaultStart, lessonsOn, matchPlan, matchStart, matchWindow, nextWeekday, parsePeriods, periodTimes, planFor, startWindowFor, viennaInstant, weekdayOf, windowFor } from "../exam/client/periods.js";
+import { dayTimetable, defaultPeriods, defaultStart, lessonsOn, matchPlan, offAt, matchStart, matchWindow, nextWeekday, parsePeriods, periodTimes, planFor, startWindowFor, viennaInstant, weekdayOf, windowFor } from "../exam/client/periods.js";
 
 /** The school's list, from Gerald on 2026-10-18. */
 const schoolList = [
@@ -309,6 +309,81 @@ describe("a course's lessons", () => {
     assert.deepEqual(day[2], { n: 2, start: "08:55", end: "09:45", course: { mine: true, title: "WMC", names: [] }, others: [{ title: "Lab", names: ["Dent Tina"] }] });
     assert.deepEqual(day[4], { n: 4, start: "10:55", end: "11:45", course: null, others: [{ title: "DBI", names: ["Huber Max", "Dent Tina"] }] });
     assert.ok(dayTimetable(periods, mondays, others, "2026-12-23").every((row) => row.course === null && row.others.length === 0), "a day with nothing entered");
+  });
+});
+
+describe("time off and the lessons (school-calendar)", () => {
+  const lesson = (weekday, period, name = null, title = "WMC") => ({ weekday, period, mine: name === null, name: name ?? "Maier Anna", title });
+  const mondays = [lesson(1, 2), lesson(1, 3)];
+  const entry = (level, fromDate, toDate = fromDate, fromPeriod = null, toPeriod = null, extra = {}) => ({ level, fromDate, toDate, fromPeriod, toPeriod, kind: "free", code: null, label: null, ...extra });
+  const christmas = entry("school", "2026-12-24", "2027-01-06", null, null, { kind: "vacation", code: "christmas-break" });
+  const start = (date, time, timeOff, lessons = mondays) => {
+    const { date: day, n } = defaultStart(periods, viennaInstant(date, time), lessons, timeOff);
+    return [day, n];
+  };
+  const plan = (date, time, timeOff, lessons = mondays) => {
+    const { date: day, from, to } = defaultPeriods(periods, viennaInstant(date, time), lessons, timeOff);
+    assert.equal(from, to);
+    return [day, from];
+  };
+
+  test("a whole day, periods of a day with open bounds, and outside them", () => {
+    const conference = entry("school", "2027-01-12", "2027-01-12", 5, null, { label: "Conference" });
+    assert.equal(offAt([christmas], "2026-12-28", 2), christmas);
+    assert.equal(offAt([christmas], "2026-12-28"), christmas, "the whole day");
+    assert.equal(offAt([christmas], "2027-01-07", 2), null);
+    assert.equal(offAt([conference], "2027-01-12", 6), conference);
+    assert.equal(offAt([conference], "2027-01-12", 16), conference, "to the last");
+    assert.equal(offAt([conference], "2027-01-12", 2), null);
+    assert.equal(offAt([conference], "2027-01-12"), null, "not the whole day");
+    const morning = entry("school", "2027-01-12", "2027-01-12", null, 3);
+    assert.equal(offAt([morning], "2027-01-12", 0), morning, "from the first");
+    assert.equal(offAt([morning], "2027-01-12", 4), null);
+  });
+
+  test("a lesson cancelled on each of the three levels, the highest level named", () => {
+    for (const level of ["school", "class", "course"]) {
+      const [cancelled] = lessonsOn(mondays, "2027-01-11", [entry(level, "2027-01-11", "2027-01-11", 2, 2)]);
+      assert.equal(cancelled.cancelled.level, level);
+    }
+    const both = [entry("school", "2027-01-11"), entry("course", "2027-01-11", "2027-01-11", 2, 2)];
+    assert.equal(lessonsOn(mondays, "2027-01-11", both)[0].cancelled.level, "course");
+    assert.deepEqual(lessonsOn(mondays, "2027-01-11", []).map((held) => held.cancelled), [null, null]);
+    assert.equal("cancelled" in lessonsOn(mondays, "2027-01-11")[0], false, "without time off as before");
+  });
+
+  test("a day's timetable says which rows are off and which lessons are cancelled", () => {
+    const others = [{ ...lesson(1, 2, "Huber Max", "DBI"), subject: "DBI", courseId: 7 }, { ...lesson(1, 4, "Dent Tina", "NVS"), subject: "NVS", courseId: 8 }];
+    const ski = entry("class", "2027-03-01", "2027-03-01", null, null, { label: "Ski course" });
+    const day = dayTimetable(periods, mondays, others, "2027-03-01", [ski]);
+    assert.equal(day[2].off, ski);
+    assert.equal(day[2].course.cancelled, ski);
+    assert.equal(day[2].others[0].cancelled, ski, "another course's lesson is cancelled by the class too");
+    const own = entry("course", "2027-01-11", "2027-01-11", 2, 2);
+    const nvs = { ...entry("course", "2027-01-11", "2027-01-11", 4, 4), courseId: 8 };
+    const january = dayTimetable(periods, mondays, others, "2027-01-11", [own], [nvs]);
+    assert.equal(january[2].course.cancelled, own);
+    assert.equal(january[2].others[0].cancelled, null, "the course's own entry does not cancel DBI");
+    assert.equal(january[4].others[0].cancelled, nvs, "NVS's own entry cancels NVS");
+    assert.equal(january[3].off, null);
+    assert.equal("off" in dayTimetable(periods, mondays, others, "2027-01-11")[2], false, "without time off as before");
+  });
+
+  test("defaults across the holidays and after a single cancelled lesson", () => {
+    assert.deepEqual(start("2026-12-22", "10:20", [christmas]), ["2027-01-11", 2], "online, across the Christmas break");
+    assert.deepEqual(plan("2026-12-22", "10:20", [christmas]), ["2027-01-11", 2], "offline, across the Christmas break");
+    const one = [entry("course", "2027-01-11", "2027-01-11", 2, 2)];
+    assert.deepEqual(start("2027-01-08", "10:00", one), ["2027-01-11", 3]);
+    assert.deepEqual(plan("2027-01-08", "10:00", one), ["2027-01-11", 3]);
+  });
+
+  test("the proposal after the class's week away", () => {
+    assert.deepEqual(plan("2027-02-26", "10:00", [entry("class", "2027-03-01", "2027-03-05", null, null, { label: "Ski course" })]), ["2027-03-08", 2]);
+  });
+
+  test("without time off, or with none, every proposal stays as it was", () => {
+    assert.deepEqual(start("2026-12-22", "10:20", []), ["2026-12-28", 2]);
+    assert.deepEqual(plan("2026-12-22", "10:20", undefined), ["2026-12-28", 2]);
   });
 });
 

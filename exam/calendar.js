@@ -1,0 +1,399 @@
+/**
+ * Time off of the school, a class or a course (`school-calendar`,
+ * school-calendar design D1-D4, D8): reading what a level sees, the one write
+ * that marks or clears a rectangle of dates and periods on one level, naming
+ * an entry, filling in the holidays, and the dated lessons of a class or
+ * course with whether they are cancelled.
+ *
+ * A level is named by a target: `{ yearId }` (the school's), `{ classId }` or
+ * `{ courseId }`. Who may read or change which level is decided by the caller
+ * (`routes-calendar.js`, the MCP tools) through `checkAccess` here.
+ *
+ * The rectangle arithmetic is pure and exported for the unit checks: an entry
+ * is `{ fromDate, toDate, fromPeriod, toPeriod, kind, code, label }`, periods
+ * `null` for an open bound ("from the first", "to the last").
+ */
+
+import { addDays, regions } from "./holidays.js";
+import {
+  asRefusal,
+  ConflictError,
+  courseLessons,
+  fillYearHolidays,
+  ForbiddenError,
+  getCourse,
+  getYear,
+  inTransaction,
+  InvalidInputError,
+  listCourses,
+  NotFoundError,
+  seesClass,
+  validDate,
+} from "./classes.js";
+import { offAt, weekdayOf } from "./client/periods.js";
+
+export const kinds = Object.freeze(["holiday", "vacation", "free"]);
+
+/** The longest stretch of dated lessons one call answers (design D8). */
+export const maxLessonDays = 366;
+
+const levelOrder = { school: 0, class: 1, course: 2 };
+
+function entryFromRow(row) {
+  return {
+    id: row.id,
+    level: row.course_id !== null ? "course" : row.class_id !== null ? "class" : "school",
+    yearId: row.school_year_id,
+    classId: row.class_id,
+    courseId: row.course_id,
+    fromDate: row.from_date,
+    toDate: row.to_date,
+    fromPeriod: row.from_period,
+    toPeriod: row.to_period,
+    kind: row.kind,
+    code: row.code,
+    label: row.label,
+  };
+}
+
+const byDate = (a, b) =>
+  a.fromDate.localeCompare(b.fromDate) || (a.fromPeriod ?? -1) - (b.fromPeriod ?? -1) || levelOrder[a.level] - levelOrder[b.level] || (a.id ?? 0) - (b.id ?? 0);
+
+/**
+ * The level a target names, with its year, class and course: `{ level, year,
+ * classId, courseId, course? }`. Refused as not found for a missing record.
+ */
+export function resolveTarget(db, target = {}) {
+  const { yearId, classId, courseId } = target;
+  const given = [yearId, classId, courseId].filter((value) => value !== undefined && value !== null);
+  if (given.length !== 1) throw new InvalidInputError("exam.errors.calendar.oneLevel");
+  if (courseId !== undefined && courseId !== null) {
+    const course = getCourse(db, courseId);
+    return { level: "course", year: course.year, classId: course.classId, courseId: course.id, course };
+  }
+  if (classId !== undefined && classId !== null) {
+    const row = db.prepare("SELECT * FROM class WHERE id = ?").get(classId);
+    if (!row) throw new NotFoundError("exam.errors.classes.noClass", { id: classId });
+    return { level: "class", year: getYear(db, row.school_year_id), classId: row.id, courseId: null, className: row.name };
+  }
+  return { level: "school", year: getYear(db, yearId), classId: null, courseId: null };
+}
+
+/**
+ * Whether a request may read or change the level `resolved` names (design
+ * D5): the school's is read by every teacher and changed by an admin; a
+ * class's or course's is read and changed by whoever sees the class, and is
+ * not found for anyone else. `scope` is `classScope`'s answer.
+ */
+export function checkAccess(resolved, { scope, admin }, { write = false } = {}) {
+  if (resolved.level === "school") {
+    if (write && !admin) throw new ForbiddenError("exam.errors.calendar.schoolAdminOnly");
+    return;
+  }
+  if (!seesClass(scope, resolved.classId)) {
+    throw resolved.level === "course"
+      ? new NotFoundError("exam.errors.classes.noCourse", { id: resolved.courseId })
+      : new NotFoundError("exam.errors.classes.noClass", { id: resolved.classId });
+  }
+}
+
+/** The rows of exactly the level `resolved` names. */
+function levelRows(db, resolved) {
+  if (resolved.level === "course") return db.prepare("SELECT * FROM time_off WHERE course_id = ? ORDER BY id").all(resolved.courseId);
+  if (resolved.level === "class") return db.prepare("SELECT * FROM time_off WHERE class_id = ? ORDER BY id").all(resolved.classId);
+  return db.prepare("SELECT * FROM time_off WHERE school_year_id = ? AND class_id IS NULL AND course_id IS NULL ORDER BY id").all(resolved.year.id);
+}
+
+/** The entries of exactly the level `resolved` names, in order of date. */
+export function levelEntries(db, resolved) {
+  return levelRows(db, resolved).map(entryFromRow).sort(byDate);
+}
+
+/**
+ * The time off the level `target` sees, each entry with its `level` (design
+ * D4): a year sees the school's; a class the school's, its own and those of
+ * its courses; a course the school's, its class's and its own.
+ */
+export function calendarOf(db, target) {
+  const resolved = target.level ? target : resolveTarget(db, target);
+  const school = "school_year_id = ? AND class_id IS NULL AND course_id IS NULL";
+  let rows;
+  if (resolved.level === "school") {
+    rows = db.prepare(`SELECT * FROM time_off WHERE ${school}`).all(resolved.year.id);
+  } else if (resolved.level === "class") {
+    rows = db
+      .prepare(`SELECT * FROM time_off WHERE (${school}) OR class_id = ? OR course_id IN (SELECT id FROM course WHERE class_id = ?)`)
+      .all(resolved.year.id, resolved.classId, resolved.classId);
+  } else {
+    rows = db.prepare(`SELECT * FROM time_off WHERE (${school}) OR class_id = ? OR course_id = ?`).all(resolved.year.id, resolved.classId, resolved.courseId);
+  }
+  return rows.map(entryFromRow).sort(byDate);
+}
+
+/** The time off a course sees, for `getCourse` and the test detail (`timeOff`). */
+export function courseTimeOff(db, courseId) {
+  if (!hasTimeOff(db)) return [];
+  return calendarOf(db, { courseId });
+}
+
+/** Whether the database holds time off yet (migration 044). */
+export function hasTimeOff(db) {
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'time_off'").get());
+}
+
+// ----------------------------------------------------------- the arithmetic
+
+const whole = (entry) => entry.fromPeriod === null && entry.toPeriod === null;
+const low = (bound) => bound ?? -Infinity;
+const high = (bound) => bound ?? Infinity;
+
+/** True when no Monday to Friday lies strictly between the dates `a` and `b` (`a` < `b`). */
+function noWeekdayBetween(a, b) {
+  for (let day = addDays(a, 1); day < b; day = addDays(day, 1)) if (weekdayOf(day) <= 5) return false;
+  return true;
+}
+
+/**
+ * Period bounds as stored: a bound at the first or last of `periods` is open,
+ * so a range over every period of a day is the whole day. Without periods the
+ * bounds stay as they are.
+ */
+export function normalizeBounds(entry, periods) {
+  if (periods.length === 0 || whole(entry)) return entry;
+  const first = periods[0].n;
+  const last = periods[periods.length - 1].n;
+  return { ...entry, fromPeriod: entry.fromPeriod !== null && entry.fromPeriod <= first ? null : entry.fromPeriod, toPeriod: entry.toPeriod !== null && entry.toPeriod >= last ? null : entry.toPeriod };
+}
+
+/**
+ * What is left of `entry` once the rectangle `rect` (dates × periods) is taken
+ * out of it (design D2): up to four pieces - the days before, the days after,
+ * and on a single day the periods before and after - each keeping the entry's
+ * kind, code and name. `periods` are the school's, in order.
+ */
+export function subtract(entry, rect, periods) {
+  if (rect.toDate < entry.fromDate || rect.fromDate > entry.toDate) return [entry];
+  const pieces = [];
+  if (entry.fromDate < rect.fromDate) pieces.push({ ...entry, fromDate: entry.fromDate, toDate: addDays(rect.fromDate, -1) });
+  if (!whole(rect)) {
+    // `rect` lies on one date, within the entry's dates.
+    const day = rect.fromDate;
+    const overlaps = low(rect.fromPeriod) <= high(entry.toPeriod) && low(entry.fromPeriod) <= high(rect.toPeriod);
+    if (!overlaps) {
+      pieces.push({ ...entry, fromDate: day, toDate: day });
+    } else {
+      const before = rect.fromPeriod === null ? undefined : [...periods].reverse().find((period) => period.n < rect.fromPeriod && period.n >= low(entry.fromPeriod));
+      const after = rect.toPeriod === null ? undefined : periods.find((period) => period.n > rect.toPeriod && period.n <= high(entry.toPeriod));
+      if (before) pieces.push(normalizeBounds({ ...entry, fromDate: day, toDate: day, fromPeriod: entry.fromPeriod, toPeriod: before.n }, periods));
+      if (after) pieces.push(normalizeBounds({ ...entry, fromDate: day, toDate: day, fromPeriod: after.n, toPeriod: entry.toPeriod }, periods));
+    }
+  }
+  if (entry.toDate > rect.toDate) pieces.push({ ...entry, fromDate: addDays(rect.toDate, 1), toDate: entry.toDate });
+  return pieces;
+}
+
+/**
+ * `entries` with the whole-day ones that touch or overlap and agree in kind,
+ * code and name merged into one (design D2, step 3). Two touch when no Monday
+ * to Friday lies between them, so a Friday and the next Monday merge. An
+ * entry that is not merged keeps its id.
+ */
+export function mergeTouching(entries) {
+  const keyOf = (entry) => JSON.stringify([entry.kind, entry.code, entry.label]);
+  const partial = entries.filter((entry) => !whole(entry));
+  const merged = [];
+  for (const entry of entries.filter(whole).sort((a, b) => a.fromDate.localeCompare(b.fromDate))) {
+    const previous = merged.findLast((candidate) => keyOf(candidate) === keyOf(entry));
+    if (previous && (entry.fromDate <= previous.toDate || noWeekdayBetween(previous.toDate, entry.fromDate))) {
+      const index = merged.indexOf(previous);
+      merged[index] = { ...previous, id: undefined, toDate: entry.toDate > previous.toDate ? entry.toDate : previous.toDate };
+    } else {
+      merged.push(entry);
+    }
+  }
+  return [...merged, ...partial];
+}
+
+/** The contents of an entry, without its id and level, to compare by. */
+const contentOf = (entry) => JSON.stringify([entry.fromDate, entry.toDate, entry.fromPeriod, entry.toPeriod, entry.kind, entry.code, entry.label]);
+
+// ------------------------------------------------------------------ writes
+
+/** A name as stored: trimmed, control characters as spaces, null for none; refused over 60 characters. */
+export function checkedLabel(label) {
+  if (label === undefined || label === null) return null;
+  if (typeof label !== "string") throw new InvalidInputError("exam.errors.calendar.label");
+  const name = label.replace(/\p{Cc}+/gu, " ").trim();
+  if ([...name].length > 60) throw new InvalidInputError("exam.errors.calendar.label");
+  return name || null;
+}
+
+/** A period bound: null, or the number of one of `periods`. */
+function checkedPeriod(value, periods) {
+  if (value === undefined || value === null) return null;
+  if (!periods.some((period) => period.n === value)) throw new InvalidInputError("exam.errors.calendar.unknownPeriod", { period: String(value) });
+  return value;
+}
+
+/**
+ * The rectangle a change names, checked against the year and the school's
+ * periods, with each refusal of the spec under its own key.
+ */
+export function checkedRange(year, { from, to = from, fromPeriod = null, toPeriod = null } = {}, periods) {
+  validDate(from, "exam.errors.calendar.dateFormat");
+  validDate(to, "exam.errors.calendar.dateFormat");
+  if (to < from) throw new InvalidInputError("exam.errors.calendar.dateOrder");
+  if (from < year.startsOn || to > year.endsOn) throw new InvalidInputError("exam.errors.calendar.outsideYear", { name: year.name });
+  const bounded = (fromPeriod ?? null) !== null || (toPeriod ?? null) !== null;
+  if (bounded && periods.length === 0) throw new InvalidInputError("exam.errors.calendar.noPeriods");
+  if (bounded && from !== to) throw new InvalidInputError("exam.errors.calendar.periodsSingleDate");
+  const rect = { fromDate: from, toDate: to, fromPeriod: checkedPeriod(fromPeriod, periods), toPeriod: checkedPeriod(toPeriod, periods) };
+  if (rect.fromPeriod !== null && rect.toPeriod !== null && rect.fromPeriod > rect.toPeriod) throw new InvalidInputError("exam.errors.calendar.periodOrder");
+  return normalizeBounds(rect, periods);
+}
+
+/** Refuses a change in a closed year. */
+function checkOpen(year) {
+  if (year.closed) throw new ConflictError("exam.errors.years.closed");
+}
+
+/**
+ * Brings the rows of the level `resolved` to `entries`: a row whose contents
+ * are among them stays as it is, with its id; the others go, and what is new
+ * is inserted. Runs inside the caller's transaction.
+ */
+function writeLevel(db, resolved, entries) {
+  const rows = levelRows(db, resolved).map(entryFromRow);
+  const wanted = entries.map(contentOf);
+  const kept = new Set();
+  for (const row of rows) {
+    const index = wanted.findIndex((content, at) => content === contentOf(row) && !kept.has(at));
+    if (index >= 0) kept.add(index);
+    else db.prepare("DELETE FROM time_off WHERE id = ?").run(row.id);
+  }
+  const insert = db.prepare(
+    "INSERT INTO time_off (school_year_id, class_id, course_id, from_date, to_date, from_period, to_period, kind, code, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  );
+  entries.forEach((entry, at) => {
+    if (kept.has(at)) return;
+    insert.run(resolved.year.id, resolved.level === "class" ? resolved.classId : null, resolved.courseId, entry.fromDate, entry.toDate, entry.fromPeriod, entry.toPeriod, entry.kind, entry.code, entry.label);
+  });
+}
+
+/**
+ * Marks a rectangle off or clears it on the level `resolved` (design D2), in
+ * one transaction: the rectangle is taken out of every entry of that level,
+ * with `off` one entry of the kind free and the name `label` is put in, and
+ * whole-day entries that touch and agree are merged. Entries of other levels
+ * are never changed. Idempotent. Answers the level's entries afterwards.
+ */
+export function setTimeOff(db, resolved, { from, to, fromPeriod, toPeriod, off, label } = {}, periods) {
+  if (typeof off !== "boolean") throw new InvalidInputError("exam.errors.calendar.off");
+  checkOpen(resolved.year);
+  const rect = checkedRange(resolved.year, { from, to, fromPeriod, toPeriod }, periods);
+  const name = checkedLabel(label);
+  try {
+    inTransaction(db, () => {
+      const current = levelEntries(db, resolved);
+      let next = current.flatMap((entry) => subtract(entry, rect, periods));
+      if (off) next.push({ ...rect, kind: "free", code: null, label: name });
+      next = mergeTouching(next);
+      writeLevel(db, resolved, next);
+    });
+  } catch (error) {
+    throw asRefusal(error);
+  }
+  return levelEntries(db, resolved);
+}
+
+/** The entry `id` with its level resolved, or not found. */
+export function timeOffEntry(db, id) {
+  const row = db.prepare("SELECT * FROM time_off WHERE id = ?").get(id);
+  if (!row) throw new NotFoundError("exam.errors.calendar.noEntry");
+  const entry = entryFromRow(row);
+  const resolved = resolveTarget(db, entry.level === "course" ? { courseId: entry.courseId } : entry.level === "class" ? { classId: entry.classId } : { yearId: entry.yearId });
+  return { entry, resolved };
+}
+
+/** Names the entry `id` (`label` empty for none); answers it. */
+export function renameTimeOff(db, id, label) {
+  const { resolved } = timeOffEntry(db, id);
+  checkOpen(resolved.year);
+  const name = checkedLabel(label);
+  try {
+    db.prepare("UPDATE time_off SET label = ? WHERE id = ?").run(name, id);
+  } catch (error) {
+    throw asRefusal(error);
+  }
+  return entryFromRow(db.prepare("SELECT * FROM time_off WHERE id = ?").get(id));
+}
+
+/**
+ * Sets the federal state of the year `yearId` - unless `region` is undefined,
+ * which keeps the stored one - and fills in its holidays (design D3): the
+ * computed entries whose `code` the year does not hold yet are added as the
+ * school's, every other entry stays as it is. Answers the school's entries.
+ */
+export function fillHolidays(db, yearId, region = undefined) {
+  const year = getYear(db, yearId);
+  checkOpen(year);
+  if (region !== undefined && region !== null && !regions.includes(region)) throw new InvalidInputError("exam.errors.calendar.region");
+  try {
+    inTransaction(db, () => {
+      if (region !== undefined) db.prepare("UPDATE school_year SET region = ? WHERE id = ?").run(region, yearId);
+      fillYearHolidays(db, yearId);
+    });
+  } catch (error) {
+    throw asRefusal(error);
+  }
+  return levelEntries(db, resolveTarget(db, { yearId }));
+}
+
+// ---------------------------------------------------------- dated lessons
+
+/**
+ * The lessons of a class or course on each date from `from` to `to` (design
+ * D8): `{ date, period, start, end, courseId, subject, username, name, title,
+ * cancelled, cancelledBy }`, in order of date, period and course. A lesson is
+ * cancelled when the time off its course sees covers it; `cancelledBy` is the
+ * entry that wins (`offAt`). None without periods.
+ */
+export function datedLessons(db, resolved, from, to, periods, people = null) {
+  validDate(from, "exam.errors.calendar.dateFormat");
+  validDate(to, "exam.errors.calendar.dateFormat");
+  if (to < from) throw new InvalidInputError("exam.errors.calendar.dateOrder");
+  if ((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000 + 1 > maxLessonDays) {
+    throw new InvalidInputError("exam.errors.calendar.rangeTooLong", { days: maxLessonDays });
+  }
+  if (resolved.level === "school" || periods.length === 0) return [];
+  const courses = resolved.level === "course" ? [resolved.course] : listCourses(db, resolved.classId);
+  const timeOff = calendarOf(db, resolved);
+  const byPeriod = new Map(periods.map((period) => [period.n, period]));
+  const answer = [];
+  for (const course of courses) {
+    const seen = timeOff.filter((entry) => entry.level !== "course" || entry.courseId === course.id);
+    const lessons = courseLessons(db, course.id, periods, people);
+    for (let date = from; date <= to; date = addDays(date, 1)) {
+      const weekday = weekdayOf(date);
+      for (const lesson of lessons) {
+        if (lesson.weekday !== weekday) continue;
+        const period = byPeriod.get(lesson.period);
+        const entry = offAt(seen, date, lesson.period);
+        answer.push({
+          date,
+          period: lesson.period,
+          start: period.start,
+          end: period.end,
+          courseId: course.id,
+          subject: course.subject,
+          username: lesson.username,
+          name: lesson.name,
+          title: lesson.title,
+          cancelled: entry !== null,
+          cancelledBy: entry,
+        });
+      }
+    }
+  }
+  return answer.sort((a, b) => a.date.localeCompare(b.date) || a.period - b.period || a.subject.localeCompare(b.subject) || a.username.localeCompare(b.username));
+}

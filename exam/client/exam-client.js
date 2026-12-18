@@ -27,6 +27,7 @@ import "./review.js";
 import "./live.js";
 import "./photos.js";
 import "./seating.js";
+import "./calendar.js";
 
 export { ExamElement, defineExamElement, examApi } from "./frame.js";
 

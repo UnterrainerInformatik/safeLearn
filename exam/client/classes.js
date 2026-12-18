@@ -622,6 +622,8 @@ class ClassesHome extends ExamElement {
       { class: "sl-exam" },
       h("h2", {}, selected.current ? t("exam.classes.currentYearHeading", { name: selected.name }) : t("exam.classes.yearHeading", { name: selected.name }), " ", makeCurrent),
       readOnlyFor(selected, yearActions),
+      // The school's calendar of this year (`school-calendar`): holidays and the days off of the school.
+      h("p", {}, linkButton({ label: t("exam.calendar.openYear"), href: `/exam/calendar?year=${selected.id}`, class: "sl-exam-year-calendar", "data-sl-reads": "" })),
       h(
         "p",
         { class: "sl-exam-quiet" },
@@ -1034,7 +1036,10 @@ class ClassView extends ExamElement {
       h("span", { class: "sl-exam-class-teacher-names" }, names || t("exam.classes.noTeachersEntered")),
       " ",
       // The class's seating plan (`seating-plan`), to edit or to create.
-      linkButton({ label: t("exam.seating.openPlan"), href: `/exam/classes/${klass.id}/seating`, class: "sl-exam-class-seating" })
+      linkButton({ label: t("exam.seating.openPlan"), href: `/exam/classes/${klass.id}/seating`, class: "sl-exam-class-seating" }),
+      " ",
+      // The class's calendar (`school-calendar`): its own time off and the school's.
+      linkButton({ label: t("exam.calendar.open"), href: `/exam/classes/${klass.id}/calendar`, class: "sl-exam-class-calendar" })
     );
   }
 
@@ -1413,10 +1418,12 @@ class CourseNew extends ExamElement {
  * tick - once ticked with a field for its display name - and the colleagues
  * who entered that lesson, by name. Every change saves the reader's whole
  * set; a refused one puts the cells back to what is stored and says why.
- * Null without periods.
+ * Without periods only the link to the course's calendar.
  */
 function timetableSection(course, periods) {
-  if (periods.length === 0) return null;
+  // Beside the timetable, the dated lessons and what is cancelled (`school-calendar`); without periods it stands alone.
+  const calendar = h("p", {}, linkButton({ label: t("exam.calendar.open"), href: `/exam/courses/${course.id}/calendar`, class: "sl-exam-course-calendar", "data-sl-reads": "" }));
+  if (periods.length === 0) return calendar;
   const [short, long] = [format.weekdayNames(), format.weekdayLongNames()].map((names) => names.slice(0, 5));
   let stored = course.lessons;
   const cells = [];
@@ -1487,7 +1494,8 @@ function timetableSection(course, periods) {
     "section",
     { class: "sl-exam-timetable-section" },
     helpSection({ id: "timetable", title: t("exam.timetable.heading"), content: t("exam.timetable.help") }),
-    conventionalTable(table)
+    conventionalTable(table),
+    calendar
   );
 }
 

@@ -143,6 +143,9 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `update_roster`, `refresh_names` | yes, admin | `POST /exam/api/classes/:id/roster`, `DELETE …/roster/:username`, `POST …/names` - only students the directory holds |
 | `create_course`, `update_course` | yes | `POST /exam/api/classes/:id/courses`, `PUT /exam/api/courses/:id`; `lessons` as `PUT …/:id/lessons` |
 | `delete_course` | yes, destructive | `DELETE /exam/api/courses/:id` |
+| `get_calendar` | no | `GET /exam/api/calendar?year=\|class=\|course=` - the time off a level sees, each entry with its level and `name`; for a class or course also the dated lessons from `from` to `to` (default today and the 27 days after, at most 366 days) with `cancelled` and `cancelledBy` |
+| `set_time_off` | yes | `PUT /exam/api/calendar?…` - marks a range off or clears it on one level (`yearId` an admin's), periods on a single date only; the same call twice changes nothing; answers the level's entries |
+| `fill_holidays` | yes, admin | `POST /exam/api/years/:id/holidays` - sets the federal state (`region`) and fills in the year's public holidays and school holidays |
 | `create_assignment` | yes, only with a submission platform | `POST /exam/api/assessments/:id/assignment`, `…/assignment/retry` - creates the missing assignment of a homework, project or offline test column (optional `template`), or sends a failed or out-of-date one again; a created one `409` |
 | `set_assignment_closed` | yes, only with a platform that closes assignments | `PUT /exam/api/assessments/:id/assignment/window` - closes (`closed: true`) or reopens a column's assignment for new acceptances, as the teacher's switch; a platform failure leaves it out of date (`stale`) with the reason, never refuses; no assignment or a closed year `409` |
 | `retry_project_teams` | yes, only with a platform that keeps teams | `POST /exam/api/projects/:id/teams/retry` - sends a project's failed or out-of-date group assignments again, then brings its group teams in line with its groups; no group assignment `409` |
@@ -154,8 +157,8 @@ the same class scope (a record of a class the teacher is not entered in is one t
 The server instructions name every tool marked destructive as one that cannot be undone - taken from the
 annotations, so a new tool is named without a list to keep - and add the working rules: check results before
 entering them, a course's scale moves all its grades, a release shows results to students, class tools are an
-admin's, photos never travel in tool arguments. They tell the client to call `get_conventions` before it writes
-or looks for teaching material.
+admin's, photos never travel in tool arguments, and `get_calendar` is read before a date for a test is proposed.
+They tell the client to call `get_conventions` before it writes or looks for teaching material.
 
 **The photo import** never passes an image through a tool. `begin_photo_import` returns a one-time upload URL
 (`POST /exam/api/photo-imports/<token>`, valid 15 minutes, bound to the admin who started it). The client sends the
@@ -174,6 +177,17 @@ Every tool carries `readOnlyHint` and `destructiveHint`. A call the route would 
 display name, or `null`) and `title` (the name to show). `update_course` takes `lessons` and replaces the calling
 teacher's own as a whole; an empty list removes them, leaving it out changes none, and one invalid lesson refuses
 the call. Without `SCHOOL_PERIODS` the list is empty and entering a lesson is refused.
+
+**The school calendar** (`docs-exam-module.md`, The School Calendar): `get_calendar` takes exactly one of `yearId`,
+`classId`, `courseId`. Its `entries` are what that level sees - the school's, a class's, and for a class also its
+courses' - each with `level`, `fromDate`, `toDate`, `fromPeriod`/`toPeriod` (null at an open end, both null for whole
+days), `kind` (`holiday`, `vacation`, `free`), `code` for a filled-in holiday, `label` and `name`, the label or else the
+holiday's name in the caller's language. For a class or a course it adds `lessons`: one per date, period, course and
+teacher, with the clock times and `cancelled`, `cancelledBy` naming the entry that wins (the lowest level). The core
+skills `generate-test` and `generate-shorttest` read it before they propose a date. `set_time_off` is the browser's
+one write: `from`, `to`, optional `fromPeriod`/`toPeriod`, `off` and `label`; a class or course the caller does not
+see is not found, the school's level of a teacher who is no admin `403`, a closed year `409`, a range outside the
+year or periods over two days `400`.
 
 **The submission platform** (`docs-exam-module.md`, Submission Platform) adds to the tools only while the instance
 has one. `update_course` takes `binding` (`{ org, classroom }`, checked against GitHub first; `null` unbinds) and

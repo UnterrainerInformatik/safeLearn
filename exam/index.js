@@ -30,6 +30,7 @@ import { examTools } from "./mcp-tools/index.js";
 import { createPhotoImports, photoUploadHandler } from "./photo-imports.js";
 import { heldDirectory } from "./routes-classes.js";
 import { registerClassRoutes } from "./routes-classes.js";
+import { registerCalendarRoutes } from "./routes-calendar.js";
 import { registerGradebookRoutes } from "./routes-gradebook.js";
 import { registerPoolRoutes } from "./routes-pool.js";
 import { registerPoolEditRoutes } from "./routes-pool-edit.js";
@@ -142,6 +143,7 @@ function buildRouter(db, startPage, periods, retentionYears, renderHandout, dire
   const undo = createUndoStore();
   registerUndoRoute(router, { db, handle, undo });
   registerClassRoutes(router, { db, handle, startPage, retentionYears, periods, undo, ...held });
+  registerCalendarRoutes(router, { db, handle, startPage, periods, undo, ...held });
   registerGradebookRoutes(router, { db, handle, startPage });
   registerPoolRoutes(router, { db, handle, startPage });
   registerPoolEditRoutes(router, { db, handle, startPage });

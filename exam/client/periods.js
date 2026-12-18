@@ -152,6 +152,27 @@ export function weekdayOf(date) {
   return new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
 }
 
+/** The levels of time off from the lowest to the highest (`school-calendar`). */
+const levelRank = { school: 1, class: 2, course: 3 };
+
+/**
+ * The entry of `timeOff` (`school-calendar`, design D4: `{ level, fromDate,
+ * toDate, fromPeriod, toPeriod, ... }`) that makes period `period` of `date`
+ * off, or null. With `period` null, only an entry of the whole day counts.
+ * When several cover it, the one of the highest level wins - it is the reason
+ * shown - and among those the first.
+ */
+export function offAt(timeOff, date, period = null) {
+  let found = null;
+  for (const entry of timeOff ?? []) {
+    if (entry.fromDate > date || entry.toDate < date) continue;
+    const whole = entry.fromPeriod === null && entry.toPeriod === null;
+    if (period === null ? !whole : (entry.fromPeriod !== null && period < entry.fromPeriod) || (entry.toPeriod !== null && period > entry.toPeriod)) continue;
+    if (!found || levelRank[entry.level] > levelRank[found.level]) found = entry;
+  }
+  return found;
+}
+
 /** Colleagues' names for a lesson shown as `title`, each with their own title where it differs. */
 function namesBeside(title, lessons) {
   return lessons.map((lesson) => (lesson.title === title ? lesson.name : `${lesson.name} (${lesson.title})`));
@@ -161,9 +182,10 @@ function namesBeside(title, lessons) {
  * The `lessons` of a course (`{ weekday, period, mine, title, name }`) on the
  * weekday of `date`, one entry per period: `{ n, mine, title, names }`.
  * `mine` when the reader is among its teachers, and then `title` is theirs;
- * `names` are the colleagues.
+ * `names` are the colleagues. With the course's `timeOff` (`school-calendar`)
+ * each also carries `cancelled`: the entry that cancels it, or null.
  */
-export function lessonsOn(lessons, date) {
+export function lessonsOn(lessons, date, timeOff = undefined) {
   const weekday = weekdayOf(date);
   const byPeriod = new Map();
   for (const lesson of lessons) {
@@ -175,7 +197,8 @@ export function lessonsOn(lessons, date) {
     .map(([n, held]) => {
       const own = held.find((lesson) => lesson.mine);
       const title = (own ?? held[0]).title;
-      return { n, mine: own !== undefined, title, names: namesBeside(title, held.filter((lesson) => !lesson.mine)) };
+      const lesson = { n, mine: own !== undefined, title, names: namesBeside(title, held.filter((lesson) => !lesson.mine)) };
+      return timeOff === undefined ? lesson : { ...lesson, cancelled: offAt(timeOff, date, n) };
     });
 }
 
@@ -184,34 +207,53 @@ export function lessonsOn(lessons, date) {
  * start, end, course, others }`. `course` is the lesson of the course as
  * `lessonsOn` gives it, or null; `others` what the class's other courses
  * (`classLessons`) have then, each `{ title, names }`.
+ *
+ * With the course's `timeOff` (`school-calendar`, design D9) each row also
+ * carries `off`, the entry that makes its period off for the course, or null;
+ * `course` carries `cancelled` as `lessonsOn` gives it; and each of `others`
+ * `cancelled` when its period is off for that course too - by the school, the
+ * class, or that course's own entry among `otherTimeOff`.
  */
-export function dayTimetable(periods, lessons, classLessons, date) {
+export function dayTimetable(periods, lessons, classLessons, date, timeOff = undefined, otherTimeOff = []) {
   const weekday = weekdayOf(date);
-  const own = new Map(lessonsOn(lessons, date).map(({ n, ...lesson }) => [n, lesson]));
+  const own = new Map(lessonsOn(lessons, date, timeOff).map(({ n, ...lesson }) => [n, lesson]));
+  const above = (timeOff ?? []).filter((entry) => entry.level !== "course");
   return periods.map(({ n, start, end }) => {
     const others = new Map();
     for (const lesson of classLessons) {
       if (lesson.weekday !== weekday || lesson.period !== n) continue;
       const key = JSON.stringify([lesson.subject, lesson.title]);
-      if (!others.has(key)) others.set(key, { title: lesson.title, names: [] });
+      if (!others.has(key)) {
+        const other = { title: lesson.title, names: [] };
+        if (timeOff !== undefined) {
+          const seen = [...above, ...otherTimeOff.filter((entry) => entry.courseId === lesson.courseId)];
+          other.cancelled = offAt(seen, date, n);
+        }
+        others.set(key, other);
+      }
       others.get(key).names.push(lesson.name);
     }
-    return { n, start, end, course: own.get(n) ?? null, others: [...others.values()] };
+    const row = { n, start, end, course: own.get(n) ?? null, others: [...others.values()] };
+    return timeOff === undefined ? row : { ...row, off: offAt(timeOff, date, n) };
   });
 }
 
 /**
  * The reader's own first lesson from today on that `open(period, time)` still
- * takes at today's clock time, as `{ date, n }`; null without own lessons. The
- * lessons repeat weekly, so today and the seven days after it hold it.
+ * takes at today's clock time and that `timeOff` does not cancel
+ * (`school-calendar`), as `{ date, n }`; null without own lessons. The lessons
+ * repeat weekly, so without time off today and the seven days after it hold
+ * it; with time off the search goes on for up to a year, past every break.
  */
-function nextOwnLesson(periods, lessons, { date, time }, open) {
+function nextOwnLesson(periods, lessons, { date, time }, open, timeOff = []) {
   const own = lessons.filter((lesson) => lesson.mine);
   if (own.length === 0) return null;
-  for (let ahead = 0, day = date; ahead <= 7; ahead++, day = nextDate(day)) {
+  const days = timeOff.length === 0 ? 7 : 400;
+  for (let ahead = 0, day = date; ahead <= days; ahead++, day = nextDate(day)) {
     const weekday = weekdayOf(day);
     const period = periods.find(
-      (candidate) => own.some((lesson) => lesson.weekday === weekday && lesson.period === candidate.n) && (ahead > 0 || open(candidate, time))
+      (candidate) =>
+        own.some((lesson) => lesson.weekday === weekday && lesson.period === candidate.n) && (ahead > 0 || open(candidate, time)) && offAt(timeOff, day, candidate.n) === null
     );
     if (period) return { date: day, n: period.n };
   }
@@ -223,13 +265,13 @@ function nextOwnLesson(periods, lessons, { date, time }, open) {
  * running now, or else the next one starting today; once no period of today
  * is left, the next day and its first period numbered 1 or higher, or its
  * first period when there is none. With own `lessons` in the course, the
- * first of them that has not ended yet instead. From and to are the same
- * period.
+ * first of them that has not ended yet and that the course's `timeOff` does
+ * not cancel instead. From and to are the same period.
  */
-export function defaultPeriods(periods, now = new Date(), lessons = []) {
+export function defaultPeriods(periods, now = new Date(), lessons = [], timeOff = []) {
   if (periods.length === 0) return null;
   const { date, time } = viennaLocal(now);
-  const own = nextOwnLesson(periods, lessons, { date, time }, (period) => time < period.end);
+  const own = nextOwnLesson(periods, lessons, { date, time }, (period) => time < period.end, timeOff);
   if (own) return { date: own.date, from: own.n, to: own.n };
   const today = periods.find((period) => period.start <= time && time < period.end) ?? periods.find((period) => period.start > time);
   if (today) return { date, from: today.n, to: today.n };
@@ -297,13 +339,14 @@ export const defaultLength = 10;
  * not closed yet; once none of today is left, the next day and its first
  * period numbered 1 or higher, or its first period when there is none. With
  * own `lessons` in the course, the first of them whose default start window
- * has not closed instead. With the default offset and length.
+ * has not closed and that the course's `timeOff` does not cancel instead.
+ * With the default offset and length.
  */
-export function defaultStart(periods, now = new Date(), lessons = []) {
+export function defaultStart(periods, now = new Date(), lessons = [], timeOff = []) {
   if (periods.length === 0) return null;
   const { date, time } = viennaLocal(now);
   const open = (period) => minutesOf(time) < minutesOf(period.start) + defaultOffset + defaultLength;
-  const own = nextOwnLesson(periods, lessons, { date, time }, open);
+  const own = nextOwnLesson(periods, lessons, { date, time }, open, timeOff);
   if (own) return { ...own, offset: defaultOffset, length: defaultLength };
   const today = periods.find(open);
   const choice = today ? { date, n: today.n } : { date: nextDate(date), n: (periods.find((period) => period.n >= 1) ?? periods[0]).n };

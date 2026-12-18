@@ -43,7 +43,7 @@ import {
 import { openDatabase } from "../exam/db.js";
 import { importPool, poolImported } from "../exam/pool-import.js";
 import { purgeUploads } from "../exam/pool-edit.js";
-import { defaultPeriods, defaultStart, nextDate, parsePeriods, viennaInstant, viennaLocal, weekdayOf } from "../exam/client/periods.js";
+import { defaultPeriods, defaultStart, nextDate, offAt, parsePeriods, viennaInstant, viennaLocal, weekdayOf } from "../exam/client/periods.js";
 import { enterTeacher } from "./exam-fixtures.js";
 import { barPath, barTabs, chooseInBar, createInBar, readBar } from "./exam-bar.js";
 import {
@@ -2964,6 +2964,8 @@ describe("online tests: assembly", () => {
       assert.equal(await label(), "Click again to delete this sitting", "the first click only arms it");
       assert.equal(await sittings(), 1, "and deletes nothing");
 
+      // After the span of a double click: a press sooner belongs to the click that armed it.
+      await new Promise((resolve) => setTimeout(resolve, confirmPauseMs));
       await click(page, "#markdown-content h1");
       assert.equal(await label(), "Delete", "a click elsewhere disarms it");
       await click(page, button);
@@ -10180,9 +10182,10 @@ describe("a course's timetable", () => {
   const colleague = "tt-colleague";
   const form = ".sl-exam-sitting-form form";
   // The Monday at least a week ahead, with its week: every lesson of it is still to come.
+  // Moved on in `before` past a week the school has off in part (`school-calendar`).
   let monday = viennaLocal(Date.now() + 7 * 24 * 60 * 60 * 1000).date;
   while (weekdayOf(monday) !== 1) monday = nextDate(monday);
-  const [tuesday, wednesday] = [nextDate(monday), nextDate(nextDate(monday))];
+  let [tuesday, wednesday] = [nextDate(monday), nextDate(nextDate(monday))];
   let teacher;
   let page;
   let klass;
@@ -10249,12 +10252,16 @@ describe("a course's timetable", () => {
     await page.keyboard.press("Escape");
     return marked;
   }
-  /** Every day of the month of `date` that `toneOf` gives a tone for its weekday. */
-  const expectedTones = (date, toneOf) => {
+  /**
+   * Every day of the month of `date` that `toneOf` gives a tone for its
+   * weekday; `off` for one the whole-day entries of `timeOff` take off
+   * (`school-calendar`): the year's public holidays are filled in.
+   */
+  const expectedTones = (date, toneOf, timeOff = []) => {
     const tones = {};
     for (let day = `${date.slice(0, 8)}01`; day.slice(0, 7) === date.slice(0, 7); day = nextDate(day)) {
       const tone = day >= currentYear.startsOn && day <= currentYear.endsOn ? toneOf[weekdayOf(day)] : undefined;
-      if (tone) tones[day] = tone;
+      if (tone) tones[day] = offAt(timeOff, day) ? "off" : tone;
     }
     return tones;
   };
@@ -10278,6 +10285,15 @@ describe("a course's timetable", () => {
     seedTeacher(klass.id, colleague);
     const newCourse = async (subject) => (await fetchAs(teacher, `/exam/api/classes/${klass.id}/courses`, { method: "POST", body: { subject, language: "de" } })).json;
     [wmc, dbi, bare] = [await newCourse("WMC"), await newCourse("DBI"), await newCourse("NVS")];
+    // A week whose Monday to Thursday the school has on (its public holidays are filled in), still in the school year.
+    const { entries } = (await fetchAs(teacher, `/exam/api/calendar?year=${fixture.year.id}`)).json;
+    const offDuring = (day) => [0, 1, 2, 3].some((ahead) => {
+      let date = day;
+      for (let step = 0; step < ahead; step++) date = nextDate(date);
+      return offAt(entries, date) !== null;
+    });
+    while (offDuring(monday)) for (let step = 0; step < 7; step++) monday = nextDate(monday);
+    [tuesday, wednesday] = [nextDate(monday), nextDate(nextDate(monday))];
   });
 
   test("on the course's page a lesson is ticked, named and unticked, each saved as it is made; a colleague's is shown and not touched", async () => {
@@ -10372,9 +10388,10 @@ describe("a course's timetable", () => {
     await setOwn(wmc, [1, 2], [1, 3], [4, 5]);
     setColleagues(wmc, [2, 5]);
     const marking = await newTest(wmc, "Timetable: marks");
+    const { timeOff } = (await fetchAs(teacher, `/exam/api/tests/${marking.id}`)).json.course;
     await openPage(page, `/exam/tests/${marking.id}`, `${form} sl-period-input[name=period]`);
     await setDate(monday);
-    const expected = expectedTones(monday, { 1: "own", 2: "other", 4: "own" });
+    const expected = expectedTones(monday, { 1: "own", 2: "other", 4: "own" }, timeOff);
     const marked = await markedDays();
     assert.deepEqual(tones(marked), expected);
     assert.equal(marked[monday].title, "WMC: lessons 2, 3");
@@ -10388,20 +10405,20 @@ describe("a course's timetable", () => {
     await click(page, `${form} sl-date-input button[data-day="${wednesday}"]`);
     assert.equal(await valueOf("date"), wednesday);
     await click(page, `${form} .sl-exam-sitting-mode`);
-    assert.deepEqual(tones(await markedDays()), expectedTones(wednesday, { 1: "own", 2: "other", 4: "own" }), "in clock times too");
+    assert.deepEqual(tones(await markedDays()), expectedTones(wednesday, { 1: "own", 2: "other", 4: "own" }, timeOff), "in clock times too");
 
     await setDate("2027-08-10");
     assert.deepEqual(await markedDays(), {}, "after the school year");
     await setDate(currentYear.endsOn);
-    assert.deepEqual(tones(await markedDays()), expectedTones(currentYear.endsOn, { 1: "own", 2: "other", 4: "own" }), "only up to its last day");
+    assert.deepEqual(tones(await markedDays()), expectedTones(currentYear.endsOn, { 1: "own", 2: "other", 4: "own" }, timeOff), "only up to its last day");
   });
 
   test("an online sitting proposes the next own lesson, and its period is picked from the day's timetable", async () => {
     await standard();
     const online = await newTest(wmc, "Timetable: online");
-    const { lessons } = (await fetchAs(teacher, `/exam/api/tests/${online.id}`)).json.course;
+    const { lessons, timeOff } = (await fetchAs(teacher, `/exam/api/tests/${online.id}`)).json.course;
     await openPage(page, `/exam/tests/${online.id}`, `${form} sl-period-input[name=period]`);
-    const proposed = defaultStart(periods, new Date(), lessons);
+    const proposed = defaultStart(periods, new Date(), lessons, timeOff);
     assert.deepEqual([await valueOf("date"), await valueOf("period"), await valueOf("offsetMinutes"), await valueOf("lengthMinutes")], [proposed.date, String(proposed.n), "5", "10"]);
     assert.equal((await note()).mark, "own");
     assert.equal((await periodRows(page, "period")).find((row) => row.chosen).mark, "own", "the list is the proposed day's from the start");
@@ -10470,9 +10487,9 @@ describe("a course's timetable", () => {
   test("an offline sitting proposes the next own lesson with the test's duration, and the end lesson's list starts at the start lesson", async () => {
     await standard();
     const offline = await newTest(wmc, "Timetable: offline", 20);
-    const { lessons } = (await fetchAs(teacher, `/exam/api/tests/${offline.id}`)).json.course;
+    const { lessons, timeOff } = (await fetchAs(teacher, `/exam/api/tests/${offline.id}`)).json.course;
     await openPage(page, `/exam/tests/${offline.id}`, `${form} sl-period-input[name=fromPeriod]`);
-    const proposed = defaultPeriods(periods, new Date(), lessons);
+    const proposed = defaultPeriods(periods, new Date(), lessons, timeOff);
     assert.deepEqual(
       await Promise.all(["date", "fromPeriod", "toPeriod", "offsetMinutes", "durationMinutes"].map(valueOf)),
       [proposed.date, String(proposed.from), String(proposed.from), "0", "20"]
@@ -10540,6 +10557,387 @@ describe("a course's timetable", () => {
     assert.deepEqual(await note(), { text: "", mark: null });
     assert.ok((await periodRows(page, "period")).every((row) => row.lesson === null && row.others.length === 0));
     assert.deepEqual(await markedDays(), {});
+  });
+
+  test("the calendar in the sitting forms: a day off struck through, a cancelled lesson named, and the proposal past a break (school-calendar)", async () => {
+    await setOwn(wmc, [1, 2], [1, 3]);
+    setColleagues(wmc);
+    setColleagues(dbi, [1, 4]);
+    const after = (date, days) => {
+      let day = date;
+      for (let step = 0; step < days; step++) day = nextDate(day);
+      return day;
+    };
+    const nextMonday = after(monday, 7);
+    const year = (await fetchAs(teacher, `/exam/api/courses/${wmc.id}`)).json.year;
+    const mark = async (body) => {
+      const answer = await fetchAs(teacher, `/exam/api/calendar?course=${wmc.id}`, { method: "PUT", body });
+      assert.equal(answer.status, 200, JSON.stringify(answer.json));
+    };
+    try {
+      await mark({ from: monday, off: true, label: "Excursion" });
+      await mark({ from: nextMonday, fromPeriod: 3, toPeriod: 3, off: true, label: "Assembly" });
+      const marked = await newTest(wmc, "Calendar: marks");
+      await openPage(page, `/exam/tests/${marked.id}`, `${form} sl-period-input[name=period]`);
+      await setDate(monday);
+      const days = await markedDays();
+      assert.deepEqual([days[monday].tone, days[monday].title], ["off", "off: Excursion"], "a day without its lessons");
+      assert.ok(days[monday].label.endsWith(", off: Excursion"), days[monday].label);
+      assert.equal(
+        await page.evaluate((day) => {
+          document.querySelector(".sl-exam-sitting-form sl-date-input .sl-date-input-toggle").click();
+          const button = document.querySelector(`.sl-exam-sitting-form sl-date-input button[data-day="${day}"]`);
+          const look = `${getComputedStyle(button).textDecorationLine}, ${getComputedStyle(button, "::after").content}`;
+          document.querySelector(".sl-exam-sitting-form sl-date-input .sl-date-input-toggle").click();
+          return look;
+        }, monday),
+        "line-through, none",
+        "its number struck through, no dot"
+      );
+      await setDate(nextMonday);
+      const kept = (await markedDays())[nextMonday];
+      assert.deepEqual([kept.tone, kept.title], ["own", "WMC: lesson 2 · lesson 3 is cancelled (Assembly)"], "the day keeps its mark and names the cancelled lesson");
+      await choosePeriod(page, "period", 3);
+      const row = await page.$eval(`${form} sl-period-input[name=period]`, (field) => {
+        field.querySelector(".sl-exam-period-toggle").click();
+        const third = field.querySelector('.sl-exam-period-row[data-period="3"]');
+        const found = { off: third.querySelector(".sl-exam-period-off")?.textContent ?? null, mark: third.querySelector("[data-mark]")?.dataset.mark ?? null };
+        field.querySelector(".sl-exam-period-toggle").click();
+        return found;
+      });
+      assert.deepEqual(row, { off: "off: Assembly", mark: null }, "the row says it is off and carries no lesson mark");
+      assert.equal(await page.$eval(`${form} .sl-exam-sitting-lesson`, (span) => span.textContent), "lesson 3 is cancelled (Assembly)");
+      await choosePeriod(page, "period", 4);
+      assert.equal((await periodRows(page, "period"))[4].others[0], `DBI (${colleague})`, "the other course's lesson stays");
+
+      // A break from today on: the proposal is the first own lesson after it, online and offline.
+      await mark({ from: year.startsOn, to: year.endsOn, off: false });
+      const today = viennaLocal(new Date()).date;
+      const afterBreak = after(monday, 14);
+      await mark({ from: today, to: after(monday, 13), off: true, label: "Christmas break" });
+      const online = await newTest(wmc, "Calendar: online past a break");
+      const course = (await fetchAs(teacher, `/exam/api/tests/${online.id}`)).json.course;
+      const proposed = defaultStart(periods, new Date(), course.lessons, course.timeOff);
+      // The Monday after it, unless the school has that one off too.
+      assert.ok(proposed.date >= afterBreak && weekdayOf(proposed.date) === 1, `the first own lesson after the break, not ${proposed.date}`);
+      await openPage(page, `/exam/tests/${online.id}`, `${form} sl-period-input[name=period]`);
+      assert.deepEqual([await valueOf("date"), await valueOf("period")], [proposed.date, String(proposed.n)]);
+      const offline = await newTest(wmc, "Calendar: offline past a break", 20);
+      const planned = defaultPeriods(periods, new Date(), course.lessons, course.timeOff);
+      assert.equal(planned.date, proposed.date);
+      await openPage(page, `/exam/tests/${offline.id}`, `${form} sl-period-input[name=fromPeriod]`);
+      assert.deepEqual([await valueOf("date"), await valueOf("fromPeriod")], [planned.date, String(planned.from)]);
+    } finally {
+      await mark({ from: year.startsOn, to: year.endsOn, off: false });
+    }
+  });
+});
+
+describe("the school calendar", () => {
+  const periodList =
+    "0=07:05-07:55,1=08:00-08:50,2=08:55-09:45,3=10:00-10:50,4=10:55-11:45,5=11:50-12:40,6=12:45-13:35,7=13:40-14:30," +
+    "8=14:35-15:25,9=15:30-16:20,10=16:25-17:15,11=17:20-18:05,12=18:05-18:50,13=19:00-19:45,14=19:45-20:30,15=20:40-21:25,16=21:25-22:10";
+  const periods = parsePeriods(periodList);
+  const colleague = "tt-calendar-colleague";
+  // A year of its own, far ahead, so nothing here touches the current year's calendar.
+  const yearBody = { name: "2032/33", startsOn: "2032-09-06", summerStartsOn: "2033-02-14", endsOn: "2033-07-01" };
+  let teacher;
+  let admin;
+  let page;
+  let year;
+  let klass;
+  let wmc;
+  let dbi;
+
+  const day = (date) => `.sl-exam-calendar-day[data-day="${date}"]`;
+  /** A day of the year view: whether it is off, its kind, inherited, in part, and its name. */
+  const dayState = (target, date) =>
+    target.$eval(day(date), (button) => ({
+      off: button.classList.contains("is-off"),
+      kind: [...button.classList].find((name) => name.startsWith("kind-"))?.slice(5) ?? null,
+      above: button.classList.contains("is-above"),
+      partial: button.classList.contains("is-partial"),
+      title: button.title,
+      label: button.getAttribute("aria-label"),
+    }));
+  /** The entries of the level `query` names, as the API answers them, without ids. */
+  const entriesOf = async (session, query, level) =>
+    (await fetchAs(session, `/exam/api/calendar?${query}`)).json.entries
+      .filter((entry) => entry.level === level)
+      .map(({ fromDate, toDate, fromPeriod, toPeriod, kind, code, label }) => [fromDate, toDate, fromPeriod, toPeriod, kind, code, label]);
+  const put = async (session, query, body) => {
+    const answer = await fetchAs(session, `/exam/api/calendar?${query}`, { method: "PUT", body });
+    assert.equal(answer.status, 200, JSON.stringify(answer.json));
+  };
+  const clear = (session, query) => put(session, query, { from: yearBody.startsOn, to: yearBody.endsOn, off: false });
+  const openCalendar = (target, path) => openPage(target, path, ".sl-exam-calendar-view");
+  const switchOn = async (target) => {
+    if ((await target.$eval(".sl-exam-calendar-switch", (button) => button.getAttribute("aria-pressed"))) !== "true") await click(target, ".sl-exam-calendar-switch");
+    assert.equal(await target.$eval(".sl-exam-calendar-switch", (button) => button.getAttribute("aria-pressed")), "true");
+  };
+  const switchOff = async (target) => {
+    if ((await target.$eval(".sl-exam-calendar-switch", (button) => button.getAttribute("aria-pressed"))) === "true") await click(target, ".sl-exam-calendar-switch");
+  };
+  const message = (target) => target.$eval(".sl-exam-calendar-message", (p) => p.textContent);
+  /** Waits until the page draws `date` off (or on), the answer of a change being drawn. */
+  const drawnOff = (target, date, off = true) => eventually(async () => (await target.$(day(date))) && (await dayState(target, date)).off, off);
+  /** Drags from the centre of `from` to the centre of `to`, as a pointer does. */
+  async function drag(target, from, to) {
+    const centre = async (selector) => {
+      const box = await (await target.waitForSelector(selector, { timeout: 10000 })).boundingBox();
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    };
+    const [x1, y1] = await centre(from);
+    const [x2, y2] = await centre(to);
+    await target.mouse.move(x1, y1);
+    await target.mouse.down();
+    await target.mouse.move(x2, y2, { steps: 5 });
+    await target.mouse.up();
+  }
+
+  before(async () => {
+    teacher = await sharedSession("teacher");
+    page = teacher.page;
+    await page.emulateTimezone("Europe/Vienna");
+    if ((await fetchAs(teacher, "/exam/api/me")).json.periods.length === 0) {
+      await restartApplication({ env: { SCHOOL_PERIODS: periodList } });
+      await reauthenticate(teacher);
+    }
+    admin = await sharedSession("admin");
+    await reauthenticate(admin);
+    const created = await fetchAs(teacher, "/exam/api/years", { method: "POST", body: yearBody });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    year = created.json;
+    const filled = await fetchAs(admin, `/exam/api/years/${year.id}/holidays`, { method: "POST", body: { region: "upper-austria" } });
+    assert.equal(filled.status, 200, JSON.stringify(filled.json));
+    const made = await createClassFor(teacher, year.id, { name: "8XCA", students: [] });
+    assert.equal(made.status, 200, JSON.stringify(made.json));
+    klass = made.json;
+    const newCourse = async (subject) => (await fetchAs(teacher, `/exam/api/classes/${klass.id}/courses`, { method: "POST", body: { subject, language: "en" } })).json;
+    [wmc, dbi] = [await newCourse("WMC"), await newCourse("DBI")];
+    const own = await fetchAs(teacher, `/exam/api/courses/${wmc.id}/lessons`, { method: "PUT", body: { lessons: [{ weekday: 1, period: 2 }, { weekday: 1, period: 3 }] } });
+    assert.equal(own.status, 200, JSON.stringify(own.json));
+    const { db } = openDatabase(run.databasePath);
+    try {
+      setCourseLessons(db, dbi.id, colleague, [{ weekday: 1, period: 4 }], periods);
+    } finally {
+      db.close();
+    }
+  });
+
+  after(async () => {
+    if (!year) return;
+    for (const course of [wmc, dbi].filter(Boolean)) await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "DELETE" });
+    if (klass) await deleteClassAsAdmin(klass.id);
+    await fetchAs(teacher, `/exam/api/years/${year.id}`, { method: "DELETE" });
+  });
+
+  test("the year view: the school's filled-in year, a class's own and inherited time off, a day off in part, the empty state, and no switch where nothing may change", async () => {
+    await openCalendar(page, `/exam/calendar?year=${year.id}`);
+    assert.equal(await page.$$eval(".sl-exam-calendar-month", (months) => months.length), 11, "September to July");
+    assert.equal(await page.$(".sl-exam-calendar-switch"), null, "a teacher changes nothing on the school's level");
+    const christmas = await dayState(page, "2032-12-27");
+    assert.deepEqual([christmas.off, christmas.kind, christmas.above, christmas.title], [true, "vacation", false, "Christmas holidays, the whole school"]);
+    assert.ok(christmas.label.startsWith("Monday, ") && christmas.label.endsWith(", Christmas holidays, the whole school"), christmas.label);
+    assert.deepEqual((({ off, kind }) => [off, kind])(await dayState(page, "2032-12-08")), [true, "holiday"]);
+    assert.deepEqual((({ off, kind }) => [off, kind])(await dayState(page, "2033-03-15")), [false, null]);
+    assert.equal(await page.$eval(".sl-exam-calendar-path [aria-current]", (step) => step.textContent), "2032/33");
+    assert.deepEqual(await page.$$eval(".sl-exam-calendar-legend li", (items) => items.map((item) => item.textContent)), ["Public holiday", "School holidays", "Free", "Off in part"]);
+
+    await put(teacher, `class=${klass.id}`, { from: "2033-03-07", to: "2033-03-11", off: true, label: "Ski course" });
+    await put(teacher, `course=${wmc.id}`, { from: "2033-03-14", fromPeriod: 3, toPeriod: 3, off: true, label: "Assembly" });
+    try {
+      await openCalendar(page, `/exam/classes/${klass.id}/calendar`);
+      assert.deepEqual(await page.$$eval(".sl-exam-calendar-path a, .sl-exam-calendar-path [aria-current]", (steps) => steps.map((step) => step.textContent)), ["2032/33", "8XCA"]);
+      const ski = await dayState(page, "2033-03-08");
+      assert.deepEqual([ski.off, ski.kind, ski.above, ski.title], [true, "free", false, "Ski course, class 8XCA"]);
+      const inherited = await dayState(page, "2032-12-27");
+      assert.deepEqual([inherited.off, inherited.above], [true, true], "the school's break, drawn quieter");
+      const part = await dayState(page, "2033-03-14");
+      assert.deepEqual([part.off, part.partial, part.title], [false, true, "Assembly, course WMC, period 3"]);
+      assert.ok(await page.$(".sl-exam-calendar-switch"), "a teacher of the class may mark its time off");
+      const listed = await page.$$eval(".sl-exam-calendar-entries tbody tr", (rows) => rows.map((row) => [row.cells[0].textContent, row.querySelector("input").value]));
+      assert.equal(listed.length, 1, "the class's own entries");
+      assert.match(listed[0][0], /^07\D03\D2033 – 11\D03\D2033$/);
+      assert.equal(listed[0][1], "Ski course", "named");
+
+      // A closed year: shown, and nothing to mark.
+      const closed = await page.evaluateOnNewDocument(() => {
+        const original = window.fetch;
+        window.fetch = async (url, options) => {
+          const response = await original(url, options);
+          // The client's own reads only: the check's requests go to the whole address.
+          if (!String(url).startsWith("/exam/api/calendar")) return response;
+          const view = await response.json();
+          view.year.closed = true;
+          view.canWrite = false;
+          return new Response(JSON.stringify(view), { status: 200 });
+        };
+      });
+      try {
+        await openCalendar(page, `/exam/classes/${klass.id}/calendar`);
+        assert.equal(await page.$(".sl-exam-calendar-switch"), null, "no switch in a closed year");
+        assert.ok(await page.$(".sl-exam-closed-note"));
+        assert.equal(await page.$eval(".sl-exam-calendar-entries input", (field) => field.disabled), true);
+      } finally {
+        await page.removeScriptToEvaluateOnNewDocument(closed.identifier);
+      }
+    } finally {
+      await clear(teacher, `class=${klass.id}`);
+      await clear(teacher, `course=${wmc.id}`);
+    }
+
+    // A year without filled-in holidays, as every year before the calendar: a teacher reads that an admin fills them in.
+    const { db } = openDatabase(run.databasePath);
+    try {
+      db.prepare("DELETE FROM time_off WHERE school_year_id = ? AND class_id IS NULL AND course_id IS NULL").run(year.id);
+    } finally {
+      db.close();
+    }
+    await openCalendar(page, `/exam/calendar?year=${year.id}`);
+    assert.match(await page.$eval(".sl-exam-calendar-empty", (box) => box.textContent), /no holidays .* yet\.An admin can fill in/);
+    assert.equal(await page.$(".sl-exam-calendar-fill"), null);
+    await openCalendar(admin.page, `/exam/calendar?year=${year.id}`);
+    assert.equal(await admin.page.$eval(".sl-exam-calendar-region-select", (select) => select.value), "upper-austria", "the year's federal state is chosen");
+    await click(admin.page, ".sl-exam-calendar-fill");
+    await eventually(() => message(admin.page), "Holidays filled in.");
+    assert.equal(await admin.page.$(".sl-exam-calendar-empty"), null);
+    assert.deepEqual((({ off, kind }) => [off, kind])(await dayState(admin.page, "2032-12-27")), [true, "vacation"]);
+  });
+
+  test("marking: a day and its name, a week twice, a week partly off with Undo, a drag, an inherited day, the switch off, the keyboard, all kept over a reload", async () => {
+    const query = `class=${klass.id}`;
+    const own = () => entriesOf(teacher, query, "class");
+    try {
+      await openCalendar(page, `/exam/classes/${klass.id}/calendar`);
+      await switchOn(page);
+
+      await click(page, day("2033-03-15"));
+      await page.waitForSelector(".sl-exam-calendar-name", { timeout: 10000 });
+      assert.equal(await page.evaluate(() => document.activeElement.classList.contains("sl-exam-calendar-name")), true, "the name's field takes the focus");
+      assert.equal(await page.$eval(".sl-exam-undo-notice .sl-exam-undo-text", (text) => text.textContent), "Marked as time off.");
+      await page.keyboard.type("Sports day");
+      await page.keyboard.press("Enter");
+      await eventually(own, [["2033-03-15", "2033-03-15", null, null, "free", null, "Sports day"]]);
+      await eventually(async () => (await page.$(day("2033-03-15"))) && (await dayState(page, "2033-03-15")).title, "Sports day, class 8XCA");
+
+      await click(page, '.sl-exam-calendar-week[data-week="2033-03-21"]');
+      await drawnOff(page, "2033-03-23");
+      await eventually(own, [
+        ["2033-03-15", "2033-03-15", null, null, "free", null, "Sports day"],
+        ["2033-03-21", "2033-03-25", null, null, "free", null, null],
+      ]);
+      await click(page, '.sl-exam-calendar-week[data-week="2033-03-21"]');
+      await drawnOff(page, "2033-03-23", false);
+      assert.deepEqual(await own(), [["2033-03-15", "2033-03-15", null, null, "free", null, "Sports day"]], "the same week again clears it");
+
+      // The week of Easter Monday: not all off, so it is marked; Undo takes it back.
+      await click(page, '.sl-exam-calendar-week[data-week="2033-04-18"]');
+      await drawnOff(page, "2033-04-20");
+      assert.equal((await own()).length, 2);
+      await click(page, ".sl-exam-undo-notice:last-child .sl-exam-undo");
+      await drawnOff(page, "2033-04-20", false);
+      assert.deepEqual(await own(), [["2033-03-15", "2033-03-15", null, null, "free", null, "Sports day"]], "Undo takes the week back");
+
+      await drag(page, day("2033-05-09"), day("2033-05-11"));
+      await drawnOff(page, "2033-05-10");
+      assert.deepEqual((await own()).find((entry) => entry[0] === "2033-05-09") ?? null, ["2033-05-09", "2033-05-11", null, null, "free", null, null]);
+
+      await click(page, day("2032-12-27"));
+      assert.equal(await eventually(() => message(page), "This is off for the whole school; it can only be changed there."), "This is off for the whole school; it can only be changed there.");
+
+      // By keyboard: Shift with the arrows spans a range, Enter marks it.
+      await page.focus(day("2033-06-13"));
+      await page.keyboard.down("Shift");
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.up("Shift");
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.day), "2033-06-15");
+      await page.keyboard.press("Enter");
+      await drawnOff(page, "2033-06-14");
+      assert.deepEqual((await own()).find((entry) => entry[0] === "2033-06-13") ?? null, ["2033-06-13", "2033-06-15", null, null, "free", null, null]);
+      await page.keyboard.press("Escape");
+
+      await openCalendar(page, `/exam/classes/${klass.id}/calendar`);
+      assert.equal(await page.$eval(".sl-exam-calendar-switch", (button) => button.getAttribute("aria-pressed")), "true", "the switch is remembered");
+      for (const date of ["2033-03-15", "2033-05-10", "2033-06-14"]) assert.equal((await dayState(page, date)).off, true, `${date} after the reload`);
+      assert.equal((await dayState(page, "2033-03-22")).off, false);
+
+      await switchOff(page);
+      await click(page, day("2033-03-16"));
+      await page.waitForSelector(".sl-exam-calendar-week-view", { timeout: 10000 });
+      assert.match(await page.$eval(".sl-exam-calendar-week-title", (title) => title.textContent), /^Week 11, 14\D03\D2033 – 18\D03\D2033$/, "with the switch off a day opens its week");
+    } finally {
+      await clear(teacher, query);
+    }
+  });
+
+  test("the week view: the class's lessons, a cancelled lesson of a course, the school from period 5 on, a weekday's head, a course's empty cell, and none without periods", async () => {
+    const cell = (date, n) => `.sl-exam-calendar-cell[data-cell="${date}:${n}"]`;
+    const openWeek = async (target, path, date) => {
+      await openCalendar(target, path);
+      await switchOff(target);
+      await click(target, day(date));
+      await target.waitForSelector(".sl-exam-calendar-week-grid", { timeout: 10000 });
+    };
+    try {
+      await openWeek(page, `/exam/classes/${klass.id}/calendar`, "2033-03-14");
+      assert.equal(await page.$$eval(".sl-exam-calendar-week-grid tbody tr", (rows) => rows.length), 17);
+      assert.deepEqual(
+        await page.$$eval(`${cell("2033-03-14", 2)}, ${cell("2033-03-14", 4)}`, (cells) => cells.map((one) => one.querySelector(".sl-exam-calendar-lesson").firstChild.textContent)),
+        ["WMC", "DBI"]
+      );
+
+      // On the course's page, a lesson cell cancels that lesson; a cell without one is not marked.
+      await openWeek(page, `/exam/courses/${wmc.id}/calendar`, "2033-03-14");
+      await switchOn(page);
+      assert.equal(await page.$eval(cell("2033-03-15", 2), (one) => one.getAttribute("aria-disabled")), "true", "no lesson of the course then");
+      await click(page, cell("2033-03-15", 2));
+      await click(page, cell("2033-03-14", 3));
+      await eventually(() => entriesOf(teacher, `course=${wmc.id}`, "course"), [["2033-03-14", "2033-03-14", 3, 3, "free", null, null]]);
+      await eventually(async () => (await page.$(cell("2033-03-14", 3))) && page.$eval(cell("2033-03-14", 3), (one) => one.querySelector(".sl-exam-calendar-lesson").classList.contains("is-cancelled")), true);
+      await page.keyboard.press("Escape");
+      await openWeek(page, `/exam/classes/${klass.id}/calendar`, "2033-03-14");
+      const shown = await page.$eval(cell("2033-03-14", 3), (one) => [one.querySelector(".sl-exam-calendar-lesson").classList.contains("is-cancelled"), one.outerHTML]);
+      assert.equal(shown[0], true, `the class's week shows it: ${shown[1]}`);
+      assert.equal(await page.$eval(cell("2033-03-14", 2), (one) => one.querySelector(".sl-exam-calendar-lesson").classList.contains("is-cancelled")), false);
+
+      // A weekday's head marks the whole day for the class.
+      await switchOn(page);
+      await click(page, '.sl-exam-calendar-day-head[data-head="2033-03-18"]');
+      await eventually(() => entriesOf(teacher, `class=${klass.id}`, "class"), [["2033-03-18", "2033-03-18", null, null, "free", null, null]]);
+
+      // The school from period 5 on: a drag down the column, by an admin.
+      await openWeek(admin.page, `/exam/calendar?year=${year.id}`, "2033-03-17");
+      await switchOn(admin.page);
+      await drag(admin.page, cell("2033-03-17", 5), cell("2033-03-17", 16));
+      await eventually(async () => (await entriesOf(admin, `year=${year.id}`, "school")).find((entry) => entry[0] === "2033-03-17") ?? null, ["2033-03-17", "2033-03-17", 5, null, "free", null, null]);
+      await put(admin, `year=${year.id}`, { from: "2033-03-17", off: false });
+
+      // Without periods there is no week: a day opens nothing.
+      const without = await page.evaluateOnNewDocument(() => {
+        const original = window.fetch;
+        window.fetch = async (url, options) => {
+          const response = await original(url, options);
+          if (String(url) !== "/exam/api/me") return response;
+          const me = await response.json();
+          me.periods = [];
+          return new Response(JSON.stringify(me), { status: 200 });
+        };
+      });
+      try {
+        await openCalendar(page, `/exam/classes/${klass.id}/calendar`);
+        await switchOff(page);
+        await click(page, day("2033-03-16"));
+        assert.equal(await page.$(".sl-exam-calendar-week-view"), null);
+        assert.ok(await page.$(".sl-exam-calendar-months"));
+      } finally {
+        await page.removeScriptToEvaluateOnNewDocument(without.identifier);
+      }
+    } finally {
+      await clear(teacher, `class=${klass.id}`);
+      await clear(teacher, `course=${wmc.id}`);
+    }
   });
 });
 

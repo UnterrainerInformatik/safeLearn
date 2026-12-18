@@ -99,7 +99,10 @@ Ask in one block:
 - **Which Stoff files** are in scope (list the ones you found and let the user
   strike out what is stale)
 - **Klasse and date** - the module fills them in the heading; a paper for one class also
-  carries them in its file name
+  carries them in its file name. Before you propose a date, or when the teacher names a
+  lesson instead ("the next WMC lesson"), read `get_calendar` for the course: it lists its
+  dated lessons with clock times and whether each is cancelled, and the holidays, school
+  holidays and days off. Never propose a cancelled lesson or a day off.
 - **What must explicitly not appear** - usually already in
   `Baue-einen-Test-start.md`, but confirm it
 - **Which exercises** the class did, so you can reference them as permitted

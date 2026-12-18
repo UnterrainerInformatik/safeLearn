@@ -809,6 +809,22 @@
         "changed": "Das lässt sich nicht rückgängig machen: Inzwischen wurde etwas daran geändert.",
         "placeTaken": "Das lässt sich nicht rückgängig machen: Dort steht inzwischen eine andere Bank.",
         "begun": "Das lässt sich nicht rückgängig machen: Der Test hat begonnen."
+      },
+      "calendar": {
+        "oneLevel": "Nenne genau eines: ein Schuljahr, eine Klasse oder ein Fach.",
+        "schoolAdminOnly": "Die freien Tage der Schule kann nur ein Admin ändern.",
+        "dateFormat": "Ein Datum wird als JJJJ-MM-TT geschrieben.",
+        "dateOrder": "Das letzte Datum liegt vor dem ersten.",
+        "outsideYear": "Der Zeitraum liegt außerhalb des Schuljahres {name}.",
+        "noPeriods": "Diese Instanz hat keine Unterrichtsstunden konfiguriert; es lassen sich nur ganze Tage eintragen.",
+        "periodsSingleDate": "Stunden lassen sich nur an einem einzelnen Tag eintragen.",
+        "unknownPeriod": "Es gibt keine Stunde {period}.",
+        "periodOrder": "Die letzte Stunde liegt vor der ersten.",
+        "label": "Ein Name hat höchstens 60 Zeichen.",
+        "off": "Gib an, ob der Zeitraum frei (true) oder wieder ein Schultag (false) sein soll.",
+        "noEntry": "Diesen freien Zeitraum gibt es nicht (mehr).",
+        "region": "Das ist keines der neun österreichischen Bundesländer.",
+        "rangeTooLong": "Stunden werden für höchstens {days} Tage auf einmal aufgelistet."
       }
     },
     "frame": {
@@ -1180,7 +1196,8 @@
       "tests": "Tests und Projekte",
       "tryTest": "Ausprobieren: {name}",
       "photos": "Schülerfotos",
-      "seating": "Sitzplan"
+      "seating": "Sitzplan",
+      "calendar": "Kalender"
     },
     "participant": {
       "candidate": "Tritt zur Matura an",
@@ -2060,7 +2077,96 @@
       "pick": "Einheit wählen",
       "list": "Die Einheiten des Tages",
       "own": "deine Stunde",
-      "ofColleague": "Stunde einer anderen Lehrkraft"
+      "ofColleague": "Stunde einer anderen Lehrkraft",
+      "offNamed": "frei: {name}",
+      "lessonCancelled": "die {n}. Einheit entfällt ({name})",
+      "cancelledBy": "entfällt ({name})"
+    },
+    "calendar": {
+      "open": "Kalender",
+      "openYear": "Schulkalender",
+      "help": "Der Kalender zeigt die Feiertage, die Ferien und die freien Tage des Schuljahres: die der Schule, einer Klasse und eines Kurses. Was die Schule frei hat, hat jede Klasse frei; was eine Klasse frei hat, jeder ihrer Kurse. Ein Kurs sieht die Stunden, die ihm entfallen.",
+      "helpMarking": "Mit „Frei markieren“ änderst du die Ebene dieser Seite: Ein Klick markiert oder löscht einen Tag, Ziehen einen Zeitraum, die Nummer einer Woche ihren Montag bis Freitag, der Name eines Monats den ganzen Monat. In der Wochenansicht markiert eine Zelle eine einzelne Einheit. Mit den Pfeiltasten wechselst du zwischen den Tagen; Umschalt erweitert einen Zeitraum, Leertaste oder Enter markiert ihn.",
+      "mark": "Frei markieren",
+      "path": "Ebene des Kalenders",
+      "legend": "Legende",
+      "fromAbove": "Auf höherer Ebene frei",
+      "inPart": "Teilweise frei",
+      "outside": "außerhalb des Schuljahres",
+      "weekShort": "KW",
+      "markWeek": "Woche {n} markieren",
+      "openWeek": "Woche {n} öffnen",
+      "weekTitle": "KW {n}, {from} – {to}",
+      "previousWeek": "Vorige Woche",
+      "nextWeek": "Nächste Woche",
+      "backToYear": "Zurück zum Jahr",
+      "period": "{n}. Einheit",
+      "periodRange": "{from}. bis {to}. Einheit",
+      "cancelledShort": "entfällt",
+      "lessonCancelled": "{title} entfällt ({name})",
+      "offAbove": "Das ist für {level} frei und lässt sich nur dort ändern.",
+      "marked": "Als frei markiert.",
+      "cleared": "Wieder ein Schultag.",
+      "name": "Name",
+      "nameOf": "Name für {dates}",
+      "namePlaceholder": "z. B. Schulveranstaltung",
+      "entries": "Freie Zeiten dieser Ebene",
+      "noEntries": "Auf dieser Ebene ist noch nichts markiert.",
+      "dates": "Datum",
+      "periods": "Einheiten",
+      "remove": "Entfernen",
+      "removeOf": "{dates} entfernen",
+      "removed": "Freie Zeit entfernt.",
+      "empty": "In diesem Schuljahr sind noch keine Feiertage und Ferien eingetragen.",
+      "emptyAdmin": "Ein Admin kann die Feiertage und Ferien eintragen.",
+      "region": "Bundesland",
+      "noRegion": "Keines (nur Feiertage)",
+      "fill": "Feiertage eintragen",
+      "filled": "Feiertage eingetragen.",
+      "levels": {
+        "school": "die ganze Schule",
+        "class": "die Klasse {name}",
+        "course": "den Kurs {name}"
+      },
+      "kinds": {
+        "holiday": "Feiertag",
+        "vacation": "Ferien",
+        "free": "Frei"
+      },
+      "codes": {
+        "newYear": "Neujahr",
+        "epiphany": "Heilige Drei Könige",
+        "easterMonday": "Ostermontag",
+        "labourDay": "Staatsfeiertag",
+        "ascension": "Christi Himmelfahrt",
+        "whitMonday": "Pfingstmontag",
+        "corpusChristi": "Fronleichnam",
+        "assumption": "Mariä Himmelfahrt",
+        "nationalDay": "Nationalfeiertag",
+        "allSaints": "Allerheiligen",
+        "immaculateConception": "Mariä Empfängnis",
+        "christmasDay": "Christtag",
+        "stStephensDay": "Stefanitag",
+        "autumnBreak": "Herbstferien",
+        "allSouls": "Allerseelen",
+        "christmasBreak": "Weihnachtsferien",
+        "semesterBreak": "Semesterferien",
+        "easterBreak": "Osterferien",
+        "whitsunBreak": "Pfingstferien",
+        "patronSaint": "Landespatron",
+        "stateDay": "Landesfeiertag"
+      },
+      "regions": {
+        "burgenland": "Burgenland",
+        "carinthia": "Kärnten",
+        "lowerAustria": "Niederösterreich",
+        "upperAustria": "Oberösterreich",
+        "salzburg": "Salzburg",
+        "styria": "Steiermark",
+        "tyrol": "Tirol",
+        "vorarlberg": "Vorarlberg",
+        "vienna": "Wien"
+      }
     }
   }
 }

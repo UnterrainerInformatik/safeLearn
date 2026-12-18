@@ -753,6 +753,96 @@ describe("the school year tools", () => {
   });
 });
 
+describe("the calendar tools (school-calendar)", () => {
+  let dir;
+  let db;
+  let call;
+  let year;
+  let klass;
+  let course;
+  const periods = Array.from({ length: 8 }, (_, index) => ({ n: index + 1, start: `${String(8 + index).padStart(2, "0")}:00`, end: `${String(8 + index).padStart(2, "0")}:50` }));
+  const people = [{ username: "tdent", firstName: "Teacher", lastName: "Dent", roles: { teacher: true } }];
+
+  before(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-mcp-calendar-"));
+    ({ db } = openDatabase(path.join(dir, "exam.sqlite")));
+    year = createYear(db, { name: "2026/27", startsOn: "2026-09-07", summerStartsOn: "2027-02-15", endsOn: "2027-07-02" });
+    setCurrentYear(db, year.id);
+    klass = createClass(db, year.id, { name: "4bhif", students: [] });
+    course = createCourse(db, klass.id, { subject: "WMC", language: "en" });
+    enterTeacher(db, klass.id, "tdent");
+    call = caller(examTools(db, { periods, directory: () => ({ people, state: "ready" }) }));
+    await call("fill_holidays", { yearId: year.id, region: "upper-austria" }, admin);
+    await call("update_course", { courseId: course.id, lessons: [{ weekday: 1, period: 2 }] });
+  });
+
+  after(() => {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const classEntries = async () => (await call("get_calendar", { classId: klass.id })).entries.filter((entry) => entry.level === "class");
+
+  test("the next lesson after the holidays: the lessons between, cancelled by the Christmas break, and the break as the school's", async () => {
+    const answer = await call("get_calendar", { courseId: course.id, from: "2026-12-21", to: "2027-01-15" });
+    assert.deepEqual(
+      answer.lessons.map((lesson) => [lesson.date, lesson.period, lesson.start, lesson.cancelled, lesson.cancelledBy?.code ?? null]),
+      [
+        ["2026-12-21", 2, "09:00", false, null],
+        ["2026-12-28", 2, "09:00", true, "christmas-break"],
+        ["2027-01-04", 2, "09:00", true, "christmas-break"],
+        ["2027-01-11", 2, "09:00", false, null],
+      ]
+    );
+    assert.equal(answer.lessons[1].cancelledBy.name, "Christmas holidays", "named in the caller's language");
+    const christmas = answer.entries.find((entry) => entry.code === "christmas-break");
+    assert.deepEqual([christmas.level, christmas.fromDate, christmas.toDate, christmas.kind], ["school", "2026-12-24", "2027-01-06", "vacation"]);
+    assert.deepEqual(answer.region, { code: "upper-austria", name: "Upper Austria" });
+  });
+
+  test("marking a class's week, and marking it twice, holds the entry once", async () => {
+    const input = { classId: klass.id, from: "2027-03-01", to: "2027-03-05", off: true, label: "Ski course" };
+    const first = await call("set_time_off", input);
+    const ski = (entries) => entries.filter((entry) => entry.label === "Ski course");
+    assert.deepEqual(
+      ski(first.entries).map((entry) => [entry.level, entry.fromDate, entry.toDate, entry.kind, entry.name]),
+      [["class", "2027-03-01", "2027-03-05", "free", "Ski course"]],
+      "the answer lists the class's entries with it"
+    );
+    const again = await call("set_time_off", input);
+    assert.deepEqual(again.entries, first.entries, "the same call again changes nothing");
+    assert.equal(ski(await classEntries()).length, 1);
+  });
+
+  test("a teacher who is no admin is refused the school's level, and the calendar is unchanged", async () => {
+    const before = (await call("get_calendar", { yearId: year.id })).entries;
+    const refused = await refusal(call("set_time_off", { yearId: year.id, from: "2027-03-10", off: true }));
+    assert.equal(refused.status, 403);
+    assert.deepEqual((await call("get_calendar", { yearId: year.id })).entries, before);
+    assert.equal((await refusal(call("fill_holidays", { yearId: year.id, region: "vienna" }))).status, 403, "filling in is an admin's");
+  });
+
+  test("periods across two days are refused, saying that periods need a single date", async () => {
+    const before = await classEntries();
+    const refused = await refusal(call("set_time_off", { classId: klass.id, from: "2027-01-12", to: "2027-01-13", fromPeriod: 5, toPeriod: 8, off: true }));
+    assert.equal(refused.status, 400);
+    assert.match(refused.message, /single date/);
+    assert.deepEqual(await classEntries(), before);
+  });
+
+  test("an admin fills in the holidays of 2027/28 with Upper Austria: the federal state and the holidays are read back", async () => {
+    const next = createYear(db, { name: "2027/28", startsOn: "2027-09-06", summerStartsOn: "2028-02-14", endsOn: "2028-07-07" });
+    await call("fill_holidays", { yearId: next.id, region: "upper-austria" }, admin);
+    const answer = await call("get_calendar", { yearId: next.id });
+    assert.equal(answer.year.region, "upper-austria");
+    const byCode = Object.fromEntries(answer.entries.map((entry) => [entry.code, [entry.fromDate, entry.toDate, entry.kind]]));
+    assert.deepEqual(byCode["semester-break"], ["2028-02-21", "2028-02-26", "vacation"]);
+    assert.deepEqual(byCode["national-day"], ["2027-10-26", "2027-10-26", "holiday"]);
+    assert.deepEqual(byCode["patron-saint"], ["2028-05-04", "2028-05-04", "vacation"]);
+    assert.equal(answer.lessons, undefined, "the school's level lists no lessons");
+  });
+});
+
 describe("the pool tools", () => {
   let dir;
   let db;

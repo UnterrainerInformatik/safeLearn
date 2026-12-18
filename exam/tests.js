@@ -47,6 +47,7 @@ import {
   withMine,
 } from "./classes.js";
 import { viennaLocal } from "./client/periods.js";
+import { calendarOf, hasTimeOff } from "./calendar.js";
 import { effectiveTreatment, finalizeDue, heldWeight, latestVersion, versionsMatch } from "./attempts.js";
 import { entryCategory } from "./grading.js";
 import { setColumnRelease } from "./gradebook.js";
@@ -1112,11 +1113,19 @@ export function getTest(db, id, timetable = null) {
   };
 }
 
-/** The lessons of `course` and of its class's other courses, each saying whether it is `username`'s own. */
+/**
+ * The lessons of `course` and of its class's other courses, each saying
+ * whether it is `username`'s own; `timeOff`, the time off the course sees
+ * (`school-calendar`, design D4), and `otherTimeOff`, that of the class's
+ * other courses, for the rows of their lessons.
+ */
 function lessonsFor(db, course, { periods, people, username }) {
+  const classView = hasTimeOff(db) ? calendarOf(db, { classId: course.classId }) : [];
   return {
     lessons: withMine(courseLessons(db, course.id, periods, people), username),
     classLessons: withMine(otherClassLessons(db, course, periods, people), username),
+    timeOff: classView.filter((entry) => entry.level !== "course" || entry.courseId === course.id),
+    otherTimeOff: classView.filter((entry) => entry.level === "course" && entry.courseId !== course.id),
   };
 }
 

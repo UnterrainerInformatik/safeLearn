@@ -809,6 +809,22 @@
         "changed": "That cannot be undone: it has been changed since.",
         "placeTaken": "That cannot be undone: another bench stands in that place now.",
         "begun": "That cannot be undone: the test has begun."
+      },
+      "calendar": {
+        "oneLevel": "Name exactly one of a school year, a class or a course.",
+        "schoolAdminOnly": "Only an admin can change the school's time off.",
+        "dateFormat": "A date is written as YYYY-MM-DD.",
+        "dateOrder": "The last date lies before the first.",
+        "outsideYear": "The range lies outside the school year {name}.",
+        "noPeriods": "This instance has no periods configured, so only whole days can be marked.",
+        "periodsSingleDate": "Periods can only be marked on a single date.",
+        "unknownPeriod": "There is no period {period}.",
+        "periodOrder": "The last period lies before the first.",
+        "label": "A name has at most 60 characters.",
+        "off": "Say whether the range is to be off (true) or a school day again (false).",
+        "noEntry": "This entry of time off does not exist (any more).",
+        "region": "That is not one of Austria's nine federal states.",
+        "rangeTooLong": "Lessons are listed for at most {days} days at once."
       }
     },
     "frame": {
@@ -1180,7 +1196,8 @@
       "tests": "Tests and projects",
       "tryTest": "Try: {name}",
       "photos": "Student photos",
-      "seating": "Seating plan"
+      "seating": "Seating plan",
+      "calendar": "Calendar"
     },
     "participant": {
       "candidate": "Matura candidate",
@@ -2060,7 +2077,96 @@
       "pick": "Pick a period",
       "list": "The day's periods",
       "own": "your lesson",
-      "ofColleague": "a colleague's lesson"
+      "ofColleague": "a colleague's lesson",
+      "offNamed": "off: {name}",
+      "lessonCancelled": "lesson {n} is cancelled ({name})",
+      "cancelledBy": "cancelled ({name})"
+    },
+    "calendar": {
+      "open": "Calendar",
+      "openYear": "School calendar",
+      "help": "The calendar shows the school year's public holidays, school holidays and the days off of the school, of a class and of a course. What the school has off is off for every class; what a class has off is off for every course of it. A course sees the lessons it loses.",
+      "helpMarking": "Turn on “Mark time off” to change this page's level: a click marks or clears a day, a drag a range, a week's number its Monday to Friday, a month's name the whole month. In the week view a cell marks a single period. With the arrow keys you move between the days; Shift extends a range, Space or Enter marks it.",
+      "mark": "Mark time off",
+      "path": "Level of the calendar",
+      "legend": "Legend",
+      "fromAbove": "Off at a higher level",
+      "inPart": "Off in part",
+      "outside": "outside the school year",
+      "weekShort": "Wk",
+      "markWeek": "Mark week {n}",
+      "openWeek": "Open week {n}",
+      "weekTitle": "Week {n}, {from} – {to}",
+      "previousWeek": "Previous week",
+      "nextWeek": "Next week",
+      "backToYear": "Back to the year",
+      "period": "period {n}",
+      "periodRange": "periods {from} to {to}",
+      "cancelledShort": "cancelled",
+      "lessonCancelled": "{title} cancelled ({name})",
+      "offAbove": "This is off for {level}; it can only be changed there.",
+      "marked": "Marked as time off.",
+      "cleared": "A school day again.",
+      "name": "Name",
+      "nameOf": "Name of {dates}",
+      "namePlaceholder": "e.g. School event",
+      "entries": "Time off of this level",
+      "noEntries": "Nothing marked on this level yet.",
+      "dates": "Dates",
+      "periods": "Periods",
+      "remove": "Remove",
+      "removeOf": "Remove {dates}",
+      "removed": "Time off removed.",
+      "empty": "This school year has no holidays filled in yet.",
+      "emptyAdmin": "An admin can fill in the public holidays and school holidays.",
+      "region": "Federal state",
+      "noRegion": "None (public holidays only)",
+      "fill": "Fill in holidays",
+      "filled": "Holidays filled in.",
+      "levels": {
+        "school": "the whole school",
+        "class": "class {name}",
+        "course": "course {name}"
+      },
+      "kinds": {
+        "holiday": "Public holiday",
+        "vacation": "School holidays",
+        "free": "Free"
+      },
+      "codes": {
+        "newYear": "New Year's Day",
+        "epiphany": "Epiphany",
+        "easterMonday": "Easter Monday",
+        "labourDay": "Labour Day",
+        "ascension": "Ascension Day",
+        "whitMonday": "Whit Monday",
+        "corpusChristi": "Corpus Christi",
+        "assumption": "Assumption Day",
+        "nationalDay": "National Day",
+        "allSaints": "All Saints' Day",
+        "immaculateConception": "Immaculate Conception",
+        "christmasDay": "Christmas Day",
+        "stStephensDay": "St. Stephen's Day",
+        "autumnBreak": "Autumn break",
+        "allSouls": "All Souls' Day",
+        "christmasBreak": "Christmas holidays",
+        "semesterBreak": "Semester break",
+        "easterBreak": "Easter holidays",
+        "whitsunBreak": "Whitsun holidays",
+        "patronSaint": "Patron saint's day",
+        "stateDay": "State holiday"
+      },
+      "regions": {
+        "burgenland": "Burgenland",
+        "carinthia": "Carinthia",
+        "lowerAustria": "Lower Austria",
+        "upperAustria": "Upper Austria",
+        "salzburg": "Salzburg",
+        "styria": "Styria",
+        "tyrol": "Tyrol",
+        "vorarlberg": "Vorarlberg",
+        "vienna": "Vienna"
+      }
     }
   }
 }

@@ -190,7 +190,11 @@ function twoClasses(db) {
     db.prepare("INSERT INTO project_run (assessment_id, started_at, first_started_at) VALUES (?, ?, ?)").run(project, new Date().toISOString(), new Date().toISOString());
     const testQuestion = db.prepare("SELECT id FROM test_question WHERE test_id = ?").get(test.id).id;
     storePhoto(db, student, jpeg(), "admin1");
-    return { klass, course, column, test, sitting, attempt, offline, offlineSitting, testQuestion, student, project };
+    // A day the class has off (`school-calendar`), named so that an answer carrying it would show.
+    const timeOff = db
+      .prepare("INSERT INTO time_off (school_year_id, class_id, from_date, to_date, kind, label) VALUES (?, ?, '2026-11-10', '2026-11-10', 'free', ?) RETURNING id")
+      .get(year.id, klass.id, `${testName} Tag`).id;
+    return { klass, course, column, test, sitting, attempt, offline, offlineSitting, testQuestion, student, project, timeOff };
   };
   const spare = createQuestion(db, {
     categoryId: category,
@@ -238,6 +242,8 @@ function filled(routePath, fixture) {
     // A homework's handout (`homework-handout`): a column, the class decides before its kind.
     columns: () => ((namesForeign = true), foreign.column.id),
     homework: () => ((namesForeign = true), foreign.column.id),
+    // An entry of the school calendar (`school-calendar`): the class it belongs to decides.
+    "time-off": () => ((namesForeign = true), foreign.timeOff),
     // The pool belongs to no class: the walk's writes go to a question of its own.
     questions: () => spare.id,
     categories: () => category,
@@ -308,6 +314,7 @@ describe("a teacher of another class", () => {
              (SELECT COUNT(*) FROM class_teacher WHERE class_id = :class) AS teachers,
              (SELECT COUNT(*) FROM project_handout h JOIN assessment a ON a.id = h.assessment_id JOIN course k ON k.id = a.course_id WHERE k.class_id = :class) AS handouts,
              (SELECT COUNT(*) FROM project_run r JOIN assessment a ON a.id = r.assessment_id JOIN course k ON k.id = a.course_id WHERE k.class_id = :class AND r.ended_at IS NULL) AS running,
+             (SELECT COUNT(*) || ':' || GROUP_CONCAT(label) FROM time_off WHERE class_id = :class) AS timeOff,
              (SELECT name FROM class WHERE id = :class) AS name`
         )
         .get({ class: fixture.foreign.klass.id });

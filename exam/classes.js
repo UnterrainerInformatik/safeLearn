@@ -15,6 +15,7 @@ import { viennaLocal } from "./client/periods.js";
 import { classCandidates, findPerson, isKnownTeacher, isTeacher } from "./roster-source.js";
 import { refreshClassMakeups } from "./makeups.js";
 import { defaultScale, storedScale, writeScale } from "./scale.js";
+import { holidaysOf } from "./holidays.js";
 
 const { t: englishT, format: englishFormat } = i18nFor("en", "de-AT");
 
@@ -201,7 +202,33 @@ function yearFromRow(row) {
     current: row.is_current === 1,
     closed: (row.closed_at ?? null) !== null,
     closedAt: row.closed_at ?? null,
+    region: row.region ?? null,
   };
+}
+
+/** Whether the database holds time off and a year's federal state yet (migration 044). */
+function hasTimeOff(db) {
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'time_off'").get());
+}
+
+/**
+ * Adds to the year `yearId` the holidays of its federal state
+ * (`holidaysOf`, `school-calendar` design D3) whose `code` it does not hold
+ * yet, as the school's time off; every other entry stays as it is. Inside the
+ * caller's transaction; `calendar.js`'s `fillHolidays` is the checked way in.
+ */
+export function fillYearHolidays(db, yearId) {
+  const row = db.prepare("SELECT * FROM school_year WHERE id = ?").get(yearId);
+  const held = new Set(
+    db
+      .prepare("SELECT code FROM time_off WHERE school_year_id = ? AND class_id IS NULL AND course_id IS NULL AND code IS NOT NULL")
+      .all(yearId)
+      .map((entry) => entry.code)
+  );
+  const insert = db.prepare("INSERT INTO time_off (school_year_id, from_date, to_date, kind, code) VALUES (?, ?, ?, ?, ?)");
+  for (const entry of holidaysOf({ startsOn: row.starts_on, endsOn: row.ends_on }, row.region ?? null)) {
+    if (!held.has(entry.code)) insert.run(yearId, entry.fromDate, entry.toDate, entry.kind, entry.code);
+  }
 }
 
 export function listYears(db) {
@@ -252,7 +279,14 @@ export function createYear(db, { name, startsOn, summerStartsOn, endsOn } = {}) 
           "INSERT INTO school_year (name, starts_on, summer_starts_on, ends_on, is_current) VALUES (?, ?, ?, ?, ?)"
         )
         .run(trimmed, startsOn, summerStartsOn, endsOn, first ? 1 : 0);
-      return getYear(db, Number(lastInsertRowid));
+      const id = Number(lastInsertRowid);
+      // The federal state of the year before, and the holidays at once (`school-calendar`, design D3).
+      if (hasTimeOff(db)) {
+        const before = previousYear(db, { startsOn });
+        if (before?.region) db.prepare("UPDATE school_year SET region = ? WHERE id = ?").run(before.region, id);
+        fillYearHolidays(db, id);
+      }
+      return getYear(db, id);
     });
   } catch (error) {
     if (isUniqueViolation(error)) throw new ConflictError("exam.errors.classes.yearExists", { name: trimmed });
@@ -659,6 +693,8 @@ export function scopeSql(scope, column) {
  * answered with the same (design D3).
  */
 const recordKinds = {
+  // A school year belongs to no class: every teacher sees it (the school's calendar, `school-calendar`).
+  year: { sql: "SELECT NULL AS class_id FROM school_year WHERE id = ?", missing: (id) => new NotFoundError("exam.errors.classes.noYear", { id }) },
   class: { sql: "SELECT id AS class_id FROM class WHERE id = ?", missing: (id) => new NotFoundError("exam.errors.classes.noClass", { id }) },
   course: { sql: "SELECT class_id FROM course WHERE id = ?", missing: (id) => new NotFoundError("exam.errors.classes.noCourse", { id }) },
   assessment: {
@@ -916,7 +952,7 @@ export function otherClassLessons(db, course, periods, people = null) {
   if (periods.length === 0) return [];
   return listCourses(db, course.classId)
     .filter((other) => other.id !== course.id)
-    .flatMap((other) => courseLessons(db, other.id, periods, people).map((lesson) => ({ ...lesson, subject: other.subject })));
+    .flatMap((other) => courseLessons(db, other.id, periods, people).map((lesson) => ({ ...lesson, subject: other.subject, courseId: other.id })));
 }
 
 /** `lessons`, each saying whether it is `username`'s own. */

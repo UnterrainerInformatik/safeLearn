@@ -1,0 +1,754 @@
+/**
+ * `<sl-exam-calendar>`, the school calendar's page (`school-calendar`,
+ * design D5-D7): one view for a school year, a class and a course. Above it
+ * the path of levels; then the switch "Mark time off", the year view or the
+ * week view, a legend, and the level's entries with their names.
+ *
+ * The level of the page is the one that is changed. Every change is one call
+ * of the server's write (`PUT /exam/api/calendar`, design D2) with `off`
+ * decided here from what the page shows; the answer is the page's view, drawn
+ * anew, and the notice offers Undo.
+ */
+
+import {
+  button,
+  countedAsSaving,
+  defineExamElement,
+  ExamElement,
+  examApi,
+  examMe,
+  format,
+  h,
+  pageHelp,
+  popover,
+  readOnlyFor,
+  refusal,
+  saveOnChange,
+  saveStatus,
+  t,
+  undoableButton,
+  undoNotice,
+} from "./frame.js";
+import { entryName, kindName, regionName } from "./calendar-names.js";
+import { offAt, weekdayOf } from "./periods.js";
+
+const rank = { school: 1, class: 2, course: 3 };
+
+/** The date `days` after the ISO date `date`. */
+function addDays(date, days) {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
+/** The Monday of the week `date` lies in. */
+function mondayOf(date) {
+  return addDays(date, 1 - weekdayOf(date));
+}
+
+/** The ISO week number of `date`. */
+export function isoWeek(date) {
+  const thursday = addDays(date, 4 - weekdayOf(date));
+  const firstOfYear = `${thursday.slice(0, 4)}-01-01`;
+  return Math.floor((Date.parse(`${thursday}T00:00:00Z`) - Date.parse(`${firstOfYear}T00:00:00Z`)) / (7 * 86400000)) + 1;
+}
+
+/** The last day of the month `date` lies in. */
+function monthEnd(date) {
+  const [year, month] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+}
+
+const whole = (entry) => entry.fromPeriod === null && entry.toPeriod === null;
+
+/** The days from `from` to `to`, both ISO, in order. */
+function daysBetween(from, to) {
+  const days = [];
+  for (let day = from; day <= to; day = addDays(day, 1)) days.push(day);
+  return days;
+}
+
+/** Where the switch is remembered for `username` (design D6). */
+const switchKey = (username) => `sl-exam-calendar-marking:${username}`;
+
+class CalendarView extends ExamElement {
+  async load() {
+    const { year, class: klass, course } = this.params;
+    this.query = course ? `course=${encodeURIComponent(course)}` : klass ? `class=${encodeURIComponent(klass)}` : `year=${encodeURIComponent(year ?? "")}`;
+    const [data, me] = await Promise.all([examApi(`/calendar?${this.query}`), examMe()]);
+    this.periods = me.periods ?? [];
+    this.username = me.username;
+    try {
+      this.marking = window.localStorage.getItem(switchKey(me.username)) === "1";
+    } catch {
+      this.marking = false;
+    }
+    this.view ??= "year";
+    return data;
+  }
+
+  render(data) {
+    this.data = data;
+    this.root = h("div", { class: "sl-exam sl-exam-calendar" });
+    this.helpBody ??= pageHelp({ id: "calendar", content: [h("p", {}, t("exam.calendar.help")), h("p", {}, t("exam.calendar.helpMarking"))] });
+    this.draw();
+    return this.root;
+  }
+
+  // ------------------------------------------------------------- the state
+
+  get level() {
+    return this.data.level;
+  }
+
+  get year() {
+    return this.data.year;
+  }
+
+  /** Whether the switch is on and the page's level may be changed. */
+  get marks() {
+    return this.data.canWrite && this.marking;
+  }
+
+  inYear(date) {
+    return date >= this.year.startsOn && date <= this.year.endsOn;
+  }
+
+  own(entry) {
+    return entry.level === this.level;
+  }
+
+  above(entry) {
+    return rank[entry.level] < rank[this.level];
+  }
+
+  /** The entries that decide a cell's or a day's state: this level's and those above, not a class's courses'. */
+  get seen() {
+    return this.data.entries.filter((entry) => rank[entry.level] <= rank[this.level]);
+  }
+
+  /** How `date` is off: `{ own, above, partial }` - whole-day entries of this level and above, and entries of some periods or of a course below. */
+  dayInfo(date) {
+    const covering = this.data.entries.filter((entry) => entry.fromDate <= date && entry.toDate >= date);
+    const own = covering.find((entry) => this.own(entry) && whole(entry)) ?? null;
+    const above = covering.filter((entry) => this.above(entry) && whole(entry)).sort((a, b) => rank[b.level] - rank[a.level])[0] ?? null;
+    const partial = covering.filter((entry) => !whole(entry) || rank[entry.level] > rank[this.level]);
+    return { own, above, partial };
+  }
+
+  /** "the school", "class 4BHIF", "course WMC". */
+  levelName(entry) {
+    if (entry.level === "school") return t("exam.calendar.levels.school");
+    if (entry.level === "class") return t("exam.calendar.levels.class", { name: (this.data.className ?? "").toUpperCase() });
+    const course = this.data.courses.find((candidate) => candidate.id === entry.courseId);
+    return t("exam.calendar.levels.course", { name: course?.subject ?? this.data.subject ?? "" });
+  }
+
+  /** "periods 5 to 8" for an entry of some periods, "" for a whole day. */
+  periodsText(entry) {
+    if (whole(entry) || this.periods.length === 0) return "";
+    const from = entry.fromPeriod ?? this.periods[0].n;
+    const to = entry.toPeriod ?? this.periods[this.periods.length - 1].n;
+    return from === to ? t("exam.calendar.period", { n: from }) : t("exam.calendar.periodRange", { from, to });
+  }
+
+  /** An entry as a tooltip says it: its name, its level, its periods. */
+  describe(entry) {
+    return [entryName(entry, t), this.levelName(entry), this.periodsText(entry)].filter(Boolean).join(", ");
+  }
+
+  say(text) {
+    if (this.message) this.message.textContent = text;
+  }
+
+  // --------------------------------------------------------------- drawing
+
+  draw() {
+    this.message = h("p", { class: "sl-exam-calendar-message", role: "status", "aria-live": "polite" });
+    this.viewHolder = h("div", { class: "sl-exam-calendar-view" });
+    this.drawView();
+    const content = h(
+      "div",
+      {},
+      this.helpBody,
+      this.pathLine(),
+      this.toolbar(),
+      this.message,
+      this.level === "school" && !this.data.filled ? this.emptyState() : null,
+      this.viewHolder,
+      this.legend(),
+      this.entryList(),
+      this.level === "school" && this.data.filled && this.data.admin ? h("section", { class: "sl-exam-calendar-region" }, this.regionForm()) : null
+    );
+    this.root.replaceChildren(readOnlyFor(this.year, content));
+  }
+
+  drawView() {
+    this.viewHolder.replaceChildren(this.view === "week" && this.periods.length > 0 ? this.weekView() : this.yearView());
+  }
+
+  /** "2026/27 · 4BHIF · WMC", each level above the page's a link to its calendar. */
+  pathLine() {
+    const steps = [{ level: "school", text: this.year.name, href: `/exam/calendar?year=${this.year.id}` }];
+    if (this.data.classId !== null) steps.push({ level: "class", text: (this.data.className ?? "").toUpperCase(), href: `/exam/classes/${this.data.classId}/calendar` });
+    if (this.data.courseId !== null) steps.push({ level: "course", text: this.data.subject, href: `/exam/courses/${this.data.courseId}/calendar` });
+    const parts = steps.map((step) => (step.level === this.level ? h("span", { "aria-current": "page" }, step.text) : h("a", { href: step.href }, step.text)));
+    return h("nav", { class: "sl-exam-calendar-path", "aria-label": t("exam.calendar.path") }, parts.flatMap((part, index) => (index === 0 ? [part] : [" · ", part])));
+  }
+
+  toolbar() {
+    const toggle = this.data.canWrite
+      ? h(
+          "button",
+          {
+            type: "button",
+            class: "sl-exam-action sl-exam-calendar-switch",
+            "aria-pressed": String(this.marking),
+            onClick: () => {
+              this.marking = !this.marking;
+              try {
+                if (this.marking) window.localStorage.setItem(switchKey(this.username), "1");
+                else window.localStorage.removeItem(switchKey(this.username));
+              } catch {
+                // Without storage it lasts as long as the page.
+              }
+              this.draw();
+              this.root.querySelector(".sl-exam-calendar-switch")?.focus();
+            },
+          },
+          t("exam.calendar.mark")
+        )
+      : null;
+    return h("p", { class: "sl-exam-actions sl-exam-calendar-toolbar" }, toggle, saveStatus());
+  }
+
+  /** A year without filled-in holidays (design D3): the federal state and "Fill in holidays" for an admin. */
+  emptyState() {
+    return h(
+      "div",
+      { class: "sl-exam-calendar-empty" },
+      h("p", {}, t("exam.calendar.empty")),
+      this.data.admin && !this.year.closed ? this.regionForm() : h("p", { class: "sl-exam-quiet" }, t("exam.calendar.emptyAdmin"))
+    );
+  }
+
+  regionForm() {
+    const select = h(
+      "select",
+      { class: "sl-exam-calendar-region-select" },
+      h("option", { value: "" }, t("exam.calendar.noRegion")),
+      this.data.regions.map((region) => h("option", { value: region, selected: region === this.year.region }, regionName(region, t)))
+    );
+    const fill = button({
+      label: t("exam.calendar.fill"),
+      kind: this.data.filled ? "default" : "primary",
+      class: "sl-exam-calendar-fill",
+      action: async () => {
+        fill.disabled = true;
+        try {
+          this.data = await countedAsSaving(examApi(`/years/${this.year.id}/holidays`, { method: "POST", body: { region: select.value || null } }));
+          this.draw();
+          this.say(t("exam.calendar.filled"));
+        } catch (error) {
+          fill.disabled = false;
+          this.say(refusal(error));
+        }
+      },
+    });
+    return h("p", { class: "sl-exam-calendar-region-form" }, h("label", {}, t("exam.calendar.region"), " ", select), " ", fill);
+  }
+
+  legend() {
+    const item = (className, text) => h("li", {}, h("span", { class: `sl-exam-calendar-swatch ${className}`, "aria-hidden": "true" }), text);
+    return h(
+      "ul",
+      { class: "sl-exam-calendar-legend", "aria-label": t("exam.calendar.legend") },
+      item("is-off kind-holiday", kindName("holiday", t)),
+      item("is-off kind-vacation", kindName("vacation", t)),
+      item("is-off kind-free", kindName("free", t)),
+      this.level === "school" ? null : item("is-off kind-vacation is-above", t("exam.calendar.fromAbove")),
+      this.periods.length > 0 ? item("is-partial", t("exam.calendar.inPart")) : null
+    );
+  }
+
+  // ------------------------------------------------------------- the year
+
+  yearView() {
+    const months = [];
+    for (let first = `${this.year.startsOn.slice(0, 8)}01`; first <= this.year.endsOn; first = addDays(monthEnd(first), 1)) months.push(first);
+    if (!this.focused || !this.inYear(this.focused)) {
+      const today = new Date().toISOString().slice(0, 10);
+      this.focused = this.inYear(today) ? today : this.year.startsOn;
+    }
+    const grid = h("div", { class: "sl-exam-calendar-months" }, months.map((first) => this.month(first)));
+    grid.addEventListener("keydown", (event) => this.yearKey(event));
+    // A drag ends wherever the pointer is let go: the day under it, by its place.
+    grid.addEventListener("pointerdown", (event) => {
+      const day = event.target.closest("[data-day]");
+      this.dragFrom = day && !day.classList.contains("is-outside") ? day.dataset.day : null;
+    });
+    grid.addEventListener("pointerup", (event) => {
+      const from = this.dragFrom;
+      this.dragFrom = null;
+      const under = document.elementFromPoint(event.clientX, event.clientY)?.closest?.("[data-day]");
+      if (!from || !under || under.dataset.day === from || under.classList.contains("is-outside") || !this.marks) return;
+      this.swallowClick();
+      this.rangeAct(from, under.dataset.day);
+    });
+    // The day the focus is on is the one the keys move from, however it got there.
+    grid.addEventListener("focusin", (event) => {
+      const focused = event.target.closest?.("[data-day]");
+      if (focused) this.focused = focused.dataset.day;
+    });
+    return grid;
+  }
+
+  month(first) {
+    const last = monthEnd(first);
+    const title = format.monthYear(first);
+    const head = this.marks
+      ? h("button", { type: "button", class: "sl-exam-calendar-month-name", onClick: () => this.spanAct(first < this.year.startsOn ? this.year.startsOn : first, last > this.year.endsOn ? this.year.endsOn : last) }, title)
+      : h("span", { class: "sl-exam-calendar-month-name" }, title);
+    const rows = [];
+    for (let monday = mondayOf(first); monday <= last; monday = addDays(monday, 7)) {
+      const week = isoWeek(monday);
+      const number = h(
+        "button",
+        {
+          type: "button",
+          class: "sl-exam-calendar-week",
+          "data-week": monday,
+          "data-sl-reads": "",
+          "aria-label": this.marks ? t("exam.calendar.markWeek", { n: week }) : t("exam.calendar.openWeek", { n: week }),
+          title: this.marks ? t("exam.calendar.markWeek", { n: week }) : t("exam.calendar.openWeek", { n: week }),
+          onClick: () => this.weekAct(monday),
+        },
+        String(week)
+      );
+      rows.push(
+        h(
+          "tr",
+          {},
+          h("th", { scope: "row" }, number),
+          daysBetween(monday, addDays(monday, 6)).map((date) => (date < first || date > last ? h("td", {}) : h("td", {}, this.dayButton(date))))
+        )
+      );
+    }
+    return h(
+      "section",
+      { class: "sl-exam-calendar-month" },
+      h("h3", {}, head),
+      h(
+        "table",
+        { class: "sl-exam-calendar-grid" },
+        h("thead", {}, h("tr", {}, h("th", { scope: "col", class: "sl-exam-calendar-week-head" }, t("exam.calendar.weekShort")), format.weekdayNames().map((name) => h("th", { scope: "col" }, name)))),
+        h("tbody", {}, rows)
+      )
+    );
+  }
+
+  dayButton(date) {
+    const info = this.dayInfo(date);
+    const shown = info.own ?? info.above;
+    const classes = ["sl-exam-calendar-day"];
+    const notes = [];
+    if (!this.inYear(date)) {
+      classes.push("is-outside");
+      notes.push(t("exam.calendar.outside"));
+    }
+    if (weekdayOf(date) > 5) classes.push("is-weekend");
+    if (shown) {
+      classes.push("is-off", `kind-${shown.kind}`);
+      if (!info.own) classes.push("is-above");
+      notes.push(this.describe(shown));
+    }
+    if (info.partial.length > 0) {
+      classes.push("is-partial");
+      for (const entry of info.partial) notes.push(this.describe(entry));
+    }
+    const label = [format.longDate(date), ...notes].join(", ");
+    return h(
+      "button",
+      {
+        type: "button",
+        class: classes.join(" "),
+        "data-day": date,
+        "data-sl-reads": "",
+        tabindex: date === this.focused ? "0" : "-1",
+        "aria-label": label,
+        title: notes.length > 0 ? notes.join("\n") : null,
+        "aria-disabled": this.inYear(date) ? null : "true",
+        onClick: () => {
+          if (this.suppressClick) return;
+          this.focused = date;
+          this.anchor = null;
+          this.dayAct(date);
+        },
+      },
+      String(Number(date.slice(8, 10)))
+    );
+  }
+
+  /** Arrow keys, Shift with them for a range, Space and Enter as a click (design D6). */
+  yearKey(event) {
+    const day = event.target.closest?.("[data-day]");
+    if (!day) return;
+    const steps = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+    if (event.key in steps) {
+      event.preventDefault();
+      const target = addDays(this.focused, steps[event.key]);
+      if (!this.inYear(target)) return;
+      if (event.shiftKey) this.anchor ??= this.focused;
+      else this.anchor = null;
+      this.focusDay(target);
+      return;
+    }
+    if (event.key === " " || event.key === "Enter") {
+      event.preventDefault();
+      const anchor = this.anchor;
+      this.anchor = null;
+      if (anchor && anchor !== this.focused) {
+        if (this.marks) this.rangeAct(anchor, this.focused);
+      } else {
+        this.dayAct(this.focused);
+      }
+    }
+  }
+
+  /** Moves the roving focus to `date` and shows the range Shift is extending. */
+  focusDay(date) {
+    this.focused = date;
+    const [from, to] = this.anchor ? [this.anchor, date].sort() : [date, date];
+    for (const button of this.viewHolder.querySelectorAll("[data-day]")) {
+      button.tabIndex = button.dataset.day === date ? 0 : -1;
+      button.classList.toggle("is-in-range", this.anchor !== null && this.anchor !== undefined && button.dataset.day >= from && button.dataset.day <= to);
+    }
+    this.viewHolder.querySelector(`[data-day="${date}"]`)?.focus();
+  }
+
+  // -------------------------------------------------------------- the week
+
+  weekView() {
+    const monday = this.week;
+    const days = daysBetween(monday, addDays(monday, 4));
+    const first = mondayOf(this.year.startsOn);
+    const last = mondayOf(this.year.endsOn);
+    const nav = h(
+      "p",
+      { class: "sl-exam-actions sl-exam-calendar-week-nav" },
+      button({ label: t("exam.calendar.previousWeek"), class: "sl-exam-calendar-previous", "data-sl-reads": "", disabled: monday <= first, action: () => this.openWeek(addDays(monday, -7)) }),
+      button({ label: t("exam.calendar.nextWeek"), class: "sl-exam-calendar-next", "data-sl-reads": "", disabled: monday >= last, action: () => this.openWeek(addDays(monday, 7)) }),
+      button({ label: t("exam.calendar.backToYear"), class: "sl-exam-calendar-back", "data-sl-reads": "", action: () => this.openYear(monday) })
+    );
+    const heading = h("h3", { class: "sl-exam-calendar-week-title" }, t("exam.calendar.weekTitle", { n: isoWeek(monday), from: format.date(days[0]), to: format.date(days[4]) }));
+    const head = days.map((date) => {
+      const text = format.weekdayDay(date);
+      const info = this.dayInfo(date);
+      const note = info.own ?? info.above;
+      const content = [text, note ? h("span", { class: "sl-exam-calendar-head-note" }, entryName(note, t)) : null];
+      return h(
+        "th",
+        { scope: "col", class: note ? `is-off kind-${note.kind}${info.own ? "" : " is-above"}` : null },
+        this.marks && this.inYear(date)
+          ? h("button", { type: "button", class: "sl-exam-calendar-day-head", "data-head": date, "aria-label": [format.longDate(date), note ? this.describe(note) : null].filter(Boolean).join(", "), onClick: () => this.dayAct(date) }, content)
+          : content
+      );
+    });
+    const table = h(
+      "table",
+      { class: "sl-exam-table sl-exam-calendar-week-grid" },
+      h("thead", {}, h("tr", {}, h("th", { scope: "col" }, t("exam.timetable.lesson")), head)),
+      h(
+        "tbody",
+        {},
+        this.periods.map((period) =>
+          h(
+            "tr",
+            { "data-period": String(period.n) },
+            h("th", { scope: "row" }, h("span", { class: "sl-exam-timetable-number" }, String(period.n)), " ", h("span", { class: "sl-exam-timetable-times" }, `${period.start}–${period.end}`)),
+            days.map((date) => h("td", {}, this.cell(date, period)))
+          )
+        )
+      )
+    );
+    table.addEventListener("pointerdown", (event) => {
+      const cell = event.target.closest("[data-cell]");
+      this.dragCell = cell ? { date: cell.dataset.date, n: Number(cell.dataset.period) } : null;
+    });
+    table.addEventListener("pointerup", (event) => {
+      const from = this.dragCell;
+      this.dragCell = null;
+      const under = document.elementFromPoint(event.clientX, event.clientY)?.closest?.("[data-cell]");
+      if (!from || !under || !this.marks || under.dataset.date !== from.date || Number(under.dataset.period) === from.n) return;
+      this.swallowClick();
+      this.periodsAct(from.date, from.n, Number(under.dataset.period));
+    });
+    return h("div", { class: "sl-exam-calendar-week-view" }, heading, nav, h("div", { class: "sl-exam-scroll" }, table));
+  }
+
+  /** The lessons in period `n` of `date`, one per course: `{ courseId, title, names, cancelled }`. */
+  lessonsAt(date, n) {
+    const weekday = weekdayOf(date);
+    const byCourse = new Map();
+    for (const lesson of this.data.lessons) {
+      if (lesson.weekday !== weekday || lesson.period !== n) continue;
+      if (!byCourse.has(lesson.courseId)) {
+        const view = this.data.entries.filter((entry) => entry.level !== "course" || entry.courseId === lesson.courseId);
+        byCourse.set(lesson.courseId, { courseId: lesson.courseId, title: lesson.title, names: [], cancelled: offAt(view, date, n) });
+      }
+      byCourse.get(lesson.courseId).names.push(lesson.name);
+    }
+    return [...byCourse.values()];
+  }
+
+  cell(date, period) {
+    const lessons = this.lessonsAt(date, period.n);
+    const off = offAt(this.seen, date, period.n);
+    const markable = this.inYear(date) && (this.level !== "course" || lessons.length > 0);
+    const lines = lessons.map((lesson) =>
+      h(
+        "span",
+        { class: lesson.cancelled ? "sl-exam-calendar-lesson is-cancelled" : "sl-exam-calendar-lesson" },
+        lesson.title,
+        lesson.names.length ? h("span", { class: "sl-exam-quiet" }, ` ${lesson.names.join(", ")}`) : null,
+        // The space outside the mark, which is not struck through: an inline block drops a leading one.
+        lesson.cancelled ? [" ", h("span", { class: "sl-exam-calendar-cancelled" }, t("exam.calendar.cancelledShort"))] : null
+      )
+    );
+    const label = [
+      format.longDate(date),
+      t("exam.calendar.period", { n: period.n }),
+      ...lessons.map((lesson) => (lesson.cancelled ? t("exam.calendar.lessonCancelled", { title: lesson.title, name: entryName(lesson.cancelled, t) }) : lesson.title)),
+      off ? this.describe(off) : null,
+    ]
+      .filter(Boolean)
+      .join(", ");
+    return h(
+      "button",
+      {
+        type: "button",
+        class: ["sl-exam-calendar-cell", off ? `is-off kind-${off.kind}` : null, off && !this.own(off) ? "is-above" : null].filter(Boolean).join(" "),
+        "data-cell": `${date}:${period.n}`,
+        "data-date": date,
+        "data-period": String(period.n),
+        "aria-label": label,
+        title: off ? this.describe(off) : null,
+        "aria-disabled": this.marks && !markable ? "true" : null,
+        onClick: () => {
+          if (this.suppressClick) return;
+          if (markable) this.periodsAct(date, period.n, period.n);
+        },
+      },
+      lines,
+      off ? h("span", { class: "sl-exam-calendar-off-note" }, entryName(off, t)) : null
+    );
+  }
+
+  /**
+   * A drag ends in a click on what was pressed, if anywhere: that click is not
+   * a second gesture. It follows the release in the same turn, so the mark is
+   * gone after it.
+   */
+  swallowClick() {
+    this.suppressClick = true;
+    setTimeout(() => (this.suppressClick = false));
+  }
+
+  openWeek(date) {
+    if (this.periods.length === 0) return;
+    this.view = "week";
+    this.week = mondayOf(date);
+    this.drawView();
+    this.viewHolder.querySelector(".sl-exam-calendar-back")?.focus();
+  }
+
+  openYear(date) {
+    this.view = "year";
+    this.focused = this.inYear(date) ? date : this.focused;
+    this.drawView();
+    this.viewHolder.querySelector(`[data-day="${this.focused}"]`)?.focus();
+  }
+
+  // ------------------------------------------------------------- the gestures
+
+  /** A click on a day (design D6): with the switch off it opens the week. */
+  dayAct(date) {
+    if (!this.marks) {
+      this.openWeek(date);
+      return;
+    }
+    if (!this.inYear(date)) return;
+    const info = this.dayInfo(date);
+    if (info.own) this.change({ from: date, to: date, off: false });
+    else if (info.above) this.say(t("exam.calendar.offAbove", { level: this.levelName(info.above) }));
+    else this.change({ from: date, to: date, off: true });
+  }
+
+  /** A drag or a Shift range from `start` to `end`: what a click would do to `start`, for the whole range. */
+  rangeAct(start, end) {
+    const [from, to] = [start, end].sort();
+    const range = { from: from < this.year.startsOn ? this.year.startsOn : from, to: to > this.year.endsOn ? this.year.endsOn : to };
+    const info = this.dayInfo(start);
+    if (info.own) this.change({ ...range, off: false });
+    else if (info.above) this.say(t("exam.calendar.offAbove", { level: this.levelName(info.above) }));
+    else this.change({ ...range, off: true });
+  }
+
+  /** A week's number: Monday to Friday; with the switch off it opens the week. */
+  weekAct(monday) {
+    if (!this.marks) {
+      this.openWeek(monday);
+      return;
+    }
+    const from = monday < this.year.startsOn ? this.year.startsOn : monday;
+    const friday = addDays(monday, 4);
+    this.spanAct(from, friday > this.year.endsOn ? this.year.endsOn : friday);
+  }
+
+  /** A week or a month: marked, unless every Monday to Friday in it is off already; then cleared on this level. */
+  spanAct(from, to) {
+    if (to < from) return;
+    const weekdays = daysBetween(from, to).filter((date) => weekdayOf(date) <= 5);
+    const allOff = weekdays.length > 0 && weekdays.every((date) => {
+      const info = this.dayInfo(date);
+      return info.own || info.above;
+    });
+    this.change({ from, to, off: !allOff });
+  }
+
+  /** A cell, or a drag down a day's column: those periods of `date`, as a click on the first one means. */
+  periodsAct(date, first, last) {
+    if (!this.marks) return;
+    const [fromPeriod, toPeriod] = [first, last].sort((a, b) => a - b);
+    const ownEntry = offAt(this.data.entries.filter((entry) => this.own(entry)), date, first);
+    const aboveEntry = offAt(this.data.entries.filter((entry) => this.above(entry)), date, first);
+    if (ownEntry) this.change({ from: date, to: date, fromPeriod, toPeriod, off: false });
+    else if (aboveEntry) this.say(t("exam.calendar.offAbove", { level: this.levelName(aboveEntry) }));
+    else this.change({ from: date, to: date, fromPeriod, toPeriod, off: true });
+  }
+
+  /**
+   * One call of the server's write; the page drawn anew from its answer, the
+   * notice offering Undo, and after marking the field for the name at the
+   * marked range.
+   */
+  async change(body) {
+    let token = null;
+    this.say("");
+    try {
+      this.data = await countedAsSaving(examApi(`/calendar?${this.query}`, { method: "PUT", body, onUndo: (given) => (token = given) }));
+    } catch (error) {
+      this.say(refusal(error));
+      return;
+    }
+    const focus = document.activeElement?.dataset ?? {};
+    this.draw();
+    // The focus stays where it was: the day, the week's number, the cell.
+    const again =
+      (focus.day && this.viewHolder.querySelector(`[data-day="${focus.day}"]`)) ||
+      (focus.cell && this.viewHolder.querySelector(`[data-cell="${focus.cell}"]`)) ||
+      (focus.head && this.viewHolder.querySelector(`[data-head="${focus.head}"]`));
+    again?.focus();
+    if (token) undoNotice({ text: body.off ? t("exam.calendar.marked") : t("exam.calendar.cleared"), token, onUndone: () => this.reload() });
+    if (body.off) this.offerName(body);
+  }
+
+  /** A small field for the name, at the range just marked; saved as it changes, gone with the next click. */
+  offerName(body) {
+    const entry = this.data.entries.find(
+      (candidate) => this.own(candidate) && candidate.kind === "free" && candidate.fromDate <= body.from && candidate.toDate >= body.to && (body.fromPeriod === undefined || !whole(candidate) || candidate.fromDate === candidate.toDate)
+    );
+    const anchor =
+      this.viewHolder.querySelector(body.fromPeriod !== undefined ? `[data-cell="${body.from}:${body.fromPeriod}"]` : `[data-day="${body.from}"]`) ??
+      this.viewHolder.querySelector(`[data-head="${body.from}"]`);
+    if (!entry || !anchor) return;
+    const field = h("input", { type: "text", class: "sl-exam-calendar-name", maxlength: "60", autocomplete: "off", value: entry.label ?? "", placeholder: t("exam.calendar.namePlaceholder"), "aria-label": t("exam.calendar.name") });
+    saveOnChange(field, {
+      save: (value) => examApi(`/time-off/${entry.id}`, { method: "PATCH", body: { label: value } }),
+      onSaved: (answer) => {
+        const stored = this.data.entries.find((candidate) => candidate.id === answer.id);
+        if (stored) stored.label = answer.label;
+        this.refreshNames();
+      },
+    });
+    field.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        field.saveNow();
+        box.close();
+        anchor.focus();
+      }
+    });
+    const box = popover({ anchor, content: h("label", { class: "sl-exam-calendar-name-label" }, t("exam.calendar.name"), " ", field), label: t("exam.calendar.name"), returnFocus: anchor, class: "sl-exam-calendar-name-box" });
+    field.focus();
+  }
+
+  /** After a name was saved: the view's tooltips and the list's fields follow, the focus stays. */
+  refreshNames() {
+    const focus = document.activeElement;
+    if (this.viewHolder.contains(focus) || !this.root.contains(focus)) {
+      const kept = focus?.dataset ?? {};
+      this.drawView();
+      (kept.day && this.viewHolder.querySelector(`[data-day="${kept.day}"]`))?.focus?.();
+    } else {
+      this.drawView();
+    }
+  }
+
+  // ------------------------------------------------------------ the entries
+
+  entryList() {
+    const own = this.data.entries.filter((entry) => this.own(entry));
+    const heading = h("h2", {}, t("exam.calendar.entries"));
+    if (own.length === 0) return h("section", { class: "sl-exam-calendar-entries" }, heading, h("p", { class: "sl-exam-quiet" }, t("exam.calendar.noEntries")));
+    const rows = own.map((entry) => {
+      const dates = entry.fromDate === entry.toDate ? format.date(entry.fromDate) : `${format.date(entry.fromDate)} – ${format.date(entry.toDate)}`;
+      const field = h("input", {
+        type: "text",
+        class: "sl-exam-calendar-entry-name",
+        maxlength: "60",
+        autocomplete: "off",
+        value: entry.label ?? "",
+        placeholder: entry.code ? entryName({ ...entry, label: null }, t) : t("exam.calendar.namePlaceholder"),
+        "aria-label": t("exam.calendar.nameOf", { dates }),
+      });
+      saveOnChange(field, {
+        save: (value) => examApi(`/time-off/${entry.id}`, { method: "PATCH", body: { label: value } }),
+        onSaved: (answer) => {
+          entry.label = answer.label;
+          this.drawView();
+        },
+      });
+      const remove = undoableButton({
+        label: t("exam.calendar.remove"),
+        class: "sl-exam-calendar-remove",
+        "aria-label": t("exam.calendar.removeOf", { dates }),
+        done: t("exam.calendar.removed"),
+        action: async (onUndo) => {
+          const body = { from: entry.fromDate, to: entry.toDate, off: false, ...(whole(entry) ? {} : { fromPeriod: entry.fromPeriod, toPeriod: entry.toPeriod }) };
+          try {
+            this.data = await countedAsSaving(examApi(`/calendar?${this.query}`, { method: "PUT", body, onUndo }));
+          } catch (error) {
+            this.say(refusal(error));
+            return;
+          }
+          this.draw();
+        },
+        onUndone: () => this.reload(),
+      });
+      return h("tr", { "data-entry": String(entry.id) }, h("td", {}, dates), h("td", {}, this.periodsText(entry)), h("td", {}, field), h("td", {}, remove));
+    });
+    return h(
+      "section",
+      { class: "sl-exam-calendar-entries" },
+      heading,
+      h(
+        "table",
+        { class: "sl-exam-table sl-exam-calendar-entry-table" },
+        h("thead", {}, h("tr", {}, h("th", { scope: "col" }, t("exam.calendar.dates")), h("th", { scope: "col" }, t("exam.calendar.periods")), h("th", { scope: "col" }, t("exam.calendar.name")), h("th", { scope: "col" }, h("span", { class: "sl-exam-visually-hidden" }, t("exam.calendar.remove"))))),
+        h("tbody", {}, rows)
+      )
+    );
+  }
+}
+
+defineExamElement("calendar", CalendarView);

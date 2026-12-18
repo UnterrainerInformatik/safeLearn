@@ -4219,6 +4219,16 @@ sl-date-input .sl-date-input-grid button[data-mark]::after {
   left: calc(50% - 4px);
 }
 
+/* A day the calendar takes off: its number struck through, no dot. */
+sl-date-input .sl-date-input-grid button[data-mark="off"] {
+  text-decoration: line-through;
+  color: var(--sl-exam-text-quiet);
+}
+
+sl-date-input .sl-date-input-grid button[data-mark="off"]::after {
+  content: none;
+}
+
 sl-date-input .sl-date-input-grid button.is-selected[data-mark]::after {
   border-color: currentColor;
 }
@@ -6110,4 +6120,328 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   .sl-exam-live-about .sl-exam-live-saving {
     margin-inline-start: 0;
   }
+}
+
+/* The school calendar (`school-calendar`, design D5-D7). Each kind has a
+   pattern of its own, so it tells apart without colour: a public holiday is
+   filled, school holidays are striped, a free day is dotted. What a higher
+   level has off is drawn quieter; a day off in part has a mark in its corner. */
+.sl-exam-calendar {
+  --sl-cal-holiday: rgba(192, 57, 43, 0.28);
+  --sl-cal-vacation: rgba(9, 105, 218, 0.3);
+  --sl-cal-free: rgba(46, 139, 87, 0.45);
+  --sl-cal-holiday-quiet: rgba(192, 57, 43, 0.12);
+  --sl-cal-vacation-quiet: rgba(9, 105, 218, 0.14);
+  --sl-cal-free-quiet: rgba(46, 139, 87, 0.22);
+  --sl-cal-day: 1.6rem;
+}
+
+.dark-mode .sl-exam-calendar {
+  --sl-cal-holiday: rgba(255, 123, 114, 0.35);
+  --sl-cal-vacation: rgba(88, 166, 255, 0.38);
+  --sl-cal-free: rgba(63, 185, 80, 0.5);
+  --sl-cal-holiday-quiet: rgba(255, 123, 114, 0.16);
+  --sl-cal-vacation-quiet: rgba(88, 166, 255, 0.18);
+  --sl-cal-free-quiet: rgba(63, 185, 80, 0.25);
+}
+
+.sl-exam-calendar-path {
+  margin: 0 0 var(--sl-exam-space-2);
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-calendar-path [aria-current] {
+  font-weight: 600;
+  color: var(--sl-exam-text);
+}
+
+.sl-exam-calendar-switch[aria-pressed="true"] {
+  background: var(--sl-exam-surface-primary);
+  border-color: var(--sl-exam-accent-border);
+}
+
+.sl-exam-calendar-message:empty {
+  display: none;
+}
+
+.sl-exam-calendar-empty {
+  padding: var(--sl-exam-space-2) var(--sl-exam-space-3);
+  border: 1px dashed var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-m);
+  margin-bottom: var(--sl-exam-space-3);
+}
+
+.sl-exam-calendar-months {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(8 * var(--sl-cal-day) + 8px), 1fr));
+  gap: var(--sl-exam-space-2) var(--sl-exam-space-3);
+}
+
+.sl-exam-calendar-month h3 {
+  margin: 0 0 2px;
+  font-size: 1em;
+}
+
+.sl-exam-calendar-month-name {
+  font: inherit;
+  font-weight: 600;
+  padding: 0 2px;
+  border: none;
+  background: none;
+  color: inherit;
+}
+
+button.sl-exam-calendar-month-name {
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+
+#markdown-content .sl-exam-calendar-grid {
+  display: table;
+  border: none;
+  border-collapse: collapse;
+  margin: 0;
+}
+
+#markdown-content .sl-exam-calendar-grid :is(th, td),
+#markdown-content.dark-mode .sl-exam-calendar-grid :is(th, td) {
+  padding: 0;
+  border: none;
+  background: none;
+  text-align: center;
+  font-size: var(--sl-exam-text-small);
+}
+
+#markdown-content .sl-exam-calendar-grid thead th {
+  font-weight: normal;
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-calendar-day,
+.sl-exam-calendar-week {
+  position: relative;
+  width: var(--sl-cal-day);
+  height: var(--sl-cal-day);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--sl-exam-radius-s);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+}
+
+.sl-exam-calendar-week {
+  color: var(--sl-exam-text-quiet);
+  font-size: 0.9em;
+}
+
+.sl-exam-calendar-day.is-weekend {
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-calendar-day.is-outside {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.sl-exam-calendar-day:hover,
+.sl-exam-calendar-week:hover {
+  border-color: var(--sl-exam-border-strong);
+}
+
+.sl-exam-calendar :is(.sl-exam-calendar-day, .sl-exam-calendar-week, .sl-exam-calendar-cell, .sl-exam-calendar-day-head, .sl-exam-calendar-month-name):focus-visible {
+  outline: 2px solid var(--sl-exam-accent);
+  outline-offset: 1px;
+  z-index: 1;
+}
+
+.sl-exam-calendar-day.is-in-range {
+  border-color: var(--sl-exam-accent);
+  background-color: var(--sl-exam-accent-tint);
+}
+
+/* The patterns, for a day, a week view's cell and head, and the legend. */
+.sl-exam-calendar .is-off.kind-holiday {
+  background-color: var(--sl-cal-holiday);
+}
+
+.sl-exam-calendar .is-off.kind-vacation {
+  background-image: repeating-linear-gradient(135deg, var(--sl-cal-vacation) 0 3px, transparent 3px 6px);
+}
+
+.sl-exam-calendar .is-off.kind-free {
+  background-image: radial-gradient(var(--sl-cal-free) 1.3px, transparent 1.6px);
+  background-size: 5px 5px;
+}
+
+.sl-exam-calendar .is-off.is-above.kind-holiday {
+  background-color: var(--sl-cal-holiday-quiet);
+}
+
+.sl-exam-calendar .is-off.is-above.kind-vacation {
+  background-image: repeating-linear-gradient(135deg, var(--sl-cal-vacation-quiet) 0 3px, transparent 3px 6px);
+}
+
+.sl-exam-calendar .is-off.is-above.kind-free {
+  background-image: radial-gradient(var(--sl-cal-free-quiet) 1.3px, transparent 1.6px);
+}
+
+.sl-exam-calendar .is-off:not(.is-above) {
+  font-weight: 600;
+}
+
+.sl-exam-calendar-day.is-partial::after,
+.sl-exam-calendar-swatch.is-partial::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-style: solid;
+  border-width: 0 7px 7px 0;
+  border-color: transparent var(--sl-exam-warning) transparent transparent;
+}
+
+.sl-exam-calendar-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sl-exam-space-1) var(--sl-exam-space-4);
+  margin: var(--sl-exam-space-3) 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-calendar-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sl-exam-space-1);
+  margin: 0;
+}
+
+.sl-exam-calendar-swatch {
+  position: relative;
+  display: inline-block;
+  width: 1.1em;
+  height: 1.1em;
+  border: 1px solid var(--sl-exam-border-strong);
+  border-radius: 3px;
+}
+
+/* The week: a period per row, a weekday per column. */
+.sl-exam-calendar-week-title {
+  margin: 0;
+}
+
+#markdown-content .sl-exam-calendar-week-grid :is(th, td) {
+  padding: 0;
+  vertical-align: top;
+}
+
+#markdown-content .sl-exam-calendar-week-grid tbody th {
+  padding: 2px var(--sl-exam-space-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+#markdown-content .sl-exam-calendar-week-grid thead th {
+  min-width: 9rem;
+}
+
+.sl-exam-calendar-day-head {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 2px 4px;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sl-exam-calendar-head-note,
+.sl-exam-calendar-off-note {
+  display: block;
+  font-size: var(--sl-exam-text-small);
+  font-weight: normal;
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-calendar-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+}
+
+.sl-exam-calendar-cell[aria-disabled="true"] {
+  cursor: default;
+}
+
+.sl-exam-calendar-cell:hover:not([aria-disabled="true"]) {
+  border-color: var(--sl-exam-border-strong);
+}
+
+.sl-exam-calendar-lesson {
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-calendar-lesson.is-cancelled {
+  text-decoration: line-through;
+}
+
+.sl-exam-calendar-cancelled {
+  text-decoration: none;
+  display: inline-block;
+  color: var(--sl-exam-warning);
+}
+
+.sl-exam-calendar-entries .sl-exam-calendar-entry-name {
+  width: 18em;
+}
+
+.sl-exam-calendar-name-box label {
+  display: flex;
+  align-items: center;
+  gap: var(--sl-exam-space-2);
+  white-space: nowrap;
+}
+
+@media screen and (max-width: 700px) {
+  .sl-exam-calendar {
+    --sl-cal-day: 2.5rem;
+  }
+
+  .sl-exam-calendar-months {
+    grid-template-columns: 1fr;
+  }
+
+  .sl-exam-calendar-entries .sl-exam-calendar-entry-name {
+    width: 100%;
+  }
+}
+
+/* A period the calendar takes off, and a lesson it cancels (`school-calendar`, design D9). */
+.sl-exam-period-off,
+.sl-exam-sitting-cancelled {
+  font-style: italic;
+  color: var(--sl-exam-warning);
+}
+
+.sl-exam-period-other.is-cancelled s {
+  color: var(--sl-exam-text-quiet);
 }

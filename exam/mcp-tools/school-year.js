@@ -42,6 +42,11 @@ import {
   weightCategories,
   withMine,
 } from "../classes.js";
+import { calendarOf, checkAccess, datedLessons, fillHolidays, resolveTarget, setTimeOff } from "../calendar.js";
+import { entryName, regionName } from "../client/calendar-names.js";
+import { viennaLocal } from "../client/periods.js";
+import { addDays, regions } from "../holidays.js";
+import { i18nOf } from "../../i18n/server.js";
 import { columnCounts, readScale } from "../gradebook.js";
 import { listTests } from "../tests.js";
 import { actsAsAdmin, classScope, identityOf } from "../gate.js";
@@ -82,8 +87,26 @@ function rosterAdditions(add, people) {
   return resolveStudents(add, people);
 }
 
+/** The level a call names: exactly one of `yearId`, `classId`, `courseId`. */
+const levelSchema = {
+  yearId: id("school year").optional().describe("The school's level of a school year."),
+  classId: id("class").optional().describe("A class's level."),
+  courseId: id("course").optional().describe("A course's level."),
+};
+
 export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
   const adapter = platform();
+  /** The level a call names, with the request's rights (`school-calendar`, design D5); a class the teacher does not see is not found. */
+  const calendarLevel = async (req, { yearId, classId, courseId }, write = false) => {
+    const resolved = resolveTarget(db, { yearId, classId, courseId });
+    checkAccess(resolved, { scope: await classScope(db, req), admin: await actsAsAdmin(req) }, { write });
+    return resolved;
+  };
+  /** Entries as a tool answers them: each with its `name` in the caller's language. */
+  const named = async (req, entries) => {
+    const { t } = await i18nOf(req);
+    return entries.map((entry) => ({ ...entry, name: entryName(entry, t) }));
+  };
   // A course with its lessons, each with its period's clock times: an assistant has no other way to learn them.
   const courseWithLessons = (req, courseId) => {
     const course = getCourse(db, courseId, { periods, people: directory().people });
@@ -185,6 +208,82 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
         if (className) return { state, ...classCandidates(people, normalizeClassName(className)) };
         if (query) return { state, ...searchPeople(people, query) };
         return { state, ...directoryClassNames(people) };
+      },
+    }),
+
+    // ------------------------------------------------------------ the calendar
+    tool({
+      name: "get_calendar",
+      title: "Get the school calendar",
+      description:
+        "Returns the time off of a school year's school level, a class or a course - name exactly one of `yearId`, `classId`, " +
+        "`courseId`: every public holiday, school holiday and free day that level sees, each with its `level` (school, class, " +
+        "course), `fromDate`, `toDate`, `fromPeriod`/`toPeriod` when it covers only some periods of a single date (null at an " +
+        "open end), `kind` (holiday, vacation, free) and `name`. For a class or a course also `lessons`: each dated lesson from " +
+        "`from` to `to` (default today and the 27 days after, at most 366 days) with its `date`, `period`, `start` and `end` in " +
+        "Vienna time, course, teacher, `title` and `cancelled` with the entry that cancels it in `cancelledBy`. Read it before " +
+        "you propose a date for a test: a cancelled lesson is no lesson.",
+      inputSchema: { ...levelSchema, from: date("The first date of the lessons").optional(), to: date("The last date of the lessons").optional() },
+      annotations: reads,
+      handler: async ({ from, to, ...level }, req) => {
+        const resolved = await calendarLevel(req, level);
+        const { t } = await i18nOf(req);
+        const answer = {
+          level: resolved.level,
+          year: resolved.year,
+          region: resolved.year.region ? { code: resolved.year.region, name: regionName(resolved.year.region, t) } : null,
+          entries: await named(req, calendarOf(db, resolved)),
+        };
+        if (resolved.level === "school") return answer;
+        const first = from ?? viennaLocal(new Date()).date;
+        const last = to ?? addDays(first, 27);
+        const lessons = datedLessons(db, resolved, first, last, periods, directory().people).map(({ cancelledBy, ...lesson }) => ({
+          ...lesson,
+          cancelledBy: cancelledBy ? { ...cancelledBy, name: entryName(cancelledBy, t) } : null,
+        }));
+        return { ...answer, from: first, to: last, lessons };
+      },
+    }),
+    tool({
+      name: "set_time_off",
+      title: "Mark time off or clear it",
+      description:
+        "Marks a range of dates off (`off: true`) or makes it school days again (`off: false`) on one level - exactly one of " +
+        "`yearId` (the school's level, admins only), `classId` or `courseId`. `fromPeriod` and `toPeriod` limit it to periods of a " +
+        "single date (from period 5 on: `fromPeriod: 5`). What a higher level has off stays off; clearing touches only this level. " +
+        "`label` names what is marked, e.g. Ski course. The same call twice changes nothing. Returns the level's entries after the call.",
+      inputSchema: {
+        ...levelSchema,
+        from: date("The first date"),
+        to: date("The last date").optional(),
+        fromPeriod: z.number().int().nullable().optional().describe("The first period, on a single date only."),
+        toPeriod: z.number().int().nullable().optional().describe("The last period, on a single date only."),
+        off: z.boolean().describe("true marks the range off, false makes it school days again."),
+        label: z.string().nullable().optional().describe("The name of what is marked, 60 characters at most."),
+      },
+      annotations: writes,
+      handler: async ({ yearId, classId, courseId, ...input }, req) => {
+        const resolved = await calendarLevel(req, { yearId, classId, courseId }, true);
+        return { level: resolved.level, entries: await named(req, setTimeOff(db, resolved, input, periods)) };
+      },
+    }),
+    tool({
+      name: "fill_holidays",
+      title: "Fill in a school year's holidays",
+      gate: "admin",
+      description:
+        "Admins only. Sets a school year's federal state - one of " +
+        regions.join(", ") +
+        " - when `region` is given, and fills in the public holidays and the school holidays the law gives for it (with no federal " +
+        "state the public holidays only). What is filled in already stays; nothing is filled in twice. Returns the school's entries.",
+      inputSchema: {
+        yearId: id("school year"),
+        region: z.enum(regions).nullable().optional().describe("The federal state; null for none."),
+      },
+      annotations: writes,
+      handler: async ({ yearId, region }, req) => {
+        await calendarLevel(req, { yearId }, true);
+        return { level: "school", entries: await named(req, fillHolidays(db, yearId, region)) };
       },
     }),
 

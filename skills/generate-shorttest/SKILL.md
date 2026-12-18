@@ -60,7 +60,9 @@ Look at the older Kurztests - where the conventions put short tests, by default
 `<working folder>/generate-shorttest/` - and at material the teacher dropped there (Stoff, Folien, a start file). Then ask **in one block**, only what is
 not already known:
 
-- **Klasse** (e.g. `3BHIF`) and **Datum**
+- **Klasse** (e.g. `3BHIF`) and **Datum** - before you propose a date, or when the teacher
+  names a lesson instead of a date, read `get_calendar` for the course: its dated lessons say
+  which are cancelled, and its entries name the holidays and days off. Never propose either.
 - **Nummer** of the Kurztest and the **Fach** string for the title (e.g. `POSE3-OO`)
 - **Stoff**: which decks, exercises or chapters. When the teacher names a topic or a
   unit, take the real material - with conventions all files of the unit, by default from

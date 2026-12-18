@@ -285,12 +285,20 @@ export function confirmButton({ class: className, label, armed, action, kind = "
   const named = element.getAttribute("aria-label");
   let timer;
   let lastClick = 0;
+  // The armed label is longer and moves the button: the second press of a
+  // double click then lands beside it. A press that soon still belongs to the
+  // click that armed it, and disarms nothing.
   const elsewhere = (event) => {
-    if (!element.contains(event.target)) disarm();
+    if (!element.contains(event.target) && performance.now() - lastClick >= CALM_MS) disarm();
+  };
+  // Escape disarms it wherever the focus is: after such a press it is no longer on the button.
+  const escape = (event) => {
+    if (event.key === "Escape") disarm();
   };
   const disarm = () => {
     clearTimeout(timer);
     document.removeEventListener("pointerdown", elsewhere, true);
+    document.removeEventListener("keydown", escape, true);
     if (element.dataset.armed !== "1") return;
     delete element.dataset.armed;
     element.replaceChildren(label);
@@ -307,13 +315,17 @@ export function confirmButton({ class: className, label, armed, action, kind = "
       if (named !== null) element.setAttribute("aria-label", armedLabel);
       timer = setTimeout(disarm, ARMED_MS);
       document.addEventListener("pointerdown", elsewhere, true);
+      document.addEventListener("keydown", escape, true);
       return;
     }
     if (!calm) return;
     disarm();
     action(event);
   });
-  element.addEventListener("blur", disarm);
+  // Leaving it disarms it, except by the second press of the double click that armed it.
+  element.addEventListener("blur", () => {
+    if (performance.now() - lastClick >= CALM_MS) disarm();
+  });
   element.addEventListener("keydown", (event) => {
     if (event.key === "Escape") disarm();
   });
@@ -352,8 +364,9 @@ export function undoableButton({ action, done, onUndone = () => {}, ...props }) 
  * (design D12). It stands outside the elements, so a redraw leaves it; it
  * stays for eight seconds, and as long as it has the pointer or the focus.
  * Announced politely, without taking the focus. Several stand above each other.
+ * Exported for a change that is no button's, such as a click in the calendar.
  */
-function undoNotice({ text, token, onUndone }) {
+export function undoNotice({ text, token, onUndone }) {
   let list = document.querySelector(".sl-exam-undo-notices");
   if (!list) {
     list = h("div", { class: "sl-exam sl-exam-undo-notices", role: "status", "aria-live": "polite" });

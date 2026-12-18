@@ -18,6 +18,7 @@ import { randomBytes } from "node:crypto";
 
 import { ConflictError, inTransaction, NotFoundError, publishRosterChange, removeFromRoster, removableLessons, removeTeacher, rosterOf, visibleRecord } from "./classes.js";
 import { actsAsAdmin, classScope, identityOf, requireTeacher } from "./gate.js";
+import { setTimeOff } from "./calendar.js";
 import { refreshClassMakeups } from "./makeups.js";
 import { removeBench, checkFree } from "./seating.js";
 import { hasVersions, isPaper, refreshCopy, refreshUsageDate, testBegun, testStarted, updateTest } from "./tests.js";
@@ -173,6 +174,36 @@ export function withoutBench(db, classId, benchId, options) {
           const seated = db.prepare("SELECT 1 FROM sitting_seat WHERE sitting_id = ? AND username = ?").get(seat.sitting_id, seat.username);
           if (now === own && !seated) putBack(db, "sitting_seat", { ...seat, bench_id: id });
         }
+      });
+    },
+  };
+}
+
+/** The rows of time off of exactly the level `resolved` names (`calendar.js`), every column, by id. */
+function timeOffRows(db, resolved) {
+  if (resolved.level === "course") return db.prepare("SELECT * FROM time_off WHERE course_id = ? ORDER BY id").all(resolved.courseId);
+  if (resolved.level === "class") return db.prepare("SELECT * FROM time_off WHERE class_id = ? ORDER BY id").all(resolved.classId);
+  return db.prepare("SELECT * FROM time_off WHERE school_year_id = ? AND class_id IS NULL AND course_id IS NULL ORDER BY id").all(resolved.year.id);
+}
+
+/**
+ * Marks or clears time off on one level (`setTimeOff`, school-calendar design
+ * D2); undone by putting back the level's entries as they were, names and
+ * kinds included. Refused when the level's entries are no longer what the
+ * change left behind.
+ */
+export function withTimeOff(db, resolved, input, periods) {
+  const before = timeOffRows(db, resolved);
+  const answer = setTimeOff(db, resolved, input, periods);
+  const after = JSON.stringify(timeOffRows(db, resolved));
+  if (after === JSON.stringify(before)) return { answer, restore: null };
+  return {
+    answer,
+    restore() {
+      inTransaction(db, () => {
+        if (JSON.stringify(timeOffRows(db, resolved)) !== after) throw changed();
+        for (const row of timeOffRows(db, resolved)) db.prepare("DELETE FROM time_off WHERE id = ?").run(row.id);
+        for (const row of before) putBack(db, "time_off", row, { freeId: true });
       });
     },
   };

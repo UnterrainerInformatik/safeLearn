@@ -10,8 +10,9 @@
  * "YYYY-MM-DDTHH:MM" in Vienna local time; "" while nothing valid is entered.
  * `min` and `max` are ISO dates. `marks`, a function from an ISO date to null
  * or `{ tone, title }`, marks days of the grid: a filled dot for the tone
- * `own`, a ring for `other`, the title on hover and in the day's accessible
- * name; what a mark means is the caller's. Form-associated through `ElementInternals`,
+ * `own`, a ring for `other`, the number struck through for `off` (a day the
+ * calendar takes off, `school-calendar`), the title on hover and in the day's
+ * accessible name; what a mark means is the caller's. Form-associated through `ElementInternals`,
  * so it takes part in a form's submission and validity like a native input.
  *
  * Light DOM, so the page's styles and dark mode reach it. It sends `change`

@@ -6,7 +6,9 @@
  *
  * A row is one period - its number, its clock times, and what the class has
  * then as far as teachers entered it: the course's lesson with its mark
- * (`lessonMark`), the other courses as plain text. The rows are what
+ * (`lessonMark`), the other courses as plain text. A period that is off
+ * (`school-calendar`) says so with its entry's name and carries no lesson
+ * mark; another course's cancelled lesson is struck through. The rows are what
  * `dayTimetable` in `periods.js` makes of the form's date; this file only
  * draws them.
  *
@@ -14,6 +16,7 @@
  * it.
  */
 
+import { entryName } from "./calendar-names.js";
 import { placePopup } from "./date-input.js";
 import { h, t } from "./frame.js";
 import { icon } from "./icons.js";
@@ -39,6 +42,24 @@ export function lessonMark(lesson) {
     h("span", { class: "sl-exam-lesson-dot", "aria-hidden": "true" }),
     h("span", { class: "sl-exam-lesson-title" }, lessonText(lesson)),
     h("span", { class: "sl-exam-visually-hidden" }, ` (${lesson.mine ? t("exam.timetable.own") : t("exam.timetable.ofColleague")})`)
+  );
+}
+
+/**
+ * What a row of the list says of a period: the course's lesson with its mark
+ * and the other courses' - or, for a period that is off, the entry's name
+ * instead of the mark, and each lesson another course loses struck through.
+ */
+function periodLessons(row) {
+  const other = (lesson) =>
+    lesson.cancelled
+      ? h("span", { class: "sl-exam-period-other is-cancelled" }, h("s", {}, lessonText(lesson)), " ", t("exam.timetable.cancelledBy", { name: entryName(lesson.cancelled, t) }))
+      : h("span", { class: "sl-exam-period-other" }, lessonText(lesson));
+  return h(
+    "span",
+    { class: "sl-exam-period-lessons" },
+    row.off ? h("span", { class: "sl-exam-period-off" }, t("exam.timetable.offNamed", { name: entryName(row.off, t) })) : row.course ? lessonMark(row.course) : null,
+    row.others.map(other)
   );
 }
 
@@ -95,12 +116,7 @@ export function periodPopup(host, toggle, { rows, chosen, choose }) {
           { class: "sl-exam-period-row", role: "option", tabindex: "-1", "data-period": String(row.n), "aria-selected": String(row.n === current), onClick: () => take(row) },
           h("span", { class: "sl-exam-period-number" }, String(row.n)),
           h("span", { class: "sl-exam-period-times" }, `${row.start}–${row.end}`),
-          h(
-            "span",
-            { class: "sl-exam-period-lessons" },
-            row.course ? lessonMark(row.course) : null,
-            row.others.map((other) => h("span", { class: "sl-exam-period-other" }, lessonText(other)))
-          )
+          periodLessons(row)
         )
       )
     );
