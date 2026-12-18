@@ -35,6 +35,25 @@ Gewünscht (Gerald, 2026-12-18):
 - MCP: `list_lesson_plans`; `get_lesson_plan`/`set_lesson_plan` nehmen eine `lessonPlanId` (Anlegen ohne, mit `curriculumId`); `update_course` wählt die Stoffplanung des Kurses. Der Skill `generate-lesson-plan` legt eine neue an oder überschreibt eine bestehende.
 - Folgt auf planning-names-and-tabs (Namen: Lehrplan / Stoffplanung / Lehrstoff).
 
+## Termine (Events) im Kalender: Matura, Notenschluss
+Heute kennt der Kalender (`school-calendar`) nur **freie Zeit**: `time_off` (044) hält Einträge der Schule, einer Klasse oder eines Kurses mit `kind` holiday / vacation / free, ganze Tage oder Einheiten eines Tages, und an ihnen findet kein Unterricht statt. Die Jahresansicht zeigt sie als Schraffur bzw. Muster je Art. Die Datumsauswahl (`sl-date-input`, `marks`: `{ tone, title }`) markiert Tage mit Punkt (`own`), Ring (`other`) oder durchgestrichen (`off`), mit `title` als Tooltip und im zugänglichen Namen.
+
+Gewünscht (Gerald, 2026-12-18): **Termine**, die keine freie Zeit sind und den Unterricht nicht ausfallen lassen, im Kalender eintragen, etwa:
+- **Matura schriftlich** und **Matura mündlich** (Termine bzw. Zeiträume);
+- **Notenschluss**: ein Tag **mit Uhrzeit**, farblich besonders hervorgehoben.
+
+Darstellung:
+- Im Kalender **Punkte** (oder ein ähnliches Zeichen) statt Schraffur, damit ein Termin auf einem freien Tag und auf einem Unterrichtstag lesbar bleibt.
+- In den **Datumsauswahlen** (Termin eines Tests, Spaltendatum, Abgabe einer Hausübung, geplanter Projektstart …) markiert, mit **Mouseover-Erklärung** (Name, ggf. Uhrzeit), wie heute `marks` mit `title`.
+- Der Notenschluss sticht farblich heraus (eigene Farbe, nicht nur Form).
+
+Zu klären vor dem Proposal:
+- Ebenen wie bei `time_off` (Schule / Klasse / Kurs)? Matura betrifft die Abschlussklassen, der Notenschluss die ganze Schule (je Semester).
+- Feste Arten (Matura schriftlich, Matura mündlich, Notenschluss) mit festen Farben, oder freie Termine mit Namen und wählbarer Farbe?
+- Wer trägt ein: auf Schulebene nur ein Admin (wie heute die Art einer freien Zeit), auf Klassen-/Kursebene die Lehrkräfte?
+- Wirkt ein Termin weiter: Hinweis, wenn ein Test nach dem Notenschluss liegt; Anzeige auf der Startseite („Deine nächsten Stunden“), im Lehrstoff (Info-Spalte) oder für Schüler?
+- MCP: `get_calendar` liefert die Termine mit, ein Tool zum Setzen (`set_event`?) wie `set_time_off`.
+
 # Permissions
 
 # Gradebook
