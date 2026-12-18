@@ -568,7 +568,9 @@ describe("sittings", () => {
   test("the duration may be longer than the start window, which opens before it closes, closes in the future and lasts up to 600 minutes", () => {
     const { db, course, ids } = seeded();
     const test = createTest(db, course.id, { name: "T", questionIds: [ids[0]] });
-    const short = createSitting(db, test.id, { opensAt: inMinutes(60), closesAt: inMinutes(70), durationMinutes: 20 });
+    // One reading of the clock: two calls of inMinutes can fall a millisecond apart.
+    const opensAt = inMinutes(60);
+    const short = createSitting(db, test.id, { opensAt, closesAt: shift(opensAt, 10), durationMinutes: 20 });
     assert.deepEqual([Date.parse(short.closesAt) - Date.parse(short.opensAt), short.durationS], [10 * 60000, 1200], "a 10-minute start window, 20-minute attempts");
     deleteSitting(db, short.id);
     assert.throws(() => createSitting(db, test.id, { opensAt: inMinutes(60), closesAt: inMinutes(60), durationMinutes: 20 }), /open before it closes/);
