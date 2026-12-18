@@ -1685,11 +1685,17 @@ a.sl-exam-button.sl-exam-open:hover,
 /* The module bar (`exam-navigation`): directly under the instance's top bar,
    which is fixed and 50px high, and staying there while the page scrolls. One
    line: the path on the left, school year › class › course › semester, each a
-   crumb that opens its list, and the tabs at the right end. */
+   crumb that opens its list, and the tabs at the right end.
+   Layers, lowest first: what scrolls in the content - sticky table headers,
+   columns and their popovers - 1 to 6; this bar 10, so its lists open over a
+   sheet's sticky header; menus and popups of the content 20 to 60; the top bar
+   100 (topbar.css); the open topdown menu 1000; the sidebar 99999. The bar is
+   sticky and so a stacking context: its lists can never rise above the bar's
+   own layer, which is why the bar itself sits above every sheet. */
 .sl-exam-bar {
   position: sticky;
   top: 50px;
-  z-index: 3;
+  z-index: 10;
   display: flex;
   align-items: center;
   margin: 0 0 0.6em;

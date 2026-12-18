@@ -4,7 +4,10 @@
   background-color: #ffffff;
   position: fixed;
   top: 0px;
-  z-index: 1;
+  /* Above everything of the page's content, its sticky headers and popups
+     included (layers in exam.css at .sl-exam-bar); below the open topdown
+     menu and the sidebar. */
+  z-index: 100;
   display: flex;
   justify-content: space-between;
   align-items: center;
