@@ -59,7 +59,7 @@ npm test
 Each check reports on its own, and the process exits non-zero if any of them failed.
 
 ### Running part of it
-A full run takes about a quarter of an hour, most of it in the checks that log in. Three commands run part of it; `npm test` stays the full run.
+A full run takes 15 to 25 minutes, depending on what else the machine does, most of it in the checks that log in. Three commands run part of it; `npm test` stays the full run.
 
 ```bash
 npm run test:unit        # every test file that needs no server and no browser — no login

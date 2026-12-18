@@ -97,7 +97,7 @@ Offen: wie ein Forecast auf Klassen passt, deren Wocheneinheiten anders liegen o
 # Tests
 
 ## Content- und Exam-Suite gleichzeitig laufen lassen
-Der größte verbliebene Zeitgewinn bei `npm test`. Seit 2026-12-18 laufen die Unit-Dateien parallel und `test/anonymous.test.js` neben den anderen Browser-Dateien; der Rest läuft nacheinander (Exam-Suite gut 8 min, Content-Suite grob 5-6 min).
+Der größte verbliebene Zeitgewinn bei `npm test`. Seit 2026-12-18 laufen die Unit-Dateien parallel und `test/anonymous.test.js` neben den anderen Browser-Dateien; der Rest läuft nacheinander (zusammen knapp 18 min, davon die Exam-Suite gut 10).
 
 **Was im Weg steht:** Beide Suiten melden sich mit denselben Demo-Konten an, und deren Einstellungen (Sprache, dunkles Design, zuletzt besuchte Seite) hängen am Konto - die Läufe würden sie sich gegenseitig umstellen. Die Ports sind schon getrennt (8080, 8089).
 
