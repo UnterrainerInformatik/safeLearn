@@ -5704,9 +5704,11 @@ describe("the test page and the live view at a glance", () => {
       tests.planned = createTest(db, wmc.id, { name: "Glance planned", questionIds }).id;
       sittings.planned = sitting(tests.planned, nowMs + 2 * 86400000, nowMs + 2 * 86400000 + 60 * minute, 30);
 
-      // Running now: opened 12 minutes ago.
+      // Running now: opened 12 minutes ago. Its start window stays within today in Vienna, also when the run falls near
+      // midnight: a window over two dates names both in the live view's head, which takes a second line from the rows.
       tests.live = createTest(db, wmc.id, { name: "Glance live", questionIds }).id;
-      sittings.live = sitting(tests.live, nowMs - 12 * minute, nowMs + 110 * minute, 90);
+      const { start: todayStarts, end: todayEnds } = viennaDayAround(nowMs);
+      sittings.live = sitting(tests.live, Math.max(nowMs - 12 * minute, todayStarts), Math.min(nowMs + 110 * minute, todayEnds - 1000), 90);
       submitted.forEach((username, index) => {
         const started = startAttempt(db, username, tests.live, iso(nowMs - (11 - index * 0.3) * minute), { userAgent: chrome });
         submitAttempt(db, db.prepare("SELECT * FROM attempt WHERE id = ?").get(started.attemptId), iso(nowMs - (3 - index * 0.4) * minute));
@@ -5761,6 +5763,20 @@ describe("the test page and the live view at a glance", () => {
     } finally {
       await page.setViewport(before);
     }
+  }
+
+  /** The first and the first-after-last millisecond of the Vienna day that holds `ms`. */
+  function viennaDayAround(ms) {
+    const date = (at) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Vienna" }).format(at);
+    const today = date(ms);
+    // Vienna is one or two hours ahead of UTC: walk from a little before UTC midnight to the hour the date turns.
+    const turn = (day) => {
+      let at = Date.parse(`${day}T00:00:00Z`) - 3 * 3600000;
+      while (date(at) !== day) at += 60000;
+      return at;
+    };
+    const tomorrow = new Date(Date.parse(`${today}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+    return { start: turn(today), end: turn(tomorrow) };
   }
 
   async function openLiveView(page) {
