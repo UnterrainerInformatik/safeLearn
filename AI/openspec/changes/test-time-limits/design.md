@@ -49,11 +49,14 @@ A hang outside any test (while a file loads) is reached by no Node flag. `runLan
 --test-reporter=./tools/test-progress.mjs --test-reporter-destination=<tmp>/<lane>.progress
 ```
 
-The reporter writes one line per `test:pass` / `test:fail` (`progress`) and one per `test:summary` that carries a `file` (`done <file>`). The runner checks the file's size every 5 s; if it has not grown for the stall limit, the lane is stopped, and the lane's files without a `done` line are reported as unfinished:
+The reporter writes one line per `test:complete` (`progress`), and for the `test:complete` of a file's own wrapping test (nesting 0, named after the file) `done <file> pass|fail`. *Measured during apply:* `test:pass`, `test:fail` and `test:summary` reach a reporter in file order — a file behind one that hangs while loading delivers none of them, so reading those would have named every later file as unfinished; `test:complete` arrives as each test ends. The runner checks the file's size every 5 s; if it has not grown for the stall limit, the lane is stopped, and the lane's files without a `done` line are reported as unfinished. Because the spec reporter drops what it held back for the finished files when it is stopped, a second line counts how they ended:
 
 ```
   ✖ browser: stopped after 10 min without a check ending; unfinished: test/exam-plan.test.js
+    finished before the stop: 12 passed, 0 failed
 ```
+
+D4's detached process group no longer receives the terminal's Ctrl-C, so the runner forwards SIGINT/SIGTERM to the running lanes' groups and starts no further stage.
 
 The stall limit defaults to 600 000 ms, twice the browser limit per check, so a check or hook that hangs always fails by D1 first, with its name, and the stall only catches what D1 cannot. A file under `os.tmpdir()` (one directory per run, removed at the end) rather than an extra stdio pipe, so it works the same on Windows.
 

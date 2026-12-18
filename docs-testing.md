@@ -44,7 +44,7 @@ One run does the following:
 | `test/page-suggestions.test.js` | The pages offered for a dead wiki link: by the words of name and title, the likeliest first, none for an attachment. No browser, no login, no server. |
 | `test/anonymous.test.js` | Instances **without** an identity provider (`AUTH=none`), each started by `startAnonymous` on a port of its own, without any login and without Keycloak: what a reader without roles and a reader holding `teacher` are shown, the cookies their preferences live in, the routes that are absent, and the starts that are refused (`expectRefusedStart`). Runs offline. |
 | `test/exam-foundation.test.js` | The exam module unit by unit: database, migrations, backups, the teacher/student gate, the embedding hooks, and failure isolation. No browser, no login, no server. |
-| `test/test-run.test.js` | The partial runs: that `npm run test:unit` and `npm run test:browser` together are exactly the files `npm test` runs and never overlap, that no unit file imports `puppeteer`, and the planning rules of `npm run test:changed` against fixed inputs. No browser, no login, no server. |
+| `test/test-run.test.js` | The partial runs: that `npm run test:unit` and `npm run test:browser` together are exactly the files `npm test` runs and never overlap, that no unit file imports `puppeteer`, and the planning rules of `npm run test:changed` against fixed inputs. The [time limits](#time-limits) per lane and their overrides, and the real lane runner on hanging fixture files under `test/fixtures/test-run/` with limits of seconds. No browser, no login, no server. |
 | `test/deployment-config.test.js` | That every environment variable the application reads reaches a deployed instance — through the image's own `.env` or through the container's environment — and that neither path is wired up only halfway. No browser, no login, no server: it reads the workflow, the compose file and the application's own sources. |
 
 `test/directive-grammar.test.js` is the one check in this run that reaches outside the repository. The plugin has to reach the same conclusion about a directive as the server does — that is the whole of what it is for — and its mirror of `parsePermissionEntry`, `parsePermissionWindow` and `parseLocalDateTime` is checked against those functions rather than against a reading of them. It transpiles the plugin's `main.ts` and runs its grammar over the same table. So `npm test` needs the plugin checkout the same way `npm run test:obsidian` does: the symlink `AI/plugin`, or `SAFELEARN_TEST_PLUGIN_DIR`. It does not need Obsidian, and it builds nothing.
@@ -74,6 +74,29 @@ npm run test:changed     # only the checks that guard the files you changed
 * **Selected content modules.** When only single modules under `test/checks/` are affected, the targeted run starts `test/content.test.js` with `SAFELEARN_TEST_CHECKS` set to their names (`SAFELEARN_TEST_CHECKS=rendering,views`). The suite then imports only those, in the order of the full run, and asserts one login per role they actually used plus the sessions of their own (`session-lifecycle`). An unknown name fails immediately and lists the known modules. You can set the variable by hand, too. A change to `test/harness.js`, `app.js` or `obsidian.js` selects nearly everything; that is expected.
 
 **The convention:** during the work, run `npm run test:unit` and `npm run test:changed`. Run the full `npm test` after a few small changes together, or after one that reaches far (harness, login, migrations, shared client files). The record is per file and can miss a dependency, so the targeted run speeds up the work but does not replace the full run.
+
+### Time limits
+No check, hook or file can hold up a run started through `tools/test-run.mjs` — `npm test`, `test:unit`, `test:browser`, `test:changed` and `test:headed`. Two limits see to that:
+
+| Limit | Default | Variable | What happens |
+| --- | --- | --- | --- |
+| per check and per hook (`before`, `afterEach`, …) | 2 min in the unit lane, 5 min in the browser lanes | `SAFELEARN_TEST_TIMEOUT_MS` | The check fails with its name and `test timed out after …ms`. A hook that times out fails the check it ran for. The file then ends once its checks are over, whatever the check left open (`--test-force-exit`); `after` hooks still run to their end, so the harness still closes its browsers and servers. |
+| without progress, per lane | 10 min | `SAFELEARN_TEST_STALL_MS` | When no check of a lane has ended for that long — a file that never finishes loading reaches no limit per check — the runner stops the lane with every process it started, counts it as failed and goes on. |
+
+Both lie well above the harness's own waits (45 s for a navigation, 10 s for a click), so a message from the harness about what it waited for comes first. The longest single check measured is about 30 s.
+
+A stopped lane ends with lines like these, and its line in the summary says `stopped without progress`:
+
+```
+  ✖ browser: stopped after 10 min without a check ending; unfinished: test/exam-plan.test.js
+    finished before the stop: 12 passed, 0 failed
+```
+
+`unfinished` names the files whose checks had not all ended — the hanging one, and any that were still running beside it. `node --test` holds back the output of a file while an earlier one is still running and drops it when stopped, so the second line says how the files that did finish ended.
+
+The variables take milliseconds and replace the limit of every lane; `0` switches a limit off, for a session with a debugger or a headed browser you want to pause: `SAFELEARN_TEST_TIMEOUT_MS=0 SAFELEARN_TEST_STALL_MS=0 npm run test:headed`. A value that is not a whole number of 0 or more stops the runner before anything starts. `npm run test:headed` keeps the limits by default, so its checks stay identical.
+
+A test file started by hand — `node --test test/x.test.js`, a single check re-run by `--test-name-pattern`, or `npm run test:obsidian` — runs without any of these limits.
 
 ### The exam-module run
 `test/exam.test.js` is part of `npm test` but proves a different instance: one with `EXAM_MODULE=on`. It calls `useExamModule()` from the harness before its first session, which

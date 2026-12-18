@@ -9,11 +9,25 @@
  */
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { classify, contentSuite, examSuite, plan, secondAccounts, stages, standalone, testFiles } from "../tools/test-run.mjs";
+import {
+  classify,
+  contentSuite,
+  examSuite,
+  limits,
+  plan,
+  runLane,
+  secondAccounts,
+  stages,
+  stallVariable,
+  standalone,
+  testFiles,
+  timeoutVariable,
+} from "../tools/test-run.mjs";
 
 const projectRoot = path.resolve(import.meta.dirname, "..");
 const map = JSON.parse(readFileSync(path.join(projectRoot, "test", "coverage-map.json"), "utf8"));
@@ -113,4 +127,87 @@ test("a check file not in the record yet still runs itself", () => {
   const module = plan(["test/checks/brand-new.js"], empty);
   assert.deepEqual(module.files, [contentSuite]);
   assert.deepEqual(module.modules, ["brand-new"]);
+});
+
+test("every lane carries its time limits, which the environment replaces for all lanes or switches off", () => {
+  const full = testFiles(projectRoot);
+  const limitsOf = (env) => stages(full, groups, { workers: 4, env }).flat().map((lane) => [lane.name, lane.timeout, lane.stall]);
+  assert.deepEqual(
+    [limits.unit, limits.browser],
+    [{ timeout: 120_000, stall: 600_000 }, { timeout: 300_000, stall: 600_000 }],
+    "unit: 2 min per check; browser: 5 min; both: 10 min without progress"
+  );
+  assert.deepEqual(limitsOf({}), [
+    ["unit", 120_000, 600_000],
+    ["exam module in the browser", 300_000, 600_000],
+    ["browser", 300_000, 600_000],
+    ["browser without an identity provider", 300_000, 600_000],
+  ]);
+  assert.ok(
+    limitsOf({}).every(([, timeout, stall]) => timeout > 45_000 && stall > timeout),
+    "a limit per check lies above the harness's longest wait, the stall limit above every limit per check"
+  );
+  assert.ok(limitsOf({ [timeoutVariable]: "9000" }).every(([, timeout, stall]) => timeout === 9000 && stall === 600_000));
+  assert.ok(limitsOf({ [stallVariable]: "30000" }).every(([, timeout, stall]) => timeout >= 120_000 && stall === 30_000));
+  assert.ok(limitsOf({ [timeoutVariable]: "0", [stallVariable]: "0" }).every(([, timeout, stall]) => timeout === 0 && stall === 0));
+  assert.deepEqual(limitsOf({ [timeoutVariable]: "" }), limitsOf({}), "an empty value counts as unset");
+  for (const [name, value] of [[timeoutVariable, "5m"], [timeoutVariable, "-1"], [stallVariable, "1.5"], [stallVariable, "ten"]]) {
+    assert.throws(() => stages(full, groups, { env: { [name]: value } }), new RegExp(name), `${name}=${value} is refused, naming the variable`);
+  }
+});
+
+/** Runs fixture files of `test/fixtures/test-run/` as one buffered lane; resolves to its code, output and duration. */
+async function fixtureLane(names, { timeout = 2000, stall = 4000, env = {}, signal } = {}) {
+  const lane = { name: "fixture", files: names.map((name) => `test/fixtures/test-run/${name}.js`), concurrency: 2, timeout, stall };
+  const started = Date.now();
+  const code = await runLane(projectRoot, lane, env, true, { signal });
+  return { code, output: lane.output, ms: Date.now() - started, lane };
+}
+
+test("a hanging afterEach fails its check by name as timed out, and the file beside it still reports", async () => {
+  const { code, output, ms } = await fixtureLane(["after-each-hang", "passing"]);
+  assert.equal(code, 1);
+  assert.ok(ms < 15_000, `the lane took ${ms} ms`);
+  assert.match(output, /✖ a check whose afterEach never returns[^\n]*\n[\s\S]*test timed out after 2000ms/);
+  assert.match(output, /✔ a check beside the hanging one passes/);
+});
+
+test("a check that times out holding a timer ends its file, which does not wait for the timer", async () => {
+  const { code, output, ms } = await fixtureLane(["timer-timeout", "passing"]);
+  assert.equal(code, 1);
+  assert.ok(ms < 15_000, `the lane took ${ms} ms`);
+  assert.match(output, /✖ a check that times out holding a timer[^\n]*\n[\s\S]*test timed out after 2000ms/);
+  assert.match(output, /✔ a check beside the hanging one passes/);
+});
+
+test("a file that never finishes loading stops its lane without progress and is named as unfinished", async () => {
+  const { code, output, ms, lane } = await fixtureLane(["load-hang", "passing"]);
+  assert.equal(code, 1);
+  assert.ok(ms < 15_000, `the lane took ${ms} ms`);
+  assert.deepEqual(lane.stopped.unfinished, ["test/fixtures/test-run/load-hang.js"], "only the hanging file is unfinished");
+  assert.match(output, /✖ fixture: stopped after 4 s without a check ending; unfinished: test\/fixtures\/test-run\/load-hang\.js\n/);
+  assert.match(output, /finished before the stop: 1 passed, 0 failed/, "the file node --test held back is reported as passed");
+});
+
+test("with both limits switched off, a hanging afterEach is not stopped", async () => {
+  const controller = new AbortController();
+  const running = fixtureLane(["after-each-hang"], { timeout: 0, stall: 0, signal: controller.signal });
+  const outcome = await Promise.race([running.then(() => "ended"), new Promise((resolve) => setTimeout(resolve, 6000, "still running"))]);
+  controller.abort();
+  const { lane } = await running;
+  assert.equal(outcome, "still running");
+  assert.equal(lane.stopped, undefined, "no stall watch ran");
+});
+
+test("asynchronous cleanup in an after hook still completes when the file's process is ended", async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "safelearn-cleanup-"));
+  try {
+    const marker = path.join(directory, "marker");
+    const { code, ms } = await fixtureLane(["after-cleanup"], { env: { SAFELEARN_FIXTURE_MARKER: marker } });
+    assert.equal(code, 0);
+    assert.ok(ms < 15_000, `the lane took ${ms} ms despite the open interval`);
+    assert.ok(existsSync(marker) && readFileSync(marker, "utf8") === "cleaned up", "the after hook's cleanup ran to its end");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

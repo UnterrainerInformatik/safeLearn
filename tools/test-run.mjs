@@ -19,10 +19,10 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { availableParallelism } from "node:os";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const defaultRoot = path.resolve(import.meta.dirname, "..");
 
@@ -203,6 +203,39 @@ export const secondAccounts = {
 const sharedPorts = { SAFELEARN_TEST_EXAM_PORT: "8090" };
 const standalonePorts = { SAFELEARN_TEST_ANONYMOUS_PORT: "8091" };
 
+/**
+ * The time limits of a lane, in milliseconds. `timeout` limits every single
+ * test and hook (`--test-timeout`), `stall` the time a lane may go without any
+ * test ending before it is stopped. Both lie well above the harness's longest
+ * wait (45 s for a navigation), so its own message comes first.
+ */
+export const limits = {
+  unit: { timeout: 120_000, stall: 600_000 },
+  browser: { timeout: 300_000, stall: 600_000 },
+};
+
+/** The variables that replace the limits for every lane; `0` switches a limit off. */
+export const timeoutVariable = "SAFELEARN_TEST_TIMEOUT_MS";
+export const stallVariable = "SAFELEARN_TEST_STALL_MS";
+
+/**
+ * The overrides the environment sets, `{ timeout?, stall? }`. Throws, naming
+ * the variable, for a value that is not a non-negative integer; an empty value
+ * counts as unset.
+ */
+export function limitOverrides(env = process.env) {
+  const overrides = {};
+  for (const [key, name] of [["timeout", timeoutVariable], ["stall", stallVariable]]) {
+    const value = env[name];
+    if (value === undefined || value === "") continue;
+    if (!/^\d+$/.test(value)) {
+      throw new Error(`${name} must be a whole number of milliseconds, 0 or more (0 switches the limit off), not "${value}"`);
+    }
+    overrides[key] = Number(value);
+  }
+  return overrides;
+}
+
 /** Whether the environment names accounts, a realm or ports of its own, which then count for every file. */
 const ownSetup = (env) =>
   [...Object.keys(secondAccounts), "SAFELEARN_TEST_EXAM_PORT", "SAFELEARN_TEST_ANONYMOUS_PORT", "SAFELEARN_TEST_IDP_URL", "SAFELEARN_TEST_REALM", "SAFELEARN_TEST_SERVER_URL"].some((name) => env[name]);
@@ -214,6 +247,9 @@ const ownSetup = (env) =>
  * the second accounts, the others, which share the first ones, and
  * `standalone`. With accounts or ports set by hand there is only that one set,
  * so `examSuite` joins the others.
+ *
+ * Every lane carries its time limits (`limits`, or the overrides the
+ * environment sets for every lane); an invalid override throws.
  */
 export function stages(files, groups, { workers = unitWorkers, env = process.env } = {}) {
   const unit = files.filter((file) => groups.unit.includes(file));
@@ -222,55 +258,196 @@ export function stages(files, groups, { workers = unitWorkers, env = process.env
   const exam = own ? [] : browser.filter((file) => file === examSuite);
   const alone = browser.filter((file) => file === standalone);
   const shared = browser.filter((file) => !exam.includes(file) && !alone.includes(file));
+  const overrides = limitOverrides(env);
+  const unitLimits = { ...limits.unit, ...overrides };
+  const browserLimits = { ...limits.browser, ...overrides };
   return [
-    [{ name: "unit", files: unit, concurrency: workers }],
+    [{ name: "unit", files: unit, concurrency: workers, ...unitLimits }],
     [
-      { name: "exam module in the browser", files: exam, concurrency: 1, env: secondAccounts },
-      { name: "browser", files: shared, concurrency: 1, env: own ? {} : sharedPorts },
-      { name: "browser without an identity provider", files: alone, concurrency: 1, env: own ? {} : standalonePorts },
+      { name: "exam module in the browser", files: exam, concurrency: 1, env: secondAccounts, ...browserLimits },
+      { name: "browser", files: shared, concurrency: 1, env: own ? {} : sharedPorts, ...browserLimits },
+      { name: "browser without an identity provider", files: alone, concurrency: 1, env: own ? {} : standalonePorts, ...browserLimits },
     ],
   ]
     .map((lanes) => lanes.filter((lane) => lane.files.length > 0))
     .filter((lanes) => lanes.length > 0);
 }
 
-/** Runs one lane and resolves to its exit code. A `quiet` one is printed as a whole once it is over. */
-function runLane(root, lane, env, quiet) {
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, ["--test", "--test-reporter=spec", `--test-concurrency=${lane.concurrency}`, ...lane.files], {
-      cwd: root,
-      stdio: quiet ? ["ignore", "pipe", "pipe"] : "inherit",
-      env: Object.fromEntries(Object.entries({ ...process.env, ...env, ...lane.env }).filter(([, value]) => value !== undefined)),
+/** The reporter that writes a lane's progress, beside the spec output. */
+const progressReporter = pathToFileURL(path.join(import.meta.dirname, "test-progress.mjs")).href;
+
+/** How long a stopped lane gets between SIGTERM and SIGKILL. */
+const killGrace = 10_000;
+
+/** The lanes running right now, so an interrupt of the runner reaches their process groups. */
+const running = new Set();
+
+/** Signals a lane's whole process tree: the per-file processes and the browsers they started. */
+function signalTree(child, signal) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    return;
+  }
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    // The group is gone already.
+  }
+}
+
+const duration = (ms) => (ms >= 60_000 ? `${Math.round(ms / 60_000)} min` : `${Math.round(ms / 1000)} s`);
+
+/**
+ * Runs one lane and resolves to its exit code. A `quiet` one is buffered; once
+ * it is over, `lane.output` holds what it printed and `lane.print()` writes it.
+ *
+ * The lane runs with `--test-timeout=<lane.timeout>` (unless 0) and
+ * `--test-force-exit`. Beside the spec output, `tools/test-progress.mjs` writes
+ * to a file in `directory`; when that file has not grown for `lane.stall` ms
+ * (unless 0), the lane's process tree is stopped, the lane resolves with 1,
+ * `lane.stopped` names its unfinished files and the output ends with a line
+ * saying so. Without a `directory`, the lane uses a temporary one of its own.
+ * Aborting `signal` stops the lane's process tree as well.
+ */
+export async function runLane(root, lane, env, quiet, { directory, signal } = {}) {
+  const own = directory === undefined;
+  const dir = own ? mkdtempSync(path.join(tmpdir(), "safelearn-lane-")) : directory;
+  const progressFile = path.join(dir, `${lane.name.replace(/[^a-z0-9]+/gi, "-")}-${process.hrtime.bigint()}.progress`);
+  writeFileSync(progressFile, "");
+  try {
+    return await new Promise((resolve) => {
+      const args = [
+        "--test",
+        "--test-force-exit",
+        ...(lane.timeout > 0 ? [`--test-timeout=${lane.timeout}`] : []),
+        "--test-reporter=spec",
+        "--test-reporter-destination=stdout",
+        `--test-reporter=${progressReporter}`,
+        `--test-reporter-destination=${progressFile}`,
+        `--test-concurrency=${lane.concurrency}`,
+        ...lane.files,
+      ];
+      const child = spawn(process.execPath, args, {
+        cwd: root,
+        stdio: quiet ? ["ignore", "pipe", "pipe"] : "inherit",
+        detached: process.platform !== "win32",
+        // NODE_TEST_CONTEXT would make a lane started from within a check report to that check's runner.
+        env: Object.fromEntries(
+          Object.entries({ ...process.env, ...env, ...lane.env, NODE_TEST_CONTEXT: undefined }).filter(([, value]) => value !== undefined)
+        ),
+      });
+      running.add(child);
+      const output = [];
+      for (const stream of quiet ? [child.stdout, child.stderr] : []) stream.on("data", (chunk) => output.push(chunk));
+
+      let watch = null;
+      let kill = null;
+      if (lane.stall > 0) {
+        let size = 0;
+        let moved = Date.now();
+        watch = setInterval(() => {
+          let now = size;
+          try {
+            now = statSync(progressFile).size;
+          } catch {
+            // Not written yet.
+          }
+          if (now > size) {
+            size = now;
+            moved = Date.now();
+          } else if (Date.now() - moved >= lane.stall) {
+            clearInterval(watch);
+            watch = null;
+            const done = new Map(
+              readFileSync(progressFile, "utf8")
+                .split("\n")
+                .filter((line) => line.startsWith("done "))
+                .map((line) => {
+                  const cut = line.lastIndexOf(" ");
+                  return [line.slice("done ".length, cut), line.slice(cut + 1)];
+                })
+            );
+            lane.stopped = {
+              after: lane.stall,
+              unfinished: lane.files.filter((file) => !done.has(file)),
+              passed: lane.files.filter((file) => done.get(file) === "pass"),
+              failed: lane.files.filter((file) => done.get(file) === "fail"),
+            };
+            signalTree(child, "SIGTERM");
+            kill = setTimeout(() => signalTree(child, "SIGKILL"), killGrace);
+          }
+        }, Math.min(5000, Math.max(250, Math.floor(lane.stall / 4))));
+      }
+
+      const abort = () => signalTree(child, "SIGTERM");
+      signal?.addEventListener("abort", abort, { once: true });
+
+      const finish = (code) => {
+        if (watch) clearInterval(watch);
+        if (kill) clearTimeout(kill);
+        signal?.removeEventListener("abort", abort);
+        running.delete(child);
+        // node --test drops the output it held back for files behind the
+        // hanging one, so say how the finished ones ended.
+        const stopped = lane.stopped;
+        const stopLine = stopped
+          ? `\n  ✖ ${lane.name}: stopped after ${duration(stopped.after)} without a check ending; unfinished: ${stopped.unfinished.join(", ") || "none"}\n` +
+            `    finished before the stop: ${stopped.passed.length} passed, ${stopped.failed.length} failed${stopped.failed.length ? ` (${stopped.failed.join(", ")})` : ""}\n`
+          : "";
+        lane.output = (quiet ? Buffer.concat(output).toString() : "") + stopLine;
+        lane.print = () => lane.output && process.stdout.write(lane.output);
+        resolve(lane.stopped ? 1 : code ?? 1);
+      };
+      child.once("error", (error) => {
+        console.error(`could not start node --test: ${error.message}`);
+        finish(1);
+      });
+      child.once("close", finish);
     });
-    const output = [];
-    for (const stream of quiet ? [child.stdout, child.stderr] : []) stream.on("data", (chunk) => output.push(chunk));
-    child.once("error", (error) => {
-      console.error(`could not start node --test: ${error.message}`);
-      resolve(1);
-    });
-    child.once("close", (code) => {
-      lane.print = () => quiet && process.stdout.write(Buffer.concat(output));
-      resolve(code ?? 1);
-    });
-  });
+  } finally {
+    if (own) rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /** Runs `files` in their stages, every stage whatever the one before said, and returns 0 if all were green. */
 async function runFiles(root, files, env = {}) {
   const results = [];
-  for (const lanes of stages(files, classify(root))) {
-    const started = Date.now();
-    const codes = await Promise.all(
-      lanes.map(async (lane, index) => {
-        const code = await runLane(root, lane, env, index > 0);
-        results.push(`  ${code === 0 ? "✔" : "✖"} ${lane.name}: ${lane.files.length} file(s), ${Math.round((Date.now() - started) / 1000)} s`);
-        return code;
-      })
-    );
-    for (const lane of lanes) lane.print?.();
-    if (codes.some((code) => code !== 0)) process.exitCode = 1;
+  const directory = mkdtempSync(path.join(tmpdir(), "safelearn-test-run-"));
+  // The lanes run in process groups of their own, which a Ctrl-C in the
+  // terminal no longer reaches: hand it on, and start no further stage.
+  let interrupted = null;
+  const interrupt = (signal) => {
+    interrupted = signal;
+    for (const child of running) signalTree(child, signal);
+  };
+  process.on("SIGINT", interrupt);
+  process.on("SIGTERM", interrupt);
+  try {
+    for (const lanes of stages(files, classify(root))) {
+      if (interrupted) break;
+      const started = Date.now();
+      const codes = await Promise.all(
+        lanes.map(async (lane, index) => {
+          const code = await runLane(root, lane, env, index > 0, { directory });
+          const stopped = lane.stopped ? ", stopped without progress" : "";
+          results.push(`  ${code === 0 ? "✔" : "✖"} ${lane.name}: ${lane.files.length} file(s), ${Math.round((Date.now() - started) / 1000)} s${stopped}`);
+          return code;
+        })
+      );
+      for (const lane of lanes) lane.print?.();
+      if (codes.some((code) => code !== 0)) process.exitCode = 1;
+    }
+  } finally {
+    process.off("SIGINT", interrupt);
+    process.off("SIGTERM", interrupt);
+    rmSync(directory, { recursive: true, force: true });
   }
   console.log(`\n${results.join("\n")}`);
+  if (interrupted) {
+    console.log(`interrupted (${interrupted}).`);
+    return 130;
+  }
   return process.exitCode ?? 0;
 }
 
@@ -298,6 +475,12 @@ function describePlan(source, planned, dryRun) {
 
 async function main(argv) {
   const root = defaultRoot;
+  try {
+    limitOverrides(process.env);
+  } catch (error) {
+    console.error(error.message);
+    return 2;
+  }
   const args = [...argv];
   let dryRun = false;
   let group = null;

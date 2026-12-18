@@ -914,10 +914,16 @@
       ]
     },
     "test/test-run.test.js": {
-      "what": "The partial runs: the unit and browser groups of tools/test-run.mjs together are exactly the files npm test runs and never overlap, no unit file imports puppeteer, and the planning rules of npm run test:changed - a content module selects itself only, test/harness.js selects the whole content suite and every harness user, a corpus file selects its readers, an unmapped file is reported as unguarded, a changed test file runs itself.",
+      "what": "The partial runs: the unit and browser groups of tools/test-run.mjs together are exactly the files npm test runs and never overlap, no unit file imports puppeteer, and the planning rules of npm run test:changed - a content module selects itself only, test/harness.js selects the whole content suite and every harness user, a corpus file selects its readers, an unmapped file is reported as unguarded, a changed test file runs itself. The time limits: every lane carries a limit per check and hook (unit 2 min, browser 5 min) and a limit without progress (10 min), both replaced for every lane by SAFELEARN_TEST_TIMEOUT_MS / SAFELEARN_TEST_STALL_MS, 0 switching off, an invalid value refused by name; and, through the real runLane on fixture files with 2 s and 4 s, a hanging afterEach and a check timing out with a timer pending fail by name as timed out and end their file, a file hanging while it loads stops its lane and is named as the only unfinished one with the finished file counted as passed, with both limits 0 nothing is stopped, and async cleanup in an after hook still completes under --test-force-exit.",
       "guards": [
         "tools/test-run.mjs",
-        "test/coverage-map.json"
+        "tools/test-progress.mjs",
+        "test/coverage-map.json",
+        "test/fixtures/test-run/after-each-hang.js",
+        "test/fixtures/test-run/load-hang.js",
+        "test/fixtures/test-run/timer-timeout.js",
+        "test/fixtures/test-run/passing.js",
+        "test/fixtures/test-run/after-cleanup.js"
       ],
       "corpus": []
     },
