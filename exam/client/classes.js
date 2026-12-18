@@ -15,7 +15,7 @@
  * teachers (`class-teachers`) - is offered only while `/me` says admin.
  */
 
-import { button, confirmButton, dangerButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, formField, format, h, helpSection, helpToggle, linkButton, markRows, readOnlyFor, saveOnChange, saveStatus, stickyColumns, t, undoableButton } from "./frame.js";
+import { button, confirmButton, countedAsSaving, dangerButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, formField, format, h, helpSection, helpToggle, linkButton, markRows, readOnlyFor, refusal, saveOnChange, saveStatus, stickyColumns, t, undoableButton, undoNotice } from "./frame.js";
 import { openCreatorOf } from "./bar.js";
 import { bindingSection, rosterSyncState, studentSyncState } from "./submission.js";
 import { viennaLocal } from "./periods.js";
@@ -402,7 +402,7 @@ class ClassesHome extends ExamElement {
     // Starting the next year creates classes: an admin's (class-bound-teachers, task 3.3).
     const next = me.admin && selected && !selected.closed ? await examApi(`/years/${selected.id}/next-classes`) : null;
     const retention = selected?.current ? await examApi("/retention") : null;
-    return { selected, classes, next, retention, admin: me.admin, home, username: me.username };
+    return { selected, classes, next, retention, admin: me.admin, home, username: me.username, periods: me.periods ?? [] };
   }
 
   /**
@@ -410,12 +410,13 @@ class ClassesHome extends ExamElement {
    * teacher's own courses as cards, and below them the school year's
    * administration, folded on the current year (design D9).
    */
-  render({ selected, classes, next, retention, admin, home, username }) {
+  render({ selected, classes, next, retention, admin, home, username, periods }) {
     if (!selected) return this.administration({ selected, classes, next, retention, admin });
     return h(
       "div",
       { class: "sl-exam sl-exam-home" },
       home?.due ? this.dueSection(home) : null,
+      home?.due && periods.length > 0 ? this.lessonsSection() : null,
       this.courseCards(home?.courses ?? []),
       this.folded(selected, username, this.administration({ selected, classes, next, retention, admin }))
     );
@@ -476,11 +477,88 @@ class ClassesHome extends ExamElement {
     );
   }
 
+  /**
+   * **Your next lessons** (`exam-home`, lesson-forecast design D6): the
+   * teacher's lessons of the next seven days that take place, by day, with
+   * what is planned in them and the warning about an unprepared one; read
+   * after the rest of the page. The heading counts the unprepared lessons.
+   */
+  lessonsSection() {
+    const section = h("section", { class: "sl-exam-home-lessons", "aria-busy": "true" }, h("h2", {}, t("exam.home.lessonsHeading")), h("p", { class: "sl-exam-quiet" }, t("app.embed.loading")));
+    const draw = async () => {
+      let answer;
+      try {
+        answer = (await examApi("/home/lessons")).lessonsAhead;
+      } catch {
+        section.replaceChildren(h("h2", {}, t("exam.home.lessonsHeading")), h("p", { class: "sl-exam-message" }, t("exam.frame.loadFailed")));
+        return;
+      }
+      section.removeAttribute("aria-busy");
+      if (!answer) {
+        section.remove();
+        return;
+      }
+      const heading = h("h2", {}, t("exam.home.lessonsHeading"), answer.unprepared > 0 ? [" ", h("span", { class: "sl-exam-home-unprepared-count" }, t("exam.home.unpreparedCount", { count: answer.unprepared }))] : null);
+      if (!answer.hasLessons) {
+        section.replaceChildren(heading, h("p", { class: "sl-exam-quiet sl-exam-home-no-lessons" }, t("exam.home.noLessonsEntered"), " ", h("a", { href: "#sl-exam-home-courses", class: "sl-exam-home-to-courses" }, t("exam.home.toCourses"))));
+        return;
+      }
+      if (answer.lessons.length === 0) {
+        section.replaceChildren(heading, h("p", { class: "sl-exam-quiet sl-exam-home-no-lessons" }, t("exam.home.noLessonsAhead")));
+        return;
+      }
+      const days = new Map();
+      for (const lesson of answer.lessons) {
+        if (!days.has(lesson.date)) days.set(lesson.date, []);
+        days.get(lesson.date).push(lesson);
+      }
+      section.replaceChildren(
+        heading,
+        ...[...days].map(([date, lessons]) =>
+          h(
+            "div",
+            { class: "sl-exam-home-day", "data-date": date },
+            h("h3", {}, format.longDate(date)),
+            h(
+              "ul",
+              { class: "sl-exam-home-lesson-list" },
+              lessons.map((lesson) => {
+                const href = `/exam/courses/${lesson.course.id}/plan?week=${lesson.monday}`;
+                return h(
+                  "li",
+                  { class: `sl-exam-home-lesson${lesson.warning ? " is-unprepared" : ""}`, "data-course": String(lesson.course.id), "data-key": `${lesson.date}|${lesson.period}` },
+                  h(
+                    "p",
+                    { class: "sl-exam-home-lesson-head" },
+                    h("span", { class: "sl-exam-home-when" }, `${t("exam.plan.periodN", { period: lesson.period })}, ${lesson.start}–${lesson.end}`),
+                    " ",
+                    h("a", { href, class: "sl-exam-home-lesson-link" }, `${displayClass(lesson.class.name)} · ${lesson.title}`)
+                  ),
+                  plannedIn(lesson, {
+                    planHref: href,
+                    takeOver: async () => {
+                      let token = null;
+                      await countedAsSaving(examApi(`/courses/${lesson.course.id}/plan/take-over`, { method: "POST", body: { date: lesson.date, period: lesson.period }, onUndo: (given) => (token = given) }));
+                      await draw();
+                      if (token) undoNotice({ text: t("exam.forecast.takenOver"), token, onUndone: draw });
+                    },
+                  })
+                );
+              })
+            )
+          )
+        )
+      );
+    };
+    draw();
+    return section;
+  }
+
   /** The courses of the classes the user is entered in, as cards; a note when there is none. */
   courseCards(courses) {
     return h(
       "section",
-      { class: "sl-exam-home-courses" },
+      { class: "sl-exam-home-courses", id: "sl-exam-home-courses" },
       h("h2", {}, t("exam.home.coursesHeading")),
       courses.length
         ? h(
@@ -1508,27 +1586,101 @@ function timetableSection(course, periods) {
 }
 
 /**
+ * What is planned in a lesson as the course page and the start page show it
+ * (`lesson-plan`, `lesson-forecast`): its entries, else the forecast it
+ * shows, marked as such, and the warning about an unprepared lesson with what
+ * is missing - in words, not by colour alone - and "Take over" where the
+ * forecast stands. `lesson` carries `entries`, `forecast`, `sittings` and
+ * `warning`; `takeOver` is called for the action.
+ */
+export function plannedIn(lesson, { planHref, takeOver = null }) {
+  const parts = [];
+  if (lesson.entries.length > 0) {
+    parts.push(h("ul", { class: "sl-exam-next-entries" }, lesson.entries.map((entry) => h("li", {}, entry.kind === "page" ? pageLine(entry) : entry.text, entry.note ? ` – ${entry.note}` : ""))));
+  } else if ((lesson.forecast ?? []).length > 0) {
+    parts.push(
+      h(
+        "ul",
+        { class: "sl-exam-next-entries is-forecast" },
+        lesson.forecast.map((entry) =>
+          h("li", { class: "sl-exam-plan-ghost", "aria-label": t("exam.forecast.ghostName", { label: entry.kind === "page" ? entry.name : entry.text }) }, h("span", { class: "sl-exam-plan-ghost-mark" }, t("exam.forecast.mark")), " ", entry.kind === "page" ? pageLine(entry) : entry.text, entry.note ? ` – ${entry.note}` : "")
+        )
+      )
+    );
+  } else if ((lesson.sittings ?? []).length > 0) {
+    parts.push(h("ul", { class: "sl-exam-next-entries" }, lesson.sittings.map((sitting) => h("li", {}, h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.test")), " ", sitting.name))));
+  } else {
+    parts.push(h("span", { class: "sl-exam-quiet" }, t("exam.plan.nothingPlanned")));
+  }
+  if (lesson.warning) {
+    const reason = { nothing: t("exam.forecast.warnNothing"), "forecast-only": t("exam.forecast.warnForecastOnly"), "dead-page": t("exam.forecast.warnDeadPage") }[lesson.warning];
+    const refused = h("span", { class: "sl-exam-message", role: "alert", hidden: true });
+    const action =
+      lesson.warning === "forecast-only" && takeOver
+        ? button({
+            label: t("exam.forecast.takeOver"),
+            class: "sl-exam-take-over",
+            action: async () => {
+              try {
+                await takeOver();
+              } catch (error) {
+                refused.textContent = refusal(error);
+                refused.hidden = false;
+              }
+            },
+          })
+        : null;
+    parts.push(
+      h(
+        "p",
+        { class: "sl-exam-unprepared", "data-warning": lesson.warning, role: "note" },
+        h("span", { class: "sl-exam-unprepared-mark" }, "⚠ ", t("exam.forecast.unprepared")),
+        " ",
+        reason,
+        " ",
+        lesson.warning === "forecast-only" ? null : h("a", { href: planHref, class: "sl-exam-unprepared-plan" }, t("exam.forecast.toPlan")),
+        action ? [" ", action] : null,
+        refused
+      )
+    );
+  }
+  return parts;
+}
+
+/**
  * The course's lesson plan on its page (`lesson-plan`, `curriculum`): the
  * session's next lesson with what is planned in it, the way to the plan, the
  * curriculum the course uses and its info page for the students.
  */
 function planSection(course, curricula, put) {
   const parts = [h("h2", { id: "plan" }, t("exam.plan.title"))];
-  const next = course.nextLesson;
-  if (next) {
-    const what = next.entries.length === 0
-      ? h("span", { class: "sl-exam-quiet" }, t("exam.plan.nothingPlanned"))
-      : h("ul", { class: "sl-exam-next-entries" }, next.entries.map((entry) => h("li", {}, entry.kind === "page" ? pageLine(entry) : entry.text, entry.note ? ` – ${entry.note}` : "")));
-    parts.push(
+  const nextHolder = h("div", { class: "sl-exam-next-lesson-holder" });
+  const drawNext = (next) => {
+    if (!next) {
+      nextHolder.replaceChildren();
+      return;
+    }
+    nextHolder.replaceChildren(
       h(
         "div",
-        { class: "sl-exam-next-lesson" },
+        { class: `sl-exam-next-lesson${next.warning ? " is-unprepared" : ""}` },
         h("h3", {}, t("exam.plan.yourNext")),
         h("p", {}, `${format.longDate(next.date)}, ${t("exam.plan.lessonOf", { title: next.title, period: next.period })} `, h("a", { href: `/exam/courses/${course.id}/plan?week=${next.monday}`, class: "sl-exam-next-week" }, t("exam.plan.toWeek"))),
-        what
+        plannedIn(next, {
+          planHref: `/exam/courses/${course.id}/plan?week=${next.monday}`,
+          takeOver: async () => {
+            let token = null;
+            await countedAsSaving(examApi(`/courses/${course.id}/plan/take-over`, { method: "POST", body: { date: next.date, period: next.period }, onUndo: (given) => (token = given) }));
+            const reread = async () => drawNext((await examApi(`/courses/${course.id}`)).nextLesson);
+            await reread();
+            if (token) undoNotice({ text: t("exam.forecast.takenOver"), token, onUndone: reread });
+          },
+        })
       )
     );
-  }
+  };
+  drawNext(course.nextLesson);
+  parts.push(nextHolder);
   parts.push(h("p", { class: "sl-exam-actions" }, linkButton({ label: t("exam.plan.open"), href: `/exam/courses/${course.id}/plan`, class: "sl-exam-course-plan", "data-sl-reads": "" }), linkButton({ label: t("exam.curriculum.open"), href: "/exam/curricula", class: "sl-exam-curricula-link", "data-sl-reads": "" })));
 
   const choice = h(
@@ -1537,8 +1689,24 @@ function planSection(course, curricula, put) {
     h("option", { value: "", selected: course.curriculum === null }, t("exam.plan.chooseCurriculumNone")),
     (curricula ?? []).map((curriculum) => h("option", { value: String(curriculum.id), selected: course.curriculum?.id === curriculum.id }, curriculum.name))
   );
-  saveOnChange(choice, { save: (value) => put({ curriculumId: value === "" ? null : Number(value) }) });
-  parts.push(h("p", {}, h("label", {}, t("exam.plan.curriculum"), " ", choice)));
+  const forecastLine = h("p", { class: "sl-exam-course-forecast" });
+  // The forecast behind the plan (`lesson-forecast`): a switch while the curriculum has one, else what is missing.
+  const drawForecast = (current) => {
+    if (!current.curriculum) {
+      forecastLine.replaceChildren(h("span", { class: "sl-exam-quiet" }, t("exam.forecast.noCurriculum")));
+      return;
+    }
+    if (!current.curriculum.hasForecast) {
+      forecastLine.replaceChildren(h("span", { class: "sl-exam-quiet" }, t("exam.forecast.curriculumWithout"), " ", h("a", { href: `/exam/curricula/${current.curriculum.id}/forecast` }, t("exam.forecast.open"))));
+      return;
+    }
+    const field = h("input", { type: "checkbox", class: "sl-exam-course-forecast-switch", checked: current.forecast === true });
+    saveOnChange(field, { save: (value) => put({ forecast: value }), value: () => field.checked });
+    forecastLine.replaceChildren(h("label", {}, field, " ", t("exam.forecast.switch", { name: current.curriculum.name })));
+  };
+  saveOnChange(choice, { save: (value) => put({ curriculumId: value === "" ? null : Number(value) }), onSaved: (answer) => drawForecast(answer) });
+  parts.push(h("p", {}, h("label", {}, t("exam.plan.curriculum"), " ", choice)), forecastLine);
+  drawForecast(course);
 
   const info = h("div", { class: "sl-exam-info-page" });
   const drawInfo = (page) => {

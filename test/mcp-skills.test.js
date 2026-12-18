@@ -57,6 +57,7 @@ function warningsOf(fn) {
 describe("the core skills", () => {
   const expected = [
     "generate-exercise",
+    "generate-forecast",
     "generate-handout",
     "generate-homework",
     "generate-online-test-questions",
@@ -68,7 +69,7 @@ describe("the core skills", () => {
     "translate-material",
   ];
 
-  test("are the ten that target safeLearn, each with valid SKILL.md front matter", () => {
+  test("are the eleven that target safeLearn, each with valid SKILL.md front matter", () => {
     const folders = fs.readdirSync(coreSkillsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
     assert.deepEqual(folders, expected);
     for (const name of folders) {

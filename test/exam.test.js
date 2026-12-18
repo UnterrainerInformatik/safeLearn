@@ -14087,7 +14087,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     curriculum = made;
     await openPage(page, `/exam/courses/${course.id}`, ".sl-exam-course-plan-section");
     await page.select(".sl-exam-course-curriculum", String(made.id));
-    assert.deepEqual(await eventually(async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.curriculum, { id: made.id, name: "WMC Course 8XPL" }), { id: made.id, name: "WMC Course 8XPL" });
+    assert.deepEqual(await eventually(async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.curriculum, { id: made.id, name: "WMC Course 8XPL", hasForecast: false }), { id: made.id, name: "WMC Course 8XPL", hasForecast: false });
 
     await click(page, ".sl-exam-info-choose");
     await page.waitForSelector("dialog[open].sl-exam-picker", { timeout: 10000 });
@@ -14108,5 +14108,266 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
     await fetchAs(teacher, `/exam/api/curricula/${made.id}`, { method: "DELETE" });
     curriculum = null;
+  });
+
+  // ------------------------------------------------------------ the forecast (lesson-forecast)
+
+  /** A curriculum of its own with one block of four pages, and its item ids in order. */
+  async function curriculumWithPages(name) {
+    const made = (await fetchAs(teacher, "/exam/api/curricula", { method: "POST", body: { name } })).json;
+    curriculum = made;
+    const { db } = openDatabase(run.databasePath);
+    try {
+      const block = db.prepare("INSERT INTO curriculum_block (curriculum_id, semester, position, title) VALUES (?, 1, 0, 'JPA') RETURNING id").get(made.id).id;
+      const insert = db.prepare("INSERT INTO curriculum_item (block_id, position, kind, path) VALUES (?, ?, 'page', ?) RETURNING id");
+      const ids = [pages.basics, pages.queries, pages.panache, pages.tech].map((path, position) => insert.get(block, position, path).id);
+      return { id: made.id, itemIds: ids };
+    } finally {
+      db.close();
+    }
+  }
+  /** Replaces the forecast of `curriculumId` with `count` lessons in each semester: lesson 1 the page Basics, each other the text `F<number>`. */
+  function forecastOfTexts(curriculumId, count) {
+    const { db } = openDatabase(run.databasePath);
+    try {
+      db.prepare("DELETE FROM forecast_lesson WHERE curriculum_id = ?").run(curriculumId);
+      const lesson = db.prepare("INSERT INTO forecast_lesson (curriculum_id, semester, position) VALUES (?, ?, ?) RETURNING id");
+      const entry = db.prepare("INSERT INTO forecast_entry (lesson_id, position, text) VALUES (?, 0, ?)");
+      for (const semester of [1, 2]) {
+        for (let index = 0; index < count; index += 1) {
+          const id = lesson.get(curriculumId, semester, index).id;
+          if (index === 0) db.prepare("INSERT INTO forecast_entry (lesson_id, position, path) VALUES (?, 0, ?)").run(id, pages.basics);
+          else entry.run(id, `F${index + 1}`);
+        }
+      }
+    } finally {
+      db.close();
+    }
+  }
+  /** The lessons of the course's plan that show the forecast, in order: `{ key, number, text }`. */
+  async function ghostLessons() {
+    const plan = (await fetchAs(teacher, `/exam/api/courses/${course.id}/plan`)).json;
+    return plan.weeks
+      .flatMap((week) => week.lessons.filter(Boolean))
+      .filter((lesson) => lesson.forecast?.length > 0)
+      .sort((a, b) => a.date.localeCompare(b.date) || a.period - b.period)
+      .map((lesson) => ({ key: `${lesson.date}|${lesson.period}`, number: lesson.forecastLesson.number, text: lesson.forecast.map((entry) => entry.text ?? entry.name).join("+") }));
+  }
+  /** The forecast's lessons of semester 1 from the API, each as its entries' names and texts joined by `+`, `-` for none. */
+  const forecastLessons = async (curriculumId) =>
+    (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/forecast`)).json.semesters[0].lessons.map((lesson) => lesson.entries.map((entry) => entry.name ?? entry.text).join("+") || "-");
+  const forecastCell = (number) => `.sl-exam-forecast-cell[data-number="${number}"]`;
+  /** What the ghosts of a lesson on the open plan page say, `-` for none. */
+  const ghostsShown = (key) => page.evaluate((wanted) => [...(document.querySelector(`.sl-exam-plan-cell[data-key="${wanted}"]`)?.querySelectorAll(".sl-exam-plan-ghost") ?? [])].map((li) => li.getAttribute("aria-label")).join("+") || "-", key);
+  const lessonMenu = async (target, key, item) => {
+    const [date, period] = key.split("|");
+    await click(target, `${cell(date, Number(period))} button.sl-exam-plan-lesson-menu`);
+    await click(target, `.sl-exam-menu-item[data-item="${item}"]`);
+  };
+
+  test("the forecast's page: an empty forecast, three clicks fill three lessons, push and Undo, pull, a lesson dragged, the lessons a week", async () => {
+    const { id, itemIds } = await curriculumWithPages("WMC Forecast page 8XPL");
+    await openPage(page, `/exam/curricula/${id}/forecast`, ".sl-exam-forecast-grid");
+    assert.match(await page.$eval(".sl-exam-forecast-empty", (box) => box.textContent), /no forecast yet.*MCP/s);
+    await click(page, '.sl-exam-forecast-add-lesson[data-semester="1"]');
+    await page.waitForSelector(`${forecastCell(1)}.is-chosen`, { timeout: 10000 });
+    assert.equal(await page.$(".sl-exam-forecast-empty"), null);
+
+    for (const [index, item] of itemIds.slice(0, 3).entries()) {
+      await click(page, `.sl-exam-plan-panel-add[data-item="${item}"]`);
+      await page.waitForSelector(`${forecastCell(index + 2)}.is-chosen`, { timeout: 10000 });
+    }
+    assert.deepEqual(await forecastLessons(id), ["Basics", "Queries", "Panache", "-"]);
+    assert.equal(await page.$$eval(".sl-exam-plan-panel-item.is-ticked", (ticked) => ticked.length), 3);
+
+    // Making room: lesson 1 empty, the rest one on, a lesson more; Undo brings the four back.
+    await click(page, `${forecastCell(1)} button.sl-exam-plan-lesson-menu`);
+    await click(page, '.sl-exam-menu-item[data-item="push"]');
+    assert.deepEqual(await eventually(() => forecastLessons(id), ["-", "Basics", "Queries", "Panache", "-"]), ["-", "Basics", "Queries", "Panache", "-"]);
+    await undoLast(page);
+    assert.deepEqual(await eventually(() => forecastLessons(id), ["Basics", "Queries", "Panache", "-"]), ["Basics", "Queries", "Panache", "-"]);
+
+    // Taking the empty lesson out.
+    await page.waitForSelector(`${forecastCell(4)} button.sl-exam-plan-lesson-menu`, { timeout: 10000 });
+    await click(page, `${forecastCell(4)} button.sl-exam-plan-lesson-menu`);
+    await click(page, '.sl-exam-menu-item[data-item="pull"]');
+    assert.deepEqual(await eventually(() => forecastLessons(id), ["Basics", "Queries", "Panache"]), ["Basics", "Queries", "Panache"]);
+
+    // Lesson 3 dragged onto lesson 1: the lessons between take their neighbour's.
+    await page.waitForFunction(() => document.querySelectorAll(".sl-exam-forecast-cell").length === 3, { timeout: 10000 });
+    await drag(page, `${forecastCell(3)} .sl-exam-plan-lesson-handle`, forecastCell(1));
+    assert.deepEqual(await eventually(() => forecastLessons(id), ["Panache", "Basics", "Queries"]), ["Panache", "Basics", "Queries"]);
+
+    // Two lessons a week: two rows for three lessons, no lesson changed.
+    assert.equal(await page.$$eval('tr.sl-exam-plan-week[data-week^="1-"]', (rows) => rows.length), 1);
+    await page.$eval(".sl-exam-forecast-per-week", (field) => {
+      field.value = "2";
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await page.waitForFunction(() => document.querySelectorAll('tr.sl-exam-plan-week[data-week^="1-"]').length === 2, { timeout: 10000 });
+    assert.equal((await fetchAs(teacher, `/exam/api/curricula/${id}/forecast`)).json.perWeek, 2);
+    assert.deepEqual(await forecastLessons(id), ["Panache", "Basics", "Queries"]);
+    await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+    curriculum = null;
+  });
+
+  test("the forecast behind the plan: switched on, ghosts in the open lessons, a push moves them along, taken over and up to a lesson with Undo, a note takes over, back to the forecast, the deviation, switched off", async () => {
+    await write({});
+    const { id } = await curriculumWithPages("WMC Forecast plan 8XPL");
+    forecastOfTexts(id, 60);
+    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: id, forecast: false } });
+    await openPlan(page);
+    await page.waitForSelector(".sl-exam-plan-forecast-switch", { timeout: 10000 });
+    assert.equal(await page.$(".sl-exam-plan-ghost"), null, "off: no ghost");
+    await click(page, ".sl-exam-plan-forecast-switch");
+    assert.equal(await eventually(async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.forecast, true), true);
+
+    const open = await ghostLessons();
+    if (open.length < 4) {
+      // Too close to the year's end for four open lessons: nothing to lay out.
+      await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { forecast: false, curriculumId: null } });
+      return;
+    }
+    const [first, second, third] = open.map((lesson) => lesson.key);
+    assert.deepEqual(open.slice(0, 3).map((lesson) => `${lesson.number} ${lesson.text}`), ["1 Basics", "2 F2", "3 F3"]);
+    await page.waitForSelector(`.sl-exam-plan-cell[data-key="${first}"] .sl-exam-plan-ghost`, { timeout: 10000 });
+    assert.equal(await ghostsShown(first), "Forecast: Basics");
+    assert.ok(await page.$(".sl-exam-plan-deviation"), "the deviation line");
+
+    // A lesson of its own in the first open lesson: the forecast starts in the next; a push across all moves it along.
+    await write({ [first]: "Extra" });
+    assert.equal((await ghostLessons())[0].key, second);
+    await openPlan(page);
+    await lessonMenu(page, first, "push-all");
+    await eventually(async () => (await ghostLessons())[0].key, first);
+    assert.equal(await eventually(() => ghostsShown(first), "Forecast: Basics"), "Forecast: Basics");
+    await undoLast(page);
+    assert.equal(await eventually(async () => (await ghostLessons())[0].key, second), second);
+    await write({});
+
+    // Taking over one lesson, Undo; up to the third, Undo.
+    await openPlan(page);
+    await lessonMenu(page, first, "take-over");
+    assert.deepEqual(await eventually(() => contents(first), ["Basics"]), ["Basics"]);
+    assert.equal(await eventually(() => ghostsShown(second), "Forecast: F2"), "Forecast: F2");
+    await undoLast(page);
+    assert.deepEqual(await eventually(() => contents(first), ["-"]), ["-"]);
+    await page.waitForSelector(`.sl-exam-plan-cell[data-key="${third}"] button.sl-exam-plan-lesson-menu`, { timeout: 10000 });
+    await lessonMenu(page, third, "take-over-up-to");
+    assert.deepEqual(await eventually(() => contents(first, second, third), ["Basics", "F2", "F3"]), ["Basics", "F2", "F3"]);
+    const deviation = () => page.$eval(".sl-exam-plan-deviation", (line) => line.textContent).catch(() => "");
+    assert.match(await eventually(deviation, (text) => /lesson 3\b/.test(text)), /reached up to lesson 3\b/);
+    await undoLast(page);
+    assert.deepEqual(await eventually(() => contents(first, second, third), ["-", "-", "-"]), ["-", "-", "-"]);
+
+    // A note typed into a ghost takes the lesson over with it.
+    await page.waitForSelector(`.sl-exam-plan-cell[data-key="${first}"] .sl-exam-plan-ghost-note`, { timeout: 10000 });
+    await page.type(`.sl-exam-plan-cell[data-key="${first}"] .sl-exam-plan-ghost-note`, "up to Step 2");
+    await page.keyboard.press("Tab");
+    const noted = async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}/plan`)).json.weeks.flatMap((week) => week.lessons.filter(Boolean)).find((lesson) => `${lesson.date}|${lesson.period}` === first)?.entries.map((entry) => `${entry.name ?? entry.text} ${entry.note}`);
+    assert.deepEqual(await eventually(noted, ["Basics up to Step 2"]), ["Basics up to Step 2"]);
+
+    // Back to the forecast from the first: asked with the count, the entry gone, the ghost back.
+    await openPlan(page);
+    await lessonMenu(page, first, "back-to-forecast");
+    await page.waitForSelector("dialog[open] .sl-exam-plan-back-confirm", { timeout: 10000 });
+    assert.match(await page.$eval("dialog[open]", (dialog) => dialog.textContent), /1 entry/);
+    await click(page, "dialog[open] .sl-exam-plan-back-confirm");
+    assert.deepEqual(await eventually(() => contents(first), ["-"]), ["-"]);
+    assert.equal(await eventually(() => ghostsShown(first), "Forecast: Basics"), "Forecast: Basics");
+
+    // Switched off: no ghost, no entry changed.
+    await write({ [second]: "Kept" });
+    await openPlan(page);
+    await click(page, ".sl-exam-plan-forecast-switch");
+    await page.waitForFunction(() => !document.querySelector(".sl-exam-plan-ghost"), { timeout: 10000 });
+    assert.deepEqual(await contents(first, second), ["-", "Kept"]);
+    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
+    await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+    curriculum = null;
+  });
+
+  test("students and the forecast: the ghost with its mark and the explanation, replaced once the teacher plans the lesson, no actions, the forecast's page refused", async () => {
+    await write({});
+    const { id } = await curriculumWithPages("WMC Forecast students 8XPL");
+    forecastOfTexts(id, 60);
+    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: id, forecast: true } });
+    const target = student.page;
+    const open = await ghostLessons();
+    if (open.length > 0) {
+      const { key } = open[0];
+      await openPage(target, `/exam/my/courses/${course.id}/plan`, ".sl-exam-plan.is-student .sl-exam-plan-grid");
+      await target.waitForSelector(`.sl-exam-plan-cell[data-key="${key}"] .sl-exam-plan-ghost .sl-exam-plan-ghost-mark`, { timeout: 10000 });
+      assert.match(await target.$eval(".sl-exam-plan-forecast-explained", (line) => line.textContent), /expected/);
+      assert.equal(await target.$$eval(".sl-exam-plan input, .sl-exam-plan .sl-exam-menu-button, .sl-exam-plan .sl-exam-drag-handle", (found) => found.length), 0, "no actions");
+      await write({ [key]: "Real" });
+      await openPage(target, `/exam/my/courses/${course.id}/plan`, ".sl-exam-plan-grid");
+      const lesson = await target.$eval(`.sl-exam-plan-cell[data-key="${key}"]`, (td) => [td.querySelectorAll(".sl-exam-plan-ghost").length, td.querySelector(".sl-exam-plan-entry")?.textContent.trim()]);
+      assert.deepEqual(lesson, [0, "Real"]);
+    }
+    assert.equal((await fetchAs(student, `/exam/api/curricula/${id}/forecast`)).status, 403);
+    assert.deepEqual(await fetchAs(student, `/exam/curricula/${id}/forecast`), await fetchAs(student, absent), "the page is not there");
+    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { forecast: false, curriculumId: null } });
+    await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+    curriculum = null;
+  });
+
+  test("the warning: the course page's next lesson with only the forecast and Take over, a text without warning; the start page's next lessons by day, the unprepared one taken over there", async () => {
+    await write({});
+    const { id } = await curriculumWithPages("WMC Forecast warning 8XPL");
+    forecastOfTexts(id, 60);
+    // A second weekday, so that the next seven days usually hold lessons on two days.
+    const lessons = (await fetchAs(teacher, `/exam/api/courses/${course.id}/lessons`, { method: "PUT", body: { lessons: [{ weekday: 1, period: 1 }, { weekday: 1, period: 4, label: "POSE" }, { weekday: 3, period: 2 }] } }));
+    assert.equal(lessons.status, 200, JSON.stringify(lessons.json));
+    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: id, forecast: true } });
+    try {
+      const next = (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.nextLesson;
+      if (next?.warning === "forecast-only") {
+        const key = `${next.date}|${next.period}`;
+        await openPage(page, `/exam/courses/${course.id}`, ".sl-exam-next-lesson");
+        await page.waitForSelector('.sl-exam-next-lesson .sl-exam-unprepared[data-warning="forecast-only"]', { timeout: 10000 });
+        assert.match(await page.$eval(".sl-exam-next-lesson", (box) => box.textContent), /only the forecast/);
+        await click(page, ".sl-exam-next-lesson .sl-exam-take-over");
+        assert.notDeepEqual(await eventually(() => contents(key), (shown) => shown[0] !== "-"), ["-"]);
+        await page.waitForFunction(() => !document.querySelector(".sl-exam-next-lesson .sl-exam-unprepared"), { timeout: 10000 });
+        await write({ [key]: "Repetition" });
+        await openPage(page, `/exam/courses/${course.id}`, ".sl-exam-next-lesson");
+        assert.match(await page.$eval(".sl-exam-next-lesson", (box) => box.textContent), /Repetition/);
+        assert.equal(await page.$(".sl-exam-next-lesson .sl-exam-unprepared"), null, "a text is enough");
+      }
+
+      // The start page: every lesson but the first of this course planned, so that one is unprepared.
+      await write({});
+      const ahead = (await fetchAs(teacher, "/exam/api/home/lessons")).json.lessonsAhead;
+      const ours = ahead.lessons.filter((lesson) => lesson.course.id === course.id);
+      await write(Object.fromEntries(ours.slice(1).map((lesson) => [`${lesson.date}|${lesson.period}`, "Planned"])));
+      const answer = (await fetchAs(teacher, "/exam/api/home/lessons")).json.lessonsAhead;
+      await openPage(page, "/exam/", ".sl-exam-home-lessons h2");
+      if (answer.lessons.length === 0) {
+        await page.waitForSelector(".sl-exam-home-lessons .sl-exam-home-no-lessons", { timeout: 10000 });
+        assert.match(await page.$eval(".sl-exam-home-lessons", (box) => box.textContent), /No lesson of yours takes place/);
+        return;
+      }
+      await page.waitForSelector(".sl-exam-home-lessons .sl-exam-home-day", { timeout: 10000 });
+      const days = await page.$$eval(".sl-exam-home-lessons .sl-exam-home-day", (found) => found.map((day) => day.dataset.date));
+      assert.deepEqual(days, [...new Set(answer.lessons.map((lesson) => lesson.date))]);
+      if (answer.unprepared > 0) assert.match(await page.$eval(".sl-exam-home-unprepared-count", (count) => count.textContent), new RegExp(`${answer.unprepared} not prepared`));
+      const unprepared = answer.lessons.find((lesson) => lesson.course.id === course.id && lesson.warning === "forecast-only");
+      if (unprepared) {
+        const key = `${unprepared.date}|${unprepared.period}`;
+        const row = `.sl-exam-home-lesson[data-key="${key}"][data-course="${course.id}"]`;
+        assert.ok(await page.$(`${row} .sl-exam-plan-ghost`), "the forecast marked as forecast");
+        assert.equal(await page.$eval(`${row} .sl-exam-home-lesson-link`, (link) => link.getAttribute("href")), `/exam/courses/${course.id}/plan?week=${unprepared.monday}`);
+        await click(page, `${row} .sl-exam-take-over`);
+        await eventually(() => contents(key), (shown) => shown[0] !== "-");
+        await page.waitForFunction((selector) => !document.querySelector(`${selector} .sl-exam-unprepared`), { timeout: 10000 }, row);
+        await page.waitForSelector(".sl-exam-undo-notice .sl-exam-undo", { timeout: 10000 });
+      }
+    } finally {
+      await fetchAs(teacher, `/exam/api/courses/${course.id}/lessons`, { method: "PUT", body: { lessons: [{ weekday: 1, period: 1 }, { weekday: 1, period: 4, label: "POSE" }] } });
+      await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { forecast: false, curriculumId: null } });
+      await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+      curriculum = null;
+    }
   });
 });

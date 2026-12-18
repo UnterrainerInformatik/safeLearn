@@ -11,7 +11,7 @@
  * (`grid-drag.js`) and by Alt with the arrow keys on their handle.
  */
 
-import { button, countedAsSaving, defineExamElement, ExamElement, examApi, focusField, h, menu, pageHelp, refusal, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
+import { button, countedAsSaving, defineExamElement, ExamElement, examApi, focusField, h, linkButton, menu, pageHelp, refusal, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
 import { enableGridDrag, halfOf } from "./grid-drag.js";
 import { pickPages } from "./handout-picker.js";
 import { icon } from "./icons.js";
@@ -171,6 +171,8 @@ class CurriculumView extends ExamElement {
       { class: "sl-exam-curriculum-head" },
       h("label", { class: "sl-exam-curriculum-name-label" }, t("exam.curriculum.name"), " ", name),
       this.status,
+      // Its forecast (`lesson-forecast`): the expected course of the year in lessons.
+      linkButton({ label: t("exam.forecast.open"), href: `/exam/curricula/${data.id}/forecast`, class: "sl-exam-curriculum-forecast", "data-sl-reads": "" }),
       actions
     );
     const back = h("p", { class: "sl-exam-curriculum-back" }, h("a", { href: "/exam/curricula" }, t("exam.curriculum.allCurricula")));

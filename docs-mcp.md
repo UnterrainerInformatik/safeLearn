@@ -152,6 +152,8 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `get_lesson_plan` | no | `GET /exam/api/courses/:id/plan` - a course's plan for its year or the weeks from `from` to `to` |
 | `set_lesson_plan` | yes | the plan's page: writes the entries of the lessons named and the notes of the weeks named; all or nothing |
 | `shift_lesson_plan` | yes | `PUT /exam/api/courses/:id/plan/shift` - push or pull from a lesson on, in its column or across all |
+| `get_forecast` | no | `GET /exam/api/curricula/:id/forecast` - a curriculum's forecast: lessons a week and both semesters' lessons with their entries |
+| `set_forecast` | yes | the forecast's page as a whole: replaces lessons a week and both semesters' lessons; all or nothing |
 | `create_assignment` | yes, only with a submission platform | `POST /exam/api/assessments/:id/assignment`, `…/assignment/retry` - creates the missing assignment of a homework, project or offline test column (optional `template`), or sends a failed or out-of-date one again; a created one `409` |
 | `set_assignment_closed` | yes, only with a platform that closes assignments | `PUT /exam/api/assessments/:id/assignment/window` - closes (`closed: true`) or reopens a column's assignment for new acceptances, as the teacher's switch; a platform failure leaves it out of date (`stale`) with the reason, never refuses; no assignment or a closed year `409` |
 | `retry_project_teams` | yes, only with a platform that keeps teams | `POST /exam/api/projects/:id/teams/retry` - sends a project's failed or out-of-date group assignments again, then brings its group teams in line with its groups; no group assignment `409` |
@@ -208,6 +210,17 @@ sent (a page by `path` with an optional `note`, or a `text`) and optionally `hel
 (`column`, `all`). `update_course` takes `curriculumId` and `infoPage` (a corpus path, `null` removes it), and `get_course`
 returns them with `nextLesson`. Without `SCHOOL_PERIODS` there are no plans; `get_lesson_plan` says so.
 
+**Forecasts** (`docs-exam-module.md`, The Forecast): `get_forecast` returns `perWeek` and `semesters`, each with its
+`lessons` in order (`id`, `number`, `entries` - a page with `path`, `name`, `materialKind`, `note`, `dead`, or a `text`).
+`set_forecast` takes `curriculumId`, optionally `lessonsPerWeek` (1 to 10), and `firstSemester` and `secondSemester`,
+each a list of `{ entries }` (an empty list is a free lesson); it replaces both, all or nothing, the refusal naming each
+part (`firstSemester[3].entries[0]`). Entries a plan took over from the old forecast stay. `update_course` takes
+`forecast` (a boolean), `get_course` returns it and `curriculum.hasForecast`. For a course with the forecast on,
+`get_lesson_plan` returns `usesForecast`, per open lesson the `forecast` entries it shows (with `forecastEntryId`) and
+`forecastLesson` (`semester`, `number`), and `deviation` (`semester`, `tookPlace`, `reached`, `behind` - negative when
+ahead -, `unfit`, and `semesters`). The core skill `generate-forecast` derives a forecast from the curriculum, the length
+of a lesson and the pace of earlier years' plans, shows it as a table and writes it with `set_forecast`.
+
 *Worked example: moving a Markdown lesson plan over.* A class file holds the year as a table (`| KW | Datum | Thema |`)
 and the subject's curriculum as a list of links. The client reads both with `read_file`, finds each linked page's corpus
 path with `search_corpus`, and shows the teacher the curriculum it will write; after they agree, one `set_curriculum`
@@ -248,7 +261,8 @@ The instance is the source of the Claude skills that target it.
 - **Core skills** live in the repository's `skills/` (moved from `htl-claude`) and ship with the image, so a skill
   always matches the server it describes: `generate-presentation`, `generate-exercise`, `generate-test`,
   `generate-shorttest`, `generate-homework`, `generate-handout`, `generate-online-test-questions`,
-  `translate-material`, `maintain-material` (repairing links and stored paths, renaming a page with its links, taking over
+  `translate-material`, `generate-forecast` (a curriculum's forecast from the pace of earlier years, written with
+  `set_forecast`), `maintain-material` (repairing links and stored paths, renaming a page with its links, taking over
   finished material), `import-student-photos` (the photo import above; it carries a copy of
   `tools/webuntis-photos.js`, which `test/mcp-skills.test.js` keeps identical).
 - **Instance extensions** live in a folder the deployment mounts read-only at `SKILLS_DIR`, apart from the corpus so

@@ -326,6 +326,15 @@ function curriculumRows(db, curriculumId) {
   return { blocks, items };
 }
 
+/** The forecast entries of a curriculum that name an item, `{ id, item_id }`: a removed item takes their names with it (046). */
+function forecastItemNames(db, curriculumId) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'forecast_entry'").get()) return [];
+  return db
+    .prepare("SELECT e.id, e.item_id FROM forecast_entry e JOIN forecast_lesson l ON l.id = e.lesson_id WHERE l.curriculum_id = ? AND e.item_id IS NOT NULL ORDER BY e.id")
+    .all(curriculumId)
+    .map((row) => ({ ...row }));
+}
+
 /**
  * Runs `change()`, a removal in curriculum `curriculumId` (design D5); undone
  * by putting back its blocks and items as they were, under their ids, so the
@@ -333,6 +342,7 @@ function curriculumRows(db, curriculumId) {
  */
 export function withCurriculumChange(db, curriculumId, change) {
   const before = curriculumRows(db, curriculumId);
+  const names = forecastItemNames(db, curriculumId);
   const answer = change();
   const after = JSON.stringify(curriculumRows(db, curriculumId));
   if (after === JSON.stringify(before)) return { answer, restore: null };
@@ -342,9 +352,54 @@ export function withCurriculumChange(db, curriculumId, change) {
       inTransaction(db, () => {
         if (!db.prepare("SELECT 1 FROM curriculum WHERE id = ?").get(curriculumId)) throw changed();
         if (JSON.stringify(curriculumRows(db, curriculumId)) !== after) throw changed();
+        // Deleting the blocks clears the forecast's names of their items: the names of now and of before go back.
+        const current = forecastItemNames(db, curriculumId);
         db.prepare("DELETE FROM curriculum_block WHERE curriculum_id = ?").run(curriculumId);
         for (const row of before.blocks) putBack(db, "curriculum_block", row);
         for (const row of before.items) putBack(db, "curriculum_item", row);
+        const name = db.prepare("UPDATE forecast_entry SET item_id = ? WHERE id = ? AND item_id IS NULL");
+        for (const row of [...current, ...names]) name.run(row.item_id, row.id);
+      });
+    },
+  };
+}
+
+/** A curriculum's forecast - its lessons a week, lessons and entries - every column, by id. */
+function forecastRows(db, curriculumId) {
+  return {
+    perWeek: db.prepare("SELECT forecast_per_week FROM curriculum WHERE id = ?").get(curriculumId)?.forecast_per_week ?? null,
+    lessons: db.prepare("SELECT * FROM forecast_lesson WHERE curriculum_id = ? ORDER BY id").all(curriculumId).map((row) => ({ ...row })),
+    entries: db
+      .prepare("SELECT e.* FROM forecast_entry e JOIN forecast_lesson l ON l.id = e.lesson_id WHERE l.curriculum_id = ? ORDER BY e.id")
+      .all(curriculumId)
+      .map((row) => ({ ...row })),
+  };
+}
+
+/**
+ * Runs `change()`, a change of the forecast of curriculum `curriculumId` - a
+ * removal, a drag, a push or pull (lesson-forecast design D5); undone by
+ * putting back its lessons and entries as they were, under their ids, so the
+ * plans' entries taken over from them name them again. Refused when the
+ * forecast changed since.
+ */
+export function withForecastChange(db, curriculumId, change) {
+  const before = forecastRows(db, curriculumId);
+  const answer = change();
+  const after = JSON.stringify(forecastRows(db, curriculumId));
+  if (after === JSON.stringify(before)) return { answer, restore: null };
+  return {
+    answer,
+    restore() {
+      inTransaction(db, () => {
+        if (!db.prepare("SELECT 1 FROM curriculum WHERE id = ?").get(curriculumId)) throw changed();
+        if (JSON.stringify(forecastRows(db, curriculumId)) !== after) throw changed();
+        db.prepare("DELETE FROM forecast_lesson WHERE curriculum_id = ?").run(curriculumId);
+        db.prepare("UPDATE curriculum SET forecast_per_week = ? WHERE id = ?").run(before.perWeek, curriculumId);
+        for (const row of before.lessons) putBack(db, "forecast_lesson", row);
+        // An item removed since is no longer named.
+        const itemThere = db.prepare("SELECT 1 FROM curriculum_item WHERE id = ?");
+        for (const row of before.entries) putBack(db, "forecast_entry", { ...row, item_id: row.item_id !== null && itemThere.get(row.item_id) ? row.item_id : null });
       });
     },
   };

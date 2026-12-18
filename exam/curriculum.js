@@ -176,11 +176,18 @@ export function getCurriculum(db, id, scope = null) {
   return { id: row.id, name: row.name, blocks, usedBy: coursesUsing(db, id).length, courses: coursesUsing(db, id, scope, { currentOnly: true }) };
 }
 
-/** The curriculum a course uses as `{ id, name }`, or null - also for one deleted since (a closed year's). */
+/**
+ * The curriculum a course uses as `{ id, name, hasForecast }`, or null - also
+ * for one deleted since (a closed year's). `hasForecast`: it holds forecast
+ * lessons (`lesson-forecast`).
+ */
 export function curriculumOfCourse(db, curriculumId) {
   if (curriculumId === null || curriculumId === undefined || !hasCurricula(db)) return null;
   const row = db.prepare("SELECT id, name FROM curriculum WHERE id = ?").get(curriculumId);
-  return row ? { id: row.id, name: row.name } : null;
+  if (!row) return null;
+  const withForecasts = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'forecast_lesson'").get());
+  const hasForecast = withForecasts && Boolean(db.prepare("SELECT 1 FROM forecast_lesson WHERE curriculum_id = ? LIMIT 1").get(row.id));
+  return { id: row.id, name: row.name, hasForecast };
 }
 
 // ------------------------------------------------------------------ writes

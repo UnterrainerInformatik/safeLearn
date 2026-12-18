@@ -30,7 +30,7 @@ See proposal.md for the motivation. This design stands on `curriculum-and-lesson
 | `forecast_lesson` | `id`, `curriculum_id` (cascade), `semester` (1 or 2), `position` |
 | `forecast_entry` | `id`, `lesson_id` (cascade), `position`, `path`, `text`, `item_id` (`ON DELETE SET NULL` to `curriculum_item`) |
 
-`curriculum.forecast_per_week` (1–10, default 3), `course.forecast` (0 or 1, default 0, not copied by `copyCourse`), `plan_entry.forecast_entry_id` (`ON DELETE SET NULL`). No closed-year triggers on the forecast tables: like the curriculum, a forecast has no path to a school year. `course.forecast` and `plan_entry` are covered by the triggers they already have.
+`curriculum.forecast_per_week` (1–10, default 3), `course.forecast` (0 or 1, default 0, not copied by `copyCourse`), `plan_entry.forecast_entry_id` (no foreign key - found while applying: `ON DELETE SET NULL` would update `plan_entry` rows of closed years when a forecast is replaced, which the closed-year triggers refuse, so a forecast once taken over in a closed year could never be replaced again; as with `curriculum_id` and `item_id` in 045, a dangling id is harmless, `takeOver` and the coverage only compare it to live forecast entries). No closed-year triggers on the forecast tables: like the curriculum, a forecast has no path to a school year. `course.forecast` and `plan_entry` are covered by the triggers they already have.
 
 One forecast per curriculum: a second one would need a choice per course and a name, for a case nobody has. A curriculum for a slower class can be a second curriculum.
 

@@ -25,6 +25,7 @@ import { addDays } from "./holidays.js";
 import { semesterOf } from "./grading.js";
 import { viennaLocal, weekdayOf } from "./client/periods.js";
 import { changedIndices, pull, push, rotate } from "./plan-moves.js";
+import { getForecast, hasForecasts, layForecast } from "./forecast.js";
 
 /** Whether the database holds plans yet (migration 045). */
 export function hasPlans(db) {
@@ -59,6 +60,7 @@ function entryView(row) {
     text: page ? null : row.text,
     itemId: row.item_id ?? null,
     continued: row.continued === 1,
+    forecastEntryId: row.forecast_entry_id ?? null,
   };
 }
 
@@ -186,6 +188,75 @@ function homeworkOfCourse(db, courseId) {
 /** Whether a sitting's window overlaps a lesson's clock times on its date. */
 const overlaps = (sitting, lesson) => sitting.from < `${lesson.date}T${lesson.end}` && `${lesson.date}T${lesson.start}` < sitting.to;
 
+/** The semester a date of `year` lies in. */
+const semesterOfDate = (date, year) => (date >= year.summerStartsOn ? 2 : 1);
+
+/**
+ * The forecast laid onto the plan `model` (lesson-forecast design D2, D3), or
+ * null for a course that does not use one or whose curriculum has none:
+ * `{ forecast, semesters, shown }`, `shown` mapping an open lesson's key to
+ * `{ semester, lesson }`, the forecast lesson it shows. A lesson is open from
+ * `today` on when it takes place, was not held, holds no entry and no sitting
+ * of the course overlaps it.
+ */
+function forecastLayout(db, course, model, sittings, today) {
+  if (!course.forecast || !course.curriculum?.hasForecast || !hasForecasts(db)) return null;
+  const forecast = getForecast(db, course.curriculum.id);
+  const open = { 1: [], 2: [] };
+  for (const lesson of model.lessons) {
+    if (lesson.date < today || lesson.cancelled || lesson.held || lesson.rows.length > 0) continue;
+    if (sittings.some((sitting) => overlaps(sitting, lesson))) continue;
+    open[semesterOfDate(lesson.date, course.year)].push(lesson.key);
+  }
+  const planEntries = [...model.rows.values()].filter((row) => row.period !== null).map((row) => ({ path: row.path, forecastEntryId: row.forecast_entry_id ?? null }));
+  const semesters = layForecast(forecast, planEntries, open);
+  const shown = new Map();
+  for (const laid of semesters) for (const [key, lesson] of laid.shown) shown.set(key, { semester: laid.semester, lesson });
+  return { forecast, semesters, shown };
+}
+
+/** A forecast entry as a lesson of the plan shows it: apart from its entries, named by `forecastEntryId`. */
+function ghostView(entry) {
+  const { id, ...rest } = entry;
+  return { forecastEntryId: id, ...rest };
+}
+
+/**
+ * How far the class is from the forecast in the current semester (D2): the
+ * lessons that took place before today against the forecast lesson reached,
+ * `behind` their difference (negative when ahead), and `unfit`, the forecast
+ * lessons with entries that find no open lesson. `semesters` tells `reached`,
+ * `upcoming` and `unfit` of both.
+ */
+function deviationOf(layout, model, year, today) {
+  const semester = today >= year.summerStartsOn ? 2 : 1;
+  const tookPlace = model.lessons.filter((lesson) => semesterOfDate(lesson.date, year) === semester && lesson.date < today && !lesson.cancelled).length;
+  const current = layout.semesters.find((laid) => laid.semester === semester);
+  return {
+    semester,
+    tookPlace,
+    reached: current.reached,
+    behind: tookPlace - current.reached,
+    unfit: current.unfit,
+    semesters: layout.semesters.map(({ semester: number, reached, upcoming, unfit }) => ({ semester: number, reached, upcoming, unfit })),
+  };
+}
+
+/**
+ * Whether a lesson of the plan is unprepared (lesson-forecast design D6): it
+ * takes place, was not held, no sitting overlaps it, and it holds no entry or
+ * an entry whose page no longer exists. Answers null or the reason: `nothing`,
+ * `forecast-only` (no entry, but the forecast shows something there) or
+ * `dead-page`. A text entry is enough; forecast entries are not. The window
+ * of seven days is the caller's.
+ */
+export function unprepared(lesson) {
+  if (!lesson || lesson.cancelled || lesson.held || (lesson.sittings?.length ?? 0) > 0) return null;
+  if (lesson.entries.some((entry) => entry.kind === "page" && entry.dead)) return "dead-page";
+  if (lesson.entries.length > 0) return null;
+  return (lesson.forecast?.length ?? 0) > 0 ? "forecast-only" : "nothing";
+}
+
 /**
  * The plan of a course (design D3): `{ course, year, hasPeriods, today,
  * columns, weeks, orphans, next, curriculum, infoPage }`. A week is `{
@@ -206,19 +277,22 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
     today,
     curriculum: course.curriculum ?? null,
     infoPage: course.infoPage ?? null,
+    usesForecast: course.forecast === true,
   };
-  if (periods.length === 0) return { ...base, columns: [], weeks: [], orphans: [], next: null };
+  if (periods.length === 0) return { ...base, columns: [], weeks: [], orphans: [], next: null, deviation: null };
   const first = from && from > year.startsOn ? from : year.startsOn;
   const last = to && to < year.endsOn ? to : year.endsOn;
   const columns = columnsOf(db, course, periods, people);
   const model = loadPlan(db, course, periods, people);
   const sittings = sittingsOf(db, course.id);
   const homework = homeworkOfCourse(db, course.id);
+  const layout = forecastLayout(db, course, model, sittings, today);
   const titleOf = (lesson) => lesson.titles.join(" / ");
   const placed = new Set();
   const lessonView = (lesson) => {
     const here = sittings.filter((sitting) => overlaps(sitting, lesson));
     for (const sitting of here) placed.add(sitting.id);
+    const ghost = layout?.shown.get(lesson.key);
     return {
       date: lesson.date,
       period: lesson.period,
@@ -231,6 +305,8 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
       held: lesson.held !== null,
       entries: lesson.rows.map(entryView),
       sittings: here,
+      // The forecast this open lesson shows (lesson-forecast D3): never among `entries`.
+      ...(ghost ? { forecast: ghost.lesson.entries.map(ghostView), forecastLesson: { semester: ghost.semester, number: ghost.lesson.number } } : {}),
     };
   };
   // Every lesson is looked at for the sittings, also those outside the range asked for.
@@ -263,6 +339,7 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
     weeks,
     orphans: model.orphans.map((row) => ({ date: row.date, period: row.period, ...entryView(row) })),
     next: nextLesson ? { date: nextLesson.date, period: nextLesson.period } : null,
+    deviation: layout ? deviationOf(layout, model, year, today) : null,
   };
 }
 
@@ -293,6 +370,15 @@ export function studentPlan(plan, viewer) {
     dead: item.kind === "page" ? item.dead : false,
     href: item.kind === "page" && !item.dead && readable.has(item.path) ? item.href : null,
     continued: item.continued,
+  });
+  const ghost = (item) => ({
+    kind: item.kind,
+    name: item.kind === "page" ? item.name : null,
+    materialKind: item.kind === "page" ? item.materialKind : null,
+    note: item.note,
+    text: item.text,
+    dead: item.kind === "page" ? item.dead : false,
+    href: item.kind === "page" && !item.dead && readable.has(item.path) ? item.href : null,
   });
   const cancelledBy = (by) => (by ? { level: by.level, kind: by.kind, code: by.code, label: by.label } : null);
   return {
@@ -327,6 +413,7 @@ export function studentPlan(plan, viewer) {
               held: lesson.held,
               entries: lesson.entries.map(entry),
               sittings: visibleSittings(lesson.sittings),
+              forecast: (lesson.forecast ?? []).map(ghost),
             }
       ),
     })),
@@ -337,7 +424,11 @@ export function studentPlan(plan, viewer) {
 /** Every page path a plan names, for the viewer's permission check. */
 export function pagesOfPlan(plan) {
   const paths = new Set();
-  for (const week of plan.weeks) for (const lesson of week.lessons) for (const item of lesson?.entries ?? []) if (item.kind === "page" && !item.dead) paths.add(item.path);
+  for (const week of plan.weeks) {
+    for (const lesson of week.lessons) {
+      for (const item of [...(lesson?.entries ?? []), ...(lesson?.forecast ?? [])]) if (item.kind === "page" && !item.dead) paths.add(item.path);
+    }
+  }
   return paths;
 }
 
@@ -345,6 +436,9 @@ export function pagesOfPlan(plan) {
  * The first dated lesson of `username` in `course` from `at` on that takes
  * place, with its entries (design D8), or null: none without periods, for a
  * teacher without a lesson in the course, and past the year's last lesson.
+ * With the forecast it carries the forecast entries it shows, and `warning`,
+ * the reason it is unprepared, when it starts within the next seven days in
+ * an open year (lesson-forecast D6).
  */
 export function nextLessonOf(db, course, username, at, periods, people = null) {
   if (periods.length === 0 || !hasPlans(db)) return null;
@@ -357,8 +451,22 @@ export function nextLessonOf(db, course, username, at, periods, people = null) {
     (candidate) => candidate.username === username && !candidate.cancelled && (candidate.date > local.date || candidate.end > local.time)
   );
   if (!lesson) return null;
-  const rows = db.prepare("SELECT * FROM plan_entry WHERE course_id = ? AND date = ? AND period = ? ORDER BY position, id").all(course.id, lesson.date, lesson.period);
-  return { date: lesson.date, period: lesson.period, start: lesson.start, end: lesson.end, title: lesson.title, monday: mondayOf(lesson.date), entries: rows.map(entryView) };
+  const view = planOf(db, course, periods, { from: lesson.date, to: lesson.date, people, at })
+    .weeks.flatMap((week) => week.lessons)
+    .find((candidate) => candidate && candidate.date === lesson.date && candidate.period === lesson.period);
+  const soon = lesson.date <= addDays(local.date, 7);
+  return {
+    date: lesson.date,
+    period: lesson.period,
+    start: lesson.start,
+    end: lesson.end,
+    title: lesson.title,
+    monday: mondayOf(lesson.date),
+    entries: view?.entries ?? [],
+    forecast: view?.forecast ?? [],
+    sittings: view?.sittings ?? [],
+    warning: soon && !course.year.closed && view ? unprepared(view) : null,
+  };
 }
 
 // ------------------------------------------------------------------ writes
@@ -570,6 +678,61 @@ export function shiftPlan(db, course, periods, { from, direction, scope = "colum
   const before = contentsOf(sequence);
   const after = direction === "push" ? push(before, 0) : pull(before, 0);
   return writing(db, () => applyContents(db, sequence, before, after));
+}
+
+/**
+ * Takes over the forecast (lesson-forecast design D4): the forecast entries
+ * the lesson `date`, `period` shows - with `upTo`, of every lesson that shows
+ * some up to and including it - become entries of the plan, in their order
+ * and with their notes, each naming the forecast entry and item it came from.
+ * Laid out anew here, so a stale page takes over what the lesson shows now.
+ * Refused when that lesson shows no forecast entry. Answers `{ changed,
+ * entries }`: the lessons that changed and the new entries `{ id,
+ * forecastEntryId, date, period }`.
+ */
+export function takeOver(db, course, periods, { date, period, upTo = false } = {}, { at = now() } = {}) {
+  checkWritable(course, periods);
+  const model = loadPlan(db, course, periods);
+  const target = lessonOf(model, date, period);
+  const layout = forecastLayout(db, course, model, sittingsOf(db, course.id), viennaToday(at));
+  const shown = layout?.shown.get(target.key);
+  if (!shown || shown.lesson.entries.length === 0) throw new InvalidInputError("exam.errors.plan.noForecast");
+  const lessons = upTo === true ? model.lessons.filter((lesson) => byLesson(lesson, target) <= 0 && (layout.shown.get(lesson.key)?.lesson.entries.length ?? 0) > 0) : [target];
+  return writing(db, () => {
+    const insert = db.prepare("INSERT INTO plan_entry (course_id, date, period, position, path, text, item_id, continued, forecast_entry_id) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)");
+    const entries = [];
+    for (const lesson of lessons) {
+      layout.shown.get(lesson.key).lesson.entries.forEach((entry, position) => {
+        const { lastInsertRowid } = insert.run(course.id, lesson.date, lesson.period, position, entry.kind === "page" ? entry.path : null, entry.kind === "page" ? entry.note : entry.text, entry.itemId, entry.id);
+        entries.push({ id: Number(lastInsertRowid), forecastEntryId: entry.id, date: lesson.date, period: lesson.period });
+      });
+    }
+    return { changed: lessons.map((lesson) => ({ date: lesson.date, period: lesson.period })), entries };
+  });
+}
+
+/**
+ * "Back to the forecast from here" (D4): removes the plan's entries of every
+ * lesson from `date`, `period` to the end of the year that was not held, so
+ * that the forecast shows there again; held lessons and the weeks' notes
+ * stay. The lesson has to take place and not be held. With `count` nothing
+ * is removed and the answer is `{ count }`, for the confirmation; else `{
+ * count, changed }`.
+ */
+export function backToForecast(db, course, periods, { date, period, count = false } = {}) {
+  checkWritable(course, periods);
+  if (!course.forecast) throw new InvalidInputError("exam.errors.plan.forecastOff");
+  const model = loadPlan(db, course, periods);
+  const start = lessonOf(model, date, period);
+  if (!isSlot(start)) throw new InvalidInputError("exam.errors.plan.notASlot");
+  const lessons = model.lessons.filter((lesson) => byLesson(lesson, start) >= 0 && !lesson.held && lesson.rows.length > 0);
+  const total = lessons.reduce((sum, lesson) => sum + lesson.rows.length, 0);
+  if (count) return { count: total };
+  return writing(db, () => {
+    const remove = db.prepare("DELETE FROM plan_entry WHERE course_id = ? AND date = ? AND period = ?");
+    for (const lesson of lessons) remove.run(course.id, lesson.date, lesson.period);
+    return { count: total, changed: lessons.map((lesson) => ({ date: lesson.date, period: lesson.period })) };
+  });
 }
 
 /** Marks a dated lesson that takes place, on a date not after today, as held, or takes the mark back. */

@@ -796,12 +796,20 @@
       "corpus": []
     },
     "test/exam-plan.test.js": {
-      "what": "The lesson plan unit by unit, on a temporary database and corpus: entries on dated lessons, a colleague's lesson, a date without a lesson, a cancelled lesson keeping its entries, a closed year; the grid's columns, weeks, semesters and week numbers, two teachers in one column, the Christmas break and a single cancelled lesson, a test over two lessons and one outside any, homework in Info, a range, orphans after unticking a lesson and their return; the students' projection field by field with links only where the page is readable, their own make-ups and the homework's handout link; the next lesson across the holidays and on its day; the arithmetic of rotate, push and pull; moving entries, lessons, across columns, past the holidays and weeks, a held lesson passed over, Undo and its refusal; push in a column and across all, content of a cancelled lesson pushed on, pulling back, the end of the year, push then pull as identity; held marks, Not finished across the holidays; writing a plan over MCP all or nothing. Over the module's router: the rights of every route for the class's teacher, a teacher outside it, an admin and a student of the class and of none, Undo of a removal and a shift, a closed year, the students' page with the info page rendered or left out, and the link on /exam/my.",
+      "what": "The lesson plan unit by unit, on a temporary database and corpus: entries on dated lessons, a colleague's lesson, a date without a lesson, a cancelled lesson keeping its entries, a closed year; the grid's columns, weeks, semesters and week numbers, two teachers in one column, the Christmas break and a single cancelled lesson, a test over two lessons and one outside any, homework in Info, a range, orphans after unticking a lesson and their return; the students' projection field by field with links only where the page is readable, their own make-ups and the homework's handout link; the next lesson across the holidays and on its day; the arithmetic of rotate, push and pull; moving entries, lessons, across columns, past the holidays and weeks, a held lesson passed over, Undo and its refusal; push in a column and across all, content of a cancelled lesson pushed on, pulling back, the end of the year, push then pull as identity; held marks, Not finished across the holidays; writing a plan over MCP all or nothing; the forecast showing through in the read model, taking over with Undo and going back, the students' forecast and the forecast routes' rights. Over the module's router: the rights of every route for the class's teacher, a teacher outside it, an admin and a student of the class and of none, Undo of a removal and a shift, a closed year, the students' page with the info page rendered or left out, and the link on /exam/my.",
       "guards": [
         "exam/plan.js",
         "exam/plan-moves.js",
         "exam/routes-plan.js",
         "exam/undo.js"
+      ],
+      "corpus": []
+    },
+    "test/exam-forecast.test.js": {
+      "what": "A curriculum's forecast unit by unit, on a temporary database and corpus: reading and writing lessons and entries (an item of the same curriculum only), lessons a week, removing only an empty lesson, moving entries and lessons within a semester, push and pull, writing a forecast as a whole all or nothing with every refused part named; the layout: coverage counted per page occurrence, a text covered only when taken over, reached, open lessons past holidays, tests, held and cancelled lessons, a page planned out of order, forecast lessons that no longer fit; the deviation; unprepared lessons; Undo of forecast changes; replacing a forecast leaving taken-over entries; a closed year's plan untouched.",
+      "guards": [
+        "exam/forecast.js",
+        "exam/migrations/046-forecast.sql"
       ],
       "corpus": []
     },

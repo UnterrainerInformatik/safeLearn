@@ -890,6 +890,8 @@ function courseFromRow(row) {
     winterShare: row.winter_share,
     curriculumId: row.curriculum_id ?? null,
     infoPagePath: row.info_page ?? null,
+    // Whether the plan shows the curriculum's forecast behind its entries (`lesson-forecast`).
+    forecast: row.forecast === 1,
   };
 }
 
@@ -1060,7 +1062,7 @@ export function createCourse(db, classId, { subject, language = "de", weights = 
  * every semester of the course; proposals are computed on read, so they follow
  * at once, and overrides are not touched.
  */
-export function updateCourse(db, id, { subject, language, weights, winterShare, curriculumId, infoPage } = {}) {
+export function updateCourse(db, id, { subject, language, weights, winterShare, curriculumId, infoPage, forecast } = {}) {
   const course = getCourse(db, id);
   const next = {
     subject: subject === undefined ? course.subject : normalizeSubject(subject),
@@ -1069,14 +1071,16 @@ export function updateCourse(db, id, { subject, language, weights, winterShare, 
     winterShare: winterShare === undefined ? course.winterShare : normalizeWinterShare(winterShare),
     curriculumId: curriculumId === undefined ? course.curriculumId : checkedCurriculumId(db, curriculumId),
     infoPage: infoPage === undefined ? course.infoPagePath : checkedInfoPage(infoPage),
+    forecast: forecast === undefined ? course.forecast : checkedForecast(forecast),
   };
-  // A curriculum or an info page in a closed year is refused like any change of it (`school-year-change`).
-  if ((curriculumId !== undefined || infoPage !== undefined) && course.year.closed) throw new ConflictError("exam.errors.years.closed");
+  // A curriculum, an info page or the forecast in a closed year is refused like any change of it (`school-year-change`).
+  if ((curriculumId !== undefined || infoPage !== undefined || forecast !== undefined) && course.year.closed) throw new ConflictError("exam.errors.years.closed");
   try {
     // The plan's choices are written only when given, so the rest stays a write of what it always was.
     const plan = [
       ...(curriculumId === undefined ? [] : [["curriculum_id", next.curriculumId]]),
       ...(infoPage === undefined ? [] : [["info_page", next.infoPage]]),
+      ...(forecast === undefined ? [] : [["forecast", next.forecast ? 1 : 0]]),
     ];
     db.prepare(`UPDATE course SET subject = ?, language = ?, weights = ?, winter_share = ?${plan.map(([column]) => `, ${column} = ?`).join("")} WHERE id = ?`).run(
       next.subject,
@@ -1091,6 +1095,12 @@ export function updateCourse(db, id, { subject, language, weights, winterShare, 
     throw error;
   }
   return getCourse(db, id);
+}
+
+/** Whether a course uses the forecast: a boolean. */
+function checkedForecast(value) {
+  if (typeof value !== "boolean") throw new InvalidInputError("exam.errors.forecast.switch");
+  return value;
 }
 
 /** A curriculum id a course may use: null for none, else one that exists. */

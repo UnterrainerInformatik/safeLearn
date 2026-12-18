@@ -169,3 +169,57 @@ test("a school year other than the current one has nothing due, only its course 
   assert.deepEqual([home.running, home.upcoming, home.unreleased], [[], [], []]);
   assert.deepEqual(home.courses.map((course) => `${course.class.name} ${course.subject}`), ["5ahif WMC"]);
 });
+
+// ------------------------------------------------------- your next lessons
+
+/**
+ * "Your next lessons" (`exam-home`, lesson-forecast design D6) as data:
+ * `amaier` teaches Monday, periods 1 and 5 in WMC of 4BHIF, which uses the
+ * forecast of `WMC 4`, and Tuesday, period 3 in WMC of 5CHIF.
+ */
+test("your next lessons: by day with what is planned, the unprepared one counted and taken over; the holidays; no lessons; no periods", async () => {
+  const { parsePeriods, viennaInstant } = await import("../exam/client/periods.js");
+  const { getCourse, setCourseLessons, updateCourse } = await import("../exam/classes.js");
+  const { createCurriculum } = await import("../exam/curriculum.js");
+  const { setForecast } = await import("../exam/forecast.js");
+  const { addEntry, takeOver } = await import("../exam/plan.js");
+  const { lessonsAhead } = await import("../exam/home.js");
+  const periods = parsePeriods("1=08:00-08:50,2=08:55-09:45,3=10:00-10:50,4=10:55-11:45,5=11:50-12:40");
+  const at = (date, time = "12:00") => new Date(viennaInstant(date, time)).toISOString();
+  const friday = at("2026-12-18");
+  const db = freshDatabase();
+  const year = createYear(db, { name: "2026/27", startsOn: "2026-09-14", summerStartsOn: "2027-02-22", endsOn: "2027-07-09" });
+  setCurrentYear(db, year.id);
+  const fourth = createCourse(db, createClass(db, year.id, { name: "4BHIF" }).id, { subject: "WMC" });
+  const fifth = createCourse(db, createClass(db, year.id, { name: "5CHIF" }).id, { subject: "WMC" });
+  setCourseLessons(db, fourth.id, "amaier", [{ weekday: 1, period: 1 }, { weekday: 1, period: 5 }], periods);
+  setCourseLessons(db, fifth.id, "amaier", [{ weekday: 2, period: 3 }], periods);
+  const curriculum = createCurriculum(db, { name: "WMC 4" });
+  setForecast(db, curriculum.id, { firstSemester: [{ entries: [{ text: "Docker Compose" }] }, { entries: [{ text: "Kubernetes" }] }], secondSemester: [] });
+  updateCourse(db, fourth.id, { curriculumId: curriculum.id, forecast: true });
+  addEntry(db, getCourse(db, fourth.id), periods, { date: "2026-12-21", period: 1, text: "Revision" });
+  addEntry(db, getCourse(db, fifth.id), periods, { date: "2026-12-22", period: 3, text: "Project work" });
+
+  const ahead = lessonsAhead(db, { username: "amaier", at: friday, periods });
+  assert.deepEqual(
+    ahead.lessons.map((lesson) => [lesson.date, lesson.period, lesson.class.name, lesson.monday]),
+    [
+      ["2026-12-21", 1, "4bhif", "2026-12-21"],
+      ["2026-12-21", 5, "4bhif", "2026-12-21"],
+      ["2026-12-22", 3, "5chif", "2026-12-21"],
+    ]
+  );
+  const [first, fifthPeriod] = ahead.lessons;
+  assert.deepEqual([first.entries.map((entry) => entry.text), first.warning], [["Revision"], null]);
+  // Period 5 holds no entry and shows the forecast: unprepared, the only one.
+  assert.deepEqual([fifthPeriod.forecast.map((entry) => entry.text), fifthPeriod.warning, ahead.unprepared], [["Docker Compose"], "forecast-only", 1]);
+  takeOver(db, getCourse(db, fourth.id), periods, { date: "2026-12-21", period: 5 }, { at: friday });
+  const after = lessonsAhead(db, { username: "amaier", at: friday, periods });
+  assert.deepEqual([after.lessons[1].entries.map((entry) => entry.text), after.lessons[1].warning, after.unprepared], [["Docker Compose"], null, 0]);
+  // A lesson that has started is no longer ahead.
+  assert.equal(lessonsAhead(db, { username: "amaier", at: at("2026-12-21", "08:10"), periods }).lessons[0].period, 5);
+  // In the Christmas break nothing takes place in the next seven days.
+  assert.deepEqual(lessonsAhead(db, { username: "amaier", at: at("2026-12-28"), periods }), { hasLessons: true, lessons: [], unprepared: 0 });
+  assert.deepEqual(lessonsAhead(db, { username: "tdent", at: friday, periods }), { hasLessons: false, lessons: [], unprepared: 0 });
+  assert.equal(lessonsAhead(db, { username: "amaier", at: friday, periods: [] }), null);
+});

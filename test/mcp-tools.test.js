@@ -24,7 +24,8 @@ import { corpusTools } from "../middlewares/mcp/corpus-tools.js";
 import { skillTools } from "../middlewares/mcp/index.js";
 import { scanFiles } from "../obsidian.js";
 import { openDatabase } from "../exam/db.js";
-import { createClass, createCourse, createYear, getClass, listClasses, listYears, setCurrentYear } from "../exam/classes.js";
+import { createClass, createCourse, createYear, getClass, getCourse, listClasses, listYears, setCurrentYear } from "../exam/classes.js";
+import { takeOver } from "../exam/plan.js";
 import { listImports } from "../exam/question-import.js";
 import { listQuestions } from "../exam/pool.js";
 import { createTest, getTest, listTests } from "../exam/tests.js";
@@ -1351,7 +1352,8 @@ describe("the planning tools (mcp-planning-tools)", () => {
     const [curriculum] = (await call("list_curricula")).curricula;
     await call("update_course", { courseId: course.id, curriculumId: curriculum.id, infoPage: pages.queries });
     const read = await call("get_course", { courseId: course.id });
-    assert.deepEqual(read.curriculum, { id: curriculum.id, name: "WMC 4" });
+    assert.deepEqual(read.curriculum, { id: curriculum.id, name: "WMC 4", hasForecast: false });
+    assert.equal(read.forecast, false);
     assert.equal(read.infoPage.path, pages.queries);
     assert.ok("nextLesson" in read);
   });
@@ -1392,6 +1394,47 @@ describe("the planning tools (mcp-planning-tools)", () => {
     assert.deepEqual(answer.changed.slice(0, 2), [{ date: "2026-12-21", period: 1 }, { date: "2027-01-11", period: 1 }]);
     const after = await call("get_lesson_plan", { courseId: course.id, from: "2027-01-11", to: "2027-01-17" });
     assert.equal(after.weeks[0].lessons[0].entries[0].text, "A");
+  });
+
+  test("the forecast: a path that names no page stores nothing; a derived one of 54 and 48 lessons; a student is refused", async () => {
+    const [curriculum] = (await call("list_curricula")).curricula;
+    const lessons = (count, prefix) => Array.from({ length: count }, (_, index) => ({ entries: index % 10 === 9 ? [] : [{ text: `${prefix}${index + 1}` }] }));
+    const gone = "WMC 4/API/(08) Gone (PRES).md";
+    const refused = await refusal(call("set_forecast", { curriculumId: curriculum.id, lessonsPerWeek: 3, firstSemester: [{ entries: [{ path: gone }] }], secondSemester: [] }));
+    assert.equal(refused.status, 400);
+    assert.ok(refused.problems.some((problem) => problem.field === "firstSemester[0].entries[0]" && problem.message.includes("(08) Gone")));
+    assert.deepEqual((await call("get_forecast", { curriculumId: curriculum.id })).semesters.map((semester) => semester.lessons.length), [0, 0]);
+    const written = await call("set_forecast", { curriculumId: curriculum.id, lessonsPerWeek: 3, firstSemester: lessons(54, "W"), secondSemester: [{ entries: [{ path: pages.compose, note: "Teil 1" }] }, ...lessons(47, "S")] });
+    assert.deepEqual([written.perWeek, written.semesters[0].lessons.length, written.semesters[1].lessons.length], [3, 54, 48]);
+    const read = await call("get_forecast", { curriculumId: curriculum.id });
+    assert.deepEqual(read.semesters[1].lessons[0].entries[0], { ...read.semesters[1].lessons[0].entries[0], kind: "page", name: "Docker Compose", materialKind: "TECH", note: "Teil 1", dead: false });
+    assert.equal((await refusal(call("get_forecast", { curriculumId: curriculum.id }, student))).status, 403);
+    assert.equal((await refusal(call("set_forecast", { curriculumId: curriculum.id, firstSemester: [], secondSemester: [] }, student))).status, 403);
+  });
+
+  test("switching the forecast on keeps the stored entries; the plan of a week carries the forecast apart and the deviation", async () => {
+    const entries = () => JSON.stringify(db.prepare("SELECT * FROM plan_entry WHERE course_id = ? ORDER BY id").all(course.id));
+    const was = entries();
+    const switched = await call("update_course", { courseId: course.id, forecast: true });
+    assert.deepEqual([switched.forecast, switched.curriculum.hasForecast, entries()], [true, true, was]);
+    const week = await call("get_lesson_plan", { courseId: course.id, from: "2027-06-07", to: "2027-06-13" });
+    const lessons = week.weeks[0].lessons.filter(Boolean);
+    assert.ok(lessons.length > 0 && lessons.every((lesson) => lesson.entries.length === 0 && lesson.forecast.length > 0 && lesson.forecastLesson.semester === 2), JSON.stringify(lessons));
+    assert.match(lessons[0].forecast[0].text ?? lessons[0].forecast[0].name, /^S\d+$/);
+    assert.deepEqual(Object.keys(week.deviation).sort(), ["behind", "reached", "semester", "semesters", "tookPlace", "unfit"]);
+  });
+
+  test("replacing the forecast leaves the entries a plan took over from it", async () => {
+    const [curriculum] = (await call("list_curricula")).curricula;
+    const today = new Date().toISOString();
+    const shown = (await call("get_lesson_plan", { courseId: course.id })).weeks.flatMap((week) => week.lessons).filter((lesson) => lesson?.forecast?.length);
+    const twelfth = shown[11];
+    takeOver(db, getCourse(db, course.id), periods, { date: twelfth.date, period: twelfth.period, upTo: true }, { at: today });
+    const taken = () => db.prepare("SELECT COUNT(*) AS n FROM plan_entry WHERE course_id = ? AND forecast_entry_id IS NOT NULL").get(course.id).n;
+    assert.equal(taken(), 12);
+    await call("set_forecast", { curriculumId: curriculum.id, firstSemester: [{ entries: [{ text: "new" }] }], secondSemester: [] });
+    assert.equal(taken(), 12);
+    await call("update_course", { courseId: course.id, forecast: false });
   });
 
   test("replacing keeps the plans; deleting names the courses that used it", async () => {

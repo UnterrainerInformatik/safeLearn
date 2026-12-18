@@ -268,7 +268,7 @@ describe("the students' projection", () => {
     assert.deepEqual(Object.keys(seen.columns[0]).sort(), ["end", "key", "period", "start", "teachers", "title", "weekday"]);
     assert.deepEqual(seen.columns[0].teachers, [{ name: "amaier" }]);
     const lesson = weekOf(seen, "2026-12-14").lessons[0];
-    assert.deepEqual(Object.keys(lesson).sort(), ["cancelled", "cancelledBy", "date", "end", "entries", "held", "period", "sittings", "start", "teachers", "title"]);
+    assert.deepEqual(Object.keys(lesson).sort(), ["cancelled", "cancelledBy", "date", "end", "entries", "forecast", "held", "period", "sittings", "start", "teachers", "title"]);
     assert.deepEqual(lesson.entries, [
       { kind: "page", name: "Queries", materialKind: "PRES", note: "bis Contexts", text: null, dead: false, href: "/md/WMC%204/JPA/(04)%20Queries%20(PRES).md", continued: false },
       { kind: "page", name: "WebSockets", materialKind: "TECH", note: null, text: null, dead: false, href: null, continued: false },
@@ -619,6 +619,67 @@ describe("the routes", () => {
       assert.ok(!page.html.includes("Rules of the course"), "no info page chosen, none rendered");
       const myPage = await open("/my", { as: "schueler1", role: "student" });
       assert.match(myPage.html, new RegExp(`/exam/my/courses/${course}/plan`));
+    } finally {
+      close();
+    }
+  });
+
+  test("the forecast: every teacher, no student; taking over and going back for who sees the class, with Undo; a closed year", async () => {
+    const s = servedSchool();
+    const { ask, open, close } = await served(s.dbPath);
+    try {
+      const course = s.course().id;
+      const curriculum = (await ask("POST", "/curricula", { as: "tdent", body: { name: "WMC 4" } })).body.id;
+      // The forecast's API and page: every teacher, no student.
+      const first = await ask("POST", `/curricula/${curriculum}/forecast/lessons`, { as: "tdent", body: { semester: 1 } });
+      assert.equal(first.status, 200, JSON.stringify(first.body));
+      const second = await ask("POST", `/curricula/${curriculum}/forecast/lessons`, { body: { semester: 1 } });
+      for (const [lesson, text] of [[first.body.lessonId, "D"], [second.body.lessonId, "E"]]) {
+        assert.equal((await ask("POST", `/forecast-lessons/${lesson}/entries`, { body: { text } })).status, 200);
+      }
+      assert.equal((await ask("PUT", `/curricula/${curriculum}/forecast`, { body: { perWeek: 2 } })).body.perWeek, 2);
+      const moved = await ask("PUT", `/curricula/${curriculum}/forecast/move`, { as: "tdent", body: { kind: "lesson", from: { lessonId: second.body.lessonId }, to: { lessonId: first.body.lessonId } } });
+      assert.ok(moved.token, "a drag offers Undo");
+      assert.equal((await ask("POST", `/undo/${moved.token}`, { as: "tdent" })).status, 200);
+      const pushed = await ask("PUT", `/curricula/${curriculum}/forecast/shift`, { body: { from: { lessonId: first.body.lessonId }, direction: "push" } });
+      assert.ok(pushed.token, "a push offers Undo");
+      assert.equal((await ask("POST", `/undo/${pushed.token}`)).status, 200);
+      const read = await ask("GET", `/curricula/${curriculum}/forecast`);
+      assert.deepEqual(read.body.semesters[0].lessons.map((lesson) => lesson.entries[0].text), ["D", "E"]);
+      for (const [method, route] of [["GET", `/curricula/${curriculum}/forecast`], ["POST", `/curricula/${curriculum}/forecast/lessons`], ["DELETE", `/forecast-entries/${read.body.semesters[0].lessons[0].entries[0].id}`]]) {
+        assert.equal((await ask(method, route, { as: "schueler1", role: "student", body: method === "GET" ? undefined : { semester: 1 } })).status, 403, `${method} ${route}`);
+      }
+      assert.equal((await open(`/curricula/${curriculum}/forecast`)).status, 200);
+      assert.notEqual((await open(`/curricula/${curriculum}/forecast`, { as: "schueler1", role: "student" })).status, 200);
+      // The switch on the course's route; the course then shows it.
+      assert.equal((await ask("PUT", `/courses/${course}`, { body: { curriculumId: curriculum, forecast: true } })).body.forecast, true);
+      assert.equal((await ask("GET", `/courses/${course}`)).body.curriculum.hasForecast, true);
+      // Taking over and going back: the class's teacher, not a teacher outside it. The lesson is the last that shows the forecast today.
+      const shown = (await ask("GET", `/courses/${course}/plan`)).body.weeks.flatMap((week) => week.lessons).filter((each) => each?.forecast?.length);
+      assert.equal(shown.length, 2);
+      const lesson = { date: shown[1].date, period: shown[1].period };
+      assert.equal((await ask("POST", `/courses/${course}/plan/take-over`, { as: "tdent", body: lesson })).status, 404);
+      const taken = await ask("POST", `/courses/${course}/plan/take-over`, { body: { ...lesson, upTo: true } });
+      assert.equal(taken.status, 200, JSON.stringify(taken.body));
+      assert.ok(taken.token, "taking over offers Undo");
+      assert.equal(contents(s.course(), "2026-12-14", 1), "-", "the past shows no forecast and takes none");
+      const counted = await ask("POST", `/courses/${course}/plan/back-to-forecast?count=1`, { body: { date: "2026-09-14", period: 1 } });
+      assert.deepEqual([counted.status, counted.body.count, counted.token], [200, 2, null]);
+      assert.equal((await ask("POST", `/courses/${course}/plan/back-to-forecast`, { as: "tdent", body: { date: "2026-09-14", period: 1 } })).status, 404);
+      const back = await ask("POST", `/courses/${course}/plan/back-to-forecast`, { body: { date: "2026-09-14", period: 1 } });
+      assert.deepEqual([back.status, back.body.count], [200, 2]);
+      assert.ok(back.token, "going back offers Undo");
+      assert.equal((await ask("POST", `/undo/${back.token}`)).status, 200);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM plan_entry WHERE forecast_entry_id IS NOT NULL").get().n, 2);
+      // The admin reads the forecast; the student's plan carries the ghosts and no deviation.
+      assert.equal((await ask("GET", `/curricula/${curriculum}/forecast`, { as: "boss", role: "teacher,admin" })).status, 200);
+      const mine = await ask("GET", `/my/courses/${course}/plan`, { as: "schueler1", role: "student" });
+      assert.equal("deviation" in mine.body, false);
+      // A closed year: the switch and the plan's writes are refused.
+      setCurrentYear(db, createYear(db, { name: "2027/28", startsOn: "2027-09-13", summerStartsOn: "2028-02-21", endsOn: "2028-07-07" }).id);
+      closeYear(db, s.year.id, "2027-08-01");
+      assert.equal((await ask("PUT", `/courses/${course}`, { body: { forecast: false } })).status, 409);
+      assert.equal((await ask("POST", `/courses/${course}/plan/take-over`, { body: lesson })).status, 409);
     } finally {
       close();
     }

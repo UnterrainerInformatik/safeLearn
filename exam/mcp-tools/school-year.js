@@ -161,7 +161,8 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
         "Returns a course with its subject, language, weights, winter share, grading scale, its tests and its `lessons`: " +
         "when it is taught, every week, as each teacher entered it - `weekday` (1 Monday to 5 Friday), `period` with its `start` and " +
         "`end` in Vienna time, the teacher, `mine` for your own, and `title`, the name it goes by (`label`, or else the subject). " +
-        "`curriculum` is the curriculum it uses (`{ id, name }`, read it with get_curriculum), `infoPage` the corpus page its students " +
+        "`curriculum` is the curriculum it uses (`{ id, name, hasForecast }`, read it with get_curriculum), `forecast` whether its " +
+        "lesson plan shows the curriculum's forecast, `infoPage` the corpus page its students " +
         "see below their lesson plan (`path`, `dead`, `classReadable`), and `nextLesson` your next lesson in it that takes place, " +
         "with its `entries` from the lesson plan - null when you teach none in it." +
         (adapter ? ` \`binding\` is the ${adapter.label} classroom it is bound to (\`org\`, \`classroom\`), null when unbound.` : ""),
@@ -494,7 +495,7 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
         "follow at once. `lessons` replaces all of your lessons in the course - never a colleague's - with the list, an empty one " +
         "removes them: read them with get_course first and send the whole set. `curriculumId` chooses the curriculum the course's lesson " +
         "plan is filled from, `infoPage` a corpus page shown to its students below their lesson plan; null removes either, and neither " +
-        "changes the plan." +
+        "changes the plan. `forecast` switches the curriculum's forecast on or off behind the plan; it changes no entry." +
         (adapter
           ? ` \`binding\` binds it to a ${adapter.label} classroom (\`{ org, classroom }\`), checked first: a classroom the instance ` +
             "cannot read is refused naming the field, and the old binding stays. `binding: null` removes it; assignments already " +
@@ -508,6 +509,7 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
         winterShare: z.number().int().optional(),
         curriculumId: z.number().int().positive().nullable().optional().describe("The curriculum the course uses, from list_curricula; null for none."),
         infoPage: z.string().nullable().optional().describe("The corpus path of the course's info page, e.g. WMC 4/Beurteilung.md; null for none."),
+        forecast: z.boolean().optional().describe("Whether the plan shows the curriculum's forecast in its lessons not yet planned."),
         lessons: z
           .array(
             z.object({

@@ -10,7 +10,7 @@
 import path from "node:path";
 
 import { mdFilesMap } from "../obsidian.js";
-import { ConflictError, getCourse, InvalidInputError, NotFoundError, scopeSql, visibleRecord } from "./classes.js";
+import { ConflictError, getCourse, inTransaction, InvalidInputError, NotFoundError, scopeSql, visibleRecord } from "./classes.js";
 import { semesterOf } from "./grading.js";
 import { handoutResolves } from "./handout.js";
 
@@ -54,13 +54,20 @@ const places = Object.freeze({
  * writes the new path into every row of the record that holds the old one.
  */
 const groupedPlaces = Object.freeze({
+  // A curriculum's items and its forecast's entries together (lesson-forecast design D8): one line, one correction.
   curriculum: {
     record: "curriculum",
-    rows: `SELECT b.curriculum_id AS id, i.path, COUNT(*) AS count, NULL AS courseId, c.name
-           FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id JOIN curriculum c ON c.id = b.curriculum_id
-           WHERE i.kind = 'page' GROUP BY b.curriculum_id, i.path`,
-    update: `UPDATE curriculum_item SET path = ? WHERE kind = 'page' AND path = ?
-             AND block_id IN (SELECT id FROM curriculum_block WHERE curriculum_id = ?)`,
+    rows: `SELECT u.id, u.path, COUNT(*) AS count, NULL AS courseId, c.name
+           FROM (SELECT b.curriculum_id AS id, i.path FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE i.kind = 'page'
+                 UNION ALL
+                 SELECT l.curriculum_id AS id, e.path FROM forecast_entry e JOIN forecast_lesson l ON l.id = e.lesson_id WHERE e.path IS NOT NULL) u
+           JOIN curriculum c ON c.id = u.id GROUP BY u.id, u.path`,
+    update: [
+      `UPDATE curriculum_item SET path = ? WHERE kind = 'page' AND path = ?
+       AND block_id IN (SELECT id FROM curriculum_block WHERE curriculum_id = ?)`,
+      `UPDATE forecast_entry SET path = ? WHERE path = ?
+       AND lesson_id IN (SELECT id FROM forecast_lesson WHERE curriculum_id = ?)`,
+    ],
     href: (row) => `/exam/curricula/${row.id}`,
   },
   plan: {
@@ -180,7 +187,8 @@ export function correctHandout(db, scope, { kind, id, part = null, from, to } = 
 }
 
 /**
- * Stores the page `to` in place of `from` in every row of one curriculum, one
+ * Stores the page `to` in place of `from` in every row of one curriculum (its
+ * forecast's entries included), one
  * course's plan or one course's info page that holds it (design D10), in one
  * statement, changing no note and no order. Refused as `correctHandout` is.
  */
@@ -193,7 +201,8 @@ function correctGroup(db, scope, { kind, id, from, to }) {
   if (!row || handoutResolves(row.path)) throw new ConflictError("exam.errors.references.changed", { path: String(from ?? "") });
   if (!handoutResolves(to)) throw new ConflictError("exam.errors.references.gone", { path: String(to ?? "") });
   if (!pagesOfTheSameName(row.path).includes(to)) throw new InvalidInputError("exam.errors.references.otherFile", { path: to });
-  const changed = db.prepare(place.update).run(to, from, id).changes;
+  const statements = Array.isArray(place.update) ? place.update : [place.update];
+  const changed = inTransaction(db, () => statements.reduce((sum, sql) => sum + db.prepare(sql).run(to, from, id).changes, 0));
   console.log(`[exam] ${changed} path(s) of ${kind} ${id} corrected: ${from} -> ${to}`);
   return { kind, id, part: null, path: to, count: Number(changed) };
 }

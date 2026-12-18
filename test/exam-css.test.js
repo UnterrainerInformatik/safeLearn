@@ -50,3 +50,13 @@ test("the module bar and the top bar stand above the content's layers", () => {
     .filter(([selector, z]) => z >= topbar && !/ghost|enlarged|fullscreen/.test(selector));
   assert.deepEqual(popups, [], "content below the top bar, but for drag ghosts and the enlarged photo");
 });
+
+// `--sl-exam-text-on-light` is the ink of surfaces that stay light in the dark
+// theme (the top bar's buttons). On a theme surface it is near-black on dark
+// in dark mode - the plan's tags were (lesson-forecast, task 7.3).
+test("no rule sets the light-only ink on a theme surface", () => {
+  const found = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter((rule) => /color:\s*var\(--sl-exam-text-on-light\)/.test(rule[2]) && /background(?:-color)?:\s*var\(--sl-exam-surface[\w-]*\)/.test(rule[2]))
+    .map((rule) => rule[1].trim());
+  assert.deepEqual(found, []);
+});

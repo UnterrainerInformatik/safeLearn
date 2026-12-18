@@ -337,6 +337,17 @@ describe("curricula, lesson plans and info pages", () => {
     assert.equal(keyOf(() => correctHandout(db, everyClass, { kind: "plan", id: ids.otherCourse, from: queries, to: moved(queries) })), "exam.errors.references.changed");
   });
 
+  test("a moved page in one item and two forecast entries: listed once for WMC 4 with three places, one correction repairs all three", async () => {
+    await planned();
+    const lesson = db.prepare("INSERT INTO forecast_lesson (curriculum_id, semester, position) VALUES (?, 1, 0) RETURNING id").get(ids.curriculum).id;
+    db.prepare("INSERT INTO forecast_entry (lesson_id, position, path, text) VALUES (?, 0, ?, 'Teil 1'), (?, 1, ?, NULL)").run(lesson, queries, lesson, queries);
+    assert.equal(grouped()[0], "curriculum WMC 4 3");
+    const answer = correctHandout(db, everyClass, { kind: "curriculum", id: ids.curriculum, from: queries, to: moved(queries) });
+    assert.equal(answer.count, 3);
+    assert.deepEqual(db.prepare("SELECT path, text FROM forecast_entry ORDER BY position").all().map((row) => `${row.path} ${row.text}`), [`${moved(queries)} Teil 1`, `${moved(queries)} null`]);
+    assert.equal(grouped().some((line) => line.startsWith("curriculum")), false);
+  });
+
   test("a plan of a closed year is not listed and not corrected; the curriculum still is", async () => {
     await planned();
     setCurrentYear(db, createYear(db, { name: "2027/28", startsOn: "2027-09-06", summerStartsOn: "2028-02-14", endsOn: "2028-06-30" }).id);

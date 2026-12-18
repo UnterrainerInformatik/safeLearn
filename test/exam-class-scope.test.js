@@ -205,6 +205,9 @@ function twoClasses(db) {
   const curriculum = db.prepare("INSERT INTO curriculum (name) VALUES ('Shared') RETURNING id").get();
   curriculum.block = db.prepare("INSERT INTO curriculum_block (curriculum_id, semester, position, title) VALUES (?, 1, 0, 'Block') RETURNING id").get(curriculum.id).id;
   curriculum.item = db.prepare("INSERT INTO curriculum_item (block_id, position, kind, text) VALUES (?, 0, 'text', 'Item') RETURNING id").get(curriculum.block).id;
+  // Its forecast belongs to no class either (`lesson-forecast`).
+  curriculum.forecastLesson = db.prepare("INSERT INTO forecast_lesson (curriculum_id, semester, position) VALUES (?, 1, 0) RETURNING id").get(curriculum.id).id;
+  curriculum.forecastEntry = db.prepare("INSERT INTO forecast_entry (lesson_id, position, text) VALUES (?, 0, 'Forecast') RETURNING id").get(curriculum.forecastLesson).id;
   const spare = createQuestion(db, {
     categoryId: category,
     type: "multichoice",
@@ -263,6 +266,8 @@ function filled(routePath, fixture) {
     curricula: () => curriculum.id,
     "curriculum-blocks": () => curriculum.block,
     "curriculum-items": () => curriculum.item,
+    "forecast-lessons": () => curriculum.forecastLesson,
+    "forecast-entries": () => curriculum.forecastEntry,
   };
   const byName = {
     testId: () => ((namesForeign = true), foreign.test.id),

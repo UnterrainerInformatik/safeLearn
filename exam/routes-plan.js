@@ -8,6 +8,10 @@
  * A removal, a drag, a shift and "Not finished" offer Undo (`undo.js`): a
  * curriculum's under the record kind `curriculum`, which every teacher sees,
  * a plan's under its course. Field edits offer none, as elsewhere.
+ *
+ * A curriculum's forecast (`lesson-forecast`, lesson-forecast design D5) has
+ * its page and API beside the curriculum's, for every teacher; taking the
+ * forecast over and going back to it are writes of the plan (D4).
  */
 
 import { asRefusal, getCourse, NotFoundError, visibleRecord } from "./classes.js";
@@ -28,12 +32,40 @@ import {
   renameCurriculum,
   updateItem,
 } from "./curriculum.js";
-import { addEntry, addWeekNote, continuableLessons, continueEntry, movePlan, pagesOfPlan, planOf, removeEntry, setHeld, shiftPlan, studentPlan, updateEntry } from "./plan.js";
+import {
+  addEntry,
+  addWeekNote,
+  backToForecast,
+  continuableLessons,
+  continueEntry,
+  movePlan,
+  pagesOfPlan,
+  planOf,
+  removeEntry,
+  setHeld,
+  shiftPlan,
+  studentPlan,
+  takeOver,
+  updateEntry,
+} from "./plan.js";
+import {
+  addForecastEntry,
+  addForecastLesson,
+  curriculumOfForecastEntry,
+  curriculumOfForecastLesson,
+  getForecast,
+  moveForecast,
+  removeForecastEntry,
+  removeForecastLesson,
+  setForecastPerWeek,
+  shiftForecast,
+  updateForecastEntry,
+} from "./forecast.js";
 import { classScope, identityOf, requireTeacher, teacherPage } from "./gate.js";
 import { teacherShell } from "./bar.js";
 import { corpusFiles } from "./handout.js";
 import { servableHomeworkHandout } from "./homework.js";
-import { createUndoStore, offerUndo, withCurriculumChange, withPlanChange } from "./undo.js";
+import { createUndoStore, offerUndo, withCurriculumChange, withForecastChange, withPlanChange } from "./undo.js";
 import { heldDirectory } from "./routes-classes.js";
 import { embedPlaceholder, mdFilesDirStructure, resolveFileVisibility, wrapInPage } from "../obsidian.js";
 import { i18nOf } from "../i18n/server.js";
@@ -166,6 +198,32 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const curriculumId = curriculumOfItem(db, id);
     return offerUndo(undo, req, res, withCurriculumChange(db, curriculumId, () => removeItem(db, id)), { kind: "curriculum", id: curriculumId });
   });
+  // ------------------------------------------------------------- forecasts
+
+  /** Runs a change of curriculum `curriculumId`'s forecast that can be undone. */
+  const forecastChange = (req, res, curriculumId, change) => offerUndo(undo, req, res, withForecastChange(db, curriculumId, change), { kind: "curriculum", id: curriculumId });
+  api("get", "/curricula/:id/forecast", (req) => getForecast(db, idOf(req.params.id)));
+  api("put", "/curricula/:id/forecast", (req) => setForecastPerWeek(db, idOf(req.params.id), req.body ?? {}));
+  api("post", "/curricula/:id/forecast/lessons", (req) => addForecastLesson(db, idOf(req.params.id), req.body ?? {}));
+  api("put", "/curricula/:id/forecast/move", (req, res) => {
+    const id = idOf(req.params.id);
+    return forecastChange(req, res, id, () => ({ changed: moveForecast(db, id, req.body ?? {}) }));
+  });
+  api("put", "/curricula/:id/forecast/shift", (req, res) => {
+    const id = idOf(req.params.id);
+    return forecastChange(req, res, id, () => ({ changed: shiftForecast(db, id, req.body ?? {}) }));
+  });
+  api("delete", "/forecast-lessons/:id", (req, res) => {
+    const id = idOf(req.params.id);
+    return forecastChange(req, res, curriculumOfForecastLesson(db, id), () => removeForecastLesson(db, id));
+  });
+  api("post", "/forecast-lessons/:id/entries", (req) => addForecastEntry(db, idOf(req.params.id), req.body ?? {}));
+  api("patch", "/forecast-entries/:id", (req) => updateForecastEntry(db, idOf(req.params.id), req.body ?? {}));
+  api("delete", "/forecast-entries/:id", (req, res) => {
+    const id = idOf(req.params.id);
+    return forecastChange(req, res, curriculumOfForecastEntry(db, id), () => removeForecastEntry(db, id));
+  });
+
   // The picker's list without a class: a curriculum has none (design D7).
   api("get", "/corpus-files", () => ({ files: corpusFiles(null) }));
 
@@ -205,6 +263,17 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   api("put", "/courses/:id/plan/shift", async (req, res) => {
     const course = await courseOf(req);
     return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, () => ({ changed: shiftPlan(db, course, periods, req.body ?? {}) }))), { kind: "course", id: course.id });
+  });
+  // The forecast (lesson-forecast D4): taken over for a lesson or up to it, or the plan back to it from a lesson on.
+  api("post", "/courses/:id/plan/take-over", async (req, res) => {
+    const course = await courseOf(req);
+    return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, () => takeOver(db, course, periods, req.body ?? {}))), { kind: "course", id: course.id });
+  });
+  api("post", "/courses/:id/plan/back-to-forecast", async (req, res) => {
+    const course = await courseOf(req);
+    // `?count=1` only counts, for the confirmation that names the number.
+    if (req.query.count === "1") return write(() => backToForecast(db, course, periods, { ...(req.body ?? {}), count: true }));
+    return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, () => backToForecast(db, course, periods, { ...(req.body ?? {}), count: false }))), { kind: "course", id: course.id });
   });
   api("put", "/courses/:id/plan/held", async (req) => {
     const course = await courseOf(req);
@@ -265,6 +334,10 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   page("/curricula/:id", (t) => t("exam.pages.curriculum"), async (req) => {
     const id = getCurriculum(db, idOf(req.params.id)).id;
     return { kind: "curriculum", params: { curriculum: String(id) }, context: {} };
+  });
+  page("/curricula/:id/forecast", (t) => t("exam.pages.forecast"), async (req) => {
+    const id = getCurriculum(db, idOf(req.params.id)).id;
+    return { kind: "forecast", params: { curriculum: String(id) }, context: {} };
   });
   page("/courses/:id/plan", (t) => t("exam.pages.plan"), async (req) => {
     const course = await courseOf(req);

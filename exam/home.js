@@ -10,17 +10,22 @@
  *   released yet, with how many results that are;
  * - `courses`: the year's courses in the classes the user is entered in.
  *
+ * `lessonsAhead` answers the section "Your next lessons" (`lesson-forecast`
+ * design D6) on its own, as the page loads it after the rest.
+ *
  * The first three cover the classes the request sees (`classScope`, an admin
  * every class) and only the current school year; the courses only the classes
  * the user is entered in, an admin's included. Read synchronously, like every
  * other module read; bounded by the classes in scope.
  */
 
-import { currentYear, getYear, scopeSql, viennaToday } from "./classes.js";
+import { currentYear, getCourse, getYear, scopeSql, viennaToday } from "./classes.js";
 import { releaseKinds } from "./gradebook.js";
 import { liveSnapshot } from "./live.js";
 import { runningUntil, sittingState } from "./tests.js";
-import { nextDate, viennaInstant } from "./client/periods.js";
+import { nextDate, viennaInstant, viennaLocal } from "./client/periods.js";
+import { hasPlans, mondayOf, planOf, unprepared } from "./plan.js";
+import { addDays } from "./holidays.js";
 
 /** How long a writing participant may go without a heartbeat before the live view flags them (`client/live.js`). */
 const silentWarnMs = 20000;
@@ -169,4 +174,59 @@ export function homeOverview(db, { yearId = null, scope = null, username = null,
     unreleased: due ? unreleasedResults(db, year.id, scope) : [],
     courses: ownCourses(db, year.id, username),
   };
+}
+
+/**
+ * The teacher's own dated lessons of the current school year that start from
+ * `at` to the end of the seventh day ahead and take place, earliest first,
+ * each with what is planned in it as the plan shows it - entries, the
+ * forecast, sittings - and `warning`, the reason it is unprepared
+ * (lesson-forecast design D6). One plan reading per course the teacher has
+ * lessons in, for those days only. Null without periods or a current year;
+ * `{ hasLessons: false }` for a teacher who entered no lesson.
+ */
+export function lessonsAhead(db, { username, at = new Date().toISOString(), periods = [], people = null } = {}) {
+  if (periods.length === 0 || !username || !hasPlans(db)) return null;
+  const year = currentYear(db);
+  if (!year) return null;
+  const key = username.toLowerCase();
+  const configured = periods.map((period) => period.n);
+  const courseIds = db
+    .prepare(
+      `SELECT DISTINCT l.course_id AS id FROM course_lesson l JOIN course k ON k.id = l.course_id JOIN class c ON c.id = k.class_id
+       WHERE c.school_year_id = ? AND l.username = ? AND l.period IN (${configured.map(() => "?").join(", ")})`
+    )
+    .all(year.id, key, ...configured)
+    .map((row) => row.id);
+  if (courseIds.length === 0) return { hasLessons: false, lessons: [], unprepared: 0 };
+  const local = viennaLocal(at);
+  const last = addDays(local.date, 7);
+  const lessons = [];
+  for (const id of courseIds) {
+    const course = getCourse(db, id);
+    const plan = planOf(db, course, periods, { from: local.date, to: last, people, at });
+    for (const week of plan.weeks) {
+      for (const lesson of week.lessons) {
+        if (!lesson || lesson.cancelled || lesson.date < local.date || lesson.date > last) continue;
+        if (lesson.date === local.date && lesson.start < local.time) continue;
+        if (!lesson.teachers.some((teacher) => teacher.username === key)) continue;
+        lessons.push({
+          date: lesson.date,
+          period: lesson.period,
+          start: lesson.start,
+          end: lesson.end,
+          title: lesson.title,
+          monday: mondayOf(lesson.date),
+          course: { id: course.id, subject: course.subject },
+          class: { id: course.classId, name: course.className },
+          entries: lesson.entries,
+          forecast: lesson.forecast ?? [],
+          sittings: lesson.sittings.map((sitting) => ({ id: sitting.id, name: sitting.name, href: sitting.href })),
+          warning: unprepared(lesson),
+        });
+      }
+    }
+  }
+  lessons.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start) || a.class.name.localeCompare(b.class.name));
+  return { hasLessons: true, lessons, unprepared: lessons.filter((lesson) => lesson.warning).length };
 }
