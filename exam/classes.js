@@ -15,7 +15,8 @@ import { viennaLocal } from "./client/periods.js";
 import { classCandidates, findPerson, isKnownTeacher, isTeacher } from "./roster-source.js";
 import { refreshClassMakeups } from "./makeups.js";
 import { defaultScale, storedScale, writeScale } from "./scale.js";
-import { holidaysOf } from "./holidays.js";
+// A cycle (calendar.js imports this module): harmless, as both only call each other inside functions.
+import { fillYearHolidays } from "./calendar.js";
 
 const { t: englishT, format: englishFormat } = i18nFor("en", "de-AT");
 
@@ -209,26 +210,6 @@ function yearFromRow(row) {
 /** Whether the database holds time off and a year's federal state yet (migration 044). */
 function hasTimeOff(db) {
   return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'time_off'").get());
-}
-
-/**
- * Adds to the year `yearId` the holidays of its federal state
- * (`holidaysOf`, `school-calendar` design D3) whose `code` it does not hold
- * yet, as the school's time off; every other entry stays as it is. Inside the
- * caller's transaction; `calendar.js`'s `fillHolidays` is the checked way in.
- */
-export function fillYearHolidays(db, yearId) {
-  const row = db.prepare("SELECT * FROM school_year WHERE id = ?").get(yearId);
-  const held = new Set(
-    db
-      .prepare("SELECT code FROM time_off WHERE school_year_id = ? AND class_id IS NULL AND course_id IS NULL AND code IS NOT NULL")
-      .all(yearId)
-      .map((entry) => entry.code)
-  );
-  const insert = db.prepare("INSERT INTO time_off (school_year_id, from_date, to_date, kind, code) VALUES (?, ?, ?, ?, ?)");
-  for (const entry of holidaysOf({ startsOn: row.starts_on, endsOn: row.ends_on }, row.region ?? null)) {
-    if (!held.has(entry.code)) insert.run(yearId, entry.fromDate, entry.toDate, entry.kind, entry.code);
-  }
 }
 
 export function listYears(db) {

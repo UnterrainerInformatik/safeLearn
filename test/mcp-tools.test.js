@@ -822,6 +822,17 @@ describe("the calendar tools (school-calendar)", () => {
     assert.equal((await refusal(call("fill_holidays", { yearId: year.id, region: "vienna" }))).status, 403, "filling in is an admin's");
   });
 
+  test("an admin marks a school day as school holidays; school holidays on a class are refused", async () => {
+    const answer = await call("set_time_off", { yearId: year.id, from: "2027-05-07", off: true, kind: "vacation", label: "Schulautonomer Tag" }, admin);
+    const day = answer.entries.find((entry) => entry.fromDate === "2027-05-07");
+    assert.deepEqual([answer.level, day.kind, day.name], ["school", "vacation", "Schulautonomer Tag"]);
+    const before = await classEntries();
+    const refused = await refusal(call("set_time_off", { classId: klass.id, from: "2027-03-08", off: true, kind: "vacation" }));
+    assert.equal(refused.status, 400);
+    assert.match(refused.message, /school's level only/);
+    assert.deepEqual(await classEntries(), before);
+  });
+
   test("periods across two days are refused, saying that periods need a single date", async () => {
     const before = await classEntries();
     const refused = await refusal(call("set_time_off", { classId: klass.id, from: "2027-01-12", to: "2027-01-13", fromPeriod: 5, toPeriod: 8, off: true }));

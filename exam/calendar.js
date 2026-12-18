@@ -14,12 +14,11 @@
  * `null` for an open bound ("from the first", "to the last").
  */
 
-import { addDays, regions } from "./holidays.js";
+import { addDays, holidaysOf, regions } from "./holidays.js";
 import {
   asRefusal,
   ConflictError,
   courseLessons,
-  fillYearHolidays,
   ForbiddenError,
   getCourse,
   getYear,
@@ -252,6 +251,17 @@ export function checkedRange(year, { from, to = from, fromPeriod = null, toPerio
   return normalizeBounds(rect, periods);
 }
 
+/**
+ * A kind as stored for the level `resolved` (school-calendar design D2):
+ * free without one; any of `kinds` on the school's level, only free below.
+ */
+export function checkedKind(kind, resolved) {
+  if (kind === undefined || kind === null) return "free";
+  if (!kinds.includes(kind)) throw new InvalidInputError("exam.errors.calendar.kind");
+  if (kind !== "free" && resolved.level !== "school") throw new InvalidInputError("exam.errors.calendar.kindBelowSchool");
+  return kind;
+}
+
 /** Refuses a change in a closed year. */
 function checkOpen(year) {
   if (year.closed) throw new ConflictError("exam.errors.years.closed");
@@ -283,20 +293,22 @@ function writeLevel(db, resolved, entries) {
 /**
  * Marks a rectangle off or clears it on the level `resolved` (design D2), in
  * one transaction: the rectangle is taken out of every entry of that level,
- * with `off` one entry of the kind free and the name `label` is put in, and
+ * with `off` one entry of the kind `kind` (free without one, `checkedKind`)
+ * and the name `label` is put in, and
  * whole-day entries that touch and agree are merged. Entries of other levels
  * are never changed. Idempotent. Answers the level's entries afterwards.
  */
-export function setTimeOff(db, resolved, { from, to, fromPeriod, toPeriod, off, label } = {}, periods) {
+export function setTimeOff(db, resolved, { from, to, fromPeriod, toPeriod, off, label, kind } = {}, periods) {
   if (typeof off !== "boolean") throw new InvalidInputError("exam.errors.calendar.off");
   checkOpen(resolved.year);
   const rect = checkedRange(resolved.year, { from, to, fromPeriod, toPeriod }, periods);
   const name = checkedLabel(label);
+  const markedKind = checkedKind(kind, resolved);
   try {
     inTransaction(db, () => {
       const current = levelEntries(db, resolved);
       let next = current.flatMap((entry) => subtract(entry, rect, periods));
-      if (off) next.push({ ...rect, kind: "free", code: null, label: name });
+      if (off) next.push({ ...rect, kind: markedKind, code: null, label: name });
       next = mergeTouching(next);
       writeLevel(db, resolved, next);
     });
@@ -329,10 +341,73 @@ export function renameTimeOff(db, id, label) {
 }
 
 /**
+ * Sets the kind of the entry `id` (`checkedKind`: any of the three on the
+ * school's level, only free below); its code, dates and name stay. Answers it.
+ */
+export function setTimeOffKind(db, id, kind) {
+  const { resolved } = timeOffEntry(db, id);
+  checkOpen(resolved.year);
+  if (kind === undefined || kind === null) throw new InvalidInputError("exam.errors.calendar.kind");
+  const checked = checkedKind(kind, resolved);
+  try {
+    db.prepare("UPDATE time_off SET kind = ? WHERE id = ?").run(checked, id);
+  } catch (error) {
+    throw asRefusal(error);
+  }
+  return entryFromRow(db.prepare("SELECT * FROM time_off WHERE id = ?").get(id));
+}
+
+/**
+ * The entries filling in adds to the school's `current` ones
+ * (calendar-refill-and-kinds design D1): for each `computed` entry, the runs
+ * of consecutive days on which no entry of `current` lies, wholly or in part,
+ * each with the computed kind and code, and with the name the school's
+ * remaining entries of that code agree on (none when they disagree or none is
+ * left). Pure, for the unit checks.
+ */
+export function missingHolidayRuns(current, computed) {
+  const held = (day) => current.some((entry) => entry.fromDate <= day && day <= entry.toDate);
+  const runs = [];
+  for (const entry of computed) {
+    const labels = new Set(current.filter((other) => other.code === entry.code).map((other) => other.label));
+    const label = labels.size === 1 ? [...labels][0] : null;
+    let run = null;
+    for (let day = entry.fromDate; day <= entry.toDate; day = addDays(day, 1)) {
+      if (held(day)) {
+        run = null;
+      } else if (run) {
+        run.toDate = day;
+      } else {
+        run = { fromDate: day, toDate: day, fromPeriod: null, toPeriod: null, kind: entry.kind, code: entry.code, label };
+        runs.push(run);
+      }
+    }
+  }
+  return runs;
+}
+
+/**
+ * Fills in the holidays of the year `yearId`'s federal state (`holidaysOf`)
+ * as the school's time off, by day (calendar-refill-and-kinds design D1):
+ * `missingHolidayRuns` are added and merged with the pieces they touch;
+ * every entry the school holds stays as it is, and a complete year is not
+ * written at all. Inside the caller's transaction; `fillHolidays` is the
+ * checked way in, `createYear` the other caller.
+ */
+export function fillYearHolidays(db, yearId) {
+  const year = getYear(db, yearId);
+  const resolved = { level: "school", year, classId: null, courseId: null };
+  const current = levelEntries(db, resolved);
+  const runs = missingHolidayRuns(current, holidaysOf(year, year.region));
+  if (runs.length === 0) return;
+  writeLevel(db, resolved, mergeTouching([...current, ...runs]));
+}
+
+/**
  * Sets the federal state of the year `yearId` - unless `region` is undefined,
- * which keeps the stored one - and fills in its holidays (design D3): the
- * computed entries whose `code` the year does not hold yet are added as the
- * school's, every other entry stays as it is. Answers the school's entries.
+ * which keeps the stored one - and fills in its holidays (`fillYearHolidays`):
+ * every computed day the school holds nothing on is added, every other entry
+ * stays as it is. Answers the school's entries.
  */
 export function fillHolidays(db, yearId, region = undefined) {
   const year = getYear(db, yearId);

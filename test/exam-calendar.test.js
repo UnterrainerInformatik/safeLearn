@@ -2,8 +2,10 @@
  * The school calendar's storage (`school-calendar`, design D1-D4, D8), unit
  * by unit: time off on three levels and the lessons it cancels, marking and
  * clearing only the level they are made on, the range arithmetic, filling in
- * the holidays, a new year taking the federal state, cascade with class and
- * course, the closed year, the rights a caller checks, and the dated lessons.
+ * the holidays (by day, so a block cleared in part comes back), the kind of
+ * a mark on the school's level, a new year taking the federal state, cascade
+ * with class and course, the closed year, the rights a caller checks, and the
+ * dated lessons.
  *
  * No browser, no login, no server: every database lives in a temporary
  * directory created and removed by the check that uses it.
@@ -22,9 +24,11 @@ import {
   fillHolidays,
   levelEntries,
   mergeTouching,
+  missingHolidayRuns,
   renameTimeOff,
   resolveTarget,
   setTimeOff,
+  setTimeOffKind,
   subtract,
 } from "../exam/calendar.js";
 import { closeYear, ConflictError, copyCourse, createClass, createCourse, createYear, deleteClass, deleteCourse, ForbiddenError, getYear, InvalidInputError, NotFoundError, setCourseLessons } from "../exam/classes.js";
@@ -191,6 +195,49 @@ describe("marking and clearing change only the level they are made on", () => {
   });
 });
 
+describe("the kind of time off", () => {
+  test("a school-autonomous day as school holidays, on the school's level", () => {
+    const { db, schoolLevel, wmc, at } = school();
+    setCourseLessons(db, wmc.id, "amaier", [{ weekday: 5, period: 2 }], periods);
+    setTimeOff(db, schoolLevel, { from: "2027-05-07", off: true, kind: "vacation", label: "Schulautonomer Tag" }, periods);
+    const day = levelEntries(db, schoolLevel).filter((entry) => entry.fromDate === "2027-05-07");
+    assert.deepEqual(lines(day), ["2027-05-07..2027-05-07 vacation - Schulautonomer Tag"]);
+    assert.deepEqual(cancelled(datedLessons(db, at({ courseId: wmc.id }), "2027-05-07", "2027-05-07", periods), "2027-05-07"), ["WMC 2 cancelled"]);
+  });
+
+  test("without a kind a mark is free; an unknown kind is refused", () => {
+    const { db, schoolLevel } = school();
+    setTimeOff(db, schoolLevel, { from: "2027-05-07", off: true }, periods);
+    assert.equal(levelEntries(db, schoolLevel).find((entry) => entry.fromDate === "2027-05-07").kind, "free");
+    assert.throws(() => setTimeOff(db, schoolLevel, { from: "2027-05-10", off: true, kind: "weekend" }, periods), (error) => error.key === "exam.errors.calendar.kind");
+    assert.ok(!levelEntries(db, schoolLevel).some((entry) => entry.fromDate === "2027-05-10"));
+  });
+
+  test("changing the kind afterwards keeps the dates, the name and the code", () => {
+    const { db, schoolLevel } = school();
+    setTimeOff(db, schoolLevel, { from: "2027-05-07", off: true, label: "Schulautonomer Tag" }, periods);
+    const entry = levelEntries(db, schoolLevel).find((candidate) => candidate.fromDate === "2027-05-07");
+    const changed = setTimeOffKind(db, entry.id, "vacation");
+    assert.deepEqual(lines([changed]), ["2027-05-07..2027-05-07 vacation - Schulautonomer Tag"]);
+    const christmas = levelEntries(db, schoolLevel).find((candidate) => candidate.code === "christmas-break");
+    assert.deepEqual(lines([setTimeOffKind(db, christmas.id, "free")]), ["2026-12-24..2027-01-06 free christmas-break -"]);
+    assert.throws(() => setTimeOffKind(db, entry.id, "weekend"), (error) => error.key === "exam.errors.calendar.kind");
+    assert.throws(() => setTimeOffKind(db, entry.id, null), (error) => error.key === "exam.errors.calendar.kind");
+  });
+
+  test("below the school only free: marking and changing refused, nothing stored", () => {
+    const { db, bhif, wmc, at } = school();
+    const classLevel = at({ classId: bhif.id });
+    assert.throws(() => setTimeOff(db, classLevel, { from: "2027-03-01", off: true, kind: "vacation" }, periods), (error) => error instanceof InvalidInputError && error.key === "exam.errors.calendar.kindBelowSchool");
+    assert.throws(() => setTimeOff(db, at({ courseId: wmc.id }), { from: "2027-03-01", off: true, kind: "holiday" }, periods), (error) => error.key === "exam.errors.calendar.kindBelowSchool");
+    assert.deepEqual(levelEntries(db, classLevel), []);
+    setTimeOff(db, classLevel, { from: "2027-03-01", off: true, kind: "free", label: "Ski course" }, periods);
+    const entry = levelEntries(db, classLevel)[0];
+    assert.throws(() => setTimeOffKind(db, entry.id, "vacation"), (error) => error.key === "exam.errors.calendar.kindBelowSchool");
+    assert.equal(levelEntries(db, classLevel)[0].kind, "free");
+  });
+});
+
 describe("the arithmetic", () => {
   const entry = { fromDate: "2027-03-01", toDate: "2027-03-05", fromPeriod: null, toPeriod: null, kind: "vacation", code: "x", label: "L" };
 
@@ -250,6 +297,68 @@ describe("the holidays filled in", () => {
     assert.equal(after.find((entry) => entry.code === "christmas-break").label, "Christmas");
     const codes = after.map((entry) => entry.code);
     assert.equal(new Set(codes).size, codes.length);
+  });
+
+  test("a block cleared in part comes back whole, with its name, as one entry", () => {
+    const { db, year, schoolLevel } = school();
+    const christmas = levelEntries(db, schoolLevel).find((entry) => entry.code === "christmas-break");
+    renameTimeOff(db, christmas.id, "Christmas");
+    setTimeOff(db, schoolLevel, { from: "2026-12-28", to: "2027-01-03", off: false }, periods);
+    assert.equal(levelEntries(db, schoolLevel).filter((entry) => entry.code === "christmas-break").length, 2);
+    fillHolidays(db, year.id);
+    const pieces = levelEntries(db, schoolLevel).filter((entry) => entry.code === "christmas-break");
+    assert.deepEqual(lines(pieces), ["2026-12-24..2027-01-06 vacation christmas-break Christmas"]);
+  });
+
+  test("filling in keeps what the admin entered: a day in part, a free day, other names", () => {
+    const { db, year, schoolLevel } = school();
+    setTimeOff(db, schoolLevel, { from: "2026-10-30", off: false }, periods);
+    setTimeOff(db, schoolLevel, { from: "2026-10-30", fromPeriod: 1, toPeriod: 4, off: true, label: "Sports day" }, periods);
+    setTimeOff(db, schoolLevel, { from: "2026-12-28", off: true, label: "Inventory" }, periods);
+    fillHolidays(db, year.id);
+    const within = (from, to) => lines(levelEntries(db, schoolLevel).filter((entry) => entry.toDate >= from && entry.fromDate <= to));
+    assert.deepEqual(within("2026-10-27", "2026-10-31"), [
+      "2026-10-27..2026-10-29 vacation autumn-break -",
+      "2026-10-30..2026-10-30 p-4 free - Sports day",
+      "2026-10-31..2026-10-31 vacation autumn-break -",
+    ]);
+    assert.deepEqual(within("2026-12-28", "2026-12-28"), ["2026-12-28..2026-12-28 free - Inventory"], "the day marked free stays free");
+  });
+
+  test("restored days of a block whose pieces disagree in name stay unnamed", () => {
+    const { db, year, schoolLevel } = school();
+    setTimeOff(db, schoolLevel, { from: "2026-12-28", to: "2027-01-03", off: false }, periods);
+    const [first, second] = levelEntries(db, schoolLevel).filter((entry) => entry.code === "christmas-break");
+    renameTimeOff(db, first.id, "Christmas");
+    renameTimeOff(db, second.id, "Twelfth Night");
+    fillHolidays(db, year.id);
+    assert.deepEqual(lines(levelEntries(db, schoolLevel).filter((entry) => entry.code === "christmas-break")), [
+      "2026-12-24..2026-12-27 vacation christmas-break Christmas",
+      "2026-12-28..2027-01-03 vacation christmas-break -",
+      "2027-01-04..2027-01-06 vacation christmas-break Twelfth Night",
+    ]);
+  });
+
+  test("filling in a complete year changes nothing, ids included", () => {
+    const { db, year, schoolLevel } = school();
+    fillHolidays(db, year.id, "upper-austria");
+    const christmas = levelEntries(db, schoolLevel).find((entry) => entry.code === "christmas-break");
+    renameTimeOff(db, christmas.id, "Christmas");
+    const before = JSON.stringify(levelEntries(db, schoolLevel));
+    fillHolidays(db, year.id);
+    assert.equal(JSON.stringify(levelEntries(db, schoolLevel)), before);
+  });
+
+  test("the runs: only days nobody holds, a whole block when its code is gone", () => {
+    const computed = [{ fromDate: "2026-10-27", toDate: "2026-10-31", kind: "vacation", code: "autumn-break" }];
+    const piece = (fromDate, toDate, extra = {}) => ({ fromDate, toDate, fromPeriod: null, toPeriod: null, kind: "vacation", code: "autumn-break", label: null, ...extra });
+    assert.deepEqual(lines(missingHolidayRuns([], computed)), ["2026-10-27..2026-10-31 vacation autumn-break -"]);
+    assert.deepEqual(lines(missingHolidayRuns([piece("2026-10-28", "2026-10-28", { label: "Autumn" }), piece("2026-10-30", "2026-10-30", { kind: "free", code: null, label: "x", toPeriod: 2 })], computed)), [
+      "2026-10-27..2026-10-27 vacation autumn-break Autumn",
+      "2026-10-29..2026-10-29 vacation autumn-break Autumn",
+      "2026-10-31..2026-10-31 vacation autumn-break Autumn",
+    ]);
+    assert.deepEqual(missingHolidayRuns([piece("2026-10-27", "2026-10-31")], computed), []);
   });
 
   test("an unknown federal state is refused", () => {
@@ -400,6 +509,24 @@ describe("the routes", () => {
       // The name: the class's teachers.
       assert.equal((await ask("PATCH", `/time-off/${entry.id}`, { as: "tdent", body: { label: "x" } })).status, 404);
       assert.equal((await ask("PATCH", `/time-off/${entry.id}`, { body: { label: "Skikurs" } })).body.label, "Skikurs");
+      // The kind: the school's level only, by marking and by PATCH.
+      const autonomous = await ask("PUT", `/calendar?year=${s.year.id}`, { as: "root", role: "teacher,admin", body: { from: "2027-05-07", off: true, kind: "vacation", label: "Schulautonomer Tag" } });
+      assert.equal(autonomous.status, 200);
+      const day = autonomous.body.entries.find((candidate) => candidate.fromDate === "2027-05-07");
+      assert.equal(day.kind, "vacation");
+      assert.equal((await ask("PUT", `/calendar?year=${s.year.id}`, { body: { from: "2027-05-10", off: true, kind: "vacation" } })).status, 403, "a teacher who is no admin");
+      assert.equal((await ask("PATCH", `/time-off/${day.id}`, { body: { kind: "holiday" } })).status, 403, "a teacher who is no admin");
+      const patched = await ask("PATCH", `/time-off/${day.id}`, { as: "root", role: "teacher,admin", body: { kind: "holiday" } });
+      assert.deepEqual([patched.status, patched.body.kind, patched.body.label, patched.body.fromDate], [200, "holiday", "Schulautonomer Tag", "2027-05-07"]);
+      const both = await ask("PATCH", `/time-off/${day.id}`, { as: "root", role: "teacher,admin", body: { kind: "vacation", label: "SA" } });
+      assert.deepEqual([both.body.kind, both.body.label], ["vacation", "SA"]);
+      assert.equal((await ask("PATCH", `/time-off/${day.id}`, { as: "root", role: "teacher,admin", body: {} })).status, 400, "neither a name nor a kind");
+      const classKind = await ask("PUT", `/calendar?class=${s.bhif.id}`, { body: { from: "2027-03-08", off: true, kind: "vacation" } });
+      assert.equal(classKind.status, 400);
+      assert.ok(!classKind.token);
+      const belowPatch = await ask("PATCH", `/time-off/${entry.id}`, { body: { kind: "vacation", label: "not stored" } });
+      assert.equal(belowPatch.status, 400);
+      assert.equal(levelEntries(s.db, resolveTarget(s.db, { classId: s.bhif.id }))[0].label, "Skikurs", "a refused kind stores no name");
       // Refusals answer 400 with the reason.
       const outside = await ask("PUT", `/calendar?class=${s.bhif.id}`, { body: { from: "2027-07-05", to: "2027-07-16", off: true } });
       assert.equal(outside.status, 400);
@@ -429,6 +556,15 @@ describe("the routes", () => {
       await ask("PUT", `/calendar?class=${s.bhif.id}`, { body: { from: "2027-03-10", off: true } });
       assert.equal((await ask("POST", `/undo/${again.token}`)).status, 409, "the level moved on");
       assert.equal((await ask("PUT", `/calendar?class=${s.bhif.id}`, { body: { from: "2027-03-10", off: true } })).token, null, "nothing changed, nothing to take back");
+
+      // Undo of a mark with a kind brings back what was there, kinds included.
+      const schoolLines = () => levelEntries(s.db, resolveTarget(s.db, { yearId: s.year.id })).filter((e) => e.fromDate <= "2026-12-08" && e.toDate >= "2026-12-08").map((e) => `${e.kind} ${e.code ?? "-"} ${e.label ?? "-"}`);
+      const beforeKind = schoolLines();
+      assert.deepEqual(beforeKind, ["holiday immaculate-conception -"]);
+      const overHoliday = await ask("PUT", `/calendar?year=${s.year.id}`, { as: "root", role: "teacher,admin", body: { from: "2026-12-08", off: true, kind: "vacation", label: "Bridge" } });
+      assert.deepEqual(schoolLines(), ["vacation - Bridge"]);
+      assert.equal((await ask("POST", `/undo/${overHoliday.token}`, { as: "root", role: "teacher,admin" })).status, 200);
+      assert.deepEqual(schoolLines(), beforeKind);
 
       // The school's level is undone by an admin only.
       const day = await ask("PUT", `/calendar?year=${s.year.id}`, { as: "root", role: "teacher,admin", body: { from: "2026-12-07", off: true } });

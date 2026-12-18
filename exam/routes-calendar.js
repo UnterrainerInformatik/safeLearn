@@ -10,7 +10,7 @@
  */
 
 import { actsAsAdmin, classScope, identityOf, requireTeacher, teacherPage } from "./gate.js";
-import { calendarOf, checkAccess, fillHolidays, levelEntries, renameTimeOff, resolveTarget, timeOffEntry } from "./calendar.js";
+import { calendarOf, checkAccess, checkedKind, checkedLabel, fillHolidays, levelEntries, renameTimeOff, resolveTarget, setTimeOffKind, timeOffEntry } from "./calendar.js";
 import { courseLessons, currentYear, InvalidInputError, listCourses, NotFoundError, withMine } from "./classes.js";
 import { regions } from "./holidays.js";
 import { teacherShell } from "./bar.js";
@@ -91,7 +91,8 @@ export function registerCalendarRoutes(router, { db, handle, startPage, periods 
   api("get", "/calendar", async (req) => view(req, await level(req, targetOf(db, req.query))));
 
   // The one write (design D2): a level, a range of dates, optional period
-  // bounds on a single date, `off` and a name. Answers the page's view.
+  // bounds on a single date, `off`, a name and a kind (the school's level
+  // only; free without one). Answers the page's view.
   api("put", "/calendar", async (req, res) => {
     const resolved = await level(req, targetOf(db, req.query), { write: true });
     const input = req.body ?? {};
@@ -100,12 +101,28 @@ export function registerCalendarRoutes(router, { db, handle, startPage, periods 
     return view(req, resolveTarget(db, targetOf(db, req.query)));
   });
 
-  // An entry's name, saved as it changes (`exam-ui-conventions`).
+  // An entry's name and/or kind, saved as they change (`exam-ui-conventions`).
+  // Both are checked before either is stored, so a refused kind stores no name.
   api("patch", "/time-off/:id", async (req) => {
-    const { resolved } = timeOffEntry(db, idOf(req.params.id));
+    const id = idOf(req.params.id);
+    const { resolved } = timeOffEntry(db, id);
     checkAccess(resolved, await access(req), { write: true });
-    if (typeof req.body?.label !== "string" && req.body?.label !== null) throw new InvalidInputError("exam.errors.calendar.label");
-    return renameTimeOff(db, idOf(req.params.id), req.body.label);
+    const body = req.body ?? {};
+    const hasLabel = "label" in body;
+    const hasKind = "kind" in body;
+    if (!hasLabel && !hasKind) throw new InvalidInputError("exam.errors.calendar.label");
+    if (hasLabel) {
+      if (typeof body.label !== "string" && body.label !== null) throw new InvalidInputError("exam.errors.calendar.label");
+      checkedLabel(body.label);
+    }
+    if (hasKind) {
+      if (body.kind === null) throw new InvalidInputError("exam.errors.calendar.kind");
+      checkedKind(body.kind, resolved);
+    }
+    let entry;
+    if (hasLabel) entry = renameTimeOff(db, id, body.label);
+    if (hasKind) entry = setTimeOffKind(db, id, body.kind);
+    return entry;
   });
 
   // The federal state and filling in the holidays: an admin's (design D3).

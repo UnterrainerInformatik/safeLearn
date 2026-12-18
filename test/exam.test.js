@@ -10742,7 +10742,7 @@ describe("the school calendar", () => {
     assert.deepEqual((({ off, kind }) => [off, kind])(await dayState(page, "2032-12-08")), [true, "holiday"]);
     assert.deepEqual((({ off, kind }) => [off, kind])(await dayState(page, "2033-03-15")), [false, null]);
     assert.equal(await page.$eval(".sl-exam-calendar-path [aria-current]", (step) => step.textContent), "2032/33");
-    assert.deepEqual(await page.$$eval(".sl-exam-calendar-legend li", (items) => items.map((item) => item.textContent)), ["Public holiday", "School holidays", "Free", "Off in part"]);
+    assert.deepEqual(await page.$$eval(".sl-exam-calendar-legend li", (items) => items.map((item) => item.textContent)), ["Public holiday", "School holidays", "Free", "Off in part", "Semester boundary"]);
 
     await put(teacher, `class=${klass.id}`, { from: "2033-03-07", to: "2033-03-11", off: true, label: "Ski course" });
     await put(teacher, `course=${wmc.id}`, { from: "2033-03-14", fromPeriod: 3, toPeriod: 3, off: true, label: "Assembly" });
@@ -10869,6 +10869,108 @@ describe("the school calendar", () => {
       assert.match(await page.$eval(".sl-exam-calendar-week-title", (title) => title.textContent), /^Week 11, 14\D03\D2033 – 18\D03\D2033$/, "with the switch off a day opens its week");
     } finally {
       await clear(teacher, query);
+    }
+  });
+
+  test("the kind of a mark on the school's level, with Undo, free on every opening, none below the school, and changed in the list (calendar-refill-and-kinds)", async () => {
+    const schoolQuery = `year=${year.id}`;
+    const school = () => entriesOf(admin, schoolQuery, "school");
+    const at = async (date) => (await school()).find((entry) => entry[0] === date) ?? null;
+    const target = admin.page;
+    try {
+      await openCalendar(target, `/exam/calendar?${schoolQuery}`);
+      await switchOn(target);
+      const pressed = () => target.$eval(".sl-exam-calendar-kinds [aria-pressed=true]", (button) => button.dataset.kind);
+      assert.equal(await pressed(), "free", "the kind starts as free");
+      assert.deepEqual(await target.$$eval(".sl-exam-calendar-kind", (buttons) => buttons.map((button) => button.textContent)), ["Free", "School holidays", "Public holiday"]);
+
+      // Marking with a kind: the mark carries it, and Undo takes it back.
+      await click(target, '.sl-exam-calendar-kind[data-kind="vacation"]');
+      assert.equal(await pressed(), "vacation");
+      await click(target, day("2033-05-06"));
+      await drawnOff(target, "2033-05-06");
+      assert.equal((await dayState(target, "2033-05-06")).kind, "vacation", "drawn as school holidays");
+      assert.deepEqual(await at("2033-05-06"), ["2033-05-06", "2033-05-06", null, null, "vacation", null, null]);
+      await target.keyboard.press("Escape");
+      await click(target, ".sl-exam-undo-notice:last-child .sl-exam-undo");
+      await drawnOff(target, "2033-05-06", false);
+      assert.equal(await at("2033-05-06"), null, "Undo clears it again");
+      // Once more, named in the field that appears.
+      await click(target, day("2033-05-06"));
+      await target.waitForSelector(".sl-exam-calendar-name", { timeout: 10000 });
+      await target.keyboard.type("Schulautonomer Tag");
+      await target.keyboard.press("Enter");
+      await eventually(() => at("2033-05-06"), ["2033-05-06", "2033-05-06", null, null, "vacation", null, "Schulautonomer Tag"]);
+
+      // The kind starts as free on every opening, not remembered.
+      await openCalendar(target, `/exam/calendar?${schoolQuery}`);
+      assert.equal(await pressed(), "free");
+      await click(target, day("2033-05-09"));
+      await drawnOff(target, "2033-05-09");
+      assert.deepEqual(await at("2033-05-09"), ["2033-05-09", "2033-05-09", null, null, "free", null, null]);
+      await target.keyboard.press("Escape");
+
+      // Changing the kind in the list: saved as it changes, and drawn anew.
+      const row = await target.$$eval(".sl-exam-calendar-entries tbody tr", (rows) => rows.findIndex((one) => one.querySelector("input")?.value === "" && /09\D05\D2033/.test(one.cells[0].textContent)));
+      assert.ok(row >= 0, "the entry of 2033-05-09 is listed");
+      const field = `.sl-exam-calendar-entries tbody tr:nth-child(${row + 1}) select.sl-exam-calendar-entry-kind`;
+      assert.equal(await target.$eval(field, (one) => one.value), "free");
+      await target.select(field, "vacation");
+      await target.waitForFunction((s) => document.querySelector(s)?.classList.contains("is-saved"), { timeout: 10000 }, field);
+      assert.deepEqual(await at("2033-05-09"), ["2033-05-09", "2033-05-09", null, null, "vacation", null, null]);
+      await eventually(async () => (await dayState(target, "2033-05-09")).kind, "vacation");
+      assert.equal(await target.$$eval(".sl-exam-calendar-entries tbody tr", (rows) => rows.every((one) => one.querySelector("select.sl-exam-calendar-entry-kind"))), true, "a kind field per entry for an admin");
+
+      // A teacher who is no admin reads the kind as text on the school's calendar.
+      await openCalendar(page, `/exam/calendar?${schoolQuery}`);
+      assert.equal(await page.$(".sl-exam-calendar-entry-kind"), null);
+      assert.ok((await page.$$eval(".sl-exam-calendar-entries tbody tr", (rows) => rows.map((one) => one.cells[2].textContent))).includes("Public holiday"));
+
+      // No kind below the school: the class's page offers none, and a mark is free with the name's field.
+      await openCalendar(page, `/exam/classes/${klass.id}/calendar`);
+      await switchOn(page);
+      assert.equal(await page.$(".sl-exam-calendar-kinds"), null);
+      await click(page, day("2033-05-10"));
+      await page.waitForSelector(".sl-exam-calendar-name", { timeout: 10000 });
+      await page.keyboard.press("Escape");
+      assert.deepEqual(await entriesOf(teacher, `class=${klass.id}`, "class"), [["2033-05-10", "2033-05-10", null, null, "free", null, null]]);
+    } finally {
+      await put(admin, schoolQuery, { from: "2033-05-06", to: "2033-05-09", off: false });
+      await clear(teacher, `class=${klass.id}`);
+    }
+  });
+
+  test("the semester boundaries: marked in the year view, also on a day off, and named in the week view's head (calendar-refill-and-kinds)", async () => {
+    const edges = (target) =>
+      target.$$eval(".sl-exam-calendar-day.is-semester-edge", (days) => days.map((one) => [one.dataset.day, one.dataset.semester]));
+    try {
+      await openCalendar(page, `/exam/classes/${klass.id}/calendar`);
+      await switchOff(page);
+      assert.deepEqual(await edges(page), [["2032-09-06", "start"], ["2033-02-14", "summer"], ["2033-07-01", "end"]]);
+      const summer = await dayState(page, "2033-02-14");
+      assert.equal(summer.off, false);
+      assert.match(summer.title, /^Start of the summer semester$/);
+      assert.match(summer.label, /, Start of the summer semester$/);
+      assert.ok((await page.$$eval(".sl-exam-calendar-legend li", (items) => items.map((item) => item.textContent))).includes("Semester boundary"));
+      // The mark does not rely on colour alone: a bar of its own on the day's edge.
+      assert.equal(await page.$eval(day("2033-02-14"), (one) => getComputedStyle(one, "::before").content), '""');
+
+      // A boundary on a day off: both drawn, both named.
+      await put(admin, `year=${year.id}`, { from: "2033-02-14", off: true, kind: "vacation", label: "Ski day" });
+      await openCalendar(page, `/exam/classes/${klass.id}/calendar`);
+      const both = await dayState(page, "2033-02-14");
+      assert.deepEqual([both.off, both.kind, both.above], [true, "vacation", true]);
+      assert.equal(both.title, "Start of the summer semester\nSki day, the whole school");
+      assert.ok(await page.$eval(day("2033-02-14"), (one) => one.classList.contains("is-semester-edge")));
+
+      // The week view names it in the head of Monday.
+      await click(page, day("2033-02-15"));
+      await page.waitForSelector(".sl-exam-calendar-week-grid", { timeout: 10000 });
+      const heads = await page.$$eval(".sl-exam-calendar-week-grid thead th", (cells) => cells.map((cell) => cell.textContent));
+      assert.match(heads[1], /Start of the summer semester/);
+      assert.ok(heads.slice(2).every((text) => !/semester/.test(text)), heads.join(" | "));
+    } finally {
+      await put(admin, `year=${year.id}`, { from: "2033-02-14", off: false });
     }
   });
 

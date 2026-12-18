@@ -6160,6 +6160,21 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   border-color: var(--sl-exam-accent-border);
 }
 
+/* The kind to mark with, beside the switch (calendar-refill-and-kinds D3). */
+.sl-exam-calendar-kinds {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sl-exam-space-1);
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-calendar-kind[aria-pressed="true"] {
+  font-weight: 600;
+  color: var(--sl-exam-text);
+  box-shadow: inset 0 -2px 0 currentColor;
+}
+
 .sl-exam-calendar-message:empty {
   display: none;
 }
@@ -6303,6 +6318,31 @@ button.sl-exam-calendar-month-name {
   border-style: solid;
   border-width: 0 7px 7px 0;
   border-color: transparent var(--sl-exam-warning) transparent transparent;
+}
+
+/* A semester boundary (calendar-refill-and-kinds D4): a bar on the day's
+   leading edge - the trailing one for the last day - in the text colour, on
+   top of whatever pattern the day is off by. */
+.sl-exam-calendar-day.is-semester-edge::before,
+.sl-exam-calendar-swatch.is-semester-edge::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  left: -1px;
+  width: 3px;
+  border-radius: 1px;
+  background: var(--sl-exam-text);
+}
+
+.sl-exam-calendar-day.is-semester-edge[data-semester="end"]::before {
+  left: auto;
+  right: -1px;
+}
+
+.sl-exam-calendar-semester-note {
+  font-weight: 600;
+  color: var(--sl-exam-text);
 }
 
 .sl-exam-calendar-legend {

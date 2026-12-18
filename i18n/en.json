@@ -822,6 +822,8 @@
         "periodOrder": "The last period lies before the first.",
         "label": "A name has at most 60 characters.",
         "off": "Say whether the range is to be off (true) or a school day again (false).",
+        "kind": "A kind is holiday, vacation or free.",
+        "kindBelowSchool": "Public holidays and school holidays exist on the school's level only; a class or a course only has time off of the kind free.",
         "noEntry": "This entry of time off does not exist (any more).",
         "region": "That is not one of Austria's nine federal states.",
         "rangeTooLong": "Lessons are listed for at most {days} days at once."
@@ -2088,10 +2090,12 @@
       "help": "The calendar shows the school year's public holidays, school holidays and the days off of the school, of a class and of a course. What the school has off is off for every class; what a class has off is off for every course of it. A course sees the lessons it loses.",
       "helpMarking": "Turn on “Mark time off” to change this page's level: a click marks or clears a day, a drag a range, a week's number its Monday to Friday, a month's name the whole month. In the week view a cell marks a single period. With the arrow keys you move between the days; Shift extends a range, Space or Enter marks it.",
       "mark": "Mark time off",
+      "markAs": "Mark as",
       "path": "Level of the calendar",
       "legend": "Legend",
       "fromAbove": "Off at a higher level",
       "inPart": "Off in part",
+      "semesterEdge": "Semester boundary",
       "outside": "outside the school year",
       "weekShort": "Wk",
       "markWeek": "Mark week {n}",
@@ -2108,6 +2112,8 @@
       "marked": "Marked as time off.",
       "cleared": "A school day again.",
       "name": "Name",
+      "kind": "Kind",
+      "kindOf": "Kind for {dates}",
       "nameOf": "Name of {dates}",
       "namePlaceholder": "e.g. School event",
       "entries": "Time off of this level",
@@ -2132,6 +2138,11 @@
         "holiday": "Public holiday",
         "vacation": "School holidays",
         "free": "Free"
+      },
+      "semester": {
+        "start": "Start of the winter semester",
+        "summer": "Start of the summer semester",
+        "end": "End of the school year"
       },
       "codes": {
         "newYear": "New Year's Day",

@@ -251,7 +251,9 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
         "Marks a range of dates off (`off: true`) or makes it school days again (`off: false`) on one level - exactly one of " +
         "`yearId` (the school's level, admins only), `classId` or `courseId`. `fromPeriod` and `toPeriod` limit it to periods of a " +
         "single date (from period 5 on: `fromPeriod: 5`). What a higher level has off stays off; clearing touches only this level. " +
-        "`label` names what is marked, e.g. Ski course. The same call twice changes nothing. Returns the level's entries after the call.",
+        "`label` names what is marked, e.g. Ski course. `kind` (holiday, vacation or free; free without it) is for the school's level " +
+        "only: an admin enters a school-autonomous day as vacation; a class or a course only takes free. " +
+        "The same call twice changes nothing. Returns the level's entries after the call.",
       inputSchema: {
         ...levelSchema,
         from: date("The first date"),
@@ -260,6 +262,7 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
         toPeriod: z.number().int().nullable().optional().describe("The last period, on a single date only."),
         off: z.boolean().describe("true marks the range off, false makes it school days again."),
         label: z.string().nullable().optional().describe("The name of what is marked, 60 characters at most."),
+        kind: z.enum(["holiday", "vacation", "free"]).optional().describe("The kind of what is marked, free without one; anything but free on the school's level only."),
       },
       annotations: writes,
       handler: async ({ yearId, classId, courseId, ...input }, req) => {

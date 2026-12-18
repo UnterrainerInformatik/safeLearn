@@ -83,6 +83,8 @@ class CalendarView extends ExamElement {
       this.marking = false;
     }
     this.view ??= "year";
+    // The kind to mark with (calendar-refill-and-kinds D3): free whenever the page opens, never remembered.
+    this.markKind ??= "free";
     return data;
   }
 
@@ -102,6 +104,27 @@ class CalendarView extends ExamElement {
 
   get year() {
     return this.data.year;
+  }
+
+  /** The kind a mark is made with: the chosen one on the school's level, free below. */
+  get kindToMark() {
+    return this.level === "school" ? this.markKind : "free";
+  }
+
+  /** The semester boundary `date` is (`start`, `summer`, `end`), or null (design D4). */
+  semesterEdge(date) {
+    if (date === this.year.startsOn) return "start";
+    if (date === this.year.summerStartsOn) return "summer";
+    if (date === this.year.endsOn) return "end";
+    return null;
+  }
+
+  /** What a boundary is called: "Beginn des Sommersemesters" and so on. */
+  semesterText(edge) {
+    if (edge === "start") return t("exam.calendar.semester.start");
+    if (edge === "summer") return t("exam.calendar.semester.summer");
+    if (edge === "end") return t("exam.calendar.semester.end");
+    return null;
   }
 
   /** Whether the switch is on and the page's level may be changed. */
@@ -218,7 +241,27 @@ class CalendarView extends ExamElement {
           t("exam.calendar.mark")
         )
       : null;
-    return h("p", { class: "sl-exam-actions sl-exam-calendar-toolbar" }, toggle, saveStatus());
+    return h("p", { class: "sl-exam-actions sl-exam-calendar-toolbar" }, toggle, this.marks && this.level === "school" ? this.kindChoice() : null, saveStatus());
+  }
+
+  /** The kind every mark on the school's level is made with (design D3): one pressed button of three. */
+  kindChoice() {
+    const choice = (kind) =>
+      h(
+        "button",
+        {
+          type: "button",
+          class: "sl-exam-action sl-exam-calendar-kind",
+          "data-kind": kind,
+          "aria-pressed": String(this.markKind === kind),
+          onClick: (event) => {
+            this.markKind = kind;
+            for (const other of event.currentTarget.parentElement.querySelectorAll("[data-kind]")) other.setAttribute("aria-pressed", String(other.dataset.kind === kind));
+          },
+        },
+        kindName(kind, t)
+      );
+    return h("span", { class: "sl-exam-calendar-kinds", role: "group", "aria-label": t("exam.calendar.markAs") }, t("exam.calendar.markAs"), " ", ["free", "vacation", "holiday"].map(choice));
   }
 
   /** A year without filled-in holidays (design D3): the federal state and "Fill in holidays" for an admin. */
@@ -266,7 +309,8 @@ class CalendarView extends ExamElement {
       item("is-off kind-vacation", kindName("vacation", t)),
       item("is-off kind-free", kindName("free", t)),
       this.level === "school" ? null : item("is-off kind-vacation is-above", t("exam.calendar.fromAbove")),
-      this.periods.length > 0 ? item("is-partial", t("exam.calendar.inPart")) : null
+      this.periods.length > 0 ? item("is-partial", t("exam.calendar.inPart")) : null,
+      item("is-semester-edge", t("exam.calendar.semesterEdge"))
     );
   }
 
@@ -356,6 +400,11 @@ class CalendarView extends ExamElement {
       notes.push(t("exam.calendar.outside"));
     }
     if (weekdayOf(date) > 5) classes.push("is-weekend");
+    const edge = this.semesterEdge(date);
+    if (edge) {
+      classes.push("is-semester-edge");
+      notes.push(this.semesterText(edge));
+    }
     if (shown) {
       classes.push("is-off", `kind-${shown.kind}`);
       if (!info.own) classes.push("is-above");
@@ -372,6 +421,7 @@ class CalendarView extends ExamElement {
         type: "button",
         class: classes.join(" "),
         "data-day": date,
+        "data-semester": edge,
         "data-sl-reads": "",
         tabindex: date === this.focused ? "0" : "-1",
         "aria-label": label,
@@ -444,12 +494,18 @@ class CalendarView extends ExamElement {
       const text = format.weekdayDay(date);
       const info = this.dayInfo(date);
       const note = info.own ?? info.above;
-      const content = [text, note ? h("span", { class: "sl-exam-calendar-head-note" }, entryName(note, t)) : null];
+      const edge = this.semesterEdge(date);
+      const edgeText = this.semesterText(edge);
+      const content = [
+        text,
+        edgeText ? h("span", { class: "sl-exam-calendar-head-note sl-exam-calendar-semester-note", "data-semester": edge }, edgeText) : null,
+        note ? h("span", { class: "sl-exam-calendar-head-note" }, entryName(note, t)) : null,
+      ];
       return h(
         "th",
         { scope: "col", class: note ? `is-off kind-${note.kind}${info.own ? "" : " is-above"}` : null },
         this.marks && this.inYear(date)
-          ? h("button", { type: "button", class: "sl-exam-calendar-day-head", "data-head": date, "aria-label": [format.longDate(date), note ? this.describe(note) : null].filter(Boolean).join(", "), onClick: () => this.dayAct(date) }, content)
+          ? h("button", { type: "button", class: "sl-exam-calendar-day-head", "data-head": date, "aria-label": [format.longDate(date), edgeText, note ? this.describe(note) : null].filter(Boolean).join(", "), onClick: () => this.dayAct(date) }, content)
           : content
       );
     });
@@ -631,7 +687,9 @@ class CalendarView extends ExamElement {
    * notice offering Undo, and after marking the field for the name at the
    * marked range.
    */
-  async change(body) {
+  async change(given) {
+    // Every mark carries the kind chosen beside the switch (design D3); free below the school.
+    const body = given.off ? { ...given, kind: this.kindToMark } : given;
     let token = null;
     this.say("");
     try {
@@ -655,7 +713,7 @@ class CalendarView extends ExamElement {
   /** A small field for the name, at the range just marked; saved as it changes, gone with the next click. */
   offerName(body) {
     const entry = this.data.entries.find(
-      (candidate) => this.own(candidate) && candidate.kind === "free" && candidate.fromDate <= body.from && candidate.toDate >= body.to && (body.fromPeriod === undefined || !whole(candidate) || candidate.fromDate === candidate.toDate)
+      (candidate) => this.own(candidate) && candidate.kind === body.kind && candidate.fromDate <= body.from && candidate.toDate >= body.to && (body.fromPeriod === undefined || !whole(candidate) || candidate.fromDate === candidate.toDate)
     );
     const anchor =
       this.viewHolder.querySelector(body.fromPeriod !== undefined ? `[data-cell="${body.from}:${body.fromPeriod}"]` : `[data-day="${body.from}"]`) ??
@@ -718,6 +776,25 @@ class CalendarView extends ExamElement {
           this.drawView();
         },
       });
+      // The kind: a field on the school's level for an admin in an open year, text elsewhere (design D3).
+      let kindCell;
+      if (this.level === "school" && this.data.admin && !this.year.closed) {
+        const select = h(
+          "select",
+          { class: "sl-exam-calendar-entry-kind", "aria-label": t("exam.calendar.kindOf", { dates }) },
+          ["free", "vacation", "holiday"].map((kind) => h("option", { value: kind, selected: kind === entry.kind }, kindName(kind, t)))
+        );
+        saveOnChange(select, {
+          save: (value) => examApi(`/time-off/${entry.id}`, { method: "PATCH", body: { kind: value } }),
+          onSaved: (answer) => {
+            entry.kind = answer.kind;
+            this.drawView();
+          },
+        });
+        kindCell = select;
+      } else {
+        kindCell = kindName(entry.kind, t);
+      }
       const remove = undoableButton({
         label: t("exam.calendar.remove"),
         class: "sl-exam-calendar-remove",
@@ -735,7 +812,7 @@ class CalendarView extends ExamElement {
         },
         onUndone: () => this.reload(),
       });
-      return h("tr", { "data-entry": String(entry.id) }, h("td", {}, dates), h("td", {}, this.periodsText(entry)), h("td", {}, field), h("td", {}, remove));
+      return h("tr", { "data-entry": String(entry.id) }, h("td", {}, dates), h("td", {}, this.periodsText(entry)), h("td", {}, kindCell), h("td", {}, field), h("td", {}, remove));
     });
     return h(
       "section",
@@ -744,7 +821,7 @@ class CalendarView extends ExamElement {
       h(
         "table",
         { class: "sl-exam-table sl-exam-calendar-entry-table" },
-        h("thead", {}, h("tr", {}, h("th", { scope: "col" }, t("exam.calendar.dates")), h("th", { scope: "col" }, t("exam.calendar.periods")), h("th", { scope: "col" }, t("exam.calendar.name")), h("th", { scope: "col" }, h("span", { class: "sl-exam-visually-hidden" }, t("exam.calendar.remove"))))),
+        h("thead", {}, h("tr", {}, h("th", { scope: "col" }, t("exam.calendar.dates")), h("th", { scope: "col" }, t("exam.calendar.periods")), h("th", { scope: "col" }, t("exam.calendar.kind")), h("th", { scope: "col" }, t("exam.calendar.name")), h("th", { scope: "col" }, h("span", { class: "sl-exam-visually-hidden" }, t("exam.calendar.remove"))))),
         h("tbody", {}, rows)
       )
     );
