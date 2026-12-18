@@ -1,17 +1,19 @@
 ---
 name: test-runs-targeted-first
-description: Full npm test only once at the end; after a failure rerun only the affected checks
+description: Always ask Gerald before running the full npm test; between small changes test only what the change touches
 metadata:
   node_type: memory
   type: feedback
   originSessionId: 39dbc8f6-0271-4790-9d8b-458f39bb03d8
-  modified: 2026-11-11T07:13:29.076Z
+  modified: 2026-12-18T11:00:00.000Z
 ---
 
-Run the full `npm test` suite only once, as the final run. After a failure, fix it and rerun only the affected check files (`node --test test/x.test.js`, or `test/content.test.js` with `--test-name-pattern`), not the whole suite again.
+**Ask before every full run** (`npm test`, and `npm run test:browser`, which is most of it), also at the end of an apply. Say what it would cover: how many changes came in since the last full run, see the line below. Gerald answers yes, or "not yet". On "not yet", finish without it: commit, push and merge as usual ([[commit-push-after-apply-archive]]) and say plainly in the report that the full suite has not run.
 
-**Why:** Gerald asked on 2026-11-11 (change frontmatter-properties) why the whole suite ran twice. Each full run takes long and logs in live against the shared Keycloak demo accounts.
+Without asking: `npm run test:unit` (about 90 s) and the browser groups a change touches (`node --test --test-name-pattern="<group>" test/exam.test.js`, under a minute each). After a red check, rerun only the affected ones. `npm run test:changed` picks whole files, so for most changes under `exam/` it is the whole exam suite: ask for that too.
 
-**How to apply:** During implementation use the unit tests and targeted checks. Run the full suite at the end, and run it a second time only when the fixes after the first run reach far, or when the user asks for it. Before treating a failure as real, check [[flaky-content-checks]].
+**Why:** Gerald on 2026-12-18: changes are often very small, several come in a row, and one full run after about four of them is enough. There is no other trigger than asking. Already on 2026-11-11 a suite that ran twice was too much. Picking groups of `exam.test.js` by coverage was measured and dropped, see the comment under "Tests" in `AI/open-proposals.md`.
 
-Gerald raised it again on 2026-12-18 (22 minutes). Since then `npm test` runs the unit files in parallel (`npm run test:unit` takes about 90 s: use it freely) and `anonymous.test.js` beside the other browser files. Picking groups of `exam.test.js` by coverage was measured and dropped, see the comment under "Tests" in `AI/open-proposals.md`. During the work, name the groups a change touches with `--test-name-pattern`.
+**How to apply:** This goes before "run `npm test` once" in a change's tasks.md: ask at that task. A fresh apply may suggest the run more strongly when it touches the harness, login, `app.js`, migrations or shared client files. Before treating a failure as real, check [[flaky-content-checks]].
+
+**Last green full run:** 2026-12-18, the commit after d9c89df that runs the exam suite in its own lane (1,945 checks, 16:47 under load; unit 115 s, exam lane 891 s, other browser files 656 s, anonymous 118 s). Update this line after each full run.

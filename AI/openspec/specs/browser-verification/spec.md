@@ -128,7 +128,7 @@ A developer or an assistant SHALL be able to run the verification with one comma
 
 - **WHEN** someone reads the project documentation
 - **THEN** they find how to install the harness, how to run it, which accounts it uses, and what to configure if the identity provider is not the demo one
-- **AND** they find the partial commands and the convention for using them: unit and targeted checks during the work, the full run once at the end or before a push
+- **AND** they find the partial commands and the convention for using them: unit and targeted checks during the work, the full run after a few changes together or after one that reaches far
 
 ### Requirement: The harness reports the session's effective roles
 

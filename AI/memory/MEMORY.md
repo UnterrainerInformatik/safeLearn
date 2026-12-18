@@ -41,7 +41,7 @@ Echter Ablageort: `/mnt/data/source/HTL/safeLearn/AI/memory/`
 - [Obsidian-Pfad für test:obsidian](obsidian-app-path.md) — `SAFELEARN_OBSIDIAN_APP=/usr/bin/obsidian` setzen und `AI/plugin` vorher auf origin/master ziehen, sonst Dutzende Fehlalarme
 - [Directory-Service darf schreiben](directory-service-write-rights.md) — seit 2026-10-24 manage-users + manage-clients an unterrainer und Demo-Realm, für den examparticipant-Umschalter
 - [safeLearn ist die Demo-Instanz](safelearn-is-demo-instance.md) — „Demo-Instanz“ = safeLearn selbst mit eigenem Deploy und eigenen Secrets; secureLectures ist eine zweite Instanz
-- [Tests gezielt, Suite einmal](test-runs-targeted-first.md) — volle `npm test` nur einmal am Ende; nach Fehlern nur betroffene Checks nachlaufen lassen
+- [Tests gezielt, volle Suite nur nach Rückfrage](test-runs-targeted-first.md) — vor jedem `npm test` Gerald fragen (mit Zahl der Changes seit dem letzten Lauf); dazwischen Unit-Tests und betroffene Gruppen
 - [secureLectures-Inhalt in Nextcloud](securelectures-content-nextcloud.md) — echter Inhalt in der Nextcloud-Freigabe (`/mnt/data/nextcloud/…` oder `~/nextcloud/…`, je nach Rechner); Freigabe-Root = Korpus
 - [Commit+Push nach apply/archive](commit-push-after-apply-archive.md) — nach apply/archive und jeder fertigen Arbeit committen, pushen und immer gleich nach secureLectures mergen+pushen, ohne zu fragen
 - [Vor Analyse pullen](pull-before-analysis.md) — erst `git fetch`/Stand gegen origin prüfen, Gerald committet von anderen Rechnern; Snapshot beim Session-Start kann veraltet sein
@@ -59,3 +59,4 @@ Echter Ablageort: `/mnt/data/source/HTL/safeLearn/AI/memory/`
 - [CONVENTIONS.md von secureLectures](securelectures-conventions-file.md) — Ablage-/Namensschema liegt im Nextcloud-Skills-Ordner, Skills lesen es per `get_conventions`; dort ändern, nicht in den Core-Skills
 - [secureLectures-Checkout: md/ gehörte root](securelectures-checkout-root-owned-md.md) — seit 2026-12-17 behoben, normal im Checkout mergen; nur falls `md/` wieder root gehört, über einen temporären Worktree
 - [Gerald nutzt Firefox](gerald-uses-firefox.md) — Harness ist nur Chromium; Layout-Änderungen zusätzlich headless in Firefox messen (statische Seite mit echtem CSS)
+- [Zweite Demo-Konten](demo-realm-second-accounts.md) — student2/teacher2/admin2 seit 2026-12-18 für die parallele Exam-Suite; neue Rollen immer auch am Zwilling setzen

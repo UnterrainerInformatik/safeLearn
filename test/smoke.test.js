@@ -178,7 +178,7 @@ test("the two sessions differ in what they are allowed to see", async () => {
 
 describe("the harness's click", () => {
   /**
-   * A page whose button is replaced by a new one 100 ms after loading, the way
+   * A page whose button is replaced by a new one once `redraw()` is called, the way
    * the client script redraws a bar or table: the old node is detached, the new
    * one is the one that counts. Only the new one records a click.
    */
@@ -186,13 +186,13 @@ describe("the harness's click", () => {
     <button id="go">old</button>
     <output id="clicked"></output>
     <script>
-      setTimeout(() => {
+      window.redraw = () => {
         const fresh = document.createElement("button");
         fresh.id = "go";
         fresh.textContent = "new";
         fresh.addEventListener("click", () => { document.getElementById("clicked").textContent = "new"; });
         document.getElementById("go").replaceWith(fresh);
-      }, 100);
+      };
     </script>`;
 
   let browser;
@@ -205,7 +205,7 @@ describe("the harness's click", () => {
     await page.setContent(redrawnButton);
     // The stale handle a direct click would take: the node that is about to go.
     const stale = await page.$("#go");
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await page.evaluate(() => window.redraw());
     await assert.rejects(stale.click(), /detached|not clickable|not an Element/, "the old node is gone, as in the race");
     await click(page, "#go");
     assert.equal(await page.$eval("#clicked", (o) => o.textContent), "new", "the click reached the redrawn button");

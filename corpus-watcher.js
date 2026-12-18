@@ -69,6 +69,7 @@ export function watchCorpus(dir, scan, onDiff, options = {}) {
   const root = path.resolve(dir);
 
   let watcher = null;
+  let settleReady = () => {};
   let closed = false;
 
   // The burst being collected.
@@ -162,7 +163,11 @@ export function watchCorpus(dir, scan, onDiff, options = {}) {
       console.error("[Watcher] Watching the corpus reported an error.", error);
     });
     watcher = fresh;
-    return new Promise((resolve) => fresh.once("ready", resolve));
+    return new Promise((resolve) => {
+      // A watcher closed before it reports ready never does: close() settles it instead.
+      settleReady = resolve;
+      fresh.once("ready", resolve);
+    });
   }
 
   async function rearm() {
@@ -188,6 +193,7 @@ export function watchCorpus(dir, scan, onDiff, options = {}) {
       clearTimeout(quietTimer);
       clearTimeout(capTimer);
       await watcher.close();
+      settleReady();
       await running;
     },
   };

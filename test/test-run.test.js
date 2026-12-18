@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { classify, contentSuite, plan, stages, standalone, testFiles } from "../tools/test-run.mjs";
+import { classify, contentSuite, examSuite, plan, secondAccounts, stages, standalone, testFiles } from "../tools/test-run.mjs";
 
 const projectRoot = path.resolve(import.meta.dirname, "..");
 const map = JSON.parse(readFileSync(path.join(projectRoot, "test", "coverage-map.json"), "utf8"));
@@ -44,15 +44,22 @@ test("no unit file starts a browser", () => {
   }
 });
 
-test("the stages hold every file once: unit files side by side, browser files one at a time but for the one on its own port", () => {
+test("the stages hold every file once: unit files side by side, browser files in lanes that share neither accounts nor a port", () => {
   const full = testFiles(projectRoot);
-  const [first, second, ...rest] = stages(full, groups, 4);
+  const [first, second, ...rest] = stages(full, groups, { workers: 4, env: {} });
   assert.deepEqual(rest, []);
   assert.deepEqual([...first, ...second].flatMap((lane) => lane.files).sort(), full);
   assert.deepEqual(first.map((lane) => [lane.files, lane.concurrency]), [[groups.unit, 4]]);
-  assert.deepEqual(second.map((lane) => [lane.files.length, lane.concurrency]), [[groups.browser.length - 1, 1], [1, 1]]);
-  assert.deepEqual(second[1].files, [standalone]);
-  assert.deepEqual(stages(["test/frontmatter.test.js"], groups, 4).length, 1, "no empty stage");
+  assert.deepEqual(second.map((lane) => [lane.files.length, lane.concurrency]), [[1, 1], [groups.browser.length - 2, 1], [1, 1]]);
+  assert.deepEqual([second[0].files, second[0].env], [[examSuite], secondAccounts]);
+  assert.ok(Object.keys(secondAccounts).every((name) => !(name in second[1].env)), "the others keep the first accounts");
+  const ports = second.flatMap((lane) => Object.entries(lane.env).filter(([name]) => name.endsWith("_PORT")).map(([, port]) => port));
+  assert.equal(new Set([...ports, "8080", "8089"]).size, ports.length + 2, "no lane uses a port of another");
+  assert.deepEqual(second[2].files, [standalone]);
+  assert.equal(stages(["test/frontmatter.test.js"], groups).length, 1, "no empty stage");
+  // Accounts of one's own are one set: no two lanes may use it at once.
+  const own = stages(full, groups, { env: { SAFELEARN_TEST_TEACHER_USER: "somebody" } })[1];
+  assert.deepEqual(own.map((lane) => [lane.files.length, lane.env]), [[groups.browser.length - 1, {}], [1, {}]]);
   const source = readFileSync(path.join(projectRoot, standalone), "utf8");
   assert.ok(!/\b(sharedSession|openSession|useExamModule)\b/.test(source), `${standalone} logs in or uses the shared port and may no longer run beside the others`);
 });

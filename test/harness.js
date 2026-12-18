@@ -1011,7 +1011,8 @@ export async function openSession(role) {
  * Hands back the one session this run uses for `role`, logging in on first use.
  * Released by `shutdown()`, never by the caller: the point of sharing it is that
  * the number of logins follows from the roles the checks need rather than from
- * how many files the checks live in.
+ * how many files the checks live in. It starts with the baseline preferences,
+ * whatever the account held before.
  *
  * Pages of a shared session only reach the application and the identity
  * provider. Everything a corpus page addresses elsewhere is asserted as the
@@ -1023,15 +1024,19 @@ export async function sharedSession(role) {
   }
   let pending = sharedSessions.get(role);
   if (!pending) {
-    pending = newSession(role, { confineToKnownHosts: true }).then((session) => ({
-      ...session,
-      close() {
-        throw new Error(
-          `The shared ${role} session is released by shutdown(), not by a check. ` +
-            `Use openSession("${role}") if a check needs a session of its own.`
-        );
-      },
-    }));
+    pending = newSession(role, { confineToKnownHosts: true }).then(async (session) => {
+      // A new account starts in the student view, a used one wherever it was left.
+      await setPreferences(session, {});
+      return {
+        ...session,
+        close() {
+          throw new Error(
+            `The shared ${role} session is released by shutdown(), not by a check. ` +
+              `Use openSession("${role}") if a check needs a session of its own.`
+          );
+        },
+      };
+    });
     // A failed login must not be remembered as "the" session for this role.
     pending.catch(() => sharedSessions.delete(role));
     sharedSessions.set(role, pending);

@@ -182,6 +182,26 @@ test("a folder the watcher dropped is watched anew, and changes in it scan again
   await until(() => scan.mock.callCount() > scans + 2, "a change in the folder scanned again");
 });
 
+test("closing while the watcher is set up anew ends", async () => {
+  mkdirSync(path.join(folder, "(02) Java"));
+  write(path.join("(02) Java", "a.md"));
+  await until(() => scan.mock.callCount() > 0, "the new folder was scanned");
+  await settled();
+  const before = handle.watcher;
+  before._remove(folder, "(02) Java", true);
+
+  const checking = handle.check();
+  // Close the moment the new watcher exists, before it can report ready.
+  while (handle.watcher === before) await new Promise((resolve) => setImmediate(resolve));
+  let timer;
+  const outcome = await Promise.race([
+    Promise.all([handle.close(), checking]).then(() => "closed"),
+    new Promise((resolve) => (timer = setTimeout(() => resolve("still waiting"), 3000))),
+  ]);
+  clearTimeout(timer);
+  assert.equal(outcome, "closed");
+});
+
 test("the safety net scans without any change", async () => {
   await handle.close();
   handle = watchCorpus(folder, () => scan(), (diff) => diffs.push(diff), {

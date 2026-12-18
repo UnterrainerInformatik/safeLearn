@@ -182,21 +182,52 @@ export const standalone = "test/anonymous.test.js";
 /** How many unit files run at once. Each is a process of its own, with files and ports of its own. */
 const unitWorkers = Math.max(1, Math.min(4, availableParallelism() - 1));
 
+/** The longest browser file. It logs in as the second set of demo accounts, so it can run beside the others. */
+export const examSuite = "test/exam.test.js";
+
+/**
+ * The second set of demo accounts (same passwords, same roles in the
+ * application): preferences live at the account, so two runs at once need two.
+ */
+export const secondAccounts = {
+  SAFELEARN_TEST_STUDENT_USER: "student2",
+  SAFELEARN_TEST_TEACHER_USER: "teacher2",
+  SAFELEARN_TEST_ADMIN_USER: "admin2",
+};
+
+/**
+ * The ports of the lanes beside `examSuite`, which keeps the default 8089: the
+ * other files with the module move to 8090, which the realm accepts as well,
+ * and `standalone`, which no realm redirects to, makes room for them.
+ */
+const sharedPorts = { SAFELEARN_TEST_EXAM_PORT: "8090" };
+const standalonePorts = { SAFELEARN_TEST_ANONYMOUS_PORT: "8091" };
+
+/** Whether the environment names accounts, a realm or ports of its own, which then count for every file. */
+const ownSetup = (env) =>
+  [...Object.keys(secondAccounts), "SAFELEARN_TEST_EXAM_PORT", "SAFELEARN_TEST_ANONYMOUS_PORT", "SAFELEARN_TEST_IDP_URL", "SAFELEARN_TEST_REALM", "SAFELEARN_TEST_SERVER_URL"].some((name) => env[name]);
+
 /**
  * What runs when: a list of stages, one after the other, each a list of lanes
  * that run side by side. The unit files come first, several at once. Then the
- * browser files one at a time, since they share the port the realm redirects to
- * and the demo accounts' preferences; only `standalone` runs beside them.
+ * browser files, in up to three lanes of one file at a time: `examSuite` with
+ * the second accounts, the others, which share the first ones, and
+ * `standalone`. With accounts or ports set by hand there is only that one set,
+ * so `examSuite` joins the others.
  */
-export function stages(files, groups, workers = unitWorkers) {
+export function stages(files, groups, { workers = unitWorkers, env = process.env } = {}) {
   const unit = files.filter((file) => groups.unit.includes(file));
-  const shared = files.filter((file) => !unit.includes(file) && file !== standalone);
-  const alone = files.filter((file) => file === standalone);
+  const browser = files.filter((file) => !unit.includes(file));
+  const own = ownSetup(env);
+  const exam = own ? [] : browser.filter((file) => file === examSuite);
+  const alone = browser.filter((file) => file === standalone);
+  const shared = browser.filter((file) => !exam.includes(file) && !alone.includes(file));
   return [
     [{ name: "unit", files: unit, concurrency: workers }],
     [
-      { name: "browser", files: shared, concurrency: 1 },
-      { name: "browser without an identity provider", files: alone, concurrency: 1 },
+      { name: "exam module in the browser", files: exam, concurrency: 1, env: secondAccounts },
+      { name: "browser", files: shared, concurrency: 1, env: own ? {} : sharedPorts },
+      { name: "browser without an identity provider", files: alone, concurrency: 1, env: own ? {} : standalonePorts },
     ],
   ]
     .map((lanes) => lanes.filter((lane) => lane.files.length > 0))
@@ -209,7 +240,7 @@ function runLane(root, lane, env, quiet) {
     const child = spawn(process.execPath, ["--test", "--test-reporter=spec", `--test-concurrency=${lane.concurrency}`, ...lane.files], {
       cwd: root,
       stdio: quiet ? ["ignore", "pipe", "pipe"] : "inherit",
-      env: Object.fromEntries(Object.entries({ ...process.env, ...env }).filter(([, value]) => value !== undefined)),
+      env: Object.fromEntries(Object.entries({ ...process.env, ...env, ...lane.env }).filter(([, value]) => value !== undefined)),
     });
     const output = [];
     for (const stream of quiet ? [child.stdout, child.stderr] : []) stream.on("data", (chunk) => output.push(chunk));

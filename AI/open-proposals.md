@@ -96,17 +96,18 @@ Offen: wie ein Forecast auf Klassen passt, deren Wocheneinheiten anders liegen o
 
 # Tests
 
-## Content- und Exam-Suite gleichzeitig laufen lassen
-Der größte verbliebene Zeitgewinn bei `npm test`. Seit 2026-12-18 laufen die Unit-Dateien parallel und `test/anonymous.test.js` neben den anderen Browser-Dateien; der Rest läuft nacheinander (zusammen knapp 18 min, davon die Exam-Suite gut 10).
-
-**Was im Weg steht:** Beide Suiten melden sich mit denselben Demo-Konten an, und deren Einstellungen (Sprache, dunkles Design, zuletzt besuchte Seite) hängen am Konto - die Läufe würden sie sich gegenseitig umstellen. Die Ports sind schon getrennt (8080, 8089).
-
-**Offen für Gerald:** ob die Demo-Realm ein zweites Kontenpaar (student, teacher, admin) bekommt. Mit weiteren registrierten Ports und Konten ließe sich auch `exam.test.js` auf zwei oder drei Prozesse teilen, denn jede Gruppe läuft schon für sich.
-
 <!-- Geprüft und verworfen (2026-12-18): exam.test.js nach Gruppen auswählen. Mit V8-Coverage je Gruppe gemessen:
      auf Dateiebene nutzen fast alle Gruppen dieselben Dateien (frame.js, classes.js, tests.js); auf Funktionsebene
      sparen kleine Korrekturen viel (0-100 s statt 633 s), größere UI-Änderungen fast nichts (450-633 s), und die Karte
      müsste immer wieder 20 min lang neu vermessen werden und sieht CSS und Übersetzungen nicht. -->
+
+## Zeitlimit pro Testdatei
+Am 2026-12-18 hing `npm test` über eine Stunde in der Unit-Stufe, ohne dass es auffiel: `test/corpus-watcher.test.js` wartete in `afterEach` auf ein `close()`, das nie zurückkam (Fehler im Watcher, inzwischen behoben). Der Runner (`tools/test-run.mjs`) startet `node --test` ohne Zeitlimit, und weil die Spec-Ausgabe nach Datei geordnet ist, blieb auch die Ausgabe aller anderen Dateien der Stufe stehen; die Browser-Lanes starteten nie.
+
+Idee: `--test-timeout` setzen, damit ein hängender Check nach ein paar Minuten als Fehler mit Namen endet, statt die Suite zu blockieren. Zu klären:
+- Wert: Unit-Checks brauchen Sekunden, einzelne Browser-Checks unter Last auch mal eine Minute; eventuell je Lane ein eigenes Limit (unit kurz, browser länger).
+- Prüfen, ob `--test-timeout` auch Hooks wie `afterEach` begrenzt oder nur Tests; falls nur Tests, bräuchte ein hängender Hook (wie hier) bräuchte zusätzlich ein Zeitlimit am Hook selbst oder ein Gesamtlimit je Lane im Runner, das den Prozess beendet und die laufende Datei meldet.
+- Die Harness hat eigene Wartezeiten (Puppeteer); das Limit muss darüber liegen, damit deren aussagekräftigere Meldungen nicht verdeckt werden.
 
 # Skills
 
