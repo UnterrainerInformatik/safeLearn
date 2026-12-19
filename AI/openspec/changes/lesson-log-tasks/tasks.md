@@ -44,7 +44,7 @@
 - [x] 6b.2 Route and the year administration's date fields with the second-click confirmation naming what moves
 - [x] 6b.3 MCP `update_year`: dates and `confirm`, answer with the moves when unconfirmed, description updated
 - [x] 6b.4 Unit tests: boundary 2027-02-06 → 2027-02-22 flips one column, unconfirmed saves nothing, end before a sitting refused, out of order refused, closed year refused, lesson log semester headings and lesson plan dates follow
-- [ ] 6b.5 After deploy: ask Gerald, then correct 2026/27's summer start on htl.dev to 2027-02-22 (through the page or MCP)
+- [x] 6b.5 After deploy: ask Gerald, then correct 2026/27's summer start on htl.dev to 2027-02-22 (through the page or MCP)
 
 ## 6. MCP
 
