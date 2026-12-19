@@ -217,3 +217,24 @@ export function halfOf(element, y) {
   const box = element.getBoundingClientRect();
   return y < box.top + box.height / 2 ? "before" : "after";
 }
+
+/**
+ * Where a drag lands for the pointer at `y` over a list but on none of its
+ * `items` - in the gap between two of them, or past the first or the last:
+ * before or after the nearest item, by its halves. Null without items. So the
+ * gap between two bricks never sends the slot to the end of the list and
+ * back.
+ */
+export function nearestOf(items, y) {
+  let best = null;
+  let bestDistance = Infinity;
+  for (const element of items) {
+    const box = element.getBoundingClientRect();
+    const distance = y < box.top ? box.top - y : y > box.bottom ? y - box.bottom : 0;
+    if (distance < bestDistance) {
+      best = element;
+      bestDistance = distance;
+    }
+  }
+  return best ? { element: best, zone: halfOf(best, y) } : null;
+}

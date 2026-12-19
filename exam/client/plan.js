@@ -23,7 +23,7 @@
  */
 
 import { button, countedAsSaving, defineExamElement, ExamElement, examApi, examMe, focusField, format, h, linkButton, menu, openDialog, pageHelp, refusal, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
-import { enableGridDrag, halfOf } from "./grid-drag.js";
+import { enableGridDrag, halfOf, nearestOf } from "./grid-drag.js";
 import { pickPages } from "./handout-picker.js";
 import { icon } from "./icons.js";
 import { brickOf, kindBadge, openNoteOnClick, pageLine, planningFlow } from "./curriculum.js";
@@ -109,16 +109,15 @@ const timeWords = (state) => (state === "past" ? t("exam.plan.past") : state ===
 
 /**
  * Where an entry dragged over `cell` lands (planning-bricks D4): before or
- * after the brick under the pointer, after the cell's last brick when the
- * pointer is elsewhere in it, or into the cell when it holds none.
+ * after the brick under the pointer, or the one nearest to it when the
+ * pointer is elsewhere in the cell, or into the cell when it holds none.
  */
 function entryTarget(cell, under, y, dragged) {
   const li = under.closest(".sl-exam-plan-entry");
   if (li && Number(li.dataset.entry) !== dragged.id) return { element: li, zone: halfOf(li, y) };
   if (li) return null;
   const others = [...cell.querySelectorAll(".sl-exam-plan-entry")].filter((each) => Number(each.dataset.entry) !== dragged.id);
-  if (others.length > 0) return { element: others[others.length - 1], zone: "after" };
-  return { element: cell, zone: "into" };
+  return nearestOf(others, y) ?? { element: cell, zone: "into" };
 }
 
 class PlanView extends ExamElement {

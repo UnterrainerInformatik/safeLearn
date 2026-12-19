@@ -20,7 +20,7 @@
  */
 
 import { button, countedAsSaving, defineExamElement, ExamElement, examApi, focusField, h, menu, pageHelp, refusal, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
-import { enableGridDrag, halfOf } from "./grid-drag.js";
+import { enableGridDrag, halfOf, nearestOf } from "./grid-drag.js";
 import { pickPages } from "./handout-picker.js";
 import { icon } from "./icons.js";
 import { barQuery } from "./bar.js";
@@ -450,14 +450,17 @@ class CurriculumView extends ExamElement {
       const li = under.closest(".sl-exam-item");
       if (li && Number(li.dataset.item) !== dragged.id) return { element: li, zone: halfOf(li, y) };
       const block = under.closest(".sl-exam-block");
-      if (block && !li) return { element: block.querySelector(".sl-exam-items"), zone: "into" };
-      return null;
+      if (!block || li) return null;
+      const list = block.querySelector(".sl-exam-items");
+      const others = [...list.querySelectorAll(":scope > .sl-exam-item")].filter((each) => Number(each.dataset.item) !== dragged.id);
+      return nearestOf(others, y) ?? { element: list, zone: "into" };
     }
     const block = under.closest(".sl-exam-block");
     if (block && Number(block.dataset.block) !== dragged.id) return { element: block, zone: halfOf(block, y) };
     const list = under.closest(".sl-exam-semester")?.querySelector(".sl-exam-blocks");
-    if (list && !block) return { element: list, zone: "into" };
-    return null;
+    if (!list || block) return null;
+    const others = [...list.querySelectorAll(":scope > .sl-exam-block")].filter((each) => Number(each.dataset.block) !== dragged.id);
+    return nearestOf(others, y) ?? { element: list, zone: "into" };
   }
 
   dropAt(dragged, element, zone) {

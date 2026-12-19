@@ -14981,6 +14981,49 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     }
   });
 
+  test("a brick dragged slowly over the others moves its slot only forward, never back and forth between two places", async () => {
+    const { id, itemIds } = await curriculumWithPages("WMC Bricks 8XPS");
+    try {
+      await openPage(page, `/exam/curricula/${id}`, ".sl-exam-curriculum .sl-exam-item");
+      const first = `.sl-exam-item[data-item="${itemIds[0]}"]`;
+      const last = `.sl-exam-item[data-item="${itemIds[3]}"]`;
+      await page.$eval(first, (node) => node.scrollIntoView({ block: "center" }));
+      const box = await (await page.$(first)).boundingBox();
+      const end = await (await page.$(last)).boundingBox();
+      const x = box.x + box.width * 0.75;
+      await page.mouse.move(x, box.y + box.height / 2);
+      await page.mouse.down();
+      // Pixel by pixel at a hand's pace, without waiting between the steps: the page itself records every place the slot opens.
+      await page.evaluate(() => {
+        const read = () => {
+          const marked = document.querySelector(".is-drop-before, .is-drop-after, .is-drop-into");
+          if (!marked) return "none";
+          const zone = ["before", "after", "into"].find((each) => marked.classList.contains(`is-drop-${each}`));
+          return `${marked.dataset.item ?? marked.className.split(" ")[0]}:${zone}`;
+        };
+        window.slotMarks = [];
+        window.slotWatch = new MutationObserver(() => {
+          const mark = read();
+          if (mark !== window.slotMarks.at(-1)) window.slotMarks.push(mark);
+        });
+        window.slotWatch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
+      });
+      const from = Math.round(box.y + box.height / 2);
+      await page.mouse.move(x, end.y + end.height - 2, { steps: Math.round(end.y + end.height - 2 - from) });
+      const marks = await page.evaluate(() => {
+        window.slotWatch.disconnect();
+        return window.slotMarks.filter((mark) => mark !== "none");
+      });
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+      assert.equal(new Set(marks).size, marks.length, `the slot came back to a place it had left: ${marks.join(" → ")}`);
+      assert.ok(marks.length >= 3, `the slot passed the bricks: ${marks.join(" → ")}`);
+    } finally {
+      await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+      curriculum = null;
+    }
+  });
+
   test("the lesson log's time (planning-bricks): on Saturday the week's lessons past and Monday's next, a running lesson, a lesson ending while a field has the focus, the students' page", async () => {
     await write({ "2026-12-14|1": "Done", "2026-12-21|1": "Kept", "2026-12-21|4": "Later" });
     let fixed = await fixClock(page, "2026-12-19", "15:00");
