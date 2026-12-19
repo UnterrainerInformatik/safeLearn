@@ -55,7 +55,7 @@
 ## 7. Checks and docs
 
 - [x] 7.1 Browser checks of the lesson log: hand-out and due bricks on teacher and students' page, dragging a due brick keeps the gradebook date, date change re-places it, moving a test with confirmation and Undo, week boundaries present; run the affected groups only
-- [ ] 7.2 `docs-exam-module.md` (task bricks, moving a test, week boundaries) and `AI/architecture.md` (reconcile, migration 049)
+- [x] 7.2 `docs-exam-module.md` (task bricks, moving a test, week boundaries) and `AI/architecture.md` (reconcile, migration 049)
 - [x] 7.3 Show Gerald screenshots (light, dark, 1440, 390, students' page) before committing, since the look is a matter of taste
 - [x] 7.4 Ask Gerald before the full `npm test`
 - [x] 7.5 Commit, push, merge into secureLectures and push; check that a deploy run starts for HEAD
