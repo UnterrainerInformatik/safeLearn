@@ -58,4 +58,4 @@
 - [ ] 7.2 `docs-exam-module.md` (task bricks, moving a test, week boundaries) and `AI/architecture.md` (reconcile, migration 049)
 - [x] 7.3 Show Gerald screenshots (light, dark, 1440, 390, students' page) before committing, since the look is a matter of taste
 - [x] 7.4 Ask Gerald before the full `npm test`
-- [ ] 7.5 Commit, push, merge into secureLectures and push; check that a deploy run starts for HEAD
+- [x] 7.5 Commit, push, merge into secureLectures and push; check that a deploy run starts for HEAD
