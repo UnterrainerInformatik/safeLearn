@@ -58,6 +58,7 @@ Entschieden (Gerald, 2026-12-19):
      sparen kleine Korrekturen viel (0-100 s statt 633 s), größere UI-Änderungen fast nichts (450-633 s), und die Karte
      müsste immer wieder 20 min lang neu vermessen werden und sieht CSS und Übersetzungen nicht. -->
 
+# Skills
 
 # UI/UX Lehrer-Bereich
 
