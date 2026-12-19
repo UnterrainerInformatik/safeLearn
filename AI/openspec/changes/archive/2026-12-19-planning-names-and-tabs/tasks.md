@@ -40,4 +40,4 @@
 ## 7. Verification
 
 - [x] 7.1 Unit group and the targeted run of the touched checks
-- [ ] 7.2 Ask Gerald before the full `npm test`
+- [x] 7.2 Ask Gerald before the full `npm test`
