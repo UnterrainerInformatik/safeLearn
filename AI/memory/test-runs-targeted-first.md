@@ -16,4 +16,4 @@ Without asking: `npm run test:unit` (about 90 s) and the browser groups a change
 
 **How to apply:** This goes before "run `npm test` once" in a change's tasks.md: ask at that task. A fresh apply may suggest the run more strongly when it touches the harness, login, `app.js`, migrations or shared client files. Before treating a failure as real, check [[flaky-content-checks]].
 
-**Last green full run:** 2026-12-19, change planning-bricks (before its commit, after picker-kind-tags): 2,183 checks, 0 failed, 0 cancelled; unit 111 s, exam lane 813 s, other browser files 504 s, anonymous 82 s. Update this line after each full run.
+**Last full run:** 2026-12-19, after the archive of picker-kind-tags (no code change since planning-bricks): 2,196 checks, 2,185 pass, 0 failed, 11 cancelled - one describe of `anonymous.test.js` could not start its server (`EADDRINUSE` on 8091, see [[flaky-content-checks]]); the file alone right after 21/21. Unit 144 s, exam lane 890 s, other browser files 568 s, anonymous 121 s. Update this line after each full run.
