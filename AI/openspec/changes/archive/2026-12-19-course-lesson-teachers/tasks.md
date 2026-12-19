@@ -40,4 +40,4 @@
 
 - [x] 6.1 `AI/architecture.md`: lessons as cell + teachers, the per-cell route, who may set them
 - [x] 6.2 Commit, push, merge into secureLectures and push
-- [ ] 6.3 After deploy on htl.dev: with Gerald, set Monday periods 1, 5 (`1POSEVS`) and 10 of `4ahif · WMC` to the right teachers through the grid; the display name stays
+- [x] 6.3 After deploy on htl.dev: with Gerald, set Monday periods 1, 5 (`1POSEVS`) and 10 of `4ahif · WMC` to the right teachers through the grid; the display name stays
