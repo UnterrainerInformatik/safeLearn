@@ -126,7 +126,7 @@ export function withoutStudent(db, classId, username) {
   };
 }
 
-/** Takes a teacher off a class (`removeTeacher`); undone with the lessons they had in its courses. */
+/** Takes a teacher off a class (`removeTeacher`); undone with their place in the lessons of its courses, and the lessons that went with it. */
 export function withoutTeacher(db, classId, username, people) {
   const key = username.trim().toLowerCase();
   const lessons = removableLessons(db, classId, key);
@@ -134,12 +134,57 @@ export function withoutTeacher(db, classId, username, people) {
   return {
     answer,
     restore() {
-      db.prepare("INSERT OR IGNORE INTO class_teacher (class_id, username) VALUES (?, ?)").run(classId, key);
-      // A course deleted since is left out, and a lesson entered anew since keeps its name.
-      const enter = db.prepare(
-        "INSERT OR IGNORE INTO course_lesson (course_id, username, weekday, period, label) SELECT id, ?, ?, ?, ? FROM course WHERE id = ?"
-      );
-      for (const lesson of lessons) enter.run(key, lesson.weekday, lesson.period, lesson.label, lesson.course_id);
+      inTransaction(db, () => {
+        db.prepare("INSERT OR IGNORE INTO class_teacher (class_id, username) VALUES (?, ?)").run(classId, key);
+        // A course deleted since is left out, and a lesson entered anew since keeps its name.
+        const cell = db.prepare("INSERT OR IGNORE INTO course_lesson (course_id, weekday, period, label) SELECT id, ?, ?, ? FROM course WHERE id = ?");
+        const teacher = db.prepare(
+          `INSERT OR IGNORE INTO course_lesson_teacher (course_id, weekday, period, username)
+           SELECT course_id, weekday, period, ? FROM course_lesson WHERE course_id = ? AND weekday = ? AND period = ?`
+        );
+        for (const lesson of lessons) {
+          cell.run(lesson.weekday, lesson.period, lesson.label, lesson.course_id);
+          teacher.run(key, lesson.course_id, lesson.weekday, lesson.period);
+        }
+      });
+    },
+  };
+}
+
+/** The lesson of a course at `weekday` and `period` with its teachers, or null. */
+function lessonCell(db, courseId, weekday, period) {
+  const cell = db.prepare("SELECT label FROM course_lesson WHERE course_id = ? AND weekday = ? AND period = ?").get(courseId, weekday, period);
+  if (!cell) return null;
+  const teachers = db
+    .prepare("SELECT username FROM course_lesson_teacher WHERE course_id = ? AND weekday = ? AND period = ? ORDER BY username")
+    .all(courseId, weekday, period)
+    .map((row) => row.username);
+  return { label: cell.label, teachers };
+}
+
+/**
+ * Sets or removes one lesson of a course (`change`, which runs
+ * `setCourseLesson`, course-lesson-teachers design D6); undone by putting the
+ * lesson back as it was, display name and teachers, or removing it when there
+ * was none. Refused when the lesson is no longer what the change left behind.
+ */
+export function withLessonChange(db, courseId, weekday, period, change) {
+  const before = lessonCell(db, courseId, weekday, period);
+  const answer = change();
+  const after = JSON.stringify(lessonCell(db, courseId, weekday, period));
+  if (after === JSON.stringify(before)) return { answer, restore: null };
+  return {
+    answer,
+    restore() {
+      inTransaction(db, () => {
+        if (JSON.stringify(lessonCell(db, courseId, weekday, period)) !== after) throw changed();
+        db.prepare("DELETE FROM course_lesson_teacher WHERE course_id = ? AND weekday = ? AND period = ?").run(courseId, weekday, period);
+        db.prepare("DELETE FROM course_lesson WHERE course_id = ? AND weekday = ? AND period = ?").run(courseId, weekday, period);
+        if (!before) return;
+        db.prepare("INSERT INTO course_lesson (course_id, weekday, period, label) VALUES (?, ?, ?, ?)").run(courseId, weekday, period, before.label);
+        const teacher = db.prepare("INSERT INTO course_lesson_teacher (course_id, weekday, period, username) VALUES (?, ?, ?, ?)");
+        for (const username of before.teachers) teacher.run(courseId, weekday, period, username);
+      });
     },
   };
 }

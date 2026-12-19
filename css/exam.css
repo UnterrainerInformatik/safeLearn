@@ -2935,7 +2935,7 @@ sl-period-input,
 }
 
 /* The timetable on a course's page: a tick per lesson, once set with the
-   field of its display name, and the colleagues in the same cell. */
+   field of its display name and the choice of its teachers. */
 #markdown-content .sl-exam-timetable :is(th, td) {
   padding-block: 1px;
 }
@@ -2978,6 +2978,75 @@ sl-period-input,
 
 .sl-exam .sl-exam-timetable-label[hidden] {
   display: none;
+}
+
+/* A ticked cell's teachers below its tick and name: the chosen ones by short
+   name on the button that opens the choice, or the note that one is missing
+   - in words, not by colour alone (course-lesson-teachers D7). */
+.sl-exam-timetable-cell {
+  flex-wrap: wrap;
+  row-gap: 0;
+  padding-block: 1px;
+}
+
+/* The break before the teachers' line: an empty line of no height. */
+.sl-exam-timetable-cell::before {
+  content: "";
+  order: 1;
+  flex-basis: 100%;
+  height: 0;
+}
+
+.sl-exam .sl-exam-timetable-teachers {
+  order: 2;
+  flex: 0 1 auto;
+  max-width: 14em;
+  margin-top: 2px;
+  min-height: 24px;
+  padding: 0 4px;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: inherit;
+  font-size: var(--sl-exam-text-secondary);
+  color: var(--sl-exam-text);
+  background: none;
+  border: 1px dashed var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-s);
+  cursor: pointer;
+}
+
+.sl-exam .sl-exam-timetable-teachers[hidden],
+.sl-exam-timetable-missing:empty {
+  display: none;
+}
+
+.sl-exam-timetable-missing {
+  order: 3;
+  flex-basis: 100%;
+  font-size: var(--sl-exam-text-secondary);
+  font-weight: 600;
+  color: var(--sl-exam-warning);
+}
+
+#markdown-content .sl-exam-timetable td.has-popover {
+  position: relative;
+  z-index: 4;
+}
+
+.sl-exam-timetable-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sl-exam-space-1);
+}
+
+.sl-exam-timetable-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--sl-exam-space-1);
+  min-height: 24px;
+  white-space: nowrap;
 }
 
 /* A period or range of periods; its clock times are its tooltip. */

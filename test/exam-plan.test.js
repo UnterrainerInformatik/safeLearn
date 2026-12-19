@@ -16,7 +16,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
-import { createClass, createCourse, createYear, closeYear, ConflictError, setCourseLessons, setCurrentYear } from "../exam/classes.js";
+import { createClass, createCourse, createYear, closeYear, ConflictError, setCurrentYear } from "../exam/classes.js";
+import { enterLessons } from "./exam-fixtures.js";
 import { getCourse } from "../exam/classes.js";
 import { resolveTarget, setEvent, setTimeOff } from "../exam/calendar.js";
 import { openDatabase } from "../exam/db.js";
@@ -93,8 +94,8 @@ function school() {
   const year = createYear(db, year2026);
   const klass = createClass(db, year.id, { name: "4BHIF" });
   const created = createCourse(db, klass.id, { subject: "WMC" });
-  setCourseLessons(db, created.id, "amaier", [{ weekday: 1, period: 1 }, { weekday: 1, period: 5 }], periods);
-  setCourseLessons(db, created.id, "mhuber", [{ weekday: 1, period: 4, label: "POSE" }], periods);
+  enterLessons(db, created.id, "amaier", [{ weekday: 1, period: 1 }, { weekday: 1, period: 5 }], periods);
+  enterLessons(db, created.id, "mhuber", [{ weekday: 1, period: 4, label: "POSE" }], periods);
   const course = () => getCourse(db, created.id);
   return { year, klass, course };
 }
@@ -192,7 +193,7 @@ describe("the plan's page shows the school year as a grid", () => {
 
   test("two teachers in one lesson: one column naming both", () => {
     const { course } = school();
-    setCourseLessons(db, course().id, "mhuber", [{ weekday: 1, period: 4, label: "POSE" }, { weekday: 1, period: 5 }], periods);
+    enterLessons(db, course().id, "mhuber", [{ weekday: 1, period: 4, label: "POSE" }, { weekday: 1, period: 5 }], periods);
     const column = planOf(db, course(), periods).columns.find((candidate) => candidate.period === 5);
     assert.deepEqual(column.teachers.map((teacher) => teacher.username), ["amaier", "mhuber"]);
     assert.equal(planOf(db, course(), periods).columns.length, 3);
@@ -245,13 +246,13 @@ describe("the plan's page shows the school year as a grid", () => {
   test("entries without a lesson after unticking, and back after ticking again", () => {
     const { course } = school();
     fill(course(), { "2026-12-14|4": "A", "2026-12-21|4": "B" });
-    setCourseLessons(db, course().id, "mhuber", [], periods);
+    enterLessons(db, course().id, "mhuber", [], periods);
     let plan = planOf(db, course(), periods);
     assert.equal(plan.columns.length, 2);
     assert.deepEqual(plan.orphans.map((entry) => `${entry.date}|${entry.period} ${entry.text}`), ["2026-12-14|4 A", "2026-12-21|4 B"]);
     // Dragged into a cell, an orphan is the last entry of that lesson.
     movePlan(db, course(), periods, { kind: "entry", from: { id: plan.orphans[0].id }, to: { date: "2027-01-11", period: 5 } });
-    setCourseLessons(db, course().id, "mhuber", [{ weekday: 1, period: 4 }], periods);
+    enterLessons(db, course().id, "mhuber", [{ weekday: 1, period: 4 }], periods);
     plan = planOf(db, course(), periods);
     assert.deepEqual(plan.orphans, []);
     assert.equal(contents(course(), "2026-12-21", 4), "B");
@@ -272,7 +273,7 @@ describe("the students' projection", () => {
     addEntry(db, course(), periods, { date: "2026-12-14", period: 1, path: pages.websockets });
     addEntry(db, course(), periods, { date: "2026-12-14", period: 4, text: "Teil 2" });
     fill(course(), { "2026-12-14|5": "X" });
-    setCourseLessons(db, course().id, "mhuber", [], periods);
+    enterLessons(db, course().id, "mhuber", [], periods);
     const testId = Number(db.prepare("INSERT INTO test (course_id, name, created_at, updated_at, kind) VALUES (?, 'JPA Test', 'x', 'x', 'online') RETURNING id").get(course().id).id);
     const first = Number(db.prepare("INSERT INTO sitting (test_id, opens_at, closes_at, duration_s, created_at) VALUES (?, ?, ?, 600, 'x') RETURNING id").get(testId, at("2026-12-21", "08:00"), at("2026-12-21", "08:50")).id);
     const makeup = Number(db.prepare("INSERT INTO sitting (test_id, opens_at, closes_at, duration_s, makeup, created_at) VALUES (?, ?, ?, 600, 1, 'x') RETURNING id").get(testId, at("2027-01-11", "08:00"), at("2027-01-11", "08:50")).id);

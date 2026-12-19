@@ -409,6 +409,8 @@
         "lessonLabel": "A lesson's display name is a text of at most 40 characters.",
         "lessonList": "The lessons are a list of weekdays and periods.",
         "lessonPeriod": "There is no period {period}.",
+        "lessonTeacherNotInClass": "{username} is not entered in the class and cannot be given the lesson on weekday {weekday}, period {period}.",
+        "lessonTeachers": "The lesson on weekday {weekday}, period {period}, needs at least one teacher entered in the class.",
         "lessonWeekday": "A lesson is on a weekday from 1 (Monday) to 5 (Friday).",
         "lessonsWithoutPeriods": "This instance has no school periods, so a course has no lessons."
       },
@@ -2176,7 +2178,7 @@
     },
     "timetable": {
       "heading": "Timetable",
-      "help": "Tick the lessons you teach in this course; they repeat every week. The forms that schedule a test mark them and propose the next one. If the school's timetable calls a lesson differently, type that name into its field. Colleagues' lessons are shown with their names and can only be changed by them.",
+      "help": "Tick the lessons of this course; they repeat every week. Each lesson has one or more teachers of the class, chosen below its name field: you can enter lessons for colleagues and change theirs too. Ticking preselects you when you are entered in the class. The forms that schedule a test mark the lessons of their teachers and suggest the next one. When the school's timetable calls a lesson differently, type that name into its field; it holds for all its teachers.",
       "lesson": "Lesson",
       "tick": "{weekday}, lesson {n}",
       "label": "Display name, {weekday}, lesson {n}",
@@ -2189,7 +2191,14 @@
       "ofColleague": "a colleague's lesson",
       "offNamed": "off: {name}",
       "lessonCancelled": "lesson {n} is cancelled ({name})",
-      "cancelledBy": "cancelled ({name})"
+      "cancelledBy": "cancelled ({name})",
+      "teachers": "{names} – teachers, {weekday}, lesson {n}",
+      "chooseTeachers": "Choose a teacher",
+      "teacherFor": "{teacher} – {weekday}, lesson {n}",
+      "teacherMissing": "Teacher missing",
+      "notInClass": "not in the class",
+      "removed": "Lesson removed: {weekday}, lesson {n}",
+      "teachersChanged": "Teachers changed: {weekday}, lesson {n}"
     },
     "calendar": {
       "open": "Calendar",

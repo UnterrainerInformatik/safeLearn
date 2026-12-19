@@ -37,7 +37,8 @@ import {
   setTimeOffKind,
   subtract,
 } from "../exam/calendar.js";
-import { closeYear, ConflictError, copyCourse, createClass, createCourse, createYear, deleteClass, deleteCourse, ForbiddenError, getYear, InvalidInputError, NotFoundError, setCourseLessons } from "../exam/classes.js";
+import { closeYear, ConflictError, copyCourse, createClass, createCourse, createYear, deleteClass, deleteCourse, ForbiddenError, getYear, InvalidInputError, NotFoundError } from "../exam/classes.js";
+import { enterLessons } from "./exam-fixtures.js";
 import { openDatabase } from "../exam/db.js";
 import { init } from "../exam/index.js";
 import { parsePeriods } from "../exam/client/periods.js";
@@ -85,7 +86,7 @@ describe("time off is held for the school, a class or a course", () => {
   test("a public holiday cancels a lesson", () => {
     const { db, year, wmc, at } = school();
     fillHolidays(db, year.id, "upper-austria");
-    setCourseLessons(db, wmc.id, "amaier", [{ weekday: 1, period: 2 }], periods);
+    enterLessons(db, wmc.id, "amaier", [{ weekday: 1, period: 2 }], periods);
     const lessons = datedLessons(db, at({ courseId: wmc.id }), "2026-10-26", "2026-11-09", periods);
     assert.deepEqual(cancelled(lessons, "2026-10-26"), ["WMC 2 cancelled"]);
     assert.equal(lessons.find((lesson) => lesson.date === "2026-10-26").cancelledBy.code, "national-day");
@@ -94,7 +95,7 @@ describe("time off is held for the school, a class or a course", () => {
 
   test("a class is away", () => {
     const { db, wmc, dbi, other, bhif, ahif, at } = school();
-    for (const course of [wmc, dbi, other]) setCourseLessons(db, course.id, "amaier", [{ weekday: 3, period: course === dbi ? 4 : 2 }], periods);
+    for (const course of [wmc, dbi, other]) enterLessons(db, course.id, "amaier", [{ weekday: 3, period: course === dbi ? 4 : 2 }], periods);
     setTimeOff(db, at({ classId: bhif.id }), { from: "2027-03-01", to: "2027-03-05", off: true, label: "Ski course" }, periods);
     assert.deepEqual(cancelled(datedLessons(db, at({ classId: bhif.id }), "2027-03-01", "2027-03-05", periods), "2027-03-03"), ["WMC 2 cancelled", "DBI 4 cancelled"]);
     assert.deepEqual(cancelled(datedLessons(db, at({ classId: ahif.id }), "2027-03-01", "2027-03-05", periods), "2027-03-03"), ["WMC 2 held"]);
@@ -102,7 +103,7 @@ describe("time off is held for the school, a class or a course", () => {
 
   test("a conference", () => {
     const { db, wmc, schoolLevel, at } = school();
-    setCourseLessons(db, wmc.id, "amaier", [{ weekday: 2, period: 2 }, { weekday: 2, period: 6 }], periods);
+    enterLessons(db, wmc.id, "amaier", [{ weekday: 2, period: 2 }, { weekday: 2, period: 6 }], periods);
     setTimeOff(db, schoolLevel, { from: "2027-01-12", fromPeriod: 5, toPeriod: 8, off: true, label: "Conference" }, periods);
     assert.deepEqual(cancelled(datedLessons(db, at({ courseId: wmc.id }), "2027-01-12", "2027-01-12", periods), "2027-01-12"), ["WMC 2 held", "WMC 6 cancelled"]);
     // Up to the last period is stored as an open bound.
@@ -111,8 +112,8 @@ describe("time off is held for the school, a class or a course", () => {
 
   test("one lesson of one course", () => {
     const { db, wmc, dbi, bhif, at } = school();
-    setCourseLessons(db, wmc.id, "amaier", [{ weekday: 1, period: 2 }], periods);
-    setCourseLessons(db, dbi.id, "mhuber", [{ weekday: 1, period: 2 }], periods);
+    enterLessons(db, wmc.id, "amaier", [{ weekday: 1, period: 2 }], periods);
+    enterLessons(db, dbi.id, "mhuber", [{ weekday: 1, period: 2 }], periods);
     setTimeOff(db, at({ courseId: wmc.id }), { from: "2027-01-11", fromPeriod: 2, toPeriod: 2, off: true }, periods);
     assert.deepEqual(cancelled(datedLessons(db, at({ classId: bhif.id }), "2027-01-11", "2027-01-11", periods), "2027-01-11"), ["DBI 2 held", "WMC 2 cancelled"]);
   });
@@ -205,7 +206,7 @@ describe("marking and clearing change only the level they are made on", () => {
 describe("the kind of time off", () => {
   test("a school-autonomous day as school holidays, on the school's level", () => {
     const { db, schoolLevel, wmc, at } = school();
-    setCourseLessons(db, wmc.id, "amaier", [{ weekday: 5, period: 2 }], periods);
+    enterLessons(db, wmc.id, "amaier", [{ weekday: 5, period: 2 }], periods);
     setTimeOff(db, schoolLevel, { from: "2027-05-07", off: true, kind: "vacation", label: "Schulautonomer Tag" }, periods);
     const day = levelEntries(db, schoolLevel).filter((entry) => entry.fromDate === "2027-05-07");
     assert.deepEqual(lines(day), ["2027-05-07..2027-05-07 vacation - Schulautonomer Tag"]);
@@ -427,7 +428,7 @@ const eventLines = (events) => events.map((e) => `${e.fromDate}..${e.toDate} ${e
 describe("events (calendar-events)", () => {
   test("the written Matura for a class: its courses see it, its lessons stay", () => {
     const { db, bhif, wmc, at } = school();
-    setCourseLessons(db, wmc.id, "amaier", [{ weekday: 1, period: 2 }], periods);
+    enterLessons(db, wmc.id, "amaier", [{ weekday: 1, period: 2 }], periods);
     setEvent(db, at({ classId: bhif.id }), { from: "2027-05-03", to: "2027-05-07", kind: "matura-written", on: true });
     assert.deepEqual(eventLines(calendarEventsOf(db, { courseId: wmc.id })), ["2027-05-03..2027-05-07 matura-written -"]);
     assert.equal(calendarEventsOf(db, { courseId: wmc.id })[0].level, "class");
@@ -812,7 +813,7 @@ describe("rights and the dated lessons", () => {
   test("the next lesson after the holidays", () => {
     const { db, year, wmc, at } = school();
     fillHolidays(db, year.id, "upper-austria");
-    setCourseLessons(db, wmc.id, "amaier", [{ weekday: 1, period: 2 }], periods);
+    enterLessons(db, wmc.id, "amaier", [{ weekday: 1, period: 2 }], periods);
     const lessons = datedLessons(db, at({ courseId: wmc.id }), "2026-12-21", "2027-01-15", periods);
     assert.deepEqual(
       lessons.map((lesson) => `${lesson.date} ${lesson.cancelled ? lesson.cancelledBy.code : "held"}`),

@@ -16,15 +16,15 @@ import path from "node:path";
 import { afterEach, describe, test } from "node:test";
 import express from "express";
 
-import { addToRoster, closeYear, createClass, createCourse, createYear, deleteCourse, rosterOf, setCourseLessons, setCurrentYear } from "../exam/classes.js";
+import { addToRoster, closeYear, createClass, createCourse, createYear, deleteCourse, rosterOf, setCourseLesson, setCurrentYear } from "../exam/classes.js";
 import { openDatabase } from "../exam/db.js";
 import { createQuestion } from "../exam/pool-edit.js";
 import { addBench, createSeatingPlan, deleteSeatingPlan, moveBench, placeInSitting, placeStudent, seatingPlan, sittingArrangement } from "../exam/seating.js";
 import { createOfflineTest, createSitting, createTest, getTest, setQuestionSettings, updateTest } from "../exam/tests.js";
 import { startAttempt, submitAttempt } from "../exam/attempts.js";
-import { createUndoStore, withoutBench, withoutQuestion, withoutStudent, withoutTeacher } from "../exam/undo.js";
+import { createUndoStore, withLessonChange, withoutBench, withoutQuestion, withoutStudent, withoutTeacher } from "../exam/undo.js";
 import { init } from "../exam/index.js";
-import { enterTeacher } from "./exam-fixtures.js";
+import { enterLessons, enterTeacher } from "./exam-fixtures.js";
 
 const temporaryDirs = [];
 const openDatabases = [];
@@ -141,19 +141,79 @@ test("undoing a removed teacher enters them again", () => {
 });
 
 describe("undoing a removed teacher", () => {
-  test("brings back the lessons they had in the class's courses, but for a course deleted since", () => {
+  const periods = [{ n: 1, start: "08:00", end: "08:50" }, { n: 2, start: "08:55", end: "09:45" }];
+  const lessonsOf = (db) =>
+    db
+      .prepare(
+        `SELECT l.course_id, l.weekday, l.period, l.label, GROUP_CONCAT(t.username) AS teachers FROM course_lesson l
+         LEFT JOIN course_lesson_teacher t ON t.course_id = l.course_id AND t.weekday = l.weekday AND t.period = l.period
+         GROUP BY l.course_id, l.weekday, l.period ORDER BY l.course_id, l.weekday, l.period`
+      )
+      .all()
+      .map((row) => ({ ...row }));
+
+  test("brings them back in the lessons they shared and the lessons that went, but for a course deleted since", () => {
     const { db, klass, course } = seeded();
     enterTeacher(db, klass.id, "mhuber");
-    const periods = [{ n: 1, start: "08:00", end: "08:50" }];
     const gone = createCourse(db, klass.id, { subject: "DBI" });
-    for (const id of [course.id, gone.id]) setCourseLessons(db, id, "mhuber", [{ weekday: 2, period: 1, label: "POSE" }], periods);
-    const before = db.prepare("SELECT * FROM course_lesson WHERE course_id = ?").all(course.id);
+    for (const id of [course.id, gone.id]) enterLessons(db, id, "mhuber", [{ weekday: 2, period: 1, label: "POSE" }], periods);
+    enterLessons(db, course.id, "tdent", [{ weekday: 1, period: 2 }], periods);
+    enterLessons(db, course.id, "mhuber", [{ weekday: 2, period: 1, label: "POSE" }, { weekday: 1, period: 2 }], periods);
+    const before = lessonsOf(db).filter((row) => row.course_id === course.id);
+    assert.deepEqual(before.map((row) => `${row.weekday}/${row.period} ${row.teachers}`), ["1/2 mhuber,tdent", "2/1 mhuber"]);
     const { restore } = withoutTeacher(db, klass.id, "mhuber", null);
-    assert.deepEqual(db.prepare("SELECT * FROM course_lesson").all(), []);
+    assert.deepEqual(lessonsOf(db).map((row) => `${row.weekday}/${row.period} ${row.teachers}`), ["1/2 tdent"], "taken off the shared one, the others gone");
     deleteCourse(db, gone.id);
     restore();
-    assert.deepEqual(db.prepare("SELECT * FROM course_lesson").all(), before);
+    assert.deepEqual(lessonsOf(db), before);
     assert.ok(db.prepare("SELECT 1 FROM class_teacher WHERE username = 'mhuber'").get());
+  });
+
+  test("leaves a closed year's lessons as they are", () => {
+    const { db, klass, course } = seeded();
+    enterTeacher(db, klass.id, "mhuber");
+    enterLessons(db, course.id, "mhuber", [{ weekday: 2, period: 1 }], periods);
+    const year = db.prepare("SELECT school_year_id AS id FROM class WHERE id = ?").get(klass.id);
+    setCurrentYear(db, createYear(db, { name: "2027/28", startsOn: "2027-09-06", summerStartsOn: "2028-02-14", endsOn: "2028-06-30" }).id);
+    closeYear(db, year.id, "2027-08-01");
+    const before = lessonsOf(db);
+    const { restore } = withoutTeacher(db, klass.id, "mhuber", null);
+    assert.deepEqual(lessonsOf(db), before);
+    restore();
+    assert.deepEqual(lessonsOf(db), before);
+  });
+});
+
+describe("undoing a change of one lesson", () => {
+  const periods = [{ n: 1, start: "08:00", end: "08:50" }, { n: 2, start: "08:55", end: "09:45" }];
+  const cell = (db, courseId) => {
+    const lesson = db.prepare("SELECT label FROM course_lesson WHERE course_id = ? AND weekday = 2 AND period = 1").get(courseId);
+    const teachers = db.prepare("SELECT username FROM course_lesson_teacher WHERE course_id = ? AND weekday = 2 AND period = 1 ORDER BY username").all(courseId);
+    return lesson ? `${lesson.label} ${teachers.map((row) => row.username).join("+")}` : null;
+  };
+
+  test("brings back a removed lesson with its name and teachers, takes back a changed teacher set, and removes a new lesson", () => {
+    const { db, klass, course } = seeded();
+    enterTeacher(db, klass.id, "mhuber");
+    const change = (value) => withLessonChange(db, course.id, 2, 1, () => setCourseLesson(db, course.id, 2, 1, value, periods, { caller: "tdent" }));
+    const added = change({ label: "POSE", teachers: ["tdent"] });
+    assert.equal(cell(db, course.id), "POSE tdent");
+    const widened = change({ label: "POSE", teachers: ["tdent", "mhuber"] });
+    assert.equal(cell(db, course.id), "POSE mhuber+tdent");
+    widened.restore();
+    assert.equal(cell(db, course.id), "POSE tdent");
+    const removed = change(null);
+    assert.equal(cell(db, course.id), null);
+    removed.restore();
+    assert.equal(cell(db, course.id), "POSE tdent");
+    assert.equal(change({ label: "POSE", teachers: ["tdent"] }).restore, null, "nothing changed, nothing to undo");
+    added.restore();
+    assert.equal(cell(db, course.id), null, "a new lesson is taken back by removing it");
+    change({ label: "POSE", teachers: ["tdent"] });
+    const again = change(null);
+    setCourseLesson(db, course.id, 2, 1, { label: null, teachers: ["mhuber"] }, periods, { caller: "tdent" });
+    assert.throws(() => again.restore(), (error) => error.key === "exam.errors.undo.changed");
+    assert.equal(cell(db, course.id), "null mhuber");
   });
 });
 

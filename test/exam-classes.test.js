@@ -21,6 +21,7 @@ import {
   createClass,
   createCourse,
   copyCourse,
+  courseLessonCells,
   courseLessons,
   createYear,
   closeYear,
@@ -32,20 +33,25 @@ import {
   getClass,
   getCourse,
   InvalidInputError,
+  lessonTeacherChoices,
   listClasses,
   NotFoundError,
   refreshNames,
   removeFromRoster,
+  removableLessons,
   removeTeacher,
   renameClass,
   renameYear,
+  setCourseLesson,
   setCourseLessons,
   setCurrentYear,
   updateCourse,
   withMine,
+  withMineCells,
 } from "../exam/classes.js";
 import { createColumn, setResult, setSemesterGrade } from "../exam/gradebook.js";
-import { openDatabase } from "../exam/db.js";
+import { DatabaseSync } from "node:sqlite";
+import { migrate, openDatabase, readMigrations } from "../exam/db.js";
 import { parsePeriods } from "../exam/client/periods.js";
 import { enterTeacher } from "./exam-fixtures.js";
 import { classCandidates, directoryClassNames, isKnownTeacher, searchPeople } from "../exam/roster-source.js";
@@ -325,45 +331,82 @@ describe("a course's lessons", () => {
     const klass = createClass(db, year.id, { name: "4bhif" });
     for (const username of ["amaier", "mhuber"]) enterTeacher(db, klass.id, username);
     const course = createCourse(db, klass.id, { subject: "WMC" });
-    const set = (username, ...lessons) => setCourseLessons(db, course.id, username, lessons.map(([weekday, period, label]) => ({ weekday, period, label })), periods);
-    const shown = (configured = periods, courseId = course.id) => courseLessons(db, courseId, configured, people).map((lesson) => `${lesson.weekday}/${lesson.period} ${lesson.username} ${lesson.title}`);
-    return { db, year, klass, course, set, shown };
+    // A lesson: [weekday, period, label, teachers]; the caller `amaier` unless `caller` says otherwise.
+    const lesson = ([weekday, period, label, teachers]) => ({ weekday, period, label, ...(teachers ? { teachers } : {}) });
+    const set = (lessons, { caller = "amaier", configured = periods, courseId = course.id } = {}) => setCourseLessons(db, courseId, lessons.map(lesson), configured, { caller });
+    const one = ([weekday, period, label, teachers], { caller = "amaier" } = {}) => setCourseLesson(db, course.id, weekday, period, teachers === null ? null : { label, teachers }, periods, { caller });
+    const shown = (configured = periods, courseId = course.id) =>
+      courseLessonCells(db, courseId, configured, people).map((cell) => `${cell.weekday}/${cell.period} ${cell.teachers.map((teacher) => teacher.username).join("+")} ${cell.title}`);
+    return { db, year, klass, course, set, one, shown };
   }
 
-  test("each teacher's are entered, replaced and emptied as a whole, and nobody else's change", () => {
+  test("a course's lessons are replaced as a whole, each once with its teachers, and count as each teacher's own", () => {
     const { db, course, set, shown } = withCourse();
     assert.deepEqual(shown(), [], "a course starts without lessons");
-    set("amaier", [1, 3], [1, 2], [1, 2]);
-    set("mhuber", [2, 5], [1, 2]);
-    assert.deepEqual(shown(), ["1/2 amaier WMC", "1/2 mhuber WMC", "1/3 amaier WMC", "2/5 mhuber WMC"], "the same lesson once for each teacher");
-    set("amaier", [4, 5]);
-    assert.deepEqual(shown(), ["1/2 mhuber WMC", "2/5 mhuber WMC", "4/5 amaier WMC"]);
-    const [first, , last] = withMine(getCourse(db, course.id, { periods, people }).lessons, "amaier");
-    assert.deepEqual(last, { weekday: 4, period: 5, username: "amaier", name: "Maier Anna", label: null, title: "WMC", mine: true });
-    assert.deepEqual([first.name, first.mine], ["mhuber", false], "somebody the directory does not know, by username");
-    set("amaier");
-    assert.deepEqual(shown(), ["1/2 mhuber WMC", "2/5 mhuber WMC"]);
+    set([[1, 3], [1, 2, null, ["mhuber", "amaier", "AMaier"]], [2, 5, null, ["mhuber"]]]);
+    assert.deepEqual(shown(), ["1/2 amaier+mhuber WMC", "1/3 amaier WMC", "2/5 mhuber WMC"], "two teachers share one lesson; a colleague's is entered for them");
+    const flat = courseLessons(db, course.id, periods, people).map((lesson) => `${lesson.weekday}/${lesson.period} ${lesson.username}`);
+    assert.deepEqual(flat, ["1/2 amaier", "1/2 mhuber", "1/3 amaier", "2/5 mhuber"], "read per teacher");
+    assert.deepEqual(
+      withMine(courseLessons(db, course.id, periods, people), "mhuber").filter((lesson) => lesson.mine).map((lesson) => `${lesson.weekday}/${lesson.period}`),
+      ["1/2", "2/5"]
+    );
+    const [first] = withMineCells(courseLessonCells(db, course.id, periods, people), "amaier");
+    assert.deepEqual(first, { weekday: 1, period: 2, label: null, title: "WMC", teachers: [{ username: "amaier", name: "Maier Anna" }, { username: "mhuber", name: "mhuber" }], mine: true });
+    // Without teachers a stored lesson keeps its own, a new one gets the caller.
+    set([[1, 2], [4, 5]]);
+    assert.deepEqual(shown(), ["1/2 amaier+mhuber WMC", "4/5 amaier WMC"], "a lesson left out is removed, whoever taught it");
+    set([[2, 1]], { caller: "mhuber" });
+    assert.deepEqual(shown(), ["2/1 mhuber WMC"]);
+    set([]);
+    assert.deepEqual(shown(), []);
     assert.equal("lessons" in getCourse(db, course.id), false, "read only where the periods are given");
   });
 
-  test("a display name is the teacher's own, changes the name only, and an empty one is none", () => {
-    const { db, course, set, shown } = withCourse();
-    set("amaier", [2, 1, " POSE "], [1, 2, "   "]);
-    set("mhuber", [2, 1]);
-    assert.deepEqual(shown(), ["1/2 amaier WMC", "2/1 amaier POSE", "2/1 mhuber WMC"]);
-    set("amaier", [2, 1, "1POSEVS"]);
-    assert.deepEqual(shown(), ["2/1 amaier 1POSEVS", "2/1 mhuber WMC"]);
-    set("amaier", [2, 1, ""]);
-    assert.equal(db.prepare("SELECT label FROM course_lesson WHERE username = 'amaier'").get().label, null);
-    updateCourse(db, course.id, { subject: "WMC2" });
-    assert.deepEqual(shown(), ["2/1 amaier WMC2", "2/1 mhuber WMC2"]);
+  test("one lesson is set, changed by a colleague and removed on its own", () => {
+    const { db, course, one, shown } = withCourse();
+    one([2, 5, null, ["mhuber"]]);
+    one([1, 2, "POSE", ["amaier"]]);
+    one([2, 5, null, ["amaier", "mhuber"]], { caller: "amaier" });
+    assert.deepEqual(shown(), ["1/2 amaier POSE", "2/5 amaier+mhuber WMC"]);
+    one([1, 2, null, null]);
+    assert.deepEqual(shown(), ["2/5 amaier+mhuber WMC"]);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM course_lesson_teacher WHERE course_id = ?").get(course.id).n, 2, "its teachers went with it");
   });
 
-  test("a Saturday, an unknown period, a long name, a malformed list and any lesson without periods are refused, and nothing changes", () => {
-    const { db, course, set, shown } = withCourse();
-    set("amaier", [1, 2]);
+  test("a lesson has one display name for all its teachers, changes the name only, and an empty one is none", () => {
+    const { db, course, one, shown } = withCourse();
+    one([2, 1, " POSE ", ["amaier", "mhuber"]]);
+    one([1, 2, "   ", ["amaier"]]);
+    assert.deepEqual(shown(), ["1/2 amaier WMC", "2/1 amaier+mhuber POSE"]);
+    one([2, 1, "SYP", ["amaier", "mhuber"]], { caller: "mhuber" });
+    assert.deepEqual(shown(), ["1/2 amaier WMC", "2/1 amaier+mhuber SYP"], "no second name");
+    one([2, 1, "", ["amaier", "mhuber"]]);
+    assert.equal(db.prepare("SELECT label FROM course_lesson WHERE weekday = 2").get().label, null);
+    updateCourse(db, course.id, { subject: "WMC2" });
+    assert.deepEqual(shown(), ["1/2 amaier WMC2", "2/1 amaier+mhuber WMC2"]);
+  });
+
+  test("an admin not entered in the class enters lessons for its teachers, never for themselves", () => {
+    const { set, one, shown } = withCourse();
+    set([[1, 1, null, ["amaier"]], [1, 5, null, ["amaier", "mhuber"]]], { caller: "boss" });
+    assert.deepEqual(shown(), ["1/1 amaier WMC", "1/5 amaier+mhuber WMC"]);
+    const teachers = (error) => error instanceof InvalidInputError && error.key === "exam.errors.classes.lessonTeachers";
+    const outside = (error) => error instanceof InvalidInputError && error.key === "exam.errors.classes.lessonTeacherNotInClass" && error.params.username === "boss";
+    assert.throws(() => set([[1, 1], [3, 3]], { caller: "boss" }), (error) => teachers(error) && error.params.weekday === "3" && error.params.period === "3", "a new lesson without teachers, naming it");
+    assert.throws(() => one([3, 3, null, ["boss"]], { caller: "boss" }), outside);
+    assert.deepEqual(shown(), ["1/1 amaier WMC", "1/5 amaier+mhuber WMC"], "nothing changed");
+  });
+
+  test("a teacher outside the class, an empty list of teachers, a Saturday, an unknown period, a long name and a malformed list are refused, and nothing changes", () => {
+    const { db, course, set, one, shown } = withCourse();
+    set([[1, 2]]);
     const refused = (key, lessons, configured = periods) =>
-      assert.throws(() => setCourseLessons(db, course.id, "amaier", lessons, configured), (error) => error instanceof InvalidInputError && error.key === `exam.errors.classes.${key}`, key);
+      assert.throws(() => setCourseLessons(db, course.id, lessons, configured, { caller: "amaier" }), (error) => error instanceof InvalidInputError && error.key === `exam.errors.classes.${key}`, key);
+    refused("lessonTeacherNotInClass", [{ weekday: 1, period: 2, teachers: ["amaier", "tdent"] }]);
+    refused("lessonTeachers", [{ weekday: 1, period: 2, teachers: [] }]);
+    refused("lessonTeachers", [{ weekday: 1, period: 2, teachers: ["  "] }]);
+    refused("lessonTeachers", [{ weekday: 1, period: 2, teachers: "amaier" }]);
     refused("lessonWeekday", [{ weekday: 1, period: 3 }, { weekday: 6, period: 2 }]);
     refused("lessonWeekday", [{ weekday: "1", period: 2 }]);
     refused("lessonWeekday", [null]);
@@ -374,47 +417,121 @@ describe("a course's lessons", () => {
     refused("lessonList", undefined);
     refused("lessonList", { weekday: 1, period: 2 });
     refused("lessonsWithoutPeriods", [{ weekday: 1, period: 2 }], []);
+    assert.throws(() => one([1, 2, null, []]), (error) => error.key === "exam.errors.classes.lessonTeachers");
     assert.deepEqual(shown(), ["1/2 amaier WMC"]);
-    set("amaier", [1, 2, "x".repeat(40)]);
+    set([[1, 2, "x".repeat(40)]]);
     assert.deepEqual(shown([]), [], "without periods none are shown");
   });
 
+  test("a teacher no longer entered in the class stays on a lesson until it changes, and may be kept, not added", () => {
+    const { db, klass, course, one, shown } = withCourse();
+    // As stored before this change: an admin's lesson in a class they are not entered in.
+    db.prepare("INSERT INTO course_lesson (course_id, weekday, period) VALUES (?, 1, 1)").run(course.id);
+    db.prepare("INSERT INTO course_lesson_teacher (course_id, weekday, period, username) VALUES (?, 1, 1, 'boss')").run(course.id);
+    one([1, 1, "1POSEVS", ["boss"]], { caller: "boss" });
+    assert.deepEqual(shown(), ["1/1 boss 1POSEVS"], "saved unchanged");
+    assert.throws(() => one([2, 1, null, ["boss"]]), (error) => error.key === "exam.errors.classes.lessonTeacherNotInClass", "not for another lesson");
+    one([1, 1, "1POSEVS", ["amaier"]]);
+    assert.throws(() => one([1, 1, "1POSEVS", ["amaier", "boss"]]), (error) => error.key === "exam.errors.classes.lessonTeacherNotInClass", "once taken off, gone");
+    assert.deepEqual(lessonTeacherChoices(db, klass.id, people), [{ username: "amaier", name: "Maier Anna" }, { username: "mhuber", name: "mhuber" }]);
+  });
+
   test("a lesson in a period no longer configured is left out, survives a change, and is back with its period", () => {
-    const { db, course, set, shown } = withCourse();
-    set("amaier", [1, 2], [1, 16]);
+    const { set, shown } = withCourse();
+    set([[1, 2], [1, 16]]);
     const without = periods.filter((period) => period.n !== 16);
     assert.deepEqual(shown(without), ["1/2 amaier WMC"]);
-    setCourseLessons(db, course.id, "amaier", [{ weekday: 3, period: 3 }], without);
+    set([[3, 3]], { configured: without });
     assert.deepEqual(shown(), ["1/16 amaier WMC", "3/3 amaier WMC"]);
   });
 
-  test("they go with their course and with their teacher, and a copied course has none", () => {
+  test("they go with their course, a copied course has none, and a teacher who leaves the class leaves its lessons", () => {
     const { db, klass, course, set, shown } = withCourse();
-    set("amaier", [1, 2]);
-    set("mhuber", [2, 5]);
+    set([[1, 2, "POSE", ["amaier", "mhuber"]], [2, 5, null, ["mhuber"]]]);
     const other = createClass(db, klass.yearId, { name: "4ahif" });
+    enterTeacher(db, other.id, "mhuber");
     const elsewhere = createCourse(db, other.id, { subject: "WMC" });
-    setCourseLessons(db, elsewhere.id, "mhuber", [{ weekday: 5, period: 1 }], periods);
+    set([[5, 1]], { caller: "mhuber", courseId: elsewhere.id });
     const next = createYear(db, year2027);
     const copy = copyCourse(db, course.id, createClass(db, next.id, { name: "5bhif" }).id);
     assert.deepEqual(shown(periods, copy.id), []);
+    assert.deepEqual(removableLessons(db, klass.id, "mhuber").map((row) => `${row.weekday}/${row.period} ${row.label} ${row.empties}`).sort(), ["1/2 POSE false", "2/5 null true"]);
     removeTeacher(db, klass.id, "mhuber");
-    assert.deepEqual(shown(), ["1/2 amaier WMC"]);
+    assert.deepEqual(shown(), ["1/2 amaier POSE"], "taken off the shared lesson; the one left without a teacher went");
     assert.deepEqual(shown(periods, elsewhere.id), ["5/1 mhuber WMC"], "another class's stay");
     deleteCourse(db, course.id);
-    assert.deepEqual(db.prepare("SELECT username FROM course_lesson").all().map((row) => row.username), ["mhuber"]);
+    assert.deepEqual(db.prepare("SELECT username FROM course_lesson_teacher").all().map((row) => row.username), ["mhuber"]);
   });
 
   test("in a closed year they are shown and refused, and removing a teacher leaves them", () => {
-    const { db, year, klass, course, set, shown } = withCourse();
-    set("mhuber", [2, 5]);
+    const { db, year, klass, course, set, one, shown } = withCourse();
+    set([[2, 5, null, ["mhuber"]]]);
     setCurrentYear(db, createYear(db, year2027).id);
     closeYear(db, year.id, "2027-08-01");
     const closed = (error) => error instanceof ConflictError && error.key === "exam.errors.years.closed";
-    assert.throws(() => set("mhuber", [1, 2]), closed);
-    assert.throws(() => setCourseLessons(db, course.id, "amaier", [], periods), closed, "an empty list too");
+    assert.throws(() => set([[1, 2]]), closed);
+    assert.throws(() => set([]), closed, "an empty list too");
+    assert.throws(() => one([2, 5, null, null]), closed, "one lesson too");
     assert.deepEqual(removeTeacher(db, klass.id, "mhuber").map((entry) => entry.username), ["amaier"], "the teachers' list may still change");
     assert.deepEqual(shown(), ["2/5 mhuber WMC"], "the year's record does not");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM course_lesson WHERE course_id = ?").get(course.id).n, 1);
+  });
+});
+
+describe("migration 050: a lesson and its teachers", () => {
+  test("lessons stored per teacher become one per cell with all teachers and a merged name, a closed year's included", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-exam-050-"));
+    temporaryDirs.push(dir);
+    const dbPath = path.join(dir, "at-049.sqlite");
+    const old = new DatabaseSync(dbPath);
+    openDatabases.push(old);
+    old.exec("PRAGMA foreign_keys = ON");
+    migrate(old, dbPath, readMigrations().slice(0, 49));
+    const closed = createYear(old, { name: "2025/26", startsOn: "2025-09-08", summerStartsOn: "2026-02-16", endsOn: "2026-07-03" });
+    const open = createYear(old, year2026);
+    const course = createCourse(old, createClass(old, open.id, { name: "4bhif" }).id, { subject: "WMC" });
+    const before = createCourse(old, createClass(old, closed.id, { name: "3bhif" }).id, { subject: "WMC" });
+    const row = old.prepare("INSERT INTO course_lesson (course_id, username, weekday, period, label) VALUES (?, ?, ?, ?, ?)");
+    row.run(course.id, "mhuber", 2, 1, "SYP");
+    row.run(course.id, "amaier", 2, 1, "POSE");
+    row.run(course.id, "zorn", 2, 1, "POSE");
+    row.run(course.id, "mhuber", 3, 2, "y".repeat(25));
+    row.run(course.id, "amaier", 3, 2, "x".repeat(25));
+    row.run(course.id, "amaier", 1, 5, null);
+    row.run(course.id, "mhuber", 4, 4, null);
+    row.run(course.id, "amaier", 4, 4, "DBI");
+    row.run(before.id, "amaier", 5, 3, "POSE");
+    setCurrentYear(old, open.id);
+    closeYear(old, closed.id, "2026-08-01");
+
+    assert.deepEqual(migrate(old, dbPath, readMigrations()), { from: 49, to: readMigrations().length });
+    const cells = old.prepare("SELECT * FROM course_lesson ORDER BY course_id, weekday, period").all().map((cell) => [cell.course_id, cell.weekday, cell.period, cell.label]);
+    assert.deepEqual(cells, [
+      [course.id, 1, 5, null],
+      [course.id, 2, 1, "POSE / SYP"],
+      [course.id, 3, 2, "x".repeat(25)],
+      [course.id, 4, 4, "DBI"],
+      [before.id, 5, 3, "POSE"],
+    ]);
+    const teachers = old.prepare("SELECT course_id, weekday, period, username FROM course_lesson_teacher ORDER BY course_id, weekday, period, username").all().map((t) => `${t.course_id}:${t.weekday}/${t.period} ${t.username}`);
+    assert.deepEqual(teachers, [
+      `${course.id}:1/5 amaier`,
+      `${course.id}:2/1 amaier`,
+      `${course.id}:2/1 mhuber`,
+      `${course.id}:2/1 zorn`,
+      `${course.id}:3/2 amaier`,
+      `${course.id}:3/2 mhuber`,
+      `${course.id}:4/4 amaier`,
+      `${course.id}:4/4 mhuber`,
+      `${before.id}:5/3 amaier`,
+    ]);
+    assert.deepEqual(old.prepare("PRAGMA foreign_key_check").all(), []);
+    // The closed year's triggers are back, on both tables.
+    assert.throws(() => old.prepare("DELETE FROM course_lesson_teacher WHERE course_id = ?").run(before.id), /school year closed/);
+    assert.throws(() => old.prepare("INSERT INTO course_lesson (course_id, weekday, period) VALUES (?, 1, 1)").run(before.id), /school year closed/);
+    // A lesson's teachers go with it.
+    old.prepare("DELETE FROM course_lesson WHERE course_id = ? AND weekday = 2").run(course.id);
+    assert.equal(old.prepare("SELECT COUNT(*) AS n FROM course_lesson_teacher WHERE course_id = ? AND weekday = 2").get().n, 0);
   });
 });
 

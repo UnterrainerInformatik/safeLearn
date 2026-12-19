@@ -664,7 +664,7 @@ describe("the school year tools", () => {
     assert.ok(["anna", "ben", "cara"].every((username) => listed.includes(username)) && !listed.includes("tdent"), "the class's students, no teacher");
   });
 
-  test("a course's lessons are read with their clock times and set for the caller alone, all or nothing", async () => {
+  test("a course's lessons are read once each with their teachers and clock times, and replaced as a whole, all or nothing", async () => {
     const periods = [
       { n: 1, start: "08:00", end: "08:50" },
       { n: 2, start: "08:55", end: "09:45" },
@@ -672,29 +672,48 @@ describe("the school year tools", () => {
     ];
     const timed = caller(examTools(db, { periods, directory: () => ({ people, state: "ready" }) }));
     enterTeacher(db, klass.id, "tother");
+    const tdent = { username: "tdent", name: "Dent Teacher" };
+    const tother = { username: "tother", name: "Other Teacher" };
     try {
-      await timed("update_course", { courseId: course.id, lessons: [{ weekday: 2, period: 5 }] }, otherTeacher);
-      const changed = await timed("update_course", { courseId: course.id, lessons: [{ weekday: 1, period: 2 }, { weekday: 2, period: 1, label: "POSE" }] });
+      await timed("update_course", { courseId: course.id, lessons: [{ weekday: 2, period: 5 }, { weekday: 1, period: 2 }] }, otherTeacher);
+      // Without teachers Monday 2 keeps its teacher, Tuesday 1 is new and the caller's; Tuesday 5 is left out and goes.
+      const changed = await timed("update_course", { courseId: course.id, lessons: [{ weekday: 1, period: 2 }, { weekday: 2, period: 1, label: "POSE" }, { weekday: 1, period: 1, teachers: ["tother", "TDent"] }] });
       assert.deepEqual(changed.lessons, [
-        { weekday: 1, period: 2, start: "08:55", end: "09:45", username: "tdent", name: "Dent Teacher", label: null, title: "WMC", mine: true },
-        { weekday: 2, period: 1, start: "08:00", end: "08:50", username: "tdent", name: "Dent Teacher", label: "POSE", title: "POSE", mine: true },
-        { weekday: 2, period: 5, start: "11:50", end: "12:40", username: "tother", name: "Other Teacher", label: null, title: "WMC", mine: false },
+        { weekday: 1, period: 1, start: "08:00", end: "08:50", label: null, title: "WMC", teachers: [tdent, tother], mine: true },
+        { weekday: 1, period: 2, start: "08:55", end: "09:45", label: null, title: "WMC", teachers: [tother], mine: false },
+        { weekday: 2, period: 1, start: "08:00", end: "08:50", label: "POSE", title: "POSE", teachers: [tdent], mine: true },
       ]);
+      assert.deepEqual(changed.classTeachers.map((teacher) => teacher.username).sort(), ["tdent", "tother"]);
       const read = async () => (await timed("get_course", { courseId: course.id })).lessons;
       assert.deepEqual(await read(), changed.lessons);
 
+      // An admin not entered in the class: lessons for its teachers, a new one without teachers refused.
+      const forColleagues = await timed("update_course", { courseId: course.id, lessons: [...changed.lessons.map(({ weekday, period, label }) => ({ weekday, period, label })), { weekday: 5, period: 5, teachers: ["tother"] }] }, admin);
+      assert.deepEqual(forColleagues.lessons.map((lesson) => [lesson.weekday, lesson.period, lesson.teachers.map((teacher) => teacher.username).join("+"), lesson.mine]), [
+        [1, 1, "tdent+tother", false],
+        [1, 2, "tother", false],
+        [2, 1, "tdent", false],
+        [5, 5, "tother", false],
+      ]);
+      const before = await read();
+      const outside = await refusal(timed("update_course", { courseId: course.id, lessons: [{ weekday: 3, period: 5 }] }, admin));
+      assert.equal(outside.status, 400);
+      assert.match(outside.message, /3.*5/);
+      assert.equal((await refusal(timed("update_course", { courseId: course.id, lessons: [{ weekday: 3, period: 5, teachers: ["tadmin"] }] }, admin))).status, 400, "not for themselves");
+      assert.equal((await refusal(timed("update_course", { courseId: course.id, lessons: [{ weekday: 3, period: 5, teachers: ["nobody"] }] }))).status, 400, "a teacher outside the class");
       const refused = await refusal(timed("update_course", { courseId: course.id, winterShare: 10, lessons: [{ weekday: 1, period: 40 }] }));
       assert.equal(refused.status, 400);
       assert.match(refused.message, /40/);
       await timed("update_course", { courseId: course.id, language: "en" });
-      assert.deepEqual(await read(), changed.lessons, "a refused list and a call without one change nothing");
+      assert.deepEqual(await read(), before, "a refused list and a call without one change nothing");
       assert.notEqual((await timed("get_course", { courseId: course.id })).winterShare, 10);
 
       assert.deepEqual((await call("get_course", { courseId: course.id })).lessons, [], "without periods there are none");
       assert.equal((await refusal(call("update_course", { courseId: course.id, lessons: [{ weekday: 1, period: 2 }] }))).status, 400);
       await timed("update_course", { courseId: course.id, lessons: [] });
-      assert.deepEqual((await read()).map((lesson) => lesson.username), ["tother"], "an empty list removes the caller's");
+      assert.deepEqual(await read(), [], "an empty list removes every lesson, whoever taught it");
     } finally {
+      db.prepare("DELETE FROM course_lesson_teacher").run();
       db.prepare("DELETE FROM course_lesson").run();
       db.prepare("DELETE FROM class_teacher WHERE username = 'tother'").run();
     }

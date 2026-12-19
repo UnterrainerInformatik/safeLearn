@@ -409,6 +409,8 @@
         "lessonLabel": "Der Anzeigename einer Stunde ist ein Text mit höchstens 40 Zeichen.",
         "lessonList": "Die Stunden sind eine Liste aus Wochentagen und Einheiten.",
         "lessonPeriod": "Es gibt keine Einheit {period}.",
+        "lessonTeacherNotInClass": "{username} ist nicht in der Klasse eingetragen und kann die Stunde am Wochentag {weekday}, {period}. Einheit, nicht übernehmen.",
+        "lessonTeachers": "Die Stunde am Wochentag {weekday}, {period}. Einheit, braucht mindestens eine Lehrkraft, die in der Klasse eingetragen ist.",
         "lessonWeekday": "Eine Stunde liegt an einem Wochentag von 1 (Montag) bis 5 (Freitag).",
         "lessonsWithoutPeriods": "Diese Instanz kennt keine Einheiten, daher hat ein Kurs keine Stunden."
       },
@@ -2176,7 +2178,7 @@
     },
     "timetable": {
       "heading": "Stundenplan",
-      "help": "Hake die Stunden an, die du in diesem Kurs unterrichtest; sie wiederholen sich jede Woche. Die Formulare, mit denen ein Test angesetzt wird, markieren sie und schlagen die nächste vor. Heißt eine Stunde im Stundenplan der Schule anders, trage diesen Namen in ihr Feld ein. Stunden von Kollegen stehen mit deren Namen da und können nur von ihnen geändert werden.",
+      "help": "Hake die Stunden dieses Kurses an; sie wiederholen sich jede Woche. Jede Stunde hat eine oder mehrere Lehrkräfte aus der Klasse, die du unter dem Namensfeld wählst: Du kannst auch Stunden für Kolleginnen und Kollegen eintragen und ihre ändern. Wer in der Klasse eingetragen ist, ist beim Anhaken vorgewählt. Die Formulare, mit denen ein Test angesetzt wird, markieren die Stunden ihrer Lehrkräfte und schlagen die nächste vor. Heißt eine Stunde im Stundenplan der Schule anders, trage diesen Namen in ihr Feld ein; er gilt für alle ihre Lehrkräfte.",
       "lesson": "Einheit",
       "tick": "{weekday}, {n}. Einheit",
       "label": "Anzeigename, {weekday}, {n}. Einheit",
@@ -2189,7 +2191,14 @@
       "ofColleague": "Stunde einer anderen Lehrkraft",
       "offNamed": "frei: {name}",
       "lessonCancelled": "die {n}. Einheit entfällt ({name})",
-      "cancelledBy": "entfällt ({name})"
+      "cancelledBy": "entfällt ({name})",
+      "teachers": "{names} – Lehrkräfte, {weekday}, {n}. Einheit",
+      "chooseTeachers": "Lehrkraft wählen",
+      "teacherFor": "{teacher} – {weekday}, {n}. Einheit",
+      "teacherMissing": "Lehrkraft fehlt",
+      "notInClass": "nicht in der Klasse",
+      "removed": "Stunde entfernt: {weekday}, {n}. Einheit",
+      "teachersChanged": "Lehrkräfte geändert: {weekday}, {n}. Einheit"
     },
     "calendar": {
       "open": "Kalender",

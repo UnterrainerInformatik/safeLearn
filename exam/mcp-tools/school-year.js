@@ -11,6 +11,7 @@ import { z } from "zod";
 import {
   addToRoster,
   checkedLessons,
+  courseLessonCells,
   closeYear,
   createClass,
   createCourse,
@@ -27,6 +28,7 @@ import {
   InvalidInputError,
   listClasses,
   listClassTeachers,
+  lessonTeacherChoices,
   listYears,
   nextYearProposal,
   normalizeClassName,
@@ -42,7 +44,7 @@ import {
   setCurrentYear,
   updateCourse,
   weightCategories,
-  withMine,
+  withMineCells,
 } from "../classes.js";
 import { calendarEventsOf, calendarOf, checkAccess, datedLessons, eventKinds, fillHolidays, levelEvents, resolveTarget, setEvent, setTimeOff } from "../calendar.js";
 import { entryName, eventName, regionName } from "../client/calendar-names.js";
@@ -117,16 +119,19 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
   };
   // A course with its lessons, each with its period's clock times: an assistant has no other way to learn them.
   const courseWithLessons = (req, courseId) => {
-    const course = getCourse(db, courseId, { periods, people: directory().people });
-    const lessons = withMine(course.lessons, identityOf(req)).map(({ weekday, period, ...lesson }) => {
+    const { people } = directory();
+    const course = getCourse(db, courseId, { periods, people });
+    // Each lesson once with its teachers (course-lesson-teachers D8), and whom a lesson may be given.
+    const lessons = withMineCells(courseLessonCells(db, courseId, periods, people), identityOf(req)).map(({ weekday, period, ...lesson }) => {
       const { start, end } = periods.find((candidate) => candidate.n === period);
       return { weekday, period, start, end, ...lesson };
     });
+    const classTeachers = lessonTeacherChoices(db, course.classId, people);
     // The caller's next lesson with what is planned in it (`lesson-plan`, design D8), as on the course's page.
     const nextLesson = nextLessonOf(db, course, identityOf(req), new Date().toISOString(), periods, directory().people);
     // The names a reader sees (planning-names-and-tabs D5): the chosen forecast is `lessonPlan`, the curriculum's `lessonPlans`.
     const { forecastId, ...rest } = course;
-    return withLessonPlanNames({ ...rest, lessons, nextLesson });
+    return withLessonPlanNames({ ...rest, lessons, classTeachers, nextLesson });
   };
   return [
     // ------------------------------------------------------------ reading
@@ -168,8 +173,9 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
       title: "Get a course",
       description:
         "Returns a course with its subject, language, weights, winter share, grading scale, its tests and its `lessons`: " +
-        "when it is taught, every week, as each teacher entered it - `weekday` (1 Monday to 5 Friday), `period` with its `start` and " +
-        "`end` in Vienna time, the teacher, `mine` for your own, and `title`, the name it goes by (`label`, or else the subject). " +
+        "when it is taught, every week, each lesson once - `weekday` (1 Monday to 5 Friday), `period` with its `start` and " +
+        "`end` in Vienna time, its `teachers` (`username`, `name`), `mine` when you are among them, and `title`, the name it goes by " +
+        "(`label`, or else the subject) - and `classTeachers`, the teachers of its class a lesson may be given. " +
         "`curriculum` is the curriculum it uses (`{ id, name, lessonPlans }`, `lessonPlans` its lesson plans' `id` and `name`; read " +
         "it with get_curriculum and a lesson plan with get_lesson_plan), `lessonPlan` the lesson plan it chose (`{ id, name }`, " +
         "shown behind its lesson log) or null, `infoPage` the corpus " +
@@ -552,9 +558,11 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
       name: "update_course",
       title: "Change a course",
       description:
-        "Changes a course's subject, language, weights, winter share or your own lessons in it; what is left out stays. Proposals " +
-        "follow at once. `lessons` replaces all of your lessons in the course - never a colleague's - with the list, an empty one " +
-        "removes them: read them with get_course first and send the whole set. `curriculumId` chooses the curriculum the course's lesson " +
+        "Changes a course's subject, language, weights, winter share or its lessons; what is left out stays. Proposals " +
+        "follow at once. `lessons` is all lessons of this course, whoever teaches them - not only yours: it replaces them, a lesson " +
+        "left out is removed, an empty list removes every one. Read them with get_course first and send the whole set. `teachers` " +
+        "of a lesson are usernames from `classTeachers` of get_course; without it a lesson keeps its teachers, and a new one gets " +
+        "you - refused when you are not entered in the class. `curriculumId` chooses the curriculum the course's lesson " +
         "log is filled from, `infoPage` a corpus page shown to its students below their lesson log; null removes either, and neither " +
         "changes the lesson log. `lessonPlanId` chooses one of the curriculum's lesson plans (list_lesson_plans), shown behind the lesson " +
         "log in its lessons not yet planned, or none with null; it changes no entry. A lesson plan of another curriculum is refused, and " +
@@ -579,10 +587,15 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
               weekday: z.number().int().describe("1 Monday to 5 Friday."),
               period: z.number().int().describe("The number of one of the school's periods."),
               label: z.string().nullable().optional().describe("What the timetable calls the lesson when not by the course's subject, e.g. POSE; 40 characters at most."),
+              teachers: z
+                .array(z.string())
+                .min(1)
+                .optional()
+                .describe("Usernames of the lesson's teachers, from classTeachers of get_course; left out, the lesson keeps its teachers, or a new one gets you."),
             })
           )
           .optional()
-          .describe("All lessons you teach in this course, repeated every week."),
+          .describe("All lessons of this course, whoever teaches them, repeated every week; a lesson left out is removed."),
         ...(adapter
           ? { binding: z.object({ org: z.string().describe("The GitHub org, e.g. 2627-WMC."), classroom: z.string().describe("The classroom's short name, e.g. 4ahif.") }).nullable().optional() }
           : {}),
@@ -591,13 +604,13 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
       handler: async ({ courseId, binding, lessons, lessonPlanId, ...input }, req) => {
         const course = await seen(req, "course", courseId);
         // Refused lessons change nothing, the binding included.
-        if (lessons !== undefined) checkedLessons(lessons, periods);
+        if (lessons !== undefined) checkedLessons(lessons, periods, { db, courseId: course, caller: identityOf(req) });
         // The binding first: its check may refuse, and then nothing else changes either.
         if (binding === null) unbindCourse(db, course);
         else if (binding !== undefined) await bindCourse(db, course, binding);
         inTransaction(db, () => {
           updateCourse(db, course, { ...input, forecastId: lessonPlanId });
-          if (lessons !== undefined) setCourseLessons(db, course, identityOf(req), lessons, periods);
+          if (lessons !== undefined) setCourseLessons(db, course, lessons, periods, { caller: identityOf(req) });
         });
         const updated = courseWithLessons(req, course);
         return adapter ? { ...updated, binding: courseBinding(db, course) } : updated;

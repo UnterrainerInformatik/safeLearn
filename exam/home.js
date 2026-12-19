@@ -234,7 +234,7 @@ export function lessonsAhead(db, { username, at = new Date().toISOString(), peri
   const configured = periods.map((period) => period.n);
   const courseIds = db
     .prepare(
-      `SELECT DISTINCT l.course_id AS id FROM course_lesson l JOIN course k ON k.id = l.course_id JOIN class c ON c.id = k.class_id
+      `SELECT DISTINCT l.course_id AS id FROM course_lesson_teacher l JOIN course k ON k.id = l.course_id JOIN class c ON c.id = k.class_id
        WHERE c.school_year_id = ? AND l.username = ? AND l.period IN (${configured.map(() => "?").join(", ")})`
     )
     .all(year.id, key, ...configured)

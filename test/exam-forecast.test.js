@@ -15,7 +15,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
-import { closeYear, ConflictError, copyCourse, createClass, createCourse, createYear, getCourse, setCourseLessons, setCurrentYear, updateCourse } from "../exam/classes.js";
+import { closeYear, ConflictError, copyCourse, createClass, createCourse, createYear, getCourse, setCurrentYear, updateCourse } from "../exam/classes.js";
+import { enterLessons } from "./exam-fixtures.js";
 import { createCurriculum, deleteCurriculum, addBlock, addItems, getCurriculum } from "../exam/curriculum.js";
 import { DatabaseSync } from "node:sqlite";
 
@@ -107,8 +108,8 @@ function school({ forecast = true } = {}) {
   const klass = createClass(db, year.id, { name: "4BHIF" });
   const curriculum = createCurriculum(db, { name: "WMC 4" });
   const created = createCourse(db, klass.id, { subject: "WMC" });
-  setCourseLessons(db, created.id, "amaier", [{ weekday: 1, period: 1 }, { weekday: 1, period: 5 }], periods);
-  setCourseLessons(db, created.id, "mhuber", [{ weekday: 1, period: 4 }], periods);
+  enterLessons(db, created.id, "amaier", [{ weekday: 1, period: 1 }, { weekday: 1, period: 5 }], periods);
+  enterLessons(db, created.id, "mhuber", [{ weekday: 1, period: 4 }], periods);
   const lp = createForecast(db, curriculum.id, { name: "WMC 4" }).id;
   updateCourse(db, created.id, { curriculumId: curriculum.id, forecastId: forecast ? lp : null });
   const course = () => getCourse(db, created.id);

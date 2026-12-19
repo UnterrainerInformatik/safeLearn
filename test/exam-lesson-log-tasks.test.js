@@ -15,7 +15,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
-import { closeYear, createClass, createCourse, createYear, getCourse, getYear, setCourseLessons, setCurrentYear, updateYearDates } from "../exam/classes.js";
+import { closeYear, createClass, createCourse, createYear, getCourse, getYear, setCurrentYear, updateYearDates } from "../exam/classes.js";
+import { enterLessons } from "./exam-fixtures.js";
 import { resolveTarget, setEvent, setTimeOff } from "../exam/calendar.js";
 import { openDatabase } from "../exam/db.js";
 import { createColumn, deleteColumn, getColumn, updateColumn } from "../exam/gradebook.js";
@@ -81,8 +82,8 @@ function school() {
   const year = createYear(db, year2026);
   const klass = createClass(db, year.id, { name: "4BHIF", students: [{ username: "anna" }, { username: "ben" }] });
   const created = createCourse(db, klass.id, { subject: "WMC", weights: { onlineTests: 10, manualTests: 15, shortTests: 15, presentations: 15, projects: 15, participation: 15, homework: 15 } });
-  setCourseLessons(db, created.id, "amaier", [{ weekday: 1, period: 1 }, { weekday: 1, period: 5 }], periods);
-  setCourseLessons(db, created.id, "mhuber", [{ weekday: 1, period: 4 }], periods);
+  enterLessons(db, created.id, "amaier", [{ weekday: 1, period: 1 }, { weekday: 1, period: 5 }], periods);
+  enterLessons(db, created.id, "mhuber", [{ weekday: 1, period: 4 }], periods);
   const course = () => getCourse(db, created.id);
   return { year, klass, course };
 }
@@ -160,11 +161,11 @@ describe("a homework places a hand-out and a due brick", () => {
 
   test("a lesson entered later places a brick that had none", () => {
     const { course } = school();
-    setCourseLessons(db, course().id, "amaier", [], periods);
-    setCourseLessons(db, course().id, "mhuber", [], periods);
+    enterLessons(db, course().id, "amaier", [], periods);
+    enterLessons(db, course().id, "mhuber", [], periods);
     const column = homework(course);
     assert.deepEqual(bricks(column.id), {});
-    setCourseLessons(db, course().id, "amaier", [{ weekday: 1, period: 2 }], periods);
+    enterLessons(db, course().id, "amaier", [{ weekday: 1, period: 2 }], periods);
     planOf(db, course(), periods);
     assert.deepEqual(bricks(column.id), { handout: "2026-10-05|2", due: "2026-11-09|2" });
   });
@@ -319,7 +320,7 @@ describe("a school year's dates are corrected", () => {
     const year = createYear(db, year2026feb);
     const klass = createClass(db, year.id, { name: "5AHIF" });
     const course = createCourse(db, klass.id, { subject: "WMC" });
-    setCourseLessons(db, course.id, "amaier", [{ weekday: 1, period: 1 }], periods);
+    enterLessons(db, course.id, "amaier", [{ weekday: 1, period: 1 }], periods);
     createColumn(db, course.id, { kind: "homework", name: "HÜ 5", date: "2027-02-10" });
     const asked = updateYearDates(db, year.id, { summerStartsOn: "2027-02-22" });
     assert.deepEqual([asked.saved, asked.moves], [false, { columns: 1, sittings: 0, projects: 0 }]);

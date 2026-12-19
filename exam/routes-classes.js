@@ -38,13 +38,15 @@ import {
   renameClass,
   renameYear,
   updateYearDates,
-  setCourseLessons,
+  courseLessonCells,
+  lessonTeacherChoices,
+  setCourseLesson,
   setCurrentYear,
   updateCourse,
   viennaToday,
   visibleRecord,
   weightCategories,
-  withMine,
+  withMineCells,
 } from "./classes.js";
 import { columnCounts } from "./gradebook.js";
 import { courseEvents, courseTimeOff } from "./calendar.js";
@@ -64,7 +66,7 @@ import { withPhotoVersions } from "./photos.js";
 import { teacherShell } from "./bar.js";
 import { directoryServiceConfigured, heldDirectoryPeople } from "../middlewares/directory-service.js";
 import { rosterWithParticipations } from "./participants.js";
-import { createUndoStore, offerUndo, withoutStudent, withoutTeacher } from "./undo.js";
+import { createUndoStore, offerUndo, withLessonChange, withoutStudent, withoutTeacher } from "./undo.js";
 
 /** A record id from the path; anything but a positive integer names nothing. */
 function idParam(value) {
@@ -273,10 +275,13 @@ export function registerClassRoutes(router, { db, handle, startPage, retentionYe
   // Every category for the config sheet, and how many columns each holds, for the note on a hidden one.
   api("get", "/courses/:id", async (req) => {
     const id = await seen(req, "course", req.params.id);
-    const course = getCourse(db, id, { periods, people: directory().people });
+    const { people } = directory();
+    const course = getCourse(db, id, { periods, people });
     return {
       ...course,
-      lessons: withMine(course.lessons, identityOf(req)),
+      // Each lesson once, with its teachers, and who may be chosen for one (course-lesson-teachers D6).
+      lessons: withMineCells(courseLessonCells(db, id, periods, people), identityOf(req)),
+      classTeachers: lessonTeacherChoices(db, course.classId, people),
       timeOff: courseTimeOff(db, id),
       events: courseEvents(db, id),
       categories: weightCategories,
@@ -285,12 +290,20 @@ export function registerClassRoutes(router, { db, handle, startPage, retentionYe
       nextLesson: nextLessonOf(db, course, identityOf(req), new Date().toISOString(), periods, directory().people),
     };
   });
-  // The session's own lessons in the course, the whole set at once (`course-timetable` D3); no parameter names another teacher.
-  api("put", "/courses/:id/lessons", async (req) => {
+  // One lesson of the course, set or removed by any teacher who sees it, with undo (course-lesson-teachers D6).
+  const lessonRoute = (remove) => async (req, res) => {
     const id = await seen(req, "course", req.params.id);
-    setCourseLessons(db, id, identityOf(req), req.body?.lessons, periods);
-    return { lessons: withMine(getCourse(db, id, { periods, people: directory().people }).lessons, identityOf(req)) };
-  });
+    const [weekday, period] = [Number(req.params.weekday), Number(req.params.period)];
+    const { people } = directory();
+    const value = remove ? null : { label: req.body?.label ?? null, teachers: req.body?.teachers ?? null };
+    const change = () => {
+      setCourseLesson(db, id, weekday, period, value, periods, { caller: identityOf(req) });
+      return { lessons: withMineCells(courseLessonCells(db, id, periods, people), identityOf(req)) };
+    };
+    return offerUndo(undo, req, res, withLessonChange(db, id, weekday, period, change), { kind: "course", id });
+  };
+  api("put", "/courses/:id/lessons/:weekday/:period", lessonRoute(false));
+  api("delete", "/courses/:id/lessons/:weekday/:period", lessonRoute(true));
   api("put", "/courses/:id", async (req) => updateCourse(db, await seen(req, "course", req.params.id), req.body ?? {}));
   api("delete", "/courses/:id", async (req) => deleteCourse(db, await seen(req, "course", req.params.id)));
 

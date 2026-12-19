@@ -15,7 +15,7 @@
  * teachers (`class-teachers`) - is offered only while `/me` says admin.
  */
 
-import { button, confirmButton, countedAsSaving, dangerButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, formField, format, h, helpSection, helpToggle, linkButton, markRows, readOnlyFor, refusal, saveOnChange, saveStatus, stickyColumns, t, undoableButton, undoNotice } from "./frame.js";
+import { button, confirmButton, countedAsSaving, dangerButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, formField, format, h, helpSection, helpToggle, linkButton, markRows, readOnlyFor, popover, refusal, saveOnChange, saveStatus, stickyColumns, t, undoableButton, undoNotice } from "./frame.js";
 import { barQuery, openCreatorOf } from "./bar.js";
 import { bindingSection, rosterSyncState, studentSyncState } from "./submission.js";
 import { viennaLocal } from "./periods.js";
@@ -1560,45 +1560,117 @@ class CourseNew extends ExamElement {
 // ------------------------------------------------------------- one course
 
 /**
- * The timetable of a course (`course-timetable`, design D9): a row per
- * period, a column per weekday, in each cell the reader's own lesson as a
- * tick - once ticked with a field for its display name - and the colleagues
- * who entered that lesson, by name. Every change saves the reader's whole
- * set; a refused one puts the cells back to what is stored and says why.
+ * The timetable of a course (`course-timetable`, course-lesson-teachers
+ * design D7): a row per period, a column per weekday, in each cell the
+ * course's lesson as a tick, whoever teaches it - once ticked with a field for
+ * its display name and the choice of its teachers from the class's, the
+ * chosen ones readable on the button that opens the choice. Ticking
+ * preselects the reader when they are entered in the class. Each cell saves
+ * on its own; one without a teacher says so and is not sent. A refused change
+ * puts the cell back to what is stored and says why; removing a lesson or
+ * changing its teachers offers Undo, which draws the page anew (`reload`).
  * Without periods only the link to the course's calendar.
  */
-function timetableSection(course, periods) {
+function timetableSection(course, periods, { username, reload }) {
   // Beside the timetable, the dated lessons and what is cancelled (`school-calendar`); without periods it stands alone.
   const calendar = h("p", {}, linkButton({ label: t("exam.calendar.open"), href: `/exam/courses/${course.id}/calendar`, class: "sl-exam-course-calendar", "data-sl-reads": "" }));
   if (periods.length === 0) return calendar;
   const [short, long] = [format.weekdayNames(), format.weekdayLongNames()].map((names) => names.slice(0, 5));
-  let stored = course.lessons;
-  const cells = [];
+  const classTeachers = course.classTeachers ?? [];
+  const entered = new Set(classTeachers.map((teacher) => teacher.username));
+  // "Maier Anna" → "Maier A.": the cell names its teachers briefly; a username stays as it is.
+  const brief = (name) => {
+    const [family, ...given] = name.split(" ");
+    return given.length > 0 ? `${family} ${given[0][0]}.` : name;
+  };
   const cell = (weekday, { n }) => {
     const place = { weekday: long[weekday - 1], n };
+    let stored = course.lessons.find((lesson) => lesson.weekday === weekday && lesson.period === n) ?? null;
+    // The teachers chosen in the cell, by username, and the names known for them.
+    let chosen = [];
+    const names = new Map(classTeachers.map((teacher) => [teacher.username, teacher.name]));
     const tick = h("input", { type: "checkbox", "aria-label": t("exam.timetable.tick", place) });
     const label = h("input", { type: "text", class: "sl-exam-timetable-label", maxlength: "40", autocomplete: "off", placeholder: course.subject, "aria-label": t("exam.timetable.label", place) });
-    const colleagues = h("span", { class: "sl-exam-quiet sl-exam-timetable-colleagues" });
-    const follow = () => {
-      label.hidden = !tick.checked;
-      if (!tick.checked) label.value = "";
+    const choose = h("button", { type: "button", class: "sl-exam-timetable-teachers", "aria-expanded": "false" });
+    const missing = h("span", { class: "sl-exam-timetable-missing", role: "status" });
+    let box = null;
+    const show = () => {
+      const ticked = tick.checked;
+      label.hidden = !ticked;
+      choose.hidden = !ticked;
+      const shown = chosen.map((username) => brief(names.get(username) ?? username)).join(", ");
+      choose.textContent = shown || t("exam.timetable.chooseTeachers");
+      choose.setAttribute("aria-label", t("exam.timetable.teachers", { ...place, names: choose.textContent }));
+      missing.textContent = ticked && chosen.length === 0 ? t("exam.timetable.teacherMissing") : "";
     };
-    tick.addEventListener("change", follow);
-    const here = () => stored.filter((lesson) => lesson.weekday === weekday && lesson.period === n);
-    cells.push({
-      own: () => (tick.checked ? [{ weekday, period: n, label: label.value.trim() || null }] : []),
-      restoreOwn: () => {
-        const own = here().find((lesson) => lesson.mine);
-        tick.checked = own !== undefined;
-        label.value = own?.label ?? "";
-        follow();
-      },
-      showColleagues: () => {
-        const others = here().filter((lesson) => !lesson.mine);
-        colleagues.textContent = others.map((lesson) => (lesson.label ? `${lesson.name} (${lesson.label})` : lesson.name)).join(", ");
+    // The cell as the server stores it, `{ label, teachers }`, or null.
+    const asStored = () => (stored ? JSON.stringify({ label: stored.label ?? null, teachers: stored.teachers.map((teacher) => teacher.username).sort() }) : "null");
+    const restore = () => {
+      box?.close();
+      tick.checked = stored !== null;
+      label.value = stored?.label ?? "";
+      chosen = stored ? stored.teachers.map((teacher) => teacher.username) : [];
+      for (const teacher of stored?.teachers ?? []) if (!names.has(teacher.username)) names.set(teacher.username, teacher.name);
+      show();
+    };
+    tick.addEventListener("change", () => {
+      if (tick.checked) {
+        if (chosen.length === 0 && entered.has(username)) chosen = [username];
+      } else {
+        box?.close();
+        label.value = "";
+        chosen = [];
+      }
+      show();
+    });
+    const td = h("td", { "data-weekday": String(weekday) }, h("div", { class: "sl-exam-timetable-cell" }, h("label", {}, tick), label, choose, missing));
+    const choice = (teacherName, key) => {
+      const option = h("input", { type: "checkbox", checked: chosen.includes(key), "data-username": key, "aria-label": t("exam.timetable.teacherFor", { ...place, teacher: teacherName }) });
+      option.addEventListener("change", () => {
+        chosen = option.checked ? [...chosen, key] : chosen.filter((other) => other !== key);
+        show();
+      });
+      const outside = !entered.has(key) ? h("span", { class: "sl-exam-quiet" }, ` (${t("exam.timetable.notInClass")})`) : null;
+      return h("label", { class: "sl-exam-timetable-choice" }, option, " ", teacherName, outside);
+    };
+    choose.addEventListener("click", () => {
+      if (box?.open) return box.close();
+      // The class's teachers, and any teacher of the lesson no longer entered there.
+      const others = chosen.filter((key) => !entered.has(key)).map((key) => ({ username: key, name: names.get(key) ?? key }));
+      const content = h("div", { class: "sl-exam-timetable-choices" }, [...classTeachers, ...others].map((teacher) => choice(teacher.name, teacher.username)));
+      box = popover({ anchor: choose, content, label: t("exam.timetable.teachers", { ...place, names: choose.textContent }), returnFocus: choose, class: "sl-exam-timetable-box", onClose: () => choose.setAttribute("aria-expanded", "false") });
+      choose.setAttribute("aria-expanded", "true");
+      content.querySelector("input")?.focus();
+    });
+    restore();
+    // What the cell would store: nothing new while a ticked lesson has no teacher.
+    const value = () => {
+      if (!tick.checked) return "null";
+      if (chosen.length === 0) return asStored();
+      return JSON.stringify({ label: label.value.trim() || null, teachers: [...chosen].sort() });
+    };
+    // One save per cell: the `change` events of its tick, field and choice reach it.
+    saveOnChange(td, {
+      value,
+      save: async (sent) => {
+        const before = asStored();
+        const body = JSON.parse(sent);
+        let token = null;
+        try {
+          const path = `/courses/${course.id}/lessons/${weekday}/${n}`;
+          const answer = await examApi(path, body === null ? { method: "DELETE", onUndo: (given) => (token = given) } : { method: "PUT", body, onUndo: (given) => (token = given) });
+          stored = answer.lessons.find((lesson) => lesson.weekday === weekday && lesson.period === n) ?? null;
+        } catch (error) {
+          // Unless the teacher has gone on meanwhile; then the next save decides.
+          if (value() === sent) restore();
+          throw error;
+        }
+        const teachersOf = (text) => JSON.stringify(JSON.parse(text)?.teachers ?? []);
+        const text = body === null ? t("exam.timetable.removed", place) : before !== "null" && teachersOf(before) !== teachersOf(sent) ? t("exam.timetable.teachersChanged", place) : null;
+        if (token && text) undoNotice({ text, token, onUndone: reload });
       },
     });
-    return h("td", { "data-weekday": String(weekday) }, h("div", { class: "sl-exam-timetable-cell" }, h("label", {}, tick), label, colleagues));
+    return td;
   };
   const table = h(
     "table",
@@ -1617,26 +1689,6 @@ function timetableSection(course, periods) {
       )
     )
   );
-  for (const each of cells) {
-    each.restoreOwn();
-    each.showColleagues();
-  }
-  const own = () => JSON.stringify(cells.flatMap((each) => each.own()));
-  // One save for the whole grid: the `change` events of its fields reach the table.
-  saveOnChange(table, {
-    value: own,
-    save: async (sent) => {
-      try {
-        const answer = await examApi(`/courses/${course.id}/lessons`, { method: "PUT", body: { lessons: JSON.parse(sent) } });
-        stored = answer.lessons;
-        for (const each of cells) each.showColleagues();
-      } catch (error) {
-        // Unless the teacher has gone on meanwhile; then the next save decides.
-        if (own() === sent) for (const each of cells) each.restoreOwn();
-        throw error;
-      }
-    },
-  });
   return h(
     "section",
     { class: "sl-exam-timetable-section" },
@@ -1824,6 +1876,7 @@ class CourseView extends ExamElement {
   async load() {
     const [course, me, curricula] = await Promise.all([examApi(`/courses/${encodeURIComponent(this.params.course)}`), examMe(), examApi("/curricula").catch(() => ({ curricula: [] }))]);
     this.periods = me.periods ?? [];
+    this.username = me.username;
     this.curricula = curricula.curricula;
     return course;
   }
@@ -1930,7 +1983,7 @@ class CourseView extends ExamElement {
         {},
         h("label", {}, t("exam.classes.winterCountsBefore"), " ", share, " ", t("exam.classes.winterCountsAfter"))
       ),
-      timetableSection(course, this.periods),
+      timetableSection(course, this.periods, { username: this.username, reload: () => this.reload() }),
       planSection(course, this.curricula, put),
       submission
     ));

@@ -190,8 +190,11 @@ function filledYear(db) {
     db.prepare("INSERT INTO homework_handout (assessment_id, path, visible_from) VALUES (?, 'WMC/Essay.md', '2027-03-01')").run(homework.id);
     db.prepare("INSERT INTO homework_variable (assessment_id, name, value) VALUES (?, 'WORDS', '800')").run(homework.id);
   }
-  // A lesson of the course once the schema has them (043).
-  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'course_lesson'").get()) {
+  // A lesson of the course once the schema has them (043), with its teachers apart from 050 on.
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'course_lesson_teacher'").get()) {
+    db.prepare("INSERT INTO course_lesson (course_id, weekday, period, label) VALUES (?, 1, 2, 'POSE')").run(course.id);
+    db.prepare("INSERT INTO course_lesson_teacher (course_id, weekday, period, username) VALUES (?, 1, 2, 'tdent')").run(course.id);
+  } else if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'course_lesson'").get()) {
     db.prepare("INSERT INTO course_lesson (course_id, username, weekday, period, label) VALUES (?, 'tdent', 1, 2, 'POSE')").run(course.id);
   }
   // An entry of the course's plan and a held lesson once the schema has them (045).

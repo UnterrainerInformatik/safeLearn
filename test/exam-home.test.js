@@ -27,7 +27,7 @@ import { createSitting, createTest } from "../exam/tests.js";
 import { createQuestion } from "../exam/pool-edit.js";
 import { endOfWeekAhead, homeOverview } from "../exam/home.js";
 import { everyClass } from "../exam/gate.js";
-import { enterTeacher } from "./exam-fixtures.js";
+import { enterLessons, enterTeacher } from "./exam-fixtures.js";
 
 const temporaryDirs = [];
 const openDatabases = [];
@@ -179,7 +179,7 @@ test("a school year other than the current one has nothing due, only its course 
  */
 test("your next lessons: by day with what is planned, the unprepared one counted and taken over; the holidays; no lessons; no periods", async () => {
   const { parsePeriods, viennaInstant } = await import("../exam/client/periods.js");
-  const { getCourse, setCourseLessons, updateCourse } = await import("../exam/classes.js");
+  const { getCourse, updateCourse } = await import("../exam/classes.js");
   const { createCurriculum } = await import("../exam/curriculum.js");
   const { setForecast } = await import("../exam/forecast.js");
   const { addEntry, takeOver } = await import("../exam/plan.js");
@@ -192,8 +192,8 @@ test("your next lessons: by day with what is planned, the unprepared one counted
   setCurrentYear(db, year.id);
   const fourth = createCourse(db, createClass(db, year.id, { name: "4BHIF" }).id, { subject: "WMC" });
   const fifth = createCourse(db, createClass(db, year.id, { name: "5CHIF" }).id, { subject: "WMC" });
-  setCourseLessons(db, fourth.id, "amaier", [{ weekday: 1, period: 1 }, { weekday: 1, period: 5 }], periods);
-  setCourseLessons(db, fifth.id, "amaier", [{ weekday: 2, period: 3 }], periods);
+  enterLessons(db, fourth.id, "amaier", [{ weekday: 1, period: 1 }, { weekday: 1, period: 5 }], periods);
+  enterLessons(db, fifth.id, "amaier", [{ weekday: 2, period: 3 }], periods);
   const curriculum = createCurriculum(db, { name: "WMC 4" });
   const forecast = setForecast(db, { curriculumId: curriculum.id, name: "WMC 4" }, { firstSemester: [{ entries: [{ text: "Docker Compose" }] }, { entries: [{ text: "Kubernetes" }] }], secondSemester: [] });
   updateCourse(db, fourth.id, { curriculumId: curriculum.id, forecastId: forecast.id });
@@ -226,7 +226,6 @@ test("your next lessons: by day with what is planned, the unprepared one counted
 
 test("your next lessons name the events of the seven days the teacher sees, a range once under its first day, never as a lesson (calendar-events)", async () => {
   const { parsePeriods, viennaInstant } = await import("../exam/client/periods.js");
-  const { setCourseLessons } = await import("../exam/classes.js");
   const { resolveTarget, setEvent } = await import("../exam/calendar.js");
   const { lessonsAhead } = await import("../exam/home.js");
   const periods = parsePeriods("1=08:00-08:50,2=08:55-09:45,3=10:00-10:50");
@@ -238,7 +237,7 @@ test("your next lessons name the events of the seven days the teacher sees, a ra
   const other = createClass(db, year.id, { name: "4BHIF" });
   enterTeacher(db, fifth.id, "amaier");
   const course = createCourse(db, fifth.id, { subject: "WMC" });
-  setCourseLessons(db, course.id, "amaier", [{ weekday: 1, period: 1 }], periods);
+  enterLessons(db, course.id, "amaier", [{ weekday: 1, period: 1 }], periods);
   setEvent(db, resolveTarget(db, { classId: fifth.id }), { from: "2027-05-03", to: "2027-05-07", kind: "matura-written", on: true });
   setEvent(db, resolveTarget(db, { classId: other.id }), { from: "2027-05-04", kind: "other", on: true, label: "Not mine" });
   setEvent(db, resolveTarget(db, { yearId: year.id }), { from: "2027-06-25", kind: "grade-deadline", on: true });
@@ -252,4 +251,26 @@ test("your next lessons name the events of the seven days the teacher sees, a ra
   const june = lessonsAhead(db, { username: "amaier", at: at("2027-06-22"), periods });
   assert.deepEqual(june.events.map((event) => [event.date, event.kind, event.level]), [["2027-06-25", "grade-deadline", "school"]]);
   assert.ok(june.lessons.every((lesson) => lesson.date !== "2027-06-25"));
+});
+
+test("your next lessons: a lesson an admin entered for a teacher is that teacher's, with its warning, and not the admin's (course-lesson-teachers)", async () => {
+  const { parsePeriods, viennaInstant } = await import("../exam/client/periods.js");
+  const { setCourseLesson } = await import("../exam/classes.js");
+  const { lessonsAhead } = await import("../exam/home.js");
+  const periods = parsePeriods("1=08:00-08:50,2=08:55-09:45");
+  const friday = new Date(viennaInstant("2026-12-18", "12:00")).toISOString();
+  const db = freshDatabase();
+  const year = createYear(db, { name: "2026/27", startsOn: "2026-09-14", summerStartsOn: "2027-02-22", endsOn: "2027-07-09" });
+  setCurrentYear(db, year.id);
+  const klass = createClass(db, year.id, { name: "4AHIF" });
+  enterTeacher(db, klass.id, "amaier");
+  const course = createCourse(db, klass.id, { subject: "WMC" });
+  // The admin `boss` is not entered in the class and enters Monday, period 2 for `amaier`.
+  setCourseLesson(db, course.id, 1, 2, { label: "1POSEVS", teachers: ["amaier"] }, periods, { caller: "boss" });
+
+  const ahead = lessonsAhead(db, { username: "amaier", at: friday, periods });
+  assert.deepEqual(ahead.lessons.map((lesson) => [lesson.date, lesson.period]), [["2026-12-21", 2]]);
+  assert.ok(ahead.lessons[0].warning, "nothing is planned: the warning is amaier's");
+  assert.equal(ahead.unprepared, 1);
+  assert.deepEqual(lessonsAhead(db, { username: "boss", at: friday, periods }), { hasLessons: false, lessons: [], unprepared: 0, events: [] });
 });

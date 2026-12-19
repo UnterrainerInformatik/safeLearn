@@ -296,6 +296,9 @@ function filled(routePath, fixture) {
     entry: () => foreign.planEntry,
     // A test moved by its brick (`lesson-log-tasks`): the course in the path decides first.
     sitting: () => foreign.sitting.id,
+    // One lesson of a course (`course-timetable`): the course in the path decides first.
+    weekday: () => 1,
+    period: () => 1,
   };
   for (let index = 0; index < segments.length; index++) {
     const segment = segments[index];
@@ -350,6 +353,7 @@ describe("a teacher of another class", () => {
              (SELECT COUNT(*) || ':' || GROUP_CONCAT(text) FROM plan_entry e JOIN course k ON k.id = e.course_id WHERE k.class_id = :class) AS plan,
              -- Not the curriculum: deleting the shared one takes it from every course, by design (\`curriculum\`).
              (SELECT GROUP_CONCAT(COALESCE(info_page, '-')) FROM course WHERE class_id = :class) AS infoPage,
+             (SELECT COUNT(*) FROM course_lesson l JOIN course k ON k.id = l.course_id WHERE k.class_id = :class) AS lessons,
              (SELECT name FROM class WHERE id = :class) AS name`
         )
         .get({ class: fixture.foreign.klass.id });
@@ -453,7 +457,7 @@ describe("a teacher of another class", () => {
 });
 
 describe("a course's lessons", () => {
-  test("are the asker's own to set, marked as theirs, shown with the class's in a test, and neither a stranger's nor a student's", async () => {
+  test("are set per lesson with their teachers by anyone who sees the class, shown with the class's in a test, and neither a stranger's nor a student's", async () => {
     const dbPath = temporaryPath();
     const { db } = openDatabase(dbPath);
     openDatabases.push(db);
@@ -461,28 +465,37 @@ describe("a course's lessons", () => {
     enterTeacher(db, own.klass.id, "mhuber");
     const dbi = createCourse(db, own.klass.id, { subject: "DBI", language: "de" });
     const app = await serveModule(dbPath, { periods: "1=08:00-08:50,2=08:55-09:45" });
-    const put = (as, lessons, { course = own.course, roles = "teacher" } = {}) => app.ask(`/api/courses/${course.id}/lessons`, as, roles, { method: "PUT", body: { lessons, username: "amaier" } });
-    const brief = (lessons) => lessons.map((lesson) => [lesson.weekday, lesson.period, lesson.name, lesson.title, lesson.mine]);
+    const put = (as, [weekday, period], body, { course = own.course, roles = "teacher" } = {}) =>
+      app.ask(`/api/courses/${course.id}/lessons/${weekday}/${period}`, as, roles, { method: "PUT", body });
+    const brief = (lessons) => lessons.map((lesson) => [lesson.weekday, lesson.period, lesson.teachers.map((teacher) => teacher.name).join("+"), lesson.title, lesson.mine]);
     try {
-      assert.equal((await put("tdent", [{ weekday: 1, period: 2, label: "POSE" }])).status, 200);
-      const second = await put("mhuber", [{ weekday: 1, period: 2 }]);
-      assert.deepEqual(brief(second.json.lessons), [[1, 2, "Huber Max", "WMC", true], [1, 2, "Dent Tina", "POSE", false]], "the session's username, whatever the body names");
-      assert.equal((await put("mhuber", [{ weekday: 2, period: 1 }], { course: dbi })).status, 200);
+      assert.equal((await put("tdent", [1, 2], { label: "POSE", teachers: ["tdent"] })).status, 200);
+      const second = await put("mhuber", [1, 2], { label: "POSE", teachers: ["tdent", "mhuber"] });
+      assert.deepEqual(brief(second.json.lessons), [[1, 2, "Huber Max+Dent Tina", "POSE", true]], "one lesson, both teachers");
+      assert.equal((await put("tdent", [2, 1], { teachers: ["mhuber"] }, { course: dbi })).status, 200, "a colleague's lesson");
       const course = (await app.ask(`/api/courses/${own.course.id}`, "tdent", "teacher")).json;
-      assert.deepEqual(brief(course.lessons), [[1, 2, "Huber Max", "WMC", false], [1, 2, "Dent Tina", "POSE", true]]);
+      assert.deepEqual(brief(course.lessons), [[1, 2, "Huber Max+Dent Tina", "POSE", true]]);
+      assert.deepEqual(course.classTeachers.map((teacher) => teacher.username).sort(), ["mhuber", "tdent"]);
       const test1 = (await app.ask(`/api/tests/${own.test.id}`, "tdent", "teacher")).json.course;
-      assert.deepEqual(test1.lessons, course.lessons);
+      assert.deepEqual(test1.lessons.map((lesson) => [lesson.weekday, lesson.period, lesson.username, lesson.title, lesson.mine]), [[1, 2, "mhuber", "POSE", false], [1, 2, "tdent", "POSE", true]]);
       assert.deepEqual(test1.classLessons.map((lesson) => [lesson.subject, lesson.weekday, lesson.period, lesson.mine]), [["DBI", 2, 1, false]]);
       assert.deepEqual([test1.startsOn, test1.endsOn], [year.startsOn, year.endsOn]);
 
-      const refused = await put("tdent", [{ weekday: 1, period: 7 }]);
+      const refused = await put("tdent", [1, 7], { teachers: ["tdent"] });
       assert.equal(refused.status, 400);
       assert.match(refused.json.error, /7/);
-      assert.equal((await put("fremd", [{ weekday: 1, period: 1 }])).status, 404, "a class the teacher does not see");
-      assert.equal((await put("anna", [{ weekday: 1, period: 1 }], { roles: "student" })).status, 403, "a student");
+      assert.equal((await put("tdent", [1, 1], { teachers: ["fremd"] })).status, 400, "a teacher outside the class");
+      assert.equal((await put("tdent", [1, 1], { teachers: [] })).status, 400, "no teacher");
+      assert.equal((await put("fremd", [1, 1], { teachers: ["fremd"] })).status, 404, "a class the teacher does not see");
+      assert.equal((await put("anna", [1, 1], { teachers: ["tdent"] }, { roles: "student" })).status, 403, "a student");
       assert.equal((await app.ask(`/api/courses/${own.course.id}`, "anna", "student")).status, 403);
-      assert.equal((await put("boss", [{ weekday: 5, period: 1 }], { roles: "teacher,admin" })).status, 200, "an admin not entered in the class");
-      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM course_lesson").get().n, 4);
+      assert.equal((await put("boss", [5, 1], { teachers: ["boss"] }, { roles: "teacher,admin" })).status, 400, "an admin not entered in the class, for themselves");
+      assert.equal((await put("boss", [5, 1], { teachers: ["tdent"] }, { roles: "teacher,admin" })).status, 200, "and for a teacher of the class");
+      const removed = await app.ask(`/api/courses/${own.course.id}/lessons/1/2`, "mhuber", "teacher", { method: "DELETE" });
+      assert.equal(removed.status, 200);
+      assert.deepEqual(brief(removed.json.lessons), [[5, 1, "Dent Tina", "WMC", false]]);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM course_lesson").get().n, 2);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM course_lesson_teacher").get().n, 2);
     } finally {
       await app.close();
     }
