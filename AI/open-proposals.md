@@ -21,23 +21,6 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
      Entschieden (Gerald, 2026-12-18): Lehrplan, Forecast und Stundentabelle erzeugt und verwaltet künftig der
      Server, nicht der Markdown-Korpus; der Bestand wird übertragen, sobald das Feature steht. -->
 
-## Stunden eines Kurses für Kolleginnen und Kollegen eintragen
-Heute trägt jede Lehrkraft nur ihre **eigenen** Stunden ein (`course-timetable`: „A teacher SHALL enter and remove only their own lessons“, `PUT /courses/:id/lessons` setzt immer die Stunden des Aufrufers). Ein Admin sieht jede Klasse und kann deshalb auch dort Stunden anhaken, wo er nicht eingetragen ist; die Spec lässt das ausdrücklich stehen („An admin's lessons in a class the admin is not entered in SHALL stay“).
-
-Anlass (Gerald, 2026-12-18): auf htl.dev hat Gerald als Admin in `4ahif · WMC` (eingetragen sind dort nur Franz und Stefan Schraml) die Stunden der Kollegen angehakt - Montag 1., 5. (`1POSEVS`, eine Zusatzstunde in WMC) und 10. Einheit. Sie stehen damit unter seinem Namen, er bekommt für sie die Warnungen „nicht vorbereitet“ auf der Startseite und der Kursseite, und die Kollegen haben die Stunden nicht. Nicht von Hand korrigieren: nach dem Change die drei Stunden den richtigen Lehrern zuordnen, Anzeigename `1POSEVS` bleibt.
-
-Gewünscht (Gerald, 2026-12-18):
-- In jeder angehakten Zelle des Stundenplans steht neben dem optionalen Anzeigenamen eine **Mehrfachauswahl der Lehrkräfte** dieser Stunde: meist 1, oft 2, selten 3.
-- Damit kann eine Lehrkraft (und ein Admin) den Kollegen das Eintragen abnehmen; die Warnungen bekommen nur die, deren Stunde es ist.
-
-Entschieden (Gerald, 2026-12-19):
-- **Auswahl:** die in der Klasse eingetragenen Lehrkräfte (`class-teachers`); beim Anhaken ist man selbst vorausgewählt.
-- **Rechte:** jede Lehrkraft, die die Klasse sieht, darf die Lehrkräfte jeder Stunde des Kurses setzen, wie Lehrpläne „jede Lehrkraft darf alles“; Undo wie überall.
-- **Admin ohne Eintrag in der Klasse:** darf Stunden setzen, aber nicht sich selbst wählen (er steht nicht in der Auswahl) - genau der Fall oben.
-- **Anzeigename** gehört zur Stunde (Zelle: Kurs, Wochentag, Einheit), nicht mehr zu einer Lehrkraft; heute steht er je Zeile `course_lesson` (Lehrkraft, Wochentag, Einheit, Name), das Datenmodell wird also umgestellt (eine Stunde mit n Lehrkräften).
-- **MCP:** `update_course` nimmt je Stunde `teachers` statt nur der eigenen; `get_course` liefert sie.
-- Startseite und Kursseite zählen weiter nur Stunden, deren Lehrkraft man ist.
-
 # Permissions
 
 # Gradebook
