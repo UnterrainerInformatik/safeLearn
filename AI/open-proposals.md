@@ -84,8 +84,3 @@ Gewünscht:
 - Am Baustein wird ein gehaltener Eintrag mit einem **✓** gezeigt.
 - Bestand: Eine bisher gehaltene Stunde wird zu „alle ihre Einträge gehalten“.
 - Für Schüler gilt alles in der Vergangenheit als passiert, unabhängig von „gehalten“ (das ist schon die Optik aus planning-bricks).
-
-## Farbige Art-Tags im Seiten-Picker, TOPICS aufgeklappt
-Eingang 2026-12-18 (Gerald). Im Dialog „Seiten hinzufügen“ der Unterrichtsplanung (`pickPages` in `exam/client/handout-picker.js`) zeigen die Seiten ihre Art (PRES, EXE, TECH, …) noch nicht. Sie sollen dieselben farbigen Tags tragen wie im Curriculum-Panel und in den Zellen (`kindBadge` in `exam/client/curriculum.js`), und zwar **überall, wo eine Seite ausgesucht wird**: Plan, Curriculum, Prognose, Infoseite des Kurses, Hausübungs-Angabe (`pickHandout`).
-
-Dazu: der Baum im Picker der Unterrichtsplanung startet mit aufgeklapptem `TOPICS/`-Ordner (Layout von secureLectures, siehe [[securelectures-topics-layout]]), statt ganz zugeklappt. Offen: nur `TOPICS` fix, oder generell „der Ordner, aus dem zuletzt gewählt wurde“?

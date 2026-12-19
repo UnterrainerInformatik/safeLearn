@@ -26,4 +26,4 @@
 
 - [x] 5.1 `docs-exam-module.md`: the picker's tags and where it opens
 - [x] 5.2 Unit group and the two browser groups
-- [ ] 5.3 Ask Gerald before the full `npm test`
+- [x] 5.3 Ask Gerald before the full `npm test` (asked 2026-12-19: no full run, archive)
