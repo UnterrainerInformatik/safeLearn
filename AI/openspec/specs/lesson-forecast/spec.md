@@ -8,16 +8,26 @@ Lets a curriculum carry the expected course of a year as a row of lessons, and l
 
 ### Requirement: A curriculum carries a forecast as a row of lessons per semester
 
-A curriculum (`curriculum`) SHALL be able to hold a forecast: for the first and for the second semester an ordered row of forecast lessons. A forecast lesson SHALL hold entries in an order, each a page of the corpus, stored by its path, with an optional note of up to 200 characters, or a text of 1 to 200 characters, as a lesson of a plan does (`lesson-plan`); a forecast lesson without entries SHALL be allowed and SHALL stand for a lesson kept free. A forecast SHALL hold no dates, no weekdays, no periods and no teachers. An entry whose path names no page of the corpus SHALL be kept and SHALL count as dead; the references page SHALL list its path with the curriculum's, counting the forecast's entries with the curriculum's items, and a correction there SHALL repair both (`corpus-references`).
+A curriculum (`curriculum`) SHALL be able to hold any number of forecasts. Each forecast SHALL be a record of its own with a name of 1 to 80 characters, unique within its curriculum regardless of case. For the first and for the second semester it SHALL hold an ordered row of forecast lessons. A forecast SHALL belong to exactly one curriculum and SHALL draw only on that curriculum: an entry made from a curriculum item SHALL name an item of that curriculum. A forecast lesson SHALL hold entries in an order, each a page of the corpus, stored by its path, with an optional note of up to 200 characters, or a text of 1 to 200 characters, as a lesson of a plan does (`lesson-plan`). A forecast lesson without entries SHALL be allowed and SHALL stand for a lesson kept free. A forecast SHALL hold no dates, no weekdays, no periods and no teachers. An entry whose path names no page of the corpus SHALL be kept and SHALL count as dead. The references page SHALL list its path with the curriculum's, counting the entries of all the curriculum's forecasts with the curriculum's items, and a correction there SHALL repair all of them (`corpus-references`).
 
-A curriculum SHALL carry the number of lessons a teaching week of its forecast has, from 1 to 10 and 3 unless set; it SHALL change how the forecast is laid out for reading and nothing else.
+Each forecast SHALL carry the number of lessons a teaching week of it has, from 1 to 10 and 3 unless set. That number SHALL change how the forecast is laid out for reading and nothing else.
 
-Every teacher SHALL be able to read and to change the forecast of every curriculum; a student SHALL be refused. Deleting a curriculum SHALL remove its forecast. A curriculum without forecast lessons SHALL count as having no forecast.
+Every teacher SHALL be able to read, create and change every forecast of every curriculum. A student SHALL be refused. Deleting a curriculum SHALL remove its forecasts. A forecast without lessons SHALL be allowed and SHALL show nothing in any course.
 
 #### Scenario: A forecast of three lessons a week
 
-- **WHEN** a teacher gives the curriculum `WMC 4` a forecast whose first semester holds 54 lessons, with 3 lessons a week
+- **WHEN** a teacher gives the curriculum `WMC 4` a forecast `WMC 4 – Maier` whose first semester holds 54 lessons, with 3 lessons a week
 - **THEN** the forecast is shown as 18 teaching weeks of three lessons each, and it holds no date
+
+#### Scenario: Two forecasts of one curriculum
+
+- **WHEN** `WMC 4` holds the forecasts `WMC 4` with 3 lessons a week and `WMC 4 – Docker first` with 2
+- **THEN** both are kept apart, and changing a lesson of one changes nothing in the other
+
+#### Scenario: A name used twice
+
+- **WHEN** a teacher names a second forecast of `WMC 4` `wmc 4 – maier` while `WMC 4 – Maier` exists
+- **THEN** the name is refused, and a forecast of another curriculum may carry it
 
 #### Scenario: A buffer
 
@@ -26,17 +36,17 @@ Every teacher SHALL be able to read and to change the forecast of every curricul
 
 #### Scenario: A moved page
 
-- **WHEN** `(04) Queries (PRES).md` is moved, and `WMC 4` holds it in one item and in two forecast entries
+- **WHEN** `(04) Queries (PRES).md` is moved, and `WMC 4` holds it in one item and in one entry each of its two forecasts
 - **THEN** the references page lists the stored path once for `WMC 4` with three places, and applying the proposed path repairs the item and both forecast entries
 
 #### Scenario: A student asks
 
-- **WHEN** a student asks for the forecast of a curriculum
+- **WHEN** a student asks for a forecast of a curriculum
 - **THEN** the request is refused
 
 ### Requirement: The forecast is edited on a page like a plan
 
-A curriculum's page SHALL link to the page of its forecast. That page SHALL show each semester's lessons numbered and in rows of the curriculum's lessons a week, each lesson with its entries as a plan shows them — kind, name as a link, note, a dead page marked — and SHALL show the curriculum beside it, each item ticked when the forecast holds an entry made from it or of the same page.
+Each forecast SHALL have a page of its own, reached from its curriculum's page. The page SHALL carry the forecast's name and its curriculum's name. It SHALL show each semester's lessons numbered and in rows of the forecast's lessons a week, each lesson with its entries as a plan shows them: kind, name as a link, note, a dead page marked. The curriculum SHALL be shown beside it, each item ticked when this forecast holds an entry made from it or of the same page.
 
 A teacher SHALL be able to:
 
@@ -47,12 +57,19 @@ A teacher SHALL be able to:
 - add a lesson at a semester's end and remove a lesson without entries;
 - set the lessons a week.
 
-Every change SHALL be saved as it is made, without a separate save button, with the page's save status telling the outcome; removing, dragging, pushing and pulling SHALL offer Undo (`exam-ui-conventions`). Everything SHALL be possible by keyboard as on the plan's page. A curriculum without a forecast SHALL lead to adding the first lesson and SHALL say that a forecast can be derived with an LLM over MCP.
+Every change SHALL be saved as it is made, without a separate save button, with the page's save status telling the outcome. Removing, dragging, pushing and pulling SHALL offer Undo (`exam-ui-conventions`), and an Undo SHALL restore only the forecast it was offered for. Everything SHALL be possible by keyboard as on the plan's page. A forecast without lessons SHALL lead to adding the first lesson and SHALL say that a forecast can be derived with an LLM over MCP.
+
+The page that showed the forecast of a curriculum before (`/exam/curricula/:id/forecast`) SHALL lead to that curriculum's only forecast when it has exactly one, and to the curriculum's page otherwise.
 
 #### Scenario: Filling by clicks
 
 - **WHEN** a teacher chooses lesson 1 of the first semester of an empty forecast and clicks three items of the curriculum
 - **THEN** lessons 1, 2 and 3 hold one entry each, the three items are ticked, and the chosen lesson is a new lesson 4
+
+#### Scenario: Ticks of this forecast only
+
+- **WHEN** the forecast `WMC 4` holds an entry made from the item `Docker`, and a teacher opens the forecast `WMC 4 – Docker first`, which holds none
+- **THEN** `Docker` is not ticked there
 
 #### Scenario: Making room for a topic
 
@@ -72,31 +89,17 @@ Every change SHALL be saved as it is made, without a separate save button, with 
 #### Scenario: Lessons a week
 
 - **WHEN** a teacher sets the lessons a week of a forecast of 54 lessons from 3 to 2
-- **THEN** the first semester is shown as 27 teaching weeks, and no lesson changed
+- **THEN** the first semester is shown as 27 teaching weeks, no lesson changed, and the other forecasts of the curriculum keep their lessons a week
 
 #### Scenario: An empty forecast
 
-- **WHEN** a teacher opens the forecast page of a curriculum without forecast lessons
+- **WHEN** a teacher opens the page of a forecast without lessons
 - **THEN** the page offers adding the first lesson and names the derivation over MCP
 
-### Requirement: A course switches the forecast on
+#### Scenario: An old link
 
-A course SHALL carry whether it uses the forecast, off for a new course. Every teacher who may see the course's class SHALL be able to switch it on the course's page and on the plan's page, saved as it is made; the switch SHALL be offered only while the course uses a curriculum that has a forecast, and SHALL say otherwise what is missing. In a closed school year it SHALL NOT be changeable. Copying a course into the class of the next school year SHALL NOT copy it. Switching SHALL change no entry of the course's plan and nothing in the forecast: the course SHALL hold only its real entries.
-
-#### Scenario: Switching on
-
-- **WHEN** a teacher of `4BHIF` switches the forecast on for the course `WMC`, which uses `WMC 4`
-- **THEN** the plan shows forecast entries in its empty coming lessons, and the course's stored entries are what they were
-
-#### Scenario: A curriculum without a forecast
-
-- **WHEN** the course uses a curriculum that has no forecast lessons
-- **THEN** the switch is not offered, and the page says that the curriculum has no forecast
-
-#### Scenario: Switching off
-
-- **WHEN** the teacher switches it off again
-- **THEN** the plan shows the real entries only
+- **WHEN** a teacher opens `/exam/curricula/7/forecast` and the curriculum 7 holds the forecasts `WMC 4` and `WMC 4 – Maier`
+- **THEN** the curriculum's page opens with its list of forecasts
 
 ### Requirement: The forecast shows through where nothing is planned
 
@@ -239,3 +242,95 @@ The course's page SHALL show the warning at the teacher's next lesson (`lesson-p
 
 - **WHEN** the teacher's next lesson that takes place is on Monday 2027-01-11 and today is Tuesday 2026-12-22
 - **THEN** the course's page names the lesson without a warning
+
+### Requirement: A course chooses one forecast of its curriculum
+
+A course SHALL use one forecast of the curriculum it uses, or none, and none for a new course. A course *uses the forecast* in the sense of this capability when it has chosen one, and then the forecast is the one it chose. Every teacher who may see the course's class SHALL be able to choose it on the course's page and on the plan's page, among the forecasts of the course's curriculum and "none", and the choice SHALL be saved as it is made. While the course uses no curriculum, or its curriculum has no forecast, the choice SHALL NOT be offered and the page SHALL say what is missing, with a link to the curriculum where it has one. Several courses SHALL be able to choose the same forecast. A forecast of another curriculum SHALL be refused.
+
+In a closed school year the choice SHALL be shown and SHALL NOT be changeable. Copying a course into the class of the next school year SHALL NOT copy it. Changing the choice SHALL change no entry of the course's plan and nothing in any forecast: the course SHALL hold only its real entries. Deleting a forecast SHALL leave the courses of open years that chose it with none.
+
+#### Scenario: Choosing a forecast
+
+- **WHEN** a teacher of `4BHIF` chooses the forecast `WMC 4 – Maier` for the course `WMC`, which uses `WMC 4`
+- **THEN** the plan shows entries of `WMC 4 – Maier` in its empty coming lessons, and the course's stored entries are what they were
+
+#### Scenario: Parallel classes share one
+
+- **WHEN** `WMC` of `4AHIF` and `WMC` of `4BHIF` both choose `WMC 4`, and a teacher changes lesson 40 of `WMC 4`
+- **THEN** both plans show the change on their next reading
+
+#### Scenario: A curriculum without forecasts
+
+- **WHEN** the course uses a curriculum that has no forecast
+- **THEN** no choice is offered, and the page says that the curriculum has no lesson plan and links to it
+
+#### Scenario: Choosing none
+
+- **WHEN** the teacher chooses none
+- **THEN** the plan shows the real entries only
+
+#### Scenario: A forecast of another curriculum
+
+- **WHEN** a request chooses a forecast of `POSE 3` for a course that uses `WMC 4`
+- **THEN** the request is refused, and the course keeps its choice
+
+#### Scenario: A closed year
+
+- **WHEN** a teacher opens the course page of `WMC` of `4BHIF 2025/26`, a closed year
+- **THEN** the chosen forecast is named and cannot be changed
+
+### Requirement: A curriculum's page lists its forecasts
+
+A curriculum's page SHALL list its forecasts by name, in the order of their names. With each forecast it SHALL name the courses of the current school year that chose it, by class and subject, as far as the reader may see their classes, and each entry SHALL link to the forecast's page. The page SHALL offer to create a forecast under a new name, which SHALL start without lessons and with 3 lessons a week.
+
+Opening a forecast from this list SHALL choose a course in the bar when exactly one of the reader's own courses chose that forecast: a course of the current school year in a class the reader is entered in. The bar SHALL then show that course's year, class and course. Otherwise the bar SHALL keep its choice.
+
+#### Scenario: Two forecasts and three classes
+
+- **WHEN** `WMC 4` holds `WMC 4`, chosen by `4AHIF` and `4IHIF`, and `WMC 4 – Maier`, chosen by `4BHIF`
+- **THEN** the curriculum's page lists both, `WMC 4` with `4AHIF WMC` and `4IHIF WMC`, and `WMC 4 – Maier` with `4BHIF WMC`
+
+#### Scenario: One own course
+
+- **WHEN** `amaier`, entered in `4BHIF` only, opens `WMC 4 – Maier` from the list with no course chosen in the bar
+- **THEN** the forecast's page opens with `4BHIF` and `WMC` chosen in the bar, and Planning offers its lesson log
+
+#### Scenario: Several own courses
+
+- **WHEN** a teacher entered in `4AHIF` and `4IHIF` opens `WMC 4` from the list while the bar shows `4BHIF`
+- **THEN** the forecast's page opens, and the bar still shows `4BHIF`
+
+#### Scenario: A new forecast
+
+- **WHEN** a teacher creates the forecast `WMC 4 – Projects` on the page of `WMC 4`
+- **THEN** it is listed without courses, and its page offers adding the first lesson
+
+### Requirement: A forecast is copied, renamed and deleted
+
+A forecast's page SHALL offer:
+
+- **Copy**: it SHALL ask for a new name and create a forecast of the same curriculum with the same lessons a week, lessons and entries, notes included. When the bar's course chose the forecast copied and may be changed, the dialog SHALL offer, ticked, to choose the copy for that course, and the course SHALL then use the copy. The copy SHALL then be opened.
+- **Rename**: under a name unique within the curriculum. Courses that chose it SHALL keep it.
+- **Delete**: after a confirmation that names the courses that chose it, as far as the reader may see them, and their number otherwise. Those courses SHALL then use none. The forecast SHALL be gone, with its lessons and entries.
+
+An entry of a copy SHALL count, for whether a plan's text entry covers it (`lesson-forecast`, "The forecast shows through where nothing is planned"), as the entry it was copied from, and so on back to the first original. So a course that took texts over from a forecast and then chooses a copy of it SHALL reach the same lesson of the copy as of the original.
+
+#### Scenario: We do something different
+
+- **WHEN** a teacher of `4BHIF` with `WMC` chosen in the bar copies `WMC 4`, which the course chose, as `WMC 4 – Maier` and leaves the offer ticked
+- **THEN** `WMC 4 – Maier` holds the same lessons as `WMC 4`, the course `WMC` of `4BHIF` uses it, and `4AHIF` and `4IHIF` still use `WMC 4`
+
+#### Scenario: Taken-over texts after copying
+
+- **WHEN** the plan of `4BHIF` took over the text `Test 1` from lesson 18 of `WMC 4`, and the course then chooses its copy `WMC 4 – Maier`
+- **THEN** the lesson reached in `WMC 4 – Maier` is lesson 18, as it was in `WMC 4`
+
+#### Scenario: Renaming
+
+- **WHEN** a teacher renames `WMC 4 – Maier` to `WMC 4 – Docker first`
+- **THEN** `4BHIF WMC` still uses it, under its new name
+
+#### Scenario: Deleting a shared forecast
+
+- **WHEN** a teacher deletes `WMC 4`, which `4AHIF WMC` and `4IHIF WMC` chose, and confirms the dialog that names both
+- **THEN** the forecast is gone, and both courses use no forecast

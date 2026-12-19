@@ -298,15 +298,20 @@ The module's start page, a class's page, a student's page in a course and the cl
 
 After its tabs, the bar SHALL carry two entries that open a list, drawn like the tabs and opened, moved through and closed by mouse and keyboard as the bar's positions are:
 
-- **Planning** (German *Planung*) SHALL list **Curriculum**, **Lesson plan** and **Lesson log**. With a course chosen that uses a curriculum, Curriculum SHALL open that curriculum, Lesson plan SHALL open that curriculum's lesson plan, and Lesson log SHALL open the course's lesson log. With a course chosen that uses no curriculum, Curriculum SHALL open the list of curricula, Lesson plan SHALL be left out, and Lesson log SHALL open the course's lesson log. Without a course chosen, the list SHALL hold Curriculum alone, opening the list of curricula. Lesson log SHALL be left out without configured periods, as the course's plan is.
+- **Planning** (German *Planung*) SHALL list **Curriculum**, **Lesson plan** and **Lesson log**. With a course chosen that uses a curriculum, Curriculum SHALL open that curriculum, and Lesson log SHALL open the course's lesson log. Lesson plan SHALL open the lesson plan the course chose (`lesson-forecast`), and SHALL be left out while the course chose none. The curriculum's page then lists the curriculum's lesson plans. With a course chosen that uses no curriculum, Curriculum SHALL open the list of curricula, Lesson plan SHALL be left out, and Lesson log SHALL open the course's lesson log. Without a course chosen, the list SHALL hold Curriculum alone, opening the list of curricula. Lesson log SHALL be left out without configured periods, as the course's plan is.
 - **Misc** (German *Allfälliges*) SHALL list **Seating plan** while a class is chosen, which opens the class's plan as a popup (`seating-plan`); **Calendar**, which opens the calendar of the chosen school year; and **Photos** for a session that may import photos, which opens the photo import. An entry that does not apply SHALL be left out. A list without entries SHALL NOT be shown.
 
 The entry whose page is being shown SHALL be marked, and so SHALL the list entry that holds it. The bar's line on a phone SHALL name that page, such as "Lesson plan". Every entry SHALL keep what is chosen in the bar. The photo import SHALL follow the bar as the question pool does: a choice made in the bar while it is shown SHALL keep that page open, with the bar showing the new choice, until the teacher chooses an overview in the path or another tab. The module's start page SHALL NOT carry a separate line of links to the module's pages.
 
 #### Scenario: Planning with a course
 
-- **WHEN** a teacher with `WMC` of `4BHIF` chosen, which uses the curriculum `WMC 4`, opens Planning and chooses Lesson plan
-- **THEN** the lesson plan of `WMC 4` opens, the bar still shows `4BHIF` and `WMC`, and Planning is marked
+- **WHEN** a teacher with `WMC` of `4BHIF` chosen, which uses the curriculum `WMC 4` and chose its lesson plan `WMC 4 – Maier`, opens Planning and chooses Lesson plan
+- **THEN** the lesson plan `WMC 4 – Maier` opens, not another lesson plan of `WMC 4`, the bar still shows `4BHIF` and `WMC`, and Planning is marked
+
+#### Scenario: A course without a lesson plan
+
+- **WHEN** a teacher with `WMC` of `4AHIF` chosen, which uses `WMC 4` but chose no lesson plan, opens Planning
+- **THEN** the list holds Curriculum and Lesson log, and Curriculum opens `WMC 4` with its list of lesson plans
 
 #### Scenario: Planning without a course
 

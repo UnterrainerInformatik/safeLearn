@@ -1,6 +1,6 @@
 ## 0. Precondition
 
-- [ ] 0.1 planning-names-and-tabs is archived (its deltas add `exam-navigation` "The bar opens lists of further pages" and `mcp-planning-tools` "The planning tools carry the planning records' names", which this change modifies); `git fetch` and check the state against origin
+- [x] 0.1 planning-names-and-tabs is archived (its deltas add `exam-navigation` "The bar opens lists of further pages" and `mcp-planning-tools` "The planning tools carry the planning records' names", which this change modifies); `git fetch` and check the state against origin
 
 ## 1. Schema
 
