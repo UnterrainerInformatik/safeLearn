@@ -25,6 +25,7 @@ import { setProjectPlannedStart } from "../exam/projects.js";
 import { createOfflineTest, createSitting, updateSitting } from "../exam/tests.js";
 import { parsePeriods, viennaInstant } from "../exam/client/periods.js";
 import {
+  addEntry,
   continueEntry,
   lessonDatesOf,
   movePlan,
@@ -32,7 +33,8 @@ import {
   planOf,
   reconcileTasks,
   removeEntry,
-  setHeld,
+  markLessonHeld,
+  setEntryHeld,
   setLessonPlan,
   shiftPlan,
   sittingMoveTimes,
@@ -129,14 +131,28 @@ describe("a homework places a hand-out and a due brick", () => {
     assert.deepEqual(bricks(column.id), { handout: "2026-10-12|1", due: "2026-11-09|5" });
   });
 
-  test("a cancelled lesson is passed over, a held one is not", () => {
+  test("a cancelled lesson is passed over, a lesson with held entries takes the brick after them", () => {
     const { year, course } = school();
     setTimeOff(db, resolveTarget(db, { yearId: year.id }), { from: "2026-10-05", fromPeriod: 1, toPeriod: 1, off: true, label: "Conference" }, periods);
     const column = homework(course);
     assert.equal(bricks(column.id).handout, "2026-10-05|4");
-    setHeld(db, course(), periods, { date: "2026-10-12", period: 1, held: true }, { username: "amaier", at: at("2026-10-12") });
+    const entry = addEntry(db, course(), periods, { date: "2026-10-12", period: 1, text: "Held" });
+    markLessonHeld(db, course(), periods, { date: "2026-10-12", period: 1 }, { username: "amaier", at: at("2026-10-12") });
     setHomeworkVisibleFrom(db, column.id, "2026-10-12");
-    assert.equal(bricks(column.id).handout, "2026-10-12|1", "a held lesson takes a brick");
+    assert.equal(bricks(column.id).handout, "2026-10-12|1", "a lesson with held entries takes a brick");
+    const rows = db.prepare("SELECT id, held_by FROM plan_entry WHERE date = '2026-10-12' AND period = 1 ORDER BY position").all();
+    assert.deepEqual(rows.map((row) => [row.id === entry.id, row.held_by]), [[true, "amaier"], [false, null]], "after the held entry, not held itself");
+  });
+
+  test("a held page stays when its lesson is pushed from, the brick moves on with what is not held", () => {
+    const { course } = school();
+    const column = homework(course, { from: "2026-10-05", due: "2026-11-09" });
+    const entry = addEntry(db, course(), periods, { date: "2026-10-05", period: 1, text: "Page" });
+    setEntryHeld(db, course(), periods, entry.id, { held: true }, { username: "amaier", at: at("2026-10-05") });
+    assert.equal(keyOf(() => setEntryHeld(db, course(), periods, db.prepare("SELECT id FROM plan_entry WHERE task_id = ? AND task_role = 'handout'").get(column.id).id, { held: true }, { username: "amaier", at: at("2026-10-05") })), "exam.errors.plan.heldTask");
+    shiftPlan(db, course(), periods, { from: { date: "2026-10-05", period: 1 }, direction: "push" });
+    assert.equal(db.prepare("SELECT date || '|' || period AS at FROM plan_entry WHERE id = ?").get(entry.id).at, "2026-10-05|1");
+    assert.equal(bricks(column.id).handout, "2026-10-12|1");
   });
 
   test("no lesson left in the year: named in the week's Info instead", () => {

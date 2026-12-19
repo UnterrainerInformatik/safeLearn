@@ -359,18 +359,17 @@ export function withoutQuestion(db, testId, input) {
   };
 }
 
-/** A course's plan rows - entries and held marks - every column, by id. */
+/** A course's plan rows - entries with their held marks - every column, by id. */
 function planRows(db, courseId) {
   return {
     entries: db.prepare("SELECT * FROM plan_entry WHERE course_id = ? ORDER BY id").all(courseId).map((row) => ({ ...row })),
-    held: db.prepare("SELECT * FROM plan_held WHERE course_id = ? ORDER BY date, period").all(courseId).map((row) => ({ ...row })),
   };
 }
 
 /**
  * Runs `change()`, a change of the plan of course `courseId` - a removal, a
- * drag, a push or pull, "Not finished" (curriculum-and-lesson-plan design
- * D5); undone by putting back the course's plan rows as they were. Refused
+ * drag, a push or pull, "Reached up to ..." (curriculum-and-lesson-plan
+ * design D5, held-entries D4); undone by putting back the course's plan rows as they were. Refused
  * when the rows are no longer what the change left behind.
  */
 export function withPlanChange(db, courseId, change) {
@@ -384,9 +383,7 @@ export function withPlanChange(db, courseId, change) {
       inTransaction(db, () => {
         if (JSON.stringify(planRows(db, courseId)) !== after) throw changed();
         db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(courseId);
-        db.prepare("DELETE FROM plan_held WHERE course_id = ?").run(courseId);
         for (const row of before.entries) putBack(db, "plan_entry", row, { freeId: true });
-        for (const row of before.held) putBack(db, "plan_held", row);
       });
     },
   };

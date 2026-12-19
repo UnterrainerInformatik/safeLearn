@@ -4,11 +4,13 @@
  * builds the sequences from the stored plan and applies the answer in one
  * transaction.
  *
- * A slot is a dated lesson that takes place and was not held. A sequence is
- * the slots of one column in order of date, or of all columns in order of
- * date and period. The content of a slot is the list of its entries' ids in
- * their order; every function answers the new contents, index for index, and
- * none ever drops or doubles an id.
+ * A slot is a dated lesson that takes place. A sequence is the slots of one
+ * column in order of date, or of all columns in order of date and period. The
+ * content of a slot is the list of the ids of its entries that are not held,
+ * in their order (held-entries D2): held entries never reach this file, and
+ * `exam/plan.js` writes them back first in each lesson it changes. Every
+ * function answers the new contents, index for index, and none ever drops or
+ * doubles an id.
  */
 
 import { InvalidInputError } from "./classes.js";
@@ -46,7 +48,8 @@ export function push(contents, from) {
 }
 
 /**
- * Pulls back into `from`, which has to be empty: each slot from it on takes
+ * Pulls back into `from`, whose content has to be empty (it may still hold
+ * held entries, which are not content): each slot from it on takes
  * the next one's content, and the last is empty afterwards.
  */
 export function pull(contents, from) {

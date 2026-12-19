@@ -94,10 +94,21 @@ function foreignKeysOff(migration) {
   return /^-- foreign_keys: off[ \t]*(\r?\n|$)/.test(migration.sql);
 }
 
+/**
+ * The reports a migration asks for: each line `-- report: <query>` names a
+ * query of one row whose first column is a message, read before the
+ * migration runs and logged once it applied (held-entries design D1).
+ */
+function reportsOf(migration) {
+  return [...migration.sql.matchAll(/^-- report: (.+)$/gm)].map((match) => match[1].trim());
+}
+
 /** One migration in one transaction; `check` runs last, before the commit. */
 function applyMigration(db, migration, check = () => {}) {
   db.exec("BEGIN");
+  let messages;
   try {
+    messages = reportsOf(migration).map((query) => Object.values(db.prepare(query).get() ?? {})[0]);
     db.exec(migration.sql);
     check();
     // PRAGMA takes no bound parameters; the version is a number we produced.
@@ -107,6 +118,7 @@ function applyMigration(db, migration, check = () => {}) {
     db.exec("ROLLBACK");
     throw new Error(`Migration ${migration.name} failed: ${error.message}`, { cause: error });
   }
+  for (const message of messages) if (message !== undefined && message !== null) console.log(`[exam] Migration ${migration.name}: ${message}.`);
 }
 
 /**

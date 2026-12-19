@@ -326,7 +326,6 @@ function recordsOutside(db, yearId, startsOn, endsOn) {
       // A week's note stands on its Monday, which may lie before the first day: it counts by its week.
       dates.entries.push(row.period === null ? (sunday(row.date) < startsOn ? row.date : row.date < startsOn ? startsOn : row.date) : row.date);
     }
-    for (const row of db.prepare(`SELECT date FROM plan_held WHERE course_id IN (${ofYear})`).all(yearId)) dates.entries.push(row.date);
   }
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'calendar_event'").get()) {
     for (const row of db.prepare("SELECT from_date, to_date FROM calendar_event WHERE school_year_id = ? AND (class_id IS NOT NULL OR course_id IS NOT NULL)").all(yearId)) {

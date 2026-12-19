@@ -230,10 +230,13 @@ a `text` or a divider - and `usedBy`. `set_curriculum` sends the whole curriculu
 client reads it, maps every linked page to its corpus path and sends the blocks in order. A refusal names every refused
 part, nothing is stored. `get_lesson_log` returns `columns`, `weeks` (Monday, `notes`, `tasks` - homework and project bricks that found no
 lesson -, sittings outside the lessons with `movable`, and per column the dated lesson with `cancelled`, `cancelledBy`,
-`held`, its sittings and `entries`; an entry of `kind` `task` is a homework's or project's hand-out or due brick with
+its sittings and `entries`; a page or text entry carries `held`, `continued`, `reachedTo` ("up to") and `continuedFrom`
+("from"), an entry of `kind` `task` is a homework's or project's hand-out or due brick with
 `role`, `taskKind`, `taskId`, `name` and `dueDate`, placed by the server), `orphans`,
 `curriculum`, `infoPage` and `next`. `set_lesson_log` gives each lesson named by `date` and `period` exactly the `entries`
-sent (a page by `path` with an optional `note`, a `text`, or a task brick as `{ task, role }`) and optionally `held`; a
+sent (a page by `path` with an optional `note`, a `text`, or a task brick as `{ task, role }`), a page or text optionally
+with `held`, `continued`, `reachedTo` and `continuedFrom` (held only in a lesson on or before today; a lesson-level `held`
+is refused with a pointer to the entries: held is a mark of an entry, and held entries stay put when the log is shifted); a
 brick is never made or removed this way, only moved: one standing in a lesson named has to be named again there or in
 another named lesson, and a call that leaves one out or names an unknown one stores nothing; each week named by its Monday gets the
 `notes` sent; nothing else changes. `shift_lesson_log` takes `date`, `period`, `direction` (`push`, `pull`) and `scope`
@@ -264,7 +267,7 @@ and the subject's curriculum as a list of links. The client reads both with `rea
 path with `search_corpus`, and shows the teacher the curriculum it will write; after they agree, one `set_curriculum`
 creates it. It then reads the course's lesson log with `get_lesson_log` (columns, dated lessons, cancelled ones), maps each
 row of the table to the lesson of that date and column, shows the mapping, and writes it with one `set_lesson_log` -
-lessons already taught with `held: true`. A refused part names the row to fix; nothing was stored. Finally
+the entries of lessons already taught with `held: true`. A refused part names the row to fix; nothing was stored. Finally
 `update_course` sets `curriculumId` and the `infoPage` the class file's remaining text was moved into, and
 `check_references` finds links that still point at the old file.
 

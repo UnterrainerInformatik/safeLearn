@@ -7395,8 +7395,8 @@ button.sl-exam-calendar-month-name {
   font-size: var(--sl-exam-text-secondary);
 }
 
-/* Time (planning-bricks D5): a lesson that is over has a green tray, held or
-   not, its bricks as they are; one still to come a grey tray; the running
+/* Time (planning-bricks D5): a lesson that is over has a green tray, whether
+   its entries were held or not, its bricks as they are; one still to come a grey tray; the running
    lesson, or else the next, keeps the plain tray with an orange ring and says
    so in words. The chosen lesson's outline and tint lie over its time's colour. */
 .sl-exam-plan-next-mark,
@@ -7480,10 +7480,41 @@ button.sl-exam-calendar-month-name {
   content: "⚠ ";
 }
 
-/* Held is told by its words; its tray takes the colour of its time like any other. */
-.sl-exam-plan-held-mark {
+/* A held entry is told by the ✓ on its brick (held-entries D5), its word for
+   assistive technology; the lesson's tray takes the colour of its time like
+   any other. */
+.sl-exam-plan-entry-held {
+  align-self: flex-start;
   color: var(--sl-exam-held-text);
-  font-weight: 600;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* "up to" and "from" (held-entries D6): quiet lines under the entry, a field
+   where the reader may change them. */
+.sl-exam-plan-reach {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sl-exam-space-1);
+  font-size: var(--sl-exam-text-small);
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-plan-reach-label {
+  flex: none;
+}
+
+.sl-exam-plan-reach-field {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  font-size: var(--sl-exam-text-small);
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-plan-reached-field {
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .sl-exam-plan-band {

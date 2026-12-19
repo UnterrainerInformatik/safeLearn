@@ -56,16 +56,22 @@ export default async function planning(ctx) {
     }
     await call("PUT", `/courses/${course}`, { forecastId: forecast.id });
 
-    // The lesson log: entries in the lessons up to this week, some marked as held, one note each week.
+    // The lesson log: entries in the lessons up to this week, some held (all of a lesson, or its first entry only), one note each week.
     const plan = await call("GET", `/courses/${course}/plan`);
     const lessons = plan.weeks.flatMap((week) => week.lessons.filter((lesson) => lesson && !lesson.cancelled));
     const upTo = lessons.filter((lesson) => lesson.date <= plan.today);
+    let reached = null;
     for (const [index, lesson] of upTo.entries()) {
       const item = itemIds[index % itemIds.length];
-      await call("POST", `/courses/${course}/plan/entries`, { date: lesson.date, period: lesson.period, itemId: item });
+      const entry = await call("POST", `/courses/${course}/plan/entries`, { date: lesson.date, period: lesson.period, itemId: item });
       if (index % 3 === 0) await call("POST", `/courses/${course}/plan/entries`, { date: lesson.date, period: lesson.period, text: "Exercise in pairs" });
-      if (index % 2 === 0 && lesson.date < plan.today) await call("PUT", `/courses/${course}/plan/held`, { date: lesson.date, period: lesson.period, held: true });
+      if (lesson.date >= plan.today) continue;
+      if (index % 4 === 0) await call("PUT", `/courses/${course}/plan/held`, { date: lesson.date, period: lesson.period, held: true });
+      else if (index % 4 === 2) await call("PUT", `/courses/${course}/plan/entries/${entry.id}/held`, { held: true });
+      reached = entry;
     }
+    // One "Reached up to" pair (held-entries): the last past lesson's entry up to Chapter 4, its continuation from there.
+    if (reached) await call("POST", `/courses/${course}/plan/entries/${reached.id}/continue`, { text: "Chapter 4" });
     // And what is planned ahead: every lesson of the next three teaching weeks, so the future shows filled, at least one week whole.
     const ahead = lessons.filter((lesson) => lesson.date > plan.today);
     const weeks = [...new Set(ahead.map((lesson) => plan.weeks.find((week) => week.lessons.includes(lesson)).monday))].slice(0, 3);

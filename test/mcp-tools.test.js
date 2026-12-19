@@ -1416,7 +1416,8 @@ describe("the planning tools (mcp-planning-tools)", () => {
     await call("set_lesson_log", {
       courseId: course.id,
       lessons: [
-        { date: "2026-09-14", period: 1, entries: [{ path: pages.queries, note: "bis Contexts" }], held: true },
+        { date: "2026-09-14", period: 1, entries: [{ path: pages.queries, note: "bis Contexts", held: true, reachedTo: "Contexts" }] },
+        { date: "2026-09-14", period: 5, entries: [{ path: pages.queries, continued: true, continuedFrom: "Contexts" }] },
         { date: "2026-12-14", period: 4, entries: [{ path: pages.graphql }] },
         { date: "2026-12-21", period: 1, entries: [{ text: "A" }] },
         { date: "2026-12-21", period: 4, entries: [{ text: "B" }] },
@@ -1427,6 +1428,31 @@ describe("the planning tools (mcp-planning-tools)", () => {
     assert.deepEqual(refused.problems.map((problem) => problem.field), ["lessons[1]"]);
     const week = await call("get_lesson_log", { courseId: course.id, from: "2026-09-21", to: "2026-09-27" });
     assert.deepEqual(week.weeks[0].lessons.map((lesson) => lesson.entries.length), [0, 0, 0], "nothing of the refused call stored");
+    // Held, "up to" and "from" per entry; the lesson carries none (held-entries D8).
+    const first = await call("get_lesson_log", { courseId: course.id, from: "2026-09-14", to: "2026-09-20" });
+    const [held, , continued] = first.weeks[0].lessons;
+    assert.equal("held" in held, false);
+    assert.deepEqual([held.entries[0].held, held.entries[0].continued, held.entries[0].reachedTo, held.entries[0].continuedFrom], [true, false, "Contexts", null]);
+    assert.deepEqual([continued.entries[0].held, continued.entries[0].continued, continued.entries[0].reachedTo, continued.entries[0].continuedFrom], [false, true, null, "Contexts"]);
+  });
+
+  test("a held entry in a lesson to come and a lesson's held are refused, all or nothing, each named", async () => {
+    const refused = await refusal(
+      call("set_lesson_log", {
+        courseId: course.id,
+        lessons: [
+          { date: "2026-09-21", period: 1, entries: [{ text: "fine", held: true }] },
+          { date: "2027-06-14", period: 1, entries: [{ text: "later", held: true }] },
+          { date: "2027-06-14", period: 4, entries: [{ text: "x", reachedTo: "y".repeat(101) }] },
+          { date: "2026-09-21", period: 4, entries: [], held: true },
+        ],
+      })
+    );
+    assert.equal(refused.status, 400);
+    assert.deepEqual(refused.problems.map((problem) => problem.field), ["lessons[1].entries[0].held", "lessons[2].entries[0].reachedTo", "lessons[3].held"]);
+    assert.match(refused.problems[2].message, /entries/);
+    const week = await call("get_lesson_log", { courseId: course.id, from: "2026-09-21", to: "2026-09-27" });
+    assert.deepEqual(week.weeks[0].lessons.map((lesson) => lesson.entries.length), [0, 0, 0], "nothing stored");
   });
 
   test("what is planned next week, and the holidays in the answer", async () => {

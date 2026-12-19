@@ -45,7 +45,8 @@ import {
   lessonDatesOf,
   planOf,
   removeEntry,
-  setHeld,
+  markLessonHeld,
+  setEntryHeld,
   handoutTasksOfPlan,
   shiftPlan,
   sittingMoveTimes,
@@ -313,7 +314,9 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   api("post", "/courses/:id/plan/entries/:entry/continue", async (req, res) => {
     const course = await courseOf(req);
     const id = idOf(req.params.entry);
-    return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, () => ({ changed: [continueEntry(db, course, periods, id)] }))), { kind: "course", id: course.id });
+    // "Reached up to ..." (held-entries D4): `{ text }` optional; the continuation, the "up to" and the held mark undo as one.
+    const change = () => ({ changed: [continueEntry(db, course, periods, id, { text: req.body?.text }, { username: identityOf(req) })] });
+    return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, change)), { kind: "course", id: course.id });
   });
   api("put", "/courses/:id/plan/move", async (req, res) => {
     const course = await courseOf(req);
@@ -344,9 +347,14 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const restore = () => write(() => updateSittingAnnounced(db, sittingId, move.former));
     return offerUndo(undo, req, res, { answer: move, restore }, { kind: "course", id: course.id });
   });
+  // Held per entry (held-entries D5), saved as made; the lesson's route marks all its page and text entries.
+  api("put", "/courses/:id/plan/entries/:entry/held", async (req) => {
+    const course = await courseOf(req);
+    return write(() => setEntryHeld(db, course, periods, idOf(req.params.entry), req.body ?? {}, { username: identityOf(req) }));
+  });
   api("put", "/courses/:id/plan/held", async (req) => {
     const course = await courseOf(req);
-    return write(() => setHeld(db, course, periods, req.body ?? {}, { username: identityOf(req) }));
+    return write(() => markLessonHeld(db, course, periods, req.body ?? {}, { username: identityOf(req) }));
   });
 
   // ------------------------------------------------------------ the student's

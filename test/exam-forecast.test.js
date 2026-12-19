@@ -43,7 +43,7 @@ import {
 } from "../exam/forecast.js";
 import { parsePeriods, viennaInstant } from "../exam/client/periods.js";
 import { createColumn } from "../exam/gradebook.js";
-import { addEntry, backToForecast, movePlan, nextLessonOf, planOf, shiftPlan, studentPlan, takeOver, unprepared, updateEntry } from "../exam/plan.js";
+import { addEntry, backToForecast, movePlan, nextLessonOf, planOf, setEntryHeld, shiftPlan, studentPlan, takeOver, unprepared, updateEntry } from "../exam/plan.js";
 import { withForecastChange, withPlanChange } from "../exam/undo.js";
 import { scanFiles } from "../obsidian.js";
 
@@ -488,6 +488,18 @@ describe("the forecast shows through where nothing is planned", () => {
     assert.deepEqual(["2027-01-11|1", "2027-01-11|4", "2027-01-11|5", "2027-01-18|1"].map((key) => ghosts(read, key)), ["D", "-", "-", "E"]);
   });
 
+  test("today's lesson with a held entry shows no forecast, the next open lesson continues", () => {
+    const { course, lp } = school();
+    setForecast(db, { forecastId: lp }, { firstSemester: reachedAt36(["D", "E", "F"]), secondSemester: [] });
+    for (const period of [1, 4]) addEntry(db, course(), periods, { date: "2026-12-21", period, text: "x" });
+    addEntry(db, course(), periods, { date: "2026-12-21", period: 5, path: pages.queries });
+    const held = addEntry(db, course(), periods, { date: "2027-01-11", period: 1, text: "Held" });
+    const monday = at("2027-01-11", "07:00");
+    setEntryHeld(db, course(), periods, held.id, { held: true }, { username: "amaier", at: monday });
+    const read = plan(course, monday);
+    assert.deepEqual(["2027-01-11|1", "2027-01-11|4", "2027-01-11|5"].map((key) => ghosts(read, key)), ["-", "D", "E"]);
+  });
+
   test("an open lesson between planned ones shows the next forecast lesson; the planned ones their entries only", () => {
     const { course, lp } = school();
     setForecast(db, { forecastId: lp }, { firstSemester: reachedAt36(["D", "E", "F"]), secondSemester: [] });
@@ -600,6 +612,21 @@ describe("the forecast is taken over, and a plan goes back to it", () => {
     updateCourse(db, course().id, { forecastId: null });
     assert.equal(keyOf(() => backToForecast(db, course(), periods, { date: "2027-03-08", period: 1 })), "exam.errors.plan.forecastOff");
   });
+
+  test("held entries stay: not counted, still in their lesson, which shows no forecast; the lessons after it show it again", () => {
+    const { course, lp } = school();
+    setForecast(db, { forecastId: lp }, { firstSemester: lessonsOf(["f1", "f2", "f3", "f4"]), secondSemester: [] });
+    const monday = at("2026-12-14", "07:00");
+    const a = addEntry(db, course(), periods, { date: "2026-12-14", period: 1, text: "A" });
+    addEntry(db, course(), periods, { date: "2026-12-14", period: 1, text: "B" });
+    for (const period of [4, 5]) addEntry(db, course(), periods, { date: "2026-12-14", period, text: `P${period}` });
+    setEntryHeld(db, course(), periods, a.id, { held: true }, { username: "amaier", at: monday });
+    assert.deepEqual(backToForecast(db, course(), periods, { date: "2026-12-14", period: 1, count: true }), { count: 3 });
+    backToForecast(db, course(), periods, { date: "2026-12-14", period: 1 });
+    const read = plan(course, monday);
+    assert.deepEqual([reals(read, "2026-12-14|1"), ghosts(read, "2026-12-14|1")], ["A", "-"]);
+    assert.deepEqual(["2026-12-14|4", "2026-12-14|5"].map((key) => [reals(read, key), ghosts(read, key)]), [["-", "f1"], ["-", "f2"]]);
+  });
 });
 
 describe("the plan tells how far the class is from the forecast", () => {
@@ -647,7 +674,7 @@ describe("a teacher is warned about an unprepared lesson", () => {
     assert.deepEqual([tuesday.date, tuesday.warning], ["2027-01-11", null]);
     // The predicate alone.
     assert.equal(unprepared({ cancelled: true, entries: [], sittings: [] }), null);
-    assert.equal(unprepared({ held: true, entries: [], sittings: [] }), null);
+    assert.equal(unprepared({ entries: [{ kind: "text", text: "Revision", held: true }], sittings: [] }), null, "a held entry is an entry");
   });
 });
 

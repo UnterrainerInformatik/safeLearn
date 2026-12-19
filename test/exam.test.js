@@ -13952,11 +13952,15 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     const { db } = openDatabase(run.databasePath);
     try {
       db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(course.id);
-      db.prepare("DELETE FROM plan_held WHERE course_id = ?").run(course.id);
-      const insert = db.prepare("INSERT INTO plan_entry (course_id, date, period, position, path, text) VALUES (?, ?, ?, ?, ?, ?)");
+      const insert = db.prepare("INSERT INTO plan_entry (course_id, date, period, position, path, text, held_by, held_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
       for (const [key, texts] of Object.entries(lessons)) {
         const [date, period] = key.split("|");
-        texts.split("+").forEach((text, position) => insert.run(course.id, date, Number(period), position, text.endsWith(".md") ? text : null, text.endsWith(".md") ? null : text));
+        // A trailing `!` marks the entry as held (held-entries).
+        texts.split("+").forEach((written, position) => {
+          const held = written.endsWith("!");
+          const text = held ? written.slice(0, -1) : written;
+          insert.run(course.id, date, Number(period), position, text.endsWith(".md") ? text : null, text.endsWith(".md") ? null : text, held ? teacher.username.toLowerCase() : null, held ? "2026-11-16T10:00:00.000Z" : null);
+        });
       }
       for (const [monday, text] of weeks) insert.run(course.id, monday, null, 0, null, text);
     } finally {
@@ -14058,7 +14062,6 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     const { db } = openDatabase(run.databasePath);
     try {
       db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(course.id);
-      db.prepare("DELETE FROM plan_held WHERE course_id = ?").run(course.id);
       db.prepare("DELETE FROM sitting WHERE test_id IN (SELECT id FROM test WHERE course_id = ?)").run(course.id);
       db.prepare("DELETE FROM test WHERE course_id = ?").run(course.id);
       db.prepare("DELETE FROM homework_handout WHERE assessment_id IN (SELECT id FROM assessment WHERE course_id = ?)").run(course.id);
@@ -14365,7 +14368,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     curriculum = null;
   });
 
-  test("moving: an entry dragged, a lesson within its column and across columns, a week by keyboard, a held lesson passed over, push and pull, a cancelled lesson's content pushed on, Undo, an orphan put back", async () => {
+  test("moving: an entry dragged, a lesson within its column and across columns, a week by keyboard, a held entry staying, push and pull, a cancelled lesson's content pushed on, Undo, an orphan put back", async () => {
     await write({ "2027-03-01|1": "A", "2027-03-08|1": "B", "2027-03-15|1": "C", "2027-03-01|4": "P", "2027-03-01|5": "Q" });
     await openPlan(page);
 
@@ -14392,15 +14395,18 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     assert.deepEqual(await eventually(() => shown("2027-03-08|1", "2027-03-15|1"), ["A", "C"]), ["A", "C"]);
     await page.waitForFunction(() => document.activeElement?.dataset.focus === "week-2027-03-15", { timeout: 10000 });
 
-    // A held lesson stays where it is while the others move around it.
+    // A held entry stays in its lesson while the entries that are not held move around it (held-entries).
     // November: Monday 2 November is All Souls' Day, the four after it lessons.
-    await write({ "2026-11-09|1": "W", "2026-11-16|1": "X", "2026-11-23|1": "Y", "2026-11-30|1": "Z" });
-    const held = await fetchAs(teacher, `/exam/api/courses/${course.id}/plan/held`, { method: "PUT", body: { date: "2026-11-16", period: 1, held: true } });
-    assert.equal(held.status, 200, JSON.stringify(held.json));
+    await write({ "2026-11-09|1": "W", "2026-11-16|1": "T!+X", "2026-11-23|1": "Y", "2026-11-30|1": "Z" });
     await openPlan(page, "?week=2026-11-09");
-    assert.ok(await page.$eval(cell("2026-11-16", 1), (td) => td.classList.contains("is-held") && /Held/.test(td.textContent)));
+    assert.deepEqual(
+      await page.$$eval(`${cell("2026-11-16", 1)} .sl-exam-plan-entry`, (items) => items.map((li) => Boolean(li.querySelector(".sl-exam-plan-entry-held")))),
+      [true, false],
+      "the held entry's ✓, the other without"
+    );
+    assert.equal(await page.$eval(cell("2026-11-16", 1), (td) => td.classList.contains("is-held")), false, "the cell carries no held mark");
     await drag(page, `${cell("2026-11-09", 1)} .sl-exam-plan-lesson-handle`, cell("2026-11-30", 1));
-    assert.deepEqual(await eventually(() => shown("2026-11-09|1", "2026-11-16|1", "2026-11-23|1", "2026-11-30|1"), ["Y", "X", "Z", "W"]), ["Y", "X", "Z", "W"]);
+    assert.deepEqual(await eventually(() => shown("2026-11-09|1", "2026-11-16|1", "2026-11-23|1", "2026-11-30|1"), ["X", "T+Y", "Z", "W"]), ["X", "T+Y", "Z", "W"]);
 
     // Push in a column, then pull back: as before.
     await write({ "2027-04-12|1": "A", "2027-04-19|1": "B", "2027-04-12|4": "P" });
@@ -14433,6 +14439,43 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await drag(page, `.sl-exam-plan-orphan[data-entry="${orphan}"] .sl-exam-plan-entry-handle`, cell("2027-01-25", 5));
     assert.deepEqual(await eventually(() => shown("2027-01-25|5"), ["Orphan"]), ["Orphan"]);
     await page.waitForFunction(() => !document.querySelector(".sl-exam-plan-orphans"), { timeout: 10000 });
+  });
+
+  test("held entries (held-entries): marked from the entry's menu and kept after a reload, a push leaves it and moves the rest, Reached up to with both texts, the students' page with the texts and no ✓", async () => {
+    await write({ "2026-11-09|1": "A+B", "2026-11-16|1": "C", "2026-11-09|4": "P" });
+    await openPlan(page, "?week=2026-11-09");
+    const idOf = (text) => page.$$eval(`${cell("2026-11-09", 1)} .sl-exam-plan-entry`, (items, wanted) => items.find((li) => li.querySelector("input")?.value === wanted)?.dataset.entry, text);
+    const a = await idOf("A");
+    await click(page, `.sl-exam-plan-entry[data-entry="${a}"] button.sl-exam-plan-entry-menu`);
+    await click(page, '.sl-exam-menu-item[data-item="held"]');
+    await page.waitForSelector(`.sl-exam-plan-entry[data-entry="${a}"] .sl-exam-plan-entry-held`, { timeout: 10000 });
+    await openPlan(page, "?week=2026-11-09");
+    assert.ok(await page.$(`.sl-exam-plan-entry[data-entry="${a}"] .sl-exam-plan-entry-held`), "still held after a reload");
+    assert.equal(await page.$eval(`.sl-exam-plan-entry[data-entry="${a}"] .sl-exam-plan-entry-held`, (mark) => mark.textContent.includes("Held")), true, "its word for assistive technology");
+
+    // A push from its lesson leaves it and moves the rest.
+    await click(page, `${cell("2026-11-09", 1)} button.sl-exam-plan-lesson-menu`);
+    await click(page, '.sl-exam-menu-item[data-item="push-column"]');
+    assert.deepEqual(await eventually(() => shown("2026-11-09|1", "2026-11-16|1", "2026-11-23|1"), ["A", "B", "C"]), ["A", "B", "C"]);
+
+    // Reached up to Kapitel 4 on P: held, "up to" on it, its continuation in the teacher's next lesson with "from".
+    const p = await page.$eval(`${cell("2026-11-09", 4)} .sl-exam-plan-entry`, (li) => li.dataset.entry);
+    await click(page, `.sl-exam-plan-entry[data-entry="${p}"] button.sl-exam-plan-entry-menu`);
+    await click(page, '.sl-exam-menu-item[data-item="reached"]');
+    await page.waitForSelector("dialog[open].sl-exam-plan-reached-dialog .sl-exam-plan-reached-field", { timeout: 10000 });
+    await page.type("dialog[open] .sl-exam-plan-reached-field", "Kapitel 4");
+    await click(page, "dialog[open] .sl-exam-plan-reached-confirm");
+    await page.waitForSelector(`.sl-exam-plan-entry[data-entry="${p}"] .sl-exam-plan-reached-to-field`, { timeout: 10000 });
+    assert.equal(await page.$eval(`.sl-exam-plan-entry[data-entry="${p}"] .sl-exam-plan-reached-to-field`, (field) => field.value), "Kapitel 4");
+    assert.ok(await page.$(`.sl-exam-plan-entry[data-entry="${p}"] .sl-exam-plan-entry-held`));
+    assert.equal(await page.$eval(`${cell("2026-11-16", 1)} .sl-exam-plan-continued-from-field`, (field) => field.value), "Kapitel 4", "the continuation in the teacher's next lesson");
+
+    // The students' page: both texts, no ✓ and no word "Held".
+    await openPage(student.page, `/exam/my/courses/${course.id}/plan`, ".sl-exam-plan.is-student .sl-exam-plan-grid");
+    assert.match(await student.page.$eval(cell("2026-11-09", 4), (td) => td.textContent), /up to: Kapitel 4/);
+    assert.match(await student.page.$eval(cell("2026-11-16", 1), (td) => td.textContent), /from: Kapitel 4/);
+    assert.equal(await student.page.$$eval(".sl-exam-plan-entry-held", (found) => found.length), 0);
+    assert.doesNotMatch(await student.page.$eval(cell("2026-11-09", 1), (td) => td.textContent), /Held/);
   });
 
   test("students: the year read-only, a page they may not read without a link, the homework's handout, the info page or nothing, another class not found, the link on /exam/my", async () => {
@@ -15205,7 +15248,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       // A day off still to come is grey under its hatching, and never the next lesson.
       assert.deepEqual(await timeOf(page, "2027-01-11|4"), ["future"]);
       assert.deepEqual((await timeLook(page, cell("2027-01-11", 4))).looks, ["grey"]);
-      // Past in the cell's name only, not in words on the page; held still in words.
+      // Past in the cell's name only, not in words on the page.
       assert.match(await page.$eval(cell("2026-12-14", 1), (td) => td.getAttribute("aria-label")), /Past$/);
       assert.doesNotMatch(await page.$eval(cell("2026-12-14", 1), (td) => td.textContent), /Past/);
       assert.match(await page.$eval(cell("2026-12-21", 1), (td) => td.textContent), /Next lesson/);

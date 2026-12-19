@@ -4,7 +4,8 @@
  * off, tests and homework; entries without a lesson and their return; the
  * students' projection field by field; the next lesson; the arithmetic of
  * moving and shifting against the scenarios of the spec, on the pure
- * functions and on the storage; held lessons and "Not finished"; Undo.
+ * functions and on the storage; held entries and "Reached up to ..."
+ * (held-entries); migration 051; Undo.
  *
  * No browser, no login, no server: the database and the corpus are fixtures
  * in temporary directories.
@@ -20,7 +21,8 @@ import { createClass, createCourse, createYear, closeYear, ConflictError, setCur
 import { enterLessons } from "./exam-fixtures.js";
 import { getCourse } from "../exam/classes.js";
 import { resolveTarget, setEvent, setTimeOff } from "../exam/calendar.js";
-import { openDatabase } from "../exam/db.js";
+import { DatabaseSync } from "node:sqlite";
+import { migrate, openDatabase, readMigrations } from "../exam/db.js";
 import { createColumn } from "../exam/gradebook.js";
 import { readableByClassAt } from "../exam/handout.js";
 import { parsePeriods, viennaInstant } from "../exam/client/periods.js";
@@ -34,7 +36,8 @@ import {
   nextLessonOf,
   planOf,
   removeEntry,
-  setHeld,
+  markLessonHeld,
+  setEntryHeld,
   setLessonPlan,
   shiftPlan,
   studentPlan,
@@ -115,6 +118,12 @@ function fill(course, layout) {
 }
 
 const countEntries = () => db.prepare("SELECT COUNT(*) AS n FROM plan_entry").get().n;
+/** The id of the entry whose text is `text`. */
+const idOf = (text) => db.prepare("SELECT id FROM plan_entry WHERE text = ?").get(text).id;
+/** Marks the text entry `text` as held by `amaier` on `date`. */
+const hold = (course, text, date) => setEntryHeld(db, course, periods, idOf(text), { held: true }, { username: "amaier", at: at(date) });
+/** Whether the entry whose text is `text` is held. */
+const isHeld = (text) => db.prepare("SELECT held_by FROM plan_entry WHERE text = ?").get(text).held_by !== null;
 const weekOf = (plan, monday) => plan.weeks.find((week) => week.monday === monday);
 
 describe("a course's plan holds entries on its dated lessons", () => {
@@ -287,15 +296,15 @@ describe("the students' projection", () => {
     assert.deepEqual(Object.keys(seen.columns[0]).sort(), ["end", "key", "period", "start", "teachers", "title", "weekday"]);
     assert.deepEqual(seen.columns[0].teachers, [{ name: "amaier" }]);
     const lesson = weekOf(seen, "2026-12-14").lessons[0];
-    assert.deepEqual(Object.keys(lesson).sort(), ["cancelled", "cancelledBy", "date", "end", "entries", "forecast", "held", "period", "sittings", "start", "teachers", "title"]);
+    assert.deepEqual(Object.keys(lesson).sort(), ["cancelled", "cancelledBy", "date", "end", "entries", "forecast", "period", "sittings", "start", "teachers", "title"]);
     assert.deepEqual(lesson.entries, [
-      { kind: "page", name: "Queries", materialKind: "PRES", note: "bis Contexts", text: null, dead: false, href: "/md/WMC%204/JPA/(04)%20Queries%20(PRES).md", continued: false },
-      { kind: "page", name: "WebSockets", materialKind: "TECH", note: null, text: null, dead: false, href: null, continued: false },
+      { kind: "page", name: "Queries", materialKind: "PRES", note: "bis Contexts", text: null, dead: false, href: "/md/WMC%204/JPA/(04)%20Queries%20(PRES).md", continued: false, reachedTo: null, continuedFrom: null },
+      { kind: "page", name: "WebSockets", materialKind: "TECH", note: null, text: null, dead: false, href: null, continued: false, reachedTo: null, continuedFrom: null },
     ]);
     assert.deepEqual(weekOf(seen, "2026-12-21").lessons[0].sittings, [{ name: "JPA Test", opensAt: at("2026-12-21", "08:00"), closesAt: at("2026-12-21", "08:50") }]);
     assert.equal(weekOf(seen, "2027-01-11").lessons[0].sittings.length, 1, "their own make-up");
     assert.equal(weekOf(seen, "2027-01-18").lessons[0].sittings.length, 0, "not another's");
-    const brick = { kind: "task", taskKind: "homework", name: "CDI 1", dueDate: "2026-11-09", note: null, text: null, continued: false };
+    const brick = { kind: "task", taskKind: "homework", name: "CDI 1", dueDate: "2026-11-09", note: null, text: null, continued: false, reachedTo: null, continuedFrom: null };
     assert.deepEqual(weekOf(seen, "2026-10-05").lessons[0].entries, [{ ...brick, role: "handout", href: `/exam/my/homework/${column.id}/handout` }]);
     assert.deepEqual(weekOf(seen, "2026-11-09").lessons[1].entries, [{ ...brick, role: "due", href: null }]);
     assert.deepEqual(weekOf(seen, "2026-10-05").tasks, []);
@@ -377,12 +386,24 @@ describe("entries, lessons and weeks are moved by dragging", () => {
     assert.deepEqual(["2026-11-16", "2026-11-23", "2026-11-30"].map((date) => `${contents(course(), date, 1)} ${contents(course(), date, 4)}`), ["B1 -", "C1 C4", "A1 A4"]);
   });
 
-  test("a held lesson stays, the others move around it", () => {
+  test("a held entry stays, the entries that are not held move around it", () => {
     const { course } = school();
-    fill(course(), { "2026-11-09|1": "A", "2026-11-16|1": "B", "2026-11-23|1": "C", "2026-11-30|1": "D" });
-    setHeld(db, course(), periods, { date: "2026-11-16", period: 1, held: true }, { username: "amaier", at: at("2026-11-16") });
+    fill(course(), { "2026-11-09|1": "A", "2026-11-16|1": "T+B", "2026-11-23|1": "C", "2026-11-30|1": "D" });
+    hold(course(), "T", "2026-11-16");
     movePlan(db, course(), periods, { kind: "lesson", from: { date: "2026-11-09", period: 1 }, to: { date: "2026-11-30", period: 1 } });
-    assert.deepEqual(["2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30"].map((date) => contents(course(), date, 1)), ["C", "B", "D", "A"]);
+    assert.deepEqual(["2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30"].map((date) => contents(course(), date, 1)), ["B", "T+C", "D", "A"]);
+    assert.ok(isHeld("T"));
+  });
+
+  test("a held entry moved by hand stays held in the past and loses it in the future", () => {
+    const { course } = school();
+    fill(course(), { "2026-12-07|1": "T", "2026-12-14|1": "P" });
+    hold(course(), "T", "2026-12-07");
+    updateEntry(db, course(), periods, idOf("T"), { text: "T" });
+    movePlan(db, course(), periods, { kind: "entry", from: { id: idOf("T") }, to: { date: "2026-12-14", period: 1, position: 0 } }, { at: at("2026-12-18") });
+    assert.deepEqual([contents(course(), "2026-12-14", 1), isHeld("T")], ["T+P", true]);
+    movePlan(db, course(), periods, { kind: "entry", from: { id: idOf("T") }, to: { date: "2026-12-21", period: 1 } }, { at: at("2026-12-18") });
+    assert.deepEqual([contents(course(), "2026-12-21", 1), isHeld("T")], ["T", false]);
   });
 
   test("Undo restores every lesson in order; refused after a second change; no move changes the number of entries", () => {
@@ -450,6 +471,31 @@ describe("everything from a lesson on is shifted by one lesson", () => {
     assert.equal(keyOf(() => shiftPlan(db, course(), periods, { from: { date: "2027-07-05", period: 1 }, direction: "push" })), "exam.errors.plan.noNextLesson");
   });
 
+  test("the class got only halfway: the held entry stays, the rest is pushed on", () => {
+    const { course } = school();
+    fill(course(), { "2026-12-14|1": "A+B", "2026-12-21|1": "C", "2027-01-11|1": "D" });
+    hold(course(), "A", "2026-12-14");
+    shiftPlan(db, course(), periods, { from: { date: "2026-12-14", period: 1 }, direction: "push" });
+    assert.deepEqual(["2026-12-14", "2026-12-21", "2027-01-11", "2027-01-18"].map((date) => contents(course(), date, 1)), ["A", "B", "C", "D"]);
+  });
+
+  test("pulling back behind a held entry; refused while a lesson holds an entry that is not held", () => {
+    const { course } = school();
+    fill(course(), { "2026-12-14|1": "T", "2026-12-21|1": "A", "2027-01-11|1": "B" });
+    hold(course(), "T", "2026-12-14");
+    shiftPlan(db, course(), periods, { from: { date: "2026-12-14", period: 1 }, direction: "pull" });
+    assert.deepEqual(["2026-12-14", "2026-12-21", "2027-01-11"].map((date) => contents(course(), date, 1)), ["T+A", "B", "-"]);
+    assert.equal(keyOf(() => shiftPlan(db, course(), periods, { from: { date: "2026-12-14", period: 1 }, direction: "pull" })), "exam.errors.plan.pullIntoFilled");
+  });
+
+  test("a push writes held entries first, then what arrives", () => {
+    const { course } = school();
+    fill(course(), { "2026-12-07|1": "A", "2026-12-14|1": "P+T" });
+    hold(course(), "T", "2026-12-18");
+    shiftPlan(db, course(), periods, { from: { date: "2026-12-07", period: 1 }, direction: "push" });
+    assert.deepEqual(["2026-12-07", "2026-12-14", "2026-12-21"].map((date) => contents(course(), date, 1)), ["-", "T+A", "P"]);
+  });
+
   test("push then pull from the same lesson is the identity while the last lesson was empty", () => {
     const { course } = school();
     fill(course(), { "2026-11-09|1": "A", "2026-11-16|1": "B", "2026-11-23|4": "C" });
@@ -461,32 +507,157 @@ describe("everything from a lesson on is shifted by one lesson", () => {
   });
 });
 
-describe("a lesson is marked as held, and an unfinished entry continues in the next", () => {
-  test("marking, taking back, the future refused", () => {
+describe("an entry is marked as held, and an entry reached part-way continues in the next", () => {
+  test("marking an entry, taking it back; the future, a cancelled lesson and a task brick refused", () => {
     const { course } = school();
-    setHeld(db, course(), periods, { date: "2026-12-14", period: 1, held: true }, { username: "amaier", at: at("2026-12-14") });
-    assert.equal(weekOf(planOf(db, course(), periods), "2026-12-14").lessons[0].held, true);
-    assert.equal(keyOf(() => setHeld(db, course(), periods, { date: "2026-12-21", period: 1, held: true }, { username: "amaier", at: at("2026-12-18") })), "exam.errors.plan.heldFuture");
-    assert.equal(keyOf(() => setHeld(db, course(), periods, { date: "2026-12-28", period: 1, held: true }, { username: "amaier", at: at("2027-01-18") })), "exam.errors.plan.heldCancelled");
-    setHeld(db, course(), periods, { date: "2026-12-14", period: 1, held: false }, { username: "amaier" });
-    assert.equal(weekOf(planOf(db, course(), periods), "2026-12-14").lessons[0].held, false);
+    fill(course(), { "2026-12-14|1": "In Depth+Exercise", "2026-12-21|1": "Next" });
+    const entry = hold(course(), "In Depth", "2026-12-14");
+    assert.deepEqual([entry.held, isHeld("Exercise")], [true, false]);
+    const lesson = weekOf(planOf(db, course(), periods), "2026-12-14").lessons[0];
+    assert.deepEqual(lesson.entries.map((item) => item.held), [true, false]);
+    assert.equal("held" in lesson, false, "the lesson carries no mark of its own");
+    assert.deepEqual({ ...db.prepare("SELECT held_by, held_at FROM plan_entry WHERE text = 'In Depth'").get() }, { held_by: "amaier", held_at: at("2026-12-14") });
+    assert.equal(keyOf(() => hold(course(), "Next", "2026-12-18")), "exam.errors.plan.heldFuture");
+    const cancelled = addEntry(db, course(), periods, { date: "2026-12-28", period: 1, text: "In the break" });
+    assert.equal(keyOf(() => setEntryHeld(db, course(), periods, cancelled.id, { held: true }, { username: "amaier", at: at("2027-01-18") })), "exam.errors.plan.heldCancelled");
+    const column = createColumn(db, course().id, { kind: "homework", name: "CDI 1", date: "2026-12-14" });
+    planOf(db, course(), periods);
+    const brick = db.prepare("SELECT id FROM plan_entry WHERE task_id = ?").get(column.id).id;
+    assert.equal(keyOf(() => setEntryHeld(db, course(), periods, brick, { held: true }, { username: "amaier", at: at("2026-12-18") })), "exam.errors.plan.heldTask");
+    setEntryHeld(db, course(), periods, idOf("In Depth"), { held: false }, { username: "amaier" });
+    assert.equal(isHeld("In Depth"), false);
   });
 
-  test("Not finished: the next lesson of the same teacher, first, marked continued", () => {
+  test("a whole lesson at once: pages and texts, not the due brick", () => {
+    const { course } = school();
+    addEntry(db, course(), periods, { date: "2026-12-14", period: 5, path: pages.queries });
+    addEntry(db, course(), periods, { date: "2026-12-14", period: 5, path: pages.quarkus });
+    fill(course(), { "2026-12-14|5": "Exercise" });
+    createColumn(db, course().id, { kind: "homework", name: "CDI 1", date: "2026-12-14" });
+    const answer = markLessonHeld(db, course(), periods, { date: "2026-12-14", period: 5 }, { username: "amaier", at: at("2026-12-18") });
+    assert.equal(answer.marked.length, 3);
+    const entries = weekOf(planOf(db, course(), periods), "2026-12-14").lessons[2].entries;
+    assert.deepEqual(entries.map((item) => [item.kind, item.held]), [["page", true], ["page", true], ["text", true], ["task", false]]);
+    assert.equal(keyOf(() => markLessonHeld(db, course(), periods, { date: "2026-12-21", period: 5 }, { username: "amaier", at: at("2026-12-18") })), "exam.errors.plan.heldFuture");
+    assert.equal(keyOf(() => markLessonHeld(db, course(), periods, { date: "2026-12-14", period: 5, held: false }, { username: "amaier", at: at("2026-12-18") })), "exam.errors.plan.held");
+  });
+
+  test("Reached up to Chapter 4: held, up to on the entry, the continuation first with from", () => {
     const { course } = school();
     const entry = addEntry(db, course(), periods, { date: "2026-11-30", period: 1, path: pages.inDepth, note: "bis Inheritance" });
     fill(course(), { "2026-11-30|5": "X" });
-    assert.deepEqual(continueEntry(db, course(), periods, entry.id), { date: "2026-11-30", period: 5 });
-    const continued = weekOf(planOf(db, course(), periods), "2026-11-30").lessons[2].entries;
-    assert.deepEqual(continued.map((item) => [item.name ?? item.text, item.continued, item.note]), [["In Depth", true, null], ["X", false, null]]);
+    assert.deepEqual(continueEntry(db, course(), periods, entry.id, { text: "  Chapter 4 " }, { username: "amaier", at: at("2026-11-30") }), { date: "2026-11-30", period: 5 });
+    const lessons = weekOf(planOf(db, course(), periods), "2026-11-30").lessons;
+    assert.deepEqual(lessons[0].entries.map((item) => [item.name, item.held, item.reachedTo, item.continuedFrom]), [["In Depth", true, "Chapter 4", null]]);
+    assert.deepEqual(lessons[2].entries.map((item) => [item.name ?? item.text, item.continued, item.note, item.held, item.continuedFrom]), [["In Depth", true, null, false, "Chapter 4"], ["X", false, null, false, null]]);
+    assert.equal(keyOf(() => continueEntry(db, course(), periods, entry.id, { text: "x".repeat(101) }, { username: "amaier" })), "exam.errors.plan.reachText");
   });
 
-  test("Not finished before the holidays goes to the same teacher's first lesson after them", () => {
+  test("Reached up to, planned ahead: not held; without a text: neither text", () => {
+    const { course } = school();
+    fill(course(), { "2027-01-11|1": "Ahead", "2026-12-14|1": "Today" });
+    continueEntry(db, course(), periods, idOf("Ahead"), { text: "Step 2" }, { username: "amaier", at: at("2026-12-19") });
+    assert.deepEqual({ ...db.prepare("SELECT held_by, reached_to FROM plan_entry WHERE text = 'Ahead' AND continued = 0").get() }, { held_by: null, reached_to: "Step 2" });
+    assert.deepEqual({ ...db.prepare("SELECT date, period, continued_from FROM plan_entry WHERE text = 'Ahead' AND continued = 1").get() }, { date: "2027-01-11", period: 5, continued_from: "Step 2" });
+    continueEntry(db, course(), periods, idOf("Today"), { text: "  " }, { username: "amaier", at: at("2026-12-14") });
+    assert.deepEqual({ ...db.prepare("SELECT held_by IS NOT NULL AS held, reached_to FROM plan_entry WHERE text = 'Today' AND continued = 0").get() }, { held: 1, reached_to: null });
+    assert.deepEqual({ ...db.prepare("SELECT continued_from FROM plan_entry WHERE text = 'Today' AND continued = 1").get() }, { continued_from: null });
+  });
+
+  test("the continuation stands after the target's held entries and before the others", () => {
+    const { course } = school();
+    fill(course(), { "2026-12-14|1": "A", "2026-12-14|5": "P+T" });
+    hold(course(), "T", "2026-12-14");
+    continueEntry(db, course(), periods, idOf("A"), {}, { username: "amaier", at: at("2026-12-14") });
+    assert.equal(contents(course(), "2026-12-14", 5), "T+A+P");
+  });
+
+  test("Reached up to before the holidays goes to the same teacher's first lesson after them; none at the end of the year", () => {
     const { course } = school();
     const entry = addEntry(db, course(), periods, { date: "2026-12-21", period: 4, text: "Teil 2" });
-    assert.deepEqual(continueEntry(db, course(), periods, entry.id), { date: "2027-01-11", period: 4 });
+    assert.deepEqual(continueEntry(db, course(), periods, entry.id, {}, { username: "mhuber", at: at("2026-12-19") }), { date: "2027-01-11", period: 4 });
     const last = addEntry(db, course(), periods, { date: "2027-07-05", period: 5, text: "end" });
-    assert.equal(keyOf(() => continueEntry(db, course(), periods, last.id)), "exam.errors.plan.noNextLesson");
+    assert.equal(keyOf(() => continueEntry(db, course(), periods, last.id, {}, { username: "amaier" })), "exam.errors.plan.noNextLesson");
+  });
+
+  test("Undo takes back the continuation, the up to and the held mark", () => {
+    const { course } = school();
+    fill(course(), { "2026-12-14|1": "A", "2026-12-14|5": "X" });
+    const was = db.prepare("SELECT * FROM plan_entry ORDER BY id").all().map((row) => ({ ...row }));
+    const { restore } = withPlanChange(db, course().id, () => continueEntry(db, course(), periods, idOf("A"), { text: "Chapter 4" }, { username: "amaier", at: at("2026-12-14") }));
+    assert.ok(isHeld("A"));
+    restore();
+    assert.deepEqual(db.prepare("SELECT * FROM plan_entry ORDER BY id").all().map((row) => ({ ...row })), was);
+  });
+
+  test("up to and from are corrected on the entry; the other keeps its text", () => {
+    const { course } = school();
+    fill(course(), { "2026-11-30|1": "A" });
+    continueEntry(db, course(), periods, idOf("A"), { text: "Chapter 4" }, { username: "amaier", at: at("2026-11-30") });
+    const [first, second] = db.prepare("SELECT id FROM plan_entry WHERE text = 'A' ORDER BY continued").all().map((row) => row.id);
+    assert.equal(updateEntry(db, course(), periods, first, { reachedTo: "Chapter 5" }).reachedTo, "Chapter 5");
+    assert.deepEqual(db.prepare("SELECT text, reached_to, continued_from FROM plan_entry WHERE id IN (?, ?) ORDER BY continued").all(first, second).map((row) => ({ ...row })), [
+      { text: "A", reached_to: "Chapter 5", continued_from: null },
+      { text: "A", reached_to: null, continued_from: "Chapter 4" },
+    ]);
+    assert.equal(updateEntry(db, course(), periods, second, { continuedFrom: "" }).continuedFrom, null);
+    assert.equal(keyOf(() => updateEntry(db, course(), periods, first, { reachedTo: "x".repeat(101) })), "exam.errors.plan.reachText");
+  });
+
+  test("the students see up to and from, never whether an entry is held", () => {
+    const { course } = school();
+    fill(course(), { "2026-11-30|1": "A" });
+    continueEntry(db, course(), periods, idOf("A"), { text: "Chapter 4" }, { username: "amaier", at: at("2026-11-30") });
+    const seen = studentPlan(planOf(db, course(), periods, { at: at("2026-12-18") }), { readable: new Set() });
+    const lessons = weekOf(seen, "2026-11-30").lessons;
+    assert.deepEqual([lessons[0].entries[0].reachedTo, lessons[2].entries[0].continuedFrom], ["Chapter 4", "Chapter 4"]);
+    assert.ok(!JSON.stringify(seen).includes('"held"'));
+  });
+});
+
+describe("migration 051: held lessons become held entries", () => {
+  test("a held lesson's pages are held by the same teacher at the same time, its task brick is not; an empty held lesson keeps nothing; a closed year migrates", () => {
+    const migrated = path.join(dir, "at-050.sqlite");
+    const old = new DatabaseSync(migrated);
+    try {
+      old.exec("PRAGMA foreign_keys = ON");
+      migrate(old, migrated, readMigrations().slice(0, 50));
+      const closed = createYear(old, { name: "2025/26", startsOn: "2025-09-08", summerStartsOn: "2026-02-16", endsOn: "2026-07-03" });
+      const open = createYear(old, year2026);
+      const course = createCourse(old, createClass(old, open.id, { name: "4bhif" }).id, { subject: "WMC" });
+      const before = createCourse(old, createClass(old, closed.id, { name: "3bhif" }).id, { subject: "WMC" });
+      const entry = old.prepare("INSERT INTO plan_entry (course_id, date, period, position, path, text, task_id, task_role, task_anchor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      entry.run(course.id, "2026-12-07", 1, 0, pages.queries, null, null, null, null);
+      entry.run(course.id, "2026-12-07", 1, 1, null, "Teil 2", null, null, null);
+      entry.run(course.id, "2026-12-07", 1, 2, null, null, 99, "handout", "2026-12-07");
+      entry.run(course.id, "2026-12-14", 1, 0, null, "not held", null, null, null);
+      entry.run(before.id, "2025-12-01", 2, 0, null, "last year", null, null, null);
+      const held = old.prepare("INSERT INTO plan_held (course_id, date, period, username, marked_at) VALUES (?, ?, ?, ?, ?)");
+      held.run(course.id, "2026-12-07", 1, "amaier", "2026-12-07T10:00:00.000Z");
+      held.run(course.id, "2026-12-07", 4, "mhuber", "2026-12-07T11:00:00.000Z");
+      held.run(before.id, "2025-12-01", 2, "zorn", "2025-12-01T09:00:00.000Z");
+      setCurrentYear(old, open.id);
+      closeYear(old, closed.id, "2026-08-01");
+
+      assert.deepEqual(migrate(old, migrated, readMigrations()), { from: 50, to: readMigrations().length });
+      const rows = old.prepare("SELECT course_id, date, period, path, text, task_role, held_by, held_at FROM plan_entry ORDER BY course_id, date, period, position").all().map((row) => ({ ...row }));
+      assert.deepEqual(
+        rows.map((row) => [row.text ?? row.task_role ?? path.posix.basename(row.path), row.held_by, row.held_at]),
+        [
+          ["(04) Queries (PRES).md", "amaier", "2026-12-07T10:00:00.000Z"],
+          ["Teil 2", "amaier", "2026-12-07T10:00:00.000Z"],
+          ["handout", null, null],
+          ["not held", null, null],
+          ["last year", "zorn", "2025-12-01T09:00:00.000Z"],
+        ]
+      );
+      assert.equal(old.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'plan_held'").get().n, 0);
+      // The closed year's triggers are back.
+      assert.throws(() => old.prepare("UPDATE plan_entry SET held_by = NULL WHERE course_id = ?").run(before.id), /school year closed/);
+      assert.throws(() => old.prepare("UPDATE plan_entry SET reached_to = ? WHERE course_id = ?").run("x".repeat(101), course.id), /CHECK/);
+    } finally {
+      old.close();
+    }
   });
 });
 
@@ -500,7 +671,7 @@ describe("writing a plan over MCP", () => {
       periods,
       {
         lessons: [
-          { date: "2026-09-14", period: 1, entries: [{ path: pages.queries, note: "bis Contexts" }, { text: "Teil 2" }], held: true },
+          { date: "2026-09-14", period: 1, entries: [{ path: pages.queries, note: "bis Contexts", held: true, reachedTo: "Contexts" }, { text: "Teil 2", continued: true, continuedFrom: "Teil 1" }] },
           { date: "2026-12-28", period: 5, entries: [{ text: "in the break" }] },
         ],
         weeks: [{ monday: "2026-09-14", notes: ["Start"] }],
@@ -511,15 +682,38 @@ describe("writing a plan over MCP", () => {
     assert.equal(contents(course(), "2026-09-14", 1), "(04) Queries (PRES)+Teil 2");
     assert.equal(contents(course(), "2026-09-21", 1), "keep");
     const week = weekOf(planOf(db, course(), periods), "2026-09-14");
-    assert.deepEqual([week.lessons[0].held, week.notes.map((note) => note.text)], [true, ["Start"]]);
+    assert.deepEqual(
+      week.lessons[0].entries.map((item) => [item.held, item.continued, item.reachedTo, item.continuedFrom]),
+      [
+        [true, false, "Contexts", null],
+        [false, true, null, "Teil 1"],
+      ]
+    );
+    assert.deepEqual(week.notes.map((note) => note.text), ["Start"]);
+    assert.equal(db.prepare("SELECT held_by FROM plan_entry WHERE path IS NOT NULL").get().held_by, "amaier");
   });
 
   test("one wrong date: nothing stored, every refused part named", () => {
     const { course } = school();
     assert.throws(
       () =>
-        setLessonPlan(db, course(), periods, { lessons: [{ date: "2026-09-14", period: 1, entries: [{ text: "A" }] }, { date: "2026-09-15", period: 1, entries: [] }, { date: "2026-12-21", period: 1, entries: [], held: true }] }, { username: "amaier", at: at("2026-12-18") }),
-      (error) => error.problems.map((problem) => problem.field).join() === "lessons[1],lessons[2].held"
+        setLessonPlan(
+          db,
+          course(),
+          periods,
+          {
+            lessons: [
+              { date: "2026-09-14", period: 1, entries: [{ text: "A" }] },
+              { date: "2026-09-15", period: 1, entries: [] },
+              { date: "2026-12-21", period: 1, entries: [{ text: "B", held: true }, { text: "C", reachedTo: "x".repeat(101) }] },
+              { date: "2026-12-14", period: 1, entries: [], held: true },
+            ],
+          },
+          { username: "amaier", at: at("2026-12-18") }
+        ),
+      (error) =>
+        error.problems.map((problem) => `${problem.field} ${problem.key}`).join() ===
+        "lessons[1] exam.errors.plan.noLesson,lessons[2].entries[0].held exam.errors.plan.heldFuture,lessons[2].entries[1].reachedTo exam.errors.plan.reachText,lessons[3].held exam.errors.plan.lessonHeld"
     );
     assert.equal(countEntries(), 0);
   });

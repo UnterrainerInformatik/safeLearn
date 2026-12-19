@@ -11,7 +11,8 @@
  * lessons and weeks are moved by dragging (`grid-drag.js`) and by Alt with
  * the arrow keys on their handle; each move is one intent the server computes
  * (design D4) and offers Undo. The lesson's menu pushes and pulls everything
- * from it on and marks it as held; an entry's offers "Not finished".
+ * from it on that is not held and marks all its entries as held; an entry's
+ * marks it as held and offers "Reached up to ..." (held-entries D4, D5).
  *
  * After every change the plan is asked anew and drawn with the scroll and the
  * focus where they were.
@@ -40,15 +41,31 @@ const keyOf = (date, period) => `${date}|${period}`;
 /** Where the panel's folding is remembered for `username` (lesson-plan). */
 const panelKey = (username) => `sl-exam-plan-panel:${username}`;
 
-/** A lesson that a click or a shift may fill: it takes place and was not held. */
-const isSlot = (lesson) => lesson && !lesson.cancelled && !lesson.held;
+/** A lesson that a click or a shift may fill: it takes place (held-entries D2). Its held entries stay in it. */
+const isSlot = (lesson) => lesson && !lesson.cancelled;
 
-/** The lesson's name for assistive technology: date, lesson, and whether it is cancelled or held. */
+/** Whether a lesson holds an entry that moves with the plan: one that is not held, a task brick included. */
+const holdsMoving = (lesson) => lesson.entries.some((entry) => !entry.held);
+
+/** The lesson's name for assistive technology: date, lesson, and whether it is cancelled. */
 function lessonName(lesson, column) {
   const parts = [format.longDate(lesson.date), t("exam.plan.lessonOf", { title: column.title, period: column.period })];
   if (lesson.cancelled) parts.push(t("exam.plan.cancelledBy", { label: offName(lesson.cancelledBy) }));
-  if (lesson.held) parts.push(t("exam.plan.held"));
   return parts.join(", ");
+}
+
+/** A held entry's ✓ (held-entries D5): the sign for the eye, the word for assistive technology. */
+function heldMark(entry) {
+  if (!entry.held) return null;
+  return h("span", { class: "sl-exam-plan-entry-held", title: t("exam.plan.held") }, h("span", { "aria-hidden": "true" }, "✓"), h("span", { class: "sl-exam-visually-hidden" }, t("exam.plan.held")));
+}
+
+/** An entry's "up to" and "from" as text (held-entries D6), for a reader who may not change them. */
+function reachLines(entry) {
+  return [
+    entry.reachedTo ? h("span", { class: "sl-exam-plan-reach sl-exam-plan-reached-to" }, t("exam.plan.upTo", { text: entry.reachedTo })) : null,
+    entry.continuedFrom ? h("span", { class: "sl-exam-plan-reach sl-exam-plan-continued-from" }, t("exam.plan.continuedFrom", { text: entry.continuedFrom })) : null,
+  ];
 }
 
 /** A week whose every lesson is cancelled and none holds content: one band with the time off's name. */
@@ -222,7 +239,7 @@ class PlanView extends ExamElement {
     this.applyWeeks(now);
   }
 
-  /** A lesson's time mark leads its head, before held and cancelled. */
+  /** A lesson's time mark leads its head, before cancelled. */
   placeTimeMark(head, mark) {
     head.prepend(mark);
   }
@@ -235,7 +252,7 @@ class PlanView extends ExamElement {
 
   // ----------------------------------------------------------- the choice
 
-  /** The first lesson from `date` on that takes place, was not held and holds nothing. */
+  /** The first lesson from `date` on that takes place and holds nothing but task bricks. */
   firstEmptyFrom(date) {
     const found = this.order.find((lesson) => lesson.date >= date && isSlot(lesson) && !lesson.entries.some(isMaterial));
     return found ? keyOf(found.date, found.period) : null;
@@ -483,10 +500,9 @@ class PlanView extends ExamElement {
     const key = keyOf(lesson.date, lesson.period);
     const chosen = this.writable && this.chosen === key;
     // Past, now and next are the clock's (applyTime), not drawn here.
-    const classes = ["sl-exam-plan-cell", lesson.cancelled ? "is-cancelled" : null, lesson.held ? "is-held" : null, chosen ? "is-chosen" : null, lesson.cancelled && lesson.entries.length > 0 ? "has-cancelled-content" : null];
+    const classes = ["sl-exam-plan-cell", lesson.cancelled ? "is-cancelled" : null, chosen ? "is-chosen" : null, lesson.cancelled && lesson.entries.length > 0 ? "has-cancelled-content" : null];
     const marks = [];
     if (lesson.cancelled) marks.push(h("span", { class: "sl-exam-plan-mark sl-exam-plan-cancelled-mark" }, offName(lesson.cancelledBy)));
-    if (lesson.held) marks.push(h("span", { class: "sl-exam-plan-mark sl-exam-plan-held-mark" }, "✓ ", t("exam.plan.held")));
     const tools = this.writable && !lesson.cancelled ? h("span", { class: "sl-exam-plan-cell-tools" }, isSlot(lesson) ? this.lessonHandle(lesson, column) : null, this.lessonMenu(lesson, column)) : null;
     const cancelledTools = this.writable && lesson.cancelled && lesson.entries.length > 0 ? h("span", { class: "sl-exam-plan-cell-tools" }, this.lessonMenu(lesson, column)) : null;
     const entries = h("ol", { class: "sl-exam-plan-entries" }, lesson.entries.map((entry, index) => this.entry(entry, lesson, index)));
@@ -523,10 +539,12 @@ class PlanView extends ExamElement {
     if (!this.writable) {
       return h(
         "li",
-        { class: `sl-exam-plan-entry sl-exam-brick${entry.continued ? " is-continued" : ""}`, ...brick },
+        { class: `sl-exam-plan-entry sl-exam-brick${entry.continued ? " is-continued" : ""}${entry.held ? " is-held" : ""}`, ...brick },
+        heldMark(entry),
         continued,
         entry.kind === "page" ? pageLine(entry) : h("span", { class: "sl-exam-plan-text" }, entry.text),
-        entry.note ? h("span", { class: "sl-exam-plan-note" }, entry.note) : null
+        entry.note ? h("span", { class: "sl-exam-plan-note" }, entry.note) : null,
+        reachLines(entry)
       );
     }
     let body;
@@ -540,19 +558,71 @@ class PlanView extends ExamElement {
       body = [text];
     }
     const key = keyOf(lesson.date, lesson.period);
+    // A lesson plan's entries (ForecastView) are never held: there is no plan with a today.
+    const heldable = Boolean(this.plan) && (entry.held || (!lesson.cancelled && lesson.date <= this.plan.today));
     const items = [
       { key: "up", label: t("exam.plan.entryUp"), hidden: index === 0, action: () => this.moveEntry(entry, lesson, index - 1, { focusKey: `entry-${entry.id}` }) },
       { key: "down", label: t("exam.plan.entryDown"), hidden: index === lesson.entries.length - 1, action: () => this.moveEntry(entry, lesson, index + 1, { focusKey: `entry-${entry.id}` }) },
-      { key: "continue", label: t("exam.plan.notFinished"), hidden: lesson.cancelled || !this.continuable.has(key), action: () => this.change(`/plan/entries/${entry.id}/continue`, "POST", undefined, { undoText: t("exam.plan.continuedNotice", { label }) }) },
+      // Held per entry (held-entries D5): on its day or later; taking it back always.
+      { key: "held", label: entry.held ? t("exam.plan.notHeld") : t("exam.plan.markHeld"), hidden: !heldable, action: () => this.change(`${this.entryPath(entry)}/held`, "PUT", { held: !entry.held }, { focusKey: `entry-${entry.id}` }) },
+      { key: "reached", label: t("exam.plan.reachedUpTo"), hidden: lesson.cancelled || !this.continuable.has(key), action: () => this.reachedUpTo(entry, label) },
       { key: "remove", label: t("exam.plan.removeEntry"), action: () => this.change(this.entryPath(entry), "DELETE", undefined, { focusKey: `cell-${key}`, undoText: t("exam.plan.entryRemoved") }) },
     ];
     return h(
       "li",
-      { class: `sl-exam-plan-entry sl-exam-brick is-movable${entry.continued ? " is-continued" : ""}`, "data-entry": String(entry.id), ...brick },
+      { class: `sl-exam-plan-entry sl-exam-brick is-movable${entry.continued ? " is-continued" : ""}${entry.held ? " is-held" : ""}`, "data-entry": String(entry.id), ...brick },
       this.entryHandle(entry, lesson),
-      h("div", { class: "sl-exam-plan-entry-body" }, continued, body),
+      heldMark(entry),
+      h("div", { class: "sl-exam-plan-entry-body" }, continued, body, this.reachFields(entry, label)),
       menu({ label: t("exam.plan.entryMenu", { label }), items, class: "sl-exam-plan-entry-menu" })
     );
+  }
+
+  /**
+   * An entry's "up to" and "from" as fields that save as they change, only
+   * where set (held-entries D6): they come from "Reached up to ..." or MCP,
+   * and emptied they go.
+   */
+  reachFields(entry, label) {
+    const field = (name, value, prefix, accessibleName) => {
+      if (!value) return null;
+      const input = h("input", { type: "text", maxlength: "100", value, class: `sl-exam-plan-reach-field sl-exam-plan-${name === "reachedTo" ? "reached-to" : "continued-from"}-field`, "data-focus": `${name}-${entry.id}`, "aria-label": accessibleName });
+      saveOnChange(input, { save: (text) => examApi(`${this.base}${this.entryPath(entry)}`, { method: "PATCH", body: { [name]: text } }) });
+      return h("span", { class: "sl-exam-plan-reach" }, h("span", { class: "sl-exam-plan-reach-label", "aria-hidden": "true" }, prefix), input);
+    };
+    return [
+      field("reachedTo", entry.reachedTo, t("exam.plan.upToLabel"), t("exam.plan.upToOf", { label })),
+      field("continuedFrom", entry.continuedFrom, t("exam.plan.continuedFromLabel"), t("exam.plan.continuedFromOf", { label })),
+    ];
+  }
+
+  /**
+   * "Reached up to ..." (held-entries D4): asked in the page for how far the
+   * class got, optional; confirmed, the entry continues in its teacher's next
+   * lesson, with Undo.
+   */
+  reachedUpTo(entry, label) {
+    const field = h("input", { type: "text", maxlength: "100", class: "sl-exam-plan-reached-field", "data-focus": "reached-field", placeholder: t("exam.plan.reachedPlaceholder") });
+    const confirm = () => {
+      dialog.close();
+      return this.change(`${this.entryPath(entry)}/continue`, "POST", { text: field.value }, { focusKey: `entry-${entry.id}`, undoText: t("exam.plan.reachedNotice", { label }) });
+    };
+    field.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        confirm();
+      }
+    });
+    const dialog = openDialog({
+      title: t("exam.plan.reachedTitle", { label }),
+      class: "sl-exam-plan-reached-dialog",
+      body: [h("label", { class: "sl-exam-field" }, h("span", {}, t("exam.plan.reachedQuestion")), field), h("p", { class: "sl-exam-quiet" }, t("exam.plan.reachedHint"))],
+      actions: [
+        button({ label: t("exam.plan.reachedConfirm"), kind: "primary", class: "sl-exam-plan-reached-confirm", action: confirm }),
+        button({ label: t("exam.common.cancel"), class: "sl-exam-plan-reached-cancel", action: () => dialog.close() }),
+      ],
+    });
+    field.focus();
   }
 
   /**
@@ -732,21 +802,21 @@ class PlanView extends ExamElement {
   lessonMenu(lesson, column) {
     const from = { date: lesson.date, period: lesson.period };
     const shift = (direction, scope) => () => this.change("/plan/shift", "PUT", { from, direction, scope }, { undoText: direction === "push" ? t("exam.plan.pushed") : t("exam.plan.pulled") });
-    const empty = lesson.entries.length === 0;
+    // Pulling back fills a lesson that holds no entry that moves; held entries stay first (held-entries D2).
+    const empty = !holdsMoving(lesson);
     const future = lesson.date > this.plan.today;
     const items = [
       { key: "push-column", label: t("exam.plan.pushColumn"), action: shift("push", "column") },
       { key: "push-all", label: t("exam.plan.pushAll"), action: shift("push", "all") },
       { key: "pull-column", label: t("exam.plan.pullColumn"), hidden: !empty || lesson.cancelled, action: shift("pull", "column") },
       { key: "pull-all", label: t("exam.plan.pullAll"), hidden: !empty || lesson.cancelled, action: shift("pull", "all") },
-      { key: "held", label: (lesson.held ? t("exam.plan.notHeld") : t("exam.plan.markHeld")), hidden: lesson.cancelled || (future && !lesson.held), action: () => this.change("/plan/held", "PUT", { ...from, held: !lesson.held }, { focusKey: `cell-${keyOf(lesson.date, lesson.period)}` }) },
+      // Every page and text entry held at once (held-entries D5), while one is not.
+      { key: "held", label: t("exam.plan.markAllHeld"), hidden: lesson.cancelled || future || !lesson.entries.some((entry) => entry.kind !== "task" && !entry.held), action: () => this.change("/plan/held", "PUT", { ...from, held: true }, { focusKey: `cell-${keyOf(lesson.date, lesson.period)}` }) },
       // The forecast (lesson-forecast D4): taken over here or up to here, or the plan back to it from here on.
       { key: "take-over", label: t("exam.forecast.takeOver"), hidden: !(!lesson.entries.some(isMaterial) && lesson.forecast?.length > 0), action: () => this.takeOver(lesson) },
       { key: "take-over-up-to", label: t("exam.forecast.takeOverUpTo"), hidden: !(!lesson.entries.some(isMaterial) && lesson.forecast?.length > 0), action: () => this.takeOver(lesson, true) },
       { key: "back-to-forecast", label: t("exam.forecast.back"), hidden: !this.plan.usesForecast || lesson.cancelled, action: () => this.backToForecast(lesson) },
     ];
-    // A held lesson is no slot: it neither pushes nor pulls.
-    if (lesson.held) for (const item of items) if (item.key !== "held") item.hidden = true;
     return menu({ label: t("exam.plan.lessonMenu", { name: lessonName(lesson, column) }), items, class: "sl-exam-plan-lesson-menu" });
   }
 
@@ -1020,7 +1090,7 @@ class PlanView extends ExamElement {
       if (to) this.change("/plan/move", "PUT", { kind: "week", from: { monday: what.monday }, to: { monday: to } }, { focusKey: `week-${to}`, undoText: t("exam.plan.weekMoved") });
       return;
     }
-    // The neighbouring lesson that takes place: an entry may go to a held one, a lesson only to a slot.
+    // The neighbouring lesson that takes place: for an entry and a lesson alike, a cancelled one is passed over.
     let key = keyOf(what.lesson.date, what.lesson.period);
     for (;;) {
       key = this.neighbour(key, step);
@@ -1136,7 +1206,7 @@ class MyPlanView extends PlanView {
  * A forecast of a curriculum (`lesson-forecast`, design D5), shown as a
  * "Lesson plan": the plan's grid over a row of numbered lessons per semester,
  * laid out in teaching weeks of its lessons a week - no dates, no cancelled
- * or held lessons, no Info. The curriculum beside it, filling, the entry
+ * lessons, no held entries, no Info. The curriculum beside it, filling, the entry
  * editor, dragging and the keys are the plan's; a push appends a lesson, a
  * pull removes the last. Its head names it and its curriculum, and renames,
  * copies and deletes it (several-lesson-plans D5).
@@ -1183,7 +1253,7 @@ class ForecastView extends PlanView {
     for (const { semester, lessons } of forecast.semesters) {
       for (const lesson of lessons) {
         // A lesson of the forecast as the grid's code reads a lesson: `date` and `period` only make its key.
-        this.lessons.set(keyOf(`s${semester}`, lesson.id), { ...lesson, semester, date: `s${semester}`, period: lesson.id, cancelled: false, held: false, sittings: [] });
+        this.lessons.set(keyOf(`s${semester}`, lesson.id), { ...lesson, semester, date: `s${semester}`, period: lesson.id, cancelled: false, sittings: [] });
       }
     }
     this.order = [...this.lessons.values()];

@@ -48,6 +48,10 @@ const logEntry = z
     path: z.string().optional().describe("A page of the corpus by its path."),
     note: z.string().nullable().optional().describe("The page's note, at most 200 characters."),
     text: z.string().optional().describe("A text entry instead of a page, 1 to 200 characters."),
+    held: z.boolean().optional().describe("A page or text: whether it was held (taught), only in a lesson on or before today that takes place. Left out: not held. Never on a task brick."),
+    continued: z.boolean().optional().describe("A page or text: whether it continues an entry of an earlier lesson."),
+    reachedTo: z.string().nullable().optional().describe("A page or text: how far the class got in it ('up to'), at most 100 characters, e.g. 'Chapter 4'."),
+    continuedFrom: z.string().nullable().optional().describe("A page or text: where it goes on ('from'), at most 100 characters, e.g. 'Chapter 4'."),
     task: z.number().int().positive().optional().describe("A homework's or project's brick: its `taskId` as get_lesson_log reads it, with `role`."),
     role: z.enum(["handout", "due"]).optional().describe("With `task`: the hand-out or the due brick."),
   })
@@ -185,13 +189,14 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "`tasks` (homework and projects) whose hand-out or due brick found no lesson, with `role` and `date`, and the `sittings` of " +
         "tests that overlap no lesson (each with `movable`); per dated lesson (`lessons`, one per " +
         "column, null where the date lies outside the range) its date, period, `cancelled` with `cancelledBy.label` (the time off's " +
-        "name), `held`, the sittings in it, and its `entries` in order - a page (`path`, `materialKind`, `note`, `dead`), a `text`, " +
-        "`continued` for a continuation, or a task brick (`kind` task): a homework's or project's (`taskKind`) hand-out or due brick " +
+        "name), the sittings in it, and its `entries` in order - a page (`path`, `materialKind`, `note`, `dead`) or a `text`, each " +
+        "with `held` when it was held (taught), `continued` for a continuation, `reachedTo` (how far the class got, 'up to') and " +
+        "`continuedFrom` (where a continuation goes on, 'from'), each null when not set - or a task brick (`kind` task): a homework's or project's (`taskKind`) hand-out or due brick " +
         "(`role` handout or due) with `taskId`, `name` and its current `dueDate`. Task bricks are placed by themselves - the hand-out " +
         "brick in the first lesson on or after the hand-out day, the due brick in the last lesson on or before the due date - and are " +
         "not planned content: a lesson holding only task bricks still shows the lesson plan and counts as unplanned. Also `orphans`, entries on a date and period that is no lesson any more, the course's " +
         "`curriculum` and `infoPage`, and `next`, the next lesson that takes place. For a course that chose a lesson plan " +
-        "(`usesLessonPlan`, `lessonPlan` its `id` and `name`), each open lesson - from today, taking place, not held, without entries " +
+        "(`usesLessonPlan`, `lessonPlan` its `id` and `name`), each open lesson - from today, taking place, without entries " +
         "and without a test - carries apart from its entries the `lessonPlan` entries it shows (`lessonPlanEntryId`, a page or a " +
         "text) and `lessonPlanLesson` " +
         "(`semester`, `number`), and `deviation` tells for the current semester how many lessons took place (`tookPlace`), the lesson " +
@@ -217,10 +222,13 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       title: "Write a course's lesson log",
       description:
         "Writes dated lessons of a course's lesson log (German Lehrstoff): each lesson you name by `date` and `period` gets exactly " +
-        "the `entries` you send, in that order, replacing what it held; `held` marks it as held (only on or before today) or not. " +
-        "Each week you name by its Monday gets the `notes` you send. Lessons and weeks you do not name stay as they are. Read the " +
+        "the `entries` you send, in that order, replacing what it held. Each page or text entry says whether it was `held` (taught; " +
+        "only in a lesson on or before today), whether it is `continued`, and its `reachedTo` ('up to') and `continuedFrom` ('from'); " +
+        "left out, it is not held, not continued and has neither text. Held is a mark of an entry, never of a lesson: held entries stay " +
+        "in their lesson when the lesson log is shifted. Each week you name by its Monday gets the `notes` you send. Lessons and weeks you do not name stay as they are. Read the " +
         "lesson log with get_lesson_log first and show the teacher what will change. All or nothing: a date and period that is no " +
-        "lesson of the course, a path that names no page, a text or note over 200 characters, a future lesson marked as held or a " +
+        "lesson of the course, a path that names no page, a text or note over 200 characters, an 'up to' or 'from' over 100, an " +
+        "entry marked as held in a future or cancelled lesson, a task brick marked as held or given either text, or a " +
         "closed school year stores nothing, and the refusal names every refused part. A cancelled lesson is written and named in " +
         "the answer's `cancelled`. Task bricks of homework and projects are never made or removed here: a lesson you name that holds one " +
         "has to list it again as `{ task, role }` - in its own list or in another named lesson's, which moves it there; moving one never " +
@@ -234,7 +242,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
               date: isoDate,
               period: z.number().int(),
               entries: z.array(logEntry).describe("The lesson's entries in order; an empty list empties it of pages and texts."),
-              held: z.boolean().optional(),
+              held: z.unknown().optional().describe("Not accepted: a lesson is never held, its entries are - send `held` on each entry."),
             })
           )
           .optional()
@@ -253,10 +261,11 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       title: "Shift a course's lesson log",
       description:
         "Shifts everything of a course's lesson log from a lesson on by one lesson, as the lesson's menu on the lesson log's page " +
-        "does. `push` moves the lesson's entries to the next lesson that takes place and was not held, and so on to the end of the " +
+        "does. Only entries that are not held move: held entries stay in their lesson, and what arrives stands after them. `push` " +
+        "moves the lesson's entries to the next lesson that takes place, and so on to the end of the " +
         "year, where the last lesson keeps both - for a lesson that fell out. `pull` moves the following entries back into this " +
-        "lesson, which must be empty - to close a gap. `scope` `column` keeps to the lesson's weekday and period, `all` runs across " +
-        "all columns in order of date and period. Cancelled and held lessons are passed over. Answers the lessons whose content " +
+        "lesson, which must hold no entry that is not held - to close a gap. `scope` `column` keeps to the lesson's weekday and " +
+        "period, `all` runs across all columns in order of date and period. Cancelled lessons are passed over. Answers the lessons whose content " +
         "changed. Tell the teacher first what moves.",
       inputSchema: {
         courseId: id("course"),
