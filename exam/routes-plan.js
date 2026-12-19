@@ -9,12 +9,14 @@
  * curriculum's under the record kind `curriculum`, which every teacher sees,
  * a plan's under its course. Field edits offer none, as elsewhere.
  *
- * A curriculum's forecast (`lesson-forecast`, lesson-forecast design D5) has
- * its page and API beside the curriculum's, for every teacher; taking the
- * forecast over and going back to it are writes of the plan (D4).
+ * A curriculum's forecasts (`lesson-forecast`, lesson-forecast design D5,
+ * several-lesson-plans D3) have their page and API by the forecast's id, for
+ * every teacher; taking the forecast over and going back to it are writes of
+ * the plan (D4). Choosing a forecast for a course along with a copy is a
+ * write of that course, in its class's scope.
  */
 
-import { asRefusal, getCourse, NotFoundError, visibleRecord } from "./classes.js";
+import { asRefusal, ConflictError, getCourse, inTransaction, NotFoundError, updateCourse, visibleRecord } from "./classes.js";
 import {
   addBlock,
   addItems,
@@ -51,14 +53,18 @@ import {
 import {
   addForecastEntry,
   addForecastLesson,
-  curriculumOfForecastEntry,
-  curriculumOfForecastLesson,
+  copyForecast,
+  createForecast,
+  deleteForecast,
+  forecastOfEntry,
+  forecastOfLesson,
+  forecastsOfCurriculum,
   getForecast,
   moveForecast,
   removeForecastEntry,
   removeForecastLesson,
-  setForecastPerWeek,
   shiftForecast,
+  updateForecast,
   updateForecastEntry,
 } from "./forecast.js";
 import { classScope, identityOf, requireTeacher, teacherPage } from "./gate.js";
@@ -199,7 +205,7 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
 
   api("get", "/curricula", async (req) => ({ curricula: listCurricula(db, await classScope(db, req)) }));
   api("post", "/curricula", (req) => createCurriculum(db, req.body ?? {}));
-  api("get", "/curricula/:id", async (req) => getCurriculum(db, idOf(req.params.id), await classScope(db, req)));
+  api("get", "/curricula/:id", async (req) => getCurriculum(db, idOf(req.params.id), await classScope(db, req), { username: identityOf(req) }));
   api("patch", "/curricula/:id", (req) => renameCurriculum(db, idOf(req.params.id), req.body ?? {}));
   // Confirmed on the page with the number of courses that use it; cannot be undone.
   api("delete", "/curricula/:id", async (req) => deleteCurriculum(db, idOf(req.params.id), await classScope(db, req)));
@@ -221,28 +227,54 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   });
   // ------------------------------------------------------------- forecasts
 
-  /** Runs a change of curriculum `curriculumId`'s forecast that can be undone. */
-  const forecastChange = (req, res, curriculumId, change) => offerUndo(undo, req, res, withForecastChange(db, curriculumId, change), { kind: "curriculum", id: curriculumId });
-  api("get", "/curricula/:id/forecast", (req) => getForecast(db, idOf(req.params.id)));
-  api("put", "/curricula/:id/forecast", (req) => setForecastPerWeek(db, idOf(req.params.id), req.body ?? {}));
-  api("post", "/curricula/:id/forecast/lessons", (req) => addForecastLesson(db, idOf(req.params.id), req.body ?? {}));
-  api("put", "/curricula/:id/forecast/move", (req, res) => {
+  /**
+   * Runs a change of forecast `forecastId` that can be undone. The Undo is
+   * kept under the record kind `curriculum` of its curriculum, which every
+   * teacher sees, and restores only this forecast.
+   */
+  const forecastChange = (req, res, forecastId, change) =>
+    offerUndo(undo, req, res, withForecastChange(db, forecastId, change), { kind: "curriculum", id: getForecast(db, forecastId).curriculum.id });
+  api("get", "/forecasts/:id", (req) => getForecast(db, idOf(req.params.id)));
+  api("put", "/forecasts/:id", (req) => updateForecast(db, idOf(req.params.id), req.body ?? {}));
+  // Confirmed on the page with the courses that chose it; cannot be undone.
+  api("delete", "/forecasts/:id", async (req) => deleteForecast(db, idOf(req.params.id), await classScope(db, req)));
+  // `{ name }` creates, `{ name, from }` copies forecast `from`, and `course`
+  // with a copy chooses it for that course - in the class's scope, in an open
+  // year, all in one transaction.
+  api("post", "/curricula/:id/forecasts", async (req) => {
+    const curriculumId = idOf(req.params.id);
+    const { name, from, course } = req.body ?? {};
+    if (from === undefined || from === null) return createForecast(db, curriculumId, { name });
+    if (!Number.isInteger(from) || getForecast(db, from).curriculum.id !== curriculumId) throw new NotFoundError("exam.errors.forecast.noForecast");
+    if (course === undefined || course === null) return copyForecast(db, from, { name });
+    const chosen = getCourse(db, visibleRecord(db, await classScope(db, req), "course", Number.isInteger(course) ? course : -1));
+    if (chosen.year.closed) throw new ConflictError("exam.errors.years.closed");
+    return write(() =>
+      inTransaction(db, () => {
+        const copy = copyForecast(db, from, { name });
+        updateCourse(db, chosen.id, { forecastId: copy.id });
+        return { ...copy, chosenFor: chosen.id };
+      })
+    );
+  });
+  api("post", "/forecasts/:id/lessons", (req) => addForecastLesson(db, idOf(req.params.id), req.body ?? {}));
+  api("put", "/forecasts/:id/move", (req, res) => {
     const id = idOf(req.params.id);
     return forecastChange(req, res, id, () => ({ changed: moveForecast(db, id, req.body ?? {}) }));
   });
-  api("put", "/curricula/:id/forecast/shift", (req, res) => {
+  api("put", "/forecasts/:id/shift", (req, res) => {
     const id = idOf(req.params.id);
     return forecastChange(req, res, id, () => ({ changed: shiftForecast(db, id, req.body ?? {}) }));
   });
   api("delete", "/forecast-lessons/:id", (req, res) => {
     const id = idOf(req.params.id);
-    return forecastChange(req, res, curriculumOfForecastLesson(db, id), () => removeForecastLesson(db, id));
+    return forecastChange(req, res, forecastOfLesson(db, id), () => removeForecastLesson(db, id));
   });
   api("post", "/forecast-lessons/:id/entries", (req) => addForecastEntry(db, idOf(req.params.id), req.body ?? {}));
   api("patch", "/forecast-entries/:id", (req) => updateForecastEntry(db, idOf(req.params.id), req.body ?? {}));
   api("delete", "/forecast-entries/:id", (req, res) => {
     const id = idOf(req.params.id);
-    return forecastChange(req, res, curriculumOfForecastEntry(db, id), () => removeForecastEntry(db, id));
+    return forecastChange(req, res, forecastOfEntry(db, id), () => removeForecastEntry(db, id));
   });
 
   // The picker's list without a class: a curriculum has none (design D7).
@@ -390,11 +422,23 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const id = getCurriculum(db, idOf(req.params.id)).id;
     return { kind: "curriculum", params: { curriculum: String(id) }, context: contextFromQuery(req.query), current: "curriculum" };
   });
-  // The forecast, shown to the reader as the curriculum's "Lesson plan".
-  page("/curricula/:id/forecast", (t) => t("exam.pages.forecast"), async (req) => {
-    const id = getCurriculum(db, idOf(req.params.id)).id;
-    return { kind: "forecast", params: { curriculum: String(id) }, context: contextFromQuery(req.query), current: "forecast" };
+  // A forecast, shown to the reader as a "Lesson plan" of its curriculum.
+  page("/forecasts/:id", (t) => t("exam.pages.forecast"), async (req) => {
+    const id = getForecast(db, idOf(req.params.id)).id;
+    return { kind: "forecast", params: { forecast: String(id) }, context: contextFromQuery(req.query), current: "forecast" };
   });
+  // The page of a curriculum's single forecast before several-lesson-plans:
+  // its only forecast, or the curriculum's page with its list; the query stays.
+  router.get(
+    "/curricula/:id/forecast",
+    teacherPage,
+    handle(async (req, res) => {
+      const id = getCurriculum(db, idOf(req.params.id)).id;
+      const forecasts = forecastsOfCurriculum(db, id);
+      const query = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : "";
+      res.redirect(forecasts.length === 1 ? `/exam/forecasts/${forecasts[0].id}${query}` : `/exam/curricula/${id}${query}`);
+    })
+  );
   // A course's plan, shown to the reader as its "Lesson log".
   page("/courses/:id/plan", (t) => t("exam.pages.plan"), async (req) => {
     const course = await courseOf(req);

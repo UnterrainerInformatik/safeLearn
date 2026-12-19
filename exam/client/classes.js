@@ -1698,19 +1698,24 @@ function planSection(course, curricula, put) {
     (curricula ?? []).map((curriculum) => h("option", { value: String(curriculum.id), selected: course.curriculum?.id === curriculum.id }, curriculum.name))
   );
   const forecastLine = h("p", { class: "sl-exam-course-forecast" });
-  // The forecast behind the plan (`lesson-forecast`): a switch while the curriculum has one, else what is missing.
+  // The forecast behind the plan (`lesson-forecast`, several-lesson-plans D5): a choice among the curriculum's, else what is missing.
   const drawForecast = (current) => {
     if (!current.curriculum) {
       forecastLine.replaceChildren(h("span", { class: "sl-exam-quiet" }, t("exam.forecast.noCurriculum")));
       return;
     }
-    if (!current.curriculum.hasForecast) {
-      forecastLine.replaceChildren(h("span", { class: "sl-exam-quiet" }, t("exam.forecast.curriculumWithout"), " ", h("a", { href: `/exam/curricula/${current.curriculum.id}/forecast${barQuery()}` }, t("exam.forecast.open"))));
+    if (current.curriculum.forecasts.length === 0) {
+      forecastLine.replaceChildren(h("span", { class: "sl-exam-quiet" }, t("exam.forecast.curriculumWithout"), " ", h("a", { href: `/exam/curricula/${current.curriculum.id}${barQuery()}` }, t("exam.forecast.toCurriculum"))));
       return;
     }
-    const field = h("input", { type: "checkbox", class: "sl-exam-course-forecast-switch", checked: current.forecast === true });
-    saveOnChange(field, { save: (value) => put({ forecast: value }), value: () => field.checked });
-    forecastLine.replaceChildren(h("label", {}, field, " ", t("exam.forecast.switch", { name: current.curriculum.name })));
+    const field = h(
+      "select",
+      { class: "sl-exam-course-forecast-choice", disabled: Boolean(current.year?.closed) },
+      h("option", { value: "", selected: current.forecast === null }, t("exam.forecast.none")),
+      current.curriculum.forecasts.map((forecast) => h("option", { value: String(forecast.id), selected: current.forecast?.id === forecast.id }, forecast.name))
+    );
+    saveOnChange(field, { save: (value) => put({ forecastId: value === "" ? null : Number(value) }) });
+    forecastLine.replaceChildren(h("label", {}, t("exam.forecast.choose"), " ", field));
   };
   saveOnChange(choice, { save: (value) => put({ curriculumId: value === "" ? null : Number(value) }), onSaved: (answer) => drawForecast(answer) });
   parts.push(h("p", {}, h("label", {}, t("exam.plan.curriculum"), " ", choice)), forecastLine);

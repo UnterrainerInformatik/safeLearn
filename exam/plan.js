@@ -25,7 +25,7 @@ import { addDays } from "./holidays.js";
 import { semesterOf } from "./grading.js";
 import { viennaLocal, weekdayOf } from "./client/periods.js";
 import { changedIndices, pull, push, rotate } from "./plan-moves.js";
-import { getForecast, hasForecasts, layForecast } from "./forecast.js";
+import { getForecast, hasForecasts, layForecast, lineageOf } from "./forecast.js";
 
 /** Whether the database holds plans yet (migration 045). */
 export function hasPlans(db) {
@@ -193,15 +193,15 @@ const semesterOfDate = (date, year) => (date >= year.summerStartsOn ? 2 : 1);
 
 /**
  * The forecast laid onto the plan `model` (lesson-forecast design D2, D3), or
- * null for a course that does not use one or whose curriculum has none:
+ * null for a course that chose none (several-lesson-plans D2):
  * `{ forecast, semesters, shown }`, `shown` mapping an open lesson's key to
  * `{ semester, lesson }`, the forecast lesson it shows. A lesson is open from
  * `today` on when it takes place, was not held, holds no entry and no sitting
  * of the course overlaps it.
  */
 function forecastLayout(db, course, model, sittings, today) {
-  if (!course.forecast || !course.curriculum?.hasForecast || !hasForecasts(db)) return null;
-  const forecast = getForecast(db, course.curriculum.id);
+  if (!course.forecast || !hasForecasts(db)) return null;
+  const forecast = getForecast(db, course.forecast.id);
   const open = { 1: [], 2: [] };
   for (const lesson of model.lessons) {
     if (lesson.date < today || lesson.cancelled || lesson.held || lesson.rows.length > 0) continue;
@@ -278,7 +278,8 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
     today,
     curriculum: course.curriculum ?? null,
     infoPage: course.infoPage ?? null,
-    usesForecast: course.forecast === true,
+    usesForecast: course.forecast !== null && course.forecast !== undefined,
+    forecast: course.forecast ?? null,
   };
   if (periods.length === 0) return { ...base, columns: [], weeks: [], orphans: [], next: null, deviation: null };
   const first = from && from > year.startsOn ? from : year.startsOn;
@@ -689,11 +690,14 @@ export function shiftPlan(db, course, periods, { from, direction, scope = "colum
  * Takes over the forecast (lesson-forecast design D4): the forecast entries
  * the lesson `date`, `period` shows - with `upTo`, of every lesson that shows
  * some up to and including it - become entries of the plan, in their order
- * and with their notes, each naming the forecast entry and item it came from.
+ * and with their notes, each naming the item it came from and the lineage key
+ * of the forecast entry (several-lesson-plans D4): the original it was copied
+ * from, else the entry itself.
  * Laid out anew here, so a stale page takes over what the lesson shows now.
  * Refused when that lesson shows no forecast entry. Answers `{ changed,
  * entries }`: the lessons that changed and the new entries `{ id,
- * forecastEntryId, date, period }`.
+ * forecastEntryId, date, period }`, `forecastEntryId` the id of the shown
+ * entry it came from.
  */
 export function takeOver(db, course, periods, { date, period, upTo = false } = {}, { at = now() } = {}) {
   checkWritable(course, periods);
@@ -708,7 +712,7 @@ export function takeOver(db, course, periods, { date, period, upTo = false } = {
     const entries = [];
     for (const lesson of lessons) {
       layout.shown.get(lesson.key).lesson.entries.forEach((entry, position) => {
-        const { lastInsertRowid } = insert.run(course.id, lesson.date, lesson.period, position, entry.kind === "page" ? entry.path : null, entry.kind === "page" ? entry.note : entry.text, entry.itemId, entry.id);
+        const { lastInsertRowid } = insert.run(course.id, lesson.date, lesson.period, position, entry.kind === "page" ? entry.path : null, entry.kind === "page" ? entry.note : entry.text, entry.itemId, lineageOf(entry));
         entries.push({ id: Number(lastInsertRowid), forecastEntryId: entry.id, date: lesson.date, period: lesson.period });
       });
     }
@@ -798,7 +802,7 @@ export function continuableLessons(db, course, periods) {
 }
 
 /**
- * Writes lessons and weeks as MCP sends them (`set_lesson_plan`, design D9):
+ * Writes lessons and weeks as MCP sends them (`set_lesson_log`, design D9):
  * each named lesson's entries replaced by the list, its held mark set when
  * given, each named week's notes replaced. All or nothing: every refused
  * part is a problem at its field. A cancelled lesson is accepted and named

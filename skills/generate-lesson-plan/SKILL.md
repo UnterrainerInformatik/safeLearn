@@ -12,14 +12,16 @@ description: Derive the lesson plan (Stoffplanung) of a curriculum on a safeLear
 Three planning records, by the names the teacher sees: a **curriculum** (Lehrplan), its **lesson plan**
 (Stoffplanung) and a course's **lesson log** (Lehrstoff).
 
-A **lesson plan** belongs to a curriculum (`get_curriculum`) and says, lesson by lesson, what a class is expected to
-do in a school year: per semester an ordered row of lessons, each with entries - a page of the corpus with an
+A **lesson plan** belongs to a curriculum (`get_curriculum`), which can hold any number of them under names unique
+within it (`WMC 4`, `WMC 4 – Maier`). Each course chooses one of its curriculum's lesson plans, or none. A lesson
+plan says, lesson by lesson, what a class is expected to do in a school year: per semester an ordered row of lessons, each with entries - a page of the corpus with an
 optional note (`up to Step 2`), or a text (`Test 1`) - or none, a lesson kept free as a buffer. It has no dates: the
-server lays it onto the lesson log of each course that shows it, skips holidays and tests, and moves it along when a
+server lays it onto the lesson log of each course that chose it, skips holidays and tests, and moves it along when a
 class is slower. Deriving it is your work, not the server's: weigh what a lesson can hold against what a page asks.
 
-Write nothing before the teacher has seen the whole lesson plan and agreed. `set_lesson_plan` replaces both
-semesters. It takes a curriculum (`curriculumId`), never a course.
+Write nothing before the teacher has seen the whole lesson plan and agreed. `set_lesson_plan` either creates a new
+lesson plan (`curriculumId` and `name`) or overwrites one (`lessonPlanId`), replacing both semesters. It never takes
+a course.
 
 ## 1. Conventions and the curriculum
 
@@ -27,8 +29,10 @@ semesters. It takes a curriculum (`curriculumId`), never a course.
    folders hold the material - it wins over the defaults below.
 2. Ask which curriculum (`list_curricula`), then read it with `get_curriculum`: its blocks per semester, the pages
    in order with their kind (`materialKind`: PRES, TECH, EXE, HW, …) and notes, texts and dividers.
-3. Read the lesson plan it may already have (`get_lesson_plan`). If it has one, ask whether to rework it or to start
-   anew.
+3. List the curriculum's lesson plans (`list_lesson_plans` with its `curriculumId`): each with its name, its
+   lessons per semester and the courses that chose it. Ask the teacher: **a new lesson plan** - under which name? -
+   or **overwrite** one of them - which? Overwriting changes what every course that chose it shows; name those
+   courses. To rework an existing one, read it with `get_lesson_plan` and its `lessonPlanId`.
 
 ## 2. The pace: lessons and earlier years
 
@@ -69,17 +73,19 @@ them.
 
 ## 5. Write it
 
-After the teacher agreed, call `set_lesson_plan` with `curriculumId`, `lessonsPerWeek`, `firstSemester` and
+After the teacher agreed, call `set_lesson_plan` with `curriculumId` and `name` for a new lesson plan, or with
+`lessonPlanId` to overwrite the one the teacher named - never both - and `lessonsPerWeek`, `firstSemester` and
 `secondSemester`, each a list of `{ entries: [{ path, note } | { text }] }`, an empty `entries` for a buffer. All or
 nothing: a refusal names every refused part (usually a path that names no page - find the right one with
 `search_corpus` and send again).
 
 Then tell the teacher:
 
-- the lesson plan is on the curriculum's page under "Lesson plan" (Stoffplanung) and can be edited there like a
-  lesson log;
-- each course shows it once it is switched on - on the course's page or its lesson log's, or with `update_course`
-  (`showLessonPlan: true`) if they ask you to;
+- the lesson plan is listed on the curriculum's page under "Lesson plans" (Stoffplanungen) and can be edited, copied,
+  renamed and deleted on its own page;
+- a course shows it once it is chosen for the course - on the course's page or its lesson log's. Offer to choose a
+  new lesson plan for the teacher's course right away with `update_course` (`lessonPlanId`: the id the answer of
+  `set_lesson_plan` carries), and do it if they agree;
 - `get_lesson_log` of such a course then shows the lesson plan in the lessons not yet planned (`lessonPlan`) and how
   far the class is ahead or behind.
 

@@ -272,11 +272,12 @@ Once connected, suggest one of these to the user:
   \`get_lesson_log\` reads the course's lesson log week by week, \`set_lesson_log\` writes the lessons it names
   (entries, held) and the weeks' notes, all or nothing, and \`shift_lesson_log\` pushes or pulls everything from a
   lesson on when one fell out. \`get_course\` carries your \`nextLesson\` with what is planned in it.
-- **Stoffplanung** (lesson plan): \`get_lesson_plan\` reads a curriculum's expected course of the year in lessons,
-  \`set_lesson_plan\` writes it as a whole - derived with the core skill \`generate-lesson-plan\` from the curriculum
-  and the pace of earlier years, after the teacher has seen it; \`update_course\` shows it in a course's lesson log
-  (\`showLessonPlan\`), and \`get_lesson_log\` then carries the lesson plan each open lesson shows and how far the
-  class is from it.
+- **Stoffplanung** (lesson plan): a curriculum holds any number of named lesson plans. \`list_lesson_plans\` lists
+  them, \`get_lesson_plan\` reads one by its id - the expected course of the year in lessons - and \`set_lesson_plan\`
+  creates a new one (\`curriculumId\` and \`name\`) or overwrites one (\`lessonPlanId\`) as a whole - derived with the
+  core skill \`generate-lesson-plan\` from the curriculum and the pace of earlier years, after the teacher has seen it;
+  \`update_course\` chooses one for a course (\`lessonPlanId\`), and \`get_lesson_log\` then carries the lesson plan
+  each open lesson shows and how far the class is from it.
 - **Fotos importieren** (importing student photos, an admin's holding \`student-images\`): the core skill
   \`import-student-photos\` exports them in the teacher's WebUntis tab, uploads the file straight to a one-time URL
   (never through the conversation), shows the counts per class and stores them only after the teacher agrees.
@@ -352,7 +353,7 @@ Working with the data:
 - Before you propose a date for a test or a sitting, read get_calendar for the course: it lists the holidays, the school holidays and the days off, the events, and each dated lesson with whether it is cancelled. set_time_off marks a class's or a course's days off (the school's only for an admin, who can give a kind: holiday, vacation or free - a school-autonomous day is vacation); fill_holidays fills in a school year's holidays and is an admin's. get_calendar also lists the events - Matura written and oral, the grade deadline of a semester and others: point out a test planned after its semester's grade deadline. set_event marks or clears one kind of event on a level, with the rights of set_time_off.
 - Three planning records, by the names the teacher sees: a curriculum (Lehrplan), its lesson plan (Stoffplanung) and a course's lesson log (Lehrstoff).
 - Lesson logs: a course's lesson log (get_lesson_log) holds per dated lesson the pages and texts planned in it, filled from the course's curriculum (list_curricula, get_curriculum). Read the lesson log before you write it and show the teacher what a write or a shift will change. set_lesson_log replaces the entries of every lesson it names and leaves the others alone; shift_lesson_log pushes or pulls everything from a lesson on by one lesson. To transfer a Markdown curriculum or table, read it, map its links to corpus paths, and write it in one call. delete_curriculum cannot be undone.
-- Lesson plans: a curriculum's lesson plan (get_lesson_plan) is the expected course of the year in lessons, without dates; a course with \`showLessonPlan\` on shows it in the lessons of its lesson log not yet planned and moves it along with the class. get_lesson_plan and set_lesson_plan take a curriculum, never a course. Write a lesson plan with set_lesson_plan only after the teacher has seen all of it: it replaces both semesters. Deriving one is your work, not the server's - follow the skill generate-lesson-plan.
+- Lesson plans: a curriculum holds any number of named lesson plans (list_lesson_plans); each (get_lesson_plan, by its id) is the expected course of the year in lessons, without dates. A course chooses one of its curriculum's by id (update_course with lessonPlanId, null for none) and shows it in the lessons of its lesson log not yet planned, moving it along with the class. set_lesson_plan creates a lesson plan from curriculumId and name or overwrites one by lessonPlanId, never a course's: ask the teacher which first. Write it only after the teacher has seen all of it: it replaces both semesters. Copying, renaming and deleting a lesson plan happen on its page. Deriving one is your work, not the server's - follow the skill generate-lesson-plan.
 - Photos never travel in tool arguments: the photo import uploads its file straight to a one-time URL, and its tools report counts and usernames, never names or images.
 
 The Markdown corpus (presentations, exercises, handouts) is never written by the server - there is no tool for it. read_file returns a file's source as the teacher may see it; write new or corrected files into the teacher's local copy instead (for an instance like secureLectures the local copy of its Nextcloud share). Ask the teacher once where that working folder is. The instance picks synced files up by itself.

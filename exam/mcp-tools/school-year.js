@@ -122,9 +122,9 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
     });
     // The caller's next lesson with what is planned in it (`lesson-plan`, design D8), as on the course's page.
     const nextLesson = nextLessonOf(db, course, identityOf(req), new Date().toISOString(), periods, directory().people);
-    // The names a reader sees (planning-names-and-tabs D5): the switch is `showLessonPlan`, the rest `lessonPlan…`.
-    const { forecast, ...rest } = course;
-    return withLessonPlanNames({ ...rest, showLessonPlan: forecast, lessons, nextLesson });
+    // The names a reader sees (planning-names-and-tabs D5): the chosen forecast is `lessonPlan`, the curriculum's `lessonPlans`.
+    const { forecastId, ...rest } = course;
+    return withLessonPlanNames({ ...rest, lessons, nextLesson });
   };
   return [
     // ------------------------------------------------------------ reading
@@ -168,8 +168,9 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
         "Returns a course with its subject, language, weights, winter share, grading scale, its tests and its `lessons`: " +
         "when it is taught, every week, as each teacher entered it - `weekday` (1 Monday to 5 Friday), `period` with its `start` and " +
         "`end` in Vienna time, the teacher, `mine` for your own, and `title`, the name it goes by (`label`, or else the subject). " +
-        "`curriculum` is the curriculum it uses (`{ id, name, hasLessonPlan }`, read it with get_curriculum and its lesson plan " +
-        "with get_lesson_plan), `showLessonPlan` whether its lesson log shows the curriculum's lesson plan, `infoPage` the corpus " +
+        "`curriculum` is the curriculum it uses (`{ id, name, lessonPlans }`, `lessonPlans` its lesson plans' `id` and `name`; read " +
+        "it with get_curriculum and a lesson plan with get_lesson_plan), `lessonPlan` the lesson plan it chose (`{ id, name }`, " +
+        "shown behind its lesson log) or null, `infoPage` the corpus " +
         "page its students see below their lesson log (`path`, `dead`, `classReadable`), and `nextLesson` your next lesson in it " +
         "that takes place, with its `entries` from the lesson log, or the `lessonPlan` entries it shows - null when you teach none in it." +
         (adapter ? ` \`binding\` is the ${adapter.label} classroom it is bound to (\`org\`, \`classroom\`), null when unbound.` : ""),
@@ -519,7 +520,10 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
         winterShare: z.number().int().optional().describe("The winter semester's share in the year grade, 0 to 100."),
       },
       annotations: writes,
-      handler: async ({ classId, ...input }, req) => createCourse(db, await seen(req, "class", classId), input),
+      handler: async ({ classId, ...input }, req) => {
+        const { forecastId, ...course } = createCourse(db, await seen(req, "class", classId), input);
+        return withLessonPlanNames(course);
+      },
     }),
     tool({
       name: "update_course",
@@ -529,7 +533,9 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
         "follow at once. `lessons` replaces all of your lessons in the course - never a colleague's - with the list, an empty one " +
         "removes them: read them with get_course first and send the whole set. `curriculumId` chooses the curriculum the course's lesson " +
         "log is filled from, `infoPage` a corpus page shown to its students below their lesson log; null removes either, and neither " +
-        "changes the lesson log. `showLessonPlan` shows the curriculum's lesson plan behind the lesson log, or hides it; it changes no entry." +
+        "changes the lesson log. `lessonPlanId` chooses one of the curriculum's lesson plans (list_lesson_plans), shown behind the lesson " +
+        "log in its lessons not yet planned, or none with null; it changes no entry. A lesson plan of another curriculum is refused, and " +
+        "a new `curriculumId` clears the choice unless `lessonPlanId` names one of the new curriculum's." +
         (adapter
           ? ` \`binding\` binds it to a ${adapter.label} classroom (\`{ org, classroom }\`), checked first: a classroom the instance ` +
             "cannot read is refused naming the field, and the old binding stays. `binding: null` removes it; assignments already " +
@@ -543,7 +549,7 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
         winterShare: z.number().int().optional(),
         curriculumId: z.number().int().positive().nullable().optional().describe("The curriculum the course uses, from list_curricula; null for none."),
         infoPage: z.string().nullable().optional().describe("The corpus path of the course's info page, e.g. WMC 4/Beurteilung.md; null for none."),
-        showLessonPlan: z.boolean().optional().describe("Whether the lesson log shows the curriculum's lesson plan in its lessons not yet planned."),
+        lessonPlanId: z.number().int().positive().nullable().optional().describe("The lesson plan of the course's curriculum the lesson log shows, from list_lesson_plans; null for none."),
         lessons: z
           .array(
             z.object({
@@ -559,7 +565,7 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
           : {}),
       }),
       annotations: writes,
-      handler: async ({ courseId, binding, lessons, showLessonPlan, ...input }, req) => {
+      handler: async ({ courseId, binding, lessons, lessonPlanId, ...input }, req) => {
         const course = await seen(req, "course", courseId);
         // Refused lessons change nothing, the binding included.
         if (lessons !== undefined) checkedLessons(lessons, periods);
@@ -567,7 +573,7 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
         if (binding === null) unbindCourse(db, course);
         else if (binding !== undefined) await bindCourse(db, course, binding);
         inTransaction(db, () => {
-          updateCourse(db, course, { ...input, forecast: showLessonPlan });
+          updateCourse(db, course, { ...input, forecastId: lessonPlanId });
           if (lessons !== undefined) setCourseLessons(db, course, identityOf(req), lessons, periods);
         });
         const updated = courseWithLessons(req, course);

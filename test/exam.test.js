@@ -14277,7 +14277,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     curriculum = made;
     await openPage(page, `/exam/courses/${course.id}`, ".sl-exam-course-plan-section");
     await page.select(".sl-exam-course-curriculum", String(made.id));
-    assert.deepEqual(await eventually(async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.curriculum, { id: made.id, name: "WMC Course 8XPL", hasForecast: false }), { id: made.id, name: "WMC Course 8XPL", hasForecast: false });
+    assert.deepEqual(await eventually(async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.curriculum, { id: made.id, name: "WMC Course 8XPL", forecasts: [] }), { id: made.id, name: "WMC Course 8XPL", forecasts: [] });
 
     await click(page, ".sl-exam-info-choose");
     await page.waitForSelector("dialog[open].sl-exam-picker", { timeout: 10000 });
@@ -14316,20 +14316,28 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       db.close();
     }
   }
-  /** Replaces the forecast of `curriculumId` with `count` lessons in each semester: lesson 1 the page Basics, each other the text `F<number>`. */
+  /**
+   * Replaces the lessons of the forecast `Main` of `curriculumId`, made when
+   * missing, with `count` lessons in each semester: lesson 1 the page Basics,
+   * each other the text `F<number>`. Answers the forecast's id.
+   */
   function forecastOfTexts(curriculumId, count) {
     const { db } = openDatabase(run.databasePath);
     try {
-      db.prepare("DELETE FROM forecast_lesson WHERE curriculum_id = ?").run(curriculumId);
-      const lesson = db.prepare("INSERT INTO forecast_lesson (curriculum_id, semester, position) VALUES (?, ?, ?) RETURNING id");
+      const forecastId =
+        db.prepare("SELECT id FROM forecast WHERE curriculum_id = ? AND name = 'Main'").get(curriculumId)?.id ??
+        db.prepare("INSERT INTO forecast (curriculum_id, name) VALUES (?, 'Main') RETURNING id").get(curriculumId).id;
+      db.prepare("DELETE FROM forecast_lesson WHERE forecast_id = ?").run(forecastId);
+      const lesson = db.prepare("INSERT INTO forecast_lesson (forecast_id, semester, position) VALUES (?, ?, ?) RETURNING id");
       const entry = db.prepare("INSERT INTO forecast_entry (lesson_id, position, text) VALUES (?, 0, ?)");
       for (const semester of [1, 2]) {
         for (let index = 0; index < count; index += 1) {
-          const id = lesson.get(curriculumId, semester, index).id;
+          const id = lesson.get(forecastId, semester, index).id;
           if (index === 0) db.prepare("INSERT INTO forecast_entry (lesson_id, position, path) VALUES (?, 0, ?)").run(id, pages.basics);
           else entry.run(id, `F${index + 1}`);
         }
       }
+      return forecastId;
     } finally {
       db.close();
     }
@@ -14344,8 +14352,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       .map((lesson) => ({ key: `${lesson.date}|${lesson.period}`, number: lesson.forecastLesson.number, text: lesson.forecast.map((entry) => entry.text ?? entry.name).join("+") }));
   }
   /** The forecast's lessons of semester 1 from the API, each as its entries' names and texts joined by `+`, `-` for none. */
-  const forecastLessons = async (curriculumId) =>
-    (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/forecast`)).json.semesters[0].lessons.map((lesson) => lesson.entries.map((entry) => entry.name ?? entry.text).join("+") || "-");
+  const forecastLessons = async (forecastId) =>
+    (await fetchAs(teacher, `/exam/api/forecasts/${forecastId}`)).json.semesters[0].lessons.map((lesson) => lesson.entries.map((entry) => entry.name ?? entry.text).join("+") || "-");
   const forecastCell = (number) => `.sl-exam-forecast-cell[data-number="${number}"]`;
   /** What the ghosts of a lesson on the open plan page say, `-` for none. */
   const ghostsShown = (key) => page.evaluate((wanted) => [...(document.querySelector(`.sl-exam-plan-cell[data-key="${wanted}"]`)?.querySelectorAll(".sl-exam-plan-ghost") ?? [])].map((li) => li.getAttribute("aria-label")).join("+") || "-", key);
@@ -14360,13 +14368,18 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     const made = (await fetchAs(teacher, "/exam/api/curricula", { method: "POST", body: { name: "WMC Planning 8XPL" } })).json;
     try {
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: made.id } });
+      // A course that chose no lesson plan: Planning holds Curriculum and Lesson log (several-lesson-plans D5).
+      await openPlan(page);
+      assert.deepEqual((await readMenus(page)).planning.entries.map((entry) => entry.text), ["Curriculum", "Lesson log"]);
+      const forecast = (await fetchAs(teacher, `/exam/api/curricula/${made.id}/forecasts`, { method: "POST", body: { name: "WMC Planning" } })).json;
+      await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { forecastId: forecast.id } });
       await openPlan(page);
       const planning = (await readMenus(page)).planning;
       assert.deepEqual(
         planning.entries.map((entry) => [entry.text, entry.href, entry.selected]),
         [
           ["Curriculum", `/exam/curricula/${made.id}?course=${course.id}`, false],
-          ["Lesson plan", `/exam/curricula/${made.id}/forecast?course=${course.id}`, false],
+          ["Lesson plan", `/exam/forecasts/${forecast.id}?course=${course.id}`, false],
           ["Lesson log", `/exam/courses/${course.id}/plan`, true],
         ]
       );
@@ -14382,12 +14395,12 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
         assert.equal((await readBar(page)).course.chosen, "WMC", `${path} keeps the course`);
       };
       await follow(".sl-exam-plan-panel-name a", `/exam/curricula/${made.id}`);
-      await follow(".sl-exam-curriculum-forecast", `/exam/curricula/${made.id}/forecast`);
+      await follow(".sl-exam-forecast-link", `/exam/forecasts/${forecast.id}`);
       await follow(".sl-exam-plan-back a", `/exam/curricula/${made.id}`);
       await openPlan(page);
 
       await chooseInMenu(page, "planning", "lesson-plan");
-      assert.equal(new URL(page.url()).pathname, `/exam/curricula/${made.id}/forecast`);
+      assert.equal(new URL(page.url()).pathname, `/exam/forecasts/${forecast.id}`);
       await page.waitForSelector(".sl-exam-bar", { visible: true });
       assert.deepEqual([(await readBar(page)).class.chosen, (await readBar(page)).course.chosen], ["8XPL", "WMC"], "the bar still shows the class and the course");
       assert.deepEqual((await readMenus(page)).planning.entries.map((entry) => entry.selected), [false, true, false]);
@@ -14395,7 +14408,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
 
       await setPreferences(teacher, { lang: "de" });
       const headings = [];
-      for (const address of [`/exam/curricula/${made.id}?course=${course.id}`, `/exam/curricula/${made.id}/forecast?course=${course.id}`, `/exam/courses/${course.id}/plan`]) {
+      for (const address of [`/exam/curricula/${made.id}?course=${course.id}`, `/exam/forecasts/${forecast.id}?course=${course.id}`, `/exam/courses/${course.id}/plan`]) {
         await openPage(page, address, ".sl-exam-bar");
         headings.push(await page.$eval("#markdown-content h1", (heading) => heading.textContent.trim()));
       }
@@ -14412,9 +14425,10 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
   });
 
   test("the forecast's page: an empty forecast, three clicks fill three lessons, push and Undo, pull, a lesson dragged, the lessons a week", async () => {
-    const { id, itemIds } = await curriculumWithPages("WMC Forecast page 8XPL");
-    await openPage(page, `/exam/curricula/${id}/forecast`, ".sl-exam-forecast-grid");
-    assert.match(await page.$eval(".sl-exam-forecast-empty", (box) => box.textContent), /no lesson plan yet.*MCP/s);
+    const { id: curriculumId, itemIds } = await curriculumWithPages("WMC Forecast page 8XPL");
+    const id = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/forecasts`, { method: "POST", body: { name: "WMC Forecast page" } })).json.id;
+    await openPage(page, `/exam/forecasts/${id}`, ".sl-exam-forecast-grid");
+    assert.match(await page.$eval(".sl-exam-forecast-empty", (box) => box.textContent), /no lessons yet/);
     await click(page, '.sl-exam-forecast-add-lesson[data-semester="1"]');
     await page.waitForSelector(`${forecastCell(1)}.is-chosen`, { timeout: 10000 });
     assert.equal(await page.$(".sl-exam-forecast-empty"), null);
@@ -14451,27 +14465,27 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       field.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await page.waitForFunction(() => document.querySelectorAll('tr.sl-exam-plan-week[data-week^="1-"]').length === 2, { timeout: 10000 });
-    assert.equal((await fetchAs(teacher, `/exam/api/curricula/${id}/forecast`)).json.perWeek, 2);
+    assert.equal((await fetchAs(teacher, `/exam/api/forecasts/${id}`)).json.perWeek, 2);
     assert.deepEqual(await forecastLessons(id), ["Panache", "Basics", "Queries"]);
-    await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+    await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
     curriculum = null;
   });
 
-  test("the forecast behind the plan: switched on, ghosts in the open lessons, a push moves them along, taken over and up to a lesson with Undo, a note takes over, back to the forecast, the deviation, switched off", async () => {
+  test("the forecast behind the plan: chosen, ghosts in the open lessons, a push moves them along, taken over and up to a lesson with Undo, a note takes over, back to the forecast, the deviation, none chosen", async () => {
     await write({});
     const { id } = await curriculumWithPages("WMC Forecast plan 8XPL");
-    forecastOfTexts(id, 60);
-    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: id, forecast: false } });
+    const forecastId = forecastOfTexts(id, 60);
+    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: id, forecastId: null } });
     await openPlan(page);
-    await page.waitForSelector(".sl-exam-plan-forecast-switch", { timeout: 10000 });
-    assert.equal(await page.$(".sl-exam-plan-ghost"), null, "off: no ghost");
-    await click(page, ".sl-exam-plan-forecast-switch");
-    assert.equal(await eventually(async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.forecast, true), true);
+    await page.waitForSelector(".sl-exam-plan-forecast-choice", { timeout: 10000 });
+    assert.equal(await page.$(".sl-exam-plan-ghost"), null, "none: no ghost");
+    await page.select(".sl-exam-plan-forecast-choice", String(forecastId));
+    assert.equal(await eventually(async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.forecast?.id, forecastId), forecastId);
 
     const open = await ghostLessons();
     if (open.length < 4) {
       // Too close to the year's end for four open lessons: nothing to lay out.
-      await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { forecast: false, curriculumId: null } });
+      await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
       return;
     }
     const [first, second, third] = open.map((lesson) => lesson.key);
@@ -14522,10 +14536,11 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     assert.deepEqual(await eventually(() => contents(first), ["-"]), ["-"]);
     assert.equal(await eventually(() => ghostsShown(first), "Lesson plan: Basics"), "Lesson plan: Basics");
 
-    // Switched off: no ghost, no entry changed.
+    // None chosen: no ghost, no entry changed.
     await write({ [second]: "Kept" });
     await openPlan(page);
-    await click(page, ".sl-exam-plan-forecast-switch");
+    await page.waitForSelector(".sl-exam-plan-forecast-choice", { timeout: 10000 });
+    await page.select(".sl-exam-plan-forecast-choice", "");
     await page.waitForFunction(() => !document.querySelector(".sl-exam-plan-ghost"), { timeout: 10000 });
     assert.deepEqual(await contents(first, second), ["-", "Kept"]);
     await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
@@ -14536,8 +14551,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
   test("students and the forecast: the ghost with its mark and the explanation, replaced once the teacher plans the lesson, no actions, the forecast's page refused", async () => {
     await write({});
     const { id } = await curriculumWithPages("WMC Forecast students 8XPL");
-    forecastOfTexts(id, 60);
-    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: id, forecast: true } });
+    const forecastId = forecastOfTexts(id, 60);
+    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: id, forecastId } });
     const target = student.page;
     const open = await ghostLessons();
     if (open.length > 0) {
@@ -14551,9 +14566,9 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       const lesson = await target.$eval(`.sl-exam-plan-cell[data-key="${key}"]`, (td) => [td.querySelectorAll(".sl-exam-plan-ghost").length, td.querySelector(".sl-exam-plan-entry")?.textContent.trim()]);
       assert.deepEqual(lesson, [0, "Real"]);
     }
-    assert.equal((await fetchAs(student, `/exam/api/curricula/${id}/forecast`)).status, 403);
-    assert.deepEqual(await fetchAs(student, `/exam/curricula/${id}/forecast`), await fetchAs(student, absent), "the page is not there");
-    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { forecast: false, curriculumId: null } });
+    assert.equal((await fetchAs(student, `/exam/api/forecasts/${forecastId}`)).status, 403);
+    assert.deepEqual(await fetchAs(student, `/exam/forecasts/${forecastId}`), await fetchAs(student, absent), "the page is not there");
+    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
     await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
     curriculum = null;
   });
@@ -14561,11 +14576,11 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
   test("the warning: the course page's next lesson with only the forecast and Take over, a text without warning; the start page's next lessons by day, the unprepared one taken over there", async () => {
     await write({});
     const { id } = await curriculumWithPages("WMC Forecast warning 8XPL");
-    forecastOfTexts(id, 60);
+    const forecastId = forecastOfTexts(id, 60);
     // A second weekday, so that the next seven days usually hold lessons on two days.
     const lessons = (await fetchAs(teacher, `/exam/api/courses/${course.id}/lessons`, { method: "PUT", body: { lessons: [{ weekday: 1, period: 1 }, { weekday: 1, period: 4, label: "POSE" }, { weekday: 3, period: 2 }] } }));
     assert.equal(lessons.status, 200, JSON.stringify(lessons.json));
-    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: id, forecast: true } });
+    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: id, forecastId } });
     try {
       const next = (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.nextLesson;
       if (next?.warning === "forecast-only") {
@@ -14611,7 +14626,89 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       }
     } finally {
       await fetchAs(teacher, `/exam/api/courses/${course.id}/lessons`, { method: "PUT", body: { lessons: [{ weekday: 1, period: 1 }, { weekday: 1, period: 4, label: "POSE" }] } });
-      await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { forecast: false, curriculumId: null } });
+      await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
+      await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+      curriculum = null;
+    }
+  });
+
+  // several-lesson-plans: the curriculum's list of lesson plans, create, rename, copy with "Use for", delete; the choice on the course page.
+  test("several lesson plans: the curriculum's list with its courses, create, rename, copy and choose for the course, delete with confirmation, the choice on the course page, the old link", async () => {
+    const { id } = await curriculumWithPages("WMC Several 8XPL");
+    const main = forecastOfTexts(id, 3);
+    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: id, forecastId: main } });
+    try {
+      // The list: Main with this course; the only own course that chose it goes into the link, the bar keeps nothing else.
+      await openPage(page, `/exam/curricula/${id}`, ".sl-exam-curriculum-forecasts");
+      const listed = () =>
+        page.$$eval(".sl-exam-forecast-list li", (lines) => lines.map((li) => [li.querySelector(".sl-exam-forecast-link").textContent, li.querySelector(".sl-exam-forecast-courses").textContent.trim(), li.querySelector(".sl-exam-forecast-link").getAttribute("href")]));
+      assert.deepEqual(await listed(), [["Main", "8XPL WMC", `/exam/forecasts/${main}?course=${course.id}`]]);
+
+      // A new one: created by name and opened, then listed without courses.
+      await page.type(".sl-exam-forecast-new-name", "Projects first");
+      await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, ".sl-exam-forecast-create button[type=submit]")]);
+      await page.waitForSelector(".sl-exam-forecast-empty", { timeout: 10000 });
+      const created = Number(new URL(page.url()).pathname.split("/").pop());
+      await openPage(page, `/exam/curricula/${id}`, ".sl-exam-forecast-list");
+      assert.deepEqual((await listed()).map(([name, courses]) => [name, courses]), [["Main", "8XPL WMC"], ["Projects first", "chosen by no course"]]);
+
+      // Two lesson plans: the old link leads to the curriculum's page.
+      await openPage(page, `/exam/curricula/${id}/forecast?course=${course.id}`, ".sl-exam-curriculum-forecasts");
+      assert.equal(`${new URL(page.url()).pathname}${new URL(page.url()).search}`, `/exam/curricula/${id}?course=${course.id}`);
+
+      // Renamed in place: the course keeps it under its new name.
+      await openPage(page, `/exam/forecasts/${main}?course=${course.id}`, ".sl-exam-forecast-name");
+      assert.equal(await page.$eval(".sl-exam-forecast-curriculum", (link) => link.textContent), "WMC Several 8XPL");
+      await page.$eval(".sl-exam-forecast-name", (field) => {
+        field.value = "Main course";
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      assert.equal(await eventually(async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.forecast?.name, "Main course"), "Main course");
+
+      // Copied with "Use for" ticked: the copy holds the same lessons, the course uses it, and the copy's page opens.
+      await openPage(page, `/exam/forecasts/${main}?course=${course.id}`, ".sl-exam-forecast-title");
+      await click(page, ".sl-exam-forecast-title .sl-exam-menu-button");
+      await click(page, '.sl-exam-menu-item[data-item="copy"]');
+      await page.waitForSelector("dialog[open] .sl-exam-forecast-copy-use", { timeout: 10000 });
+      assert.equal(await page.$eval("dialog[open] .sl-exam-forecast-copy-name", (field) => field.value), "Main course (copy)");
+      assert.match(await page.$eval("dialog[open] .sl-exam-forecast-copy-use-label", (label) => label.textContent), /Use it for 8XPL WMC/);
+      assert.equal(await page.$eval("dialog[open] .sl-exam-forecast-copy-use", (box) => box.checked), true);
+      await page.$eval("dialog[open] .sl-exam-forecast-copy-name", (field) => (field.value = ""));
+      await page.type("dialog[open] .sl-exam-forecast-copy-name", "Maier");
+      await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, "dialog[open] .sl-exam-forecast-copy-confirm")]);
+      await page.waitForSelector(".sl-exam-forecast-grid", { timeout: 10000 });
+      const copy = (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.forecast;
+      assert.equal(copy.name, "Maier");
+      assert.equal(new URL(page.url()).pathname, `/exam/forecasts/${copy.id}`);
+      assert.deepEqual(await forecastLessons(copy.id), await forecastLessons(main));
+
+      // The bar's Lesson plan opens the chosen one.
+      await openPlan(page);
+      assert.equal((await readMenus(page)).planning.entries.find((entry) => entry.text === "Lesson plan").href, `/exam/forecasts/${copy.id}?course=${course.id}`);
+
+      // The choice on the course page and on the lesson log: the curriculum's three and none.
+      await openPage(page, `/exam/courses/${course.id}`, ".sl-exam-course-forecast-choice");
+      assert.deepEqual(await page.$$eval(".sl-exam-course-forecast-choice option", (options) => options.map((option) => [option.textContent, option.selected])), [["none", false], ["Maier", true], ["Main course", false], ["Projects first", false]]);
+      await page.select(".sl-exam-course-forecast-choice", String(created));
+      assert.equal(await eventually(async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.forecast?.id, created), created);
+      await openPlan(page);
+      assert.equal(await page.$eval(".sl-exam-plan-forecast-choice", (select) => select.selectedOptions[0].textContent), "Projects first");
+
+      // Deleted after a confirmation that names the course: the course uses none, and Planning leaves Lesson plan out.
+      await openPage(page, `/exam/forecasts/${created}?course=${course.id}`, ".sl-exam-forecast-title");
+      await click(page, ".sl-exam-forecast-title .sl-exam-menu-button");
+      await click(page, '.sl-exam-menu-item[data-item="delete"]');
+      await page.waitForSelector("dialog[open] .sl-exam-forecast-delete-confirm", { timeout: 10000 });
+      assert.match(await page.$eval("dialog[open]", (dialog) => dialog.textContent), /1 course chose it \(8XPL WMC\)/);
+      await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, "dialog[open] .sl-exam-forecast-delete-confirm")]);
+      await page.waitForSelector(".sl-exam-curriculum-forecasts", { timeout: 10000 });
+      assert.equal(new URL(page.url()).pathname, `/exam/curricula/${id}`);
+      assert.deepEqual((await listed()).map(([name]) => name), ["Maier", "Main course"]);
+      assert.equal((await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.forecast, null);
+      await openPlan(page);
+      assert.deepEqual((await readMenus(page)).planning.entries.map((entry) => entry.text), ["Curriculum", "Lesson log"]);
+    } finally {
+      await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
       await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
       curriculum = null;
     }

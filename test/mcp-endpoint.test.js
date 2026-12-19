@@ -449,17 +449,23 @@ describe("the endpoint", () => {
     const client = await connect("teacher");
     try {
       const names = (await client.listTools()).tools.map((tool) => tool.name);
-      for (const name of ["get_lesson_plan", "set_lesson_plan", "get_lesson_log", "set_lesson_log", "shift_lesson_log"]) assert.ok(names.includes(name), name);
+      for (const name of ["list_lesson_plans", "get_lesson_plan", "set_lesson_plan", "get_lesson_log", "set_lesson_log", "shift_lesson_log"]) assert.ok(names.includes(name), name);
       for (const gone of ["get_forecast", "set_forecast", "shift_lesson_plan"]) assert.ok(!names.includes(gone), `${gone} is no longer listed`);
       const instructions = client.getInstructions();
       assert.match(instructions, /whose name the manifest no longer lists[^\n]*offer to delete it, do not delete it unasked/);
-      assert.doesNotMatch(instructions, /forecast|Prognose|Stundentabelle/i);
+      assert.doesNotMatch(instructions, /forecast|Prognose|Stundentabelle|showLessonPlan/i);
+      assert.match(instructions, /list_lesson_plans/);
+      assert.match(instructions, /update_course with lessonPlanId/);
       const stored = () => ["plan_entry", "forecast_lesson", "forecast_entry"].map((table) => db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n);
       const before = stored();
       // What a client that still knows the old names sends: a course and its lessons.
       const answer = await client.callTool({ name: "set_lesson_plan", arguments: { courseId: 1, lessons: [{ date: "2026-12-21", period: 1, entries: [{ text: "A" }] }] } });
       assert.equal(answer.isError, true);
-      assert.match(JSON.stringify(answer.content), /curriculumId/);
+      assert.match(JSON.stringify(answer.content), /firstSemester/);
+      // The same with both semesters (several-lesson-plans D6): neither a lesson plan nor a curriculum named.
+      const named = await client.callTool({ name: "set_lesson_plan", arguments: { courseId: 1, firstSemester: [{ entries: [{ text: "A" }] }], secondSemester: [] } });
+      assert.equal(named.isError, true);
+      assert.match(JSON.stringify(named.content), /lesson plan to overwrite or a curriculum/);
       assert.deepEqual(stored(), before, "nothing changed");
     } finally {
       await client.close();

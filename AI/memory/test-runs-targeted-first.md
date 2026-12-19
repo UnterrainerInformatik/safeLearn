@@ -16,4 +16,4 @@ Without asking: `npm run test:unit` (about 90 s) and the browser groups a change
 
 **How to apply:** This goes before "run `npm test` once" in a change's tasks.md: ask at that task. A fresh apply may suggest the run more strongly when it touches the harness, login, `app.js`, migrations or shared client files. Before treating a failure as real, check [[flaky-content-checks]].
 
-**Last green full run:** 2026-12-18, after 7d50510 (change calendar-events): 2,153 checks, 1 failed, 0 cancelled - the live view's 15 rows, a time-of-day flake (start window over midnight), fixed in the fixture and its group rerun green; unit 109 s, exam lane 896 s, other browser files 585 s, anonymous 99 s. Update this line after each full run.
+**Last green full run:** 2026-12-19, change several-lesson-plans (before its commit): 2,163 checks, 0 failed, 0 cancelled; unit 97 s, exam lane 733 s, other browser files 447 s, anonymous 77 s. Update this line after each full run.

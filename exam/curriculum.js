@@ -20,6 +20,7 @@ import path from "node:path";
 
 import { parsePageName } from "../material-names.js";
 import { ConflictError, currentYear, inTransaction, InvalidInputError, NotFoundError, problemAt, scopeSql } from "./classes.js";
+import { coursesChoosing, forecastsOfCurriculum, ownCourseChoosing } from "./forecast.js";
 import { handoutPath, handoutResolves } from "./handout.js";
 
 export const itemKinds = Object.freeze(["page", "text", "divider"]);
@@ -165,29 +166,38 @@ export function listCurricula(db, scope = null) {
  * One curriculum: its name and its blocks in order - the first semester's,
  * then the second's - each with its items in order. `usedBy` is the number of
  * courses of open years that use it, for the confirmation of deleting it.
+ * `forecasts` lists its forecasts by name (several-lesson-plans D3), each
+ * with the courses of the current year that chose it as far as `scope` sees
+ * them, `count` the courses of open years that chose it, and `own`, the only one of `username`'s own courses that chose it, or
+ * null.
  */
-export function getCurriculum(db, id, scope = null) {
+export function getCurriculum(db, id, scope = null, { username = null } = {}) {
   const row = curriculumRow(db, id);
   const items = db.prepare("SELECT * FROM curriculum_item WHERE block_id = ? ORDER BY position, id");
   const blocks = db
     .prepare("SELECT * FROM curriculum_block WHERE curriculum_id = ? ORDER BY semester, position, id")
     .all(id)
     .map((block) => ({ id: block.id, semester: block.semester, position: block.position, title: block.title, items: items.all(block.id).map(itemView) }));
-  return { id: row.id, name: row.name, blocks, usedBy: coursesUsing(db, id).length, courses: coursesUsing(db, id, scope, { currentOnly: true }) };
+  const forecasts = forecastsOfCurriculum(db, id).map((forecast) => ({
+    ...forecast,
+    courses: coursesChoosing(db, forecast.id, scope, { currentOnly: true }),
+    // All courses of open years that chose it, for the confirmation of deleting it.
+    count: coursesChoosing(db, forecast.id).length,
+    own: ownCourseChoosing(db, forecast.id, username),
+  }));
+  return { id: row.id, name: row.name, blocks, usedBy: coursesUsing(db, id).length, courses: coursesUsing(db, id, scope, { currentOnly: true }), forecasts };
 }
 
 /**
- * The curriculum a course uses as `{ id, name, hasForecast }`, or null - also
- * for one deleted since (a closed year's). `hasForecast`: it holds forecast
- * lessons (`lesson-forecast`).
+ * The curriculum a course uses as `{ id, name, forecasts }`, or null - also
+ * for one deleted since (a closed year's). `forecasts`: its forecasts by
+ * name, `{ id, name }`, the choice a course has (`lesson-forecast`).
  */
 export function curriculumOfCourse(db, curriculumId) {
   if (curriculumId === null || curriculumId === undefined || !hasCurricula(db)) return null;
   const row = db.prepare("SELECT id, name FROM curriculum WHERE id = ?").get(curriculumId);
   if (!row) return null;
-  const withForecasts = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'forecast_lesson'").get());
-  const hasForecast = withForecasts && Boolean(db.prepare("SELECT 1 FROM forecast_lesson WHERE curriculum_id = ? LIMIT 1").get(row.id));
-  return { id: row.id, name: row.name, hasForecast };
+  return { id: row.id, name: row.name, forecasts: forecastsOfCurriculum(db, row.id) };
 }
 
 // ------------------------------------------------------------------ writes

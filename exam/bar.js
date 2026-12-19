@@ -7,7 +7,7 @@
  * as a popup, calendar, photo import) (planning-names-and-tabs D1, D2).
  *
  * Names: the reader sees "Lesson plan" for what the code and the routes call
- * the forecast (`/exam/curricula/:id/forecast`), and "Lesson log" for what
+ * the forecast (`/exam/forecasts/:id`), and "Lesson log" for what
  * they call a course's plan (`/exam/courses/:id/plan`).
  *
  * Built here, in the page shell, from the database - synchronously, like
@@ -178,13 +178,15 @@ function hasPeriods(db) {
 
 /**
  * The entries of the Planning list (planning-names-and-tabs D2): the course's
- * curriculum, its lesson plan and the course's lesson log; the list of
- * curricula where no course with a curriculum is chosen. `pages` are the
- * `current` names that mark an entry.
+ * curriculum, the lesson plan it chose (left out while it chose none,
+ * several-lesson-plans D5) and the course's lesson log; the list of curricula
+ * where no course with a curriculum is chosen. `pages` are the `current`
+ * names that mark an entry.
  */
 function planningEntries(db, { year, klass, course }, t) {
   const keep = course ? `?course=${course.id}` : klass ? `?class=${klass.id}` : year ? `?year=${year.id}` : "";
   const curriculumId = course?.curriculumId ?? null;
+  const forecastId = course?.forecast?.id ?? null;
   return [
     {
       name: "curriculum",
@@ -192,7 +194,7 @@ function planningEntries(db, { year, klass, course }, t) {
       href: curriculumId ? `/exam/curricula/${curriculumId}${keep}` : `/exam/curricula${keep}`,
       pages: ["curriculum"],
     },
-    curriculumId && { name: "lesson-plan", label: t("exam.bar.lessonPlan"), href: `/exam/curricula/${curriculumId}/forecast${keep}`, pages: ["forecast"] },
+    forecastId && { name: "lesson-plan", label: t("exam.bar.lessonPlan"), href: `/exam/forecasts/${forecastId}${keep}`, pages: ["forecast"] },
     course && hasPeriods(db) && { name: "lesson-log", label: t("exam.bar.lessonLog"), href: `/exam/courses/${course.id}/plan`, pages: ["plan"] },
   ].filter(Boolean);
 }

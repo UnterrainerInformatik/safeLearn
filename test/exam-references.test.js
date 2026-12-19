@@ -337,10 +337,12 @@ describe("curricula, lesson plans and info pages", () => {
     assert.equal(keyOf(() => correctHandout(db, everyClass, { kind: "plan", id: ids.otherCourse, from: queries, to: moved(queries) })), "exam.errors.references.changed");
   });
 
-  test("a moved page in one item and two forecast entries: listed once for WMC 4 with three places, one correction repairs all three", async () => {
+  test("a moved page in one item and one entry each of two forecasts: listed once for WMC 4 with three places, one correction repairs all three", async () => {
     await planned();
-    const lesson = db.prepare("INSERT INTO forecast_lesson (curriculum_id, semester, position) VALUES (?, 1, 0) RETURNING id").get(ids.curriculum).id;
-    db.prepare("INSERT INTO forecast_entry (lesson_id, position, path, text) VALUES (?, 0, ?, 'Teil 1'), (?, 1, ?, NULL)").run(lesson, queries, lesson, queries);
+    // One entry in each of two forecasts of the curriculum.
+    const forecast = (name) => db.prepare("INSERT INTO forecast (curriculum_id, name) VALUES (?, ?) RETURNING id").get(ids.curriculum, name).id;
+    const lesson = (forecastId) => db.prepare("INSERT INTO forecast_lesson (forecast_id, semester, position) VALUES (?, 1, 0) RETURNING id").get(forecastId).id;
+    db.prepare("INSERT INTO forecast_entry (lesson_id, position, path, text) VALUES (?, 0, ?, 'Teil 1'), (?, 0, ?, NULL)").run(lesson(forecast("WMC 4")), queries, lesson(forecast("WMC 4 – Maier")), queries);
     assert.equal(grouped()[0], "curriculum WMC 4 3");
     const answer = correctHandout(db, everyClass, { kind: "curriculum", id: ids.curriculum, from: queries, to: moved(queries) });
     assert.equal(answer.count, 3);

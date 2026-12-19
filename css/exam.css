@@ -7232,6 +7232,86 @@ button.sl-exam-calendar-month-name {
   margin: 0;
 }
 
+/* A curriculum's lesson plans (several-lesson-plans D5): one line each, its name and the courses that chose it. */
+.sl-exam-curriculum-forecasts {
+  margin-top: var(--sl-exam-space-5);
+}
+
+.sl-exam-forecast-list {
+  list-style: none;
+  margin: 0 0 var(--sl-exam-space-3);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sl-exam-space-2);
+}
+
+.sl-exam-forecast-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sl-exam-space-1) var(--sl-exam-space-3);
+}
+
+.sl-exam-forecast-link {
+  font-weight: 600;
+}
+
+.sl-exam-forecast-courses {
+  color: var(--sl-exam-text-quiet);
+  overflow-wrap: anywhere;
+}
+
+.sl-exam-forecast-create {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sl-exam-space-2);
+  max-width: 32rem;
+}
+
+.sl-exam-forecast-new-name {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+/* The forecast's head: its name, its curriculum and its menu. */
+.sl-exam-forecast-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sl-exam-space-2) var(--sl-exam-space-3);
+  margin-bottom: var(--sl-exam-space-3);
+}
+
+/* The field shrinks instead of the label wrapping, and it has a width of its
+   own: Firefox sizes the label from the field's width, not its flex basis, and
+   a wrapping label came out narrower than its content - the word above the
+   field and a gap beside it. */
+.sl-exam-forecast-name {
+  flex: 0 1 auto;
+  width: 16rem;
+  min-width: 8rem;
+  font-size: 1.1em;
+}
+
+.sl-exam-forecast-name-label {
+  display: flex;
+  align-items: center;
+  gap: var(--sl-exam-space-2);
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.sl-exam-forecast-copy-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sl-exam-space-3);
+}
+
+.sl-exam-forecast-copy-name {
+  width: 100%;
+}
+
 /* The forecast's page: numbered lessons in teaching weeks. */
 .sl-exam-forecast-head {
   display: flex;

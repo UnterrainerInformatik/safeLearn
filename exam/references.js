@@ -54,19 +54,19 @@ const places = Object.freeze({
  * writes the new path into every row of the record that holds the old one.
  */
 const groupedPlaces = Object.freeze({
-  // A curriculum's items and its forecast's entries together (lesson-forecast design D8): one line, one correction.
+  // A curriculum's items and the entries of all its forecasts together (lesson-forecast design D8): one line, one correction.
   curriculum: {
     record: "curriculum",
     rows: `SELECT u.id, u.path, COUNT(*) AS count, NULL AS courseId, c.name
            FROM (SELECT b.curriculum_id AS id, i.path FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE i.kind = 'page'
                  UNION ALL
-                 SELECT l.curriculum_id AS id, e.path FROM forecast_entry e JOIN forecast_lesson l ON l.id = e.lesson_id WHERE e.path IS NOT NULL) u
+                 SELECT f.curriculum_id AS id, e.path FROM forecast_entry e JOIN forecast_lesson l ON l.id = e.lesson_id JOIN forecast f ON f.id = l.forecast_id WHERE e.path IS NOT NULL) u
            JOIN curriculum c ON c.id = u.id GROUP BY u.id, u.path`,
     update: [
       `UPDATE curriculum_item SET path = ? WHERE kind = 'page' AND path = ?
        AND block_id IN (SELECT id FROM curriculum_block WHERE curriculum_id = ?)`,
       `UPDATE forecast_entry SET path = ? WHERE path = ?
-       AND lesson_id IN (SELECT id FROM forecast_lesson WHERE curriculum_id = ?)`,
+       AND lesson_id IN (SELECT l.id FROM forecast_lesson l JOIN forecast f ON f.id = l.forecast_id WHERE f.curriculum_id = ?)`,
     ],
     href: (row) => `/exam/curricula/${row.id}`,
   },
@@ -187,8 +187,8 @@ export function correctHandout(db, scope, { kind, id, part = null, from, to } = 
 }
 
 /**
- * Stores the page `to` in place of `from` in every row of one curriculum (its
- * forecast's entries included), one
+ * Stores the page `to` in place of `from` in every row of one curriculum (the
+ * entries of all its forecasts included), one
  * course's plan or one course's info page that holds it (design D10), in one
  * statement, changing no note and no order. Refused as `correctHandout` is.
  */

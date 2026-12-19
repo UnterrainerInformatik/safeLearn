@@ -9,9 +9,14 @@
  * or a block offers Undo; deleting the curriculum asks first, naming the
  * courses that use it. Blocks and items are reordered by dragging
  * (`grid-drag.js`) and by Alt with the arrow keys on their handle.
+ *
+ * A curriculum's page lists its lesson plans (the code's forecasts,
+ * several-lesson-plans D5) with the courses that chose each, and creates a
+ * new one. A lesson plan's link names the reader's own course when exactly
+ * one of them chose it, so its page opens with that course in the bar.
  */
 
-import { button, countedAsSaving, defineExamElement, ExamElement, examApi, focusField, h, linkButton, menu, pageHelp, refusal, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
+import { button, countedAsSaving, defineExamElement, ExamElement, examApi, focusField, h, menu, pageHelp, refusal, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
 import { enableGridDrag, halfOf } from "./grid-drag.js";
 import { pickPages } from "./handout-picker.js";
 import { icon } from "./icons.js";
@@ -124,6 +129,8 @@ class CurriculumView extends ExamElement {
 
   render(data) {
     this.data = data;
+    // The lesson plans as the full reading answers them, with the courses in the reader's scope and their own course.
+    this.forecasts = data.forecasts ?? [];
     this.root ??= h("div", { class: "sl-exam sl-exam-curriculum" });
     this.status ??= saveStatus();
     this.help ??= pageHelp({ id: "curriculum", content: [h("p", {}, t("exam.curriculum.help")), h("p", {}, t("exam.curriculum.helpKeys")), ...planningFlow()] });
@@ -192,13 +199,63 @@ class CurriculumView extends ExamElement {
       { class: "sl-exam-curriculum-head" },
       h("label", { class: "sl-exam-curriculum-name-label" }, t("exam.curriculum.name"), " ", name),
       this.status,
-      // Its forecast (`lesson-forecast`): the expected course of the year in lessons.
-      linkButton({ label: t("exam.forecast.open"), href: `/exam/curricula/${data.id}/forecast${barQuery()}`, class: "sl-exam-curriculum-forecast", "data-sl-reads": "" }),
       actions
     );
     const back = h("p", { class: "sl-exam-curriculum-back" }, h("a", { href: `/exam/curricula${barQuery()}` }, t("exam.curriculum.allCurricula")));
     const semesters = [1, 2].map((semester) => this.semester(semester));
-    this.root.replaceChildren(back, this.help, head, h("p", { class: "sl-exam-curriculum-used" }, used), this.notice, ...semesters);
+    this.root.replaceChildren(back, this.help, head, h("p", { class: "sl-exam-curriculum-used" }, used), this.notice, this.lessonPlans(), ...semesters);
+  }
+
+  /**
+   * Its lesson plans (`lesson-forecast`): each by name as a link with the
+   * courses of the current year that chose it, and a field that creates a
+   * new one and opens it.
+   */
+  lessonPlans() {
+    const { data } = this;
+    const message = h("p", { class: "sl-exam-message", role: "alert", hidden: true });
+    const name = h("input", { type: "text", maxlength: "80", class: "sl-exam-forecast-new-name", "data-focus": "new-forecast", placeholder: t("exam.forecast.newName"), "aria-label": t("exam.forecast.newName") });
+    const create = async (event) => {
+      event.preventDefault();
+      if (name.value.trim() === "") return focusField(name);
+      message.hidden = true;
+      try {
+        const created = await countedAsSaving(examApi(`/curricula/${data.id}/forecasts`, { method: "POST", body: { name: name.value } }));
+        window.location.assign(`/exam/forecasts/${created.id}${barQuery()}`);
+      } catch (error) {
+        message.textContent = refusal(error);
+        message.hidden = false;
+        focusField(name);
+      }
+      return null;
+    };
+    const courses = (forecast) =>
+      forecast.courses.length === 0
+        ? h("span", { class: "sl-exam-quiet" }, t("exam.forecast.chosenByNone"))
+        : forecast.courses.map((course) => `${course.className.toUpperCase()} ${course.subject}`).join(", ");
+    const list =
+      this.forecasts.length === 0
+        ? h("p", { class: "sl-exam-quiet sl-exam-forecasts-empty" }, t("exam.forecast.noneYet"))
+        : h(
+            "ul",
+            { class: "sl-exam-forecast-list" },
+            this.forecasts.map((forecast) =>
+              h(
+                "li",
+                { "data-forecast": String(forecast.id) },
+                h("a", { href: `/exam/forecasts/${forecast.id}${forecast.own ? `?course=${forecast.own}` : barQuery()}`, class: "sl-exam-forecast-link" }, forecast.name),
+                h("span", { class: "sl-exam-forecast-courses" }, courses(forecast))
+              )
+            )
+          );
+    return h(
+      "section",
+      { class: "sl-exam-curriculum-forecasts" },
+      h("h2", {}, t("exam.forecast.listHeading")),
+      list,
+      h("form", { class: "sl-exam-forecast-create", onSubmit: create }, name, button({ label: t("exam.forecast.create"), type: "submit" })),
+      message
+    );
   }
 
   semester(semester) {

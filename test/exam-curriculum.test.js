@@ -233,7 +233,7 @@ describe("a course uses one curriculum", () => {
     const { courses } = school();
     const curriculum = wmc4();
     for (const course of courses) updateCourse(db, course.id, { curriculumId: curriculum.id });
-    assert.deepEqual(courses.map((course) => getCourse(db, course.id).curriculum), courses.map(() => ({ id: curriculum.id, name: "WMC 4", hasForecast: false })));
+    assert.deepEqual(courses.map((course) => getCourse(db, course.id).curriculum), courses.map(() => ({ id: curriculum.id, name: "WMC 4", forecasts: [] })));
     const [listed] = listCurricula(db);
     assert.deepEqual([listed.name, listed.items, listed.courses.map((course) => course.className)], ["WMC 4", 5, ["4ahif", "4bhif", "4ihif"]]);
     // A teacher sees only the classes they are entered in.

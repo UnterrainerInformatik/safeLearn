@@ -79,8 +79,8 @@ export function teamsSchema(adapter, shape) {
  * An answer with the planning records' names a reader sees
  * (planning-names-and-tabs D5): every key that names the forecast names the
  * lesson plan instead - `forecast` → `lessonPlan`, `forecastEntryId` →
- * `lessonPlanEntryId`, `usesForecast` → `usesLessonPlan`, `hasForecast` →
- * `hasLessonPlan`. The services and the pages keep the code's names.
+ * `lessonPlanEntryId`, `usesForecast` → `usesLessonPlan`, `forecasts` →
+ * `lessonPlans`. The services and the pages keep the code's names.
  */
 export function withLessonPlanNames(value) {
   if (Array.isArray(value)) return value.map(withLessonPlanNames);

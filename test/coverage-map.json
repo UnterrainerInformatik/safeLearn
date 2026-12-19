@@ -815,10 +815,11 @@
       "corpus": []
     },
     "test/exam-forecast.test.js": {
-      "what": "A curriculum's forecast unit by unit, on a temporary database and corpus: reading and writing lessons and entries (an item of the same curriculum only), lessons a week, removing only an empty lesson, moving entries and lessons within a semester, push and pull, writing a forecast as a whole all or nothing with every refused part named; the layout: coverage counted per page occurrence, a text covered only when taken over, reached, open lessons past holidays, tests, held and cancelled lessons, a page planned out of order, forecast lessons that no longer fit; the deviation; unprepared lessons; Undo of forecast changes; replacing a forecast leaving taken-over entries; a closed year's plan untouched.",
+      "what": "A curriculum's forecast unit by unit, on a temporary database and corpus: reading and writing lessons and entries (an item of the same curriculum only), lessons a week, removing only an empty lesson, moving entries and lessons within a semester, push and pull, writing a forecast as a whole all or nothing with every refused part named; the layout: coverage counted per page occurrence, a text covered only when taken over, reached, open lessons past holidays, tests, held and cancelled lessons, a page planned out of order, forecast lessons that no longer fit; the deviation; unprepared lessons; Undo of forecast changes; replacing a forecast leaving taken-over entries; a closed year's plan untouched. Several named forecasts per curriculum (several-lesson-plans): two kept apart with their own lessons a week and Undo, a name unique per curriculum regardless of case, created and written by id or from a curriculum and a name, a copy with its lessons, entries, notes and lineage, a course's choice (none for a new course and a copy, a foreign forecast refused, a changed curriculum clearing it, a closed year), deleting clearing open years only, the curriculum's list with the reader's own course, coverage following a copied entry back to its original; migration 048 keeping lesson and entry ids and pointing switched-on courses, a closed year's included, to the new forecast.",
       "guards": [
         "exam/forecast.js",
-        "exam/migrations/046-forecast.sql"
+        "exam/migrations/046-forecast.sql",
+        "exam/migrations/048-several-forecasts.sql"
       ],
       "corpus": []
     },

@@ -153,8 +153,9 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `get_lesson_log` | no | `GET /exam/api/courses/:id/plan` - a course's lesson log (*Lehrstoff*) for its year or the weeks from `from` to `to` |
 | `set_lesson_log` | yes | the lesson log's page: writes the entries of the lessons named and the notes of the weeks named; all or nothing |
 | `shift_lesson_log` | yes | `PUT /exam/api/courses/:id/plan/shift` - push or pull from a lesson on, in its column or across all |
-| `get_lesson_plan` | no | `GET /exam/api/curricula/:id/forecast` - a curriculum's lesson plan (*Stoffplanung*): lessons a week and both semesters' lessons with their entries |
-| `set_lesson_plan` | yes | the lesson plan's page as a whole: replaces lessons a week and both semesters' lessons; all or nothing |
+| `list_lesson_plans` | no | the lesson plans (*Stoffplanung*) of one curriculum or of all: id, name, curriculum, lessons a week, lessons per semester and the courses of the current year that chose each, in the caller's scope |
+| `get_lesson_plan` | no | `GET /exam/api/forecasts/:id` - one lesson plan by `lessonPlanId`: name, curriculum, lessons a week and both semesters' lessons with their entries |
+| `set_lesson_plan` | yes | the lesson plan's page as a whole: by `lessonPlanId` replaces lessons a week, both semesters' lessons and, when sent, the name; with `curriculumId` and `name` creates one; all or nothing |
 | `create_assignment` | yes, only with a submission platform | `POST /exam/api/assessments/:id/assignment`, `…/assignment/retry` - creates the missing assignment of a homework, project or offline test column (optional `template`), or sends a failed or out-of-date one again; a created one `409` |
 | `set_assignment_closed` | yes, only with a platform that closes assignments | `PUT /exam/api/assessments/:id/assignment/window` - closes (`closed: true`) or reopens a column's assignment for new acceptances, as the teacher's switch; a platform failure leaves it out of date (`stale`) with the reason, never refuses; no assignment or a closed year `409` |
 | `retry_project_teams` | yes, only with a platform that keeps teams | `POST /exam/api/projects/:id/teams/retry` - sends a project's failed or out-of-date group assignments again, then brings its group teams in line with its groups; no group assignment `409` |
@@ -215,6 +216,14 @@ before anything is read or written. Answers name the forecast's fields `lessonPl
 `showLessonPlan`, `curriculum.hasForecast` is `hasLessonPlan`. A client lists the tools on every connect, so only skills
 stored with it carry old names; the core skill `generate-forecast` became `generate-lesson-plan`.
 
+*Breaking again since several-lesson-plans:* a curriculum holds any number of named lesson plans, and a course chooses
+one. `get_lesson_plan` takes `lessonPlanId` instead of `curriculumId`; `set_lesson_plan` takes `lessonPlanId` (overwrite)
+or `curriculumId` with `name` (create), and refuses `curriculumId` alone, both ids, or neither, changing nothing. The new
+`list_lesson_plans` lists them. `update_course` takes `lessonPlanId` (`null` for none) instead of `showLessonPlan`;
+`get_course` returns `lessonPlan` (`{ id, name }` or `null`) instead of `showLessonPlan`, and `curriculum.lessonPlans`
+(`[{ id, name }]`) instead of `curriculum.hasLessonPlan`. Copying, renaming and deleting a lesson plan are done on its
+page; over MCP a copy is `get_lesson_plan` followed by `set_lesson_plan` with `curriculumId` and a new `name`.
+
 **Curricula and lesson logs** (`docs-exam-module.md`, Curricula and The Lesson Log): `get_curriculum` returns
 the `blocks` in order, each with `semester`, `title` and `items` - a page (`path`, `name`, `materialKind`, `note`, `dead`),
 a `text` or a divider - and `usedBy`. `set_curriculum` sends the whole curriculum; to transfer a Markdown curriculum the
@@ -227,17 +236,24 @@ sent (a page by `path` with an optional `note`, or a `text`) and optionally `hel
 (`column`, `all`). `update_course` takes `curriculumId` and `infoPage` (a corpus path, `null` removes it), and `get_course`
 returns them with `nextLesson`. Without `SCHOOL_PERIODS` there are no lesson logs; `get_lesson_log` says so.
 
-**Lesson plans** (`docs-exam-module.md`, The Lesson Plan): `get_lesson_plan` returns `perWeek` and `semesters`, each
-with its `lessons` in order (`id`, `number`, `entries` - a page with `path`, `name`, `materialKind`, `note`, `dead`, or a
-`text`). `set_lesson_plan` takes `curriculumId`, optionally `lessonsPerWeek` (1 to 10), and `firstSemester` and
-`secondSemester`, each a list of `{ entries }` (an empty list is a free lesson); it replaces both, all or nothing, the
-refusal naming each part (`firstSemester[3].entries[0]`). Entries a lesson log took over from the old lesson plan stay.
-`update_course` takes `showLessonPlan` (a boolean), `get_course` returns it and `curriculum.hasLessonPlan`. For a course
-that shows the lesson plan, `get_lesson_log` returns `usesLessonPlan`, per open lesson the `lessonPlan` entries it shows
-(with `lessonPlanEntryId`) and `lessonPlanLesson` (`semester`, `number`), and `deviation` (`semester`, `tookPlace`,
+**Lesson plans** (`docs-exam-module.md`, The Lesson Plan): a curriculum holds any number of them, each named uniquely
+within it. `list_lesson_plans` (optionally `curriculumId`) returns each with `id`, `name`, `curriculum`, `perWeek`,
+`lessons` (`first`, `second`) and `courses`. `get_lesson_plan` (`lessonPlanId`) returns `name`, `curriculum`, `perWeek`
+and `semesters`, each with its `lessons` in order (`id`, `number`, `entries` - a page with `path`, `name`,
+`materialKind`, `note`, `dead`, or a `text`, each with `originId`, the entry of another lesson plan it was copied from).
+`set_lesson_plan` takes `lessonPlanId` or `curriculumId` with `name`, optionally `name` to rename, `lessonsPerWeek` (1 to
+10), and `firstSemester` and `secondSemester`, each a list of `{ entries }` (an empty list is a free lesson); it
+replaces both, all or nothing, the refusal naming each part (`firstSemester[3].entries[0]`, `name`). Entries a lesson log
+took over from the old lesson plan stay. `update_course` takes `lessonPlanId` (one of the course's curriculum's, `null`
+for none; another curriculum's is refused, and a new `curriculumId` clears it unless `lessonPlanId` names one of the new
+curriculum's); `get_course` returns `lessonPlan` and `curriculum.lessonPlans`, and `get_curriculum` its `lessonPlans` with
+their courses. For a course that chose a lesson plan, `get_lesson_log` returns `usesLessonPlan` and `lessonPlan`, per open
+lesson the `lessonPlan` entries it shows (with `lessonPlanEntryId`) and `lessonPlanLesson` (`semester`, `number`); an
+entry of the lesson log taken over from a lesson plan carries `lessonPlanEntryId`, the entry it came from or, for a copy,
+its original, so it counts in every copy. And `deviation` (`semester`, `tookPlace`,
 `reached`, `behind` - negative when ahead -, `unfit`, and `semesters`). The core skill `generate-lesson-plan` derives a
-lesson plan from the curriculum, the length of a lesson and the pace of earlier years' lesson logs, shows it as a table
-and writes it with `set_lesson_plan`.
+lesson plan from the curriculum, the length of a lesson and the pace of earlier years' lesson logs, asks whether to create
+a new one or overwrite which, shows it as a table and writes it with `set_lesson_plan`.
 
 *Worked example: moving a Markdown table of lessons over.* A class file holds the year as a table (`| KW | Datum | Thema |`)
 and the subject's curriculum as a list of links. The client reads both with `read_file`, finds each linked page's corpus

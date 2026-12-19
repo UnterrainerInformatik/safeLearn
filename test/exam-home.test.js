@@ -195,8 +195,8 @@ test("your next lessons: by day with what is planned, the unprepared one counted
   setCourseLessons(db, fourth.id, "amaier", [{ weekday: 1, period: 1 }, { weekday: 1, period: 5 }], periods);
   setCourseLessons(db, fifth.id, "amaier", [{ weekday: 2, period: 3 }], periods);
   const curriculum = createCurriculum(db, { name: "WMC 4" });
-  setForecast(db, curriculum.id, { firstSemester: [{ entries: [{ text: "Docker Compose" }] }, { entries: [{ text: "Kubernetes" }] }], secondSemester: [] });
-  updateCourse(db, fourth.id, { curriculumId: curriculum.id, forecast: true });
+  const forecast = setForecast(db, { curriculumId: curriculum.id, name: "WMC 4" }, { firstSemester: [{ entries: [{ text: "Docker Compose" }] }, { entries: [{ text: "Kubernetes" }] }], secondSemester: [] });
+  updateCourse(db, fourth.id, { curriculumId: curriculum.id, forecastId: forecast.id });
   addEntry(db, getCourse(db, fourth.id), periods, { date: "2026-12-21", period: 1, text: "Revision" });
   addEntry(db, getCourse(db, fifth.id), periods, { date: "2026-12-22", period: 3, text: "Project work" });
 

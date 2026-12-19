@@ -488,29 +488,36 @@ class PlanView extends ExamElement {
   }
 
   /**
-   * Above the grid: whether the course uses the forecast, as a switch while
-   * its curriculum has one and as what is missing otherwise, and how far the
-   * class is from it (lesson-forecast).
+   * Above the grid: the forecast the course chose, as a choice among its
+   * curriculum's while it has some and as what is missing otherwise, and how
+   * far the class is from it (lesson-forecast, several-lesson-plans D5).
    */
   forecastBar() {
     const { plan } = this;
     const parts = [];
     if (!plan.curriculum) {
       parts.push(h("span", { class: "sl-exam-quiet sl-exam-plan-forecast-missing" }, t("exam.forecast.noCurriculum")));
-    } else if (!plan.curriculum.hasForecast) {
-      parts.push(h("span", { class: "sl-exam-quiet sl-exam-plan-forecast-missing" }, t("exam.forecast.curriculumWithout"), " ", h("a", { href: `/exam/curricula/${plan.curriculum.id}/forecast${barQuery()}` }, t("exam.forecast.open"))));
+    } else if (plan.curriculum.forecasts.length === 0) {
+      parts.push(h("span", { class: "sl-exam-quiet sl-exam-plan-forecast-missing" }, t("exam.forecast.curriculumWithout"), " ", h("a", { href: `/exam/curricula/${plan.curriculum.id}${barQuery()}` }, t("exam.forecast.toCurriculum"))));
     } else {
-      const field = h("input", { type: "checkbox", class: "sl-exam-plan-forecast-switch", "data-focus": "forecast-switch", checked: plan.usesForecast, disabled: !this.writable });
+      const field = h(
+        "select",
+        { class: "sl-exam-plan-forecast-choice", "data-focus": "forecast-choice", disabled: !this.writable },
+        h("option", { value: "", selected: plan.forecast === null }, t("exam.forecast.none")),
+        plan.curriculum.forecasts.map((forecast) => h("option", { value: String(forecast.id), selected: plan.forecast?.id === forecast.id }, forecast.name))
+      );
+      const before = field.value;
       field.addEventListener("change", async () => {
         try {
-          await countedAsSaving(examApi(this.base, { method: "PUT", body: { forecast: field.checked } }));
-          await this.refresh("forecast-switch", this.scrollState());
+          await countedAsSaving(examApi(this.base, { method: "PUT", body: { forecastId: field.value === "" ? null : Number(field.value) } }));
+          await this.refresh("forecast-choice", this.scrollState());
         } catch (error) {
-          field.checked = !field.checked;
+          field.value = before;
           this.tell(refusal(error));
         }
       });
-      parts.push(h("label", { class: "sl-exam-plan-forecast-toggle" }, field, " ", t("exam.forecast.switch", { name: plan.curriculum.name })), " ", h("a", { href: `/exam/curricula/${plan.curriculum.id}/forecast${barQuery()}`, class: "sl-exam-plan-forecast-link" }, t("exam.forecast.open")));
+      parts.push(h("label", { class: "sl-exam-plan-forecast-toggle" }, t("exam.forecast.choose"), " ", field));
+      if (plan.forecast) parts.push(" ", h("a", { href: `/exam/forecasts/${plan.forecast.id}${barQuery()}`, class: "sl-exam-plan-forecast-link" }, t("exam.forecast.open")));
     }
     const deviation = plan.deviation;
     const lines = [];
@@ -910,18 +917,25 @@ class MyPlanView extends PlanView {
 }
 
 /**
- * A curriculum's forecast (`lesson-forecast`, design D5): the plan's grid over
- * a row of numbered lessons per semester, laid out in teaching weeks of the
- * curriculum's lessons a week - no dates, no cancelled or held lessons, no
- * Info. The curriculum beside it, filling, the entry editor, dragging and
- * the keys are the plan's; a push appends a lesson, a pull removes the last.
+ * A forecast of a curriculum (`lesson-forecast`, design D5), shown as a
+ * "Lesson plan": the plan's grid over a row of numbered lessons per semester,
+ * laid out in teaching weeks of its lessons a week - no dates, no cancelled
+ * or held lessons, no Info. The curriculum beside it, filling, the entry
+ * editor, dragging and the keys are the plan's; a push appends a lesson, a
+ * pull removes the last. Its head names it and its curriculum, and renames,
+ * copies and deletes it (several-lesson-plans D5).
  */
 class ForecastView extends PlanView {
   async load() {
-    const id = encodeURIComponent(this.params.curriculum);
-    const [forecast, curriculum, me] = await Promise.all([examApi(`/curricula/${id}/forecast`), examApi(`/curricula/${id}`), examMe()]);
+    const [forecast, me] = await Promise.all([examApi(`/forecasts/${encodeURIComponent(this.params.forecast)}`), examMe()]);
+    const barCourse = document.querySelector(".sl-exam-bar")?.dataset.course;
+    const [curriculum, course] = await Promise.all([
+      examApi(`/curricula/${forecast.curriculum.id}`),
+      // The bar's course, for the copy's offer to choose it there (D5).
+      barCourse ? examApi(`/courses/${encodeURIComponent(barCourse)}`).catch(() => null) : null,
+    ]);
     this.me = me;
-    return { forecast, curriculum };
+    return { forecast, curriculum, course };
   }
 
   get base() {
@@ -933,12 +947,13 @@ class ForecastView extends PlanView {
   }
 
   moveEntry(entry, lesson, position, options = {}) {
-    return this.change(`/curricula/${this.forecast.curriculumId}/forecast/move`, "PUT", { kind: "entry", from: { id: entry.id }, to: { lessonId: lesson.id, position } }, options);
+    return this.change(`/forecasts/${this.forecast.id}/move`, "PUT", { kind: "entry", from: { id: entry.id }, to: { lessonId: lesson.id, position } }, options);
   }
 
-  render({ forecast, curriculum }) {
+  render({ forecast, curriculum, course = this.barCourse }) {
     this.forecast = forecast;
     this.curriculum = curriculum;
+    this.barCourse = course;
     this.writable = true;
     this.continuable = new Set();
     this.lessons = new Map();
@@ -978,19 +993,119 @@ class ForecastView extends PlanView {
     return t("exam.forecast.lessonName", { semester: lesson.semester === 1 ? t("exam.plan.semester1") : t("exam.plan.semester2"), number: lesson.number });
   }
 
+  /** The courses that chose this forecast, as its curriculum's reading names them: `{ names, count }`. */
+  choosers() {
+    const listed = (this.curriculum.forecasts ?? []).find((each) => each.id === this.forecast.id);
+    const names = (listed?.courses ?? []).map((course) => `${course.className.toUpperCase()} ${course.subject}`);
+    return { names, count: Math.max(listed?.count ?? 0, names.length) };
+  }
+
+  /** The head: the name, saved as it changes, the curriculum as a link, and the menu with Copy and Delete. */
+  head() {
+    const { forecast } = this;
+    const name = h("input", { type: "text", maxlength: "80", value: forecast.name, class: "sl-exam-forecast-name", "data-focus": "forecast-name", "aria-label": t("exam.forecast.name") });
+    saveOnChange(name, {
+      save: (value) => examApi(`/forecasts/${forecast.id}`, { method: "PUT", body: { name: value } }),
+      check: (value) => (value.trim() === "" ? t("exam.forecast.nameMissing") : null),
+      onSaved: (answer) => (this.forecast = { ...this.forecast, name: answer.name }),
+    });
+    const actions = menu({
+      label: t("exam.forecast.menu", { name: forecast.name }),
+      items: () => [
+        { key: "copy", label: t("exam.forecast.copy"), action: () => this.openCopy() },
+        { key: "delete", label: t("exam.forecast.delete"), action: () => this.openDelete() },
+      ],
+    });
+    return h(
+      "div",
+      { class: "sl-exam-forecast-title" },
+      h("label", { class: "sl-exam-forecast-name-label" }, t("exam.forecast.name"), " ", name),
+      h("span", { class: "sl-exam-forecast-of" }, t("exam.forecast.ofCurriculum"), " ", h("a", { href: `/exam/curricula/${forecast.curriculum.id}${barQuery()}`, class: "sl-exam-forecast-curriculum" }, forecast.curriculum.name)),
+      actions
+    );
+  }
+
+  /** Copy (D5): a new name, prefilled; "Use for" the bar's course when it chose this forecast in an open year. Opens the copy. */
+  openCopy() {
+    const { forecast, barCourse } = this;
+    const offer = barCourse && barCourse.forecast?.id === forecast.id && !barCourse.year?.closed ? barCourse : null;
+    const name = h("input", { type: "text", maxlength: "80", value: t("exam.forecast.copyName", { name: forecast.name }), class: "sl-exam-forecast-copy-name", "aria-label": t("exam.forecast.copyNameLabel") });
+    const use = offer ? h("input", { type: "checkbox", class: "sl-exam-forecast-copy-use", checked: true }) : null;
+    const message = h("p", { class: "sl-exam-message", role: "alert", hidden: true });
+    const copy = async () => {
+      if (name.value.trim() === "") return focusField(name);
+      message.hidden = true;
+      try {
+        const body = { name: name.value, from: forecast.id, ...(use?.checked ? { course: offer.id } : {}) };
+        const made = await countedAsSaving(examApi(`/curricula/${forecast.curriculum.id}/forecasts`, { method: "POST", body }));
+        dialog.close();
+        window.location.assign(`/exam/forecasts/${made.id}${barQuery()}`);
+      } catch (error) {
+        message.textContent = refusal(error);
+        message.hidden = false;
+        focusField(name);
+      }
+      return null;
+    };
+    const form = h(
+      "form",
+      { class: "sl-exam-forecast-copy-form", onSubmit: (event) => (event.preventDefault(), copy()) },
+      h("label", {}, t("exam.forecast.copyNameLabel"), " ", name),
+      use ? h("label", { class: "sl-exam-forecast-copy-use-label" }, use, " ", t("exam.forecast.useFor", { className: offer.className.toUpperCase(), subject: offer.subject })) : null,
+      message
+    );
+    const dialog = openDialog({
+      title: t("exam.forecast.copyTitle", { name: forecast.name }),
+      class: "sl-exam-forecast-copy-dialog",
+      body: form,
+      actions: [button({ label: t("exam.forecast.copyConfirm"), kind: "primary", class: "sl-exam-forecast-copy-confirm", action: copy }), button({ label: t("exam.common.cancel"), action: () => dialog.close() })],
+    });
+    focusField(name);
+  }
+
+  /** Delete (D5): confirmed with the courses that chose it; they choose none afterwards. Leads to the curriculum. */
+  openDelete() {
+    const { forecast } = this;
+    const { names, count } = this.choosers();
+    const question =
+      count === 0
+        ? t("exam.forecast.deleteQuestionNone", { name: forecast.name })
+        : names.length > 0
+          ? t("exam.forecast.deleteQuestion", { name: forecast.name, count, courses: names.join(", ") })
+          : t("exam.forecast.deleteQuestionCount", { name: forecast.name, count });
+    const message = h("p", { class: "sl-exam-message", role: "alert", hidden: true });
+    const remove = async () => {
+      try {
+        await countedAsSaving(examApi(`/forecasts/${forecast.id}`, { method: "DELETE" }));
+        dialog.close();
+        window.location.assign(`/exam/curricula/${forecast.curriculum.id}${barQuery()}`);
+      } catch (error) {
+        message.textContent = refusal(error);
+        message.hidden = false;
+      }
+    };
+    const dialog = openDialog({
+      title: t("exam.forecast.deleteTitle", { name: forecast.name }),
+      class: "sl-exam-forecast-delete-dialog",
+      body: h("div", {}, h("p", {}, question), message),
+      actions: [button({ label: t("exam.forecast.deleteConfirm"), kind: "danger", class: "sl-exam-forecast-delete-confirm", action: remove }), button({ label: t("exam.common.cancel"), action: () => dialog.close() })],
+    });
+  }
+
   draw() {
     const { forecast } = this;
     this.notice = h("p", { class: "sl-exam-message", role: "alert", hidden: true });
     const perWeek = h("input", { type: "number", min: "1", max: "10", step: "1", value: String(forecast.perWeek), class: "sl-exam-forecast-per-week", "data-focus": "per-week", "aria-label": t("exam.forecast.perWeek") });
     saveOnChange(perWeek, {
-      save: (value) => examApi(`/curricula/${forecast.curriculumId}/forecast`, { method: "PUT", body: { perWeek: Number(value) } }),
+      save: (value) => examApi(`/forecasts/${forecast.id}`, { method: "PUT", body: { perWeek: Number(value) } }),
       check: (value) => (/^([1-9]|10)$/.test(value.trim()) ? null : t("exam.forecast.perWeekRange")),
       onSaved: () => this.refresh("per-week", this.scrollState()),
     });
     const empty = forecast.semesters.every((semester) => semester.lessons.length === 0);
     const parts = [
-      h("p", { class: "sl-exam-plan-back" }, h("a", { href: `/exam/curricula/${forecast.curriculumId}${barQuery()}` }, t("exam.forecast.backToCurriculum", { name: forecast.name }))),
+      h("p", { class: "sl-exam-plan-back" }, h("a", { href: `/exam/curricula/${forecast.curriculum.id}${barQuery()}` }, t("exam.forecast.backToCurriculum", { name: forecast.curriculum.name }))),
       pageHelp({ id: "forecast", content: [h("p", {}, t("exam.forecast.help")), h("p", {}, t("exam.plan.helpKeys")), ...planningFlow()] }),
+      this.head(),
       h("div", { class: "sl-exam-plan-status sl-exam-forecast-head" }, h("label", { class: "sl-exam-forecast-per-week-label" }, t("exam.forecast.perWeek"), " ", perWeek), this.status),
       this.notice,
       empty ? h("div", { class: "sl-exam-forecast-empty" }, h("p", {}, t("exam.forecast.empty")), h("p", { class: "sl-exam-quiet" }, t("exam.forecast.derive"))) : null,
@@ -1087,8 +1202,8 @@ class ForecastView extends PlanView {
   }
 
   lessonMenu(lesson) {
-    const id = this.forecast.curriculumId;
-    const shift = (direction) => () => this.change(`/curricula/${id}/forecast/shift`, "PUT", { from: { lessonId: lesson.id }, direction }, { undoText: direction === "push" ? t("exam.forecast.pushed") : t("exam.forecast.pulled") });
+    const id = this.forecast.id;
+    const shift = (direction) => () => this.change(`/forecasts/${id}/shift`, "PUT", { from: { lessonId: lesson.id }, direction }, { undoText: direction === "push" ? t("exam.forecast.pushed") : t("exam.forecast.pulled") });
     const empty = lesson.entries.length === 0;
     const items = [
       { key: "push", label: t("exam.forecast.push"), action: shift("push") },
@@ -1101,7 +1216,7 @@ class ForecastView extends PlanView {
   /** Adds a lesson at the end of `semester` and chooses it. */
   async addLesson(semester) {
     let added = null;
-    await this.change(`/curricula/${this.forecast.curriculumId}/forecast/lessons`, "POST", { semester }, { focusKey: null, after: (answer) => (added = answer.lessonId) });
+    await this.change(`/forecasts/${this.forecast.id}/lessons`, "POST", { semester }, { focusKey: null, after: (answer) => (added = answer.lessonId) });
     if (added !== null) this.choose(keyOf(`s${semester}`, added));
   }
 
@@ -1167,7 +1282,7 @@ class ForecastView extends PlanView {
       return;
     }
     let added = null;
-    await this.change(`/curricula/${this.forecast.curriculumId}/forecast/lessons`, "POST", { semester: lesson.semester }, { focusKey: `panel-item-${item.id}`, after: (made) => (added = made.lessonId) });
+    await this.change(`/forecasts/${this.forecast.id}/lessons`, "POST", { semester: lesson.semester }, { focusKey: `panel-item-${item.id}`, after: (made) => (added = made.lessonId) });
     if (added !== null) this.choose(keyOf(`s${lesson.semester}`, added), false);
   }
 
@@ -1181,9 +1296,9 @@ class ForecastView extends PlanView {
     const target = key && this.lessons.get(key);
     if (!target) return;
     if (what.kind === "entry") {
-      this.change(`/curricula/${this.forecast.curriculumId}/forecast/move`, "PUT", { kind: "entry", from: { id: what.id }, to: { lessonId: target.id } }, { focusKey: `entry-${what.id}`, undoText: t("exam.plan.entryMoved") });
+      this.change(`/forecasts/${this.forecast.id}/move`, "PUT", { kind: "entry", from: { id: what.id }, to: { lessonId: target.id } }, { focusKey: `entry-${what.id}`, undoText: t("exam.plan.entryMoved") });
     } else if (target.semester === what.lesson.semester) {
-      this.change(`/curricula/${this.forecast.curriculumId}/forecast/move`, "PUT", { kind: "lesson", from: { lessonId: what.lesson.id }, to: { lessonId: target.id } }, { focusKey: `lesson-${key}`, undoText: t("exam.plan.lessonMoved") });
+      this.change(`/forecasts/${this.forecast.id}/move`, "PUT", { kind: "lesson", from: { lessonId: what.lesson.id }, to: { lessonId: target.id } }, { focusKey: `lesson-${key}`, undoText: t("exam.plan.lessonMoved") });
     }
   }
 
@@ -1204,7 +1319,7 @@ class ForecastView extends PlanView {
   }
 
   dropAt(dragged, element, zone) {
-    const move = `/curricula/${this.forecast.curriculumId}/forecast/move`;
+    const move = `/forecasts/${this.forecast.id}/move`;
     if (dragged.kind === "lesson") {
       return this.change(move, "PUT", { kind: "lesson", from: { lessonId: this.lessons.get(dragged.key).id }, to: { lessonId: Number(element.dataset.lesson) } }, { undoText: t("exam.plan.lessonMoved") });
     }
