@@ -105,11 +105,11 @@ The page that showed the forecast of a curriculum before (`/exam/curricula/:id/f
 
 For a course that uses the forecast, an entry of the forecast SHALL count as covered: a text when the course's plan holds an entry taken over from it; a page when it is among the first *n* entries of that page in the forecast's order, *n* being the number of entries of that page the course's plan holds. For each semester the forecast lesson the course has reached SHALL be the last one that holds a covered entry, and none while no entry is covered.
 
-The plan SHALL show, in each open lesson of a semester in order of date and period, the entries of the next forecast lesson of that semester after the one reached — the first open lesson the first after it, the second the next, and so on. A lesson SHALL be open when its date is today or later, it takes place, it was not held, it holds no entry of the plan other than task bricks (`lesson-log-tasks`), and no sitting of a test of the course overlaps it. A forecast lesson without entries SHALL take an open lesson and show nothing in it. Forecast lessons for which no open lesson of their semester is left SHALL NOT be shown.
+The plan SHALL show, in each open lesson of a semester in order of date and period, the entries of the next forecast lesson of that semester after the one reached — the first open lesson the first after it, the second the next, and so on. A lesson SHALL be open when its date is today or later, it takes place, it holds no entry of the plan other than task bricks (`lesson-log-tasks`), held or not, and no sitting of a test of the course overlaps it. A forecast lesson without entries SHALL take an open lesson and show nothing in it. Forecast lessons for which no open lesson of their semester is left SHALL NOT be shown.
 
-A forecast entry SHALL be shown as the plan shows an entry — kind, name as a link, note — pale and marked as forecast, not by paleness alone, and SHALL say so in its accessible name. It SHALL NOT be stored in the course's plan, SHALL NOT be dragged, pushed or pulled, and SHALL NOT count as an entry anywhere else: a lesson that shows forecast entries SHALL still count as holding no entry.
+A forecast entry SHALL be shown as the plan shows an entry — kind, name as a link, note — pale and marked as forecast, not by paleness alone, and SHALL say so in its accessible name. It SHALL NOT be stored in the course's plan, SHALL NOT be dragged, pushed or pulled, SHALL NOT be marked as held, and SHALL NOT count as an entry anywhere else: a lesson that shows forecast entries SHALL still count as holding no entry.
 
-Because the forecast is laid out anew on every reading, it SHALL follow the plan by itself: when real entries are pushed, pulled, dragged, added or removed, when a lesson is cancelled or held, and when the forecast or the curriculum's choice changes.
+Because the forecast is laid out anew on every reading, it SHALL follow the plan by itself: when real entries are pushed, pulled, dragged, added, removed or marked as held, when a lesson is cancelled, and when the forecast or the curriculum's choice changes.
 
 #### Scenario: Behind the planned weeks
 
@@ -143,8 +143,13 @@ Because the forecast is laid out anew on every reading, it SHALL follow the plan
 
 #### Scenario: The past
 
-- **WHEN** a lesson of last week holds no entry and was not held
+- **WHEN** a lesson of last week holds no entry
 - **THEN** it shows no forecast entry
+
+#### Scenario: Today's lesson with a held entry
+
+- **WHEN** today's first lesson holds one entry, marked as held
+- **THEN** it shows no forecast entry, and the forecast continues in the next open lesson
 
 #### Scenario: A homework is handed out
 
@@ -155,7 +160,7 @@ Because the forecast is laid out anew on every reading, it SHALL follow the plan
 
 A lesson that shows forecast entries SHALL offer, to a user who may change the plan, to take them over: the lesson SHALL then hold them as entries of the plan, in their order and with their notes, each remembered as taken over from its forecast entry. A second action SHALL take over every lesson that shows forecast entries up to and including that lesson. Changing the note of a forecast entry in the cell SHALL take over its lesson first. Filling such a lesson from the curriculum or the picker SHALL add the new entry only; the forecast entries are no longer shown there, because the lesson now holds an entry.
 
-Each lesson that takes place and was not held SHALL offer "Back to the forecast from here": it SHALL remove the plan's entries from that lesson to the end of the school year in every lesson that was not held, after a confirmation that names the number of entries, so that the forecast shows there again. Held lessons and the weeks' notes SHALL stay.
+Each lesson that takes place SHALL offer "Back to the forecast from here": it SHALL remove the plan's entries that are not held from that lesson to the end of the school year, after a confirmation that names the number of entries, so that the forecast shows there again where a lesson is left without entries. Held entries, task bricks and the weeks' notes SHALL stay.
 
 Each of these SHALL be saved as one change and SHALL offer Undo as a move of the plan does.
 
@@ -177,7 +182,12 @@ Each of these SHALL be saved as one change and SHALL offer Undo as a move of the
 #### Scenario: The forecast was rewritten
 
 - **WHEN** the forecast's second semester was replaced, the plan holds taken-over entries from Monday 2027-03-08 on, and a teacher chooses "Back to the forecast from here" on the first lesson of that Monday and confirms
-- **THEN** the lessons from that Monday on that were not held hold no entry and show the new forecast, and the lessons before it are unchanged
+- **THEN** the lessons from that Monday on hold no entry and show the new forecast, and the lessons before it are unchanged
+
+#### Scenario: Held entries stay
+
+- **WHEN** today's first lesson holds A, held, and B, not held, the lessons after it hold planned entries, and a teacher chooses "Back to the forecast from here" on it and confirms
+- **THEN** the confirmation does not count A, the lesson still holds A and shows no forecast, and the lessons after it hold no entry and show the forecast
 
 ### Requirement: The plan tells how far the class is from the forecast
 
@@ -219,7 +229,7 @@ The students' page of a plan (`lesson-plan`) SHALL show the forecast entries of 
 
 ### Requirement: A teacher is warned about an unprepared lesson
 
-A lesson of a teacher SHALL count as unprepared when it starts within the next seven days, takes place, was not held, no sitting of a test of the course overlaps it, it shows no forecast entry, and it holds no entry of the plan other than task bricks (`lesson-log-tasks`) or holds an entry whose page no longer exists. Forecast entries the lesson shows SHALL make it prepared, as a text entry does; task bricks SHALL NOT.
+A lesson of a teacher SHALL count as unprepared when it starts within the next seven days, takes place, no sitting of a test of the course overlaps it, it shows no forecast entry, and it holds no entry of the plan other than task bricks (`lesson-log-tasks`) or holds an entry whose page no longer exists. Forecast entries the lesson shows SHALL make it prepared, as a text entry does; task bricks SHALL NOT.
 
 The course's page SHALL show the warning at the teacher's next lesson (`lesson-plan`) when that lesson is unprepared. Where the next lesson shows forecast entries, the page SHALL show them, marked as forecast, with the action that takes them over, without a warning. The warning SHALL NOT rely on colour alone and SHALL name what is missing: nothing planned, or a page that no longer exists. A course without lessons of the teacher SHALL warn about nothing, and nothing SHALL be warned about in a closed school year.
 

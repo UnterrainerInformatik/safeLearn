@@ -54,16 +54,3 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
        Teilmenge: SHOTS_FILTER='gradebook' davor. Messwerte: node AI/ui-review/shots/driver.mjs probe.mjs
      Nach jedem Proposal dieselben Screenshots neu ziehen und gegen die Skizze halten.
      Die Skizzen zeigen Aufbau und Dichte; Farben und Abstände sind nicht verbindlich. -->
-
-## Gehalten pro Eintrag statt pro Stunde, „gekommen bis / weiter ab“
-Nach planning-bricks als eigener Change vorschlagen (Gerald, 2026-12-19: erst planning-bricks fertig, dann `/clear`, dann `/opsx:propose`).
-
-Heute ist „held“ eine Markierung der **Stunde** (`plan_held`, im Menü der Stunde, frühestens am Tag der Stunde). Push und Pull springen über gehaltene Stunden, beim Ziehen von Stunden bleiben sie stehen. „Not finished“ setzt in der nächsten nicht gehaltenen Stunde fort. Eine gehaltene Stunde ist nie „offen“, der Lesson Plan scheint dort also nicht durch. Auch die MCP-Tools (`get_lesson_log`, `set_lesson_log`, `shift_lesson_log`) tragen es.
-
-Gewünscht:
-- Gehalten ist eine Eigenschaft des **Eintrags** (Vortrag, Test, Text), nicht der Stunde. Ein Eintrag ist **geplant** oder **gehalten**; gehalten heißt fix: Er wandert beim Nachrücken nicht mit. Ein Test wird typischerweise gehalten.
-- **Teilweise gehalten:** „gekommen bis: <Text>“ (z. B. „Kapitel 4“). Der Eintrag bekommt die Notiz „bis: Kapitel 4“ und wird gehalten. In der nächsten Stunde entsteht automatisch derselbe Eintrag mit „weiter ab: Kapitel 4“, der frei weiter nach hinten verschoben werden kann. Das erweitert das heutige „Not finished“ um diesen Text.
-- Die **Vergangenheit bleibt immer voll änderbar**, auch zum Nachtragen für Kollegen, die nichts eintragen. Fest sind nur gehaltene Einträge.
-- Am Baustein wird ein gehaltener Eintrag mit einem **✓** gezeigt.
-- Bestand: Eine bisher gehaltene Stunde wird zu „alle ihre Einträge gehalten“.
-- Für Schüler gilt alles in der Vergangenheit als passiert, unabhängig von „gehalten“ (das ist schon die Optik aus planning-bricks).
