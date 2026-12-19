@@ -14981,7 +14981,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     }
   });
 
-  test("a brick dragged slowly down and up over the others opens its slot at each place once, never back and forth", async () => {
+  test("a brick dragged slowly down and up over the others opens its slot at each place once, never back and forth and not at its own place, and moves it on only from a brick", async () => {
     const { id, itemIds } = await curriculumWithPages("WMC Bricks 8XPS");
     try {
       await openPage(page, `/exam/curricula/${id}`, ".sl-exam-curriculum .sl-exam-item");
@@ -14994,7 +14994,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
         const start = Math.round(from.y + from.height / 2);
         const stop = Math.round(to.y > from.y ? to.y + to.height - 2 : to.y + 2);
         await page.mouse.move(x, start);
-        await page.mouse.down();
+        // Installed before the press, so it hears every move before the drag does: the layout the reader sees when the pointer moves.
         await page.evaluate(() => {
           const read = () => {
             const marked = document.querySelector(".is-drop-before, .is-drop-after, .is-drop-into");
@@ -15002,29 +15002,52 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
             const zone = ["before", "after", "into"].find((each) => marked.classList.contains(`is-drop-${each}`));
             return `${marked.dataset.item ?? marked.className.split(" ")[0]}:${zone}`;
           };
+          let seen = { y: 0, onBrick: true };
+          window.slotSeen = (event) => {
+            const y = event.clientY;
+            const onBrick = [...document.querySelectorAll(".sl-exam-item:not(.is-dragged)")].some((brick) => {
+              const box = brick.getBoundingClientRect();
+              return box.top <= y && y <= box.bottom;
+            });
+            seen = { y, onBrick };
+          };
+          window.addEventListener("pointermove", window.slotSeen, true);
           window.slotMarks = [];
+          window.slotMoves = [];
           window.slotWatch = new MutationObserver(() => {
             const mark = read();
-            if (mark !== window.slotMarks.at(-1)) window.slotMarks.push(mark);
+            if (mark === window.slotMarks.at(-1)) return;
+            if (window.slotMarks.some((each) => each !== "none")) window.slotMoves.push({ mark, onBrick: seen.onBrick });
+            window.slotMarks.push(mark);
           });
           window.slotWatch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
         });
+        await page.mouse.down();
         await page.mouse.move(x, stop, { steps: Math.abs(stop - start) });
-        const marks = await page.evaluate(() => {
+        const { marks, moves } = await page.evaluate(() => {
           window.slotWatch.disconnect();
-          return window.slotMarks.filter((mark) => mark !== "none");
+          window.removeEventListener("pointermove", window.slotSeen, true);
+          return { marks: window.slotMarks.filter((mark) => mark !== "none"), moves: window.slotMoves };
         });
         await page.keyboard.press("Escape");
         await page.mouse.up();
+        // The slot moves on only once the pointer is on the brick it passes, never while it is still in the slot it sees.
+        const early = moves.filter((move) => !move.onBrick).map((move) => move.mark);
+        assert.deepEqual(early, [], `the slot moved while the pointer was in a gap or the slot: ${marks.join(" → ")}`);
         return marks;
       };
-      // Each slide with the last brick of the others, the only one a slot may open after.
-      for (const [marks, last] of [[await slide(itemIds[0], itemIds[3]), itemIds[3]], [await slide(itemIds[3], itemIds[0]), itemIds[2]]]) {
+      // Each slide with the dragged brick's own place, where no slot opens, and the one brick a slot may open after.
+      const slides = [
+        [await slide(itemIds[0], itemIds[3]), `${itemIds[1]}:before`, `${itemIds[3]}:after`],
+        [await slide(itemIds[3], itemIds[0]), `${itemIds[2]}:after`, null],
+      ];
+      for (const [marks, own, last] of slides) {
         const path = marks.join(" → ");
+        assert.ok(!marks.includes(own), `no slot at the brick's own place: ${path}`);
         assert.equal(new Set(marks).size, marks.length, `the slot came back to a place it had left: ${path}`);
-        assert.ok(marks.length >= 3, `the slot passed the bricks: ${path}`);
+        assert.ok(marks.length >= 2, `the slot passed the bricks: ${path}`);
         // "After a brick" is named "before the next one", so one place is never two marks.
-        assert.ok(marks.every((mark) => !mark.endsWith(":after") || mark === `${last}:after`), `one place, one mark: ${path}`);
+        assert.ok(marks.every((mark) => !mark.endsWith(":after") || mark === last), `one place, one mark: ${path}`);
       }
     } finally {
       await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });

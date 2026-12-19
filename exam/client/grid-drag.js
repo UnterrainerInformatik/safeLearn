@@ -92,26 +92,38 @@ export function enableGridDrag(root, { sourceOf, targetAt, drop, scroller = null
   };
 
   /**
-   * Finds the target on the layout without any slot: the slot's margin is
-   * animated, so while measuring every brick's transition is off and the
-   * margins snap shut. A slot that stays where it was opens again at once; a
-   * new one opens with its animation.
+   * Whether `found` is the dragged brick's own place, right before the brick
+   * after it or right after the one before it. The dragged brick still holds
+   * that place, so no slot opens there: a second gap beside it would grow the
+   * list for one row and shrink it again. Dropped there, nothing moves.
+   */
+  const ownPlace = (found) =>
+    !!found &&
+    ((found.zone === "before" && found.element.previousElementSibling === drag.source) ||
+      (found.zone === "after" && found.element.nextElementSibling === drag.source && !drag.source.nextElementSibling?.classList.contains("is-movable")));
+
+  /**
+   * Finds the target on the layout the reader sees, the open slot included,
+   * and moves the mark only when the place changes. The slot moves on once
+   * the pointer crosses the middle of the next brick, and that brick then
+   * moves away from the pointer into the slot's old place, so the pointer
+   * stays on the new side: no jump back. Measured without the slot instead,
+   * the place changed while the pointer was still in the slot the reader
+   * sees, and the next brick jumped under it.
    */
   const locate = () => {
-    const html = document.documentElement;
+    const candidate = canonical(targetAt(drag.x, drag.y, drag.item));
+    const found = ownPlace(candidate) ? null : candidate;
     const was = drag.target;
-    html.classList.add("sl-exam-drag-measuring");
+    // Over the dragged brick itself - which the slot pushes aside and back - the slot stays where it is.
+    if (!found && was && drag.source.contains(document.elementFromPoint(drag.x, drag.y))) return;
+    if (found && was && found.element === was.element && found.zone === was.zone) return;
     clearMark();
-    const found = canonical(targetAt(drag.x, drag.y, drag.item));
     drag.target = found;
-    const same = found && was && found.element === was.element && found.zone === was.zone;
-    if (found && same) {
+    if (found) {
       found.element.classList.add(`is-drop-${found.zone}`);
-      void found.element.offsetHeight;
+      drag.marked = found.element;
     }
-    html.classList.remove("sl-exam-drag-measuring");
-    if (found && !same) found.element.classList.add(`is-drop-${found.zone}`);
-    if (found) drag.marked = found.element;
   };
 
   const autoScroll = () => {

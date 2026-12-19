@@ -6890,12 +6890,6 @@ button.sl-exam-calendar-month-name {
   }
 }
 
-/* While grid-drag measures where a dragged brick lands, the slots snap shut
-   at once, so the measure never sees a slot half open. */
-html.sl-exam-drag-measuring .sl-exam-brick.is-movable {
-  transition: none;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .sl-exam-drag-ghost.is-brick > .sl-exam-brick {
     transform: none;
