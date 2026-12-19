@@ -176,12 +176,27 @@
   font-size: 0.85em;
 }
 
-/* A kind is a chip in the colour of what it is for: red unless named below.
-   Each pair reads at 4.5:1 or better, on a light page and on a dark one alike.
+/* The kinds' colours (`material-names`), one palette for the navigation's
+   chips and the module's kind tags and bricks (css/exam.css, picker-kind-tags
+   D2): red unless named, each pair at 4.5:1 or better and the same on a light
+   page and on a dark one. css/main.css imports this file before exam.css. */
+:root {
+  --sl-kind-other: #c62828;
+  --sl-kind-other-text: #ffffff;
+  --sl-kind-tech: #1b6e33;
+  --sl-kind-tech-text: #ffffff;
+  --sl-kind-pres: #9be29b;
+  --sl-kind-pres-text: #10361a;
+  /* What a student works through: an exercise, a learning route. */
+  --sl-kind-exe: #ffd740;
+  --sl-kind-exe-text: #3a2c00;
+}
+
+/* A kind is a chip in the colour of what it is for.
    The !important beats the one css/fixes.css marks the open page with. */
 .sl-nav-row .sl-nav-kinds a.sl-nav-kind {
-  --sl-kind: #c62828;
-  --sl-kind-text: #ffffff;
+  --sl-kind: var(--sl-kind-other);
+  --sl-kind-text: var(--sl-kind-other-text);
   padding: 0 4px;
   border-radius: 4px;
   background-color: var(--sl-kind) !important;
@@ -191,18 +206,18 @@
 }
 
 .sl-nav-row .sl-nav-kinds a.sl-nav-kind[data-kind="TECH"] {
-  --sl-kind: #1b6e33;
+  --sl-kind: var(--sl-kind-tech);
+  --sl-kind-text: var(--sl-kind-tech-text);
 }
 
 .sl-nav-row .sl-nav-kinds a.sl-nav-kind[data-kind="PRES"] {
-  --sl-kind: #9be29b;
-  --sl-kind-text: #10361a;
+  --sl-kind: var(--sl-kind-pres);
+  --sl-kind-text: var(--sl-kind-pres-text);
 }
 
-/* What a student works through: an exercise, a learning route. */
 .sl-nav-row .sl-nav-kinds a.sl-nav-kind:is([data-kind="EXE"], [data-kind="ROUT"]) {
-  --sl-kind: #ffd740;
-  --sl-kind-text: #3a2c00;
+  --sl-kind: var(--sl-kind-exe);
+  --sl-kind-text: var(--sl-kind-exe-text);
 }
 
 /* The open page, and what the pointer is on: a ring in the chip's own text

@@ -520,6 +520,7 @@
         "exam/handout.js",
         "exam/routes-handout.js",
         "exam/client/handout-picker.js",
+        "exam/client/kind-badge.js",
         "exam/migrations/017-fullscreen-tick-rate.sql",
         "exam/migrations/018-teacher-notes.sql",
         "exam/teacher-notes.js",

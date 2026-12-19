@@ -4734,6 +4734,9 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 }
 
 .sl-exam-picker-choose {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--sl-exam-space-1);
   border: none;
   background: none;
   padding: 2px 0;
@@ -4741,7 +4744,21 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+/* A file's row (picker-kind-tags D4): the tag, then the label, which wraps
+   under itself and not under the tag. Only the label is underlined. */
+.sl-exam-picker-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sl-exam-picker-choose .sl-exam-picker-label {
   text-decoration: underline;
+}
+
+.sl-exam-picker-file .sl-exam-kind {
+  flex: 0 0 auto;
 }
 
 .sl-exam-picker-readable {
@@ -6568,17 +6585,38 @@ button.sl-exam-calendar-month-name {
   opacity: 0.5;
 }
 
+/* A page's kind as a tag in the navigation's colours (`corpus-picker`, the
+   palette `--sl-kind-*` in css/sidebar.css): red unless named. The border is
+   transparent and keeps the tag's former size, so cells keep their height. */
 .sl-exam-kind {
+  --sl-exam-kind-fill: var(--sl-kind-other);
+  --sl-exam-kind-ink: var(--sl-kind-other-text);
   display: inline-block;
   min-width: 2.6em;
   padding: 0 var(--sl-exam-space-1);
-  border: 1px solid var(--sl-exam-border-strong);
+  border: 1px solid transparent;
   border-radius: var(--sl-exam-radius-s);
+  background-color: var(--sl-exam-kind-fill);
   font-size: var(--sl-exam-text-small);
   font-weight: 600;
   text-align: center;
   text-decoration: none;
-  color: var(--sl-exam-text-quiet);
+  color: var(--sl-exam-kind-ink);
+}
+
+.sl-exam-kind[data-kind="TECH"] {
+  --sl-exam-kind-fill: var(--sl-kind-tech);
+  --sl-exam-kind-ink: var(--sl-kind-tech-text);
+}
+
+.sl-exam-kind[data-kind="PRES"] {
+  --sl-exam-kind-fill: var(--sl-kind-pres);
+  --sl-exam-kind-ink: var(--sl-kind-pres-text);
+}
+
+.sl-exam-kind:is([data-kind="EXE"], [data-kind="ROUT"]) {
+  --sl-exam-kind-fill: var(--sl-kind-exe);
+  --sl-exam-kind-ink: var(--sl-kind-exe-text);
 }
 
 .sl-exam-page.is-dead {
@@ -6720,8 +6758,13 @@ button.sl-exam-calendar-month-name {
 .sl-exam-picker-tick {
   display: inline-flex;
   gap: var(--sl-exam-space-1);
-  align-items: center;
+  align-items: baseline;
   cursor: pointer;
+}
+
+.sl-exam-picker-tick input {
+  flex: 0 0 auto;
+  align-self: center;
 }
 
 /* The lesson plan: the panel beside the grid. */

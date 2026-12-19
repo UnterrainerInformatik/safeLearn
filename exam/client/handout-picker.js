@@ -12,9 +12,74 @@
  * `pickPages` is the same tree for a curriculum and a lesson plan
  * (curriculum-and-lesson-plan design D7): several pages are ticked and come
  * back in the tree's order, and being readable by a class is no warning there.
+ *
+ * Both show each file's kind as a coloured tag before its label, and open the
+ * tree at the folder last chosen from in any picker of this browser, else at
+ * `TOPICS` when the corpus has it (`corpus-picker`, picker-kind-tags D3, D4).
  */
 
 import { button, examApi, h, openDialog, t } from "./frame.js";
+import { kindBadge } from "./kind-badge.js";
+
+/** Where the folder last chosen from is remembered, for every picker of this browser. */
+const folderKey = "safelearn.picker.folder";
+
+function rememberedFolder() {
+  try {
+    return window.localStorage.getItem(folderKey);
+  } catch {
+    return null;
+  }
+}
+
+/** Remembers `folder`; a browser that refuses (private mode, quota) simply remembers nothing. */
+function rememberFolder(folder) {
+  try {
+    window.localStorage.setItem(folderKey, folder);
+  } catch {
+    // Nothing remembered; the next picker opens at TOPICS or closed.
+  }
+}
+
+/**
+ * The folders a picker over `files` opens with: every folder down to the one
+ * remembered while some file still lies in it, else `TOPICS` at the top when
+ * the corpus has it, else none.
+ */
+function openPathsFor(files) {
+  const exists = (path) => files.some((file) => file.folder === path || file.folder.startsWith(`${path}/`));
+  const remembered = rememberedFolder();
+  const target = remembered !== null && (remembered === "" || exists(remembered)) ? remembered : exists("TOPICS") ? "TOPICS" : "";
+  const open = new Set();
+  const parts = target === "" ? [] : target.split("/");
+  for (let index = 1; index <= parts.length; index += 1) open.add(parts.slice(0, index).join("/"));
+  return open;
+}
+
+/** A file's row content: its kind's tag and its label (the name without `.md` and the kind's suffix). */
+function fileLabel(file) {
+  const label = h("span", { class: "sl-exam-picker-label" }, file.label ?? file.name);
+  const badge = kindBadge(file.materialKind);
+  return badge ? [badge, label] : [label];
+}
+
+/**
+ * The tree of `node` under the folder path `prefix`: a folder is open while a
+ * search is typed (`all`) or when `openPaths` holds its path.
+ */
+function branchOf(node, { fileItem, openPaths, all, prefix = "" }) {
+  return h(
+    "ul",
+    { role: "group" },
+    [...node.folders.entries()]
+      .sort(([a], [b]) => byName(a, b))
+      .map(([name, child]) => {
+        const path = prefix === "" ? name : `${prefix}/${name}`;
+        return h("li", { role: "treeitem", class: "sl-exam-picker-folder" }, h("details", { open: all || openPaths.has(path) }, h("summary", {}, name), branchOf(child, { fileItem, openPaths, all, prefix: path })));
+      }),
+    [...node.files].sort((a, b) => byName(a.name, b.name)).map(fileItem)
+  );
+}
 
 /** The files as a tree of folders: `{ folders: Map<name, node>, files: [] }`. */
 function treeOf(files) {
@@ -53,6 +118,7 @@ export function pickHandout(courseId, { warnReadable = true, title = t("exam.han
         return;
       }
       chosen = file.path;
+      rememberFolder(file.folder);
       dialog.close();
     };
     const fileItem = (file) =>
@@ -62,24 +128,16 @@ export function pickHandout(courseId, { warnReadable = true, title = t("exam.han
         h(
           "button",
           { type: "button", class: "sl-exam-picker-choose", "data-path": file.path, "data-class-readable": file.classReadable ? "1" : null, onClick: () => choose(file) },
-          file.name
+          fileLabel(file)
         ),
         file.classReadable && warnReadable ? h("span", { class: "sl-exam-picker-readable", title: t("exam.handouts.classReadableShort") }, ` ${t("exam.handouts.classReadableShort")}`) : null
       );
-    const folderItem = (name, node, open) =>
-      h("li", { role: "treeitem", class: "sl-exam-picker-folder" }, h("details", { open }, h("summary", {}, name), branch(node, open)));
-    const branch = (node, open) =>
-      h(
-        "ul",
-        { role: "group" },
-        [...node.folders.entries()].sort(([a], [b]) => byName(a, b)).map(([name, child]) => folderItem(name, child, open)),
-        [...node.files].sort((a, b) => byName(a.name, b.name)).map(fileItem)
-      );
     let files = [];
+    let openPaths = new Set();
     const draw = () => {
       const query = search.value.trim().toLowerCase();
       const shown = query === "" ? files : files.filter((file) => file.name.toLowerCase().includes(query));
-      tree.replaceChildren(shown.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.handouts.noMatch")) : branch(treeOf(shown), query !== ""));
+      tree.replaceChildren(shown.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.handouts.noMatch")) : branchOf(treeOf(shown), { fileItem, openPaths, all: query !== "" }));
     };
     search.addEventListener("input", draw);
     const dialog = openDialog({
@@ -93,6 +151,7 @@ export function pickHandout(courseId, { warnReadable = true, title = t("exam.han
     examApi(`/courses/${courseId}/handout-files`).then(
       (answer) => {
         files = answer.files;
+        openPaths = openPathsFor(files);
         draw();
       },
       (error) => {
@@ -132,6 +191,9 @@ export function pickPages({ courseId = null } = {}) {
       disabled: true,
       action: () => {
         answer = order.filter((path) => ticked.has(path));
+        // The folder of the last page added, in the tree's order.
+        const last = files.find((file) => file.path === answer[answer.length - 1]);
+        if (last) rememberFolder(last.folder);
         dialog.close();
       },
     });
@@ -157,24 +219,15 @@ export function pickPages({ courseId = null } = {}) {
               count();
             },
           }),
-          " ",
-          file.name
+          fileLabel(file)
         )
       );
-    const folderItem = (name, node, open) =>
-      h("li", { role: "treeitem", class: "sl-exam-picker-folder" }, h("details", { open }, h("summary", {}, name), branch(node, open)));
-    const branch = (node, open) =>
-      h(
-        "ul",
-        { role: "group" },
-        [...node.folders.entries()].sort(([a], [b]) => byName(a, b)).map(([name, child]) => folderItem(name, child, open)),
-        [...node.files].sort((a, b) => byName(a.name, b.name)).map(fileItem)
-      );
     let files = [];
+    let openPaths = new Set();
     const draw = () => {
       const query = search.value.trim().toLowerCase();
       const shown = query === "" ? files : files.filter((file) => file.name.toLowerCase().includes(query));
-      tree.replaceChildren(shown.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.handouts.noMatch")) : branch(treeOf(shown), query !== ""));
+      tree.replaceChildren(shown.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.handouts.noMatch")) : branchOf(treeOf(shown), { fileItem, openPaths, all: query !== "" }));
     };
     search.addEventListener("input", draw);
     const dialog = openDialog({
@@ -189,6 +242,7 @@ export function pickPages({ courseId = null } = {}) {
       (list) => {
         files = list.files;
         order = treeOrder(files);
+        openPaths = openPathsFor(files);
         draw();
       },
       (error) => {

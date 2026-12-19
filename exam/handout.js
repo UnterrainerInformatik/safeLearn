@@ -25,6 +25,7 @@ import {
   stripComments,
 } from "../obsidian.js";
 import { handoutViews, normalizeRole } from "../permission-context.js";
+import { parsePageName } from "../material-names.js";
 import { InvalidInputError, now } from "./classes.js";
 import { everyProjectHandoutPath, servableProjectPaths } from "./projects.js";
 import { everyHomeworkHandoutPath, servableHomeworkPaths } from "./homework.js";
@@ -147,8 +148,21 @@ export function corpusFiles(className = null) {
     path: file.path,
     folder: file.folders,
     name: file.fileName,
+    ...pickerName(file.fileName),
     ...(className === null ? {} : { classReadable: readableByClass(file.permissions, className) }),
   }));
+}
+
+/**
+ * A file's kind and the label the pickers show beside it (`corpus-picker`,
+ * picker-kind-tags D1): the file name without `.md` and without its kind's
+ * suffix, its position kept. Read by `material-names`, so the client parses
+ * nothing.
+ */
+export function pickerName(fileName) {
+  const parsed = parsePageName(fileName);
+  const label = parsed.kind === null ? fileName.replace(/\.md$/, "") : parsed.positionText === null ? parsed.name : `(${parsed.positionText}) ${parsed.name}`;
+  return { materialKind: parsed.kind, label };
 }
 
 /** The path a participant in `group` is served, of a test with these handouts, or null. */

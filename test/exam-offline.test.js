@@ -67,7 +67,7 @@ import express from "express";
 import { nextOpenTestsChange, openTestsOf, previewView, startAttempt } from "../exam/attempts.js";
 import { listen, liveParticipant, liveSnapshot } from "../exam/live.js";
 import { setTeacherNote } from "../exam/teacher-notes.js";
-import { corpusFiles, handoutAttachmentCheck, handoutPath, handoutsOf, handoutVariableNames, hasSolution, servableHandout, variableNamesOf } from "../exam/handout.js";
+import { corpusFiles, pickerName, handoutAttachmentCheck, handoutPath, handoutsOf, handoutVariableNames, hasSolution, servableHandout, variableNamesOf } from "../exam/handout.js";
 import { Marked } from "marked";
 
 import { fillVariables, preParse, scanFiles, wrapAsDocument } from "../obsidian.js";
@@ -1149,6 +1149,17 @@ describe("a handout", () => {
     assert.equal(flagged["POS/Other.md"], false);
     assert.equal(flagged["POS/LT1-A.md"], false);
     assert.ok(corpusFiles("4bhif").every((file) => file.path.endsWith(".md") && typeof file.folder === "string"));
+  });
+
+  test("the picker's files carry their kind and a label without the kind's suffix (corpus-picker)", () => {
+    assert.deepEqual(pickerName("(04) Queries (PRES).md"), { materialKind: "PRES", label: "(04) Queries" });
+    assert.deepEqual(pickerName("Notes.md"), { materialKind: null, label: "Notes" });
+    assert.deepEqual(pickerName("Docker Compose (TECH).md"), { materialKind: "TECH", label: "Docker Compose" });
+    assert.deepEqual(pickerName("(02) Test (draft).md"), { materialKind: null, label: "(02) Test (draft)" }, "a parenthesis that is no kind stays");
+    assert.deepEqual(pickerName("(01) (PRES).md"), { materialKind: null, label: "(01) (PRES)" }, "a position and a kind only are a name");
+    for (const files of [corpusFiles(null), corpusFiles("4BHIF")]) {
+      assert.ok(files.every((file) => typeof file.label === "string" && "materialKind" in file && file.name.endsWith(".md")), "name stays the whole file name");
+    }
   });
 
   test("renders the practice variant and hides exam, answers and teacher blocks, whatever the stored views; the solution shows exam and answers", async () => {

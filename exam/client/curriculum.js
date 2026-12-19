@@ -21,6 +21,9 @@ import { enableGridDrag, halfOf } from "./grid-drag.js";
 import { pickPages } from "./handout-picker.js";
 import { icon } from "./icons.js";
 import { barQuery } from "./bar.js";
+import { kindBadge } from "./kind-badge.js";
+
+export { kindBadge };
 
 /**
  * The way from curriculum to lesson plan to lesson log, and why there are
@@ -40,12 +43,6 @@ export function planningFlow() {
     ),
     h("p", {}, t("exam.curriculum.flowWhy")),
   ];
-}
-
-/** A page's kind as a short badge, its full word for assistive technology. */
-export function kindBadge(kind) {
-  if (!kind) return null;
-  return h("abbr", { class: `sl-exam-kind sl-exam-kind-${kind.toLowerCase()}`, title: t("exam.curriculum.kindTitle", { kind }) }, kind);
 }
 
 /** A page item or entry: its kind, its name as a link, or the dead mark with its stored path. */

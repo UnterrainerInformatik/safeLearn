@@ -6311,6 +6311,15 @@ describe("offline tests and their handouts", () => {
     await click(page, `dialog[open] .sl-exam-picker-choose[data-path="test-md-file.md"]`);
     await page.waitForFunction(() => document.querySelector("dialog[open] .sl-exam-picker-warning")?.textContent.length > 0, { timeout: 5000 });
     assert.ok(await page.$("dialog[open]"), "a file the class can read asks a second time");
+    assert.ok(await page.$('dialog[open] .sl-exam-picker-choose[data-path="test-md-file.md"] + .sl-exam-picker-readable'), "the readable note stays beside the file");
+    // Kind tags (corpus-picker): searching for a kind finds its files, each with its tag and the label without the suffix.
+    await page.$eval("dialog[open] .sl-exam-picker-search", (field) => {
+      field.value = "(pres)";
+      field.dispatchEvent(new Event("input"));
+    });
+    const basics = "navigation-tests/(02) Second/(01) Basics (PRES).md";
+    const row = await page.$eval(`dialog[open] .sl-exam-picker-choose[data-path="${basics}"]`, (button) => ({ kind: button.querySelector(".sl-exam-kind")?.dataset.kind, label: button.querySelector(".sl-exam-picker-label")?.textContent }));
+    assert.deepEqual(row, { kind: "PRES", label: "(01) Basics" });
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 5000 });
     const test = (await fetchAs(teacher, `/exam/api/tests/${offline.id}`)).json;
@@ -14031,6 +14040,110 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     assert.equal(new URL(page.url()).pathname, "/exam/curricula");
     assert.equal((await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.curriculum, null);
     curriculum = null;
+  });
+
+  test("the picker (corpus-picker): kind tags in the curriculum's colours, TOPICS opened the first time, the folder last added from opened next, a moved folder falling back, cancel remembering nothing", async () => {
+    const made = (await fetchAs(teacher, "/exam/api/curricula", { method: "POST", body: { name: "Picker" } })).json;
+    try {
+      await fetchAs(teacher, `/exam/api/curricula/${made.id}/blocks`, { method: "POST", body: { semester: 1, title: "Only" } });
+      await openPage(page, `/exam/curricula/${made.id}`, ".sl-exam-block .sl-exam-add-pages");
+      const key = "safelearn.picker.folder";
+      await page.evaluate((name) => window.localStorage.removeItem(name), key);
+      // A corpus with TOPICS at its top: the demo corpus has none, so the list the picker loads gains one file.
+      const withTopics = (on) =>
+        page.evaluate((wanted) => {
+          window.__plainFetch ??= window.fetch;
+          if (!wanted) {
+            window.fetch = window.__plainFetch;
+            return;
+          }
+          window.fetch = async (input, init) => {
+            const answer = await window.__plainFetch(input, init);
+            if (!String(typeof input === "string" ? input : input.url).includes("/corpus-files")) return answer;
+            const list = await answer.json();
+            list.files.push({ path: "TOPICS/WMC 4/(04) JPA/(04) Queries (PRES).md", folder: "TOPICS/WMC 4/(04) JPA", name: "(04) Queries (PRES).md", materialKind: "PRES", label: "(04) Queries" });
+            return new Response(JSON.stringify(list), { status: 200, headers: { "content-type": "application/json" } });
+          };
+        }, on);
+      const openPicker = async () => {
+        await click(page, ".sl-exam-block .sl-exam-add-pages");
+        await page.waitForSelector("dialog[open].sl-exam-picker-multiple input[data-path]", { timeout: 10000 });
+      };
+      /** The folders open in the picker, by their path. */
+      const openFolders = () =>
+        page.$$eval("dialog[open] .sl-exam-picker-folder > details[open]", (all) =>
+          all.map((details) => {
+            const names = [];
+            for (let node = details; node; node = node.parentElement?.closest(".sl-exam-picker-folder > details")) names.unshift(node.querySelector(":scope > summary").textContent);
+            return names.join("/");
+          })
+        );
+      const cancel = async () => {
+        await click(page, "dialog[open] .sl-exam-dialog-cancel");
+        await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 5000 });
+      };
+
+      // The first time, on a corpus with TOPICS: TOPICS alone is open. Tags carry the kind's colour and the label drops its suffix.
+      await withTopics(true);
+      await openPicker();
+      assert.deepEqual(await openFolders(), ["TOPICS"]);
+      const row = await page.$eval(`dialog[open] input[data-path="${pages.basics}"]`, (input) => {
+        const label = input.closest("label");
+        const tag = label.querySelector(".sl-exam-kind");
+        return { kind: tag?.dataset.kind, text: tag?.textContent, title: tag?.title, label: label.querySelector(".sl-exam-picker-label").textContent };
+      });
+      assert.equal(row.kind, "PRES");
+      assert.equal(row.text, "PRES");
+      assert.ok(row.title.length > 0, "the tag names the kind for assistive technology");
+      assert.equal(row.label, "(01) Basics");
+      assert.equal(await page.$eval(`dialog[open] input[data-path="${pages.info}"]`, (input) => input.closest("label").querySelector(".sl-exam-kind")), null, "a page without a kind has no tag");
+      // Searching for a kind still matches the whole file name.
+      await search(page, "panache (exe)");
+      assert.ok(await page.$(`dialog[open] input[data-path="${pages.panache}"]`));
+      await search(page, "");
+      assert.deepEqual(await openFolders(), ["TOPICS"], "clearing the search shows the tree as it opened");
+      await cancel();
+      assert.equal(await page.evaluate((name) => window.localStorage.getItem(name), key), null, "cancel remembers nothing");
+
+      // A corpus without TOPICS: every folder closed, as before.
+      await withTopics(false);
+      await openPicker();
+      assert.deepEqual(await openFolders(), []);
+      await search(page, "Panache (EXE)");
+      await click(page, `dialog[open] input[data-path="${pages.panache}"]`);
+      await click(page, "dialog[open] .sl-exam-picker-add");
+      await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 10000 });
+      assert.equal(await page.evaluate((name) => window.localStorage.getItem(name), key), folder);
+
+      // The next picker opens where the last page was added from.
+      await eventually(() => page.$$eval(".sl-exam-block .sl-exam-item", (items) => items.length), (count) => count === 1);
+      await openPicker();
+      assert.deepEqual((await openFolders()).sort(), ["navigation-tests", folder].sort());
+      // The tag's colour is the curriculum's own.
+      const colours = await page.evaluate((path) => {
+        const fill = (element) => getComputedStyle(element).backgroundColor;
+        return [fill(document.querySelector(`dialog[open] input[data-path="${CSS.escape(path)}"]`).closest("label").querySelector(".sl-exam-kind")), fill(document.querySelector(".sl-exam-block .sl-exam-item .sl-exam-kind"))];
+      }, pages.panache);
+      assert.equal(colours[0], colours[1]);
+      assert.notEqual(colours[0], "rgba(0, 0, 0, 0)");
+      await cancel();
+
+      // A remembered folder that is gone: TOPICS when there is one.
+      await page.evaluate((name) => window.localStorage.setItem(name, "TOPICS/WMC 4/(04) Gone"), key);
+      await withTopics(true);
+      await openPicker();
+      assert.deepEqual(await openFolders(), ["TOPICS"]);
+      await cancel();
+      await withTopics(false);
+    } finally {
+      await page.evaluate(() => window.localStorage.removeItem("safelearn.picker.folder")).catch(() => {});
+      const { db } = openDatabase(run.databasePath);
+      try {
+        db.prepare("DELETE FROM curriculum WHERE id = ?").run(made.id);
+      } finally {
+        db.close();
+      }
+    }
   });
 
   test("the grid: columns and weeks, the Christmas band, a cancelled cell, a test over two lessons, homework in Info, the current week in view", async () => {
