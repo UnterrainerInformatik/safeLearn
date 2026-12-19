@@ -28,6 +28,7 @@ import {
   addEntry,
   addWeekNote,
   continueEntry,
+  lessonDatesOf,
   movePlan,
   nextLessonOf,
   planOf,
@@ -277,7 +278,7 @@ describe("the students' projection", () => {
     const plan = planOf(db, course(), periods, { at: at("2026-12-18") });
     assert.ok(plan.orphans.length > 0);
     const seen = studentPlan(plan, { readable: new Set([pages.queries]), handoutLinks: new Map([[column.id, `/exam/my/homework/${column.id}/handout`]]), makeups: new Set([makeup]) });
-    assert.deepEqual(Object.keys(seen).sort(), ["columns", "course", "hasPeriods", "next", "readOnly", "today", "weeks", "year"]);
+    assert.deepEqual(Object.keys(seen).sort(), ["columns", "course", "hasPeriods", "next", "now", "readOnly", "today", "weeks", "year"]);
     assert.deepEqual(Object.keys(seen.columns[0]).sort(), ["end", "key", "period", "start", "teachers", "title", "weekday"]);
     assert.deepEqual(seen.columns[0].teachers, [{ name: "amaier" }]);
     const lesson = weekOf(seen, "2026-12-14").lessons[0];
@@ -786,5 +787,38 @@ describe("the routes", () => {
     } finally {
       close();
     }
+  });
+});
+
+describe("the clock and a course's dates (planning-bricks)", () => {
+  test("the plan carries the school's clock, for the teacher and the student", () => {
+    const { course } = school();
+    const plan = planOf(db, course(), periods, { at: at("2026-12-19", "15:07") });
+    assert.deepEqual(plan.now, { date: "2026-12-19", time: "15:07" });
+    assert.deepEqual(studentPlan(plan, new Set()).now, plan.now);
+    assert.deepEqual(planOf(db, course(), [], { at: at("2026-12-19", "15:07") }).now, plan.now, "also without periods");
+  });
+
+  test("a course's lessons that take place, per semester and in order, cancelled ones left out", () => {
+    const { course, year } = school();
+    setTimeOff(db, resolveTarget(db, { yearId: year.id }), { from: "2026-09-21", fromPeriod: 4, toPeriod: 4, off: true, label: "Conference" }, periods);
+    const dates = lessonDatesOf(db, course(), periods, { at: at("2026-12-19", "15:00") });
+    assert.deepEqual(dates.now, { date: "2026-12-19", time: "15:00" });
+    assert.equal(dates.curriculumId, null);
+    assert.equal(dates.year.closed, false);
+    const first = dates.semesters[0].lessons;
+    assert.deepEqual(first.slice(0, 6).map((lesson) => `${lesson.date}|${lesson.period}`), ["2026-09-14|1", "2026-09-14|4", "2026-09-14|5", "2026-09-21|1", "2026-09-21|5", "2026-09-28|1"]);
+    assert.deepEqual([first[0].weekday, first[0].start, first[0].end], [1, "08:00", "08:50"]);
+    assert.ok(first.every((lesson) => lesson.date < year2026.summerStartsOn));
+    assert.ok(dates.semesters[1].lessons.every((lesson) => lesson.date >= year2026.summerStartsOn));
+    assert.ok(!first.some((lesson) => lesson.date >= "2026-12-24" && lesson.date <= "2027-01-06"), "the Christmas break is left out");
+    assert.deepEqual(dates.semesters.map((semester) => semester.semester), [1, 2]);
+  });
+
+  test("a course without lessons and a school without periods answer empty semesters", () => {
+    const { klass, course: taught } = school();
+    const course = getCourse(db, createCourse(db, klass.id, { subject: "POS" }).id);
+    assert.deepEqual(lessonDatesOf(db, course, periods).semesters, [{ semester: 1, lessons: [] }, { semester: 2, lessons: [] }]);
+    assert.deepEqual(lessonDatesOf(db, taught(), []).semesters, [{ semester: 1, lessons: [] }, { semester: 2, lessons: [] }]);
   });
 });

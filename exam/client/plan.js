@@ -15,13 +15,19 @@
  *
  * After every change the plan is asked anew and drawn with the scroll and the
  * focus where they were.
+ *
+ * What a lesson holds is shown as bricks in its kind's colour, grabbed
+ * anywhere but their controls; a lesson whose end has passed is marked as
+ * past, the running one as now, otherwise the next one, by the school's clock
+ * from the answer, kept current while the page is open (planning-bricks).
  */
 
 import { button, countedAsSaving, defineExamElement, ExamElement, examApi, examMe, focusField, format, h, linkButton, menu, openDialog, pageHelp, refusal, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
 import { enableGridDrag, halfOf } from "./grid-drag.js";
 import { pickPages } from "./handout-picker.js";
 import { icon } from "./icons.js";
-import { kindBadge, pageLine, planningFlow } from "./curriculum.js";
+import { brickOf, kindBadge, openNoteOnClick, pageLine, planningFlow } from "./curriculum.js";
+import { followClock, hasEnded, lessonState, mondayOf, nextLesson, schoolClock } from "./lesson-time.js";
 import { barQuery } from "./bar.js";
 import { entryName } from "./calendar-names.js";
 import { eventLine } from "./event-line.js";
@@ -51,11 +57,40 @@ function bandOf(week) {
   return offName(lessons[0].cancelledBy);
 }
 
-/** A test's sitting in a cell or in Info: its name, linked where the payload links it. */
+/** A test's sitting in a cell (a brick of its own colour) or in Info (with its time): its name, linked where the payload links it. */
 function sittingLine(sitting, withTime = false) {
   const name = sitting.href ? h("a", { href: sitting.href }, sitting.name) : h("span", {}, sitting.name);
   const time = withTime && sitting.opensAt ? ` ${format.weekdayDay(sitting.opensAt)} ${format.time(sitting.opensAt)}` : "";
-  return h("li", { class: "sl-exam-plan-sitting" }, h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.test")), " ", name, time);
+  return h("li", { class: `sl-exam-plan-sitting${withTime ? "" : " sl-exam-brick"}`, "data-brick": withTime ? null : "sitting" }, h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.test")), " ", name, time);
+}
+
+/** The browser's clock as the school's, for a page without an answer that carries it. */
+function browserNow() {
+  const at = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return { date: `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`, time: `${pad(at.getHours())}:${pad(at.getMinutes())}` };
+}
+
+/** A week's row as `past`, `current`, `future` or without time (null). */
+function markWeek(row, state) {
+  for (const each of ["past", "current", "future"]) row.classList.toggle(`is-${each}`, state === each);
+}
+
+/** The words of a lesson's time state, for its mark and its name: past, now, next, or none. */
+const timeWords = (state) => (state === "past" ? t("exam.plan.past") : state === "now" ? t("exam.plan.now") : state === "next" ? t("exam.plan.nextLesson") : null);
+
+/**
+ * Where an entry dragged over `cell` lands (planning-bricks D4): before or
+ * after the brick under the pointer, after the cell's last brick when the
+ * pointer is elsewhere in it, or into the cell when it holds none.
+ */
+function entryTarget(cell, under, y, dragged) {
+  const li = under.closest(".sl-exam-plan-entry");
+  if (li && Number(li.dataset.entry) !== dragged.id) return { element: li, zone: halfOf(li, y) };
+  if (li) return null;
+  const others = [...cell.querySelectorAll(".sl-exam-plan-entry")].filter((each) => Number(each.dataset.entry) !== dragged.id);
+  if (others.length > 0) return { element: others[others.length - 1], zone: "after" };
+  return { element: cell, zone: "into" };
 }
 
 class PlanView extends ExamElement {
@@ -89,10 +124,12 @@ class PlanView extends ExamElement {
     if (!this.chosen || !this.lessons.has(this.chosen)) this.chosen = this.firstEmptyFrom(plan.today);
     this.root ??= h("div", { class: `sl-exam sl-exam-plan${this.student ? " is-student" : ""}` });
     this.status ??= this.writable ? saveStatus() : null;
+    this.startClock(plan.now ?? { date: plan.today, time: "00:00" });
     this.draw();
     if (this.writable && !this.dragging) {
       this.dragging = true;
       enableGridDrag(this.root, { sourceOf: (element) => this.sourceOf(element), targetAt: (x, y, item) => this.targetAt(x, y, item), drop: (item, element, zone) => this.dropAt(item, element, zone), scroller: null });
+      openNoteOnClick(this.root);
     }
     if (!this.scrolled) {
       this.scrolled = true;
@@ -101,6 +138,72 @@ class PlanView extends ExamElement {
       requestAnimationFrame(() => (this.root.querySelector(`.sl-exam-plan-week[data-monday="${CSS.escape(named ?? "")}"]`) ?? this.root.querySelector(".sl-exam-plan-week.is-current"))?.scrollIntoView({ block: "center" }));
     }
     return this.root;
+  }
+
+  // ------------------------------------------------------------- the clock
+
+  /** Takes the school's clock from an answer and follows it while the page is open (planning-bricks D5). */
+  startClock(now) {
+    // The same answer drawn again keeps the clock that has run on since it came.
+    if (this.clockFrom !== now) this.clock = schoolClock(now);
+    this.clockFrom = now;
+    this.stopClock ??= followClock(
+      { current: () => this.clock.current() },
+      () => this.timedLessons(),
+      (current) => this.applyTime(current)
+    );
+  }
+
+  disconnectedCallback() {
+    this.stopClock?.();
+    this.stopClock = null;
+  }
+
+  /** The dated lessons the marks follow, in order: `{ date, start, end, cancelled }`. */
+  timedLessons() {
+    return this.order ?? [];
+  }
+
+  /** The dated lesson a cell's `key` stands for, or null. */
+  timeOf(key) {
+    return this.lessons.get(key) ?? null;
+  }
+
+  /**
+   * Marks every dated lesson by the clock (planning-bricks D5, D9): past, the
+   * running one or else the next (in words), and the rest as future; a
+   * cancelled lesson is past or future under its hatching, never running or
+   * next. In place: classes and the
+   * words beside them change, nothing is drawn anew, so the focus and what is
+   * typed stay. Past is told by its tray's colour and, for assistive
+   * technology, in the cell's name.
+   */
+  applyTime(now = this.clock.current()) {
+    this.now = now;
+    const lessons = this.timedLessons();
+    const anchor = lessons.find((lesson) => lessonState(lesson, now) === "now") ?? nextLesson(lessons, now);
+    for (const cell of this.root.querySelectorAll(".sl-exam-plan-cell[data-key]")) {
+      const timed = this.timeOf(cell.dataset.key);
+      const state = !timed ? null : timed.cancelled ? (hasEnded(timed, now) ? "past" : "future") : timed === anchor ? (lessonState(timed, now) === "now" ? "now" : "next") : lessonState(timed, now) ?? "future";
+      for (const each of ["past", "now", "next", "future"]) cell.classList.toggle(`is-${each}`, state === each);
+      const head = cell.querySelector(".sl-exam-plan-cell-head");
+      head?.querySelector(".sl-exam-plan-time-mark")?.remove();
+      const words = timeWords(state);
+      if (words && head && state !== "past") this.placeTimeMark(head, h("span", { class: `sl-exam-plan-mark sl-exam-plan-time-mark sl-exam-plan-${state}-mark` }, words));
+      if (cell.dataset.name) cell.setAttribute("aria-label", words ? `${cell.dataset.name}, ${words}` : cell.dataset.name);
+    }
+    this.applyWeeks(now);
+  }
+
+  /** A lesson's time mark leads its head, before held and cancelled. */
+  placeTimeMark(head, mark) {
+    head.prepend(mark);
+  }
+
+  /** Each week's row as over, current (where the page opens) or to come: its date column and a whole-week band take the time's colour. */
+  applyWeeks(now) {
+    const monday = mondayOf(now.date);
+    for (const row of this.root.querySelectorAll(".sl-exam-plan-week[data-monday]")) markWeek(row, row.dataset.monday < monday ? "past" : row.dataset.monday === monday ? "current" : "future");
   }
 
   // ----------------------------------------------------------- the choice
@@ -227,6 +330,7 @@ class PlanView extends ExamElement {
     }
     this.root.replaceChildren(...parts.filter(Boolean));
     if (this.writable) this.drawCellTools();
+    this.applyTime();
   }
 
   /** Above the grid: how many cancelled lessons hold content, with the jump to the first. */
@@ -266,7 +370,12 @@ class PlanView extends ExamElement {
         orphans.map((entry) =>
           h(
             "li",
-            { class: "sl-exam-plan-orphan", "data-entry": String(entry.id) },
+            {
+              class: `sl-exam-plan-orphan sl-exam-brick${this.writable ? " is-movable" : ""}`,
+              "data-entry": String(entry.id),
+              "data-brick": brickOf(entry),
+              "data-kind": entry.kind === "page" && !entry.dead ? entry.materialKind ?? null : null,
+            },
             this.writable ? this.entryHandle(entry) : null,
             h("span", { class: "sl-exam-plan-orphan-when" }, `${format.weekdayDay(entry.date)}, ${t("exam.plan.periodN", { period: entry.period })}`),
             " ",
@@ -304,7 +413,8 @@ class PlanView extends ExamElement {
     );
     const body = [];
     let semester = null;
-    const currentMonday = mondayOf(plan.today);
+    // The current week by the school's clock; applyTime keeps it current.
+    const currentMonday = mondayOf(this.clock.current().date);
     for (const week of plan.weeks) {
       if (week.semester !== semester) {
         semester = week.semester;
@@ -331,25 +441,23 @@ class PlanView extends ExamElement {
       { scope: "row", class: "sl-exam-plan-week-cell" },
       this.writable ? this.weekHandle(week) : null,
       h("span", { class: "sl-exam-plan-week-date" }, format.date(week.monday)),
-      h("span", { class: "sl-exam-plan-week-number" }, t("exam.plan.weekNumber", { number: week.number })),
-      current ? h("span", { class: "sl-exam-plan-current-mark" }, t("exam.plan.currentWeek")) : null
+      h("span", { class: "sl-exam-plan-week-number" }, t("exam.plan.weekNumber", { number: week.number }))
     );
     const cells = band
       ? [h("td", { colspan: String(plan.columns.length), class: "sl-exam-plan-band" }, h("span", { class: "sl-exam-plan-band-label" }, band))]
       : week.lessons.map((lesson, index) => this.cell(lesson, plan.columns[index]));
-    return h("tr", { class: `sl-exam-plan-week${current ? " is-current" : ""}${band ? " is-band" : ""}`, "data-monday": week.monday, "aria-label": label }, head, cells, this.info(week));
+    return h("tr", { class: `sl-exam-plan-week${current ? " is-current" : ""}${band ? " is-band" : ""}`, "data-monday": week.monday, "data-label": label, "aria-label": label }, head, cells, this.info(week));
   }
 
   cell(lesson, column) {
     if (!lesson) return h("td", { class: "sl-exam-plan-cell is-none", "data-label": column.title });
     const key = keyOf(lesson.date, lesson.period);
-    const next = this.plan.next && keyOf(this.plan.next.date, this.plan.next.period) === key;
     const chosen = this.writable && this.chosen === key;
-    const classes = ["sl-exam-plan-cell", lesson.cancelled ? "is-cancelled" : null, lesson.held ? "is-held" : null, next ? "is-next" : null, chosen ? "is-chosen" : null, lesson.cancelled && lesson.entries.length > 0 ? "has-cancelled-content" : null];
+    // Past, now and next are the clock's (applyTime), not drawn here.
+    const classes = ["sl-exam-plan-cell", lesson.cancelled ? "is-cancelled" : null, lesson.held ? "is-held" : null, chosen ? "is-chosen" : null, lesson.cancelled && lesson.entries.length > 0 ? "has-cancelled-content" : null];
     const marks = [];
     if (lesson.cancelled) marks.push(h("span", { class: "sl-exam-plan-mark sl-exam-plan-cancelled-mark" }, offName(lesson.cancelledBy)));
     if (lesson.held) marks.push(h("span", { class: "sl-exam-plan-mark sl-exam-plan-held-mark" }, "✓ ", t("exam.plan.held")));
-    if (next) marks.push(h("span", { class: "sl-exam-plan-mark sl-exam-plan-next-mark" }, t("exam.plan.nextLesson")));
     const tools = this.writable && !lesson.cancelled ? h("span", { class: "sl-exam-plan-cell-tools" }, isSlot(lesson) ? this.lessonHandle(lesson, column) : null, this.lessonMenu(lesson, column)) : null;
     const cancelledTools = this.writable && lesson.cancelled && lesson.entries.length > 0 ? h("span", { class: "sl-exam-plan-cell-tools" }, this.lessonMenu(lesson, column)) : null;
     const entries = h("ol", { class: "sl-exam-plan-entries" }, lesson.entries.map((entry, index) => this.entry(entry, lesson, index)));
@@ -365,6 +473,7 @@ class PlanView extends ExamElement {
         "data-label": `${column.title} · ${format.weekdayNames()[column.weekday - 1]}, ${t("exam.plan.periodN", { period: column.period })}`,
         "data-focus": `cell-${key}`,
         tabindex: this.writable ? (chosen ? "0" : "-1") : null,
+        "data-name": lessonName(lesson, column),
         "aria-label": lessonName(lesson, column),
       },
       chosen ? h("span", { class: "sl-exam-visually-hidden sl-exam-plan-chosen-mark" }, t("exam.plan.chosen")) : null,
@@ -380,10 +489,11 @@ class PlanView extends ExamElement {
   entry(entry, lesson, index) {
     const label = entry.kind === "page" ? (entry.dead ? entry.path : entry.name) : entry.text;
     const continued = entry.continued ? h("span", { class: "sl-exam-plan-continued" }, "↳ ", t("exam.plan.continued")) : null;
+    const brick = { "data-brick": brickOf(entry), "data-kind": entry.kind === "page" && !entry.dead ? entry.materialKind ?? null : null };
     if (!this.writable) {
       return h(
         "li",
-        { class: `sl-exam-plan-entry${entry.continued ? " is-continued" : ""}` },
+        { class: `sl-exam-plan-entry sl-exam-brick${entry.continued ? " is-continued" : ""}`, ...brick },
         continued,
         entry.kind === "page" ? pageLine(entry) : h("span", { class: "sl-exam-plan-text" }, entry.text),
         entry.note ? h("span", { class: "sl-exam-plan-note" }, entry.note) : null
@@ -408,7 +518,7 @@ class PlanView extends ExamElement {
     ];
     return h(
       "li",
-      { class: `sl-exam-plan-entry${entry.continued ? " is-continued" : ""}`, "data-entry": String(entry.id) },
+      { class: `sl-exam-plan-entry sl-exam-brick is-movable${entry.continued ? " is-continued" : ""}`, "data-entry": String(entry.id), ...brick },
       this.entryHandle(entry, lesson),
       h("div", { class: "sl-exam-plan-entry-body" }, continued, body),
       menu({ label: t("exam.plan.entryMenu", { label }), items, class: "sl-exam-plan-entry-menu" })
@@ -433,7 +543,13 @@ class PlanView extends ExamElement {
         }
         return h(
           "li",
-          { class: "sl-exam-plan-ghost", "data-forecast-entry": String(entry.forecastEntryId), "aria-label": t("exam.forecast.ghostName", { label }) },
+          {
+            class: "sl-exam-plan-ghost sl-exam-brick",
+            "data-brick": "ghost",
+            "data-kind": entry.kind === "page" && !entry.dead ? entry.materialKind ?? null : null,
+            "data-forecast-entry": String(entry.forecastEntryId),
+            "aria-label": t("exam.forecast.ghostName", { label }),
+          },
           h("span", { class: "sl-exam-plan-ghost-mark" }, t("exam.forecast.mark")),
           " ",
           entry.kind === "page" ? pageLine(entry) : h("span", { class: "sl-exam-plan-text" }, entry.text),
@@ -741,7 +857,9 @@ class PlanView extends ExamElement {
                     "button",
                     {
                       type: "button",
-                      class: "sl-exam-plan-panel-add",
+                      class: "sl-exam-plan-panel-add sl-exam-brick",
+                      "data-brick": brickOf(item),
+                      "data-kind": item.kind === "page" && !item.dead ? item.materialKind ?? null : null,
                       "data-item": String(item.id),
                       "data-focus": `panel-item-${item.id}`,
                       disabled: item.dead,
@@ -859,7 +977,8 @@ class PlanView extends ExamElement {
   // ------------------------------------------------------------- dragging
 
   sourceOf(element) {
-    const entry = element.closest("[data-entry-handle]");
+    // An entry by its grip or anywhere on its brick (planning-bricks D3); a lesson and a week by their grips only.
+    const entry = element.closest("[data-entry-handle]") ?? element.closest(".sl-exam-plan-entry.is-movable, .sl-exam-plan-orphan.is-movable")?.querySelector("[data-entry-handle]");
     if (entry) {
       const holder = entry.closest(".sl-exam-plan-entry, .sl-exam-plan-orphan");
       return { kind: "entry", id: Number(entry.dataset.entryHandle), element: holder, label: holder.textContent.trim().slice(0, 60) };
@@ -883,9 +1002,7 @@ class PlanView extends ExamElement {
     const lesson = this.lessons.get(cell.dataset.key);
     if (dragged.kind === "lesson") return isSlot(lesson) && cell.dataset.key !== dragged.key ? { element: cell, zone: "into" } : null;
     if (lesson.cancelled) return null;
-    const li = under.closest(".sl-exam-plan-entry");
-    if (li && Number(li.dataset.entry) !== dragged.id) return { element: li, zone: halfOf(li, y) };
-    return { element: cell, zone: "into" };
+    return entryTarget(cell, under, y, dragged);
   }
 
   dropAt(dragged, element, zone) {
@@ -899,14 +1016,6 @@ class PlanView extends ExamElement {
     const position = zone === "into" ? others.length : others.indexOf(element) + (zone === "after" ? 1 : 0);
     return this.change("/plan/move", "PUT", { kind: "entry", from: { id: dragged.id }, to: { date: cell.dataset.date, period: Number(cell.dataset.period), position } }, { focusKey: `entry-${dragged.id}`, undoText: t("exam.plan.entryMoved") });
   }
-}
-
-/** The Monday of the ISO week `date` lies in. */
-function mondayOf(date) {
-  const [year, month, day] = date.split("-").map(Number);
-  const at = new Date(Date.UTC(year, month - 1, day));
-  at.setUTCDate(at.getUTCDate() - ((at.getUTCDay() + 6) % 7));
-  return at.toISOString().slice(0, 10);
 }
 
 /** The students' grid: the same, read-only, fed by `/my/courses/:id/plan`; with `preview`, a teacher's preview of it fed by `/courses/:id/plan/student-view`. */
@@ -929,13 +1038,17 @@ class ForecastView extends PlanView {
   async load() {
     const [forecast, me] = await Promise.all([examApi(`/forecasts/${encodeURIComponent(this.params.forecast)}`), examMe()]);
     const barCourse = document.querySelector(".sl-exam-bar")?.dataset.course;
-    const [curriculum, course] = await Promise.all([
+    const [curriculum, course, dates] = await Promise.all([
       examApi(`/curricula/${forecast.curriculum.id}`),
       // The bar's course, for the copy's offer to choose it there (D5).
       barCourse ? examApi(`/courses/${encodeURIComponent(barCourse)}`).catch(() => null) : null,
+      // Its lessons of this year, for the dates (planning-bricks D6); none when it may not be read. Asked once per course:
+      // a change to the plan redates the lessons from the same list.
+      barCourse ? (this.datesFor === barCourse ? this.datesAnswer : examApi(`/courses/${encodeURIComponent(barCourse)}/lesson-dates`).catch(() => null)) : null,
     ]);
+    this.datesFor = barCourse;
     this.me = me;
-    return { forecast, curriculum, course };
+    return { forecast, curriculum, course, dates };
   }
 
   get base() {
@@ -950,10 +1063,13 @@ class ForecastView extends PlanView {
     return this.change(`/forecasts/${this.forecast.id}/move`, "PUT", { kind: "entry", from: { id: entry.id }, to: { lessonId: lesson.id, position } }, options);
   }
 
-  render({ forecast, curriculum, course = this.barCourse }) {
+  render({ forecast, curriculum, course = this.barCourse, dates = this.datesAnswer }) {
     this.forecast = forecast;
     this.curriculum = curriculum;
     this.barCourse = course;
+    // A course's dates count only for this plan's curriculum in an open year with lessons (lesson-forecast).
+    this.datesAnswer = dates;
+    this.dates = dates && dates.curriculumId === forecast.curriculum.id && !dates.year.closed && dates.semesters.some((semester) => semester.lessons.length > 0) ? dates : null;
     this.writable = true;
     this.continuable = new Set();
     this.lessons = new Map();
@@ -964,15 +1080,61 @@ class ForecastView extends PlanView {
       }
     }
     this.order = [...this.lessons.values()];
+    // Lesson n of a semester on the n-th lesson of the course that takes place in it, laid anew at every draw (D6).
+    this.dated = new Map();
+    if (this.dates) {
+      for (const semester of [1, 2]) {
+        const list = this.dates.semesters.find((each) => each.semester === semester)?.lessons ?? [];
+        this.order.filter((lesson) => lesson.semester === semester).forEach((lesson, index) => {
+          if (list[index]) this.dated.set(keyOf(lesson.date, lesson.period), list[index]);
+        });
+      }
+    }
     if (!this.chosen || !this.lessons.has(this.chosen)) this.chosen = this.firstEmptyFrom();
     this.root ??= h("div", { class: "sl-exam sl-exam-plan sl-exam-forecast" });
     this.status ??= saveStatus();
+    this.startClock(this.dates?.now ?? (this.browserNow ??= browserNow()));
     this.draw();
     if (!this.dragging) {
       this.dragging = true;
       enableGridDrag(this.root, { sourceOf: (element) => this.sourceOf(element), targetAt: (x, y, item) => this.targetAt(x, y, item), drop: (item, element, zone) => this.dropAt(item, element, zone), scroller: null });
+      openNoteOnClick(this.root);
+    }
+    if (this.dates && !this.scrolled) {
+      this.scrolled = true;
+      requestAnimationFrame(() => this.root.querySelector(".sl-exam-plan-cell.is-this-week")?.scrollIntoView({ block: "center" }));
     }
     return this.root;
+  }
+
+  timedLessons() {
+    return [...(this.dated?.values() ?? [])];
+  }
+
+  /** On a lesson plan the mark follows the lesson's number and date, before the tools. */
+  placeTimeMark(head, mark) {
+    head.insertBefore(mark, head.querySelector(".sl-exam-plan-cell-tools"));
+  }
+
+  timeOf(key) {
+    return this.dated?.get(key) ?? null;
+  }
+
+  /**
+   * The lessons dated in the current week, kept as the place the page opens
+   * at; each row's date column as over, current or to come by the weeks its
+   * lessons are dated in. An undated row has no time.
+   */
+  applyWeeks(now) {
+    const monday = mondayOf(now.date);
+    for (const cell of this.root.querySelectorAll(".sl-exam-plan-cell[data-key]")) {
+      const timed = this.timeOf(cell.dataset.key);
+      cell.classList.toggle("is-this-week", Boolean(timed) && mondayOf(timed.date) === monday);
+    }
+    for (const row of this.root.querySelectorAll(".sl-exam-plan-week[data-week]")) {
+      const mondays = [...row.querySelectorAll(".sl-exam-plan-cell[data-key]")].map((cell) => this.timeOf(cell.dataset.key)?.date).filter(Boolean).map(mondayOf);
+      markWeek(row, mondays.length === 0 ? null : mondays.includes(monday) ? "current" : mondays.every((each) => each < monday) ? "past" : "future");
+    }
   }
 
   firstEmptyFrom() {
@@ -1104,16 +1266,25 @@ class ForecastView extends PlanView {
     const empty = forecast.semesters.every((semester) => semester.lessons.length === 0);
     const parts = [
       h("p", { class: "sl-exam-plan-back" }, h("a", { href: `/exam/curricula/${forecast.curriculum.id}${barQuery()}` }, t("exam.forecast.backToCurriculum", { name: forecast.curriculum.name }))),
-      pageHelp({ id: "forecast", content: [h("p", {}, t("exam.forecast.help")), h("p", {}, t("exam.plan.helpKeys")), ...planningFlow()] }),
+      pageHelp({ id: "forecast", content: [h("p", {}, t("exam.forecast.help")), h("p", {}, t("exam.forecast.helpDates")), h("p", {}, t("exam.plan.helpKeys")), ...planningFlow()] }),
       this.head(),
       h("div", { class: "sl-exam-plan-status sl-exam-forecast-head" }, h("label", { class: "sl-exam-forecast-per-week-label" }, t("exam.forecast.perWeek"), " ", perWeek), this.status),
       this.notice,
       empty ? h("div", { class: "sl-exam-forecast-empty" }, h("p", {}, t("exam.forecast.empty")), h("p", { class: "sl-exam-quiet" }, t("exam.forecast.derive"))) : null,
+      empty ? null : this.datesLine(),
     ];
     this.scroller = h("div", { class: "sl-exam-plan-scroll sl-exam-scroll" }, this.table());
     parts.push(h("div", { class: `sl-exam-plan-layout has-panel${this.folded ? " is-folded" : ""}` }, this.panel(), this.scroller));
     this.root.replaceChildren(...parts.filter(Boolean));
     this.drawCellTools();
+    this.applyTime();
+  }
+
+  /** Whose dates the lessons show and how they count, or how to see them (lesson-forecast). */
+  datesLine() {
+    if (!this.dates) return h("p", { class: "sl-exam-forecast-dates is-none", role: "note" }, t("exam.forecast.datesNone"));
+    const { course } = this.dates;
+    return h("p", { class: "sl-exam-forecast-dates", role: "note" }, t("exam.forecast.datesOf", { course: `${course.className.toUpperCase()} ${course.subject}` }));
   }
 
   table() {
@@ -1133,7 +1304,16 @@ class ForecastView extends PlanView {
         const cells = rows.slice(start, start + perWeek).map((lesson) => this.cell(lesson));
         while (cells.length < perWeek) cells.push(h("td", { class: "sl-exam-plan-cell is-none" }));
         const label = t("exam.forecast.weekN", { number: week });
-        body.push(h("tr", { class: "sl-exam-plan-week", "data-week": `${semester}-${week}`, "aria-label": label }, h("th", { scope: "row", class: "sl-exam-plan-week-cell" }, h("span", { class: "sl-exam-plan-week-date" }, label)), cells));
+        const span = rows.slice(start, start + perWeek).map((lesson) => this.dated.get(keyOf(lesson.date, lesson.period))?.date).filter(Boolean);
+        const spanText = span.length === 0 ? null : span[0] === span[span.length - 1] ? format.weekdayDay(span[0]) : t("exam.forecast.span", { from: format.dayMonth(span[0]), to: format.dayMonth(span[span.length - 1]) });
+        body.push(
+          h(
+            "tr",
+            { class: "sl-exam-plan-week", "data-week": `${semester}-${week}`, "aria-label": spanText ? `${label}, ${spanText}` : label },
+            h("th", { scope: "row", class: "sl-exam-plan-week-cell" }, h("span", { class: "sl-exam-plan-week-date" }, label), spanText ? h("span", { class: "sl-exam-plan-week-number" }, spanText) : null),
+            cells
+          )
+        );
       }
       body.push(
         h(
@@ -1166,16 +1346,20 @@ class ForecastView extends PlanView {
   cell(lesson) {
     const key = keyOf(lesson.date, lesson.period);
     const chosen = this.chosen === key;
-    const label = this.lessonLabel(lesson);
+    const dated = this.dated.get(key);
+    const when = dated ? `${format.weekdayDay(dated.date)}, ${t("exam.plan.periodN", { period: dated.period })}` : null;
+    const label = when ? `${this.lessonLabel(lesson)}, ${when}` : this.lessonLabel(lesson);
+    const date = this.dates ? h("span", { class: `sl-exam-forecast-date${dated ? "" : " is-none"}` }, when ?? t("exam.forecast.noLessonLeft")) : null;
     return h(
       "td",
       {
-        class: `sl-exam-plan-cell sl-exam-forecast-cell${chosen ? " is-chosen" : ""}`,
+        class: `sl-exam-plan-cell sl-exam-forecast-cell${chosen ? " is-chosen" : ""}${this.dates && !dated ? " is-undated" : ""}`,
         "data-key": key,
         "data-lesson": String(lesson.id),
         "data-number": String(lesson.number),
         "data-focus": `cell-${key}`,
         tabindex: chosen ? "0" : "-1",
+        "data-name": label,
         "aria-label": label,
       },
       chosen ? h("span", { class: "sl-exam-visually-hidden sl-exam-plan-chosen-mark" }, t("exam.plan.chosen")) : null,
@@ -1183,6 +1367,7 @@ class ForecastView extends PlanView {
         "div",
         { class: "sl-exam-plan-cell-head" },
         h("span", { class: "sl-exam-forecast-number", "aria-hidden": "true" }, t("exam.forecast.number", { number: lesson.number })),
+        date,
         h("span", { class: "sl-exam-plan-cell-tools" }, this.lessonHandle(lesson), this.lessonMenu(lesson))
       ),
       h("ol", { class: "sl-exam-plan-entries" }, lesson.entries.map((entry, index) => this.entry(entry, lesson, index))),
@@ -1313,9 +1498,7 @@ class ForecastView extends PlanView {
     if (!cell) return null;
     const lesson = this.lessons.get(cell.dataset.key);
     if (dragged.kind === "lesson") return cell.dataset.key !== dragged.key && lesson.semester === this.lessons.get(dragged.key)?.semester ? { element: cell, zone: "into" } : null;
-    const li = under.closest(".sl-exam-plan-entry");
-    if (li && Number(li.dataset.entry) !== dragged.id) return { element: li, zone: halfOf(li, y) };
-    return { element: cell, zone: "into" };
+    return entryTarget(cell, under, y, dragged);
   }
 
   dropAt(dragged, element, zone) {

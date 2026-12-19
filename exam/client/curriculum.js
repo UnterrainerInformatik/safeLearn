@@ -10,6 +10,9 @@
  * courses that use it. Blocks and items are reordered by dragging
  * (`grid-drag.js`) and by Alt with the arrow keys on their handle.
  *
+ * An item is a brick in its kind's colour (planning-bricks), grabbed anywhere
+ * but its fields, links and buttons; a block's head counts what it holds.
+ *
  * A curriculum's page lists its lesson plans (the code's forecasts,
  * several-lesson-plans D5) with the courses that chose each, and creates a
  * new one. A lesson plan's link names the reader's own course when exactly
@@ -58,6 +61,43 @@ export function pageLine(page) {
   }
   const name = page.href ? h("a", { href: page.href, class: "sl-exam-page-link" }, page.name) : h("span", { class: "sl-exam-page-name" }, page.name);
   return h("span", { class: "sl-exam-page" }, kindBadge(page.materialKind), " ", name);
+}
+
+/**
+ * A click on a brick that is no drag and hits none of its controls opens its
+ * note's field (planning-bricks D7): the way to a note for a pointer, beside
+ * Tab for the keyboard.
+ */
+export function openNoteOnClick(root) {
+  root.addEventListener("click", (event) => {
+    if (event.target.closest("a, button, input, textarea, select, label")) return;
+    const field = event.target.closest(".sl-exam-brick")?.querySelector(".sl-exam-item-note, .sl-exam-plan-note-field");
+    if (field && document.activeElement !== field) focusField(field);
+  });
+}
+
+/** What kind of brick an item or entry is (planning-bricks): a page, a dead page, or a text. */
+export function brickOf(entry) {
+  if (entry.kind === "text") return "text";
+  return entry.dead ? "dead" : "page";
+}
+
+/**
+ * A block's head tells what it holds (`curriculum`): the number of pages of
+ * each kind, in the kind's colour with its letters, and of texts; an empty
+ * block says so.
+ */
+function blockCounts(block) {
+  const kinds = new Map();
+  let texts = 0;
+  for (const item of block.items) {
+    if (item.kind === "text") texts += 1;
+    else if (item.kind === "page" && !item.dead && item.materialKind) kinds.set(item.materialKind, (kinds.get(item.materialKind) ?? 0) + 1);
+  }
+  const parts = [...kinds].map(([kind, count]) => h("span", { class: "sl-exam-block-count" }, `${count} `, kindBadge(kind)));
+  if (texts > 0) parts.push(h("span", { class: "sl-exam-block-count is-text" }, t("exam.curriculum.countText", { count: texts })));
+  if (block.items.length === 0) parts.push(h("span", { class: "sl-exam-block-count is-empty" }, t("exam.curriculum.blockEmpty")));
+  return h("span", { class: "sl-exam-block-counts", role: "group", "aria-label": t("exam.curriculum.blockCounts") }, parts);
 }
 
 // ------------------------------------------------------------------ the list
@@ -135,6 +175,7 @@ class CurriculumView extends ExamElement {
     if (!this.dragging) {
       this.dragging = true;
       enableGridDrag(this.root, { sourceOf: (element) => this.sourceOf(element), targetAt: (x, y, item) => this.targetAt(x, y, item), drop: (item, element, zone) => this.dropAt(item, element, zone) });
+      openNoteOnClick(this.root);
     }
     return this.root;
   }
@@ -311,7 +352,7 @@ class CurriculumView extends ExamElement {
     return h(
       "section",
       { class: "sl-exam-block", "data-block": String(block.id), "aria-label": block.title },
-      h("div", { class: "sl-exam-block-head" }, handle, title, actions),
+      h("div", { class: "sl-exam-block-head" }, handle, title, blockCounts(block), actions),
       items,
       h(
         "div",
@@ -357,7 +398,19 @@ class CurriculumView extends ExamElement {
       { type: "button", class: "sl-exam-icon-button sl-exam-item-remove", "aria-label": t("exam.curriculum.removeItem", { label }), title: t("exam.curriculum.removeItem", { label }), onClick: () => this.change(`/curriculum-items/${item.id}`, "DELETE", undefined, { focusKey: `add-pages-${block.id}`, undoText: t("exam.curriculum.itemRemoved", { label }) }) },
       icon("x")
     );
-    return h("li", { class: `sl-exam-item sl-exam-item-${item.kind}${item.dead ? " is-dead" : ""}`, "data-item": String(item.id) }, handle, h("div", { class: "sl-exam-item-body" }, body), remove);
+    const brick = item.kind !== "divider";
+    return h(
+      "li",
+      {
+        class: `sl-exam-item sl-exam-item-${item.kind}${item.dead ? " is-dead" : ""}${brick ? " sl-exam-brick" : ""} is-movable`,
+        "data-item": String(item.id),
+        "data-brick": brick ? brickOf(item) : null,
+        "data-kind": brick && !item.dead ? item.materialKind ?? null : null,
+      },
+      handle,
+      h("div", { class: "sl-exam-item-body" }, body),
+      remove
+    );
   }
 
   /** Moves `item` one place up or down; past its block's edge into the neighbouring block. */
@@ -374,7 +427,8 @@ class CurriculumView extends ExamElement {
   // ------------------------------------------------------------- dragging
 
   sourceOf(element) {
-    const itemHandle = element.closest("[data-item-handle]");
+    // An item by its grip or anywhere on its brick (planning-bricks D3).
+    const itemHandle = element.closest("[data-item-handle]") ?? element.closest(".sl-exam-item")?.querySelector("[data-item-handle]");
     if (itemHandle) {
       const li = itemHandle.closest("li");
       return { kind: "item", id: Number(itemHandle.dataset.itemHandle), element: li, label: li.querySelector(".sl-exam-item-body")?.textContent.trim() || t("exam.curriculum.divider") };

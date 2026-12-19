@@ -556,7 +556,8 @@
         "exam/client/event-marks.js",
         "exam/client/deadline-hint.js",
         "exam/client/event-line.js",
-        "exam/client/plan.js"
+        "exam/client/plan.js",
+        "exam/client/lesson-time.js"
       ],
       "corpus": [
         "md/test-exam-embedding.md",
@@ -805,7 +806,7 @@
       "corpus": []
     },
     "test/exam-plan.test.js": {
-      "what": "The lesson plan unit by unit, on a temporary database and corpus: entries on dated lessons, a colleague's lesson, a date without a lesson, a cancelled lesson keeping its entries, a closed year; the grid's columns, weeks, semesters and week numbers, two teachers in one column, the Christmas break and a single cancelled lesson, a test over two lessons and one outside any, homework in Info, a range, orphans after unticking a lesson and their return; the students' projection field by field with links only where the page is readable, their own make-ups and the homework's handout link; the next lesson across the holidays and on its day; the arithmetic of rotate, push and pull; moving entries, lessons, across columns, past the holidays and weeks, a held lesson passed over, Undo and its refusal; push in a column and across all, content of a cancelled lesson pushed on, pulling back, the end of the year, push then pull as identity; held marks, Not finished across the holidays; writing a plan over MCP all or nothing; the forecast showing through in the read model, taking over with Undo and going back, the students' forecast and the forecast routes' rights. Over the module's router: the rights of every route for the class's teacher, a teacher outside it, an admin and a student of the class and of none, Undo of a removal and a shift, a closed year, the students' page with the info page rendered or left out, and the link on /exam/my. A week's Info carries the events the course sees that touch the week, the class's and the school's, and the students' projection carries them without ids (calendar-events).",
+      "what": "The lesson plan unit by unit, on a temporary database and corpus: entries on dated lessons, a colleague's lesson, a date without a lesson, a cancelled lesson keeping its entries, a closed year; the grid's columns, weeks, semesters and week numbers, two teachers in one column, the Christmas break and a single cancelled lesson, a test over two lessons and one outside any, homework in Info, a range, orphans after unticking a lesson and their return; the students' projection field by field with links only where the page is readable, their own make-ups and the homework's handout link; the next lesson across the holidays and on its day; the arithmetic of rotate, push and pull; moving entries, lessons, across columns, past the holidays and weeks, a held lesson passed over, Undo and its refusal; push in a column and across all, content of a cancelled lesson pushed on, pulling back, the end of the year, push then pull as identity; held marks, Not finished across the holidays; writing a plan over MCP all or nothing; the forecast showing through in the read model, taking over with Undo and going back, the students' forecast and the forecast routes' rights. Over the module's router: the rights of every route for the class's teacher, a teacher outside it, an admin and a student of the class and of none, Undo of a removal and a shift, a closed year, the students' page with the info page rendered or left out, and the link on /exam/my. A week's Info carries the events the course sees that touch the week, the class's and the school's, and the students' projection carries them without ids (calendar-events). The plan carries the school's clock for the teacher and the student, and a course's lesson dates per semester leave out cancelled lessons and the holidays, empty for a course without lessons or a school without periods (planning-bricks).",
       "guards": [
         "exam/plan.js",
         "exam/plan-moves.js",
@@ -1288,6 +1289,21 @@
       "what": "The module's stylesheet without a browser: no literal colour outside a variable's definition, so a theme cannot miss one.",
       "guards": [
         "css/exam.css"
+      ],
+      "corpus": []
+    },
+    "test/exam-brick-contrast.test.js": {
+      "what": "The planning pages' bricks without a browser (planning-bricks): every kind's fill composed over every ground a brick lies on - a tray, the current week, a chosen, held and past lesson, a block, with the wash and the gloss - keeps 4.5:1 for the text in light and dark mode, and the past and now marks read on their trays.",
+      "guards": [
+        "css/exam.css",
+        "css/sidebar.css"
+      ],
+      "corpus": []
+    },
+    "test/exam-lesson-time.test.js": {
+      "what": "The time of a dated lesson (planning-bricks): past from its end, running from its start, the next one only while none runs, a cancelled lesson without either; the next moment a mark changes; the Monday of a week; the school's clock carried forward from the server's answer across midnight; following it calls the update at the boundary and stops when asked.",
+      "guards": [
+        "exam/client/lesson-time.js"
       ],
       "corpus": []
     },

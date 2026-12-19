@@ -13889,6 +13889,20 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       }
     };
     await settled(from, (element) => element.evaluate((node) => (node.scrollIntoView({ block: "center", inline: "center" }), true)));
+    // A target further away than half the frame: the middle between source and target into the frame's middle, so both can be reached.
+    await target.evaluate(
+      (source, selector) => {
+        const node = document.querySelector(selector);
+        const box = node?.getBoundingClientRect();
+        if (!box || node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))) return;
+        const start = document.querySelector(source).getBoundingClientRect();
+        const frame = node.closest(".sl-exam-scroll") ?? document.scrollingElement;
+        const visible = frame === document.scrollingElement ? { top: 0, bottom: innerHeight } : frame.getBoundingClientRect();
+        frame.scrollTop += (start.top + box.bottom) / 2 - (visible.top + visible.bottom) / 2;
+      },
+      from,
+      to
+    );
     const centre = async (selector) => {
       const box = await settled(selector, (element) => element.boundingBox());
       return [box.x + box.width / 2, box.y + box.height / 2];
@@ -13997,7 +14011,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await click(page, "dialog[open] .sl-exam-picker-add");
     const names = (block) => page.$$eval(`.sl-exam-block[data-block="${block}"] .sl-exam-item`, (items) => items.map((item) => item.querySelector(".sl-exam-page-link, .sl-exam-page-name")?.textContent ?? item.querySelector("input")?.value ?? "—"));
     assert.deepEqual(await eventually(() => names(blocks[0]), (list) => list.length === 3), ["Basics", "Queries", "Panache"]);
-    assert.deepEqual(await page.$$eval(`.sl-exam-block[data-block="${blocks[0]}"] .sl-exam-kind`, (kinds) => kinds.map((kind) => kind.textContent)), ["PRES", "PRES", "EXE"]);
+    assert.deepEqual(await page.$$eval(`.sl-exam-block[data-block="${blocks[0]}"] .sl-exam-item .sl-exam-kind`, (kinds) => kinds.map((kind) => kind.textContent)), ["PRES", "PRES", "EXE"]);
 
     // Dragged into the other block, then reordered by keyboard with the focus kept on the handle.
     const items = await page.$$eval(`.sl-exam-block[data-block="${blocks[0]}"] .sl-exam-item`, (list) => list.map((item) => Number(item.dataset.item)));
@@ -14119,13 +14133,16 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await eventually(() => page.$$eval(".sl-exam-block .sl-exam-item", (items) => items.length), (count) => count === 1);
       await openPicker();
       assert.deepEqual((await openFolders()).sort(), ["navigation-tests", folder].sort());
-      // The tag's colour is the curriculum's own.
+      // The tag's colour is the curriculum's own; on the curriculum's brick it lets the brick show through (planning-bricks).
       const colours = await page.evaluate((path) => {
-        const fill = (element) => getComputedStyle(element).backgroundColor;
-        return [fill(document.querySelector(`dialog[open] input[data-path="${CSS.escape(path)}"]`).closest("label").querySelector(".sl-exam-kind")), fill(document.querySelector(".sl-exam-block .sl-exam-item .sl-exam-kind"))];
+        const tag = (element) => getComputedStyle(element);
+        const picker = tag(document.querySelector(`dialog[open] input[data-path="${CSS.escape(path)}"]`).closest("label").querySelector(".sl-exam-kind"));
+        const brick = tag(document.querySelector(".sl-exam-block .sl-exam-item .sl-exam-kind"));
+        return [picker.getPropertyValue("--sl-exam-kind-fill").trim(), brick.getPropertyValue("--sl-exam-kind-tag").trim(), picker.backgroundColor, brick.backgroundColor];
       }, pages.panache);
       assert.equal(colours[0], colours[1]);
-      assert.notEqual(colours[0], "rgba(0, 0, 0, 0)");
+      assert.notEqual(colours[2], "rgba(0, 0, 0, 0)");
+      assert.match(colours[3], /\/ 0\.65\)$/, "translucent on the brick");
       await cancel();
 
       // A remembered folder that is gone: TOPICS when there is one.
@@ -14821,6 +14838,246 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await openPlan(page);
       assert.deepEqual((await readMenus(page)).planning.entries.map((entry) => entry.text), ["Curriculum", "Lesson log"]);
     } finally {
+      await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
+      await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+      curriculum = null;
+    }
+  });
+
+  /**
+   * The school's clock fixed at `date` `time` (planning-bricks): the lesson
+   * log's and the dates' answers carry it in place of the server's. With
+   * `fast`, the page's time runs sixty times as fast and its long timers
+   * shorten alike, so a lesson's end comes within a second.
+   */
+  const fixClock = (target, date, time, fast = false) =>
+    target.evaluateOnNewDocument(
+      (now, quick) => {
+        const original = window.fetch;
+        window.fetch = async (url, options) => {
+          const response = await original(url, options);
+          const address = String(url instanceof Request ? url.url : url).split("?")[0];
+          if (!/\/(plan|plan\/student-view|lesson-dates)$/.test(address) || !response.ok) return response;
+          // The same response, its body read with the clock replaced: its address and status stay.
+          const answer = await response.clone().json();
+          answer.now = now;
+          const text = JSON.stringify(answer);
+          Object.defineProperties(response, { json: { value: async () => JSON.parse(text) }, text: { value: async () => text } });
+          return response;
+        };
+        if (quick) {
+          const realNow = Date.now.bind(Date);
+          const start = realNow();
+          Date.now = () => start + (realNow() - start) * 60;
+          const realTimeout = window.setTimeout.bind(window);
+          window.setTimeout = (fn, delay, ...rest) => realTimeout(fn, delay >= 10000 ? delay / 60 : delay, ...rest);
+        }
+      },
+      { date, time },
+      fast
+    );
+  /** The time classes of the lessons named, on the open page: `past`, `now`, `next`, `future` or `-`. */
+  const timeOf = (target, ...keys) =>
+    target.evaluate(
+      (wanted) =>
+        wanted.map((key) => {
+          const td = document.querySelector(`.sl-exam-plan-cell[data-key="${key}"]`);
+          return td ? ["past", "now", "next", "future"].find((state) => td.classList.contains(`is-${state}`)) ?? "-" : "?";
+        }),
+      keys
+    );
+
+  /**
+   * How the cells named look by their time, on the open page: the tray's
+   * colour and whether its edge is in the colour of now. Past is green, the
+   * running or next lesson keeps the plain tray with the orange ring, the
+   * future is grey; nothing else frames lessons or marks a week.
+   */
+  const timeLook = (target, ...selectors) =>
+    target.evaluate((wanted) => {
+      const probe = document.createElement("span");
+      document.querySelector(".sl-exam-plan").append(probe);
+      const resolve = (name) => {
+        probe.style.color = `var(${name})`;
+        return getComputedStyle(probe).color;
+      };
+      const colours = { past: resolve("--sl-exam-surface-past"), future: resolve("--sl-exam-surface-future"), current: resolve("--sl-exam-surface-now"), now: resolve("--sl-exam-now") };
+      probe.remove();
+      const looks = wanted.map((selector) => {
+        const tray = getComputedStyle(document.querySelector(selector), "::after");
+        const ground = { [colours.past]: "green", [colours.future]: "grey", [colours.current]: "orange" }[tray.backgroundColor] ?? "plain";
+        return `${ground}${tray.borderTopColor === colours.now ? " ringed" : ""}`;
+      });
+      return { looks, framed: document.querySelectorAll('[class*="is-ahead"]').length, thisWeek: document.querySelectorAll(".sl-exam-plan-current-mark").length };
+    }, selectors);
+
+  test("bricks (planning-bricks): items carry their kind, a brick is dragged by its surface into a slot, the block's counts follow, a click shows the note", async () => {
+    const { id, itemIds } = await curriculumWithPages("WMC Bricks 8XPL");
+    try {
+      await fetchAs(teacher, `/exam/api/curricula/${id}/blocks`, { method: "POST", body: { semester: 1, title: "Empty one" } });
+      await openPage(page, `/exam/curricula/${id}`, ".sl-exam-curriculum .sl-exam-item");
+      const blocks = await page.$$eval(".sl-exam-block", (sections) => sections.map((section) => Number(section.dataset.block)));
+      assert.deepEqual(
+        await page.$$eval(".sl-exam-item", (items) => items.map((item) => [item.classList.contains("sl-exam-brick"), item.dataset.brick, item.dataset.kind ?? null])),
+        [[true, "page", "PRES"], [true, "page", "PRES"], [true, "page", "EXE"], [true, "page", "TECH"]]
+      );
+      const counts = (block) => page.$$eval(`.sl-exam-block[data-block="${block}"] .sl-exam-block-count`, (spans) => spans.map((span) => span.textContent.replace(/\s+/g, " ").trim()).join(" "));
+      assert.equal(await counts(blocks[0]), "2 PRES 1 EXE 1 TECH");
+      assert.equal(await counts(blocks[1]), "Empty");
+
+      // Grabbed by the brick's surface, away from its grip and link: a slot opens under the pointer, the brick lands in the other block.
+      const from = `.sl-exam-item[data-item="${itemIds[2]}"]`;
+      await page.$eval(from, (node) => node.scrollIntoView({ block: "center" }));
+      const box = await (await page.$(from)).boundingBox();
+      const target = await (await page.$(`.sl-exam-block[data-block="${blocks[1]}"] .sl-exam-items`)).boundingBox();
+      await page.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 8 });
+      assert.ok(await page.$(".sl-exam-items.is-drop-into, .is-movable.is-drop-before, .is-movable.is-drop-after"), "a slot while dragging");
+      assert.equal(await page.$eval(".sl-exam-drag-ghost", (ghost) => ghost.classList.contains("is-brick")), true, "the ghost is the brick");
+      await page.mouse.up();
+      assert.equal(await eventually(() => counts(blocks[1]), "1 EXE"), "1 EXE");
+      assert.equal(await counts(blocks[0]), "2 PRES 1 TECH");
+
+      // An empty note is folded away; a click on the brick (not on its link) shows and focuses it.
+      const brick = `.sl-exam-item[data-item="${itemIds[0]}"]`;
+      assert.ok((await page.$eval(`${brick} .sl-exam-item-note`, (field) => field.getBoundingClientRect().width)) < 5, "folded while empty");
+      const surface = await (await page.$(brick)).boundingBox();
+      await page.mouse.click(surface.x + surface.width * 0.75, surface.y + surface.height / 2);
+      assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("sl-exam-item-note")), true);
+      assert.ok((await page.$eval(`${brick} .sl-exam-item-note`, (field) => field.getBoundingClientRect().width)) > 40, "shown with the focus");
+    } finally {
+      await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+      curriculum = null;
+    }
+  });
+
+  test("the lesson log's time (planning-bricks): on Saturday the week's lessons past and Monday's next, a running lesson, a lesson ending while a field has the focus, the students' page", async () => {
+    await write({ "2026-12-14|1": "Done", "2026-12-21|1": "Kept", "2026-12-21|4": "Later" });
+    let fixed = await fixClock(page, "2026-12-19", "15:00");
+    try {
+      await openPlan(page);
+      assert.deepEqual(await timeOf(page, "2026-12-14|1", "2026-12-14|4", "2026-12-21|1", "2026-12-21|4"), ["past", "past", "next", "future"]);
+      assert.deepEqual(await timeLook(page, cell("2026-12-14", 1), cell("2026-12-21", 1), cell("2026-12-21", 4)), { looks: ["green", "plain ringed", "grey"], framed: 0, thisWeek: 0 });
+      // The date column by the week's time: over green, the current week orange, to come grey; no words, no tick.
+      assert.equal(await page.$eval(".sl-exam-plan-week.is-current", (row) => row.dataset.monday), "2026-12-14");
+      assert.doesNotMatch(await page.$eval('.sl-exam-plan-week[data-monday="2026-12-14"]', (row) => row.textContent), /This week|✓/);
+      const weekHead = (monday) => `.sl-exam-plan-week[data-monday="${monday}"] > .sl-exam-plan-week-cell`;
+      assert.deepEqual((await timeLook(page, weekHead("2026-12-07"), weekHead("2026-12-14"), weekHead("2026-12-21"))).looks, ["green", "orange", "grey"]);
+      // A day off still to come is grey under its hatching, and never the next lesson.
+      assert.deepEqual(await timeOf(page, "2027-01-11|4"), ["future"]);
+      assert.deepEqual((await timeLook(page, cell("2027-01-11", 4))).looks, ["grey"]);
+      // Past in the cell's name only, not in words on the page; held still in words.
+      assert.match(await page.$eval(cell("2026-12-14", 1), (td) => td.getAttribute("aria-label")), /Past$/);
+      assert.doesNotMatch(await page.$eval(cell("2026-12-14", 1), (td) => td.textContent), /Past/);
+      assert.match(await page.$eval(cell("2026-12-21", 1), (td) => td.textContent), /Next lesson/);
+      assert.deepEqual(await page.$$eval(`${cell("2026-12-14", 1)} .sl-exam-plan-entry`, (items) => items.map((item) => [item.dataset.brick, item.classList.contains("is-movable")])), [["text", true]]);
+    } finally {
+      await page.removeScriptToEvaluateOnNewDocument(fixed.identifier);
+    }
+
+    // Once over, the day off is green like the lessons around it, and its week's date too.
+    fixed = await fixClock(page, "2027-01-12", "10:00");
+    try {
+      await openPlan(page);
+      assert.deepEqual(await timeOf(page, "2027-01-11|4"), ["past"]);
+      assert.deepEqual((await timeLook(page, cell("2027-01-11", 4), '.sl-exam-plan-week[data-monday="2026-12-21"] > .sl-exam-plan-week-cell')).looks, ["green", "green"]);
+    } finally {
+      await page.removeScriptToEvaluateOnNewDocument(fixed.identifier);
+    }
+
+    fixed = await fixClock(page, "2026-12-21", "08:30");
+    try {
+      await openPlan(page);
+      assert.deepEqual(await timeOf(page, "2026-12-14|4", "2026-12-21|1", "2026-12-21|4"), ["past", "now", "future"], "running, and no next beside it");
+      assert.deepEqual((await timeLook(page, cell("2026-12-21", 1), cell("2026-12-21", 4))).looks, ["plain ringed", "grey"]);
+      assert.match(await page.$eval(cell("2026-12-21", 1), (td) => td.textContent), /Now/);
+    } finally {
+      await page.removeScriptToEvaluateOnNewDocument(fixed.identifier);
+    }
+
+    // A minute before the end, the time running fast: the mark moves on in place, the field keeps the focus and what is typed.
+    fixed = await fixClock(page, "2026-12-21", "08:49", true);
+    try {
+      await openPlan(page);
+      assert.deepEqual(await timeOf(page, "2026-12-21|1", "2026-12-21|4"), ["now", "future"]);
+      const field = `${cell("2026-12-21", 1)} .sl-exam-plan-entry input:not(.sl-exam-plan-note-field)`;
+      await page.focus(field);
+      await page.keyboard.press("End");
+      await page.keyboard.type(" on");
+      await page.waitForFunction((key) => document.querySelector(`.sl-exam-plan-cell[data-key="${key}"]`).classList.contains("is-past"), { timeout: 10000 }, "2026-12-21|1");
+      assert.deepEqual(await timeOf(page, "2026-12-21|1", "2026-12-21|4"), ["past", "next"]);
+      assert.deepEqual((await timeLook(page, cell("2026-12-21", 1), cell("2026-12-21", 4))).looks, ["green", "plain ringed"], "the ring moved on");
+      assert.deepEqual(await page.evaluate(() => [document.activeElement?.value, document.activeElement?.closest(".sl-exam-plan-cell")?.dataset.key]), ["Kept on", "2026-12-21|1"]);
+    } finally {
+      await page.removeScriptToEvaluateOnNewDocument(fixed.identifier);
+    }
+
+    const studentFixed = await fixClock(student.page, "2026-12-19", "15:00");
+    try {
+      await openPage(student.page, `/exam/my/courses/${course.id}/plan`, ".sl-exam-plan-grid");
+      assert.deepEqual(await timeOf(student.page, "2026-12-14|1", "2026-12-21|1", "2026-12-21|4"), ["past", "next", "future"]);
+      assert.deepEqual((await timeLook(student.page, cell("2026-12-14", 1), cell("2026-12-21", 1), cell("2026-12-21", 4))).looks, ["green", "plain ringed", "grey"]);
+      assert.equal(await student.page.$eval(".sl-exam-plan-week.is-current", (row) => row.dataset.monday), "2026-12-14");
+      // Compact: a lesson's head that says nothing takes no room, nothing is kept for grips or fields.
+      assert.deepEqual(await student.page.$$eval(".sl-exam-plan-cell-head", (heads) => heads.filter((head) => head.childElementCount === 0 && head.getBoundingClientRect().height > 0).length), 0);
+      assert.equal(await student.page.$(".sl-exam-plan-grid :is(.sl-exam-drag-handle, input, textarea)"), null);
+      assert.equal(await student.page.$eval(`${cell("2026-12-14", 1)} .sl-exam-plan-entry`, (item) => item.classList.contains("sl-exam-brick") && !item.classList.contains("is-movable")), true);
+    } finally {
+      await student.page.removeScriptToEvaluateOnNewDocument(studentFixed.identifier);
+    }
+  });
+
+  test("the lesson plan's dates (planning-bricks): the bar's course's lessons of this year, a cancelled one not counted, this week in view, past and next, no lesson left, none with another curriculum", async () => {
+    const { id } = await curriculumWithPages("WMC Dates 8XPL");
+    const forecastId = forecastOfTexts(id, 60);
+    const fixed = await fixClock(page, "2026-12-19", "15:00");
+    try {
+      assert.equal((await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: id } })).status, 200);
+      const dates = (await fetchAs(teacher, `/exam/api/courses/${course.id}/lesson-dates`)).json;
+      const first = dates.semesters[0].lessons;
+      const keys = first.map((lesson) => `${lesson.date}|${lesson.period}`);
+      assert.ok(keys.includes("2027-01-11|1") && !keys.includes("2027-01-11|4"), "the conference's lesson is not counted");
+      assert.ok(!keys.some((key) => key.startsWith("2026-12-28")), "nor the Christmas break");
+      assert.ok(first.length < 60, "fewer lessons take place than the plan has");
+
+      await openPage(page, `/exam/forecasts/${forecastId}?course=${course.id}`, ".sl-exam-forecast-grid");
+      assert.match(await page.$eval(".sl-exam-forecast-dates", (line) => line.textContent), /Dates of 8XPL WMC this year/);
+      const shownDates = await page.$$eval('.sl-exam-forecast-cell[data-semester="1"], .sl-exam-forecast-cell', (cells) =>
+        cells.slice(0, 3).map((td) => td.querySelector(".sl-exam-forecast-date")?.textContent ?? "")
+      );
+      for (const [index, text] of shownDates.entries()) {
+        const [, month, day] = first[index].date.split("-");
+        assert.match(text, new RegExp(`${day}\\.${month}\\.`), `lesson ${index + 1} on ${first[index].date}`);
+      }
+      const thisWeek = first.findIndex((lesson) => lesson.date >= "2026-12-14" && lesson.date <= "2026-12-20") + 1;
+      const next = first.findIndex((lesson) => lesson.date > "2026-12-19") + 1;
+      assert.ok(thisWeek > 0 && next > 0);
+      const states = await page.evaluate((numbers) => numbers.map((number) => {
+        const td = document.querySelector(`.sl-exam-forecast-cell[data-number="${number}"]`);
+        return ["is-past", "is-next", "is-this-week"].filter((name) => td.classList.contains(name)).join(" ");
+      }), [1, thisWeek, next]);
+      assert.deepEqual(states, ["is-past", "is-past is-this-week", "is-next"]);
+      // As in the lesson log: past green (this week's no different), the next ringed, the rest grey, no frame and no "This week".
+      const number = (n) => `.sl-exam-forecast-cell[data-number="${n}"]`;
+      assert.deepEqual(await timeLook(page, number(1), number(thisWeek), number(next), number(next + 1)), { looks: ["green", "green", "plain ringed", "grey"], framed: 0, thisWeek: 0 });
+      // A row's date column by the weeks its lessons are dated in: lesson 1's row is over, the last dated lesson's is to come.
+      const rowHead = (n) => page.$eval(number(n), (td) => `.sl-exam-plan-week[data-week="${td.closest("tr").dataset.week}"] > .sl-exam-plan-week-cell`);
+      assert.deepEqual((await timeLook(page, await rowHead(1), await rowHead(first.length))).looks, ["green", "grey"]);
+      await page.waitForFunction(() => {
+        const box = document.querySelector(".sl-exam-forecast-cell.is-this-week").getBoundingClientRect();
+        const frame = document.querySelector(".sl-exam-plan-scroll").getBoundingClientRect();
+        return box.top >= frame.top && box.bottom <= frame.bottom;
+      }, { timeout: 5000 });
+      assert.match(await page.$eval(`.sl-exam-forecast-cell[data-number="${first.length + 1}"] .sl-exam-forecast-date`, (span) => span.textContent), /No lesson left/);
+
+      // The course on another curriculum: no dates, the hint.
+      await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
+      await openPage(page, `/exam/forecasts/${forecastId}?course=${course.id}`, ".sl-exam-forecast-grid");
+      assert.match(await page.$eval(".sl-exam-forecast-dates.is-none", (line) => line.textContent), /Choose a course/);
+      assert.equal(await page.$(".sl-exam-forecast-date"), null);
+    } finally {
+      await page.removeScriptToEvaluateOnNewDocument(fixed.identifier);
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
       await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
       curriculum = null;

@@ -1,0 +1,123 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+// The bricks' colours (planning-bricks D1): a brick's text keeps a contrast of
+// at least 4.5:1 to what is behind it, for every kind, on every ground a brick
+// lies on - a plain tray, a past (green) and a future (grey) lesson, each also
+// chosen, a curriculum's block, the lesson plan's ghost with its wash - in light
+// and in dark mode. The colours are composed as the browser lays them: the
+// ground, the tray over it, the brick's fill, the wash, and the gloss at its
+// strongest, the top edge.
+
+const css = fs.readFileSync(new URL("../css/exam.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+
+/** The variables of the first rule whose selector starts with `selector`. */
+function variables(selector) {
+  const start = css.indexOf(`${selector}`);
+  assert.ok(start >= 0, selector);
+  const body = css.slice(css.indexOf("{", start) + 1, css.indexOf("}", start));
+  return Object.fromEntries([...body.matchAll(/(--sl-exam-[\w-]+)\s*:\s*([^;]+);/g)].map((match) => [match[1], match[2].trim()]));
+}
+
+const light = variables(":root {");
+// The kinds' tag colours, the same in both modes (css/sidebar.css, picker-kind-tags).
+const sidebar = fs.readFileSync(new URL("../css/sidebar.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const palette = Object.fromEntries([...sidebar.matchAll(/(--sl-kind-[\w-]+)\s*:\s*(#[0-9a-f]{3,6})\s*;/gi)].map((match) => [match[1], match[2]]));
+const dark = { ...light, ...variables(".dark-mode,") };
+
+/** `#rrggbb`, `#rgb` or `rgba(...)` as `[r, g, b, a]`. */
+function parse(value) {
+  const hex = value.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (hex) {
+    const digits = hex[1].length === 3 ? [...hex[1]].map((d) => d + d) : hex[1].match(/../g);
+    return [...digits.map((d) => parseInt(d, 16)), 1];
+  }
+  const rgb = value.match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/);
+  assert.ok(rgb, `a colour: ${value}`);
+  return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3]), rgb[4] === undefined ? 1 : Number(rgb[4])];
+}
+
+/** `top` laid over the opaque `bottom`. */
+const over = (top, bottom) => [0, 1, 2].map((i) => top[i] * top[3] + bottom[i] * (1 - top[3])).concat(1);
+
+const luminance = ([r, g, b]) => {
+  const channel = (c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+};
+
+const contrast = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+const kinds = ["tech", "pres", "exe", "other", "text", "sitting"];
+
+for (const [mode, vars] of [["light", light], ["dark", dark]]) {
+  test(`every brick's text reads on every ground in ${mode} mode (planning-bricks)`, () => {
+    const colour = (name) => parse(vars[name]);
+    const surface = colour("--sl-exam-surface");
+    const tray = over(colour("--sl-exam-tray"), surface);
+    const chosen = (ground) => over(colour("--sl-exam-accent-tint"), ground);
+    const grounds = {
+      tray,
+      "chosen tray": chosen(tray),
+      past: colour("--sl-exam-surface-past"),
+      "chosen past": chosen(colour("--sl-exam-surface-past")),
+      future: colour("--sl-exam-surface-future"),
+      "chosen future": chosen(colour("--sl-exam-surface-future")),
+      block: colour("--sl-exam-surface-subtle"),
+    };
+    const failing = [];
+    for (const kind of kinds) {
+      for (const [ground, behind] of Object.entries(grounds)) {
+        const filled = over(colour(`--sl-exam-brick-${kind}-fill`), behind);
+        // The lesson plan's ghost stands in an open lesson: a plain or a future tray.
+        const washed = ground === "tray" || ground === "future" ? [filled, over(colour("--sl-exam-brick-wash-past"), filled)] : [filled];
+        for (const base of washed) {
+          const top = over(colour("--sl-exam-brick-gloss"), base);
+          const text = colour("--sl-exam-text");
+          const worst = Math.min(contrast(text, base), contrast(text, top));
+          if (worst < 4.5) failing.push(`${kind} on ${ground}${base === filled ? "" : " washed"}: ${worst.toFixed(2)}`);
+        }
+      }
+    }
+    // A kind's tag lets its brick show through (--sl-exam-tag-opacity): its letters still read on every brick and ground.
+    // TECH and the red take the bricks' own tones (--sl-exam-brick-tag-*), PRES and EXE the palette's.
+    const share = Number.parseFloat(vars["--sl-exam-tag-opacity"]) / 100;
+    const tags = [["tech", "tech"], ["pres", "pres"], ["exe", "exe"], ["other", "other"]].map(([kind, brick]) => ({
+      kind,
+      brick,
+      fill: [...parse(vars[`--sl-exam-brick-tag-${kind}`] ?? palette[`--sl-kind-${kind}`]).slice(0, 3), share],
+      ink: parse(palette[`--sl-kind-${kind}-text`]),
+    }));
+    tags.push({ kind: "test", brick: "sitting", fill: [...colour("--sl-exam-surface-notice").slice(0, 3), share], ink: colour("--sl-exam-text") });
+    for (const tag of tags) {
+      for (const [ground, behind] of Object.entries(grounds)) {
+        const under = over(colour(`--sl-exam-brick-${tag.brick}-fill`), behind);
+        for (const base of [under, over(colour("--sl-exam-brick-gloss"), under)]) {
+          const ratio = contrast(tag.ink, over(tag.fill, base));
+          if (ratio < 4.5) failing.push(`${tag.kind} tag on ${ground}: ${ratio.toFixed(2)}`);
+        }
+      }
+    }
+    // A week's date and number stand on its date column's colour: over, current, to come.
+    for (const [ground, behind] of [["past", grounds.past], ["current", colour("--sl-exam-surface-now")], ["future", grounds.future]]) {
+      for (const name of ["--sl-exam-text", "--sl-exam-text-quiet"]) {
+        const ratio = contrast(colour(name), behind);
+        if (ratio < 4.5) failing.push(`${name} on the ${ground} week: ${ratio.toFixed(2)}`);
+      }
+    }
+    // "Now" and "Next lesson" stand on the plain tray, "Held" on any lesson's.
+    const now = contrast(colour("--sl-exam-now"), tray);
+    if (now < 4.5) failing.push(`now and next mark: ${now.toFixed(2)}`);
+    for (const ground of ["tray", "past", "future", "chosen past"]) {
+      const held = contrast(colour("--sl-exam-held-text"), grounds[ground]);
+      if (held < 4.5) failing.push(`held mark on ${ground}: ${held.toFixed(2)}`);
+    }
+    assert.deepEqual(failing, []);
+  });
+}

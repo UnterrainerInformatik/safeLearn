@@ -8,7 +8,11 @@
  *
  * - A mouse drag starts after 6 px of movement, a touch after a 300 ms press,
  *   so a plain swipe still scrolls.
- * - A ghost with the dragged thing's `label` follows the pointer.
+ * - A ghost follows the pointer: a copy of the dragged brick, lifted
+ *   (planning-bricks D4), or a label with the dragged thing's `label`.
+ * - A press on a field, a link, a button or a label never starts a drag,
+ *   unless it is a grip (`.sl-exam-drag-handle`), so a brick can be grabbed
+ *   anywhere else on it (planning-bricks D3).
  * - `targetAt(x, y, item)` names the element under the pointer and its zone
  *   (`into`, `before`, `after`) or null; the element is marked
  *   `is-drop-<zone>`, which the styles draw as a highlight or a line.
@@ -36,6 +40,29 @@ function scrollBy(element, dx, dy) {
   element.scrollLeft += dx;
   element.scrollTop += dy;
   return element.scrollLeft !== scrollLeft || element.scrollTop !== scrollTop;
+}
+
+/**
+ * What follows the pointer: a copy of a dragged brick at its own width, its
+ * fields and ids taken out, or a label for anything else.
+ */
+function ghostOf(item, source) {
+  const ghost = document.createElement("div");
+  ghost.className = "sl-exam-drag-ghost";
+  if (!source?.classList?.contains("sl-exam-brick")) {
+    ghost.textContent = item.label;
+    return ghost;
+  }
+  const copy = source.cloneNode(true);
+  copy.classList.remove("is-dragged", "is-drop-before", "is-drop-after", "is-drop-into");
+  copy.removeAttribute("id");
+  for (const element of copy.querySelectorAll("[id]")) element.removeAttribute("id");
+  for (const field of copy.querySelectorAll("input, textarea, select, button")) field.setAttribute("tabindex", "-1");
+  copy.setAttribute("aria-hidden", "true");
+  copy.style.width = `${source.getBoundingClientRect().width}px`;
+  ghost.classList.add("is-brick");
+  ghost.append(copy);
+  return ghost;
 }
 
 /**
@@ -91,9 +118,7 @@ export function enableGridDrag(root, { sourceOf, targetAt, drop, scroller = null
     const { item, x, y, source } = pending;
     clearTimeout(pending.timer);
     pending = null;
-    const ghost = document.createElement("div");
-    ghost.className = "sl-exam-drag-ghost";
-    ghost.textContent = item.label;
+    const ghost = ghostOf(item, source);
     ghost.classList.toggle("is-dark", document.querySelector("#markdown-content.dark-mode") !== null);
     document.body.append(ghost);
     source.classList.add("is-dragged");
@@ -167,8 +192,9 @@ export function enableGridDrag(root, { sourceOf, targetAt, drop, scroller = null
 
   root.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || drag || pending) return;
-    // A field or a link is used, never dragged.
-    if (event.target.closest("input, textarea, select, a")) return;
+    // A field, a link or a button is used, never dragged; a grip is pressed to drag.
+    const control = event.target.closest("input, textarea, select, a, button, label, [contenteditable]");
+    if (control && !control.matches(".sl-exam-drag-handle")) return;
     const item = sourceOf(event.target);
     if (!item) return;
     const touch = event.pointerType !== "mouse";

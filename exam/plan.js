@@ -280,6 +280,8 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
     infoPage: course.infoPage ?? null,
     usesForecast: course.forecast !== null && course.forecast !== undefined,
     forecast: course.forecast ?? null,
+    // The school's clock when this was answered, by which the page marks past lessons and the running one (planning-bricks D5).
+    now: { date: local.date, time: local.time },
   };
   if (periods.length === 0) return { ...base, columns: [], weeks: [], orphans: [], next: null, deviation: null };
   const first = from && from > year.startsOn ? from : year.startsOn;
@@ -347,6 +349,31 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
   };
 }
 
+/**
+ * The lessons of a course that take place in its school year, per semester and
+ * in order, for a lesson plan's page to date its lessons by (`lesson-forecast`,
+ * planning-bricks D6): `{ course, curriculumId, year, now, semesters: [{
+ * semester, lessons: [{ date, weekday, period, start, end }] }] }`. Cancelled
+ * lessons are left out, so the n-th lesson of a semester is the n-th that
+ * takes place. `at` is now.
+ */
+export function lessonDatesOf(db, course, periods, { people = null, at = now() } = {}) {
+  const local = viennaLocal(at);
+  const year = course.year;
+  const semesters = [1, 2].map((semester) => ({ semester, lessons: [] }));
+  for (const lesson of collapsedLessons(db, course, periods, year.startsOn, year.endsOn, people)) {
+    if (lesson.cancelled) continue;
+    semesters[semesterOfDate(lesson.date, year) - 1].lessons.push({ date: lesson.date, weekday: lesson.weekday, period: lesson.period, start: lesson.start, end: lesson.end });
+  }
+  return {
+    course: { id: course.id, subject: course.subject, className: course.className },
+    curriculumId: course.curriculum?.id ?? null,
+    year: { id: year.id, name: year.name, closed: year.closed },
+    now: { date: local.date, time: local.time },
+    semesters,
+  };
+}
+
 /** Where a teacher opens a homework: its column on the gradebook of its semester. */
 function homeworkHref(course, item) {
   return `/exam/courses/${course.id}/gradebook?semester=${semesterOf(item.dueDate, course.year)}`;
@@ -391,6 +418,7 @@ export function studentPlan(plan, viewer) {
     year: { name: plan.year.name, startsOn: plan.year.startsOn, summerStartsOn: plan.year.summerStartsOn, endsOn: plan.year.endsOn, closed: plan.year.closed },
     hasPeriods: plan.hasPeriods,
     today: plan.today,
+    now: plan.now,
     columns: plan.columns.map((column) => ({ key: column.key, weekday: column.weekday, period: column.period, start: column.start, end: column.end, title: column.title, teachers: column.teachers.map((teacher) => ({ name: teacher.name })) })),
     weeks: plan.weeks.map((week) => ({
       monday: week.monday,

@@ -42,6 +42,7 @@ import {
   continueEntry,
   movePlan,
   pagesOfPlan,
+  lessonDatesOf,
   planOf,
   removeEntry,
   setHeld,
@@ -287,6 +288,8 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const plan = planOf(db, course, periods, { from: dateQuery(req.query.from), to: dateQuery(req.query.to), people: people() });
     return { ...plan, canWrite: !course.year.closed && periods.length > 0, username: identityOf(req), continuable: [...continuableLessons(db, course, periods)] };
   });
+  // A course's lessons that take place, per semester: the dates a lesson plan's page shows (planning-bricks D6).
+  api("get", "/courses/:id/lesson-dates", async (req) => lessonDatesOf(db, await courseOf(req), periods, { people: people() }));
   // The students' view of the plan, for the course's teachers (studentPreviewFor).
   api("get", "/courses/:id/plan/student-view", async (req) => studentPreviewFor(db, await courseOf(req), periods, people()));
   api("post", "/courses/:id/plan/entries", async (req) => {

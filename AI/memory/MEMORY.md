@@ -62,3 +62,4 @@ Echter Ablageort: `/mnt/data/source/HTL/safeLearn/AI/memory/`
 - [Kanban-Standard-Board](kanban-default-board.md) — neue Karten auf Board `cms`, außer Gerald nennt ein anderes
 - [Zweite Demo-Konten](demo-realm-second-accounts.md) — student2/teacher2/admin2 seit 2026-12-18 für die parallele Exam-Suite; neue Rollen immer auch am Zwilling setzen
 - [Vor Archive clearen](clear-before-archive.md) — nach dem Apply nicht selbst archivieren; Gerald macht `/clear`, dann `/opsx:archive` in frischer Session
+- [Erst erklären, dann bauen](explain-before-building.md) — „wäre das besser?“/„versteh ich was nicht?“ → erklären und zurückfragen, nicht gleich Code+Specs+Tests umbauen

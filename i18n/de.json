@@ -2352,7 +2352,11 @@
       "kindTitle": "Art {kind}",
       "pickerTitle": "Seiten wählen",
       "pickerAdd_one": "{count} Seite hinzufügen",
-      "pickerAdd_other": "{count} Seiten hinzufügen"
+      "pickerAdd_other": "{count} Seiten hinzufügen",
+      "countText_one": "{count} Text",
+      "countText_other": "{count} Texte",
+      "blockEmpty": "Leer",
+      "blockCounts": "Was der Block enthält"
     },
     "plan": {
       "title": "Lehrstoff",
@@ -2377,7 +2381,6 @@
       "semester2": "Zweites Semester",
       "weekOf": "Woche vom {date}, KW {number}",
       "weekNumber": "KW {number}",
-      "currentWeek": "Diese Woche",
       "lessonOf": "{title}, {period}. Stunde",
       "cancelled": "Entfällt",
       "cancelledBy": "entfällt: {label}",
@@ -2452,7 +2455,9 @@
       "studentView": "Als Schüler ansehen",
       "studentViewTitle": "Der Lehrstoff so, wie ihn die Schülerinnen und Schüler der Klasse sehen",
       "backToLog": "Zurück zum Lehrstoff",
-      "previewNote": "Vorschau: der Lehrstoff so, wie ihn ein Schüler der {className} sieht. Seiten sind verlinkt, wenn die Klasse sie lesen darf; Nachtermine einzelner Schüler werden nicht gezeigt."
+      "previewNote": "Vorschau: der Lehrstoff so, wie ihn ein Schüler der {className} sieht. Seiten sind verlinkt, wenn die Klasse sie lesen darf; Nachtermine einzelner Schüler werden nicht gezeigt.",
+      "past": "Vorbei",
+      "now": "Läuft gerade"
     },
     "forecast": {
       "addFirst": "Erste Stunde anlegen",
@@ -2534,7 +2539,12 @@
       "warnForecastOnly": "hier steht nur die Stoffplanung.",
       "warnNothing": "nichts ist geplant.",
       "week": "Woche",
-      "weekN": "Woche {number}"
+      "weekN": "Woche {number}",
+      "datesOf": "Daten von {course} in diesem Jahr: Stunde für Stunde, wie diese Stoffplanung sie zählt, entfallene Stunden ausgelassen. Sie zeigen, wann eine Stunde laut Plan stattfindet, nicht, was im Lehrstoff steht.",
+      "datesNone": "Wähle oben einen Kurs, der diesen Lehrplan verwendet, um zu sehen, auf welches Datum dieses Jahres jede Stunde fällt.",
+      "noLessonLeft": "Keine Stunde mehr im Semester",
+      "span": "{from} – {to}",
+      "helpDates": "Ist oben ein Kurs gewählt, der diesen Lehrplan verwendet, zeigt jede Stunde das Datum, auf das sie in diesem Jahr für diesen Kurs fällt: Stunde n auf die n-te Stunde des Kurses, die stattfindet, entfallene Stunden ausgelassen. Die Stunden dieser Woche sind hinterlegt, vergangene ausgegraut."
     }
   }
 }

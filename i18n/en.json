@@ -2352,7 +2352,11 @@
       "kindTitle": "Kind {kind}",
       "pickerTitle": "Choose pages",
       "pickerAdd_one": "Add {count} page",
-      "pickerAdd_other": "Add {count} pages"
+      "pickerAdd_other": "Add {count} pages",
+      "countText_one": "{count} text",
+      "countText_other": "{count} texts",
+      "blockEmpty": "Empty",
+      "blockCounts": "What the block holds"
     },
     "plan": {
       "title": "Lesson log",
@@ -2377,7 +2381,6 @@
       "semester2": "Second semester",
       "weekOf": "Week of {date}, week {number}",
       "weekNumber": "Week {number}",
-      "currentWeek": "This week",
       "lessonOf": "{title}, period {period}",
       "cancelled": "Cancelled",
       "cancelledBy": "cancelled: {label}",
@@ -2452,7 +2455,9 @@
       "studentView": "View as a student",
       "studentViewTitle": "The lesson log as the students of the class see it",
       "backToLog": "Back to the lesson log",
-      "previewNote": "Preview: the lesson log as a student of {className} sees it. Pages are linked when the class may read them; make-ups of single students are not shown."
+      "previewNote": "Preview: the lesson log as a student of {className} sees it. Pages are linked when the class may read them; make-ups of single students are not shown.",
+      "past": "Past",
+      "now": "Now"
     },
     "forecast": {
       "addFirst": "Add the first lesson",
@@ -2534,7 +2539,12 @@
       "warnForecastOnly": "only the lesson plan stands here.",
       "warnNothing": "nothing is planned.",
       "week": "Week",
-      "weekN": "Week {number}"
+      "weekN": "Week {number}",
+      "datesOf": "Dates of {course} this year: lesson by lesson as this lesson plan counts them, cancelled lessons left out. They show when a lesson falls by plan, not what the lesson log holds.",
+      "datesNone": "Choose a course in the bar that uses this curriculum to see on which date of this year each lesson falls.",
+      "noLessonLeft": "No lesson left in the semester",
+      "span": "{from} – {to}",
+      "helpDates": "With a course chosen in the bar that uses this curriculum, each lesson shows the date it falls on this year for that course: lesson n on the course's n-th lesson that takes place, cancelled lessons left out. This week's lessons are tinted, past ones greyed."
     }
   }
 }
