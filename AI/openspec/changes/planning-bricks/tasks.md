@@ -71,4 +71,4 @@ Decided after the first screenshots. In the working tree, not committed: the tag
 
 - [x] 8.1 `docs-exam-module.md`: the planning pages (bricks, grabbing, time marks, dates in the lesson plan, the new read); `AI/architecture.md` for `lesson-time.js` and the read
 - [x] 8.2 Show Gerald screenshots of the three pages (light and dark) before committing, since the look is a matter of taste
-- [ ] 8.3 Commit, push, merge into secureLectures and push; check that a deploy run starts for HEAD
+- [x] 8.3 Commit, push, merge into secureLectures and push; check that a deploy run starts for HEAD
