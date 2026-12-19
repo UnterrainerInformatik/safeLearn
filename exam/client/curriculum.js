@@ -449,7 +449,9 @@ class CurriculumView extends ExamElement {
     if (dragged.kind === "item") {
       const li = under.closest(".sl-exam-item");
       if (li && Number(li.dataset.item) !== dragged.id) return { element: li, zone: halfOf(li, y) };
-      const block = under.closest(".sl-exam-block");
+      // In the gap between two blocks the nearer block counts, so the slot does not close there and open again.
+      const blocks = under.closest(".sl-exam-blocks");
+      const block = under.closest(".sl-exam-block") ?? (blocks ? nearestOf(blocks.querySelectorAll(":scope > .sl-exam-block"), y)?.element : null);
       if (!block || li) return null;
       const list = block.querySelector(".sl-exam-items");
       const others = [...list.querySelectorAll(":scope > .sl-exam-item")].filter((each) => Number(each.dataset.item) !== dragged.id);

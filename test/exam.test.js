@@ -14435,6 +14435,66 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
   // ------------------------------------------------------------ the forecast (lesson-forecast)
 
   /** A curriculum of its own with one block of four pages, and its item ids in order. */
+  /**
+   * Drags the curriculum item `fromId` pixel by pixel at a hand's pace onto
+   * `toId` and cancels. The page records every place the slot opens (`marks`,
+   * as `<item or list>:<zone>`) and the moves of the slot made while the
+   * pointer was not on a brick of the layout shown (`early`). `step` is the
+   * pixels per move: 1 a slow hand, more a quick one.
+   */
+  async function slideBrick(fromId, toId, step = 1) {
+    const from = await (await page.$(`.sl-exam-item[data-item="${fromId}"]`)).boundingBox();
+    const to = await (await page.$(`.sl-exam-item[data-item="${toId}"]`)).boundingBox();
+    // By its grip: a text's field fills the rest of its brick, and a press on a field never drags.
+    const grip = await (await page.$(`.sl-exam-item[data-item="${fromId}"] .sl-exam-drag-handle`)).boundingBox();
+    const x = grip.x + grip.width / 2;
+    const start = Math.round(from.y + from.height / 2);
+    const stop = Math.round(to.y > from.y ? to.y + to.height - 2 : to.y + 2);
+    await page.mouse.move(x, start);
+    // Installed before the press, so it hears every move before the drag does: the layout the reader sees when the pointer moves.
+    await page.evaluate(() => {
+      const read = () => {
+        const marked = document.querySelector(".is-drop-before, .is-drop-after, .is-drop-into");
+        if (!marked) return "none";
+        const zone = ["before", "after", "into"].find((each) => marked.classList.contains(`is-drop-${each}`));
+        return `${marked.dataset.item ?? marked.className.split(" ")[0]}:${zone}`;
+      };
+      // In a list but on none of its bricks: in a gap or the open slot. A block's head and foot are no list.
+      let seen = { y: 0, onBrick: true };
+      window.slotSeen = (event) => {
+        const y = event.clientY;
+        const within = (element) => {
+          const box = element.getBoundingClientRect();
+          return box.top <= y && y <= box.bottom;
+        };
+        const inList = [...document.querySelectorAll(".sl-exam-items")].some(within);
+        const onBrick = !inList || [...document.querySelectorAll(".sl-exam-item:not(.is-dragged)")].some(within);
+        seen = { y, onBrick };
+      };
+      window.addEventListener("pointermove", window.slotSeen, true);
+      window.slotMarks = [];
+      window.slotMoves = [];
+      window.slotWatch = new MutationObserver(() => {
+        const mark = read();
+        if (mark === window.slotMarks.at(-1)) return;
+        if (window.slotMarks.some((each) => each !== "none")) window.slotMoves.push({ mark, onBrick: seen.onBrick });
+        window.slotMarks.push(mark);
+      });
+      window.slotWatch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
+    });
+    await page.mouse.down();
+    await page.mouse.move(x, stop, { steps: Math.max(1, Math.round(Math.abs(stop - start) / step)) });
+    const { marks, moves } = await page.evaluate(() => {
+      window.slotWatch.disconnect();
+      window.removeEventListener("pointermove", window.slotSeen, true);
+      return { marks: window.slotMarks.filter((mark) => mark !== "none"), moves: window.slotMoves };
+    });
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    // Moves of the slot while the pointer was in a list's gap or the slot it sees, not on a brick.
+    return { marks, early: moves.filter((move) => !move.onBrick).map((move) => move.mark) };
+  }
+
   async function curriculumWithPages(name) {
     const made = (await fetchAs(teacher, "/exam/api/curricula", { method: "POST", body: { name } })).json;
     curriculum = made;
@@ -14986,53 +15046,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     try {
       await openPage(page, `/exam/curricula/${id}`, ".sl-exam-curriculum .sl-exam-item");
       await page.$eval(`.sl-exam-item[data-item="${itemIds[0]}"]`, (node) => node.scrollIntoView({ block: "center" }));
-      // Pixel by pixel at a hand's pace, without waiting between the steps: the page itself records every place the slot opens.
       const slide = async (fromId, toId) => {
-        const from = await (await page.$(`.sl-exam-item[data-item="${fromId}"]`)).boundingBox();
-        const to = await (await page.$(`.sl-exam-item[data-item="${toId}"]`)).boundingBox();
-        const x = from.x + from.width * 0.75;
-        const start = Math.round(from.y + from.height / 2);
-        const stop = Math.round(to.y > from.y ? to.y + to.height - 2 : to.y + 2);
-        await page.mouse.move(x, start);
-        // Installed before the press, so it hears every move before the drag does: the layout the reader sees when the pointer moves.
-        await page.evaluate(() => {
-          const read = () => {
-            const marked = document.querySelector(".is-drop-before, .is-drop-after, .is-drop-into");
-            if (!marked) return "none";
-            const zone = ["before", "after", "into"].find((each) => marked.classList.contains(`is-drop-${each}`));
-            return `${marked.dataset.item ?? marked.className.split(" ")[0]}:${zone}`;
-          };
-          let seen = { y: 0, onBrick: true };
-          window.slotSeen = (event) => {
-            const y = event.clientY;
-            const onBrick = [...document.querySelectorAll(".sl-exam-item:not(.is-dragged)")].some((brick) => {
-              const box = brick.getBoundingClientRect();
-              return box.top <= y && y <= box.bottom;
-            });
-            seen = { y, onBrick };
-          };
-          window.addEventListener("pointermove", window.slotSeen, true);
-          window.slotMarks = [];
-          window.slotMoves = [];
-          window.slotWatch = new MutationObserver(() => {
-            const mark = read();
-            if (mark === window.slotMarks.at(-1)) return;
-            if (window.slotMarks.some((each) => each !== "none")) window.slotMoves.push({ mark, onBrick: seen.onBrick });
-            window.slotMarks.push(mark);
-          });
-          window.slotWatch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
-        });
-        await page.mouse.down();
-        await page.mouse.move(x, stop, { steps: Math.abs(stop - start) });
-        const { marks, moves } = await page.evaluate(() => {
-          window.slotWatch.disconnect();
-          window.removeEventListener("pointermove", window.slotSeen, true);
-          return { marks: window.slotMarks.filter((mark) => mark !== "none"), moves: window.slotMoves };
-        });
-        await page.keyboard.press("Escape");
-        await page.mouse.up();
-        // The slot moves on only once the pointer is on the brick it passes, never while it is still in the slot it sees.
-        const early = moves.filter((move) => !move.onBrick).map((move) => move.mark);
+        const { marks, early } = await slideBrick(fromId, toId);
         assert.deepEqual(early, [], `the slot moved while the pointer was in a gap or the slot: ${marks.join(" → ")}`);
         return marks;
       };
@@ -15050,6 +15065,42 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
         assert.ok(marks.every((mark) => !mark.endsWith(":after") || mark === last), `one place, one mark: ${path}`);
       }
     } finally {
+      await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+      curriculum = null;
+    }
+  });
+
+  test("a brick dragged slowly over a divider and into the next block opens its slot at each place once, and moves it on only from a brick", async () => {
+    const { id, itemIds } = await curriculumWithPages("WMC Bricks 8XPD");
+    const { db } = openDatabase(run.databasePath);
+    let divider;
+    let others;
+    try {
+      const block = db.prepare("SELECT block_id FROM curriculum_item WHERE id = ?").get(itemIds[0]).block_id;
+      db.prepare("UPDATE curriculum_item SET position = position + 1 WHERE block_id = ? AND position >= 2").run(block);
+      divider = db.prepare("INSERT INTO curriculum_item (block_id, position, kind) VALUES (?, 2, 'divider') RETURNING id").get(block).id;
+      const next = db.prepare("INSERT INTO curriculum_block (curriculum_id, semester, position, title) VALUES (?, 1, 1, 'Next') RETURNING id").get(id).id;
+      const text = db.prepare("INSERT INTO curriculum_item (block_id, position, kind, text) VALUES (?, ?, 'text', ?) RETURNING id");
+      others = [text.get(next, 0, "One").id, text.get(next, 1, "Two").id];
+    } finally {
+      db.close();
+    }
+    const viewport = page.viewport();
+    try {
+      // Tall enough for both blocks, so the pointer never leaves the window.
+      await page.setViewport({ ...viewport, height: 1400 });
+      await openPage(page, `/exam/curricula/${id}`, ".sl-exam-curriculum .sl-exam-item");
+      await page.$eval(`.sl-exam-item[data-item="${itemIds[0]}"]`, (node) => node.scrollIntoView({ block: "start" }));
+      for (const [from, to, step] of [[itemIds[0], others[1], 1], [others[1], itemIds[0], 1], [itemIds[0], others[1], 6], [others[1], itemIds[0], 6]]) {
+        const { marks, early } = await slideBrick(from, to, step);
+        const path = marks.join(" → ");
+        console.log(`slide ${from} → ${to} by ${step} px (divider ${divider}): ${path} | early: ${early.join(", ")}`);
+        assert.ok(marks.length >= 4, `the slot passed the divider and the block's edge: ${path}`);
+        assert.equal(new Set(marks).size, marks.length, `the slot came back to a place it had left: ${path}`);
+        assert.deepEqual(early, [], `the slot moved while the pointer was in a gap or the slot: ${path}`);
+      }
+    } finally {
+      await page.setViewport(viewport);
       await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
       curriculum = null;
     }

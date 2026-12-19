@@ -6884,9 +6884,12 @@ button.sl-exam-calendar-month-name {
   box-shadow: none;
 }
 
+/* The slot opens and closes at once, not animated: grid-drag decides where a
+   brick lands on the layout shown, and a slot still opening or closing moved
+   the bricks under a quick pointer, so the place flipped. */
 @media (prefers-reduced-motion: no-preference) {
   .sl-exam-brick.is-movable {
-    transition: box-shadow 0.12s ease, margin 0.12s ease;
+    transition: box-shadow 0.12s ease;
   }
 }
 
