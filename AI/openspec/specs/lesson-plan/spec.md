@@ -52,12 +52,12 @@ Without periods configured, a course SHALL have no plan, and an entry SHALL be r
 
 A course's page SHALL link to the page of its plan. The plan's page SHALL show a grid with one row per week of the course's school year, from the week the year starts in to the week it ends in, each row naming the date of its Monday and the number of its week, and with the weeks of the first and of the second semester under a heading each. The grid SHALL have one column per weekly lesson of the course — a weekday and period in which at least one teacher has entered a lesson — in order of weekday and period. A column's head SHALL name the lesson by its display name, or by the course's subject when it has none, its weekday and period, and its teachers, by name where the directory knows them and by username otherwise. A last column, Info, SHALL belong to the week.
 
-A cell SHALL show the entries of its dated lesson in their order: a page by its name without its position, with its kind (`material-names`), as a link to the page, and its note; a dead page marked as dead, not by colour alone; a text as its text. A cell whose lesson is cancelled SHALL say so with the name of the time off; a week in which every lesson of the course is cancelled SHALL be shown as one band with that name. A cell whose lesson was held SHALL be shown as held, not by colour alone.
+A cell SHALL show the entries of its dated lesson in their order: a page by its name without its position, with its kind (`material-names`), as a link to the page, and its note; a dead page marked as dead, not by colour alone; a text as its text; a task brick of a homework or a project (`lesson-log-tasks`). A cell whose lesson is cancelled SHALL say so with the name of the time off; a week in which every lesson of the course is cancelled SHALL be shown as one band with that name. A cell whose lesson was held SHALL be shown as held, not by colour alone.
 
 The grid SHALL show, without anybody typing it:
 
 - each sitting of a test of the course, online or offline, in the cells of the lessons whose periods its time overlaps, with the test's name as a link to the test, and in the week's Info with its date and time when it overlaps none;
-- each homework of the course in the Info of the week it is handed out in, when it has a handout, with its name as a link to the homework, and in the Info of the week it is due in, as due.
+- the hand-out and due bricks of each homework and project of the course (`lesson-log-tasks`), and in the week's Info only a task for which no lesson is left.
 
 The Info SHALL also show the week's notes. The row of the current week SHALL be highlighted and SHALL be in view when the page opens; the next lesson that takes place SHALL be marked. None of these marks SHALL rely on colour alone.
 
@@ -91,7 +91,7 @@ A course without lessons SHALL show no grid and SHALL lead to entering the lesso
 #### Scenario: Homework in the Info column
 
 - **WHEN** the homework `CDI 1` has a handout visible from 2026-10-05 and is due on 2026-11-09
-- **THEN** the Info of the week of 2026-10-05 names `CDI 1` as handed out, and the Info of the week of 2026-11-09 names it as due
+- **THEN** the first lesson of 2026-10-05 holds its hand-out brick, the last lesson on or before 2026-11-09 its due brick, and the Info of neither week names `CDI 1`
 
 #### Scenario: Opening the page in December
 
@@ -289,7 +289,7 @@ Each entry of a lesson that takes place SHALL offer "Not finished": it SHALL add
 
 A student SHALL be able to open the plan of every course of a class whose roster holds them (`class-roster`), in school years that are not closed, on a page of their own; the student's page of tests and results SHALL link to it per course. For a course of another class the page SHALL be answered as not found.
 
-The page SHALL show the same grid for the whole school year, the future included, and nothing that changes it: the columns with the lesson's name, weekday, period and teachers; the entries with their kind and note, a page as a link when the student may read it under the page's own permissions at that moment and as its name without a link otherwise; a dead page as its name; cancelled lessons with the name of their time off; held lessons as held; the current week highlighted and in view. It SHALL show the first sittings of the course's tests and the make-ups the student is entered in, by the test's name without a link, and the course's homework: handed out, with a link to its handout once that is visible to the student (`homework-handout`), and due. It SHALL show the weeks' notes. It SHALL NOT show the curriculum, entries without a lesson, another student's make-up, or any action.
+The page SHALL show the same grid for the whole school year, the future included, and nothing that changes it: the columns with the lesson's name, weekday, period and teachers; the entries with their kind and note, a page as a link when the student may read it under the page's own permissions at that moment and as its name without a link otherwise; a dead page as its name; cancelled lessons with the name of their time off; held lessons as held; the current week highlighted and in view. It SHALL show the first sittings of the course's tests and the make-ups the student is entered in, by the test's name without a link, and the hand-out and due bricks of the course's homework and projects (`lesson-log-tasks`), a homework's hand-out brick linked to its handout once that is visible to the student (`homework-handout`). It SHALL show the weeks' notes. It SHALL NOT show the curriculum, entries without a lesson, another student's make-up, or any action.
 
 The page SHALL fit a phone's width without scrolling sideways: there each week SHALL be shown as a block with its lessons below each other.
 
@@ -306,7 +306,7 @@ The page SHALL fit a phone's width without scrolling sideways: there each week S
 #### Scenario: A homework's handout
 
 - **WHEN** the homework `CDI 1` has a handout visible from 2026-10-05, and a student opens the plan on 2026-10-06
-- **THEN** the Info of the week of 2026-10-05 names `CDI 1` with a link to the handout
+- **THEN** the first lesson of 2026-10-05 holds the hand-out brick of `CDI 1` with a link to the handout and its due date
 
 #### Scenario: Another class's course
 
@@ -377,7 +377,7 @@ With periods configured, the page of a course SHALL show the signed-in teacher t
 
 ### Requirement: A week's Info names its events
 
-The Info of a week in a course's lesson log SHALL name every event (`calendar-events`) the course sees that touches one of the week's days. Each event SHALL be shown with its kind's mark, its name and its dates, before the week's homework and sittings. This SHALL hold on the teacher's page and on the students' page alike. On the students' page, an event SHALL be shown without a link to the calendar.
+The Info of a week in a course's lesson log SHALL name every event (`calendar-events`) the course sees that touches one of the week's days. Each event SHALL be shown with its kind's mark, its name and its dates, before the week's tasks without a lesson and its sittings. This SHALL hold on the teacher's page and on the students' page alike. On the students' page, an event SHALL be shown without a link to the calendar.
 
 #### Scenario: The teacher's lesson log
 
@@ -439,3 +439,22 @@ Times SHALL be read in the school's time zone, as the next lesson is.
 
 - **WHEN** a student opens the lesson log of their course on Saturday 2026-12-19
 - **THEN** the lessons of Monday 2026-12-14 are green, the next lesson is outlined in orange, the later ones are grey, and no lesson keeps empty room for controls
+
+### Requirement: A week row is clearly bounded
+
+In the lesson log's grid, on the teacher's page and on the students' page, each week row SHALL be set apart from the rows above and below it by a boundary that is clearly stronger than the borders between the lessons within the row, so that a reader looking at one lesson perceives where its week begins and ends. The boundary SHALL run across the whole row, the date and Info columns included, and across a band of a week without lessons. It SHALL be visible in light and in dark mode against every look of a lesson (past, now or next, future, cancelled, chosen), SHALL be the same in Chromium and in Firefox, and at a phone's width SHALL set each week's block apart likewise. It SHALL NOT be told by colour alone where the time marks are.
+
+#### Scenario: Looking at one lesson
+
+- **WHEN** a teacher looks at the lesson of Monday 2026-12-21, period 4 in a grid with lessons in the weeks before and after
+- **THEN** the row of 2026-12-21 has a boundary above and below that is clearly stronger than the line between its periods 1, 4 and 5
+
+#### Scenario: Dark mode
+
+- **WHEN** the teacher reads the grid in dark mode
+- **THEN** the boundaries between the weeks are as clearly visible as in light mode
+
+#### Scenario: A phone
+
+- **WHEN** a student opens the lesson log at a width of 390 pixels
+- **THEN** each week's block is set apart from the next by the same boundary
