@@ -35,8 +35,10 @@ import {
   removeFromRoster,
   removeTeacher,
   renameClass,
+  getYear,
   renameYear,
   setCourseLessons,
+  updateYearDates,
   setCurrentYear,
   updateCourse,
   weightCategories,
@@ -343,11 +345,32 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
     }),
     tool({
       name: "update_year",
-      title: "Rename a school year",
-      description: "Renames a school year. A closed year cannot be changed.",
-      inputSchema: { yearId: id("school year"), name: z.string() },
+      title: "Rename a school year or correct its dates",
+      description:
+        "Renames a school year and/or corrects its dates: the first day (startsOn), the summer semester's first day (summerStartsOn) " +
+        "and the last day (endsOn), each YYYY-MM-DD and in that order; what is left out stays. A closed year cannot be changed. " +
+        "Everything counted by semester follows the new dates (gradebook columns, sittings, projects, semester grades proposed, lesson logs, lesson plans' dates). " +
+        "When gradebook columns, sittings or projects would change their semester, nothing is saved unless confirm is true: the answer " +
+        "then says saved: false and how many of each would move - tell the teacher and ask before calling again with confirm. " +
+        "A first or last day that would leave a gradebook column, sitting, project, lesson log entry or event outside the year is refused, naming them. " +
+        "The school's days off outside the new dates go; the holidays of days the year gains are filled in.",
+      inputSchema: {
+        yearId: id("school year"),
+        name: z.string().optional(),
+        startsOn: z.string().optional(),
+        summerStartsOn: z.string().optional(),
+        endsOn: z.string().optional(),
+        confirm: z.boolean().optional(),
+      },
       annotations: writes,
-      handler: ({ yearId, name }) => renameYear(db, yearId, { name }),
+      handler: ({ yearId, name, startsOn, summerStartsOn, endsOn, confirm }) => {
+        const withDates = [startsOn, summerStartsOn, endsOn].some((value) => value !== undefined);
+        if (name === undefined && !withDates) return getYear(db, yearId);
+        const dates = withDates ? updateYearDates(db, yearId, { startsOn, summerStartsOn, endsOn }, { confirm: confirm === true }) : null;
+        if (dates && !dates.saved) return dates;
+        const year = name !== undefined ? renameYear(db, yearId, { name }) : dates.year;
+        return dates ? { ...dates, year } : year;
+      },
     }),
     tool({
       name: "set_current_year",

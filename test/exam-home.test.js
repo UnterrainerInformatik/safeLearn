@@ -211,8 +211,8 @@ test("your next lessons: by day with what is planned, the unprepared one counted
   );
   const [first, fifthPeriod] = ahead.lessons;
   assert.deepEqual([first.entries.map((entry) => entry.text), first.warning], [["Revision"], null]);
-  // Period 5 holds no entry and shows the forecast: unprepared, the only one.
-  assert.deepEqual([fifthPeriod.forecast.map((entry) => entry.text), fifthPeriod.warning, ahead.unprepared], [["Docker Compose"], "forecast-only", 1]);
+  // Period 5 holds no entry and shows the forecast: prepared by it, not counted (lesson-log-tasks D8).
+  assert.deepEqual([fifthPeriod.forecast.map((entry) => entry.text), fifthPeriod.warning, ahead.unprepared], [["Docker Compose"], null, 0]);
   takeOver(db, getCourse(db, fourth.id), periods, { date: "2026-12-21", period: 5 }, { at: friday });
   const after = lessonsAhead(db, { username: "amaier", at: friday, periods });
   assert.deepEqual([after.lessons[1].entries.map((entry) => entry.text), after.lessons[1].warning, after.unprepared], [["Docker Compose"], null, 0]);

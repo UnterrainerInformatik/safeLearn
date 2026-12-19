@@ -394,13 +394,22 @@ export function missingHolidayRuns(current, computed) {
  * written at all. Inside the caller's transaction; `fillHolidays` is the
  * checked way in, `createYear` the other caller.
  */
-export function fillYearHolidays(db, yearId) {
+export function fillYearHolidays(db, yearId, { outside = null } = {}) {
   const year = getYear(db, yearId);
   const resolved = { level: "school", year, classId: null, courseId: null };
   const current = levelEntries(db, resolved);
-  const runs = missingHolidayRuns(current, holidaysOf(year, year.region));
+  // With `outside` (`{ from, to }`, a year's former dates): only the days the year gained (lesson-log-tasks D10).
+  const runs = missingHolidayRuns(current, holidaysOf(year, year.region)).flatMap((run) => (outside ? outsideOf(run, outside) : [run]));
   if (runs.length === 0) return;
   writeLevel(db, resolved, mergeTouching([...current, ...runs]));
+}
+
+/** The parts of a whole-day `run` before `from` and after `to`. */
+function outsideOf(run, { from, to }) {
+  const parts = [];
+  if (run.fromDate < from) parts.push({ ...run, toDate: run.toDate < from ? run.toDate : addDays(from, -1) });
+  if (run.toDate > to) parts.push({ ...run, fromDate: run.fromDate > to ? run.fromDate : addDays(to, 1) });
+  return parts;
 }
 
 /**

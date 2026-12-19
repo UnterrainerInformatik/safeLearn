@@ -674,7 +674,8 @@
         "courseList": "The courses to copy are a list of the class's own courses.",
         "noSuccessor": "{name} has no class to move up to.",
         "notEnded": "{name} ends on {endsOn}; it can be closed after that day.",
-        "notPreviousYear": "{name} is not a class of the school year before this one."
+        "notPreviousYear": "{name} is not a class of the school year before this one.",
+        "datesLeaveRecords": "These dates would leave outside the year: {columns} gradebook column(s), {sittings} sitting(s), {projects} project start(s), {entries} lesson log entr(y/ies), {events} event(s); earliest {earliest}, latest {latest}. Nothing changed."
       },
       "retention": {
         "changed": "The records to remove have changed since the report. Look at the new report and confirm again.",
@@ -885,7 +886,15 @@
         "heldCancelled": "A cancelled lesson cannot be marked as held.",
         "refused": "{count} parts were refused; nothing was stored.",
         "forecastOff": "The course has chosen no lesson plan.",
-        "noForecast": "This lesson shows nothing of the lesson plan to take over."
+        "noForecast": "This lesson shows nothing of the lesson plan to take over.",
+        "taskEntry": "A homework's or project's brick cannot be removed, noted or continued; drag it to another lesson instead.",
+        "noTask": "There is no {role} brick of the task {task} in this lesson log.",
+        "taskTwice": "The brick of {name} is named twice.",
+        "taskLeftOut": "The {role} brick of {name} would stand in no lesson: name it in one of the lessons written.",
+        "noSitting": "This sitting is not one of the course's tests.",
+        "sittingFixed": "This sitting cannot be moved any more: it has opened, started or has attempts. Change it on the test's page.",
+        "sittingInNoLesson": "This sitting overlaps no lesson; change it on the test's page.",
+        "sittingPast": "On that lesson the start window would close in the past."
       },
       "forecast": {
         "direction": "Push or pull: nothing else.",
@@ -1570,7 +1579,12 @@
       "lastYearTeachers": "Teachers of last year's {from} ({count})",
       "otherTeachers": "Other teachers in the directory ({count})",
       "showOtherTeachers": "Show",
-      "noOtherTeachers": "Nobody else."
+      "noOtherTeachers": "Nobody else.",
+      "datesHeading": "Correct the dates",
+      "datesHelp": "Everything counted by semester follows the new dates: gradebook columns, sittings, projects, the semester grades proposed from them, lesson logs and lesson plans. Grades given by hand keep their semester.",
+      "datesSave": "Save dates",
+      "datesConfirm": "Save anyway",
+      "datesMoves": "This moves {columns} gradebook column(s), {sittings} sitting(s) and {projects} project(s) into the other semester. Click again to save."
     },
     "retention": {
       "attempts_one": "{count} online-test attempt",
@@ -2457,7 +2471,15 @@
       "backToLog": "Back to the lesson log",
       "previewNote": "Preview: the lesson log as a student of {className} sees it. Pages are linked when the class may read them; make-ups of single students are not shown.",
       "past": "Past",
-      "now": "Now"
+      "now": "Now",
+      "project": "Project",
+      "handedOut": "Handed out",
+      "handoutBrickName": "hand-out of {name}",
+      "dueBrickName": "due date of {name}",
+      "moveTestTitle": "Move the test",
+      "moveTestQuestion": "Move {test} to {weekday}, {date}, {time}? Its duration and the length of its start window stay; the students see the new date.",
+      "moveTestConfirm": "Move test",
+      "testMoved": "{test} moved."
     },
     "forecast": {
       "addFirst": "Add the first lesson",
@@ -2536,7 +2558,6 @@
       "unprepared": "Not prepared:",
       "useFor": "Use it for {className} {subject}",
       "warnDeadPage": "a page planned here no longer exists.",
-      "warnForecastOnly": "only the lesson plan stands here.",
       "warnNothing": "nothing is planned.",
       "week": "Week",
       "weekN": "Week {number}",

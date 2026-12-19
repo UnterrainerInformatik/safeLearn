@@ -305,6 +305,120 @@ export function renameYear(db, id, { name } = {}) {
 }
 
 /**
+ * What a year's dates would leave outside them (lesson-log-tasks D10): the
+ * dated records of its courses before `startsOn` or after `endsOn` - gradebook
+ * columns, sittings by their Vienna day, projects' planned starts, lesson log
+ * entries and held marks (a week's note by its week), events of its classes
+ * and courses - as `{ columns, sittings, projects, entries, events, earliest,
+ * latest }`, `earliest` and `latest` the outermost such dates or null.
+ */
+function recordsOutside(db, yearId, startsOn, endsOn) {
+  const ofYear = "SELECT k.id FROM course k JOIN class c ON c.id = k.class_id WHERE c.school_year_id = ?";
+  const dates = { columns: [], sittings: [], projects: [], entries: [], events: [] };
+  dates.columns = db.prepare(`SELECT held_on AS d FROM assessment WHERE course_id IN (${ofYear}) AND held_on IS NOT NULL`).all(yearId).map((row) => row.d);
+  dates.sittings = db.prepare(`SELECT s.opens_at FROM sitting s JOIN test t ON t.id = s.test_id WHERE t.course_id IN (${ofYear})`).all(yearId).map((row) => viennaLocal(row.opens_at).date);
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'project_run'").get()) {
+    dates.projects = db.prepare(`SELECT r.planned_start AS d FROM project_run r JOIN assessment a ON a.id = r.assessment_id WHERE a.course_id IN (${ofYear}) AND r.planned_start IS NOT NULL`).all(yearId).map((row) => row.d);
+  }
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'plan_entry'").get()) {
+    const sunday = (monday) => new Date(Date.parse(`${monday}T00:00:00Z`) + 6 * 86400000).toISOString().slice(0, 10);
+    for (const row of db.prepare(`SELECT date, period FROM plan_entry WHERE course_id IN (${ofYear}) AND task_id IS NULL`).all(yearId)) {
+      // A week's note stands on its Monday, which may lie before the first day: it counts by its week.
+      dates.entries.push(row.period === null ? (sunday(row.date) < startsOn ? row.date : row.date < startsOn ? startsOn : row.date) : row.date);
+    }
+    for (const row of db.prepare(`SELECT date FROM plan_held WHERE course_id IN (${ofYear})`).all(yearId)) dates.entries.push(row.date);
+  }
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'calendar_event'").get()) {
+    for (const row of db.prepare("SELECT from_date, to_date FROM calendar_event WHERE school_year_id = ? AND (class_id IS NOT NULL OR course_id IS NOT NULL)").all(yearId)) {
+      // One date per event: the end that lies outside, if one does.
+      dates.events.push(row.from_date < startsOn ? row.from_date : row.to_date > endsOn ? row.to_date : row.from_date);
+    }
+  }
+  const answer = { earliest: null, latest: null };
+  for (const [what, list] of Object.entries(dates)) {
+    const outside = list.filter((date) => date < startsOn || date > endsOn);
+    answer[what] = outside.length;
+    for (const date of outside) {
+      if (date < startsOn && (answer.earliest === null || date < answer.earliest)) answer.earliest = date;
+      if (date > endsOn && (answer.latest === null || date > answer.latest)) answer.latest = date;
+    }
+  }
+  return answer;
+}
+
+/**
+ * The gradebook columns, sittings and projects of a year whose semester
+ * changes when its summer semester starts on `summerStartsOn` instead
+ * (lesson-log-tasks D10): `{ columns, sittings, projects }`, a project by its
+ * gradebook date.
+ */
+function semesterMoves(db, year, summerStartsOn) {
+  const ofYear = "SELECT k.id FROM course k JOIN class c ON c.id = k.class_id WHERE c.school_year_id = ?";
+  const [low, high] = [year.summerStartsOn, summerStartsOn].sort();
+  const flips = (date) => date >= low && date < high;
+  const moves = { columns: 0, sittings: 0, projects: 0 };
+  if (low === high) return moves;
+  // A test's own column moves with its sitting and is counted as that sitting.
+  for (const row of db.prepare(`SELECT kind, held_on FROM assessment a WHERE course_id IN (${ofYear}) AND held_on IS NOT NULL AND NOT EXISTS (SELECT 1 FROM test t WHERE t.assessment_id = a.id)`).all(year.id)) {
+    if (flips(row.held_on)) moves[row.kind === "project" ? "projects" : "columns"] += 1;
+  }
+  for (const row of db.prepare(`SELECT s.opens_at FROM sitting s JOIN test t ON t.id = s.test_id WHERE t.course_id IN (${ofYear})`).all(year.id)) {
+    if (flips(viennaLocal(row.opens_at).date)) moves.sittings += 1;
+  }
+  return moves;
+}
+
+/**
+ * Corrects the dates of a school year that is not closed (lesson-log-tasks
+ * D10, `exam-record-maintenance`): its first day, its summer semester's first
+ * day and its last day, each left as it is when not given, by the rules of
+ * creating a year. Refused when a new first or last day would leave a record
+ * of the year outside it, naming how many of each and the outermost date.
+ * When gradebook columns, sittings or projects change semester, nothing is
+ * saved without `confirm`: the answer is `{ saved: false, moves }`. Saved,
+ * the school's time off outside the new dates goes, the holidays of the days
+ * the year gains are filled in, and the answer is `{ saved: true, moves, year }`.
+ * Everything else counts by the dates on its next reading.
+ */
+export function updateYearDates(db, id, { startsOn, summerStartsOn, endsOn } = {}, { confirm = false } = {}) {
+  const year = getYear(db, id);
+  if (year.closed) throw new ConflictError("exam.errors.years.closed");
+  const dates = { startsOn: startsOn ?? year.startsOn, summerStartsOn: summerStartsOn ?? year.summerStartsOn, endsOn: endsOn ?? year.endsOn };
+  validDate(dates.startsOn, "exam.errors.classes.yearStartFormat");
+  validDate(dates.summerStartsOn, "exam.errors.classes.summerStartFormat");
+  validDate(dates.endsOn, "exam.errors.classes.yearEndFormat");
+  if (!(dates.startsOn < dates.summerStartsOn && dates.summerStartsOn < dates.endsOn)) throw new InvalidInputError("exam.errors.classes.yearOrder");
+  if (dates.startsOn !== year.startsOn || dates.endsOn !== year.endsOn) {
+    const outside = recordsOutside(db, id, dates.startsOn, dates.endsOn);
+    const total = outside.columns + outside.sittings + outside.projects + outside.entries + outside.events;
+    if (total > 0) {
+      const error = new ConflictError("exam.errors.years.datesLeaveRecords", { ...outside, earliest: outside.earliest ?? "–", latest: outside.latest ?? "–" });
+      error.outside = outside;
+      throw error;
+    }
+  }
+  const moves = semesterMoves(db, year, dates.summerStartsOn);
+  const moving = moves.columns + moves.sittings + moves.projects > 0;
+  if (moving && confirm !== true) return { saved: false, moves, dates };
+  try {
+    inTransaction(db, () => {
+      db.prepare("UPDATE school_year SET starts_on = ?, summer_starts_on = ?, ends_on = ? WHERE id = ?").run(dates.startsOn, dates.summerStartsOn, dates.endsOn, id);
+      if (hasTimeOff(db)) {
+        // The school's time off: what lies wholly outside goes, what reaches over an edge is cut at it.
+        const school = "school_year_id = ? AND class_id IS NULL AND course_id IS NULL";
+        db.prepare(`DELETE FROM time_off WHERE ${school} AND (to_date < ? OR from_date > ?)`).run(id, dates.startsOn, dates.endsOn);
+        db.prepare(`UPDATE time_off SET from_date = ? WHERE ${school} AND from_date < ?`).run(dates.startsOn, id, dates.startsOn);
+        db.prepare(`UPDATE time_off SET to_date = ? WHERE ${school} AND to_date > ?`).run(dates.endsOn, id, dates.endsOn);
+        if (dates.startsOn < year.startsOn || dates.endsOn > year.endsOn) fillYearHolidays(db, id, { outside: { from: year.startsOn, to: year.endsOn } });
+      }
+    });
+  } catch (error) {
+    throw asRefusal(error);
+  }
+  return { saved: true, moves, year: getYear(db, id) };
+}
+
+/**
  * Closes a school year for good (exam-year-change design D1): from then on the
  * database refuses every change to what it holds. Only a year whose end date
  * has passed in Vienna and that is not the current one can be closed; the

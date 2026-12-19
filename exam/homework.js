@@ -14,6 +14,7 @@
  * filled value or a renamed file takes effect at the next request.
  */
 
+import { courseOfTask, reconcileCourseTasks } from "./plan.js";
 import { ConflictError, getCourse, inTransaction, InvalidInputError, NotFoundError, now, problemAt, validDate, viennaToday } from "./classes.js";
 import { handoutPath, handoutResolves, hasSolution, readableByClassAt, variableNamesOf } from "./handout.js";
 import { handoutVariableName } from "../obsidian.js";
@@ -142,6 +143,8 @@ export function setHomeworkHandout(db, id, path, at = now()) {
   openHomework(db, id);
   if (path === null || path === undefined || path === "") {
     db.prepare("UPDATE homework_handout SET path = NULL WHERE assessment_id = ?").run(id);
+    // Without a handout the homework has no hand-out brick (lesson-log-tasks D2).
+    reconcileCourseTasks(db, courseOfTask(db, id));
     return getHomeworkHandout(db, id, at);
   }
   let corpusPath;
@@ -154,6 +157,7 @@ export function setHomeworkHandout(db, id, path, at = now()) {
   db.prepare(
     "INSERT INTO homework_handout (assessment_id, path, visible_from) VALUES (?, ?, ?) ON CONFLICT (assessment_id) DO UPDATE SET path = excluded.path"
   ).run(id, corpusPath, viennaToday(at));
+  reconcileCourseTasks(db, courseOfTask(db, id));
   return getHomeworkHandout(db, id, at);
 }
 
@@ -168,6 +172,7 @@ export function setHomeworkVisibleFrom(db, id, date, at = now()) {
   db.prepare(
     "INSERT INTO homework_handout (assessment_id, path, visible_from) VALUES (?, NULL, ?) ON CONFLICT (assessment_id) DO UPDATE SET visible_from = excluded.visible_from"
   ).run(id, day);
+  reconcileCourseTasks(db, courseOfTask(db, id));
   return getHomeworkHandout(db, id, at);
 }
 

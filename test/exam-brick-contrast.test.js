@@ -54,7 +54,7 @@ const contrast = (a, b) => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
-const kinds = ["tech", "pres", "exe", "other", "text", "sitting"];
+const kinds = ["tech", "pres", "exe", "other", "text", "sitting", "task"];
 
 for (const [mode, vars] of [["light", light], ["dark", dark]]) {
   test(`every brick's text reads on every ground in ${mode} mode (planning-bricks)`, () => {
@@ -110,6 +110,11 @@ for (const [mode, vars] of [["light", light], ["dark", dark]]) {
         const ratio = contrast(colour(name), behind);
         if (ratio < 4.5) failing.push(`${name} on the ${ground} week: ${ratio.toFixed(2)}`);
       }
+    }
+    // The boundary between two weeks (lesson-log-tasks D6) stands out from every ground a week row shows, at least 3:1 as a line.
+    for (const [ground, behind] of [["surface", surface], ["past", grounds.past], ["current", colour("--sl-exam-surface-now")], ["future", grounds.future], ["chosen past", grounds["chosen past"]]]) {
+      const ratio = contrast(colour("--sl-exam-plan-week-rule"), behind);
+      if (ratio < 3) failing.push(`week rule on ${ground}: ${ratio.toFixed(2)}`);
     }
     // "Now" and "Next lesson" stand on the plain tray, "Held" on any lesson's.
     const now = contrast(colour("--sl-exam-now"), tray);

@@ -37,6 +37,7 @@ import {
   refreshNames,
   renameClass,
   renameYear,
+  updateYearDates,
   setCourseLessons,
   setCurrentYear,
   updateCourse,
@@ -125,6 +126,12 @@ export function registerClassRoutes(router, { db, handle, startPage, retentionYe
   api("post", "/years", (req) => createYear(db, req.body ?? {}));
   api("post", "/years/:id/current", (req) => setCurrentYear(db, idParam(req.params.id)));
   api("put", "/years/:id", (req) => renameYear(db, idParam(req.params.id), req.body ?? {}));
+  // A year's dates (lesson-log-tasks D10): `{ startsOn, summerStartsOn, endsOn, confirm }`; unconfirmed
+  // semester moves answer `{ saved: false, moves }`, which the page asks about with a second click.
+  api("put", "/years/:id/dates", (req) => {
+    const { confirm, ...dates } = req.body ?? {};
+    return updateYearDates(db, idParam(req.params.id), dates, { confirm: confirm === true });
+  });
   api("delete", "/years/:id", (req) => deleteYear(db, idParam(req.params.id)));
   // For good: nothing in the year can be changed afterwards (exam-year-change D1).
   // An admin's, like the class step of the year change (mcp-write-tools D8).

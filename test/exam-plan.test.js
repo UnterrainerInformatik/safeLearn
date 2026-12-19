@@ -220,14 +220,18 @@ describe("the plan's page shows the school year as a grid", () => {
     assert.deepEqual(week.sittings.map((item) => item.date), ["2026-12-02"], "in Info when it overlaps no lesson");
   });
 
-  test("homework in the Info of the week it is handed out and the week it is due", () => {
+  test("homework as a hand-out and a due brick, not in the Info", () => {
     const { course } = school();
     const column = createColumn(db, course().id, { kind: "homework", name: "CDI 1", date: "2026-11-09" });
     db.prepare("INSERT INTO homework_handout (assessment_id, path, visible_from) VALUES (?, ?, '2026-10-05')").run(column.id, pages.queries);
     const plan = planOf(db, course(), periods);
-    assert.deepEqual(weekOf(plan, "2026-10-05").homework.handedOut.map((item) => item.name), ["CDI 1"]);
-    assert.deepEqual(weekOf(plan, "2026-11-09").homework.due.map((item) => item.name), ["CDI 1"]);
-    assert.deepEqual(weekOf(plan, "2026-10-05").homework.due, []);
+    const [handout] = weekOf(plan, "2026-10-05").lessons[0].entries;
+    assert.deepEqual(
+      [handout.kind, handout.role, handout.taskKind, handout.name, handout.dueDate, handout.href],
+      ["task", "handout", "homework", "CDI 1", "2026-11-09", `/exam/courses/${course().id}/gradebook?semester=ws`]
+    );
+    assert.deepEqual(weekOf(plan, "2026-11-09").lessons[2].entries.map((entry) => `${entry.role} ${entry.name}`), ["due CDI 1"]);
+    assert.deepEqual([weekOf(plan, "2026-10-05").tasks, weekOf(plan, "2026-11-09").tasks], [[], []]);
   });
 
   test("a range of dates answers only its weeks and lessons", () => {
@@ -290,8 +294,10 @@ describe("the students' projection", () => {
     assert.deepEqual(weekOf(seen, "2026-12-21").lessons[0].sittings, [{ name: "JPA Test", opensAt: at("2026-12-21", "08:00"), closesAt: at("2026-12-21", "08:50") }]);
     assert.equal(weekOf(seen, "2027-01-11").lessons[0].sittings.length, 1, "their own make-up");
     assert.equal(weekOf(seen, "2027-01-18").lessons[0].sittings.length, 0, "not another's");
-    assert.deepEqual(weekOf(seen, "2026-10-05").homework.handedOut, [{ name: "CDI 1", dueDate: "2026-11-09", href: `/exam/my/homework/${column.id}/handout` }]);
-    assert.deepEqual(weekOf(seen, "2026-11-09").homework.due, [{ name: "CDI 1", dueDate: "2026-11-09" }]);
+    const brick = { kind: "task", taskKind: "homework", name: "CDI 1", dueDate: "2026-11-09", note: null, text: null, continued: false };
+    assert.deepEqual(weekOf(seen, "2026-10-05").lessons[0].entries, [{ ...brick, role: "handout", href: `/exam/my/homework/${column.id}/handout` }]);
+    assert.deepEqual(weekOf(seen, "2026-11-09").lessons[1].entries, [{ ...brick, role: "due", href: null }]);
+    assert.deepEqual(weekOf(seen, "2026-10-05").tasks, []);
     assert.ok(first && other);
     assert.ok(!JSON.stringify(seen).includes("testId") && !JSON.stringify(seen).includes("username") && !JSON.stringify(seen).includes("Teil 2"));
   });

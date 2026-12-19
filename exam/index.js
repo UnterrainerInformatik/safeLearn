@@ -15,6 +15,7 @@
  * reader keeps serving.
  */
 
+import { usePlanPeriods } from "./plan.js";
 import express from "express";
 import path from "node:path";
 
@@ -249,6 +250,8 @@ export async function init({ startPage, renderHandout, renderPage = async () => 
   } catch (error) {
     return { active: false, reason: error.message };
   }
+  // The writers of task dates keep the lesson log's task bricks with these (lesson-log-tasks D2).
+  usePlanPeriods(periods);
   // The submission platform, read once (`submission-platform`, design D4); none without its variables.
   const adapter = configurePlatform(process.env);
   if (adapter) console.log(`[exam] Submission platform: ${adapter.label}.`);

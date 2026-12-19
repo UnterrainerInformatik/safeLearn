@@ -18,12 +18,12 @@
  * period is no longer configured is an orphan until it is put back.
  */
 
-import { asRefusal, ConflictError, courseLessons, inTransaction, InvalidInputError, NotFoundError, now, problemAt, validDate, viennaToday } from "./classes.js";
+import { asRefusal, ConflictError, courseLessons, getCourse, inTransaction, InvalidInputError, NotFoundError, now, problemAt, validDate, viennaToday } from "./classes.js";
 import { calendarEventsOf, datedLessons, resolveTarget } from "./calendar.js";
 import { checkedNote, checkedPage, checkedText, pageView } from "./curriculum.js";
 import { addDays } from "./holidays.js";
 import { semesterOf } from "./grading.js";
-import { viennaLocal, weekdayOf } from "./client/periods.js";
+import { viennaInstant, viennaLocal, weekdayOf } from "./client/periods.js";
 import { changedIndices, pull, push, rotate } from "./plan-moves.js";
 import { getForecast, hasForecasts, layForecast, lineageOf } from "./forecast.js";
 
@@ -49,8 +49,30 @@ const byLesson = (a, b) => a.date.localeCompare(b.date) || a.period - b.period;
 
 // ------------------------------------------------------------------ the model
 
-/** A stored entry as the plan shows it. */
-function entryView(row) {
+/**
+ * A stored entry as the plan shows it. A task row (lesson-log-tasks D4) shows
+ * its task from `tasks`, the course's homework and projects by id, with the
+ * task's current due date; null for a task row whose task is not known.
+ */
+function entryView(row, tasks = null, course = null) {
+  if (row.task_id !== null && row.task_id !== undefined) {
+    const task = tasks?.get(row.task_id);
+    if (!task) return null;
+    return {
+      id: row.id,
+      kind: "task",
+      role: row.task_role,
+      taskId: task.id,
+      taskKind: task.kind,
+      name: task.name,
+      dueDate: task.dueDate,
+      handoutDay: task.handoutDay,
+      href: course ? taskHref(course, task) : null,
+      note: null,
+      text: null,
+      continued: false,
+    };
+  }
   const page = row.path !== null;
   return {
     id: row.id,
@@ -126,6 +148,9 @@ function loadPlan(db, course, periods, people = null) {
   return { lessons: [...byKey.values()], byKey, rows: new Map(rows.map((row) => [row.id, row])), notes, orphans };
 }
 
+/** Whether a stored row is material, not a task brick (lesson-log-tasks D3). */
+const isMaterial = (row) => row.task_id === null || row.task_id === undefined;
+
 /** Whether a lesson is a slot: it takes place and was not held (design D4). */
 const isSlot = (lesson) => !lesson.cancelled && !lesson.held;
 
@@ -149,10 +174,11 @@ function columnsOf(db, course, periods, people) {
 }
 
 /** The sittings of the course's tests, with the test's name and their window in Vienna time. */
-function sittingsOf(db, courseId) {
+function sittingsOf(db, courseId, at = now()) {
   return db
     .prepare(
-      `SELECT s.id, s.opens_at, s.closes_at, s.makeup, t.id AS test_id, t.name, t.kind
+      `SELECT s.id, s.opens_at, s.closes_at, s.makeup, s.started_at, t.id AS test_id, t.name, t.kind,
+         (SELECT COUNT(*) FROM attempt a WHERE a.sitting_id = s.id) AS attempts
        FROM sitting s JOIN test t ON t.id = s.test_id WHERE t.course_id = ? ORDER BY s.opens_at, s.id`
     )
     .all(courseId)
@@ -171,18 +197,133 @@ function sittingsOf(db, courseId) {
         to: `${close.date}T${close.time}`,
         date: open.date,
         href: `/exam/tests/${row.test_id}`,
+        // Whether its brick may be dragged onto another lesson (lesson-log-tasks D5): not opened, not started, no attempt.
+        movable: row.attempts === 0 && (row.kind === "offline" ? row.started_at === null : row.opens_at > at),
       };
     });
 }
 
-/** The course's homework: `{ id, name, dueDate, handoutFrom }`, `handoutFrom` only with a handout. */
-function homeworkOfCourse(db, courseId) {
-  const withHandout = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'homework_handout'").get());
-  const sql = withHandout
-    ? `SELECT a.id, a.name, a.held_on, CASE WHEN h.path IS NOT NULL THEN h.visible_from END AS handout_from
-       FROM assessment a LEFT JOIN homework_handout h ON h.assessment_id = a.id WHERE a.course_id = ? AND a.kind = 'homework' ORDER BY a.held_on, a.id`
-    : "SELECT a.id, a.name, a.held_on, NULL AS handout_from FROM assessment a WHERE a.course_id = ? AND a.kind = 'homework' ORDER BY a.held_on, a.id";
-  return db.prepare(sql).all(courseId).map((row) => ({ id: row.id, name: row.name, dueDate: row.held_on, handoutFrom: row.handout_from ?? null }));
+/**
+ * The course's homework and projects (lesson-log-tasks D2), by id: `{ id,
+ * kind, name, dueDate, handoutDay }`. The due date is the gradebook date; the
+ * hand-out day of a homework is its handout's visible-from day while it has a
+ * handout file, of a project the Vienna day of its first start, before that
+ * its planned start, otherwise null.
+ */
+export function tasksOfCourse(db, courseId) {
+  const rows = db
+    .prepare(
+      `SELECT a.id, a.kind, a.name, a.held_on,
+         CASE WHEN h.path IS NOT NULL THEN h.visible_from END AS handout_from,
+         r.first_started_at, r.planned_start
+       FROM assessment a
+       LEFT JOIN homework_handout h ON h.assessment_id = a.id AND a.kind = 'homework'
+       LEFT JOIN project_run r ON r.assessment_id = a.id AND a.kind = 'project'
+       WHERE a.course_id = ? AND a.kind IN ('homework', 'project') ORDER BY a.held_on, a.id`
+    )
+    .all(courseId);
+  return new Map(
+    rows.map((row) => {
+      const handoutDay = row.kind === "homework" ? row.handout_from ?? null : row.first_started_at ? viennaLocal(row.first_started_at).date : row.planned_start ?? null;
+      return [row.id, { id: row.id, kind: row.kind, name: row.name, dueDate: row.held_on, handoutDay }];
+    })
+  );
+}
+
+/** Where a teacher opens a task: a homework's column on the gradebook of its semester, a project's page. */
+function taskHref(course, task) {
+  return task.kind === "project" ? `/exam/projects/${task.id}` : `/exam/courses/${course.id}/gradebook?semester=${semesterOf(task.dueDate, course.year)}`;
+}
+
+/** The date a task's brick of `role` is placed from, or null when it has none. */
+const taskDate = (task, role) => (role === "handout" ? task.handoutDay : task.dueDate);
+
+/**
+ * The lesson a task's brick of `role` belongs on (lesson-log-tasks D2): the
+ * first lesson that takes place on or after the hand-out day, the last that
+ * takes place on or before the due date, of the course's school year; held
+ * lessons count, cancelled ones do not. Undefined when there is none, also
+ * for a date outside the year.
+ */
+function computedLesson(lessons, year, role, date) {
+  if (!date || date < year.startsOn || date > year.endsOn) return undefined;
+  if (role === "handout") return lessons.find((lesson) => !lesson.cancelled && lesson.date >= date);
+  return lessons.findLast((lesson) => !lesson.cancelled && lesson.date <= date);
+}
+
+/** The periods the module runs with, for the writers of task dates that do not carry them (`reconcileCourseTasks`). */
+let modulePeriods = [];
+
+/** Tells the plan the school's periods, once at the module's start. */
+export function usePlanPeriods(periods) {
+  modulePeriods = Array.isArray(periods) ? periods : [];
+}
+
+/**
+ * Keeps the task bricks of `course` as its tasks' dates ask (lesson-log-tasks
+ * D2): a brick whose task or date is gone goes; a brick whose anchor is not
+ * its task's date any more is placed anew, as the last entry of its computed
+ * lesson; a task without a brick gets one when it finds a lesson. A brick
+ * moved by hand keeps its anchor and stays. Nothing is written when nothing
+ * differs, and nothing at all in a closed year or without periods. Answers
+ * whether it wrote.
+ */
+export function reconcileTasks(db, course, periods) {
+  if (course.year.closed || periods.length === 0 || !hasPlans(db)) return false;
+  const tasks = tasksOfCourse(db, course.id);
+  const rows = db.prepare("SELECT id, date, period, task_id, task_role, task_anchor FROM plan_entry WHERE course_id = ? AND task_id IS NOT NULL").all(course.id);
+  const stored = new Map(rows.map((row) => [`${row.task_id}|${row.task_role}`, row]));
+  const wanted = new Map();
+  for (const task of tasks.values()) {
+    for (const role of ["handout", "due"]) {
+      const date = taskDate(task, role);
+      if (date) wanted.set(`${task.id}|${role}`, { task, role, date });
+    }
+  }
+  const removals = rows.filter((row) => wanted.get(`${row.task_id}|${row.task_role}`)?.date !== row.task_anchor);
+  const pending = [...wanted.values()].filter(({ task, role, date }) => stored.get(`${task.id}|${role}`)?.task_anchor !== date);
+  if (removals.length === 0 && pending.length === 0) return false;
+  const lessons = collapsedLessons(db, course, periods, course.year.startsOn, course.year.endsOn, null);
+  const placements = pending.map((want) => ({ ...want, lesson: computedLesson(lessons, course.year, want.role, want.date) })).filter((want) => want.lesson);
+  if (removals.length === 0 && placements.length === 0) return false;
+  writing(db, () => {
+    const touched = new Map();
+    const remove = db.prepare("DELETE FROM plan_entry WHERE id = ?");
+    for (const row of removals) {
+      remove.run(row.id);
+      touched.set(keyOf(row.date, row.period), { date: row.date, period: row.period });
+    }
+    const idsOf = (date, period) => db.prepare("SELECT id FROM plan_entry WHERE course_id = ? AND date = ? AND period = ? ORDER BY position, id").all(course.id, date, period).map((row) => row.id);
+    for (const { date, period } of touched.values()) placeEntries(db, idsOf(date, period), date, period);
+    const insert = db.prepare("INSERT INTO plan_entry (course_id, date, period, position, task_id, task_role, task_anchor) VALUES (?, ?, ?, ?, ?, ?, ?)");
+    for (const { task, role, date, lesson } of placements) {
+      insert.run(course.id, lesson.date, lesson.period, idsOf(lesson.date, lesson.period).length, task.id, role, date);
+    }
+  });
+  return true;
+}
+
+/**
+ * `reconcileTasks` for the course `courseId` with the module's periods, for
+ * the writers of task dates (gradebook columns, homework handouts, projects):
+ * the plan's reads reconcile anyway, this keeps Undo snapshots and answers in
+ * step. Does nothing without periods or plans.
+ */
+export function reconcileCourseTasks(db, courseId) {
+  if (modulePeriods.length === 0 || !hasPlans(db) || !Number.isInteger(courseId)) return false;
+  let course;
+  try {
+    course = getCourse(db, courseId);
+  } catch (error) {
+    if (error instanceof NotFoundError) return false;
+    throw error;
+  }
+  return reconcileTasks(db, course, modulePeriods);
+}
+
+/** The course of a gradebook column, homework or project `assessmentId`, or null. */
+export function courseOfTask(db, assessmentId) {
+  return db.prepare("SELECT course_id FROM assessment WHERE id = ?").get(assessmentId)?.course_id ?? null;
 }
 
 /** Whether a sitting's window overlaps a lesson's clock times on its date. */
@@ -204,11 +345,11 @@ function forecastLayout(db, course, model, sittings, today) {
   const forecast = getForecast(db, course.forecast.id);
   const open = { 1: [], 2: [] };
   for (const lesson of model.lessons) {
-    if (lesson.date < today || lesson.cancelled || lesson.held || lesson.rows.length > 0) continue;
+    if (lesson.date < today || lesson.cancelled || lesson.held || lesson.rows.some(isMaterial)) continue;
     if (sittings.some((sitting) => overlaps(sitting, lesson))) continue;
     open[semesterOfDate(lesson.date, course.year)].push(lesson.key);
   }
-  const planEntries = [...model.rows.values()].filter((row) => row.period !== null).map((row) => ({ path: row.path, forecastEntryId: row.forecast_entry_id ?? null }));
+  const planEntries = [...model.rows.values()].filter((row) => row.period !== null && isMaterial(row)).map((row) => ({ path: row.path, forecastEntryId: row.forecast_entry_id ?? null }));
   const semesters = layForecast(forecast, planEntries, open);
   const shown = new Map();
   for (const laid of semesters) for (const [key, lesson] of laid.shown) shown.set(key, { semester: laid.semester, lesson });
@@ -243,25 +384,26 @@ function deviationOf(layout, model, year, today) {
 }
 
 /**
- * Whether a lesson of the plan is unprepared (lesson-forecast design D6): it
- * takes place, was not held, no sitting overlaps it, and it holds no entry or
- * an entry whose page no longer exists. Answers null or the reason: `nothing`,
- * `forecast-only` (no entry, but the forecast shows something there) or
- * `dead-page`. A text entry is enough; forecast entries are not. The window
- * of seven days is the caller's.
+ * Whether a lesson of the plan is unprepared (lesson-forecast design D6,
+ * lesson-log-tasks D8): it takes place, was not held, no sitting overlaps it,
+ * and it holds an entry whose page no longer exists, or neither an entry nor
+ * forecast entries. Answers null or the reason: `nothing` or `dead-page`. A
+ * text entry is enough, and so are the forecast entries it shows; task bricks
+ * are not. The window of seven days is the caller's.
  */
 export function unprepared(lesson) {
   if (!lesson || lesson.cancelled || lesson.held || (lesson.sittings?.length ?? 0) > 0) return null;
   if (lesson.entries.some((entry) => entry.kind === "page" && entry.dead)) return "dead-page";
-  if (lesson.entries.length > 0) return null;
-  return (lesson.forecast?.length ?? 0) > 0 ? "forecast-only" : "nothing";
+  if (lesson.entries.some((entry) => entry.kind !== "task")) return null;
+  return (lesson.forecast?.length ?? 0) > 0 ? null : "nothing";
 }
 
 /**
  * The plan of a course (design D3): `{ course, year, hasPeriods, today,
  * columns, weeks, orphans, next, curriculum, infoPage }`. A week is `{
- * monday, number, semester, notes, events, homework: { handedOut, due },
- * sittings, lessons }` - `events` those the course sees that touch the week
+ * monday, number, semester, notes, events, tasks, sittings, lessons }` -
+ * `tasks` the homework and projects whose brick of a role found no lesson
+ * (lesson-log-tasks D3), `events` those the course sees that touch the week
  * (`calendar-events`, design D8) - with `lessons` one per column, null where that column has no
  * dated lesson that week. A lesson is `{ date, period, start, end, title,
  * teachers, cancelled, cancelledBy, held, entries, sittings }`. `from` and
@@ -286,10 +428,19 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
   if (periods.length === 0) return { ...base, columns: [], weeks: [], orphans: [], next: null, deviation: null };
   const first = from && from > year.startsOn ? from : year.startsOn;
   const last = to && to < year.endsOn ? to : year.endsOn;
+  // Every reading keeps the task bricks first (lesson-log-tasks D2).
+  reconcileTasks(db, course, periods);
   const columns = columnsOf(db, course, periods, people);
   const model = loadPlan(db, course, periods, people);
-  const sittings = sittingsOf(db, course.id);
-  const homework = homeworkOfCourse(db, course.id);
+  const sittings = sittingsOf(db, course.id, at);
+  const tasks = tasksOfCourse(db, course.id);
+  const placedTasks = new Set([...model.rows.values()].filter((row) => !isMaterial(row)).map((row) => `${row.task_id}|${row.task_role}`));
+  // The tasks without a brick, for the Info of the week of their date: no lesson was left for them.
+  const unplaced = [...tasks.values()].flatMap((task) =>
+    ["handout", "due"]
+      .filter((role) => taskDate(task, role) && !placedTasks.has(`${task.id}|${role}`))
+      .map((role) => ({ taskId: task.id, role, taskKind: task.kind, name: task.name, date: taskDate(task, role), dueDate: task.dueDate, href: taskHref(course, task) }))
+  );
   const events = calendarEventsOf(db, { courseId: course.id }).map((event) => ({ level: event.level, kind: event.kind, label: event.label, fromDate: event.fromDate, toDate: event.toDate }));
   const layout = forecastLayout(db, course, model, sittings, today);
   const titleOf = (lesson) => lesson.titles.join(" / ");
@@ -308,7 +459,7 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
       cancelled: lesson.cancelled,
       cancelledBy: lesson.cancelledBy,
       held: lesson.held !== null,
-      entries: lesson.rows.map(entryView),
+      entries: lesson.rows.map((row) => entryView(row, tasks, course)).filter(Boolean),
       sittings: here,
       // The forecast this open lesson shows (lesson-forecast D3): never among `entries`.
       ...(ghost ? { forecast: ghost.lesson.entries.map(ghostView), forecastLesson: { semester: ghost.semester, number: ghost.lesson.number } } : {}),
@@ -326,10 +477,7 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
       semester: sunday >= year.summerStartsOn ? 2 : 1,
       notes: (model.notes.get(monday) ?? []).map((row) => ({ id: row.id, text: row.text })),
       events: events.filter((event) => event.fromDate <= sunday && event.toDate >= monday),
-      homework: {
-        handedOut: homework.filter((item) => item.handoutFrom !== null && inWeek(item.handoutFrom)).map((item) => ({ ...item, href: homeworkHref(course, item) })),
-        due: homework.filter((item) => inWeek(item.dueDate)).map((item) => ({ ...item, href: homeworkHref(course, item) })),
-      },
+      tasks: unplaced.filter((item) => inWeek(item.date)),
       sittings: sittings.filter((sitting) => !placed.has(sitting.id) && inWeek(sitting.date)),
       lessons: columns.map((column) => {
         const date = addDays(monday, column.weekday - 1);
@@ -343,7 +491,7 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
     ...base,
     columns,
     weeks,
-    orphans: model.orphans.map((row) => ({ date: row.date, period: row.period, ...entryView(row) })),
+    orphans: model.orphans.map((row) => ({ row, view: entryView(row, tasks, course) })).filter(({ view }) => view).map(({ row, view }) => ({ date: row.date, period: row.period, ...view })),
     next: nextLesson ? { date: nextLesson.date, period: nextLesson.period } : null,
     deviation: layout ? deviationOf(layout, model, year, today) : null,
   };
@@ -374,17 +522,14 @@ export function lessonDatesOf(db, course, periods, { people = null, at = now() }
   };
 }
 
-/** Where a teacher opens a homework: its column on the gradebook of its semester. */
-function homeworkHref(course, item) {
-  return `/exam/courses/${course.id}/gradebook?semester=${semesterOf(item.dueDate, course.year)}`;
-}
-
 /**
  * The plan as a student may see it (design D3): a new object of named fields
  * only, never the teacher's with fields taken out. `viewer` is `{ readable,
  * handoutLinks, makeups }`: the paths the student may read now (the corpus's
- * own permission check), the link to each homework's handout while it is
- * served, and the ids of the make-ups they are entered in.
+ * own permission check), the link of each task's handout by the task's id -
+ * a homework's while it is served, a project's group handout while it runs
+ * (lesson-log-tasks D4) -, and the ids of the make-ups they are entered in.
+ * A due brick is never a link.
  */
 export function studentPlan(plan, viewer) {
   const readable = viewer.readable ?? new Set();
@@ -392,7 +537,18 @@ export function studentPlan(plan, viewer) {
   const links = viewer.handoutLinks ?? new Map();
   const sittingView = (sitting) => ({ name: sitting.name, opensAt: sitting.opensAt, closesAt: sitting.closesAt });
   const visibleSittings = (list) => list.filter((sitting) => !sitting.makeup || makeups.has(sitting.id)).map(sittingView);
-  const entry = (item) => ({
+  const taskView = (item) => ({
+    kind: "task",
+    role: item.role,
+    taskKind: item.taskKind,
+    name: item.name,
+    dueDate: item.dueDate,
+    href: item.role === "handout" ? links.get(item.taskId) ?? null : null,
+    note: null,
+    text: null,
+    continued: false,
+  });
+  const entry = (item) => item.kind === "task" ? taskView(item) : ({
     kind: item.kind,
     name: item.kind === "page" ? item.name : null,
     materialKind: item.kind === "page" ? item.materialKind : null,
@@ -427,10 +583,7 @@ export function studentPlan(plan, viewer) {
       notes: week.notes.map((note) => ({ text: note.text })),
       // The events the course sees (`calendar-events`): what students see of the calendar, nothing else.
       events: (week.events ?? []).map((event) => ({ kind: event.kind, label: event.label, fromDate: event.fromDate, toDate: event.toDate })),
-      homework: {
-        handedOut: week.homework.handedOut.map((item) => ({ name: item.name, dueDate: item.dueDate, href: links.get(item.id) ?? null })),
-        due: week.homework.due.map((item) => ({ name: item.name, dueDate: item.dueDate })),
-      },
+      tasks: week.tasks.map((item) => ({ role: item.role, taskKind: item.taskKind, name: item.name, date: item.date, dueDate: item.dueDate, href: item.role === "handout" ? links.get(item.taskId) ?? null : null })),
       sittings: visibleSittings(week.sittings),
       lessons: week.lessons.map((lesson) =>
         lesson === null
@@ -453,6 +606,18 @@ export function studentPlan(plan, viewer) {
     })),
     next: plan.next,
   };
+}
+
+/** The hand-out bricks a plan shows, placed or in Info: `{ taskId, taskKind }`, once per task. */
+export function handoutTasksOfPlan(plan) {
+  const found = new Map();
+  for (const week of plan.weeks) {
+    for (const item of week.tasks) if (item.role === "handout") found.set(item.taskId, { taskId: item.taskId, taskKind: item.taskKind });
+    for (const lesson of week.lessons) {
+      for (const item of lesson?.entries ?? []) if (item.kind === "task" && item.role === "handout") found.set(item.taskId, { taskId: item.taskId, taskKind: item.taskKind });
+    }
+  }
+  return [...found.values()];
 }
 
 /** Every page path a plan names, for the viewer's permission check. */
@@ -592,10 +757,16 @@ function entryRow(db, course, id) {
   return row;
 }
 
+/** Refuses what a task brick does not take (lesson-log-tasks): removal, a note, "Not finished". */
+function refuseTask(row) {
+  if (!isMaterial(row)) throw new InvalidInputError("exam.errors.plan.taskEntry");
+}
+
 /** Changes an entry's note (a page) or text (a text or a week's note). Answers it. */
 export function updateEntry(db, course, periods, id, { note, text } = {}) {
   checkWritable(course, periods);
   const row = entryRow(db, course, id);
+  refuseTask(row);
   const value = row.path !== null ? checkedNote(note ?? text, "exam.errors.plan.note") : checkedText(text ?? note, "exam.errors.plan.text");
   writing(db, () => db.prepare("UPDATE plan_entry SET text = ? WHERE id = ?").run(value, id));
   const updated = db.prepare("SELECT * FROM plan_entry WHERE id = ?").get(id);
@@ -606,6 +777,7 @@ export function updateEntry(db, course, periods, id, { note, text } = {}) {
 export function removeEntry(db, course, periods, id) {
   checkWritable(course, periods);
   const row = entryRow(db, course, id);
+  refuseTask(row);
   writing(db, () => {
     db.prepare("DELETE FROM plan_entry WHERE id = ?").run(id);
     const rest = db
@@ -739,10 +911,14 @@ export function takeOver(db, course, periods, { date, period, upTo = false } = {
     const insert = db.prepare("INSERT INTO plan_entry (course_id, date, period, position, path, text, item_id, continued, forecast_entry_id) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)");
     const entries = [];
     for (const lesson of lessons) {
+      const ids = [];
       layout.shown.get(lesson.key).lesson.entries.forEach((entry, position) => {
         const { lastInsertRowid } = insert.run(course.id, lesson.date, lesson.period, position, entry.kind === "page" ? entry.path : null, entry.kind === "page" ? entry.note : entry.text, entry.itemId, lineageOf(entry));
+        ids.push(Number(lastInsertRowid));
         entries.push({ id: Number(lastInsertRowid), forecastEntryId: entry.id, date: lesson.date, period: lesson.period });
       });
+      // An open lesson holds task bricks at most: they follow the entries taken over.
+      placeEntries(db, [...ids, ...lesson.rows.map((row) => row.id)], lesson.date, lesson.period);
     }
     return { changed: lessons.map((lesson) => ({ date: lesson.date, period: lesson.period })), entries };
   });
@@ -762,14 +938,46 @@ export function backToForecast(db, course, periods, { date, period, count = fals
   const model = loadPlan(db, course, periods);
   const start = lessonOf(model, date, period);
   if (!isSlot(start)) throw new InvalidInputError("exam.errors.plan.notASlot");
-  const lessons = model.lessons.filter((lesson) => byLesson(lesson, start) >= 0 && !lesson.held && lesson.rows.length > 0);
-  const total = lessons.reduce((sum, lesson) => sum + lesson.rows.length, 0);
+  // Task bricks stay where they stand (lesson-log-tasks D3).
+  const lessons = model.lessons.filter((lesson) => byLesson(lesson, start) >= 0 && !lesson.held && lesson.rows.some(isMaterial));
+  const total = lessons.reduce((sum, lesson) => sum + lesson.rows.filter(isMaterial).length, 0);
   if (count) return { count: total };
   return writing(db, () => {
-    const remove = db.prepare("DELETE FROM plan_entry WHERE course_id = ? AND date = ? AND period = ?");
-    for (const lesson of lessons) remove.run(course.id, lesson.date, lesson.period);
+    const remove = db.prepare("DELETE FROM plan_entry WHERE course_id = ? AND date = ? AND period = ? AND task_id IS NULL");
+    for (const lesson of lessons) {
+      remove.run(course.id, lesson.date, lesson.period);
+      placeEntries(db, lesson.rows.filter((row) => !isMaterial(row)).map((row) => row.id), lesson.date, lesson.period);
+    }
     return { count: total, changed: lessons.map((lesson) => ({ date: lesson.date, period: lesson.period })) };
   });
+}
+
+/**
+ * Where the sitting `sittingId` of `course` goes when its brick is dropped on
+ * the lesson `date`, `period` (lesson-log-tasks D5): its start window opens
+ * as far after the target lesson's start as it opened after the start of the
+ * first lesson it overlaps now, and keeps its length. Answers `{ sittingId,
+ * testName, opensAt, closesAt, former: { opensAt, closesAt } }`; the caller
+ * writes it through the rules of changing a sitting. Refused (`409`) for a
+ * sitting that may not be moved, one in no lesson, and a target that is no
+ * lesson, is cancelled, or would close the window in the past.
+ */
+export function sittingMoveTimes(db, course, periods, sittingId, { date, period } = {}, { at = now() } = {}) {
+  checkWritable(course, periods);
+  const sitting = sittingsOf(db, course.id, at).find((candidate) => candidate.id === sittingId);
+  if (!sitting) throw new NotFoundError("exam.errors.plan.noSitting");
+  if (!sitting.movable) throw new ConflictError("exam.errors.plan.sittingFixed");
+  const model = loadPlan(db, course, periods);
+  const first = model.lessons.find((lesson) => overlaps(sitting, lesson));
+  if (!first) throw new ConflictError("exam.errors.plan.sittingInNoLesson");
+  const target = lessonOf(model, date, period);
+  if (target.cancelled) throw new InvalidInputError("exam.errors.plan.cancelledTarget");
+  const offset = Date.parse(sitting.opensAt) - viennaInstant(first.date, first.start).getTime();
+  const length = Date.parse(sitting.closesAt) - Date.parse(sitting.opensAt);
+  const opens = viennaInstant(target.date, target.start).getTime() + offset;
+  const closesAt = new Date(opens + length).toISOString();
+  if (closesAt <= at) throw new ConflictError("exam.errors.plan.sittingPast");
+  return { sittingId, testName: sitting.name, opensAt: new Date(opens).toISOString(), closesAt, former: { opensAt: sitting.opensAt, closesAt: sitting.closesAt } };
 }
 
 /** Marks a dated lesson that takes place, on a date not after today, as held, or takes the mark back. */
@@ -800,6 +1008,7 @@ export function setHeld(db, course, periods, { date, period, held }, { username,
 export function continueEntry(db, course, periods, id) {
   checkWritable(course, periods);
   const row = entryRow(db, course, id);
+  refuseTask(row);
   const model = loadPlan(db, course, periods);
   const lesson = model.byKey.get(keyOf(row.date, row.period));
   if (!lesson || lesson.cancelled) throw new InvalidInputError("exam.errors.plan.notASlot");
@@ -838,7 +1047,11 @@ export function continuableLessons(db, course, periods) {
  */
 export function setLessonPlan(db, course, periods, { lessons = [], weeks = [] } = {}, { username, at = now() } = {}) {
   checkWritable(course, periods);
+  reconcileTasks(db, course, periods);
   const model = loadPlan(db, course, periods);
+  const tasks = tasksOfCourse(db, course.id);
+  const taskRows = new Map([...model.rows.values()].filter((row) => !isMaterial(row)).map((row) => [`${row.task_id}|${row.task_role}`, row]));
+  const namedTasks = new Set();
   const today = viennaToday(at);
   const problems = [];
   const attempt = (field, fn) => {
@@ -856,7 +1069,22 @@ export function setLessonPlan(db, course, periods, { lessons = [], weeks = [] } 
     const lesson = attempt(`lessons[${index}]`, () => lessonOf(model, input?.date, input?.period));
     const entries = Array.isArray(input?.entries)
       ? input.entries.map((entry, at) => {
-          const checked = attempt(`lessons[${index}].entries[${at}]`, () => checkedEntry(db, entry));
+          const field = `lessons[${index}].entries[${at}]`;
+          if (entry?.task !== undefined) {
+            // A task brick, named as read (lesson-log-tasks D4): it moves here, it is never made or removed.
+            const row = taskRows.get(`${entry.task}|${entry.role}`);
+            if (!row) {
+              problems.push(problemAt(field, "exam.errors.plan.noTask", { task: String(entry.task), role: String(entry.role ?? "") }));
+              return null;
+            }
+            if (namedTasks.has(row.id)) {
+              problems.push(problemAt(field, "exam.errors.plan.taskTwice", { name: tasks.get(row.task_id)?.name ?? String(row.task_id) }));
+              return null;
+            }
+            namedTasks.add(row.id);
+            return { taskRowId: row.id };
+          }
+          const checked = attempt(field, () => checkedEntry(db, entry));
           return checked && { ...checked, continued: entry?.continued === true };
         })
       : (problems.push(problemAt(`lessons[${index}].entries`, "exam.errors.plan.entry")), []);
@@ -866,6 +1094,14 @@ export function setLessonPlan(db, course, periods, { lessons = [], weeks = [] } 
     }
     if (input?.held !== undefined && typeof input.held !== "boolean") problems.push(problemAt(`lessons[${index}].held`, "exam.errors.plan.held"));
     return { lesson, entries, held: input?.held };
+  });
+  // A task brick that stood in a lesson the call names has to be in one of them again.
+  plannedLessons.forEach(({ lesson }, index) => {
+    for (const row of lesson?.rows ?? []) {
+      if (!isMaterial(row) && !namedTasks.has(row.id)) {
+        problems.push(problemAt(`lessons[${index}].entries`, "exam.errors.plan.taskLeftOut", { name: tasks.get(row.task_id)?.name ?? String(row.task_id), role: row.task_role }));
+      }
+    }
   });
   const plannedWeeks = (Array.isArray(weeks) ? weeks : []).map((input, index) => {
     const monday = attempt(`weeks[${index}].monday`, () => {
@@ -885,9 +1121,13 @@ export function setLessonPlan(db, course, periods, { lessons = [], weeks = [] } 
   }
   writing(db, () => {
     const insert = db.prepare("INSERT INTO plan_entry (course_id, date, period, position, path, text, item_id, continued) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+    const moveTask = db.prepare("UPDATE plan_entry SET date = ?, period = ?, position = ? WHERE id = ?");
     for (const { lesson, entries, held } of plannedLessons) {
-      db.prepare("DELETE FROM plan_entry WHERE course_id = ? AND date = ? AND period = ?").run(course.id, lesson.date, lesson.period);
-      entries.forEach((entry, position) => insert.run(course.id, lesson.date, lesson.period, position, entry.path, entry.text, entry.itemId, entry.continued ? 1 : 0));
+      db.prepare("DELETE FROM plan_entry WHERE course_id = ? AND date = ? AND period = ? AND task_id IS NULL").run(course.id, lesson.date, lesson.period);
+      entries.forEach((entry, position) => {
+        if (entry.taskRowId) moveTask.run(lesson.date, lesson.period, position, entry.taskRowId);
+        else insert.run(course.id, lesson.date, lesson.period, position, entry.path, entry.text, entry.itemId, entry.continued ? 1 : 0);
+      });
       if (held === true) db.prepare("INSERT OR IGNORE INTO plan_held (course_id, date, period, username, marked_at) VALUES (?, ?, ?, ?, ?)").run(course.id, lesson.date, lesson.period, username, at);
       if (held === false) db.prepare("DELETE FROM plan_held WHERE course_id = ? AND date = ? AND period = ?").run(course.id, lesson.date, lesson.period);
     }

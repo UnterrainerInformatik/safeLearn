@@ -294,6 +294,8 @@ function filled(routePath, fixture) {
     position: () => 1,
     // A lesson plan's entry (`lesson-plan`): the course in the path decides first.
     entry: () => foreign.planEntry,
+    // A test moved by its brick (`lesson-log-tasks`): the course in the path decides first.
+    sitting: () => foreign.sitting.id,
   };
   for (let index = 0; index < segments.length; index++) {
     const segment = segments[index];

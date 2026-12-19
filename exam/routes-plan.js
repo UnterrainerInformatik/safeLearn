@@ -46,7 +46,9 @@ import {
   planOf,
   removeEntry,
   setHeld,
+  handoutTasksOfPlan,
   shiftPlan,
+  sittingMoveTimes,
   studentPlan,
   takeOver,
   updateEntry,
@@ -72,6 +74,8 @@ import { classScope, identityOf, requireTeacher, teacherPage } from "./gate.js";
 import { contextFromQuery, teacherShell } from "./bar.js";
 import { corpusFiles, readableByClassAt } from "./handout.js";
 import { getHomeworkHandout, servableHomeworkHandout } from "./homework.js";
+import { updateSittingAnnounced } from "./actions.js";
+import { servableProjectHandout } from "./projects.js";
 import { createUndoStore, offerUndo, withCurriculumChange, withForecastChange, withPlanChange } from "./undo.js";
 import { heldDirectory } from "./routes-classes.js";
 import { embedPlaceholder, mdFilesDirStructure, resolveFileVisibility, wrapInPage } from "../obsidian.js";
@@ -142,10 +146,9 @@ export async function studentPlanFor(db, req, course, periods, people = null) {
     if (file && (await resolveFileVisibility(req, file.permissions)).visible) readable.add(corpusPath);
   }
   const handoutLinks = new Map();
-  for (const week of plan.weeks) {
-    for (const item of week.homework.handedOut) {
-      if (servableHomeworkHandout(db, username, item.id)) handoutLinks.set(item.id, `/exam/my/homework/${item.id}/handout`);
-    }
+  for (const { taskId, taskKind } of handoutTasksOfPlan(plan)) {
+    if (taskKind === "homework" && servableHomeworkHandout(db, username, taskId)) handoutLinks.set(taskId, `/exam/my/homework/${taskId}/handout`);
+    if (taskKind === "project" && servableProjectHandout(db, username, taskId)) handoutLinks.set(taskId, `/exam/my/projects/${taskId}/handout`);
   }
   const makeups = new Set(
     db
@@ -169,10 +172,8 @@ export function studentPreviewFor(db, course, periods, people = null) {
   const plan = planOf(db, course, periods, { people });
   const readable = new Set([...pagesOfPlan(plan)].filter((corpusPath) => readableByClassAt(corpusPath, course.className)));
   const handoutLinks = new Map();
-  for (const week of plan.weeks) {
-    for (const item of week.homework.handedOut) {
-      if (getHomeworkHandout(db, item.id).served) handoutLinks.set(item.id, `/exam/homework/${item.id}/handout/preview`);
-    }
+  for (const { taskId, taskKind } of handoutTasksOfPlan(plan)) {
+    if (taskKind === "homework" && getHomeworkHandout(db, taskId).served) handoutLinks.set(taskId, `/exam/homework/${taskId}/handout/preview`);
   }
   return studentPlan(plan, { readable, handoutLinks, makeups: new Set() });
 }
@@ -332,6 +333,16 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     // `?count=1` only counts, for the confirmation that names the number.
     if (req.query.count === "1") return write(() => backToForecast(db, course, periods, { ...(req.body ?? {}), count: true }));
     return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, () => backToForecast(db, course, periods, { ...(req.body ?? {}), count: false }))), { kind: "course", id: course.id });
+  });
+  // A test's sitting dragged onto another lesson (lesson-log-tasks D5): moved
+  // through the rules of changing a sitting, Undo puts back its former times.
+  api("post", "/courses/:id/plan/sittings/:sitting/move", async (req, res) => {
+    const course = await courseOf(req);
+    const sittingId = idOf(req.params.sitting);
+    const move = write(() => sittingMoveTimes(db, course, periods, sittingId, req.body ?? {}));
+    write(() => updateSittingAnnounced(db, sittingId, { opensAt: move.opensAt, closesAt: move.closesAt }));
+    const restore = () => write(() => updateSittingAnnounced(db, sittingId, move.former));
+    return offerUndo(undo, req, res, { answer: move, restore }, { kind: "course", id: course.id });
   });
   api("put", "/courses/:id/plan/held", async (req) => {
     const course = await courseOf(req);

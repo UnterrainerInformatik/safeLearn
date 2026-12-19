@@ -516,9 +516,10 @@ class ClassesHome extends ExamElement {
       for (const event of events) day(event.date).events.push(event);
       for (const lesson of answer.lessons) day(lesson.date).lessons.push(lesson);
       const where = (event) => (event.course ? `${displayClass(event.class.name)} · ${event.course.subject}` : event.class ? displayClass(event.class.name) : null);
+      // replaceChildren writes a null as the text "null": the note only when there is one.
       section.replaceChildren(
         heading,
-        note,
+        ...(note ? [note] : []),
         ...[...days]
           .sort(([a], [b]) => a.localeCompare(b))
           .map(([date, { lessons, events: dayEvents }]) =>
@@ -727,12 +728,64 @@ class ClassesHome extends ExamElement {
           summer: displayDate(selected.summerStartsOn),
         })
       ),
+      selected.closed ? null : this.datesSection(selected),
       line,
       table,
       next ? this.nextSection(next) : null,
       admin ? this.closeSection(selected) : null,
       retention ? this.retentionSection(retention) : null
     );
+  }
+
+  /**
+   * **Correct the dates** of a year that is not closed (lesson-log-tasks
+   * D10): its first day, its summer semester's first day and its last day.
+   * When gradebook columns, sittings or projects would change semester, the
+   * server saves nothing and says how many; the line names them and the
+   * button asks for a second click, which sends the confirmation. A refusal -
+   * out of order, records outside the new dates - is told beside it.
+   */
+  datesSection(year) {
+    const line = messageLine();
+    const field = (label, name, value) => formField({ label, field: h("sl-date-input", { name, value, required: true, class: `sl-exam-year-${name}` }) });
+    const submit = h("button", { type: "submit", class: "sl-exam-action sl-exam-year-dates-save" }, t("exam.years.datesSave"));
+    let confirming = null;
+    const form = h(
+      "form",
+      {
+        class: "sl-exam-form sl-exam-year-dates-form",
+        onsubmit: (event) => {
+          event.preventDefault();
+          const data = Object.fromEntries(new FormData(form));
+          const same = confirming && ["startsOn", "summerStartsOn", "endsOn"].every((name) => confirming[name] === data[name]);
+          act(submit, line, async () => {
+            const answer = await examApi(`/years/${year.id}/dates`, { method: "PUT", body: { ...data, confirm: Boolean(same) } });
+            if (answer.saved) {
+              window.location.reload();
+              return;
+            }
+            confirming = data;
+            const { columns, sittings, projects } = answer.moves;
+            line.report(t("exam.years.datesMoves", { columns, sittings, projects }));
+            submit.textContent = t("exam.years.datesConfirm");
+            submit.classList.add("sl-exam-action-primary");
+          });
+        },
+        oninput: () => {
+          // Changed again: the next click asks the server anew.
+          confirming = null;
+          submit.textContent = t("exam.years.datesSave");
+          submit.classList.remove("sl-exam-action-primary");
+        },
+      },
+      field(t("exam.classes.starts"), "startsOn", year.startsOn),
+      field(t("exam.classes.summerFrom"), "summerStartsOn", year.summerStartsOn),
+      field(t("exam.classes.ends"), "endsOn", year.endsOn),
+      h("p", { class: "sl-exam-actions" }, submit),
+      line
+    );
+    form.addEventListener("change", () => form.dispatchEvent(new Event("input")));
+    return h("details", { class: "sl-exam-year-dates" }, h("summary", {}, t("exam.years.datesHeading")), h("p", { class: "sl-exam-quiet" }, t("exam.years.datesHelp")), form);
   }
 
   /**
@@ -1596,15 +1649,29 @@ function timetableSection(course, periods) {
 /**
  * What is planned in a lesson as the course page and the start page show it
  * (`lesson-plan`, `lesson-forecast`): its entries, else the forecast it
- * shows, marked as such, and the warning about an unprepared lesson with what
- * is missing - in words, not by colour alone - and "Take over" where the
- * forecast stands. `lesson` carries `entries`, `forecast`, `sittings` and
- * `warning`; `takeOver` is called for the action.
+ * shows, marked as such, with "Take over" (lesson-log-tasks D8: no warning),
+ * the lesson's homework and project bricks beside either, and the warning
+ * about an unprepared lesson with what is missing - in words, not by colour
+ * alone. `lesson` carries `entries`, `forecast`, `sittings` and `warning`;
+ * `takeOver` is called for the action.
  */
 export function plannedIn(lesson, { planHref, takeOver = null }) {
   const parts = [];
-  if (lesson.entries.length > 0) {
-    parts.push(h("ul", { class: "sl-exam-next-entries" }, lesson.entries.map((entry) => h("li", {}, entry.kind === "page" ? pageLine(entry) : entry.text, entry.note ? ` – ${entry.note}` : ""))));
+  const material = lesson.entries.filter((entry) => entry.kind !== "task");
+  const tasks = lesson.entries.filter((entry) => entry.kind === "task");
+  const taskLines = tasks.map((task) =>
+    h(
+      "li",
+      { class: `sl-exam-next-task${task.role === "due" ? " is-due" : ""}` },
+      h("span", { class: "sl-exam-plan-tag" }, task.role === "due" ? t("exam.plan.due") : task.taskKind === "project" ? t("exam.plan.project") : t("exam.plan.homework")),
+      " ",
+      task.href ? h("a", { href: task.href }, task.name) : task.name,
+      " ",
+      task.role === "due" ? format.date(task.dueDate) : t("exam.plan.dueOn", { date: format.date(task.dueDate) })
+    )
+  );
+  if (material.length > 0) {
+    parts.push(h("ul", { class: "sl-exam-next-entries" }, lesson.entries.map((entry) => (entry.kind === "task" ? taskLines[tasks.indexOf(entry)] : h("li", {}, entry.kind === "page" ? pageLine(entry) : entry.text, entry.note ? ` – ${entry.note}` : "")))));
   } else if ((lesson.forecast ?? []).length > 0) {
     parts.push(
       h(
@@ -1615,17 +1682,14 @@ export function plannedIn(lesson, { planHref, takeOver = null }) {
         )
       )
     );
-  } else if ((lesson.sittings ?? []).length > 0) {
-    parts.push(h("ul", { class: "sl-exam-next-entries" }, lesson.sittings.map((sitting) => h("li", {}, h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.test")), " ", sitting.name))));
-  } else {
-    parts.push(h("span", { class: "sl-exam-quiet" }, t("exam.plan.nothingPlanned")));
-  }
-  if (lesson.warning) {
-    const reason = { nothing: t("exam.forecast.warnNothing"), "forecast-only": t("exam.forecast.warnForecastOnly"), "dead-page": t("exam.forecast.warnDeadPage") }[lesson.warning];
-    const refused = h("span", { class: "sl-exam-message", role: "alert", hidden: true });
-    const action =
-      lesson.warning === "forecast-only" && takeOver
-        ? button({
+    if (taskLines.length > 0) parts.push(h("ul", { class: "sl-exam-next-entries" }, taskLines));
+    if (takeOver) {
+      const refused = h("span", { class: "sl-exam-message", role: "alert", hidden: true });
+      parts.push(
+        h(
+          "p",
+          { class: "sl-exam-next-take-over" },
+          button({
             label: t("exam.forecast.takeOver"),
             class: "sl-exam-take-over",
             action: async () => {
@@ -1636,8 +1700,19 @@ export function plannedIn(lesson, { planHref, takeOver = null }) {
                 refused.hidden = false;
               }
             },
-          })
-        : null;
+          }),
+          refused
+        )
+      );
+    }
+  } else if ((lesson.sittings ?? []).length > 0) {
+    parts.push(h("ul", { class: "sl-exam-next-entries" }, lesson.sittings.map((sitting) => h("li", {}, h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.test")), " ", sitting.name)), taskLines));
+  } else {
+    if (taskLines.length > 0) parts.push(h("ul", { class: "sl-exam-next-entries" }, taskLines));
+    parts.push(h("span", { class: "sl-exam-quiet" }, t("exam.plan.nothingPlanned")));
+  }
+  if (lesson.warning) {
+    const reason = { nothing: t("exam.forecast.warnNothing"), "dead-page": t("exam.forecast.warnDeadPage") }[lesson.warning];
     parts.push(
       h(
         "p",
@@ -1646,9 +1721,7 @@ export function plannedIn(lesson, { planHref, takeOver = null }) {
         " ",
         reason,
         " ",
-        lesson.warning === "forecast-only" ? null : h("a", { href: planHref, class: "sl-exam-unprepared-plan" }, t("exam.forecast.toPlan")),
-        action ? [" ", action] : null,
-        refused
+        h("a", { href: planHref, class: "sl-exam-unprepared-plan" }, t("exam.forecast.toPlan"))
       )
     );
   }

@@ -15,6 +15,7 @@
  * handout's position. No row, or a removed handout, is group 1.
  */
 
+import { courseOfTask, reconcileCourseTasks } from "./plan.js";
 import { randomInt } from "node:crypto";
 
 import {
@@ -614,6 +615,8 @@ export function setProjectPlannedStart(db, id, date) {
   openProject(db, id);
   const value = date === null || date === undefined || date === "" ? null : validDate(date, "exam.errors.projects.plannedStart");
   writeRun(db, id, { planned_start: value });
+  // The hand-out brick follows the planned start until the first start (lesson-log-tasks D2).
+  reconcileCourseTasks(db, courseOfTask(db, id));
   return getProject(db, id);
 }
 
@@ -640,6 +643,7 @@ export function startProject(db, id, at = now()) {
     writeRun(db, id, { started_at: at, first_started_at: run?.first_started_at ?? at, ended_at: null });
     // A start opens the project's assignment again (submission-close).
     windowOnProjectStart(db, id, at);
+    reconcileCourseTasks(db, courseOfTask(db, id));
   });
   return getProject(db, id);
 }
@@ -714,6 +718,7 @@ export function copyProject(db, sourceId, targetCourseId, { name, date } = {}) {
     if ((source.weight ?? 100) !== 100) db.prepare("UPDATE assessment SET weight = ? WHERE id = ?").run(source.weight, id);
     db.prepare("INSERT INTO project_handout (assessment_id, position, path) SELECT ?, position, path FROM project_handout WHERE assessment_id = ? ORDER BY position").run(id, source.id);
     db.prepare("INSERT INTO project_variable (assessment_id, name, value) SELECT ?, name, value FROM project_variable WHERE assessment_id = ?").run(id, source.id);
+    reconcileCourseTasks(db, course.id);
     return getProject(db, id);
   });
 }

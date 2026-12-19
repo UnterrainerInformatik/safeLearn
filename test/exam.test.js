@@ -14187,7 +14187,9 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await page.$$eval('.sl-exam-plan-week[data-monday="2027-01-18"] .sl-exam-plan-cell', (cells) => cells.map((td) => td.querySelectorAll(".sl-exam-plan-sitting").length)),
       [0, 1, 1]
     );
-    assert.match(await page.$eval('.sl-exam-plan-week[data-monday="2027-02-01"] .sl-exam-plan-info', (td) => td.textContent), /Due.*Panache HW/);
+    // The homework as a due brick in the last lesson on its date, not in Info (lesson-log-tasks).
+    assert.match(await page.$eval(`${cell("2027-02-01", 5)} .sl-exam-plan-task[data-role="due"]`, (li) => li.textContent), /Due.*Panache HW/);
+    assert.doesNotMatch(await page.$eval('.sl-exam-plan-week[data-monday="2027-02-01"] .sl-exam-plan-info', (td) => td.textContent), /Panache HW/);
     const today = viennaLocal(new Date().toISOString()).date;
     if (today >= year.startsOn && today <= year.endsOn) {
       const current = await page.$eval(".sl-exam-plan-week.is-current", (row) => row.dataset.monday);
@@ -14359,7 +14361,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     const lesson = await target.$eval(cell("2027-02-22", 1), (td) => [...td.querySelectorAll(".sl-exam-plan-entry")].map((li) => [li.textContent.trim(), li.querySelector("a")?.getAttribute("href") ?? null]));
     assert.ok(lesson[0][1]?.startsWith("/md/navigation-tests/"), JSON.stringify(lesson));
     assert.equal(lesson[1][1], null, "a teachers' page without a link");
-    assert.match(await target.$eval('.sl-exam-plan-week[data-monday="2026-09-07"] .sl-exam-plan-info', (td) => td.innerHTML), /\/exam\/my\/homework\/\d+\/handout/);
+    assert.match(await target.$eval(cell("2026-09-07", 1), (td) => td.innerHTML), /\/exam\/my\/homework\/\d+\/handout/, "the handout on its hand-out brick");
     assert.ok(await target.$(`section.sl-exam-plan-info[data-info-page="${pages.info}"]`), "the info page below the grid");
     // The teachers' preview from the lesson log: the same grid, links and info page as the student's.
     await openPage(teacher.page, `/exam/courses/${course.id}/plan`, ".sl-exam-plan-grid");
@@ -14703,7 +14705,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     curriculum = null;
   });
 
-  test("the warning: the course page's next lesson with only the forecast and Take over, a text without warning; the start page's next lessons by day, the unprepared one taken over there", async () => {
+  test("the warning: the course page's next lesson with only the forecast and Take over without a warning, a text without warning; the start page's next lessons by day, a forecast one taken over there", async () => {
     await write({});
     const { id } = await curriculumWithPages("WMC Forecast warning 8XPL");
     const forecastId = forecastOfTexts(id, 60);
@@ -14713,14 +14715,16 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: id, forecastId } });
     try {
       const next = (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.nextLesson;
-      if (next?.warning === "forecast-only") {
+      if (next && next.entries.length === 0 && next.forecast.length > 0) {
+        // Only the forecast: shown with Take over, and the lesson counts as prepared (lesson-log-tasks D8).
+        assert.equal(next.warning, null);
         const key = `${next.date}|${next.period}`;
         await openPage(page, `/exam/courses/${course.id}`, ".sl-exam-next-lesson");
-        await page.waitForSelector('.sl-exam-next-lesson .sl-exam-unprepared[data-warning="forecast-only"]', { timeout: 10000 });
-        assert.match(await page.$eval(".sl-exam-next-lesson", (box) => box.textContent), /only the lesson plan/);
+        await page.waitForSelector(".sl-exam-next-lesson .sl-exam-take-over", { timeout: 10000 });
+        assert.equal(await page.$(".sl-exam-next-lesson .sl-exam-unprepared"), null, "no warning beside the forecast");
         await click(page, ".sl-exam-next-lesson .sl-exam-take-over");
         assert.notDeepEqual(await eventually(() => contents(key), (shown) => shown[0] !== "-"), ["-"]);
-        await page.waitForFunction(() => !document.querySelector(".sl-exam-next-lesson .sl-exam-unprepared"), { timeout: 10000 });
+        await page.waitForFunction(() => !document.querySelector(".sl-exam-next-lesson .sl-exam-plan-ghost"), { timeout: 10000 });
         await write({ [key]: "Repetition" });
         await openPage(page, `/exam/courses/${course.id}`, ".sl-exam-next-lesson");
         assert.match(await page.$eval(".sl-exam-next-lesson", (box) => box.textContent), /Repetition/);
@@ -14743,15 +14747,40 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       const days = await page.$$eval(".sl-exam-home-lessons .sl-exam-home-day", (found) => found.map((day) => day.dataset.date));
       assert.deepEqual(days, [...new Set(answer.lessons.map((lesson) => lesson.date))]);
       if (answer.unprepared > 0) assert.match(await page.$eval(".sl-exam-home-unprepared-count", (count) => count.textContent), new RegExp(`${answer.unprepared} not prepared`));
-      const unprepared = answer.lessons.find((lesson) => lesson.course.id === course.id && lesson.warning === "forecast-only");
+      // A day's lessons as tiles (lesson-log-tasks D9): side by side and equally wide at 1440 px, one under the other at 390 px.
+      const tiles = () =>
+        page.$$eval(".sl-exam-home-lessons .sl-exam-home-lesson-list", (lists) => {
+          const list = lists.find((each) => each.children.length >= 2);
+          return list ? [...list.children].slice(0, 2).map((li) => li.getBoundingClientRect()).map((box) => [Math.round(box.top), Math.round(box.width)]) : null;
+        });
+      const viewport = page.viewport();
+      try {
+        await page.setViewport({ width: 1440, height: 900 });
+        const wide = await tiles();
+        if (wide) {
+          assert.equal(wide[0][0], wide[1][0], `side by side: ${JSON.stringify(wide)}`);
+          assert.equal(wide[0][1], wide[1][1], "equally wide");
+          await page.setViewport({ width: 390, height: 844 });
+          const narrow = await page.waitForFunction(() => {
+            const list = [...document.querySelectorAll(".sl-exam-home-lessons .sl-exam-home-lesson-list")].find((each) => each.children.length >= 2);
+            const [a, b] = [...list.children].map((li) => li.getBoundingClientRect());
+            return b.top >= a.bottom;
+          }, { timeout: 5000 }).catch(() => null);
+          assert.ok(narrow, `one under the other at 390 px: ${JSON.stringify(await tiles())}`);
+        }
+      } finally {
+        await page.setViewport(viewport);
+      }
+      const unprepared = answer.lessons.find((lesson) => lesson.course.id === course.id && lesson.entries.length === 0 && lesson.forecast.length > 0);
       if (unprepared) {
+        assert.equal(unprepared.warning, null, "the forecast prepares it");
         const key = `${unprepared.date}|${unprepared.period}`;
         const row = `.sl-exam-home-lesson[data-key="${key}"][data-course="${course.id}"]`;
         assert.ok(await page.$(`${row} .sl-exam-plan-ghost`), "the forecast marked as forecast");
         assert.equal(await page.$eval(`${row} .sl-exam-home-lesson-link`, (link) => link.getAttribute("href")), `/exam/courses/${course.id}/plan?week=${unprepared.monday}`);
         await click(page, `${row} .sl-exam-take-over`);
         await eventually(() => contents(key), (shown) => shown[0] !== "-");
-        await page.waitForFunction((selector) => !document.querySelector(`${selector} .sl-exam-unprepared`), { timeout: 10000 }, row);
+        await page.waitForFunction((selector) => !document.querySelector(`${selector} .sl-exam-plan-ghost`), { timeout: 10000 }, row);
         await page.waitForSelector(".sl-exam-undo-notice .sl-exam-undo", { timeout: 10000 });
       }
     } finally {
@@ -15081,6 +15110,102 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
       await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
       curriculum = null;
+    }
+  });
+
+  test("task bricks (lesson-log-tasks): hand-out and due bricks on the teacher's and the students' page, a due brick dragged keeps the gradebook date, a new date puts it back, a test moved with confirmation and Undo, the week rules", async () => {
+    await write({});
+    const { db } = openDatabase(run.databasePath);
+    let homeworkId;
+    let sittingId;
+    try {
+      const homework = createColumn(db, course.id, { kind: "homework", name: "Brick HW", date: "2027-03-15" });
+      homeworkId = homework.id;
+      db.prepare("INSERT INTO homework_handout (assessment_id, path, visible_from) VALUES (?, ?, '2027-03-01')").run(homeworkId, pages.homework);
+      // An online test five minutes into period 4 of 2027-03-08, for 50 minutes: no attempt, still to come, movable.
+      const testId = db.prepare("INSERT INTO test (course_id, name, created_at, updated_at, kind) VALUES (?, 'Brick Test', 'x', 'x', 'online') RETURNING id").get(course.id).id;
+      sittingId = db.prepare("INSERT INTO sitting (test_id, opens_at, closes_at, duration_s, created_at) VALUES (?, ?, ?, 3000, 'x') RETURNING id").get(testId, new Date(viennaInstant("2027-03-08", "11:00")).toISOString(), new Date(viennaInstant("2027-03-08", "11:50")).toISOString()).id;
+    } finally {
+      db.close();
+    }
+    const brick = (key, role) => `${cell(...key.split("|").map((part, index) => (index ? Number(part) : part)))} .sl-exam-plan-task[data-role="${role}"]`;
+    try {
+      await openPlan(page, "?week=2027-03-01");
+      await page.waitForSelector(brick("2027-03-01|1", "handout"), { timeout: 10000 });
+      const handout = await page.$eval(brick("2027-03-01|1", "handout"), (li) => [li.textContent, li.querySelector("a")?.getAttribute("href"), li.querySelector(".sl-exam-drag-handle") !== null]);
+      assert.match(handout[0], /Homework.*Brick HW.*due 15\D03\D2027/);
+      assert.equal(handout[1], `/exam/courses/${course.id}/gradebook?semester=ss`);
+      assert.ok(handout[2], "a brick is moved by its handle");
+      assert.match(await page.$eval(brick("2027-03-15|5", "due"), (li) => li.textContent), /Due.*Brick HW/);
+      assert.equal(await page.$eval(brick("2027-03-15|5", "due"), (li) => getComputedStyle(li).borderLeftWidth), "4px");
+      assert.doesNotMatch(await page.$eval('.sl-exam-plan-week[data-monday="2027-03-15"] .sl-exam-plan-info', (td) => td.textContent), /Brick HW/, "not in Info");
+      // The Info column, a lesson's and the week's date cell under the week's rule.
+      const rules = await page.$eval('.sl-exam-plan-week[data-monday="2027-03-08"]', (row) => [...row.children].map((child) => getComputedStyle(child).borderTopWidth));
+      assert.ok(rules.every((width) => width === "3px"), JSON.stringify(rules));
+
+      // Dragged past the Easter break: stays there, the gradebook date does not move.
+      await drag(page, `${brick("2027-03-15|5", "due")} .sl-exam-drag-handle`, cell("2027-04-05", 1));
+      await page.waitForSelector(brick("2027-04-05|1", "due"), { timeout: 10000 });
+      const heldOn = () => {
+        const opened = openDatabase(run.databasePath);
+        try {
+          return opened.db.prepare("SELECT held_on FROM assessment WHERE id = ?").get(homeworkId).held_on;
+        } finally {
+          opened.db.close();
+        }
+      };
+      assert.equal(heldOn(), "2027-03-15");
+      await openPlan(page, "?week=2027-04-05");
+      await page.waitForSelector(brick("2027-04-05|1", "due"), { timeout: 10000 });
+      assert.match(await page.$eval(brick("2027-04-05|1", "due"), (li) => li.textContent), /15\D03\D2027/, "the real due date");
+      // A new due date in the gradebook puts it back by its date.
+      const changed = await fetchAs(teacher, `/exam/api/assessments/${homeworkId}`, { method: "PUT", body: { date: "2027-04-12" } });
+      assert.equal(changed.status, 200, JSON.stringify(changed.json));
+      await openPlan(page, "?week=2027-04-12");
+      await page.waitForSelector(brick("2027-04-12|5", "due"), { timeout: 10000 });
+      assert.equal(await page.$(brick("2027-04-05|1", "due")), null);
+
+      // The test dragged from period 4 to period 1 of 2027-03-15: asked, moved by its offset, and back with Undo.
+      await openPlan(page, "?week=2027-03-08");
+      const sitting = `.sl-exam-plan-sitting[data-sitting="${sittingId}"]`;
+      await page.waitForSelector(`${cell("2027-03-08", 4)} ${sitting}`, { timeout: 10000 });
+      // Taken by its tag: its name is a link, which is followed, never dragged.
+      await drag(page, `${sitting} .sl-exam-plan-tag`, cell("2027-03-15", 1));
+      await page.waitForSelector("dialog[open].sl-exam-plan-move-test-dialog", { timeout: 10000 });
+      assert.match(await page.$eval("dialog[open].sl-exam-plan-move-test-dialog", (dialog) => dialog.textContent), /Brick Test.*Mon.*15\D03\D2027.*08:05/);
+      await click(page, "dialog[open] .sl-exam-plan-move-test-confirm");
+      await page.waitForSelector(`${cell("2027-03-15", 1)} .sl-exam-plan-sitting`, { timeout: 10000 });
+      const opensAt = () => {
+        const opened = openDatabase(run.databasePath);
+        try {
+          const row = opened.db.prepare("SELECT opens_at, closes_at FROM sitting WHERE id = ?").get(sittingId);
+          return [row.opens_at, row.closes_at];
+        } finally {
+          opened.db.close();
+        }
+      };
+      assert.deepEqual(opensAt(), [new Date(viennaInstant("2027-03-15", "08:05")).toISOString(), new Date(viennaInstant("2027-03-15", "08:55")).toISOString()]);
+      await undoLast(page);
+      await eventually(opensAt, (times) => times[0] === new Date(viennaInstant("2027-03-08", "11:00")).toISOString());
+
+      // The students' page: the hand-out brick of the seeded homework links its handout, the due brick links nothing, no handle.
+      await openPage(student.page, `/exam/my/courses/${course.id}/plan`, ".sl-exam-plan.is-student .sl-exam-plan-grid");
+      const seen = await student.page.$eval(`${cell("2026-09-07", 1)} .sl-exam-plan-task[data-role="handout"]`, (li) => [li.textContent, li.querySelector("a")?.getAttribute("href"), li.querySelector(".sl-exam-drag-handle")]);
+      assert.match(seen[0], /Panache HW/);
+      assert.match(seen[1], /^\/exam\/my\/homework\/\d+\/handout$/);
+      assert.equal(seen[2], null);
+      assert.equal(await student.page.$eval(`${cell("2027-02-01", 5)} .sl-exam-plan-task[data-role="due"]`, (li) => li.querySelector("a")), null);
+    } finally {
+      const opened = openDatabase(run.databasePath);
+      try {
+        opened.db.prepare("DELETE FROM plan_entry WHERE task_id = ?").run(homeworkId);
+        opened.db.prepare("DELETE FROM homework_handout WHERE assessment_id = ?").run(homeworkId);
+        opened.db.prepare("DELETE FROM assessment WHERE id = ?").run(homeworkId);
+        opened.db.prepare("DELETE FROM sitting WHERE id = ?").run(sittingId);
+        opened.db.prepare("DELETE FROM test WHERE name = 'Brick Test' AND course_id = ?").run(course.id);
+      } finally {
+        opened.db.close();
+      }
     }
   });
 });

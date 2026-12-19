@@ -31,6 +31,7 @@ import { followClock, hasEnded, lessonState, mondayOf, nextLesson, schoolClock }
 import { barQuery } from "./bar.js";
 import { entryName } from "./calendar-names.js";
 import { eventLine } from "./event-line.js";
+import { viennaInstant } from "./periods.js";
 
 /** The name of the time off that cancels a lesson: its own name, the holiday's, or its kind's (`school-calendar`). */
 const offName = (by) => (by ? entryName(by, t) : null) || t("exam.plan.cancelled");
@@ -57,11 +58,38 @@ function bandOf(week) {
   return offName(lessons[0].cancelledBy);
 }
 
-/** A test's sitting in a cell (a brick of its own colour) or in Info (with its time): its name, linked where the payload links it. */
-function sittingLine(sitting, withTime = false) {
+/**
+ * A test's sitting in a cell (a brick of its own colour) or in Info (with its
+ * time): its name, linked where the payload links it. A brick that may be
+ * moved (`movable`, lesson-log-tasks D5) is picked up like an entry.
+ */
+function sittingLine(sitting, withTime = false, movable = false) {
   const name = sitting.href ? h("a", { href: sitting.href }, sitting.name) : h("span", {}, sitting.name);
   const time = withTime && sitting.opensAt ? ` ${format.weekdayDay(sitting.opensAt)} ${format.time(sitting.opensAt)}` : "";
-  return h("li", { class: `sl-exam-plan-sitting${withTime ? "" : " sl-exam-brick"}`, "data-brick": withTime ? null : "sitting" }, h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.test")), " ", name, time);
+  return h(
+    "li",
+    { class: `sl-exam-plan-sitting${withTime ? "" : " sl-exam-brick"}${movable && !withTime ? " is-movable" : ""}`, "data-brick": withTime ? null : "sitting", "data-sitting": movable && !withTime ? String(sitting.id) : null },
+    h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.test")),
+    " ",
+    name,
+    time
+  );
+}
+
+/** Whether an entry is planned content: a page or a text, not a task brick (lesson-log-tasks D3). */
+const isMaterial = (entry) => entry.kind !== "task";
+
+/**
+ * What a homework's or a project's brick reads (lesson-log-tasks): a
+ * hand-out brick its kind, its name and its due date, a due brick that it is
+ * due, its name and the date - in words, the colour only groups them.
+ */
+function taskWords(task) {
+  const name = task.href ? h("a", { href: task.href, class: "sl-exam-plan-task-name" }, task.name) : h("span", { class: "sl-exam-plan-task-name" }, task.name);
+  // The tag and the name on one line, as a page's kind and name; the date below it, as a note.
+  const tag = task.role === "due" ? t("exam.plan.due") : task.taskKind === "project" ? t("exam.plan.project") : t("exam.plan.homework");
+  const date = task.role === "due" ? format.date(task.dueDate) : t("exam.plan.dueOn", { date: format.date(task.dueDate) });
+  return [h("span", { class: "sl-exam-plan-task-line" }, h("span", { class: "sl-exam-plan-tag" }, tag), " ", name), " ", h("span", { class: "sl-exam-plan-task-date" }, date)];
 }
 
 /** The browser's clock as the school's, for a page without an answer that carries it. */
@@ -210,14 +238,14 @@ class PlanView extends ExamElement {
 
   /** The first lesson from `date` on that takes place, was not held and holds nothing. */
   firstEmptyFrom(date) {
-    const found = this.order.find((lesson) => lesson.date >= date && isSlot(lesson) && lesson.entries.length === 0);
+    const found = this.order.find((lesson) => lesson.date >= date && isSlot(lesson) && !lesson.entries.some(isMaterial));
     return found ? keyOf(found.date, found.period) : null;
   }
 
   /** The next empty lesson after the one of `key`. */
   nextEmptyAfter(key) {
     const at = this.order.findIndex((lesson) => keyOf(lesson.date, lesson.period) === key);
-    const found = this.order.slice(at + 1).find((lesson) => isSlot(lesson) && lesson.entries.length === 0);
+    const found = this.order.slice(at + 1).find((lesson) => isSlot(lesson) && !lesson.entries.some(isMaterial));
     return found ? keyOf(found.date, found.period) : null;
   }
 
@@ -374,13 +402,15 @@ class PlanView extends ExamElement {
               class: `sl-exam-plan-orphan sl-exam-brick${this.writable ? " is-movable" : ""}`,
               "data-entry": String(entry.id),
               "data-brick": brickOf(entry),
+              "data-role": entry.kind === "task" ? entry.role : null,
               "data-kind": entry.kind === "page" && !entry.dead ? entry.materialKind ?? null : null,
             },
-            this.writable ? this.entryHandle(entry) : null,
+            this.writable ? this.entryHandle(entry.kind === "task" ? { ...entry, kind: "text", text: entry.name } : entry) : null,
             h("span", { class: "sl-exam-plan-orphan-when" }, `${format.weekdayDay(entry.date)}, ${t("exam.plan.periodN", { period: entry.period })}`),
             " ",
-            entry.kind === "page" ? pageLine(entry) : h("span", {}, entry.text),
-            this.writable
+            entry.kind === "page" ? pageLine(entry) : entry.kind === "task" ? taskWords(entry) : h("span", {}, entry.text),
+            // A task brick is never removed by hand (lesson-log-tasks): dragged back into a lesson only.
+            this.writable && entry.kind !== "task"
               ? h(
                   "button",
                   { type: "button", class: "sl-exam-icon-button sl-exam-plan-remove", "aria-label": t("exam.plan.removeEntry"), title: t("exam.plan.removeEntry"), onClick: () => this.change(`/plan/entries/${entry.id}`, "DELETE", undefined, { undoText: t("exam.plan.entryRemoved") }) },
@@ -461,7 +491,7 @@ class PlanView extends ExamElement {
     const tools = this.writable && !lesson.cancelled ? h("span", { class: "sl-exam-plan-cell-tools" }, isSlot(lesson) ? this.lessonHandle(lesson, column) : null, this.lessonMenu(lesson, column)) : null;
     const cancelledTools = this.writable && lesson.cancelled && lesson.entries.length > 0 ? h("span", { class: "sl-exam-plan-cell-tools" }, this.lessonMenu(lesson, column)) : null;
     const entries = h("ol", { class: "sl-exam-plan-entries" }, lesson.entries.map((entry, index) => this.entry(entry, lesson, index)));
-    const ghosts = lesson.entries.length === 0 && (lesson.forecast?.length ?? 0) > 0 ? this.ghosts(lesson) : null;
+    const ghosts = !lesson.entries.some(isMaterial) && (lesson.forecast?.length ?? 0) > 0 ? this.ghosts(lesson) : null;
     if (ghosts) classes.push("has-forecast");
     return h(
       "td",
@@ -481,12 +511,13 @@ class PlanView extends ExamElement {
       lesson.cancelled && lesson.entries.length > 0 ? h("p", { class: "sl-exam-plan-cancelled-content" }, t("exam.plan.cancelledContentHere")) : null,
       entries,
       ghosts,
-      lesson.sittings.length > 0 ? h("ul", { class: "sl-exam-plan-sittings" }, lesson.sittings.map((sitting) => sittingLine(sitting))) : null,
+      lesson.sittings.length > 0 ? h("ul", { class: "sl-exam-plan-sittings" }, lesson.sittings.map((sitting) => sittingLine(sitting, false, this.writable && sitting.movable === true))) : null,
       h("div", { class: "sl-exam-plan-cell-add" })
     );
   }
 
   entry(entry, lesson, index) {
+    if (entry.kind === "task") return this.taskEntry(entry, lesson, index);
     const label = entry.kind === "page" ? (entry.dead ? entry.path : entry.name) : entry.text;
     const continued = entry.continued ? h("span", { class: "sl-exam-plan-continued" }, "↳ ", t("exam.plan.continued")) : null;
     const brick = { "data-brick": brickOf(entry), "data-kind": entry.kind === "page" && !entry.dead ? entry.materialKind ?? null : null };
@@ -522,6 +553,29 @@ class PlanView extends ExamElement {
       this.entryHandle(entry, lesson),
       h("div", { class: "sl-exam-plan-entry-body" }, continued, body),
       menu({ label: t("exam.plan.entryMenu", { label }), items, class: "sl-exam-plan-entry-menu" })
+    );
+  }
+
+  /**
+   * A homework's or project's brick (lesson-log-tasks): moved like an entry -
+   * by its grip, anywhere on it, Alt with the arrows, up and down in its
+   * lesson -, never removed, noted or continued. Its link keeps working.
+   */
+  taskEntry(entry, lesson, index) {
+    const classes = `sl-exam-plan-entry sl-exam-brick sl-exam-plan-task${entry.role === "due" ? " is-due" : ""}`;
+    const brick = { "data-brick": "task", "data-role": entry.role };
+    if (!this.writable) return h("li", { class: classes, ...brick }, h("div", { class: "sl-exam-plan-entry-body" }, taskWords(entry)));
+    const label = entry.role === "due" ? t("exam.plan.dueBrickName", { name: entry.name }) : t("exam.plan.handoutBrickName", { name: entry.name });
+    const items = [
+      { key: "up", label: t("exam.plan.entryUp"), hidden: index === 0, action: () => this.moveEntry(entry, lesson, index - 1, { focusKey: `entry-${entry.id}` }) },
+      { key: "down", label: t("exam.plan.entryDown"), hidden: index === lesson.entries.length - 1, action: () => this.moveEntry(entry, lesson, index + 1, { focusKey: `entry-${entry.id}` }) },
+    ];
+    return h(
+      "li",
+      { class: `${classes} is-movable`, "data-entry": String(entry.id), ...brick },
+      this.entryHandle({ ...entry, kind: "text", text: label }, lesson),
+      h("div", { class: "sl-exam-plan-entry-body" }, taskWords(entry)),
+      items.every((item) => item.hidden) ? null : menu({ label: t("exam.plan.entryMenu", { label }), items, class: "sl-exam-plan-entry-menu" })
     );
   }
 
@@ -688,8 +742,8 @@ class PlanView extends ExamElement {
       { key: "pull-all", label: t("exam.plan.pullAll"), hidden: !empty || lesson.cancelled, action: shift("pull", "all") },
       { key: "held", label: (lesson.held ? t("exam.plan.notHeld") : t("exam.plan.markHeld")), hidden: lesson.cancelled || (future && !lesson.held), action: () => this.change("/plan/held", "PUT", { ...from, held: !lesson.held }, { focusKey: `cell-${keyOf(lesson.date, lesson.period)}` }) },
       // The forecast (lesson-forecast D4): taken over here or up to here, or the plan back to it from here on.
-      { key: "take-over", label: t("exam.forecast.takeOver"), hidden: !(lesson.entries.length === 0 && lesson.forecast?.length > 0), action: () => this.takeOver(lesson) },
-      { key: "take-over-up-to", label: t("exam.forecast.takeOverUpTo"), hidden: !(lesson.entries.length === 0 && lesson.forecast?.length > 0), action: () => this.takeOver(lesson, true) },
+      { key: "take-over", label: t("exam.forecast.takeOver"), hidden: !(!lesson.entries.some(isMaterial) && lesson.forecast?.length > 0), action: () => this.takeOver(lesson) },
+      { key: "take-over-up-to", label: t("exam.forecast.takeOverUpTo"), hidden: !(!lesson.entries.some(isMaterial) && lesson.forecast?.length > 0), action: () => this.takeOver(lesson, true) },
       { key: "back-to-forecast", label: t("exam.forecast.back"), hidden: !this.plan.usesForecast || lesson.cancelled, action: () => this.backToForecast(lesson) },
     ];
     // A held lesson is no slot: it neither pushes nor pulls.
@@ -701,8 +755,17 @@ class PlanView extends ExamElement {
     const parts = [];
     // The week's events first (`calendar-events`, design D8); no link to the calendar.
     for (const event of week.events ?? []) parts.push(eventLine(event));
-    for (const item of week.homework.handedOut) parts.push(h("li", { class: "sl-exam-plan-homework" }, h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.homework")), " ", item.href ? h("a", { href: item.href }, item.name) : item.name, ` (${t("exam.plan.dueOn", { date: format.date(item.dueDate) })})`));
-    for (const item of week.homework.due) parts.push(h("li", { class: "sl-exam-plan-homework is-due" }, h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.due")), " ", item.href && !this.student ? h("a", { href: item.href }, item.name) : item.name, ` ${format.date(item.dueDate)}`));
+    // A task whose brick found no lesson (lesson-log-tasks): handed out or due, with its date.
+    for (const item of week.tasks ?? []) {
+      parts.push(
+        h(
+          "li",
+          { class: `sl-exam-plan-homework sl-exam-plan-task-info${item.role === "due" ? " is-due" : ""}` },
+          item.role === "handout" ? [h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.handedOut")), " ", format.date(item.date), " · "] : null,
+          taskWords(item)
+        )
+      );
+    }
     for (const sitting of week.sittings ?? []) parts.push(sittingLine(sitting, true));
     const notes = (week.notes ?? []).map((note) => {
       if (!this.writable) return h("li", { class: "sl-exam-plan-week-note" }, note.text);
@@ -977,6 +1040,9 @@ class PlanView extends ExamElement {
   // ------------------------------------------------------------- dragging
 
   sourceOf(element) {
+    // A test's sitting that may be moved, anywhere on its brick (lesson-log-tasks D5).
+    const sitting = element.closest(".sl-exam-plan-sitting.is-movable[data-sitting]");
+    if (sitting) return { kind: "sitting", id: Number(sitting.dataset.sitting), element: sitting, label: sitting.textContent.trim().slice(0, 60) };
     // An entry by its grip or anywhere on its brick (planning-bricks D3); a lesson and a week by their grips only.
     const entry = element.closest("[data-entry-handle]") ?? element.closest(".sl-exam-plan-entry.is-movable, .sl-exam-plan-orphan.is-movable")?.querySelector("[data-entry-handle]");
     if (entry) {
@@ -1002,7 +1068,48 @@ class PlanView extends ExamElement {
     const lesson = this.lessons.get(cell.dataset.key);
     if (dragged.kind === "lesson") return isSlot(lesson) && cell.dataset.key !== dragged.key ? { element: cell, zone: "into" } : null;
     if (lesson.cancelled) return null;
+    if (dragged.kind === "sitting") return this.sittingMove(dragged.id, lesson) ? { element: cell, zone: "into" } : null;
     return entryTarget(cell, under, y, dragged);
+  }
+
+  /**
+   * Where the sitting `id` would run when dropped on `lesson` (lesson-log-tasks
+   * D5): as far after the lesson's start as it opens after the start of the
+   * first lesson it overlaps now, its window as long as before. Null for its
+   * own first lesson and where the window would close before now; the server
+   * decides again.
+   */
+  sittingMove(id, lesson) {
+    const first = this.order.find((each) => each.sittings.some((sitting) => sitting.id === id));
+    if (!first || (first.date === lesson.date && first.period === lesson.period)) return null;
+    const sitting = first.sittings.find((each) => each.id === id);
+    const offset = Date.parse(sitting.opensAt) - viennaInstant(first.date, first.start).getTime();
+    const opens = viennaInstant(lesson.date, lesson.start).getTime() + offset;
+    const closes = opens + (Date.parse(sitting.closesAt) - Date.parse(sitting.opensAt));
+    if (closes <= Date.now()) return null;
+    return { sitting, opensAt: new Date(opens).toISOString() };
+  }
+
+  /** The sitting dropped on `lesson`: asked in the page, naming the test and its new day and time, then moved with Undo. */
+  confirmSittingMove(id, lesson) {
+    const move = this.sittingMove(id, lesson);
+    if (!move) return null;
+    const question = t("exam.plan.moveTestQuestion", { test: move.sitting.name, weekday: format.weekdayNames()[(new Date(`${lesson.date}T12:00:00Z`).getUTCDay() + 6) % 7], date: format.date(lesson.date), time: format.time(move.opensAt) });
+    const dialog = openDialog({
+      title: t("exam.plan.moveTestTitle"),
+      class: "sl-exam-plan-move-test-dialog",
+      body: h("p", {}, question),
+      actions: [
+        button({
+          label: t("exam.plan.moveTestConfirm"),
+          kind: "primary",
+          class: "sl-exam-plan-move-test-confirm",
+          action: () => (dialog.close(), this.change(`/plan/sittings/${id}/move`, "POST", { date: lesson.date, period: lesson.period }, { focusKey: `cell-${keyOf(lesson.date, lesson.period)}`, undoText: t("exam.plan.testMoved", { test: move.sitting.name }) })),
+        }),
+        button({ label: t("exam.common.cancel"), class: "sl-exam-plan-move-test-cancel", action: () => dialog.close() }),
+      ],
+    });
+    return null;
   }
 
   dropAt(dragged, element, zone) {
@@ -1011,6 +1118,7 @@ class PlanView extends ExamElement {
       const [date, period] = dragged.key.split("|");
       return this.change("/plan/move", "PUT", { kind: "lesson", from: { date, period: Number(period) }, to: { date: element.dataset.date, period: Number(element.dataset.period) } }, { undoText: t("exam.plan.lessonMoved") });
     }
+    if (dragged.kind === "sitting") return this.confirmSittingMove(dragged.id, this.lessons.get(element.dataset.key));
     const cell = element.closest(".sl-exam-plan-cell");
     const others = [...cell.querySelectorAll(".sl-exam-plan-entry")].filter((li) => Number(li.dataset.entry) !== dragged.id);
     const position = zone === "into" ? others.length : others.indexOf(element) + (zone === "after" ? 1 : 0);

@@ -135,7 +135,7 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `start_project`, `end_project` | yes | `POST /exam/api/projects/:id/start`, `…/end` - start refused without a handout, with one not found or a value missing; the students see their group's handout from the start until the end |
 | `copy_project` | yes | `POST /exam/api/projects/:id/copy` - a new, not started project in a course weighing projects (another class or the same), with the handouts in order and the set values; no groups, `+`/`-` columns or results |
 | `list_years`, `list_classes`, `get_class`, `get_course`, `search_directory` | no | `GET /exam/api/years`, `…/years/:id/classes`, `…/classes/:id` (no photos), `…/courses/:id`, `…/directory/…` |
-| `create_year`, `update_year`, `set_current_year` | yes | `POST /exam/api/years`, `PUT …/:id` (the name), `POST …/:id/current` |
+| `create_year`, `update_year`, `set_current_year` | yes | `POST /exam/api/years`, `PUT …/:id` (the name), `PUT …/:id/dates` (`update_year` with `startsOn`, `summerStartsOn`, `endsOn`; semester moves need `confirm`), `POST …/:id/current` |
 | `delete_year` | yes, destructive | `DELETE /exam/api/years/:id` |
 | `close_year` | yes, destructive, admin | `POST /exam/api/years/:id/close` |
 | `create_class`, `rename_class`, `set_class_teachers`, `propose_next_classes`, `create_next_class` | yes, admin | the class routes of the school-year page |
@@ -228,10 +228,14 @@ page; over MCP a copy is `get_lesson_plan` followed by `set_lesson_plan` with `c
 the `blocks` in order, each with `semester`, `title` and `items` - a page (`path`, `name`, `materialKind`, `note`, `dead`),
 a `text` or a divider - and `usedBy`. `set_curriculum` sends the whole curriculum; to transfer a Markdown curriculum the
 client reads it, maps every linked page to its corpus path and sends the blocks in order. A refusal names every refused
-part, nothing is stored. `get_lesson_log` returns `columns`, `weeks` (Monday, `notes`, `homework`, sittings outside the
-lessons, and per column the dated lesson with `cancelled`, `cancelledBy`, `held`, its sittings and `entries`), `orphans`,
+part, nothing is stored. `get_lesson_log` returns `columns`, `weeks` (Monday, `notes`, `tasks` - homework and project bricks that found no
+lesson -, sittings outside the lessons with `movable`, and per column the dated lesson with `cancelled`, `cancelledBy`,
+`held`, its sittings and `entries`; an entry of `kind` `task` is a homework's or project's hand-out or due brick with
+`role`, `taskKind`, `taskId`, `name` and `dueDate`, placed by the server), `orphans`,
 `curriculum`, `infoPage` and `next`. `set_lesson_log` gives each lesson named by `date` and `period` exactly the `entries`
-sent (a page by `path` with an optional `note`, or a `text`) and optionally `held`; each week named by its Monday gets the
+sent (a page by `path` with an optional `note`, a `text`, or a task brick as `{ task, role }`) and optionally `held`; a
+brick is never made or removed this way, only moved: one standing in a lesson named has to be named again there or in
+another named lesson, and a call that leaves one out or names an unknown one stores nothing; each week named by its Monday gets the
 `notes` sent; nothing else changes. `shift_lesson_log` takes `date`, `period`, `direction` (`push`, `pull`) and `scope`
 (`column`, `all`). `update_course` takes `curriculumId` and `infoPage` (a corpus path, `null` removes it), and `get_course`
 returns them with `nextLesson`. Without `SCHOOL_PERIODS` there are no lesson logs; `get_lesson_log` says so.

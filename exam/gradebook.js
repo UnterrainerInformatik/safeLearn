@@ -9,6 +9,7 @@
  * follow every new entry, weight and threshold at once (design.md, D7).
  */
 
+import { reconcileCourseTasks } from "./plan.js";
 import {
   categoriesInUse,
   ConflictError,
@@ -468,6 +469,8 @@ export function createColumn(db, courseId, input) {
             .prepare("INSERT INTO assessment (course_id, kind, name, held_on, max_points, created_at, project_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
             .run(courseId, kind, name, date, maxPoints, now(), projectId);
     if (weight !== null && weight !== 100) db.prepare("UPDATE assessment SET weight = ? WHERE id = ?").run(weight, lastInsertRowid);
+    // A homework or project puts its due brick into the lesson log (lesson-log-tasks D2).
+    reconcileCourseTasks(db, courseId);
     return Number(lastInsertRowid);
   });
   return getColumn(db, id);
@@ -526,6 +529,7 @@ export function updateColumn(db, id, input = {}) {
     if (maxPoints !== null && maxPoints !== row.max_points) {
       db.prepare("UPDATE manual_entry SET value = points / ?, updated_at = ? WHERE assessment_id = ?").run(maxPoints, now(), id);
     }
+    if (date !== row.held_on) reconcileCourseTasks(db, row.course_id);
   });
   return getColumn(db, id);
 }
@@ -608,6 +612,7 @@ export function deleteColumn(db, id, expected = null) {
     results += db.prepare("DELETE FROM manual_entry WHERE assessment_id = ?").run(id).changes;
     if (hasNotes(db)) notes += db.prepare("DELETE FROM result_note WHERE assessment_id = ?").run(id).changes;
     db.prepare("DELETE FROM assessment WHERE id = ?").run(id);
+    reconcileCourseTasks(db, row.course_id);
     return { deleted: id, courseId: row.course_id, results, notes, columns };
   });
 }

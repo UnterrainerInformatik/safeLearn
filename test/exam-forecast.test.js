@@ -41,6 +41,7 @@ import {
   updateForecastEntry,
 } from "../exam/forecast.js";
 import { parsePeriods, viennaInstant } from "../exam/client/periods.js";
+import { createColumn } from "../exam/gradebook.js";
 import { addEntry, backToForecast, movePlan, nextLessonOf, planOf, shiftPlan, studentPlan, takeOver, unprepared, updateEntry } from "../exam/plan.js";
 import { withForecastChange, withPlanChange } from "../exam/undo.js";
 import { scanFiles } from "../obsidian.js";
@@ -544,6 +545,21 @@ describe("the forecast is taken over, and a plan goes back to it", () => {
     assert.equal(keyOf(() => takeOver(db, course(), periods, { date: "2026-12-21", period: 1 }, { at: friday })), "exam.errors.plan.noForecast");
   });
 
+  test("a homework's hand-out brick: the forecast shows beside it, a take-over puts it after the entries, going back leaves it (lesson-log-tasks)", () => {
+    const { course } = planned();
+    const column = createColumn(db, course().id, { kind: "homework", name: "CDI 1", date: "2027-02-01" });
+    db.prepare("INSERT INTO homework_handout (assessment_id, path, visible_from) VALUES (?, ?, '2027-01-11')").run(column.id, pages.queries);
+    let read = plan(course);
+    assert.deepEqual([reals(read, "2027-01-11|1"), ghosts(read, "2027-01-11|1"), ghosts(read, "2027-01-11|4")], ["CDI 1", "D", "E"]);
+    takeOver(db, course(), periods, { date: "2027-01-11", period: 1 }, { at: friday });
+    read = plan(course);
+    assert.deepEqual([reals(read, "2027-01-11|1"), ghosts(read, "2027-01-11|1")], ["D+CDI 1", "-"]);
+    assert.equal(backToForecast(db, course(), periods, { date: "2027-01-11", period: 1, count: true }).count, 1, "the brick is not counted");
+    backToForecast(db, course(), periods, { date: "2027-01-11", period: 1 });
+    read = plan(course);
+    assert.deepEqual([reals(read, "2027-01-11|1"), ghosts(read, "2027-01-11|1")], ["CDI 1", "D"]);
+  });
+
   test("up to a lesson: every lesson that showed the forecast holds it, and Undo makes it forecast again", () => {
     const { course } = planned();
     const { restore } = withPlanChange(db, course().id, () => takeOver(db, course(), periods, { date: "2027-01-25", period: 5, upTo: true }, { at: friday }));
@@ -610,7 +626,7 @@ describe("a teacher is warned about an unprepared lesson", () => {
     const { course, lp } = school();
     setForecast(db, { forecastId: lp }, { firstSemester: lessonsOf(["D", "E", "F", "G"]), secondSemester: [] });
     const next = () => nextLessonOf(db, course(), "amaier", friday, periods);
-    assert.deepEqual([next().date, next().period, next().warning, next().forecast.map((entry) => entry.text).join()], ["2026-12-21", 1, "forecast-only", "D"]);
+    assert.deepEqual([next().date, next().period, next().warning, next().forecast.map((entry) => entry.text).join()], ["2026-12-21", 1, null, "D"]);
     takeOver(db, course(), periods, { date: "2026-12-21", period: 1 }, { at: friday });
     assert.equal(next().warning, null);
     db.prepare("DELETE FROM plan_entry").run();

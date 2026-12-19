@@ -1,0 +1,363 @@
+/**
+ * The hand-out and due bricks of homework and projects in a course's lesson
+ * log (`lesson-log-tasks`), unit by unit: where they are placed, how they
+ * follow their dates and stay when moved by hand, what they are not (material,
+ * removable), how a test's sitting is moved by its brick, how a school year's
+ * dates are corrected, and how MCP reads and writes the bricks.
+ *
+ * No browser, no login, no server: the database and the corpus are fixtures
+ * in temporary directories.
+ */
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, test } from "node:test";
+
+import { closeYear, createClass, createCourse, createYear, getCourse, getYear, setCourseLessons, setCurrentYear, updateYearDates } from "../exam/classes.js";
+import { resolveTarget, setEvent, setTimeOff } from "../exam/calendar.js";
+import { openDatabase } from "../exam/db.js";
+import { createColumn, deleteColumn, getColumn, updateColumn } from "../exam/gradebook.js";
+import { setHomeworkHandout, setHomeworkVisibleFrom } from "../exam/homework.js";
+import { setProjectPlannedStart } from "../exam/projects.js";
+import { createOfflineTest, createSitting, updateSitting } from "../exam/tests.js";
+import { parsePeriods, viennaInstant } from "../exam/client/periods.js";
+import {
+  continueEntry,
+  lessonDatesOf,
+  movePlan,
+  nextLessonOf,
+  planOf,
+  reconcileTasks,
+  removeEntry,
+  setHeld,
+  setLessonPlan,
+  shiftPlan,
+  sittingMoveTimes,
+  updateEntry,
+  usePlanPeriods,
+} from "../exam/plan.js";
+import { scanFiles } from "../obsidian.js";
+
+const periods = parsePeriods("1=08:00-08:50,2=08:55-09:45,3=10:00-10:50,4=10:55-11:45,5=11:50-12:40,6=12:45-13:35,7=13:40-14:30,8=14:35-15:25");
+const year2026 = { name: "2026/27", startsOn: "2026-09-14", summerStartsOn: "2027-02-22", endsOn: "2027-07-09" };
+const handoutPage = "WMC 4/CDI/(01) CDI 1 (EXE).md";
+const at = (date, time = "12:00") => new Date(viennaInstant(date, time)).toISOString();
+
+let corpus;
+let dir;
+let db;
+
+beforeEach(async () => {
+  corpus = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-tasks-corpus-"));
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-tasks-"));
+  fs.mkdirSync(path.dirname(path.join(corpus, handoutPage)), { recursive: true });
+  fs.writeFileSync(path.join(corpus, handoutPage), "# CDI 1\n");
+  await scanFiles("md/", corpus);
+  db = openDatabase(path.join(dir, "exam.sqlite")).db;
+  // The writers of task dates reconcile with the module's periods.
+  usePlanPeriods(periods);
+});
+
+afterEach(() => {
+  usePlanPeriods([]);
+  db.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(corpus, { recursive: true, force: true });
+});
+
+const keyOf = (fn) => {
+  try {
+    fn();
+  } catch (error) {
+    return error.key ?? error.message;
+  }
+  return null;
+};
+
+/** 2026/27 with 4BHIF and WMC: Monday periods 1 and 5 (`amaier`), 4 (`mhuber`); a roster of two. */
+function school() {
+  const year = createYear(db, year2026);
+  const klass = createClass(db, year.id, { name: "4BHIF", students: [{ username: "anna" }, { username: "ben" }] });
+  const created = createCourse(db, klass.id, { subject: "WMC", weights: { onlineTests: 10, manualTests: 15, shortTests: 15, presentations: 15, projects: 15, participation: 15, homework: 15 } });
+  setCourseLessons(db, created.id, "amaier", [{ weekday: 1, period: 1 }, { weekday: 1, period: 5 }], periods);
+  setCourseLessons(db, created.id, "mhuber", [{ weekday: 1, period: 4 }], periods);
+  const course = () => getCourse(db, created.id);
+  return { year, klass, course };
+}
+
+/** The homework `CDI 1` due on `due`, with its handout visible from `from` (none without). */
+function homework(course, { due = "2026-11-09", from = "2026-10-05", name = "CDI 1" } = {}) {
+  const column = createColumn(db, course().id, { kind: "homework", name, date: due });
+  if (from) {
+    setHomeworkHandout(db, column.id, handoutPage, at(from));
+    setHomeworkVisibleFrom(db, column.id, from);
+  }
+  return column;
+}
+
+/** Where the bricks of task `id` stand: `{ handout: "date|period", due: ... }`, from the stored rows. */
+function bricks(id) {
+  const rows = db.prepare("SELECT date, period, task_role FROM plan_entry WHERE task_id = ?").all(id);
+  return Object.fromEntries(rows.map((row) => [row.task_role, `${row.date}|${row.period}`]));
+}
+
+/** The entries of a lesson as the plan reads them, `kind:role name` or the text. */
+function shown(course, date, period) {
+  const plan = planOf(db, course(), periods, { at: at("2026-09-20") });
+  const lesson = plan.weeks.flatMap((week) => week.lessons).find((each) => each && each.date === date && each.period === period);
+  return lesson.entries.map((entry) => (entry.kind === "task" ? `${entry.role} ${entry.name}` : entry.text ?? entry.name));
+}
+
+const taskRow = (id, role) => db.prepare("SELECT * FROM plan_entry WHERE task_id = ? AND task_role = ?").get(id, role);
+
+describe("a homework places a hand-out and a due brick", () => {
+  test("handed out on Monday, due on Monday: the first and the last lesson of those days, as last entries", () => {
+    const { course } = school();
+    setLessonPlan(db, course(), periods, { lessons: [{ date: "2026-10-05", period: 1, entries: [{ text: "Intro" }] }] });
+    const column = homework(course);
+    assert.deepEqual(bricks(column.id), { handout: "2026-10-05|1", due: "2026-11-09|5" });
+    assert.deepEqual(shown(course, "2026-10-05", 1), ["Intro", "handout CDI 1"]);
+    assert.deepEqual(shown(course, "2026-11-09", 5), ["due CDI 1"]);
+  });
+
+  test("days without a lesson: the next lesson for the hand-out, the one before for the due date", () => {
+    const { course } = school();
+    const column = homework(course, { from: "2026-10-07", due: "2026-11-13" });
+    assert.deepEqual(bricks(column.id), { handout: "2026-10-12|1", due: "2026-11-09|5" });
+  });
+
+  test("a cancelled lesson is passed over, a held one is not", () => {
+    const { year, course } = school();
+    setTimeOff(db, resolveTarget(db, { yearId: year.id }), { from: "2026-10-05", fromPeriod: 1, toPeriod: 1, off: true, label: "Conference" }, periods);
+    const column = homework(course);
+    assert.equal(bricks(column.id).handout, "2026-10-05|4");
+    setHeld(db, course(), periods, { date: "2026-10-12", period: 1, held: true }, { username: "amaier", at: at("2026-10-12") });
+    setHomeworkVisibleFrom(db, column.id, "2026-10-12");
+    assert.equal(bricks(column.id).handout, "2026-10-12|1", "a held lesson takes a brick");
+  });
+
+  test("no lesson left in the year: named in the week's Info instead", () => {
+    const { course } = school();
+    const column = homework(course, { from: "2027-07-06", due: "2027-07-09" });
+    const plan = planOf(db, course(), periods);
+    assert.equal(bricks(column.id).handout, undefined);
+    const week = plan.weeks.find((each) => each.monday === "2027-07-05");
+    assert.deepEqual(week.tasks.map((item) => [item.role, item.name, item.date, item.dueDate]), [["handout", "CDI 1", "2027-07-06", "2027-07-09"]]);
+    assert.equal(bricks(column.id).due, "2027-07-05|5", "the due brick still finds the Monday before");
+  });
+
+  test("without a handout: a due brick only; the handout removed takes the hand-out brick, the due brick stays where it was moved", () => {
+    const { course } = school();
+    const bare = homework(course, { from: null, name: "HÜ 3", due: "2026-12-07" });
+    assert.deepEqual(bricks(bare.id), { due: "2026-12-07|5" });
+    const column = homework(course);
+    movePlan(db, course(), periods, { kind: "entry", from: { id: taskRow(column.id, "due").id }, to: { date: "2026-11-16", period: 4 } });
+    setHomeworkHandout(db, column.id, null);
+    assert.deepEqual(bricks(column.id), { due: "2026-11-16|4" });
+  });
+
+  test("a lesson entered later places a brick that had none", () => {
+    const { course } = school();
+    setCourseLessons(db, course().id, "amaier", [], periods);
+    setCourseLessons(db, course().id, "mhuber", [], periods);
+    const column = homework(course);
+    assert.deepEqual(bricks(column.id), {});
+    setCourseLessons(db, course().id, "amaier", [{ weekday: 1, period: 2 }], periods);
+    planOf(db, course(), periods);
+    assert.deepEqual(bricks(column.id), { handout: "2026-10-05|2", due: "2026-11-09|2" });
+  });
+
+  test("a project: its planned start, then its first start; its gradebook date", () => {
+    const { course } = school();
+    const project = createColumn(db, course().id, { kind: "project", name: "Web Shop", date: "2027-01-20" });
+    assert.deepEqual(bricks(project.id), { due: "2027-01-18|5" });
+    setProjectPlannedStart(db, project.id, "2026-12-14");
+    assert.equal(bricks(project.id).handout, "2026-12-14|1");
+    db.prepare("UPDATE project_run SET started_at = ?, first_started_at = ? WHERE assessment_id = ?").run(at("2026-12-15", "09:00"), at("2026-12-15", "09:00"), project.id);
+    const plan = planOf(db, course(), periods);
+    assert.equal(bricks(project.id).handout, "2026-12-21|1", "the first lesson on or after the start");
+    const brick = plan.weeks.find((week) => week.monday === "2026-12-21").lessons[0].entries[0];
+    assert.deepEqual([brick.taskKind, brick.role, brick.name, brick.dueDate, brick.href], ["project", "handout", "Web Shop", "2027-01-20", `/exam/projects/${project.id}`]);
+  });
+});
+
+describe("a brick follows its dates and keeps a hand move otherwise", () => {
+  test("moved by hand it stays and shows the real due date; a new due date puts it back, the other brick untouched", () => {
+    const { course } = school();
+    const column = homework(course);
+    movePlan(db, course(), periods, { kind: "entry", from: { id: taskRow(column.id, "due").id }, to: { date: "2026-11-16", period: 4 } });
+    assert.deepEqual(shown(course, "2026-11-16", 4), ["due CDI 1"]);
+    assert.equal(getColumn(db, column.id).date ?? getColumn(db, column.id).heldOn ?? db.prepare("SELECT held_on FROM assessment WHERE id = ?").get(column.id).held_on, "2026-11-09");
+    planOf(db, course(), periods);
+    assert.equal(bricks(column.id).due, "2026-11-16|4", "a read does not undo the hand move");
+    updateColumn(db, column.id, { date: "2026-11-23" });
+    assert.deepEqual(bricks(column.id), { handout: "2026-10-05|1", due: "2026-11-23|5" });
+    const due = planOf(db, course(), periods).weeks.find((week) => week.monday === "2026-11-23").lessons[2].entries[0];
+    assert.equal(due.dueDate, "2026-11-23");
+  });
+
+  test("a push carries a brick along with its lesson's entries; time off added later does not move it", () => {
+    const { year, course } = school();
+    const column = homework(course);
+    shiftPlan(db, course(), periods, { from: { date: "2026-10-05", period: 1 }, direction: "push", scope: "column" });
+    assert.equal(bricks(column.id).handout, "2026-10-12|1");
+    setTimeOff(db, resolveTarget(db, { yearId: year.id }), { from: "2026-10-12", off: true, label: "Sports day" }, periods);
+    planOf(db, course(), periods);
+    assert.equal(bricks(column.id).handout, "2026-10-12|1");
+  });
+
+  test("deleting the column takes both bricks", () => {
+    const { course } = school();
+    const column = homework(course);
+    deleteColumn(db, column.id);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM plan_entry WHERE task_id IS NOT NULL").get().n, 0);
+  });
+
+  test("nothing is written when nothing differs", () => {
+    const { course } = school();
+    homework(course);
+    assert.equal(reconcileTasks(db, course(), periods), false);
+  });
+
+  test("a closed year keeps its bricks as they stand", () => {
+    const { year, course } = school();
+    const column = homework(course);
+    db.prepare("UPDATE plan_entry SET task_anchor = '2026-10-06' WHERE task_id = ? AND task_role = 'handout'").run(column.id);
+    setCurrentYear(db, createYear(db, { name: "2027/28", startsOn: "2027-09-13", summerStartsOn: "2028-02-14", endsOn: "2028-07-07" }).id);
+    closeYear(db, year.id, "2027-08-01");
+    assert.equal(reconcileTasks(db, course(), periods), false);
+    planOf(db, course(), periods);
+    assert.equal(taskRow(column.id, "handout").task_anchor, "2026-10-06");
+  });
+});
+
+describe("a brick is no material and takes no hand", () => {
+  test("only a due brick: the lesson is unprepared; the brick cannot be removed, noted or continued", () => {
+    const { course } = school();
+    const column = homework(course, { from: null, due: "2026-12-21" });
+    const next = nextLessonOf(db, course(), "amaier", at("2026-12-18"), periods);
+    assert.deepEqual([next.date, next.period, next.entries.map((entry) => entry.kind)], ["2026-12-21", 1, []]);
+    const fifth = planOf(db, course(), periods, { at: at("2026-12-18") }).weeks.find((week) => week.monday === "2026-12-21").lessons[2];
+    assert.deepEqual(fifth.entries.map((entry) => entry.role), ["due"]);
+    const id = taskRow(column.id, "due").id;
+    assert.equal(keyOf(() => removeEntry(db, course(), periods, id)), "exam.errors.plan.taskEntry");
+    assert.equal(keyOf(() => updateEntry(db, course(), periods, id, { note: "x" })), "exam.errors.plan.taskEntry");
+    assert.equal(keyOf(() => continueEntry(db, course(), periods, id)), "exam.errors.plan.taskEntry");
+    const due = nextLessonOf(db, course(), "amaier", at("2026-12-21", "10:00"), periods);
+    assert.deepEqual([due.period, due.warning, due.entries.map((entry) => entry.role)], [5, "nothing", ["due"]]);
+  });
+});
+
+describe("a test's sitting is moved by its brick", () => {
+  /** An offline test of WMC with one sitting on Monday 2027-03-01 from 11:00, five minutes into period 4, for 90 minutes. */
+  function offline(course) {
+    const test = createOfflineTest(db, course().id, { name: "Quarkus REST Basics", durationMinutes: 90, gradebookKind: "test" });
+    const sitting = createSitting(db, test.id, { opensAt: at("2027-03-01", "11:00") });
+    return { test, sitting };
+  }
+  const sittingRow = (id) => db.prepare("SELECT * FROM sitting WHERE id = ?").get(id);
+
+  test("the offset from the lesson's start and the length stay; the column follows; the former times put it back", () => {
+    const { course } = school();
+    const { test, sitting } = offline(course);
+    const lesson = planOf(db, course(), periods).weeks.find((week) => week.monday === "2027-03-01").lessons[1];
+    assert.deepEqual([lesson.period, lesson.sittings.map((each) => [each.id, each.movable])], [4, [[sitting.id, true]]]);
+    const move = sittingMoveTimes(db, course(), periods, sitting.id, { date: "2027-03-08", period: 1 });
+    assert.deepEqual([move.opensAt, move.closesAt], [at("2027-03-08", "08:05"), at("2027-03-08", "09:35")]);
+    updateSitting(db, sitting.id, { opensAt: move.opensAt, closesAt: move.closesAt });
+    assert.deepEqual([sittingRow(sitting.id).opens_at, sittingRow(sitting.id).duration_s], [at("2027-03-08", "08:05"), 5400]);
+    const column = db.prepare("SELECT a.held_on FROM assessment a JOIN test t ON t.assessment_id = a.id WHERE t.id = ?").get(test.id);
+    assert.equal(column.held_on, "2027-03-08", "the gradebook date follows the earliest sitting");
+    updateSitting(db, sitting.id, move.former);
+    assert.equal(sittingRow(sitting.id).opens_at, at("2027-03-01", "11:00"));
+  });
+
+  test("refused for a started sitting, onto a cancelled lesson and where the window would close in the past", () => {
+    const { year, course } = school();
+    const { sitting } = offline(course);
+    setTimeOff(db, resolveTarget(db, { yearId: year.id }), { from: "2027-03-15", off: true, label: "Ski course" }, periods);
+    assert.equal(keyOf(() => sittingMoveTimes(db, course(), periods, sitting.id, { date: "2027-03-15", period: 1 })), "exam.errors.plan.cancelledTarget");
+    assert.equal(keyOf(() => sittingMoveTimes(db, course(), periods, sitting.id, { date: "2026-09-14", period: 1 })), "exam.errors.plan.sittingPast");
+    db.prepare("UPDATE sitting SET started_at = ? WHERE id = ?").run(new Date().toISOString(), sitting.id);
+    assert.equal(planOf(db, course(), periods).weeks.flatMap((week) => week.lessons).flatMap((each) => each?.sittings ?? []).find((each) => each.id === sitting.id)?.movable ?? false, false);
+    assert.equal(keyOf(() => sittingMoveTimes(db, course(), periods, sitting.id, { date: "2027-03-08", period: 1 })), "exam.errors.plan.sittingFixed");
+  });
+});
+
+describe("MCP writes the bricks as named", () => {
+  test("left out refused and named, moved to another named lesson, an unknown one refused; the due date stays", () => {
+    const { course } = school();
+    const column = homework(course);
+    const left = (() => {
+      try {
+        setLessonPlan(db, course(), periods, { lessons: [{ date: "2026-11-09", period: 5, entries: [{ text: "Review" }] }] });
+      } catch (error) {
+        return error.problems.map((problem) => [problem.key, problem.params.name]);
+      }
+      return null;
+    })();
+    assert.deepEqual(left, [["exam.errors.plan.taskLeftOut", "CDI 1"]]);
+    assert.equal(bricks(column.id).due, "2026-11-09|5");
+    setLessonPlan(db, course(), periods, {
+      lessons: [
+        { date: "2026-11-09", period: 5, entries: [{ text: "Review" }] },
+        { date: "2026-11-16", period: 4, entries: [{ text: "Check" }, { task: column.id, role: "due" }] },
+      ],
+    });
+    assert.deepEqual([bricks(column.id).due, shown(course, "2026-11-16", 4)], ["2026-11-16|4", ["Check", "due CDI 1"]]);
+    assert.equal(db.prepare("SELECT held_on FROM assessment WHERE id = ?").get(column.id).held_on, "2026-11-09");
+    assert.equal(keyOf(() => setLessonPlan(db, course(), periods, { lessons: [{ date: "2026-11-23", period: 1, entries: [{ task: 9999, role: "due" }] }] })), "exam.errors.plan.noTask");
+  });
+});
+
+describe("a school year's dates are corrected", () => {
+  const year2026feb = { name: "2026/27", startsOn: "2026-09-01", summerStartsOn: "2027-02-06", endsOn: "2027-07-03" };
+
+  test("the summer semester's first day: one column moves, unconfirmed nothing is saved, confirmed the semesters follow", () => {
+    const year = createYear(db, year2026feb);
+    const klass = createClass(db, year.id, { name: "5AHIF" });
+    const course = createCourse(db, klass.id, { subject: "WMC" });
+    setCourseLessons(db, course.id, "amaier", [{ weekday: 1, period: 1 }], periods);
+    createColumn(db, course.id, { kind: "homework", name: "HÜ 5", date: "2027-02-10" });
+    const asked = updateYearDates(db, year.id, { summerStartsOn: "2027-02-22" });
+    assert.deepEqual([asked.saved, asked.moves], [false, { columns: 1, sittings: 0, projects: 0 }]);
+    assert.equal(getYear(db, year.id).summerStartsOn, "2027-02-06");
+    const saved = updateYearDates(db, year.id, { summerStartsOn: "2027-02-22" }, { confirm: true });
+    assert.deepEqual([saved.saved, saved.year.summerStartsOn], [true, "2027-02-22"]);
+    const plan = planOf(db, getCourse(db, course.id), periods);
+    assert.equal(plan.weeks.find((week) => week.monday === "2027-02-15").semester, 1);
+    assert.equal(plan.weeks.find((week) => week.monday === "2027-02-22").semester, 2);
+    const dates = lessonDatesOf(db, getCourse(db, course.id), periods);
+    assert.equal(dates.semesters[0].lessons.at(-1).date, "2027-02-15");
+    // Nothing between the old and the new first day: saved at once.
+    assert.equal(updateYearDates(db, year.id, { summerStartsOn: "2027-02-23" }).saved, true);
+  });
+
+  test("an end before a sitting, out of order and a closed year are refused; the school's time off outside goes", () => {
+    const year = createYear(db, year2026feb);
+    const klass = createClass(db, year.id, { name: "5AHIF", students: [{ username: "anna" }] });
+    const course = createCourse(db, klass.id, { subject: "WMC" });
+    const test = createOfflineTest(db, course.id, { name: "LT", durationMinutes: 50, gradebookKind: "test" });
+    createSitting(db, test.id, { opensAt: at("2027-06-25", "08:00") });
+    let refused = null;
+    try {
+      updateYearDates(db, year.id, { endsOn: "2027-06-20" });
+    } catch (error) {
+      refused = [error.key, error.outside.sittings, error.outside.latest];
+    }
+    // The offline test's column moved to its sitting's day: it lies outside too.
+    assert.deepEqual(refused, ["exam.errors.years.datesLeaveRecords", 1, "2027-06-25"]);
+    assert.equal(getYear(db, year.id).endsOn, "2027-07-03");
+    assert.equal(keyOf(() => updateYearDates(db, year.id, { summerStartsOn: "2027-07-10" })), "exam.errors.classes.yearOrder");
+    setTimeOff(db, resolveTarget(db, { yearId: year.id }), { from: "2026-09-01", to: "2026-09-02", off: true, label: "Start" }, periods);
+    setEvent(db, resolveTarget(db, { yearId: year.id }), { kind: "other", from: "2026-09-01", to: "2026-09-01", label: "School", on: true });
+    assert.equal(updateYearDates(db, year.id, { startsOn: "2026-09-02" }).saved, true, "a school's event does not block");
+    const off = db.prepare("SELECT from_date, to_date FROM time_off WHERE school_year_id = ? AND label = 'Start'").all(year.id);
+    assert.deepEqual(off.map((row) => [row.from_date, row.to_date]), [["2026-09-02", "2026-09-02"]]);
+    setCurrentYear(db, createYear(db, { name: "2027/28", startsOn: "2027-09-13", summerStartsOn: "2028-02-14", endsOn: "2028-07-07" }).id);
+    closeYear(db, year.id, "2027-08-01");
+    assert.equal(keyOf(() => updateYearDates(db, year.id, { summerStartsOn: "2027-02-22" })), "exam.errors.years.closed");
+  });
+});

@@ -108,6 +108,11 @@
   --sl-exam-brick-text-edge: rgba(27, 31, 35, 0.35);
   --sl-exam-brick-sitting-fill: rgba(124, 58, 237, 0.14);
   --sl-exam-brick-sitting-edge: #7c3aed;
+  /* A homework's or project's hand-out and due brick (lesson-log-tasks D7): cyan, used by no kind and no test. */
+  --sl-exam-brick-task-fill: rgba(8, 145, 178, 0.16);
+  --sl-exam-brick-task-edge: #0891b2;
+  /* The boundary between two weeks of a grid (lesson-log-tasks D6): clearly stronger than a tray's edge. */
+  --sl-exam-plan-week-rule: #57606a;
   --sl-exam-brick-gloss: rgba(255, 255, 255, 0.6);
   /* How much of a tag's colour covers the brick under it: the brick shows through.
      On a brick TECH and the red take darker tones, so white letters still read. */
@@ -199,6 +204,9 @@
   --sl-exam-brick-text-edge: rgba(255, 255, 255, 0.35);
   --sl-exam-brick-sitting-fill: rgba(167, 139, 250, 0.22);
   --sl-exam-brick-sitting-edge: #a78bfa;
+  --sl-exam-brick-task-fill: rgba(34, 211, 238, 0.16);
+  --sl-exam-brick-task-edge: #22d3ee;
+  --sl-exam-plan-week-rule: #8b949e;
   --sl-exam-brick-gloss: rgba(255, 255, 255, 0.12);
   --sl-exam-brick-tag-tech: #1b6e33;
   --sl-exam-brick-tag-other: #c62828;
@@ -4232,8 +4240,8 @@ sl-date-input .sl-date-input-time {
 }
 
 sl-date-input .sl-date-input-toggle {
+  /* As high as every other module button (the check of button sizes), only kept from getting narrow. */
   min-width: 2.2em;
-  min-height: 2.2em;
 }
 
 sl-date-input.is-invalid .sl-date-input-text,
@@ -6760,6 +6768,22 @@ button.sl-exam-calendar-month-name {
   --brick-edge: var(--sl-exam-brick-sitting-edge);
 }
 
+.sl-exam-brick[data-brick="task"] {
+  --brick-fill: var(--sl-exam-brick-task-fill);
+  --brick-edge: var(--sl-exam-brick-task-edge);
+}
+
+/* The due brick: the same colour, a heavier left edge beside its word (lesson-log-tasks D7). */
+.sl-exam-brick[data-brick="task"][data-role="due"] {
+  border-left-width: 4px;
+}
+
+.sl-exam-plan-task-date {
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+  white-space: nowrap;
+}
+
 /* A dead page takes no kind's colour: neutral, edged in the error's colour, and says so in words. */
 .sl-exam-brick[data-brick="dead"] {
   --brick-fill: var(--sl-exam-brick-text-fill);
@@ -7237,6 +7261,19 @@ button.sl-exam-calendar-month-name {
   pointer-events: none;
 }
 
+/* Week rows (lesson-log-tasks D6): each row of the lesson log and of a lesson
+   plan has a strong rule above it, across every cell - date, lessons, band,
+   Info -, and the last row of a semester one below, so the eye finds where a
+   week begins and ends; far stronger than the 1px edges of its trays. */
+#markdown-content .sl-exam-plan-grid tbody .sl-exam-plan-week > :is(th, td) {
+  /* Under #markdown-content, so the page's own table rule (1px, markdown.css) does not win. */
+  border-top: 3px solid var(--sl-exam-plan-week-rule);
+}
+
+#markdown-content .sl-exam-plan-grid tbody .sl-exam-plan-week:is(:last-child, :has(+ .sl-exam-plan-semester), :has(+ .sl-exam-forecast-add-row)) > :is(th, td) {
+  border-bottom: 3px solid var(--sl-exam-plan-week-rule);
+}
+
 .sl-exam-plan-grid thead th {
   position: sticky;
   top: 0;
@@ -7668,19 +7705,26 @@ button.sl-exam-calendar-month-name {
   font-size: 1em;
 }
 
+/* A day's lessons as tiles of equal width side by side, wrapping, each as
+   high as its content, one per line on a phone (lesson-log-tasks D9). */
 .sl-exam-home-lesson-list {
   list-style: none;
   margin: 0;
   padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  align-items: start;
+  gap: var(--sl-exam-space-2);
 }
 
 .sl-exam-home-lesson {
+  min-width: 0;
+  box-sizing: border-box;
   padding: var(--sl-exam-space-1) var(--sl-exam-space-2);
+  border: 1px solid var(--sl-exam-border);
   border-left: 4px solid var(--sl-exam-border);
-}
-
-.sl-exam-home-lesson + .sl-exam-home-lesson {
-  margin-top: var(--sl-exam-space-2);
+  border-radius: var(--sl-exam-radius-m);
+  overflow-wrap: anywhere;
 }
 
 .sl-exam-home-lesson.is-unprepared {
@@ -7876,8 +7920,17 @@ button.sl-exam-calendar-month-name {
   .sl-exam-plan-week {
     margin-bottom: var(--sl-exam-space-3);
     border: 1px solid var(--sl-exam-border);
+    /* The week's block is set apart as on a wide screen (lesson-log-tasks D6). */
+    border-top: 3px solid var(--sl-exam-plan-week-rule);
+    border-bottom: 3px solid var(--sl-exam-plan-week-rule);
     border-radius: var(--sl-exam-radius-m);
     overflow: hidden;
+  }
+
+  #markdown-content .sl-exam-plan-grid tbody .sl-exam-plan-week > :is(th, td),
+  #markdown-content .sl-exam-plan-grid tbody .sl-exam-plan-week:is(:last-child, :has(+ .sl-exam-plan-semester), :has(+ .sl-exam-forecast-add-row)) > :is(th, td) {
+    border-top: 0;
+    border-bottom: 0;
   }
 
   .sl-exam-plan-cell.is-none {

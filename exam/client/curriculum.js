@@ -79,6 +79,8 @@ export function openNoteOnClick(root) {
 /** What kind of brick an item or entry is (planning-bricks): a page, a dead page, or a text. */
 export function brickOf(entry) {
   if (entry.kind === "text") return "text";
+  // A homework's or project's hand-out or due brick (lesson-log-tasks D7): one colour, told apart in words.
+  if (entry.kind === "task") return "task";
   return entry.dead ? "dead" : "page";
 }
 

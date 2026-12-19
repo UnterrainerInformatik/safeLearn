@@ -674,7 +674,8 @@
         "courseList": "Die zu kopierenden Kurse sind eine Liste der eigenen Kurse der Klasse.",
         "noSuccessor": "Auf {name} folgt keine Klasse.",
         "notEnded": "{name} endet am {endsOn}; abschließen kannst du es erst danach.",
-        "notPreviousYear": "{name} ist keine Klasse des Schuljahrs davor."
+        "notPreviousYear": "{name} ist keine Klasse des Schuljahrs davor.",
+        "datesLeaveRecords": "Mit diesen Daten lägen außerhalb des Schuljahrs: {columns} Notenbuch-Spalte(n), {sittings} Termin(e), {projects} Projektstart(s), {entries} Lehrstoff-Einträge, {events} Ereignis(se); frühestens {earliest}, spätestens {latest}. Nichts wurde geändert."
       },
       "retention": {
         "changed": "Die zu löschenden Daten haben sich seit dem Bericht geändert. Sieh dir den neuen Bericht an und bestätige noch einmal.",
@@ -885,7 +886,15 @@
         "heldCancelled": "Eine entfallene Stunde kann nicht als gehalten markiert werden.",
         "refused": "{count} Teile wurden abgelehnt; nichts wurde gespeichert.",
         "forecastOff": "Der Kurs hat keine Stoffplanung gewählt.",
-        "noForecast": "Diese Stunde zeigt nichts aus der Stoffplanung, das sich übernehmen ließe."
+        "noForecast": "Diese Stunde zeigt nichts aus der Stoffplanung, das sich übernehmen ließe.",
+        "taskEntry": "Der Baustein einer Hausübung oder eines Projekts kann nicht entfernt, notiert oder fortgesetzt werden; zieh ihn stattdessen in eine andere Stunde.",
+        "noTask": "Im Lehrstoff gibt es keinen {role}-Baustein der Aufgabe {task}.",
+        "taskTwice": "Der Baustein von {name} ist zweimal genannt.",
+        "taskLeftOut": "Der {role}-Baustein von {name} stünde in keiner Stunde: nenne ihn in einer der geschriebenen Stunden.",
+        "noSitting": "Dieser Termin gehört zu keinem Test des Kurses.",
+        "sittingFixed": "Dieser Termin kann nicht mehr verschoben werden: er hat begonnen oder hat Versuche. Ändere ihn auf der Seite des Tests.",
+        "sittingInNoLesson": "Dieser Termin überschneidet keine Stunde; ändere ihn auf der Seite des Tests.",
+        "sittingPast": "In dieser Stunde würde das Startfenster in der Vergangenheit schließen."
       },
       "forecast": {
         "direction": "Nur Schieben oder Nachziehen.",
@@ -1570,7 +1579,12 @@
       "lastYearTeachers": "Lehrkräfte von {from} im letzten Jahr ({count})",
       "otherTeachers": "Weitere Lehrkräfte laut Verzeichnis ({count})",
       "showOtherTeachers": "Anzeigen",
-      "noOtherTeachers": "Sonst niemand."
+      "noOtherTeachers": "Sonst niemand.",
+      "datesHeading": "Daten korrigieren",
+      "datesHelp": "Alles, was nach Semester zählt, folgt den neuen Daten: Spalten im Notenbuch, Termine, Projekte, die daraus vorgeschlagenen Semesternoten, Lehrstoff und Stoffplanungen. Von Hand gegebene Noten behalten ihr Semester.",
+      "datesSave": "Daten speichern",
+      "datesConfirm": "Trotzdem speichern",
+      "datesMoves": "Damit wechseln {columns} Notenbuch-Spalte(n), {sittings} Termin(e) und {projects} Projekt(e) ins andere Semester. Zum Speichern noch einmal klicken."
     },
     "retention": {
       "attempts_one": "{count} Online-Test-Versuch",
@@ -2457,7 +2471,15 @@
       "backToLog": "Zurück zum Lehrstoff",
       "previewNote": "Vorschau: der Lehrstoff so, wie ihn ein Schüler der {className} sieht. Seiten sind verlinkt, wenn die Klasse sie lesen darf; Nachtermine einzelner Schüler werden nicht gezeigt.",
       "past": "Vorbei",
-      "now": "Läuft gerade"
+      "now": "Läuft gerade",
+      "project": "Projekt",
+      "handedOut": "Ausgegeben",
+      "handoutBrickName": "Ausgabe von {name}",
+      "dueBrickName": "Abgabe von {name}",
+      "moveTestTitle": "Test verschieben",
+      "moveTestQuestion": "{test} auf {weekday}, {date}, {time} verschieben? Dauer und Länge des Startfensters bleiben; die Schüler sehen den neuen Termin.",
+      "moveTestConfirm": "Test verschieben",
+      "testMoved": "{test} verschoben."
     },
     "forecast": {
       "addFirst": "Erste Stunde anlegen",
@@ -2536,7 +2558,6 @@
       "unprepared": "Nicht vorbereitet:",
       "useFor": "Für {className} {subject} verwenden",
       "warnDeadPage": "eine hier geplante Seite gibt es nicht mehr.",
-      "warnForecastOnly": "hier steht nur die Stoffplanung.",
       "warnNothing": "nichts ist geplant.",
       "week": "Woche",
       "weekN": "Woche {number}",
