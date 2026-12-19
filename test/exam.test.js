@@ -14981,43 +14981,51 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     }
   });
 
-  test("a brick dragged slowly over the others moves its slot only forward, never back and forth between two places", async () => {
+  test("a brick dragged slowly down and up over the others opens its slot at each place once, never back and forth", async () => {
     const { id, itemIds } = await curriculumWithPages("WMC Bricks 8XPS");
     try {
       await openPage(page, `/exam/curricula/${id}`, ".sl-exam-curriculum .sl-exam-item");
-      const first = `.sl-exam-item[data-item="${itemIds[0]}"]`;
-      const last = `.sl-exam-item[data-item="${itemIds[3]}"]`;
-      await page.$eval(first, (node) => node.scrollIntoView({ block: "center" }));
-      const box = await (await page.$(first)).boundingBox();
-      const end = await (await page.$(last)).boundingBox();
-      const x = box.x + box.width * 0.75;
-      await page.mouse.move(x, box.y + box.height / 2);
-      await page.mouse.down();
+      await page.$eval(`.sl-exam-item[data-item="${itemIds[0]}"]`, (node) => node.scrollIntoView({ block: "center" }));
       // Pixel by pixel at a hand's pace, without waiting between the steps: the page itself records every place the slot opens.
-      await page.evaluate(() => {
-        const read = () => {
-          const marked = document.querySelector(".is-drop-before, .is-drop-after, .is-drop-into");
-          if (!marked) return "none";
-          const zone = ["before", "after", "into"].find((each) => marked.classList.contains(`is-drop-${each}`));
-          return `${marked.dataset.item ?? marked.className.split(" ")[0]}:${zone}`;
-        };
-        window.slotMarks = [];
-        window.slotWatch = new MutationObserver(() => {
-          const mark = read();
-          if (mark !== window.slotMarks.at(-1)) window.slotMarks.push(mark);
+      const slide = async (fromId, toId) => {
+        const from = await (await page.$(`.sl-exam-item[data-item="${fromId}"]`)).boundingBox();
+        const to = await (await page.$(`.sl-exam-item[data-item="${toId}"]`)).boundingBox();
+        const x = from.x + from.width * 0.75;
+        const start = Math.round(from.y + from.height / 2);
+        const stop = Math.round(to.y > from.y ? to.y + to.height - 2 : to.y + 2);
+        await page.mouse.move(x, start);
+        await page.mouse.down();
+        await page.evaluate(() => {
+          const read = () => {
+            const marked = document.querySelector(".is-drop-before, .is-drop-after, .is-drop-into");
+            if (!marked) return "none";
+            const zone = ["before", "after", "into"].find((each) => marked.classList.contains(`is-drop-${each}`));
+            return `${marked.dataset.item ?? marked.className.split(" ")[0]}:${zone}`;
+          };
+          window.slotMarks = [];
+          window.slotWatch = new MutationObserver(() => {
+            const mark = read();
+            if (mark !== window.slotMarks.at(-1)) window.slotMarks.push(mark);
+          });
+          window.slotWatch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
         });
-        window.slotWatch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
-      });
-      const from = Math.round(box.y + box.height / 2);
-      await page.mouse.move(x, end.y + end.height - 2, { steps: Math.round(end.y + end.height - 2 - from) });
-      const marks = await page.evaluate(() => {
-        window.slotWatch.disconnect();
-        return window.slotMarks.filter((mark) => mark !== "none");
-      });
-      await page.keyboard.press("Escape");
-      await page.mouse.up();
-      assert.equal(new Set(marks).size, marks.length, `the slot came back to a place it had left: ${marks.join(" → ")}`);
-      assert.ok(marks.length >= 3, `the slot passed the bricks: ${marks.join(" → ")}`);
+        await page.mouse.move(x, stop, { steps: Math.abs(stop - start) });
+        const marks = await page.evaluate(() => {
+          window.slotWatch.disconnect();
+          return window.slotMarks.filter((mark) => mark !== "none");
+        });
+        await page.keyboard.press("Escape");
+        await page.mouse.up();
+        return marks;
+      };
+      // Each slide with the last brick of the others, the only one a slot may open after.
+      for (const [marks, last] of [[await slide(itemIds[0], itemIds[3]), itemIds[3]], [await slide(itemIds[3], itemIds[0]), itemIds[2]]]) {
+        const path = marks.join(" → ");
+        assert.equal(new Set(marks).size, marks.length, `the slot came back to a place it had left: ${path}`);
+        assert.ok(marks.length >= 3, `the slot passed the bricks: ${path}`);
+        // "After a brick" is named "before the next one", so one place is never two marks.
+        assert.ok(marks.every((mark) => !mark.endsWith(":after") || mark === `${last}:after`), `one place, one mark: ${path}`);
+      }
     } finally {
       await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
       curriculum = null;

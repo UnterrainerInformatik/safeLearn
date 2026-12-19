@@ -79,14 +79,39 @@ export function enableGridDrag(root, { sourceOf, targetAt, drop, scroller = null
     if (drag) drag.marked = null;
   };
 
+  /**
+   * "After a brick" and "before the next one" are one place: it is always
+   * named the second way, so the slot never closes at one brick and opens at
+   * the other while the pointer stays in it.
+   */
+  const canonical = (found) => {
+    if (!found || found.zone !== "after" || !found.element.classList.contains("is-movable")) return found;
+    let next = found.element.nextElementSibling;
+    if (next === drag.source) next = next.nextElementSibling;
+    return next?.classList.contains("is-movable") ? { element: next, zone: "before" } : found;
+  };
+
+  /**
+   * Finds the target on the layout without any slot: the slot's margin is
+   * animated, so while measuring every brick's transition is off and the
+   * margins snap shut. A slot that stays where it was opens again at once; a
+   * new one opens with its animation.
+   */
   const locate = () => {
+    const html = document.documentElement;
+    const was = drag.target;
+    html.classList.add("sl-exam-drag-measuring");
     clearMark();
-    const found = targetAt(drag.x, drag.y, drag.item);
+    const found = canonical(targetAt(drag.x, drag.y, drag.item));
     drag.target = found;
-    if (found) {
+    const same = found && was && found.element === was.element && found.zone === was.zone;
+    if (found && same) {
       found.element.classList.add(`is-drop-${found.zone}`);
-      drag.marked = found.element;
+      void found.element.offsetHeight;
     }
+    html.classList.remove("sl-exam-drag-measuring");
+    if (found && !same) found.element.classList.add(`is-drop-${found.zone}`);
+    if (found) drag.marked = found.element;
   };
 
   const autoScroll = () => {
