@@ -22,4 +22,4 @@
 - [x] 4.1 `test/exam-lesson-log-tasks.test.js`: marker in the lessons between the bricks on teacher and student page, content alongside, gone after moving the due brick before it
 - [x] 4.2 `test/exam-home.test.js` / forecast group: a lesson in which a project runs carries no warning
 - [x] 4.3 Update `test/coverage-map.json` if files change, and `AI/architecture.md` (lesson log / warnings)
-- [ ] 4.4 Ask Gerald before the full `npm test` ([[test-runs-targeted-first]], state in `test-full-run-state`); otherwise run unit tests and the touched groups
+- [x] 4.4 Ask Gerald before the full `npm test` ([[test-runs-targeted-first]], state in `test-full-run-state`); otherwise run unit tests and the touched groups

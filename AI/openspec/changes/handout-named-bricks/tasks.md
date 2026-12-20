@@ -27,4 +27,4 @@
 - [x] 5.1 Browser tests in `test/exam-lesson-log-tasks.test.js`: the due brick reads the hand-out date; a differing title stands below the name on both bricks and is missing on the students' page before the handout is visible; hovering and focusing a brick highlights only its partner
 - [x] 5.2 Browser test in `test/exam-gradebook.test.js` (or the homework group): adding a homework without a name and choosing a handout renames the column; typing a name stops it
 - [x] 5.3 Update `test/coverage-map.json` for new and changed files, and `AI/architecture.md` (gradebook names, lesson log bricks)
-- [ ] 5.4 Ask Gerald before the full `npm test` ([[test-runs-targeted-first]], state in `test-full-run-state`); otherwise run unit tests and the touched groups; additionally measure the highlight in Firefox headless ([[gerald-uses-firefox]])
+- [x] 5.4 Ask Gerald before the full `npm test` ([[test-runs-targeted-first]], state in `test-full-run-state`); otherwise run unit tests and the touched groups; additionally measure the highlight in Firefox headless ([[gerald-uses-firefox]])
