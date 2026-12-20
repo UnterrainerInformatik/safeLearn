@@ -680,6 +680,53 @@ export function nextLessonOf(db, course, username, at, periods, people = null) {
   };
 }
 
+/** How many days back, today included, lessons are still to check off (quick-lesson-log D2). */
+export const checkOffDays = 14;
+
+/**
+ * Whether the lesson view `lesson` is still to check off for the teacher
+ * `key` at the Vienna clock `local` (quick-lesson-log D1): it takes place, it
+ * has started, `key` teaches it, and it holds a page or text entry not held.
+ */
+export function stillToCheck(lesson, key, local) {
+  if (!lesson || lesson.cancelled) return false;
+  if (lesson.date > local.date || (lesson.date === local.date && lesson.start > local.time)) return false;
+  if (!lesson.teachers.some((teacher) => teacher.username === key)) return false;
+  return lesson.entries.some((entry) => entry.kind !== "task" && !entry.held);
+}
+
+/** The window of `checkOffDays` ending today at `local`: `{ from, to }`. */
+export function checkOffWindow(local) {
+  return { from: addDays(local.date, 1 - checkOffDays), to: local.date };
+}
+
+/**
+ * The lesson views of `course` from `from` to `to` still to check off for
+ * `key` (`stillToCheck`), in the plan's order (oldest first). Empty when the
+ * range lies before the year or is empty.
+ */
+export function lessonsStillToCheck(db, course, periods, key, { from, to, people = null, at = now() } = {}) {
+  if (periods.length === 0 || !hasPlans(db) || to < from || to < course.year.startsOn || from > course.year.endsOn) return [];
+  const local = viennaLocal(at);
+  const plan = planOf(db, course, periods, { from, to, people, at });
+  const found = [];
+  for (const week of plan.weeks) for (const lesson of week.lessons) if (lesson && stillToCheck(lesson, key, local)) found.push(lesson);
+  return found.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+}
+
+/**
+ * Where the teacher's lesson log opens (quick-lesson-log D5): the oldest
+ * lesson of the last `checkOffDays` days still to check off for `username`,
+ * as `{ date, period, monday }`, or null - also without periods and in a
+ * closed year.
+ */
+export function openAtOf(db, course, periods, username, { people = null, at = now() } = {}) {
+  if (!username || course.year.closed) return null;
+  const window = checkOffWindow(viennaLocal(at));
+  const [oldest] = lessonsStillToCheck(db, course, periods, username.toLowerCase(), { ...window, people, at });
+  return oldest ? { date: oldest.date, period: oldest.period, monday: mondayOf(oldest.date) } : null;
+}
+
 // ------------------------------------------------------------------ writes
 
 /** Refuses a write without periods or in a closed year. */

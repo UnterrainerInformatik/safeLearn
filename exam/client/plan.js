@@ -30,6 +30,7 @@ import { icon } from "./icons.js";
 import { brickOf, kindBadge, openNoteOnClick, pageLine, planningFlow } from "./curriculum.js";
 import { followClock, hasEnded, lessonState, mondayOf, nextLesson, schoolClock } from "./lesson-time.js";
 import { barQuery } from "./bar.js";
+import { askReachedUpTo, heldMark, reachLines, taskWords } from "./held-controls.js";
 import { entryName } from "./calendar-names.js";
 import { eventLine } from "./event-line.js";
 import { viennaInstant } from "./periods.js";
@@ -52,20 +53,6 @@ function lessonName(lesson, column) {
   const parts = [format.longDate(lesson.date), t("exam.plan.lessonOf", { title: column.title, period: column.period })];
   if (lesson.cancelled) parts.push(t("exam.plan.cancelledBy", { label: offName(lesson.cancelledBy) }));
   return parts.join(", ");
-}
-
-/** A held entry's ✓ (held-entries D5): the sign for the eye, the word for assistive technology. */
-function heldMark(entry) {
-  if (!entry.held) return null;
-  return h("span", { class: "sl-exam-plan-entry-held", title: t("exam.plan.held") }, h("span", { "aria-hidden": "true" }, "✓"), h("span", { class: "sl-exam-visually-hidden" }, t("exam.plan.held")));
-}
-
-/** An entry's "up to" and "from" as text (held-entries D6), for a reader who may not change them. */
-function reachLines(entry) {
-  return [
-    entry.reachedTo ? h("span", { class: "sl-exam-plan-reach sl-exam-plan-reached-to" }, t("exam.plan.upTo", { text: entry.reachedTo })) : null,
-    entry.continuedFrom ? h("span", { class: "sl-exam-plan-reach sl-exam-plan-continued-from" }, t("exam.plan.continuedFrom", { text: entry.continuedFrom })) : null,
-  ];
 }
 
 /** A week whose every lesson is cancelled and none holds content: one band with the time off's name. */
@@ -95,19 +82,6 @@ function sittingLine(sitting, withTime = false, movable = false) {
 
 /** Whether an entry is planned content: a page or a text, not a task brick (lesson-log-tasks D3). */
 const isMaterial = (entry) => entry.kind !== "task";
-
-/**
- * What a homework's or a project's brick reads (lesson-log-tasks): a
- * hand-out brick its kind, its name and its due date, a due brick that it is
- * due, its name and the date - in words, the colour only groups them.
- */
-function taskWords(task) {
-  const name = task.href ? h("a", { href: task.href, class: "sl-exam-plan-task-name" }, task.name) : h("span", { class: "sl-exam-plan-task-name" }, task.name);
-  // The tag and the name on one line, as a page's kind and name; the date below it, as a note.
-  const tag = task.role === "due" ? t("exam.plan.due") : task.taskKind === "project" ? t("exam.plan.project") : t("exam.plan.homework");
-  const date = task.role === "due" ? format.date(task.dueDate) : t("exam.plan.dueOn", { date: format.date(task.dueDate) });
-  return [h("span", { class: "sl-exam-plan-task-line" }, h("span", { class: "sl-exam-plan-tag" }, tag), " ", name), " ", h("span", { class: "sl-exam-plan-task-date" }, date)];
-}
 
 /** The browser's clock as the school's, for a page without an answer that carries it. */
 function browserNow() {
@@ -165,6 +139,10 @@ class PlanView extends ExamElement {
     this.lessons = new Map();
     for (const week of plan.weeks) for (const lesson of week.lessons) if (lesson) this.lessons.set(keyOf(lesson.date, lesson.period), lesson);
     this.order = [...this.lessons.values()].sort((a, b) => a.date.localeCompare(b.date) || a.period - b.period);
+    // Opened without a week named, at the oldest lesson still to check off, chosen (quick-lesson-log D5).
+    const named = new URLSearchParams(window.location.search).get("week");
+    const openAt = !this.scrolled && !named && plan.openAt ? keyOf(plan.openAt.date, plan.openAt.period) : null;
+    if (openAt && this.writable && this.lessons.has(openAt)) this.chosen = openAt;
     if (!this.chosen || !this.lessons.has(this.chosen)) this.chosen = this.firstEmptyFrom(plan.today);
     this.root ??= h("div", { class: `sl-exam sl-exam-plan${this.student ? " is-student" : ""}` });
     this.status ??= this.writable ? saveStatus() : null;
@@ -177,9 +155,9 @@ class PlanView extends ExamElement {
     }
     if (!this.scrolled) {
       this.scrolled = true;
-      // The week a link names (`?week=`, the course page's next lesson), else the current one.
-      const named = new URLSearchParams(window.location.search).get("week");
-      requestAnimationFrame(() => (this.root.querySelector(`.sl-exam-plan-week[data-monday="${CSS.escape(named ?? "")}"]`) ?? this.root.querySelector(".sl-exam-plan-week.is-current"))?.scrollIntoView({ block: "center" }));
+      // The week a link names (`?week=`, the course page's next lesson), else that of the lesson still to check off, else the current one.
+      const week = named ?? (openAt ? plan.openAt.monday : "");
+      requestAnimationFrame(() => (this.root.querySelector(`.sl-exam-plan-week[data-monday="${CSS.escape(week)}"]`) ?? this.root.querySelector(".sl-exam-plan-week.is-current"))?.scrollIntoView({ block: "center" }));
     }
     return this.root;
   }
@@ -602,27 +580,7 @@ class PlanView extends ExamElement {
    * lesson, with Undo.
    */
   reachedUpTo(entry, label) {
-    const field = h("input", { type: "text", maxlength: "100", class: "sl-exam-plan-reached-field", "data-focus": "reached-field", placeholder: t("exam.plan.reachedPlaceholder") });
-    const confirm = () => {
-      dialog.close();
-      return this.change(`${this.entryPath(entry)}/continue`, "POST", { text: field.value }, { focusKey: `entry-${entry.id}`, undoText: t("exam.plan.reachedNotice", { label }) });
-    };
-    field.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") {
-        event.preventDefault();
-        confirm();
-      }
-    });
-    const dialog = openDialog({
-      title: t("exam.plan.reachedTitle", { label }),
-      class: "sl-exam-plan-reached-dialog",
-      body: [h("label", { class: "sl-exam-field" }, h("span", {}, t("exam.plan.reachedQuestion")), field), h("p", { class: "sl-exam-quiet" }, t("exam.plan.reachedHint"))],
-      actions: [
-        button({ label: t("exam.plan.reachedConfirm"), kind: "primary", class: "sl-exam-plan-reached-confirm", action: confirm }),
-        button({ label: t("exam.common.cancel"), class: "sl-exam-plan-reached-cancel", action: () => dialog.close() }),
-      ],
-    });
-    field.focus();
+    askReachedUpTo(label, (text) => this.change(`${this.entryPath(entry)}/continue`, "POST", { text }, { focusKey: `entry-${entry.id}`, undoText: t("exam.plan.reachedNotice", { label }) }));
   }
 
   /**

@@ -15,13 +15,14 @@
  * teachers (`class-teachers`) - is offered only while `/me` says admin.
  */
 
-import { button, confirmButton, countedAsSaving, dangerButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, formField, format, h, helpSection, helpToggle, linkButton, markRows, readOnlyFor, popover, refusal, saveOnChange, saveStatus, stickyColumns, t, undoableButton, undoNotice } from "./frame.js";
+import { button, confirmButton, countedAsSaving, dangerButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, focusField, formField, format, h, helpSection, helpToggle, linkButton, markRows, menu, readOnlyFor, popover, refusal, saveOnChange, saveStatus, stickyColumns, t, undoableButton, undoNotice } from "./frame.js";
 import { barQuery, openCreatorOf } from "./bar.js";
 import { bindingSection, rosterSyncState, studentSyncState } from "./submission.js";
 import { viennaLocal } from "./periods.js";
 import { icon } from "./icons.js";
 import { pickHandout } from "./handout-picker.js";
-import { pageLine } from "./curriculum.js";
+import { brickOf, pageLine } from "./curriculum.js";
+import { askReachedUpTo, heldToggle, reachLines, taskWords } from "./held-controls.js";
 import { seatingButton } from "./seating.js";
 import { eventLine } from "./event-line.js";
 import "./date-input.js";
@@ -375,10 +376,102 @@ function nextYearSuggestion(years) {
 }
 
 /**
- * A course as a card (`exam-home`, `class-roster`): its title, a few quiet
- * lines of counts, and the links Gradebook and Tests.
+ * A tile of "To check off" (quick-lesson-log D3, D4): the lesson's head as in
+ * the next lessons, its entries as bricks - a held toggle on each page and
+ * text entry, "Reached up to ..." in its menu, a task brick only shown - and
+ * "Mark all as held". Each write goes to the course's own route; then the
+ * tile reads its lesson anew and redraws in place, done when no page or text
+ * entry is left not held.
  */
-function courseCard({ course, title, lines }) {
+function checkTile(lesson) {
+  const course = lesson.course.id;
+  const base = `/courses/${course}/plan`;
+  const key = `${lesson.date}|${lesson.period}`;
+  const href = `/exam/courses/${course}/plan?week=${lesson.monday}`;
+  let tile = null;
+  const refused = () => tile.querySelector(".sl-exam-home-check-refused");
+  /** Reads the lesson anew and draws the tile in its place, the focus on `focusKey`. */
+  const redraw = async (focusKey = null) => {
+    const plan = await examApi(`${base}?from=${lesson.date}&to=${lesson.date}`);
+    const fresh = plan.weeks.flatMap((week) => week.lessons).find((each) => each && each.date === lesson.date && each.period === lesson.period);
+    if (fresh) lesson = { ...lesson, entries: fresh.entries };
+    const next = draw();
+    tile.replaceWith(next);
+    tile = next;
+    // A control that went with the redraw ("Mark all as held" once all are held) hands the focus to the first toggle.
+    if (focusKey) focusField(tile.querySelector(`[data-focus="${CSS.escape(focusKey)}"]`) ?? tile.querySelector(".sl-exam-held-toggle"));
+  };
+  /** Sends a write, then redraws; offers Undo when the server does. */
+  const write = async (path, method, body, { focusKey = null, undoText = null } = {}) => {
+    let token = null;
+    try {
+      await countedAsSaving(examApi(`${base}${path}`, { method, body, onUndo: (given) => (token = given) }));
+    } catch (error) {
+      const line = refused();
+      line.textContent = refusal(error);
+      line.hidden = false;
+      return;
+    }
+    await redraw(focusKey);
+    if (token) undoNotice({ text: undoText, token, onUndone: () => redraw() });
+  };
+  const entryLine = (entry) => {
+    if (entry.kind === "task") {
+      return h("li", { class: "sl-exam-plan-entry sl-exam-brick", "data-brick": "task", "data-role": entry.role }, h("div", { class: "sl-exam-plan-entry-body" }, taskWords(entry)));
+    }
+    const label = entry.kind === "page" ? (entry.dead ? entry.path : entry.name) : entry.text;
+    const toggle = heldToggle(entry, label, () => write(`/entries/${entry.id}/held`, "PUT", { held: !entry.held }, { focusKey: `held-${entry.id}` }));
+    toggle.dataset.focus = `held-${entry.id}`;
+    const reached = { key: "reached", label: t("exam.plan.reachedUpTo"), action: () => askReachedUpTo(label, (text) => write(`/entries/${entry.id}/continue`, "POST", { text }, { focusKey: `held-${entry.id}`, undoText: t("exam.plan.reachedNotice", { label }) })) };
+    return h(
+      "li",
+      { class: `sl-exam-plan-entry sl-exam-brick${entry.held ? " is-held" : ""}`, "data-brick": brickOf(entry), "data-kind": entry.kind === "page" && !entry.dead ? entry.materialKind ?? null : null, "data-entry": String(entry.id) },
+      toggle,
+      h(
+        "div",
+        { class: "sl-exam-plan-entry-body" },
+        entry.continued ? h("span", { class: "sl-exam-plan-continued" }, "↳ ", t("exam.plan.continued")) : null,
+        entry.kind === "page" ? pageLine(entry) : h("span", { class: "sl-exam-plan-text" }, entry.text),
+        entry.note ? h("span", { class: "sl-exam-plan-note" }, entry.note) : null,
+        reachLines(entry)
+      ),
+      menu({ label: t("exam.plan.entryMenu", { label }), items: [reached], class: "sl-exam-plan-entry-menu" })
+    );
+  };
+  const draw = () => {
+    const open = lesson.entries.some((entry) => entry.kind !== "task" && !entry.held);
+    return h(
+      "li",
+      { class: `sl-exam-home-lesson sl-exam-home-check-tile${open ? "" : " is-done"}`, "data-course": String(course), "data-key": key },
+      h(
+        "p",
+        { class: "sl-exam-home-lesson-head" },
+        h("span", { class: "sl-exam-home-when" }, `${t("exam.plan.periodN", { period: lesson.period })}, ${lesson.start}–${lesson.end}`),
+        " ",
+        h("a", { href, class: "sl-exam-home-lesson-link" }, `${displayClass(lesson.class.name)} · ${lesson.title}`),
+        open ? null : [" ", h("span", { class: "sl-exam-home-check-done" }, "✓ ", t("exam.home.check.done"))]
+      ),
+      h("ul", { class: "sl-exam-plan-entries sl-exam-home-check-entries" }, lesson.entries.map(entryLine)),
+      open
+        ? h(
+            "p",
+            { class: "sl-exam-home-check-actions" },
+            button({ label: t("exam.plan.markAllHeld"), class: "sl-exam-home-check-all", "data-focus": `all-${key}`, action: () => write("/held", "PUT", { date: lesson.date, period: lesson.period, held: true }, { focusKey: `all-${key}` }) })
+          )
+        : null,
+      h("p", { class: "sl-exam-message sl-exam-home-check-refused", role: "alert", hidden: true })
+    );
+  };
+  tile = draw();
+  return tile;
+}
+
+/**
+ * A course as a card (`exam-home`, `class-roster`): its title, a few quiet
+ * lines of counts, and the links Gradebook and Tests, and Lesson log where
+ * `lessonLog` says the course has one.
+ */
+function courseCard({ course, title, lines, lessonLog = false }) {
   return h(
     "article",
     { class: "sl-exam-course-card", "data-course": String(course.id) },
@@ -389,7 +482,9 @@ function courseCard({ course, title, lines }) {
       { class: "sl-exam-course-card-links" },
       linkButton({ label: t("exam.bar.grades"), href: `/exam/courses/${course.id}/gradebook`, class: "sl-exam-course-card-gradebook" }),
       " ",
-      linkButton({ label: t("exam.bar.tests"), href: `/exam/tests?course=${course.id}`, class: "sl-exam-course-card-tests" })
+      linkButton({ label: t("exam.bar.tests"), href: `/exam/tests?course=${course.id}`, class: "sl-exam-course-card-tests" }),
+      // With periods, the lesson log beside them (quick-lesson-log D6).
+      lessonLog ? [" ", linkButton({ label: t("exam.bar.lessonLog"), href: `/exam/courses/${course.id}/plan`, class: "sl-exam-course-card-plan" })] : null
     )
   );
 }
@@ -418,8 +513,9 @@ class ClassesHome extends ExamElement {
       "div",
       { class: "sl-exam sl-exam-home" },
       home?.due ? this.dueSection(home) : null,
+      home?.due && periods.length > 0 ? this.checkSection() : null,
       home?.due && periods.length > 0 ? this.lessonsSection() : null,
-      this.courseCards(home?.courses ?? []),
+      this.courseCards(home?.courses ?? [], periods),
       this.folded(selected, username, this.administration({ selected, classes, next, retention, admin }))
     );
   }
@@ -477,6 +573,48 @@ class ClassesHome extends ExamElement {
       h("h2", {}, t("exam.home.dueHeading")),
       items.length ? h("ul", { class: "sl-exam-home-due-list" }, items) : h("p", { class: "sl-exam-quiet sl-exam-home-quiet" }, t("exam.home.nothingDue"))
     );
+  }
+
+  /**
+   * **To check off** (quick-lesson-log D1-D4): the teacher's started lessons
+   * of the last 14 days with a page or text entry not held, latest first, by
+   * day as the next lessons, each a tile on which entries are marked as held
+   * and "Reached up to ..." is chosen. A tile redraws alone after a write and
+   * stays where it is, checked off, until the page is loaded anew.
+   */
+  checkSection() {
+    const heading = (count = null) => h("h2", {}, t("exam.home.check.heading"), count === null ? null : [" ", h("span", { class: "sl-exam-home-check-count" }, t("exam.home.check.count", { count }))]);
+    const section = h("section", { class: "sl-exam-home-check", "aria-busy": "true" }, heading(), h("p", { class: "sl-exam-quiet" }, t("app.embed.loading")));
+    (async () => {
+      let answer;
+      try {
+        answer = (await examApi("/home/check")).lessonsToCheck;
+      } catch {
+        section.replaceChildren(heading(), h("p", { class: "sl-exam-message" }, t("exam.frame.loadFailed")));
+        return;
+      }
+      section.removeAttribute("aria-busy");
+      if (!answer) {
+        section.remove();
+        return;
+      }
+      const days = new Map();
+      for (const lesson of answer.lessons) {
+        if (!days.has(lesson.date)) days.set(lesson.date, []);
+        days.get(lesson.date).push(lesson);
+      }
+      const lines = [];
+      if (answer.lessons.length === 0) lines.push(h("p", { class: "sl-exam-quiet sl-exam-home-check-nothing" }, t("exam.home.check.nothing")));
+      if (answer.older > 0) lines.push(h("p", { class: "sl-exam-quiet sl-exam-home-check-older" }, t("exam.home.check.older", { count: answer.older })));
+      section.replaceChildren(
+        heading(answer.lessons.length),
+        ...lines,
+        ...[...days].map(([date, lessons]) =>
+          h("div", { class: "sl-exam-home-day", "data-date": date }, h("h3", {}, format.longDate(date)), h("ul", { class: "sl-exam-home-lesson-list" }, lessons.map((lesson) => checkTile(lesson))))
+        )
+      );
+    })();
+    return section;
   }
 
   /**
@@ -564,7 +702,7 @@ class ClassesHome extends ExamElement {
   }
 
   /** The courses of the classes the user is entered in, as cards; a note when there is none. */
-  courseCards(courses) {
+  courseCards(courses, periods = []) {
     return h(
       "section",
       { class: "sl-exam-home-courses", id: "sl-exam-home-courses" },
@@ -582,6 +720,7 @@ class ClassesHome extends ExamElement {
                   course.tests ? t("exam.home.tests", { count: course.tests }) : t("exam.home.noTest"),
                   course.projects ? t("exam.home.projects", { count: course.projects }) : null,
                 ],
+                lessonLog: periods.length > 0,
               })
             )
           )

@@ -7838,6 +7838,75 @@ button.sl-exam-calendar-month-name {
   margin: 0;
 }
 
+/* "To check off" (quick-lesson-log D3, D4): the tiles flow as the next
+   lessons'; their entries are the lesson log's bricks, each with a held
+   toggle. A tile checked off says so in words beside a ✓. */
+.sl-exam-home-check {
+  margin-bottom: var(--sl-exam-space-5);
+}
+
+.sl-exam-home-check-count {
+  font-size: var(--sl-exam-text-small);
+  font-weight: 600;
+  color: var(--sl-exam-text-quiet);
+  vertical-align: middle;
+}
+
+.sl-exam-home-check-entries {
+  margin: var(--sl-exam-space-1) 0;
+}
+
+.sl-exam-home-check-tile .sl-exam-plan-entry {
+  align-items: flex-start;
+  gap: var(--sl-exam-space-1);
+  padding: 2px var(--sl-exam-space-1);
+}
+
+.sl-exam-held-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 2px solid var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-s);
+  background: var(--sl-exam-surface);
+  color: var(--sl-exam-held-text);
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sl-exam-held-toggle.is-held {
+  border-color: var(--sl-exam-held-text);
+}
+
+.sl-exam-held-toggle:hover {
+  background-color: var(--sl-exam-surface-hover);
+}
+
+.sl-exam-held-toggle:focus-visible {
+  outline: 2px solid var(--sl-exam-accent);
+  outline-offset: 1px;
+}
+
+.sl-exam-home-check-tile.is-done {
+  border-left-color: var(--sl-exam-held-text);
+}
+
+.sl-exam-home-check-done {
+  color: var(--sl-exam-held-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sl-exam-home-check-actions {
+  margin: var(--sl-exam-space-1) 0;
+}
+
 /* A curriculum's lesson plans (several-lesson-plans D5): one line each, its name and the courses that chose it. */
 .sl-exam-curriculum-forecasts {
   margin-top: var(--sl-exam-space-5);

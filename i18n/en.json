@@ -2177,7 +2177,18 @@
       "noLessonsEntered": "You have entered no lesson in any course yet.",
       "toCourses": "Enter them on a course's page.",
       "unpreparedCount_one": "{count} not prepared",
-      "unpreparedCount_other": "{count} not prepared"
+      "unpreparedCount_other": "{count} not prepared",
+      "check": {
+        "heading": "To check off",
+        "count_one": "{count} lesson",
+        "count_other": "{count} lessons",
+        "older_one": "{count} older lesson is not checked off yet; its course's lesson log shows it.",
+        "older_other": "{count} older lessons are not checked off yet; their courses' lesson logs show them.",
+        "nothing": "Nothing left to check off.",
+        "done": "Checked off",
+        "markHeld": "Mark {label} as held",
+        "takeBack": "Held – take back: {label}"
+      }
     },
     "timetable": {
       "heading": "Timetable",

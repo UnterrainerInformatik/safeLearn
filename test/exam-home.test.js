@@ -274,3 +274,95 @@ test("your next lessons: a lesson an admin entered for a teacher is that teacher
   assert.equal(ahead.unprepared, 1);
   assert.deepEqual(lessonsAhead(db, { username: "boss", at: friday, periods }), { hasLessons: false, lessons: [], unprepared: 0, events: [] });
 });
+
+/**
+ * "To check off" (quick-lesson-log D1, D2) and where the lesson log opens
+ * (D5): `amaier` teaches WMC 4BHIF on Mondays, periods 1 and 5; `bhuber` alone
+ * on Tuesdays, period 2. Monday 2026-12-07, period 1 is cancelled; a homework
+ * due 2026-11-30 leaves only its due brick in that day's period 5.
+ */
+async function checkOffCourse() {
+  const { parsePeriods, viennaInstant } = await import("../exam/client/periods.js");
+  const { getCourse } = await import("../exam/classes.js");
+  const { resolveTarget, setTimeOff } = await import("../exam/calendar.js");
+  const plan = await import("../exam/plan.js");
+  const periods = parsePeriods("1=08:00-08:50,2=08:55-09:45,3=10:00-10:50,4=10:55-11:45,5=11:50-12:40");
+  const at = (date, time = "12:00") => new Date(viennaInstant(date, time)).toISOString();
+  const db = freshDatabase();
+  const year = createYear(db, { name: "2026/27", startsOn: "2026-09-14", summerStartsOn: "2027-02-22", endsOn: "2027-07-09" });
+  setCurrentYear(db, year.id);
+  const klass = createClass(db, year.id, { name: "4BHIF" });
+  const created = createCourse(db, klass.id, { subject: "WMC", weights: { onlineTests: 10, manualTests: 15, shortTests: 15, presentations: 15, projects: 15, participation: 15, homework: 15 } });
+  enterLessons(db, created.id, "amaier", [{ weekday: 1, period: 1 }, { weekday: 1, period: 5 }], periods);
+  enterLessons(db, created.id, "bhuber", [{ weekday: 2, period: 2 }], periods);
+  const course = () => getCourse(db, created.id);
+  const add = (date, period, text) => plan.addEntry(db, course(), periods, { date, period, text }).id;
+  const ids = {
+    november: add("2026-11-23", 1, "November"),
+    cancelled: add("2026-12-07", 1, "Cancelled one"),
+    edge: add("2026-12-07", 5, "Edge"),
+    inDepth: add("2026-12-14", 1, "In Depth"),
+    exercise: add("2026-12-14", 1, "Exercise"),
+    later: add("2026-12-14", 5, "Later"),
+    colleague: add("2026-12-15", 2, "Colleague"),
+  };
+  setTimeOff(db, resolveTarget(db, { yearId: year.id }), { from: "2026-12-07", fromPeriod: 1, toPeriod: 1, off: true, label: "Conference" }, periods);
+  createColumn(db, created.id, { kind: "homework", name: "CDI 1", date: "2026-11-30" });
+  const hold = (id, date = "2026-12-19") => plan.setEntryHeld(db, course(), periods, id, { held: true }, { username: "amaier", at: at(date) });
+  return { db, periods, at, course, ids, hold, plan };
+}
+
+test("to check off: the teacher's started lessons of 14 days with an entry not held, latest first, the older counted", async () => {
+  const { lessonsToCheck } = await import("../exam/home.js");
+  const { db, periods, at, ids, hold, plan, course } = await checkOffCourse();
+  const listed = (answer) => answer.lessons.map((lesson) => [lesson.date, lesson.period]);
+  // The due brick alone does not count; the cancelled lesson and the colleague's never.
+  const saturday = lessonsToCheck(db, { username: "amaier", at: at("2026-12-19"), periods });
+  assert.deepEqual(listed(saturday), [["2026-12-14", 5], ["2026-12-14", 1], ["2026-12-07", 5]]);
+  assert.equal(saturday.older, 1);
+  const [, first] = saturday.lessons;
+  assert.deepEqual(Object.keys(first).sort(), ["class", "course", "date", "end", "entries", "monday", "period", "start", "title"]);
+  assert.deepEqual([first.monday, first.start, first.end, first.class.name, first.course.subject], ["2026-12-14", "08:00", "08:50", "4bhif", "WMC"]);
+  assert.deepEqual(first.entries.map((entry) => [entry.text, entry.held]), [["In Depth", false], ["Exercise", false]]);
+  // Right after period 1: period 5 has not started.
+  assert.deepEqual(listed(lessonsToCheck(db, { username: "amaier", at: at("2026-12-14", "09:00"), periods })), [["2026-12-14", 1], ["2026-12-07", 5]]);
+  // One entry held keeps the lesson; all held drops it.
+  hold(ids.inDepth);
+  assert.deepEqual(listed(lessonsToCheck(db, { username: "amaier", at: at("2026-12-19"), periods })), [["2026-12-14", 5], ["2026-12-14", 1], ["2026-12-07", 5]]);
+  plan.markLessonHeld(db, course(), periods, { date: "2026-12-14", period: 1 }, { username: "amaier", at: at("2026-12-19") });
+  assert.deepEqual(listed(lessonsToCheck(db, { username: "amaier", at: at("2026-12-19"), periods })), [["2026-12-14", 5], ["2026-12-07", 5]]);
+  // The window's edge: on Sunday 2026-12-20 Monday 2026-12-07 is the first day of the window, a day later it is older.
+  assert.deepEqual(listed(lessonsToCheck(db, { username: "amaier", at: at("2026-12-20"), periods })), [["2026-12-14", 5], ["2026-12-07", 5]]);
+  const monday = lessonsToCheck(db, { username: "amaier", at: at("2026-12-21", "07:00"), periods });
+  assert.deepEqual([listed(monday), monday.older], [[["2026-12-14", 5]], 2]);
+  // The colleague sees their own lesson only.
+  assert.deepEqual(listed(lessonsToCheck(db, { username: "bhuber", at: at("2026-12-19"), periods })), [["2026-12-15", 2]]);
+  // Nothing left: an empty list, not null.
+  hold(ids.later);
+  hold(ids.edge);
+  assert.deepEqual(lessonsToCheck(db, { username: "amaier", at: at("2026-12-19"), periods }), { lessons: [], older: 1 });
+  // Without periods, or for a teacher who entered no lesson: no section.
+  assert.equal(lessonsToCheck(db, { username: "amaier", at: at("2026-12-19"), periods: [] }), null);
+  assert.equal(lessonsToCheck(db, { username: "tdent", at: at("2026-12-19"), periods }), null);
+});
+
+test("the lesson log opens at the oldest lesson of 14 days still to check off, the user's own, never in a closed year", async () => {
+  const { db, periods, at, course, ids, hold, plan } = await checkOffCourse();
+  const openAt = (username, date = "2026-12-19", time = "12:00") => plan.openAtOf(db, course(), periods, username, { at: at(date, time) });
+  assert.deepEqual(openAt("amaier"), { date: "2026-12-07", period: 5, monday: "2026-12-07" });
+  // Last Monday not checked off: 2026-12-07 held, period 1 of 2026-12-14 held, period 5 not.
+  hold(ids.edge);
+  hold(ids.inDepth);
+  hold(ids.exercise);
+  assert.deepEqual(openAt("amaier"), { date: "2026-12-14", period: 5, monday: "2026-12-14" });
+  // A colleague's lesson does not decide where amaier's page opens, but bhuber's.
+  assert.deepEqual(openAt("bhuber"), { date: "2026-12-15", period: 2, monday: "2026-12-14" });
+  // Everything checked off, only November left: the current week.
+  hold(ids.later);
+  assert.equal(openAt("amaier"), null);
+  assert.equal(openAt(null), null);
+  assert.equal(plan.openAtOf(db, course(), [], "amaier", { at: at("2026-12-19") }), null);
+  // A closed year (closing needs a later current year; the course as a closed year reads it).
+  const closed = { ...course(), year: { ...course().year, closed: true } };
+  assert.equal(plan.openAtOf(db, closed, periods, "bhuber", { at: at("2026-12-19") }), null);
+});

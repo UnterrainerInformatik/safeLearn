@@ -1,0 +1,78 @@
+/**
+ * The held controls shared by the lesson log and the start page's "To check
+ * off" (quick-lesson-log D3): a held entry's ✓, its "up to" and "from" as
+ * text, a task brick's words, the one-tap held toggle of a tile, and the
+ * "Reached up to ..." dialog.
+ * Each page sends the writes itself; these only draw and ask.
+ */
+
+import { button, format, h, openDialog, t } from "./frame.js";
+
+/** A held entry's ✓ (held-entries D5): the sign for the eye, the word for assistive technology. */
+export function heldMark(entry) {
+  if (!entry.held) return null;
+  return h("span", { class: "sl-exam-plan-entry-held", title: t("exam.plan.held") }, h("span", { "aria-hidden": "true" }, "✓"), h("span", { class: "sl-exam-visually-hidden" }, t("exam.plan.held")));
+}
+
+/** An entry's "up to" and "from" as text (held-entries D6), for a reader who may not change them. */
+export function reachLines(entry) {
+  return [
+    entry.reachedTo ? h("span", { class: "sl-exam-plan-reach sl-exam-plan-reached-to" }, t("exam.plan.upTo", { text: entry.reachedTo })) : null,
+    entry.continuedFrom ? h("span", { class: "sl-exam-plan-reach sl-exam-plan-continued-from" }, t("exam.plan.continuedFrom", { text: entry.continuedFrom })) : null,
+  ];
+}
+
+/**
+ * What a homework's or a project's brick reads (lesson-log-tasks): a
+ * hand-out brick its kind, its name and its due date, a due brick that it is
+ * due, its name and the date - in words, the colour only groups them.
+ */
+export function taskWords(task) {
+  const name = task.href ? h("a", { href: task.href, class: "sl-exam-plan-task-name" }, task.name) : h("span", { class: "sl-exam-plan-task-name" }, task.name);
+  // The tag and the name on one line, as a page's kind and name; the date below it, as a note.
+  const tag = task.role === "due" ? t("exam.plan.due") : task.taskKind === "project" ? t("exam.plan.project") : t("exam.plan.homework");
+  const date = task.role === "due" ? format.date(task.dueDate) : t("exam.plan.dueOn", { date: format.date(task.dueDate) });
+  return [h("span", { class: "sl-exam-plan-task-line" }, h("span", { class: "sl-exam-plan-tag" }, tag), " ", name), " ", h("span", { class: "sl-exam-plan-task-date" }, date)];
+}
+
+/**
+ * The held toggle of a page or text brick on a tile (quick-lesson-log D3):
+ * one tap marks the entry as held or takes the mark back. A box, ✓ when held;
+ * its name says what the tap does, `aria-pressed` what is.
+ */
+export function heldToggle(entry, label, action) {
+  const name = entry.held ? t("exam.home.check.takeBack", { label }) : t("exam.home.check.markHeld", { label });
+  return h(
+    "button",
+    { type: "button", class: `sl-exam-held-toggle${entry.held ? " is-held" : ""}`, "aria-pressed": entry.held ? "true" : "false", "aria-label": name, title: name, onClick: action },
+    h("span", { "aria-hidden": "true" }, entry.held ? "✓" : "")
+  );
+}
+
+/**
+ * "Reached up to ..." (held-entries D4): asks in the page how far the class
+ * got, optional; `confirm(text)` sends it once confirmed.
+ */
+export function askReachedUpTo(label, confirm) {
+  const field = h("input", { type: "text", maxlength: "100", class: "sl-exam-plan-reached-field", "data-focus": "reached-field", placeholder: t("exam.plan.reachedPlaceholder") });
+  const done = () => {
+    dialog.close();
+    return confirm(field.value);
+  };
+  field.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      done();
+    }
+  });
+  const dialog = openDialog({
+    title: t("exam.plan.reachedTitle", { label }),
+    class: "sl-exam-plan-reached-dialog",
+    body: [h("label", { class: "sl-exam-field" }, h("span", {}, t("exam.plan.reachedQuestion")), field), h("p", { class: "sl-exam-quiet" }, t("exam.plan.reachedHint"))],
+    actions: [
+      button({ label: t("exam.plan.reachedConfirm"), kind: "primary", class: "sl-exam-plan-reached-confirm", action: done }),
+      button({ label: t("exam.common.cancel"), class: "sl-exam-plan-reached-cancel", action: () => dialog.close() }),
+    ],
+  });
+  field.focus();
+}

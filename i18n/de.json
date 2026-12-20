@@ -2177,7 +2177,18 @@
       "noLessonsEntered": "Du hast noch in keinem Kurs Stunden eingetragen.",
       "toCourses": "Trag sie auf der Seite eines Kurses ein.",
       "unpreparedCount_one": "{count} nicht vorbereitet",
-      "unpreparedCount_other": "{count} nicht vorbereitet"
+      "unpreparedCount_other": "{count} nicht vorbereitet",
+      "check": {
+        "heading": "Abhaken",
+        "count_one": "{count} Stunde",
+        "count_other": "{count} Stunden",
+        "older_one": "{count} ältere Stunde ist noch nicht abgehakt; der Lehrstoff ihres Kurses zeigt sie.",
+        "older_other": "{count} ältere Stunden sind noch nicht abgehakt; der Lehrstoff ihrer Kurse zeigt sie.",
+        "nothing": "Nichts mehr abzuhaken.",
+        "done": "Abgehakt",
+        "markHeld": "{label} als gehalten markieren",
+        "takeBack": "Gehalten – zurücknehmen: {label}"
+      }
     },
     "timetable": {
       "heading": "Stundenplan",

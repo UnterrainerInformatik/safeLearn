@@ -11,7 +11,8 @@
  * - `courses`: the year's courses in the classes the user is entered in.
  *
  * `lessonsAhead` answers the section "Your next lessons" (`lesson-forecast`
- * design D6) on its own, as the page loads it after the rest.
+ * design D6) on its own, as the page loads it after the rest; `lessonsToCheck`
+ * the section "To check off" (quick-lesson-log D1) likewise.
  *
  * The first three cover the classes the request sees (`classScope`, an admin
  * every class) and only the current school year; the courses only the classes
@@ -24,7 +25,7 @@ import { releaseKinds } from "./gradebook.js";
 import { liveSnapshot } from "./live.js";
 import { runningUntil, sittingState } from "./tests.js";
 import { nextDate, viennaInstant, viennaLocal } from "./client/periods.js";
-import { hasPlans, mondayOf, planOf, unprepared } from "./plan.js";
+import { checkOffWindow, hasPlans, lessonsStillToCheck, mondayOf, planOf, unprepared } from "./plan.js";
 import { addDays } from "./holidays.js";
 import { hasEvents } from "./calendar.js";
 
@@ -215,6 +216,18 @@ function eventsAhead(db, yearId, key, courseIds, from, to) {
     .sort((a, b) => a.date.localeCompare(b.date) || order.indexOf(a.kind) - order.indexOf(b.kind) || a.id - b.id);
 }
 
+/** The ids of the courses of the year `yearId` in which `key` teaches a lesson in a configured period. */
+function teachingCourseIds(db, yearId, key, periods) {
+  const configured = periods.map((period) => period.n);
+  return db
+    .prepare(
+      `SELECT DISTINCT l.course_id AS id FROM course_lesson_teacher l JOIN course k ON k.id = l.course_id JOIN class c ON c.id = k.class_id
+       WHERE c.school_year_id = ? AND l.username = ? AND l.period IN (${configured.map(() => "?").join(", ")})`
+    )
+    .all(yearId, key, ...configured)
+    .map((row) => row.id);
+}
+
 /**
  * The teacher's own dated lessons of the current school year that start from
  * `at` to the end of the seventh day ahead and take place, earliest first,
@@ -231,14 +244,7 @@ export function lessonsAhead(db, { username, at = new Date().toISOString(), peri
   const year = currentYear(db);
   if (!year) return null;
   const key = username.toLowerCase();
-  const configured = periods.map((period) => period.n);
-  const courseIds = db
-    .prepare(
-      `SELECT DISTINCT l.course_id AS id FROM course_lesson_teacher l JOIN course k ON k.id = l.course_id JOIN class c ON c.id = k.class_id
-       WHERE c.school_year_id = ? AND l.username = ? AND l.period IN (${configured.map(() => "?").join(", ")})`
-    )
-    .all(year.id, key, ...configured)
-    .map((row) => row.id);
+  const courseIds = teachingCourseIds(db, year.id, key, periods);
   const local = viennaLocal(at);
   const last = addDays(local.date, 7);
   const events = eventsAhead(db, year.id, key, courseIds, local.date, last);
@@ -271,4 +277,44 @@ export function lessonsAhead(db, { username, at = new Date().toISOString(), peri
   }
   lessons.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start) || a.class.name.localeCompare(b.class.name));
   return { hasLessons: true, lessons, unprepared: lessons.filter((lesson) => lesson.warning).length, events };
+}
+
+/**
+ * The section "To check off" (quick-lesson-log D1, D2): the teacher's own
+ * lessons of the current year in the last `checkOffDays` days, today
+ * included, that take place, have started and hold a page or text entry not
+ * held, latest first, each with its entries as the plan gives them; and
+ * `older`, how many such lessons lie before that window (counted, not
+ * listed). Null without periods, a current year, or a lesson the teacher
+ * entered.
+ */
+export function lessonsToCheck(db, { username, at = new Date().toISOString(), periods = [], people = null } = {}) {
+  if (periods.length === 0 || !username || !hasPlans(db)) return null;
+  const year = currentYear(db);
+  if (!year) return null;
+  const key = username.toLowerCase();
+  const courseIds = teachingCourseIds(db, year.id, key, periods);
+  if (courseIds.length === 0) return null;
+  const window = checkOffWindow(viennaLocal(at));
+  const lessons = [];
+  let older = 0;
+  for (const id of courseIds) {
+    const course = getCourse(db, id);
+    for (const lesson of lessonsStillToCheck(db, course, periods, key, { ...window, people, at })) {
+      lessons.push({
+        date: lesson.date,
+        period: lesson.period,
+        start: lesson.start,
+        end: lesson.end,
+        title: lesson.title,
+        monday: mondayOf(lesson.date),
+        course: { id: course.id, subject: course.subject },
+        class: { id: course.classId, name: course.className },
+        entries: lesson.entries,
+      });
+    }
+    older += lessonsStillToCheck(db, course, periods, key, { from: course.year.startsOn, to: addDays(window.from, -1), people, at }).length;
+  }
+  lessons.sort((a, b) => b.date.localeCompare(a.date) || b.start.localeCompare(a.start) || a.class.name.localeCompare(b.class.name));
+  return { lessons, older };
 }

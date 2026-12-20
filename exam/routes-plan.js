@@ -43,6 +43,7 @@ import {
   movePlan,
   pagesOfPlan,
   lessonDatesOf,
+  openAtOf,
   planOf,
   removeEntry,
   markLessonHeld,
@@ -288,7 +289,9 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   api("get", "/courses/:id/plan", async (req) => {
     const course = await courseOf(req);
     const plan = planOf(db, course, periods, { from: dateQuery(req.query.from), to: dateQuery(req.query.to), people: people() });
-    return { ...plan, canWrite: !course.year.closed && periods.length > 0, username: identityOf(req), continuable: [...continuableLessons(db, course, periods)] };
+    // Where the page opens (quick-lesson-log D5): the oldest of the user's lessons still to check off, null in a closed year.
+    const openAt = openAtOf(db, course, periods, identityOf(req), { people: people() });
+    return { ...plan, canWrite: !course.year.closed && periods.length > 0, username: identityOf(req), continuable: [...continuableLessons(db, course, periods)], openAt };
   });
   // A course's lessons that take place, per semester: the dates a lesson plan's page shows (planning-bricks D6).
   api("get", "/courses/:id/lesson-dates", async (req) => lessonDatesOf(db, await courseOf(req), periods, { people: people() }));

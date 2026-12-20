@@ -14478,6 +14478,144 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     assert.doesNotMatch(await student.page.$eval(cell("2026-11-09", 1), (td) => td.textContent), /Held/);
   });
 
+  test("to check off (quick-lesson-log): last Monday's lesson on the start page, an entry, the whole lesson, taken back, Reached up to with Undo; a colleague's and a cancelled lesson left out, the older counted; the card's Lesson log; none without periods", async () => {
+    const today = viennaLocal(new Date().toISOString()).date;
+    const shift = (date, days) => {
+      const day = new Date(`${date}T00:00:00Z`);
+      day.setUTCDate(day.getUTCDate() + days);
+      return day.toISOString().slice(0, 10);
+    };
+    // The last Monday before today: within the 14 days; three weeks before it: older.
+    const monday = shift(today, -(((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7) || 7));
+    const older = shift(monday, -21);
+    if (older < year.startsOn || today > year.endsOn) return;
+    const lesson = `${monday}|1`;
+    await write({ [lesson]: "In Depth+Exercise", [`${monday}|4`]: "Cancelled one", [`${monday}|5`]: "Colleague", [`${older}|1`]: "Old" });
+    const conference = await fetchAs(teacher, `/exam/api/calendar?course=${course.id}`, { method: "PUT", body: { from: monday, fromPeriod: 4, toPeriod: 4, off: true, label: "Conference" } });
+    assert.equal(conference.status, 200, JSON.stringify(conference.json));
+    try {
+      const answer = (await fetchAs(teacher, "/exam/api/home/check")).json.lessonsToCheck;
+      const ours = answer.lessons.filter((each) => each.course.id === course.id);
+      const holiday = (await fetchAs(teacher, `/exam/api/courses/${course.id}/plan?from=${monday}&to=${monday}`)).json.weeks[0].lessons.find((each) => each?.date === monday && each.period === 1)?.cancelled;
+      if (holiday) return;
+      assert.deepEqual(ours.map((each) => `${each.date}|${each.period}`), [lesson], "neither the colleague's nor the cancelled lesson");
+      assert.ok(answer.older >= 1, "the older lesson counted");
+
+      await openPage(page, "/exam/", ".sl-exam-home-check h2");
+      const tile = `.sl-exam-home-check-tile[data-course="${course.id}"][data-key="${lesson}"]`;
+      await page.waitForSelector(tile, { timeout: 10000 });
+      assert.ok(await page.$eval(".sl-exam-home-check", (section) => Boolean(section.compareDocumentPosition(document.querySelector(".sl-exam-home-lessons")) & Node.DOCUMENT_POSITION_FOLLOWING)), "before Your next lessons");
+      assert.match(await page.$eval(".sl-exam-home-check h2", (h2) => h2.textContent), new RegExp(`To check off\\s*${answer.lessons.length} lessons?`));
+      assert.match(await page.$eval(".sl-exam-home-check-older", (line) => line.textContent), new RegExp(`${answer.older} older lessons? (is|are) not checked off`));
+      assert.equal(await page.$$eval(`.sl-exam-home-check-tile[data-course="${course.id}"]`, (tiles) => tiles.length), 1);
+      const toggle = (text) => `${tile} .sl-exam-plan-entry:has(.sl-exam-plan-text) button.sl-exam-held-toggle[aria-label*="${text}"]`;
+      const heldOf = async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}/plan?from=${monday}&to=${monday}`)).json.weeks[0].lessons.find((each) => each?.date === monday && each.period === 1).entries.map((entry) => [entry.text, entry.held]);
+
+      // One entry: its ✓, held in the lesson log, the tile still there.
+      await click(page, toggle("In Depth"));
+      await page.waitForSelector(`${toggle("In Depth")}[aria-pressed="true"]`, { timeout: 10000 });
+      assert.deepEqual(await heldOf(), [["In Depth", true], ["Exercise", false]]);
+      assert.equal(await page.$eval(tile, (li) => li.classList.contains("is-done")), false);
+
+      // The whole lesson: checked off in words, in place.
+      await click(page, `${tile} .sl-exam-home-check-all`);
+      await page.waitForSelector(`${tile}.is-done`, { timeout: 10000 });
+      assert.match(await page.$eval(`${tile} .sl-exam-home-check-done`, (mark) => mark.textContent), /Checked off/);
+      assert.deepEqual(await heldOf(), [["In Depth", true], ["Exercise", true]]);
+
+      // Taking a mark back: no longer checked off.
+      await click(page, toggle("Exercise"));
+      await page.waitForSelector(`${tile}:not(.is-done)`, { timeout: 10000 });
+      assert.deepEqual(await heldOf(), [["In Depth", true], ["Exercise", false]]);
+
+      // Reached up to on Exercise, with Undo.
+      const exercise = await page.$eval(`${tile} .sl-exam-plan-entry:has(button.sl-exam-held-toggle[aria-label*="Exercise"])`, (li) => li.dataset.entry);
+      await click(page, `${tile} .sl-exam-plan-entry[data-entry="${exercise}"] button.sl-exam-plan-entry-menu`);
+      await click(page, '.sl-exam-menu-item[data-item="reached"]');
+      await page.waitForSelector("dialog[open].sl-exam-plan-reached-dialog .sl-exam-plan-reached-field", { timeout: 10000 });
+      await page.type("dialog[open] .sl-exam-plan-reached-field", "Chapter 4");
+      await click(page, "dialog[open] .sl-exam-plan-reached-confirm");
+      await page.waitForSelector(`${tile} .sl-exam-plan-entry[data-entry="${exercise}"] .sl-exam-plan-reached-to`, { timeout: 10000 });
+      assert.match(await page.$eval(`${tile} .sl-exam-plan-entry[data-entry="${exercise}"]`, (li) => li.textContent), /up to: Chapter 4/);
+      assert.ok(await page.$(`${tile}.is-done`), "held by Reached up to");
+      const plan = (await fetchAs(teacher, `/exam/api/courses/${course.id}/plan`)).json;
+      assert.ok(plan.weeks.flatMap((week) => week.lessons.filter(Boolean)).some((each) => each.date > monday && each.entries.some((entry) => entry.continuedFrom === "Chapter 4")), "the continuation in the teacher's next lesson");
+      await undoLast(page);
+      await page.waitForSelector(`${tile}:not(.is-done)`, { timeout: 10000 });
+      assert.equal(await page.$(`${tile} .sl-exam-plan-entry[data-entry="${exercise}"] .sl-exam-plan-reached-to`), null);
+
+      // After a reload a lesson checked off is no longer listed.
+      await click(page, `${tile} .sl-exam-home-check-all`);
+      await page.waitForSelector(`${tile}.is-done`, { timeout: 10000 });
+      await openPage(page, "/exam/", ".sl-exam-home-check h2");
+      await page.waitForFunction(() => !document.querySelector(".sl-exam-home-check[aria-busy]"), { timeout: 10000 });
+      assert.equal(await page.$(tile), null);
+
+      // The card's Lesson log.
+      assert.equal(await page.$eval(`.sl-exam-course-card[data-course="${course.id}"] .sl-exam-course-card-plan`, (link) => link.getAttribute("href")), `/exam/courses/${course.id}/plan`);
+
+      // Without periods: no section, no Lesson log on the cards.
+      const without = await page.evaluateOnNewDocument(() => {
+        const original = window.fetch;
+        window.fetch = async (url, options) => {
+          const response = await original(url, options);
+          if (String(url) !== "/exam/api/me") return response;
+          const me = await response.json();
+          me.periods = [];
+          return new Response(JSON.stringify(me), { status: 200 });
+        };
+      });
+      try {
+        await openPage(page, "/exam/", ".sl-exam-home-courses");
+        assert.equal(await page.$(".sl-exam-home-check"), null);
+        assert.equal(await page.$(".sl-exam-course-card-plan"), null);
+      } finally {
+        await page.removeScriptToEvaluateOnNewDocument(without.identifier);
+      }
+    } finally {
+      await fetchAs(teacher, `/exam/api/calendar?course=${course.id}`, { method: "PUT", body: { from: monday, fromPeriod: 4, toPeriod: 4, off: false } });
+    }
+  });
+
+  test("the lesson log opens at the oldest lesson still to check off (quick-lesson-log): last Monday chosen, the current week once all is held, a named week kept", async () => {
+    const today = viennaLocal(new Date().toISOString()).date;
+    const shift = (date, days) => {
+      const day = new Date(`${date}T00:00:00Z`);
+      day.setUTCDate(day.getUTCDate() + days);
+      return day.toISOString().slice(0, 10);
+    };
+    const monday = shift(today, -(((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7) || 7));
+    if (monday < year.startsOn || today > year.endsOn) return;
+    await write({ [`${monday}|1`]: "Done!", [`${monday}|4`]: "Open" });
+    const openAt = (await fetchAs(teacher, `/exam/api/courses/${course.id}/plan`)).json.openAt;
+    if (!openAt) return; // Monday's period 4 does not take place this time (a holiday, the conference).
+    assert.deepEqual(openAt, { date: monday, period: 4, monday });
+    const inView = (week) =>
+      page.waitForFunction(
+        (wanted) => {
+          const row = document.querySelector(`.sl-exam-plan-week[data-monday="${wanted}"]`)?.getBoundingClientRect();
+          const frame = document.querySelector(".sl-exam-plan-scroll")?.getBoundingClientRect();
+          return row && frame && row.top >= frame.top - 1 && row.top < frame.bottom;
+        },
+        { timeout: 5000 },
+        week
+      );
+    await openPlan(page);
+    await inView(monday);
+    assert.equal(await page.$eval(".sl-exam-plan-cell.is-chosen", (td) => td.dataset.key), `${monday}|4`);
+    // A named week wins.
+    const named = shift(monday, 14);
+    await openPlan(page, `?week=${named}`);
+    if (await page.$(`.sl-exam-plan-week[data-monday="${named}"]`)) await inView(named);
+    // All held: the current week.
+    await write({ [`${monday}|1`]: "Done!", [`${monday}|4`]: "Open!" });
+    assert.equal((await fetchAs(teacher, `/exam/api/courses/${course.id}/plan`)).json.openAt, null);
+    await openPlan(page);
+    const current = await page.$eval(".sl-exam-plan-week.is-current", (row) => row.dataset.monday).catch(() => null);
+    if (current) await inView(current);
+    assert.notEqual(await page.$eval(".sl-exam-plan-cell.is-chosen", (td) => td.dataset.key).catch(() => null), `${monday}|4`);
+  });
+
   test("students: the year read-only, a page they may not read without a link, the homework's handout, the info page or nothing, another class not found, the link on /exam/my", async () => {
     await write({ "2027-02-22|1": `${pages.queries}+${pages.teachers}` });
     await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { infoPage: pages.info } });

@@ -61,7 +61,7 @@ import {
   searchPeople,
 } from "./roster-source.js";
 import { actsAsAdmin, classScope, holdsStudentImages, identityOf, requireAdmin, requireTeacher, teacherPage } from "./gate.js";
-import { homeOverview, lessonsAhead } from "./home.js";
+import { homeOverview, lessonsAhead, lessonsToCheck } from "./home.js";
 import { withPhotoVersions } from "./photos.js";
 import { teacherShell } from "./bar.js";
 import { directoryServiceConfigured, heldDirectoryPeople } from "../middlewares/directory-service.js";
@@ -187,6 +187,8 @@ export function registerClassRoutes(router, { db, handle, startPage, retentionYe
 
   // "Your next lessons" (lesson-forecast design D6): loaded after the rest of the start page.
   api("get", "/home/lessons", async (req) => ({ lessonsAhead: lessonsAhead(db, { username: identityOf(req), periods, people: directory().people }) }));
+  // "To check off" (quick-lesson-log D1): loaded after the rest, like the next lessons.
+  api("get", "/home/check", async (req) => ({ lessonsToCheck: lessonsToCheck(db, { username: identityOf(req), periods, people: directory().people }) }));
 
   // ----------------------------------------------------------------- classes
 
