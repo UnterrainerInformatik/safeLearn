@@ -15,6 +15,7 @@
  */
 
 import { spawn } from "node:child_process";
+import { createServer } from "node:net";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -248,6 +249,8 @@ async function ensureServer() {
     return server;
   }
 
+  await waitForFreePort(Number(port));
+
   const output = [];
   // `node app.js`, not `npm start`: nodemon would restart the server on any file
   // touched during a run and leaves a process tree that is awkward to kill.
@@ -399,12 +402,13 @@ export function applicationOutput() {
 
 /**
  * The port instances without an identity provider listen on
- * (`SAFELEARN_TEST_ANONYMOUS_PORT`, default 8090). Nothing redirects to it, so
+ * (`SAFELEARN_TEST_ANONYMOUS_PORT`, default 8092). Nothing redirects to it, so
  * the realm needs no entry for it; it only has to stay clear of 8080, the
- * WYSIWYG container's 8081 and the exam-module instance's 8089. One such
- * instance runs at a time.
+ * WYSIWYG container's 8081 and the exam-module instance's 8089, and of 8090,
+ * where `tools/test-run.mjs` moves the exam-module instances of the shared
+ * lane. One such instance runs at a time.
  */
-const anonymousPort = Number(process.env.SAFELEARN_TEST_ANONYMOUS_PORT || 8090);
+const anonymousPort = Number(process.env.SAFELEARN_TEST_ANONYMOUS_PORT || 8092);
 
 /** The instance `startAnonymous` started and has not stopped yet, or null. */
 let anonymousServer = null;
@@ -442,6 +446,37 @@ function spawnApplication({ cwd = projectRoot, env }) {
   child.stderr.on("data", (chunk) => output.push(chunk.toString()));
   const exited = new Promise((resolve) => child.once("exit", (code, signal) => resolve({ code, signal })));
   return { child, output, exited };
+}
+
+/** How long a start waits for its port to be released, by the instance before it or anything else. */
+const portFreeTimeoutMs = 15000;
+
+/** Whether nothing listens on `port`: a listen on it succeeds (and is closed again at once). */
+function portIsFree(port) {
+  return new Promise((resolve) => {
+    const probe = createServer();
+    probe.once("error", () => resolve(false));
+    probe.listen({ port, host: "0.0.0.0", exclusive: true }, () => probe.close(() => resolve(true)));
+  });
+}
+
+/**
+ * Waits until nothing listens on `port`, for up to `portFreeTimeoutMs`: an
+ * instance that was just stopped, or one a killed run left behind, may hold
+ * it a moment longer. Fails naming the port instead of letting the next start
+ * die with EADDRINUSE in its own output.
+ */
+async function waitForFreePort(port) {
+  const deadline = Date.now() + portFreeTimeoutMs;
+  while (!(await portIsFree(port))) {
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `Port ${port} is still taken after ${portFreeTimeoutMs} ms, without answering HTTP. Something else listens there ` +
+          `(see \`ss -ltnp | grep :${port}\`), possibly an instance a killed test run left behind, or another run on this machine.`
+      );
+    }
+    await delay(250);
+  }
 }
 
 /** Whether `url` answers at all, a redirect included. */
@@ -490,6 +525,7 @@ export async function startAnonymous({ readerRoles = [], env = {} } = {}) {
       `Something already answers on ${url}. Stop it, or point SAFELEARN_TEST_ANONYMOUS_PORT at a free port.`
     );
   }
+  await waitForFreePort(anonymousPort);
   const roles = Array.isArray(readerRoles) ? readerRoles.join(",") : String(readerRoles);
   const spawned = spawnApplication({ env: anonymousEnvironment(anonymousPort, { READER_ROLES: roles, ...env }) });
   anonymousServer = spawned;
@@ -564,6 +600,7 @@ export async function expectRefusedStart(env, { cwd = projectRoot } = {}) {
   if (await answersAt(url, 3000)) {
     throw new Error(`Something already answers on ${url}; a refused start could not be told from it.`);
   }
+  await waitForFreePort(anonymousPort);
   const spawned = spawnApplication({ cwd, env: anonymousEnvironment(anonymousPort, env) });
   let exit = null;
   spawned.exited.then((result) => (exit = result));

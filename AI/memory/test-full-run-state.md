@@ -13,12 +13,9 @@ Keep this file current at all times, because after a `/clear` nothing else knows
 - After a full run that has finished: rewrite "Last full run" (date, counts, failures) and empty "Changes since". The names may be forgotten once a full run has gone through after them.
 - A run that is still going or was stopped does not count: then the list stays.
 
-**Last full run:** 2026-12-19, after the archive of picker-kind-tags: 2,196 checks, 2,185 pass, 0 failed, 11 cancelled (EADDRINUSE in `anonymous.test.js`, that file alone 21/21 afterwards).
+**Last full run:** 2026-12-20, after held-entries and course-lesson-teachers, put together from two runs with no app change between: unit 1527/1527 (full `npm test` in the morning), then after the harness port fix all three browser lanes via `--group browser`: exam 323/323, shared lane 328/328, without identity provider 21/21. 0 failed, 0 cancelled.
 
 **Changes since (no full run yet):**
-- course-lesson-teachers
-- held-entries
-
-**Running now:** a full `npm test` started 2026-12-20 at Gerald's request.
+- (none)
 
 Used for the question before a full run in [[test-runs-targeted-first]].
