@@ -22,6 +22,11 @@
  * picked - and never for a value it cannot read; that one is marked invalid
  * with its reason beside the field. A date that is merely missing is marked
  * only once the field was left or its form sent.
+ *
+ * With `emptiable` (and without `required`), emptying the field is a value
+ * too: it sends `change` with "" (homework-from-lesson-plan D5, a homework's
+ * due date that follows its hand-out day). `placeholder` replaces the
+ * pattern shown in the empty field, the date an empty field stands for, say.
  */
 
 import { readDate, parseTime } from "../../i18n/format.js";
@@ -77,7 +82,7 @@ let counter = 0;
 
 class DateInput extends HTMLElement {
   static formAssociated = true;
-  static observedAttributes = ["value", "min", "max", "disabled", "required", "aria-describedby"];
+  static observedAttributes = ["value", "min", "max", "disabled", "required", "aria-describedby", "placeholder"];
 
   constructor() {
     super();
@@ -99,7 +104,16 @@ class DateInput extends HTMLElement {
     if (name === "value") this.value = value ?? "";
     else if (name === "disabled") this.applyDisabled();
     else if (name === "aria-describedby") this.syncDescription();
+    else if (name === "placeholder") this.syncPlaceholder();
     else this.validate();
+  }
+
+  /** The empty field's text: the `placeholder` given, else the format's pattern. */
+  syncPlaceholder() {
+    if (!this.text) return;
+    const { order, separator } = format.datePattern();
+    const names = { day: t("exam.dateInput.dayPattern"), month: t("exam.dateInput.monthPattern"), year: t("exam.dateInput.yearPattern") };
+    this.text.placeholder = this.getAttribute("placeholder") || order.map((part) => names[part]).join(separator);
   }
 
   build() {
@@ -112,7 +126,7 @@ class DateInput extends HTMLElement {
     this.text.className = "sl-date-input-text";
     this.text.inputMode = "numeric";
     this.text.autocomplete = "off";
-    this.text.placeholder = order.map((part) => names[part]).join(separator);
+    this.text.placeholder = this.getAttribute("placeholder") || order.map((part) => names[part]).join(separator);
     this.text.size = 10;
 
     this.toggle = document.createElement("button");
@@ -377,7 +391,12 @@ class DateInput extends HTMLElement {
   take() {
     const before = this.current;
     const after = this.validate();
-    if (after !== "" && after !== before) {
+    // An emptiable field emptied is taken as "" (homework-from-lesson-plan D5).
+    const emptied = after === "" && before !== "" && this.hasAttribute("emptiable") && !this.required && this.text.value.trim() === "";
+    if (emptied) {
+      this.dispatchEvent(new Event("input", { bubbles: true }));
+      this.dispatchEvent(new Event("change", { bubbles: true }));
+    } else if (after !== "" && after !== before) {
       this.text.value = format.date(after.slice(0, 10));
       this.dispatchEvent(new Event("input", { bubbles: true }));
       this.dispatchEvent(new Event("change", { bubbles: true }));

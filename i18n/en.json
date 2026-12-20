@@ -465,7 +465,8 @@
         "weightRange": "A column's weight is a whole percentage from 0 to 200.",
         "weightNotCounted": "A project's +/− column counts in no category and takes no weight.",
         "weightOfflineTest": "An offline test's weight is set on its column in the gradebook.",
-        "onlineColumnWeightOnly": "An online test's column takes only a weight; its name, date and results follow the test."
+        "onlineColumnWeightOnly": "An online test's column takes only a weight; its name, date and results follow the test.",
+        "dueNeedsHandout": "A homework without a handout needs a due date."
       },
       "import": {
         "answerCounts": "The German section has {german} answers ({germanMarks}), the English one {english} ({englishMarks}). Both need the same answers in the same order.",
@@ -899,7 +900,11 @@
         "sittingPast": "On that lesson the start window would close in the past.",
         "heldTask": "A homework's or project's brick is never held.",
         "lessonHeld": "A lesson is not marked as held: mark its entries instead (held on each entry).",
-        "reachText": "“up to” and “from” have at most 100 characters."
+        "reachText": "“up to” and “from” have at most 100 characters.",
+        "lessonPlanEntry": "The entry {id} is no entry of the course's lesson plan.",
+        "lessonPlanEntryTwice": "The lesson plan entry {id} is named twice.",
+        "lessonPlanEntryPath": "The lesson plan entry {id} is a planned homework of another page.",
+        "handedOut": "This planned homework is handed out already, as the homework {name}."
       },
       "forecast": {
         "direction": "Push or pull: nothing else.",
@@ -914,6 +919,8 @@
         "noForecast": "This lesson plan does not exist.",
         "noLesson": "This lesson of the lesson plan does not exist.",
         "note": "A note has at most 200 characters.",
+        "operation": "This operation is unknown: use add, remove, move, note, addLesson or removeLesson.",
+        "operations": "Send at least one operation.",
         "otherCurriculum": "This lesson plan belongs to another curriculum than the course's.",
         "otherSemester": "A lesson can only be moved within its semester.",
         "path": "{path} is no page of the material.",
@@ -1069,7 +1076,8 @@
       "releaseSummary_other": "{count} columns hidden from students",
       "releaseSummaryResults_one": "{count} result",
       "releaseSummaryResults_other": "{count} results",
-      "shortName": "{family} {initial}."
+      "shortName": "{family} {initial}.",
+      "dueFollowsHint": "Left empty, the due date follows the hand-out day: 7 days later. A typed date stays."
     },
     "import": {
       "atTop": "at the top",
@@ -2517,7 +2525,11 @@
       "upToLabel": "up to:",
       "continuedFromLabel": "from:",
       "upToOf": "How far {label} got",
-      "continuedFromOf": "Where {label} goes on"
+      "continuedFromOf": "Where {label} goes on",
+      "plannedHomework": "planned homework",
+      "plannedHandoutWords": "Planned homework {title}, due {date}",
+      "plannedDueWords": "Planned homework {title} due on {date}",
+      "datesMoved": "Hand-out/due moved: {name}, handed out {handout}, due {due}."
     },
     "forecast": {
       "addFirst": "Add the first lesson",
@@ -2603,7 +2615,8 @@
       "datesNone": "Choose a course in the bar that uses this curriculum to see on which date of this year each lesson falls.",
       "noLessonLeft": "No lesson left in the semester",
       "span": "{from} – {to}",
-      "helpDates": "With a course chosen in the bar that uses this curriculum, each lesson shows the date it falls on this year for that course: lesson n on the course's n-th lesson that takes place, cancelled lessons left out. This week's lessons are tinted, past ones greyed."
+      "helpDates": "With a course chosen in the bar that uses this curriculum, each lesson shows the date it falls on this year for that course: lesson n on the course's n-th lesson that takes place, cancelled lessons left out. This week's lessons are tinted, past ones greyed.",
+      "homeworkCreated": "Homework “{name}” created, due {date}."
     }
   }
 }

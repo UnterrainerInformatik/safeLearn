@@ -18,11 +18,49 @@ import { courseOfTask, reconcileCourseTasks } from "./plan.js";
 import { ConflictError, getCourse, inTransaction, InvalidInputError, NotFoundError, now, problemAt, validDate, viennaToday } from "./classes.js";
 import { handoutPath, handoutResolves, hasSolution, readableByClassAt, variableNamesOf } from "./handout.js";
 import { handoutVariableName } from "../obsidian.js";
-import { repoLink, repoLinkVariable } from "./submission-link.js";
+import { hasSubmissionTables, repoLink, repoLinkVariable } from "./submission-link.js";
+import { platform } from "./submission-platform/index.js";
 import { followHandout } from "./handout-title.js";
+import { addDays } from "./holidays.js";
+import { windowOnRedate } from "./submission-window.js";
 
 /** The variables the module fills for a homework's handout; a teacher cannot set them. */
 export const homeworkAutoVariables = Object.freeze(["CLASS", "DATE", "DUE_DATE"]);
+
+/** How many days after its hand-out day a homework whose due date follows is due (homework-from-lesson-plan D5). */
+export const dueAfterDays = 7;
+
+/** Whether the database knows a following due date (migration 053). */
+export function hasDueFollows(db) {
+  return db.prepare("SELECT 1 FROM pragma_table_info('assessment') WHERE name = 'due_follows'").get() !== undefined;
+}
+
+/**
+ * Moves the due date of homework `id` to its handout's visible-from day + 7
+ * days while it follows (homework-from-lesson-plan D5): `due_follows` is set
+ * and the homework has a handout with a visible-from day. A day outside the
+ * course's school year is not taken. The date's effects follow as for any
+ * change of the column's date: the assignment's window and deadline, the
+ * lesson log's due brick. Answers whether the date changed.
+ */
+export function followDue(db, id) {
+  if (!hasDueFollows(db) || !hasHomeworkTables(db)) return false;
+  const row = db
+    .prepare(
+      `SELECT a.id, a.course_id, a.held_on, h.visible_from FROM assessment a JOIN homework_handout h ON h.assessment_id = a.id
+       WHERE a.id = ? AND a.kind = 'homework' AND a.due_follows = 1 AND h.path IS NOT NULL`
+    )
+    .get(id);
+  if (!row) return false;
+  const due = addDays(row.visible_from, dueAfterDays);
+  if (due === row.held_on) return false;
+  const year = getCourse(db, row.course_id).year;
+  if (due < year.startsOn || due > year.endsOn) return false;
+  db.prepare("UPDATE assessment SET held_on = ? WHERE id = ?").run(due, id);
+  windowOnRedate(db, id, row.held_on);
+  reconcileCourseTasks(db, row.course_id);
+  return true;
+}
 
 /** The longest value a handout variable may have, as for an offline test's. */
 const variableValueMax = 500;
@@ -160,6 +198,8 @@ export function setHomeworkHandout(db, id, path, at = now()) {
   ).run(id, corpusPath, viennaToday(at));
   // A name that follows the handout takes its title (handout-named-bricks D2); a removed handout keeps it.
   followHandout(db, id);
+  // A following due date follows the hand-out day the handout now has (homework-from-lesson-plan D5).
+  followDue(db, id);
   reconcileCourseTasks(db, courseOfTask(db, id));
   return getHomeworkHandout(db, id, at);
 }
@@ -175,6 +215,8 @@ export function setHomeworkVisibleFrom(db, id, date, at = now()) {
   db.prepare(
     "INSERT INTO homework_handout (assessment_id, path, visible_from) VALUES (?, NULL, ?) ON CONFLICT (assessment_id) DO UPDATE SET visible_from = excluded.visible_from"
   ).run(id, day);
+  // A following due date moves with it (homework-from-lesson-plan D5).
+  followDue(db, id);
   reconcileCourseTasks(db, courseOfTask(db, id));
   return getHomeworkHandout(db, id, at);
 }
@@ -221,6 +263,22 @@ export function homeworkVariablesFor(db, id) {
     if (value !== null) values[name] = value;
   }
   return values;
+}
+
+/**
+ * What the MCP column tools warn about for homework `id`
+ * (homework-from-lesson-plan D7): its course is bound to a classroom of the
+ * platform and its handout does not use `REPO_LINK`, so its students find no
+ * link to their repository. Answers the warnings, none as an empty list.
+ */
+export function homeworkWarnings(db, id) {
+  const adapter = platform();
+  if (!adapter || !hasSubmissionTables(db)) return [];
+  const row = homeworkRow(db, id);
+  const handout = handoutRow(db, id);
+  if (!handout?.path) return [];
+  if (!db.prepare("SELECT 1 FROM course_platform WHERE course_id = ? AND platform = ?").get(row.course_id, adapter.id)) return [];
+  return variableNamesOf(handout.path).includes(repoLinkVariable) ? [] : [`handout does not use ${repoLinkVariable}`];
 }
 
 /** What keeps homework `id`'s handout from being printed or served: the names of its variables without a value, in their order. */

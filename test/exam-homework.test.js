@@ -276,6 +276,77 @@ describe("a homework's handout and its variables", () => {
   });
 });
 
+describe("a homework's due date follows its hand-out day unless set by hand (homework-from-lesson-plan)", () => {
+  /** HÜ 4 with its handout, visible from 2027-01-11, due 2027-01-18 and following. */
+  function following() {
+    const seed = seeded();
+    const { db, homework } = seed;
+    setHomeworkHandout(db, homework, plain, noon("2027-01-04"));
+    setHomeworkVisibleFrom(db, homework, "2027-01-11");
+    updateColumn(db, homework, { date: "" });
+    return seed;
+  }
+
+  test("handed out later: a following due date moves to the new day + 7", () => {
+    const { db, homework } = following();
+    assert.equal(getColumn(db, homework).date, "2027-01-18");
+    assert.equal(getColumn(db, homework).dueFollows, true);
+    setHomeworkVisibleFrom(db, homework, "2027-01-13");
+    assert.equal(getColumn(db, homework).date, "2027-01-20");
+    setHomeworkHandout(db, homework, handout);
+    assert.equal(homeworkVariablesFor(db, homework).DUE_DATE, "20.01.2027", "the handout's DUE_DATE follows");
+  });
+
+  test("a due date typed by hand stays; emptied, it follows again", () => {
+    const { db, homework } = following();
+    updateColumn(db, homework, { date: "2027-01-22" });
+    assert.equal(getColumn(db, homework).dueFollows, false);
+    setHomeworkVisibleFrom(db, homework, "2027-01-18");
+    assert.equal(getColumn(db, homework).date, "2027-01-22");
+    updateColumn(db, homework, { date: null });
+    assert.equal(getColumn(db, homework).date, "2027-01-25", "7 days after its visible-from day again");
+    assert.equal(getColumn(db, homework).dueFollows, true);
+    setHomeworkVisibleFrom(db, homework, "2027-01-19");
+    assert.equal(getColumn(db, homework).date, "2027-01-26", "and it follows from then on");
+  });
+
+  test("a homework without a handout needs a date; a column of another kind never follows", () => {
+    const { db, course, homework } = seeded();
+    assert.equal(keyOf(() => updateColumn(db, homework, { date: "" })), "exam.errors.gradebook.dueNeedsHandout");
+    assert.equal(getColumn(db, homework).dueFollows, false);
+    const test = createColumn(db, course.id, { kind: "test", name: "Test 1", date: "2027-01-12" }).id;
+    assert.equal(getColumn(db, test).dueFollows, undefined);
+    assert.equal(keyOf(() => updateColumn(db, test, { date: "" })), "exam.errors.gradebook.columnDateFormat");
+  });
+
+  test("a homework from before: due exactly 7 days later it follows, otherwise not (migration 053)", () => {
+    const dbPath = temporaryPath();
+    const db = new DatabaseSync(dbPath);
+    openDatabases.push(db);
+    db.exec("PRAGMA foreign_keys = ON");
+    migrate(db, dbPath, readMigrations().slice(0, 52));
+    const year = createYear(db, year2026);
+    const klass = createClass(db, year.id, { name: "4ahif", students: [{ username: "anna" }] });
+    const course = createCourse(db, klass.id, { subject: "WMC", weights });
+    const insert = (name, date, from, file) => {
+      const id = createColumn(db, course.id, { kind: "homework", name, date }).id;
+      if (from) db.prepare("INSERT INTO homework_handout (assessment_id, path, visible_from) VALUES (?, ?, ?)").run(id, file, from);
+      return id;
+    };
+    const cdi = insert("CDI 1", "2026-11-09", "2026-10-05", plain);
+    const week = insert("HÜ 2", "2026-10-12", "2026-10-05", plain);
+    const removed = insert("HÜ 3", "2026-10-12", "2026-10-05", null);
+    const none = insert("HÜ 5", "2026-10-12", null, null);
+    migrate(db, dbPath);
+    const follows = (id) => db.prepare("SELECT due_follows FROM assessment WHERE id = ?").get(id).due_follows;
+    assert.deepEqual([cdi, week, removed, none].map(follows), [0, 1, 0, 0]);
+    setHomeworkVisibleFrom(db, cdi, "2026-10-12");
+    assert.equal(getColumn(db, cdi).date, "2026-11-09", "CDI 1 keeps its due date");
+    setHomeworkVisibleFrom(db, week, "2026-10-07");
+    assert.equal(getColumn(db, week).date, "2026-10-14");
+  });
+});
+
 describe("serving a homework's handout", () => {
   /** HÜ 4 with its handout chosen on 2027-01-11 and every value filled. */
   function ready() {

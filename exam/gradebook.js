@@ -9,7 +9,7 @@
  * follow every new entry, weight and threshold at once (design.md, D7).
  */
 
-import { reconcileCourseTasks } from "./plan.js";
+import { reconcileCourseTasks, usePlannedHomeworkMaker } from "./plan.js";
 import {
   categoriesInUse,
   ConflictError,
@@ -32,7 +32,7 @@ import { countingGroups, hasTwoGroups, isPaper, viennaDate } from "./tests.js";
 import { paperResults } from "./paper-grades.js";
 import { defaultScale, storedScale, writeScale } from "./scale.js";
 import { courseProjects, projectRunning } from "./projects.js";
-import { getHomeworkHandout } from "./homework.js";
+import { followDue, getHomeworkHandout, hasDueFollows, setHomeworkHandout, setHomeworkVisibleFrom } from "./homework.js";
 import { assignmentView } from "./submission-link.js";
 import { windowOnRedate } from "./submission-window.js";
 import { followHandout, hasFlag } from "./handout-title.js";
@@ -228,7 +228,14 @@ function columnFromRow(row, results = 0, notes = 0) {
     ...(releaseKinds.includes(row.kind) ? { released: row.released_at !== null, releasedAt: row.released_at ?? null } : {}),
     // Whether a homework's or project's name follows its handout (handout-named-bricks D1); 0 before migration 052.
     ...(handoutNamedKinds.includes(row.kind) ? { nameFromHandout: row.name_from_handout === 1 } : {}),
+    // Whether a homework's due date follows its hand-out day (homework-from-lesson-plan D5); 0 before migration 053.
+    ...(row.kind === "homework" ? { dueFollows: row.due_follows === 1 } : {}),
   };
+}
+
+/** Whether a date sent for a homework is empty: its due date then follows its hand-out day (homework-from-lesson-plan D5). */
+function emptyDate(value) {
+  return value === null || (typeof value === "string" && value.trim() === "");
 }
 
 /** Whether a name given to a column is empty: it then follows the handout, for a homework or a project. */
@@ -464,6 +471,8 @@ export function createColumn(db, courseId, input) {
   if (kind !== "projectmark" && input.projectId !== undefined && input.projectId !== null) {
     throw new InvalidInputError("exam.errors.gradebook.projectIdNotMark");
   }
+  // A homework sent with its hand-out day and without a date is due 7 days later, following it (homework-from-lesson-plan D5).
+  const follows = kind === "homework" && input.dueFollows === true && hasDueFollows(db);
   const date = columnDate(input.date, course.year);
   const name = columnName(input.name, date);
   const maxPoints = columnMax(input.maxPoints, kind);
@@ -484,12 +493,37 @@ export function createColumn(db, courseId, input) {
     if (handoutNamedKinds.includes(kind) && (input.name === undefined || emptyName(input.name)) && hasFlag(db)) {
       db.prepare("UPDATE assessment SET name_from_handout = 1 WHERE id = ?").run(lastInsertRowid);
     }
+    if (follows) db.prepare("UPDATE assessment SET due_follows = 1 WHERE id = ?").run(lastInsertRowid);
     // A homework or project puts its due brick into the lesson log (lesson-log-tasks D2).
     reconcileCourseTasks(db, courseId);
     return Number(lastInsertRowid);
   });
   return getColumn(db, id);
 }
+
+/**
+ * Creates the homework of a planned homework taken over into `lesson` of
+ * `course` (homework-from-lesson-plan D4): a homework column without a
+ * maximum, named by its handout `path`, visible from the lesson's date and
+ * due on `dueDate`, following that day. Its hand-out brick is inserted at
+ * `position` of the lesson, anchored on that day and remembered as taken over
+ * (`lineage`); the due brick is placed by the usual rule. Inside the caller's
+ * transaction. Answers `{ id, rowId, name, dueDate }`.
+ */
+function createPlannedHomework(db, course, lesson, { path, lineage, position, dueDate }) {
+  const { id } = createColumn(db, course.id, { kind: "homework", date: dueDate, name: "", dueFollows: true });
+  // The visible-from day first, without a path, so that no brick is placed yet; then the brick, then the handout it anchors on.
+  setHomeworkVisibleFrom(db, id, lesson.date);
+  const rowId = Number(
+    db
+      .prepare("INSERT INTO plan_entry (course_id, date, period, position, task_id, task_role, task_anchor, forecast_entry_id) VALUES (?, ?, ?, ?, ?, 'handout', ?, ?)")
+      .run(course.id, lesson.date, lesson.period, position, id, lesson.date, lineage).lastInsertRowid
+  );
+  setHomeworkHandout(db, id, path);
+  const row = db.prepare("SELECT name, held_on FROM assessment WHERE id = ?").get(id);
+  return { id, rowId, name: row.name, dueDate: row.held_on };
+}
+usePlannedHomeworkMaker(createPlannedHomework);
 
 /**
  * A factor A:B as written through a column (offline-test-group-factor D4):
@@ -520,7 +554,10 @@ export function updateColumn(db, id, input = {}) {
   const row = getColumnRow(db, id);
   const course = getCourse(db, row.course_id);
   const weight = input.weight === undefined ? null : columnWeight(input.weight, row.kind);
-  const date = input.date === undefined ? row.held_on : columnDate(input.date, course.year);
+  // A homework's empty date makes it follow its hand-out day again, a date given stops it (homework-from-lesson-plan D5).
+  const dueFollows = row.kind !== "homework" || input.date === undefined || !hasDueFollows(db) ? null : emptyDate(input.date) ? 1 : 0;
+  if (dueFollows === 1 && !hasHandoutPath(db, id)) throw new InvalidInputError("exam.errors.gradebook.dueNeedsHandout");
+  const date = input.date === undefined || dueFollows === 1 ? row.held_on : columnDate(input.date, course.year);
   const name = input.name === undefined ? row.name : columnName(input.name, date);
   if (input.maxPoints !== undefined) requireTyped(row);
   const maxPoints = input.maxPoints === undefined ? row.max_points : columnMax(input.maxPoints, row.kind);
@@ -550,9 +587,19 @@ export function updateColumn(db, id, input = {}) {
     if (maxPoints !== null && maxPoints !== row.max_points) {
       db.prepare("UPDATE manual_entry SET value = points / ?, updated_at = ? WHERE assessment_id = ?").run(maxPoints, now(), id);
     }
+    if (dueFollows !== null) {
+      db.prepare("UPDATE assessment SET due_follows = ? WHERE id = ?").run(dueFollows, id);
+      if (dueFollows === 1) followDue(db, id);
+    }
     if (date !== row.held_on) reconcileCourseTasks(db, row.course_id);
   });
   return getColumn(db, id);
+}
+
+/** Whether homework `id` has a handout file, which a following due date needs. */
+function hasHandoutPath(db, id) {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'homework_handout'").get() !== undefined &&
+    db.prepare("SELECT 1 FROM homework_handout WHERE assessment_id = ? AND path IS NOT NULL").get(id) !== undefined;
 }
 
 /**

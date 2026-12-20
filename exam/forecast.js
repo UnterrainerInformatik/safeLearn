@@ -549,60 +549,203 @@ export function setForecast(db, { forecastId, curriculumId, name } = {}, { lesso
   return getForecast(db, id);
 }
 
+/**
+ * Edits single entries and lessons of forecast `forecastId` by a list of
+ * operations, in order, all or nothing (`edit_lesson_plan`,
+ * homework-from-lesson-plan D7), through the lesson plan page's own writes,
+ * so every entry not removed keeps its id. Lessons are numbered from 1 per
+ * semester, positions from 1 within a lesson or a semester, each as the
+ * lesson plan stands when the operation runs. Operations (`op`):
+ *
+ * - `add` `{ semester, lesson, position?, path | text, note? }`
+ * - `remove` `{ entryId }`
+ * - `move` `{ entryId, semester, lesson, position? }`
+ * - `note` `{ entryId, note }` - a page's note or a text's text
+ * - `addLesson` `{ semester, position? }` - an empty lesson
+ * - `removeLesson` `{ semester, lesson }` - with its entries
+ *
+ * Every refused operation is a problem at `operations[i]`; with one, nothing
+ * is stored. Answers the forecast.
+ */
+export function editForecast(db, forecastId, operations) {
+  forecastRow(db, forecastId);
+  if (!Array.isArray(operations) || operations.length === 0) throw new InvalidInputError("exam.errors.forecast.operations");
+  const problems = [];
+  const lessonAt = (semester, number) => {
+    const ids = lessonIds(db, forecastId, checkedSemester(semester));
+    const id = Number.isInteger(number) && number >= 1 ? ids[number - 1] : undefined;
+    if (id === undefined) throw new NotFoundError("exam.errors.forecast.noLesson");
+    return id;
+  };
+  const ownEntry = (entryId) => {
+    const row = entryRow(db, entryId);
+    if (lessonRow(db, row.lesson_id).forecast_id !== forecastId) throw new NotFoundError("exam.errors.forecast.noEntry");
+    return row;
+  };
+  const index = (position) => (position === undefined || position === null ? null : Number.isInteger(position) && position >= 1 ? position - 1 : Number.NaN);
+  const run = (operation) => {
+    switch (operation?.op) {
+      case "add": {
+        const at = index(operation.position);
+        if (Number.isNaN(at)) throw new InvalidInputError("exam.errors.forecast.position");
+        const { path, text, note } = operation;
+        return addForecastEntry(db, lessonAt(operation.semester, operation.lesson), { position: at, ...(path !== undefined ? { path, note } : { text }) });
+      }
+      case "remove":
+        ownEntry(operation.entryId);
+        return removeForecastEntry(db, operation.entryId);
+      case "move": {
+        ownEntry(operation.entryId);
+        const at = index(operation.position);
+        if (Number.isNaN(at)) throw new InvalidInputError("exam.errors.forecast.position");
+        return moveForecast(db, forecastId, { kind: "entry", from: { id: operation.entryId }, to: { lessonId: lessonAt(operation.semester, operation.lesson), ...(at === null ? {} : { position: at }) } });
+      }
+      case "note": {
+        const row = ownEntry(operation.entryId);
+        return updateForecastEntry(db, operation.entryId, row.path !== null ? { note: operation.note ?? null } : { text: operation.note });
+      }
+      case "addLesson": {
+        const at = index(operation.position);
+        if (Number.isNaN(at)) throw new InvalidInputError("exam.errors.forecast.position");
+        return addForecastLesson(db, forecastId, { semester: operation.semester, position: at });
+      }
+      case "removeLesson": {
+        const id = lessonAt(operation.semester, operation.lesson);
+        db.prepare("DELETE FROM forecast_entry WHERE lesson_id = ?").run(id);
+        return removeForecastLesson(db, id);
+      }
+      default:
+        throw new InvalidInputError("exam.errors.forecast.operation");
+    }
+  };
+  db.exec("BEGIN");
+  try {
+    operations.forEach((operation, at) => {
+      try {
+        run(operation);
+      } catch (error) {
+        if (!(error instanceof InvalidInputError || error instanceof NotFoundError)) throw error;
+        problems.push(problemAt(`operations[${at}]`, error.key, error.params));
+      }
+    });
+    if (problems.length > 0) {
+      const error = new InvalidInputError(problems.length === 1 ? problems[0].key : "exam.errors.forecast.refused", problems.length === 1 ? problems[0].params : { count: problems.length });
+      error.problems = problems;
+      throw error;
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  return getForecast(db, forecastId);
+}
+
 // ------------------------------------------------------------------ laying out
 
+/** The kind of a page that is a homework (`material-names`): its first entry in a forecast is a planned homework. */
+export const homeworkKind = "HW";
+
+/** A forecast's entries in its order: the first semester's lessons, then the second's. */
+function entriesInOrder(forecast) {
+  return forecast.semesters.flatMap((semester) => semester.lessons.flatMap((lesson) => lesson.entries));
+}
+
 /**
- * Which entries of a forecast a plan covers (D2): a page's *k*-th occurrence
- * in the forecast's order - the first semester's lessons, then the second's -
- * when the plan holds at least *k* entries of that page; a text when a plan
- * entry was taken over from it or from an entry of its lineage (D4): the plan
- * entry stores the lineage key. `planEntries` are `{ path, forecastEntryId }`
- * of the whole plan. Answers the set of covered forecast entry ids.
+ * The planned homework of a forecast (homework-from-lesson-plan D1): the ids
+ * of the entries that are the first entry of a page of the kind HW in the
+ * forecast's order. Every later entry of the same page is a page as any other.
+ * Computed on read, nothing is stored.
+ */
+export function plannedHomework(forecast) {
+  const seen = new Set();
+  const planned = new Set();
+  for (const entry of entriesInOrder(forecast)) {
+    if (entry.kind !== "page" || seen.has(entry.path)) continue;
+    seen.add(entry.path);
+    if (entry.materialKind === homeworkKind) planned.add(entry.id);
+  }
+  return planned;
+}
+
+/**
+ * Which entries of a forecast a plan covers (D2; homework-from-lesson-plan
+ * D2). `planEntries` are `{ path, forecastEntryId }` of the whole plan, a task
+ * brick's with its path null.
+ *
+ * 1. By lineage: a plan entry taken over from the forecast stores the lineage
+ *    key of its forecast entry (D4) and covers the entry of that lineage, a
+ *    page, a text or a planned homework alike. It is not counted in step 2.
+ * 2. By count, for the pages of the plan not taken over: a page's *k*-th
+ *    occurrence in the forecast's order, among the occurrences not covered in
+ *    step 1, when the plan holds at least *k* such entries of that page. A
+ *    planned homework takes its place in that count but is never covered by
+ *    it.
+ *
+ * Answers the set of covered forecast entry ids.
  */
 export function coveredEntries(forecast, planEntries) {
   const pages = new Map();
   const taken = new Set();
   for (const entry of planEntries) {
-    if (entry.path) pages.set(entry.path, (pages.get(entry.path) ?? 0) + 1);
     if (entry.forecastEntryId !== null && entry.forecastEntryId !== undefined) taken.add(entry.forecastEntryId);
+    else if (entry.path) pages.set(entry.path, (pages.get(entry.path) ?? 0) + 1);
   }
+  const planned = plannedHomework(forecast);
   const seen = new Map();
   const covered = new Set();
-  for (const semester of forecast.semesters) {
-    for (const lesson of semester.lessons) {
-      for (const entry of lesson.entries) {
-        if (entry.kind === "page") {
-          const k = (seen.get(entry.path) ?? 0) + 1;
-          seen.set(entry.path, k);
-          if (k <= (pages.get(entry.path) ?? 0)) covered.add(entry.id);
-        } else if (taken.has(lineageOf(entry))) {
-          covered.add(entry.id);
-        }
-      }
+  for (const entry of entriesInOrder(forecast)) {
+    if (taken.has(lineageOf(entry))) {
+      covered.add(entry.id);
+      continue;
     }
+    if (entry.kind !== "page") continue;
+    const k = (seen.get(entry.path) ?? 0) + 1;
+    seen.set(entry.path, k);
+    if (k <= (pages.get(entry.path) ?? 0) && !planned.has(entry.id)) covered.add(entry.id);
   }
   return covered;
+}
+
+/**
+ * The planned homework of a forecast handed out already (homework-from-lesson-plan
+ * D2): those whose page is in `handouts`, the handout paths of the course's
+ * homework, and that are not covered. Answers their ids.
+ */
+export function handedOutEntries(forecast, handouts, covered = new Set()) {
+  const paths = handouts instanceof Set ? handouts : new Set(handouts ?? []);
+  const planned = plannedHomework(forecast);
+  return new Set(entriesInOrder(forecast).filter((entry) => planned.has(entry.id) && !covered.has(entry.id) && paths.has(entry.path)).map((entry) => entry.id));
 }
 
 /**
  * Lays a forecast onto a plan (D2), pure. `forecast` is `getForecast`'s
  * answer, `planEntries` every entry of the course's plan as `{ path,
  * forecastEntryId }`, and `open` per semester the keys of the plan's open
- * lessons in order of date and period. Answers per semester `{ semester,
- * reached, upcoming, unfit, shown }`: `reached` the number of the last
- * forecast lesson with a covered entry (0 without one), `upcoming` the number
- * of forecast lessons after it, `unfit` how many of those with entries find no
- * open lesson, and `shown` a map from an open lesson's key to the forecast
- * lesson it shows.
+ * lessons in order of date and period. `handouts` are the handout paths of
+ * the course's homework (homework-from-lesson-plan D2). Answers per semester
+ * `{ semester, reached, upcoming, unfit, shown }`: `reached` the number of the
+ * last forecast lesson with a covered entry (0 without one), `upcoming` the
+ * number of forecast lessons after it, `unfit` how many of those with entries
+ * find no open lesson, and `shown` a map from an open lesson's key to the
+ * forecast lesson it shows. A shown lesson leaves out the planned homework
+ * handed out already, and marks each planned homework it shows with
+ * `planned: true`; a lesson left without entries still takes its open lesson.
  */
-export function layForecast(forecast, planEntries, open) {
+export function layForecast(forecast, planEntries, open, { handouts = [] } = {}) {
   const covered = coveredEntries(forecast, planEntries);
+  const planned = plannedHomework(forecast);
+  const suppressed = handedOutEntries(forecast, handouts, covered);
+  const visible = (lesson) => ({
+    ...lesson,
+    entries: lesson.entries.filter((entry) => !suppressed.has(entry.id)).map((entry) => (planned.has(entry.id) ? { ...entry, planned: true } : entry)),
+  });
   return forecast.semesters.map(({ semester, lessons }) => {
     let reached = 0;
     lessons.forEach((lesson, index) => {
       if (lesson.entries.some((entry) => covered.has(entry.id))) reached = index + 1;
     });
-    const rest = lessons.slice(reached);
+    const rest = lessons.slice(reached).map(visible);
     const keys = open[semester] ?? [];
     const shown = new Map();
     rest.slice(0, keys.length).forEach((lesson, index) => shown.set(keys[index], lesson));

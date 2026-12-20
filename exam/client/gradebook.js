@@ -80,6 +80,14 @@ const participationShortcuts = { "+": "+", o: "o", O: "o", "-": "−", "−": "�
 
 const semesterLabels = { ws: t("exam.gradebook.semester.ws"), ss: t("exam.gradebook.semester.ss") };
 
+/** The due date of a homework handed out on `visibleFrom` that follows it: 7 days later (homework-from-lesson-plan D5), null without a day. */
+function followingDue(visibleFrom) {
+  if (!visibleFrom) return null;
+  const day = new Date(`${visibleFrom}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + 7);
+  return day.toISOString().slice(0, 10);
+}
+
 /** A date as the reader writes it, or nothing. */
 function displayDate(iso) {
   return iso ? format.date(iso) : "";
@@ -1527,8 +1535,26 @@ class GradebookView extends ExamElement {
     const proposed = column ? column.date : defaultDate(course.year, semester);
     // A homework's or project's date is its due date (`DUE_DATE`), so say so.
     const dateLabel = kind === "homework" || kind === "project" ? t("exam.projects.dueDate") : t("exam.gradebook.date");
-    const date = h("sl-date-input", { name: "date", required: true, min: course.year.startsOn, max: course.year.endsOn, value: proposed });
+    // A homework with a handout may leave its due date empty: it then follows the hand-out day, 7 days later,
+    // the date it follows as the empty field's text (homework-from-lesson-plan D5).
+    const follows = kind === "homework" && column?.handout?.path ? true : false;
+    const date = h("sl-date-input", {
+      name: "date",
+      required: !follows,
+      emptiable: follows,
+      min: course.year.startsOn,
+      max: course.year.endsOn,
+      value: follows && column.dueFollows ? "" : proposed,
+      placeholder: follows ? displayDate(column.dueFollows ? column.date : followingDue(column.handout.visibleFrom) ?? column.date) : null,
+    });
     date.marks = withEvents(null, this.events, t);
+    /** The due date field as a homework's answer leaves it: empty while it follows, its date as the field's text. */
+    const showDue = (dueFollows, dueDate, visibleFrom) => {
+      date.required = false;
+      date.setAttribute("emptiable", "");
+      date.setAttribute("placeholder", displayDate(dueFollows ? dueDate : followingDue(visibleFrom) ?? dueDate));
+      if (dueFollows) date.value = "";
+    };
     // Marks and grades have no maximum (design D6), nor has a test on paper's computed column.
     const max =
       ["plusminus", "projectmark", "presentation", "project"].includes(kind) || column?.paper
@@ -1556,7 +1582,7 @@ class GradebookView extends ExamElement {
       formField({ label: t("exam.gradebook.name"), hint: followsHandout ? t("exam.gradebook.nameFromHandoutHint") : t("exam.gradebook.nameHint"), field: name }),
       formField({
         label: dateLabel,
-        hint: column || proposed < from || proposed > to ? null : `${semesterLabels[semester]}: ${displayDate(from)} – ${displayDate(to)}`,
+        hint: follows ? t("exam.gradebook.dueFollowsHint") : column || proposed < from || proposed > to ? null : `${semesterLabels[semester]}: ${displayDate(from)} – ${displayDate(to)}`,
         field: date,
         // After the grade deadline of its semester: a hint, nothing refused (`calendar-events`).
         beside: deadlineHint(date, this.events, course.year),
@@ -1593,6 +1619,8 @@ class GradebookView extends ExamElement {
         ? this.homeworkHandoutSection(course, column, (answer) => {
             saved = true;
             if (answer?.nameFromHandout) name.placeholder = answer.columnName;
+            // A handout chosen lets the due date follow; a following one moves with the hand-out day.
+            if (answer?.path && answer.columnDate) showDue(answer.dueFollows === true, answer.columnDate, answer.visibleFrom);
           })
         : null,
     ];
@@ -1614,8 +1642,12 @@ class GradebookView extends ExamElement {
       // The module's date field: it sends `change` only for a valid new date in
       // the school year, and marks anything else at itself.
       saveOnChange(date, {
-        check: (value) => (value ? null : t("exam.gradebook.dateMissing")),
-        save: (value) => put({ date: value }),
+        check: (value) => (value || date.hasAttribute("emptiable") ? null : t("exam.gradebook.dateMissing")),
+        save: async (value) => {
+          const answer = await put({ date: value });
+          if (answer?.kind === "homework" && date.hasAttribute("emptiable")) showDue(answer.dueFollows === true, answer.date, answer.handout?.visibleFrom ?? null);
+          return answer;
+        },
         onSaved: afterSave,
       });
       if (max) {

@@ -47,6 +47,12 @@ Einwände aus der MCP-Arbeit (Claude, 2026-12-20, beim Aufräumen der Doppelunge
 - **Die Bedeutung von `date` bei einer HÜ-Spalte steht nicht in `create_column`.** Es ist der Abgabetag, Ausgabe ist `visibleFrom`. Herausfinden ließ sich das nur über bestehende Spalten. Kommt Punkt 2 (Abgabe = Ausgabe + 7 Tage), sollte `create_column` für eine HÜ `visibleFrom` allein annehmen und `date` daraus ableiten.
 - **Die Angabe-Datei prüft niemand auf fehlende Variablen.** First Backend 3 - Queries (HW) hatte keine `%%var REPO_LINK%%`-Zeile. Die Spalte meldete trotzdem `missing: []`, weil REPO_LINK automatisch gefüllt wird, nur stand er nirgends im Text. Ein Hinweis in der `create_column`-Antwort hätte geholfen, etwa: „Kurs hat ein Assignment, die Angabe nutzt REPO_LINK nicht“.
 
+## Reste aus homework-from-lesson-plan: Abgabe-Element, Notenbuch ohne Schüler, HÜ-Spalten ohne Angabe
+Aus dem Change `homework-from-lesson-plan` (2026-12-20) bewusst ausgelassen, damit er klein bleibt:
+- **Abgabe-Element in der Stoffplanung.** Ein eigener Eintrag „Abgabe von <HW-Seite>“ in einer späteren Lektion, dessen Datum statt Ausgabe + 7 Tage gilt. Heute folgt die Abgabe immer dem Ausgabetag, bis man sie im Notenbuch tippt oder den Abgabe-Baustein zieht.
+- **`get_gradebook` ohne Schüler.** Eine Variante nur mit Spalten (Name, Art, Datum, Angabe, `dueFollows`), ohne Ergebnisse. Das volle Notenbuch eines Kurses ist über 50 KB groß; seit `coveredByTask` und `handoutPath` im Lehrstoff ist es seltener nötig, aber für Spalten-Überblicke immer noch der einzige Weg.
+- **Hinweis für HÜ-Spalten ohne Angabe.** Ältere Spalten (CDI 1, Quarkus First Backend 1 in 4BHIF, Software Architecture Diagram in 5AHIF/5CHIF) haben keine Angabe-Datei. Sie werden darum nicht als „ausgegeben“ erkannt, und ihre HW-Seite erscheint als geplante HÜ. Ein MCP-Hinweis „Spalte ohne Angabe, passende HW-Seite im Lehrstoff gefunden: `update_column handout=...`?“ oder eine einmalige Zuordnung würde das auflösen.
+
 # Permissions
 
 # Gradebook

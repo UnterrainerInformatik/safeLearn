@@ -35,6 +35,7 @@ import { listen } from "../exam/live.js";
 import { examTools } from "../exam/mcp-tools/index.js";
 import { formatVersion } from "../exam/question-import.js";
 import { enterTeacher } from "./exam-fixtures.js";
+import { setPlatform } from "../exam/submission-platform/index.js";
 
 /** Claims of an active token of the MCP client, as introspection answers them. */
 function claims(username, name, ldap) {
@@ -1577,5 +1578,150 @@ describe("the planning tools (mcp-planning-tools)", () => {
     const deleted = await call("delete_curriculum", { curriculumId: curriculum.id });
     assert.deepEqual(deleted.courses.map((each) => each.className), ["4bhif"]);
     assert.equal((await call("get_course", { courseId: course.id })).curriculum, null);
+  });
+});
+
+describe("planned homework and the lesson plan over MCP (homework-from-lesson-plan)", () => {
+  let dir;
+  let corpus;
+  let db;
+  let call;
+  let course;
+  let lessonPlan;
+  // A year after every day these checks run on, so every lesson is open and no handout is visible yet.
+  const periods = Array.from({ length: 8 }, (_, index) => ({ n: index + 1, start: `${String(8 + index).padStart(2, "0")}:00`, end: `${String(8 + index).padStart(2, "0")}:50` }));
+  const people = [{ username: "tdent", firstName: "Teacher", lastName: "Dent", roles: { teacher: true } }];
+  const pages = {
+    queries: "WMC 4/JPA/(04) Queries (PRES).md",
+    sse: "WMC 4/Backend/(02) SSE Chat (EXE).md",
+    homework: "WMC 4/Backend/(03) First Backend 3 - Queries (HW).md",
+  };
+  const lessonOf = (plan, key) => plan.weeks.flatMap((week) => week.lessons).find((lesson) => lesson && `${lesson.date}|${lesson.period}` === key);
+  const entryIds = async () => {
+    const read = await call("get_lesson_plan", { lessonPlanId: lessonPlan });
+    return read.semesters[0].lessons.map((lesson) => lesson.entries.map((entry) => entry.id));
+  };
+
+  before(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-mcp-planned-"));
+    corpus = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-mcp-planned-corpus-"));
+    for (const file of Object.values(pages)) {
+      fs.mkdirSync(path.dirname(path.join(corpus, file)), { recursive: true });
+      fs.writeFileSync(path.join(corpus, file), "@@@ teacher\n# Page\n");
+    }
+    const log = console.log;
+    console.log = () => {};
+    try {
+      await scanFiles("md/", corpus);
+    } finally {
+      console.log = log;
+    }
+    ({ db } = openDatabase(path.join(dir, "exam.sqlite")));
+    const year = createYear(db, { name: "2030/31", startsOn: "2030-09-16", summerStartsOn: "2031-02-17", endsOn: "2031-07-04" });
+    setCurrentYear(db, year.id);
+    const klass = createClass(db, year.id, { name: "4bhif", students: [] });
+    const weights = { onlineTests: 10, manualTests: 15, shortTests: 15, presentations: 15, projects: 15, participation: 15, homework: 15 };
+    course = createCourse(db, klass.id, { subject: "WMC", language: "en", weights });
+    enterTeacher(db, klass.id, "tdent");
+    call = caller(examTools(db, { periods, directory: () => ({ people, state: "ready" }) }));
+    await call("update_course", { courseId: course.id, lessons: [{ weekday: 1, period: 1 }, { weekday: 1, period: 4 }, { weekday: 1, period: 5 }] });
+    const curriculum = await call("set_curriculum", { name: "WMC 4", blocks: [{ semester: 1, title: "Backend", items: Object.values(pages).map((file) => ({ kind: "page", path: file })) }] });
+    const written = await call("set_lesson_plan", {
+      curriculumId: curriculum.id,
+      name: "WMC 4",
+      firstSemester: [
+        { entries: [{ path: pages.queries }] },
+        { entries: [{ text: "D" }] },
+        { entries: [{ path: pages.sse }, { path: pages.homework }] },
+        { entries: [{ text: "E" }] },
+        { entries: [{ path: pages.homework, note: "Korrektur" }] },
+        ...Array.from({ length: 6 }, (_, index) => ({ entries: [{ text: `L${index + 6}` }] })),
+      ],
+      secondSemester: [],
+    });
+    lessonPlan = written.id;
+    await call("update_course", { courseId: course.id, curriculumId: curriculum.id, lessonPlanId: lessonPlan });
+  });
+
+  after(() => {
+    setPlatform(null);
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(corpus, { recursive: true, force: true });
+  });
+
+  test("get_lesson_log names the planned homework, its due date and its planned due brick; the correction is a page", async () => {
+    const read = await call("get_lesson_log", { courseId: course.id, from: "2030-09-16", to: "2030-09-29" });
+    const third = lessonOf(read, "2030-09-16|5");
+    assert.deepEqual(third.lessonPlan.map((entry) => [entry.name, entry.plannedHomework ?? null]), [
+      ["SSE Chat", null],
+      ["First Backend 3 - Queries", { path: pages.homework, title: "First Backend 3 - Queries", dueDate: "2030-09-23" }],
+    ]);
+    assert.deepEqual(lessonOf(read, "2030-09-23|5").plannedDue, [{ lessonPlanEntryId: third.lessonPlan[1].lessonPlanEntryId, path: pages.homework, title: "First Backend 3 - Queries", dueDate: "2030-09-23" }]);
+    assert.deepEqual(lessonOf(read, "2030-09-23|4").lessonPlan.map((entry) => [entry.note, entry.plannedHomework ?? null]), [["Korrektur", null]]);
+  });
+
+  test("a shortened take-over counts as its lesson and creates no homework; with the planned homework it creates it", async () => {
+    const [, , [sse, homework]] = await entryIds();
+    const shortened = await call("set_lesson_log", { courseId: course.id, lessons: [{ date: "2030-09-16", period: 5, entries: [{ lessonPlanEntryId: sse }] }] });
+    assert.deepEqual(shortened.homework, []);
+    let read = await call("get_lesson_log", { courseId: course.id, from: "2030-09-16", to: "2030-09-29" });
+    assert.equal(read.deviation.semesters[0].reached, 3);
+    assert.deepEqual(lessonOf(read, "2030-09-16|1").lessonPlanLesson, { semester: 1, number: 4 });
+    assert.equal(read.weeks.flatMap((week) => week.lessons).some((lesson) => lesson?.lessonPlan?.some((entry) => entry.plannedHomework)), false);
+    assert.equal(lessonOf(read, "2030-09-16|5").entries[0].lessonPlanEntryId, sse);
+    // Written anew with the planned homework.
+    const taken = await call("set_lesson_log", { courseId: course.id, lessons: [{ date: "2030-09-16", period: 5, entries: [{ lessonPlanEntryId: sse }, { lessonPlanEntryId: homework }] }] });
+    const [made] = db.prepare("SELECT id FROM assessment WHERE course_id = ? AND kind = 'homework'").all(course.id).map((row) => row.id);
+    assert.deepEqual(taken.homework, [{ id: made, name: "First Backend 3 - Queries", dueDate: "2030-09-23" }]);
+    await call("set_lesson_log", { courseId: course.id, lessons: [{ date: "2030-09-23", period: 4, entries: [{ path: pages.homework, note: "Korrektur" }] }] });
+    read = await call("get_lesson_log", { courseId: course.id, from: "2030-09-16", to: "2030-09-29" });
+    assert.deepEqual(lessonOf(read, "2030-09-16|5").entries.map((entry) => [entry.kind, entry.name, entry.role ?? null, entry.handoutPath ?? null]), [
+      ["page", "SSE Chat", null, null],
+      ["task", "First Backend 3 - Queries", "handout", pages.homework],
+    ]);
+    assert.deepEqual(lessonOf(read, "2030-09-23|4").entries[0].coveredByTask, { taskId: made, kind: "homework", name: "First Backend 3 - Queries" });
+    assert.ok(lessonOf(read, "2030-09-23|5").entries.some((entry) => entry.kind === "task" && entry.role === "due" && entry.taskId === made));
+  });
+
+  test("refused: a homework handed out already, an entry sent twice, one of another lesson plan; nothing is stored", async () => {
+    const [, , [sse, homework]] = await entryIds();
+    const before = db.prepare("SELECT COUNT(*) AS n FROM plan_entry").get().n;
+    const handedOut = await refusal(call("set_lesson_log", { courseId: course.id, lessons: [{ date: "2030-09-30", period: 1, entries: [{ lessonPlanEntryId: homework }] }] }));
+    assert.equal(handedOut.status, 400);
+    assert.match(handedOut.message, /First Backend 3 - Queries/);
+    const twice = await refusal(call("set_lesson_log", { courseId: course.id, lessons: [{ date: "2030-09-30", period: 1, entries: [{ lessonPlanEntryId: sse }, { lessonPlanEntryId: sse }] }, { date: "2030-09-30", period: 4, entries: [{ lessonPlanEntryId: 999999 }] }] }));
+    assert.deepEqual(twice.problems.map((problem) => problem.field), ["lessons[0].entries[1].lessonPlanEntryId", "lessons[1].entries[0].lessonPlanEntryId"]);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM plan_entry").get().n, before);
+  });
+
+  test("edit_lesson_plan keeps every other entry's id, and refuses all or nothing", async () => {
+    const ids = await entryIds();
+    const reached = async () => (await call("get_lesson_log", { courseId: course.id })).deviation.semesters[0].reached;
+    const was = await reached();
+    const refused = await refusal(call("edit_lesson_plan", { lessonPlanId: lessonPlan, operations: [{ op: "note", entryId: ids[2][0], note: "Teil 1" }, { op: "remove", entryId: 999999 }, { op: "addLesson", semester: 1 }] }));
+    assert.deepEqual(refused.problems.map((problem) => problem.field), ["operations[1]"]);
+    assert.deepEqual(await entryIds(), ids, "nothing changed");
+    const edited = await call("edit_lesson_plan", { lessonPlanId: lessonPlan, operations: [{ op: "remove", entryId: ids[6][0] }, { op: "add", semester: 1, lesson: 7, text: "Review" }, { op: "note", entryId: ids[2][0], note: "Teil 1" }] });
+    assert.deepEqual(edited.semesters[0].lessons[2].entries.map((entry) => [entry.id, entry.note]), [[ids[2][0], "Teil 1"], [ids[2][1], null]]);
+    assert.deepEqual(edited.semesters[0].lessons[6].entries.map((entry) => entry.text), ["Review"]);
+    assert.deepEqual(edited.semesters[0].lessons.map((lesson) => lesson.entries.length), [1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1]);
+    assert.equal(await reached(), was, "the course is reached as far as before");
+  });
+
+  test("a homework by its hand-out day: due 7 days later and following; a date given stops it, an empty one follows again; the REPO_LINK warning", async () => {
+    const following = await call("create_column", { courseId: course.id, kind: "homework", handout: pages.sse, visibleFrom: "2030-10-07" });
+    assert.deepEqual([following.date, following.dueFollows], ["2030-10-14", true]);
+    const typed = await call("create_column", { courseId: course.id, kind: "homework", date: "2030-10-16", handout: pages.sse, visibleFrom: "2030-10-07" });
+    assert.deepEqual([typed.date, typed.dueFollows], ["2030-10-16", false]);
+    const again = await call("update_column", { columnId: typed.id, date: "" });
+    assert.deepEqual([again.date, again.dueFollows], ["2030-10-14", true]);
+    assert.equal((await refusal(call("create_column", { courseId: course.id, kind: "homework", visibleFrom: "2030-10-07" }))).status, 400, "without a handout a homework needs its date");
+    assert.equal("warnings" in again, false, "no warning for a course not bound");
+    setPlatform({ id: "classroom50", label: "Classroom 50", capabilities: new Set() });
+    db.prepare("INSERT INTO course_platform (course_id, platform, binding, updated_at) VALUES (?, 'classroom50', '{}', 'x')").run(course.id);
+    const warned = await call("update_column", { columnId: typed.id, handout: pages.homework });
+    assert.deepEqual(warned.warnings, ["handout does not use REPO_LINK"]);
+    setPlatform(null);
   });
 });

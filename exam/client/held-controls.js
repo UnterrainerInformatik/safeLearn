@@ -58,6 +58,44 @@ export function taskWords(task) {
 }
 
 /**
+ * What a change of the plan did to homework, for its notice: the homework a
+ * take-over created, with their due dates, and those whose hand-out or due
+ * date a move changed (homework-from-lesson-plan D4, D6).
+ */
+export function homeworkNotices(answer) {
+  const notices = [];
+  for (const item of answer?.homework ?? []) notices.push(t("exam.forecast.homeworkCreated", { name: item.name, date: format.date(item.dueDate) }));
+  for (const item of answer?.moved ?? []) notices.push(t("exam.plan.datesMoved", { name: item.name, handout: format.date(item.visibleFrom), due: format.date(item.dueDate) }));
+  return notices;
+}
+
+/**
+ * A planned homework's brick (homework-from-lesson-plan D3): the hand-out
+ * brick a lesson plan's homework page shows in an open lesson, or its planned
+ * due brick - in the look of a task brick, pale and dashed as the forecast,
+ * marked as planned in words, the handout's title and the due date. Never
+ * dragged, never a link. `item` is `{ title, dueDate, forecastEntryId? }`.
+ */
+export function plannedTaskBrick(item, role) {
+  const words = role === "due" ? t("exam.plan.plannedDueWords", { title: item.title, date: format.date(item.dueDate) }) : t("exam.plan.plannedHandoutWords", { title: item.title, date: format.date(item.dueDate) });
+  return h(
+    "li",
+    {
+      class: `sl-exam-plan-ghost sl-exam-plan-task sl-exam-brick is-planned${role === "due" ? " is-due" : ""}`,
+      "data-brick": "planned",
+      "data-role": role,
+      "data-forecast-entry": item.forecastEntryId === undefined ? null : String(item.forecastEntryId),
+      "aria-label": words,
+    },
+    h("span", { class: "sl-exam-plan-ghost-mark" }, t("exam.plan.plannedHomework")),
+    " ",
+    h("span", { class: "sl-exam-plan-task-line" }, h("span", { class: "sl-exam-plan-tag" }, role === "due" ? t("exam.plan.due") : t("exam.plan.homework")), " ", h("span", { class: "sl-exam-plan-task-name" }, item.title)),
+    " ",
+    h("span", { class: "sl-exam-plan-task-date" }, role === "due" ? format.date(item.dueDate) : t("exam.plan.dueOn", { date: format.date(item.dueDate) }))
+  );
+}
+
+/**
  * The projects running in a lesson (project-runs-in-lesson-log D4), after its
  * entries and forecast: one compact line each - "Project running", its name
  * (a link where `href` is set) and its due date in words -, no entry, never

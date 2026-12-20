@@ -21,6 +21,7 @@ import { actsAsAdmin, classScope, identityOf, requireTeacher } from "./gate.js";
 import { setTimeOff } from "./calendar.js";
 import { refreshClassMakeups } from "./makeups.js";
 import { removeBench, checkFree } from "./seating.js";
+import { deleteColumn } from "./gradebook.js";
 import { hasVersions, isPaper, refreshCopy, refreshUsageDate, testBegun, testStarted, updateTest } from "./tests.js";
 
 export const undoHeader = "Exam-Undo";
@@ -367,21 +368,62 @@ function planRows(db, courseId) {
 }
 
 /**
+ * The dates of a course's homework a plan change may move or create
+ * (homework-from-lesson-plan D6), by id: due date, whether it follows, the
+ * handout's path and visible-from day, and its results and notes.
+ */
+function homeworkDates(db, courseId) {
+  const follows = db.prepare("SELECT 1 FROM pragma_table_info('assessment') WHERE name = 'due_follows'").get() !== undefined;
+  const notes = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'result_note'").get() !== undefined;
+  const handouts = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'homework_handout'").get() !== undefined;
+  if (!handouts) return [];
+  return db
+    .prepare(
+      `SELECT a.id, a.held_on, ${follows ? "a.due_follows" : "0 AS due_follows"}, h.path, h.visible_from,
+         (SELECT COUNT(*) FROM manual_entry m WHERE m.assessment_id = a.id) AS results,
+         ${notes ? "(SELECT COUNT(*) FROM result_note n WHERE n.assessment_id = a.id)" : "0"} AS notes
+       FROM assessment a LEFT JOIN homework_handout h ON h.assessment_id = a.id
+       WHERE a.course_id = ? AND a.kind = 'homework' ORDER BY a.id`
+    )
+    .all(courseId)
+    .map((row) => ({ ...row }));
+}
+
+/**
  * Runs `change()`, a change of the plan of course `courseId` - a removal, a
- * drag, a push or pull, "Reached up to ..." (curriculum-and-lesson-plan
- * design D5, held-entries D4); undone by putting back the course's plan rows as they were. Refused
- * when the rows are no longer what the change left behind.
+ * drag, a push or pull, "Reached up to ...", a take-over (curriculum-and-lesson-plan
+ * design D5, held-entries D4, homework-from-lesson-plan D6); undone by putting
+ * back the course's plan rows as they were, the homework dates it moved, and
+ * by deleting the homework it created. Refused when the rows or those
+ * homework are no longer what the change left behind - a created homework
+ * with a result, a note or another handout among them.
  */
 export function withPlanChange(db, courseId, change) {
   const before = planRows(db, courseId);
+  const datesBefore = homeworkDates(db, courseId);
   const answer = change();
   const after = JSON.stringify(planRows(db, courseId));
-  if (after === JSON.stringify(before)) return { answer, restore: null };
+  const datesAfter = JSON.stringify(homeworkDates(db, courseId));
+  if (after === JSON.stringify(before) && datesAfter === JSON.stringify(datesBefore)) return { answer, restore: null };
+  const known = new Set(datesBefore.map((row) => row.id));
+  // Results and notes matter only for a homework the change created, which Undo deletes.
+  const watched = (rows) => JSON.stringify(rows.map(({ results, notes, ...row }) => (known.has(row.id) ? row : { ...row, results, notes })));
+  const watchedAfter = watched(JSON.parse(datesAfter));
   return {
     answer,
     restore() {
       inTransaction(db, () => {
-        if (JSON.stringify(planRows(db, courseId)) !== after) throw changed();
+        if (JSON.stringify(planRows(db, courseId)) !== after || watched(homeworkDates(db, courseId)) !== watchedAfter) throw changed();
+        for (const row of JSON.parse(datesAfter)) {
+          if (!known.has(row.id)) deleteColumn(db, row.id);
+        }
+        for (const row of datesBefore) {
+          db.prepare("UPDATE assessment SET held_on = ? WHERE id = ? AND held_on <> ?").run(row.held_on, row.id, row.held_on);
+          if (row.due_follows !== undefined && db.prepare("SELECT 1 FROM pragma_table_info('assessment') WHERE name = 'due_follows'").get()) {
+            db.prepare("UPDATE assessment SET due_follows = ? WHERE id = ?").run(row.due_follows, row.id);
+          }
+          if (row.visible_from !== null) db.prepare("UPDATE homework_handout SET visible_from = ? WHERE assessment_id = ?").run(row.visible_from, row.id);
+        }
         db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(courseId);
         for (const row of before.entries) putBack(db, "plan_entry", row, { freeId: true });
       });

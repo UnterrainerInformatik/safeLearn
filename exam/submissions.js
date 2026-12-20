@@ -26,7 +26,8 @@ import { copyProject } from "./projects.js";
 import { copyTest, createOfflineTest } from "./tests.js";
 import { asPlatformError, platform, redact } from "./submission-platform/index.js";
 import { assignmentKinds, assignmentView, closesWindows, groupName, hasGroupTables, hasSubmissionTables, keepsTeams, projectKind } from "./submission-link.js";
-import { getHomeworkHandout, updateHomeworkHandout } from "./homework.js";
+import { dueAfterDays, getHomeworkHandout, updateHomeworkHandout } from "./homework.js";
+import { addDays } from "./holidays.js";
 import { closeDueWindows, initialWindow, windowByTeacher } from "./submission-window.js";
 import { languageOf } from "../i18n/t.js";
 import { queueReconcile } from "./group-sync.js";
@@ -566,6 +567,18 @@ function splitInput(input) {
 }
 
 /**
+ * A homework sent with a handout and its hand-out day but without a date is
+ * due 7 days after that day and follows it (homework-from-lesson-plan D5):
+ * the input with that date and `dueFollows`. Any other input stays as sent.
+ */
+function followingInput(input, handoutFields) {
+  const empty = input.date === undefined || input.date === null || (typeof input.date === "string" && input.date.trim() === "");
+  const from = handoutFields?.visibleFrom;
+  if (input.kind !== "homework" || !empty || !handoutFields?.path || typeof from !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(from)) return input;
+  return { ...input, date: addDays(from, dueAfterDays), dueFollows: true };
+}
+
+/**
  * Creates a gradebook column as `createColumn` does and, for a homework or a
  * project in a bound course with the option on (its default there), its
  * assignment right after (design D6); a project's of the kind
@@ -579,7 +592,7 @@ export async function createColumnWithAssignment(db, courseId, input) {
   const text = wanted ? templateText(template) : null;
   const chosen = wanted ? assignmentKind(kind, rest.kind) : "individual";
   const column = inTransaction(db, () => {
-    const created = createColumn(db, courseId, rest);
+    const created = createColumn(db, courseId, followingInput(rest, handoutFields));
     // A homework's handout, set with the column so a refused one creates nothing (`homework-handout`, design D8).
     if (handoutFields) updateHomeworkHandout(db, created.id, handoutFields);
     if (wanted && rest.kind === "project") beginProjectAssignments(db, created.id, { kind: chosen, template: text, lang, by });
@@ -591,6 +604,27 @@ export async function createColumnWithAssignment(db, courseId, input) {
   if (!wanted) return withHandout(column);
   const assignment = await runAssignment(db, column.id);
   return withHandout({ ...column, assignment });
+}
+
+/**
+ * Gives each homework of `ids`, just created by taking over a lesson plan's
+ * planned homework (homework-from-lesson-plan D4), its assignment as a new
+ * homework column gets one: in a bound course, with the default template,
+ * after the take-over's commit. A failure shows on the column and never
+ * undoes the take-over. Answers the homework's assignments by id.
+ */
+export async function startHomeworkAssignments(db, ids, { by = null } = {}) {
+  const started = [];
+  for (const id of ids ?? []) {
+    const row = db.prepare("SELECT course_id FROM assessment WHERE id = ? AND kind = 'homework'").get(id);
+    if (!row || !wantsAssignment(db, row.course_id, undefined)) continue;
+    if (db.prepare("SELECT 1 FROM submission_assignment WHERE assessment_id = ?").get(id)) continue;
+    inTransaction(db, () => beginAssignment(db, id, null, { by }));
+    started.push(id);
+  }
+  const assignments = {};
+  for (const id of started) assignments[id] = await runAssignment(db, id);
+  return assignments;
 }
 
 /**

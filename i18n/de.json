@@ -465,7 +465,8 @@
         "weightRange": "Die Gewichtung einer Spalte ist ein ganzer Prozentsatz von 0 bis 200.",
         "weightNotCounted": "Die +/−-Spalte eines Projekts zählt in keiner Kategorie und hat keine Gewichtung.",
         "weightOfflineTest": "Die Gewichtung eines Offline-Tests wird an seiner Spalte im Notenbuch eingestellt.",
-        "onlineColumnWeightOnly": "Die Spalte eines Online-Tests nimmt nur eine Gewichtung; Name, Datum und Ergebnisse folgen dem Test."
+        "onlineColumnWeightOnly": "Die Spalte eines Online-Tests nimmt nur eine Gewichtung; Name, Datum und Ergebnisse folgen dem Test.",
+        "dueNeedsHandout": "Eine Hausübung ohne Angabe braucht ein Abgabedatum."
       },
       "import": {
         "answerCounts": "Der deutsche Abschnitt hat {german} Antworten ({germanMarks}), der englische {english} ({englishMarks}). Beide brauchen dieselben Antworten in derselben Reihenfolge.",
@@ -899,7 +900,11 @@
         "sittingPast": "In dieser Stunde würde das Startfenster in der Vergangenheit schließen.",
         "heldTask": "Der Baustein einer Hausübung oder eines Projekts ist nie gehalten.",
         "lessonHeld": "Eine Stunde wird nicht als gehalten markiert: markiere stattdessen ihre Einträge (held am Eintrag).",
-        "reachText": "„bis“ und „weiter ab“ haben höchstens 100 Zeichen."
+        "reachText": "„bis“ und „weiter ab“ haben höchstens 100 Zeichen.",
+        "lessonPlanEntry": "Der Eintrag {id} ist kein Eintrag der Stoffplanung des Kurses.",
+        "lessonPlanEntryTwice": "Der Stoffplanungs-Eintrag {id} ist zweimal genannt.",
+        "lessonPlanEntryPath": "Der Stoffplanungs-Eintrag {id} ist eine geplante Hausübung einer anderen Seite.",
+        "handedOut": "Diese geplante Hausübung ist bereits als Hausübung {name} ausgegeben."
       },
       "forecast": {
         "direction": "Nur Schieben oder Nachziehen.",
@@ -914,6 +919,8 @@
         "noForecast": "Diese Stoffplanung gibt es nicht.",
         "noLesson": "Diese Stunde der Stoffplanung gibt es nicht.",
         "note": "Eine Notiz hat höchstens 200 Zeichen.",
+        "operation": "Diese Operation ist unbekannt: add, remove, move, note, addLesson oder removeLesson.",
+        "operations": "Mindestens eine Operation ist nötig.",
         "otherCurriculum": "Diese Stoffplanung gehört zu einem anderen Lehrplan als dem des Kurses.",
         "otherSemester": "Eine Stunde lässt sich nur innerhalb ihres Semesters verschieben.",
         "path": "{path} ist keine Seite des Materials.",
@@ -1069,7 +1076,8 @@
       "releaseSummary_other": "{count} Spalten vor den Schüler:innen verborgen",
       "releaseSummaryResults_one": "{count} Ergebnis",
       "releaseSummaryResults_other": "{count} Ergebnisse",
-      "shortName": "{family} {initial}."
+      "shortName": "{family} {initial}.",
+      "dueFollowsHint": "Leer gelassen, folgt die Abgabe dem Ausgabetag: 7 Tage danach. Ein getipptes Datum bleibt."
     },
     "import": {
       "atTop": "auf oberster Ebene",
@@ -2517,7 +2525,11 @@
       "upToLabel": "bis:",
       "continuedFromLabel": "weiter ab:",
       "upToOf": "Wie weit {label} gekommen ist",
-      "continuedFromOf": "Wo {label} weitergeht"
+      "continuedFromOf": "Wo {label} weitergeht",
+      "plannedHomework": "geplante HÜ",
+      "plannedHandoutWords": "Geplante HÜ {title}, Abgabe {date}",
+      "plannedDueWords": "Abgabe der geplanten HÜ {title} am {date}",
+      "datesMoved": "Ausgabe/Abgabe verschoben: {name}, Ausgabe {handout}, Abgabe {due}."
     },
     "forecast": {
       "addFirst": "Erste Stunde anlegen",
@@ -2603,7 +2615,8 @@
       "datesNone": "Wähle oben einen Kurs, der diesen Lehrplan verwendet, um zu sehen, auf welches Datum dieses Jahres jede Stunde fällt.",
       "noLessonLeft": "Keine Stunde mehr im Semester",
       "span": "{from} – {to}",
-      "helpDates": "Ist oben ein Kurs gewählt, der diesen Lehrplan verwendet, zeigt jede Stunde das Datum, auf das sie in diesem Jahr für diesen Kurs fällt: Stunde n auf die n-te Stunde des Kurses, die stattfindet, entfallene Stunden ausgelassen. Die Stunden dieser Woche sind hinterlegt, vergangene ausgegraut."
+      "helpDates": "Ist oben ein Kurs gewählt, der diesen Lehrplan verwendet, zeigt jede Stunde das Datum, auf das sie in diesem Jahr für diesen Kurs fällt: Stunde n auf die n-te Stunde des Kurses, die stattfindet, entfallene Stunden ausgelassen. Die Stunden dieser Woche sind hinterlegt, vergangene ausgegraut.",
+      "homeworkCreated": "HÜ „{name}“ angelegt, Abgabe {date}."
     }
   }
 }

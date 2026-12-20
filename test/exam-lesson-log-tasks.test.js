@@ -45,6 +45,7 @@ import {
   usePlanPeriods,
 } from "../exam/plan.js";
 import { scanFiles } from "../obsidian.js";
+import { withPlanChange } from "../exam/undo.js";
 
 const periods = parsePeriods("1=08:00-08:50,2=08:55-09:45,3=10:00-10:50,4=10:55-11:45,5=11:50-12:40,6=12:45-13:35,7=13:40-14:30,8=14:35-15:25");
 const year2026 = { name: "2026/27", startsOn: "2026-09-14", summerStartsOn: "2027-02-22", endsOn: "2027-07-09" };
@@ -250,6 +251,79 @@ describe("a brick follows its dates and keeps a hand move otherwise", () => {
     assert.equal(reconcileTasks(db, course(), periods), false);
     planOf(db, course(), periods);
     assert.equal(taskRow(column.id, "handout").task_anchor, "2026-10-06");
+  });
+});
+
+describe("moving a hand-out brick moves its hand-out day, and a following due date (homework-from-lesson-plan D6)", () => {
+  const friday = at("2026-12-18");
+  /** First Backend 3: its handout visible from Monday 2027-01-11, due 2027-01-18 and following. */
+  function following(course) {
+    const column = homework(course, { due: "2027-01-18", from: "2027-01-11", name: "First Backend 3" });
+    updateColumn(db, column.id, { date: "" });
+    return column.id;
+  }
+  const dates = (id) => db.prepare("SELECT a.held_on, a.due_follows, h.visible_from FROM assessment a JOIN homework_handout h ON h.assessment_id = a.id WHERE a.id = ?").get(id);
+
+  test("handing out a week later: hand-out day, due date and due brick follow; Undo puts both dates and bricks back", () => {
+    const { course } = school();
+    const id = following(course);
+    assert.deepEqual(bricks(id), { handout: "2027-01-11|1", due: "2027-01-18|5" });
+    const moved = [];
+    const { restore } = withPlanChange(db, course().id, () => movePlan(db, course(), periods, { kind: "entry", from: { id: taskRow(id, "handout").id }, to: { date: "2027-01-18", period: 1 } }, { at: friday, moved }));
+    assert.deepEqual({ ...dates(id) }, { held_on: "2027-01-25", due_follows: 1, visible_from: "2027-01-18" });
+    assert.deepEqual(bricks(id), { handout: "2027-01-18|1", due: "2027-01-25|5" });
+    assert.deepEqual(moved, [{ id, name: "First Backend 3", visibleFrom: "2027-01-18", dueDate: "2027-01-25" }]);
+    restore();
+    assert.deepEqual({ ...dates(id) }, { held_on: "2027-01-18", due_follows: 1, visible_from: "2027-01-11" });
+    assert.deepEqual(bricks(id), { handout: "2027-01-11|1", due: "2027-01-18|5" });
+  });
+
+  test("a due date set by hand stays: dragging the due brick pins it, a shift does not", () => {
+    const { course } = school();
+    const id = following(course);
+    shiftPlan(db, course(), periods, { from: { date: "2027-01-18", period: 5 }, direction: "push", scope: "column" }, { at: friday });
+    assert.equal(dates(id).due_follows, 1, "a push does not pin");
+    movePlan(db, course(), periods, { kind: "entry", from: { id: taskRow(id, "due").id }, to: { date: "2027-01-18", period: 4 } }, { at: friday });
+    assert.deepEqual({ ...dates(id) }, { held_on: "2027-01-18", due_follows: 0, visible_from: "2027-01-11" });
+    movePlan(db, course(), periods, { kind: "entry", from: { id: taskRow(id, "handout").id }, to: { date: "2027-01-18", period: 1 } }, { at: friday });
+    assert.deepEqual({ ...dates(id) }, { held_on: "2027-01-18", due_follows: 0, visible_from: "2027-01-18" });
+    assert.equal(bricks(id).due, "2027-01-18|4");
+  });
+
+  test("a handout the students already have, and a lesson in the past: the brick moves, the day stays", () => {
+    const { course } = school();
+    const column = homework(course);
+    movePlan(db, course(), periods, { kind: "entry", from: { id: taskRow(column.id, "handout").id }, to: { date: "2026-10-12", period: 1 } }, { at: at("2026-10-08") });
+    assert.equal(bricks(column.id).handout, "2026-10-12|1");
+    assert.equal(dates(column.id).visible_from, "2026-10-05");
+    const id = following(course);
+    movePlan(db, course(), periods, { kind: "entry", from: { id: taskRow(id, "handout").id }, to: { date: "2026-12-14", period: 1 } }, { at: friday });
+    assert.deepEqual([bricks(id).handout, dates(id).visible_from], ["2026-12-14|1", "2027-01-11"]);
+  });
+
+  test("a push carries the hand-out day along, the due date 7 days later; over MCP a due brick named elsewhere pins", () => {
+    const { course } = school();
+    const id = following(course);
+    const moved = [];
+    shiftPlan(db, course(), periods, { from: { date: "2027-01-11", period: 1 }, direction: "push", scope: "column" }, { at: friday, moved });
+    assert.deepEqual([bricks(id).handout, dates(id).visible_from, dates(id).held_on], ["2027-01-18|1", "2027-01-18", "2027-01-25"]);
+    assert.equal(moved.length, 1);
+    const answer = setLessonPlan(db, course(), periods, {
+      lessons: [
+        { date: "2027-01-25", period: 5, entries: [] },
+        { date: "2027-01-25", period: 4, entries: [{ task: id, role: "due" }] },
+      ],
+    }, { username: "amaier", at: friday });
+    assert.deepEqual([answer.moved, dates(id).due_follows, dates(id).held_on], [[], 0, "2027-01-25"]);
+  });
+
+  test("a project's brick: its planned start stays", () => {
+    const { course } = school();
+    const project = createColumn(db, course().id, { kind: "project", name: "Web Shop", date: "2027-01-20" });
+    setProjectPlannedStart(db, project.id, "2027-01-11");
+    movePlan(db, course(), periods, { kind: "entry", from: { id: taskRow(project.id, "handout").id }, to: { date: "2027-01-18", period: 1 } }, { at: friday });
+    assert.equal(bricks(project.id).handout, "2027-01-18|1");
+    assert.equal(db.prepare("SELECT planned_start FROM project_run WHERE assessment_id = ?").get(project.id).planned_start, "2027-01-11");
   });
 });
 

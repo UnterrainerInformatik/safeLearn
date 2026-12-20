@@ -15,7 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
-import { closeYear, ConflictError, copyCourse, createClass, createCourse, createYear, getCourse, setCurrentYear, updateCourse } from "../exam/classes.js";
+import { addToRoster, closeYear, ConflictError, copyCourse, createClass, createCourse, createYear, getCourse, setCurrentYear, updateCourse } from "../exam/classes.js";
 import { enterLessons } from "./exam-fixtures.js";
 import { createCurriculum, deleteCurriculum, addBlock, addItems, getCurriculum } from "../exam/curriculum.js";
 import { DatabaseSync } from "node:sqlite";
@@ -42,7 +42,8 @@ import {
   updateForecastEntry,
 } from "../exam/forecast.js";
 import { parsePeriods, viennaInstant } from "../exam/client/periods.js";
-import { createColumn } from "../exam/gradebook.js";
+import { createColumn, getColumn, setResult } from "../exam/gradebook.js";
+import { getHomeworkHandout, setHomeworkHandout } from "../exam/homework.js";
 import { addEntry, backToForecast, movePlan, nextLessonOf, planOf, setEntryHeld, shiftPlan, studentPlan, takeOver, unprepared, updateEntry } from "../exam/plan.js";
 import { withForecastChange, withPlanChange } from "../exam/undo.js";
 import { scanFiles } from "../obsidian.js";
@@ -55,6 +56,8 @@ const pages = {
   rest: "WMC 4/REST/(03) First REST Service 1 (EXE).md",
   kubernetes: "WMC 4/Cloud/(01) Kubernetes (PRES).md",
   compose: "WMC 4/Cloud/(02) Docker Compose (TECH).md",
+  sse: "WMC 4/Backend/(02) SSE Chat (EXE).md",
+  homework: "WMC 4/Backend/(03) First Backend 3 - Queries (HW).md",
 };
 const at = (date, time = "12:00") => new Date(viennaInstant(date, time)).toISOString();
 const friday = at("2026-12-18");
@@ -446,6 +449,55 @@ describe("the forecast shows through where nothing is planned", () => {
     assert.equal(layForecast(texts, [{ path: null, forecastEntryId: 9 }], { 1: [], 2: [] })[0].reached, 1);
   });
 
+  describe("coverage by lineage first and planned homework (homework-from-lesson-plan D1, D2)", () => {
+    const hw = "WMC 4/Backend/(03) First Backend 3 - Queries (HW).md";
+    const sse = "WMC 4/Backend/(05) SSE Chat (EXE).md";
+    /** Forecast lessons numbered from 1, each `[id, path]` pairs; ids are the entries' own, no copies. */
+    const forecastOf = (lessons) => ({
+      semesters: [
+        { semester: 1, lessons: lessons.map((entries, index) => ({ number: index + 1, entries: entries.map(([id, path]) => ({ id, kind: "page", path, materialKind: /\((HW|EXE|PRES)\)\.md$/.exec(path)?.[1] ?? null })) })) },
+        { semester: 2, lessons: [] },
+      ],
+    });
+
+    test("a page in three lessons is covered by count as before; one taken over by id covers exactly its entry", () => {
+      const forecast = forecastOf([[[1, pages.queries]], [[5, pages.rest]], [[6, pages.rest]], [[7, pages.rest]]]);
+      assert.deepEqual([...coveredEntries(forecast, [{ path: pages.rest }, { path: pages.rest }])], [5, 6]);
+      assert.deepEqual([...coveredEntries(forecast, [{ path: pages.rest, forecastEntryId: 7 }])], [7], "the later lesson by id, the earlier ones not");
+      assert.deepEqual([...coveredEntries(forecast, [{ path: pages.rest, forecastEntryId: 7 }, { path: pages.rest }])].sort(), [5, 7], "a page without id counts among the rest");
+    });
+
+    test("a shortened take-over of lesson 4 reaches it; the planned homework left out is not shown again", () => {
+      const forecast = forecastOf([[[1, pages.queries]], [[2, "D"]], [[3, "E"]], [[4, sse], [5, hw]], [[6, "G"]]]);
+      const [first] = layForecast(forecast, [{ path: pages.queries }, { path: sse, forecastEntryId: 4 }], { 1: ["a", "b"], 2: [] });
+      assert.equal(first.reached, 4);
+      assert.deepEqual([...first.shown.values()].map((lesson) => lesson.number), [5]);
+    });
+
+    test("a planned homework is shown, marked; its later entry for the correction is a page", () => {
+      const forecast = forecastOf([[[1, pages.queries]], [[4, sse], [5, hw]], [[6, pages.rest]], [[7, hw]]]);
+      const [first] = layForecast(forecast, [{ path: pages.queries }], { 1: ["a", "b", "c"], 2: [] });
+      const shown = [...first.shown.values()];
+      assert.deepEqual(shown[0].entries.map((entry) => [entry.id, entry.planned === true]), [[4, false], [5, true]]);
+      assert.deepEqual(shown[2].entries.map((entry) => [entry.id, entry.planned === true]), [[7, false]]);
+      // The homework's page in the plan without id: it takes the planned entry's place in the count, covering nothing.
+      assert.deepEqual([...coveredEntries(forecast, [{ path: hw }])], []);
+      assert.deepEqual([...coveredEntries(forecast, [{ path: hw }, { path: hw }])], [7]);
+      // Its hand-out brick, taken over by id, covers it.
+      assert.deepEqual([...coveredEntries(forecast, [{ path: null, forecastEntryId: 5 }])], [5]);
+    });
+
+    test("a planned homework handed out by hand: not shown, the reached lesson unchanged; a lesson left empty still takes its open lesson", () => {
+      const forecast = forecastOf([[[1, pages.queries]], [[2, "D"]], [[5, hw]], [[4, sse]]]);
+      const [first] = layForecast(forecast, [{ path: pages.queries }], { 1: ["a", "b", "c"], 2: [] }, { handouts: [hw] });
+      assert.equal(first.reached, 1);
+      const shown = [...first.shown.entries()];
+      assert.deepEqual(shown.map(([key, lesson]) => [key, lesson.number, lesson.entries.map((entry) => entry.id)]), [["a", 2, [2]], ["b", 3, []], ["c", 4, [4]]]);
+      // Covered by its brick, it counts although its page is a handout.
+      assert.equal(layForecast(forecast, [{ path: null, forecastEntryId: 5 }], { 1: [], 2: [] }, { handouts: [hw] })[0].reached, 3);
+    });
+  });
+
   test("behind the planned weeks: Monday 2027-01-11 shows lessons 37 to 39, the next Monday 40 to 42; the break and the past show nothing", () => {
     const { course, lp } = school();
     setForecast(db, { forecastId: lp }, { firstSemester: reachedAt36(["D", "E", "F", "G", "H", "I", "J"]), secondSemester: [] });
@@ -626,6 +678,93 @@ describe("the forecast is taken over, and a plan goes back to it", () => {
     const read = plan(course, monday);
     assert.deepEqual([reals(read, "2026-12-14|1"), ghosts(read, "2026-12-14|1")], ["A", "-"]);
     assert.deepEqual(["2026-12-14|4", "2026-12-14|5"].map((key) => [reals(read, key), ghosts(read, key)]), [["-", "f1"], ["-", "f2"]]);
+  });
+});
+
+describe("a planned homework is shown and taken over as a homework (homework-from-lesson-plan)", () => {
+  /** The plan up to Monday 2026-12-21; lesson 37 holds SSE Chat and the planned homework, lesson 40 the homework again for the correction. */
+  function planned() {
+    const made = school();
+    setForecast(db, { forecastId: made.lp }, {
+      firstSemester: reachedAt36(["D", "E", "F", "G", "H", "I", "J"]).map((lesson, index) =>
+        index === 36 ? { entries: [{ path: pages.sse }, { path: pages.homework }] } : index === 39 ? { entries: [{ path: pages.homework, note: "Korrektur" }] } : lesson
+      ),
+      secondSemester: [],
+    });
+    for (const period of [1, 4]) addEntry(db, made.course(), periods, { date: "2026-12-21", period, text: "x" });
+    addEntry(db, made.course(), periods, { date: "2026-12-21", period: 5, path: pages.queries });
+    return made;
+  }
+  const homeworkOf = (course) => db.prepare("SELECT id FROM assessment WHERE course_id = ? AND kind = 'homework'").all(course().id).map((row) => row.id);
+
+  test("shown as a planned hand-out brick with its due date, its planned due brick a week later; the correction is a page", () => {
+    const { course } = planned();
+    const read = plan(course);
+    const lesson = lessonsOfPlan(read).get("2027-01-11|1");
+    assert.deepEqual(lesson.forecast.map((entry) => [entry.name, entry.plannedHomework ?? null]), [
+      ["SSE Chat", null],
+      ["First Backend 3 - Queries", { path: pages.homework, title: "First Backend 3 - Queries", dueDate: "2027-01-18" }],
+    ]);
+    assert.deepEqual(lessonsOfPlan(read).get("2027-01-18|5").plannedDue, [{ forecastEntryId: lesson.forecast[1].forecastEntryId, path: pages.homework, title: "First Backend 3 - Queries", dueDate: "2027-01-18" }]);
+    assert.equal(lessonsOfPlan(read).get("2027-01-18|4").plannedDue, undefined);
+    // Lesson 40 shows the homework again for the correction: a page.
+    assert.deepEqual(lessonsOfPlan(read).get("2027-01-18|1").forecast.map((entry) => [entry.name, entry.note, entry.plannedHomework ?? null]), [["First Backend 3 - Queries", "Korrektur", null]]);
+    // The planned due brick counts as no entry: the lesson is still open.
+    assert.deepEqual(lessonsOfPlan(read).get("2027-01-18|5").entries, []);
+    // The students read it without a link.
+    const student = studentPlan(read, { readable: new Set([pages.homework, pages.sse]) });
+    const seen = new Map(student.weeks.flatMap((week) => week.lessons.filter(Boolean)).map((item) => [`${item.date}|${item.period}`, item]));
+    assert.deepEqual(seen.get("2027-01-11|1").forecast[1].plannedHomework, { title: "First Backend 3 - Queries", dueDate: "2027-01-18" });
+    assert.equal(seen.get("2027-01-11|1").forecast[1].href, null);
+    assert.deepEqual(seen.get("2027-01-18|5").plannedDue, [{ title: "First Backend 3 - Queries", dueDate: "2027-01-18" }]);
+  });
+
+  test("taking over creates the homework with its bricks; Undo deletes it; back to the forecast keeps it", () => {
+    const { course } = planned();
+    const { answer, restore } = withPlanChange(db, course().id, () => takeOver(db, course(), periods, { date: "2027-01-11", period: 1 }, { at: friday }));
+    const [made] = homeworkOf(course);
+    assert.deepEqual(answer.homework, [{ id: made, name: "First Backend 3 - Queries", dueDate: "2027-01-18" }]);
+    const column = getColumn(db, made);
+    assert.deepEqual([column.name, column.date, column.maxPoints, column.dueFollows, column.nameFromHandout], ["First Backend 3 - Queries", "2027-01-18", null, true, true]);
+    assert.deepEqual([getHomeworkHandout(db, made).path, getHomeworkHandout(db, made).visibleFrom], [pages.homework, "2027-01-11"]);
+    let read = plan(course);
+    const lesson = lessonsOfPlan(read).get("2027-01-11|1");
+    assert.deepEqual(lesson.entries.map((entry) => [entry.kind, entry.name, entry.role ?? null]), [["page", "SSE Chat", null], ["task", "First Backend 3 - Queries", "handout"]]);
+    assert.deepEqual(lessonsOfPlan(read).get("2027-01-18|5").entries.map((entry) => [entry.kind, entry.role]), [["task", "due"]]);
+    assert.equal(db.prepare("SELECT forecast_entry_id FROM plan_entry WHERE task_id = ? AND task_role = 'handout'").get(made).forecast_entry_id !== null, true);
+    assert.equal(read.deviation.semesters[0].reached, 37);
+    assert.equal([...lessonsOfPlan(read).values()].some((item) => item.forecast?.some((entry) => entry.plannedHomework) || item.plannedDue), false, "no planned homework any more");
+    restore();
+    read = plan(course);
+    assert.deepEqual(homeworkOf(course), []);
+    assert.equal(lessonsOfPlan(read).get("2027-01-11|1").forecast[1].plannedHomework.dueDate, "2027-01-18");
+    // Taken over again, then back to the forecast from an earlier lesson: the homework and its bricks stay.
+    takeOver(db, course(), periods, { date: "2027-01-11", period: 1 }, { at: friday });
+    backToForecast(db, course(), periods, { date: "2026-12-21", period: 1 });
+    read = plan(course);
+    const [again] = homeworkOf(course);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM plan_entry WHERE task_id = ?").get(again).n, 2);
+    assert.equal([...lessonsOfPlan(read).values()].some((item) => item.forecast?.some((entry) => entry.plannedHomework)), false, "not shown again");
+  });
+
+  test("Undo is refused once the homework has a result", () => {
+    const { course, klass } = planned();
+    addToRoster(db, klass.id, { username: "anna" });
+    const { restore } = withPlanChange(db, course().id, () => takeOver(db, course(), periods, { date: "2027-01-11", period: 1 }, { at: friday }));
+    setResult(db, homeworkOf(course)[0], "anna", { percent: 80 });
+    assert.equal(keyOf(restore), "exam.errors.undo.changed");
+    assert.equal(homeworkOf(course).length, 1);
+  });
+
+  test("a homework created by hand with that page: no planned homework, the reached lesson unchanged", () => {
+    const { course } = planned();
+    const column = createColumn(db, course().id, { kind: "homework", name: "", date: "2027-02-01" });
+    setHomeworkHandout(db, column.id, pages.homework, friday);
+    const read = plan(course);
+    assert.deepEqual(lessonsOfPlan(read).get("2027-01-11|1").forecast.map((entry) => entry.name), ["SSE Chat"]);
+    assert.equal(read.deviation.semesters[0].reached, 36);
+    const answer = takeOver(db, course(), periods, { date: "2027-01-11", period: 1 }, { at: friday });
+    assert.deepEqual(answer.homework, []);
   });
 });
 

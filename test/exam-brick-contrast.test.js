@@ -75,7 +75,8 @@ for (const [mode, vars] of [["light", light], ["dark", dark]]) {
     for (const kind of kinds) {
       for (const [ground, behind] of Object.entries(grounds)) {
         const filled = over(colour(`--sl-exam-brick-${kind}-fill`), behind);
-        // The lesson plan's ghost stands in an open lesson: a plain or a future tray.
+        // The lesson plan's ghost stands in an open lesson: a plain or a future tray. So does a planned homework's
+        // brick, the task's fill washed (homework-from-lesson-plan D3), and a running project's.
         const washed = ground === "tray" || ground === "future" ? [filled, over(colour("--sl-exam-brick-wash-past"), filled)] : [filled];
         for (const base of washed) {
           const top = over(colour("--sl-exam-brick-gloss"), base);

@@ -27,7 +27,7 @@ import { ConflictError, inTransaction } from "../classes.js";
 import { assignmentArgs, destroys, groupArgs, id, reads, teamsSchema, writes } from "./shared.js";
 import { platform } from "../submission-platform/index.js";
 import { createColumnWithAssignment, slugLeftBehind } from "../submissions.js";
-import { getHomeworkHandout, requireHomeworkFor, splitHandoutArgs, updateHomeworkHandout } from "../homework.js";
+import { getHomeworkHandout, homeworkWarnings, requireHomeworkFor, splitHandoutArgs, updateHomeworkHandout } from "../homework.js";
 
 /** A column's weight within its category (column-weight D7); the server's check stays authoritative. */
 const weight = z
@@ -39,6 +39,13 @@ const weight = z
   .describe("How much the column counts within its category, in whole percent from 0 to 200; 100 if omitted. A project's `projectmark` column takes none.");
 
 /** A homework's handout arguments (`mcp-gradebook-tools`, homework-handout design D8); refused for any other kind. */
+/** A homework column's answer with its `warnings` when there are any (homework-from-lesson-plan D7). */
+function withWarningsOf(db, column) {
+  if (column?.kind !== "homework") return column;
+  const warnings = homeworkWarnings(db, column.id);
+  return warnings.length > 0 ? { ...column, warnings } : column;
+}
+
 const handoutArgs = {
   handout: z
     .string()
@@ -83,6 +90,7 @@ const batchInput = {
 
 export function gradebookTools(db, { tool, seen }) {
   const adapter = platform();
+  const withWarnings = (column) => withWarningsOf(db, column);
   const assignmentNote = adapter
     ? ` For a homework or a project in a course bound to ${adapter.label}, its assignment is created there too (\`assignment\`, on by default; ` +
       "`template` optional); the result's `assignment` carries its state (`created`, `stale` = out of date, `failed`), slug, " +
@@ -175,7 +183,7 @@ export function gradebookTools(db, { tool, seen }) {
         "Adds a hand-entered column to a course's gradebook, as the sheet's \"new column\" does. `kind`: `test` (a test graded " +
         "by hand), `shorttest`, `presentation`, `project`, `projectmark` (a project's `+`/`-` column; needs `projectId`, a " +
         "project of the same course), `plusminus` (participation: grades and the marks `+`, `o`, `-`) or `homework`. `date` " +
-        "lies in the course's school year; without `name` the column is named by its date. A homework or project without `name` " +
+        "lies in the course's school year - for a homework it is its due date; without `name` the column is named by its date. A homework or project without `name` " +
         "(or with an empty one) follows its handout instead: a homework is named by its handout page (`CDI 1` from " +
         "`(01) CDI 1 (EXE).md`), a project by what its group handouts' names have in common, else group 1's; the name changes " +
         "whenever the handout does and is the date until there is one. `nameFromHandout` in the answer says so. `maxPoints` only for a test, a short " +
@@ -183,14 +191,17 @@ export function gradebookTools(db, { tool, seen }) {
         "Returns the column; its id goes straight into check_results and set_results. A test, short test or homework column " +
         "starts not released: its students see nothing of it until release_column. Check get_gradebook first: the sheet " +
         "allows two columns of the same name, so a retry creates a second one. Online and offline tests come from create_test. " +
-        "A homework takes its handout with it: `handout`, `visibleFrom` and `variables`, set in the same step, so a refused one " +
-        "creates nothing; other kinds refuse them with 400." +
+        "A homework takes its handout with it: `handout`, `visibleFrom` (its hand-out day) and `variables`, set in the same step, " +
+        "so a refused one creates nothing; other kinds refuse them with 400. A homework with `handout` and `visibleFrom` but " +
+        "without `date` is due 7 days after its hand-out day and follows it: moving the hand-out day moves the due date " +
+        "(`dueFollows` in the answer); a `date` given makes it not follow. Every other column needs `date`. When the course is " +
+        "bound to a classroom and the handout does not use the variable REPO_LINK, the answer carries `warnings`." +
         handoutNote +
         assignmentNote,
       inputSchema: teamsSchema(adapter, {
         courseId: id("course"),
         kind: z.enum(entryKinds).describe("The kind of column; see the description."),
-        date: z.string().describe("YYYY-MM-DD, within the course's school year."),
+        date: z.string().optional().describe("YYYY-MM-DD, within the course's school year; a homework's due date. Only a homework with `handout` and `visibleFrom` may leave it out."),
         name: z.string().optional().describe("The column's name; its date if omitted - for a homework or project its handout's title, following it."),
         maxPoints: z.number().optional().describe("For a test, a short test or a homework: the maximum in points. Percent if omitted."),
         projectId: z.number().int().positive().optional().describe("For `projectmark` only: the project column's id."),
@@ -203,7 +214,8 @@ export function gradebookTools(db, { tool, seen }) {
       handler: async ({ courseId, ...input }, req, context) => {
         const { rest, given, fields } = splitHandoutArgs(input);
         requireHomeworkFor(rest.kind, given);
-        return createColumnWithAssignment(db, await seen(req, "course", courseId), { ...rest, handoutFields: fields, by: context?.claims?.preferred_username ?? null });
+        const column = await createColumnWithAssignment(db, await seen(req, "course", courseId), { ...rest, handoutFields: fields, by: context?.claims?.preferred_username ?? null });
+        return withWarnings(column);
       },
     }),
     tool({
@@ -237,15 +249,18 @@ export function gradebookTools(db, { tool, seen }) {
         "keeps counting in points or in percent; a column computed from a test on paper takes no maximum but a weight. An " +
         "online test's column, `test-<id>` as get_gradebook lists it, takes only `weight`; anything else is refused with 409. " +
         "A project's `projectmark` column takes no weight. A homework's or project's `name` given stops it following its handout; an " +
-        "empty `name` makes it follow again (`nameFromHandout`). A homework also takes `handout`, `visibleFrom` and `variables`, " +
-        "applied with the rest in one step; other kinds refuse them with 400." +
+        "empty `name` makes it follow again (`nameFromHandout`). A homework also takes `handout`, `visibleFrom` (its hand-out day) " +
+        "and `variables`, applied with the rest in one step; other kinds refuse them with 400. A homework's `date` is its due date: " +
+        "a date given stops it from following its hand-out day, an empty `date` makes it 7 days after the hand-out day and follow " +
+        "it again (`dueFollows`); a homework without a handout needs a date. When the course is bound to a classroom and the " +
+        "handout does not use the variable REPO_LINK, the answer carries `warnings`." +
         handoutNote,
       inputSchema: {
         columnId: z
           .union([z.number().int().positive(), z.string().regex(/^test-[1-9]\d*$/)])
           .describe("The gradebook column's id: a number, or `test-<id>` for an online test's column."),
         name: z.string().optional().describe("The new name; empty: a homework or project follows its handout again."),
-        date: z.string().optional().describe("YYYY-MM-DD, within the course's school year."),
+        date: z.string().nullable().optional().describe("YYYY-MM-DD, within the course's school year; a homework's due date. Empty or null: a homework's due date follows its hand-out day again."),
         maxPoints: z.number().nullable().optional(),
         groupFactor: z.object({ a: z.number(), b: z.number() }).optional().describe("Each 1.00 to 2.00; only one above 1."),
         weight,
@@ -256,12 +271,13 @@ export function gradebookTools(db, { tool, seen }) {
         const { rest: input, given, fields } = splitHandoutArgs(args);
         if (typeof columnId === "number") {
           const column = await seen(req, "assessment", columnId);
-          if (!fields) return updateColumn(db, column, input);
+          if (!fields) return withWarnings(updateColumn(db, column, input));
           requireHomeworkFor(getColumn(db, column).kind, given);
           return inTransaction(db, () => {
-            updateColumn(db, column, input);
+            // The handout first: an empty date then follows the hand-out day the call sets (homework-from-lesson-plan D5).
             updateHomeworkHandout(db, column, fields);
-            return { ...getColumn(db, column), handout: getHomeworkHandout(db, column) };
+            updateColumn(db, column, input);
+            return withWarnings({ ...getColumn(db, column), handout: getHomeworkHandout(db, column) });
           });
         }
         // An online test's column takes no handout.

@@ -78,6 +78,7 @@ import { corpusFiles, readableByClassAt } from "./handout.js";
 import { getHomeworkHandout, servableHomeworkHandout } from "./homework.js";
 import { updateSittingAnnounced } from "./actions.js";
 import { servableProjectHandout } from "./projects.js";
+import { startHomeworkAssignments } from "./submissions.js";
 import { createUndoStore, offerUndo, withCurriculumChange, withForecastChange, withPlanChange } from "./undo.js";
 import { heldDirectory } from "./routes-classes.js";
 import { embedPlaceholder, mdFilesDirStructure, resolveFileVisibility, wrapInPage } from "../obsidian.js";
@@ -323,16 +324,22 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   });
   api("put", "/courses/:id/plan/move", async (req, res) => {
     const course = await courseOf(req);
-    return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, () => ({ changed: movePlan(db, course, periods, req.body ?? {}) }))), { kind: "course", id: course.id });
+    // `moved`: the homework whose hand-out or due date the move changed (homework-from-lesson-plan D6).
+    const moved = [];
+    return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, () => ({ changed: movePlan(db, course, periods, req.body ?? {}, { moved }), moved }))), { kind: "course", id: course.id });
   });
   api("put", "/courses/:id/plan/shift", async (req, res) => {
     const course = await courseOf(req);
-    return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, () => ({ changed: shiftPlan(db, course, periods, req.body ?? {}) }))), { kind: "course", id: course.id });
+    const moved = [];
+    return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, () => ({ changed: shiftPlan(db, course, periods, req.body ?? {}, { moved }), moved }))), { kind: "course", id: course.id });
   });
   // The forecast (lesson-forecast D4): taken over for a lesson or up to it, or the plan back to it from a lesson on.
   api("post", "/courses/:id/plan/take-over", async (req, res) => {
     const course = await courseOf(req);
-    return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, () => takeOver(db, course, periods, req.body ?? {}))), { kind: "course", id: course.id });
+    const answer = offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, () => takeOver(db, course, periods, req.body ?? {}))), { kind: "course", id: course.id });
+    // A planned homework taken over is a new homework: its assignment comes after the commit (homework-from-lesson-plan D4).
+    await startHomeworkAssignments(db, (answer?.homework ?? []).map((item) => item.id), { by: identityOf(req) });
+    return answer;
   });
   api("post", "/courses/:id/plan/back-to-forecast", async (req, res) => {
     const course = await courseOf(req);

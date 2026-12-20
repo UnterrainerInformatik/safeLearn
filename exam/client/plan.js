@@ -30,7 +30,7 @@ import { icon } from "./icons.js";
 import { brickOf, kindBadge, openNoteOnClick, pageLine, planningFlow } from "./curriculum.js";
 import { followClock, hasEnded, lessonState, mondayOf, nextLesson, schoolClock } from "./lesson-time.js";
 import { barQuery } from "./bar.js";
-import { askReachedUpTo, heldMark, reachLines, runningLines, taskWords } from "./held-controls.js";
+import { askReachedUpTo, heldMark, homeworkNotices, plannedTaskBrick, reachLines, runningLines, taskWords } from "./held-controls.js";
 import { entryName } from "./calendar-names.js";
 import { eventLine } from "./event-line.js";
 import { viennaInstant } from "./periods.js";
@@ -110,7 +110,6 @@ function entryTarget(cell, under, y, dragged) {
   const others = [...cell.querySelectorAll(".sl-exam-plan-entry")].filter((each) => Number(each.dataset.entry) !== dragged.id);
   return nearestOf(others, y) ?? { element: cell, zone: "into" };
 }
-
 
 /**
  * A task's two bricks highlighted together (handout-named-bricks D6): while
@@ -324,7 +323,7 @@ class PlanView extends ExamElement {
       const answer = await countedAsSaving(examApi(`${this.base}${path}`, { method, body, onUndo: (given) => (token = given) }));
       after?.(answer);
       await this.refresh(focusKey, scroll);
-      if (token) undoNotice({ text: undoText ?? t("exam.plan.changed"), token, onUndone: () => this.refresh(null, this.scrollState()) });
+      if (token) undoNotice({ text: [undoText ?? t("exam.plan.changed"), ...homeworkNotices(answer)].join(" "), token, onUndone: () => this.refresh(null, this.scrollState()) });
       return answer;
     } catch (error) {
       this.tell(refusal(error));
@@ -542,6 +541,8 @@ class PlanView extends ExamElement {
       lesson.cancelled && lesson.entries.length > 0 ? h("p", { class: "sl-exam-plan-cancelled-content" }, t("exam.plan.cancelledContentHere")) : null,
       entries,
       ghosts,
+      // A planned homework's due brick (homework-from-lesson-plan D3): after the content, never an entry.
+      (lesson.plannedDue?.length ?? 0) > 0 ? h("ul", { class: "sl-exam-plan-ghosts sl-exam-plan-planned-due" }, lesson.plannedDue.map((item) => plannedTaskBrick(item, "due"))) : null,
       // A project running here (project-runs-in-lesson-log D4): after the content, never an entry.
       runningLines(lesson),
       lesson.sittings.length > 0 ? h("ul", { class: "sl-exam-plan-sittings" }, lesson.sittings.map((sitting) => sittingLine(sitting, false, this.writable && sitting.movable === true))) : null,
@@ -656,6 +657,8 @@ class PlanView extends ExamElement {
       "ul",
       { class: "sl-exam-plan-ghosts" },
       lesson.forecast.map((entry) => {
+        // A planned homework shows as its hand-out brick (homework-from-lesson-plan D3); taking the lesson over creates it.
+        if (entry.plannedHomework) return plannedTaskBrick({ ...entry.plannedHomework, forecastEntryId: entry.forecastEntryId }, "handout");
         const label = entry.kind === "page" ? (entry.dead ? entry.path : entry.name) : entry.text;
         let note = entry.note ? h("span", { class: "sl-exam-plan-note" }, entry.note) : null;
         if (this.writable && entry.kind === "page") {
@@ -693,7 +696,7 @@ class PlanView extends ExamElement {
       const made = answer.entries.find((entry) => entry.forecastEntryId === ghost.forecastEntryId);
       if (made && value.trim() !== (ghost.note ?? "")) await countedAsSaving(examApi(`${this.base}/plan/entries/${made.id}`, { method: "PATCH", body: { note: value } }));
       await this.refresh(made ? `note-${made.id}` : null, this.scrollState());
-      if (token) undoNotice({ text: t("exam.forecast.takenOver"), token, onUndone: () => this.refresh(null, this.scrollState()) });
+      if (token) undoNotice({ text: [t("exam.forecast.takenOver"), ...homeworkNotices(answer)].join(" "), token, onUndone: () => this.refresh(null, this.scrollState()) });
     } catch (error) {
       this.tell(refusal(error));
     }
@@ -833,6 +836,8 @@ class PlanView extends ExamElement {
         )
       );
     }
+    // A planned homework due in a week without a lesson for it (homework-from-lesson-plan D3).
+    for (const item of week.plannedDue ?? []) parts.push(plannedTaskBrick(item, "due"));
     for (const sitting of week.sittings ?? []) parts.push(sittingLine(sitting, true));
     const notes = (week.notes ?? []).map((note) => {
       if (!this.writable) return h("li", { class: "sl-exam-plan-week-note" }, note.text);

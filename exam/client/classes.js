@@ -22,7 +22,7 @@ import { viennaLocal } from "./periods.js";
 import { icon } from "./icons.js";
 import { pickHandout } from "./handout-picker.js";
 import { brickOf, pageLine } from "./curriculum.js";
-import { askReachedUpTo, heldToggle, reachLines, runningLines, taskParts, taskWords } from "./held-controls.js";
+import { askReachedUpTo, heldToggle, homeworkNotices, reachLines, runningLines, taskParts, taskWords } from "./held-controls.js";
 import { seatingButton } from "./seating.js";
 import { eventLine } from "./event-line.js";
 import "./date-input.js";
@@ -685,9 +685,9 @@ class ClassesHome extends ExamElement {
                     planHref: href,
                     takeOver: async () => {
                       let token = null;
-                      await countedAsSaving(examApi(`/courses/${lesson.course.id}/plan/take-over`, { method: "POST", body: { date: lesson.date, period: lesson.period }, onUndo: (given) => (token = given) }));
+                      const answer = await countedAsSaving(examApi(`/courses/${lesson.course.id}/plan/take-over`, { method: "POST", body: { date: lesson.date, period: lesson.period }, onUndo: (given) => (token = given) }));
                       await draw();
-                      if (token) undoNotice({ text: t("exam.forecast.takenOver"), token, onUndone: draw });
+                      if (token) undoNotice({ text: [t("exam.forecast.takenOver"), ...homeworkNotices(answer)].join(" "), token, onUndone: draw });
                     },
                   })
                 );
@@ -1875,7 +1875,18 @@ export function plannedIn(lesson, { planHref, takeOver = null }) {
         "ul",
         { class: "sl-exam-next-entries is-forecast" },
         lesson.forecast.map((entry) =>
-          h("li", { class: "sl-exam-plan-ghost", "aria-label": t("exam.forecast.ghostName", { label: entry.kind === "page" ? entry.name : entry.text }) }, h("span", { class: "sl-exam-plan-ghost-mark" }, t("exam.forecast.mark")), " ", entry.kind === "page" ? pageLine(entry) : entry.text, entry.note ? ` – ${entry.note}` : "")
+          // A planned homework reads as one (homework-from-lesson-plan D3): its title and due date, no link.
+          entry.plannedHomework
+            ? h(
+                "li",
+                { class: "sl-exam-plan-ghost is-planned", "aria-label": t("exam.plan.plannedHandoutWords", { title: entry.plannedHomework.title, date: format.date(entry.plannedHomework.dueDate) }) },
+                h("span", { class: "sl-exam-plan-ghost-mark" }, t("exam.plan.plannedHomework")),
+                " ",
+                entry.plannedHomework.title,
+                ", ",
+                t("exam.plan.dueOn", { date: format.date(entry.plannedHomework.dueDate) })
+              )
+            : h("li", { class: "sl-exam-plan-ghost", "aria-label": t("exam.forecast.ghostName", { label: entry.kind === "page" ? entry.name : entry.text }) }, h("span", { class: "sl-exam-plan-ghost-mark" }, t("exam.forecast.mark")), " ", entry.kind === "page" ? pageLine(entry) : entry.text, entry.note ? ` – ${entry.note}` : "")
         )
       )
     );
@@ -1950,10 +1961,10 @@ function planSection(course, curricula, put) {
           planHref: `/exam/courses/${course.id}/plan?week=${next.monday}`,
           takeOver: async () => {
             let token = null;
-            await countedAsSaving(examApi(`/courses/${course.id}/plan/take-over`, { method: "POST", body: { date: next.date, period: next.period }, onUndo: (given) => (token = given) }));
+            const answer = await countedAsSaving(examApi(`/courses/${course.id}/plan/take-over`, { method: "POST", body: { date: next.date, period: next.period }, onUndo: (given) => (token = given) }));
             const reread = async () => drawNext((await examApi(`/courses/${course.id}`)).nextLesson);
             await reread();
-            if (token) undoNotice({ text: t("exam.forecast.takenOver"), token, onUndone: reread });
+            if (token) undoNotice({ text: [t("exam.forecast.takenOver"), ...homeworkNotices(answer)].join(" "), token, onUndone: reread });
           },
         })
       )
