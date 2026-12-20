@@ -229,7 +229,7 @@ The students' page of a plan (`lesson-plan`) SHALL show the forecast entries of 
 
 ### Requirement: A teacher is warned about an unprepared lesson
 
-A lesson of a teacher SHALL count as unprepared when it starts within the next seven days, takes place, no sitting of a test of the course overlaps it, it shows no forecast entry, and it holds no entry of the plan other than task bricks (`lesson-log-tasks`) or holds an entry whose page no longer exists. Forecast entries the lesson shows SHALL make it prepared, as a text entry does; task bricks SHALL NOT.
+A lesson of a teacher SHALL count as unprepared when it starts within the next seven days, takes place, no sitting of a test of the course overlaps it, no project runs in it, it shows no forecast entry, and it holds no entry of the plan other than task bricks (`lesson-log-tasks`) or holds an entry whose page no longer exists. A project SHALL count as running in a lesson when the lesson is shown with the project as running (`lesson-log-tasks`) or holds the project's hand-out or due brick; the students work on it there under the teacher's supervision. Forecast entries the lesson shows SHALL make it prepared, as a text entry does; task bricks of a homework SHALL NOT. An entry whose page no longer exists SHALL be warned about also in a lesson in which a project runs.
 
 The course's page SHALL show the warning at the teacher's next lesson (`lesson-plan`) when that lesson is unprepared. Where the next lesson shows forecast entries, the page SHALL show them, marked as forecast, with the action that takes them over, without a warning. The warning SHALL NOT rely on colour alone and SHALL name what is missing: nothing planned, or a page that no longer exists. A course without lessons of the teacher SHALL warn about nothing, and nothing SHALL be warned about in a closed school year.
 
@@ -267,6 +267,21 @@ The course's page SHALL show the warning at the teacher's next lesson (`lesson-p
 
 - **WHEN** the course `WMC` of `4AHIF` chose no forecast and its lesson of Monday 2026-12-21, period 1 holds no entry
 - **THEN** the lesson is warned about as holding nothing planned
+
+#### Scenario: A project runs
+
+- **WHEN** the course chose no forecast, the lesson of Monday 2026-12-21, period 1 holds no entry, and the project `Web Shop` runs in it
+- **THEN** the lesson is not warned about, on the course's page nor on the start page, and it is not counted as unprepared
+
+#### Scenario: Only a project's due brick
+
+- **WHEN** that lesson holds only the due brick of `Web Shop`
+- **THEN** the lesson is not warned about
+
+#### Scenario: A dead page while a project runs
+
+- **WHEN** `Web Shop` runs in that lesson and the lesson holds an entry whose page was moved
+- **THEN** the warning says that a page no longer exists
 
 ### Requirement: A course chooses one forecast of its curriculum
 
