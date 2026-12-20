@@ -12,12 +12,6 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
 
 # Planung
 
-## Reste aus homework-from-lesson-plan: Abgabe-Element, Notenbuch ohne Schüler, HÜ-Spalten ohne Angabe
-Aus dem Change `homework-from-lesson-plan` (2026-12-20) bewusst ausgelassen, damit er klein bleibt:
-- **Abgabe-Element in der Stoffplanung.** Ein eigener Eintrag „Abgabe von <HW-Seite>“ in einer späteren Lektion, dessen Datum statt Ausgabe + 7 Tage gilt. Heute folgt die Abgabe immer dem Ausgabetag, bis man sie im Notenbuch tippt oder den Abgabe-Baustein zieht.
-- **`get_gradebook` ohne Schüler.** Eine Variante nur mit Spalten (Name, Art, Datum, Angabe, `dueFollows`), ohne Ergebnisse. Das volle Notenbuch eines Kurses ist über 50 KB groß; seit `coveredByTask` und `handoutPath` im Lehrstoff ist es seltener nötig, aber für Spalten-Überblicke immer noch der einzige Weg.
-- **Hinweis für HÜ-Spalten ohne Angabe.** Ältere Spalten (CDI 1, Quarkus First Backend 1 in 4BHIF, Software Architecture Diagram in 5AHIF/5CHIF) haben keine Angabe-Datei. Sie werden darum nicht als „ausgegeben“ erkannt, und ihre HW-Seite erscheint als geplante HÜ. Ein MCP-Hinweis „Spalte ohne Angabe, passende HW-Seite im Lehrstoff gefunden: `update_column handout=...`?“ oder eine einmalige Zuordnung würde das auflösen.
-
 # Permissions
 
 # Gradebook
