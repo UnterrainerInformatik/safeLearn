@@ -30,7 +30,7 @@ import { icon } from "./icons.js";
 import { brickOf, kindBadge, openNoteOnClick, pageLine, planningFlow } from "./curriculum.js";
 import { followClock, hasEnded, lessonState, mondayOf, nextLesson, schoolClock } from "./lesson-time.js";
 import { barQuery } from "./bar.js";
-import { askReachedUpTo, heldMark, reachLines, taskWords } from "./held-controls.js";
+import { askReachedUpTo, heldMark, reachLines, runningLines, taskWords } from "./held-controls.js";
 import { entryName } from "./calendar-names.js";
 import { eventLine } from "./event-line.js";
 import { viennaInstant } from "./periods.js";
@@ -504,6 +504,8 @@ class PlanView extends ExamElement {
       lesson.cancelled && lesson.entries.length > 0 ? h("p", { class: "sl-exam-plan-cancelled-content" }, t("exam.plan.cancelledContentHere")) : null,
       entries,
       ghosts,
+      // A project running here (project-runs-in-lesson-log D4): after the content, never an entry.
+      runningLines(lesson),
       lesson.sittings.length > 0 ? h("ul", { class: "sl-exam-plan-sittings" }, lesson.sittings.map((sitting) => sittingLine(sitting, false, this.writable && sitting.movable === true))) : null,
       h("div", { class: "sl-exam-plan-cell-add" })
     );

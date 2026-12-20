@@ -2494,6 +2494,7 @@
       "past": "Vorbei",
       "now": "Läuft gerade",
       "project": "Projekt",
+      "projectRunning": "Projekt läuft",
       "handedOut": "Ausgegeben",
       "handoutBrickName": "Ausgabe von {name}",
       "dueBrickName": "Abgabe von {name}",

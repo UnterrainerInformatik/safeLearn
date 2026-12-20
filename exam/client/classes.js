@@ -22,7 +22,7 @@ import { viennaLocal } from "./periods.js";
 import { icon } from "./icons.js";
 import { pickHandout } from "./handout-picker.js";
 import { brickOf, pageLine } from "./curriculum.js";
-import { askReachedUpTo, heldToggle, reachLines, taskWords } from "./held-controls.js";
+import { askReachedUpTo, heldToggle, reachLines, runningLines, taskWords } from "./held-controls.js";
 import { seatingButton } from "./seating.js";
 import { eventLine } from "./event-line.js";
 import "./date-input.js";
@@ -1841,9 +1841,11 @@ function timetableSection(course, periods, { username, reload }) {
  * What is planned in a lesson as the course page and the start page show it
  * (`lesson-plan`, `lesson-forecast`): its entries, else the forecast it
  * shows, marked as such, with "Take over" (lesson-log-tasks D8: no warning),
- * the lesson's homework and project bricks beside either, and the warning
- * about an unprepared lesson with what is missing - in words, not by colour
- * alone. `lesson` carries `entries`, `forecast`, `sittings` and `warning`;
+ * the lesson's homework and project bricks beside either, the projects
+ * running in it (project-runs-in-lesson-log D4), which explain why it is not
+ * warned about, and the warning about an unprepared lesson with what is
+ * missing - in words, not by colour alone. `lesson` carries `entries`,
+ * `forecast`, `sittings`, `running` and `warning`;
  * `takeOver` is called for the action.
  */
 export function plannedIn(lesson, { planHref, takeOver = null }) {
@@ -1900,8 +1902,10 @@ export function plannedIn(lesson, { planHref, takeOver = null }) {
     parts.push(h("ul", { class: "sl-exam-next-entries" }, lesson.sittings.map((sitting) => h("li", {}, h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.test")), " ", sitting.name)), taskLines));
   } else {
     if (taskLines.length > 0) parts.push(h("ul", { class: "sl-exam-next-entries" }, taskLines));
-    parts.push(h("span", { class: "sl-exam-quiet" }, t("exam.plan.nothingPlanned")));
+    if ((lesson.running ?? []).length === 0) parts.push(h("span", { class: "sl-exam-quiet" }, t("exam.plan.nothingPlanned")));
   }
+  const running = runningLines(lesson);
+  if (running) parts.push(running);
   if (lesson.warning) {
     const reason = { nothing: t("exam.forecast.warnNothing"), "dead-page": t("exam.forecast.warnDeadPage") }[lesson.warning];
     parts.push(

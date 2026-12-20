@@ -128,7 +128,9 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
     });
     const classTeachers = lessonTeacherChoices(db, course.classId, people);
     // The caller's next lesson with what is planned in it (`lesson-plan`, design D8), as on the course's page.
-    const nextLesson = nextLessonOf(db, course, identityOf(req), new Date().toISOString(), periods, directory().people);
+    const next = nextLessonOf(db, course, identityOf(req), new Date().toISOString(), periods, directory().people);
+    // Its running projects named as get_lesson_log names them (project-runs-in-lesson-log D5).
+    const nextLesson = next && (({ running = [], ...lesson }) => ({ ...lesson, runningProjects: running.map((item) => ({ name: item.name, dueDate: item.dueDate })) }))(next);
     // The names a reader sees (planning-names-and-tabs D5): the chosen forecast is `lessonPlan`, the curriculum's `lessonPlans`.
     const { forecastId, ...rest } = course;
     return withLessonPlanNames({ ...rest, lessons, classTeachers, nextLesson });

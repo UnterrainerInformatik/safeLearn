@@ -6860,6 +6860,15 @@ button.sl-exam-calendar-month-name {
   border-style: dashed;
 }
 
+/* A project running in a lesson (project-runs-in-lesson-log D4): a project brick's colour, lighter, a dashed edge, no lift, no grip; says so in words. */
+.sl-exam-brick[data-brick="running"] {
+  --brick-fill: var(--sl-exam-brick-task-fill);
+  --brick-edge: var(--sl-exam-brick-task-edge);
+  --brick-wash: var(--sl-exam-brick-wash-past);
+  border-style: dashed;
+  box-shadow: none;
+}
+
 /* What the lesson plan shows through: the kind's colour, paler, a dashed edge, no lift. */
 .sl-exam-brick[data-brick="ghost"] {
   --brick-wash: var(--sl-exam-brick-wash-past);
@@ -7554,6 +7563,7 @@ button.sl-exam-calendar-month-name {
 /* A lesson's bricks stand below each other with a gap. */
 .sl-exam-plan-entries,
 .sl-exam-plan-ghosts,
+.sl-exam-plan-running,
 .sl-exam-plan-sittings {
   display: flex;
   flex-direction: column;
@@ -7562,8 +7572,20 @@ button.sl-exam-calendar-month-name {
 
 .sl-exam-plan-entries:not(:empty),
 .sl-exam-plan-ghosts,
+.sl-exam-plan-running,
 .sl-exam-plan-sittings {
   margin-top: var(--sl-exam-space-1);
+}
+
+.sl-exam-plan-running {
+  list-style: none;
+  margin-bottom: 0;
+  padding: 0;
+}
+
+.sl-exam-plan-running-item {
+  padding: 2px var(--sl-exam-space-2);
+  overflow-wrap: anywhere;
 }
 
 .sl-exam-plan-entry {

@@ -2494,6 +2494,7 @@
       "past": "Past",
       "now": "Now",
       "project": "Project",
+      "projectRunning": "Project running",
       "handedOut": "Handed out",
       "handoutBrickName": "hand-out of {name}",
       "dueBrickName": "due date of {name}",

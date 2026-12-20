@@ -296,7 +296,7 @@ describe("the students' projection", () => {
     assert.deepEqual(Object.keys(seen.columns[0]).sort(), ["end", "key", "period", "start", "teachers", "title", "weekday"]);
     assert.deepEqual(seen.columns[0].teachers, [{ name: "amaier" }]);
     const lesson = weekOf(seen, "2026-12-14").lessons[0];
-    assert.deepEqual(Object.keys(lesson).sort(), ["cancelled", "cancelledBy", "date", "end", "entries", "forecast", "period", "sittings", "start", "teachers", "title"]);
+    assert.deepEqual(Object.keys(lesson).sort(), ["cancelled", "cancelledBy", "date", "end", "entries", "forecast", "period", "running", "sittings", "start", "teachers", "title"]);
     assert.deepEqual(lesson.entries, [
       { kind: "page", name: "Queries", materialKind: "PRES", note: "bis Contexts", text: null, dead: false, href: "/md/WMC%204/JPA/(04)%20Queries%20(PRES).md", continued: false, reachedTo: null, continuedFrom: null },
       { kind: "page", name: "WebSockets", materialKind: "TECH", note: null, text: null, dead: false, href: null, continued: false, reachedTo: null, continuedFrom: null },

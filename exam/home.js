@@ -270,6 +270,7 @@ export function lessonsAhead(db, { username, at = new Date().toISOString(), peri
           entries: lesson.entries,
           forecast: lesson.forecast ?? [],
           sittings: lesson.sittings.map((sitting) => ({ id: sitting.id, name: sitting.name, href: sitting.href })),
+          running: lesson.running ?? [],
           warning: unprepared(lesson),
         });
       }

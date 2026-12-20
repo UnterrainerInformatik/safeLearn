@@ -213,7 +213,7 @@ function sittingsOf(db, courseId, at = now()) {
 
 /**
  * The course's homework and projects (lesson-log-tasks D2), by id: `{ id,
- * kind, name, dueDate, handoutDay }`. The due date is the gradebook date; the
+ * kind, name, dueDate, handoutDay, endedAt }`. The due date is the gradebook date; the
  * hand-out day of a homework is its handout's visible-from day while it has a
  * handout file, of a project the Vienna day of its first start, before that
  * its planned start, otherwise null.
@@ -223,7 +223,7 @@ export function tasksOfCourse(db, courseId) {
     .prepare(
       `SELECT a.id, a.kind, a.name, a.held_on,
          CASE WHEN h.path IS NOT NULL THEN h.visible_from END AS handout_from,
-         r.first_started_at, r.planned_start
+         r.first_started_at, r.planned_start, r.ended_at
        FROM assessment a
        LEFT JOIN homework_handout h ON h.assessment_id = a.id AND a.kind = 'homework'
        LEFT JOIN project_run r ON r.assessment_id = a.id AND a.kind = 'project'
@@ -233,7 +233,9 @@ export function tasksOfCourse(db, courseId) {
   return new Map(
     rows.map((row) => {
       const handoutDay = row.kind === "homework" ? row.handout_from ?? null : row.first_started_at ? viennaLocal(row.first_started_at).date : row.planned_start ?? null;
-      return [row.id, { id: row.id, kind: row.kind, name: row.name, dueDate: row.held_on, handoutDay }];
+      // The Vienna day a project was ended on, null while it runs, before its start and after a restart (project-runs-in-lesson-log D2).
+      const endedAt = row.kind === "project" && row.ended_at ? viennaLocal(row.ended_at).date : null;
+      return [row.id, { id: row.id, kind: row.kind, name: row.name, dueDate: row.held_on, handoutDay, endedAt }];
     })
   );
 }
@@ -392,17 +394,54 @@ function deviationOf(layout, model, year, today) {
 }
 
 /**
+ * Where each project runs (project-runs-in-lesson-log D1, D2): a map from a
+ * lesson's key to `[{ taskId, name, dueDate, href }]`. A project runs in the
+ * lessons that take place strictly after the lesson holding its hand-out
+ * brick and strictly before the lesson holding its due brick, as they are
+ * stored, in the order of `model.lessons`. A brick without a lesson (in the
+ * Info of a week) bounds by its date instead: lessons on or after the
+ * hand-out day, on or before the due date. A project without a hand-out
+ * brick runs nowhere; an ended one runs up to its ended day. Homework never
+ * runs.
+ */
+function runningOf(model, tasks, course) {
+  const placedAt = new Map();
+  model.lessons.forEach((lesson, index) => {
+    for (const row of lesson.rows) if (!isMaterial(row)) placedAt.set(`${row.task_id}|${row.task_role}`, index);
+  });
+  const running = new Map();
+  for (const task of tasks.values()) {
+    if (task.kind !== "project") continue;
+    const handoutAt = placedAt.get(`${task.id}|handout`);
+    if (handoutAt === undefined && !task.handoutDay) continue;
+    const dueAt = placedAt.get(`${task.id}|due`);
+    const item = { taskId: task.id, name: task.name, dueDate: task.dueDate, href: taskHref(course, task) };
+    model.lessons.forEach((lesson, index) => {
+      if (lesson.cancelled) return;
+      if (handoutAt !== undefined ? index <= handoutAt : lesson.date < task.handoutDay) return;
+      if (dueAt !== undefined ? index >= dueAt : task.dueDate && lesson.date > task.dueDate) return;
+      if (task.endedAt && lesson.date > task.endedAt) return;
+      if (!running.has(lesson.key)) running.set(lesson.key, []);
+      running.get(lesson.key).push(item);
+    });
+  }
+  return running;
+}
+
+/**
  * Whether a lesson of the plan is unprepared (lesson-forecast design D6,
- * lesson-log-tasks D8): it takes place, no sitting overlaps it,
- * and it holds an entry whose page no longer exists, or neither an entry nor
- * forecast entries. Answers null or the reason: `nothing` or `dead-page`. A
- * text entry is enough, and so are the forecast entries it shows; task bricks
- * are not. The window of seven days is the caller's.
+ * lesson-log-tasks D8, project-runs-in-lesson-log D3): it takes place, no
+ * sitting overlaps it, and it holds an entry whose page no longer exists, or
+ * neither an entry nor forecast entries nor a project. Answers null or the
+ * reason: `nothing` or `dead-page`. A text entry is enough, and so are the
+ * forecast entries it shows, a project running in it and a project's brick;
+ * a homework's bricks are not. The window of seven days is the caller's.
  */
 export function unprepared(lesson) {
   if (!lesson || lesson.cancelled || (lesson.sittings?.length ?? 0) > 0) return null;
   if (lesson.entries.some((entry) => entry.kind === "page" && entry.dead)) return "dead-page";
-  if (lesson.entries.some((entry) => entry.kind !== "task")) return null;
+  if (lesson.entries.some((entry) => entry.kind !== "task" || entry.taskKind === "project")) return null;
+  if ((lesson.running?.length ?? 0) > 0) return null;
   return (lesson.forecast?.length ?? 0) > 0 ? null : "nothing";
 }
 
@@ -414,7 +453,7 @@ export function unprepared(lesson) {
  * (lesson-log-tasks D3), `events` those the course sees that touch the week
  * (`calendar-events`, design D8) - with `lessons` one per column, null where that column has no
  * dated lesson that week. A lesson is `{ date, period, start, end, title,
- * teachers, cancelled, cancelledBy, entries, sittings }`; an entry tells
+ * teachers, cancelled, cancelledBy, entries, sittings, running }`; an entry tells
  * `held`, `reachedTo` and `continuedFrom` (held-entries D7). `from` and
  * `to` limit the weeks and lessons answered; `at` is now.
  */
@@ -452,6 +491,7 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
   );
   const events = calendarEventsOf(db, { courseId: course.id }).map((event) => ({ level: event.level, kind: event.kind, label: event.label, fromDate: event.fromDate, toDate: event.toDate }));
   const layout = forecastLayout(db, course, model, sittings, today);
+  const running = runningOf(model, tasks, course);
   const titleOf = (lesson) => lesson.titles.join(" / ");
   const placed = new Set();
   const lessonView = (lesson) => {
@@ -469,6 +509,8 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
       cancelledBy: lesson.cancelledBy,
       entries: lesson.rows.map((row) => entryView(row, tasks, course)).filter(Boolean),
       sittings: here,
+      // The projects running in this lesson (project-runs-in-lesson-log D1): never among `entries`.
+      running: running.get(lesson.key) ?? [],
       // The forecast this open lesson shows (lesson-forecast D3): never among `entries`.
       ...(ghost ? { forecast: ghost.lesson.entries.map(ghostView), forecastLesson: { semester: ghost.semester, number: ghost.lesson.number } } : {}),
     };
@@ -613,6 +655,8 @@ export function studentPlan(plan, viewer) {
               entries: lesson.entries.map(entry),
               sittings: visibleSittings(lesson.sittings),
               forecast: (lesson.forecast ?? []).map(ghost),
+              // A running project links to the student's group handout while it runs (project-runs-in-lesson-log D4).
+              running: (lesson.running ?? []).map((item) => ({ name: item.name, dueDate: item.dueDate, href: links.get(item.taskId) ?? null })),
             }
       ),
     })),
@@ -620,13 +664,14 @@ export function studentPlan(plan, viewer) {
   };
 }
 
-/** The hand-out bricks a plan shows, placed or in Info: `{ taskId, taskKind }`, once per task. */
+/** The tasks whose hand-out link a plan needs - hand-out bricks, placed or in Info, and running projects: `{ taskId, taskKind }`, once per task. */
 export function handoutTasksOfPlan(plan) {
   const found = new Map();
   for (const week of plan.weeks) {
     for (const item of week.tasks) if (item.role === "handout") found.set(item.taskId, { taskId: item.taskId, taskKind: item.taskKind });
     for (const lesson of week.lessons) {
       for (const item of lesson?.entries ?? []) if (item.kind === "task" && item.role === "handout") found.set(item.taskId, { taskId: item.taskId, taskKind: item.taskKind });
+      for (const item of lesson?.running ?? []) found.set(item.taskId, { taskId: item.taskId, taskKind: "project" });
     }
   }
   return [...found.values()];
@@ -676,6 +721,7 @@ export function nextLessonOf(db, course, username, at, periods, people = null) {
     entries: view?.entries ?? [],
     forecast: view?.forecast ?? [],
     sittings: view?.sittings ?? [],
+    running: view?.running ?? [],
     warning: soon && !course.year.closed && view ? unprepared(view) : null,
   };
 }

@@ -15598,4 +15598,51 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       }
     }
   });
+
+  test("a running project (project-runs-in-lesson-log): shown in the lessons between its bricks on the teacher's and the students' page, after the content, never dragged; gone where the due brick was dragged before it", async () => {
+    await write({ "2027-03-08|1": "Alongside" });
+    const { db } = openDatabase(run.databasePath);
+    let projectId;
+    try {
+      projectId = db.prepare("INSERT INTO assessment (course_id, kind, name, held_on, created_at) VALUES (?, 'project', 'Run Shop', '2027-03-15', 'x') RETURNING id").get(course.id).id;
+      db.prepare("INSERT INTO project_run (assessment_id, planned_start) VALUES (?, '2027-03-01')").run(projectId);
+    } finally {
+      db.close();
+    }
+    const marker = (date, period) => `${cell(date, period)} .sl-exam-plan-running-item`;
+    try {
+      await openPlan(page, "?week=2027-03-01");
+      await page.waitForSelector(`${cell("2027-03-01", 1)} .sl-exam-plan-task[data-role="handout"]`, { timeout: 10000 });
+      assert.equal(await page.$(marker("2027-03-01", 1)), null, "the hand-out brick's lesson shows the brick");
+      const line = await page.$eval(marker("2027-03-08", 4), (li) => [li.textContent, li.querySelector("a")?.getAttribute("href"), li.querySelector(".sl-exam-drag-handle"), li.classList.contains("is-movable"), getComputedStyle(li).borderTopStyle]);
+      assert.match(line[0], /Project running.*Run Shop.*due 15\D03\D2027/);
+      assert.deepEqual(line.slice(1), [`/exam/projects/${projectId}`, null, false, "dashed"]);
+      // Content alongside: the entry first, the marker after it.
+      const order = await page.$eval(cell("2027-03-08", 1), (td) => [...td.querySelectorAll(".sl-exam-plan-entry, .sl-exam-plan-running-item")].map((li) => (li.matches(".sl-exam-plan-running-item") ? "running" : "entry")));
+      assert.deepEqual(order, ["entry", "running"]);
+      assert.equal(await page.$(`${cell("2027-03-15", 5)} .sl-exam-plan-running-item`), null, "the due brick's lesson shows the brick");
+
+      // The students' page: the same marker, no link before the project runs, no handle.
+      await openPage(student.page, `/exam/my/courses/${course.id}/plan`, ".sl-exam-plan.is-student .sl-exam-plan-grid");
+      const seen = await student.page.$eval(marker("2027-03-08", 4), (li) => [li.textContent, li.querySelector("a"), li.querySelector(".sl-exam-drag-handle")]);
+      assert.match(seen[0], /Project running.*Run Shop/);
+      assert.deepEqual(seen.slice(1), [null, null]);
+
+      // The due brick dragged onto period 1 of 2027-03-08: the run ends before it.
+      await drag(page, `${cell("2027-03-15", 5)} .sl-exam-plan-task[data-role="due"] .sl-exam-drag-handle`, cell("2027-03-08", 1));
+      await page.waitForSelector(`${cell("2027-03-08", 1)} .sl-exam-plan-task[data-role="due"]`, { timeout: 10000 });
+      await page.waitForFunction((selector) => !document.querySelector(selector), { timeout: 10000 }, marker("2027-03-08", 4));
+      assert.ok(await page.$(marker("2027-03-01", 4)), "the lessons before it still show the project");
+    } finally {
+      const opened = openDatabase(run.databasePath);
+      try {
+        opened.db.prepare("DELETE FROM plan_entry WHERE task_id = ?").run(projectId);
+        opened.db.prepare("DELETE FROM project_run WHERE assessment_id = ?").run(projectId);
+        opened.db.prepare("DELETE FROM assessment WHERE id = ?").run(projectId);
+      } finally {
+        opened.db.close();
+      }
+      await write({});
+    }
+  });
 });

@@ -1,7 +1,7 @@
 /**
  * The held controls shared by the lesson log and the start page's "To check
  * off" (quick-lesson-log D3): a held entry's ✓, its "up to" and "from" as
- * text, a task brick's words, the one-tap held toggle of a tile, and the
+ * text, a task brick's words, a running project's line, the one-tap held toggle of a tile, and the
  * "Reached up to ..." dialog.
  * Each page sends the writes itself; these only draw and ask.
  */
@@ -33,6 +33,33 @@ export function taskWords(task) {
   const tag = task.role === "due" ? t("exam.plan.due") : task.taskKind === "project" ? t("exam.plan.project") : t("exam.plan.homework");
   const date = task.role === "due" ? format.date(task.dueDate) : t("exam.plan.dueOn", { date: format.date(task.dueDate) });
   return [h("span", { class: "sl-exam-plan-task-line" }, h("span", { class: "sl-exam-plan-tag" }, tag), " ", name), " ", h("span", { class: "sl-exam-plan-task-date" }, date)];
+}
+
+/**
+ * The projects running in a lesson (project-runs-in-lesson-log D4), after its
+ * entries and forecast: one compact line each - "Project running", its name
+ * (a link where `href` is set) and its due date in words -, no entry, never
+ * dragged. Null when none runs.
+ */
+export function runningLines(lesson) {
+  const running = lesson?.running ?? [];
+  if (running.length === 0) return null;
+  return h(
+    "ul",
+    { class: "sl-exam-plan-running" },
+    running.map((project) => {
+      const name = project.href ? h("a", { href: project.href, class: "sl-exam-plan-task-name" }, project.name) : h("span", { class: "sl-exam-plan-task-name" }, project.name);
+      return h(
+        "li",
+        { class: "sl-exam-plan-running-item sl-exam-brick", "data-brick": "running" },
+        h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.projectRunning")),
+        " ",
+        name,
+        " ",
+        h("span", { class: "sl-exam-plan-task-date" }, t("exam.plan.dueOn", { date: format.date(project.dueDate) }))
+      );
+    })
+  );
 }
 
 /**

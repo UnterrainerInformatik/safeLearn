@@ -62,6 +62,16 @@ const lessonPlanLessons = (semester) =>
     .array(z.object({ entries: z.array(planEntry).describe("The lesson's entries in order; an empty list keeps the lesson free (a buffer).") }))
     .describe(`The lessons of the ${semester} semester in order; an empty list leaves it without a lesson plan.`);
 
+/** The plan with each lesson's running projects as `runningProjects: [{ name, dueDate }]` (project-runs-in-lesson-log D5). */
+function withRunningProjects(plan) {
+  const lessonOf = (lesson) => {
+    if (!lesson) return lesson;
+    const { running = [], ...rest } = lesson;
+    return { ...rest, runningProjects: running.map((item) => ({ name: item.name, dueDate: item.dueDate })) };
+  };
+  return { ...plan, weeks: plan.weeks.map((week) => ({ ...week, lessons: week.lessons.map(lessonOf) })) };
+}
+
 export function planningTools(db, { tool, seen, directory, periods = [] }) {
   const courseOf = async (req, courseId) => getCourse(db, await seen(req, "course", courseId));
   return [
@@ -194,7 +204,10 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "`continuedFrom` (where a continuation goes on, 'from'), each null when not set - or a task brick (`kind` task): a homework's or project's (`taskKind`) hand-out or due brick " +
         "(`role` handout or due) with `taskId`, `name` and its current `dueDate`. Task bricks are placed by themselves - the hand-out " +
         "brick in the first lesson on or after the hand-out day, the due brick in the last lesson on or before the due date - and are " +
-        "not planned content: a lesson holding only task bricks still shows the lesson plan and counts as unplanned. Also `orphans`, entries on a date and period that is no lesson any more, the course's " +
+        "not planned content: a lesson holding only task bricks still shows the lesson plan, and only a homework's bricks leave it unplanned. " +
+        "Per dated lesson also `runningProjects`, the projects that run in it (`name`, `dueDate`): every lesson after a project's " +
+        "hand-out brick and before its due brick, up to the day an ended project was ended. They are not entries - never send " +
+        "them back with set_lesson_log - and content can still be planned in such a lesson. Also `orphans`, entries on a date and period that is no lesson any more, the course's " +
         "`curriculum` and `infoPage`, and `next`, the next lesson that takes place. For a course that chose a lesson plan " +
         "(`usesLessonPlan`, `lessonPlan` its `id` and `name`), each open lesson - from today, taking place, without entries " +
         "and without a test - carries apart from its entries the `lessonPlan` entries it shows (`lessonPlanEntryId`, a page or a " +
@@ -213,7 +226,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       annotations: reads,
       handler: async ({ courseId, from = null, to = null }, req) => {
         const course = await courseOf(req, courseId);
-        const plan = withLessonPlanNames(planOf(db, course, periods, { from, to, people: directory().people }));
+        const plan = withLessonPlanNames(withRunningProjects(planOf(db, course, periods, { from, to, people: directory().people })));
         return plan.hasPeriods ? plan : { ...plan, note: "This instance has no periods configured, so there are no lesson logs." };
       },
     }),

@@ -27,6 +27,7 @@ import { parsePeriods, viennaInstant } from "../exam/client/periods.js";
 import {
   addEntry,
   continueEntry,
+  handoutTasksOfPlan,
   lessonDatesOf,
   movePlan,
   nextLessonOf,
@@ -38,6 +39,8 @@ import {
   setLessonPlan,
   shiftPlan,
   sittingMoveTimes,
+  studentPlan,
+  unprepared,
   updateEntry,
   usePlanPeriods,
 } from "../exam/plan.js";
@@ -264,6 +267,118 @@ describe("a brick is no material and takes no hand", () => {
     assert.equal(keyOf(() => continueEntry(db, course(), periods, id)), "exam.errors.plan.taskEntry");
     const due = nextLessonOf(db, course(), "amaier", at("2026-12-21", "10:00"), periods);
     assert.deepEqual([due.period, due.warning, due.entries.map((entry) => entry.role)], [5, "nothing", ["due"]]);
+  });
+});
+
+/** The project `Web Shop` due 2027-01-18, started on Monday 2026-12-14 before period 1 (planned that day without `started`). */
+function webShop(course, { name = "Web Shop", due = "2027-01-18", start = "2026-12-14", started = true } = {}) {
+  const project = createColumn(db, course().id, { kind: "project", name, date: due });
+  setProjectPlannedStart(db, project.id, start);
+  if (started) db.prepare("UPDATE project_run SET started_at = ?, first_started_at = ? WHERE assessment_id = ?").run(at(start, "07:00"), at(start, "07:00"), project.id);
+  return project;
+}
+
+/** Every lesson of the year in which a project runs, as `date|period: names`. */
+function runs(course) {
+  const plan = planOf(db, course(), periods, { at: at("2026-12-18") });
+  return plan.weeks
+    .flatMap((week) => week.lessons)
+    .filter((lesson) => lesson && lesson.running.length > 0)
+    .map((lesson) => `${lesson.date}|${lesson.period}: ${lesson.running.map((item) => item.name).join(", ")}`);
+}
+
+const between = [
+  "2026-12-14|4: Web Shop",
+  "2026-12-14|5: Web Shop",
+  "2026-12-21|1: Web Shop",
+  "2026-12-21|4: Web Shop",
+  "2026-12-21|5: Web Shop",
+  "2027-01-11|1: Web Shop",
+  "2027-01-11|4: Web Shop",
+  "2027-01-11|5: Web Shop",
+  "2027-01-18|1: Web Shop",
+  "2027-01-18|4: Web Shop",
+];
+
+describe("a project is shown in every lesson of its run (project-runs-in-lesson-log)", () => {
+  test("the lessons between the bricks, not the holidays, not the bricks' own; due date and link; content alongside", () => {
+    const { course } = school();
+    const project = webShop(course);
+    assert.deepEqual(bricks(project.id), { handout: "2026-12-14|1", due: "2027-01-18|5" });
+    assert.deepEqual(runs(course), between, "the Christmas break shows nothing");
+    addEntry(db, course(), periods, { date: "2027-01-11", period: 1, text: "Testing" });
+    const lesson = planOf(db, course(), periods).weeks.find((week) => week.monday === "2027-01-11").lessons[0];
+    assert.deepEqual(lesson.entries.map((entry) => entry.text), ["Testing"]);
+    assert.deepEqual(lesson.running, [{ taskId: project.id, name: "Web Shop", dueDate: "2027-01-18", href: `/exam/projects/${project.id}` }]);
+  });
+
+  test("a moved due brick ends the run before its lesson; the due date stays", () => {
+    const { course } = school();
+    const project = webShop(course);
+    movePlan(db, course(), periods, { kind: "entry", from: { id: taskRow(project.id, "due").id }, to: { date: "2027-01-11", period: 1 } });
+    assert.deepEqual(runs(course), between.slice(0, 5));
+    const due = planOf(db, course(), periods).weeks.find((week) => week.monday === "2027-01-11").lessons[0].entries[0];
+    assert.equal(due.dueDate, "2027-01-18");
+  });
+
+  test("ended early: up to its ended day; started again: the whole run", () => {
+    const { course } = school();
+    const project = webShop(course);
+    db.prepare("UPDATE project_run SET ended_at = ? WHERE assessment_id = ?").run(at("2026-12-21", "09:00"), project.id);
+    assert.deepEqual(runs(course), between.slice(0, 5));
+    db.prepare("UPDATE project_run SET ended_at = NULL, started_at = ? WHERE assessment_id = ?").run(at("2027-01-10"), project.id);
+    assert.deepEqual(runs(course), between);
+  });
+
+  test("planned and not started: from its planned brick; without a hand-out brick: nowhere; homework never; several projects each", () => {
+    const { course } = school();
+    const planned = webShop(course, { started: false });
+    assert.deepEqual(runs(course), between, "a planned start runs from its brick");
+    setProjectPlannedStart(db, planned.id, null);
+    assert.equal(bricks(planned.id).handout, undefined);
+    assert.deepEqual(runs(course), [], "no hand-out brick");
+    homework(course, { from: "2026-10-05", due: "2026-11-09" });
+    assert.deepEqual(runs(course), [], "a homework runs nowhere");
+    webShop(course);
+    webShop(course, { name: "Chat", start: "2027-01-11", due: "2027-01-25" });
+    assert.deepEqual(runs(course).filter((line) => line.startsWith("2027-01-1")), [
+      "2027-01-11|1: Web Shop",
+      "2027-01-11|4: Web Shop, Chat",
+      "2027-01-11|5: Web Shop, Chat",
+      "2027-01-18|1: Web Shop, Chat",
+      "2027-01-18|4: Web Shop, Chat",
+      "2027-01-18|5: Chat",
+    ]);
+  });
+
+  test("the students' projection: the group's handout while it runs, otherwise no link; a week without the hand-out brick asks for the link", () => {
+    const { course } = school();
+    const project = webShop(course);
+    const week = planOf(db, course(), periods, { from: "2026-12-21", to: "2026-12-27" });
+    assert.deepEqual(handoutTasksOfPlan(week), [{ taskId: project.id, taskKind: "project" }]);
+    const link = `/exam/my/projects/${project.id}/handout`;
+    const linked = studentPlan(week, { readable: new Set(), handoutLinks: new Map([[project.id, link]]) });
+    assert.deepEqual(linked.weeks[0].lessons[0].running, [{ name: "Web Shop", dueDate: "2027-01-18", href: link }]);
+    const unlinked = studentPlan(week, { readable: new Set() });
+    assert.deepEqual(unlinked.weeks[0].lessons[0].running, [{ name: "Web Shop", dueDate: "2027-01-18", href: null }]);
+  });
+});
+
+describe("a lesson in which a project runs is prepared (project-runs-in-lesson-log)", () => {
+  test("a project runs; only a project's due brick; a dead page still warns; a homework's due brick still warns", () => {
+    const { course } = school();
+    webShop(course);
+    const friday = at("2026-12-18");
+    const next = nextLessonOf(db, course(), "amaier", friday, periods);
+    assert.deepEqual([next.date, next.period, next.entries, next.running.map((item) => item.name), next.warning], ["2026-12-21", 1, [], ["Web Shop"], null]);
+    const dueOnly = nextLessonOf(db, course(), "amaier", at("2027-01-18", "11:00"), periods);
+    assert.deepEqual([dueOnly.period, dueOnly.entries.map((entry) => entry.role), dueOnly.running, dueOnly.warning], [5, ["due"], [], null]);
+    db.prepare("INSERT INTO plan_entry (course_id, date, period, position, path) VALUES (?, '2026-12-21', 1, 0, 'WMC 4/Gone/(01) Gone (PRES).md')").run(course().id);
+    assert.equal(nextLessonOf(db, course(), "amaier", friday, periods).warning, "dead-page");
+    // The predicate alone.
+    assert.equal(unprepared({ entries: [], sittings: [], running: [{ name: "Web Shop" }] }), null);
+    assert.equal(unprepared({ entries: [{ kind: "task", role: "due", taskKind: "project" }], sittings: [], running: [] }), null);
+    assert.equal(unprepared({ entries: [{ kind: "task", role: "due", taskKind: "homework" }], sittings: [], running: [] }), "nothing");
   });
 });
 

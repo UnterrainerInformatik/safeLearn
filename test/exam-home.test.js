@@ -224,6 +224,38 @@ test("your next lessons: by day with what is planned, the unprepared one counted
   assert.equal(lessonsAhead(db, { username: "amaier", at: friday, periods: [] }), null);
 });
 
+test("your next lessons: a lesson in which a project runs is not counted as unprepared and names the project (project-runs-in-lesson-log)", async () => {
+  const { parsePeriods, viennaInstant } = await import("../exam/client/periods.js");
+  const { usePlanPeriods } = await import("../exam/plan.js");
+  const { setProjectPlannedStart } = await import("../exam/projects.js");
+  const { lessonsAhead } = await import("../exam/home.js");
+  const periods = parsePeriods("1=08:00-08:50,2=08:55-09:45,3=10:00-10:50,4=10:55-11:45,5=11:50-12:40");
+  const at = (date, time = "12:00") => new Date(viennaInstant(date, time)).toISOString();
+  const db = freshDatabase();
+  usePlanPeriods(periods);
+  try {
+    const year = createYear(db, { name: "2026/27", startsOn: "2026-09-14", summerStartsOn: "2027-02-22", endsOn: "2027-07-09" });
+    setCurrentYear(db, year.id);
+    const course = createCourse(db, createClass(db, year.id, { name: "4BHIF" }).id, { subject: "WMC", weights: { onlineTests: 10, manualTests: 15, shortTests: 15, presentations: 15, projects: 15, participation: 15, homework: 15 } });
+    enterLessons(db, course.id, "amaier", [{ weekday: 1, period: 1 }, { weekday: 1, period: 5 }], periods);
+    const before = lessonsAhead(db, { username: "amaier", at: at("2026-12-18"), periods });
+    assert.deepEqual([before.lessons.map((lesson) => lesson.warning), before.unprepared], [["nothing", "nothing"], 2]);
+    const project = createColumn(db, course.id, { kind: "project", name: "Web Shop", date: "2027-01-18" });
+    setProjectPlannedStart(db, project.id, "2026-12-14");
+    const ahead = lessonsAhead(db, { username: "amaier", at: at("2026-12-18"), periods });
+    assert.deepEqual(
+      ahead.lessons.map((lesson) => [lesson.period, lesson.entries.length, lesson.running.map((item) => `${item.name} ${item.dueDate}`), lesson.warning]),
+      [
+        [1, 0, ["Web Shop 2027-01-18"], null],
+        [5, 0, ["Web Shop 2027-01-18"], null],
+      ]
+    );
+    assert.equal(ahead.unprepared, 0);
+  } finally {
+    usePlanPeriods([]);
+  }
+});
+
 test("your next lessons name the events of the seven days the teacher sees, a range once under its first day, never as a lesson (calendar-events)", async () => {
   const { parsePeriods, viennaInstant } = await import("../exam/client/periods.js");
   const { resolveTarget, setEvent } = await import("../exam/calendar.js");

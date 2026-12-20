@@ -1540,6 +1540,20 @@ describe("the planning tools (mcp-planning-tools)", () => {
     assert.equal((await call("update_course", { courseId: course.id, lessonPlanId: null })).lessonPlan, null);
   });
 
+  test("a running project in the answer: named per lesson apart from the entries (project-runs-in-lesson-log)", async () => {
+    await call("update_course", { courseId: course.id, weights: { onlineTests: 10, manualTests: 15, shortTests: 15, presentations: 15, projects: 15, participation: 15, homework: 15 } });
+    const project = await call("create_column", { courseId: course.id, kind: "project", name: "Web Shop", date: "2027-01-18" });
+    await call("set_project_planned_start", { projectId: project.id, date: "2026-12-14" });
+    const week = await call("get_lesson_log", { courseId: course.id, from: "2026-12-21", to: "2026-12-27" });
+    const fifth = week.weeks[0].lessons[2];
+    assert.deepEqual([fifth.period, fifth.runningProjects], [5, [{ name: "Web Shop", dueDate: "2027-01-18" }]]);
+    assert.ok(fifth.entries.every((entry) => entry.kind !== "task"), "the running project is no entry");
+    assert.equal("running" in fifth, false);
+    const start = await call("get_lesson_log", { courseId: course.id, from: "2026-12-14", to: "2026-12-20" });
+    assert.deepEqual(start.weeks[0].lessons.map((lesson) => lesson.runningProjects.length), [0, 1, 1], "the lesson of the hand-out brick shows the brick");
+    deleteColumn(db, project.id);
+  });
+
   test("replacing keeps the plans; deleting names the courses that used it", async () => {
     const curriculum = (await call("list_curricula")).curricula.find((each) => each.name === "WMC 4");
     const without = structuredClone(wmc4);

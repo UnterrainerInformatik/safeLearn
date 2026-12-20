@@ -16,6 +16,6 @@ Keep this file current at all times, because after a `/clear` nothing else knows
 **Last full run:** 2026-12-20, full `npm test` after quick-lesson-log: unit 1559/1559, exam module in the browser 325/325, shared browser lane 328/328, without identity provider 21/21. 0 failed, 0 cancelled.
 
 **Changes since (no full run yet):**
-- (none)
+- project-runs-in-lesson-log (applied 2026-12-20; unit group 1567/1567 and the browser group "curricula and lesson plans" 23/23 green)
 
 Used for the question before a full run in [[test-runs-targeted-first]].
