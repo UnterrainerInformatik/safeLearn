@@ -1232,6 +1232,7 @@ describe("the homework handout through the column tools", () => {
     };
     write("WMC/HÜ 4.md", "@@@ teacher\n# HÜ 4 - %%var CLASS%%\nAusgabe %%var DATE%% - Abgabe %%var DUE_DATE%% %%var DEADLINE_TIME%%\n");
     write("WMC/Open.md", "# Open to everyone\n");
+    write("WMC/(01) CDI 1 (EXE).md", "@@@ teacher\n# CDI 1\n");
     const log = console.log;
     console.log = () => {};
     try {
@@ -1279,6 +1280,18 @@ describe("the homework handout through the column tools", () => {
     const removed = await call("update_column", { columnId: created.id, handout: null });
     assert.equal(removed.handout.path, null);
     assert.equal(removed.handout.visibleFrom, "2027-07-01", "the date stays");
+  });
+
+  test("Creating a homework without a name, then naming it: the name follows the handout until one is given", async () => {
+    const created = await call("create_column", { courseId: course.id, kind: "homework", date: "2027-01-18" });
+    assert.deepEqual([created.name, created.nameFromHandout], ["2027-01-18", true]);
+    await call("update_column", { columnId: created.id, handout: "WMC/(01) CDI 1 (EXE).md" });
+    const listed = (await call("get_gradebook", { courseId: course.id, semester: "ws" })).columns.find((column) => column.id === created.id);
+    assert.deepEqual([listed.name, listed.nameFromHandout], ["CDI 1", true]);
+    const named = await call("update_column", { columnId: created.id, name: "HÜ 1" });
+    assert.deepEqual([named.name, named.nameFromHandout], ["HÜ 1", false]);
+    const again = await call("update_column", { columnId: created.id, name: "", handout: "WMC/HÜ 4.md" });
+    assert.deepEqual([again.name, again.nameFromHandout], ["HÜ 4", true]);
   });
 
   test("refusals change nothing: a handout on another kind, a missing file, an auto variable, a date outside the year", async () => {

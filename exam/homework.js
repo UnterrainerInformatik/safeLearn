@@ -19,6 +19,7 @@ import { ConflictError, getCourse, inTransaction, InvalidInputError, NotFoundErr
 import { handoutPath, handoutResolves, hasSolution, readableByClassAt, variableNamesOf } from "./handout.js";
 import { handoutVariableName } from "../obsidian.js";
 import { repoLink, repoLinkVariable } from "./submission-link.js";
+import { followHandout } from "./handout-title.js";
 
 /** The variables the module fills for a homework's handout; a teacher cannot set them. */
 export const homeworkAutoVariables = Object.freeze(["CLASS", "DATE", "DUE_DATE"]);
@@ -157,6 +158,8 @@ export function setHomeworkHandout(db, id, path, at = now()) {
   db.prepare(
     "INSERT INTO homework_handout (assessment_id, path, visible_from) VALUES (?, ?, ?) ON CONFLICT (assessment_id) DO UPDATE SET path = excluded.path"
   ).run(id, corpusPath, viennaToday(at));
+  // A name that follows the handout takes its title (handout-named-bricks D2); a removed handout keeps it.
+  followHandout(db, id);
   reconcileCourseTasks(db, courseOfTask(db, id));
   return getHomeworkHandout(db, id, at);
 }

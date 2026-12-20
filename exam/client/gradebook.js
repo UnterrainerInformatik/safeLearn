@@ -1520,7 +1520,10 @@ class GradebookView extends ExamElement {
     };
     const put = (body) => examApi(`/assessments/${column.id}`, { method: "PUT", body });
 
-    const name = h("input", { type: "text", name: "name", value: column?.name ?? "" });
+    // A homework's or project's name that follows its handout stays empty, the name as its placeholder, so saving
+    // keeps it following; a new one starts empty and follows (handout-named-bricks D7).
+    const followsHandout = kind === "homework" || kind === "project";
+    const name = h("input", { type: "text", name: "name", value: column?.nameFromHandout ? "" : column?.name ?? "", placeholder: column?.nameFromHandout ? column.name : null });
     const proposed = column ? column.date : defaultDate(course.year, semester);
     // A homework's or project's date is its due date (`DUE_DATE`), so say so.
     const dateLabel = kind === "homework" || kind === "project" ? t("exam.projects.dueDate") : t("exam.gradebook.date");
@@ -1550,7 +1553,7 @@ class GradebookView extends ExamElement {
     const option = !column && !project && (kind === "homework" || kind === "project") ? assignmentOption(this.submission, { project: kind === "project" }) : assignmentOption(null);
     const platformLabel = this.submission?.platform?.label;
     const fields = [
-      formField({ label: t("exam.gradebook.name"), hint: t("exam.gradebook.nameHint"), field: name }),
+      formField({ label: t("exam.gradebook.name"), hint: followsHandout ? t("exam.gradebook.nameFromHandoutHint") : t("exam.gradebook.nameHint"), field: name }),
       formField({
         label: dateLabel,
         hint: column || proposed < from || proposed > to ? null : `${semesterLabels[semester]}: ${displayDate(from)} – ${displayDate(to)}`,
@@ -1586,7 +1589,12 @@ class GradebookView extends ExamElement {
           })
         : null,
       // A homework's handout, its visible-from date and its variables (`homework-handout`).
-      column && kind === "homework" ? this.homeworkHandoutSection(course, column, () => (saved = true)) : null,
+      column && kind === "homework"
+        ? this.homeworkHandoutSection(course, column, (answer) => {
+            saved = true;
+            if (answer?.nameFromHandout) name.placeholder = answer.columnName;
+          })
+        : null,
     ];
     const cancel = (label, className) => button({ label, class: className, action: () => dialog.close() });
     const open = (body, actions) => {
@@ -1594,7 +1602,15 @@ class GradebookView extends ExamElement {
     };
 
     if (column) {
-      saveOnChange(name, { save: (value) => put({ name: value }), onSaved: afterSave });
+      saveOnChange(name, {
+        save: async (value) => {
+          const answer = await put({ name: value });
+          // Emptied, the name follows the handout and shows as the placeholder; typed, it stands in the field.
+          if (followsHandout) name.placeholder = answer?.nameFromHandout ? answer.name : "";
+          return answer;
+        },
+        onSaved: afterSave,
+      });
       // The module's date field: it sends `change` only for a valid new date in
       // the school year, and marks anything else at itself.
       saveOnChange(date, {
@@ -1679,7 +1695,7 @@ class GradebookView extends ExamElement {
     const readOnly = course.year?.closed === true;
     const put = (body) => examApi(`/columns/${column.id}/handout`, { method: "PUT", body });
     const taken = (answer) => {
-      onSaved();
+      onSaved(answer);
       draw(answer);
     };
     const save = async (body, note = null) => {

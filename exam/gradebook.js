@@ -35,6 +35,10 @@ import { courseProjects, projectRunning } from "./projects.js";
 import { getHomeworkHandout } from "./homework.js";
 import { assignmentView } from "./submission-link.js";
 import { windowOnRedate } from "./submission-window.js";
+import { followHandout, hasFlag } from "./handout-title.js";
+
+/** The kinds whose name may follow their handout (handout-named-bricks D1). */
+const handoutNamedKinds = Object.freeze(["homework", "project"]);
 
 // The default a new course starts with lives beside the stored rows (`scale.js`).
 export { defaultScale };
@@ -222,7 +226,14 @@ function columnFromRow(row, results = 0, notes = 0) {
     // The release of a test, short test or homework column, an offline test's included: whether its results reach
     // its students, and since when (column-grade-release D1, D6). A database before migration 031 reads as released.
     ...(releaseKinds.includes(row.kind) ? { released: row.released_at !== null, releasedAt: row.released_at ?? null } : {}),
+    // Whether a homework's or project's name follows its handout (handout-named-bricks D1); 0 before migration 052.
+    ...(handoutNamedKinds.includes(row.kind) ? { nameFromHandout: row.name_from_handout === 1 } : {}),
   };
+}
+
+/** Whether a name given to a column is empty: it then follows the handout, for a homework or a project. */
+function emptyName(value) {
+  return value === null || (typeof value === "string" && value.trim() === "");
 }
 
 /** A test row's factor A:B; a database before migration 020 reads 1:1. `two_groups` is set by `testsByColumn`. */
@@ -469,6 +480,10 @@ export function createColumn(db, courseId, input) {
             .prepare("INSERT INTO assessment (course_id, kind, name, held_on, max_points, created_at, project_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
             .run(courseId, kind, name, date, maxPoints, now(), projectId);
     if (weight !== null && weight !== 100) db.prepare("UPDATE assessment SET weight = ? WHERE id = ?").run(weight, lastInsertRowid);
+    // A homework or project without a name follows its handout; until it has one it is named by its date (handout-named-bricks D1).
+    if (handoutNamedKinds.includes(kind) && (input.name === undefined || emptyName(input.name)) && hasFlag(db)) {
+      db.prepare("UPDATE assessment SET name_from_handout = 1 WHERE id = ?").run(lastInsertRowid);
+    }
     // A homework or project puts its due brick into the lesson log (lesson-log-tasks D2).
     reconcileCourseTasks(db, courseId);
     return Number(lastInsertRowid);
@@ -520,8 +535,14 @@ export function updateColumn(db, id, input = {}) {
       throw new InvalidInputError("exam.errors.gradebook.resultAboveMax", { highest, max: maxPoints });
     }
   }
+  // A homework's or project's empty name follows its handout again, a typed one stops it (handout-named-bricks D1).
+  const follows = !handoutNamedKinds.includes(row.kind) || input.name === undefined || !hasFlag(db) ? null : emptyName(input.name) ? 1 : 0;
   inTransaction(db, () => {
     db.prepare("UPDATE assessment SET name = ?, held_on = ?, max_points = ? WHERE id = ?").run(name, date, maxPoints, id);
+    if (follows !== null) {
+      db.prepare("UPDATE assessment SET name_from_handout = ? WHERE id = ?").run(follows, id);
+      if (follows === 1) followHandout(db, id);
+    }
     // A homework's date moved to today or later opens the assignment the server closed (submission-close).
     windowOnRedate(db, id, row.held_on);
     if (weight !== null) db.prepare("UPDATE assessment SET weight = ? WHERE id = ?").run(weight, id);

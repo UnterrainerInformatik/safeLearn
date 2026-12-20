@@ -40,6 +40,7 @@ import { handoutVariableName } from "../obsidian.js";
 import { assignmentView, projectKind, repoLink, repoLinkVariable } from "./submission-link.js";
 import { windowOnProjectEnd, windowOnProjectStart } from "./submission-window.js";
 import { followHandoutOrder, queueReconcile, teamsView } from "./group-sync.js";
+import { followHandout } from "./handout-title.js";
 
 /** The most handouts a project holds (design D1). */
 export const maxProjectHandouts = 10;
@@ -242,6 +243,8 @@ export function getProject(db, id) {
     // The events the course sees, for the date pickers (`calendar-events`).
     events: courseEvents(db, course.id),
     name: row.name,
+    // Whether the name follows the handouts' title (handout-named-bricks D1); a typed one does not.
+    nameFromHandout: row.name_from_handout === 1,
     date: row.held_on,
     weight: row.weight ?? 100,
     ...runState(run, course.year),
@@ -336,6 +339,7 @@ export function addProjectHandout(db, id, path) {
   const handouts = handoutRows(db, id);
   if (handouts.length >= maxProjectHandouts) throw new ConflictError("exam.errors.projects.tooManyHandouts", { max: maxProjectHandouts });
   db.prepare("INSERT INTO project_handout (assessment_id, position, path) VALUES (?, ?, ?)").run(id, handouts.length + 1, corpusPath);
+  followHandout(db, id);
   queueReconcile(db, id);
   return handoutAnswer(db, id, { classReadable: readableByClassAt(corpusPath, course.className) ? [corpusPath] : [] });
 }
@@ -346,6 +350,7 @@ export function replaceProjectHandout(db, id, position, path) {
   const corpusPath = chosenPath(path);
   const handout = positionOf(handoutRows(db, id), position);
   db.prepare("UPDATE project_handout SET path = ? WHERE id = ?").run(corpusPath, handout.id);
+  followHandout(db, id);
   queueReconcile(db, id);
   return handoutAnswer(db, id, { classReadable: readableByClassAt(corpusPath, course.className) ? [corpusPath] : [] });
 }
@@ -374,6 +379,7 @@ export function removeProjectHandout(db, id, position) {
     if (handouts.some((candidate) => candidate.position > handout.position)) {
       db.prepare("UPDATE submission_assignment SET state = 'stale', error = NULL, updated_at = ? WHERE assessment_id = ? AND handout_id IS NOT NULL AND state IN ('created', 'stale')").run(now(), id);
     }
+    followHandout(db, id);
     queueReconcile(db, id);
     return handoutAnswer(db, id, { moved });
   });
@@ -406,6 +412,8 @@ export function orderProjectHandouts(db, id, order) {
     for (const group of groups) setGroup.run(target.get(group.handout_id).id, id, group.username);
     // Each group's assignment and team stay with its file and students (submission-groups D2).
     followHandoutOrder(db, id, new Map([...target].map(([oldId, row]) => [oldId, row.id])));
+    // Group 1 may hold another file now: a name that follows the handouts takes their title (handout-named-bricks D2).
+    followHandout(db, id);
     queueReconcile(db, id);
     return handoutAnswer(db, id);
   });
@@ -459,6 +467,7 @@ export function setProjectHandouts(db, id, paths) {
       else db.prepare("INSERT INTO project_handout (assessment_id, position, path) VALUES (?, ?, ?)").run(id, index + 1, corpusPath);
     });
     const classReadable = [...new Set(chosen.filter((corpusPath) => readableByClassAt(corpusPath, course.className)))];
+    followHandout(db, id);
     queueReconcile(db, id);
     return handoutAnswer(db, id, { classReadable, moved });
   });
@@ -716,6 +725,8 @@ export function copyProject(db, sourceId, targetCourseId, { name, date } = {}) {
       .run(course.id, trimmed, day, now());
     const id = Number(lastInsertRowid);
     if ((source.weight ?? 100) !== 100) db.prepare("UPDATE assessment SET weight = ? WHERE id = ?").run(source.weight, id);
+    // A name of its own counts as typed; otherwise the copy follows its handouts as the source does (handout-named-bricks D3).
+    if (source.name_from_handout === 1 && trimmed === source.name) db.prepare("UPDATE assessment SET name_from_handout = 1 WHERE id = ?").run(id);
     db.prepare("INSERT INTO project_handout (assessment_id, position, path) SELECT ?, position, path FROM project_handout WHERE assessment_id = ? ORDER BY position").run(id, source.id);
     db.prepare("INSERT INTO project_variable (assessment_id, name, value) SELECT ?, name, value FROM project_variable WHERE assessment_id = ?").run(id, source.id);
     reconcileCourseTasks(db, course.id);

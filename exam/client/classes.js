@@ -22,7 +22,7 @@ import { viennaLocal } from "./periods.js";
 import { icon } from "./icons.js";
 import { pickHandout } from "./handout-picker.js";
 import { brickOf, pageLine } from "./curriculum.js";
-import { askReachedUpTo, heldToggle, reachLines, runningLines, taskWords } from "./held-controls.js";
+import { askReachedUpTo, heldToggle, reachLines, runningLines, taskParts, taskWords } from "./held-controls.js";
 import { seatingButton } from "./seating.js";
 import { eventLine } from "./event-line.js";
 import "./date-input.js";
@@ -1852,17 +1852,21 @@ export function plannedIn(lesson, { planHref, takeOver = null }) {
   const parts = [];
   const material = lesson.entries.filter((entry) => entry.kind !== "task");
   const tasks = lesson.entries.filter((entry) => entry.kind === "task");
-  const taskLines = tasks.map((task) =>
-    h(
+  // The same words as the lesson log's bricks (handout-named-bricks D5), on one line.
+  const taskLines = tasks.map((task) => {
+    const { tag, date, handedOut, title } = taskParts(task);
+    return h(
       "li",
       { class: `sl-exam-next-task${task.role === "due" ? " is-due" : ""}` },
-      h("span", { class: "sl-exam-plan-tag" }, task.role === "due" ? t("exam.plan.due") : task.taskKind === "project" ? t("exam.plan.project") : t("exam.plan.homework")),
+      h("span", { class: "sl-exam-plan-tag" }, tag),
       " ",
       task.href ? h("a", { href: task.href }, task.name) : task.name,
+      title ? [" ", h("span", { class: "sl-exam-plan-task-title" }, `(${title})`)] : null,
       " ",
-      task.role === "due" ? format.date(task.dueDate) : t("exam.plan.dueOn", { date: format.date(task.dueDate) })
-    )
-  );
+      date,
+      handedOut ? `, ${handedOut}` : null
+    );
+  });
   if (material.length > 0) {
     parts.push(h("ul", { class: "sl-exam-next-entries" }, lesson.entries.map((entry) => (entry.kind === "task" ? taskLines[tasks.indexOf(entry)] : h("li", {}, entry.kind === "page" ? pageLine(entry) : entry.text, entry.note ? ` – ${entry.note}` : "")))));
   } else if ((lesson.forecast ?? []).length > 0) {

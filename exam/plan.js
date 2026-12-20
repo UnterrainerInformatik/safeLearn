@@ -28,6 +28,7 @@ import { checkedNote, checkedPage, checkedText, pageView } from "./curriculum.js
 import { addDays } from "./holidays.js";
 import { semesterOf } from "./grading.js";
 import { viennaInstant, viennaLocal, weekdayOf } from "./client/periods.js";
+import { homeworkHandoutTitle, projectHandoutTitle } from "./handout-title.js";
 import { changedIndices, pull, push, rotate } from "./plan-moves.js";
 import { getForecast, hasForecasts, layForecast, lineageOf } from "./forecast.js";
 
@@ -71,6 +72,8 @@ function entryView(row, tasks = null, course = null) {
       name: task.name,
       dueDate: task.dueDate,
       handoutDay: task.handoutDay,
+      // The title of its handout, which the brick shows below a name that differs (handout-named-bricks D4).
+      handoutTitle: task.handoutTitle,
       href: course ? taskHref(course, task) : null,
       note: null,
       text: null,
@@ -213,15 +216,17 @@ function sittingsOf(db, courseId, at = now()) {
 
 /**
  * The course's homework and projects (lesson-log-tasks D2), by id: `{ id,
- * kind, name, dueDate, handoutDay, endedAt }`. The due date is the gradebook date; the
+ * kind, name, dueDate, handoutDay, handoutTitle, endedAt }`. The due date is the gradebook date; the
  * hand-out day of a homework is its handout's visible-from day while it has a
  * handout file, of a project the Vienna day of its first start, before that
- * its planned start, otherwise null.
+ * its planned start, otherwise null. The handout's title is a homework's
+ * handout page's name, a project's its group handouts' (handout-named-bricks
+ * D2, D4), null without a handout.
  */
 export function tasksOfCourse(db, courseId) {
   const rows = db
     .prepare(
-      `SELECT a.id, a.kind, a.name, a.held_on,
+      `SELECT a.id, a.kind, a.name, a.held_on, h.path AS handout_path,
          CASE WHEN h.path IS NOT NULL THEN h.visible_from END AS handout_from,
          r.first_started_at, r.planned_start, r.ended_at
        FROM assessment a
@@ -230,12 +235,20 @@ export function tasksOfCourse(db, courseId) {
        WHERE a.course_id = ? AND a.kind IN ('homework', 'project') ORDER BY a.held_on, a.id`
     )
     .all(courseId);
+  const projectPaths = new Map();
+  for (const handout of db
+    .prepare("SELECT h.assessment_id AS id, h.path FROM project_handout h JOIN assessment a ON a.id = h.assessment_id WHERE a.course_id = ? ORDER BY h.assessment_id, h.position")
+    .all(courseId)) {
+    if (!projectPaths.has(handout.id)) projectPaths.set(handout.id, []);
+    projectPaths.get(handout.id).push(handout.path);
+  }
   return new Map(
     rows.map((row) => {
       const handoutDay = row.kind === "homework" ? row.handout_from ?? null : row.first_started_at ? viennaLocal(row.first_started_at).date : row.planned_start ?? null;
       // The Vienna day a project was ended on, null while it runs, before its start and after a restart (project-runs-in-lesson-log D2).
       const endedAt = row.kind === "project" && row.ended_at ? viennaLocal(row.ended_at).date : null;
-      return [row.id, { id: row.id, kind: row.kind, name: row.name, dueDate: row.held_on, handoutDay, endedAt }];
+      const handoutTitle = row.kind === "homework" ? homeworkHandoutTitle(row.handout_path) : projectHandoutTitle(projectPaths.get(row.id) ?? []);
+      return [row.id, { id: row.id, kind: row.kind, name: row.name, dueDate: row.held_on, handoutDay, handoutTitle, endedAt }];
     })
   );
 }
@@ -415,7 +428,7 @@ function runningOf(model, tasks, course) {
     const handoutAt = placedAt.get(`${task.id}|handout`);
     if (handoutAt === undefined && !task.handoutDay) continue;
     const dueAt = placedAt.get(`${task.id}|due`);
-    const item = { taskId: task.id, name: task.name, dueDate: task.dueDate, href: taskHref(course, task) };
+    const item = { taskId: task.id, name: task.name, dueDate: task.dueDate, handoutDay: task.handoutDay, handoutTitle: task.handoutTitle, href: taskHref(course, task) };
     model.lessons.forEach((lesson, index) => {
       if (lesson.cancelled) return;
       if (handoutAt !== undefined ? index <= handoutAt : lesson.date < task.handoutDay) return;
@@ -487,7 +500,7 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
   const unplaced = [...tasks.values()].flatMap((task) =>
     ["handout", "due"]
       .filter((role) => taskDate(task, role) && !placedTasks.has(`${task.id}|${role}`))
-      .map((role) => ({ taskId: task.id, role, taskKind: task.kind, name: task.name, date: taskDate(task, role), dueDate: task.dueDate, href: taskHref(course, task) }))
+      .map((role) => ({ taskId: task.id, role, taskKind: task.kind, name: task.name, date: taskDate(task, role), dueDate: task.dueDate, handoutDay: task.handoutDay, handoutTitle: task.handoutTitle, href: taskHref(course, task) }))
   );
   const events = calendarEventsOf(db, { courseId: course.id }).map((event) => ({ level: event.level, kind: event.kind, label: event.label, fromDate: event.fromDate, toDate: event.toDate }));
   const layout = forecastLayout(db, course, model, sittings, today);
@@ -587,12 +600,18 @@ export function studentPlan(plan, viewer) {
   const links = viewer.handoutLinks ?? new Map();
   const sittingView = (sitting) => ({ name: sitting.name, opensAt: sitting.opensAt, closesAt: sitting.closesAt });
   const visibleSittings = (list) => list.filter((sitting) => !sitting.makeup || makeups.has(sitting.id)).map(sittingView);
+  // The handout's title only while the student is served the handout (handout-named-bricks D4).
+  const titleFor = (item) => (links.get(item.taskId) ? item.handoutTitle ?? null : null);
   const taskView = (item) => ({
     kind: "task",
     role: item.role,
+    // The key that couples a task's two bricks (handout-named-bricks D6); the id is in the handout's link already.
+    taskId: item.taskId,
     taskKind: item.taskKind,
     name: item.name,
     dueDate: item.dueDate,
+    handoutDay: item.handoutDay ?? null,
+    handoutTitle: titleFor(item),
     href: item.role === "handout" ? links.get(item.taskId) ?? null : null,
     note: null,
     text: null,
@@ -638,7 +657,17 @@ export function studentPlan(plan, viewer) {
       notes: week.notes.map((note) => ({ text: note.text })),
       // The events the course sees (`calendar-events`): what students see of the calendar, nothing else.
       events: (week.events ?? []).map((event) => ({ kind: event.kind, label: event.label, fromDate: event.fromDate, toDate: event.toDate })),
-      tasks: week.tasks.map((item) => ({ role: item.role, taskKind: item.taskKind, name: item.name, date: item.date, dueDate: item.dueDate, href: item.role === "handout" ? links.get(item.taskId) ?? null : null })),
+      tasks: week.tasks.map((item) => ({
+        role: item.role,
+        taskId: item.taskId,
+        taskKind: item.taskKind,
+        name: item.name,
+        date: item.date,
+        dueDate: item.dueDate,
+        handoutDay: item.handoutDay ?? null,
+        handoutTitle: titleFor(item),
+        href: item.role === "handout" ? links.get(item.taskId) ?? null : null,
+      })),
       sittings: visibleSittings(week.sittings),
       lessons: week.lessons.map((lesson) =>
         lesson === null
@@ -664,13 +693,18 @@ export function studentPlan(plan, viewer) {
   };
 }
 
-/** The tasks whose hand-out link a plan needs - hand-out bricks, placed or in Info, and running projects: `{ taskId, taskKind }`, once per task. */
+/**
+ * The tasks whose hand-out link a plan needs - task bricks, placed or in Info,
+ * and running projects: `{ taskId, taskKind }`, once per task. A due brick
+ * never links, but shows its handout's title only while the student is
+ * served the handout (handout-named-bricks D4).
+ */
 export function handoutTasksOfPlan(plan) {
   const found = new Map();
   for (const week of plan.weeks) {
-    for (const item of week.tasks) if (item.role === "handout") found.set(item.taskId, { taskId: item.taskId, taskKind: item.taskKind });
+    for (const item of week.tasks) found.set(item.taskId, { taskId: item.taskId, taskKind: item.taskKind });
     for (const lesson of week.lessons) {
-      for (const item of lesson?.entries ?? []) if (item.kind === "task" && item.role === "handout") found.set(item.taskId, { taskId: item.taskId, taskKind: item.taskKind });
+      for (const item of lesson?.entries ?? []) if (item.kind === "task") found.set(item.taskId, { taskId: item.taskId, taskKind: item.taskKind });
       for (const item of lesson?.running ?? []) found.set(item.taskId, { taskId: item.taskId, taskKind: "project" });
     }
   }

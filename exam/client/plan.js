@@ -111,6 +111,40 @@ function entryTarget(cell, under, y, dragged) {
   return nearestOf(others, y) ?? { element: cell, zone: "into" };
 }
 
+
+/**
+ * A task's two bricks highlighted together (handout-named-bricks D6): while
+ * the pointer is on a task brick or the focus is in it, every other brick of
+ * the same task - in a lesson or in a week's Info - carries `is-partner`.
+ * Delegated from the plan's root, so a redraw needs nothing; nothing is
+ * highlighted while a brick is dragged.
+ */
+function coupleTaskBricks(root) {
+  let shown = null;
+  const clear = () => {
+    for (const brick of root.querySelectorAll("[data-task-id].is-partner")) brick.classList.remove("is-partner");
+    shown = null;
+  };
+  const show = (brick) => {
+    if (brick === shown) return;
+    clear();
+    if (!brick || root.querySelector(".is-dragged")) return;
+    shown = brick;
+    for (const other of root.querySelectorAll(`[data-task-id="${CSS.escape(brick.dataset.taskId)}"]`)) if (other !== brick) other.classList.add("is-partner");
+  };
+  const brickOf = (target) => (target instanceof Element ? target.closest("[data-task-id]") : null);
+  root.addEventListener("pointerover", (event) => show(brickOf(event.target)));
+  root.addEventListener("pointerout", (event) => {
+    if (brickOf(event.relatedTarget) !== shown) show(brickOf(event.relatedTarget));
+  });
+  root.addEventListener("focusin", (event) => show(brickOf(event.target)));
+  root.addEventListener("focusout", (event) => {
+    if (brickOf(event.relatedTarget) !== shown) show(brickOf(event.relatedTarget));
+  });
+  // A drag starts with the pointer down on a brick: its partner's outline goes.
+  root.addEventListener("pointerdown", clear);
+}
+
 class PlanView extends ExamElement {
   /** Whether this is the students' read-only element. */
   get student() {
@@ -148,6 +182,10 @@ class PlanView extends ExamElement {
     this.status ??= this.writable ? saveStatus() : null;
     this.startClock(plan.now ?? { date: plan.today, time: "00:00" });
     this.draw();
+    if (!this.coupled) {
+      this.coupled = true;
+      coupleTaskBricks(this.root);
+    }
     if (this.writable && !this.dragging) {
       this.dragging = true;
       enableGridDrag(this.root, { sourceOf: (element) => this.sourceOf(element), targetAt: (x, y, item) => this.targetAt(x, y, item), drop: (item, element, zone) => this.dropAt(item, element, zone), scroller: null });
@@ -592,7 +630,7 @@ class PlanView extends ExamElement {
    */
   taskEntry(entry, lesson, index) {
     const classes = `sl-exam-plan-entry sl-exam-brick sl-exam-plan-task${entry.role === "due" ? " is-due" : ""}`;
-    const brick = { "data-brick": "task", "data-role": entry.role };
+    const brick = { "data-brick": "task", "data-role": entry.role, "data-task-id": entry.taskId === undefined ? null : String(entry.taskId) };
     if (!this.writable) return h("li", { class: classes, ...brick }, h("div", { class: "sl-exam-plan-entry-body" }, taskWords(entry)));
     const label = entry.role === "due" ? t("exam.plan.dueBrickName", { name: entry.name }) : t("exam.plan.handoutBrickName", { name: entry.name });
     const items = [
@@ -789,7 +827,7 @@ class PlanView extends ExamElement {
       parts.push(
         h(
           "li",
-          { class: `sl-exam-plan-homework sl-exam-plan-task-info${item.role === "due" ? " is-due" : ""}` },
+          { class: `sl-exam-plan-homework sl-exam-plan-task-info${item.role === "due" ? " is-due" : ""}`, "data-task-id": item.taskId === undefined ? null : String(item.taskId) },
           item.role === "handout" ? [h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.handedOut")), " ", format.date(item.date), " · "] : null,
           taskWords(item)
         )

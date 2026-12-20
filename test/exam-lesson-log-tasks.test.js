@@ -309,7 +309,7 @@ describe("a project is shown in every lesson of its run (project-runs-in-lesson-
     addEntry(db, course(), periods, { date: "2027-01-11", period: 1, text: "Testing" });
     const lesson = planOf(db, course(), periods).weeks.find((week) => week.monday === "2027-01-11").lessons[0];
     assert.deepEqual(lesson.entries.map((entry) => entry.text), ["Testing"]);
-    assert.deepEqual(lesson.running, [{ taskId: project.id, name: "Web Shop", dueDate: "2027-01-18", href: `/exam/projects/${project.id}` }]);
+    assert.deepEqual(lesson.running, [{ taskId: project.id, name: "Web Shop", dueDate: "2027-01-18", handoutDay: "2026-12-14", handoutTitle: null, href: `/exam/projects/${project.id}` }]);
   });
 
   test("a moved due brick ends the run before its lesson; the due date stays", () => {
@@ -361,6 +361,52 @@ describe("a project is shown in every lesson of its run (project-runs-in-lesson-
     assert.deepEqual(linked.weeks[0].lessons[0].running, [{ name: "Web Shop", dueDate: "2027-01-18", href: link }]);
     const unlinked = studentPlan(week, { readable: new Set() });
     assert.deepEqual(unlinked.weeks[0].lessons[0].running, [{ name: "Web Shop", dueDate: "2027-01-18", href: null }]);
+  });
+});
+
+describe("a task brick carries its hand-out day and its handout's title (handout-named-bricks)", () => {
+  test("the teacher's bricks, Info and next lesson: hand-out day and title, also when the name differs", () => {
+    const { course } = school();
+    const column = homework(course, { name: "HÜ 3" });
+    const plan = planOf(db, course(), periods, { at: at("2026-09-20") });
+    const entries = plan.weeks.flatMap((week) => week.lessons).flatMap((lesson) => lesson?.entries ?? []).filter((entry) => entry.taskId === column.id);
+    assert.deepEqual(
+      entries.map((entry) => [entry.role, entry.name, entry.handoutDay, entry.handoutTitle]),
+      [
+        ["handout", "HÜ 3", "2026-10-05", "CDI 1"],
+        ["due", "HÜ 3", "2026-10-05", "CDI 1"],
+      ]
+    );
+    const next = nextLessonOf(db, course(), "amaier", at("2026-11-09", "11:00"), periods);
+    assert.deepEqual(next.entries.map((entry) => [entry.role, entry.handoutDay, entry.handoutTitle]), [["due", "2026-10-05", "CDI 1"]]);
+    const without = homework(course, { name: "HÜ 4", from: null, due: "2026-11-16" });
+    const due = planOf(db, course(), periods, { at: at("2026-09-20") }).weeks.flatMap((week) => week.lessons).flatMap((lesson) => lesson?.entries ?? []).find((entry) => entry.taskId === without.id);
+    assert.deepEqual([due.role, due.handoutDay, due.handoutTitle], ["due", null, null]);
+  });
+
+  test("the students' bricks: the task's id and hand-out day; the title only while the handout is served", () => {
+    const { course } = school();
+    const column = homework(course, { name: "HÜ 3" });
+    const plan = planOf(db, course(), periods, { at: at("2026-09-20") });
+    const tasks = (view) => view.weeks.flatMap((week) => week.lessons).flatMap((lesson) => lesson?.entries ?? []).filter((entry) => entry.kind === "task");
+    assert.deepEqual(handoutTasksOfPlan(planOf(db, course(), periods, { from: "2026-11-09", to: "2026-11-15" })), [{ taskId: column.id, taskKind: "homework" }], "a due brick alone asks for the link");
+    const unserved = tasks(studentPlan(plan, { readable: new Set() }));
+    assert.deepEqual(
+      unserved.map((entry) => [entry.role, entry.taskId, entry.handoutDay, entry.handoutTitle, entry.href]),
+      [
+        ["handout", column.id, "2026-10-05", null, null],
+        ["due", column.id, "2026-10-05", null, null],
+      ]
+    );
+    const link = `/exam/my/homework/${column.id}/handout`;
+    const served = tasks(studentPlan(plan, { readable: new Set(), handoutLinks: new Map([[column.id, link]]) }));
+    assert.deepEqual(
+      served.map((entry) => [entry.role, entry.handoutTitle, entry.href]),
+      [
+        ["handout", "CDI 1", link],
+        ["due", "CDI 1", null],
+      ]
+    );
   });
 });
 

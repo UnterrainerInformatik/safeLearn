@@ -7195,6 +7195,63 @@ describe("the References page with the module", () => {
   });
 });
 
+describe("a homework named by its handout (handout-named-bricks)", () => {
+  test("added without a name it is named by its date, then by the handout chosen in its dialog; a typed name stops it, emptied it follows again", async () => {
+    const teacher = await sharedSession("teacher");
+    const { course } = await examFixture(teacher);
+    const page = teacher.page;
+    const columns = async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook`)).json.columns;
+    const before = new Set((await columns()).map((column) => column.id));
+    await openPage(page, `/exam/courses/${course.id}/gradebook`, ".sl-exam-sheet");
+    const add = '.sl-exam-add[title*="Hausübung"], .sl-exam-add[title*="Homework"]';
+    await page.waitForSelector(add, { timeout: 10000 });
+    await click(page, add);
+    await page.waitForSelector("dialog[open] input[name=name]", { timeout: 10000 });
+    assert.match(await page.$eval("dialog[open]", (dialog) => dialog.textContent), /follows the handout|folgt der Name der Angabe/);
+    await click(page, "dialog[open] button[type=submit]");
+    await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 15000 });
+    const created = (await columns()).find((column) => !before.has(column.id));
+    assert.ok(created, "the homework was added");
+    let id = created.id;
+    try {
+      assert.deepEqual([created.kind, created.name, created.nameFromHandout], ["homework", created.date, true]);
+      const read = async () => (await columns()).find((column) => column.id === id);
+
+      // Its dialog: the name field empty with the name as placeholder; choosing the handout renames the column.
+      const head = `th[data-column="${id}"] button.sl-exam-column-edit`;
+      await page.waitForSelector(head, { timeout: 20000 });
+      await click(page, head);
+      await page.waitForSelector("dialog[open] .sl-exam-homework-handout-choose", { timeout: 10000 });
+      assert.deepEqual(await page.$eval("dialog[open] input[name=name]", (input) => [input.value, input.placeholder]), ["", created.date]);
+      await click(page, "dialog[open] .sl-exam-homework-handout-choose");
+      await page.waitForSelector("dialog[open] .sl-exam-picker-choose", { timeout: 10000 });
+      await page.type("dialog[open] .sl-exam-picker-search", "test-exam-homework-handout");
+      await click(page, 'dialog[open] .sl-exam-picker-choose[data-path="test-exam-homework-handout.md"]');
+      await page.waitForFunction(() => document.querySelector("dialog[open] input[name=name]")?.placeholder === "test-exam-homework-handout", { timeout: 10000 });
+      assert.deepEqual([(await read()).name, (await read()).nameFromHandout], ["test-exam-homework-handout", true]);
+
+      // A typed name stays; emptied, the handout's title comes back.
+      await page.type("dialog[open] input[name=name]", "HÜ eigen");
+      await page.$eval("dialog[open] input[name=name]", (input) => input.dispatchEvent(new Event("change")));
+      await eventually(read, (column) => column.name === "HÜ eigen");
+      assert.equal((await read()).nameFromHandout, false);
+      await page.$eval("dialog[open] input[name=name]", (input) => {
+        input.value = "";
+        input.dispatchEvent(new Event("change"));
+      });
+      await eventually(read, (column) => column.nameFromHandout === true);
+      assert.equal((await read()).name, "test-exam-homework-handout");
+      await page.waitForFunction(() => document.querySelector("dialog[open] input[name=name]")?.placeholder === "test-exam-homework-handout", { timeout: 10000 });
+      await click(page, "dialog[open] .sl-exam-column-close");
+      await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 10000 });
+      await page.waitForFunction((column) => document.querySelector(`th[data-column="${column}"]`)?.textContent.includes("test-exam-homework-handout"), { timeout: 10000 }, id);
+    } finally {
+      await fetchAs(teacher, `/exam/api/assessments/${id}`, { method: "DELETE" });
+      id = null;
+    }
+  });
+});
+
 describe("an offline test's handout variables", () => {
   const handout = "test-exam-variables-handout.md";
   let student;
@@ -15593,6 +15650,69 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
         opened.db.prepare("DELETE FROM assessment WHERE id = ?").run(homeworkId);
         opened.db.prepare("DELETE FROM sitting WHERE id = ?").run(sittingId);
         opened.db.prepare("DELETE FROM test WHERE name = 'Brick Test' AND course_id = ?").run(course.id);
+      } finally {
+        opened.db.close();
+      }
+    }
+  });
+
+  test("a task's bricks (handout-named-bricks): the due brick says when it was handed out, a differing handout title below the name on both, none for a student before the handout is served; pointing at or focusing one outlines only its partner", async () => {
+    const { db } = openDatabase(run.databasePath);
+    let laterId;
+    try {
+      // A second homework over the same handout, served only from 2027-03-01: its title stays hidden from the student.
+      laterId = createColumn(db, course.id, { kind: "homework", name: "Later HW", date: "2027-03-15" }).id;
+      db.prepare("INSERT INTO homework_handout (assessment_id, path, visible_from) VALUES (?, ?, '2027-03-01')").run(laterId, pages.homework);
+    } finally {
+      db.close();
+    }
+    const panache = (role, date, period) => `${cell(date, period)} .sl-exam-plan-task[data-role="${role}"]`;
+    const read = (target, selector) => target.$eval(selector, (li) => ({ text: li.textContent, title: li.querySelector(".sl-exam-plan-task-title")?.textContent ?? null, handedOut: li.querySelector(".sl-exam-plan-task-handed-out")?.textContent ?? null }));
+    const partners = (target) => target.$$eval(".is-partner", (found) => found.map((each) => `${each.dataset.role ?? "info"}|${each.closest("[data-key]")?.dataset.key ?? ""}`));
+    try {
+      await openPlan(page, "?week=2027-02-01");
+      await page.waitForSelector(panache("due", "2027-02-01", 5), { timeout: 10000 });
+      const due = await read(page, panache("due", "2027-02-01", 5));
+      assert.match(due.text, /Due.*Panache HW/);
+      assert.equal(due.title, "Panache", "the handout's title below a name that differs");
+      assert.match(due.handedOut, /handed out 07\D09\D2026/);
+      const handout = await read(page, panache("handout", "2026-09-07", 1));
+      assert.deepEqual([handout.title, handout.handedOut], ["Panache", null]);
+
+      // Pointing at the due brick outlines the hand-out brick, and only it; leaving takes the outline away.
+      await page.hover(panache("due", "2027-02-01", 5));
+      await page.waitForFunction(() => document.querySelectorAll(".is-partner").length > 0, { timeout: 5000 });
+      assert.deepEqual(await partners(page), ["handout|2026-09-07|1"]);
+      const look = await page.$eval(panache("handout", "2026-09-07", 1), (li) => [getComputedStyle(li).outlineStyle, getComputedStyle(li).outlineWidth]);
+      assert.deepEqual(look, ["dashed", "3px"]);
+      await page.mouse.move(0, 0);
+      await page.waitForFunction(() => document.querySelectorAll(".is-partner").length === 0, { timeout: 5000 });
+      // The keyboard on the other homework's hand-out brick: only its own due brick.
+      await page.focus(`${panache("handout", "2027-03-01", 1)} .sl-exam-drag-handle`);
+      await page.waitForFunction(() => document.querySelectorAll(".is-partner").length > 0, { timeout: 5000 });
+      assert.deepEqual(await partners(page), ["due|2027-03-15|5"]);
+      await page.$eval(`${panache("handout", "2027-03-01", 1)} .sl-exam-drag-handle`, (handle) => handle.blur());
+      await page.waitForFunction(() => document.querySelectorAll(".is-partner").length === 0, { timeout: 5000 });
+
+      // The students' page: the served handout's title on both bricks, the hand-out day on the due brick; nothing of the other's title yet.
+      await openPage(student.page, `/exam/my/courses/${course.id}/plan`, ".sl-exam-plan.is-student .sl-exam-plan-grid");
+      const served = await read(student.page, panache("due", "2027-02-01", 5));
+      assert.equal(served.title, "Panache");
+      assert.match(served.handedOut, /handed out 07\D09\D2026/);
+      assert.equal((await read(student.page, panache("handout", "2026-09-07", 1))).title, "Panache");
+      const later = await read(student.page, panache("handout", "2027-03-01", 1));
+      assert.match(later.text, /Later HW/);
+      assert.equal(later.title, null, "not before the handout is served");
+      assert.equal((await read(student.page, panache("due", "2027-03-15", 5))).title, null);
+      await student.page.hover(panache("due", "2027-02-01", 5));
+      await student.page.waitForFunction(() => document.querySelectorAll(".is-partner").length > 0, { timeout: 5000 });
+      assert.deepEqual(await partners(student.page), ["handout|2026-09-07|1"]);
+    } finally {
+      const opened = openDatabase(run.databasePath);
+      try {
+        opened.db.prepare("DELETE FROM plan_entry WHERE task_id = ?").run(laterId);
+        opened.db.prepare("DELETE FROM homework_handout WHERE assessment_id = ?").run(laterId);
+        opened.db.prepare("DELETE FROM assessment WHERE id = ?").run(laterId);
       } finally {
         opened.db.close();
       }

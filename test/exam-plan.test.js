@@ -304,7 +304,8 @@ describe("the students' projection", () => {
     assert.deepEqual(weekOf(seen, "2026-12-21").lessons[0].sittings, [{ name: "JPA Test", opensAt: at("2026-12-21", "08:00"), closesAt: at("2026-12-21", "08:50") }]);
     assert.equal(weekOf(seen, "2027-01-11").lessons[0].sittings.length, 1, "their own make-up");
     assert.equal(weekOf(seen, "2027-01-18").lessons[0].sittings.length, 0, "not another's");
-    const brick = { kind: "task", taskKind: "homework", name: "CDI 1", dueDate: "2026-11-09", note: null, text: null, continued: false, reachedTo: null, continuedFrom: null };
+    // The handout's title "Queries" differs from the name and is served: both bricks carry it (handout-named-bricks D4).
+    const brick = { kind: "task", taskId: column.id, taskKind: "homework", name: "CDI 1", dueDate: "2026-11-09", handoutDay: "2026-10-05", handoutTitle: "Queries", note: null, text: null, continued: false, reachedTo: null, continuedFrom: null };
     assert.deepEqual(weekOf(seen, "2026-10-05").lessons[0].entries, [{ ...brick, role: "handout", href: `/exam/my/homework/${column.id}/handout` }]);
     assert.deepEqual(weekOf(seen, "2026-11-09").lessons[1].entries, [{ ...brick, role: "due", href: null }]);
     assert.deepEqual(weekOf(seen, "2026-10-05").tasks, []);

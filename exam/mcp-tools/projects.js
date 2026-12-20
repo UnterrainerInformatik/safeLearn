@@ -90,7 +90,8 @@ export function projectTools(db, { tool, seen }) {
         "its number; students of a handout beyond the new list go to group 1. A path without a file refuses the whole call " +
         "with 400 and nothing changes. Emptying the list of a running project is refused with 409. The answer is the project " +
         "with `classReadable` (paths the class can already read under their own directive - set anyway, but tell the teacher) " +
-        "and `moved` (how many students went to group 1)." +
+        "and `moved` (how many students went to group 1). A project whose name follows its handouts (`nameFromHandout`) is " +
+        "renamed after them: their shared leading words, else group 1's name." +
         (keepsTeams()
           ? " With one assignment per group, each handout added gets its own assignment (named after its group, without template; " +
             "a removed handout's assignment stays in the platform, the answer's `assignmentSlugs` name them)."

@@ -111,6 +111,8 @@
   /* A homework's or project's hand-out and due brick (lesson-log-tasks D7): cyan, used by no kind and no test. */
   --sl-exam-brick-task-fill: rgba(8, 145, 178, 0.16);
   --sl-exam-brick-task-edge: #0891b2;
+  /* The outline of a task brick's counterpart while the other is pointed at or focused (handout-named-bricks D6). */
+  --sl-exam-brick-partner: #b45309;
   /* The boundary between two weeks of a grid (lesson-log-tasks D6): clearly stronger than a tray's edge. */
   --sl-exam-plan-week-rule: #57606a;
   --sl-exam-brick-gloss: rgba(255, 255, 255, 0.6);
@@ -206,6 +208,7 @@
   --sl-exam-brick-sitting-edge: #a78bfa;
   --sl-exam-brick-task-fill: rgba(34, 211, 238, 0.16);
   --sl-exam-brick-task-edge: #22d3ee;
+  --sl-exam-brick-partner: #fbbf24;
   --sl-exam-plan-week-rule: #8b949e;
   --sl-exam-brick-gloss: rgba(255, 255, 255, 0.12);
   --sl-exam-brick-tag-tech: #1b6e33;
@@ -6851,6 +6854,29 @@ button.sl-exam-calendar-month-name {
   color: var(--sl-exam-text-quiet);
   font-size: var(--sl-exam-text-small);
   white-space: nowrap;
+}
+
+/* A due brick's hand-out day, beside its date (handout-named-bricks D5). */
+.sl-exam-plan-task-handed-out {
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+  white-space: nowrap;
+}
+
+/* The handout's title below a name that differs from it (handout-named-bricks D5). */
+.sl-exam-plan-task-title {
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+}
+
+.sl-exam-brick .sl-exam-plan-task-title {
+  display: block;
+}
+
+/* The other brick of a task pointed at or focused (handout-named-bricks D6): an outline set off from the brick, not only a colour. */
+.sl-exam [data-task-id].is-partner {
+  outline: 3px dashed var(--sl-exam-brick-partner);
+  outline-offset: 2px;
 }
 
 /* A dead page takes no kind's colour: neutral, edged in the error's colour, and says so in words. */

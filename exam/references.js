@@ -13,6 +13,7 @@ import { mdFilesMap } from "../obsidian.js";
 import { ConflictError, getCourse, inTransaction, InvalidInputError, NotFoundError, scopeSql, visibleRecord } from "./classes.js";
 import { semesterOf } from "./grading.js";
 import { handoutResolves } from "./handout.js";
+import { followHandout } from "./handout-title.js";
 
 /**
  * Every place a handout path is stored, by the kind the page and the route
@@ -182,6 +183,8 @@ export function correctHandout(db, scope, { kind, id, part = null, from, to } = 
   if (kind === "test") db.prepare(place.update[part]).run(to, id);
   else if (kind === "project") db.prepare(place.update).run(to, id, part);
   else db.prepare(place.update).run(to, id);
+  // The file name stays, so a name that follows the handout keeps its title; followed anyway, as every handout write is.
+  if (kind !== "test") followHandout(db, id);
   console.log(`[exam] Handout of ${kind} ${id}${part === null ? "" : ` (${part})`} corrected: ${from} -> ${to}`);
   return { kind, id, part, path: to };
 }

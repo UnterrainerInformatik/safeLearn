@@ -153,7 +153,10 @@ export function registerGradebookRoutes(router, { db, handle, startPage }) {
   api("put", "/columns/:id/handout", async (req) => {
     const id = await seen(req, "assessment", req.params.id);
     const body = req.body ?? {};
-    return updateHomeworkHandout(db, id, { path: body.path, visibleFrom: body.visibleFrom, variables: body.variables });
+    const handout = updateHomeworkHandout(db, id, { path: body.path, visibleFrom: body.visibleFrom, variables: body.variables });
+    // The column's name as it stands now: one that follows the handout changed with it (handout-named-bricks D7).
+    const column = getColumn(db, id);
+    return { ...handout, columnName: column.name, nameFromHandout: column.nameFromHandout };
   });
   // A test, short test or homework column's release, and taking it back (column-grade-release D3). Answers the column.
   api("put", "/assessments/:id/release", async (req) => setColumnRelease(db, await seen(req, "assessment", req.params.id), true));

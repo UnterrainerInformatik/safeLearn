@@ -175,7 +175,10 @@ export function gradebookTools(db, { tool, seen }) {
         "Adds a hand-entered column to a course's gradebook, as the sheet's \"new column\" does. `kind`: `test` (a test graded " +
         "by hand), `shorttest`, `presentation`, `project`, `projectmark` (a project's `+`/`-` column; needs `projectId`, a " +
         "project of the same course), `plusminus` (participation: grades and the marks `+`, `o`, `-`) or `homework`. `date` " +
-        "lies in the course's school year; without `name` the column is named by its date. `maxPoints` only for a test, a short " +
+        "lies in the course's school year; without `name` the column is named by its date. A homework or project without `name` " +
+        "(or with an empty one) follows its handout instead: a homework is named by its handout page (`CDI 1` from " +
+        "`(01) CDI 1 (EXE).md`), a project by what its group handouts' names have in common, else group 1's; the name changes " +
+        "whenever the handout does and is the date until there is one. `nameFromHandout` in the answer says so. `maxPoints` only for a test, a short " +
         "test or a homework; without it their results are in percent. A category weighing 0 % in the course is refused. " +
         "Returns the column; its id goes straight into check_results and set_results. A test, short test or homework column " +
         "starts not released: its students see nothing of it until release_column. Check get_gradebook first: the sheet " +
@@ -188,7 +191,7 @@ export function gradebookTools(db, { tool, seen }) {
         courseId: id("course"),
         kind: z.enum(entryKinds).describe("The kind of column; see the description."),
         date: z.string().describe("YYYY-MM-DD, within the course's school year."),
-        name: z.string().optional().describe("The column's name; its date if omitted."),
+        name: z.string().optional().describe("The column's name; its date if omitted - for a homework or project its handout's title, following it."),
         maxPoints: z.number().optional().describe("For a test, a short test or a homework: the maximum in points. Percent if omitted."),
         projectId: z.number().int().positive().optional().describe("For `projectmark` only: the project column's id."),
         weight,
@@ -233,14 +236,15 @@ export function gradebookTools(db, { tool, seen }) {
         "stays. A new maximum rescales the results in one step and is refused below an existing result; a column with results " +
         "keeps counting in points or in percent; a column computed from a test on paper takes no maximum but a weight. An " +
         "online test's column, `test-<id>` as get_gradebook lists it, takes only `weight`; anything else is refused with 409. " +
-        "A project's `projectmark` column takes no weight. A homework also takes `handout`, `visibleFrom` and `variables`, " +
+        "A project's `projectmark` column takes no weight. A homework's or project's `name` given stops it following its handout; an " +
+        "empty `name` makes it follow again (`nameFromHandout`). A homework also takes `handout`, `visibleFrom` and `variables`, " +
         "applied with the rest in one step; other kinds refuse them with 400." +
         handoutNote,
       inputSchema: {
         columnId: z
           .union([z.number().int().positive(), z.string().regex(/^test-[1-9]\d*$/)])
           .describe("The gradebook column's id: a number, or `test-<id>` for an online test's column."),
-        name: z.string().optional(),
+        name: z.string().optional().describe("The new name; empty: a homework or project follows its handout again."),
         date: z.string().optional().describe("YYYY-MM-DD, within the course's school year."),
         maxPoints: z.number().nullable().optional(),
         groupFactor: z.object({ a: z.number(), b: z.number() }).optional().describe("Each 1.00 to 2.00; only one above 1."),

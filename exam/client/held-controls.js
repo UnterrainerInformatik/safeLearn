@@ -23,16 +23,38 @@ export function reachLines(entry) {
 }
 
 /**
- * What a homework's or a project's brick reads (lesson-log-tasks): a
- * hand-out brick its kind, its name and its due date, a due brick that it is
- * due, its name and the date - in words, the colour only groups them.
+ * The words of a homework's or a project's brick (lesson-log-tasks,
+ * handout-named-bricks D5), shared by the lesson log's bricks and the next
+ * lesson's lines so both read alike: `tag` (its kind, or that it is due),
+ * `date` (a hand-out brick's due date, a due brick's date), `handedOut` (a
+ * due brick's hand-out day, null without one) and `title` (the handout's
+ * title where it differs from the name, else null).
  */
-export function taskWords(task) {
-  const name = task.href ? h("a", { href: task.href, class: "sl-exam-plan-task-name" }, task.name) : h("span", { class: "sl-exam-plan-task-name" }, task.name);
-  // The tag and the name on one line, as a page's kind and name; the date below it, as a note.
+export function taskParts(task) {
   const tag = task.role === "due" ? t("exam.plan.due") : task.taskKind === "project" ? t("exam.plan.project") : t("exam.plan.homework");
   const date = task.role === "due" ? format.date(task.dueDate) : t("exam.plan.dueOn", { date: format.date(task.dueDate) });
-  return [h("span", { class: "sl-exam-plan-task-line" }, h("span", { class: "sl-exam-plan-tag" }, tag), " ", name), " ", h("span", { class: "sl-exam-plan-task-date" }, date)];
+  const handedOut = task.role === "due" && task.handoutDay ? t("exam.plan.handedOutOn", { date: format.date(task.handoutDay) }) : null;
+  const title = task.handoutTitle && task.handoutTitle.trim() !== String(task.name ?? "").trim() ? task.handoutTitle : null;
+  return { tag, date, handedOut, title };
+}
+
+/**
+ * What a homework's or a project's brick reads (lesson-log-tasks): a
+ * hand-out brick its kind, its name and its due date, a due brick that it is
+ * due, its name, the date and when it was handed out; both the handout's
+ * title below a name that differs - in words, the colour only groups them.
+ */
+export function taskWords(task) {
+  const { tag, date, handedOut, title } = taskParts(task);
+  const name = task.href ? h("a", { href: task.href, class: "sl-exam-plan-task-name" }, task.name) : h("span", { class: "sl-exam-plan-task-name" }, task.name);
+  // The tag and the name on one line, as a page's kind and name; the title and the dates below it, as a note.
+  return [
+    h("span", { class: "sl-exam-plan-task-line" }, h("span", { class: "sl-exam-plan-tag" }, tag), " ", name),
+    title ? [" ", h("span", { class: "sl-exam-plan-task-title" }, title)] : null,
+    " ",
+    h("span", { class: "sl-exam-plan-task-date" }, date),
+    handedOut ? [" ", h("span", { class: "sl-exam-plan-task-handed-out" }, handedOut)] : null,
+  ];
 }
 
 /**
