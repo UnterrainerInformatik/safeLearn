@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: 8f25b76a-8188-4115-b1a6-e93e22f2c52f
-  modified: 2026-12-20T07:34:49.392Z
+  modified: 2026-12-20T18:35:47.307Z
 ---
 
 Keep this file current at all times, because after a `/clear` nothing else knows it:
@@ -17,5 +17,6 @@ Keep this file current at all times, because after a `/clear` nothing else knows
 
 **Changes since (no full run yet):**
 - project-runs-in-lesson-log (applied 2026-12-20; unit group 1567/1567 and the browser group "curricula and lesson plans" 23/23 green)
+- handout-named-bricks (applied 2026-12-20; unit group 1562/1562 after two expectation fixes, 5 targeted exam browser tests green, highlight measured in Firefox + Chromium headless)
 
 Used for the question before a full run in [[test-runs-targeted-first]].
