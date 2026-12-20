@@ -12,6 +12,11 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
 
 # Planung
 
+## HÜ- und Projekt-Bausteine: Name aus der Angabe, Bausteine sichtbar gekoppelt
+Gerald (2026-12-20): Im Lehrstoff lässt sich der rote HÜ-Ausgabe-Baustein nicht seinem Abgabe-Baustein zuordnen, außer die Notenbuch-Spalte heißt genau wie die Angabe. Heute zeigen beide Bausteine (`taskWords` in `exam/client/held-controls.js`, `plannedIn` in `exam/client/classes.js`) den Spaltennamen (`assessment.name`); die Angabe-Seite hat ihren eigenen Titel, z. B. „(01) CDI 1 (EXE)“, und der Abgabe-Baustein sagt nicht, wann ausgegeben wurde. Den Namen ganz zu streichen geht nicht: Notenbuch-Spaltenkopf, Notenansicht der Schüler und MCP brauchen ihn, eine HÜ ohne Angabe-Datei hätte keinen, ein Projekt mit mehreren Gruppen-Angaben hat mehrere, ein Test hat keine Angabe. Als **ein** Change umsetzen:
+1. **Name aus der Angabe als Vorgabe (HÜ, Projekt):** Das Namensfeld wird optional. Leer gilt der Titel der Angabe (HÜ: der Seitentitel; Projekt: der gemeinsame Teil der Gruppen-Angaben, sonst der von Gruppe 1). Wechselt die Angabe, zieht der Name nach, solange er nicht von Hand geändert wurde. Tests behalten den Pflichtnamen.
+2. **Ausgabe- und Abgabe-Baustein sichtbar gekoppelt:** Zeigen oder Fokussieren hebt das Gegenstück hervor; der Abgabe-Baustein zeigt zusätzlich „ausgegeben <Datum>“; weicht der Titel der Angabe vom Spaltennamen ab, steht er klein darunter.
+
 # Permissions
 
 # Gradebook
