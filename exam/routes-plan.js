@@ -52,6 +52,9 @@ import {
   shiftPlan,
   sittingMoveTimes,
   studentPlan,
+  followDueOfForecast,
+  homeworkWithoutHandout,
+  matchHomework,
   takeOver,
   updateEntry,
 } from "./plan.js";
@@ -237,8 +240,12 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
    * kept under the record kind `curriculum` of its curriculum, which every
    * teacher sees, and restores only this forecast.
    */
-  const forecastChange = (req, res, forecastId, change) =>
-    offerUndo(undo, req, res, withForecastChange(db, forecastId, change), { kind: "curriculum", id: getForecast(db, forecastId).curriculum.id });
+  const forecastChange = (req, res, forecastId, change) => {
+    const answer = offerUndo(undo, req, res, withForecastChange(db, forecastId, change), { kind: "curriculum", id: getForecast(db, forecastId).curriculum.id });
+    // The due dates that follow a due element of it follow at once (homework-due-element-and-matching D4).
+    followDueOfForecast(db, forecastId);
+    return answer;
+  };
   api("get", "/forecasts/:id", (req) => getForecast(db, idOf(req.params.id)));
   api("put", "/forecasts/:id", (req) => updateForecast(db, idOf(req.params.id), req.body ?? {}));
   // Confirmed on the page with the courses that chose it; cannot be undone.
@@ -275,7 +282,12 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const id = idOf(req.params.id);
     return forecastChange(req, res, forecastOfLesson(db, id), () => removeForecastLesson(db, id));
   });
-  api("post", "/forecast-lessons/:id/entries", (req) => addForecastEntry(db, idOf(req.params.id), req.body ?? {}));
+  api("post", "/forecast-lessons/:id/entries", (req) => {
+    const lessonId = idOf(req.params.id);
+    const entry = addForecastEntry(db, lessonId, req.body ?? {});
+    followDueOfForecast(db, forecastOfLesson(db, lessonId));
+    return entry;
+  });
   api("patch", "/forecast-entries/:id", (req) => updateForecastEntry(db, idOf(req.params.id), req.body ?? {}));
   api("delete", "/forecast-entries/:id", (req, res) => {
     const id = idOf(req.params.id);
@@ -292,7 +304,9 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const plan = planOf(db, course, periods, { from: dateQuery(req.query.from), to: dateQuery(req.query.to), people: people() });
     // Where the page opens (quick-lesson-log D5): the oldest of the user's lessons still to check off, null in a closed year.
     const openAt = openAtOf(db, course, periods, identityOf(req), { people: people() });
-    return { ...plan, canWrite: !course.year.closed && periods.length > 0, username: identityOf(req), continuable: [...continuableLessons(db, course, periods)], openAt };
+    // How many homework columns lack a handout: the planned hand-out brick offers to match one while there is some (homework-due-element-and-matching D6).
+    const homeworkWithout = course.year.closed ? 0 : homeworkWithoutHandout(db, course).length;
+    return { ...plan, canWrite: !course.year.closed && periods.length > 0, username: identityOf(req), continuable: [...continuableLessons(db, course, periods)], openAt, homeworkWithoutHandout: homeworkWithout };
   });
   // A course's lessons that take place, per semester: the dates a lesson plan's page shows (planning-bricks D6).
   api("get", "/courses/:id/lesson-dates", async (req) => lessonDatesOf(db, await courseOf(req), periods, { people: people() }));
@@ -340,6 +354,16 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     // A planned homework taken over is a new homework: its assignment comes after the commit (homework-from-lesson-plan D4).
     await startHomeworkAssignments(db, (answer?.homework ?? []).map((item) => item.id), { by: identityOf(req) });
     return answer;
+  });
+  // A planned homework matched to an old homework column without a handout (homework-due-element-and-matching D6).
+  api("get", "/courses/:id/plan/homework-without-handout", async (req) => {
+    const course = await courseOf(req);
+    const path = typeof req.query.path === "string" && req.query.path !== "" ? req.query.path : null;
+    return { path, columns: homeworkWithoutHandout(db, course, { path }) };
+  });
+  api("post", "/courses/:id/plan/match-homework", async (req, res) => {
+    const course = await courseOf(req);
+    return offerUndo(undo, req, res, write(() => matchHomework(db, course, periods, req.body ?? {})), { kind: "course", id: course.id });
   });
   api("post", "/courses/:id/plan/back-to-forecast", async (req, res) => {
     const course = await courseOf(req);

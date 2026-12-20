@@ -904,7 +904,10 @@
         "lessonPlanEntry": "The entry {id} is no entry of the course's lesson plan.",
         "lessonPlanEntryTwice": "The lesson plan entry {id} is named twice.",
         "lessonPlanEntryPath": "The lesson plan entry {id} is a planned homework of another page.",
-        "handedOut": "This planned homework is handed out already, as the homework {name}."
+        "handedOut": "This planned homework is handed out already, as the homework {name}.",
+        "dueWithoutHomework": "The homework {name} does not exist yet: take its planned homework over first, or in the same call.",
+        "matchHasHandout": "{name} has a handout already.",
+        "notPlannedHomework": "{path} is no planned homework of this lesson log."
       },
       "forecast": {
         "direction": "Push or pull: nothing else.",
@@ -930,7 +933,11 @@
         "refused": "{count} parts were refused; nothing was stored.",
         "semester": "The semester is 1 or 2.",
         "target": "Name either a lesson plan to overwrite or a curriculum to create one of, not both.",
-        "text": "A text has 1 to 200 characters."
+        "text": "A text has 1 to 200 characters.",
+        "dueWithoutHomework": "The lesson plan has no planned homework {name} before this due element.",
+        "dueBefore": "The due element of {name} stands in a later lesson of the same semester than its planned homework.",
+        "dueTwice": "{name} has a due element in the lesson plan already.",
+        "dueNote": "A due element carries no note."
       }
     },
     "frame": {
@@ -2529,7 +2536,13 @@
       "plannedHomework": "planned homework",
       "plannedHandoutWords": "Planned homework {title}, due {date}",
       "plannedDueWords": "Planned homework {title} due on {date}",
-      "datesMoved": "Hand-out/due moved: {name}, handed out {handout}, due {due}."
+      "datesMoved": "Hand-out/due moved: {name}, handed out {handout}, due {due}.",
+      "matchHomework": "Belongs to an existing homework …",
+      "plannedMenu": "Menu of the planned homework {title}",
+      "matchTitle": "{title} belongs to …",
+      "matchHint": "Choose the homework without a handout that {title} belongs to. It gets the page as its handout; its name and due date stay.",
+      "matchSameName": "same name",
+      "matchDone": "{name} now has {title} as its handout."
     },
     "forecast": {
       "addFirst": "Add the first lesson",
@@ -2616,7 +2629,14 @@
       "noLessonLeft": "No lesson left in the semester",
       "span": "{from} – {to}",
       "helpDates": "With a course chosen in the bar that uses this curriculum, each lesson shows the date it falls on this year for that course: lesson n on the course's n-th lesson that takes place, cancelled lessons left out. This week's lessons are tinted, past ones greyed.",
-      "homeworkCreated": "Homework “{name}” created, due {date}."
+      "homeworkCreated": "Homework “{name}” created, due {date}.",
+      "setDue": "Set due …",
+      "dueElement": "Due: {title}",
+      "dueTag": "Due:",
+      "setDueTitle": "Due element of {title}",
+      "setDueLesson": "Due in lesson",
+      "setDueConfirm": "Set due",
+      "setDueNoLesson": "The semester has no lesson after this one."
     }
   }
 }

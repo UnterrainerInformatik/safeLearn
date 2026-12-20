@@ -9,7 +9,7 @@
  * follow every new entry, weight and threshold at once (design.md, D7).
  */
 
-import { reconcileCourseTasks, usePlannedHomeworkMaker } from "./plan.js";
+import { followDueOfCourse, reconcileCourseTasks, usePlannedHomeworkMaker } from "./plan.js";
 import {
   categoriesInUse,
   ConflictError,
@@ -32,7 +32,7 @@ import { countingGroups, hasTwoGroups, isPaper, viennaDate } from "./tests.js";
 import { paperResults } from "./paper-grades.js";
 import { defaultScale, storedScale, writeScale } from "./scale.js";
 import { courseProjects, projectRunning } from "./projects.js";
-import { followDue, getHomeworkHandout, hasDueFollows, setHomeworkHandout, setHomeworkVisibleFrom } from "./homework.js";
+import { followDue, getHomeworkHandout, hasDueEntry, hasDueFollows, setHomeworkHandout, setHomeworkVisibleFrom } from "./homework.js";
 import { assignmentView } from "./submission-link.js";
 import { windowOnRedate } from "./submission-window.js";
 import { followHandout, hasFlag } from "./handout-title.js";
@@ -505,13 +505,16 @@ export function createColumn(db, courseId, input) {
  * Creates the homework of a planned homework taken over into `lesson` of
  * `course` (homework-from-lesson-plan D4): a homework column without a
  * maximum, named by its handout `path`, visible from the lesson's date and
- * due on `dueDate`, following that day. Its hand-out brick is inserted at
+ * due on `dueDate`, following that day - or, with `dueEntryLineage`, the
+ * lesson of that due element. Its hand-out brick is inserted at
  * `position` of the lesson, anchored on that day and remembered as taken over
  * (`lineage`); the due brick is placed by the usual rule. Inside the caller's
  * transaction. Answers `{ id, rowId, name, dueDate }`.
  */
-function createPlannedHomework(db, course, lesson, { path, lineage, position, dueDate }) {
+function createPlannedHomework(db, course, lesson, { path, lineage, position, dueDate, dueEntryLineage = null }) {
   const { id } = createColumn(db, course.id, { kind: "homework", date: dueDate, name: "", dueFollows: true });
+  // It follows its due element's lesson instead of its hand-out day (homework-due-element-and-matching D3, D5).
+  if (dueEntryLineage !== null && hasDueEntry(db)) db.prepare("UPDATE assessment SET due_entry_id = ? WHERE id = ?").run(dueEntryLineage, id);
   // The visible-from day first, without a path, so that no brick is placed yet; then the brick, then the handout it anchors on.
   setHomeworkVisibleFrom(db, id, lesson.date);
   const rowId = Number(
@@ -588,8 +591,12 @@ export function updateColumn(db, id, input = {}) {
       db.prepare("UPDATE manual_entry SET value = points / ?, updated_at = ? WHERE assessment_id = ?").run(maxPoints, now(), id);
     }
     if (dueFollows !== null) {
+      // `due_entry_id` stays: an emptied date follows the due lesson again while its due element is laid out, else the hand-out day (homework-due-element-and-matching D3).
       db.prepare("UPDATE assessment SET due_follows = ? WHERE id = ?").run(dueFollows, id);
-      if (dueFollows === 1) followDue(db, id);
+      if (dueFollows === 1) {
+        followDueOfCourse(db, row.course_id);
+        followDue(db, id);
+      }
     }
     if (date !== row.held_on) reconcileCourseTasks(db, row.course_id);
   });

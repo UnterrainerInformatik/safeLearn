@@ -15175,6 +15175,142 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     }
   });
 
+  test("a planned homework's due element (homework-due-element-and-matching): set on the lesson plan's page it carries the planned due brick, an old column without a handout is matched from the planned brick with Undo, the homework taken over follows a cancelled day", async () => {
+    await write({});
+    // As above: the course's Panache HW lets its page go for this test.
+    const opened = openDatabase(run.databasePath);
+    const panache = opened.db.prepare("SELECT h.assessment_id AS id, h.path FROM homework_handout h JOIN assessment a ON a.id = h.assessment_id WHERE a.course_id = ? AND h.path = ?").get(course.id, pages.homework);
+    opened.db.prepare("UPDATE homework_handout SET path = NULL WHERE assessment_id = ?").run(panache.id);
+    opened.db.close();
+    const { id } = await curriculumWithPages("WMC Due element 8XPL");
+    const forecastId = forecastOfTexts(id, 60);
+    let homeworkEntry;
+    {
+      const { db } = openDatabase(run.databasePath);
+      try {
+        const second = db.prepare("SELECT id FROM forecast_lesson WHERE forecast_id = ? AND semester = 1 AND position = 1").get(forecastId).id;
+        homeworkEntry = db.prepare("INSERT INTO forecast_entry (lesson_id, position, path) VALUES (?, 1, ?) RETURNING id").get(second, pages.homework).id;
+      } finally {
+        db.close();
+      }
+    }
+    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: id, forecastId } });
+    const lessonsOf = async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}/plan`)).json.weeks.flatMap((week) => week.lessons.filter(Boolean)).sort((a, b) => a.date.localeCompare(b.date) || a.period - b.period);
+    const showing = async (number) => (await lessonsOf()).find((lesson) => lesson.forecastLesson?.number === number && lesson.forecastLesson.semester === 1);
+    const homeworkRows = () => {
+      const { db } = openDatabase(run.databasePath);
+      try {
+        return db.prepare("SELECT a.id, a.name, a.held_on, a.due_follows, a.due_entry_id FROM assessment a JOIN homework_handout h ON h.assessment_id = a.id WHERE a.course_id = ? AND h.path = ?").all(course.id, pages.homework);
+      } finally {
+        db.close();
+      }
+    };
+    const planned = (key, role) => `${cell(...key.split("|").map((part, index) => (index ? Number(part) : part)))} .sl-exam-brick[data-brick="planned"][data-role="${role}"]`;
+    let old = null;
+    let timeOff = null;
+    try {
+      const open = await ghostLessons();
+      if (open.length < 14) return; // Too close to the year's end for a homework, its due lesson and a cancelled day.
+
+      // Set on the lesson plan's page: "Set due ..." on the HW page, lesson 8 chosen; it reads "Due: Panache".
+      const eighth = (await fetchAs(teacher, `/exam/api/forecasts/${forecastId}`)).json.semesters[0].lessons[7].id;
+      await openPage(page, `/exam/forecasts/${forecastId}?course=${course.id}`, ".sl-exam-forecast");
+      const hwEntry = `${forecastCell(2)} .sl-exam-plan-entry[data-entry="${homeworkEntry}"]`;
+      await page.waitForSelector(hwEntry, { timeout: 10000 });
+      await click(page, `${hwEntry} button.sl-exam-plan-entry-menu`);
+      await click(page, '.sl-exam-menu-item[data-item="set-due"]');
+      await page.waitForSelector("dialog[open] .sl-exam-forecast-due-lesson", { timeout: 10000 });
+      await page.select("dialog[open] .sl-exam-forecast-due-lesson", String(eighth));
+      await click(page, "dialog[open] .sl-exam-forecast-due-confirm");
+      await page.waitForSelector(`${forecastCell(8)} .sl-exam-plan-due-element`, { timeout: 10000 });
+      assert.match(await page.$eval(`${forecastCell(8)} .sl-exam-plan-due-element`, (li) => li.getAttribute("aria-label")), /^Due: Panache$/);
+      // Not in front of its homework: dragged onto lesson 1 it is refused and stays.
+      await drag(page, `${forecastCell(8)} .sl-exam-plan-due-element .sl-exam-drag-handle`, forecastCell(1));
+      const dueAt = async () => (await fetchAs(teacher, `/exam/api/forecasts/${forecastId}`)).json.semesters[0].lessons.findIndex((lesson) => lesson.entries.some((entry) => entry.kind === "due" && entry.dueOf === pages.homework)) + 1;
+      await page.waitForFunction(() => /due element of .*later lesson/.test(document.querySelector(".sl-exam-forecast .sl-exam-message:not([hidden])")?.textContent ?? ""), { timeout: 10000 });
+      assert.equal(await dueAt(), 8, "refused before its homework: the due element stays in lesson 8");
+
+      // The lesson log: the planned hand-out brick due on lesson 8's date, the planned due brick in lesson 8's lesson.
+      const handoutLesson = await showing(2);
+      const dueLesson = await showing(8);
+      assert.equal(handoutLesson.forecast.find((entry) => entry.plannedHomework).plannedHomework.dueDate, dueLesson.date);
+      const handoutKey = `${handoutLesson.date}|${handoutLesson.period}`;
+      const dueKey = `${dueLesson.date}|${dueLesson.period}`;
+      await openPlan(page, `?week=${dueLesson.date}`);
+      await page.waitForSelector(planned(dueKey, "due"), { timeout: 10000 });
+      assert.match(await page.$eval(planned(dueKey, "due"), (li) => li.textContent), /planned homework.*Due.*Panache/);
+
+      // An old column "Panache" without a handout: matched from the planned hand-out brick, the same name first and marked; Undo brings the planned homework back.
+      old = (await fetchAs(teacher, `/exam/api/courses/${course.id}/assessments`, { method: "POST", body: { kind: "homework", name: "Panache", date: dueLesson.date } })).json;
+      await openPlan(page, `?week=${handoutLesson.date}`);
+      await page.waitForSelector(`${planned(handoutKey, "handout")} button.sl-exam-plan-planned-menu`, { timeout: 10000 });
+      await click(page, `${planned(handoutKey, "handout")} button.sl-exam-plan-planned-menu`);
+      await click(page, '.sl-exam-menu-item[data-item="match"]');
+      await page.waitForSelector("dialog[open] .sl-exam-plan-match-item", { timeout: 10000 });
+      const items = await page.$$eval("dialog[open] .sl-exam-plan-match-item", (lis) => lis.map((li) => [li.dataset.column, li.classList.contains("is-match"), li.textContent]));
+      assert.deepEqual(items[0].slice(0, 2), [String(old.id), true]);
+      assert.match(items[0][2], /Panache.*same name/);
+      await click(page, `dialog[open] .sl-exam-plan-match-item[data-column="${old.id}"] .sl-exam-plan-match-choose`);
+      await page.waitForFunction(() => /Panache now has Panache as its handout/.test(document.querySelector(".sl-exam-undo-notice:last-child .sl-exam-undo-text")?.textContent ?? ""), { timeout: 10000 });
+      assert.deepEqual(await eventually(() => homeworkRows().map((row) => row.id), [old.id]), [old.id]);
+      await page.waitForFunction((selector) => !document.querySelector(selector), { timeout: 10000 }, planned(handoutKey, "handout"));
+      await undoLast(page);
+      assert.deepEqual(await eventually(() => homeworkRows(), []), []);
+      await page.waitForSelector(planned(handoutKey, "handout"), { timeout: 10000 });
+
+      // Taken over, the homework is due on lesson 8's date and follows it: a cancelled day before it moves the date.
+      assert.equal((await fetchAs(teacher, `/exam/api/courses/${course.id}/plan/take-over`, { method: "POST", body: { date: handoutLesson.date, period: handoutLesson.period } })).status, 200);
+      const [made] = homeworkRows();
+      assert.deepEqual([made.held_on, made.due_follows, made.due_entry_id !== null], [dueLesson.date, 1, true]);
+      // Every day between the hand-out day and the due day off: lesson 8 falls on a later day.
+      const between = (await lessonsOf()).filter((lesson) => !lesson.cancelled && lesson.date > handoutLesson.date && lesson.date < dueLesson.date);
+      assert.ok(between.length > 0, "a lesson between the hand-out and the due day");
+      const dayBefore = new Date(Date.parse(`${dueLesson.date}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+      timeOff = { from: between[0].date, to: dayBefore };
+      // The course's own days off as they were (a conference among them), put back as they were afterwards: clearing the range would take them too.
+      {
+        const { db } = openDatabase(run.databasePath);
+        try {
+          timeOff.rows = db.prepare("SELECT * FROM time_off WHERE course_id = ?").all(course.id);
+        } finally {
+          db.close();
+        }
+      }
+      const answer = await fetchAs(teacher, `/exam/api/calendar?course=${course.id}`, { method: "PUT", body: { from: timeOff.from, to: timeOff.to, off: true, label: "Due element test" } });
+      assert.equal(answer.status, 200, JSON.stringify(answer.json));
+      const movedTo = await showing(8);
+      assert.ok(movedTo && movedTo.date > dueLesson.date, `lesson 8 falls on a later day: was ${dueLesson.date}, now ${movedTo?.date}`);
+      assert.equal(homeworkRows()[0].held_on, movedTo.date);
+      await openPlan(page, `?week=${movedTo.date}`);
+      await page.waitForSelector(`.sl-exam-plan-cell[data-date="${movedTo.date}"] .sl-exam-plan-task[data-role="due"][data-task-id="${made.id}"]`, { timeout: 10000 });
+      assert.equal(await page.$(planned(`${movedTo.date}|${movedTo.period}`, "due")), null, "its own due brick stands for the due element");
+    } finally {
+      const { db } = openDatabase(run.databasePath);
+      try {
+        if (timeOff) {
+          db.prepare("DELETE FROM time_off WHERE course_id = ?").run(course.id);
+          for (const row of timeOff.rows) {
+            const columns = Object.keys(row);
+            db.prepare(`INSERT INTO time_off (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(...columns.map((column) => row[column]));
+          }
+        }
+        db.prepare("DELETE FROM plan_entry WHERE course_id = ? AND task_id IS NOT NULL AND task_id <> ?").run(course.id, panache.id);
+        const made = db.prepare("SELECT a.id FROM assessment a LEFT JOIN homework_handout h ON h.assessment_id = a.id WHERE a.course_id = ? AND (h.path = ? OR a.id = ?)").all(course.id, pages.homework, old?.id ?? -1);
+        for (const row of made) {
+          db.prepare("DELETE FROM homework_handout WHERE assessment_id = ?").run(row.id);
+          db.prepare("DELETE FROM assessment WHERE id = ?").run(row.id);
+        }
+        db.prepare("UPDATE homework_handout SET path = ? WHERE assessment_id = ?").run(panache.path, panache.id);
+      } finally {
+        db.close();
+      }
+      await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
+      await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+      curriculum = null;
+      await write({});
+    }
+  });
+
   test("a homework's due date in its column dialog (homework-from-lesson-plan): with a handout it may be emptied, then it follows the hand-out day, the date it follows shown in the empty field", async () => {
     const made = await fetchAs(teacher, `/exam/api/courses/${course.id}/assessments`, { method: "POST", body: { kind: "homework", name: "Follow HW", date: "2027-03-20", handoutFields: { path: pages.homework, visibleFrom: "2027-03-01" } } });
     assert.equal(made.status, 200, JSON.stringify(made.json));

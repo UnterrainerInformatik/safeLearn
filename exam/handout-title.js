@@ -51,6 +51,22 @@ export function projectHandoutTitle(paths) {
   return common || names[0] || null;
 }
 
+/**
+ * A name as matching compares it (homework-due-element-and-matching D6): read
+ * as a page name (`material-names`) without position and kind, lower case,
+ * every run of spaces and punctuation dropped.
+ */
+function matchKey(text) {
+  const name = parsePageName(String(text ?? "").trim()).name || String(text ?? "");
+  return name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+/** Whether a column's `name` matches a page's `title`, ignoring case, spaces and punctuation, position and kind. */
+export function titleMatches(name, title) {
+  const [left, right] = [matchKey(name), matchKey(title)];
+  return left !== "" && left === right;
+}
+
 /** Whether the database knows names that follow the handout yet (migration 052). */
 export function hasFlag(db) {
   return db.prepare("SELECT 1 FROM pragma_table_info('assessment') WHERE name = 'name_from_handout'").get() !== undefined;

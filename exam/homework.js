@@ -35,10 +35,18 @@ export function hasDueFollows(db) {
   return db.prepare("SELECT 1 FROM pragma_table_info('assessment') WHERE name = 'due_follows'").get() !== undefined;
 }
 
+/** Whether the database knows homework that follow a due element (migration 054). */
+export function hasDueEntry(db) {
+  return db.prepare("SELECT 1 FROM pragma_table_info('assessment') WHERE name = 'due_entry_id'").get() !== undefined;
+}
+
 /**
  * Moves the due date of homework `id` to its handout's visible-from day + 7
  * days while it follows (homework-from-lesson-plan D5): `due_follows` is set
- * and the homework has a handout with a visible-from day. A day outside the
+ * and the homework has a handout with a visible-from day. A homework that
+ * follows a due element of its lesson plan (`due_entry_id`) follows that
+ * lesson instead (`followDueLessons` of `plan.js`,
+ * homework-due-element-and-matching D3) and is left alone here. A day outside the
  * course's school year is not taken. The date's effects follow as for any
  * change of the column's date: the assignment's window and deadline, the
  * lesson log's due brick. Answers whether the date changed.
@@ -48,7 +56,7 @@ export function followDue(db, id) {
   const row = db
     .prepare(
       `SELECT a.id, a.course_id, a.held_on, h.visible_from FROM assessment a JOIN homework_handout h ON h.assessment_id = a.id
-       WHERE a.id = ? AND a.kind = 'homework' AND a.due_follows = 1 AND h.path IS NOT NULL`
+       WHERE a.id = ? AND a.kind = 'homework' AND a.due_follows = 1 AND h.path IS NOT NULL${hasDueEntry(db) ? " AND a.due_entry_id IS NULL" : ""}`
     )
     .get(id);
   if (!row) return false;

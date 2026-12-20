@@ -22,6 +22,7 @@ import { setTimeOff } from "./calendar.js";
 import { refreshClassMakeups } from "./makeups.js";
 import { removeBench, checkFree } from "./seating.js";
 import { deleteColumn } from "./gradebook.js";
+import { followDueOfCourse } from "./plan.js";
 import { hasVersions, isPaper, refreshCopy, refreshUsageDate, testBegun, testStarted, updateTest } from "./tests.js";
 
 export const undoHeader = "Exam-Undo";
@@ -369,17 +370,19 @@ function planRows(db, courseId) {
 
 /**
  * The dates of a course's homework a plan change may move or create
- * (homework-from-lesson-plan D6), by id: due date, whether it follows, the
- * handout's path and visible-from day, and its results and notes.
+ * (homework-from-lesson-plan D6), by id: due date, whether it follows and
+ * which due element (homework-due-element-and-matching D5), the handout's
+ * path and visible-from day, and its results and notes.
  */
 function homeworkDates(db, courseId) {
   const follows = db.prepare("SELECT 1 FROM pragma_table_info('assessment') WHERE name = 'due_follows'").get() !== undefined;
+  const dueEntry = db.prepare("SELECT 1 FROM pragma_table_info('assessment') WHERE name = 'due_entry_id'").get() !== undefined;
   const notes = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'result_note'").get() !== undefined;
   const handouts = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'homework_handout'").get() !== undefined;
   if (!handouts) return [];
   return db
     .prepare(
-      `SELECT a.id, a.held_on, ${follows ? "a.due_follows" : "0 AS due_follows"}, h.path, h.visible_from,
+      `SELECT a.id, a.held_on, ${follows ? "a.due_follows" : "0 AS due_follows"}, ${dueEntry ? "a.due_entry_id" : "NULL AS due_entry_id"}, h.path, h.visible_from,
          (SELECT COUNT(*) FROM manual_entry m WHERE m.assessment_id = a.id) AS results,
          ${notes ? "(SELECT COUNT(*) FROM result_note n WHERE n.assessment_id = a.id)" : "0"} AS notes
        FROM assessment a LEFT JOIN homework_handout h ON h.assessment_id = a.id
@@ -402,6 +405,8 @@ export function withPlanChange(db, courseId, change) {
   const before = planRows(db, courseId);
   const datesBefore = homeworkDates(db, courseId);
   const answer = change();
+  // Due dates that follow their due lessons follow the changed plan inside the change, so Undo puts them back too (homework-due-element-and-matching D4).
+  followDueOfCourse(db, courseId);
   const after = JSON.stringify(planRows(db, courseId));
   const datesAfter = JSON.stringify(homeworkDates(db, courseId));
   if (after === JSON.stringify(before) && datesAfter === JSON.stringify(datesBefore)) return { answer, restore: null };
@@ -421,6 +426,9 @@ export function withPlanChange(db, courseId, change) {
           db.prepare("UPDATE assessment SET held_on = ? WHERE id = ? AND held_on <> ?").run(row.held_on, row.id, row.held_on);
           if (row.due_follows !== undefined && db.prepare("SELECT 1 FROM pragma_table_info('assessment') WHERE name = 'due_follows'").get()) {
             db.prepare("UPDATE assessment SET due_follows = ? WHERE id = ?").run(row.due_follows, row.id);
+          }
+          if (row.due_entry_id !== undefined && db.prepare("SELECT 1 FROM pragma_table_info('assessment') WHERE name = 'due_entry_id'").get()) {
+            db.prepare("UPDATE assessment SET due_entry_id = ? WHERE id = ?").run(row.due_entry_id, row.id);
           }
           if (row.visible_from !== null) db.prepare("UPDATE homework_handout SET visible_from = ? WHERE assessment_id = ?").run(row.visible_from, row.id);
         }

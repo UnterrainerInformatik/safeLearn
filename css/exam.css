@@ -6908,6 +6908,32 @@ button.sl-exam-calendar-month-name {
   border-left-width: 4px;
 }
 
+/* A lesson plan's due element (homework-due-element-and-matching D1): a due brick's colour and heavier left edge, moved like an entry. */
+.sl-exam-brick[data-brick="due-element"] {
+  --brick-fill: var(--sl-exam-brick-task-fill);
+  --brick-edge: var(--sl-exam-brick-task-edge);
+  border-left-width: 4px;
+}
+
+/* The matching dialog: one line per column, the same name marked in words and weight. */
+.sl-exam-plan-match-list {
+  display: grid;
+  gap: var(--sl-exam-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sl-exam-plan-match-date {
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+}
+
+.sl-exam-plan-match-mark {
+  font-weight: 600;
+  font-size: var(--sl-exam-text-small);
+}
+
 /* A planned due brick in the week's info stands as a line of it. */
 .sl-exam-plan-derived .sl-exam-brick[data-brick="planned"] {
   list-style: none;

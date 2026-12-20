@@ -19,9 +19,10 @@ import { z } from "zod";
 import { getCourse } from "../classes.js";
 import { deleteCurriculum, getCurriculum, listCurricula, setCurriculum } from "../curriculum.js";
 import { classScope, identityOf } from "../gate.js";
-import { planOf, setLessonPlan, shiftPlan } from "../plan.js";
+import { followDueOfForecast, homeworkWithoutHandout, planOf, setLessonPlan, shiftPlan } from "../plan.js";
 import { editForecast, getForecast, listForecasts, setForecast } from "../forecast.js";
 import { startHomeworkAssignments } from "../submissions.js";
+import { titleMatches } from "../handout-title.js";
 import { destroys, id, reads, withLessonPlanNames, writes } from "./shared.js";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
@@ -35,13 +36,22 @@ const curriculumItem = z
   })
   .describe("A page of the corpus with an optional note, a line of text, or a divider.");
 
+const dueOfArg = z
+  .string()
+  .optional()
+  .describe(
+    "Instead of a page or a text: the due element of a planned homework, by its homework page's path. It stands in a later lesson of the " +
+      "same semester than the page's first entry, at most one per page; the homework taken over is due on that lesson's date."
+  );
+
 const planEntry = z
   .object({
     path: z.string().optional().describe("A page of the corpus by its path."),
     note: z.string().nullable().optional().describe("The page's note, at most 200 characters."),
     text: z.string().optional().describe("A text entry instead of a page, 1 to 200 characters."),
+    dueOf: dueOfArg,
   })
-  .describe("A page with an optional note, or a text.");
+  .describe("A page with an optional note, a text, or a planned homework's due element ({ dueOf }).");
 
 /** An entry of a course's lesson log: as a lesson plan's, or a homework's or project's brick named as read (lesson-log-tasks D4). */
 const logEntry = z
@@ -80,6 +90,7 @@ const lessonPlanOperation = z.discriminatedUnion("op", [
     path: z.string().optional().describe("A page of the corpus by its path."),
     note: z.string().nullable().optional().describe("The page's note, at most 200 characters."),
     text: z.string().optional().describe("A text entry instead of a page, 1 to 200 characters."),
+    dueOf: dueOfArg,
   }),
   z.object({ op: z.literal("remove"), entryId: z.number().int().positive().describe("The entry's id, from get_lesson_plan.") }),
   z.object({
@@ -98,6 +109,17 @@ const lessonPlanLessons = (semester) =>
   z
     .array(z.object({ entries: z.array(planEntry).describe("The lesson's entries in order; an empty list keeps the lesson free (a buffer).") }))
     .describe(`The lessons of the ${semester} semester in order; an empty list leaves it without a lesson plan.`);
+
+/**
+ * The plan with each planned homework's `candidates` (homework-due-element-and-matching D7):
+ * the course's homework columns without a handout whose name matches its title, `[{ columnId, name, dueDate }]`.
+ */
+function withCandidates(plan, columns) {
+  const candidates = (title) => columns.filter((column) => titleMatches(column.name, title)).map(({ columnId, name, dueDate }) => ({ columnId, name, dueDate }));
+  const entryOf = (entry) => (entry.plannedHomework ? { ...entry, plannedHomework: { ...entry.plannedHomework, candidates: candidates(entry.plannedHomework.title) } } : entry);
+  const lessonOf = (lesson) => (lesson?.forecast ? { ...lesson, forecast: lesson.forecast.map(entryOf) } : lesson);
+  return { ...plan, weeks: plan.weeks.map((week) => ({ ...week, lessons: week.lessons.map(lessonOf) })) };
+}
 
 /** The plan with each lesson's running projects as `runningProjects: [{ name, dueDate }]` (project-runs-in-lesson-log D5). */
 function withRunningProjects(plan) {
@@ -193,8 +215,11 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "Returns one lesson plan (German Stoffplanung) by its id, from list_lesson_plans: the expected course of a school year in " +
         "lessons, without dates. `name`, `curriculum` (`id`, `name`), `perWeek`, the number of lessons a teaching week of it is laid " +
         "out in; `semesters` holds both semesters, each with its `lessons` in order (`number` from 1), each with its `entries` in " +
-        "order - a page (`path`, `name`, `materialKind`, `note`, `dead` when the path names no page any more) or a `text`, and " +
-        "`originId`, the entry of another lesson plan it was copied from, or null. A lesson without entries is kept free. A course's " +
+        "order - a page (`path`, `name`, `materialKind`, `note`, `dead` when the path names no page any more), a `text`, or a planned " +
+        "homework's due element (`kind` due, `dueOf` its homework page's path, `title`; no page itself) - and " +
+        "`originId`, the entry of another lesson plan it was copied from, or null. A lesson without entries is kept free. A due " +
+        "element sets the due date of the homework taken over from its planned homework: the date of the lesson it falls on, " +
+        "following that lesson until the date is set by hand or the lesson is taken over. A course's " +
         "dated lessons are its lesson log: read them with get_lesson_log.",
       inputSchema: { lessonPlanId: id("lesson plan") },
       annotations: reads,
@@ -214,7 +239,11 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "over from the old lesson plan stay, but texts and pages taken over by id no longer count as taken over, so the lesson plan " +
         "lesson a course reached (`deviation.reached`) can drop until its lesson log takes the lessons over anew. For small " +
         "corrections use edit_lesson_plan, which keeps every other entry's id. The first entry of a homework page (kind HW) is a " +
-        "planned homework: a course shows it as a planned hand-out brick, and taking its lesson over creates the homework. All " +
+        "planned homework: a course shows it as a planned hand-out brick, and taking its lesson over creates the homework. An " +
+        "entry `{ dueOf: <that page's path> }` in a later lesson of the same semester is its due element: the homework taken over " +
+        "is due on the date that lesson falls on and follows that lesson until its date is set by hand or the lesson is taken " +
+        "over; without one it is due 7 days after its hand-out lesson. A due element before its planned homework, in another " +
+        "semester, without one, or a second one of a page is refused at its entry. All " +
         "or nothing: a path that names no page, a text or note over 200 characters, lessons a week outside 1 to 10 or a name that is " +
         "refused (1 to 80 characters, unique within the curriculum) stores nothing, and the refusal names every refused part. Show " +
         "the teacher the whole lesson plan as a table and call this only after they agreed. It never takes a course: a course's " +
@@ -228,16 +257,22 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         secondSemester: lessonPlanLessons("second"),
       },
       annotations: writes,
-      handler: async ({ lessonPlanId, curriculumId, name, ...input }) =>
-        withLessonPlanNames(setForecast(db, { forecastId: lessonPlanId, curriculumId, name }, input)),
+      handler: async ({ lessonPlanId, curriculumId, name, ...input }) => {
+        const written = setForecast(db, { forecastId: lessonPlanId, curriculumId, name }, input);
+        // The due dates that follow a due element of it follow at once (homework-due-element-and-matching D4).
+        followDueOfForecast(db, written.id);
+        return withLessonPlanNames(written);
+      },
     }),
     tool({
       name: "edit_lesson_plan",
       title: "Edit single entries of a lesson plan",
       description:
         "Changes a lesson plan (German Stoffplanung) by `operations`, applied in order, all or nothing: `add` a page (`path`, " +
-        "optional `note`) or a `text` to lesson `lesson` of `semester` at `position` (from 1; its end if omitted); `remove` an entry " +
-        "by `entryId`; `move` an entry to a lesson and position; `note` changes a page's note or a text's text; `addLesson` adds an " +
+        "optional `note`), a `text` or a planned homework's due element (`dueOf`, its homework page's path) to lesson `lesson` of " +
+        "`semester` at `position` (from 1; its end if omitted) - a due element only in a later lesson of the same semester than " +
+        "its planned homework, one per page, and it sets the due date of the homework taken over, which follows that lesson " +
+        "until set by hand; `remove` an entry by `entryId` (removing a planned homework removes its due element too); `move` an entry to a lesson and position; `note` changes a page's note or a text's text; `addLesson` adds an " +
         "empty lesson at `position` of a semester (its end if omitted); `removeLesson` removes a lesson with its entries. Lessons and " +
         "positions count as the lesson plan stands when the operation runs, so later operations see the earlier ones. Every entry " +
         "not removed keeps its id, so entries taken over into lesson logs keep counting as taken over - prefer this to " +
@@ -249,7 +284,11 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         operations: z.array(lessonPlanOperation).min(1).describe("The operations, in order."),
       },
       annotations: writes,
-      handler: async ({ lessonPlanId, operations }) => withLessonPlanNames(editForecast(db, lessonPlanId, operations)),
+      handler: async ({ lessonPlanId, operations }) => {
+        const edited = editForecast(db, lessonPlanId, operations);
+        followDueOfForecast(db, lessonPlanId);
+        return withLessonPlanNames(edited);
+      },
     }),
     tool({
       name: "get_lesson_log",
@@ -276,9 +315,15 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "and without a test - carries apart from its entries the `lessonPlan` entries it shows (`lessonPlanEntryId`, a page or a " +
         "text) and `lessonPlanLesson` " +
         "(`semester`, `number`). A lesson plan entry that is a planned homework - the first entry of a homework page (kind HW) in " +
-        "the lesson plan - carries `plannedHomework` (`path`, `title`, `dueDate`, 7 days after the lesson); the last lesson on or before " +
-        "that due date names it in `plannedDue` (`lessonPlanEntryId`, `path`, `title`, `dueDate`), a week without such a lesson in its " +
-        "own `plannedDue`. Neither is an entry. A planned homework whose page is already a homework's handout is not shown. " +
+        "the lesson plan - carries `plannedHomework` (`path`, `title`, `dueDate`, `candidates`). With a due element in the lesson " +
+        "plan, `dueDate` is the date of the lesson that due element falls on, and that lesson shows it among its `lessonPlan` " +
+        "entries as `{ kind: due, dueOf, title, dueDate, lessonPlanEntryId }` (with `taskId` once its homework exists and follows " +
+        "it; taking that lesson over fixes the homework's due date there). Without one it is due 7 days after the lesson; the last " +
+        "lesson on or before that due date names it in `plannedDue` (`lessonPlanEntryId`, `path`, `title`, `dueDate`), a week " +
+        "without such a lesson in its own `plannedDue`. Neither is an entry. A planned homework whose page is already a " +
+        "homework's handout is not shown. `candidates` are the course's homework columns without a handout whose name matches " +
+        "the page's title (`columnId`, `name`, `dueDate`): such an old column is probably that homework - after asking the " +
+        "teacher, give it the page with update_column's `handout`, and the planned homework is no longer shown. " +
         "`deviation` tells for the current semester how many lessons took place (`tookPlace`), the lesson " +
         "of the lesson plan reached (`reached`), `behind` (negative when ahead), `unfit` (lessons of the lesson plan that no longer " +
         "fit) and `semesters` with `reached` per semester. An entry of the lesson log taken over from a lesson plan carries " +
@@ -294,7 +339,8 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       annotations: reads,
       handler: async ({ courseId, from = null, to = null }, req) => {
         const course = await courseOf(req, courseId);
-        const plan = withLessonPlanNames(withRunningProjects(planOf(db, course, periods, { from, to, people: directory().people })));
+        const read = planOf(db, course, periods, { from, to, people: directory().people });
+        const plan = withLessonPlanNames(withRunningProjects(withCandidates(read, homeworkWithoutHandout(db, course))));
         return plan.hasPeriods ? plan : { ...plan, note: "This instance has no periods configured, so there are no lesson logs." };
       },
     }),
@@ -319,7 +365,10 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "brick in no lesson, or names one that does not exist, stores nothing. To take a lesson over from the course's lesson plan, " +
         "send its entries with their `lessonPlanEntryId` (shortened if you like): it counts as that lesson plan lesson. Naming a " +
         "planned homework that way creates the homework - handout the page, visible from the lesson's date, due 7 days later and " +
-        "following that day, named by its handout - with its hand-out brick in that place; the answer's `homework` names each with " +
+        "following that day, named by its handout - with its hand-out brick in that place; with a due element in the lesson plan " +
+        "it is due on the date of the lesson that element falls on instead and follows that lesson. Naming a due element's " +
+        "`lessonPlanEntryId` takes its homework's due brick into that lesson and fixes the due date there; it needs the homework " +
+        "to exist or its planned homework named in the same call. The answer's `homework` names each with " +
         "`id` and `dueDate`. A lesson plan entry not of the course's lesson plan, one named twice, or a planned homework already " +
         "handed out as a homework of the course (named in the refusal) stores nothing.",
       inputSchema: {

@@ -23,6 +23,8 @@ import {
   updateScale,
 } from "../gradebook.js";
 import { gradebookView, markedSnapshot, setResultsAnnounced } from "../actions.js";
+import { getForecast, hasForecasts, plannedHomeworkPaths } from "../forecast.js";
+import { homeworkHandoutTitle, titleMatches } from "../handout-title.js";
 import { ConflictError, inTransaction } from "../classes.js";
 import { assignmentArgs, destroys, groupArgs, id, reads, teamsSchema, writes } from "./shared.js";
 import { platform } from "../submission-platform/index.js";
@@ -68,6 +70,23 @@ const handoutNote =
   "`served` to its students now, `variables` in the handout's order (each with `value`, `auto` when the module fills it, " +
   "`missing` when it has no value) and `missing`, the names without a value; `classReadable` warns that the class can " +
   "already read the file. A handout is served only while it resolves, its date has come and every variable has a value.";
+
+/**
+ * A gradebook's homework columns without a handout, each given the page of
+ * the course's lesson plan whose planned homework matches its name, when
+ * exactly one does (homework-due-element-and-matching D7).
+ */
+function withHandoutSuggestions(db, view) {
+  const forecast = view.course?.forecast && hasForecasts(db) ? getForecast(db, view.course.forecast.id) : null;
+  if (!forecast) return view;
+  const pages = plannedHomeworkPaths(forecast).map((path) => ({ path, title: homeworkHandoutTitle(path) }));
+  const suggestion = (column) => {
+    if (column.kind !== "homework" || column.handout?.path) return null;
+    const matching = pages.filter((page) => titleMatches(column.name, page.title));
+    return matching.length === 1 ? matching[0].path : null;
+  };
+  return { ...view, columns: view.columns.map((column) => (suggestion(column) ? { ...column, handoutSuggestion: suggestion(column) } : column)) };
+}
 
 const threshold = (grade) => z.number().describe(`Grade ${grade} from this percentage on.`);
 
@@ -155,10 +174,20 @@ export function gradebookTools(db, { tool, seen }) {
         "Each student's semester carries two texts: `privateNote` is for teachers only - never quote it to a student or put it " +
         "into anything a student reads; `feedback` is addressed to the student, who sees it under the semester's grade." +
         (adapter ? ` A homework, project or offline test column carries its ${adapter.label} \`assignment\` (null without one).` : "") +
-        handoutNote,
-      inputSchema: { courseId: id("course"), semester: z.enum(["ws", "ss"]).optional().describe("`ws` (winter) or `ss` (summer).") },
+        handoutNote +
+        " To read only a course's columns - their kind, name, date, handout, `dueFollows` - send `students: false`: the answer " +
+        "then has no rows, no student, result, grade, note or feedback, and is far smaller. A homework column without a " +
+        "handout carries `handoutSuggestion` when exactly one homework page of the course's lesson plan matches its name: " +
+        "after asking the teacher, set it with update_column's `handout`; the lesson plan's planned homework of that page is " +
+        "then no longer shown.",
+      inputSchema: {
+        courseId: id("course"),
+        semester: z.enum(["ws", "ss"]).optional().describe("`ws` (winter) or `ss` (summer)."),
+        students: z.boolean().optional().describe("`false`: only the course, the semester and its columns, without students. Default true."),
+      },
       annotations: reads,
-      handler: async ({ courseId, semester }, req) => gradebookView(db, await seen(req, "course", courseId), semester ?? null),
+      handler: async ({ courseId, semester, students }, req) =>
+        withHandoutSuggestions(db, gradebookView(db, await seen(req, "course", courseId), semester ?? null, { students: students !== false })),
     }),
 
     // ------------------------------------------------------------ entering grades

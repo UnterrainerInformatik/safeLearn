@@ -521,7 +521,9 @@ class PlanView extends ExamElement {
     const tools = this.writable && !lesson.cancelled ? h("span", { class: "sl-exam-plan-cell-tools" }, isSlot(lesson) ? this.lessonHandle(lesson, column) : null, this.lessonMenu(lesson, column)) : null;
     const cancelledTools = this.writable && lesson.cancelled && lesson.entries.length > 0 ? h("span", { class: "sl-exam-plan-cell-tools" }, this.lessonMenu(lesson, column)) : null;
     const entries = h("ol", { class: "sl-exam-plan-entries" }, lesson.entries.map((entry, index) => this.entry(entry, lesson, index)));
-    const ghosts = !lesson.entries.some(isMaterial) && (lesson.forecast?.length ?? 0) > 0 ? this.ghosts(lesson) : null;
+    // A due element its homework follows shows as that homework's own due brick, not as forecast.
+    const shownForecast = (lesson.forecast ?? []).filter((entry) => !(entry.kind === "due" && entry.taskId));
+    const ghosts = !lesson.entries.some(isMaterial) && shownForecast.length > 0 ? this.ghosts(lesson) : null;
     if (ghosts) classes.push("has-forecast");
     return h(
       "td",
@@ -552,6 +554,7 @@ class PlanView extends ExamElement {
 
   entry(entry, lesson, index) {
     if (entry.kind === "task") return this.taskEntry(entry, lesson, index);
+    if (entry.kind === "due") return this.dueElement(entry, lesson, index);
     const label = entry.kind === "page" ? (entry.dead ? entry.path : entry.name) : entry.text;
     const continued = entry.continued ? h("span", { class: "sl-exam-plan-continued" }, "↳ ", t("exam.plan.continued")) : null;
     const brick = { "data-brick": brickOf(entry), "data-kind": entry.kind === "page" && !entry.dead ? entry.materialKind ?? null : null };
@@ -585,6 +588,8 @@ class PlanView extends ExamElement {
       // Held per entry (held-entries D5): on its day or later; taking it back always.
       { key: "held", label: entry.held ? t("exam.plan.notHeld") : t("exam.plan.markHeld"), hidden: !heldable, action: () => this.change(`${this.entryPath(entry)}/held`, "PUT", { held: !entry.held }, { focusKey: `entry-${entry.id}` }) },
       { key: "reached", label: t("exam.plan.reachedUpTo"), hidden: lesson.cancelled || !this.continuable.has(key), action: () => this.reachedUpTo(entry, label) },
+      // A lesson plan's planned homework gets its due element here (homework-due-element-and-matching D1).
+      { key: "set-due", label: t("exam.forecast.setDue"), hidden: !this.isPlannedHomework(entry), action: () => this.setDue(entry, lesson) },
       { key: "remove", label: t("exam.plan.removeEntry"), action: () => this.change(this.entryPath(entry), "DELETE", undefined, { focusKey: `cell-${key}`, undoText: t("exam.plan.entryRemoved") }) },
     ];
     return h(
@@ -593,6 +598,38 @@ class PlanView extends ExamElement {
       this.entryHandle(entry, lesson),
       heldMark(entry),
       h("div", { class: "sl-exam-plan-entry-body" }, continued, body, this.reachFields(entry, label)),
+      menu({ label: t("exam.plan.entryMenu", { label }), items, class: "sl-exam-plan-entry-menu" })
+    );
+  }
+
+  /** Whether `entry` is a planned homework of a lesson plan, which takes a due element; never in a lesson log. */
+  isPlannedHomework() {
+    return false;
+  }
+
+  /**
+   * A planned homework's due element in a lesson plan
+   * (homework-due-element-and-matching D1): "Due: <title>" in the colour of a
+   * task's due brick, never a page; moved by its grip and removed like an
+   * entry, never noted.
+   */
+  dueElement(entry, lesson, index) {
+    const label = t("exam.forecast.dueElement", { title: entry.title });
+    const line = h("span", { class: "sl-exam-plan-task-line" }, h("span", { class: "sl-exam-plan-tag" }, t("exam.forecast.dueTag")), " ", h("span", { class: "sl-exam-plan-task-name" }, entry.title));
+    const classes = "sl-exam-plan-entry sl-exam-brick sl-exam-plan-task sl-exam-plan-due-element is-due";
+    const brick = { "data-brick": "due-element", "data-due-of": entry.dueOf, "aria-label": label };
+    if (!this.writable) return h("li", { class: classes, ...brick }, h("div", { class: "sl-exam-plan-entry-body" }, line));
+    const key = keyOf(lesson.date, lesson.period);
+    const items = [
+      { key: "up", label: t("exam.plan.entryUp"), hidden: index === 0, action: () => this.moveEntry(entry, lesson, index - 1, { focusKey: `entry-${entry.id}` }) },
+      { key: "down", label: t("exam.plan.entryDown"), hidden: index === lesson.entries.length - 1, action: () => this.moveEntry(entry, lesson, index + 1, { focusKey: `entry-${entry.id}` }) },
+      { key: "remove", label: t("exam.plan.removeEntry"), action: () => this.change(this.entryPath(entry), "DELETE", undefined, { focusKey: `cell-${key}`, undoText: t("exam.plan.entryRemoved") }) },
+    ];
+    return h(
+      "li",
+      { class: `${classes} is-movable`, "data-entry": String(entry.id), ...brick },
+      this.entryHandle({ ...entry, kind: "text", text: label }, lesson),
+      h("div", { class: "sl-exam-plan-entry-body" }, line),
       menu({ label: t("exam.plan.entryMenu", { label }), items, class: "sl-exam-plan-entry-menu" })
     );
   }
@@ -657,8 +694,10 @@ class PlanView extends ExamElement {
       "ul",
       { class: "sl-exam-plan-ghosts" },
       lesson.forecast.map((entry) => {
+        // A due element is the planned due brick; once its homework follows it, that homework's own due brick stands for it (homework-due-element-and-matching D2).
+        if (entry.kind === "due") return entry.taskId ? null : plannedTaskBrick({ title: entry.title, dueDate: entry.dueDate, forecastEntryId: entry.forecastEntryId }, "due");
         // A planned homework shows as its hand-out brick (homework-from-lesson-plan D3); taking the lesson over creates it.
-        if (entry.plannedHomework) return plannedTaskBrick({ ...entry.plannedHomework, forecastEntryId: entry.forecastEntryId }, "handout");
+        if (entry.plannedHomework) return this.plannedHandout(entry);
         const label = entry.kind === "page" ? (entry.dead ? entry.path : entry.name) : entry.text;
         let note = entry.note ? h("span", { class: "sl-exam-plan-note" }, entry.note) : null;
         if (this.writable && entry.kind === "page") {
@@ -681,6 +720,64 @@ class PlanView extends ExamElement {
         );
       })
     );
+  }
+
+  /**
+   * A planned homework's hand-out brick, with "Belongs to an existing homework
+   * ..." for a teacher while the course has a homework column without a
+   * handout (homework-due-element-and-matching D6).
+   */
+  plannedHandout(entry) {
+    const brick = plannedTaskBrick({ ...entry.plannedHomework, forecastEntryId: entry.forecastEntryId }, "handout");
+    if (!this.writable || !(this.plan?.homeworkWithoutHandout > 0)) return brick;
+    const items = [{ key: "match", label: t("exam.plan.matchHomework"), action: () => this.matchHomework(entry.plannedHomework) }];
+    brick.append(" ", menu({ label: t("exam.plan.plannedMenu", { title: entry.plannedHomework.title }), items, class: "sl-exam-plan-planned-menu" }));
+    return brick;
+  }
+
+  /**
+   * The dialog of "Belongs to an existing homework ...": the course's homework
+   * columns without a handout, those whose name matches the page's title
+   * first and marked, each with its name and due date. Choosing one gives it
+   * the page as its handout, with Undo.
+   */
+  async matchHomework(planned) {
+    let columns;
+    try {
+      ({ columns } = await examApi(`${this.base}/plan/homework-without-handout?path=${encodeURIComponent(planned.path)}`));
+    } catch (error) {
+      this.tell(refusal(error));
+      return;
+    }
+    const dialog = openDialog({
+      title: t("exam.plan.matchTitle", { title: planned.title }),
+      class: "sl-exam-plan-match-dialog",
+      body: [
+        h("p", {}, t("exam.plan.matchHint", { title: planned.title })),
+        h(
+          "ul",
+          { class: "sl-exam-plan-match-list" },
+          columns.map((column) =>
+            h(
+              "li",
+              { class: `sl-exam-plan-match-item${column.matches ? " is-match" : ""}`, "data-column": String(column.columnId) },
+              button({
+                label: column.name,
+                class: "sl-exam-plan-match-choose",
+                action: () => {
+                  dialog.close();
+                  this.change("/plan/match-homework", "POST", { path: planned.path, columnId: column.columnId }, { undoText: t("exam.plan.matchDone", { name: column.name, title: planned.title }) });
+                },
+              }),
+              " ",
+              h("span", { class: "sl-exam-plan-match-date" }, t("exam.plan.dueOn", { date: format.date(column.dueDate) })),
+              column.matches ? [" ", h("span", { class: "sl-exam-plan-match-mark" }, t("exam.plan.matchSameName"))] : null
+            )
+          )
+        ),
+      ],
+      actions: [button({ label: t("exam.common.cancel"), action: () => dialog.close() })],
+    });
   }
 
   /** Takes over the forecast of `lesson` - with `upTo`, of every lesson up to it - and offers Undo. */
@@ -1328,6 +1425,48 @@ class ForecastView extends PlanView {
     const semester = this.order[at]?.semester;
     const found = this.order.slice(at + 1).find((lesson) => lesson.semester === semester && lesson.entries.length === 0);
     return found ? keyOf(found.date, found.period) : null;
+  }
+
+  /** Whether `entry` is a planned homework: the first entry of a homework page (kind HW) in the lesson plan's order. */
+  isPlannedHomework(entry) {
+    if (entry.kind !== "page" || entry.materialKind !== "HW") return false;
+    const first = this.order.flatMap((lesson) => lesson.entries).find((each) => each.kind === "page" && each.path === entry.path);
+    return first?.id === entry.id;
+  }
+
+  /**
+   * "Set due ...": asks for a later lesson of the planned homework's semester
+   * and puts its due element there, or moves the one it has
+   * (homework-due-element-and-matching D1). The server refuses what does not fit.
+   */
+  setDue(entry, lesson) {
+    const existing = this.order.flatMap((each) => each.entries.map((item) => ({ item, lesson: each }))).find(({ item }) => item.kind === "due" && item.dueOf === entry.path);
+    const later = this.order.filter((each) => each.semester === lesson.semester && each.number > lesson.number);
+    if (later.length === 0) {
+      this.tell(t("exam.forecast.setDueNoLesson"));
+      return;
+    }
+    const choice = h(
+      "select",
+      { class: "sl-exam-forecast-due-lesson", "data-focus": "due-lesson", "aria-label": t("exam.forecast.setDueLesson") },
+      later.map((each) => {
+        const dated = this.dated.get(keyOf(each.date, each.period));
+        const when = dated ? ` - ${format.weekdayDay(dated.date)}` : "";
+        return h("option", { value: String(each.id), selected: existing ? existing.lesson.id === each.id : each.number === Math.min(lesson.number + this.forecast.perWeek * 2, later.at(-1).number) }, `${this.lessonLabel(each)}${when}`);
+      })
+    );
+    const save = () => {
+      dialog.close();
+      const lessonId = Number(choice.value);
+      if (existing) this.change(`/forecasts/${this.forecast.id}/move`, "PUT", { kind: "entry", from: { id: existing.item.id }, to: { lessonId } }, { focusKey: `entry-${existing.item.id}`, undoText: t("exam.plan.entryMoved") });
+      else this.change(`/forecast-lessons/${lessonId}/entries`, "POST", { dueOf: entry.path });
+    };
+    const dialog = openDialog({
+      title: t("exam.forecast.setDueTitle", { title: entry.name }),
+      class: "sl-exam-forecast-due-dialog",
+      body: h("label", { class: "sl-exam-forecast-due-field" }, t("exam.forecast.setDueLesson"), " ", choice),
+      actions: [button({ label: t("exam.forecast.setDueConfirm"), kind: "primary", class: "sl-exam-forecast-due-confirm", action: save }), button({ label: t("exam.common.cancel"), action: () => dialog.close() })],
+    });
   }
 
   /** The forecast's lesson for assistive technology: its semester and number. */

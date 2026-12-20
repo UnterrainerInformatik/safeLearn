@@ -904,7 +904,10 @@
         "lessonPlanEntry": "Der Eintrag {id} ist kein Eintrag der Stoffplanung des Kurses.",
         "lessonPlanEntryTwice": "Der Stoffplanungs-Eintrag {id} ist zweimal genannt.",
         "lessonPlanEntryPath": "Der Stoffplanungs-Eintrag {id} ist eine geplante Hausübung einer anderen Seite.",
-        "handedOut": "Diese geplante Hausübung ist bereits als Hausübung {name} ausgegeben."
+        "handedOut": "Diese geplante Hausübung ist bereits als Hausübung {name} ausgegeben.",
+        "dueWithoutHomework": "Die HÜ {name} gibt es noch nicht: übernimm zuerst ihre geplante HÜ, oder im selben Aufruf.",
+        "matchHasHandout": "{name} hat schon eine Angabe.",
+        "notPlannedHomework": "{path} ist keine geplante HÜ dieses Lehrstoffs."
       },
       "forecast": {
         "direction": "Nur Schieben oder Nachziehen.",
@@ -930,7 +933,11 @@
         "refused": "{count} Teile wurden abgelehnt; nichts wurde gespeichert.",
         "semester": "Das Semester ist 1 oder 2.",
         "target": "Entweder eine Stoffplanung zum Überschreiben oder einen Lehrplan für eine neue nennen, nicht beides.",
-        "text": "Ein Text hat 1 bis 200 Zeichen."
+        "text": "Ein Text hat 1 bis 200 Zeichen.",
+        "dueWithoutHomework": "Die Stoffplanung hat keine geplante HÜ {name} vor dieser Abgabe.",
+        "dueBefore": "Die Abgabe von {name} steht in einer späteren Stunde desselben Semesters als ihre geplante HÜ.",
+        "dueTwice": "{name} hat schon eine Abgabe in der Stoffplanung.",
+        "dueNote": "Eine Abgabe hat keine Notiz."
       }
     },
     "frame": {
@@ -2529,7 +2536,13 @@
       "plannedHomework": "geplante HÜ",
       "plannedHandoutWords": "Geplante HÜ {title}, Abgabe {date}",
       "plannedDueWords": "Abgabe der geplanten HÜ {title} am {date}",
-      "datesMoved": "Ausgabe/Abgabe verschoben: {name}, Ausgabe {handout}, Abgabe {due}."
+      "datesMoved": "Ausgabe/Abgabe verschoben: {name}, Ausgabe {handout}, Abgabe {due}.",
+      "matchHomework": "Gehört zu bestehender Hausübung …",
+      "plannedMenu": "Menü der geplanten HÜ {title}",
+      "matchTitle": "{title} gehört zu …",
+      "matchHint": "Wähle die Hausübung ohne Angabe, zu der {title} gehört. Sie bekommt die Seite als Angabe; Name und Abgabe bleiben.",
+      "matchSameName": "gleicher Name",
+      "matchDone": "{name} hat jetzt {title} als Angabe."
     },
     "forecast": {
       "addFirst": "Erste Stunde anlegen",
@@ -2616,7 +2629,14 @@
       "noLessonLeft": "Keine Stunde mehr im Semester",
       "span": "{from} – {to}",
       "helpDates": "Ist oben ein Kurs gewählt, der diesen Lehrplan verwendet, zeigt jede Stunde das Datum, auf das sie in diesem Jahr für diesen Kurs fällt: Stunde n auf die n-te Stunde des Kurses, die stattfindet, entfallene Stunden ausgelassen. Die Stunden dieser Woche sind hinterlegt, vergangene ausgegraut.",
-      "homeworkCreated": "HÜ „{name}“ angelegt, Abgabe {date}."
+      "homeworkCreated": "HÜ „{name}“ angelegt, Abgabe {date}.",
+      "setDue": "Abgabe setzen …",
+      "dueElement": "Abgabe: {title}",
+      "dueTag": "Abgabe:",
+      "setDueTitle": "Abgabe von {title}",
+      "setDueLesson": "Abgabe in der Stunde",
+      "setDueConfirm": "Abgabe setzen",
+      "setDueNoLesson": "Nach dieser Stunde hat das Semester keine Stunde mehr."
     }
   }
 }

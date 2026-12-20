@@ -28,10 +28,11 @@ import { checkedNote, checkedPage, checkedText, pageView } from "./curriculum.js
 import { addDays } from "./holidays.js";
 import { semesterOf } from "./grading.js";
 import { viennaInstant, viennaLocal, weekdayOf } from "./client/periods.js";
-import { homeworkHandoutTitle, projectHandoutTitle } from "./handout-title.js";
+import { homeworkHandoutTitle, projectHandoutTitle, titleMatches } from "./handout-title.js";
 import { changedIndices, pull, push, rotate } from "./plan-moves.js";
-import { getForecast, hasForecasts, layForecast, lineageOf, plannedHomework } from "./forecast.js";
-import { hasDueFollows, setHomeworkVisibleFrom } from "./homework.js";
+import { coursesChoosing, dueElements, getForecast, hasForecasts, layForecast, lineageOf, plannedHomework } from "./forecast.js";
+import { hasDueEntry, hasDueFollows, setHomeworkHandout, setHomeworkVisibleFrom } from "./homework.js";
+import { windowOnRedate } from "./submission-window.js";
 
 
 /** Whether the database holds plans yet (migration 045). */
@@ -350,6 +351,71 @@ export function reconcileCourseTasks(db, courseId) {
   return reconcileTasks(db, course, modulePeriods);
 }
 
+/**
+ * Lets the due dates of `course`'s homework follow their due lessons
+ * (homework-due-element-and-matching D4): every homework that follows a due
+ * element is due on the date of the open lesson that element is laid onto
+ * now. A date that differs is written, with the assignment's window following
+ * (`windowOnRedate`); a homework whose due element lands on no dated lesson -
+ * removed, another lesson plan chosen, beyond the year - stops following it
+ * and keeps its date, following its hand-out day + 7 days from then on. A due
+ * date that lies before today stays. Nothing in a closed year or without
+ * periods. The caller places the bricks (`reconcileTasks`). Answers the
+ * homework changed, `{ id, name, dueDate }`.
+ */
+export function followDueLessons(db, course, periods, { at = now() } = {}) {
+  if (course.year.closed || periods.length === 0 || !course.forecast || !hasPlans(db) || !hasForecasts(db) || !hasDueEntry(db)) return [];
+  const following = followingHomework(db, course.id);
+  if (following.size === 0) return [];
+  const today = viennaToday(at);
+  const layout = forecastLayout(db, course, loadPlan(db, course, periods), sittingsOf(db, course.id, at), today);
+  const changed = [];
+  writing(db, () => {
+    for (const [lineage, homework] of following) {
+      if (homework.heldOn < today) continue;
+      const landed = layout?.dueAt.get(lineage);
+      if (!landed) {
+        db.prepare("UPDATE assessment SET due_entry_id = NULL WHERE id = ?").run(homework.id);
+        continue;
+      }
+      if (landed.date === homework.heldOn) continue;
+      db.prepare("UPDATE assessment SET held_on = ? WHERE id = ?").run(landed.date, homework.id);
+      windowOnRedate(db, homework.id, homework.heldOn, today);
+      changed.push({ id: homework.id, name: homework.name, dueDate: landed.date });
+    }
+  });
+  return changed;
+}
+
+/**
+ * `followDueLessons` and `reconcileTasks` for the course `courseId` with the
+ * module's periods, for a change of its plan (`withPlanChange`) or of a
+ * homework's date (homework-due-element-and-matching D4). Answers the
+ * homework whose due date changed.
+ */
+export function followDueOfCourse(db, courseId, { at = now() } = {}) {
+  if (modulePeriods.length === 0 || !hasPlans(db) || !Number.isInteger(courseId)) return [];
+  let course;
+  try {
+    course = getCourse(db, courseId);
+  } catch (error) {
+    if (error instanceof NotFoundError) return [];
+    throw error;
+  }
+  const changed = followDueLessons(db, course, modulePeriods, { at });
+  if (changed.length > 0) reconcileTasks(db, course, modulePeriods);
+  return changed;
+}
+
+/**
+ * `followDueOfCourse` for every course of an open year that chose forecast
+ * `forecastId`, after a change of that lesson plan (homework-due-element-and-matching D4).
+ */
+export function followDueOfForecast(db, forecastId, { at = now() } = {}) {
+  if (!hasDueEntry(db) || !Number.isInteger(forecastId)) return [];
+  return coursesChoosing(db, forecastId).flatMap((course) => followDueOfCourse(db, course.id, { at }));
+}
+
 /** The course of a gradebook column, homework or project `assessmentId`, or null. */
 export function courseOfTask(db, assessmentId) {
   return db.prepare("SELECT course_id FROM assessment WHERE id = ?").get(assessmentId)?.course_id ?? null;
@@ -376,18 +442,43 @@ export function homeworkHandoutPaths(db, courseId) {
 const plannedDueDays = 7;
 
 /**
+ * The homework of course `courseId` whose due date follows a due element of
+ * the lesson plan (homework-due-element-and-matching D3): `due_follows = 1`
+ * and `due_entry_id` set. A map from the due element's lineage key to `{ id,
+ * name, heldOn }`.
+ */
+function followingHomework(db, courseId) {
+  if (!hasDueEntry(db)) return new Map();
+  return new Map(
+    db
+      .prepare("SELECT id, name, held_on, due_entry_id FROM assessment WHERE course_id = ? AND kind = 'homework' AND due_follows = 1 AND due_entry_id IS NOT NULL ORDER BY id")
+      .all(courseId)
+      .map((row) => [row.due_entry_id, { id: row.id, name: row.name, heldOn: row.held_on }])
+  );
+}
+
+/**
  * The forecast laid onto the plan `model` (lesson-forecast design D2, D3), or
  * null for a course that chose none (several-lesson-plans D2):
- * `{ forecast, semesters, shown, plannedDue }`, `shown` mapping an open
- * lesson's key to `{ semester, lesson }`, the forecast lesson it shows. A
- * lesson is open from `today` on when it takes place, holds no entry, held or
- * not, and no sitting of the course overlaps it. The plan's entries taken over
- * count by their lineage, task bricks taken over too; the course's homework
- * handouts leave their planned homework out (homework-from-lesson-plan D2).
- * A planned homework shown carries `plannedHomework: { path, title, dueDate }`,
+ * `{ forecast, semesters, shown, plannedDue, dueAt, following }`, `shown`
+ * mapping an open lesson's key to `{ semester, lesson }`, the forecast lesson
+ * it shows. A lesson is open from `today` on when it takes place, holds no
+ * entry, held or not, and no sitting of the course overlaps it. The plan's
+ * entries taken over count by their lineage, task bricks taken over too; the
+ * course's homework handouts leave their planned homework out
+ * (homework-from-lesson-plan D2).
+ *
+ * A planned homework shown carries `plannedHomework: { path, title, dueDate }`.
+ * With a due element laid onto an open lesson it is due on that lesson's date
+ * and the due element shown there is its planned due brick, `{ kind: "due",
+ * dueOf, title, dueDate }` (homework-due-element-and-matching D2); else it is
  * due 7 days after its open lesson, and `plannedDue` lists its planned due
  * bricks `{ key, monday, path, title, dueDate, forecastEntryId }`, `key` the
- * lesson that shows it, null for the Info of the due date's week (D3).
+ * lesson that shows it, null for the Info of the due date's week (D3). A due
+ * element followed by a homework carries `taskId`; one whose planned homework
+ * is not shown and that no homework follows is left out. `dueAt` maps a due
+ * element's lineage key to `{ key, date }`, where it lands; `following` is
+ * `followingHomework`.
  */
 function forecastLayout(db, course, model, sittings, today) {
   if (!course.forecast || !hasForecasts(db)) return null;
@@ -401,24 +492,48 @@ function forecastLayout(db, course, model, sittings, today) {
   const planEntries = [...model.rows.values()]
     .filter((row) => row.period !== null && (isMaterial(row) || (row.forecast_entry_id ?? null) !== null))
     .map((row) => ({ path: isMaterial(row) ? row.path : null, forecastEntryId: row.forecast_entry_id ?? null }));
-  const semesters = layForecast(forecast, planEntries, open, { handouts: homeworkHandoutPaths(db, course.id) });
+  const following = followingHomework(db, course.id);
+  const semesters = layForecast(forecast, planEntries, open, { handouts: homeworkHandoutPaths(db, course.id), followed: new Set(following.keys()) });
+  const byKey = new Map(model.lessons.map((lesson) => [lesson.key, lesson]));
+  // Where each due element lands and which planned homework are shown, before either is drawn (D2).
+  const dueAt = new Map();
+  const dueOfPath = new Map();
+  const plannedPaths = new Set();
+  for (const laid of semesters) {
+    for (const [key, lesson] of laid.shown) {
+      for (const entry of lesson.entries) {
+        if (entry.planned) plannedPaths.add(entry.path);
+        if (entry.kind !== "due" || dueAt.has(lineageOf(entry))) continue;
+        const landed = { key, date: byKey.get(key).date, lineage: lineageOf(entry) };
+        dueAt.set(landed.lineage, landed);
+        if (!dueOfPath.has(entry.dueOf)) dueOfPath.set(entry.dueOf, landed);
+      }
+    }
+  }
   const shown = new Map();
   const plannedDue = [];
-  const byKey = new Map(model.lessons.map((lesson) => [lesson.key, lesson]));
   for (const laid of semesters) {
     for (const [key, lesson] of laid.shown) {
       const date = byKey.get(key).date;
-      const entries = lesson.entries.map(({ planned, ...entry }) => {
-        if (!planned) return entry;
-        const plannedHomework = { path: entry.path, title: homeworkHandoutTitle(entry.path), dueDate: addDays(date, plannedDueDays) };
-        const at = computedLesson(model.lessons, course.year, "due", plannedHomework.dueDate);
-        plannedDue.push({ key: at?.key ?? null, monday: mondayOf(plannedHomework.dueDate), ...plannedHomework, forecastEntryId: entry.id });
-        return { ...entry, plannedHomework };
+      const entries = lesson.entries.flatMap(({ planned, ...entry }) => {
+        if (entry.kind === "due") {
+          const follower = following.get(lineageOf(entry));
+          if (!follower && !plannedPaths.has(entry.dueOf)) return [];
+          return [{ ...entry, dueDate: date, ...(follower ? { taskId: follower.id } : {}) }];
+        }
+        if (!planned) return [entry];
+        const due = dueOfPath.get(entry.path);
+        const plannedHomework = { path: entry.path, title: homeworkHandoutTitle(entry.path), dueDate: due ? due.date : addDays(date, plannedDueDays) };
+        if (!due) {
+          const at = computedLesson(model.lessons, course.year, "due", plannedHomework.dueDate);
+          plannedDue.push({ key: at?.key ?? null, monday: mondayOf(plannedHomework.dueDate), ...plannedHomework, forecastEntryId: entry.id });
+        }
+        return [{ ...entry, plannedHomework }];
       });
       shown.set(key, { semester: laid.semester, lesson: { ...lesson, entries } });
     }
   }
-  return { forecast, semesters, shown, plannedDue };
+  return { forecast, semesters, shown, plannedDue, dueAt, dueOfPath, following };
 }
 
 /** A forecast entry as a lesson of the plan shows it: apart from its entries, named by `forecastEntryId`. */
@@ -515,7 +630,8 @@ export function unprepared(lesson) {
   if (lesson.entries.some((entry) => entry.kind === "page" && entry.dead)) return "dead-page";
   if (lesson.entries.some((entry) => entry.kind !== "task" || entry.taskKind === "project")) return null;
   if ((lesson.running?.length ?? 0) > 0) return null;
-  return (lesson.forecast?.length ?? 0) > 0 ? null : "nothing";
+  // A due element is a homework's brick, not content (homework-due-element-and-matching D2).
+  return (lesson.forecast ?? []).some((entry) => entry.kind !== "due") ? null : "nothing";
 }
 
 /**
@@ -549,7 +665,8 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
   if (periods.length === 0) return { ...base, columns: [], weeks: [], orphans: [], next: null, deviation: null };
   const first = from && from > year.startsOn ? from : year.startsOn;
   const last = to && to < year.endsOn ? to : year.endsOn;
-  // Every reading keeps the task bricks first (lesson-log-tasks D2).
+  // Every reading lets due dates follow their due lessons, then keeps the task bricks (homework-due-element-and-matching D4, lesson-log-tasks D2).
+  followDueLessons(db, course, periods, { at });
   reconcileTasks(db, course, periods);
   const columns = columnsOf(db, course, periods, people);
   const model = loadPlan(db, course, periods, people);
@@ -703,7 +820,8 @@ export function studentPlan(plan, viewer) {
     reachedTo: item.reachedTo ?? null,
     continuedFrom: item.continuedFrom ?? null,
   });
-  const ghost = (item) => ({
+  // A due element is drawn as the planned due brick (homework-due-element-and-matching D2): its title and date only.
+  const ghost = (item) => item.kind === "due" ? { kind: "due", title: item.title, dueDate: item.dueDate } : ({
     kind: item.kind,
     name: item.kind === "page" ? item.name : null,
     materialKind: item.kind === "page" ? item.materialKind : null,
@@ -758,7 +876,8 @@ export function studentPlan(plan, viewer) {
               cancelledBy: cancelledBy(lesson.cancelledBy),
               entries: lesson.entries.map(entry),
               sittings: visibleSittings(lesson.sittings),
-              forecast: (lesson.forecast ?? []).map(ghost),
+              // A due element a homework follows is shown by that homework's own due brick.
+              forecast: (lesson.forecast ?? []).filter((item) => !(item.kind === "due" && item.taskId)).map(ghost),
               plannedDue: (lesson.plannedDue ?? []).map(plannedDue),
               // A running project links to the student's group handout while it runs (project-runs-in-lesson-log D4).
               running: (lesson.running ?? []).map((item) => ({ name: item.name, dueDate: item.dueDate, href: links.get(item.taskId) ?? null })),
@@ -1220,11 +1339,47 @@ export function usePlannedHomeworkMaker(maker) {
  * Creates the homework of the planned homework `entry` shown in `lesson`
  * (homework-from-lesson-plan D4) through the gradebook, with its hand-out
  * brick at `position` of the lesson, remembered as taken over from the entry.
+ * `due` is where its due element lands, `{ date, lineage }`, or null: the
+ * homework is then due on that date and follows that element
+ * (homework-due-element-and-matching D5), else 7 days after the lesson.
  * Inside the caller's transaction. Answers `{ id, rowId, name, dueDate }`.
  */
-function createPlannedHomework(db, course, lesson, entry, position) {
+function createPlannedHomework(db, course, lesson, entry, position, due = null) {
   if (!plannedHomeworkMaker) throw new Error("exam: the gradebook is not loaded");
-  return plannedHomeworkMaker(db, course, lesson, { path: entry.path, lineage: lineageOf(entry), position, dueDate: addDays(lesson.date, plannedDueDays) });
+  const dueDate = due?.date && due.date > lesson.date ? due.date : addDays(lesson.date, plannedDueDays);
+  return plannedHomeworkMaker(db, course, lesson, { path: entry.path, lineage: lineageOf(entry), position, dueDate, dueEntryLineage: due?.lineage ?? null });
+}
+
+/**
+ * Takes over the due element `lineage` of homework `homeworkId` into `lesson`
+ * (homework-due-element-and-matching D5): the homework is due on the lesson's
+ * date and no longer follows, its due brick stands in the lesson, anchored on
+ * that date and remembered as taken over from the element, so that it covers
+ * it. Inside the caller's transaction. Answers the due brick's row id.
+ */
+function takeOverDue(db, course, lesson, homeworkId, lineage, position) {
+  const before = db.prepare("SELECT held_on FROM assessment WHERE id = ?").get(homeworkId).held_on;
+  db.prepare("UPDATE assessment SET held_on = ?, due_follows = 0 WHERE id = ?").run(lesson.date, homeworkId);
+  windowOnRedate(db, homeworkId, before);
+  const brick = db.prepare("SELECT id, date, period FROM plan_entry WHERE task_id = ? AND task_role = 'due'").get(homeworkId);
+  if (!brick) {
+    return Number(
+      db
+        .prepare("INSERT INTO plan_entry (course_id, date, period, position, task_id, task_role, task_anchor, forecast_entry_id) VALUES (?, ?, ?, ?, ?, 'due', ?, ?)")
+        .run(course.id, lesson.date, lesson.period, position, homeworkId, lesson.date, lineage).lastInsertRowid
+    );
+  }
+  db.prepare("UPDATE plan_entry SET date = ?, period = ?, position = ?, task_anchor = ?, forecast_entry_id = ? WHERE id = ?").run(lesson.date, lesson.period, position, lesson.date, lineage, brick.id);
+  if (brick.date !== lesson.date || brick.period !== lesson.period) {
+    placeEntries(db, rowIdsOf(db, course.id, brick.date, brick.period).filter((id) => id !== brick.id), brick.date, brick.period);
+  }
+  return brick.id;
+}
+
+/** The homework of course `courseId` that follows the due element `lineage`, or that was made to, its id or null. */
+function homeworkOfDue(db, courseId, lineage) {
+  if (!hasDueEntry(db)) return null;
+  return db.prepare("SELECT id FROM assessment WHERE course_id = ? AND kind = 'homework' AND due_follows = 1 AND due_entry_id = ? ORDER BY id").get(courseId, lineage)?.id ?? null;
 }
 
 /** The ids of the rows of lesson `date`, `period` of course `courseId` as stored now, in order. */
@@ -1253,17 +1408,37 @@ export function takeOver(db, course, periods, { date, period, upTo = false } = {
   const target = lessonOf(model, date, period);
   const layout = forecastLayout(db, course, model, sittingsOf(db, course.id), viennaToday(at));
   const shown = layout?.shown.get(target.key);
-  if (!shown || shown.lesson.entries.length === 0) throw new InvalidInputError("exam.errors.plan.noForecast");
-  const lessons = upTo === true ? model.lessons.filter((lesson) => byLesson(lesson, target) <= 0 && (layout.shown.get(lesson.key)?.lesson.entries.length ?? 0) > 0) : [target];
+  // A due element is taken only with its homework (homework-due-element-and-matching D5): one before it is no reason to take a lesson.
+  const takeable = (entries, earlier = new Set()) => entries.filter((entry) => entry.kind !== "due" || entry.taskId || earlier.has(entry.dueOf));
+  const plannedUpTo = new Set();
+  const lessons =
+    upTo === true
+      ? model.lessons.filter((lesson) => {
+          if (byLesson(lesson, target) > 0) return false;
+          const entries = layout.shown.get(lesson.key)?.lesson.entries ?? [];
+          const keep = takeable(entries, plannedUpTo).length > 0;
+          for (const entry of entries) if (entry.plannedHomework) plannedUpTo.add(entry.path);
+          return keep;
+        })
+      : [target];
+  if (!shown || takeable(shown.lesson.entries, plannedUpTo).length === 0 || lessons.length === 0) throw new InvalidInputError("exam.errors.plan.noForecast");
   return writing(db, () => {
     const insert = db.prepare("INSERT INTO plan_entry (course_id, date, period, position, path, text, item_id, continued, forecast_entry_id) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)");
     const entries = [];
     const homework = [];
+    const fixed = [];
     for (const lesson of lessons) {
       const ids = [];
       layout.shown.get(lesson.key).lesson.entries.forEach((entry, position) => {
+        if (entry.kind === "due") {
+          const homeworkId = entry.taskId ?? homeworkOfDue(db, course.id, lineageOf(entry));
+          if (!homeworkId) return;
+          ids.push(takeOverDue(db, course, lesson, homeworkId, lineageOf(entry), position));
+          fixed.push(homeworkId);
+          return;
+        }
         if (entry.plannedHomework) {
-          const made = createPlannedHomework(db, course, lesson, entry, position);
+          const made = createPlannedHomework(db, course, lesson, entry, position, layout.dueOfPath.get(entry.path) ?? null);
           ids.push(made.rowId);
           homework.push({ id: made.id, name: made.name, dueDate: made.dueDate });
           return;
@@ -1276,9 +1451,11 @@ export function takeOver(db, course, periods, { date, period, upTo = false } = {
       const taken = new Set(ids);
       placeEntries(db, [...ids, ...rowIdsOf(db, course.id, lesson.date, lesson.period).filter((id) => !taken.has(id))], lesson.date, lesson.period);
     }
-    // The new homework's due bricks, placed with the plan's periods (lesson-log-tasks D2).
-    if (homework.length > 0) reconcileTasks(db, course, periods);
-    return { changed: lessons.map((lesson) => ({ date: lesson.date, period: lesson.period })), entries, homework };
+    // The new homework's due bricks, placed with the plan's periods (lesson-log-tasks D2); a due date follows the lessons taken over.
+    followDueLessons(db, course, periods, { at });
+    if (homework.length > 0 || fixed.length > 0) reconcileTasks(db, course, periods);
+    const dueFixed = fixed.map((id) => db.prepare("SELECT id, name, held_on FROM assessment WHERE id = ?").get(id)).map((row) => ({ id: row.id, name: row.name, dueDate: row.held_on }));
+    return { changed: lessons.map((lesson) => ({ date: lesson.date, period: lesson.period })), entries, homework: homework.map((made) => ({ ...made, dueDate: db.prepare("SELECT held_on FROM assessment WHERE id = ?").get(made.id).held_on })), ...(dueFixed.length > 0 ? { dueFixed } : {}) };
   });
 }
 
@@ -1475,6 +1652,8 @@ export function setLessonPlan(db, course, periods, { lessons = [], weeks = [] } 
     if (!entry) throw new InvalidInputError("exam.errors.plan.lessonPlanEntry", { id: String(input.lessonPlanEntryId) });
     if (namedSources.has(entry.id)) throw new InvalidInputError("exam.errors.plan.lessonPlanEntryTwice", { id: String(entry.id) });
     namedSources.add(entry.id);
+    // A due element is taken over with its homework only (homework-due-element-and-matching D5); checked once every lesson is read.
+    if (entry.kind === "due") return { entry, due: true };
     if (!planned.has(entry.id)) return { entry, planned: false };
     if (input.path !== undefined && input.path !== null && input.path !== entry.path) throw new InvalidInputError("exam.errors.plan.lessonPlanEntryPath", { id: String(entry.id) });
     if (handedOut.has(entry.path)) {
@@ -1483,6 +1662,9 @@ export function setLessonPlan(db, course, periods, { lessons = [], weeks = [] } 
     }
     return { entry, planned: true };
   };
+  const dueNamed = [];
+  const following = followingHomework(db, course.id);
+  const dues = forecast ? dueElements(forecast) : new Map();
   if (!Array.isArray(lessons)) problems.push(problemAt("lessons", "exam.errors.plan.entry"));
   if (!Array.isArray(weeks)) problems.push(problemAt("weeks", "exam.errors.plan.week"));
   const plannedLessons = (Array.isArray(lessons) ? lessons : []).map((input, index) => {
@@ -1513,10 +1695,14 @@ export function setLessonPlan(db, course, periods, { lessons = [], weeks = [] } 
           const source = named ? attempt(`${field}.lessonPlanEntryId`, () => sourceEntry(entry)) : null;
           // A refused lesson plan entry is named once, as such.
           if (named && !source) return null;
-          if (source?.planned) {
+          if (source?.planned || source?.due) {
             if (entry.held === true) problems.push(problemAt(`${field}.held`, "exam.errors.plan.heldTask"));
             for (const name of ["reachedTo", "continuedFrom", "continued"]) {
               if (entry[name] !== undefined && entry[name] !== null && entry[name] !== false) problems.push(problemAt(`${field}.${name}`, "exam.errors.plan.taskEntry"));
+            }
+            if (source.due) {
+              dueNamed.push({ field, entry: source.entry });
+              return { due: source.entry };
             }
             return { planned: source.entry };
           }
@@ -1534,6 +1720,17 @@ export function setLessonPlan(db, course, periods, { lessons = [], weeks = [] } 
     if (input?.held !== undefined) problems.push(problemAt(`lessons[${index}].held`, "exam.errors.plan.lessonHeld"));
     return { lesson, entries };
   });
+  // A due element needs its homework: one that follows it, or its planned homework named in this call (homework-due-element-and-matching D5).
+  const plannedNamed = new Set(plannedLessons.flatMap(({ entries }) => entries.filter((entry) => entry?.planned).map((entry) => entry.planned.path)));
+  for (const { field, entry } of dueNamed) {
+    const homework = following.get(lineageOf(entry));
+    if (homework) {
+      const row = taskRows.get(`${homework.id}|due`);
+      if (row) namedTasks.add(row.id);
+    } else if (!plannedNamed.has(entry.dueOf)) {
+      problems.push(problemAt(`${field}.lessonPlanEntryId`, "exam.errors.plan.dueWithoutHomework", { name: entry.title ?? entry.dueOf }));
+    }
+  }
   // A task brick that stood in a lesson the call names has to be in one of them again.
   plannedLessons.forEach(({ lesson }, index) => {
     for (const row of lesson?.rows ?? []) {
@@ -1566,10 +1763,12 @@ export function setLessonPlan(db, course, periods, { lessons = [], weeks = [] } 
     );
     const moveTask = db.prepare("UPDATE plan_entry SET date = ?, period = ?, position = ? WHERE id = ?");
     const plannedHere = [];
+    const dueHere = [];
     for (const { lesson, entries } of plannedLessons) {
       db.prepare("DELETE FROM plan_entry WHERE course_id = ? AND date = ? AND period = ? AND task_id IS NULL").run(course.id, lesson.date, lesson.period);
       entries.forEach((entry, position) => {
         if (entry.taskRowId) moveTask.run(lesson.date, lesson.period, position, entry.taskRowId);
+        else if (entry.due) dueHere.push({ lesson, entry: entry.due, position });
         else if (entry.planned) plannedHere.push({ lesson, entry: entry.planned, position });
         else {
           insert.run(course.id, lesson.date, lesson.period, position, entry.path, entry.text, entry.itemId, entry.continued ? 1 : 0, entry.held ? username : null, entry.held ? at : null, entry.reachedTo, entry.continuedFrom, entry.lineage);
@@ -1578,25 +1777,101 @@ export function setLessonPlan(db, course, periods, { lessons = [], weeks = [] } 
     }
     // A planned homework named is taken over as on the page, once every lesson is written (homework-from-lesson-plan D4, D7).
     for (const { lesson, entry, position } of plannedHere) {
-      const made = createPlannedHomework(db, course, lesson, entry, position);
+      // It follows its due element, which `followDueLessons` below lays out (homework-due-element-and-matching D5).
+      const due = dues.get(entry.path);
+      const made = createPlannedHomework(db, course, lesson, entry, position, due ? { date: null, lineage: lineageOf(due) } : null);
       const others = rowIdsOf(db, course.id, lesson.date, lesson.period).filter((id) => id !== made.rowId);
       others.splice(position, 0, made.rowId);
       placeEntries(db, others, lesson.date, lesson.period);
       created.push({ id: made.id, name: made.name, dueDate: made.dueDate });
     }
-    if (created.length > 0) reconcileTasks(db, course, periods);
+    // A due element named takes its homework's due brick into its lesson and fixes the date (D5).
+    for (const { lesson, entry, position } of dueHere) {
+      const homeworkId = homeworkOfDue(db, course.id, lineageOf(entry));
+      if (!homeworkId) continue;
+      const rowId = takeOverDue(db, course, lesson, homeworkId, lineageOf(entry), position);
+      const others = rowIdsOf(db, course.id, lesson.date, lesson.period).filter((id) => id !== rowId);
+      others.splice(position, 0, rowId);
+      placeEntries(db, others, lesson.date, lesson.period);
+    }
+    if (created.length > 0 || dueHere.length > 0) reconcileTasks(db, course, periods);
     for (const { monday, notes } of plannedWeeks) {
       db.prepare("DELETE FROM plan_entry WHERE course_id = ? AND date = ? AND period IS NULL").run(course.id, monday);
       notes.forEach((text, position) => insert.run(course.id, monday, null, position, null, text, null, 0, null, null, null, null));
     }
     // A task brick named in another lesson moves with the effects of a drag (homework-from-lesson-plan D6).
-    return followMovedBricks(db, course, periods, bricks, { today, pinDue: true });
+    const dragged = followMovedBricks(db, course, periods, bricks, { today, pinDue: true });
+    // Then the due dates that follow their due lessons, which a drag above does not pin (homework-due-element-and-matching D4).
+    if (followDueLessons(db, course, periods, { at }).length > 0) reconcileTasks(db, course, periods);
+    return dragged;
   });
   return {
-    homework: created,
+    homework: created.map((made) => ({ ...made, dueDate: db.prepare("SELECT held_on FROM assessment WHERE id = ?").get(made.id)?.held_on ?? made.dueDate })),
     moved,
     lessons: plannedLessons.map(({ lesson }) => ({ date: lesson.date, period: lesson.period })),
     weeks: plannedWeeks.map(({ monday }) => monday),
     cancelled: plannedLessons.filter(({ lesson }) => lesson.cancelled).map(({ lesson }) => ({ date: lesson.date, period: lesson.period })),
+  };
+}
+
+// ------------------------------------------------------------------ matching
+
+/**
+ * The homework columns of `course` without a handout file
+ * (homework-due-element-and-matching D6): `[{ columnId, name, dueDate,
+ * matches }]` in order of their due dates, those whose name matches the
+ * title of the page `path` (`titleMatches`) first.
+ */
+export function homeworkWithoutHandout(db, course, { path = null } = {}) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'homework_handout'").get()) return [];
+  const title = path ? homeworkHandoutTitle(path) : null;
+  const columns = db
+    .prepare(
+      `SELECT a.id, a.name, a.held_on FROM assessment a LEFT JOIN homework_handout h ON h.assessment_id = a.id
+       WHERE a.course_id = ? AND a.kind = 'homework' AND h.path IS NULL ORDER BY a.held_on, a.id`
+    )
+    .all(course.id)
+    .map((row) => ({ columnId: row.id, name: row.name, dueDate: row.held_on, matches: title !== null && titleMatches(row.name, title) }));
+  return [...columns.filter((column) => column.matches), ...columns.filter((column) => !column.matches)];
+}
+
+/** The planned homework the lesson log of `course` shows now, by path (homework-from-lesson-plan D3). */
+function shownPlannedPaths(db, course, periods, at) {
+  const layout = forecastLayout(db, course, loadPlan(db, course, periods), sittingsOf(db, course.id, at), viennaToday(at));
+  return new Set([...(layout?.shown.values() ?? [])].flatMap(({ lesson }) => lesson.entries.filter((entry) => entry.plannedHomework).map((entry) => entry.plannedHomework.path)));
+}
+
+/**
+ * "Belongs to an existing homework ..." (homework-due-element-and-matching
+ * D6): gives the homework column `columnId` of `course`, which has no handout
+ * file, the page `path` of a planned homework the lesson log shows. Its name
+ * follows only when it followed already, its due date stays, and so does its
+ * visible-from day when it had one. The planned homework is then no longer
+ * shown. Refused for a column of another course or not a homework, one with a
+ * handout, a closed year, and a path that is no planned homework shown.
+ * Answers `{ answer: { columnId, name, path, dueDate }, restore }`; `restore`
+ * takes the page off again while it is still the column's handout.
+ */
+export function matchHomework(db, course, periods, { path, columnId } = {}, { at = now() } = {}) {
+  checkWritable(course, periods);
+  const column = Number.isInteger(columnId) ? db.prepare("SELECT id, course_id, kind, name FROM assessment WHERE id = ?").get(columnId) : undefined;
+  if (!column || column.course_id !== course.id || column.kind !== "homework") throw new NotFoundError("exam.errors.gradebook.noColumn", { id: String(columnId ?? "") });
+  const before = db.prepare("SELECT path, visible_from FROM homework_handout WHERE assessment_id = ?").get(columnId);
+  if (before?.path) throw new ConflictError("exam.errors.plan.matchHasHandout", { name: column.name });
+  if (typeof path !== "string" || !shownPlannedPaths(db, course, periods, at).has(path)) throw new InvalidInputError("exam.errors.plan.notPlannedHomework", { path: String(path ?? "") });
+  writing(db, () => setHomeworkHandout(db, columnId, path, at));
+  const after = db.prepare("SELECT name, held_on FROM assessment WHERE id = ?").get(columnId);
+  return {
+    answer: { columnId, name: after.name, path, dueDate: after.held_on },
+    restore() {
+      writing(db, () => {
+        const current = db.prepare("SELECT path FROM homework_handout WHERE assessment_id = ?").get(columnId);
+        if (current?.path !== path) throw new ConflictError("exam.errors.undo.changed");
+        if (before) db.prepare("UPDATE homework_handout SET path = NULL WHERE assessment_id = ?").run(columnId);
+        else db.prepare("DELETE FROM homework_handout WHERE assessment_id = ?").run(columnId);
+        db.prepare("UPDATE assessment SET name = ? WHERE id = ?").run(column.name, columnId);
+        reconcileTasks(db, course, periods);
+      });
+    },
   };
 }

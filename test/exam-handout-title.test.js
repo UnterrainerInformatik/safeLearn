@@ -18,7 +18,7 @@ import { after, afterEach, before, describe, test } from "node:test";
 import { createClass, createCourse, createYear } from "../exam/classes.js";
 import { openDatabase } from "../exam/db.js";
 import { courseColumns, createColumn, getColumn, updateColumn } from "../exam/gradebook.js";
-import { followHandout, homeworkHandoutTitle, projectHandoutTitle } from "../exam/handout-title.js";
+import { followHandout, homeworkHandoutTitle, projectHandoutTitle, titleMatches } from "../exam/handout-title.js";
 import { setHomeworkHandout } from "../exam/homework.js";
 import {
   addProjectHandout,
@@ -109,6 +109,17 @@ describe("the handout's title", () => {
     assert.equal(projectHandoutTitle([pages.kanban]), "Kanban");
     assert.equal(projectHandoutTitle([]), null);
     assert.equal(projectHandoutTitle(null), null);
+  });
+
+  test("a column's name matches a page's title ignoring case, spaces, punctuation, position and kind (homework-due-element-and-matching D6)", () => {
+    assert.equal(titleMatches("CDI 1", "CDI 1"), true);
+    assert.equal(titleMatches("cdi-1", "CDI 1"), true);
+    assert.equal(titleMatches("(03) CDI 1 (HW)", "CDI 1"), true);
+    assert.equal(titleMatches("Software Architecture Diagram", "Software-Architecture  Diagram!"), true);
+    assert.equal(titleMatches("CDI 2", "CDI 1"), false);
+    assert.equal(titleMatches("CDI 1 Extra", "CDI 1"), false);
+    assert.equal(titleMatches("", ""), false, "nothing matches nothing");
+    assert.equal(titleMatches("--", "!"), false);
   });
 
   test("cut to the column's 100 characters", () => {

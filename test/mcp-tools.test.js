@@ -1581,6 +1581,145 @@ describe("the planning tools (mcp-planning-tools)", () => {
   });
 });
 
+describe("due elements, old homework columns and the gradebook without students over MCP (homework-due-element-and-matching)", () => {
+  let dir;
+  let corpus;
+  let db;
+  let call;
+  let course;
+  let klass;
+  let lessonPlan;
+  const periods = Array.from({ length: 8 }, (_, index) => ({ n: index + 1, start: `${String(8 + index).padStart(2, "0")}:00`, end: `${String(8 + index).padStart(2, "0")}:50` }));
+  const people = [{ username: "tdent", firstName: "Teacher", lastName: "Dent", roles: { teacher: true } }];
+  const pages = {
+    sse: "WMC 4/Backend/(02) SSE Chat (EXE).md",
+    homework: "WMC 4/Backend/(03) First Backend 3 - Queries (HW).md",
+    cdi: "WMC 4/CDI/(01) CDI 1 (HW).md",
+    other: "WMC 4/CDI/(02) CDI 2 (HW).md",
+  };
+  const title = "First Backend 3 - Queries";
+  const lessonOf = (plan, key) => plan.weeks.flatMap((week) => week.lessons).find((lesson) => lesson && `${lesson.date}|${lesson.period}` === key);
+  const entries = async () => (await call("get_lesson_plan", { lessonPlanId: lessonPlan })).semesters[0].lessons.map((lesson) => lesson.entries);
+
+  // Monday lessons 1, 4 and 5 of 2030/31: lesson plan lesson 3 is 2030-09-16|5, lesson 6 is 2030-09-23|5, lesson 9 is 2030-09-30|5.
+  before(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-mcp-due-"));
+    corpus = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-mcp-due-corpus-"));
+    for (const file of Object.values(pages)) {
+      fs.mkdirSync(path.dirname(path.join(corpus, file)), { recursive: true });
+      fs.writeFileSync(path.join(corpus, file), "@@@ teacher\n# Page\n");
+    }
+    const log = console.log;
+    console.log = () => {};
+    try {
+      await scanFiles("md/", corpus);
+    } finally {
+      console.log = log;
+    }
+    ({ db } = openDatabase(path.join(dir, "exam.sqlite")));
+    const year = createYear(db, { name: "2030/31", startsOn: "2030-09-16", summerStartsOn: "2031-02-17", endsOn: "2031-07-04" });
+    setCurrentYear(db, year.id);
+    klass = createClass(db, year.id, { name: "4bhif", students: [{ username: "zaphod" }] });
+    const weights = { onlineTests: 10, manualTests: 15, shortTests: 15, presentations: 15, projects: 15, participation: 15, homework: 15 };
+    course = createCourse(db, klass.id, { subject: "WMC", language: "en", weights });
+    enterTeacher(db, klass.id, "tdent");
+    call = caller(examTools(db, { periods, directory: () => ({ people, state: "ready" }) }));
+    await call("update_course", { courseId: course.id, lessons: [{ weekday: 1, period: 1 }, { weekday: 1, period: 4 }, { weekday: 1, period: 5 }] });
+    const curriculum = await call("set_curriculum", { name: "WMC 4", blocks: [{ semester: 1, title: "Backend", items: Object.values(pages).map((file) => ({ kind: "page", path: file })) }] });
+    const written = await call("set_lesson_plan", {
+      curriculumId: curriculum.id,
+      name: "WMC 4",
+      firstSemester: [
+        { entries: [{ text: "A" }] },
+        { entries: [{ text: "B" }] },
+        { entries: [{ path: pages.sse }, { path: pages.homework }] },
+        { entries: [{ text: "C" }] },
+        { entries: [{ path: pages.cdi }] },
+        { entries: [{ text: "D" }] },
+        { entries: [{ text: "E" }] },
+        { entries: [{ text: "F" }] },
+        { entries: [{ text: "G" }, { dueOf: pages.homework }] },
+        ...Array.from({ length: 6 }, (_, index) => ({ entries: [{ text: `L${index + 10}` }] })),
+      ],
+      secondSemester: [],
+    });
+    lessonPlan = written.id;
+    await call("update_course", { courseId: course.id, curriculumId: curriculum.id, lessonPlanId: lessonPlan });
+  });
+
+  after(() => {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(corpus, { recursive: true, force: true });
+  });
+
+  test("written with the whole lesson plan: read back as the due element, and the planned homework due on its lesson's date", async () => {
+    const lessons = await entries();
+    assert.deepEqual(lessons[8].map((entry) => [entry.kind, entry.dueOf ?? null, entry.title ?? entry.text, "path" in entry]), [["text", null, "G", false], ["due", pages.homework, title, false]]);
+    const read = await call("get_lesson_log", { courseId: course.id, from: "2030-09-16", to: "2030-10-06" });
+    assert.equal(lessonOf(read, "2030-09-16|5").lessonPlan[1].plannedHomework.dueDate, "2030-09-30");
+    const due = lessonOf(read, "2030-09-30|5").lessonPlan[1];
+    assert.deepEqual([due.kind, due.dueOf, due.title, due.dueDate, due.lessonPlanEntryId], ["due", pages.homework, title, "2030-09-30", lessons[8][1].id]);
+    const plannedDue = read.weeks.flatMap((week) => [...week.plannedDue, ...week.lessons.flatMap((lesson) => lesson?.plannedDue ?? [])]);
+    assert.equal(plannedDue.some((item) => item.path === pages.homework), false, "no planned due brick a week later");
+  });
+
+  test("a due element without its homework, before it or twice is refused at its operation, and nothing changes", async () => {
+    const before = await entries();
+    const refused = await refusal(
+      call("edit_lesson_plan", {
+        lessonPlanId: lessonPlan,
+        operations: [{ op: "add", semester: 1, lesson: 10, dueOf: pages.other }, { op: "add", semester: 1, lesson: 2, dueOf: pages.cdi }, { op: "add", semester: 1, lesson: 10, dueOf: pages.homework }],
+      })
+    );
+    assert.deepEqual(refused.problems.map((problem) => problem.field), ["operations[0]", "operations[1]", "operations[2]"]);
+    assert.match(refused.problems[0].message, /no planned homework CDI 2/);
+    assert.match(refused.problems[1].message, /later lesson of the same semester/);
+    assert.match(refused.problems[2].message, /First Backend 3 - Queries has a due element/);
+    assert.deepEqual(await entries(), before);
+  });
+
+  test("an old homework column without a handout: a candidate in the lesson log, a suggestion in the gradebook read without students", async () => {
+    const old = await call("create_column", { courseId: course.id, kind: "homework", name: "CDI 1", date: "2030-11-11" });
+    await call("create_column", { courseId: course.id, kind: "homework", name: "SSE", date: "2030-11-12", handout: pages.sse, visibleFrom: "2030-11-04" });
+    db.prepare("INSERT INTO manual_entry (assessment_id, username, value, points, grade, created_at, updated_at) VALUES (?, 'zaphod', 0.8, NULL, NULL, 'x', 'x')").run(old.id);
+    const read = await call("get_lesson_log", { courseId: course.id, from: "2030-09-16", to: "2030-10-06" });
+    const cdi = lessonOf(read, "2030-09-23|4").lessonPlan[0];
+    assert.deepEqual(cdi.plannedHomework.candidates, [{ columnId: old.id, name: "CDI 1", dueDate: "2030-11-11" }]);
+    assert.deepEqual(lessonOf(read, "2030-09-16|5").lessonPlan[1].plannedHomework.candidates, []);
+    const columns = await call("get_gradebook", { courseId: course.id, semester: "ws", students: false });
+    assert.equal(JSON.stringify(columns).includes("zaphod"), false, "no student in the answer");
+    assert.equal("students" in columns, false);
+    assert.deepEqual(columns.columns.filter((column) => column.kind === "homework").map((column) => [column.name, column.handout.path, column.dueFollows, column.handoutSuggestion ?? null]), [
+      ["CDI 1", null, false, pages.cdi],
+      ["SSE", pages.sse, false, null],
+    ]);
+    const full = await call("get_gradebook", { courseId: course.id, semester: "ws" });
+    assert.equal(JSON.stringify(full).includes("zaphod"), true, "with students as before");
+    // Matched as the descriptions say: the planned homework is gone.
+    await call("update_column", { columnId: old.id, handout: pages.cdi });
+    const after = await call("get_lesson_log", { courseId: course.id, from: "2030-09-16", to: "2030-10-06" });
+    assert.equal(lessonOf(after, "2030-09-23|4").lessonPlan.some((entry) => entry.plannedHomework), false);
+  });
+
+  test("a homework taken over follows its due lesson, the due lesson taken over fixes it", async () => {
+    const lessons = await entries();
+    const taken = await call("set_lesson_log", { courseId: course.id, lessons: [{ date: "2030-09-16", period: 5, entries: [{ lessonPlanEntryId: lessons[2][0].id }, { lessonPlanEntryId: lessons[2][1].id }] }] });
+    const [{ id, dueDate }] = taken.homework;
+    assert.equal(dueDate, "2030-09-30");
+    await call("set_time_off", { classId: klass.id, from: "2030-09-23", off: true, label: "Ski course" });
+    const read = await call("get_lesson_log", { courseId: course.id, from: "2030-09-16", to: "2030-10-13" });
+    const column = (await call("get_gradebook", { courseId: course.id, semester: "ws", students: false })).columns.find((each) => each.id === id);
+    assert.deepEqual([column.date, column.dueFollows], ["2030-10-07", true]);
+    // Lesson plan lesson 9 falls on 2030-10-07, period 1, now; the due brick stands in that day's last lesson.
+    const due = lessonOf(read, "2030-10-07|1").lessonPlan.find((entry) => entry.kind === "due");
+    assert.equal(due.taskId, id);
+    await call("set_lesson_log", { courseId: course.id, lessons: [{ date: "2030-10-07", period: 1, entries: [{ lessonPlanEntryId: lessons[8][0].id }, { lessonPlanEntryId: due.lessonPlanEntryId }] }] });
+    const fixed = getColumn(db, id);
+    assert.deepEqual([fixed.date, fixed.dueFollows], ["2030-10-07", false]);
+  });
+});
+
 describe("planned homework and the lesson plan over MCP (homework-from-lesson-plan)", () => {
   let dir;
   let corpus;
@@ -1655,7 +1794,7 @@ describe("planned homework and the lesson plan over MCP (homework-from-lesson-pl
     const third = lessonOf(read, "2030-09-16|5");
     assert.deepEqual(third.lessonPlan.map((entry) => [entry.name, entry.plannedHomework ?? null]), [
       ["SSE Chat", null],
-      ["First Backend 3 - Queries", { path: pages.homework, title: "First Backend 3 - Queries", dueDate: "2030-09-23" }],
+      ["First Backend 3 - Queries", { path: pages.homework, title: "First Backend 3 - Queries", dueDate: "2030-09-23", candidates: [] }],
     ]);
     assert.deepEqual(lessonOf(read, "2030-09-23|5").plannedDue, [{ lessonPlanEntryId: third.lessonPlan[1].lessonPlanEntryId, path: pages.homework, title: "First Backend 3 - Queries", dueDate: "2030-09-23" }]);
     assert.deepEqual(lessonOf(read, "2030-09-23|4").lessonPlan.map((entry) => [entry.note, entry.plannedHomework ?? null]), [["Korrektur", null]]);

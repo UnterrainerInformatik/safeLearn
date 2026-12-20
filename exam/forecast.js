@@ -27,6 +27,7 @@
 import { inTransaction, InvalidInputError, NotFoundError, problemAt } from "./classes.js";
 import { ConflictError, currentYear, scopeSql } from "./classes.js";
 import { checkedNote, checkedPage, checkedText, pageView } from "./curriculum.js";
+import { homeworkHandoutTitle } from "./handout-title.js";
 import { changedIndices, pull, push, rotate } from "./plan-moves.js";
 
 /** Whether the database holds named forecasts yet (migration 048). */
@@ -63,8 +64,23 @@ function entryRow(db, id) {
   return row;
 }
 
-/** A stored entry as the forecast shows it: a page with its name, kind, note, dead and link, or a text. */
+/** The role of a forecast entry that is a planned homework's due element (homework-due-element-and-matching D1). */
+export const dueRole = "due";
+
+/** Whether the database knows due elements yet (migration 054). */
+export function hasDueElements(db) {
+  return db.prepare("SELECT 1 FROM pragma_table_info('forecast_entry') WHERE name = 'role'").get() !== undefined;
+}
+
+/**
+ * A stored entry as the forecast shows it: a page with its name, kind, note,
+ * dead and link, or a text. A due element is `{ kind: "due", dueOf, title }`,
+ * `dueOf` the path of its homework's page, never a page itself (D1).
+ */
 export function forecastEntryView(row) {
+  if (row.role === dueRole) {
+    return { id: row.id, kind: "due", dueOf: row.path, title: homeworkHandoutTitle(row.path), note: null, text: null, itemId: null, originId: row.origin_id ?? null };
+  }
   const page = row.path !== null;
   return {
     id: row.id,
@@ -218,19 +234,85 @@ function uniqueName(name, fn) {
  * page with a note, a text, or an item of the curriculum `curriculumId`.
  */
 function checkedEntry(db, curriculumId, input) {
+  // A planned homework's due element names its page (D1); where it may stand is checked on the whole lesson plan.
+  if (input?.dueOf !== undefined && input.dueOf !== null) {
+    if (!hasDueElements(db)) throw new InvalidInputError("exam.errors.forecast.entry");
+    return { path: checkedPage(input.dueOf, "exam.errors.forecast.path"), text: null, itemId: null, role: dueRole };
+  }
   if (input?.itemId !== undefined && input.itemId !== null) {
     const item = Number.isInteger(input.itemId)
       ? db.prepare("SELECT i.* FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE i.id = ? AND b.curriculum_id = ?").get(input.itemId, curriculumId)
       : null;
     if (!item) throw new NotFoundError("exam.errors.curriculum.noItem");
     if (item.kind === "divider") throw new InvalidInputError("exam.errors.forecast.entry");
-    return { path: item.path, text: item.text, itemId: item.id };
+    return { path: item.path, text: item.text, itemId: item.id, role: null };
   }
   if (input?.path !== undefined && input.path !== null) {
-    return { path: checkedPage(input.path, "exam.errors.forecast.path"), text: checkedNote(input.note, "exam.errors.forecast.note"), itemId: null };
+    return { path: checkedPage(input.path, "exam.errors.forecast.path"), text: checkedNote(input.note, "exam.errors.forecast.note"), itemId: null, role: null };
   }
-  if (input?.text !== undefined) return { path: null, text: checkedText(input.text, "exam.errors.forecast.text"), itemId: null };
+  if (input?.text !== undefined) return { path: null, text: checkedText(input.text, "exam.errors.forecast.text"), itemId: null, role: null };
   throw new InvalidInputError("exam.errors.forecast.entry");
+}
+
+/**
+ * What is wrong with the due elements of `forecast` (`getForecast`'s answer,
+ * D1), pure: `[{ entryId, key, params }]`. A due element needs the planned
+ * homework of its page - the page's first entry in the lesson plan's order,
+ * of the kind HW - in an earlier lesson of the same semester, and a page has
+ * at most one due element.
+ */
+export function dueProblems(forecast) {
+  const planned = new Map();
+  const seen = new Set();
+  const dueSeen = new Set();
+  const problems = [];
+  for (const { semester, lessons } of forecast.semesters) {
+    lessons.forEach((lesson, index) => {
+      for (const entry of lesson.entries) {
+        if (entry.kind === "page") {
+          if (seen.has(entry.path)) continue;
+          seen.add(entry.path);
+          if (entry.materialKind === homeworkKind) planned.set(entry.path, { semester, index });
+          continue;
+        }
+        if (entry.kind !== "due") continue;
+        const params = { name: entry.title ?? entry.dueOf };
+        const home = planned.get(entry.dueOf);
+        if (dueSeen.has(entry.dueOf)) problems.push({ entryId: entry.id, key: "exam.errors.forecast.dueTwice", params });
+        else if (!home && !laterPlanned(forecast, entry.dueOf)) problems.push({ entryId: entry.id, key: "exam.errors.forecast.dueWithoutHomework", params });
+        else if (!home || home.semester !== semester || home.index >= index) problems.push({ entryId: entry.id, key: "exam.errors.forecast.dueBefore", params });
+        dueSeen.add(entry.dueOf);
+      }
+    });
+  }
+  return problems;
+}
+
+/** Whether `path` is a planned homework of `forecast` at all, wherever it stands. */
+function laterPlanned(forecast, path) {
+  const first = entriesInOrder(forecast).find((entry) => entry.kind === "page" && entry.path === path);
+  return first?.materialKind === homeworkKind;
+}
+
+/** Refuses the state forecast `forecastId` is in when a due element of it is misplaced (D1); inside the caller's transaction. */
+function checkDue(db, forecastId) {
+  if (!hasDueElements(db)) return;
+  const [problem] = dueProblems(getForecast(db, forecastId));
+  if (problem) throw new InvalidInputError(problem.key, problem.params);
+}
+
+/** The due elements of page `path` in forecast `forecastId`, their ids. */
+function dueIdsOf(db, forecastId, path) {
+  if (!hasDueElements(db)) return [];
+  return db
+    .prepare("SELECT e.id FROM forecast_entry e JOIN forecast_lesson l ON l.id = e.lesson_id WHERE l.forecast_id = ? AND e.role = 'due' AND e.path = ?")
+    .all(forecastId, path)
+    .map((row) => row.id);
+}
+
+/** Whether forecast entry `entryId` is the planned homework of its forecast. */
+function isPlannedHomework(db, forecastId, entryId) {
+  return plannedHomework(getForecast(db, forecastId)).has(entryId);
 }
 
 // ------------------------------------------------------------------ writes
@@ -279,10 +361,15 @@ export function copyForecast(db, id, { name } = {}) {
     );
     const insertLesson = db.prepare("INSERT INTO forecast_lesson (forecast_id, semester, position) VALUES (?, ?, ?)");
     const insertEntry = db.prepare("INSERT INTO forecast_entry (lesson_id, position, path, text, item_id, origin_id) VALUES (?, ?, ?, ?, ?, ?)");
+    const roleOf = hasDueElements(db) ? db.prepare("UPDATE forecast_entry SET role = ? WHERE id = ?") : null;
     const entries = db.prepare("SELECT * FROM forecast_entry WHERE lesson_id = ? ORDER BY position, id");
     for (const lesson of db.prepare("SELECT * FROM forecast_lesson WHERE forecast_id = ? ORDER BY semester, position, id").all(id)) {
       const lessonId = Number(insertLesson.run(made, lesson.semester, lesson.position).lastInsertRowid);
-      for (const entry of entries.all(lesson.id)) insertEntry.run(lessonId, entry.position, entry.path, entry.text, entry.item_id, lineageOf(entry));
+      for (const entry of entries.all(lesson.id)) {
+        const copied = Number(insertEntry.run(lessonId, entry.position, entry.path, entry.text, entry.item_id, lineageOf(entry)).lastInsertRowid);
+        // A due element stays one, with its lineage as every entry (D1).
+        if (entry.role) roleOf.run(entry.role, copied);
+      }
     }
     return made;
   });
@@ -372,8 +459,10 @@ export function addForecastEntry(db, lessonId, { position, ...input } = {}) {
     const id = Number(
       db.prepare("INSERT INTO forecast_entry (lesson_id, position, path, text, item_id) VALUES (?, ?, ?, ?, ?)").run(lessonId, ids.length, entry.path, entry.text, entry.itemId).lastInsertRowid
     );
+    if (entry.role) db.prepare("UPDATE forecast_entry SET role = ? WHERE id = ?").run(entry.role, id);
     ids.splice(at, 0, id);
     placeEntries(db, ids, lessonId);
+    checkDue(db, lesson.forecast_id);
     return forecastEntryView(db.prepare("SELECT * FROM forecast_entry WHERE id = ?").get(id));
   });
 }
@@ -381,19 +470,29 @@ export function addForecastEntry(db, lessonId, { position, ...input } = {}) {
 /** Changes an entry's note (a page) or text (a text). Answers it. */
 export function updateForecastEntry(db, entryId, { note, text } = {}) {
   const row = entryRow(db, entryId);
+  // A due element carries no note (D1).
+  if (row.role === dueRole) throw new InvalidInputError("exam.errors.forecast.dueNote");
   const value = row.path !== null ? checkedNote(note ?? text, "exam.errors.forecast.note") : checkedText(text ?? note, "exam.errors.forecast.text");
   db.prepare("UPDATE forecast_entry SET text = ? WHERE id = ?").run(value, entryId);
   return forecastEntryView(db.prepare("SELECT * FROM forecast_entry WHERE id = ?").get(entryId));
 }
 
-/** Removes an entry; the others of its lesson close up. */
+/**
+ * Removes an entry; the others of its lesson close up. Removing a planned
+ * homework removes its due element too (D1). Answers the ids removed.
+ */
 export function removeForecastEntry(db, entryId) {
   const row = entryRow(db, entryId);
+  const forecastId = lessonRow(db, row.lesson_id).forecast_id;
+  const removed = [entryId];
   inTransaction(db, () => {
-    db.prepare("DELETE FROM forecast_entry WHERE id = ?").run(entryId);
-    placeEntries(db, entryIds(db, row.lesson_id), row.lesson_id);
+    if (row.role !== dueRole && row.path !== null && isPlannedHomework(db, forecastId, entryId)) removed.push(...dueIdsOf(db, forecastId, row.path));
+    const lessons = new Set(removed.map((id) => entryRow(db, id).lesson_id));
+    const remove = db.prepare("DELETE FROM forecast_entry WHERE id = ?");
+    for (const id of removed) remove.run(id);
+    for (const lessonId of lessons) placeEntries(db, entryIds(db, lessonId), lessonId);
   });
-  return { removed: entryId };
+  return { removed: entryId, ...(removed.length > 1 ? { dueRemoved: removed.slice(1) } : {}) };
 }
 
 /** The contents of `lessons` - each its entries' ids in order - for the moves. */
@@ -429,6 +528,8 @@ export function moveForecast(db, forecastId, { kind, from, to } = {}) {
       targetIds.splice(at, 0, row.id);
       if (!same) placeEntries(db, sourceIds, source.id);
       placeEntries(db, targetIds, target.id);
+      // Never a due element in front of its planned homework (D1).
+      checkDue(db, forecastId);
       return same ? [target.id] : [source.id, target.id];
     });
   }
@@ -440,7 +541,11 @@ export function moveForecast(db, forecastId, { kind, from, to } = {}) {
     const lessons = lessonIds(db, forecastId, source.semester);
     const before = semesterContents(db, lessons);
     const after = rotate(before, lessons.indexOf(source.id), lessons.indexOf(target.id));
-    return inTransaction(db, () => applyContents(db, lessons, before, after));
+    return inTransaction(db, () => {
+      const changed = applyContents(db, lessons, before, after);
+      checkDue(db, forecastId);
+      return changed;
+    });
   }
   throw new InvalidInputError("exam.errors.forecast.moveKind");
 }
@@ -481,7 +586,8 @@ export function shiftForecast(db, forecastId, { from, direction } = {}) {
 /**
  * Writes a forecast as a whole (`set_lesson_plan`, D7; several-lesson-plans
  * D6): the lessons a week and both semesters' lessons, each `{ entries: [{
- * path, note } | { text }] }`. With `forecastId` they replace what that
+ * path, note } | { text } | { dueOf }] }`, a misplaced due element refused at
+ * its entry (homework-due-element-and-matching D1). With `forecastId` they replace what that
  * forecast held, and `name` renames it when sent; with `curriculumId` and
  * `name` instead a forecast of that curriculum is created. All or nothing:
  * every refused part is a problem at its field. A semester sent without
@@ -513,9 +619,10 @@ export function setForecast(db, { forecastId, curriculumId, name } = {}, { lesso
   ].map(([field, semester, lessons]) => {
     if (!Array.isArray(lessons)) {
       problems.push(problemAt(field, "exam.errors.forecast.lessons"));
-      return { semester, lessons: [] };
+      return { field, semester, lessons: [] };
     }
     return {
+      field,
       semester,
       lessons: lessons.map((lesson, index) =>
         Array.isArray(lesson?.entries)
@@ -538,11 +645,24 @@ export function setForecast(db, { forecastId, curriculumId, name } = {}, { lesso
     db.prepare("DELETE FROM forecast_lesson WHERE forecast_id = ?").run(forecastId);
     const insertLesson = db.prepare("INSERT INTO forecast_lesson (forecast_id, semester, position) VALUES (?, ?, ?)");
     const insertEntry = db.prepare("INSERT INTO forecast_entry (lesson_id, position, path, text, item_id) VALUES (?, ?, ?, ?, ?)");
-    for (const { semester, lessons } of semesters) {
+    const roleOf = hasDueElements(db) ? db.prepare("UPDATE forecast_entry SET role = ? WHERE id = ?") : null;
+    // Where each entry was sent, to name a misplaced due element at its field (D1).
+    const fields = new Map();
+    for (const { field, semester, lessons } of semesters) {
       lessons.forEach((entries, position) => {
         const lessonId = Number(insertLesson.run(forecastId, semester, position).lastInsertRowid);
-        entries.forEach((entry, at) => insertEntry.run(lessonId, at, entry.path, entry.text, entry.itemId));
+        entries.forEach((entry, at) => {
+          const id = Number(insertEntry.run(lessonId, at, entry.path, entry.text, entry.itemId).lastInsertRowid);
+          if (entry.role) roleOf.run(entry.role, id);
+          fields.set(id, `${field}[${position}].entries[${at}]`);
+        });
       });
+    }
+    const misplaced = dueProblems(getForecast(db, forecastId)).map((problem) => problemAt(fields.get(problem.entryId), problem.key, problem.params));
+    if (misplaced.length > 0) {
+      const error = new InvalidInputError(misplaced.length === 1 ? misplaced[0].key : "exam.errors.forecast.refused", misplaced.length === 1 ? misplaced[0].params : { count: misplaced.length });
+      error.problems = misplaced;
+      throw error;
     }
     return forecastId;
   });
@@ -557,7 +677,8 @@ export function setForecast(db, { forecastId, curriculumId, name } = {}, { lesso
  * semester, positions from 1 within a lesson or a semester, each as the
  * lesson plan stands when the operation runs. Operations (`op`):
  *
- * - `add` `{ semester, lesson, position?, path | text, note? }`
+ * - `add` `{ semester, lesson, position?, path | text | dueOf, note? }` -
+ *   `dueOf` a planned homework's due element (homework-due-element-and-matching D1)
  * - `remove` `{ entryId }`
  * - `move` `{ entryId, semester, lesson, position? }`
  * - `note` `{ entryId, note }` - a page's note or a text's text
@@ -588,8 +709,9 @@ export function editForecast(db, forecastId, operations) {
       case "add": {
         const at = index(operation.position);
         if (Number.isNaN(at)) throw new InvalidInputError("exam.errors.forecast.position");
-        const { path, text, note } = operation;
-        return addForecastEntry(db, lessonAt(operation.semester, operation.lesson), { position: at, ...(path !== undefined ? { path, note } : { text }) });
+        const { path, text, note, dueOf } = operation;
+        const input = dueOf !== undefined ? { dueOf } : path !== undefined ? { path, note } : { text };
+        return addForecastEntry(db, lessonAt(operation.semester, operation.lesson), { position: at, ...input });
       }
       case "remove":
         ownEntry(operation.entryId);
@@ -611,7 +733,8 @@ export function editForecast(db, forecastId, operations) {
       }
       case "removeLesson": {
         const id = lessonAt(operation.semester, operation.lesson);
-        db.prepare("DELETE FROM forecast_entry WHERE lesson_id = ?").run(id);
+        // Entry by entry, so that a planned homework takes its due element along (D1).
+        for (let left = entryIds(db, id); left.length > 0; left = entryIds(db, id)) removeForecastEntry(db, left[0]);
         return removeForecastLesson(db, id);
       }
       default:
@@ -621,9 +744,14 @@ export function editForecast(db, forecastId, operations) {
   db.exec("BEGIN");
   try {
     operations.forEach((operation, at) => {
+      // Each operation on its own savepoint: a refused one leaves nothing behind for the next to see.
+      db.exec("SAVEPOINT operation");
       try {
         run(operation);
+        db.exec("RELEASE operation");
       } catch (error) {
+        db.exec("ROLLBACK TO operation");
+        db.exec("RELEASE operation");
         if (!(error instanceof InvalidInputError || error instanceof NotFoundError)) throw error;
         problems.push(problemAt(`operations[${at}]`, error.key, error.params));
       }
@@ -668,6 +796,23 @@ export function plannedHomework(forecast) {
   return planned;
 }
 
+/** The pages of a forecast's planned homework, in its order (homework-due-element-and-matching D7). */
+export function plannedHomeworkPaths(forecast) {
+  const planned = plannedHomework(forecast);
+  return entriesInOrder(forecast).filter((entry) => planned.has(entry.id)).map((entry) => entry.path);
+}
+
+/**
+ * The due elements of a forecast by the page they name
+ * (homework-due-element-and-matching D1, D2): the entry views, the first one
+ * per page. Computed on read.
+ */
+export function dueElements(forecast) {
+  const found = new Map();
+  for (const entry of entriesInOrder(forecast)) if (entry.kind === "due" && !found.has(entry.dueOf)) found.set(entry.dueOf, entry);
+  return found;
+}
+
 /**
  * Which entries of a forecast a plan covers (D2; homework-from-lesson-plan
  * D2). `planEntries` are `{ path, forecastEntryId }` of the whole plan, a task
@@ -680,7 +825,8 @@ export function plannedHomework(forecast) {
  *    occurrence in the forecast's order, among the occurrences not covered in
  *    step 1, when the plan holds at least *k* such entries of that page. A
  *    planned homework takes its place in that count but is never covered by
- *    it.
+ *    it. A due element is no page: only its lineage covers it
+ *    (homework-due-element-and-matching D2).
  *
  * Answers the set of covered forecast entry ids.
  */
@@ -710,12 +856,15 @@ export function coveredEntries(forecast, planEntries) {
 /**
  * The planned homework of a forecast handed out already (homework-from-lesson-plan
  * D2): those whose page is in `handouts`, the handout paths of the course's
- * homework, and that are not covered. Answers their ids.
+ * homework, and that are not covered, with the due elements of those pages
+ * no homework follows (`followed`, lineage keys). Answers their ids.
  */
-export function handedOutEntries(forecast, handouts, covered = new Set()) {
+export function handedOutEntries(forecast, handouts, covered = new Set(), followed = new Set()) {
   const paths = handouts instanceof Set ? handouts : new Set(handouts ?? []);
   const planned = plannedHomework(forecast);
-  return new Set(entriesInOrder(forecast).filter((entry) => planned.has(entry.id) && !covered.has(entry.id) && paths.has(entry.path)).map((entry) => entry.id));
+  // A due element of a page handed out goes with it, unless a homework follows it (homework-due-element-and-matching D3).
+  const due = (entry) => entry.kind === "due" && paths.has(entry.dueOf) && !followed.has(lineageOf(entry));
+  return new Set(entriesInOrder(forecast).filter((entry) => !covered.has(entry.id) && ((planned.has(entry.id) && paths.has(entry.path)) || due(entry))).map((entry) => entry.id));
 }
 
 /**
@@ -731,11 +880,14 @@ export function handedOutEntries(forecast, handouts, covered = new Set()) {
  * forecast lesson it shows. A shown lesson leaves out the planned homework
  * handed out already, and marks each planned homework it shows with
  * `planned: true`; a lesson left without entries still takes its open lesson.
+ * A due element takes its lesson's place like any entry, and is left out with
+ * its handed-out page unless a homework follows it (`followed`, the lineage
+ * keys of the course's homework's `due_entry_id`).
  */
-export function layForecast(forecast, planEntries, open, { handouts = [] } = {}) {
+export function layForecast(forecast, planEntries, open, { handouts = [], followed = new Set() } = {}) {
   const covered = coveredEntries(forecast, planEntries);
   const planned = plannedHomework(forecast);
-  const suppressed = handedOutEntries(forecast, handouts, covered);
+  const suppressed = handedOutEntries(forecast, handouts, covered, followed);
   const visible = (lesson) => ({
     ...lesson,
     entries: lesson.entries.filter((entry) => !suppressed.has(entry.id)).map((entry) => (planned.has(entry.id) ? { ...entry, planned: true } : entry)),

@@ -1497,7 +1497,7 @@ describe("participation as grades", () => {
     );
     assert.deepEqual(
       rows("SELECT * FROM assessment ORDER BY id"),
-      before.columns.map((c) => ({ ...c, released_at: null, weight: 100, name_from_handout: 0, due_follows: 0 })),
+      before.columns.map((c) => ({ ...c, released_at: null, weight: 100, name_from_handout: 0, due_follows: 0, due_entry_id: null })),
       "every column keeps its name and date; none of these kinds has a release (031), each weighs 100 % (033), each name typed (052), no due date following (053)"
     );
     assert.deepEqual(rows("SELECT * FROM result_note ORDER BY id"), before.notes, "every note stays");
