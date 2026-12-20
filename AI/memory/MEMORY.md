@@ -42,6 +42,7 @@ Echter Ablageort: `/mnt/data/source/HTL/safeLearn/AI/memory/`
 - [Directory-Service darf schreiben](directory-service-write-rights.md) — seit 2026-10-24 manage-users + manage-clients an unterrainer und Demo-Realm, für den examparticipant-Umschalter
 - [safeLearn ist die Demo-Instanz](safelearn-is-demo-instance.md) — „Demo-Instanz“ = safeLearn selbst mit eigenem Deploy und eigenen Secrets; secureLectures ist eine zweite Instanz
 - [Tests gezielt, volle Suite nur nach Rückfrage](test-runs-targeted-first.md) — vor jedem `npm test` Gerald fragen (mit Zahl der Changes seit dem letzten Lauf); dazwischen Unit-Tests und betroffene Gruppen
+- [Stand des vollen Testlaufs](test-full-run-state.md) — letzter voller Lauf + Namen der Changes seitdem; nach jedem Apply/Archive ergänzen, nach grünem Volllauf leeren
 - [secureLectures-Inhalt in Nextcloud](securelectures-content-nextcloud.md) — echter Inhalt in der Nextcloud-Freigabe (`/mnt/data/nextcloud/…` oder `~/nextcloud/…`, je nach Rechner); Freigabe-Root = Korpus
 - [Commit+Push nach apply/archive](commit-push-after-apply-archive.md) — nach apply/archive und jeder fertigen Arbeit committen, pushen und immer gleich nach secureLectures mergen+pushen, ohne zu fragen
 - [Vor Analyse pullen](pull-before-analysis.md) — erst `git fetch`/Stand gegen origin prüfen, Gerald committet von anderen Rechnern; Snapshot beim Session-Start kann veraltet sein
