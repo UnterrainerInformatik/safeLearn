@@ -17,7 +17,9 @@
  *   (`into`, `before`, `after`) or null; the element is marked
  *   `is-drop-<zone>`, which the styles draw as a highlight or a line.
  * - Near an edge of `scroller` - a table scrolls both ways - and of the
- *   window, the view scrolls by itself, faster the farther in.
+ *   window, the view scrolls by itself, faster the farther in. Where heads
+ *   stay in place above a list, `topEdge(x)` says where the list begins to
+ *   show, so the band lies below them.
  * - Escape cancels; a drop calls `drop(item, element, zone)`.
  *
  * The click a drag ends with is swallowed, so dropping never also chooses.
@@ -68,9 +70,10 @@ function ghostOf(item, source) {
 /**
  * Makes what lies under `root` draggable. `sourceOf(element)` answers the
  * thing a press on `element` would drag (any value, with a `label` and
- * optionally the `element` to mark as dragged), or null.
+ * optionally the `element` to mark as dragged), or null. `scroller` is the
+ * element that scrolls, or a function that answers it, for a view drawn anew.
  */
-export function enableGridDrag(root, { sourceOf, targetAt, drop, scroller = null }) {
+export function enableGridDrag(root, { sourceOf, targetAt, drop, scroller = null, topEdge = () => 0 }) {
   let pending = null;
   let drag = null;
 
@@ -129,12 +132,13 @@ export function enableGridDrag(root, { sourceOf, targetAt, drop, scroller = null
   const autoScroll = () => {
     if (!drag) return;
     let moved = false;
-    if (scroller) {
-      const box = scroller.getBoundingClientRect();
-      moved = scrollBy(scroller, stepAt(drag.x, box.left, box.right), stepAt(drag.y, box.top, box.bottom));
+    const frame = typeof scroller === "function" ? scroller() : scroller;
+    if (frame) {
+      const box = frame.getBoundingClientRect();
+      moved = scrollBy(frame, stepAt(drag.x, box.left, box.right), stepAt(drag.y, box.top, box.bottom));
     }
     const page = document.scrollingElement;
-    if (!moved && page) moved = scrollBy(page, 0, stepAt(drag.y, 0, window.innerHeight));
+    if (!moved && page) moved = scrollBy(page, 0, stepAt(drag.y, topEdge(drag.x), window.innerHeight));
     if (moved) locate();
     drag.frame = requestAnimationFrame(autoScroll);
   };

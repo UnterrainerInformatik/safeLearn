@@ -150,6 +150,8 @@ export function createFormat(locale, lang = "en") {
     },
     /** "Oktober 2026" / "October 2026": a calendar's heading, in the language. */
     monthYear: (value) => dateFormatter("monthYear", weekdayLocale, value, { month: "long", year: "numeric" }).format(asDate(value)),
+    /** "Okt." / "Oct": a month in a narrow bar, in the language. */
+    monthShort: (value) => dateFormatter("monthShort", weekdayLocale, value, { month: "short" }).format(asDate(value)),
     /** "Dienstag, 20. Oktober 2026": a day as a screen reader announces it, in the language. */
     longDate: (value) =>
       dateFormatter("longDate", weekdayLocale, value, { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(asDate(value)),

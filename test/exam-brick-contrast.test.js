@@ -4,8 +4,8 @@ import fs from "node:fs";
 
 // The bricks' colours (planning-bricks D1): a brick's text keeps a contrast of
 // at least 4.5:1 to what is behind it, for every kind, on every ground a brick
-// lies on - a plain tray, a past (green) and a future (grey) lesson, each also
-// chosen, a curriculum's block, the lesson plan's ghost with its wash - in light
+// lies on - a plain tray, the running or next lesson and a cancelled one, each
+// also chosen, a curriculum's block, the lesson plan's ghost with its wash - in light
 // and in dark mode. The colours are composed as the browser lays them: the
 // ground, the tray over it, the brick's fill, the wash, and the gloss at its
 // strongest, the top edge.
@@ -65,19 +65,18 @@ for (const [mode, vars] of [["light", light], ["dark", dark]]) {
     const grounds = {
       tray,
       "chosen tray": chosen(tray),
-      past: colour("--sl-exam-surface-past"),
-      "chosen past": chosen(colour("--sl-exam-surface-past")),
-      future: colour("--sl-exam-surface-future"),
-      "chosen future": chosen(colour("--sl-exam-surface-future")),
+      next: colour("--sl-exam-surface-next"),
+      "chosen next": chosen(colour("--sl-exam-surface-next")),
       block: colour("--sl-exam-surface-subtle"),
+      "chosen block": chosen(colour("--sl-exam-surface-subtle")),
     };
     const failing = [];
     for (const kind of kinds) {
       for (const [ground, behind] of Object.entries(grounds)) {
         const filled = over(colour(`--sl-exam-brick-${kind}-fill`), behind);
-        // The lesson plan's ghost stands in an open lesson: a plain or a future tray. So does a planned homework's
+        // The lesson plan's ghost stands in an open lesson: a plain or the next one. So does a planned homework's
         // brick, the task's fill washed (homework-from-lesson-plan D3), and a running project's.
-        const washed = ground === "tray" || ground === "future" ? [filled, over(colour("--sl-exam-brick-wash-past"), filled)] : [filled];
+        const washed = ground === "tray" || ground === "next" ? [filled, over(colour("--sl-exam-brick-wash-past"), filled)] : [filled];
         for (const base of washed) {
           const top = over(colour("--sl-exam-brick-gloss"), base);
           const text = colour("--sl-exam-text");
@@ -105,22 +104,24 @@ for (const [mode, vars] of [["light", light], ["dark", dark]]) {
         }
       }
     }
-    // A week's date and number stand on its date column's colour: over, current, to come.
-    for (const [ground, behind] of [["past", grounds.past], ["current", colour("--sl-exam-surface-now")], ["future", grounds.future]]) {
+    // A week's date and number, and a lesson's date and times, stand on the plain ground, the next lesson's and a cancelled one's.
+    for (const [ground, behind] of [["plain", surface], ["next", grounds.next], ["cancelled", grounds.block]]) {
       for (const name of ["--sl-exam-text", "--sl-exam-text-quiet"]) {
         const ratio = contrast(colour(name), behind);
-        if (ratio < 4.5) failing.push(`${name} on the ${ground} week: ${ratio.toFixed(2)}`);
+        if (ratio < 4.5) failing.push(`${name} on the ${ground} ground: ${ratio.toFixed(2)}`);
       }
     }
     // The boundary between two weeks (lesson-log-tasks D6) stands out from every ground a week row shows, at least 3:1 as a line.
-    for (const [ground, behind] of [["surface", surface], ["past", grounds.past], ["current", colour("--sl-exam-surface-now")], ["future", grounds.future], ["chosen past", grounds["chosen past"]]]) {
+    for (const [ground, behind] of [["surface", surface], ["next", grounds.next], ["cancelled", grounds.block]]) {
       const ratio = contrast(colour("--sl-exam-plan-week-rule"), behind);
       if (ratio < 3) failing.push(`week rule on ${ground}: ${ratio.toFixed(2)}`);
     }
-    // "Now" and "Next lesson" stand on the plain tray, "Held" on any lesson's.
-    const now = contrast(colour("--sl-exam-now"), tray);
-    if (now < 4.5) failing.push(`now and next mark: ${now.toFixed(2)}`);
-    for (const ground of ["tray", "past", "future", "chosen past"]) {
+    // "Now" and "Next lesson" stand on their lesson's ground, chosen or not, "Held" on any lesson's.
+    for (const ground of ["next", "chosen next"]) {
+      const now = contrast(colour("--sl-exam-now"), grounds[ground]);
+      if (now < 4.5) failing.push(`now and next mark on ${ground}: ${now.toFixed(2)}`);
+    }
+    for (const ground of ["tray", "next", "block", "chosen next"]) {
       const held = contrast(colour("--sl-exam-held-text"), grounds[ground]);
       if (held < 4.5) failing.push(`held mark on ${ground}: ${held.toFixed(2)}`);
     }

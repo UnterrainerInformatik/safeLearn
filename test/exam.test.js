@@ -14088,14 +14088,18 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     };
     await settled(from, (element) => element.evaluate((node) => (node.scrollIntoView({ block: "center", inline: "center" }), true)));
     // A target further away than half the frame: the middle between source and target into the frame's middle, so both can be reached.
+    // The grid scrolls with the page, below its heads; only a wide one has a frame of its own.
     await target.evaluate(
       (source, selector) => {
         const node = document.querySelector(selector);
         const box = node?.getBoundingClientRect();
         if (!box || node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))) return;
+        // Entries without a lesson stay at the window's edge: only the target has to come into view.
+        if (document.querySelector(source).closest(".sl-exam-plan-orphans")) return node.scrollIntoView({ block: "center" });
         const start = document.querySelector(source).getBoundingClientRect();
-        const frame = node.closest(".sl-exam-scroll") ?? document.scrollingElement;
-        const visible = frame === document.scrollingElement ? { top: 0, bottom: innerHeight } : frame.getBoundingClientRect();
+        const holder = node.closest(".sl-exam-scroll");
+        const frame = holder && getComputedStyle(holder).overflowY !== "visible" ? holder : document.scrollingElement;
+        const visible = frame === document.scrollingElement ? { top: node.closest("table")?.tHead?.getBoundingClientRect().bottom ?? 0, bottom: innerHeight } : frame.getBoundingClientRect();
         frame.scrollTop += (start.top + box.bottom) / 2 - (visible.top + visible.bottom) / 2;
       },
       from,
@@ -14394,8 +14398,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.equal(current, monday.toISOString().slice(0, 10));
       await page.waitForFunction(() => {
         const box = document.querySelector(".sl-exam-plan-week.is-current").getBoundingClientRect();
-        const frame = document.querySelector(".sl-exam-plan-scroll").getBoundingClientRect();
-        return box.top >= frame.top && box.bottom <= frame.bottom;
+        const edge = document.querySelector(".sl-exam-plan-grid thead").getBoundingClientRect().bottom;
+        return box.top >= edge - 1 && box.top < window.innerHeight;
       }, { timeout: 5000 });
     }
 
@@ -14702,8 +14706,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       page.waitForFunction(
         (wanted) => {
           const row = document.querySelector(`.sl-exam-plan-week[data-monday="${wanted}"]`)?.getBoundingClientRect();
-          const frame = document.querySelector(".sl-exam-plan-scroll")?.getBoundingClientRect();
-          return row && frame && row.top >= frame.top - 1 && row.top < frame.bottom;
+          return row && row.top >= 0 && row.top < window.innerHeight;
         },
         { timeout: 5000 },
         week
@@ -15642,10 +15645,9 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     );
 
   /**
-   * How the cells named look by their time, on the open page: the tray's
-   * colour and whether its edge is in the colour of now. Past is green, the
-   * running or next lesson keeps the plain tray with the orange ring, the
-   * future is grey; nothing else frames lessons or marks a week.
+   * How the cells named look, on the open page: "marked" the ground of the
+   * running or next lesson, "off" a cancelled one, "plain" every other; and
+   * the weeks standing open, which are the current one alone.
    */
   const timeLook = (target, ...selectors) =>
     target.evaluate((wanted) => {
@@ -15655,14 +15657,12 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
         probe.style.color = `var(${name})`;
         return getComputedStyle(probe).color;
       };
-      const colours = { past: resolve("--sl-exam-surface-past"), future: resolve("--sl-exam-surface-future"), current: resolve("--sl-exam-surface-now"), now: resolve("--sl-exam-now") };
+      const marked = resolve("--sl-exam-surface-next");
+      const off = resolve("--sl-exam-surface-subtle");
       probe.remove();
-      const looks = wanted.map((selector) => {
-        const tray = getComputedStyle(document.querySelector(selector), "::after");
-        const ground = { [colours.past]: "green", [colours.future]: "grey", [colours.current]: "orange" }[tray.backgroundColor] ?? "plain";
-        return `${ground}${tray.borderTopColor === colours.now ? " ringed" : ""}`;
-      });
-      return { looks, framed: document.querySelectorAll('[class*="is-ahead"]').length, thisWeek: document.querySelectorAll(".sl-exam-plan-current-mark").length };
+      const looks = wanted.map((selector) => ({ [marked]: "marked", [off]: "off" })[getComputedStyle(document.querySelector(selector), "::after").backgroundColor] ?? "plain");
+      const said = [...document.querySelectorAll(".sl-exam-plan-this-week")].filter((words) => words.checkVisibility()).map((words) => words.closest(".sl-exam-plan-week").dataset.monday);
+      return { looks, open: said };
     }, selectors);
 
   test("bricks (planning-bricks): items carry their kind, a brick is dragged by its surface into a slot, the block's counts follow, a click shows the note", async () => {
@@ -15777,15 +15777,16 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     try {
       await openPlan(page);
       assert.deepEqual(await timeOf(page, "2026-12-14|1", "2026-12-14|4", "2026-12-21|1", "2026-12-21|4"), ["past", "past", "next", "future"]);
-      assert.deepEqual(await timeLook(page, cell("2026-12-14", 1), cell("2026-12-21", 1), cell("2026-12-21", 4)), { looks: ["green", "plain ringed", "grey"], framed: 0, thisWeek: 0 });
-      // The date column by the week's time: over green, the current week orange, to come grey; no words, no tick.
+      assert.deepEqual(await timeLook(page, cell("2026-12-14", 1), cell("2026-12-21", 1), cell("2026-12-21", 4)), { looks: ["plain", "marked", "plain"], open: ["2026-12-14"] });
+      // The current week stands open and says so, across the row; the others are slim, their date beside their lessons.
       assert.equal(await page.$eval(".sl-exam-plan-week.is-current", (row) => row.dataset.monday), "2026-12-14");
-      assert.doesNotMatch(await page.$eval('.sl-exam-plan-week[data-monday="2026-12-14"]', (row) => row.textContent), /This week|✓/);
+      assert.doesNotMatch(await page.$eval('.sl-exam-plan-week[data-monday="2026-12-14"]', (row) => row.textContent), /✓/);
       const weekHead = (monday) => `.sl-exam-plan-week[data-monday="${monday}"] > .sl-exam-plan-week-cell`;
-      assert.deepEqual((await timeLook(page, weekHead("2026-12-07"), weekHead("2026-12-14"), weekHead("2026-12-21"))).looks, ["green", "orange", "grey"]);
-      // A day off still to come is grey under its hatching, and never the next lesson.
+      const share = (monday) => page.$eval(weekHead(monday), (head) => head.getBoundingClientRect().width / head.parentElement.getBoundingClientRect().width);
+      assert.ok((await share("2026-12-14")) > 0.95 && (await share("2026-12-07")) < 0.3 && (await share("2026-12-21")) < 0.3);
+      // A day off still to come is never the next lesson.
       assert.deepEqual(await timeOf(page, "2027-01-11|4"), ["future"]);
-      assert.deepEqual((await timeLook(page, cell("2027-01-11", 4))).looks, ["grey"]);
+      assert.deepEqual((await timeLook(page, cell("2027-01-11", 4))).looks, ["off"]);
       // Past in the cell's name only, not in words on the page.
       assert.match(await page.$eval(cell("2026-12-14", 1), (td) => td.getAttribute("aria-label")), /Past$/);
       assert.doesNotMatch(await page.$eval(cell("2026-12-14", 1), (td) => td.textContent), /Past/);
@@ -15795,12 +15796,12 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await page.removeScriptToEvaluateOnNewDocument(fixed.identifier);
     }
 
-    // Once over, the day off is green like the lessons around it, and its week's date too.
+    // Once over, the day off looks as before.
     fixed = await fixClock(page, "2027-01-12", "10:00");
     try {
       await openPlan(page);
       assert.deepEqual(await timeOf(page, "2027-01-11|4"), ["past"]);
-      assert.deepEqual((await timeLook(page, cell("2027-01-11", 4), '.sl-exam-plan-week[data-monday="2026-12-21"] > .sl-exam-plan-week-cell')).looks, ["green", "green"]);
+      assert.deepEqual((await timeLook(page, cell("2027-01-11", 4))).looks, ["off"]);
     } finally {
       await page.removeScriptToEvaluateOnNewDocument(fixed.identifier);
     }
@@ -15809,7 +15810,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     try {
       await openPlan(page);
       assert.deepEqual(await timeOf(page, "2026-12-14|4", "2026-12-21|1", "2026-12-21|4"), ["past", "now", "future"], "running, and no next beside it");
-      assert.deepEqual((await timeLook(page, cell("2026-12-21", 1), cell("2026-12-21", 4))).looks, ["plain ringed", "grey"]);
+      assert.deepEqual((await timeLook(page, cell("2026-12-21", 1), cell("2026-12-21", 4))).looks, ["marked", "plain"]);
       assert.match(await page.$eval(cell("2026-12-21", 1), (td) => td.textContent), /Now/);
     } finally {
       await page.removeScriptToEvaluateOnNewDocument(fixed.identifier);
@@ -15826,7 +15827,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await page.keyboard.type(" on");
       await page.waitForFunction((key) => document.querySelector(`.sl-exam-plan-cell[data-key="${key}"]`).classList.contains("is-past"), { timeout: 10000 }, "2026-12-21|1");
       assert.deepEqual(await timeOf(page, "2026-12-21|1", "2026-12-21|4"), ["past", "next"]);
-      assert.deepEqual((await timeLook(page, cell("2026-12-21", 1), cell("2026-12-21", 4))).looks, ["green", "plain ringed"], "the ring moved on");
+      assert.deepEqual((await timeLook(page, cell("2026-12-21", 1), cell("2026-12-21", 4))).looks, ["plain", "marked"], "the mark moved on");
       assert.deepEqual(await page.evaluate(() => [document.activeElement?.value, document.activeElement?.closest(".sl-exam-plan-cell")?.dataset.key]), ["Kept on", "2026-12-21|1"]);
     } finally {
       await page.removeScriptToEvaluateOnNewDocument(fixed.identifier);
@@ -15836,7 +15837,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     try {
       await openPage(student.page, `/exam/my/courses/${course.id}/plan`, ".sl-exam-plan-grid");
       assert.deepEqual(await timeOf(student.page, "2026-12-14|1", "2026-12-21|1", "2026-12-21|4"), ["past", "next", "future"]);
-      assert.deepEqual((await timeLook(student.page, cell("2026-12-14", 1), cell("2026-12-21", 1), cell("2026-12-21", 4))).looks, ["green", "plain ringed", "grey"]);
+      assert.deepEqual((await timeLook(student.page, cell("2026-12-14", 1), cell("2026-12-21", 1), cell("2026-12-21", 4))).looks, ["plain", "marked", "plain"]);
       assert.equal(await student.page.$eval(".sl-exam-plan-week.is-current", (row) => row.dataset.monday), "2026-12-14");
       // Compact: a lesson's head that says nothing takes no room, nothing is kept for grips or fields.
       assert.deepEqual(await student.page.$$eval(".sl-exam-plan-cell-head", (heads) => heads.filter((head) => head.childElementCount === 0 && head.getBoundingClientRect().height > 0).length), 0);
@@ -15877,16 +15878,12 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
         return ["is-past", "is-next", "is-this-week"].filter((name) => td.classList.contains(name)).join(" ");
       }), [1, thisWeek, next]);
       assert.deepEqual(states, ["is-past", "is-past is-this-week", "is-next"]);
-      // As in the lesson log: past green (this week's no different), the next ringed, the rest grey, no frame and no "This week".
+      // As in the lesson log: the next lesson marked, every other plain, and no "This week".
       const number = (n) => `.sl-exam-forecast-cell[data-number="${n}"]`;
-      assert.deepEqual(await timeLook(page, number(1), number(thisWeek), number(next), number(next + 1)), { looks: ["green", "green", "plain ringed", "grey"], framed: 0, thisWeek: 0 });
-      // A row's date column by the weeks its lessons are dated in: lesson 1's row is over, the last dated lesson's is to come.
-      const rowHead = (n) => page.$eval(number(n), (td) => `.sl-exam-plan-week[data-week="${td.closest("tr").dataset.week}"] > .sl-exam-plan-week-cell`);
-      assert.deepEqual((await timeLook(page, await rowHead(1), await rowHead(first.length))).looks, ["green", "grey"]);
+      assert.deepEqual(await timeLook(page, number(1), number(thisWeek), number(next), number(next + 1)), { looks: ["plain", "plain", "marked", "plain"], open: [] });
       await page.waitForFunction(() => {
         const box = document.querySelector(".sl-exam-forecast-cell.is-this-week").getBoundingClientRect();
-        const frame = document.querySelector(".sl-exam-plan-scroll").getBoundingClientRect();
-        return box.top >= frame.top && box.bottom <= frame.bottom;
+        return box.top >= 0 && box.bottom <= window.innerHeight;
       }, { timeout: 5000 });
       assert.match(await page.$eval(`.sl-exam-forecast-cell[data-number="${first.length + 1}"] .sl-exam-forecast-date`, (span) => span.textContent), /No lesson left/);
 
@@ -15927,11 +15924,11 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.equal(handout[1], `/exam/courses/${course.id}/gradebook?semester=ss`);
       assert.ok(handout[2], "a brick is moved by its handle");
       assert.match(await page.$eval(brick("2027-03-15|5", "due"), (li) => li.textContent), /Due.*Brick HW/);
-      assert.equal(await page.$eval(brick("2027-03-15|5", "due"), (li) => getComputedStyle(li).borderLeftWidth), "4px");
+      assert.equal(await page.$eval(brick("2027-03-15|5", "due"), (li) => li.querySelector(".sl-exam-plan-tag").textContent), "Due", "told by its word");
       assert.doesNotMatch(await page.$eval('.sl-exam-plan-week[data-monday="2027-03-15"] .sl-exam-plan-info', (td) => td.textContent), /Brick HW/, "not in Info");
-      // The Info column, a lesson's and the week's date cell under the week's rule.
-      const rules = await page.$eval('.sl-exam-plan-week[data-monday="2027-03-08"]', (row) => [...row.children].map((child) => getComputedStyle(child).borderTopWidth));
-      assert.ok(rules.every((width) => width === "3px"), JSON.stringify(rules));
+      // The week's rule runs across the whole row, its lessons without a line between them.
+      const rules = await page.$eval('.sl-exam-plan-week[data-monday="2027-03-08"]', (row) => [getComputedStyle(row).borderTopWidth, ...[...row.children].map((child) => getComputedStyle(child).borderLeftWidth)]);
+      assert.deepEqual(rules, ["1px", ...rules.slice(1).map(() => "0px")]);
 
       // Dragged past the Easter break: stays there, the gradebook date does not move.
       await drag(page, `${brick("2027-03-15|5", "due")} .sl-exam-drag-handle`, cell("2027-04-05", 1));

@@ -8,16 +8,16 @@ The look and the handling that the planning pages share: a curriculum, a lesson 
 
 ### Requirement: The planning pages show what they hold as bricks in trays
 
-On the page of a curriculum, of a lesson plan and of a lesson log, and on the students' page of a lesson log, each of the following SHALL be shown as a brick: an item of a curriculum, an entry of a lesson, an entry of a lesson plan showing through in a lesson log, a test's sitting in a lesson, and an item of the curriculum beside a grid. A brick SHALL be a tile with a border on all sides, slightly rounded corners, a translucent fill and a gloss, set apart from its neighbours by a gap, so that each reads as one thing.
+On the page of a curriculum, of a lesson plan and of a lesson log, and on the students' page of a lesson log, each of the following SHALL be shown as a brick: an item of a curriculum, an entry of a lesson, an entry of a lesson plan showing through in a lesson log, a test's sitting in a lesson, and an item of the curriculum beside a grid. A brick SHALL be a tile with a border on all sides, slightly rounded corners, a translucent fill and a gloss, set apart from its neighbours by a gap, so that each reads as one thing. On the page of a lesson plan and of a lesson log, where a year of lessons is read, bricks SHALL lie flat: without fill or gloss, told by their tag and their gap, with a border only where a brick can be moved, is dead or is not an entry of the lesson yet (planned, running, from the lesson plan).
 
-What holds bricks SHALL be shown as a tray with its own border: a curriculum's block, a lesson of a grid, and a week. Bricks in a tray SHALL stand below each other in their order. A tray without bricks SHALL keep enough height to be recognised and to be dropped into. A divider of a curriculum SHALL stay a line between bricks and SHALL be moved like a brick.
+What holds bricks SHALL be shown as a tray with its own border: a curriculum's block and an open lesson. In a grid the lessons and the weeks SHALL be told apart as `lesson-plan` says. Bricks in a tray SHALL stand below each other in their order. A tray without bricks SHALL keep enough height to be recognised and to be dropped into. A divider of a curriculum SHALL stay a line between bricks and SHALL be moved like a brick.
 
 The planning pages SHALL NOT lose anything they showed before: every name, link, note, mark, count and action SHALL remain reachable.
 
 #### Scenario: A lesson with three entries
 
 - **WHEN** a lesson of a lesson log holds `In Depth` (PRES), `First REST Service 2` (EXE) and the text `Repetition`
-- **THEN** its cell shows three bricks below each other, each with its own border and rounded corners, inside the border of the lesson
+- **THEN** its cell shows three flat bricks below each other, on the teacher's page each with its own border and rounded corners
 
 #### Scenario: An empty block
 
@@ -27,29 +27,29 @@ The planning pages SHALL NOT lose anything they showed before: every name, link,
 #### Scenario: The students' page
 
 - **WHEN** a student opens the lesson log of their course
-- **THEN** the entries are bricks as on the teacher's page, without anything that moves or changes them and without room kept for it
+- **THEN** the entries are the teacher's page's bricks without a border, without anything that moves or changes them and without room kept for it
 
 ### Requirement: A brick takes the colour of its kind
 
-A brick of a page SHALL be filled and bordered in the colour of the page's kind (`material-names`): one colour each for TECH, PRES and for EXE and ROUT together, and one for every other kind, the same colours as the kind tags of the pickers (`corpus-picker`). The brick SHALL keep the tag with the kind's letters, so that the colour is never the only carrier of the kind; the tags on bricks SHALL let the brick clearly show through (about two thirds of the tag's colour), taking darker tones of their colour where needed, while their letters keep a contrast of 4.5:1; outside bricks the tags stay opaque. A page without a kind and a text SHALL be a neutral brick. A test's sitting SHALL be a brick in a colour that no kind uses, with the word that names it a test. A dead page's brick SHALL be marked as dead in words and SHALL NOT take a kind's colour.
+A brick of a page SHALL be filled and bordered in the colour of the page's kind (`material-names`): one colour each for TECH, PRES and for EXE and ROUT together, and one for every other kind, the same colours as the kind tags of the pickers (`corpus-picker`). The brick SHALL keep the tag with the kind's letters, so that the colour is never the only carrier of the kind; the tags on bricks SHALL let the brick clearly show through (about two thirds of the tag's colour), taking darker tones of their colour where needed, while their letters keep a contrast of 4.5:1; outside bricks the tags stay opaque. On the flat bricks of a lesson log and a lesson plan the tag alone SHALL carry the kind's colour, as a light ground behind its letters. A page without a kind and a text SHALL be a neutral brick. A test's sitting SHALL be a brick in a colour that no kind uses, with the word that names it a test. A dead page's brick SHALL be marked as dead in words and SHALL NOT take a kind's colour.
 
 An entry of a lesson plan that shows through in a lesson log SHALL be a brick in its kind's colour with a dashed border and a paler fill, and SHALL keep the words that mark it as lesson plan. A continued entry SHALL keep its mark.
 
-The fills SHALL be translucent, so that what lies behind a brick (the green of a past lesson, the grey of a future one, the chosen lesson) stays visible around and through it. Each colour SHALL have its own values in light and in dark mode. Text on every brick SHALL reach a contrast of at least 4.5:1 against the brick's fill over each of the backgrounds it can stand on, in light and in dark mode.
+The fills SHALL be translucent, so that what lies behind a brick (the orange of the running or next lesson, the chosen lesson) stays visible around and through it. Each colour SHALL have its own values in light and in dark mode. Text on every brick SHALL reach a contrast of at least 4.5:1 against the brick's fill over each of the backgrounds it can stand on, in light and in dark mode.
 
 #### Scenario: A week by its colours
 
 - **WHEN** a week's lessons hold two PRES pages, one EXE page, one TECH page and a text
-- **THEN** the row shows two bricks in the colour of PRES, one in that of EXE, one in that of TECH and one neutral, each page's brick with its kind's letters
+- **THEN** the row shows two bricks whose tag has the colour of PRES, one with that of EXE, one with that of TECH and one without a tag, each tag with its kind's letters
 
 #### Scenario: Showing through
 
 - **WHEN** an open lesson of a lesson log shows the lesson plan's entry `Queries` (PRES)
-- **THEN** its brick has the colour of PRES, paler than an entry's, a dashed border and the words that mark it as lesson plan
+- **THEN** its tag has the colour of PRES, and its brick a dashed border and the words that mark it as lesson plan
 
 #### Scenario: Dark mode
 
-- **WHEN** a teacher reading in dark mode opens a lesson log with bricks of every kind in past, chosen and future lessons
+- **WHEN** a teacher reading in dark mode opens a lesson log with bricks of every kind in plain, marked, chosen and cancelled lessons
 - **THEN** every brick's text reads against its fill with a contrast of at least 4.5:1
 
 #### Scenario: A dead page
@@ -94,7 +94,7 @@ With reduced motion asked for by the reader's system, lifting, the slot and ever
 
 ### Requirement: A brick shows its note when there is one or when it is worked on
 
-Where a reader may change a page's note, the brick of that page SHALL show the note's field when the note is not empty, and while the brick holds the focus. A click or tap on the brick that is no drag and hits none of its links, buttons or fields SHALL move the focus into the field. While the pointer is on a brick with an empty note, the brick SHALL hint where the note goes without moving anything on the page. Otherwise the brick SHALL show no empty field. The field SHALL be reachable by keyboard from the brick without the pointer, SHALL keep its name for assistive technology, and SHALL save as it changes as before. Where the reader may not change notes, a note SHALL be shown as text and an empty one not at all.
+Where a reader may change a page's note, the brick of that page SHALL show the note's field when the note is not empty, and while the brick holds the focus. In a lesson log and a lesson plan the field SHALL read as plain text until the brick is pointed at or holds the focus, and a refused value SHALL keep its field marked. A click or tap on the brick that is no drag and hits none of its links, buttons or fields SHALL move the focus into the field. While the pointer is on a brick with an empty note, the brick SHALL hint where the note goes without moving anything on the page. Otherwise the brick SHALL show no empty field. The field SHALL be reachable by keyboard from the brick without the pointer, SHALL keep its name for assistive technology, and SHALL save as it changes as before. Where the reader may not change notes, a note SHALL be shown as text and an empty one not at all.
 
 #### Scenario: A page without a note
 
