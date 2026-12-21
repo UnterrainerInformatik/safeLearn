@@ -144,9 +144,23 @@ The navigation tree SHALL show `TECH` in dark green, `PRES` in light green, the 
 - **WHEN** a unit has the kinds `PRES`, `TECH`, `EXE` and `HW`
 - **THEN** they are light green, dark green, yellow and red
 
+### Requirement: The top bar shows the way to the page
+
+The top bar SHALL show the path to the page as a breadcrumb: Home, a link to the start page, then what lies between, then the page's name, marked as the current page. For a page of the corpus the parts between are its folders, each without its position (`material-names`), and the page's name is without its position and with its kind. Choosing a folder SHALL show that folder's row in the navigation tree, bringing the sidebar in where it is folded away. For a page of the exam module the part between SHALL be a link to the page it is reached from: a student's pages lead back to `/exam/my`, a teacher's to the module's start page. At 700 px and below only the last such link, as a way back, or else Home, and the page's name SHALL be shown. Home SHALL stand in this path only, not in the sidebar as well. While a test is written or previewed only the page's name SHALL be shown.
+
+#### Scenario: A page in a folder
+
+- **WHEN** a reader opens `demo/(02) Security/(01) Keycloak (PRES).md`
+- **THEN** the top bar shows Home, `demo`, `Security` and `Keycloak (PRES)`, and choosing `Security` shows that folder's row in the navigation tree
+
+#### Scenario: A student's lesson log
+
+- **WHEN** a student opens the lesson log of a course
+- **THEN** the top bar shows Home, a link to their overview and the page's name, on a phone the link as a way back beside the name
+
 ### Requirement: The top bar stays on one line
 
-The top bar SHALL stay on one line at every width, with every one of its buttons inside it. A name that does not fit SHALL end in an ellipsis, the folders giving way before the file name, and SHALL be readable in full as the name's tooltip. At 700 px and below, the student/teacher switch SHALL stand in the settings menu instead of the top bar.
+The top bar SHALL stay on one line at every width, with every one of its buttons inside it. A name that does not fit SHALL end in an ellipsis, the parts of the path before it giving way first, and the whole path, as written, SHALL be readable as the path's tooltip. At 700 px and below, the student/teacher switch SHALL stand in the settings menu instead of the top bar.
 
 #### Scenario: A long path on a phone
 

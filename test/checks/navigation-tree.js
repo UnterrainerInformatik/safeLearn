@@ -414,8 +414,9 @@ describe("the rows of the navigation tree", () => {
         expanded: document.querySelector(".sidebar-title-dirlist")?.getAttribute("aria-expanded"),
       },
       home: {
-        icon: Boolean(document.querySelector(".sidebar-home-link .sidebar-home-icon svg")),
-        iconHidden: document.querySelector(".sidebar-home-icon")?.getAttribute("aria-hidden"),
+        icon: Boolean(document.querySelector(".topbar-crumb-home a svg")),
+        named: Boolean(document.querySelector(".topbar-crumb-home a")?.getAttribute("aria-label")),
+        inSidebar: [...document.querySelectorAll("#sidebar > .sidebar-menu a")].length > 0,
       },
       folders: [...document.querySelectorAll(".folder-name")].map((button) => ({
         tag: button.tagName,
@@ -433,7 +434,7 @@ describe("the rows of the navigation tree", () => {
     assert.equal(shown.site.tag, "BUTTON");
     assert.equal(shown.site.controls, "sidebar-dirlist");
     assert.equal(shown.site.expanded, "true");
-    assert.deepEqual(shown.home, { icon: true, iconHidden: "true" });
+    assert.deepEqual(shown.home, { icon: true, named: true, inSidebar: false }, "Home stands in the top bar's path, not in the sidebar");
     assert.ok(shown.folders.length > 0);
     assert.ok(shown.folders.every((folder) => folder.tag === "BUTTON" && folder.target));
     assert.ok(shown.folders.some((folder) => folder.expanded === "false" && folder.inert));

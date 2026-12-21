@@ -310,9 +310,7 @@ describe("navigation", () => {
           address,
           `${address} should be served where it was asked for`
         );
-        const shownAs = await session.page.$eval("#topbar .topbar-title", (title) =>
-          title.textContent.trim()
-        );
+        const shownAs = await session.page.$eval("#topbar .topbar-title", (title) => title.title);
         assert.ok(
           shownAs.includes(folder) && shownAs.includes(file),
           `the open page should be named as it is written — "${folder}/${file}" — but is named "${shownAs}"`

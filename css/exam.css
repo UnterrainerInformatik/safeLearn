@@ -845,7 +845,7 @@
 /* While a student's own attempt is open (`sl-writing` on <html>), and while a
    teacher's preview shows the test (`sl-previewing`), the page offers no way
    off it: no sidebar, no burger, none of the top bar's buttons on the right and
-   no settings menu; the title stays. The server sets either class for a reload
+   no settings menu; of the top bar's path only the page's name stays. The server sets either class for a reload
    and the `sl-exam-writing` listener keeps it in step otherwise; only
    `sl-writing` also holds back hot reload. `!important` beats the inline
    styles the mobile overlay and the settings menu set. The content takes the
@@ -855,10 +855,12 @@
 html.sl-writing #sidebar,
 html.sl-writing .topbar-burger,
 html.sl-writing .topbar-menu,
+html.sl-writing .topbar-crumb:not(.topbar-title-name),
 html.sl-writing #topdown-menu,
 html.sl-previewing #sidebar,
 html.sl-previewing .topbar-burger,
 html.sl-previewing .topbar-menu,
+html.sl-previewing .topbar-crumb:not(.topbar-title-name),
 html.sl-previewing #topdown-menu {
   display: none !important;
 }

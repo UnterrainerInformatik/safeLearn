@@ -351,6 +351,40 @@ function initFolderLine() {
 }
 initFolderLine();
 
+/**
+ * Shows a folder in the navigation tree, for the top bar's path: brings the
+ * sidebar in, opens the tree and the folders down to `path`, and puts the
+ * folder's row at the top of the tree with the focus on it.
+ */
+function showFolderInTree(path) {
+  const scroller = document.querySelector(".sl-tree-scroll");
+  const folder = scroller?.querySelector(`.folder[data-path="${CSS.escape(path)}"]`);
+  if (!folder) return;
+  const overlay = window.matchMedia("(max-width: 1024px)").matches;
+  const shown = overlay
+    ? document.querySelector("#sidebar").classList.contains("width-reveal")
+    : !document.querySelector("#wrapper").classList.contains("sl-sidebar-folded");
+  if (!shown) toggleSidebar();
+  const closed = [];
+  for (let list = folder.querySelector(":scope > .folder-files"); list; list = list.parentElement.closest(".folder-files, .sidebar-dirlist")) {
+    if (!list.classList.contains("normal-reveal")) closed.unshift(list);
+  }
+  for (const list of closed) {
+    toggleDirList(list.classList.contains("sidebar-dirlist") ? "sidebar-dirlist" : list.id.replace(/-contents$/, ""));
+    list.style.maxHeight = "none";
+  }
+  const row = folder.querySelector(":scope > .folder-name");
+  const start = performance.now();
+  // The sidebar as an overlay has no room until it has slid in.
+  const reveal = () => {
+    const box = row.getBoundingClientRect();
+    scroller.scrollTop += box.top - scroller.getBoundingClientRect().top;
+    if (performance.now() - start < (shown ? 0 : sidebarTransitionMs)) requestAnimationFrame(reveal);
+    else row.focus({ preventScroll: true });
+  };
+  reveal();
+}
+
 function toggleTopdownMenu() {
   const sidebar = document.querySelector("#topdown-menu");
   if (sidebar) {

@@ -118,7 +118,9 @@
       "examModule": "Prüfungsmodul",
       "examModuleTitle": "Klassen, Kurse und Notenbücher",
       "exams": "Tests",
-      "examsTitle": "Meine Tests und Ergebnisse"
+      "examsTitle": "Meine Tests und Ergebnisse",
+      "path": "Pfad zu dieser Seite",
+      "showFolder": "Diesen Ordner in der Seitenleiste zeigen"
     }
   },
   "exam": {
@@ -1635,7 +1637,6 @@
       "teacherNotes_other": "{count} Lehrer-Notizen aus Live-Ansichten"
     },
     "review": {
-      "backToResults": "Zurück zu meinen Ergebnissen",
       "backToStudent": "Zurück zur Seite des Schülers",
       "chosen": "deine Wahl",
       "correct": "richtig",
@@ -2512,10 +2513,8 @@
       "myHeading": "Lehrstoff",
       "myLink": "{subject} {className}",
       "myTitle": "Lehrstoff {subject}",
-      "backToMy": "Zurück zu meiner Übersicht",
       "studentView": "Als Schüler ansehen",
       "studentViewTitle": "Der Lehrstoff so, wie ihn die Schülerinnen und Schüler der Klasse sehen",
-      "backToLog": "Zurück zum Lehrstoff",
       "previewNote": "Vorschau: der Lehrstoff so, wie ihn ein Schüler der {className} sieht. Seiten sind verlinkt, wenn die Klasse sie lesen darf; Nachtermine einzelner Schüler werden nicht gezeigt.",
       "past": "Vorbei",
       "now": "Läuft gerade",

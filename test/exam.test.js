@@ -4372,7 +4372,7 @@ describe("online tests: writing", () => {
     await student.page.waitForSelector(".sl-exam-review-question", { timeout: 20000 });
     assert.equal(new URL(student.page.url()).pathname, after.link);
     assert.equal(await student.page.$(".sl-exam-bar"), null, "no teacher's bar");
-    assert.ok(await student.page.$('.sl-exam-review-back a[href="/exam/my"]'), "a way back to the results");
+    assert.ok(await student.page.$('.topbar-crumb a[href="/exam/my"]'), "a way back to the results");
     const own = await shown(student.page);
     assert.match(own.summary, /^1\/2 · /, "points out of questions, and the grade");
     assert.deepEqual(own.questions.map((q) => [q.n, q.scored]), [["1", true], ["2", false]]);

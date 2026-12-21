@@ -19,6 +19,7 @@
  * (`class-teachers`).
  */
 
+import { moduleCrumbs, myCrumbs } from "./bar.js";
 import { ConflictError, getCourse, NotFoundError, visibleRecord } from "./classes.js";
 import { classScope, identityOf, requireTeacher, teacherPage } from "./gate.js";
 import { corpusFiles, handoutResolves, hasSolution, servableHandout } from "./handout.js";
@@ -87,7 +88,7 @@ export function registerHandoutRoutes(router, { db, handle, startPage, renderHan
       const body = `
         ${embedPlaceholder("handout-watch", { sitting: String(sittingId) }, "")}
         <div class="sl-exam-handout" data-sitting="${sittingId}">${html}</div>`;
-      res.send(await wrapInPage(body, startPage(), req, { title: t("exam.handouts.pageTitle", { name: handout.name }) }));
+      res.send(await wrapInPage(body, startPage(), req, { title: t("exam.handouts.pageTitle", { name: handout.name }), crumbs: myCrumbs(t) }));
     })
   );
 
@@ -100,7 +101,7 @@ export function registerHandoutRoutes(router, { db, handle, startPage, renderHan
       const html = await rendered(corpusPath, req, { variantPrivate: false, optional: false, vars: variablesFor(db, test.id) });
       const { t } = await i18nOf(req);
       const body = `<div class="sl-exam-handout">${html}</div>`;
-      res.send(await wrapInPage(body, startPage(), req, { title: t("exam.handouts.previewTitle", { name: test.name, group: req.params.group }) }));
+      res.send(await wrapInPage(body, startPage(), req, { title: t("exam.handouts.previewTitle", { name: test.name, group: req.params.group }), crumbs: moduleCrumbs(t) }));
     })
   );
 
@@ -115,7 +116,7 @@ export function registerHandoutRoutes(router, { db, handle, startPage, renderHan
       const html = await rendered(corpusPath, req, { variantPrivate: true, optional: true, vars: variablesFor(db, test.id) });
       const { t } = await i18nOf(req);
       const body = `<div class="sl-exam-handout sl-exam-handout-solution-page">${html}</div>`;
-      res.send(await wrapInPage(body, startPage(), req, { title: t("exam.handouts.solutionTitle", { name: test.name, group: req.params.group }) }));
+      res.send(await wrapInPage(body, startPage(), req, { title: t("exam.handouts.solutionTitle", { name: test.name, group: req.params.group }), crumbs: moduleCrumbs(t) }));
     })
   );
 
@@ -181,7 +182,7 @@ export function registerHandoutRoutes(router, { db, handle, startPage, renderHan
     const params = { name: project.name, group: handout.group };
     const title = solution ? t("exam.handouts.solutionTitle", params) : t("exam.handouts.previewTitle", params);
     const body = `<div class="sl-exam-handout${solution ? " sl-exam-handout-solution-page" : ""}">${html}</div>`;
-    res.send(await wrapInPage(body, startPage(), req, { title }));
+    res.send(await wrapInPage(body, startPage(), req, { title, crumbs: moduleCrumbs(t) }));
   };
 
   /** The sitting `id` of an offline test, its test and the resolving path of the handout `group`; otherwise not found. */
@@ -261,7 +262,7 @@ export function registerHandoutRoutes(router, { db, handle, startPage, renderHan
       const body = `
         ${embedPlaceholder("handout-watch", { project: String(projectId) }, "")}
         <div class="sl-exam-handout" data-project="${projectId}">${html}</div>`;
-      res.send(await wrapInPage(body, startPage(), req, { title: t("exam.handouts.pageTitle", { name: handout.name }) }));
+      res.send(await wrapInPage(body, startPage(), req, { title: t("exam.handouts.pageTitle", { name: handout.name }), crumbs: myCrumbs(t) }));
     })
   );
 
@@ -303,7 +304,7 @@ export function registerHandoutRoutes(router, { db, handle, startPage, renderHan
         const { t } = await i18nOf(req);
         const title = viewTitle(t, { name: column.name, homework: true, solution: view.solution });
         const body = `<div class="sl-exam-handout${view.solution ? " sl-exam-handout-solution-page" : ""}">${html}</div>`;
-        res.send(await wrapInPage(body, startPage(), req, { title }));
+        res.send(await wrapInPage(body, startPage(), req, { title, crumbs: moduleCrumbs(t) }));
       })
     );
   }
@@ -323,7 +324,7 @@ export function registerHandoutRoutes(router, { db, handle, startPage, renderHan
       const html = await rendered(handout.path, req, { variantPrivate: false, optional: false, vars: homeworkVariablesFor(db, homeworkId) });
       const { t } = await i18nOf(req);
       const body = `<div class="sl-exam-handout" data-homework="${homeworkId}">${html}</div>`;
-      res.send(await wrapInPage(body, startPage(), req, { title: t("exam.handouts.pageTitle", { name: handout.name }) }));
+      res.send(await wrapInPage(body, startPage(), req, { title: t("exam.handouts.pageTitle", { name: handout.name }), crumbs: myCrumbs(t) }));
     })
   );
 

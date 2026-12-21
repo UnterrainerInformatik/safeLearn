@@ -64,22 +64,6 @@ html.sl-sidebar-resizing * {
   flex: 0 0 auto;
 }
 
-#sidebar > .sl-sidebar-resize + * {
-  margin-top: 14px;
-}
-
-.sidebar-home-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.sidebar-home-icon {
-  display: inline-flex;
-  flex: 0 0 18px;
-  align-items: center;
-}
-
 /* Beside the handle, so a pane's scrollbar can be grabbed. */
 .sl-tree-pane,
 .sl-content-pane {

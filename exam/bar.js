@@ -319,6 +319,12 @@ export function barRecord(db, context, scope) {
   return course ? `${klass.name.toUpperCase()} ${course.subject}` : klass.name.toUpperCase();
 }
 
+/** The top bar's path to a teacher's page of the module: its start page. */
+export const moduleCrumbs = (t) => [{ label: t("app.topbar.examModule"), href: "/exam/" }];
+
+/** The top bar's path to a student's page of the module: their overview. */
+export const myCrumbs = (t) => [{ label: t("exam.my.title"), href: "/exam/my" }];
+
 /**
  * A teacher page of the module: the bar for `context`, the heading and one
  * element, in the instance's frame at the whole width, with the corpus's
@@ -338,7 +344,9 @@ export async function teacherShell({ db, startPage, req, title, context, kind, p
     ${renderBar(db, context, current, t, { photos: images && admin, scope, admin, page: heading })}
     <h1>${escapeHtml(heading)}</h1>
     ${embedPlaceholder(kind, params, t("app.embed.loading"))}`;
-  return wrapInPage(body, startPage(), req, { title: record ? `${record} – ${heading}` : heading, wide: true, sidebarFolded: true });
+  // The module's own start page needs no way to itself.
+  const atHome = req.path === "/";
+  return wrapInPage(body, startPage(), req, { title: record ? `${record} – ${heading}` : heading, wide: true, sidebarFolded: true, crumbs: atHome ? [] : moduleCrumbs(t) });
 }
 
 /**

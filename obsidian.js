@@ -9,7 +9,7 @@ import { getPermissionContext } from "./permission-context.js";
 import { withoutIdentity } from "./auth-mode.js";
 import { actsAsTeacherWithIdentity } from "./admin/gate.js";
 import { i18nOf } from "./i18n/server.js";
-import { compareCorpusFiles, groupUnits, parseFolderName } from "./material-names.js";
+import { compareCorpusFiles, groupUnits, parseFolderName, parsePageName } from "./material-names.js";
 import { createPageSuggester } from "./page-suggestions.js";
 import { createFormat } from "./i18n/format.js";
 import { languageNames, languages, locales } from "./i18n/t.js";
@@ -4441,21 +4441,39 @@ function propertiesDialog(properties, t) {
 }
 
 /**
- * What the top bar names: `title`, or the path of the page shown, its folders
- * apart from its file name so that the folders give way first where the bar is
- * too narrow for both. The whole text is the element's tooltip.
+ * The way to the page shown, in the top bar (`page-navigation`): Home, what
+ * lies between, and the page itself. A corpus page stands behind its folders,
+ * each a button that shows the folder in the navigation tree; a page that is no
+ * corpus file, named by `title`, behind the `crumbs` its route gives, each
+ * `{ label, href }`. Where the bar is too narrow the parts between give way
+ * before the page's name; a phone keeps the last link as a way back. The whole
+ * path, as written, is the element's tooltip.
  */
-function topBarTitle(req, title) {
-  let text = title;
-  if (text === null) {
+function topBarTitle(t, startPage, req, title, crumbs) {
+  let whole = title;
+  let name = title;
+  let folders = [];
+  if (title === null) {
     const path = decodeURIComponent(req.path);
-    text = path.startsWith(`/${dirPrefix}`) ? path.slice(dirPrefix.length + 1) : path;
+    whole = path.startsWith(`/${dirPrefix}`) ? path.slice(dirPrefix.length + 1) : path;
+    folders = whole.split("/").filter(Boolean);
+    const page = parsePageName(folders.pop() ?? "");
+    name = page.kind === null ? page.name : `${page.name} (${page.kind})`;
   }
-  const split = title === null ? text.lastIndexOf("/") + 1 : 0;
-  const folders = split === 0 ? "" : `<span class="topbar-title-folders">${escapeHtmlAttribute(text.slice(0, split))}</span>`;
-  return `<div class="topbar-title nav-font" title="${escapeHtmlAttribute(text)}">${folders}<span class="topbar-title-name">${escapeHtmlAttribute(
-    text.slice(split)
-  )}</span></div>`;
+  const home = t("app.sidebar.home");
+  const parts = [
+    `<li class="topbar-crumb topbar-crumb-home"><a href="${escapeHtmlAttribute(startPage)}" title="${escapeHtmlAttribute(home)}" aria-label="${escapeHtmlAttribute(home)}">${lucideIcon("Home")}</a></li>`,
+    ...folders.map((folder, index) => {
+      const path = folders.slice(0, index + 1).join("/");
+      return `<li class="topbar-crumb"><button type="button" data-path="${escapeHtmlAttribute(path)}" title="${escapeHtmlAttribute(t("app.topbar.showFolder"))}" onclick="showFolderInTree(this.dataset.path)">${escapeHtmlAttribute(parseFolderName(folder).name)}</button></li>`;
+    }),
+    ...crumbs.map(
+      ({ label, href }, index) =>
+        `<li class="topbar-crumb${index === crumbs.length - 1 ? " topbar-crumb-back" : ""}"><a href="${escapeHtmlAttribute(href)}"><span>${escapeHtmlAttribute(label)}</span></a></li>`
+    ),
+    `<li class="topbar-crumb topbar-title-name" aria-current="page">${escapeHtmlAttribute(name)}</li>`,
+  ];
+  return `<nav class="topbar-title nav-font" aria-label="${escapeHtmlAttribute(t("app.topbar.path"))}" title="${escapeHtmlAttribute(whole)}"><ol class="topbar-crumbs">${parts.join("")}</ol></nav>`;
 }
 
 /**
@@ -4472,13 +4490,13 @@ function teacherSwitch(t, id, place) {
       </div>`;
 }
 
-async function getTopBar(startPage, req, title = null, properties = null) {
+async function getTopBar(startPage, req, title = null, properties = null, crumbs = []) {
   const { t } = await i18nOf(req);
   return `
     <button type="button" class="sl-button topbar-burger" aria-controls="sidebar" aria-expanded="true" aria-label="${escapeHtmlAttribute(t("app.sidebar.navigation"))}" style="height: 32px; margin: 6px; margin-left: 0px;" onclick="toggleSidebar()">${lucideIcon(
       "Menu"
     )}</button>
-    ${topBarTitle(req, title)}
+    ${topBarTitle(t, startPage, req, title, crumbs)}
     <div class="topbar-menu">
       ${
         // The exam module's home, for a session acting as a teacher, on an
@@ -4531,9 +4549,6 @@ async function getSideBar(startPage, req) {
   const { t } = await i18nOf(req);
   return `
     <div class="sl-sidebar-resize" role="separator" tabindex="0" aria-label="${escapeHtmlAttribute(t("app.sidebar.resize"))}" aria-orientation="vertical" aria-valuemin="250" aria-valuemax="360" aria-valuenow="360"></div>
-    <div class="sidebar-menu">
-      <a class="sidebar-home-link" href="${startPage}"><span class="sidebar-home-icon" aria-hidden="true">${lucideIcon("Home")}</span><span>${t("app.sidebar.home")}</span></a>
-    </div>
     <!-- The search field, beside the tree rather than above the content,
          because it answers the same question the tree does: where is this.
          The two numbers are read by the field's script instead of being
@@ -4938,6 +4953,8 @@ function getAutoReloadScript() {
 /**
  * `options.title` names a page that is not a corpus file - a module page under
  * /exam/ - in the top bar and the tab, where a corpus page shows its path.
+ * `options.crumbs` are the pages that lead to it, each `{ label, href }`, the
+ * outermost first; the top bar shows them between Home and the title.
  * `options.wide` lets the content use the whole width beside the sidebar
  * instead of the reading column, for the module's tables.
  * `options.sidebarFolded` opens the page with the sidebar folded away above
@@ -4993,7 +5010,7 @@ export async function wrapInPage(html, startPage, req, options = {}) {
            is the only thing that does; wrapAsDocument below serves the body the
            same way for the same reason. -->
       <body style="display: none;">
-        <div id="topbar" class="nav-font">${await getTopBar(startPage, req, title, properties)}</div>
+        <div id="topbar" class="nav-font">${await getTopBar(startPage, req, title, properties, options.crumbs)}</div>
         <div id="wrapper"${options.sidebarFolded ? ' class="sl-sidebar-folded"' : ""}>
           <div id="sidebar" class="nav-font" role="complementary" aria-label="${escapeHtmlAttribute(await i18nOf(req).then(({ t }) => t("app.sidebar.navigation")))}">${await getSideBar(
             startPage,

@@ -76,7 +76,7 @@ import {
   updateForecastEntry,
 } from "./forecast.js";
 import { classScope, identityOf, requireTeacher, teacherPage } from "./gate.js";
-import { contextFromQuery, teacherShell } from "./bar.js";
+import { contextFromQuery, moduleCrumbs, myCrumbs, teacherShell } from "./bar.js";
 import { corpusFiles, readableByClassAt } from "./handout.js";
 import { getHomeworkHandout, servableHomeworkHandout } from "./homework.js";
 import { updateSittingAnnounced } from "./actions.js";
@@ -402,8 +402,8 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     })
   );
 
-  // The students' page of a plan (design D7): like `/my`, no bar, a way back
-  // to it, the grid read-only, and the course's info page below it rendered
+  // The students' page of a plan (design D7): like `/my`, no bar, the way
+  // back to it in the top bar's path, the grid read-only, and the course's info page below it rendered
   // under its own permissions for the reader - nothing for one it does not admit.
   router.get(
     "/my/courses/:id/plan",
@@ -422,11 +422,10 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
       }
       const title = t("exam.plan.myTitle", { subject: course.subject });
       const body = `
-        <p class="sl-exam-review-back"><a href="/exam/my">${escapeHtml(t("exam.plan.backToMy"))}</a></p>
         <h1>${escapeHtml(title)}</h1>
         ${embedPlaceholder("my-plan", { course: String(course.id) }, t("app.embed.loading"))}
         ${info}`;
-      res.send(await wrapInPage(body, startPage(), req, { title, wide: true }));
+      res.send(await wrapInPage(body, startPage(), req, { title, wide: true, crumbs: myCrumbs(t) }));
     })
   );
 
@@ -451,12 +450,15 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
       }
       const title = t("exam.plan.myTitle", { subject: course.subject });
       const body = `
-        <p class="sl-exam-review-back"><a href="/exam/courses/${course.id}/plan">${escapeHtml(t("exam.plan.backToLog"))}</a></p>
         <p class="sl-exam-plan-preview-note" role="note">${escapeHtml(t("exam.plan.previewNote", { className: course.className.toUpperCase() }))}</p>
         <h1>${escapeHtml(title)}</h1>
         ${embedPlaceholder("my-plan", { course: String(course.id), preview: "1" }, t("app.embed.loading"))}
         ${info}`;
-      res.send(await wrapInPage(body, startPage(), req, { title, wide: true }));
+      res.send(await wrapInPage(body, startPage(), req, {
+        title,
+        wide: true,
+        crumbs: [...moduleCrumbs(t), { label: t("exam.plan.title"), href: `/exam/courses/${course.id}/plan` }],
+      }));
     })
   );
 
