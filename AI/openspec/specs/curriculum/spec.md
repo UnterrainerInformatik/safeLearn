@@ -62,11 +62,15 @@ A curriculum's page SHALL show its blocks under their semesters, each with its i
 - change an item's note or text in a field that saves as it changes;
 - reorder blocks within a semester, and items within and between blocks, by dragging and by keyboard;
 - remove an item or a block, which SHALL offer Undo;
-- delete the curriculum, which SHALL be confirmed with the number of courses that use it.
+- delete the curriculum, in the danger dialog of `exam-ui-conventions`.
 
-Each change SHALL be saved as it is made, without a separate save button, with the page's save status telling the outcome. Every control SHALL be reachable by keyboard and named for assistive technology.
+Each change SHALL be saved as it is made, without a separate save button, with the page's save status telling the outcome. Every control SHALL be reachable by keyboard and named for assistive technology; the controls of a block SHALL carry the block's title in their names, and those of an item its title, its kind and its block (`planning-bricks`).
 
-Deleting a curriculum SHALL leave the courses that used it without one and SHALL leave their lesson plans as they are.
+A move by keyboard SHALL keep the focus on what was moved and SHALL be announced to assistive technology without taking the focus: an item with its new place among the items of its block and the block's title, a block with its new place in its semester. A move that is not possible SHALL be announced as such. After an item is removed, the focus SHALL be on the item that followed it, or on the one before it, or on the block's control that adds pages when the block is empty. After a block is removed, the focus SHALL be on the block that followed it, or on the one before it, or on the semester's field for a new block. The focus SHALL NOT fall back to the top of the page.
+
+The dialog that deletes a curriculum SHALL name the curriculum and SHALL list as what is lost: its blocks and items with their numbers; each of its lesson plans (`lesson-forecast`) by name, with their number; and the courses of open school years that use it, by class and subject as far as the reader may see them and by their number otherwise. It SHALL say that those courses have no curriculum and no lesson plan afterwards while their lesson logs stay as they are, and that it cannot be undone. A curriculum without lesson plans and without courses SHALL be asked for in the same dialog, with only its blocks and items listed. The focus SHALL start on Cancel.
+
+Deleting a curriculum SHALL delete its lesson plans with it, SHALL leave the courses that used it without a curriculum and without a lesson plan, and SHALL leave their lesson logs as they are.
 
 #### Scenario: Adding three pages at once
 
@@ -80,13 +84,18 @@ Deleting a curriculum SHALL leave the courses that used it without one and SHALL
 
 #### Scenario: Reordering by keyboard
 
-- **WHEN** a teacher focuses an item's handle and presses the key that moves it up
-- **THEN** the item stands one place earlier, and the focus stays on its handle
+- **WHEN** a teacher focuses the item `(04) Queries (PRES)`, the third of five in the block `JPA`, and presses the key that moves it up
+- **THEN** the item stands one place earlier, the focus stays on it, and assistive technology is told that `Queries` is now item 2 of 5 in `JPA`
 
 #### Scenario: Removing a block by mistake
 
 - **WHEN** a teacher removes the block `Docker` with its five items and chooses Undo in the notice
 - **THEN** the block is back at its place with its five items
+
+#### Scenario: The focus after removing a block
+
+- **WHEN** a teacher removes the block `Docker`, which stands before the block `Kubernetes`, with the keyboard
+- **THEN** the focus is on the block `Kubernetes`, and Ctrl+Z brings `Docker` back
 
 #### Scenario: A dead item
 
@@ -95,8 +104,15 @@ Deleting a curriculum SHALL leave the courses that used it without one and SHALL
 
 #### Scenario: Deleting a curriculum in use
 
-- **WHEN** a teacher deletes `WMC 4`, which the courses of `4AHIF`, `4BHIF` and `4IHIF` use, and confirms the question that names three courses
-- **THEN** the curriculum is gone, the three courses have no curriculum, and the entries of their lesson plans are unchanged
+- **WHEN** a teacher deletes `WMC 4`, which holds the lesson plans `WMC 4` and `WMC 4 – Maier` and which the courses of `4AHIF`, `4BHIF` and `4IHIF` use
+- **THEN** a dialog names `WMC 4`, its two lesson plans by name and the three courses, says that it cannot be undone, and has the focus on Cancel
+- **WHEN** the teacher confirms it
+- **THEN** the curriculum and both lesson plans are gone, the three courses have no curriculum and no lesson plan, and the entries of their lesson logs are unchanged
+
+#### Scenario: Deleting a curriculum nobody uses
+
+- **WHEN** a teacher deletes a curriculum of two blocks and nine items without lesson plans and without courses
+- **THEN** the dialog names it with its two blocks and nine items and says that it cannot be undone, and the text mentions no courses
 
 ### Requirement: A course uses one curriculum
 

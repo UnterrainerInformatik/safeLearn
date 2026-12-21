@@ -35,7 +35,11 @@ A brick of a page SHALL be filled and bordered in the colour of the page's kind 
 
 An entry of a lesson plan that shows through in a lesson log SHALL be a brick in its kind's colour with a dashed border and a paler fill, and SHALL keep the words that mark it as lesson plan. A continued entry SHALL keep its mark.
 
-The fills SHALL be translucent, so that what lies behind a brick (the green of a past lesson, the grey of a future one, the chosen lesson) stays visible around and through it. Each colour SHALL have its own values in light and in dark mode. Text on every brick SHALL reach a contrast of at least 4.5:1 against the brick's fill over each of the backgrounds it can stand on, in light and in dark mode.
+The fills SHALL be translucent, so that what lies behind a brick (the green of a past lesson, the grey of a future one, the chosen lesson) stays visible around and through it. Each colour SHALL have its own values in light and in dark mode. Text on every brick SHALL reach a contrast of at least 4.5:1 against the brick's fill over each of the backgrounds it can stand on, in light and in dark mode. This SHALL hold for the brick's quiet text (a note, "up to" and "from", the words that mark it), for its links and for the placeholder of its fields as for its name.
+
+A link on a brick SHALL take the brick's ink and SHALL NOT take the reader's colour for links in a text; it SHALL be told as a link by its underline.
+
+A brick's grip SHALL reach a contrast of at least 3:1 against the brick's fill while nothing points at it, in light and in dark mode.
 
 #### Scenario: A week by its colours
 
@@ -51,6 +55,16 @@ The fills SHALL be translucent, so that what lies behind a brick (the green of a
 
 - **WHEN** a teacher reading in dark mode opens a lesson log with bricks of every kind in past, chosen and future lessons
 - **THEN** every brick's text reads against its fill with a contrast of at least 4.5:1
+
+#### Scenario: Quiet text and links in dark mode
+
+- **WHEN** a teacher reading in dark mode opens a lesson log whose past lessons hold PRES pages with notes
+- **THEN** each page's name, which is a link, and each note read against the brick with a contrast of at least 4.5:1, and the name is not the browser's blue
+
+#### Scenario: A grip at rest
+
+- **WHEN** no pointer is on a brick that can be moved
+- **THEN** its grip reads against the brick with a contrast of at least 3:1
 
 #### Scenario: A dead page
 
@@ -94,7 +108,7 @@ With reduced motion asked for by the reader's system, lifting, the slot and ever
 
 ### Requirement: A brick shows its note when there is one or when it is worked on
 
-Where a reader may change a page's note, the brick of that page SHALL show the note's field when the note is not empty, and while the brick holds the focus. A click or tap on the brick that is no drag and hits none of its links, buttons or fields SHALL move the focus into the field. While the pointer is on a brick with an empty note, the brick SHALL hint where the note goes without moving anything on the page. Otherwise the brick SHALL show no empty field. The field SHALL be reachable by keyboard from the brick without the pointer, SHALL keep its name for assistive technology, and SHALL save as it changes as before. Where the reader may not change notes, a note SHALL be shown as text and an empty one not at all.
+Where a reader may change a page's note, the brick of that page SHALL show the note's field when the note is not empty, and while the brick or one of its controls holds the focus. A click or tap on the brick that is no drag and hits none of its links, buttons or fields SHALL move the focus into the field. While the pointer is on a brick with an empty note, the brick SHALL hint where the note goes without moving anything on the page. Otherwise the brick SHALL show no empty field. The field SHALL be reached by keyboard from the brick, with Enter or F2 (`A brick is one stop for the keyboard and names its controls`); a field that is not shown SHALL NOT be a stop of the Tab key. The field SHALL keep its name for assistive technology and SHALL save as it changes as before. Where the reader may not change notes, a note SHALL be shown as text and an empty one not at all.
 
 #### Scenario: A page without a note
 
@@ -103,7 +117,7 @@ Where a reader may change a page's note, the brick of that page SHALL show the n
 
 #### Scenario: Adding a note by keyboard
 
-- **WHEN** a teacher moves the focus into that brick with Tab and types `until slide 20` into the note's field
+- **WHEN** a teacher moves the focus onto that brick, presses Enter and types `until slide 20` into the note's field
 - **THEN** the note is saved, and the brick keeps showing it after the focus has left
 
 #### Scenario: Adding a note by pointer
@@ -111,9 +125,14 @@ Where a reader may change a page's note, the brick of that page SHALL show the n
 - **WHEN** a teacher clicks on the brick of `In Depth` beside its name, without dragging
 - **THEN** the note's field appears with the focus in it, the lesson stays where it was, and nothing else on the page moves
 
+#### Scenario: Folded fields and the Tab key
+
+- **WHEN** a lesson plan holds 32 pages without notes and a teacher moves through the page with the Tab key
+- **THEN** the focus never lands in a note's field that is not shown
+
 ### Requirement: The planning pages fit a phone and read in both modes
 
-The planning pages SHALL keep fitting a width of 390 pixels without scrolling sideways where they did before, with bricks as wide as their tray. Every brick's actions SHALL keep a target of the size `exam-ui-conventions` asks for. The look SHALL be the same in Chromium and in Firefox.
+The planning pages SHALL keep fitting a width of 390 pixels without scrolling sideways where they did before, with bricks as wide as their tray. Every control of the planning pages that shows only a symbol (a grip, a menu, a button that removes) SHALL offer a pointer target of at least 32 × 32 CSS pixels, without its symbol growing, and the targets of two controls SHALL NOT overlap. A field's border on these pages SHALL reach a contrast of at least 3:1 against what it stands on, in light and in dark mode. The look SHALL be the same in Chromium and in Firefox.
 
 #### Scenario: A curriculum on a phone
 
@@ -124,6 +143,16 @@ The planning pages SHALL keep fitting a width of 390 pixels without scrolling si
 
 - **WHEN** a teacher opens a lesson log in Firefox at 1440 pixels
 - **THEN** bricks, trays and marks have the same sizes and places as in Chromium, within a pixel
+
+#### Scenario: The menu of a brick
+
+- **WHEN** a teacher points 3 pixels beside the drawn edge of a brick's menu button, inside the brick
+- **THEN** the pointer is on the menu's target, which measures at least 32 × 32 pixels and does not reach into the grip's
+
+#### Scenario: A field's border in dark mode
+
+- **WHEN** a teacher reading in dark mode looks at the field for a new text of a curriculum's block
+- **THEN** the field's border reads against the block with a contrast of at least 3:1
 
 ### Requirement: Task bricks and a test's brick have looks of their own
 
@@ -140,3 +169,75 @@ A brick that cannot be picked up (a test's sitting that may not be moved, any br
 
 - **WHEN** the pointer rests on the brick of a sitting whose start window has closed
 - **THEN** the brick does not show that it can be moved, and pressing it starts no drag
+
+### Requirement: The planning grid keeps its head in place and takes the module's look
+
+The grid of a lesson log and of a lesson plan, on the teacher's page and on the students' page, SHALL stand in one frame that is no higher than the window. When the grid is longer than its frame, it SHALL scroll inside the frame, and its column head SHALL stay at the frame's upper edge. When the grid is wider than its frame, it SHALL scroll sideways inside the same frame, its first column (the week, or the row's number) SHALL stay at the frame's left edge, and the bar that scrolls it sideways SHALL be the frame's own, in view without scrolling to the grid's end. The grid SHALL NOT be a scrolling box of its own inside the frame.
+
+The grid's cells and head SHALL take their borders, fills, text colour, alignment and letter case from the module's values in light and in dark mode, and SHALL take none of them from the reader's rules for tables in a page. A head SHALL be written as its text is, without capitalising each word.
+
+A lesson's column SHALL shrink to about nine times the grid's text size before the grid scrolls sideways.
+
+At a phone's width the grid SHALL keep its stacked layout (`The planning pages fit a phone and read in both modes`).
+
+#### Scenario: Scrolling down a lesson log
+
+- **WHEN** a teacher opens a lesson log at 1440 pixels and scrolls its grid down by 600 pixels
+- **THEN** the column head with the lessons' names is at the upper edge of the grid's frame, within a pixel
+
+#### Scenario: A grid wider than its frame
+
+- **WHEN** a course has six lessons a week and its lesson log is opened at 1024 pixels with the curriculum's panel open
+- **THEN** the grid scrolls sideways inside its frame, the week column stays at the frame's left edge, and the bar that scrolls it is in view while the first week is in view
+
+#### Scenario: The head's own look
+
+- **WHEN** a teacher opens a lesson plan whose first semester's heading reads `First semester`, in light and in dark mode
+- **THEN** the heading reads `First semester`, and the head's fill and the cells' borders are the module's, not the reader's grey
+
+#### Scenario: Firefox
+
+- **WHEN** the same lesson log is scrolled down by 600 pixels in Firefox
+- **THEN** the column head is at the upper edge of the frame as in Chromium
+
+### Requirement: A brick is one stop for the keyboard and names its controls
+
+Where a reader may change a planning page, a brick SHALL take the focus as one stop. Its controls (its grip, its menu, its button that removes it, its note's field and every other field of the brick) SHALL be reached from the brick: the left and right arrow keys SHALL move the focus between the brick and its controls in their order, Enter or F2 on the brick SHALL put the focus into its first field, and Escape in a control SHALL put the focus back on the brick. None of these controls SHALL be a stop of the Tab key on its own. The key that moves a brick (`curriculum`, `lesson-plan`, `lesson-forecast`) SHALL work with the focus on the brick as on its grip. The brick with the focus SHALL show the module's focus ring. The pointer SHALL reach every control as before.
+
+On a curriculum's page every brick SHALL be a stop of the Tab key. In a grid only the bricks of the chosen lesson SHALL be stops of the Tab key, together with the tools of that lesson and of its week; the bricks and tools of every other lesson SHALL be reached by choosing that lesson first, with the arrow keys or the pointer.
+
+Every control of a brick SHALL have an accessible name that tells its brick apart from the others on the page: the name SHALL hold the entry's title and, for a page, its kind's letters; in a grid it SHALL also hold the lesson (its date and period in a lesson log, its semester and number in a lesson plan), and on a curriculum's page its block. The grip and the menu of a lesson and of a week SHALL name that lesson or week alike.
+
+#### Scenario: Tab stops of a lesson log
+
+- **WHEN** a teacher opens a seeded lesson log of 43 weeks with three lessons a week and counts the stops of the Tab key inside the grid
+- **THEN** the stops are the chosen lesson, its own tools, its bricks and the tools of its week, and no brick or tool of another lesson
+
+#### Scenario: From the brick to its menu
+
+- **WHEN** the focus is on the brick `In Depth` of the chosen lesson and the teacher presses the right arrow key until the menu has the focus, and then Escape
+- **THEN** the menu's button had the focus without being opened, and the focus is back on the brick
+
+#### Scenario: Two pages with one title
+
+- **WHEN** a lesson of Monday 2026-12-14, period 1 holds `(04) Queries (PRES)` and `(04) Queries (EXE)`
+- **THEN** their grips are named with `Queries`, `PRES` or `EXE`, and that lesson's date and period, and no two controls of the page that do different things carry the same name
+
+#### Scenario: A curriculum's block
+
+- **WHEN** a teacher moves through a block of five pages on a curriculum's page with the Tab key
+- **THEN** each page takes the focus once, and no folded note field is a stop
+
+### Requirement: The planning pages have headings in order
+
+On every planning page the headings SHALL follow each other without a skipped level, from the page's heading down. In a grid, the weeks or lessons of a semester SHALL form a group of rows of their own, and the semester's name SHALL be a heading of that group, announced as a heading and as the group's name. The curriculum's panel beside a grid SHALL have a heading of its own, with its semesters and blocks below it in order.
+
+#### Scenario: Headings of a lesson log
+
+- **WHEN** a screen reader lists the headings of a lesson log with the curriculum's panel open
+- **THEN** it reads the page's heading at level 1, the two semesters of the grid and the panel at level 2, and the panel's semesters and blocks below that, with no level left out
+
+#### Scenario: A week's group
+
+- **WHEN** a screen reader enters the row of Monday 2027-03-01
+- **THEN** the row belongs to the group named by the second semester's heading
