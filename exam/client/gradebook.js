@@ -21,7 +21,7 @@ import { evaluationButton } from "./evaluation.js";
 import { act, candidateNote, directoryNotice, displayClass, displayPerson, messageLine, personLabel, personName } from "./classes.js";
 import { releaseAllButton, releaseLine } from "./release.js";
 import { projectStateShort } from "./tests.js";
-import { assignmentOption, assignmentPanel, courseSubmission, deleteNote } from "./submission.js";
+import { assignmentOption, assignmentPanel, courseSubmission, deleteNote, windowDatesLine } from "./submission.js";
 import { pickHandout } from "./handout-picker.js";
 import { eventMark } from "./calendar-names.js";
 import { withEvents } from "./event-marks.js";
@@ -1578,6 +1578,29 @@ class GradebookView extends ExamElement {
     // A new homework or project in a bound course offers its assignment (`submission-platform`).
     const option = !column && !project && (kind === "homework" || kind === "project") ? assignmentOption(this.submission, { project: kind === "project" }) : assignmentOption(null);
     const platformLabel = this.submission?.platform?.label;
+    // A homework's window by its dates, on a platform that closes assignments (submission-window-by-dates): a new
+    // one's while its assignment is ticked, an existing one's while it has one; it follows the date and the hand-out day.
+    const windowLine =
+      kind === "homework" && (column ? column.assignment?.dates !== undefined : Boolean(option.box && this.submission?.platform?.close)) ? windowDatesLine() : null;
+    let handoutDay = column?.handout?.path ? column.handout.visibleFrom ?? null : null;
+    let dueDay = column?.date ?? null;
+    const drawWindow = () => {
+      if (!windowLine) return;
+      if (option.box && !option.box.checked) windowLine.show(null);
+      else windowLine.draw(handoutDay, dueDay);
+    };
+    if (windowLine) {
+      date.addEventListener("change", () => {
+        if (!column) dueDay = (date.value ?? "").slice(0, 10) || null;
+        drawWindow();
+      });
+      option.box?.addEventListener("change", drawWindow);
+      if (column) windowLine.show(column.assignment.dates);
+      else {
+        dueDay = (date.value ?? "").slice(0, 10) || null;
+        drawWindow();
+      }
+    }
     const fields = [
       formField({ label: t("exam.gradebook.name"), hint: followsHandout ? t("exam.gradebook.nameFromHandoutHint") : t("exam.gradebook.nameHint"), field: name }),
       formField({
@@ -1602,6 +1625,7 @@ class GradebookView extends ExamElement {
           )
         : null,
       ...option.nodes,
+      !column ? windowLine?.node ?? null : null,
       // The column's assignment: its state, link and Create or Retry (`submission-platform`).
       column
         ? assignmentPanel({
@@ -1614,6 +1638,7 @@ class GradebookView extends ExamElement {
             },
           })
         : null,
+      column ? windowLine?.node ?? null : null,
       // A homework's handout, its visible-from date and its variables (`homework-handout`).
       column && kind === "homework"
         ? this.homeworkHandoutSection(course, column, (answer) => {
@@ -1621,6 +1646,9 @@ class GradebookView extends ExamElement {
             if (answer?.nameFromHandout) name.placeholder = answer.columnName;
             // A handout chosen lets the due date follow; a following one moves with the hand-out day.
             if (answer?.path && answer.columnDate) showDue(answer.dueFollows === true, answer.columnDate, answer.visibleFrom);
+            handoutDay = answer?.path ? answer.visibleFrom ?? null : null;
+            if (answer?.columnDate) dueDay = answer.columnDate;
+            drawWindow();
           })
         : null,
     ];
@@ -1646,6 +1674,9 @@ class GradebookView extends ExamElement {
         save: async (value) => {
           const answer = await put({ date: value });
           if (answer?.kind === "homework" && date.hasAttribute("emptiable")) showDue(answer.dueFollows === true, answer.date, answer.handout?.visibleFrom ?? null);
+          if (answer?.date) dueDay = answer.date;
+          if (answer?.assignment?.dates) windowLine?.show(answer.assignment.dates);
+          else drawWindow();
           return answer;
         },
         onSaved: afterSave,

@@ -23,6 +23,7 @@ import { refreshClassMakeups } from "./makeups.js";
 import { removeBench, checkFree } from "./seating.js";
 import { deleteColumn } from "./gradebook.js";
 import { followDueOfCourse } from "./plan.js";
+import { windowOnDatesChanged } from "./submission-window.js";
 import { hasVersions, isPaper, refreshCopy, refreshUsageDate, testBegun, testStarted, updateTest } from "./tests.js";
 
 export const undoHeader = "Exam-Undo";
@@ -431,6 +432,8 @@ export function withPlanChange(db, courseId, change) {
             db.prepare("UPDATE assessment SET due_entry_id = ? WHERE id = ?").run(row.due_entry_id, row.id);
           }
           if (row.visible_from !== null) db.prepare("UPDATE homework_handout SET visible_from = ? WHERE assessment_id = ?").run(row.visible_from, row.id);
+          // The restored dates move the assignment's window back with them (submission-window-by-dates D3).
+          windowOnDatesChanged(db, row.id);
         }
         db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(courseId);
         for (const row of before.entries) putBack(db, "plan_entry", row, { freeId: true });

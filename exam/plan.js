@@ -29,10 +29,11 @@ import { addDays } from "./holidays.js";
 import { semesterOf } from "./grading.js";
 import { viennaInstant, viennaLocal, weekdayOf } from "./client/periods.js";
 import { homeworkHandoutTitle, projectHandoutTitle, titleMatches } from "./handout-title.js";
+import { handoutDayOf } from "./handout-day.js";
 import { changedIndices, pull, push, rotate } from "./plan-moves.js";
 import { coursesChoosing, dueElements, getForecast, hasForecasts, layForecast, lineageOf, plannedHomework } from "./forecast.js";
 import { hasDueEntry, hasDueFollows, setHomeworkHandout, setHomeworkVisibleFrom } from "./homework.js";
-import { windowOnRedate } from "./submission-window.js";
+import { windowOnDatesChanged, windowOnRedate } from "./submission-window.js";
 
 
 /** Whether the database holds plans yet (migration 045). */
@@ -249,7 +250,7 @@ export function tasksOfCourse(db, courseId) {
   }
   return new Map(
     rows.map((row) => {
-      const handoutDay = row.kind === "homework" ? row.handout_from ?? null : row.first_started_at ? viennaLocal(row.first_started_at).date : row.planned_start ?? null;
+      const handoutDay = handoutDayOf(row.kind, { handoutPath: row.handout_path, visibleFrom: row.handout_from, firstStartedAt: row.first_started_at, plannedStart: row.planned_start });
       // The Vienna day a project was ended on, null while it runs, before its start and after a restart (project-runs-in-lesson-log D2).
       const endedAt = row.kind === "project" && row.ended_at ? viennaLocal(row.ended_at).date : null;
       const handoutTitle = row.kind === "homework" ? homeworkHandoutTitle(row.handout_path) : projectHandoutTitle(projectPaths.get(row.id) ?? []);
@@ -1870,6 +1871,8 @@ export function matchHomework(db, course, periods, { path, columnId } = {}, { at
         if (before) db.prepare("UPDATE homework_handout SET path = NULL WHERE assessment_id = ?").run(columnId);
         else db.prepare("DELETE FROM homework_handout WHERE assessment_id = ?").run(columnId);
         db.prepare("UPDATE assessment SET name = ? WHERE id = ?").run(column.name, columnId);
+        // Without its handout the homework has no hand-out day again (submission-window-by-dates D3).
+        windowOnDatesChanged(db, columnId);
         reconcileTasks(db, course, periods);
       });
     },

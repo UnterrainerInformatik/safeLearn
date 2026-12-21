@@ -28,7 +28,7 @@ import { asPlatformError, platform, redact } from "./submission-platform/index.j
 import { assignmentKinds, assignmentView, closesWindows, groupName, hasGroupTables, hasSubmissionTables, keepsTeams, projectKind } from "./submission-link.js";
 import { dueAfterDays, getHomeworkHandout, updateHomeworkHandout } from "./homework.js";
 import { addDays } from "./holidays.js";
-import { closeDueWindows, initialWindow, windowByTeacher } from "./submission-window.js";
+import { closeDueWindows, dueDay, initialWindow, openDueWindows, rewriteWindowsOnce, windowByTeacher } from "./submission-window.js";
 import { languageOf } from "../i18n/t.js";
 import { queueReconcile } from "./group-sync.js";
 
@@ -199,10 +199,13 @@ function beginAssignment(db, assessmentId, template, { kind = "individual", hand
   const id = Number(lastInsertRowid);
   if (handoutId === null) initialWindow(db, assessmentId);
   else {
-    const sibling = db.prepare("SELECT closed, closed_at, closed_by FROM submission_assignment WHERE assessment_id = ? AND id <> ? ORDER BY id LIMIT 1").get(assessmentId, id);
-    const ended = db.prepare("SELECT 1 FROM project_run WHERE assessment_id = ? AND ended_at IS NOT NULL").get(assessmentId) !== undefined;
-    const closed = sibling ? sibling.closed : ended ? 1 : 0;
-    if (closed) db.prepare("UPDATE submission_assignment SET closed = 1, closed_at = ?, closed_by = ? WHERE id = ?").run(sibling?.closed_at ?? at, sibling?.closed_by ?? "auto", id);
+    const sibling = db.prepare("SELECT * FROM submission_assignment WHERE assessment_id = ? AND id <> ? ORDER BY id LIMIT 1").get(assessmentId, id);
+    // The first handout's assignment starts as a column-wide one would; a later one with the window its siblings have.
+    if (!sibling) initialWindow(db, assessmentId);
+    else {
+      db.prepare("UPDATE submission_assignment SET closed = ?, closed_at = ?, closed_by = ?, closed_for_date = ? WHERE id = ?").run(sibling.closed, sibling.closed_at, sibling.closed_by, sibling.closed_for_date, id);
+      if ("opened_for_date" in sibling) db.prepare("UPDATE submission_assignment SET opened_for_date = ? WHERE id = ?").run(sibling.opened_for_date, id);
+    }
   }
   return id;
 }
@@ -327,7 +330,8 @@ export async function runAssignmentRow(db, rowId) {
       try {
         answer = await adapter.upsertAssignment(JSON.parse(row.binding), {
           slug: row.slug,
-          date: sent.date,
+          // A homework's or project's is due the day before its date, an offline test's on it (submission-window-by-dates D5).
+          date: dueDay({ kind: row.column_kind, held_on: sent.date }),
           template: row.template,
           ...spec,
           ...(windows ? { closed: sent.closed === 1 } : {}),
@@ -508,19 +512,22 @@ export async function setAssignmentClosed(db, assessmentId, closed, username) {
 }
 
 /**
- * The sweep (`submission-close`, design D6): closes every homework's and
- * offline test's assignment whose date has passed and that was not closed
- * for that date yet, then flushes. Run at start-up and every ten minutes.
- * Answers the ids it closed.
+ * The sweep (`submission-close` D6, submission-window-by-dates D2, D7): once
+ * after migration 055 the rewrite of the windows whose hand-out day lies
+ * ahead; then closes every homework's and project's assignment whose window
+ * has ended and every offline test's whose date has passed, once per date,
+ * and opens every homework's and project's the server closed whose hand-out
+ * day has begun, once per hand-out day; then flushes. Run at start-up and
+ * every ten minutes. Answers the ids whose window it changed.
  */
 export async function sweepWindows(db, today = undefined) {
   if (!closesWindows() || !hasSubmissionTables(db)) return [];
-  const ids = inTransaction(db, () => closeDueWindows(db, today));
+  const ids = inTransaction(db, () => [...rewriteWindowsOnce(db, today), ...closeDueWindows(db, today), ...openDueWindows(db, today)]);
   await flushAssignments(db);
-  return ids;
+  return [...new Set(ids)];
 }
 
-/** How often the sweep looks for passed dates (design D6). */
+/** How often the sweep looks for passed dates and begun hand-out days (design D6). */
 export const windowSweepMs = 10 * 60 * 1000;
 
 /**
@@ -535,8 +542,8 @@ export function scheduleWindowSweep(db, intervalMs = windowSweepMs) {
     if (running) return;
     running = true;
     try {
-      const closed = await sweepWindows(db);
-      if (closed.length > 0) console.log(`[exam] Closed ${closed.length} assignment(s) whose date has passed.`);
+      const changed = await sweepWindows(db);
+      if (changed.length > 0) console.log(`[exam] Changed the submission window of ${changed.length} assignment(s) by their dates.`);
     } catch (error) {
       console.error(`[exam] The sweep of submission windows failed: ${error.message}`);
     } finally {

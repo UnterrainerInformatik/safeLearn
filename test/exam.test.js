@@ -13856,6 +13856,57 @@ describe("the submission platform against a fake GitHub", () => {
     assert.equal(entry.name, "Webshop Endabgabe");
   });
 
+  test("the homework's dialog shows its assignment's window by its dates, warns for an empty one and saves it; an offline test shows none", async () => {
+    const page = teacher.page;
+    if (!(await fetchAs(teacher, `/exam/api/courses/${course.id}/submission`)).json.binding) {
+      await fetchAs(teacher, `/exam/api/courses/${course.id}/submission`, { method: "PUT", body: { org, classroom: "9xsub" } });
+    }
+    const year = (await fetchAs(teacher, "/exam/api/years")).json.current;
+    const plus = (iso, days) => new Date(Date.parse(`${iso}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+    const from = plus(year.startsOn, 10);
+    const dueOn = plus(from, 14);
+    const shown = (iso) => new RegExp(iso.split("-").reverse().join("[./]"));
+    const created = await fetchAs(teacher, `/exam/api/courses/${course.id}/assessments`, { method: "POST", body: { kind: "homework", name: "HÜ Fenster", date: dueOn } });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    const homework = created.json.id;
+    const handout = await fetchAs(teacher, `/exam/api/columns/${homework}/handout`, { method: "PUT", body: { path: "test-exam-homework-handout.md", visibleFrom: from } });
+    assert.equal(handout.status, 200, JSON.stringify(handout.json));
+
+    // The dialog shows the window: from the hand-out day to the day before the due date.
+    await openPage(page, `/exam/courses/${course.id}/gradebook`, ".sl-exam-sheet");
+    const head = `th[data-column="${homework}"] button.sl-exam-column-edit`;
+    await page.waitForSelector(head, { timeout: 20000 });
+    await click(page, head);
+    await page.waitForSelector("dialog[open] .sl-exam-submission-dates:not([hidden])", { timeout: 10000 });
+    const line = await page.$eval("dialog[open] .sl-exam-submission-dates", (p) => p.textContent);
+    assert.match(line, shown(from), line);
+    assert.match(line, shown(plus(dueOn, -1)), line);
+
+    // A visible-from date on the due date: the warning, and the date is saved all the same.
+    await page.$eval(
+      'dialog[open] sl-date-input[name="visibleFrom"]',
+      (input, value) => {
+        input.value = value;
+        input.dispatchEvent(new Event("change"));
+      },
+      dueOn
+    );
+    await page.waitForSelector("dialog[open] .sl-exam-submission-dates .sl-exam-submission-dates-empty", { timeout: 10000 });
+    const saved = await eventually(
+      async () => (await fetchAs(teacher, `/exam/api/columns/${homework}/handout`)).json.visibleFrom,
+      (value) => value === dueOn
+    );
+    assert.equal(saved, dueOn, "an empty window does not refuse the change");
+    await click(page, "dialog[open] .sl-exam-column-close");
+    await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 15000 });
+
+    // An offline test's page shows its assignment, never a window line.
+    const offlineTest = await fetchAs(teacher, `/exam/api/courses/${course.id}/offline-tests`, { method: "POST", body: { name: "SA Fenster", durationMinutes: 50, gradebookKind: "test" } });
+    assert.equal(offlineTest.status, 200, JSON.stringify(offlineTest.json));
+    await openPage(page, `/exam/tests/${offlineTest.json.id}`, ".sl-exam-submission-panel");
+    assert.equal(await page.$(".sl-exam-submission-dates"), null, "no window line for an offline test");
+  });
+
   test("a homework's handout: chosen in the column dialog, REPO_LINK the accept link, a value filled; the student opens it from /exam/my, later under earlier homework, hidden by a future date", async () => {
     const page = teacher.page;
     if (!(await fetchAs(teacher, `/exam/api/courses/${course.id}/submission`)).json.binding) {

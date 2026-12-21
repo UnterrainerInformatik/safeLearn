@@ -32,13 +32,14 @@ import {
   problemAt,
   rosterOf,
   validDate,
+  viennaToday,
 } from "./classes.js";
 import { handoutPath, handoutResolves, hasSolution, readableByClassAt, variableNamesOf } from "./handout.js";
 import { courseEvents } from "./calendar.js";
 import { viennaLocal } from "./client/periods.js";
 import { handoutVariableName } from "../obsidian.js";
 import { assignmentView, projectKind, repoLink, repoLinkVariable } from "./submission-link.js";
-import { windowOnProjectEnd, windowOnProjectStart } from "./submission-window.js";
+import { windowOnDatesChanged, windowOnProjectEnd, windowOnProjectStart } from "./submission-window.js";
 import { followHandoutOrder, queueReconcile, teamsView } from "./group-sync.js";
 import { followHandout } from "./handout-title.js";
 
@@ -623,9 +624,13 @@ function writeRun(db, id, fields) {
 export function setProjectPlannedStart(db, id, date) {
   openProject(db, id);
   const value = date === null || date === undefined || date === "" ? null : validDate(date, "exam.errors.projects.plannedStart");
-  writeRun(db, id, { planned_start: value });
-  // The hand-out brick follows the planned start until the first start (lesson-log-tasks D2).
-  reconcileCourseTasks(db, courseOfTask(db, id));
+  inTransaction(db, () => {
+    writeRun(db, id, { planned_start: value });
+    // The window follows the planned start until the first start (submission-window-by-dates D3).
+    windowOnDatesChanged(db, id);
+    // The hand-out brick follows the planned start until the first start (lesson-log-tasks D2).
+    reconcileCourseTasks(db, courseOfTask(db, id));
+  });
   return getProject(db, id);
 }
 
@@ -650,8 +655,9 @@ export function startProject(db, id, at = now()) {
   if (names.length > 0) throw new ConflictError("exam.errors.projects.variablesMissing", { names: names.join(", ") });
   inTransaction(db, () => {
     writeRun(db, id, { started_at: at, first_started_at: run?.first_started_at ?? at, ended_at: null });
-    // A start opens the project's assignment again (submission-close).
+    // A start opens the project's assignment again (submission-close); a first start sets the hand-out day, and the start wins (submission-window-by-dates D6).
     windowOnProjectStart(db, id, at);
+    windowOnDatesChanged(db, id, viennaToday(at));
     reconcileCourseTasks(db, courseOfTask(db, id));
   });
   return getProject(db, id);

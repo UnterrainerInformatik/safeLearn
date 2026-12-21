@@ -42,6 +42,10 @@ export function submissionTools(db, { tool, seen }) {
         "assignment failed or is out of date (`stale`) it sends the missing creation or update again; it never creates a " +
         "second assignment. Refused for a created one, a column of another kind, an unbound course and a closed school year. " +
         "Returns the assignment: state, slug, acceptLink, and the reason of a failure." +
+        (closesWindows()
+          ? " A homework's or project's assignment carries `dates`: `from` (its hand-out day, null without one), `last` (the day " +
+            "before its due date, its last open day) and `empty` (the due date is not after the hand-out day; it stays closed until a teacher opens it)."
+          : "") +
         (keepsTeams()
           ? " For a project, `kind` chooses individual or one for groups, and `team_per_group` takes `templates` per handout number; " +
             "the kind is fixed once chosen. A group assignment's teams follow the project's groups by themselves (see get_project)."
@@ -65,10 +69,13 @@ export function submissionTools(db, { tool, seen }) {
               `Closes (\`closed: true\`) or reopens (\`closed: false\`) the ${adapter.label} assignment of a homework, project or ` +
               "offline test column (`columnId`, as get_gradebook lists it) for new acceptances, as the teacher's switch on its dialog " +
               "does. Closed only stops new acceptances: students who accepted keep it and can still push, pushes after the due date " +
-              "are marked late, and no repository's rights change. The server also closes by itself when a project ends or a " +
-              "homework's or offline test's date has passed, and reopens when a project starts again or the date moves to today " +
-              "or later; this choice holds until the next such event, a teacher's close is not reopened by a date change, and a " +
-              "reopening after the date is not closed again for that date. A platform failure never refuses it: the assignment " +
+              "are marked late, and no repository's rights change. The server also opens and closes by itself: a homework's or " +
+              "project's assignment opens on its hand-out day (a homework's handout's visible-from day, a project's first start or " +
+              "before it its planned start) and closes at the end of the day before its due date, and follows when either date " +
+              "moves; a project's also closes when it ends and opens when it starts again; an offline test's closes after its date " +
+              "has passed and opens when the date moves to today or later. This choice holds until the next such event: a " +
+              "teacher's close is reopened only by a project's start, never by a date, an opening before the hand-out day stays " +
+              "open until the window ends, and a reopening after the window is not closed again for that due date. A platform failure never refuses it: the assignment " +
               "then shows as out of date (`stale`) with the reason; retry with create_assignment. Refused for a column without an " +
               "assignment and a closed school year. Returns the assignment with its `window` (closed, since, by).",
             inputSchema: {

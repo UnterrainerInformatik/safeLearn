@@ -18,5 +18,6 @@ Keep this file current at all times, because after a `/clear` nothing else knows
 **Changes since (no full run yet):**
 - homework-from-lesson-plan (applied 2026-12-20, archived 2026-12-20; unit group and the browser blocks "curricula and lesson plans", "online tests: writing" and the column-dialog tests green)
 - homework-due-element-and-matching (applied 2026-12-20, archived 2026-12-20; unit group 1586/1586 and the browser group "curricula and lesson plans" 27/27 green)
+- submission-window-by-dates (applied 2026-12-21, not archived yet; unit group 1588/1589 with 1 skipped and the browser block "the submission platform against a fake GitHub" 4/4 green)
 
 Used for the question before a full run in [[test-runs-targeted-first]].

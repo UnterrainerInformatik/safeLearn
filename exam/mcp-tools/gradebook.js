@@ -173,7 +173,13 @@ export function gradebookTools(db, { tool, seen }) {
         "(since when, or null); release an open one with release_column. Other columns have no release. " +
         "Each student's semester carries two texts: `privateNote` is for teachers only - never quote it to a student or put it " +
         "into anything a student reads; `feedback` is addressed to the student, who sees it under the semester's grade." +
-        (adapter ? ` A homework, project or offline test column carries its ${adapter.label} \`assignment\` (null without one).` : "") +
+        (adapter
+          ? ` A homework, project or offline test column carries its ${adapter.label} \`assignment\` (null without one).` +
+            (adapter.capabilities?.has("close")
+              ? " A homework's or project's assignment carries `dates`, its window: `from` (the hand-out day, null without one), `last` " +
+                "(the day before its due date) and `empty` (the due date is not after the hand-out day; it stays closed until a teacher opens it)."
+              : "")
+          : "") +
         handoutNote +
         " To read only a course's columns - their kind, name, date, handout, `dueFollows` - send `students: false`: the answer " +
         "then has no rows, no student, result, grade, note or feedback, and is far smaller. A homework column without a " +

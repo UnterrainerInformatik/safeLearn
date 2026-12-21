@@ -7,6 +7,7 @@
  */
 
 import { englishText } from "./classes.js";
+import { windowOf } from "./handout-day.js";
 import { platform } from "./submission-platform/index.js";
 import { i18nFor } from "../i18n/server.js";
 import { languageOf, localeOf } from "../i18n/t.js";
@@ -118,12 +119,23 @@ export function storedError(text) {
  * leaves the field out entirely (`submission-platform`: without a platform
  * these results are absent). `state` is `pending`, `created`, `stale` (out of
  * date) or `failed`; `error` carries the platform's reason of the last
- * failure. With the close capability it carries `window` (see `windowView`).
+ * failure. With the close capability it carries `window` (see `windowView`),
+ * and a homework's or project's `dates`: `{ from, last, empty }` of its
+ * window (`windowOf`), `from` null without a hand-out day.
  * With the teams capability it carries `kind`; a project with one assignment
  * per group answers a summary - its worst state, no slug or link of its own -
  * with `groups`, one view per handout's assignment (`submission-groups`).
  */
 export function assignmentView(db, assessmentId) {
+  const view = columnAssignmentView(db, assessmentId);
+  if (!view || !closesWindows()) return view;
+  // A homework's or project's window by its dates, for the pages and tools (submission-window-by-dates D1).
+  const dates = windowOf(db, assessmentId);
+  return dates ? { ...view, dates } : view;
+}
+
+/** `assignmentView` without the window's dates. */
+function columnAssignmentView(db, assessmentId) {
   const adapter = platform();
   if (!adapter) return undefined;
   if (assessmentId === null || assessmentId === undefined || !hasSubmissionTables(db)) return null;

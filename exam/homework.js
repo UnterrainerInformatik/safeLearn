@@ -22,7 +22,7 @@ import { hasSubmissionTables, repoLink, repoLinkVariable } from "./submission-li
 import { platform } from "./submission-platform/index.js";
 import { followHandout } from "./handout-title.js";
 import { addDays } from "./holidays.js";
-import { windowOnRedate } from "./submission-window.js";
+import { windowOnDatesChanged, windowOnRedate } from "./submission-window.js";
 
 /** The variables the module fills for a homework's handout; a teacher cannot set them. */
 export const homeworkAutoVariables = Object.freeze(["CLASS", "DATE", "DUE_DATE"]);
@@ -190,6 +190,8 @@ export function setHomeworkHandout(db, id, path, at = now()) {
   openHomework(db, id);
   if (path === null || path === undefined || path === "") {
     db.prepare("UPDATE homework_handout SET path = NULL WHERE assessment_id = ?").run(id);
+    // Without a handout the homework has no hand-out day: its window begins at once (submission-window-by-dates D3).
+    windowOnDatesChanged(db, id, viennaToday(at));
     // Without a handout the homework has no hand-out brick (lesson-log-tasks D2).
     reconcileCourseTasks(db, courseOfTask(db, id));
     return getHomeworkHandout(db, id, at);
@@ -208,6 +210,8 @@ export function setHomeworkHandout(db, id, path, at = now()) {
   followHandout(db, id);
   // A following due date follows the hand-out day the handout now has (homework-from-lesson-plan D5).
   followDue(db, id);
+  // The handout gives the homework its hand-out day, and the window follows it (submission-window-by-dates D3).
+  windowOnDatesChanged(db, id, viennaToday(at));
   reconcileCourseTasks(db, courseOfTask(db, id));
   return getHomeworkHandout(db, id, at);
 }
@@ -225,6 +229,8 @@ export function setHomeworkVisibleFrom(db, id, date, at = now()) {
   ).run(id, day);
   // A following due date moves with it (homework-from-lesson-plan D5).
   followDue(db, id);
+  // The window follows the hand-out day (submission-window-by-dates D3).
+  windowOnDatesChanged(db, id, viennaToday(at));
   reconcileCourseTasks(db, courseOfTask(db, id));
   return getHomeworkHandout(db, id, at);
 }

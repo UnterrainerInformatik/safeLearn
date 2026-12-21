@@ -16,8 +16,12 @@
  *     created it when, course and column, ending in `#<assessment id>`
  *     (older entries: `"safeLearn #<assessment id>"`);
  *     an update changes only `name`, `due` and `due_meta` of it.
- *   - The due date is the column's day at 23:59 in Vienna, stored in UTC with
- *     `due_meta` as the CLI writes it for a zone-less input.
+ *   - The due date is the day the module names (`spec.date`) at 23:59 in
+ *     Vienna, stored in UTC with `due_meta` as the CLI writes it for a
+ *     zone-less input. The module gives the day before the column's date for
+ *     a homework or project and the column's date for an offline test
+ *     (`dueDay` of `submission-window.js`); the adapter does no date
+ *     arithmetic of its own.
  *   - No `available_from`: the assignment is reachable by its link only.
  *   - An archived classroom (`active: false`) is refused, as the CLI does.
  *   - A private template of the org gets the classroom's student team (and
@@ -307,7 +311,7 @@ export function classroom50({ client, log = { warn: () => {} } }) {
    *
    * `spec` is `{ slug, name, date, template, marker, description, fallbackSlug }`: `slug`
    * is the one stored for the column, null before its first creation;
-   * `date` is the column's day; `template` (`owner/repo`) counts only when
+   * `date` is the due day (the module's `dueDay`); `template` (`owner/repo`) counts only when
    * the entry is created; `marker` goes into `description` and lets a later
    * try adopt an entry whose answer was lost (design D6) - `description`,
    * when given, is written instead and ends in the marker's reference;

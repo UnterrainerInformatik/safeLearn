@@ -83,7 +83,7 @@ export function registerSubmissionRoutes(router, { db, handle }) {
   const seen = async (req, kind) => visibleRecord(db, await classScope(db, req), kind, idParam(req.params.id));
 
   // The course's binding: `{ platform: { id, label, roster }, binding }`, binding null while unbound; `roster` while the platform syncs rosters.
-  const bindingAnswer = (courseId) => ({ platform: { id: adapter.id, label: adapter.label, ...(rosterPlatform() ? { roster: true } : {}), ...(keepsTeams() ? { teams: true } : {}) }, binding: courseBinding(db, courseId) });
+  const bindingAnswer = (courseId) => ({ platform: { id: adapter.id, label: adapter.label, ...(rosterPlatform() ? { roster: true } : {}), ...(keepsTeams() ? { teams: true } : {}), ...(closesWindows() ? { close: true } : {}) }, binding: courseBinding(db, courseId) });
   api("get", "/courses/:id/submission", async (req) => bindingAnswer(await seen(req, "course")));
   // Saved only after the platform checked it; refused with the platform's reason at its field otherwise.
   api("put", "/courses/:id/submission", async (req) => {

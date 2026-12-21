@@ -46,7 +46,10 @@ export function projectTools(db, { tool, seen }) {
         "value), and its groups as usernames per group with counts. A column that is no project is refused with 409." +
         (adapter
           ? ` Its ${adapter.label} \`assignment\` (state, slug, acceptLink; null without one); while it has a link, \`REPO_LINK\` is filled by the module too.` +
-            (adapter.capabilities?.has("close") ? " Its `window` says whether it is `closed` to new acceptances, `since` when, `by` whom (`byServer` for the server's own close or reopen) and whether it is still being written (`dirty`)." : "") +
+            (adapter.capabilities?.has("close")
+              ? " Its `window` says whether it is `closed` to new acceptances, `since` when, `by` whom (`byServer` for the server's own close or reopen) and whether it is still being written (`dirty`)." +
+                " A homework's or project's assignment also carries `dates`, its window by its dates: `from` (the hand-out day, null when it has none and the window began at its creation), `last` (the day before its due date, the last day it is open) and `empty` (true when the due date is not after the hand-out day: it then stays closed until a teacher opens it)."
+              : "") +
             (adapter.capabilities?.has("teams")
               ? " The assignment's `kind` is `individual`, `team` (one link, one team per group) or `team_per_group` (its `groups` list each " +
                 "handout's own assignment: state, slug, acceptLink - REPO_LINK of that group's handout). For a group kind, `teams.groups` " +

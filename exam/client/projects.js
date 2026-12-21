@@ -24,7 +24,7 @@ import { pickHandout } from "./handout-picker.js";
 import { withEvents } from "./event-marks.js";
 import { deadlineHint } from "./deadline-hint.js";
 import { handoutPrintControls } from "./tests.js";
-import { assignmentPanel, copyAssignmentOption, submissionPlatform, teamsSection } from "./submission.js";
+import { assignmentPanel, copyAssignmentOption, submissionPlatform, teamsSection, windowDatesLine } from "./submission.js";
 
 /** The course the bar has chosen on this page, or null. */
 function barCourse() {
@@ -146,8 +146,18 @@ class ProjectPage extends ExamElement {
       { class: "sl-exam-project-run" },
       h("p", { class: "sl-exam-actions" }, control),
       project.state === "notStarted" ? h("p", { class: "sl-exam-quiet" }, t("exam.projects.startNote")) : null,
-      formField({ label: t("exam.projects.plannedStart"), hint: t("exam.projects.plannedStartNote"), field: planned })
+      formField({ label: t("exam.projects.plannedStart"), hint: t("exam.projects.plannedStartNote"), field: planned }),
+      // The assignment's window by the project's dates (submission-window-by-dates).
+      this.windowLine(project)
     );
+  }
+
+  /** The window of the project's assignment, on a platform that closes assignments; null otherwise. */
+  windowLine(project) {
+    if (!project.assignment?.dates) return null;
+    const line = windowDatesLine();
+    line.show(project.assignment.dates);
+    return line.node;
   }
 
   /**

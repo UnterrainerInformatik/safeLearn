@@ -38,7 +38,7 @@ import {
 } from "../exam/classes.js";
 import { migrate, openDatabase, readMigrations } from "../exam/db.js";
 import { createColumn, getColumn, updateColumn } from "../exam/gradebook.js";
-import { addProjectHandout, endProject, getProject, projectVariablesFor, setProjectVariables, startProject } from "../exam/projects.js";
+import { addProjectHandout, endProject, getProject, projectVariablesFor, setProjectPlannedStart, setProjectVariables, startProject } from "../exam/projects.js";
 import { getTest, setTestVariables, updateTest, variablesFor } from "../exam/tests.js";
 import { configurePlatform, platform, setPlatform } from "../exam/submission-platform/index.js";
 import { acceptLink, availableSlug, deriveSlug, dueFields, slugBudget } from "../exam/submission-platform/classroom50.js";
@@ -58,7 +58,8 @@ import {
   unbindCourse,
 } from "../exam/submissions.js";
 import { scanFiles } from "../obsidian.js";
-import { homeworkOf } from "../exam/homework.js";
+import { homeworkOf, setHomeworkHandout, updateHomeworkHandout } from "../exam/homework.js";
+import { dueDay, windowOf as taskWindow } from "../exam/submission-window.js";
 import { init } from "../exam/index.js";
 import { examTools } from "../exam/mcp-tools/index.js";
 import { mcpRequestFor } from "../middlewares/mcp/auth.js";
@@ -353,7 +354,7 @@ describe("the assignment service", () => {
     assert.equal(getColumn(db, project.id).assignment.state, "stale");
     await flushAssignments(db);
     assert.equal(getColumn(db, project.id).assignment.state, "created");
-    assert.deepEqual([entries()[0].slug, entries()[0].name, entries()[0].due], ["web-shop", "Online Shop", "2027-01-27T22:59:00Z"]);
+    assert.deepEqual([entries()[0].slug, entries()[0].name, entries()[0].due], ["web-shop", "Online Shop", "2027-01-26T22:59:00Z"]);
 
     github.hooks.fail = 503;
     updateColumn(db, project.id, { date: "2027-02-03" });
@@ -364,7 +365,7 @@ describe("the assignment service", () => {
     await flushAssignments(db);
     assert.equal(getColumn(db, project.id).assignment.state, "stale", "a failed update waits for its retry");
     assert.equal((await retryAssignment(db, project.id)).state, "created");
-    assert.equal(entries()[0].due, "2027-02-03T22:59:00Z");
+    assert.equal(entries()[0].due, "2027-02-02T22:59:00Z");
     assert.equal(entries().length, 1);
   });
 
@@ -883,23 +884,21 @@ describe("the submission window follows the column", () => {
   }
   const windowOf = (db, id) => getColumn(db, id).assignment.window;
 
-  test("a homework's date passes: by the next sweep it is closed by the server, locked unchanged; a running project past its date stays open", async () => {
+  test("a homework's due day begins: by the next sweep it is closed by the server, locked unchanged; a running project past its date closes and keeps running", async () => {
     const { db, project, homework } = await windowed();
     startProject(db, project.id);
     await flushAssignments(db);
-    at("2027-01-20T23:50");
+    at("2027-01-19T23:50");
     assert.deepEqual(await sweepWindows(db), [], "nothing before midnight");
-    at("2027-01-21T00:05");
-    assert.deepEqual(await sweepWindows(db), [homework.id]);
+    at("2027-01-20T00:05");
+    assert.deepEqual(await sweepWindows(db), [project.id, homework.id]);
     assert.equal(entry("hue-3").closed, true);
     assert.equal("locked" in entry("hue-3"), false);
     assert.deepEqual(windowOf(db, homework.id), { closed: true, since: new Date().toISOString(), by: "auto", byServer: true, dirty: false });
     assert.equal(getColumn(db, homework.id).assignment.state, "created");
     assert.deepEqual(await sweepWindows(db), [], "once per date");
-    at("2027-01-25T12:00");
-    await sweepWindows(db);
-    assert.equal("closed" in entry("web-shop"), false, "the running project is open");
-    assert.equal(windowOf(db, project.id).closed, false);
+    assert.equal(entry("web-shop").closed, true, "the running project's window ended");
+    assert.equal(getProject(db, project.id).state, "running", "the project keeps running");
   });
 
   test("ending a project closes its assignment and starting it again opens it", async () => {
@@ -930,7 +929,7 @@ describe("the submission window follows the column", () => {
     updateColumn(db, homework.id, { date: "2027-01-28" });
     await flushAssignments(db);
     assert.equal("closed" in entry("hue-3"), false, "moved to next week: open");
-    assert.equal(entry("hue-3").due, "2027-01-28T22:59:00Z");
+    assert.equal(entry("hue-3").due, "2027-01-27T22:59:00Z", "due the day before its date");
 
     await setAssignmentClosed(db, homework.id, true, "tdent");
     assert.deepEqual([entry("hue-3").closed, windowOf(db, homework.id).by], [true, "tdent"]);
@@ -1051,5 +1050,336 @@ describe("the window switch over the routes and MCP", () => {
     assert.equal((await call("get_test", { testId: offline.id })).assignment.window.closed, false);
     const project = await call("create_column", { courseId: course.id, kind: "project", name: "Web Shop", date: "2027-01-20" });
     assert.equal((await call("get_project", { projectId: project.id })).assignment.window.closed, false);
+  });
+});
+
+// ---------------------------------------------- submission-window-by-dates
+
+describe("the window follows the hand-out day and the due date", () => {
+  const stateOf = (db, id) => getColumn(db, id).assignment.window;
+  /** A homework "HW 3" in `course` with its handout visible from `visibleFrom` (or none), due `date`. */
+  const homeworkWith = (db, course, { date, visibleFrom = null, name = "HW 3" }) =>
+    createColumnWithAssignment(db, course.id, { kind: "homework", name, date, ...(visibleFrom ? { handoutFields: { path: "WMC/Test.md", visibleFrom } } : {}) });
+  const sweepAt = async (db, local) => {
+    at(local);
+    return sweepWindows(db);
+  };
+
+  test("the window of a homework and a project, and the platform's due day", async () => {
+    at("2027-01-07T10:00");
+    const { db, course } = await seeded({ bound: false });
+    const plain = createColumn(db, course.id, { kind: "homework", name: "HW 4", date: "2027-02-01" });
+    assert.deepEqual(taskWindow(db, plain.id), { from: null, last: "2027-01-31", empty: false }, "no handout: no hand-out day");
+    setHomeworkHandout(db, plain.id, "WMC/Test.md");
+    updateHomeworkHandout(db, plain.id, { visibleFrom: "2027-01-11" });
+    assert.deepEqual(taskWindow(db, plain.id), { from: "2027-01-11", last: "2027-01-31", empty: false });
+    updateHomeworkHandout(db, plain.id, { visibleFrom: "2027-02-01" });
+    assert.deepEqual(taskWindow(db, plain.id), { from: "2027-02-01", last: "2027-01-31", empty: true }, "due on its hand-out day: empty");
+    const project = createColumn(db, course.id, { kind: "project", name: "Web Shop", date: "2027-01-29" });
+    assert.equal(taskWindow(db, project.id).from, null);
+    setProjectPlannedStart(db, project.id, "2027-01-11");
+    assert.deepEqual(taskWindow(db, project.id), { from: "2027-01-11", last: "2027-01-28", empty: false }, "before its start: the planned start");
+    addProjectHandout(db, project.id, "WMC/Webshop.md");
+    setProjectVariables(db, project.id, { REPO_LINK: "https://example.org/repo" });
+    startProject(db, project.id);
+    assert.equal(taskWindow(db, project.id).from, "2027-01-07", "after its first start: that day");
+    const offline = await createOfflineTestWithAssignment(db, course.id, { name: "SA 2", durationMinutes: 50, gradebookKind: "test", handoutA: "WMC/Test.md", assignment: false });
+    assert.equal(taskWindow(db, offline.assessmentId), null, "an offline test has no window");
+    assert.equal(dueDay({ kind: "test", held_on: "2027-01-20" }), "2027-01-20");
+    assert.equal(dueDay({ kind: "homework", held_on: "2027-03-01" }), "2027-02-28");
+    assert.equal(dueDay({ kind: "project", held_on: "2027-01-20" }), "2027-01-19");
+  });
+
+  test("the due date: a project's is the day before its date, an offline test's its date, and a redate rewrites it", async () => {
+    at("2027-01-15T10:00");
+    const { db, course } = await seeded();
+    const project = await createColumnWithAssignment(db, course.id, { kind: "project", name: "Web Shop", date: "2027-01-20" });
+    assert.deepEqual([entry("web-shop").due, entry("web-shop").due_meta.input], ["2027-01-19T22:59:00Z", "2027-01-19T23:59:00"]);
+    const offline = await createOfflineTestWithAssignment(db, course.id, { name: "SA 2", durationMinutes: 50, gradebookKind: "test", handoutA: "WMC/Test.md" });
+    const held = getColumn(db, offline.assessmentId).date;
+    assert.equal(entry("sa-2").due, `${held}T22:59:00Z`, "an offline test is due on its date");
+    updateColumn(db, project.id, { date: "2027-01-27" });
+    await flushAssignments(db);
+    assert.equal(entry("web-shop").due, "2027-01-26T22:59:00Z");
+  });
+
+  test("a homework handed out next Monday: created closed, open from its hand-out day through the day before its due date", async () => {
+    at("2027-01-07T10:00");
+    const { db, course } = await seeded();
+    const homework = await homeworkWith(db, course, { date: "2027-01-25", visibleFrom: "2027-01-11" });
+    assert.deepEqual([entry("hw-3").closed, stateOf(db, homework.id).byServer], [true, true], "created closed");
+    assert.deepEqual(await sweepAt(db, "2027-01-10T23:55"), []);
+    assert.deepEqual(await sweepAt(db, "2027-01-11T00:05"), [homework.id]);
+    assert.equal("closed" in entry("hw-3"), false, "open on its hand-out day");
+    assert.deepEqual(await sweepAt(db, "2027-01-24T23:55"), [], "open through the day before");
+    assert.deepEqual(await sweepAt(db, "2027-01-25T00:05"), [homework.id]);
+    assert.equal(entry("hw-3").closed, true, "closed on its due day");
+    assert.deepEqual(await sweepAt(db, "2027-01-26T00:05"), [], "once per date");
+  });
+
+  test("a homework without a handout is open at once and closes on its due day", async () => {
+    at("2027-01-20T10:00");
+    const { db, course } = await seeded();
+    const homework = await homeworkWith(db, course, { date: "2027-02-01", name: "HW 4" });
+    assert.deepEqual([("closed" in entry("hw-4")), stateOf(db, homework.id).closed], [false, false]);
+    assert.deepEqual(await sweepAt(db, "2027-01-31T23:55"), []);
+    assert.deepEqual(await sweepAt(db, "2027-02-01T00:05"), [homework.id]);
+  });
+
+  test("a project with a planned start: closed before it, open from it through the day before its date, closed from its date on", async () => {
+    at("2027-01-07T10:00");
+    const { db, course } = await seeded();
+    const project = await createColumnWithAssignment(db, course.id, { kind: "project", name: "Web Shop", date: "2027-01-29" });
+    setProjectPlannedStart(db, project.id, "2027-01-11");
+    await flushAssignments(db);
+    assert.equal(entry("web-shop").closed, true, "the planned start lies ahead: closed at once");
+    assert.deepEqual(await sweepAt(db, "2027-01-11T00:05"), [project.id]);
+    assert.equal("closed" in entry("web-shop"), false);
+    assert.deepEqual(await sweepAt(db, "2027-01-28T23:55"), []);
+    assert.deepEqual(await sweepAt(db, "2027-01-29T00:05"), [project.id]);
+    assert.equal(entry("web-shop").closed, true);
+  });
+
+  test("moving the hand-out day later closes it and the new hand-out day opens it again", async () => {
+    at("2027-01-07T10:00");
+    const { db, course } = await seeded();
+    const homework = await homeworkWith(db, course, { date: "2027-01-25", visibleFrom: "2027-01-11" });
+    await sweepAt(db, "2027-01-11T00:05");
+    at("2027-01-12T09:00");
+    updateHomeworkHandout(db, homework.id, { visibleFrom: "2027-01-18" });
+    await flushAssignments(db);
+    assert.equal(entry("hw-3").closed, true, "closed at once");
+    assert.deepEqual(await sweepAt(db, "2027-01-17T23:55"), []);
+    assert.deepEqual(await sweepAt(db, "2027-01-18T00:05"), [homework.id]);
+    assert.equal("closed" in entry("hw-3"), false);
+  });
+
+  test("an empty window stays closed unless a teacher opens it, and a teacher's opening holds", async () => {
+    at("2027-01-20T10:00");
+    const { db, course } = await seeded();
+    const homework = await homeworkWith(db, course, { date: "2027-01-25", visibleFrom: "2027-01-25" });
+    assert.equal(entry("hw-3").closed, true);
+    assert.deepEqual(await sweepAt(db, "2027-01-25T00:05"), [], "never opened by its hand-out day");
+    assert.equal(entry("hw-3").closed, true);
+    await setAssignmentClosed(db, homework.id, false, "tdent");
+    assert.deepEqual(await sweepAt(db, "2027-01-26T00:05"), [], "the teacher's opening holds");
+    assert.equal("closed" in entry("hw-3"), false);
+  });
+
+  test("a teacher's close survives the hand-out day; a teacher opening early stays open until the window ends", async () => {
+    at("2027-01-07T10:00");
+    const { db, course } = await seeded();
+    const closedOne = await homeworkWith(db, course, { date: "2027-01-25", visibleFrom: "2027-01-11" });
+    const earlyOne = await homeworkWith(db, course, { date: "2027-01-25", visibleFrom: "2027-01-11", name: "HW 5" });
+    at("2027-01-08T09:00");
+    await setAssignmentClosed(db, closedOne.id, true, "tdent");
+    await setAssignmentClosed(db, earlyOne.id, false, "tdent");
+    assert.equal("closed" in entry("hw-5"), false, "opened early");
+    assert.deepEqual(await sweepAt(db, "2027-01-11T00:05"), [], "the hand-out day changes neither");
+    assert.deepEqual([entry("hw-3").closed, stateOf(db, closedOne.id).by], [true, "tdent"]);
+    updateColumn(db, closedOne.id, { date: "2027-02-01" });
+    await flushAssignments(db);
+    assert.equal(entry("hw-3").closed, true, "nor a redate");
+    assert.deepEqual(await sweepAt(db, "2027-01-24T23:55"), []);
+    assert.deepEqual(await sweepAt(db, "2027-01-25T00:05"), [earlyOne.id], "the early opening closes at the end of its window");
+  });
+
+  test("ending and restarting a project; restarting it after its date holds until its date changes", async () => {
+    at("2027-01-15T10:00");
+    const { db, course } = await seeded();
+    const project = await createColumnWithAssignment(db, course.id, { kind: "project", name: "Web Shop", date: "2027-01-29" });
+    addProjectHandout(db, project.id, "WMC/Webshop.md");
+    startProject(db, project.id);
+    at("2027-01-20T10:00");
+    endProject(db, project.id);
+    await flushAssignments(db);
+    assert.equal(entry("web-shop").closed, true);
+    assert.deepEqual(await sweepAt(db, "2027-01-21T00:05"), [], "the sweep does not open an ended project");
+    at("2027-01-22T10:00");
+    startProject(db, project.id);
+    await flushAssignments(db);
+    assert.equal("closed" in entry("web-shop"), false);
+    assert.deepEqual(await sweepAt(db, "2027-01-29T00:05"), [project.id], "closed when its window ends");
+    at("2027-01-30T10:00");
+    endProject(db, project.id);
+    at("2027-02-02T10:00");
+    startProject(db, project.id);
+    await flushAssignments(db);
+    assert.equal("closed" in entry("web-shop"), false, "restarted after its date: open");
+    assert.deepEqual(await sweepAt(db, "2027-02-03T00:05"), [], "and it stays open");
+    updateColumn(db, project.id, { date: "2027-02-01" });
+    assert.equal(stateOf(db, project.id).closed, true, "until its date changes");
+  });
+
+  test("letting one late student accept: a teacher's opening after the window holds on the following days", async () => {
+    at("2027-01-15T10:00");
+    const { db, course } = await seeded();
+    const homework = await homeworkWith(db, course, { date: "2027-01-20" });
+    assert.deepEqual(await sweepAt(db, "2027-01-20T00:05"), [homework.id]);
+    at("2027-01-21T08:00");
+    await setAssignmentClosed(db, homework.id, false, "tdent");
+    assert.deepEqual(await sweepAt(db, "2027-01-22T00:05"), []);
+    assert.deepEqual(await sweepAt(db, "2027-01-25T00:05"), []);
+    assert.equal("closed" in entry("hw-3"), false);
+  });
+
+  test("every writer of a task's dates moves the window, and the writers are all known", async () => {
+    at("2027-01-12T10:00");
+    const { db, course } = await seeded();
+    const homework = await homeworkWith(db, course, { date: "2027-01-25", visibleFrom: "2027-01-11" });
+    const closed = () => getColumn(db, homework.id).assignment.window.closed;
+    assert.equal(closed(), false);
+    // The handout's visible-from day (the column's dialog, MCP update_column, a hand-out brick moved in the lesson log).
+    updateHomeworkHandout(db, homework.id, { visibleFrom: "2027-01-18" });
+    assert.equal(closed(), true);
+    updateHomeworkHandout(db, homework.id, { visibleFrom: "2027-01-12" });
+    assert.equal(closed(), false);
+    // The handout's path: without a handout there is no hand-out day.
+    updateHomeworkHandout(db, homework.id, { visibleFrom: "2027-01-18" });
+    setHomeworkHandout(db, homework.id, null);
+    assert.equal(closed(), false, "the handout removed: open at once");
+    setHomeworkHandout(db, homework.id, "WMC/Test.md");
+    assert.equal(closed(), true, "the handout back: its hand-out day lies ahead");
+    // The due date (the column's dialog, MCP update_column, the lesson log's due element, undo).
+    updateHomeworkHandout(db, homework.id, { visibleFrom: "2027-01-12" });
+    updateColumn(db, homework.id, { date: "2027-01-12" });
+    assert.equal(closed(), true, "the due date today: the window has ended");
+    updateColumn(db, homework.id, { date: "2027-01-30" });
+    assert.equal(closed(), false);
+    // A project's planned start and its first start.
+    const project = await createColumnWithAssignment(db, course.id, { kind: "project", name: "Web Shop", date: "2027-01-29" });
+    const projectClosed = () => getColumn(db, project.id).assignment.window.closed;
+    setProjectPlannedStart(db, project.id, "2027-01-18");
+    assert.equal(projectClosed(), true);
+    setProjectPlannedStart(db, project.id, null);
+    assert.equal(projectClosed(), false);
+    setProjectPlannedStart(db, project.id, "2027-01-18");
+    addProjectHandout(db, project.id, "WMC/Webshop.md");
+    startProject(db, project.id);
+    assert.equal(projectClosed(), false, "the first start is today's hand-out day");
+
+    // Every statement that writes one of these dates, by file: a new writer must call the window (windowOnDatesChanged or windowOnRedate) and be listed here.
+    const writers = {
+      "exam/gradebook.js": 1, // updateColumn → windowOnRedate
+      "exam/homework.js": 4, // followDue → windowOnRedate; setHomeworkHandout (path, removal) and setHomeworkVisibleFrom → windowOnDatesChanged
+      "exam/plan.js": 3, // followDueLessons, takeOverDue → windowOnRedate; matchHomework's undo → windowOnDatesChanged
+      "exam/projects.js": 3, // setProjectPlannedStart → windowOnDatesChanged; startProject → windowOnProjectStart + windowOnDatesChanged; endProject → windowOnProjectEnd
+      "exam/tests.js": 1, // refreshColumnDate (offline tests) → windowOnRedate
+      "exam/undo.js": 2, // the lesson log's undo restores held_on and visible_from → windowOnDatesChanged
+      "exam/references.js": 1, // renames a handout's path: the hand-out day stays
+    };
+    const pattern = /UPDATE assessment SET[^"`]*\bheld_on = |INTO homework_handout|UPDATE homework_handout SET (path|visible_from)|writeRun\(db, id, \{/g;
+    const found = {};
+    for (const file of fs.readdirSync("exam").filter((name) => name.endsWith(".js"))) {
+      const count = (fs.readFileSync(path.join("exam", file), "utf8").match(pattern) ?? []).length;
+      if (count > 0) found[`exam/${file}`] = count;
+    }
+    assert.deepEqual(found, writers);
+  });
+
+  test("MCP: create_column, get_gradebook, create_assignment and get_project return the window's dates; an offline test has none", async () => {
+    at("2027-01-07T10:00");
+    const { db } = openDatabase(temporaryPath());
+    openDatabases.push(db);
+    const { course } = seedServed(db);
+    await bindCourse(db, course.id, { org, classroom: "4ahif" });
+    const call = caller(examTools(db));
+    const homework = await call("create_column", { courseId: course.id, kind: "homework", name: "HW 3", date: "2027-01-25", handout: "WMC/Test.md", visibleFrom: "2027-01-11" });
+    assert.deepEqual(homework.assignment.dates, { from: "2027-01-11", last: "2027-01-24", empty: false });
+    assert.equal(homework.assignment.window.closed, true, "created closed before its hand-out day");
+    const sheet = await call("get_gradebook", { courseId: course.id });
+    const columns = sheet.columns ?? sheet.gradebook?.columns;
+    assert.deepEqual(columns.find((column) => column.id === homework.id).assignment.dates, { from: "2027-01-11", last: "2027-01-24", empty: false });
+    const later = await call("create_column", { courseId: course.id, kind: "homework", name: "HW 4", date: "2027-01-25", assignment: false, handout: "WMC/Test.md", visibleFrom: "2027-01-25" });
+    const made = await call("create_assignment", { columnId: later.id });
+    assert.deepEqual(made.assignment.dates, { from: "2027-01-25", last: "2027-01-24", empty: true });
+    const project = await call("create_column", { courseId: course.id, kind: "project", name: "Web Shop", date: "2027-01-29" });
+    assert.deepEqual((await call("get_project", { projectId: project.id })).assignment.dates, { from: null, last: "2027-01-28", empty: false });
+    const offline = await call("create_test", { courseId: course.id, name: "Quarkus", kind: "offline", durationMinutes: 50, gradebookKind: "test" });
+    assert.equal("dates" in (await call("get_test", { testId: offline.id })).assignment, false);
+    const tools = examTools(db);
+    assert.match(tools.find((tool) => tool.name === "get_project").description, /`dates`/);
+    assert.match(tools.find((tool) => tool.name === "create_assignment").description, /`dates`/);
+    assert.match(tools.find((tool) => tool.name === "get_gradebook").description, /`dates`/);
+  });
+
+  test("migration 055 marks the created homework's and project's assignments of open years out of date and keeps every row", async () => {
+    const dbPath = temporaryPath();
+    const db = new DatabaseSync(dbPath);
+    openDatabases.push(db);
+    db.exec("PRAGMA foreign_keys = ON");
+    migrate(db, dbPath, readMigrations().slice(0, 54));
+    const year = createYear(db, year2026);
+    const oldClass = createClass(db, year.id, { name: "4ahif" });
+    const oldCourse = createCourse(db, oldClass.id, { subject: "WMC", weights });
+    const next = createYear(db, year2027);
+    const klass = createClass(db, next.id, { name: "5ahif" });
+    const course = createCourse(db, klass.id, { subject: "WMC", weights });
+    const binding = JSON.stringify({ org, classroom: "4ahif" });
+    const insert = (id, state, slug) =>
+      db
+        .prepare(
+          "INSERT INTO submission_assignment (assessment_id, platform, binding, slug, accept_link, state, created_at, updated_at) VALUES (?, 'classroom50', ?, ?, ?, ?, 'x', 'x')"
+        )
+        .run(id, binding, slug, slug ? "https://x" : null, state);
+    const homework = createColumn(db, course.id, { kind: "homework", name: "HW 1", date: "2027-10-01" });
+    const project = createColumn(db, course.id, { kind: "project", name: "Web Shop", date: "2027-10-01" });
+    const failed = createColumn(db, course.id, { kind: "homework", name: "HW 2", date: "2027-10-01" });
+    const offline = createColumn(db, course.id, { kind: "test", name: "SA 1", date: "2027-10-01" });
+    insert(homework.id, "created", "hw-1");
+    insert(project.id, "created", "web-shop");
+    insert(failed.id, "failed", null);
+    insert(offline.id, "created", "sa-1");
+    const closedOne = createColumn(db, oldCourse.id, { kind: "homework", name: "HW 9", date: "2026-10-01" });
+    insert(closedOne.id, "created", "hw-9");
+    setCurrentYear(db, next.id);
+    closeYear(db, year.id, "2027-08-01");
+    const before = db.prepare("SELECT COUNT(*) AS n FROM submission_assignment").get().n;
+    assert.deepEqual(migrate(db, dbPath, readMigrations().slice(0, 55)), { from: 54, to: 55 });
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM submission_assignment").get().n, before);
+    const states = Object.fromEntries(db.prepare("SELECT assessment_id AS id, state, opened_for_date FROM submission_assignment").all().map((row) => [row.id, [row.state, row.opened_for_date]]));
+    assert.deepEqual(states, {
+      [homework.id]: ["stale", null],
+      [project.id]: ["stale", null],
+      [failed.id]: ["failed", null],
+      [offline.id]: ["created", null],
+      [closedOne.id]: ["created", null],
+    });
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM submission_window_rewrite").get().n, 1);
+  });
+
+  test("the first sweep after the migration rewrites due dates and windows once; a teacher's close stays", async () => {
+    at("2027-01-21T10:00");
+    const dbPath = temporaryPath();
+    const db = new DatabaseSync(dbPath);
+    openDatabases.push(db);
+    db.exec("PRAGMA foreign_keys = ON");
+    migrate(db, dbPath, readMigrations().slice(0, 54));
+    const year = createYear(db, year2026);
+    const klass = createClass(db, year.id, { name: "4ahif", students: [{ username: "anna" }] });
+    const course = createCourse(db, klass.id, { subject: "WMC", weights });
+    await bindCourse(db, course.id, { org, classroom: "4ahif" });
+    const ahead = await homeworkWith(db, course, { date: "2027-02-01", visibleFrom: "2027-01-25" });
+    const project = await createColumnWithAssignment(db, course.id, { kind: "project", name: "Web Shop", date: "2027-01-21" });
+    const teacher = await homeworkWith(db, course, { date: "2027-02-01", visibleFrom: "2027-01-25", name: "HW 5" });
+    // As the code before this change left them: open, due on the column's date.
+    db.prepare("UPDATE submission_assignment SET closed = 0, closed_at = NULL, closed_by = NULL, closed_for_date = NULL WHERE assessment_id IN (?, ?)").run(ahead.id, project.id);
+    db.prepare("UPDATE submission_assignment SET closed = 1, closed_by = 'tdent' WHERE assessment_id = ?").run(teacher.id);
+    const file = github.assignments(org, "4ahif");
+    for (const item of file.assignments) {
+      delete item.closed;
+      item.due = { "hw-3": "2027-02-01T22:59:00Z", "web-shop": "2027-01-21T22:59:00Z", "hw-5": "2027-02-01T22:59:00Z" }[item.slug];
+      if (item.slug === "hw-5") item.closed = true;
+    }
+    github.writeAssignments(org, "4ahif", file);
+    migrate(db, dbPath);
+    const changed = await sweepWindows(db);
+    assert.deepEqual(changed.sort(), [ahead.id, project.id].sort());
+    assert.deepEqual([entry("hw-3").closed, entry("hw-3").due], [true, "2027-01-31T22:59:00Z"], "hand-out day ahead: closed, due the day before");
+    assert.deepEqual([entry("web-shop").closed, entry("web-shop").due], [true, "2027-01-20T22:59:00Z"], "past its date: closed");
+    assert.deepEqual([entry("hw-5").closed, stateOf(db, teacher.id).by], [true, "tdent"], "the teacher's close stays");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM submission_window_rewrite").get().n, 0, "once");
+    assert.deepEqual(await sweepAt(db, "2027-01-25T00:05"), [ahead.id], "the hand-out day opens it");
+    assert.equal(stateOf(db, teacher.id).closed, true, "but never a teacher's close");
   });
 });

@@ -243,6 +243,42 @@ const stateLabels = () => ({
   failed: t("exam.submission.stateFailed"),
 });
 
+/** The day before `iso` (`YYYY-MM-DD`), calendar only. */
+function dayBefore(iso) {
+  const day = new Date(`${iso}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - 1);
+  return day.toISOString().slice(0, 10);
+}
+
+const isDay = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+/**
+ * The window of a homework's or project's assignment by its dates
+ * (submission-window-by-dates): "open for new accepts from … to …", from its
+ * creation while it has no hand-out day, or the warning that an empty window
+ * keeps it closed - a note, never a refusal. `draw(from, due)` draws it from
+ * a hand-out day (or null) and a due date as the fields hold them, `show(dates)`
+ * from the server's `{ from, last, empty }`; nothing while there is no due
+ * date. Answers `{ node, draw, show }`.
+ */
+export function windowDatesLine() {
+  const node = h("p", { class: "sl-exam-submission-dates", "aria-live": "polite", hidden: true });
+  const show = (dates) => {
+    if (!dates || !isDay(dates.last)) {
+      node.hidden = true;
+      node.replaceChildren();
+      return;
+    }
+    node.hidden = false;
+    node.dataset.empty = dates.empty ? "true" : "false";
+    if (dates.empty) node.replaceChildren(h("span", { class: "sl-exam-message sl-exam-submission-dates-empty", role: "note" }, t("exam.submission.window.empty")));
+    else if (isDay(dates.from)) node.replaceChildren(t("exam.submission.window.dates", { from: format.date(dates.from), last: format.date(dates.last) }));
+    else node.replaceChildren(t("exam.submission.window.datesFromCreation", { last: format.date(dates.last) }));
+  };
+  const draw = (from, due) => show(isDay(due) ? { from: isDay(from) ? from : null, last: dayBefore(due), empty: isDay(from) && from >= due } : null);
+  return { node, draw, show };
+}
+
 /**
  * The submission window of `current` (`submission-close`): open or closed,
  * since when and by whom, what closing means, and the switch. Nothing while
