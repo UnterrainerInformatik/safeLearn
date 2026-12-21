@@ -7420,7 +7420,7 @@ button.sl-exam-calendar-month-name {
 
 #markdown-content .sl-exam-plan .sl-exam-plan-grid th,
 #markdown-content .sl-exam-plan .sl-exam-plan-grid td {
-  /* A column's minimum holds its padding: 6.5rem and four times 9rem fill the 680 px beside the open panel (D2). */
+  /* A column's minimum holds its padding: 6.5rem and four times 8rem fit the frame beside the open panel (D2). */
   box-sizing: border-box;
   border: 0;
   padding: var(--sl-exam-space-1) var(--sl-exam-space-2);
@@ -7521,15 +7521,74 @@ button.sl-exam-calendar-month-name {
   font-size: 1.05em;
 }
 
-/* A lesson and Info shrink to 9rem, padding included, before the grid scrolls
-   sideways in its frame: three lessons fit beside the open panel at 1440 px (D2). */
+/* A lesson and Info shrink to 8rem, padding included, before the grid
+   scrolls sideways in its frame: the week (6.5rem, a little more for the
+   current week's bold date) and three lessons with Info need about 625 px
+   and fit beside the open panel at 1440 px also where the frame's vertical
+   scrollbar takes its width (D2). */
 .sl-exam-plan-cell {
-  min-width: 9rem;
+  min-width: 8rem;
 }
 
 .sl-exam-plan-info {
-  min-width: 9rem;
+  min-width: 8rem;
   font-size: var(--sl-exam-text-secondary);
+}
+
+/* What would hold a lesson wider breaks (D2): a long name or link anywhere,
+   a date before its year (breakableDates), "Add pages…" between its words. */
+#markdown-content .sl-exam-plan .sl-exam-plan-grid :is(.sl-exam-brick, .sl-exam-plan-column-head) {
+  overflow-wrap: anywhere;
+}
+
+#markdown-content .sl-exam-plan .sl-exam-plan-grid :is(.sl-exam-plan-task-date, .sl-exam-plan-task-handed-out) {
+  white-space: normal;
+  overflow-wrap: normal;
+}
+
+#markdown-content .sl-exam-plan .sl-exam-plan-grid .sl-exam-plan-add-pages {
+  white-space: normal;
+}
+
+/* A brick's kind is one word and stays whole. */
+#markdown-content .sl-exam-plan .sl-exam-plan-grid .sl-exam-plan-tag {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+/* In the grid a brick's controls stand in one rail at its left (D2): the
+   grip, below it the menu, below that the held mark; the text takes the
+   rest of the width, so a lesson of 8rem still holds "Homework" and a
+   date. The menu stands 8px below the grip, so their 32 px targets meet and
+   do not overlap (D11). On a phone the grid is a list and the brick keeps
+   its row. */
+@media (min-width: 701px) {
+  #markdown-content .sl-exam-plan .sl-exam-plan-grid .sl-exam-plan-entry:has(> .sl-exam-plan-entry-handle) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 2px;
+    align-items: start;
+  }
+
+  #markdown-content .sl-exam-plan .sl-exam-plan-grid .sl-exam-plan-entry > .sl-exam-plan-entry-handle {
+    grid-area: 1 / 1;
+  }
+
+  #markdown-content .sl-exam-plan .sl-exam-plan-grid .sl-exam-plan-entry > .sl-exam-menu-holder {
+    grid-area: 2 / 1;
+    margin-top: var(--sl-exam-space-2);
+  }
+
+  #markdown-content .sl-exam-plan .sl-exam-plan-grid .sl-exam-plan-entry > .sl-exam-plan-entry-held {
+    grid-area: 3 / 1;
+    justify-self: center;
+    margin-top: var(--sl-exam-space-1);
+  }
+
+  #markdown-content .sl-exam-plan .sl-exam-plan-grid .sl-exam-plan-entry > .sl-exam-plan-entry-body {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+  }
 }
 
 /* Time (planning-bricks D5): a lesson that is over has a green tray, whether

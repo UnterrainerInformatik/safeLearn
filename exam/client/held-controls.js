@@ -39,6 +39,18 @@ export function taskParts(task) {
 }
 
 /**
+ * A text with dates such as "01.12.2026" or "01/12/2026", with a place to
+ * break before each year (planning-ui-foundations D2): in a lesson of 8rem
+ * the date stands as "01.12." over "2026" instead of holding the column wide.
+ * The text itself does not change.
+ */
+export function breakableDates(text) {
+  return String(text)
+    .split(/(?<=\d[./])(?=\d{4}\b)/)
+    .flatMap((part, index) => (index === 0 ? [part] : [h("wbr"), part]));
+}
+
+/**
  * What a homework's or a project's brick reads (lesson-log-tasks): a
  * hand-out brick its kind, its name and its due date, a due brick that it is
  * due, its name, the date and when it was handed out; both the handout's
@@ -52,8 +64,8 @@ export function taskWords(task) {
     h("span", { class: "sl-exam-plan-task-line" }, h("span", { class: "sl-exam-plan-tag" }, tag), " ", name),
     title ? [" ", h("span", { class: "sl-exam-plan-task-title" }, title)] : null,
     " ",
-    h("span", { class: "sl-exam-plan-task-date" }, date),
-    handedOut ? [" ", h("span", { class: "sl-exam-plan-task-handed-out" }, handedOut)] : null,
+    h("span", { class: "sl-exam-plan-task-date" }, breakableDates(date)),
+    handedOut ? [" ", h("span", { class: "sl-exam-plan-task-handed-out" }, breakableDates(handedOut))] : null,
   ];
 }
 
@@ -91,7 +103,7 @@ export function plannedTaskBrick(item, role) {
     " ",
     h("span", { class: "sl-exam-plan-task-line" }, h("span", { class: "sl-exam-plan-tag" }, role === "due" ? t("exam.plan.due") : t("exam.plan.homework")), " ", h("span", { class: "sl-exam-plan-task-name" }, item.title)),
     " ",
-    h("span", { class: "sl-exam-plan-task-date" }, role === "due" ? format.date(item.dueDate) : t("exam.plan.dueOn", { date: format.date(item.dueDate) }))
+    h("span", { class: "sl-exam-plan-task-date" }, breakableDates(role === "due" ? format.date(item.dueDate) : t("exam.plan.dueOn", { date: format.date(item.dueDate) })))
   );
 }
 
@@ -116,7 +128,7 @@ export function runningLines(lesson) {
         " ",
         name,
         " ",
-        h("span", { class: "sl-exam-plan-task-date" }, t("exam.plan.dueOn", { date: format.date(project.dueDate) }))
+        h("span", { class: "sl-exam-plan-task-date" }, breakableDates(t("exam.plan.dueOn", { date: format.date(project.dueDate) })))
       );
     })
   );
