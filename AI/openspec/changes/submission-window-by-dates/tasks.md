@@ -25,4 +25,4 @@
 ## 5. Wrap-up
 
 - [ ] 5.1 Update `AI/architecture.md` (submission window), then run `npm test` once in full and fix only what it shows, rerunning only the affected checks.
-- [ ] 5.2 After deployment, check on htl.dev that a homework and a project assignment in a `2627-*` classroom have the earlier `due` and the expected `closed` within ten minutes.
+- [x] 5.2 After deployment, check on htl.dev that a homework and a project assignment in a `2627-*` classroom have the earlier `due` and the expected `closed` within ten minutes.
