@@ -5,10 +5,13 @@
  * pages of the corpus with their kind and a note, texts and dividers.
  *
  * Every change is saved as it is made; the server answers the curriculum,
- * which is drawn anew with the focus put back where it was. Removing an item
- * or a block offers Undo; deleting the curriculum asks first, naming the
- * courses that use it. Blocks and items are reordered by dragging
- * (`grid-drag.js`) and by Alt with the arrow keys on their handle.
+ * which is drawn anew with the focus put back where it was and what was typed
+ * and not sent kept. Removing an item or a block offers Undo, and the focus
+ * stays in the list; deleting the curriculum asks in the danger dialog,
+ * naming its lesson plans and the courses that use it. Blocks and items are
+ * reordered by dragging (`grid-drag.js`) and by Alt with the arrow keys on
+ * their handle or on the item, and a move by key is announced. A refusal
+ * stands in the notice layer at the window's lower edge.
  *
  * An item is a brick in its kind's colour (planning-bricks), grabbed anywhere
  * but its fields, links and buttons; a block's head counts what it holds.
@@ -19,8 +22,9 @@
  * one of them chose it, so its page opens with that course in the bar.
  */
 
-import { button, countedAsSaving, defineExamElement, ExamElement, examApi, focusField, h, menu, pageHelp, refusal, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
+import { announce, button, clearRefusals, countedAsSaving, defineExamElement, ExamElement, examApi, focusField, h, keepUnsent, menu, pageHelp, refusal, refusalNotice, saveOnChange, saveStatus, t, undoNotice, unsentField } from "./frame.js";
 import { enableGridDrag, halfOf, nearestOf } from "./grid-drag.js";
+import { brickKeys, controlName, settleBricks } from "./brick-keys.js";
 import { pickPages } from "./handout-picker.js";
 import { icon } from "./icons.js";
 import { barQuery } from "./bar.js";
@@ -178,14 +182,19 @@ class CurriculumView extends ExamElement {
       this.dragging = true;
       enableGridDrag(this.root, { sourceOf: (element) => this.sourceOf(element), targetAt: (x, y, item) => this.targetAt(x, y, item), drop: (item, element, zone) => this.dropAt(item, element, zone) });
       openNoteOnClick(this.root);
+      brickKeys(this.root);
     }
     return this.root;
   }
 
-  /** Takes a curriculum the server answered and draws it, the focus back on `focusKey` or where it was. */
+  /**
+   * Takes a curriculum the server answered and draws it, the focus back on
+   * `focusKey` or where it was, and what was typed and not sent kept in its
+   * fields (planning-ui-foundations D5).
+   */
   take(curriculum, focusKey = this.focusKey()) {
     this.data = curriculum;
-    this.draw();
+    keepUnsent(this.root, () => this.draw());
     if (focusKey) focusField(this.root.querySelector(`[data-focus="${CSS.escape(focusKey)}"]`));
   }
 
@@ -194,45 +203,40 @@ class CurriculumView extends ExamElement {
     return this.root.contains(document.activeElement) ? document.activeElement.closest("[data-focus]")?.dataset.focus ?? null : null;
   }
 
-  /** Sends a change that answers the curriculum; refusals are told at the page's save status. */
-  async change(path, method, body, { focusKey, undoText } = {}) {
+  /**
+   * Sends a change that answers the curriculum. A refusal is told in the
+   * notice layer (planning-ui-foundations D3), a success takes it away.
+   * `clear`, a field for something new, is emptied before the redraw, so
+   * what it sent is not kept as unsent. `focusAfter(answer)` may name where
+   * the focus goes once drawn, `told(answer)` what is announced.
+   */
+  async change(path, method, body, { focusKey, undoText, clear = null, focusAfter = null, told = null } = {}) {
     let token = null;
     try {
       const answer = await countedAsSaving(examApi(path, { method, body, onUndo: (given) => (token = given) }));
-      this.take(answer, focusKey);
+      clearRefusals();
+      if (clear) {
+        clear.value = "";
+        clear.countUnsent?.();
+      }
+      this.take(answer, focusAfter?.(answer) ?? focusKey);
+      if (told) announce(told(answer));
       if (token) undoNotice({ text: undoText, token, onUndone: () => this.reload() });
       return answer;
     } catch (error) {
-      this.notice.textContent = refusal(error);
-      this.notice.hidden = false;
+      refusalNotice(refusal(error));
       return null;
     }
   }
 
   draw() {
     const { data } = this;
-    this.notice = h("p", { class: "sl-exam-message", role: "alert", hidden: true });
     const name = h("input", { type: "text", maxlength: "80", value: data.name, class: "sl-exam-curriculum-name", "data-focus": "name", "aria-label": t("exam.curriculum.name") });
     saveOnChange(name, { save: (value) => examApi(`/curricula/${data.id}`, { method: "PATCH", body: { name: value } }), check: (value) => (value.trim() === "" ? t("exam.curriculum.nameMissing") : null) });
     const used = data.courses.length === 0 ? t("exam.curriculum.usedByNone") : t("exam.curriculum.usedBy", { courses: data.courses.map((course) => `${course.className.toUpperCase()} ${course.subject}`).join(", ") });
     const actions = menu({
       label: t("exam.curriculum.menu"),
-      items: () => [
-        {
-          key: "delete",
-          label: t("exam.curriculum.delete"),
-          confirm: { question: t("exam.curriculum.deleteQuestion", { count: data.usedBy, name: data.name }), label: t("exam.curriculum.deleteConfirm") },
-          action: async () => {
-            try {
-              await examApi(`/curricula/${data.id}`, { method: "DELETE" });
-              window.location.assign(`/exam/curricula${barQuery()}`);
-            } catch (error) {
-              this.notice.textContent = refusal(error);
-              this.notice.hidden = false;
-            }
-          },
-        },
-      ],
+      items: () => [{ key: "delete", label: t("exam.curriculum.delete"), danger: this.deleteDanger() }],
     });
     const head = h(
       "div",
@@ -243,7 +247,36 @@ class CurriculumView extends ExamElement {
     );
     const back = h("p", { class: "sl-exam-curriculum-back" }, h("a", { href: `/exam/curricula${barQuery()}` }, t("exam.curriculum.allCurricula")));
     const semesters = [1, 2].map((semester) => this.semester(semester));
-    this.root.replaceChildren(back, this.help, head, h("p", { class: "sl-exam-curriculum-used" }, used), this.notice, this.lessonPlans(), ...semesters);
+    this.root.replaceChildren(back, this.help, head, h("p", { class: "sl-exam-curriculum-used" }, used), this.lessonPlans(), ...semesters);
+    // Every item one stop of the Tab key; its grip, fields, link and button are reached from it (planning-ui-foundations D7).
+    settleBricks(this.root);
+  }
+
+  /**
+   * Deleting the curriculum, in the danger dialog (planning-ui-foundations
+   * D10): its blocks and items, its lesson plans by name and the courses that
+   * use it - by class and subject as far as the reader sees them, by their
+   * number otherwise - as what is lost.
+   */
+  deleteDanger() {
+    const data = this.data;
+    return {
+      describe: () => {
+        const items = data.blocks.reduce((sum, block) => sum + block.items.filter((item) => item.kind !== "divider").length, 0);
+        const plans = (data.forecasts ?? []).map((forecast) => forecast.name);
+        const named = data.courses.map((course) => `${course.className.toUpperCase()} ${course.subject}`);
+        const count = Math.max(data.usedBy ?? 0, named.length);
+        const courses = count === 0 ? null : named.length === count ? t("exam.curriculum.deleteCourses", { count, courses: named.join(", ") }) : named.length > 0 ? t("exam.curriculum.deleteCoursesSome", { count, courses: named.join(", "), others: count - named.length }) : t("exam.curriculum.deleteCoursesCount", { count });
+        return {
+          title: t("exam.curriculum.deleteTitle", { name: data.name }),
+          losses: [t("exam.curriculum.deleteBlocks", { blocks: data.blocks.length, items }), plans.length > 0 ? t("exam.curriculum.deletePlans", { count: plans.length, names: plans.join(", ") }) : null, courses],
+          note: count > 0 ? t("exam.curriculum.deleteNote", { count }) : null,
+          confirm: t("exam.curriculum.deleteConfirm"),
+        };
+      },
+      action: () => countedAsSaving(examApi(`/curricula/${data.id}`, { method: "DELETE" })),
+      done: () => window.location.assign(`/exam/curricula${barQuery()}`),
+    };
   }
 
   /**
@@ -300,12 +333,11 @@ class CurriculumView extends ExamElement {
 
   semester(semester) {
     const blocks = this.data.blocks.filter((block) => block.semester === semester);
-    const title = h("input", { type: "text", maxlength: "80", class: "sl-exam-block-new", "data-focus": `new-block-${semester}`, "aria-label": t("exam.curriculum.newBlock", { semester }) });
+    const title = unsentField(h("input", { type: "text", maxlength: "80", class: "sl-exam-block-new", "data-focus": `new-block-${semester}`, "aria-label": t("exam.curriculum.newBlock", { semester }) }));
     const add = async (event) => {
       event.preventDefault();
       if (title.value.trim() === "") return focusField(title);
-      const answer = await this.change(`/curricula/${this.data.id}/blocks`, "POST", { semester, title: title.value }, { focusKey: `new-block-${semester}` });
-      if (answer) title.value = "";
+      return this.change(`/curricula/${this.data.id}/blocks`, "POST", { semester, title: title.value }, { focusKey: `new-block-${semester}`, clear: title });
     };
     return h(
       "section",
@@ -317,35 +349,35 @@ class CurriculumView extends ExamElement {
   }
 
   block(block, siblings) {
-    const title = h("input", { type: "text", maxlength: "80", value: block.title, class: "sl-exam-block-title", "data-focus": `block-title-${block.id}`, "aria-label": t("exam.curriculum.blockTitle") });
+    const title = h("input", { type: "text", maxlength: "80", value: block.title, class: "sl-exam-block-title", "data-focus": `block-title-${block.id}`, "aria-label": t("exam.curriculum.blockTitleOf", { title: block.title }) });
     saveOnChange(title, { save: (value) => examApi(`/curriculum-blocks/${block.id}`, { method: "PATCH", body: { title: value } }), check: (value) => (value.trim() === "" ? t("exam.curriculum.blockTitleMissing") : null) });
     const handle = h(
       "button",
       { type: "button", class: "sl-exam-icon-button sl-exam-drag-handle sl-exam-block-handle", "data-focus": `block-${block.id}`, "data-block-handle": String(block.id), "aria-label": t("exam.curriculum.blockHandle", { title: block.title }), title: t("exam.curriculum.handleHint") },
       icon("grip-vertical")
     );
+    const semesterName = block.semester === 1 ? t("exam.curriculum.semester1") : t("exam.curriculum.semester2");
     handle.addEventListener("keydown", (event) => {
       if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
       event.preventDefault();
       const at = siblings.indexOf(block) + (event.key === "ArrowUp" ? -1 : 1);
-      if (at < 0 || at >= siblings.length) return;
-      this.change(`/curriculum-blocks/${block.id}/move`, "PUT", { position: at }, { focusKey: `block-${block.id}` });
+      if (at < 0 || at >= siblings.length) return announce(t("exam.curriculum.cannotMove", { label: block.title }));
+      this.change(`/curriculum-blocks/${block.id}/move`, "PUT", { position: at }, { focusKey: `block-${block.id}`, told: () => t("exam.curriculum.blockMovedTo", { title: block.title, position: at + 1, count: siblings.length, semester: semesterName }) });
     });
     const other = block.semester === 1 ? 2 : 1;
     const actions = menu({
       label: t("exam.curriculum.blockMenu", { title: block.title }),
       items: [
         { key: "semester", label: (other === 1 ? t("exam.curriculum.toSemester1") : t("exam.curriculum.toSemester2")), action: () => this.change(`/curriculum-blocks/${block.id}/move`, "PUT", { semester: other, position: this.data.blocks.filter((each) => each.semester === other).length }, { focusKey: `block-${block.id}` }) },
-        { key: "remove", label: t("exam.curriculum.removeBlock"), action: () => this.change(`/curriculum-blocks/${block.id}`, "DELETE", undefined, { undoText: t("exam.curriculum.blockRemoved", { title: block.title }) }) },
+        { key: "remove", label: t("exam.curriculum.removeBlock"), action: () => this.removeBlock(block, siblings) },
       ],
     });
     const items = h("ol", { class: "sl-exam-items", "data-block": String(block.id) }, block.items.map((item) => this.item(item, block)));
-    const text = h("input", { type: "text", maxlength: "200", class: "sl-exam-item-new-text", "data-focus": `new-text-${block.id}`, "aria-label": t("exam.curriculum.newText") });
+    const text = unsentField(h("input", { type: "text", maxlength: "200", class: "sl-exam-item-new-text", "data-focus": `new-text-${block.id}`, "aria-label": t("exam.curriculum.newTextIn", { title: block.title }) }));
     const addText = async (event) => {
       event.preventDefault();
       if (text.value.trim() === "") return focusField(text);
-      const answer = await this.change(`/curriculum-blocks/${block.id}/items`, "POST", { items: [{ kind: "text", text: text.value }] }, { focusKey: `new-text-${block.id}` });
-      if (answer) text.value = "";
+      return this.change(`/curriculum-blocks/${block.id}/items`, "POST", { items: [{ kind: "text", text: text.value }] }, { focusKey: `new-text-${block.id}`, clear: text });
     };
     const addPages = async () => {
       const paths = await pickPages();
@@ -359,9 +391,9 @@ class CurriculumView extends ExamElement {
       h(
         "div",
         { class: "sl-exam-block-add-items" },
-        button({ label: t("exam.curriculum.addPages"), class: "sl-exam-add-pages", "data-focus": `add-pages-${block.id}`, action: addPages }),
-        h("form", { class: "sl-exam-item-add-text", onSubmit: addText }, text, button({ label: t("exam.curriculum.addText"), type: "submit" })),
-        button({ label: t("exam.curriculum.addDivider"), class: "sl-exam-add-divider", "data-focus": `add-divider-${block.id}`, action: () => this.change(`/curriculum-blocks/${block.id}/items`, "POST", { items: [{ kind: "divider" }] }, { focusKey: `add-divider-${block.id}` }) })
+        button({ label: t("exam.curriculum.addPages"), class: "sl-exam-add-pages", "data-focus": `add-pages-${block.id}`, "aria-label": t("exam.curriculum.addPagesTo", { title: block.title }), action: addPages }),
+        h("form", { class: "sl-exam-item-add-text", onSubmit: addText }, text, button({ label: t("exam.curriculum.addText"), type: "submit", "aria-label": t("exam.curriculum.addTextTo", { title: block.title }) })),
+        button({ label: t("exam.curriculum.addDivider"), class: "sl-exam-add-divider", "data-focus": `add-divider-${block.id}`, "aria-label": t("exam.curriculum.addDividerTo", { title: block.title }), action: () => this.change(`/curriculum-blocks/${block.id}/items`, "POST", { items: [{ kind: "divider" }] }, { focusKey: `add-divider-${block.id}` }) })
       )
     );
   }
@@ -373,31 +405,37 @@ class CurriculumView extends ExamElement {
 
   item(item, block) {
     const label = CurriculumView.itemLabel(item);
+    // The name of its controls: its title, its kind and its block (planning-ui-foundations D8).
+    const name = controlName(t, { title: label, kind: item.kind === "page" && !item.dead ? item.materialKind ?? null : null, where: block.title });
     const handle = h(
       "button",
-      { type: "button", class: "sl-exam-icon-button sl-exam-drag-handle sl-exam-item-handle", "data-focus": `item-${item.id}`, "data-item-handle": String(item.id), "aria-label": t("exam.curriculum.itemHandle", { label }), title: t("exam.curriculum.handleHint") },
+      { type: "button", class: "sl-exam-icon-button sl-exam-drag-handle sl-exam-item-handle", "data-focus": `item-${item.id}`, "data-item-handle": String(item.id), "aria-label": t("exam.curriculum.itemHandle", { label: name }), title: t("exam.curriculum.handleHint") },
       icon("grip-vertical")
     );
     handle.addEventListener("keydown", (event) => {
       if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
       event.preventDefault();
-      this.stepItem(item, block, event.key === "ArrowUp" ? -1 : 1);
+      event.stopPropagation();
+      this.stepItem(item, block, event.key === "ArrowUp" ? -1 : 1, event.fromBrick ? `item-brick-${item.id}` : `item-${item.id}`);
     });
     let body;
     if (item.kind === "page") {
-      const note = h("input", { type: "text", maxlength: "200", value: item.note ?? "", class: "sl-exam-item-note", "data-focus": `note-${item.id}`, placeholder: t("exam.curriculum.notePlaceholder"), "aria-label": t("exam.curriculum.note", { label }) });
+      const note = h("input", { type: "text", maxlength: "200", value: item.note ?? "", class: "sl-exam-item-note", "data-focus": `note-${item.id}`, placeholder: t("exam.curriculum.notePlaceholder"), "aria-label": t("exam.curriculum.note", { label: name }) });
       saveOnChange(note, { save: (value) => examApi(`/curriculum-items/${item.id}`, { method: "PATCH", body: { note: value } }) });
       body = [pageLine(item), note];
     } else if (item.kind === "text") {
-      const text = h("input", { type: "text", maxlength: "200", value: item.text, class: "sl-exam-item-text", "data-focus": `text-${item.id}`, "aria-label": t("exam.curriculum.text") });
+      const text = h("input", { type: "text", maxlength: "200", value: item.text, class: "sl-exam-item-text", "data-focus": `text-${item.id}`, "aria-label": t("exam.curriculum.textOf", { label: name }) });
       saveOnChange(text, { save: (value) => examApi(`/curriculum-items/${item.id}`, { method: "PATCH", body: { text: value } }), check: (value) => (value.trim() === "" ? t("exam.curriculum.textMissing") : null) });
       body = [text];
     } else {
       body = [h("hr", { class: "sl-exam-divider", "aria-label": t("exam.curriculum.divider") })];
     }
+    // After removing it the focus goes to the item after it, or before it, or to the block's "Add pages" (planning-ui-foundations).
+    const at = block.items.indexOf(item);
+    const heir = block.items[at + 1] ?? block.items[at - 1] ?? null;
     const remove = h(
       "button",
-      { type: "button", class: "sl-exam-icon-button sl-exam-item-remove", "aria-label": t("exam.curriculum.removeItem", { label }), title: t("exam.curriculum.removeItem", { label }), onClick: () => this.change(`/curriculum-items/${item.id}`, "DELETE", undefined, { focusKey: `add-pages-${block.id}`, undoText: t("exam.curriculum.itemRemoved", { label }) }) },
+      { type: "button", class: "sl-exam-icon-button sl-exam-item-remove", "aria-label": t("exam.curriculum.removeItem", { label: name }), title: t("exam.curriculum.removeItem", { label: name }), onClick: () => this.change(`/curriculum-items/${item.id}`, "DELETE", undefined, { focusKey: heir ? `item-brick-${heir.id}` : `add-pages-${block.id}`, undoText: t("exam.curriculum.itemRemoved", { label }) }) },
       icon("x")
     );
     const brick = item.kind !== "divider";
@@ -406,6 +444,8 @@ class CurriculumView extends ExamElement {
       {
         class: `sl-exam-item sl-exam-item-${item.kind}${item.dead ? " is-dead" : ""}${brick ? " sl-exam-brick" : ""} is-movable`,
         "data-item": String(item.id),
+        "data-focus": `item-brick-${item.id}`,
+        "aria-label": item.kind === "divider" ? controlName(t, { title: label, where: block.title }) : null,
         "data-brick": brick ? brickOf(item) : null,
         "data-kind": brick && !item.dead ? item.materialKind ?? null : null,
       },
@@ -415,15 +455,36 @@ class CurriculumView extends ExamElement {
     );
   }
 
-  /** Moves `item` one place up or down; past its block's edge into the neighbouring block. */
-  stepItem(item, block, step) {
+  /**
+   * Moves `item` one place up or down; past its block's edge into the
+   * neighbouring block. Announced with its new place among its block's items,
+   * or that it can go no further (planning-ui-foundations D9). The focus
+   * stays on `focusKey`, its grip's or its brick's.
+   */
+  stepItem(item, block, step, focusKey = `item-${item.id}`) {
+    const label = CurriculumView.itemLabel(item);
+    const told = (answer) => {
+      const now = answer.blocks.find((each) => each.items.some((one) => one.id === item.id));
+      if (!now) return "";
+      return t("exam.curriculum.itemMovedTo", { label, position: now.items.findIndex((one) => one.id === item.id) + 1, count: now.items.length, block: now.title });
+    };
     const blocks = [1, 2].flatMap((semester) => this.data.blocks.filter((each) => each.semester === semester));
     const at = block.items.findIndex((each) => each.id === item.id);
     const target = at + step;
-    if (target >= 0 && target < block.items.length) return this.change(`/curriculum-items/${item.id}/move`, "PUT", { position: target }, { focusKey: `item-${item.id}` });
+    if (target >= 0 && target < block.items.length) return this.change(`/curriculum-items/${item.id}/move`, "PUT", { position: target }, { focusKey, told });
     const neighbour = blocks[blocks.indexOf(block) + step];
-    if (!neighbour) return null;
-    return this.change(`/curriculum-items/${item.id}/move`, "PUT", { blockId: neighbour.id, position: step < 0 ? neighbour.items.length : 0 }, { focusKey: `item-${item.id}` });
+    if (!neighbour) {
+      announce(t("exam.curriculum.cannotMove", { label }));
+      return null;
+    }
+    return this.change(`/curriculum-items/${item.id}/move`, "PUT", { blockId: neighbour.id, position: step < 0 ? neighbour.items.length : 0 }, { focusKey, told });
+  }
+
+  /** Removes a block with Undo; the focus goes to the block after it, or before it, or to the semester's field for a new block. */
+  removeBlock(block, siblings) {
+    const at = siblings.indexOf(block);
+    const heir = siblings[at + 1] ?? siblings[at - 1] ?? null;
+    return this.change(`/curriculum-blocks/${block.id}`, "DELETE", undefined, { focusKey: heir ? `block-${heir.id}` : `new-block-${block.semester}`, undoText: t("exam.curriculum.blockRemoved", { title: block.title }) });
   }
 
   // ------------------------------------------------------------- dragging

@@ -23,8 +23,9 @@
  * from the answer, kept current while the page is open (planning-bricks).
  */
 
-import { button, countedAsSaving, defineExamElement, ExamElement, examApi, examMe, focusField, format, h, linkButton, menu, openDialog, pageHelp, refusal, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
+import { announce, button, clearRefusals, countedAsSaving, defineExamElement, ExamElement, examApi, examMe, focusField, format, h, keepUnsent, linkButton, menu, openDanger, openDialog, pageHelp, refusal, refusalNotice, saveOnChange, saveStatus, t, undoNotice, unsentField } from "./frame.js";
 import { enableGridDrag, halfOf, nearestOf } from "./grid-drag.js";
+import { BRICKS, brickKeys, controlName, settleBricks } from "./brick-keys.js";
 import { pickPages } from "./handout-picker.js";
 import { icon } from "./icons.js";
 import { brickOf, kindBadge, openNoteOnClick, pageLine, planningFlow } from "./curriculum.js";
@@ -82,6 +83,80 @@ function sittingLine(sitting, withTime = false, movable = false) {
 
 /** Whether an entry is planned content: a page or a text, not a task brick (lesson-log-tasks D3). */
 const isMaterial = (entry) => entry.kind !== "task";
+
+/** What an entry is called on its brick and in the names of its controls: a page's name, a dead page's path, a text, a task's name. */
+const titleOf = (entry) => (entry.kind === "page" ? (entry.dead ? entry.path : entry.name) : entry.kind === "task" ? entry.name : entry.kind === "due" ? entry.title : entry.text);
+
+/** A page's kind for the names of its controls; none for a text or a dead page. */
+const kindOf = (entry) => (entry.kind === "page" && !entry.dead ? entry.materialKind ?? null : null);
+
+/** Whether the pointer is pressed: a field left by a press stores once the click it makes is handled. */
+let pressed = false;
+document.addEventListener("pointerdown", () => (pressed = true), true);
+document.addEventListener("pointerup", () => setTimeout(() => (pressed = false)), true);
+
+/**
+ * The field for a new note of a week or a new text of a lesson
+ * (planning-ui-foundations D6): what is typed is stored on Enter and when the
+ * focus leaves the field, through `store(text, focusKey, clear)`, never twice
+ * at once and never only whitespace; Escape empties it. Enter keeps the
+ * field's own focus key; leaving passes the key of where the focus went, and
+ * a press waits for its click, so a click on another lesson chooses it before
+ * the page is drawn anew. `clear()` empties the field once the store is done,
+ * before the redraw; a refusal leaves the text. Until stored, the field
+ * counts as not saved (`unsentField`).
+ */
+function storeOnLeave(form, field, store) {
+  unsentField(field);
+  let running = false;
+  const clear = () => {
+    field.value = "";
+    field.countUnsent();
+  };
+  const run = async (focusKey) => {
+    if (running || field.value.trim() === "") return;
+    running = true;
+    try {
+      await store(field.value, focusKey, clear);
+    } finally {
+      running = false;
+    }
+  };
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    run(field.dataset.focus);
+  });
+  field.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || field.value === "") return;
+    event.preventDefault();
+    event.stopPropagation();
+    clear();
+  });
+  field.addEventListener("focusout", (event) => {
+    // Taken away by a redraw that puts it back with its text (keepUnsent), not left.
+    if (field.value.trim() === "" || keepUnsent.drawing) return;
+    const to = event.relatedTarget instanceof Element ? event.relatedTarget.closest("[data-focus]")?.dataset.focus ?? null : null;
+    const later = () => setTimeout(() => run(to));
+    if (!pressed) return later();
+    const clicked = () => {
+      clearTimeout(timer);
+      window.removeEventListener("click", clicked, true);
+      later();
+    };
+    // A press that makes no click (a drag, a scroll bar) stores all the same.
+    const timer = setTimeout(clicked, 1500);
+    window.addEventListener("click", clicked, true);
+    return null;
+  });
+  return form;
+}
+
+/** Whether `element` lies inside `frame`'s visible box and the window's. */
+function inView(element, frame) {
+  const box = element.getBoundingClientRect();
+  const bounds = frame?.getBoundingClientRect() ?? { top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth };
+  return box.top >= Math.max(bounds.top, 0) - 1 && box.bottom <= Math.min(bounds.bottom, window.innerHeight) + 1 && box.left >= bounds.left - 1 && box.right <= bounds.right + 1;
+}
 
 /** The browser's clock as the school's, for a page without an answer that carries it. */
 function browserNow() {
@@ -176,27 +251,55 @@ class PlanView extends ExamElement {
     const named = new URLSearchParams(window.location.search).get("week");
     const openAt = !this.scrolled && !named && plan.openAt ? keyOf(plan.openAt.date, plan.openAt.period) : null;
     if (openAt && this.writable && this.lessons.has(openAt)) this.chosen = openAt;
-    if (!this.chosen || !this.lessons.has(this.chosen)) this.chosen = this.firstEmptyFrom(plan.today);
+    // Never none while the grid has a lesson that takes place (planning-ui-foundations D7).
+    if (!this.chosen || !this.lessons.has(this.chosen)) this.chosen = this.firstEmptyFrom(plan.today) ?? this.takingPlaceFrom(plan.today);
     this.root ??= h("div", { class: `sl-exam sl-exam-plan${this.student ? " is-student" : ""}` });
     this.status ??= this.writable ? saveStatus() : null;
     this.startClock(plan.now ?? { date: plan.today, time: "00:00" });
-    this.draw();
+    this.redraw();
     if (!this.coupled) {
       this.coupled = true;
       coupleTaskBricks(this.root);
     }
     if (this.writable && !this.dragging) {
       this.dragging = true;
-      enableGridDrag(this.root, { sourceOf: (element) => this.sourceOf(element), targetAt: (x, y, item) => this.targetAt(x, y, item), drop: (item, element, zone) => this.dropAt(item, element, zone), scroller: null });
+      enableGridDrag(this.root, { sourceOf: (element) => this.sourceOf(element), targetAt: (x, y, item) => this.targetAt(x, y, item), drop: (item, element, zone) => this.dropAt(item, element, zone), scroller: () => this.scroller });
       openNoteOnClick(this.root);
+      brickKeys(this.root, { vertical: (event, brick) => this.brickUpDown(event, brick) });
     }
     if (!this.scrolled) {
       this.scrolled = true;
       // The week a link names (`?week=`, the course page's next lesson), else that of the lesson still to check off, else the current one.
       const week = named ?? (openAt ? plan.openAt.monday : "");
-      requestAnimationFrame(() => (this.root.querySelector(`.sl-exam-plan-week[data-monday="${CSS.escape(week)}"]`) ?? this.root.querySelector(".sl-exam-plan-week.is-current"))?.scrollIntoView({ block: "center" }));
+      requestAnimationFrame(() => {
+        const row = this.root.querySelector(`.sl-exam-plan-week[data-monday="${CSS.escape(week)}"]`) ?? this.root.querySelector(".sl-exam-plan-week.is-current");
+        row?.scrollIntoView({ block: "center" });
+        if (this.writable && !plan.year?.closed) this.focusOpening(row);
+      });
     }
     return this.root;
+  }
+
+  /** Draws the page anew, with what was typed and not sent kept in its fields (planning-ui-foundations D5). */
+  redraw() {
+    keepUnsent(this.root, () => this.draw());
+  }
+
+  /**
+   * The focus where the lesson log opens (planning-ui-foundations D7): the
+   * chosen lesson when it lies in the week opened at, else that week's first
+   * lesson that takes place, else its head - without scrolling and without
+   * changing the choice.
+   */
+  focusOpening(row) {
+    if (!row) return;
+    const target =
+      row.querySelector(`.sl-exam-plan-cell[data-key="${CSS.escape(this.chosen ?? "")}"]`) ??
+      [...row.querySelectorAll(".sl-exam-plan-cell[data-key]")].find((cell) => isSlot(this.lessons.get(cell.dataset.key))) ??
+      row.querySelector(".sl-exam-plan-week-cell");
+    if (!target) return;
+    if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+    target.focus({ preventScroll: true });
   }
 
   // ------------------------------------------------------------- the clock
@@ -273,6 +376,13 @@ class PlanView extends ExamElement {
     return found ? keyOf(found.date, found.period) : null;
   }
 
+  /** The next lesson from `date` on that takes place, else the last one that does: the choice when every lesson ahead is filled. */
+  takingPlaceFrom(date) {
+    const taking = this.order.filter(isSlot);
+    const found = taking.find((lesson) => lesson.date >= date) ?? taking.at(-1);
+    return found ? keyOf(found.date, found.period) : null;
+  }
+
   /** The next empty lesson after the one of `key`. */
   nextEmptyAfter(key) {
     const at = this.order.findIndex((lesson) => keyOf(lesson.date, lesson.period) === key);
@@ -290,7 +400,41 @@ class PlanView extends ExamElement {
       if (on) cell.prepend(h("span", { class: "sl-exam-visually-hidden sl-exam-plan-chosen-mark" }, t("exam.plan.chosen")));
     }
     this.drawCellTools();
+    this.settleStops();
     if (focus) this.root.querySelector(`.sl-exam-plan-cell[data-key="${CSS.escape(key)}"]`)?.focus();
+  }
+
+  /**
+   * The grid's stops of the Tab key (planning-ui-foundations D7): the chosen
+   * lesson, its tools, its bricks and the tools of its week; the bricks'
+   * controls are reached from their brick. Every other lesson's and week's
+   * are reached by moving the choice there.
+   */
+  settleStops() {
+    const grid = this.writable ? this.root.querySelector(".sl-exam-plan-grid") : null;
+    if (!grid) return;
+    const chosen = this.chosen ? grid.querySelector(`.sl-exam-plan-cell[data-key="${CSS.escape(this.chosen)}"]`) : null;
+    const row = chosen?.closest("tr") ?? null;
+    const ours = (element) => {
+      const cell = element.closest(".sl-exam-plan-cell");
+      return cell ? cell === chosen : element.closest("tr") === row || element.closest(".sl-exam-forecast-add-row") !== null;
+    };
+    settleBricks(grid, ours);
+    for (const control of grid.querySelectorAll("tbody :is(a[href], button, input, select, textarea)")) {
+      if (control.closest(BRICKS) || control.closest(".sl-exam-popover")) continue;
+      control.tabIndex = ours(control) ? 0 : -1;
+    }
+  }
+
+  /** Up and down on a brick of a lesson: to the brick above or below it, from the first back to the lesson. */
+  brickUpDown(event, brick) {
+    const cell = brick.closest(".sl-exam-plan-cell");
+    if (!cell) return false;
+    const bricks = [...cell.querySelectorAll(BRICKS)].filter((each) => each.hasAttribute("tabindex"));
+    const at = bricks.indexOf(brick);
+    const next = event.key === "ArrowUp" ? (at === 0 ? cell : bricks[at - 1]) : bricks[at + 1];
+    next?.focus();
+    return true;
   }
 
   // ----------------------------------------------------------- changes
@@ -316,13 +460,16 @@ class PlanView extends ExamElement {
   }
 
   /** Sends a change, asks the plan anew and draws it with focus and scroll kept; offers Undo when the server does. */
-  async change(path, method, body, { undoText = null, focusKey = this.focusKey(), after = null } = {}) {
+  async change(path, method, body, { undoText = null, focusKey = this.focusKey(), after = null, told = null } = {}) {
     let token = null;
     const scroll = this.scrollState();
     try {
       const answer = await countedAsSaving(examApi(`${this.base}${path}`, { method, body, onUndo: (given) => (token = given) }));
+      clearRefusals();
       after?.(answer);
       await this.refresh(focusKey, scroll);
+      // A move by keyboard says where it went (planning-ui-foundations D9).
+      if (told) announce(told);
       if (token) undoNotice({ text: [undoText ?? t("exam.plan.changed"), ...homeworkNotices(answer)].join(" "), token, onUndone: () => this.refresh(null, this.scrollState()) });
       return answer;
     } catch (error) {
@@ -347,17 +494,15 @@ class PlanView extends ExamElement {
     if (focusKey) focusField(this.root.querySelector(`[data-focus="${CSS.escape(focusKey)}"]`));
   }
 
+  /** A refusal, in the notice layer at the window's lower edge (planning-ui-foundations D3). */
   tell(text) {
-    if (!this.notice) return;
-    this.notice.textContent = text;
-    this.notice.hidden = false;
+    refusalNotice(text);
   }
 
   // ------------------------------------------------------------- drawing
 
   draw() {
     const { plan } = this;
-    this.notice = h("p", { class: "sl-exam-message", role: "alert", hidden: true });
     const parts = [];
     if (!this.student) {
       parts.push(
@@ -368,7 +513,6 @@ class PlanView extends ExamElement {
       if (this.status) parts.push(h("div", { class: "sl-exam-plan-status" }, this.status));
       if (plan.year.closed) parts.push(h("p", { class: "sl-exam-closed-note", role: "note" }, t("exam.frame.yearClosed", { name: plan.year.name })));
     }
-    parts.push(this.notice);
     if (!plan.hasPeriods) {
       parts.push(h("p", { class: "sl-exam-empty" }, t("exam.plan.noPeriods")));
       this.root.replaceChildren(...parts);
@@ -389,6 +533,7 @@ class PlanView extends ExamElement {
     }
     this.root.replaceChildren(...parts.filter(Boolean));
     if (this.writable) this.drawCellTools();
+    this.settleStops();
     this.applyTime();
   }
 
@@ -444,7 +589,7 @@ class PlanView extends ExamElement {
             this.writable && entry.kind !== "task"
               ? h(
                   "button",
-                  { type: "button", class: "sl-exam-icon-button sl-exam-plan-remove", "aria-label": t("exam.plan.removeEntry"), title: t("exam.plan.removeEntry"), onClick: () => this.change(`/plan/entries/${entry.id}`, "DELETE", undefined, { undoText: t("exam.plan.entryRemoved") }) },
+                  { type: "button", class: "sl-exam-icon-button sl-exam-plan-remove", "aria-label": t("exam.plan.removeEntryOf", { label: this.entryName(entry, entry) }), title: t("exam.plan.removeEntryOf", { label: this.entryName(entry, entry) }), onClick: () => this.change(`/plan/entries/${entry.id}`, "DELETE", undefined, { undoText: t("exam.plan.entryRemoved") }) },
                   icon("x")
                 )
               : null
@@ -472,18 +617,18 @@ class PlanView extends ExamElement {
       ),
       h("th", { scope: "col", class: "sl-exam-plan-info-head" }, t("exam.plan.info"))
     );
-    const body = [];
+    const groups = [];
     let semester = null;
     // The current week by the school's clock; applyTime keeps it current.
     const currentMonday = mondayOf(this.clock.current().date);
     for (const week of plan.weeks) {
       if (week.semester !== semester) {
         semester = week.semester;
-        body.push(h("tr", { class: "sl-exam-plan-semester" }, h("th", { scope: "rowgroup", colspan: String(plan.columns.length + 2) }, (semester === 1 ? t("exam.plan.semester1") : t("exam.plan.semester2")))));
+        groups.push(this.semesterGroup(semester, plan.columns.length + 2));
       }
-      body.push(this.weekRow(week, week.monday === currentMonday));
+      groups.at(-1).append(this.weekRow(week, week.monday === currentMonday));
     }
-    const table = h("table", { class: "sl-exam-plan-grid", "aria-label": t("exam.plan.gridLabel", { subject: plan.course.subject }) }, h("thead", {}, head), h("tbody", {}, body));
+    const table = h("table", { class: "sl-exam-plan-grid", "aria-label": t("exam.plan.gridLabel", { subject: plan.course.subject }) }, h("thead", {}, head), groups);
     table.addEventListener("keydown", (event) => this.keys(event));
     table.addEventListener("click", (event) => {
       if (!this.writable || event.target.closest("button, a, input, textarea, select, label")) return;
@@ -491,6 +636,26 @@ class PlanView extends ExamElement {
       if (cell && this.lessons.has(cell.dataset.key)) this.choose(cell.dataset.key, false);
     });
     return table;
+  }
+
+  /**
+   * A semester's group of rows (planning-ui-foundations D12): its own `tbody`,
+   * named by the semester's heading in its first row.
+   */
+  semesterGroup(semester, columns) {
+    const id = `${this.localName}-semester-${semester}`;
+    const name = semester === 1 ? t("exam.plan.semester1") : t("exam.plan.semester2");
+    return h("tbody", { "aria-labelledby": id }, h("tr", { class: "sl-exam-plan-semester" }, h("th", { scope: "rowgroup", colspan: String(columns) }, h("h2", { id, class: "sl-exam-plan-semester-heading" }, name))));
+  }
+
+  /** Where a lesson stands, for the names of its controls and its bricks': its date and period. */
+  whereOf(lesson) {
+    return `${format.weekdayDay(lesson.date)}, ${t("exam.plan.periodN", { period: lesson.period })}`;
+  }
+
+  /** The accessible name of an entry's controls: its title, its kind and its lesson (planning-ui-foundations D8). */
+  entryName(entry, lesson) {
+    return controlName(t, { title: titleOf(entry), kind: kindOf(entry), where: lesson ? this.whereOf(lesson) : null });
   }
 
   weekRow(week, current) {
@@ -570,12 +735,13 @@ class PlanView extends ExamElement {
       );
     }
     let body;
+    const name = this.entryName(entry, lesson);
     if (entry.kind === "page") {
-      const note = h("input", { type: "text", maxlength: "200", value: entry.note ?? "", class: "sl-exam-plan-note-field", "data-focus": `note-${entry.id}`, placeholder: t("exam.curriculum.notePlaceholder"), "aria-label": t("exam.plan.noteOf", { label }) });
+      const note = h("input", { type: "text", maxlength: "200", value: entry.note ?? "", class: "sl-exam-plan-note-field", "data-focus": `note-${entry.id}`, placeholder: t("exam.curriculum.notePlaceholder"), "aria-label": t("exam.plan.noteOf", { label: name }) });
       saveOnChange(note, { save: (value) => examApi(`${this.base}${this.entryPath(entry)}`, { method: "PATCH", body: { note: value } }) });
       body = [pageLine(entry), note];
     } else {
-      const text = h("input", { type: "text", maxlength: "200", value: entry.text, class: "sl-exam-plan-text-field", "data-focus": `text-${entry.id}`, "aria-label": t("exam.plan.textOf") });
+      const text = h("input", { type: "text", maxlength: "200", value: entry.text, class: "sl-exam-plan-text-field", "data-focus": `text-${entry.id}`, "aria-label": t("exam.plan.textOf", { label: name }) });
       saveOnChange(text, { save: (value) => examApi(`${this.base}${this.entryPath(entry)}`, { method: "PATCH", body: { text: value } }), check: (value) => (value.trim() === "" ? t("exam.curriculum.textMissing") : null) });
       body = [text];
     }
@@ -594,11 +760,11 @@ class PlanView extends ExamElement {
     ];
     return h(
       "li",
-      { class: `sl-exam-plan-entry sl-exam-brick is-movable${entry.continued ? " is-continued" : ""}${entry.held ? " is-held" : ""}`, "data-entry": String(entry.id), ...brick },
+      { class: `sl-exam-plan-entry sl-exam-brick is-movable${entry.continued ? " is-continued" : ""}${entry.held ? " is-held" : ""}`, "data-entry": String(entry.id), "data-focus": `brick-${entry.id}`, ...brick },
       this.entryHandle(entry, lesson),
       heldMark(entry),
-      h("div", { class: "sl-exam-plan-entry-body" }, continued, body, this.reachFields(entry, label)),
-      menu({ label: t("exam.plan.entryMenu", { label }), items, class: "sl-exam-plan-entry-menu" })
+      h("div", { class: "sl-exam-plan-entry-body" }, continued, body, this.reachFields(entry, name)),
+      menu({ label: t("exam.plan.entryMenu", { label: name }), items, class: "sl-exam-plan-entry-menu" })
     );
   }
 
@@ -625,12 +791,13 @@ class PlanView extends ExamElement {
       { key: "down", label: t("exam.plan.entryDown"), hidden: index === lesson.entries.length - 1, action: () => this.moveEntry(entry, lesson, index + 1, { focusKey: `entry-${entry.id}` }) },
       { key: "remove", label: t("exam.plan.removeEntry"), action: () => this.change(this.entryPath(entry), "DELETE", undefined, { focusKey: `cell-${key}`, undoText: t("exam.plan.entryRemoved") }) },
     ];
+    const name = controlName(t, { title: label, where: this.whereOf(lesson) });
     return h(
       "li",
-      { class: `${classes} is-movable`, "data-entry": String(entry.id), ...brick },
+      { class: `${classes} is-movable`, "data-entry": String(entry.id), "data-focus": `brick-${entry.id}`, ...brick },
       this.entryHandle({ ...entry, kind: "text", text: label }, lesson),
       h("div", { class: "sl-exam-plan-entry-body" }, line),
-      menu({ label: t("exam.plan.entryMenu", { label }), items, class: "sl-exam-plan-entry-menu" })
+      menu({ label: t("exam.plan.entryMenu", { label: name }), items, class: "sl-exam-plan-entry-menu" })
     );
   }
 
@@ -675,12 +842,13 @@ class PlanView extends ExamElement {
       { key: "up", label: t("exam.plan.entryUp"), hidden: index === 0, action: () => this.moveEntry(entry, lesson, index - 1, { focusKey: `entry-${entry.id}` }) },
       { key: "down", label: t("exam.plan.entryDown"), hidden: index === lesson.entries.length - 1, action: () => this.moveEntry(entry, lesson, index + 1, { focusKey: `entry-${entry.id}` }) },
     ];
+    const name = controlName(t, { title: label, where: this.whereOf(lesson) });
     return h(
       "li",
-      { class: `${classes} is-movable`, "data-entry": String(entry.id), ...brick },
+      { class: `${classes} is-movable`, "data-entry": String(entry.id), "data-focus": `brick-${entry.id}`, ...brick },
       this.entryHandle({ ...entry, kind: "text", text: label }, lesson),
       h("div", { class: "sl-exam-plan-entry-body" }, taskWords(entry)),
-      items.every((item) => item.hidden) ? null : menu({ label: t("exam.plan.entryMenu", { label }), items, class: "sl-exam-plan-entry-menu" })
+      items.every((item) => item.hidden) ? null : menu({ label: t("exam.plan.entryMenu", { label: name }), items, class: "sl-exam-plan-entry-menu" })
     );
   }
 
@@ -701,7 +869,7 @@ class PlanView extends ExamElement {
         const label = entry.kind === "page" ? (entry.dead ? entry.path : entry.name) : entry.text;
         let note = entry.note ? h("span", { class: "sl-exam-plan-note" }, entry.note) : null;
         if (this.writable && entry.kind === "page") {
-          note = h("input", { type: "text", maxlength: "200", value: entry.note ?? "", class: "sl-exam-plan-note-field sl-exam-plan-ghost-note", "data-focus": `ghost-note-${entry.forecastEntryId}`, placeholder: t("exam.curriculum.notePlaceholder"), "aria-label": t("exam.forecast.ghostNoteOf", { label }) });
+          note = h("input", { type: "text", maxlength: "200", value: entry.note ?? "", class: "sl-exam-plan-note-field sl-exam-plan-ghost-note", "data-focus": `ghost-note-${entry.forecastEntryId}`, placeholder: t("exam.curriculum.notePlaceholder"), "aria-label": t("exam.forecast.ghostNoteOf", { label: controlName(t, { title: label, kind: kindOf(entry), where: this.whereOf(lesson) }) }) });
           note.addEventListener("change", () => this.takeOverWithNote(lesson, entry, note.value));
         }
         return h(
@@ -867,10 +1035,11 @@ class PlanView extends ExamElement {
   }
 
   entryHandle(entry, lesson = null) {
-    const label = entry.kind === "page" ? (entry.dead ? entry.path : entry.name) : entry.text;
+    // An orphan names the date and period it was left on.
+    const name = this.entryName(entry, lesson ?? (entry.date ? entry : null));
     const handle = h(
       "button",
-      { type: "button", class: "sl-exam-icon-button sl-exam-drag-handle sl-exam-plan-entry-handle", "data-entry-handle": String(entry.id), "data-focus": `entry-${entry.id}`, "aria-label": t("exam.plan.entryHandle", { label }), title: t("exam.plan.handleHint") },
+      { type: "button", class: "sl-exam-icon-button sl-exam-drag-handle sl-exam-plan-entry-handle", "data-entry-handle": String(entry.id), "data-focus": `entry-${entry.id}`, "aria-label": t("exam.plan.entryHandle", { label: name }), title: t("exam.plan.handleHint") },
       icon("grip-vertical")
     );
     if (lesson) handle.addEventListener("keydown", (event) => this.moveByKey(event, { kind: "entry", id: entry.id, lesson }));
@@ -936,32 +1105,24 @@ class PlanView extends ExamElement {
     // A planned homework due in a week without a lesson for it (homework-from-lesson-plan D3).
     for (const item of week.plannedDue ?? []) parts.push(plannedTaskBrick(item, "due"));
     for (const sitting of week.sittings ?? []) parts.push(sittingLine(sitting, true));
+    const date = format.date(week.monday);
     const notes = (week.notes ?? []).map((note) => {
       if (!this.writable) return h("li", { class: "sl-exam-plan-week-note" }, note.text);
-      const field = h("input", { type: "text", maxlength: "200", value: note.text, class: "sl-exam-plan-week-note-field", "data-focus": `week-note-${note.id}`, "aria-label": t("exam.plan.weekNote") });
+      const field = h("input", { type: "text", maxlength: "200", value: note.text, class: "sl-exam-plan-week-note-field", "data-focus": `week-note-${note.id}`, "aria-label": t("exam.plan.weekNote", { date }) });
       saveOnChange(field, { save: (value) => examApi(`/courses/${this.plan.course.id}/plan/entries/${note.id}`, { method: "PATCH", body: { text: value } }), check: (value) => (value.trim() === "" ? t("exam.curriculum.textMissing") : null) });
+      const removeName = t("exam.plan.removeWeekNote", { text: note.text, date });
       return h(
         "li",
         { class: "sl-exam-plan-week-note" },
         field,
-        h("button", { type: "button", class: "sl-exam-icon-button sl-exam-plan-remove", "aria-label": t("exam.plan.removeWeekNote"), title: t("exam.plan.removeWeekNote"), onClick: () => this.change(`/plan/entries/${note.id}`, "DELETE", undefined, { focusKey: `week-note-new-${week.monday}`, undoText: t("exam.plan.weekNoteRemoved") }) }, icon("x"))
+        h("button", { type: "button", class: "sl-exam-icon-button sl-exam-plan-remove", "aria-label": removeName, title: removeName, onClick: () => this.change(`/plan/entries/${note.id}`, "DELETE", undefined, { focusKey: `week-note-new-${week.monday}`, undoText: t("exam.plan.weekNoteRemoved") }) }, icon("x"))
       );
     });
     let add = null;
     if (this.writable) {
-      const field = h("input", { type: "text", maxlength: "200", class: "sl-exam-plan-week-note-new", "data-focus": `week-note-new-${week.monday}`, "aria-label": t("exam.plan.addWeekNote", { date: format.date(week.monday) }), placeholder: t("exam.plan.weekNotePlaceholder") });
-      add = h(
-        "form",
-        {
-          class: "sl-exam-plan-week-note-add",
-          onSubmit: (event) => {
-            event.preventDefault();
-            if (field.value.trim() === "") return;
-            this.change("/plan/notes", "POST", { monday: week.monday, text: field.value }, { focusKey: `week-note-new-${week.monday}` });
-          },
-        },
-        field
-      );
+      const field = h("input", { type: "text", maxlength: "200", class: "sl-exam-plan-week-note-new", "data-focus": `week-note-new-${week.monday}`, "aria-label": t("exam.plan.addWeekNote", { date }), placeholder: t("exam.plan.weekNotePlaceholder") });
+      // Stored on Enter and on leaving the field (planning-ui-foundations D6).
+      add = storeOnLeave(h("form", { class: "sl-exam-plan-week-note-add" }, field), field, (text, focusKey, clear) => this.change("/plan/notes", "POST", { monday: week.monday, text }, { focusKey, after: clear }));
     }
     return h("td", { class: "sl-exam-plan-info", "data-label": t("exam.plan.info") }, parts.length > 0 ? h("ul", { class: "sl-exam-plan-derived" }, parts) : null, notes.length > 0 ? h("ul", { class: "sl-exam-plan-notes" }, notes) : null, add);
   }
@@ -974,7 +1135,7 @@ class PlanView extends ExamElement {
     const holder = this.root.querySelector(`.sl-exam-plan-cell[data-key="${CSS.escape(this.chosen)}"] .sl-exam-plan-cell-add`);
     if (!holder) return;
     const at = { date: lesson.date, period: lesson.period };
-    const text = h("input", { type: "text", maxlength: "200", class: "sl-exam-plan-new-text", "data-focus": `new-text-${this.chosen}`, "aria-label": t("exam.plan.newText"), placeholder: t("exam.plan.newText") });
+    const text = h("input", { type: "text", maxlength: "200", class: "sl-exam-plan-new-text", "data-focus": `new-text-${this.chosen}`, "aria-label": t("exam.plan.newTextIn", { where: this.whereOf(lesson) }), placeholder: t("exam.plan.newText") });
     holder.replaceChildren(
       button({
         label: t("exam.plan.addPages"),
@@ -995,18 +1156,7 @@ class PlanView extends ExamElement {
           }
         },
       }),
-      h(
-        "form",
-        {
-          class: "sl-exam-plan-add-text",
-          onSubmit: (event) => {
-            event.preventDefault();
-            if (text.value.trim() === "") return;
-            this.change("/plan/entries", "POST", { ...at, text: text.value }, { focusKey: `new-text-${keyOf(at.date, at.period)}` });
-          },
-        },
-        text
-      )
+      storeOnLeave(h("form", { class: "sl-exam-plan-add-text" }, text), text, (value, focusKey, clear) => this.change("/plan/entries", "POST", { ...at, text: value }, { focusKey, after: clear }))
     );
   }
 
@@ -1035,7 +1185,7 @@ class PlanView extends ExamElement {
           } catch {
             // Not remembered; it still folds now.
           }
-          this.draw();
+          this.redraw();
         },
       },
       icon(folded ? "chevron-right" : "chevron-left"),
@@ -1043,7 +1193,8 @@ class PlanView extends ExamElement {
       t("exam.plan.curriculum")
     );
     const body = h("div", { class: "sl-exam-plan-panel-body", id: "sl-exam-plan-panel-body", hidden: folded }, this.curriculum ? this.curriculumList() : this.curriculumChoice());
-    return h("aside", { class: "sl-exam-plan-panel", "aria-label": t("exam.plan.curriculum") }, toggle, body);
+    // A heading of its own, so its semesters (h3) and blocks (h4) follow in order (planning-ui-foundations D12).
+    return h("aside", { class: "sl-exam-plan-panel", "aria-label": t("exam.plan.curriculum") }, h("h2", { class: "sl-exam-plan-panel-heading" }, toggle), body);
   }
 
   /** The number of lessons an item is planned in (design D6): entries made from it or of the same page. */
@@ -1095,7 +1246,7 @@ class PlanView extends ExamElement {
                       "data-item": String(item.id),
                       "data-focus": `panel-item-${item.id}`,
                       disabled: item.dead,
-                      "aria-label": t("exam.plan.addItem", { label, count }),
+                      "aria-label": t("exam.plan.addItem", { label: controlName(t, { title: label, kind: kindOf(item), where: block.title }), count }),
                       onClick: (event) => this.addItem(item, event.shiftKey),
                     },
                     h("span", { class: "sl-exam-plan-tick", "aria-hidden": "true" }, count > 0 ? "✓" : ""),
@@ -1176,7 +1327,18 @@ class PlanView extends ExamElement {
     return null;
   }
 
-  /** Alt with an arrow key on a handle: the move to the neighbouring lesson or week. */
+  /** The words for a move by keyboard that has nowhere to go: no earlier or later lesson, or week. */
+  static nowhere(step, week = false) {
+    const later = step[0] > 0 || step[1] > 0;
+    return week ? (later ? t("exam.plan.noLaterWeek") : t("exam.plan.noEarlierWeek")) : later ? t("exam.plan.noLaterLesson") : t("exam.plan.noEarlierLesson");
+  }
+
+  /**
+   * Alt with an arrow key on a handle, or on an entry's brick (`brick-keys.js`):
+   * the move to the neighbouring lesson or week, announced with where it went,
+   * or that there is nowhere to go (planning-ui-foundations D9). The focus
+   * stays on what was moved: its brick when the move began there.
+   */
   moveByKey(event, what) {
     if (!event.altKey) return;
     const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[event.key];
@@ -1187,22 +1349,25 @@ class PlanView extends ExamElement {
       if (step[0] === 0) return;
       const weeks = this.plan.weeks.map((week) => week.monday);
       const to = weeks[weeks.indexOf(what.monday) + step[0]];
-      if (to) this.change("/plan/move", "PUT", { kind: "week", from: { monday: what.monday }, to: { monday: to } }, { focusKey: `week-${to}`, undoText: t("exam.plan.weekMoved") });
+      if (!to) return announce(PlanView.nowhere(step, true));
+      this.change("/plan/move", "PUT", { kind: "week", from: { monday: what.monday }, to: { monday: to } }, { focusKey: `week-${to}`, undoText: t("exam.plan.weekMoved"), told: t("exam.plan.weekMovedTo", { date: format.date(to) }) });
       return;
     }
     // The neighbouring lesson that takes place: for an entry and a lesson alike, a cancelled one is passed over.
     let key = keyOf(what.lesson.date, what.lesson.period);
     for (;;) {
       key = this.neighbour(key, step);
-      if (!key) return;
+      if (!key) return announce(PlanView.nowhere(step));
       const lesson = this.lessons.get(key);
       if (what.kind === "entry" ? !lesson.cancelled : isSlot(lesson)) break;
     }
     const target = this.lessons.get(key);
+    const where = this.whereOf(target);
     if (what.kind === "entry") {
-      this.change("/plan/move", "PUT", { kind: "entry", from: { id: what.id }, to: { date: target.date, period: target.period } }, { focusKey: `entry-${what.id}`, undoText: t("exam.plan.entryMoved") });
+      const entry = what.lesson.entries.find((each) => each.id === what.id);
+      this.change("/plan/move", "PUT", { kind: "entry", from: { id: what.id }, to: { date: target.date, period: target.period } }, { focusKey: event.fromBrick ? `brick-${what.id}` : `entry-${what.id}`, undoText: t("exam.plan.entryMoved"), told: t("exam.plan.entryMovedTo", { label: entry ? titleOf(entry) : "", where }) });
     } else {
-      this.change("/plan/move", "PUT", { kind: "lesson", from: { date: what.lesson.date, period: what.lesson.period }, to: { date: target.date, period: target.period } }, { focusKey: `lesson-${key}`, undoText: t("exam.plan.lessonMoved") });
+      this.change("/plan/move", "PUT", { kind: "lesson", from: { date: what.lesson.date, period: what.lesson.period }, to: { date: target.date, period: target.period } }, { focusKey: `lesson-${key}`, undoText: t("exam.plan.lessonMoved"), told: t("exam.plan.lessonMovedTo", { where }) });
     }
   }
 
@@ -1371,15 +1536,23 @@ class ForecastView extends PlanView {
     this.root ??= h("div", { class: "sl-exam sl-exam-plan sl-exam-forecast" });
     this.status ??= saveStatus();
     this.startClock(this.dates?.now ?? (this.browserNow ??= browserNow()));
-    this.draw();
+    this.redraw();
     if (!this.dragging) {
       this.dragging = true;
-      enableGridDrag(this.root, { sourceOf: (element) => this.sourceOf(element), targetAt: (x, y, item) => this.targetAt(x, y, item), drop: (item, element, zone) => this.dropAt(item, element, zone), scroller: null });
+      enableGridDrag(this.root, { sourceOf: (element) => this.sourceOf(element), targetAt: (x, y, item) => this.targetAt(x, y, item), drop: (item, element, zone) => this.dropAt(item, element, zone), scroller: () => this.scroller });
       openNoteOnClick(this.root);
+      brickKeys(this.root, { vertical: (event, brick) => this.brickUpDown(event, brick) });
     }
-    if (this.dates && !this.scrolled) {
+    if (!this.scrolled) {
       this.scrolled = true;
-      requestAnimationFrame(() => this.root.querySelector(".sl-exam-plan-cell.is-this-week")?.scrollIntoView({ block: "center" }));
+      requestAnimationFrame(() => {
+        if (this.dates) this.root.querySelector(".sl-exam-plan-cell.is-this-week")?.scrollIntoView({ block: "center" });
+        // The focus on the chosen lesson when it is in view, else on the first lesson in view (planning-ui-foundations D7).
+        const cells = [...this.root.querySelectorAll(".sl-exam-plan-cell[data-key]")];
+        const chosen = cells.find((cell) => cell.dataset.key === this.chosen);
+        const target = chosen && inView(chosen, this.scroller) ? chosen : cells.find((cell) => inView(cell, this.scroller));
+        target?.focus({ preventScroll: true });
+      });
     }
     return this.root;
   }
@@ -1414,9 +1587,23 @@ class ForecastView extends PlanView {
     }
   }
 
+  /**
+   * The lesson chosen when the page opens: the first without entries; when
+   * every lesson holds one, the lesson that runs now or comes next by the
+   * bar's course's dates, else the first lesson (planning-ui-foundations D7).
+   */
   firstEmptyFrom() {
-    const found = this.order.find((lesson) => lesson.entries.length === 0);
+    const found = this.order.find((lesson) => lesson.entries.length === 0) ?? this.nowOrNext() ?? this.order[0];
     return found ? keyOf(found.date, found.period) : null;
+  }
+
+  /** The lesson whose date runs now or comes next, among the dated ones; null without dates. */
+  nowOrNext() {
+    if (!this.dates || this.dated.size === 0) return null;
+    const dated = [...this.dated.values()];
+    const anchor = dated.find((lesson) => lessonState(lesson, this.dates.now) === "now") ?? nextLesson(dated, this.dates.now);
+    const key = [...this.dated].find(([, lesson]) => lesson === anchor)?.[0];
+    return key ? this.lessons.get(key) : null;
   }
 
   /** The next lesson of the same semester without entries, or null. */
@@ -1467,6 +1654,11 @@ class ForecastView extends PlanView {
       body: h("label", { class: "sl-exam-forecast-due-field" }, t("exam.forecast.setDueLesson"), " ", choice),
       actions: [button({ label: t("exam.forecast.setDueConfirm"), kind: "primary", class: "sl-exam-forecast-due-confirm", action: save }), button({ label: t("exam.common.cancel"), action: () => dialog.close() })],
     });
+  }
+
+  /** On a lesson plan a lesson stands by its semester and number. */
+  whereOf(lesson) {
+    return this.lessonLabel(lesson);
   }
 
   /** The forecast's lesson for assistive technology: its semester and number. */
@@ -1544,38 +1736,32 @@ class ForecastView extends PlanView {
     focusField(name);
   }
 
-  /** Delete (D5): confirmed with the courses that chose it; they choose none afterwards. Leads to the curriculum. */
+  /**
+   * Delete (D5), in the module's danger dialog (planning-ui-foundations D10):
+   * the lessons and the courses that chose it as what is lost, the focus on
+   * Cancel. Those courses choose none afterwards. Leads to the curriculum.
+   */
   openDelete() {
     const { forecast } = this;
-    const { names, count } = this.choosers();
-    const question =
-      count === 0
-        ? t("exam.forecast.deleteQuestionNone", { name: forecast.name })
-        : names.length > 0
-          ? t("exam.forecast.deleteQuestion", { name: forecast.name, count, courses: names.join(", ") })
-          : t("exam.forecast.deleteQuestionCount", { name: forecast.name, count });
-    const message = h("p", { class: "sl-exam-message", role: "alert", hidden: true });
-    const remove = async () => {
-      try {
-        await countedAsSaving(examApi(`/forecasts/${forecast.id}`, { method: "DELETE" }));
-        dialog.close();
-        window.location.assign(`/exam/curricula/${forecast.curriculum.id}${barQuery()}`);
-      } catch (error) {
-        message.textContent = refusal(error);
-        message.hidden = false;
-      }
-    };
-    const dialog = openDialog({
-      title: t("exam.forecast.deleteTitle", { name: forecast.name }),
-      class: "sl-exam-forecast-delete-dialog",
-      body: h("div", {}, h("p", {}, question), message),
-      actions: [button({ label: t("exam.forecast.deleteConfirm"), kind: "danger", class: "sl-exam-forecast-delete-confirm", action: remove }), button({ label: t("exam.common.cancel"), action: () => dialog.close() })],
+    const lessons = this.order.length;
+    openDanger({
+      describe: () => {
+        const { names, count } = this.choosers();
+        const courses = count === 0 ? null : names.length === count ? t("exam.forecast.deleteCourses", { count, courses: names.join(", ") }) : names.length > 0 ? t("exam.forecast.deleteCoursesSome", { count, courses: names.join(", "), others: count - names.length }) : t("exam.forecast.deleteCoursesCount", { count });
+        return {
+          title: t("exam.forecast.deleteTitle", { name: forecast.name }),
+          losses: [t("exam.forecast.deleteLessons", { count: lessons }), courses],
+          note: count === 0 ? null : t("exam.forecast.deleteNote", { count }),
+          confirm: t("exam.forecast.deleteConfirm"),
+        };
+      },
+      action: () => countedAsSaving(examApi(`/forecasts/${forecast.id}`, { method: "DELETE" })),
+      done: () => window.location.assign(`/exam/curricula/${forecast.curriculum.id}${barQuery()}`),
     });
   }
 
   draw() {
     const { forecast } = this;
-    this.notice = h("p", { class: "sl-exam-message", role: "alert", hidden: true });
     const perWeek = h("input", { type: "number", min: "1", max: "10", step: "1", value: String(forecast.perWeek), class: "sl-exam-forecast-per-week", "data-focus": "per-week", "aria-label": t("exam.forecast.perWeek") });
     saveOnChange(perWeek, {
       save: (value) => examApi(`/forecasts/${forecast.id}`, { method: "PUT", body: { perWeek: Number(value) } }),
@@ -1588,7 +1774,6 @@ class ForecastView extends PlanView {
       pageHelp({ id: "forecast", content: [h("p", {}, t("exam.forecast.help")), h("p", {}, t("exam.forecast.helpDates")), h("p", {}, t("exam.plan.helpKeys")), ...planningFlow()] }),
       this.head(),
       h("div", { class: "sl-exam-plan-status sl-exam-forecast-head" }, h("label", { class: "sl-exam-forecast-per-week-label" }, t("exam.forecast.perWeek"), " ", perWeek), this.status),
-      this.notice,
       empty ? h("div", { class: "sl-exam-forecast-empty" }, h("p", {}, t("exam.forecast.empty")), h("p", { class: "sl-exam-quiet" }, t("exam.forecast.derive"))) : null,
       empty ? null : this.datesLine(),
     ];
@@ -1596,6 +1781,7 @@ class ForecastView extends PlanView {
     parts.push(h("div", { class: `sl-exam-plan-layout has-panel${this.folded ? " is-folded" : ""}` }, this.panel(), this.scroller));
     this.root.replaceChildren(...parts.filter(Boolean));
     this.drawCellTools();
+    this.settleStops();
     this.applyTime();
   }
 
@@ -1617,7 +1803,8 @@ class ForecastView extends PlanView {
     );
     const body = [];
     for (const { semester, lessons } of forecast.semesters) {
-      body.push(h("tr", { class: "sl-exam-plan-semester" }, h("th", { scope: "rowgroup", colspan: String(perWeek + 1) }, semester === 1 ? t("exam.plan.semester1") : t("exam.plan.semester2"))));
+      const group = this.semesterGroup(semester, perWeek + 1);
+      body.push(group);
       const rows = this.order.filter((lesson) => lesson.semester === semester);
       for (let start = 0, week = 1; start < rows.length; start += perWeek, week += 1) {
         const cells = rows.slice(start, start + perWeek).map((lesson) => this.cell(lesson));
@@ -1625,7 +1812,7 @@ class ForecastView extends PlanView {
         const label = t("exam.forecast.weekN", { number: week });
         const span = rows.slice(start, start + perWeek).map((lesson) => this.dated.get(keyOf(lesson.date, lesson.period))?.date).filter(Boolean);
         const spanText = span.length === 0 ? null : span[0] === span[span.length - 1] ? format.weekdayDay(span[0]) : t("exam.forecast.span", { from: format.dayMonth(span[0]), to: format.dayMonth(span[span.length - 1]) });
-        body.push(
+        group.append(
           h(
             "tr",
             { class: "sl-exam-plan-week", "data-week": `${semester}-${week}`, "aria-label": spanText ? `${label}, ${spanText}` : label },
@@ -1634,7 +1821,7 @@ class ForecastView extends PlanView {
           )
         );
       }
-      body.push(
+      group.append(
         h(
           "tr",
           { class: "sl-exam-forecast-add-row" },
@@ -1652,7 +1839,7 @@ class ForecastView extends PlanView {
         )
       );
     }
-    const table = h("table", { class: "sl-exam-plan-grid sl-exam-forecast-grid", "aria-label": t("exam.forecast.gridLabel", { name: forecast.name }) }, h("thead", {}, head), h("tbody", {}, body));
+    const table = h("table", { class: "sl-exam-plan-grid sl-exam-forecast-grid", "aria-label": t("exam.forecast.gridLabel", { name: forecast.name }) }, h("thead", {}, head), body);
     table.addEventListener("keydown", (event) => this.keys(event));
     table.addEventListener("click", (event) => {
       if (event.target.closest("button, a, input, textarea, select, label")) return;
@@ -1712,9 +1899,29 @@ class ForecastView extends PlanView {
     const items = [
       { key: "push", label: t("exam.forecast.push"), action: shift("push") },
       { key: "pull", label: t("exam.forecast.pull"), hidden: !empty, action: shift("pull") },
-      { key: "remove-lesson", label: t("exam.forecast.removeLesson"), hidden: !empty, action: () => this.change(`/forecast-lessons/${lesson.id}`, "DELETE", undefined, { undoText: t("exam.forecast.lessonRemoved") }) },
+      { key: "remove-lesson", label: t("exam.forecast.removeLesson"), hidden: !empty, action: () => this.removeLesson(lesson) },
     ];
     return menu({ label: t("exam.plan.lessonMenu", { name: this.lessonLabel(lesson) }), items, class: "sl-exam-plan-lesson-menu" });
+  }
+
+  /**
+   * Removes an empty lesson with Undo. When it was the chosen one, the choice
+   * and the focus go to the lesson that takes its place, or to the one before
+   * it (planning-ui-foundations D7).
+   */
+  removeLesson(lesson) {
+    const key = keyOf(lesson.date, lesson.period);
+    const same = this.order.filter((each) => each.semester === lesson.semester);
+    const at = same.indexOf(this.lessons.get(key));
+    const heir = same[at + 1] ?? same[at - 1] ?? null;
+    const heirKey = this.chosen === key && heir ? keyOf(heir.date, heir.period) : null;
+    return this.change(`/forecast-lessons/${lesson.id}`, "DELETE", undefined, {
+      undoText: t("exam.forecast.lessonRemoved"),
+      focusKey: heirKey ? `cell-${heirKey}` : undefined,
+      after: () => {
+        if (heirKey) this.chosen = heirKey;
+      },
+    });
   }
 
   /** Adds a lesson at the end of `semester` and chooses it. */
@@ -1731,7 +1938,7 @@ class ForecastView extends PlanView {
     const holder = this.root.querySelector(`.sl-exam-plan-cell[data-key="${CSS.escape(this.chosen)}"] .sl-exam-plan-cell-add`);
     if (!holder) return;
     const route = `/forecast-lessons/${lesson.id}/entries`;
-    const text = h("input", { type: "text", maxlength: "200", class: "sl-exam-plan-new-text", "data-focus": `new-text-${this.chosen}`, "aria-label": t("exam.plan.newText"), placeholder: t("exam.plan.newText") });
+    const text = h("input", { type: "text", maxlength: "200", class: "sl-exam-plan-new-text", "data-focus": `new-text-${this.chosen}`, "aria-label": t("exam.plan.newTextIn", { where: this.whereOf(lesson) }), placeholder: t("exam.plan.newText") });
     holder.replaceChildren(
       button({
         label: t("exam.plan.addPages"),
@@ -1751,18 +1958,7 @@ class ForecastView extends PlanView {
           }
         },
       }),
-      h(
-        "form",
-        {
-          class: "sl-exam-plan-add-text",
-          onSubmit: (event) => {
-            event.preventDefault();
-            if (text.value.trim() === "") return;
-            this.change(route, "POST", { text: text.value }, { focusKey: `new-text-${this.chosen}` });
-          },
-        },
-        text
-      )
+      storeOnLeave(h("form", { class: "sl-exam-plan-add-text" }, text), text, (value, focusKey, clear) => this.change(route, "POST", { text: value }, { focusKey, after: clear }))
     );
   }
 
@@ -1798,11 +1994,13 @@ class ForecastView extends PlanView {
     event.stopPropagation();
     const key = this.neighbour(keyOf(what.lesson.date, what.lesson.period), step);
     const target = key && this.lessons.get(key);
-    if (!target) return;
+    if (!target || (what.kind !== "entry" && target.semester !== what.lesson.semester)) return announce(PlanView.nowhere(step));
+    const where = this.lessonLabel(target);
     if (what.kind === "entry") {
-      this.change(`/forecasts/${this.forecast.id}/move`, "PUT", { kind: "entry", from: { id: what.id }, to: { lessonId: target.id } }, { focusKey: `entry-${what.id}`, undoText: t("exam.plan.entryMoved") });
-    } else if (target.semester === what.lesson.semester) {
-      this.change(`/forecasts/${this.forecast.id}/move`, "PUT", { kind: "lesson", from: { lessonId: what.lesson.id }, to: { lessonId: target.id } }, { focusKey: `lesson-${key}`, undoText: t("exam.plan.lessonMoved") });
+      const entry = what.lesson.entries.find((each) => each.id === what.id);
+      this.change(`/forecasts/${this.forecast.id}/move`, "PUT", { kind: "entry", from: { id: what.id }, to: { lessonId: target.id } }, { focusKey: event.fromBrick ? `brick-${what.id}` : `entry-${what.id}`, undoText: t("exam.plan.entryMoved"), told: t("exam.plan.entryMovedTo", { label: entry ? titleOf(entry) : "", where }) });
+    } else {
+      this.change(`/forecasts/${this.forecast.id}/move`, "PUT", { kind: "lesson", from: { lessonId: what.lesson.id }, to: { lessonId: target.id } }, { focusKey: `lesson-${key}`, undoText: t("exam.plan.lessonMoved"), told: t("exam.forecast.lessonMovedTo", { where }) });
     }
   }
 

@@ -8,7 +8,9 @@ import fs from "node:fs";
 // chosen, a curriculum's block, the lesson plan's ghost with its wash - in light
 // and in dark mode. The colours are composed as the browser lays them: the
 // ground, the tray over it, the brick's fill, the wash, and the gloss at its
-// strongest, the top edge.
+// strongest, the top edge. The quiet text, a link, a placeholder, the grip at
+// rest and a field's border are held to their ratios too
+// (planning-ui-foundations D11).
 
 const css = fs.readFileSync(new URL("../css/exam.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -18,6 +20,13 @@ function variables(selector) {
   assert.ok(start >= 0, selector);
   const body = css.slice(css.indexOf("{", start) + 1, css.indexOf("}", start));
   return Object.fromEntries([...body.matchAll(/(--sl-exam-[\w-]+)\s*:\s*([^;]+);/g)].map((match) => [match[1], match[2].trim()]));
+}
+
+/** The declarations of the rule whose selector is exactly `selector`. */
+function rule(selector) {
+  const start = css.indexOf(`${selector} {`);
+  assert.ok(start >= 0, selector);
+  return css.slice(css.indexOf("{", start) + 1, css.indexOf("}", start));
 }
 
 const light = variables(":root {");
@@ -123,6 +132,34 @@ for (const [mode, vars] of [["light", light], ["dark", dark]]) {
     for (const ground of ["tray", "past", "future", "chosen past"]) {
       const held = contrast(colour("--sl-exam-held-text"), grounds[ground]);
       if (held < 4.5) failing.push(`held mark on ${ground}: ${held.toFixed(2)}`);
+    }
+    // planning-ui-foundations D11: on every brick, washed or under its gloss, the quiet text and a link read at
+    // 4.5:1 and the grip at rest shows at 3:1; a link takes the brick's own ink.
+    assert.match(rule("#markdown-content .sl-exam .sl-exam-brick a:is(:link, :visited)"), /color:\s*inherit/);
+    const grip = Number.parseFloat(rule(".sl-exam-brick .sl-exam-drag-handle").match(/opacity:\s*([\d.]+)/)[1]);
+    for (const kind of kinds) {
+      for (const [ground, behind] of Object.entries(grounds)) {
+        const filled = over(colour(`--sl-exam-brick-${kind}-fill`), behind);
+        const washed = ground === "tray" || ground === "future" ? [filled, over(colour("--sl-exam-brick-wash-past"), filled)] : [filled];
+        for (const base of washed.flatMap((each) => [each, over(colour("--sl-exam-brick-gloss"), each)])) {
+          for (const [what, ink] of [["quiet text", colour("--sl-exam-brick-quiet")], ["link", colour("--sl-exam-text")]]) {
+            const ratio = contrast(ink, base);
+            if (ratio < 4.5) failing.push(`${what} on ${kind} on ${ground}: ${ratio.toFixed(2)}`);
+          }
+          const shown = contrast(over([...colour("--sl-exam-text").slice(0, 3), grip], base), base);
+          if (shown < 3) failing.push(`grip on ${kind} on ${ground}: ${shown.toFixed(2)}`);
+        }
+      }
+    }
+    // A placeholder stands in a field, the quiet ink of the page and of a brick alike.
+    for (const name of ["--sl-exam-text-quiet", "--sl-exam-brick-quiet"]) {
+      const ratio = contrast(colour(name), colour("--sl-exam-surface-field"));
+      if (ratio < 4.5) failing.push(`placeholder in ${name} on a field: ${ratio.toFixed(2)}`);
+    }
+    // A field's border tells it from the block and the lesson it stands on, and from its own inside: 3:1.
+    for (const [ground, behind] of [["field", colour("--sl-exam-surface-field")], ["surface", surface], ...Object.entries(grounds)]) {
+      const ratio = contrast(colour("--sl-exam-border-field"), behind);
+      if (ratio < 3) failing.push(`field border on ${ground}: ${ratio.toFixed(2)}`);
     }
     assert.deepEqual(failing, []);
   });

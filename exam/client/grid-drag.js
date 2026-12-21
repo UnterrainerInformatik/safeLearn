@@ -16,8 +16,10 @@
  * - `targetAt(x, y, item)` names the element under the pointer and its zone
  *   (`into`, `before`, `after`) or null; the element is marked
  *   `is-drop-<zone>`, which the styles draw as a highlight or a line.
- * - Near an edge of `scroller` - a table scrolls both ways - and of the
- *   window, the view scrolls by itself, faster the farther in.
+ * - Near an edge of `scroller` - a table's frame scrolls both ways - and of
+ *   the window, the view scrolls by itself, faster the farther in, and the
+ *   target is found anew as it scrolls. `scroller` may be a function that
+ *   answers the frame, for a page that draws its frame anew.
  * - Escape cancels; a drop calls `drop(item, element, zone)`.
  *
  * The click a drag ends with is swallowed, so dropping never also chooses.
@@ -129,9 +131,10 @@ export function enableGridDrag(root, { sourceOf, targetAt, drop, scroller = null
   const autoScroll = () => {
     if (!drag) return;
     let moved = false;
-    if (scroller) {
-      const box = scroller.getBoundingClientRect();
-      moved = scrollBy(scroller, stepAt(drag.x, box.left, box.right), stepAt(drag.y, box.top, box.bottom));
+    const frame = typeof scroller === "function" ? scroller() : scroller;
+    if (frame?.isConnected) {
+      const box = frame.getBoundingClientRect();
+      moved = scrollBy(frame, stepAt(drag.x, box.left, box.right), stepAt(drag.y, box.top, box.bottom));
     }
     const page = document.scrollingElement;
     if (!moved && page) moved = scrollBy(page, 0, stepAt(drag.y, 0, window.innerHeight));
