@@ -1,31 +1,59 @@
+/* The settings menu slides in from the right edge as a whole. It keeps its width
+   and its ground throughout: a width that grows would wrap its rows anew in
+   every frame, and a ground that fades in lets the page show through them. */
 #topdown-menu {
   width: 270px;
   padding-top: 10px;
   padding-left: 10px;
   position: fixed;
   right: 0px;
+  z-index: 1000;
   border-bottom-left-radius: 10px;
   border-top-left-radius: 10px;
   font-size: 12px;
   overflow: hidden;
-  max-width: 0px;
-  /* Closed, it still has its padding, and a switch's knob stands out over that:
-     hidden, it can be neither seen, hit nor reached by keyboard. Only once the
+  background-color: #f0f0f0f0;
+  transform: translateX(100%);
+  /* Closed, it can be neither seen, hit nor reached by keyboard. Only once the
      slide is over, so closing stays visible. */
   visibility: hidden;
-  transition: background-color 0.3s ease-in-out, padding 0.3s ease, max-width 0.3s ease, opacity 0.3s ease-in-out, visibility 0.3s step-end;
+  transition: background-color 0.3s ease-in-out, transform 0.2s cubic-bezier(0.4, 0, 1, 1), opacity 0.15s ease-out, visibility 0s linear 0.2s;
+}
+
+#topdown-menu.dark-mode {
+  background-color: #2d2d2d !important;
 }
 
 #topdown-menu.width-reveal {
+  transform: none;
   visibility: visible;
-  transition: background-color 0.3s ease-in-out, padding 0.3s ease, max-width 0.3s ease, opacity 0.3s ease-in-out, visibility 0.3s step-start;
+  transition: background-color 0.3s ease-in-out, transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.15s ease-out, visibility 0s;
 }
 
-.topdown-menu-chevron {
-  text-align: center;
-  text-justify: center;
-  transition: transform 0.3s ease, opacity 0.3s ease-in-out;
-  transition: opacity 0.3s ease-in-out, transform 0.3s ease;
+/* The gear turns inside its button; the button itself stays upright. */
+.topdown-menu-chevron svg {
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.topdown-menu-chevron.menu-open svg {
+  transform: rotate(90deg);
+}
+
+/* Without movement: the menu fades in its place, the gear stands still. */
+@media (prefers-reduced-motion: reduce) {
+  #topdown-menu {
+    transform: none;
+    opacity: 0;
+    transition-delay: 0s, 0s, 0s, 0.15s;
+  }
+
+  #topdown-menu.width-reveal {
+    transition-delay: 0s;
+  }
+
+  .topdown-menu-chevron.menu-open svg {
+    transform: none;
+  }
 }
 
 .row {

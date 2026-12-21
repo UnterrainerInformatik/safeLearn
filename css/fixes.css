@@ -30,8 +30,3 @@ a.dark-mode.highlight {
   /* Negative equivalent to your header's height */
   visibility: hidden;
 }
-
-.topdown-menu-chevron {
-  opacity: 1;
-  transition: opacity 0.3s ease-in-out, transform 0.3s ease;
-}

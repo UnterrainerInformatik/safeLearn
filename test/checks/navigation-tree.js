@@ -295,7 +295,7 @@ describe("the rows of the navigation tree", () => {
         assert.deepEqual(await leftAtTheEdge(), [], `the closed menu, the switch ${checked ? "on" : "off"}`);
       }
       await click(teacher.page, ".topdown-menu-chevron");
-      await teacher.page.waitForFunction(() => document.querySelector("#topdown-menu").getBoundingClientRect().width > 200);
+      await teacher.page.waitForFunction(() => document.querySelector("#topdown-menu").getBoundingClientRect().right <= innerWidth);
       await click(teacher.page, ".topdown-menu-chevron");
       await teacher.page.waitForFunction(() => getComputedStyle(document.querySelector("#topdown-menu")).visibility === "hidden");
       assert.deepEqual(await leftAtTheEdge(), [], "closed again");

@@ -418,38 +418,12 @@ function showFolderInTree(path) {
   reveal();
 }
 
+// The slide itself is css/movement.css; only the state is set here.
 function toggleTopdownMenu() {
-  const sidebar = document.querySelector("#topdown-menu");
-  if (sidebar) {
-    if (sidebar.classList.contains("width-reveal")) {
-      sidebar.style.maxWidth = "0px";
-      sidebar.classList.remove("width-reveal");
-    } else {
-      sidebar.style.display = "block !important";
-      sidebar.style.visibility = "hidden";
-      sidebar.style.maxWidth = "none";
-      // Force a reflow to ensure that scrollWidth is calculated correctly
-      void sidebar.offsetWidth;
-      const width = sidebar.scrollWidth;
-      // Set max-height back to 0 and then to the height so it transitions
-      sidebar.style.maxWidth = "0px";
-      window.getComputedStyle(sidebar).width; // Force repaint
-      sidebar.style.maxWidth = width + "px";
-      // Make the content invisible again and let the transition make it visible
-      sidebar.style.display = "";
-      sidebar.style.visibility = "";
-      sidebar.classList.add("width-reveal");
-    }
-  }
-
-  const chevron = document.querySelector(".topdown-menu-chevron");
-  if (chevron) {
-    if (chevron.classList.contains("force-rotate-right")) {
-      chevron.classList.remove("force-rotate-right");
-    } else {
-      chevron.classList.add("force-rotate-right");
-    }
-  }
+  const menu = document.querySelector("#topdown-menu");
+  if (!menu) return;
+  const open = menu.classList.toggle("width-reveal");
+  document.querySelector(".topdown-menu-chevron")?.classList.toggle("menu-open", open);
 }
 
 // Any click outside the open settings menu closes it. The chevron is left
