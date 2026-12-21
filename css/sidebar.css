@@ -18,8 +18,8 @@
   position: fixed;
   border-top-right-radius: 10px;
   font-size: 12px;
-  /* A column of fixed parts - Home and the search - and two panes that scroll
-     on their own, the tree and the Content list (page-navigation). */
+  /* A column of a fixed part, the search, and the tree, which scrolls on its
+     own (page-navigation). */
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -65,8 +65,7 @@ html.sl-sidebar-resizing * {
 }
 
 /* Beside the handle, so a pane's scrollbar can be grabbed. */
-.sl-tree-pane,
-.sl-content-pane {
+.sl-tree-pane {
   margin-right: 5px;
 }
 
@@ -82,24 +81,124 @@ html.sl-sidebar-resizing * {
   overflow-y: auto;
 }
 
-/* As high as its entries, up to 40 % of the column. */
+/* The Content list (page-navigation): the page's headings, in a column of its
+   own at the right of the text as high as the window, the heading being read
+   marked at its edge. The column takes what the sidebar and the reading column
+   leave; where they leave too little, and on a page that uses the whole width,
+   it is a panel below the top bar, opened by the bar's button. */
+:root {
+  --sl-content-width: clamp(185px, calc(100vw - 1215px), 280px);
+}
+
 .sl-content-pane {
+  position: fixed;
+  z-index: 90;
+  top: 54px;
+  right: 8px;
   box-sizing: border-box;
-  display: flex;
+  display: none;
   flex-direction: column;
-  max-height: 40%;
-  padding-bottom: 6px;
-  border-top: 1px solid rgba(127, 127, 127, 0.3);
+  width: min(320px, calc(100vw - 16px));
+  max-height: min(70vh, calc(100vh - 70px));
+  padding: 14px 12px 14px 4px;
+  border: 1px solid rgba(127, 127, 127, 0.4);
+  border-radius: 10px;
+  background-color: #ffffff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  font-size: 13px;
+}
+
+.sl-content-pane.is-open {
+  display: flex;
+}
+
+@media screen and (min-width: 1400px) {
+  #markdown-content:not(.sl-wide) ~ .sl-content-pane {
+    top: 50px;
+    right: 0;
+    display: flex;
+    width: var(--sl-content-width);
+    max-height: calc(100vh - 50px);
+    padding-left: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  /* The reading column makes room for it, and the button is not needed. */
+  #wrapper:has(> .sl-content-pane) > #markdown-content:not(.sl-wide) {
+    padding-right: var(--sl-content-width);
+  }
+
+  #topbar:has(+ #wrapper > #markdown-content:not(.sl-wide)) .sl-content-button {
+    display: none;
+  }
 }
 
 .sl-content-pane .sidebar-title-content {
-  margin-top: 6px;
+  margin: 0 0 6px;
+  padding-left: 13px;
 }
 
 .sl-content-pane .sidebar-anchors {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.sl-content-pane .sidebar-anchors a {
+  display: block;
+  padding: 4px 6px 4px calc(12px + var(--sl-indent, 0) * 10px);
+  border-left: 1px solid rgba(127, 127, 127, 0.35);
+  color: #57606a;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  transition: color 0.12s ease;
+}
+
+.sl-content-pane .sidebar-anchors a:is(:hover, :focus-visible) {
+  color: #1f2328;
+}
+
+.sl-content-pane .sidebar-anchors a:focus-visible {
+  outline: 2px solid #4b7bec;
+  outline-offset: -2px;
+}
+
+.sl-content-pane .sidebar-anchors a.highlight {
+  padding-left: calc(11px + var(--sl-indent, 0) * 10px);
+  border-left: 2px solid #0969da;
+  background: none;
+  color: #0969da;
+  font-weight: 600;
+}
+
+.sl-content-pane.dark-mode .sidebar-anchors a {
+  color: #a2a9b1;
+}
+
+.sl-content-pane.dark-mode .sidebar-anchors a:is(:hover, :focus-visible) {
+  color: #e6edf3;
+}
+
+.sl-content-pane.dark-mode .sidebar-anchors a.highlight {
+  border-left-color: #58a6ff;
+  color: #58a6ff;
+}
+
+@media (pointer: coarse) {
+  .sl-content-pane .sidebar-anchors a {
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+}
+
+@media print {
+  .sl-content-pane {
+    display: none !important;
+  }
 }
 
 /* The line naming the folder being read. It lies over the tree's first visible
@@ -335,6 +434,13 @@ html.sl-sidebar-resizing * {
 
   #wrapper.sl-sidebar-folded #markdown-content {
     padding-left: 0;
+  }
+
+  /* Beside a Content list the text stays in the middle of the window. */
+  @media (min-width: 1400px) {
+    #wrapper.sl-sidebar-folded:has(> .sl-content-pane) > #markdown-content:not(.sl-wide) {
+      padding-left: var(--sl-content-width);
+    }
   }
 
   /* A wide page takes the whole row, not only as much as its content needs. */

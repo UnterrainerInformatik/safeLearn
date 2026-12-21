@@ -4154,10 +4154,9 @@ function getContentListing(req) {
   const contentMap = req.contentListing;
   const list = Object.keys(contentMap).map((guid) => {
     const o = contentMap[guid];
-    let indentation = "&nbsp;".repeat((o.indent - 1) * 2);
-    return `${indentation}<a href="#${guid}">${escapeHtmlAttribute(o.text)}</a>`;
+    return `<a href="#${guid}" style="--sl-indent: ${o.indent - 1}">${escapeHtmlAttribute(o.text)}</a>`;
   });
-  return list.join("<br>");
+  return list.join("");
 }
 
 /**
@@ -4535,6 +4534,14 @@ async function getTopBar(startPage, req, title = null, properties = null, crumbs
             )}</button>`
           : ""
       }
+      ${
+        // Where the Content list has no column of its own, the way to it.
+        req.contentListing
+          ? `<button type="button" class="sl-button sl-content-button" style="height: 32px; margin: 6px;" title="${escapeHtmlAttribute(t("app.sidebar.content"))}" aria-label="${escapeHtmlAttribute(t("app.sidebar.content"))}" aria-expanded="false" aria-controls="sl-content-pane" onclick="toggleContentPane()">${lucideIcon(
+              "List"
+            )}</button>`
+          : ""
+      }
       <button class="sl-button" style="height: 32px; margin: 6px;" onclick="openAsPresentation(false)">${lucideIcon(
         "Presentation"
       )}</button>
@@ -4593,8 +4600,7 @@ async function getSideBar(startPage, req) {
       null,
       "18px"
     )}</span></button>
-    <!-- The tree and the Content list scroll on their own (page-navigation).
-         The button over the tree names the folder being read while its row is
+    <!-- The tree scrolls on its own (page-navigation). The button over the tree names the folder being read while its row is
          scrolled out; obsidian-page.js fills it. -->
     <div class="sl-tree-pane">
       <button type="button" class="sl-folder-line" hidden></button>
@@ -4604,17 +4610,22 @@ async function getSideBar(startPage, req) {
         </div>
       </div>
     </div>
-    ${
-      req.contentListing
-        ? `<div class="sl-content-pane">
-      <div class="sidebar-title sidebar-title-content"><b>${t("app.sidebar.content")}</b></div>
-      <div class="sidebar-menu sidebar-anchors">
-        ${getContentListing(req)}
-      </div>
-    </div>`
-        : ""
-    }
   `;
+}
+
+/**
+ * The Content list of the page shown (`page-navigation`): its headings, in a
+ * column of its own at the right of the text, or, where there is no room for
+ * one, in a panel the top bar's Content button opens. Nothing for a page
+ * without rendered headings.
+ */
+async function getContentPane(req) {
+  if (!req.contentListing) return "";
+  const { t } = await i18nOf(req);
+  return `<nav id="sl-content-pane" class="sl-content-pane nav-font" aria-labelledby="sl-content-title">
+            <div id="sl-content-title" class="sidebar-title sidebar-title-content"><b>${t("app.sidebar.content")}</b></div>
+            <div class="sidebar-anchors">${getContentListing(req)}</div>
+          </nav>`;
 }
 
 function getMermaidScriptEntry() {
@@ -5022,6 +5033,7 @@ export async function wrapInPage(html, startPage, req, options = {}) {
   const post = `
           ${footer}${propertiesDialog(properties, t)}
           </div>
+          ${await getContentPane(req)}
           <div id="topdown-menu" class="nav-font">
             ${await getTopdownMenu(req)}
           </div>

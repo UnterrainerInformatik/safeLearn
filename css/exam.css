@@ -857,11 +857,13 @@ html.sl-writing .topbar-burger,
 html.sl-writing .topbar-menu,
 html.sl-writing .topbar-crumb:not(.topbar-title-name),
 html.sl-writing #topdown-menu,
+html.sl-writing .sl-content-pane,
 html.sl-previewing #sidebar,
 html.sl-previewing .topbar-burger,
 html.sl-previewing .topbar-menu,
 html.sl-previewing .topbar-crumb:not(.topbar-title-name),
-html.sl-previewing #topdown-menu {
+html.sl-previewing #topdown-menu,
+html.sl-previewing .sl-content-pane {
   display: none !important;
 }
 

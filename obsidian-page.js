@@ -57,6 +57,12 @@ function markTopAnchor() {
     );
     if (sidebarAnchor) {
       sidebarAnchor.classList.add("highlight");
+      // A list longer than its column follows; the page itself is not scrolled.
+      const list = sidebarAnchor.parentElement;
+      const row = sidebarAnchor.getBoundingClientRect();
+      const box = list.getBoundingClientRect();
+      if (row.top < box.top) list.scrollTop -= box.top - row.top;
+      else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
     }
   }
 }
@@ -350,6 +356,33 @@ function initFolderLine() {
   });
 }
 initFolderLine();
+
+/**
+ * Opens or closes the Content list where it is a panel below the top bar
+ * (`page-navigation`). A click on an entry or elsewhere and Escape close it.
+ */
+function toggleContentPane(open = !document.querySelector(".sl-content-pane").classList.contains("is-open")) {
+  document.querySelector(".sl-content-pane").classList.toggle("is-open", open);
+  document.querySelector(".sl-content-button").setAttribute("aria-expanded", String(open));
+  if (open) markTopAnchor();
+}
+
+function initContentPane() {
+  const pane = document.querySelector(".sl-content-pane");
+  const button = document.querySelector(".sl-content-button");
+  if (!pane || !button) return;
+  document.addEventListener("click", (event) => {
+    if (!pane.classList.contains("is-open") || button.contains(event.target)) return;
+    if (!pane.contains(event.target) || event.target.closest("a")) toggleContentPane(false);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented || !pane.classList.contains("is-open")) return;
+    event.preventDefault();
+    toggleContentPane(false);
+    button.focus();
+  });
+}
+initContentPane();
 
 /**
  * Shows a folder in the navigation tree, for the top bar's path: brings the
@@ -1264,7 +1297,7 @@ const darkModeAffectedElements = [
   "#topdown-menu",
   "#searchField",
   ".sidebar-dirlist a",
-  ".sidebar-anchors a",
+  ".sl-content-pane",
 ];
 
 function applyAttributes() {

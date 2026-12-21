@@ -1,7 +1,7 @@
 /**
  * The rows of the navigation tree (`page-navigation`): one row per unit with
  * its kinds as links, folders with the number of their pages, long names, the
- * line naming the folder being read, and the two panes of the sidebar.
+ * line naming the folder being read, and the Content list beside the text.
  *
  * Reads the folder `md/navigation-tests/`, which exists for this file and for
  * `test/checks/references.js`.
@@ -252,7 +252,7 @@ describe("the rows of the navigation tree", () => {
           const name = document.querySelector(".topbar-title-name");
           return {
             bar: document.querySelector("#topbar").getBoundingClientRect().toJSON(),
-            buttons: [...document.querySelectorAll("#topbar .sl-button, #topbar .sl-button-accent")].map((button) => {
+            buttons: [...document.querySelectorAll("#topbar .sl-button, #topbar .sl-button-accent")].filter((button) => button.checkVisibility()).map((button) => {
               const box = button.getBoundingClientRect();
               const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
               return { ...box.toJSON(), reached: button.contains(hit) };
@@ -490,49 +490,62 @@ describe("the rows of the navigation tree", () => {
     assert.equal(desktopAfterSwitch.expanded, "true");
   });
 
-  for (const [what, viewport] of [
-    ["1440px", { width: 1440, height: 600 }],
-    ["390px", { width: 390, height: 600, isMobile: true, hasTouch: true }],
-  ]) {
-    test(`at ${what} the Content list stays in view below the tree and scrolls on its own`, async () => {
-      await teacher.page.setViewport(viewport);
-      try {
-        await open(teacher, manyHeadings);
-        if (viewport.isMobile) {
-          await teacher.page.evaluate(() => toggleSidebar());
-          await new Promise((resolve) => setTimeout(resolve, 500));
-        }
-        const measured = await teacher.page.evaluate(() => {
-          const sidebar = document.querySelector("#sidebar").getBoundingClientRect();
-          const tree = document.querySelector(".sl-tree-scroll");
-          const pane = document.querySelector(".sl-content-pane");
-          const list = pane.querySelector(".sidebar-anchors");
-          const natural = pane.getBoundingClientRect().height;
-          for (let i = 0; i < 80; i++) list.append(document.createElement("br"), `heading ${i}`);
-          tree.scrollTop = 40;
-          list.scrollTop = 100;
-          const box = pane.getBoundingClientRect();
-          return {
-            natural,
-            sidebar: sidebar.height,
-            grown: box.height,
-            inView: box.bottom <= sidebar.bottom + 1 && box.top >= tree.getBoundingClientRect().bottom - 1,
-            treeScroll: tree.scrollTop,
-            listScroll: list.scrollTop,
-            treeLonger: tree.scrollHeight > tree.clientHeight,
-            column: document.querySelector("#sidebar").scrollTop,
-          };
-        });
-        assert.ok(measured.treeLonger, "the tree should be longer than its pane here");
-        assert.ok(measured.natural <= measured.sidebar * 0.4 + 1);
-        assert.ok(Math.abs(measured.grown - measured.sidebar * 0.4) <= 1, `a long list takes 40 % of ${measured.sidebar}px, but is ${measured.grown}px high`);
-        assert.ok(measured.inView, "the Content list is below the tree and in view");
-        assert.deepEqual([measured.treeScroll, measured.listScroll, measured.column], [40, 100, 0], "each part keeps its own place");
-      } finally {
-        await teacher.page.setViewport(desktop);
-      }
-    });
-  }
+  test("at 1440px the Content list stands at the right of the text and scrolls on its own", async () => {
+    await teacher.page.setViewport({ width: 1440, height: 600 });
+    try {
+      await open(teacher, manyHeadings);
+      const measured = await teacher.page.evaluate(() => {
+        const pane = document.querySelector(".sl-content-pane");
+        const list = pane.querySelector(".sidebar-anchors");
+        for (let i = 0; i < 80; i++) list.append(Object.assign(document.createElement("a"), { textContent: `heading ${i}` }));
+        list.scrollTop = 100;
+        const box = pane.getBoundingClientRect();
+        const content = document.querySelector("#markdown-content");
+        const text = content.getBoundingClientRect().right - parseFloat(getComputedStyle(content).paddingRight);
+        return {
+          besideText: box.left >= text - 1,
+          atRight: Math.round(document.documentElement.clientWidth - box.right),
+          top: box.top,
+          inView: box.bottom <= innerHeight + 1,
+          listScroll: list.scrollTop,
+          page: scrollY,
+          sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          button: getComputedStyle(document.querySelector(".sl-content-button")).display,
+          inSidebar: document.querySelector("#sidebar .sl-content-pane") !== null,
+        };
+      });
+      assert.deepEqual(measured, { besideText: true, atRight: 0, top: 50, inView: true, listScroll: 100, page: 0, sideways: 0, button: "none", inSidebar: false });
+    } finally {
+      await teacher.page.setViewport(desktop);
+    }
+  });
+
+  test("at 390px the top bar's Content button opens the list, and an entry, a click elsewhere and Escape close it", async () => {
+    await teacher.page.setViewport({ width: 390, height: 600, isMobile: true, hasTouch: true });
+    try {
+      await open(teacher, manyHeadings);
+      const shown = () =>
+        teacher.page.evaluate(() => [
+          getComputedStyle(document.querySelector(".sl-content-pane")).display !== "none",
+          document.querySelector(".sl-content-button").getAttribute("aria-expanded"),
+        ]);
+      assert.deepEqual(await shown(), [false, "false"]);
+      await click(teacher.page, ".sl-content-button");
+      assert.deepEqual(await shown(), [true, "true"]);
+      const box = await teacher.page.$eval(".sl-content-pane", (pane) => pane.getBoundingClientRect().toJSON());
+      assert.ok(box.left >= 0 && box.right <= 390 && box.top >= 50 && box.bottom <= 600, `the panel is in the window: ${JSON.stringify(box)}`);
+      await teacher.page.keyboard.press("Escape");
+      assert.deepEqual(await shown(), [false, "false"]);
+      await click(teacher.page, ".sl-content-button");
+      await click(teacher.page, ".sidebar-anchors a:nth-of-type(2)");
+      assert.deepEqual(await shown(), [false, "false"], "an entry leads to its heading and closes the panel");
+      await click(teacher.page, ".sl-content-button");
+      await click(teacher.page, ".topbar-title-name");
+      assert.deepEqual(await shown(), [false, "false"], "a click elsewhere closes it");
+    } finally {
+      await teacher.page.setViewport(desktop);
+    }
+  });
 
   test("on a page without a Content list the tree takes the whole height", async () => {
     await open(teacher, modulePage);
