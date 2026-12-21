@@ -142,8 +142,58 @@ function toggleSidebar() {
     } else {
       burger.classList.add("force-rotate-left");
     }
+    const expanded = window.matchMedia("(max-width: 1024px)").matches
+      ? sidebar?.classList.contains("width-reveal")
+      : !wrapper?.classList.contains("sl-sidebar-folded");
+    burger.setAttribute("aria-expanded", String(Boolean(expanded)));
   }
 }
+
+function syncSidebarState() {
+  const burger = document.querySelector(".topbar-burger");
+  const sidebar = document.querySelector("#sidebar");
+  const wrapper = document.querySelector("#wrapper");
+  if (!burger) return;
+  const mobile = window.matchMedia("(max-width: 1024px)").matches;
+  if (!mobile) {
+    // Mobile inline sizing must not leak into the desktop layout.
+    sidebar?.classList.remove("width-reveal");
+    sidebar?.style.removeProperty("max-width");
+    sidebar?.style.removeProperty("display");
+    sidebar?.style.removeProperty("visibility");
+  }
+  const expanded = mobile
+    ? Boolean(sidebar?.classList.contains("width-reveal"))
+    : !wrapper?.classList.contains("sl-sidebar-folded");
+  burger.setAttribute("aria-expanded", String(expanded));
+  if (expanded) {
+    burger.classList.remove("force-rotate-left");
+  } else if (!mobile) {
+    burger.classList.add("force-rotate-left");
+  } else {
+    burger.classList.remove("force-rotate-left");
+  }
+}
+syncSidebarState();
+window.addEventListener("resize", syncSidebarState);
+
+document.addEventListener("click", (event) => {
+  if (!window.matchMedia("(max-width: 1024px)").matches) return;
+  const sidebar = document.querySelector("#sidebar");
+  if (!sidebar?.classList.contains("width-reveal")) return;
+  if (sidebar.contains(event.target) || event.target.closest(".topbar-burger")) return;
+  toggleSidebar();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.defaultPrevented) return;
+  if (!window.matchMedia("(max-width: 1024px)").matches) return;
+  const sidebar = document.querySelector("#sidebar");
+  if (!sidebar?.classList.contains("width-reveal")) return;
+  event.preventDefault();
+  toggleSidebar();
+  document.querySelector(".topbar-burger")?.focus();
+});
 
 // The length of the max-height transition of a folder, with some slack.
 const dirListTransitionMs = 350;
@@ -176,6 +226,15 @@ function toggleDirList(name) {
       list.style.visibility = "";
       list.classList.add("normal-reveal");
     }
+  }
+  const control = list?.classList.contains("sidebar-dirlist")
+    ? document.querySelector(".sidebar-title-dirlist")
+    : document.querySelector(`.folder-name[aria-controls="${name}-contents"]`);
+  if (list) {
+    list.inert = !list.classList.contains("normal-reveal");
+  }
+  if (control) {
+    control.setAttribute("aria-expanded", String(Boolean(list?.classList.contains("normal-reveal"))));
   }
   const chevron = document.querySelector(`.${name}-chevron`);
   if (chevron) {
@@ -1333,27 +1392,50 @@ let m_pos;
 function resize(e) {
   const dx = m_pos - e.x;
   m_pos = e.x;
-  panel.style.width = parseInt(getComputedStyle(panel, "").width) - dx + "px";
+  setSidebarWidth(parseInt(getComputedStyle(panel, "").width) - dx);
+}
+
+function setSidebarWidth(width) {
+  const bounded = Math.max(250, Math.min(360, width));
+  document.documentElement.style.setProperty("--sl-sidebar-width", `${bounded}px`);
+  document.querySelector(".sl-sidebar-resize")?.setAttribute("aria-valuenow", String(bounded));
 }
 
 panel.addEventListener(
   "mousedown",
   function (e) {
-    const cs = getComputedStyle(panel, "");
-    const w =
-      parseInt(cs.width) + parseInt(cs.paddingLeft) + parseInt(cs.paddingRight);
-    if (e.offsetX >= w - BORDER_SIZE) {
-      m_pos = e.x;
-      document.addEventListener("mousemove", resize, false);
-    }
+    if (!e.target.closest(".sl-sidebar-resize")) return;
+    e.preventDefault();
+    m_pos = e.x;
+    document.documentElement.classList.add("sl-sidebar-resizing");
+    document.addEventListener("mousemove", resize, false);
   },
   false
 );
+
+const sidebarResizeHandle = document.querySelector(".sl-sidebar-resize");
+if (sidebarResizeHandle) {
+  const initialWidth = parseInt(getComputedStyle(panel).width, 10);
+  sidebarResizeHandle.setAttribute("aria-valuenow", String(initialWidth));
+  sidebarResizeHandle.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const step = event.shiftKey ? 20 : 10;
+    const width = parseInt(getComputedStyle(panel).width, 10);
+    setSidebarWidth(width + (event.key === "ArrowRight" ? step : -step));
+  });
+}
 
 document.addEventListener(
   "mouseup",
   function () {
     document.removeEventListener("mousemove", resize, false);
+    document.documentElement.classList.remove("sl-sidebar-resizing");
   },
   false
 );
+
+window.addEventListener("blur", () => {
+  document.removeEventListener("mousemove", resize, false);
+  document.documentElement.classList.remove("sl-sidebar-resizing");
+});

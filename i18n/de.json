@@ -97,6 +97,8 @@
     "sidebar": {
       "content": "Inhalt",
       "home": "Start",
+      "navigation": "Seitenleiste-Navigation",
+      "resize": "Seitenleiste Größe ändern",
       "search": "Suche",
       "searchHint": "mindestens {count} Zeichen",
       "searchResults": "Suchergebnisse",

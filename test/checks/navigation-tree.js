@@ -400,6 +400,95 @@ describe("the rows of the navigation tree", () => {
     }
   });
 
+  test("sidebar controls expose their state and support keyboard dismissal", async () => {
+    await open(teacher, deck);
+    const shown = await teacher.page.evaluate(() => ({
+      burger: {
+        tag: document.querySelector(".topbar-burger")?.tagName,
+        controls: document.querySelector(".topbar-burger")?.getAttribute("aria-controls"),
+        expanded: document.querySelector(".topbar-burger")?.getAttribute("aria-expanded"),
+      },
+      site: {
+        tag: document.querySelector(".sidebar-title-dirlist")?.tagName,
+        controls: document.querySelector(".sidebar-title-dirlist")?.getAttribute("aria-controls"),
+        expanded: document.querySelector(".sidebar-title-dirlist")?.getAttribute("aria-expanded"),
+      },
+      home: {
+        icon: Boolean(document.querySelector(".sidebar-home-link .sidebar-home-icon svg")),
+        iconHidden: document.querySelector(".sidebar-home-icon")?.getAttribute("aria-hidden"),
+      },
+      folders: [...document.querySelectorAll(".folder-name")].map((button) => ({
+        tag: button.tagName,
+        controls: button.getAttribute("aria-controls"),
+        expanded: button.getAttribute("aria-expanded"),
+        target: Boolean(document.getElementById(button.getAttribute("aria-controls"))),
+        inert: document.getElementById(button.getAttribute("aria-controls"))?.inert,
+      })),
+      resize: {
+        role: document.querySelector(".sl-sidebar-resize")?.getAttribute("role"),
+        tabindex: document.querySelector(".sl-sidebar-resize")?.getAttribute("tabindex"),
+      },
+    }));
+    assert.deepEqual(shown.burger, { tag: "BUTTON", controls: "sidebar", expanded: "true" });
+    assert.equal(shown.site.tag, "BUTTON");
+    assert.equal(shown.site.controls, "sidebar-dirlist");
+    assert.equal(shown.site.expanded, "true");
+    assert.deepEqual(shown.home, { icon: true, iconHidden: "true" });
+    assert.ok(shown.folders.length > 0);
+    assert.ok(shown.folders.every((folder) => folder.tag === "BUTTON" && folder.target));
+    assert.ok(shown.folders.some((folder) => folder.expanded === "false" && folder.inert));
+    assert.deepEqual(shown.resize, { role: "separator", tabindex: "0" });
+
+    const collapsedFolder = await teacher.page.$eval(".folder-name[aria-expanded='false']", (button) => button.getAttribute("aria-controls"));
+    const canFocusCollapsedItem = await teacher.page.evaluate((id) => {
+      const link = document.getElementById(id).querySelector("a");
+      link?.focus();
+      return document.activeElement === link;
+    }, collapsedFolder);
+    assert.equal(canFocusCollapsedItem, false, "items in a collapsed folder must be skipped by keyboard focus");
+    await teacher.page.$eval(`.folder-name[aria-controls="${collapsedFolder}"]`, (button) => button.click());
+    assert.equal(await teacher.page.$eval(`#${collapsedFolder}`, (list) => list.inert), false);
+    await teacher.page.$eval(`.folder-name[aria-controls="${collapsedFolder}"]`, (button) => button.click());
+    assert.equal(await teacher.page.$eval(`#${collapsedFolder}`, (list) => list.inert), true);
+
+    await teacher.page.$eval(".sl-sidebar-resize", (handle) => {
+      handle.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: 360 }));
+    });
+    assert.equal(await teacher.page.evaluate(() => document.documentElement.classList.contains("sl-sidebar-resizing")), true);
+    assert.equal(await teacher.page.evaluate(() => getComputedStyle(document.querySelector(".sidebar-title-dirlist")).userSelect), "none");
+    await teacher.page.evaluate(() => document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })));
+    assert.equal(await teacher.page.evaluate(() => document.documentElement.classList.contains("sl-sidebar-resizing")), false);
+
+    await teacher.page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+    await open(teacher, deck);
+    await teacher.page.evaluate(() => toggleSidebar());
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(await teacher.page.$eval(".topbar-burger", (button) => button.getAttribute("aria-expanded")), "true");
+    await teacher.page.keyboard.press("Escape");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(await teacher.page.$eval(".topbar-burger", (button) => button.getAttribute("aria-expanded")), "false");
+    assert.equal(await teacher.page.evaluate(() => document.activeElement?.classList.contains("topbar-burger")), true);
+
+    await teacher.page.evaluate(() => toggleSidebar());
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(await teacher.page.$eval("#sidebar", (sidebar) => getComputedStyle(sidebar).backgroundColor), "rgb(244, 244, 244)");
+    await teacher.page.setViewport(desktop);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const desktopAfterSwitch = await teacher.page.evaluate(() => {
+      const sidebar = document.querySelector("#sidebar");
+      return {
+        width: sidebar.getBoundingClientRect().width,
+        maxWidth: sidebar.style.maxWidth,
+        widthReveal: sidebar.classList.contains("width-reveal"),
+        expanded: document.querySelector(".topbar-burger")?.getAttribute("aria-expanded"),
+      };
+    });
+    assert.ok(desktopAfterSwitch.width > 0, "the sidebar should remain visible after switching to desktop");
+    assert.equal(desktopAfterSwitch.maxWidth, "");
+    assert.equal(desktopAfterSwitch.widthReveal, false);
+    assert.equal(desktopAfterSwitch.expanded, "true");
+  });
+
   for (const [what, viewport] of [
     ["1440px", { width: 1440, height: 600 }],
     ["390px", { width: 390, height: 600, isMobile: true, hasTouch: true }],

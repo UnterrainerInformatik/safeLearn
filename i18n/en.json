@@ -97,6 +97,8 @@
     "sidebar": {
       "content": "Content",
       "home": "Home",
+      "navigation": "Sidebar navigation",
+      "resize": "Resize sidebar",
       "search": "Search",
       "searchHint": "at least {count} characters",
       "searchResults": "Search results",

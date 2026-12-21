@@ -4117,10 +4117,10 @@ function getCssHashKey(folderPath) {
 function folderRow(name, folder, selected) {
   const key = getCssHashKey(folder.path);
   return `<div class="folder" data-path="${escapeHtmlAttribute(folder.path)}">
-      <div class="folder-name" onclick="toggleDirList('${key}')" style="--sl-depth: ${folder.depth - 1}"><span class="sl-nav-name">${escapeHtmlAttribute(
+      <button type="button" class="folder-name" aria-expanded="false" aria-controls="${key}-contents" onclick="toggleDirList('${key}')" style="--sl-depth: ${folder.depth - 1}"><span class="sl-nav-name">${escapeHtmlAttribute(
         parseFolderName(name).name
-      )}</span><span class="sl-nav-chevron ${key}-chevron">${lucideIcon("ChevronRight", null, "12px")}</span><span class="sl-nav-count">${folder.count}</span></div>
-      <div class="folder-files ${key}">${folderContents(folder, selected)}</div>
+      )}</span><span class="sl-nav-chevron ${key}-chevron">${lucideIcon("ChevronRight", null, "12px")}</span><span class="sl-nav-count">${folder.count}</span></button>
+      <div id="${key}-contents" class="folder-files ${key}" inert>${folderContents(folder, selected)}</div>
     </div>`;
 }
 
@@ -4475,7 +4475,7 @@ function teacherSwitch(t, id, place) {
 async function getTopBar(startPage, req, title = null, properties = null) {
   const { t } = await i18nOf(req);
   return `
-    <button class="sl-button topbar-burger" style="height: 32px; margin: 6px; margin-left: 0px;" onclick="toggleSidebar()">${lucideIcon(
+    <button type="button" class="sl-button topbar-burger" aria-controls="sidebar" aria-expanded="true" aria-label="${escapeHtmlAttribute(t("app.sidebar.navigation"))}" style="height: 32px; margin: 6px; margin-left: 0px;" onclick="toggleSidebar()">${lucideIcon(
       "Menu"
     )}</button>
     ${topBarTitle(req, title)}
@@ -4530,8 +4530,9 @@ async function getTopBar(startPage, req, title = null, properties = null) {
 async function getSideBar(startPage, req) {
   const { t } = await i18nOf(req);
   return `
+    <div class="sl-sidebar-resize" role="separator" tabindex="0" aria-label="${escapeHtmlAttribute(t("app.sidebar.resize"))}" aria-orientation="vertical" aria-valuemin="250" aria-valuemax="360" aria-valuenow="360"></div>
     <div class="sidebar-menu">
-      <a href="${startPage}">${t("app.sidebar.home")}</a>
+      <a class="sidebar-home-link" href="${startPage}"><span class="sidebar-home-icon" aria-hidden="true">${lucideIcon("Home")}</span><span>${t("app.sidebar.home")}</span></a>
     </div>
     <!-- The search field, beside the tree rather than above the content,
          because it answers the same question the tree does: where is this.
@@ -4572,18 +4573,18 @@ async function getSideBar(startPage, req) {
         data-text-show-headings="${escapeHtmlAttribute(t("app.sidebar.showHeadings"))}"
         data-text-untitled="${escapeHtmlAttribute(t("app.sidebar.untitled"))}"></div>
     </div>
-    <div class="sidebar-title sidebar-title-dirlist row" onclick="toggleDirList('sidebar-dirlist')"><b>${t("app.sidebar.site")}</b><div class="sidebar-dirlist-chevron">${lucideIcon(
+    <button type="button" class="sidebar-title sidebar-title-dirlist row" aria-expanded="false" aria-controls="sidebar-dirlist" onclick="toggleDirList('sidebar-dirlist')"><b>${t("app.sidebar.site")}</b><span class="sidebar-dirlist-chevron">${lucideIcon(
       "ChevronRight",
       null,
-      "12px"
-    )}</div></div>
+      "18px"
+    )}</span></button>
     <!-- The tree and the Content list scroll on their own (page-navigation).
          The button over the tree names the folder being read while its row is
          scrolled out; obsidian-page.js fills it. -->
     <div class="sl-tree-pane">
       <button type="button" class="sl-folder-line" hidden></button>
       <div class="sl-tree-scroll">
-        <div class="sidebar-menu sidebar-dirlist">
+        <div id="sidebar-dirlist" class="sidebar-menu sidebar-dirlist" inert>
           ${await getDirectoryListing(req)}
         </div>
       </div>
@@ -4994,7 +4995,7 @@ export async function wrapInPage(html, startPage, req, options = {}) {
       <body style="display: none;">
         <div id="topbar" class="nav-font">${await getTopBar(startPage, req, title, properties)}</div>
         <div id="wrapper"${options.sidebarFolded ? ' class="sl-sidebar-folded"' : ""}>
-          <div id="sidebar" class="nav-font">${await getSideBar(
+          <div id="sidebar" class="nav-font" role="complementary" aria-label="${escapeHtmlAttribute(await i18nOf(req).then(({ t }) => t("app.sidebar.navigation")))}">${await getSideBar(
             startPage,
             req
           )}</div>

@@ -116,9 +116,16 @@
 }
 
 .sidebar-dirlist-chevron {
-  position: relative;
-  top: 1px;
-  padding: 0px;
-  margin: 0px;
+  display: inline-flex;
+  flex: 0 0 26px;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  color: #333;
   transition: transform 0.3s ease;
+}
+
+#sidebar.dark-mode .sidebar-dirlist-chevron {
+  color: #e2e2e2;
 }

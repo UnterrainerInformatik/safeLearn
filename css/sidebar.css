@@ -26,13 +26,12 @@
   transition: background-color 0.3s ease-in-out, padding 0.3s ease, max-width 0.3s ease, opacity 0.3s ease-in-out, visibility 0.3s step-end;
 }
 
-/* The handle the column is resized by, over its full height. It belongs to the
-   column and not to a pane, so it stays while either pane scrolls. */
-#sidebar::before {
-  content: '';
+/* The handle the column is resized by, over its full height. It is a real
+   separator control so keyboard users can resize it too. */
+.sl-sidebar-resize {
   background-color: #ccc;
   position: absolute;
-  z-index: 1;
+  z-index: 2;
   top: 0;
   bottom: 0;
   right: 0;
@@ -40,17 +39,45 @@
   cursor: ew-resize;
 }
 
+.sl-sidebar-resize:focus-visible {
+  outline: 2px solid #4b7bec;
+  outline-offset: -1px;
+}
+
+html.sl-sidebar-resizing,
+html.sl-sidebar-resizing * {
+  user-select: none !important;
+  cursor: ew-resize !important;
+}
+
+#sidebar.dark-mode .sl-sidebar-resize {
+  background-color: #777;
+}
+
 /* The overlay's `.width-reveal` shows an element as a block. */
 #sidebar.width-reveal {
   display: flex !important;
+  background-color: #f4f4f4;
 }
 
 #sidebar > * {
   flex: 0 0 auto;
 }
 
-#sidebar > :first-child {
+#sidebar > .sl-sidebar-resize + * {
   margin-top: 14px;
+}
+
+.sidebar-home-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sidebar-home-icon {
+  display: inline-flex;
+  flex: 0 0 18px;
+  align-items: center;
 }
 
 /* Beside the handle, so a pane's scrollbar can be grabbed. */
@@ -133,6 +160,33 @@
 
 .folder-name {
   cursor: pointer;
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.folder-name:focus-visible,
+.sidebar-title-dirlist:focus-visible {
+  outline: 2px solid #4b7bec;
+  outline-offset: -2px;
+  border-radius: 3px;
+}
+
+.sidebar-title-dirlist {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  justify-content: space-between;
+  align-items: center;
 }
 
 .sl-nav-name {
