@@ -17,7 +17,6 @@
     max-width: none;
     width: 100%;
     min-width: 280px;
-    transition: padding 0.3s ease, width 0.3s ease, max-width 0.3s ease, padding 0.3s ease;
   }
 }
 
@@ -25,7 +24,6 @@
   #markdown-content {
     padding-left: 0px;
     padding-right: 0px;
-    transition: padding 0.3s ease, width 0.3s ease, max-width 0.3s ease, padding 0.3s ease;
   }
 }
 

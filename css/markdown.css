@@ -1,9 +1,11 @@
+/* No transition on its width or padding: both follow the sidebar, and a slide
+   would lay the whole page out anew in every frame - on the exam pages' large
+   tables slowly enough to hold up the pointer. */
 #markdown-content {
   margin: auto;
   min-width: 830.67px;
   max-width: 830.67px;
   padding-left: var(--sl-sidebar-width);
-  transition: padding 0.3s ease, width 0.3s ease, max-width 0.3s ease, padding 0.3s ease;
 }
 
 #markdown-content img {

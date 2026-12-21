@@ -106,6 +106,45 @@ document.addEventListener("DOMContentLoaded", (event) => {
 });
 
 /**
+ * Remembers what the reader has before them and answers a function that puts it
+ * back at its height. A new sidebar width wraps the page's lines anew, which
+ * makes a long page taller or shorter above the window too: without this the
+ * lesson log would stand at another week. The browser's own scroll anchoring
+ * does not act on a change of padding. At the top of the page nothing is held.
+ */
+function holdReadingPlace() {
+  const content = document.querySelector("#markdown-content");
+  if (!content || window.scrollY === 0) return () => {};
+  const stays = (element) => {
+    for (let part = element; part && part !== content; part = part.parentElement) {
+      if (["sticky", "fixed"].includes(getComputedStyle(part).position)) return true;
+    }
+    return false;
+  };
+  const style = getComputedStyle(content);
+  const box = content.getBoundingClientRect();
+  const left = box.left + parseFloat(style.paddingLeft);
+  const x = left + (Math.min(box.right, window.innerWidth) - left) * 0.6;
+  let place = null;
+  for (let y = 120; y < window.innerHeight && !place; y += 24) {
+    const hit = document.elementFromPoint(x, y);
+    if (!hit || hit === content || !content.contains(hit) || stays(hit)) continue;
+    const block = hit.closest("tr, li, p, pre, h1, h2, h3, h4, h5, h6") ?? hit;
+    if (content.contains(block) && block.getBoundingClientRect().height < window.innerHeight) place = block;
+  }
+  if (!place) return () => {};
+  const top = place.getBoundingClientRect().top;
+  const restore = () => {
+    if (place.isConnected) window.scrollBy({ top: place.getBoundingClientRect().top - top, behavior: "instant" });
+  };
+  return () => {
+    restore();
+    // Tables that fit themselves to the new width do so once it is laid out.
+    requestAnimationFrame(() => requestAnimationFrame(restore));
+  };
+}
+
+/**
  * The burger: an overlay the button opens and closes at 1024px and below, a
  * column it folds away above. Decided at click time and kept as two separate
  * states, so a column folded on a wide window does not turn into an open
@@ -116,7 +155,9 @@ function toggleSidebar() {
   const wrapper = document.querySelector("#wrapper");
   if (!window.matchMedia("(max-width: 1024px)").matches) {
     if (wrapper) {
+      const keepPlace = holdReadingPlace();
       wrapper.classList.toggle("sl-sidebar-folded");
+      keepPlace();
     }
   } else if (sidebar) {
     if (sidebar.classList.contains("width-reveal")) {
@@ -1438,7 +1479,9 @@ function resize(e) {
 
 function setSidebarWidth(width) {
   const bounded = Math.max(250, Math.min(360, width));
+  const keepPlace = window.matchMedia("(max-width: 1024px)").matches ? () => {} : holdReadingPlace();
   document.documentElement.style.setProperty("--sl-sidebar-width", `${bounded}px`);
+  keepPlace();
   document.querySelector(".sl-sidebar-resize")?.setAttribute("aria-valuenow", String(bounded));
 }
 

@@ -425,6 +425,11 @@ html.sl-sidebar-resizing * {
    content takes the freed width - the reading column centres itself, the wide
    module pages run to the left margin. */
 @media screen and (min-width: 1025px) {
+  /* Folded and unfolded at once, as the content beside it is. */
+  #sidebar {
+    transition: background-color 0.3s ease-in-out;
+  }
+
   #wrapper.sl-sidebar-folded #sidebar {
     max-width: 0;
     padding: 0;
@@ -443,10 +448,13 @@ html.sl-sidebar-resizing * {
     }
   }
 
-  /* A wide page takes the whole row, not only as much as its content needs. */
-  #wrapper.sl-sidebar-folded #markdown-content.sl-wide {
+  /* A wide page takes the whole row beside the sidebar or without it, not only
+     as much as its content needs. */
+  #markdown-content.sl-wide {
     flex: 1 1 auto;
-    min-width: 0;
+  }
+
+  #wrapper.sl-sidebar-folded #markdown-content.sl-wide {
     padding-left: 20px;
   }
 }

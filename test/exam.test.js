@@ -3536,7 +3536,7 @@ describe("online tests: writing", () => {
       await page.waitForSelector(".sl-exam-attempt-question", { visible: true, timeout: 20000 });
       assert.deepEqual(await chromeOf(page), chromeHidden, "once started only the title is left");
       assert.deepEqual(await frameOf(page), framed, "in full screen the violet frame runs around the screen and takes no clicks");
-      // The padding has a transition of its own (markdown.css), so its end is waited for.
+      // Without the sidebar the content takes its room.
       await page.waitForFunction(() => getComputedStyle(document.querySelector("#markdown-content")).paddingLeft === "20px", { timeout: 5000 });
 
       await page.evaluate(() => document.exitFullscreen());
@@ -3706,7 +3706,7 @@ describe("online tests: writing", () => {
       assert.equal(await teacher.page.$(".sl-exam-attempt-result"), null, "no result");
       assert.equal(await teacher.page.$(".sl-exam-attempt-fullscreen-bar"), null, "and no bar asks for full screen");
 
-      // The content slides back beside the returning sidebar (markdown.css's transition); a click meanwhile misses.
+      // What still moves as the chrome returns has to stand still; a click meanwhile misses.
       await teacher.page.waitForFunction(() => document.getAnimations().length === 0, { timeout: 5000 });
       await click(teacher.page, ".sl-exam-attempt-restart");
       await teacher.page.waitForSelector(".sl-exam-writing[data-preview='1'] .sl-exam-attempt-continue", { visible: true, timeout: 10000 });
