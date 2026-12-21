@@ -1,0 +1,551 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-21T19:21:19+00:00",
+  "title": "Design System: SafeLearn",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#262626",
+          "#424242",
+          "#616161",
+          "#808080",
+          "#9e9e9e",
+          "#bdbdbd",
+          "#dbdbdb",
+          "#f2f2f2"
+        ]
+      },
+      "paper-subtle": {
+        "role": "neutral",
+        "displayName": "Paper Subtle",
+        "canonical": "#f1f1f1",
+        "tonalRamp": [
+          "#262626",
+          "#424242",
+          "#616161",
+          "#808080",
+          "#9e9e9e",
+          "#bdbdbd",
+          "#dbdbdb",
+          "#f2f2f2"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#24292e",
+        "tonalRamp": [
+          "#23262a",
+          "#3a424a",
+          "#55616d",
+          "#707f8f",
+          "#929eaa",
+          "#b5bdc5",
+          "#d7dbe0",
+          "#f1f2f3"
+        ]
+      },
+      "ink-quiet": {
+        "role": "neutral",
+        "displayName": "Ink Quiet",
+        "canonical": "#54595d",
+        "tonalRamp": [
+          "#252628",
+          "#3f4346",
+          "#5c6166",
+          "#798086",
+          "#999fa3",
+          "#b9bdc0",
+          "#d9dcdd",
+          "#f2f2f3"
+        ]
+      },
+      "ink-disabled": {
+        "role": "neutral",
+        "displayName": "Ink Disabled",
+        "canonical": "#959da5",
+        "tonalRamp": [
+          "#242628",
+          "#3d4248",
+          "#596169",
+          "#757f8a",
+          "#969ea6",
+          "#b7bdc2",
+          "#d8dbde",
+          "#f2f2f3"
+        ]
+      },
+      "register-blue": {
+        "role": "primary",
+        "displayName": "Register Blue",
+        "canonical": "#0969da",
+        "tonalRamp": [
+          "#0e243f",
+          "#053d7f",
+          "#085aba",
+          "#0a76f5",
+          "#4597f7",
+          "#80b8fa",
+          "#bad9fc",
+          "#eaf2fa"
+        ]
+      },
+      "primary-wash": {
+        "role": "primary",
+        "displayName": "Primary Wash",
+        "canonical": "#e7f0f9",
+        "tonalRamp": [
+          "#162636",
+          "#1b426a",
+          "#27619b",
+          "#337fcc",
+          "#649ed8",
+          "#95bde4",
+          "#c6dbf1",
+          "#edf2f8"
+        ]
+      },
+      "button-face": {
+        "role": "neutral",
+        "displayName": "Button Face",
+        "canonical": "#fafbfc",
+        "tonalRamp": [
+          "#20262d",
+          "#324253",
+          "#496179",
+          "#607f9f",
+          "#869eb6",
+          "#acbdcd",
+          "#d2dbe4",
+          "#f0f2f4"
+        ]
+      },
+      "field-edge": {
+        "role": "neutral",
+        "displayName": "Field Edge",
+        "canonical": "#8c959f",
+        "tonalRamp": [
+          "#242629",
+          "#3c4248",
+          "#58606a",
+          "#747f8b",
+          "#959ea7",
+          "#b7bcc3",
+          "#d8dbdf",
+          "#f1f2f3"
+        ]
+      },
+      "rule-solid": {
+        "role": "neutral",
+        "displayName": "Rule Solid",
+        "canonical": "#d0d7de",
+        "tonalRamp": [
+          "#22262b",
+          "#37424e",
+          "#506172",
+          "#697f96",
+          "#8d9eaf",
+          "#b1bdc8",
+          "#d5dbe2",
+          "#f1f2f4"
+        ]
+      },
+      "week-rule": {
+        "role": "neutral",
+        "displayName": "Week Rule",
+        "canonical": "#57606a",
+        "tonalRamp": [
+          "#242629",
+          "#3c4249",
+          "#57606a",
+          "#737f8c",
+          "#959ea8",
+          "#b6bcc3",
+          "#d8dbdf",
+          "#f1f2f3"
+        ]
+      },
+      "correction-red": {
+        "role": "tertiary",
+        "displayName": "Correction Red",
+        "canonical": "#b42318",
+        "tonalRamp": [
+          "#3b1512",
+          "#751710",
+          "#ab2117",
+          "#e12c1e",
+          "#e85e54",
+          "#ef918a",
+          "#f7c4c0",
+          "#f9eceb"
+        ]
+      },
+      "error-red": {
+        "role": "tertiary",
+        "displayName": "Error Red",
+        "canonical": "#c0392b",
+        "tonalRamp": [
+          "#371815",
+          "#6c2018",
+          "#9e2f23",
+          "#d03e2f",
+          "#dc6c61",
+          "#e79b93",
+          "#f2c9c5",
+          "#f8eeed"
+        ]
+      },
+      "warning-amber": {
+        "role": "tertiary",
+        "displayName": "Warning Amber",
+        "canonical": "#b35900",
+        "tonalRamp": [
+          "#41260b",
+          "#854200",
+          "#c26000",
+          "#ff7f00",
+          "#ff9e3d",
+          "#ffbc7a",
+          "#ffdbb8",
+          "#fbf2e9"
+        ]
+      },
+      "saved-green": {
+        "role": "tertiary",
+        "displayName": "Saved Green",
+        "canonical": "#2e8b57",
+        "tonalRamp": [
+          "#193425",
+          "#21643e",
+          "#30925b",
+          "#3fc078",
+          "#6dcf98",
+          "#9bdeb9",
+          "#c9edd9",
+          "#eef7f2"
+        ]
+      },
+      "lesson-past": {
+        "role": "secondary",
+        "displayName": "Lesson Past",
+        "canonical": "#d6eedc",
+        "tonalRamp": [
+          "#1b3121",
+          "#275e35",
+          "#39894d",
+          "#4bb465",
+          "#76c68a",
+          "#a1d8af",
+          "#cdead4",
+          "#eff6f0"
+        ]
+      },
+      "lesson-future": {
+        "role": "secondary",
+        "displayName": "Lesson Future",
+        "canonical": "#eef0f2",
+        "tonalRamp": [
+          "#23262a",
+          "#39424b",
+          "#54616e",
+          "#6f7f90",
+          "#919eab",
+          "#b4bdc6",
+          "#d7dbe0",
+          "#f1f2f3"
+        ]
+      },
+      "week-now": {
+        "role": "secondary",
+        "displayName": "Week Now",
+        "canonical": "#fde3cf",
+        "tonalRamp": [
+          "#3f230e",
+          "#7f3a05",
+          "#ba5508",
+          "#f5700a",
+          "#f79245",
+          "#fab580",
+          "#fcd7ba",
+          "#faf1ea"
+        ]
+      },
+      "now-orange": {
+        "role": "secondary",
+        "displayName": "Now Orange",
+        "canonical": "#c2410c",
+        "tonalRamp": [
+          "#3e1c0f",
+          "#7d2a08",
+          "#b73d0b",
+          "#f0500f",
+          "#f47a48",
+          "#f7a482",
+          "#fbcebc",
+          "#faefea"
+        ]
+      },
+      "kind-tech": {
+        "role": "secondary",
+        "displayName": "Kind TECH",
+        "canonical": "#1b6e33",
+        "tonalRamp": [
+          "#16361f",
+          "#1a6a31",
+          "#269c48",
+          "#32cd5f",
+          "#63d985",
+          "#95e5ac",
+          "#c6f1d2",
+          "#edf8f0"
+        ]
+      },
+      "kind-pres": {
+        "role": "secondary",
+        "displayName": "Kind PRES",
+        "canonical": "#9be29b",
+        "tonalRamp": [
+          "#183518",
+          "#1e671e",
+          "#2c962c",
+          "#39c639",
+          "#69d369",
+          "#98e198",
+          "#c8efc8",
+          "#edf7ed"
+        ]
+      },
+      "kind-exe": {
+        "role": "secondary",
+        "displayName": "Kind EXE",
+        "canonical": "#ffd740",
+        "tonalRamp": [
+          "#41360b",
+          "#856900",
+          "#c29900",
+          "#ffca00",
+          "#ffd63d",
+          "#ffe37a",
+          "#fff0b8",
+          "#fbf7e9"
+        ]
+      },
+      "kind-other": {
+        "role": "secondary",
+        "displayName": "Kind Other",
+        "canonical": "#c62828",
+        "tonalRamp": [
+          "#381414",
+          "#6e1616",
+          "#a12121",
+          "#d42b2b",
+          "#de5e5e",
+          "#e99191",
+          "#f3c4c4",
+          "#f8ecec"
+        ]
+      },
+      "brick-sitting": {
+        "role": "secondary",
+        "displayName": "Sitting Violet",
+        "canonical": "#7c3aed",
+        "tonalRamp": [
+          "#20103d",
+          "#340b79",
+          "#4c10b2",
+          "#6415ea",
+          "#894def",
+          "#ae86f4",
+          "#d3bef9",
+          "#f0ebfa"
+        ]
+      },
+      "brick-task": {
+        "role": "secondary",
+        "displayName": "Task Cyan",
+        "canonical": "#0891b2",
+        "tonalRamp": [
+          "#0e353f",
+          "#06677f",
+          "#0897b9",
+          "#0bc7f4",
+          "#46d4f7",
+          "#80e2f9",
+          "#bbeffc",
+          "#eaf7fa"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "body": {
+        "displayName": "Body",
+        "purpose": "Records, labels, fields."
+      },
+      "secondary": {
+        "displayName": "Secondary",
+        "purpose": "Crumbs, quiet lines, explanations."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Tags, dates on bricks, counts."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "Every action; primary at weight 600."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Code."
+      }
+    },
+    "shadows": [
+      {
+        "name": "popover",
+        "value": "0 2px 8px rgba(27,31,35,0.15)",
+        "purpose": "A popover, a menu."
+      },
+      {
+        "name": "panel",
+        "value": "0 4px 16px rgba(27,31,35,0.15)",
+        "purpose": "A larger floating panel."
+      },
+      {
+        "name": "dialog",
+        "value": "0 8px 24px rgba(27,31,35,0.15)",
+        "purpose": "A dialog over its backdrop."
+      },
+      {
+        "name": "brick-rest",
+        "value": "inset 0 1px 0 rgba(255,255,255,0.8), 0 1px 2px rgba(27,31,35,0.14)",
+        "purpose": "A brick at rest."
+      },
+      {
+        "name": "brick-lift",
+        "value": "inset 0 1px 0 rgba(255,255,255,0.8), 0 2px 5px rgba(27,31,35,0.3)",
+        "purpose": "A brick being carried."
+      }
+    ],
+    "motion": [
+      {
+        "name": "button-face",
+        "value": "background-color 0.2s cubic-bezier(0.3, 0, 0.5, 1)",
+        "purpose": "A button's hover."
+      },
+      {
+        "name": "brick-lift",
+        "value": "box-shadow 0.12s ease",
+        "purpose": "A movable brick lifting; only without reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "700px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Every ordinary action.",
+      "html": "<button class=\"ds-b\">Add pages</button>",
+      "css": ".ds-b{font:500 16px/20px system-ui,sans-serif;padding:5px 12px;border:1px solid rgba(27,31,35,.15);border-radius:6px;background:#fafbfc;color:#24292e;cursor:pointer;transition:background-color .2s cubic-bezier(.3,0,.5,1)}.ds-b:hover{background:#f3f4f6}.ds-b:active{background:#edeff2}.ds-b:focus-visible{outline:2px solid #0969da;outline-offset:1px}"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one leading action of a form or dialog.",
+      "html": "<button class=\"ds-b ds-bp\">Take over</button>",
+      "css": ".ds-b{font:500 16px/20px system-ui,sans-serif;padding:5px 12px;border:1px solid rgba(27,31,35,.15);border-radius:6px;background:#fafbfc;color:#24292e;cursor:pointer;transition:background-color .2s cubic-bezier(.3,0,.5,1)}.ds-b:hover{background:#f3f4f6}.ds-b:active{background:#edeff2}.ds-b:focus-visible{outline:2px solid #0969da;outline-offset:1px}.ds-bp{background:#e7f0f9;border-color:rgba(9,105,218,.45);font-weight:600}.ds-bp:hover{background:#d6e6f6}"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "A destructive action, before its confirmation.",
+      "html": "<button class=\"ds-b ds-bd\">Delete</button>",
+      "css": ".ds-b{font:500 16px/20px system-ui,sans-serif;padding:5px 12px;border:1px solid rgba(27,31,35,.15);border-radius:6px;background:#fafbfc;color:#24292e;cursor:pointer;transition:background-color .2s cubic-bezier(.3,0,.5,1)}.ds-b:hover{background:#f3f4f6}.ds-b:active{background:#edeff2}.ds-b:focus-visible{outline:2px solid #0969da;outline-offset:1px}.ds-bd{color:#b42318;border-color:rgba(180,35,24,.35)}"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "A field that saves as it changes.",
+      "html": "<input class=\"ds-f\" value=\"up to Inheritance\">",
+      "css": ".ds-f{box-sizing:border-box;height:32px;padding:5px 8px;font:16px system-ui,sans-serif;color:#24292e;background:#fff;border:1px solid #8c959f;border-radius:6px}.ds-f:hover{border-color:#57606a}.ds-f:focus-visible{outline:2px solid #0969da;outline-offset:1px}"
+    },
+    {
+      "name": "Brick",
+      "kind": "custom",
+      "refersTo": "brick",
+      "description": "A page or text on the planning pages, in its kind's colour with its tag.",
+      "html": "<span class=\"ds-brick\" tabindex=\"0\"><span class=\"ds-tag\">TECH</span>(04) Queries</span>",
+      "css": ".ds-brick{display:inline-flex;gap:8px;align-items:center;padding:4px 8px;font:16px system-ui,sans-serif;color:#24292e;border:1px solid #1b6e33;border-radius:6px;background-color:rgba(27,110,51,.24);background-image:linear-gradient(to bottom,rgba(255,255,255,.6) 0,transparent 55%);box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 1px 2px rgba(27,31,35,.14)}.ds-brick:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 2px 5px rgba(27,31,35,.3)}.ds-tag{font-size:.8em;font-weight:600;padding:0 4px;border-radius:4px;color:#fff;background:rgba(11,61,28,.65)}.ds-brick:focus-visible{outline:2px solid #0969da;outline-offset:1px}"
+    },
+    {
+      "name": "Dialog",
+      "kind": "card",
+      "refersTo": "dialog",
+      "description": "A native dialog: a question or a small form.",
+      "html": "<div class=\"ds-d\">Move Quarkus REST Basics to Mon, 08.03.2027, 08:05?</div>",
+      "css": ".ds-d{max-width:24em;padding:16px 24px;font:16px system-ui,sans-serif;color:#24292e;background:#fff;border:1px solid #d0d7de;border-radius:8px;box-shadow:0 8px 24px rgba(27,31,35,.15)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Class Register",
+    "overview": "The teacher area is a register: the book a teacher looks things up in and writes things into. It is sober, dense and dependable. A page shows records, the records can be changed where they stand, and nothing on the page is there for its looks. Colour appears only where it carries meaning: the kind of a piece of material, the state of a lesson by the clock, a warning, a danger.\n\nIt is none of these, and a change that moves it towards one is wrong: a SaaS dashboard; a playful learning app; a sluggish school portal; a spreadsheet.",
+    "keyCharacteristics": [
+      "Dense, scannable records; the structure of the data is the layout.",
+      "Colour is a sign, never decoration, and never the only sign.",
+      "Every field saves as it changes; there is no Save button.",
+      "Light and dark are equal: every colour has both values.",
+      "The reader's own text size governs; the module sizes itself in `em`."
+    ],
+    "rules": [
+      {
+        "name": "The Variable Rule",
+        "section": "colors",
+        "body": "A rule in `css/exam.css` names a variable, never a colour of its own. `test/exam-css.test.js` enforces it. A new colour is a new token with a light and a dark value."
+      },
+      {
+        "name": "The Second Sign Rule",
+        "section": "colors",
+        "body": "Colour is never the only sign. A kind carries its tag, a held entry its ✓, a past lesson the word \"Past\" for a screen reader, a dead page its ⚠."
+      },
+      {
+        "name": "The Two Small Sizes Rule",
+        "section": "typography",
+        "body": "Secondary text is 0.9em or 0.8em, through the two tokens. A third small size is drift."
+      },
+      {
+        "name": "The Floating Rule",
+        "section": "elevation",
+        "body": "A shadow means \"this floats\": a menu, a dialog, a brick being carried. Nothing that lies in the page's flow casts one, the brick's hairline excepted."
+      }
+    ],
+    "dos": [
+      "Do take every colour, radius and space from a `--sl-exam-*` token, and give a new colour a dark value.",
+      "Do pair every colour sign with a second one: a tag, a mark, a word.",
+      "Do keep controls at 32px and name every icon button.",
+      "Do put an action at the structure it acts on, and offer Undo for whatever can be taken back.",
+      "Do lead an empty state to its next step.",
+      "Do keep one wording for one thing, in English and German.",
+      "Do respect `prefers-reduced-motion`; motion only confirms a change of state."
+    ],
+    "donts": [
+      "Don't add a Save button to a form; a field saves as it changes.",
+      "Don't use shadow, gradient or colour for decoration, or build a page out of cards of figures.",
+      "Don't add a display typeface, fluid heading sizes or a third small text size to a working page.",
+      "Don't add mascots, badges, illustrations or reward animations.",
+      "Don't nest menus or send the teacher to another page for a step that fits where they are.",
+      "Don't weight every cell the same; a grid shows what matters first."
+    ]
+  }
+}
