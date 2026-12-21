@@ -1,6 +1,11 @@
 // Measures the static DOM dumps planning.mjs writes (png/<dir>/d-*.html) in
 // Chromium and headless Firefox at 1440 and 390 px: rows, cells, bricks,
 // sideways overflow. No login: the pages are static with the real CSS.
+// For a grid also (planning-ui-foundations 1.6): whether the grid scrolls in
+// a box of its own (`gridScrolls`), whether its frame scrolls sideways
+// (`frameSideways`), and how far the column head stands from the frame's
+// upper edge after the frame is scrolled down by 600 px (`headGap`, 0 when it
+// stays in place).
 //
 //   node AI/ui-review/shots/measure-planning.mjs planning-before
 import fs from "node:fs";
@@ -25,6 +30,14 @@ for (const browserName of ["chrome", "firefox"]) {
         const avg = (list) => (list.length ? round(list.reduce((a, b) => a + b, 0) / list.length) : null);
         const boxes = (selector) => [...document.querySelectorAll(selector)].map((el) => el.getBoundingClientRect()).filter((box) => box.width > 0);
         const grid = document.querySelector(".sl-exam-plan-grid");
+        const frame = document.querySelector(".sl-exam-plan-scroll");
+        const head = grid?.querySelector("thead th");
+        let headGap = null;
+        if (frame && head && head.getBoundingClientRect().height > 0) {
+          frame.scrollTop = 600;
+          headGap = round(head.getBoundingClientRect().top - frame.getBoundingClientRect().top - frame.clientTop);
+          frame.scrollTop = 0;
+        }
         return {
           overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
           gridWidth: grid ? round(grid.getBoundingClientRect().width) : null,
@@ -34,6 +47,9 @@ for (const browserName of ["chrome", "firefox"]) {
           block: avg(boxes(".sl-exam-block").map((box) => box.height)),
           height: round(document.documentElement.scrollHeight),
           bricks: document.querySelectorAll(".sl-exam-brick").length,
+          gridScrolls: grid ? grid.scrollWidth > grid.clientWidth + 1 && getComputedStyle(grid).overflowX !== "visible" : null,
+          frameSideways: frame ? frame.scrollWidth > frame.clientWidth + 1 : null,
+          headGap,
         };
       });
       results[`${file} ${width}`] ??= {};

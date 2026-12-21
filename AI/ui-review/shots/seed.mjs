@@ -231,11 +231,11 @@ export function seed({ databasePath, teacher, student }) {
     out.courses = { wmc: wmc.id, pos: pos.id, wmc3: wmc3.id };
     // The timetable: the teacher's lessons of WMC, one under another name, and a colleague's beside them.
     enterTeacher(db, k4a.id, "max.huber");
-    const lessons = (course, username, ...entries) =>
-      classes.setCourseLessons(db, course.id, username, entries.map(([weekday, period, label]) => ({ weekday, period, label })), parsePeriods(schoolPeriods));
-    lessons(wmc, teacher, [1, 2], [1, 3], [4, 5, "1POSEVS"]);
-    lessons(wmc, "max.huber", [1, 2], [2, 6]);
-    lessons(pos, "max.huber", [1, 4], [4, 6]);
+    // One call per course: it replaces all of a course's lessons, each with its teachers (course-lesson-teachers).
+    const lessons = (course, ...entries) =>
+      classes.setCourseLessons(db, course.id, entries.map(([weekday, period, teachers, label]) => ({ weekday, period, teachers, label })), parsePeriods(schoolPeriods), { caller: teacher });
+    lessons(wmc, [1, 2, [teacher, "max.huber"]], [1, 3, [teacher]], [4, 5, [teacher], "1POSEVS"], [2, 6, ["max.huber"]]);
+    lessons(pos, [1, 4, ["max.huber"]], [4, 6, ["max.huber"]]);
 
     // The pool.
     poolImport.importPool(db, poolXml("de", diagram().toString("base64")), poolXml("en", diagram().toString("base64")));
@@ -377,7 +377,7 @@ export function seed({ databasePath, teacher, student }) {
 
     // 3. Planned: a sitting next Monday.
     const planned = tests.createTest(db, wmc.id, { name: "Online-Test REST & Statuscodes", questionIds: inCategory("WMC/HTTP/Statuscodes").concat(inCategory("WMC/HTTP/Grundlagen").slice(1, 3)) });
-    const plannedSitting = tests.createSitting(db, planned.id, { opensAt: "2026-12-21T08:00:00.000Z", closesAt: "2026-12-21T08:15:00.000Z", durationMinutes: 20 });
+    const plannedSitting = tests.createSitting(db, planned.id, { opensAt: "2027-01-11T08:00:00.000Z", closesAt: "2027-01-11T08:15:00.000Z", durationMinutes: 20 });
     out.tests.planned = planned.id;
     out.sittings.planned = plannedSitting.id;
 

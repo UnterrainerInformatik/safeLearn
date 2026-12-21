@@ -916,6 +916,9 @@ async function logIn(page, role, account) {
  */
 const unanswered = new WeakMap();
 
+/** Per page, the pathnames `holdRequests` holds, each with the requests held so far. */
+const held = new WeakMap();
+
 /**
  * Runs `load` with every request the session makes to `pathname` left open —
  * neither answered nor refused — and releases it afterwards.
@@ -946,6 +949,29 @@ export async function whileUnanswered(session, pathname, load) {
 }
 
 /**
+ * Holds every GET the session makes to `pathname` from now on, unanswered,
+ * until `release()` lets the held ones go on to the server and stops holding.
+ * `count()` says how many are held. For what a page shows while its data is
+ * on the way, such as an undo notice waiting for the redraw. Only a session
+ * that intercepts requests can do this, as with `whileUnanswered`.
+ */
+export function holdRequests(session, pathname) {
+  const paths = held.get(session.page);
+  if (!paths) {
+    throw new Error(`The ${session.role} session does not intercept its requests, so ${pathname} cannot be held. Use sharedSession("${session.role}").`);
+  }
+  const requests = [];
+  paths.set(pathname, requests);
+  return {
+    count: () => requests.length,
+    release: () => {
+      if (paths.get(pathname) === requests) paths.delete(pathname);
+      for (const request of requests.splice(0)) request.continue().catch(() => {});
+    },
+  };
+}
+
+/**
  * Refuses every request to a host that is neither the application nor the
  * identity provider, and records which hosts were turned away so a check can
  * report on them.
@@ -961,6 +987,7 @@ export async function whileUnanswered(session, pathname, load) {
 async function refuseForeignHosts(page, refused) {
   await page.setRequestInterception(true);
   unanswered.set(page, new Set());
+  held.set(page, new Map());
   page.on("request", (request) => {
     const resume = () => request.continue().catch(() => {});
     const address = request.url();
@@ -983,6 +1010,11 @@ async function refuseForeignHosts(page, refused) {
     // `whileUnanswered` holds the path, which is what a request that never
     // answers looks like from inside the page.
     if (unanswered.get(page)?.has(parsed.pathname)) return;
+    const holding = request.method() === "GET" ? held.get(page)?.get(parsed.pathname) : undefined;
+    if (holding) {
+      holding.push(request);
+      return;
+    }
     if (reachableHosts.has(parsed.host)) {
       resume();
       return;
@@ -1589,6 +1621,39 @@ export async function confirmInDialog(target, selector, { between, ...options } 
   await between?.(said);
   await pause(confirmPauseMs);
   await click(target, "dialog.sl-exam-danger[open] .sl-exam-danger-confirm");
+}
+
+let undoMarks = 0;
+
+/**
+ * Chooses Undo in the notice whose Undo button `selector` names, and waits
+ * until that notice is gone. The notice stays until the page shows the
+ * restored state (exam-ui-conventions), so the next step works on the redrawn
+ * page, not on elements about to be replaced. It waits for that one notice
+ * element to be detached, not for fewer notices: a later action may add one.
+ */
+export async function undoAndWait(target, selector, { timeout = clickTimeoutMs } = {}) {
+  await target.waitForSelector(selector, { timeout });
+  const mark = `undo-${++undoMarks}`;
+  const marked = await target.$eval(
+    selector,
+    (undo, value) => {
+      const notice = undo.closest(".sl-exam-undo-notice");
+      if (!notice) return false;
+      notice.dataset.checkUndo = value;
+      return true;
+    },
+    mark
+  );
+  if (!marked) throw new Error(`${selector} is no Undo inside a notice on ${target.url()}`);
+  const notice = `.sl-exam-undo-notice[data-check-undo="${mark}"]`;
+  await click(target, `${notice} .sl-exam-undo`, { timeout });
+  try {
+    await target.waitForFunction((gone) => !document.querySelector(gone), { timeout }, notice);
+  } catch (error) {
+    const said = await bounded(() => target.$eval(notice, (element) => element.textContent), 3000);
+    throw new Error(`the undo notice did not go within ${timeout} ms on ${target.url()}${said ? `; it says: ${said}` : ""}`, { cause: error });
+  }
 }
 
 /** The reason the field `selector` shows for a value that was refused, or null: the text tied to it, as assistive technology reads it. */

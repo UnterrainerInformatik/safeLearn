@@ -42,13 +42,15 @@
   --sl-exam-border-button: rgba(27, 31, 35, 0.15);
   --sl-exam-border-strong: rgba(27, 31, 35, 0.3);
   --sl-exam-border-pressed: rgba(27, 31, 35, 0.45);
-  --sl-exam-border-field: #8c959f;
+  --sl-exam-border-field: #6e7781;
   --sl-exam-border-solid: #d0d7de;
   --sl-exam-border-rule: #5f5f5f;
   --sl-exam-border-dashed: rgba(127, 127, 127, 0.5);
   --sl-exam-text: #24292e;
   --sl-exam-text-disabled: #959da5;
   --sl-exam-text-quiet: #54595d;
+  /* Quiet text on a brick: 4.5:1 on every fill over every ground (planning-ui-foundations D11). */
+  --sl-exam-brick-quiet: #43484c;
   --sl-exam-text-note: rgba(27, 31, 35, 0.7);
   --sl-exam-text-on-fill: #ffffff;
   --sl-exam-accent: #0969da;
@@ -166,11 +168,13 @@
   --sl-exam-border-button: rgba(255, 255, 255, 0.25);
   --sl-exam-border-strong: rgba(255, 255, 255, 0.35);
   --sl-exam-border-pressed: rgba(255, 255, 255, 0.5);
-  --sl-exam-border-field: #545d68;
+  --sl-exam-border-field: #8b949e;
   --sl-exam-border-solid: #545d68;
   --sl-exam-text: #e6edf3;
   --sl-exam-text-disabled: rgba(230, 237, 243, 0.45);
   --sl-exam-text-quiet: #a2a9b1;
+  /* The darkest brick (EXE, chosen, under the gloss) leaves no room below the text's own ink. */
+  --sl-exam-brick-quiet: #e6edf3;
   --sl-exam-text-note: rgba(255, 255, 255, 0.7);
   --sl-exam-accent: #58a6ff;
   --sl-exam-accent-border: rgba(88, 166, 255, 0.6);
@@ -766,6 +770,32 @@
   background-color: var(--sl-exam-surface);
   color: var(--sl-exam-text);
   box-shadow: 0 4px 16px var(--sl-exam-shadow);
+}
+
+/* A refusal in the same layer (planning-ui-foundations D3): an edge and a word in the error's colour, an icon, no timer. */
+.sl-exam-refusal-notice {
+  justify-content: flex-start;
+  gap: var(--sl-exam-space-2);
+  max-width: 40em;
+  border-color: var(--sl-exam-error);
+  border-left-width: 4px;
+}
+
+.sl-exam-refusal-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sl-exam-space-1);
+  color: var(--sl-exam-error);
+}
+
+.sl-exam-refusal-notice .sl-exam-undo-text {
+  flex: 1;
+}
+
+.sl-exam-refusal-close {
+  flex: none;
+  margin-left: var(--sl-exam-space-2);
 }
 
 /* What would be lost, before a dialog's red button (design D10). */
@@ -6821,6 +6851,8 @@ button.sl-exam-calendar-month-name {
   background-image: linear-gradient(var(--brick-wash), var(--brick-wash)), linear-gradient(to bottom, var(--sl-exam-brick-gloss) 0, transparent 55%);
   box-shadow: inset 0 1px 0 var(--sl-exam-brick-highlight), 0 1px 2px var(--sl-exam-brick-shadow);
   color: var(--sl-exam-text);
+  /* Whatever is quiet on a brick takes the brick's quiet ink (planning-ui-foundations D11). */
+  --sl-exam-text-quiet: var(--sl-exam-brick-quiet);
 }
 
 .sl-exam-brick[data-kind] {
@@ -6958,7 +6990,8 @@ button.sl-exam-calendar-month-name {
   box-shadow: none;
 }
 
-.sl-exam-brick a:is(:link, :visited) {
+/* Under #markdown-content and .sl-exam: the reader's link colour (css/movement.css, later in the cascade) carries that ID and, in dark mode, a class. */
+#markdown-content .sl-exam .sl-exam-brick a:is(:link, :visited) {
   color: inherit;
   text-decoration: underline;
 }
@@ -6980,14 +7013,15 @@ button.sl-exam-calendar-month-name {
   box-shadow: inset 0 1px 0 var(--sl-exam-brick-highlight), 0 2px 5px var(--sl-exam-brick-lift);
 }
 
-.sl-exam-brick:focus-visible {
+.sl-exam-brick:focus-visible,
+.sl-exam-item:focus-visible {
   outline: 2px solid var(--sl-exam-accent);
   outline-offset: 1px;
 }
 
-/* The grip stays as the keyboard's handle, quiet at the brick's left edge. */
+/* The grip stays as the keyboard's handle, quiet at the brick's left edge: 3:1 on every fill (planning-ui-foundations D11). */
 .sl-exam-brick .sl-exam-drag-handle {
-  opacity: 0.55;
+  opacity: 0.7;
 }
 
 .sl-exam-brick:is(:hover, :focus-within) .sl-exam-drag-handle {
@@ -7509,7 +7543,7 @@ button.sl-exam-calendar-month-name {
 
 #markdown-content .sl-exam-plan-grid.is-wide {
   width: 100%;
-  min-width: calc(var(--plan-week-column) + var(--plan-columns) * 11rem);
+  min-width: calc(var(--plan-week-column) + var(--plan-columns) * 9rem);
   max-width: none;
 }
 
@@ -7523,7 +7557,7 @@ button.sl-exam-calendar-month-name {
 }
 
 .sl-exam-plan-grid.is-wide tr {
-  grid-template-columns: var(--plan-week-column) repeat(var(--plan-columns), minmax(11rem, 1fr));
+  grid-template-columns: var(--plan-week-column) repeat(var(--plan-columns), minmax(9rem, 1fr));
 }
 
 #markdown-content .sl-exam-plan-grid :is(th, td) {
@@ -7715,12 +7749,12 @@ button.sl-exam-calendar-month-name {
   border: 2px dashed var(--sl-exam-warning);
 }
 
-.sl-exam-plan-grid tbody .sl-exam-plan-cell.is-chosen::after {
+#markdown-content .sl-exam-plan .sl-exam-plan-grid tbody .sl-exam-plan-cell.is-chosen::after {
   border: 2px solid var(--sl-exam-accent);
   border-radius: var(--sl-exam-radius-s);
 }
 
-.sl-exam-plan-grid tbody .sl-exam-plan-cell.is-drop-into::after {
+#markdown-content .sl-exam-plan .sl-exam-plan-grid tbody .sl-exam-plan-cell.is-drop-into::after {
   border: 2px dashed var(--sl-exam-accent);
   background: var(--sl-exam-slot);
 }
@@ -7829,7 +7863,7 @@ button.sl-exam-calendar-month-name {
 }
 
 .sl-exam-plan-grid.is-wide .sl-exam-plan-week.is-current {
-  grid-template-columns: repeat(var(--plan-columns), minmax(11rem, 1fr));
+  grid-template-columns: repeat(var(--plan-columns), minmax(9rem, 1fr));
 }
 
 .sl-exam-plan-week.is-current + .sl-exam-plan-week {
@@ -8032,6 +8066,7 @@ button.sl-exam-calendar-month-name {
 
 .sl-exam-plan-reach-field {
   flex: 1;
+  width: 0;
   min-width: 0;
   box-sizing: border-box;
   font-size: var(--sl-exam-text-small);
@@ -8061,7 +8096,37 @@ button.sl-exam-calendar-month-name {
 .sl-exam-plan-cell-tools {
   margin-left: auto;
   display: inline-flex;
-  gap: 2px;
+  /* Two 32 px targets on 24 px buttons meet and do not overlap (planning-ui-foundations D11). */
+  gap: var(--sl-exam-space-2);
+}
+
+/* A planning page's icon buttons keep their 24 px box and gain a 32 px target (planning-ui-foundations D11). */
+.sl-exam-plan .sl-exam-icon-button,
+.sl-exam-curriculum .sl-exam-icon-button {
+  position: relative;
+}
+
+.sl-exam-plan .sl-exam-icon-button::before,
+.sl-exam-curriculum .sl-exam-icon-button::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+
+/* A placeholder at the module's quiet ink, not the browser's paler one. */
+.sl-exam-plan ::placeholder,
+.sl-exam-curriculum ::placeholder {
+  color: var(--sl-exam-text-quiet);
+  opacity: 1;
+}
+
+/* The headings that name a semester's rows and the panel (D12) keep the look of what they wrap. */
+#markdown-content .sl-exam-plan :is(.sl-exam-plan-semester-heading, .sl-exam-plan-panel-heading) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  color: inherit;
 }
 
 .sl-exam-plan-entries,
@@ -8088,6 +8153,11 @@ button.sl-exam-calendar-month-name {
 .sl-exam-plan-running,
 .sl-exam-plan-sittings {
   margin-top: var(--sl-exam-space-1);
+}
+
+/* Below a head with a lesson's grip and menu, one pixel more: the 32 px targets of the head and of the first brick meet without overlapping (planning-ui-foundations D11). */
+.sl-exam-plan-week:not(.is-current) .sl-exam-plan-cell-head:has(.sl-exam-icon-button) ~ :is(.sl-exam-plan-entries:not(:empty), .sl-exam-plan-ghosts, .sl-exam-plan-running, .sl-exam-plan-sittings) {
+  margin-top: calc(var(--sl-exam-space-1) + 1px);
 }
 
 .sl-exam-plan-running {
@@ -8132,14 +8202,23 @@ button.sl-exam-calendar-month-name {
   content: " – ";
 }
 
+/* As wide as their place, and never what keeps a column wide: a field's own
+   width (its 20 characters) would hold a lesson above its 9rem (D2). */
 .sl-exam-plan-note-field,
 .sl-exam-plan-text-field,
 .sl-exam-plan-week-note-field,
 .sl-exam-plan-week-note-new,
 .sl-exam-plan-new-text {
-  width: 100%;
-  min-width: 0;
+  width: 0;
+  min-width: 100%;
   box-sizing: border-box;
+}
+
+/* A week's notes stand side by side below its lessons, each as wide as its field and its remove button. */
+.sl-exam-plan-week-note .sl-exam-plan-week-note-field {
+  flex: 1;
+  width: 14rem;
+  min-width: 0;
 }
 
 .sl-exam-plan-continued {
@@ -8594,7 +8673,7 @@ button.sl-exam-calendar-month-name {
   color: var(--sl-exam-text-quiet);
 }
 
-.sl-exam-forecast-add-row td {
+#markdown-content .sl-exam-plan .sl-exam-forecast-add-row td {
   text-align: left;
   padding: var(--sl-exam-space-2);
 }
@@ -8639,7 +8718,7 @@ button.sl-exam-calendar-month-name {
     --plan-cell-x: var(--sl-exam-space-3);
   }
 
-  .sl-exam-plan-grid thead {
+  #markdown-content .sl-exam-plan .sl-exam-plan-grid thead {
     display: none;
   }
 

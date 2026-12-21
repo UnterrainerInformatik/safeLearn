@@ -342,9 +342,107 @@ function layer() {
 const NOTICE_MS = 8000;
 
 /**
+ * The list at the page's lower edge that holds the notices - what was done
+ * with Undo, and on the planning pages what was refused. Outside the
+ * elements, so a redraw leaves it; announced politely.
+ */
+function noticeList() {
+  let list = document.querySelector(".sl-exam-undo-notices");
+  if (!list) {
+    list = h("div", { class: "sl-exam sl-exam-undo-notices", role: "status", "aria-live": "polite" });
+    layer().append(list);
+  }
+  return list;
+}
+
+/** Whether `target` takes text, where Ctrl+Z belongs to what was typed. */
+function takesText(target) {
+  return target instanceof Element && (target.matches("input, textarea, select") || target.isContentEditable);
+}
+
+/** The Undo buttons of the notices that stand, oldest first; the key takes the newest (planning-ui-foundations D4). */
+const undoButtons = [];
+
+function undoByKey(event) {
+  if (event.key.toLowerCase() !== "z" || event.shiftKey || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+  if (takesText(event.target) || event.defaultPrevented) return;
+  const newest = undoButtons.filter((each) => each.isConnected && !each.disabled).at(-1);
+  if (!newest) return;
+  event.preventDefault();
+  newest.click();
+}
+
+/** Keeps the key listening exactly while an Undo button stands. */
+function trackUndo(undo, on) {
+  const at = undoButtons.indexOf(undo);
+  if (on && at < 0) undoButtons.push(undo);
+  if (!on && at >= 0) undoButtons.splice(at, 1);
+  for (let index = undoButtons.length - 1; index >= 0; index -= 1) if (!undoButtons[index].isConnected) undoButtons.splice(index, 1);
+  document.removeEventListener("keydown", undoByKey);
+  if (undoButtons.length > 0) document.addEventListener("keydown", undoByKey);
+}
+
+/**
+ * A refusal on a planning page (planning-ui-foundations D3): in the notice
+ * layer, so it is in view wherever the page is scrolled. Announced at once by
+ * its own `role="alert"`; marked by an icon and a word, not by colour alone;
+ * it stays until its button or Escape closes it, or `clearRefusals()`, which
+ * a page calls when its next change succeeds.
+ */
+export function refusalNotice(text) {
+  const close = h(
+    "button",
+    { type: "button", class: "sl-exam-icon-button sl-exam-refusal-close", "aria-label": t("exam.frame.closeRefusal"), title: t("exam.frame.closeRefusal") },
+    icon("x")
+  );
+  const notice = h(
+    "div",
+    { class: "sl-exam-undo-notice sl-exam-refusal-notice", role: "alert" },
+    h("span", { class: "sl-exam-refusal-mark" }, icon("circle-alert"), " ", h("strong", {}, t("exam.frame.refused"))),
+    h("span", { class: "sl-exam-undo-text" }, text),
+    close
+  );
+  const remove = () => {
+    const had = notice.contains(document.activeElement);
+    notice.remove();
+    if (had) document.activeElement?.blur?.();
+  };
+  close.addEventListener("click", remove);
+  notice.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    remove();
+  });
+  noticeList().append(notice);
+  return notice;
+}
+
+/** Takes every refusal notice away: the page's last change succeeded. */
+export function clearRefusals() {
+  for (const notice of document.querySelectorAll(".sl-exam-refusal-notice")) notice.remove();
+}
+
+/**
+ * Tells assistive technology `text` without taking the focus
+ * (planning-ui-foundations D9): a visually hidden, polite status in the notice
+ * layer. The same text twice is told twice.
+ */
+export function announce(text) {
+  let region = document.querySelector(".sl-exam-announcer");
+  if (!region) {
+    region = h("div", { class: "sl-exam-visually-hidden sl-exam-announcer", role: "status", "aria-live": "polite" });
+    layer().append(region);
+  }
+  region.textContent = "";
+  requestAnimationFrame(() => (region.textContent = text));
+}
+
+/**
  * A button that acts at once, for what can be taken back. `action(onUndo,
  * button)` makes the request, handing `onUndo` to `examApi`; once it is done, a notice
- * says `done` and offers Undo. `onUndone()` draws the page anew after it.
+ * says `done` and offers Undo. `onUndone()` draws the page anew after it; the
+ * notice waits for the promise it returns before it goes.
  */
 export function undoableButton({ action, done, onUndone = () => {}, ...props }) {
   const element = button({
@@ -367,32 +465,48 @@ export function undoableButton({ action, done, onUndone = () => {}, ...props }) 
  * Exported for a change that is no button's, such as a click in the calendar.
  */
 export function undoNotice({ text, token, onUndone }) {
-  let list = document.querySelector(".sl-exam-undo-notices");
-  if (!list) {
-    list = h("div", { class: "sl-exam sl-exam-undo-notices", role: "status", "aria-live": "polite" });
-    layer().append(list);
-  }
+  const list = noticeList();
   let timer;
   let held = false;
+  let undoing = false;
   const wait = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => notice.remove(), NOTICE_MS);
+    if (undoing) return;
+    timer = setTimeout(gone, NOTICE_MS);
+  };
+  const gone = () => {
+    notice.remove();
+    trackUndo(undo, false);
   };
   const message = h("span", { class: "sl-exam-undo-text" }, text);
+  // Ctrl+Z, or Cmd+Z on a Mac, outside a field takes the newest notice's Undo (design D4).
   const undo = button({
     label: t("exam.frame.undo"),
     class: "sl-exam-undo",
+    title: t("exam.frame.undoKey"),
+    "aria-keyshortcuts": "Control+Z Meta+Z",
     action: async () => {
       undo.disabled = true;
+      undoing = true;
+      clearTimeout(timer);
       try {
         await examApi(`/undo/${token}`, { method: "POST" });
-        notice.remove();
-        onUndone();
       } catch (error) {
         undo.remove();
+        trackUndo(undo, false);
         message.textContent = refusal(error);
         held = false;
+        undoing = false;
         wait();
+        return;
+      }
+      // The notice stays until the page shows the restored state, so a click
+      // after it is gone never lands on an element about to be replaced. A
+      // failed redraw is the page's own error: the undo itself succeeded.
+      try {
+        await onUndone?.();
+      } finally {
+        gone();
       }
     },
   });
@@ -411,6 +525,7 @@ export function undoNotice({ text, token, onUndone }) {
   notice.addEventListener("pointerleave", letGo);
   notice.addEventListener("focusout", () => setTimeout(letGo));
   list.append(notice);
+  trackUndo(undo, true);
   wait();
 }
 
@@ -1029,6 +1144,8 @@ export function gridArrowKeys(table) {
 const saving = new Set();
 /** Fields whose value was refused and is not saved. */
 const refused = new Set();
+/** Fields for something new that hold text not stored yet (`unsentField`). */
+const unsent = new Set();
 
 window.addEventListener("beforeunload", (event) => {
   if (saving.size === 0) return;
@@ -1047,12 +1164,13 @@ function tellStatuses() {
     refused.delete(field);
     field.clearReason?.();
   }
-  if (refused.size > 0 && !watcher) {
+  for (const field of unsent) if (!field.isConnected) unsent.delete(field);
+  if (refused.size + unsent.size > 0 && !watcher) {
     watcher = new MutationObserver(() => {
-      if ([...refused].some((field) => !field.isConnected)) tellStatuses();
+      if ([...refused, ...unsent].some((field) => !field.isConnected)) tellStatuses();
     });
     watcher.observe(document.body, { childList: true, subtree: true });
-  } else if (refused.size === 0) {
+  } else if (refused.size + unsent.size === 0) {
     watcher?.disconnect();
     watcher = null;
   }
@@ -1075,7 +1193,7 @@ export function saveStatus() {
   let failed = 0;
   status.draw = () => {
     status.drawn = status.isConnected;
-    const count = refused.size;
+    const count = refused.size + unsent.size;
     const state = count > 0 ? "refused" : saving.size > 0 ? "saving" : "saved";
     const text = count > 0 ? t("exam.frame.notSaved", { count }) : saving.size > 0 ? t("exam.frame.saving") : t("exam.frame.allSaved");
     if (status.dataset.state !== state || shown.textContent !== text) {
@@ -1089,7 +1207,7 @@ export function saveStatus() {
               // button before the click is complete.
               onMouseDown: (event) => event.preventDefault(),
               action: () => {
-                const first = [...refused].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))[0];
+                const first = [...refused, ...unsent].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))[0];
                 focusField(first?.matches("table") ? first.querySelector("input, select") : first);
               },
             })
@@ -1103,6 +1221,73 @@ export function saveStatus() {
   status.draw();
   return status;
 }
+
+/**
+ * A field for something new - a week's note, a lesson's text, a block's text,
+ * a new block - counted as not saved while it holds text that is not stored
+ * (planning-ui-foundations D5): the save status never says that everything is
+ * saved over it. It counts again with every input, and stops counting once
+ * emptied, stored (and so emptied) or removed. Returns the field.
+ */
+export function unsentField(field) {
+  const count = () => {
+    const holds = field.isConnected && field.value.trim() !== "";
+    if (holds === unsent.has(field)) return;
+    if (holds) unsent.add(field);
+    else unsent.delete(field);
+    tellStatuses();
+  };
+  field.addEventListener("input", count);
+  field.countUnsent = count;
+  return field;
+}
+
+/**
+ * Draws `root` anew by `draw()` and keeps what a teacher typed into its
+ * fields and did not send (planning-ui-foundations D5): every `input` and
+ * `textarea` with a `data-focus` key whose value differs from the one it was
+ * drawn with is written into the field of the same key afterwards. The field
+ * that held the focus gets it back with its selection, typed into or not. A
+ * field whose key is gone takes its text with it. Answers what `draw()`
+ * answers.
+ */
+export function keepUnsent(root, draw) {
+  const kept = new Map();
+  let focused = null;
+  for (const field of root?.querySelectorAll("input[data-focus], textarea[data-focus]") ?? []) {
+    if (field.type === "checkbox" || field.type === "radio") continue;
+    const has = field === document.activeElement;
+    if (has) focused = { key: field.dataset.focus, start: field.selectionStart, end: field.selectionEnd };
+    if (field.value !== field.defaultValue) kept.set(field.dataset.focus, field.value);
+  }
+  let answer;
+  keepUnsent.drawing = true;
+  try {
+    answer = draw();
+  } finally {
+    keepUnsent.drawing = false;
+  }
+  const fieldOf = (key) => root.querySelector(`input[data-focus="${CSS.escape(key)}"], textarea[data-focus="${CSS.escape(key)}"]`);
+  for (const [key, value] of kept) {
+    const field = fieldOf(key);
+    if (!field) continue;
+    field.value = value;
+    field.countUnsent?.();
+  }
+  const field = focused && fieldOf(focused.key);
+  if (field) {
+    field.focus({ preventScroll: true });
+    try {
+      field.setSelectionRange(focused.start, focused.end);
+    } catch {
+      // A field without a cursor, such as a number.
+    }
+  }
+  return answer;
+}
+
+/** Whether `keepUnsent` is drawing: a field it takes away is not left by the user, and what it holds comes back. */
+keepUnsent.drawing = false;
 
 /** `work`, a save no field of `saveOnChange` makes - a choice, a tick -, counted as being saved while it runs. */
 export function countedAsSaving(work) {
