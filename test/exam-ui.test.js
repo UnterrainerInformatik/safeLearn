@@ -498,7 +498,8 @@ describe("the module's shared interface", () => {
       project: [`/exam/projects/${project.id}`, ".sl-exam-save-status"],
       live: [`/exam/sittings/${sitting.id}/live`, "sl-exam-live table"],
       seats: [`/exam/sittings/${sitting.id}/live`, ".sl-exam-live-modes [data-mode=plan]", ".sl-exam-live-modes [data-mode=plan]"],
-      attendance: [`/exam/sittings/${started.id}/live`, "sl-exam-live table"],
+      // The live view opens as it was last left, here as the plan: back to the list first.
+      attendance: [`/exam/sittings/${started.id}/live`, ".sl-exam-live-modes [data-mode=list]", ".sl-exam-live-modes [data-mode=list]"],
       attendanceSeats: [`/exam/sittings/${started.id}/live`, ".sl-exam-live-modes [data-mode=plan]", ".sl-exam-live-modes [data-mode=plan]"],
       pool: [`/exam/pool?course=${course.id}`, ".sl-exam-pool-questions"],
       question: [`/exam/pool/questions/${questions[0]}`, ".sl-exam-editor-row"],

@@ -15123,16 +15123,19 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     opened.db.close();
     const { id } = await curriculumWithPages("WMC Planned homework 8XPL");
     const forecastId = forecastOfTexts(id, 60);
-    {
+    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: id, forecastId } });
+    // A lesson after today, the second open one or a later one: a homework handed out today keeps its dates when its brick is dragged.
+    const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Vienna" });
+    const at = (await ghostLessons()).findIndex(({ key }, index) => index > 0 && key.split("|")[0] > today);
+    if (at !== -1) {
       const { db } = openDatabase(run.databasePath);
       try {
-        const second = db.prepare("SELECT id FROM forecast_lesson WHERE forecast_id = ? AND semester = 1 AND position = 1").get(forecastId).id;
-        db.prepare("INSERT INTO forecast_entry (lesson_id, position, path) VALUES (?, 1, ?)").run(second, pages.homework);
+        const lesson = db.prepare("SELECT id FROM forecast_lesson WHERE forecast_id = ? AND semester = 1 AND position = ?").get(forecastId, at)?.id;
+        if (lesson !== undefined) db.prepare("INSERT INTO forecast_entry (lesson_id, position, path) VALUES (?, 1, ?)").run(lesson, pages.homework);
       } finally {
         db.close();
       }
     }
-    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: id, forecastId } });
     const lessonsOf = async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}/plan`)).json.weeks.flatMap((week) => week.lessons.filter(Boolean)).sort((a, b) => a.date.localeCompare(b.date) || a.period - b.period);
     const homeworkRows = () => {
       const { db } = openDatabase(run.databasePath);
@@ -15146,8 +15149,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     const plusWeek = (date) => new Date(Date.parse(`${date}T00:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10);
     try {
       const open = await ghostLessons();
-      if (open.length < 8) return; // Too close to the year's end for a homework and the lesson a week on.
-      const key = open[1].key;
+      if (at === -1 || open.length < at + 7) return; // Too close to the year's end for a homework and the lesson a week on.
+      const key = open[at].key;
       const [date] = key.split("|");
       const monday = (await fetchAs(teacher, `/exam/api/courses/${course.id}/plan`)).json.weeks.find((week) => week.lessons.some((lesson) => lesson && `${lesson.date}|${lesson.period}` === key)).monday;
       await openPlan(page, `?week=${monday}`);
