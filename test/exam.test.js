@@ -36,6 +36,7 @@ import {
   setPreferences,
   sharedSession,
   shutdown,
+  undoAndWait,
   useExamModule,
   whenStill,
   whileUnanswered,
@@ -733,7 +734,7 @@ describe("classes and courses", () => {
       await gone();
       assert.equal(await attending(), undefined, "one click does it");
       assert.match(await page.$eval(".sl-exam-undo-notice .sl-exam-undo-text", (text) => text.textContent), / taken off the roster\.$/, "the page says so");
-      await click(page, ".sl-exam-undo-notice .sl-exam-undo");
+      await undoAndWait(page, ".sl-exam-undo-notice .sl-exam-undo");
       await page.waitForSelector(button, { timeout: 10000 });
       assert.deepEqual(await attending(), before, "undone, the entry is the one it was");
       await click(page, button);
@@ -10501,7 +10502,7 @@ describe("a course's timetable", () => {
       const notice = ".sl-exam-undo-notice:last-child";
       await page.waitForSelector(notice, { timeout: 10000 });
       assert.equal(await page.$eval(`${notice} .sl-exam-undo-text`, (span) => span.textContent), text);
-      await click(page, `${notice} .sl-exam-undo`);
+      await undoAndWait(page, `${notice} .sl-exam-undo`);
     };
     const open = () => openPage(page, `/exam/courses/${wmc.id}`, ".sl-exam-timetable");
     const both = [me, colleague].sort().join("+");
@@ -11085,7 +11086,7 @@ describe("the school calendar", () => {
       await click(page, '.sl-exam-calendar-week[data-week="2033-04-18"]');
       await drawnOff(page, "2033-04-20");
       assert.equal((await own()).length, 2);
-      await click(page, ".sl-exam-undo-notice:last-child .sl-exam-undo");
+      await undoAndWait(page, ".sl-exam-undo-notice:last-child .sl-exam-undo");
       await drawnOff(page, "2033-04-20", false);
       assert.deepEqual(await own(), [["2033-03-15", "2033-03-15", null, null, "free", null, "Sports day"]], "Undo takes the week back");
 
@@ -11142,7 +11143,7 @@ describe("the school calendar", () => {
       assert.equal((await dayState(target, "2033-05-06")).kind, "vacation", "drawn as school holidays");
       assert.deepEqual(await at("2033-05-06"), ["2033-05-06", "2033-05-06", null, null, "vacation", null, null]);
       await target.keyboard.press("Escape");
-      await click(target, ".sl-exam-undo-notice:last-child .sl-exam-undo");
+      await undoAndWait(target, ".sl-exam-undo-notice:last-child .sl-exam-undo");
       await drawnOff(target, "2033-05-06", false);
       assert.equal(await at("2033-05-06"), null, "Undo clears it again");
       // Once more, named in the field that appears.
@@ -11246,7 +11247,7 @@ describe("the school calendar", () => {
       assert.match(marked.label, /, Matura written \(class 8XCA\)$/);
       assert.equal(await page.$eval(".sl-exam-undo-notice:last-child .sl-exam-undo-text", (text) => text.textContent), "Event marked.");
       await page.keyboard.press("Escape");
-      await click(page, ".sl-exam-undo-notice:last-child .sl-exam-undo");
+      await undoAndWait(page, ".sl-exam-undo-notice:last-child .sl-exam-undo");
       await eventually(() => eventsOf(teacher, query, "class"), []);
 
       // Once more, named in the field that appears; listed below the time off.
@@ -14112,10 +14113,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await target.mouse.move(x2, y2, { steps: 8 });
     await target.mouse.up();
   }
-  const undoLast = async (target) => {
-    await target.waitForSelector(".sl-exam-undo-notice:last-child .sl-exam-undo", { timeout: 10000 });
-    await click(target, ".sl-exam-undo-notice:last-child .sl-exam-undo");
-  };
+  const undoLast = (target) => undoAndWait(target, ".sl-exam-undo-notice:last-child .sl-exam-undo");
   const search = (target, text) =>
     target.$eval(
       "dialog[open] .sl-exam-picker-search",
@@ -15123,16 +15121,24 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     opened.db.close();
     const { id } = await curriculumWithPages("WMC Planned homework 8XPL");
     const forecastId = forecastOfTexts(id, 60);
-    {
+    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: id, forecastId } });
+    // The homework goes into the forecast lesson that lands on the first open lesson after today: one handed out
+    // today is already visible, and a dragged hand-out brick then moves no date (homework-from-lesson-plan D6).
+    const today = viennaLocal(new Date().toISOString()).date;
+    const ahead = (await fetchAs(teacher, `/exam/api/courses/${course.id}/plan`)).json.weeks
+      .flatMap((week) => week.lessons.filter(Boolean))
+      .filter((lesson) => lesson.forecast?.length > 0)
+      .sort((a, b) => a.date.localeCompare(b.date) || a.period - b.period)
+      .find((lesson) => lesson.date > today && lesson.forecastLesson.semester === 1 && lesson.forecastLesson.number > 1);
+    if (ahead) {
       const { db } = openDatabase(run.databasePath);
       try {
-        const second = db.prepare("SELECT id FROM forecast_lesson WHERE forecast_id = ? AND semester = 1 AND position = 1").get(forecastId).id;
-        db.prepare("INSERT INTO forecast_entry (lesson_id, position, path) VALUES (?, 1, ?)").run(second, pages.homework);
+        const lesson = db.prepare("SELECT id FROM forecast_lesson WHERE forecast_id = ? AND semester = 1 AND position = ?").get(forecastId, ahead.forecastLesson.number - 1).id;
+        db.prepare("INSERT INTO forecast_entry (lesson_id, position, path) VALUES (?, 1, ?)").run(lesson, pages.homework);
       } finally {
         db.close();
       }
     }
-    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: id, forecastId } });
     const lessonsOf = async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}/plan`)).json.weeks.flatMap((week) => week.lessons.filter(Boolean)).sort((a, b) => a.date.localeCompare(b.date) || a.period - b.period);
     const homeworkRows = () => {
       const { db } = openDatabase(run.databasePath);
@@ -15145,9 +15151,11 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     const planned = (key, role) => `${cell(...key.split("|").map((part, index) => (index ? Number(part) : part)))} .sl-exam-brick[data-brick="planned"][data-role="${role}"]`;
     const plusWeek = (date) => new Date(Date.parse(`${date}T00:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10);
     try {
+      if (!ahead) return; // Too close to the semester's end for a planned homework.
       const open = await ghostLessons();
-      if (open.length < 8) return; // Too close to the year's end for a homework and the lesson a week on.
-      const key = open[1].key;
+      const at = open.findIndex((lesson) => lesson.key === `${ahead.date}|${ahead.period}`);
+      if (at < 0 || open.length < at + 7) return; // Too close to the year's end for a homework and the lesson a week on.
+      const key = open[at].key;
       const [date] = key.split("|");
       const monday = (await fetchAs(teacher, `/exam/api/courses/${course.id}/plan`)).json.weeks.find((week) => week.lessons.some((lesson) => lesson && `${lesson.date}|${lesson.period}` === key)).monday;
       await openPlan(page, `?week=${monday}`);

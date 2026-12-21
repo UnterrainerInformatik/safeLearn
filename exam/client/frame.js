@@ -344,7 +344,8 @@ const NOTICE_MS = 8000;
 /**
  * A button that acts at once, for what can be taken back. `action(onUndo,
  * button)` makes the request, handing `onUndo` to `examApi`; once it is done, a notice
- * says `done` and offers Undo. `onUndone()` draws the page anew after it.
+ * says `done` and offers Undo. `onUndone()` draws the page anew after it; the
+ * notice waits for the promise it returns before it goes.
  */
 export function undoableButton({ action, done, onUndone = () => {}, ...props }) {
   const element = button({
@@ -374,8 +375,10 @@ export function undoNotice({ text, token, onUndone }) {
   }
   let timer;
   let held = false;
+  let undoing = false;
   const wait = () => {
     clearTimeout(timer);
+    if (undoing) return;
     timer = setTimeout(() => notice.remove(), NOTICE_MS);
   };
   const message = h("span", { class: "sl-exam-undo-text" }, text);
@@ -384,15 +387,25 @@ export function undoNotice({ text, token, onUndone }) {
     class: "sl-exam-undo",
     action: async () => {
       undo.disabled = true;
+      undoing = true;
+      clearTimeout(timer);
       try {
         await examApi(`/undo/${token}`, { method: "POST" });
-        notice.remove();
-        onUndone();
       } catch (error) {
         undo.remove();
         message.textContent = refusal(error);
         held = false;
+        undoing = false;
         wait();
+        return;
+      }
+      // The notice stays until the page shows the restored state, so a click
+      // after it is gone never lands on an element about to be replaced. A
+      // failed redraw is the page's own error: the undo itself succeeded.
+      try {
+        await onUndone?.();
+      } finally {
+        notice.remove();
       }
     },
   });

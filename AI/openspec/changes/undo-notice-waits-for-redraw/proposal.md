@@ -12,6 +12,7 @@ The teacher sees the same gap: the notice is gone while the page still shows the
 - `onUndone` may return a promise, and the notice waits for it. Every caller of `undoNotice` returns its redraw's promise; today some return nothing (`classes.js` `draw`/`reload`/`reread`, `seating.js` `onBenchBack`).
 - The browser checks' `undoLast` helper waits until the notice it clicked is gone, so the next step works on the redrawn page. This covers every caller, not only the forecast checks.
 - No change to the server, the undo API or the eight-second rule.
+- Found while verifying: the check "a planned homework (homework-from-lesson-plan)" failed on any day on which the course's second open lesson is today. The homework it plans was then handed out today, so it was already visible, and dragging its hand-out brick rightly moved no date. The check now plans the homework into the first open lesson after today. The application is unchanged.
 
 ## Capabilities
 
@@ -26,5 +27,5 @@ The teacher sees the same gap: the notice is gone while the page still shows the
 ## Impact
 
 - `exam/client/frame.js` (`undoNotice`), and the `onUndone` callers in `exam/client/{plan,classes,curriculum,calendar,seating,tests}.js`.
-- `test/exam.test.js`: `undoLast` (13 calls), and any other helper that clicks `.sl-exam-undo` directly.
+- `test/exam.test.js`: `undoLast` (13 calls), and any other helper that clicks `.sl-exam-undo` directly; the setup of the check "a planned homework (homework-from-lesson-plan)".
 - Unblocks a full green run: `test-full-run-state` still lists three changes without one.

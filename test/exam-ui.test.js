@@ -17,6 +17,7 @@ import {
   confirmByClick,
   confirmInDialog,
   confirmPauseMs,
+  holdRequests,
   keepEvidenceOnFailure,
   openDangerDialog,
   openPage,
@@ -24,6 +25,7 @@ import {
   setPreferences,
   sharedSession,
   shutdown,
+  undoAndWait,
   useExamModule,
 } from "./harness.js";
 import { openDatabase } from "../exam/db.js";
@@ -258,10 +260,41 @@ describe("the module's shared interface", () => {
     // Under the pointer the notice outlasts its eight seconds.
     await page.hover(".sl-exam-undo-notice .sl-exam-undo-text");
     await pause(9500);
-    await click(page, ".sl-exam-undo-notice .sl-exam-undo");
+    await undoAndWait(page, ".sl-exam-undo-notice .sl-exam-undo");
     await page.waitForFunction(() => document.querySelectorAll(".sl-exam-test-questions > li").length === 3, { timeout: 10000 });
     assert.deepEqual(await held(), before);
     assert.equal(await page.$(".sl-exam-undo-notice"), null, "and the notice is gone");
+  });
+
+  test("the undo notice goes only once the page shows the restored state", async () => {
+    const { id } = await testOf("Undo waits for the page");
+    const entries = ".sl-exam-test-questions > li";
+    await openPage(page, `/exam/tests/${id}`, `${entries}:nth-child(2) .sl-exam-test-remove`);
+    await click(page, `${entries}:nth-child(2) .sl-exam-test-remove`);
+    await page.waitForSelector(".sl-exam-undo-notice .sl-exam-undo", { timeout: 10000 });
+    await page.waitForFunction((selector) => document.querySelectorAll(selector).length === 2, { timeout: 10000 }, entries);
+
+    // The page's redraw after Undo reads the test anew: held, the page is not restored yet.
+    const redraw = holdRequests(teacher, `/exam/api/tests/${id}`);
+    try {
+      await click(page, ".sl-exam-undo-notice .sl-exam-undo");
+      for (const end = Date.now() + 10000; redraw.count() === 0; await pause(50)) {
+        if (Date.now() > end) throw new Error("the page did not read the test anew after Undo");
+      }
+      // Asked from another session: the teacher's own page would hold this request, too.
+      assert.equal((await api(admin, `/tests/${id}`)).questions.length, 3, "the undo itself is done");
+      await pause(500);
+      assert.deepEqual(
+        await page.evaluate(() => [...document.querySelectorAll(".sl-exam-undo-notice")].map((notice) => notice.querySelector(".sl-exam-undo")?.disabled ?? null)),
+        [true],
+        "while the page waits, the notice stays, its Undo no longer acting"
+      );
+      assert.notEqual(await page.$$eval(entries, (items) => items.length), 3, "and the page does not show the restored test yet");
+    } finally {
+      redraw.release();
+    }
+    await page.waitForFunction(() => !document.querySelector(".sl-exam-undo-notice"), { timeout: 10000 });
+    assert.equal(await page.$$eval(entries, (items) => items.length), 3, "once the notice is gone, the page shows the restored test");
   });
 
   test("undo is refused with the reason once the test has begun", async () => {
@@ -294,7 +327,7 @@ describe("the module's shared interface", () => {
     await page.$eval(".sl-exam-seating-remove-bench", (button) => button.click());
     await page.waitForSelector(".sl-exam-undo-notice .sl-exam-undo", { timeout: 10000 });
     assert.equal((await benches()).length, before.length - 1);
-    await click(page, ".sl-exam-undo-notice .sl-exam-undo");
+    await undoAndWait(page, ".sl-exam-undo-notice .sl-exam-undo");
     await page.waitForFunction((count) => document.querySelectorAll(".sl-exam-bench").length === count, { timeout: 10000 }, before.length);
     assert.deepEqual(await benches(), before);
 
@@ -308,7 +341,7 @@ describe("the module's shared interface", () => {
     await click(admin.page, remove);
     await admin.page.waitForSelector(".sl-exam-undo-notice .sl-exam-undo", { timeout: 10000 });
     assert.equal((await teachers()).length, entered.length - 1);
-    await click(admin.page, ".sl-exam-undo-notice .sl-exam-undo");
+    await undoAndWait(admin.page, ".sl-exam-undo-notice .sl-exam-undo");
     await admin.page.waitForSelector(remove, { timeout: 10000 });
     await page.waitForFunction(() => true);
     assert.deepEqual(await teachers(), entered);
