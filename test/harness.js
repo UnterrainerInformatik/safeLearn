@@ -29,7 +29,8 @@ const projectRoot = path.resolve(import.meta.dirname, "..");
 const runtimeDir = path.join(import.meta.dirname, ".runtime");
 const profileDir = path.join(runtimeDir, `browser-profile-${process.pid}`);
 
-let port = process.env.SAFELEARN_TEST_PORT || process.env.NEXT_PUBLIC_PORT || "8080";
+// 8093, not the development default 8080, so a run never meets a dev server of another project there; the demo client accepts it.
+let port = process.env.SAFELEARN_TEST_PORT || process.env.NEXT_PUBLIC_PORT || "8093";
 
 /**
  * Base URL of the application under test. A `let`, because `useExamModule()`
@@ -403,7 +404,7 @@ export function applicationOutput() {
 /**
  * The port instances without an identity provider listen on
  * (`SAFELEARN_TEST_ANONYMOUS_PORT`, default 8092). Nothing redirects to it, so
- * the realm needs no entry for it; it only has to stay clear of 8080, the
+ * the realm needs no entry for it; it only has to stay clear of 8093, the
  * WYSIWYG container's 8081 and the exam-module instance's 8089, and of 8090,
  * where `tools/test-run.mjs` moves the exam-module instances of the shared
  * lane. One such instance runs at a time.

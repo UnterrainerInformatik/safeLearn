@@ -68,7 +68,7 @@ test("the stages hold every file once: unit files side by side, browser files in
   assert.deepEqual([second[0].files, second[0].env], [[examSuite], secondAccounts]);
   assert.ok(Object.keys(secondAccounts).every((name) => !(name in second[1].env)), "the others keep the first accounts");
   const ports = second.flatMap((lane) => Object.entries(lane.env).filter(([name]) => name.endsWith("_PORT")).map(([, port]) => port));
-  assert.equal(new Set([...ports, "8080", "8089"]).size, ports.length + 2, "no lane uses a port of another");
+  assert.equal(new Set([...ports, "8093", "8089"]).size, ports.length + 2, "no lane uses a port of another");
   assert.deepEqual(second[2].files, [standalone]);
   assert.equal(stages(["test/frontmatter.test.js"], groups).length, 1, "no empty stage");
   // Accounts of one's own are one set: no two lanes may use it at once.
