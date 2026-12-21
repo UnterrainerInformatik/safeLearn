@@ -190,17 +190,17 @@ When the title of a task's handout (`gradebook-sheet`) differs from the task's n
 
 ### Requirement: A task's two bricks are highlighted together
 
-Pointing at a task's hand-out brick or due brick, or moving the keyboard focus onto it, SHALL highlight the other brick of the same task wherever the page shows it, in a lesson or in a week's Info, on the teacher's and on the students' page, and SHALL take the highlight away when the pointer or focus leaves. The highlight SHALL be visible in light and dark mode and SHALL NOT rely on colour alone. A drag SHALL NOT be changed by it. When the other brick is not shown on the page, nothing SHALL be highlighted.
+Pointing at a task's hand-out brick or due brick, or moving the keyboard focus onto it, SHALL highlight both bricks of that task, each in the same way, wherever the page shows them, in a lesson or in a week's Info, on the teacher's and on the students' page, and SHALL take the highlight away when the pointer or focus leaves. The highlight SHALL be visible in light and dark mode and SHALL NOT rely on colour alone. A drag SHALL NOT be changed by it. When only one of them is shown on the page, nothing SHALL be highlighted.
 
 #### Scenario: Finding the hand-out of a due brick
 
 - **WHEN** the teacher points at the due brick of `CDI 1` in the week of 2026-11-09 and its hand-out brick stands in the week of 2026-10-05, which the page shows too
-- **THEN** the hand-out brick of `CDI 1` is highlighted until the pointer leaves the due brick
+- **THEN** both bricks of `CDI 1` are highlighted until the pointer leaves the due brick
 
 #### Scenario: Two homework at once
 
 - **WHEN** the weeks shown hold the bricks of `CDI 1` and of `CDI 2`, and the teacher focuses the hand-out brick of `CDI 2` with the keyboard
-- **THEN** only the due brick of `CDI 2` is highlighted
+- **THEN** the two bricks of `CDI 2` are highlighted, and those of `CDI 1` are not
 
 ### Requirement: A project is shown in every lesson of its run
 

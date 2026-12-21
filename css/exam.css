@@ -111,8 +111,9 @@
   /* A homework's or project's hand-out and due brick (lesson-log-tasks D7): cyan, used by no kind and no test. */
   --sl-exam-brick-task-fill: rgba(8, 145, 178, 0.16);
   --sl-exam-brick-task-edge: #0891b2;
-  /* The outline of a task brick's counterpart while the other is pointed at or focused (handout-named-bricks D6). */
+  /* The ring around a task's bricks, and the tint inside it, while one is pointed at or focused (handout-named-bricks D6). */
   --sl-exam-brick-partner: #b45309;
+  --sl-exam-brick-partner-tint: rgba(245, 158, 11, 0.14);
   /* The boundary between two weeks of a grid (lesson-log-tasks D6): clearly stronger than a tray's edge. */
   --sl-exam-plan-week-rule: #828a94;
   --sl-exam-brick-gloss: rgba(255, 255, 255, 0.6);
@@ -210,6 +211,7 @@
   --sl-exam-brick-task-fill: rgba(34, 211, 238, 0.16);
   --sl-exam-brick-task-edge: #22d3ee;
   --sl-exam-brick-partner: #fbbf24;
+  --sl-exam-brick-partner-tint: rgba(251, 191, 36, 0.14);
   --sl-exam-plan-week-rule: #6e7681;
   --sl-exam-brick-gloss: rgba(255, 255, 255, 0.12);
   --sl-exam-brick-tag-tech: #1b6e33;
@@ -6875,10 +6877,13 @@ button.sl-exam-calendar-month-name {
   display: block;
 }
 
-/* The other brick of a task pointed at or focused (handout-named-bricks D6): an outline set off from the brick, not only a colour. */
+/* A task's bricks while one of them is pointed at or focused (handout-named-bricks D6): the same ring around each, not only a colour. */
 .sl-exam [data-task-id].is-partner {
-  outline: 3px dashed var(--sl-exam-brick-partner);
+  outline: 2px solid var(--sl-exam-brick-partner);
   outline-offset: 2px;
+  border-radius: var(--sl-exam-radius-s);
+  background-color: var(--sl-exam-brick-partner-tint);
+  box-shadow: 0 0 0 2px var(--sl-exam-brick-partner-tint);
 }
 
 /* A dead page takes no kind's colour: neutral, edged in the error's colour, and says so in words. */

@@ -15996,7 +15996,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     }
   });
 
-  test("a task's bricks (handout-named-bricks): the due brick says when it was handed out, a differing handout title below the name on both, none for a student before the handout is served; pointing at or focusing one outlines only its partner", async () => {
+  test("a task's bricks (handout-named-bricks): the due brick says when it was handed out, a differing handout title below the name on both, none for a student before the handout is served; pointing at or focusing one outlines both, and no other task's", async () => {
     const { db } = openDatabase(run.databasePath);
     let laterId;
     try {
@@ -16019,18 +16019,18 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       const handout = await read(page, panache("handout", "2026-09-07", 1));
       assert.deepEqual([handout.title, handout.handedOut], ["Panache", null]);
 
-      // Pointing at the due brick outlines the hand-out brick, and only it; leaving takes the outline away.
+      // Pointing at the due brick outlines it and its hand-out brick, and no other; leaving takes the outlines away.
       await page.hover(panache("due", "2027-02-01", 5));
       await page.waitForFunction(() => document.querySelectorAll(".is-partner").length > 0, { timeout: 5000 });
-      assert.deepEqual(await partners(page), ["handout|2026-09-07|1"]);
+      assert.deepEqual(await partners(page), ["handout|2026-09-07|1", "due|2027-02-01|5"]);
       const look = await page.$eval(panache("handout", "2026-09-07", 1), (li) => [getComputedStyle(li).outlineStyle, getComputedStyle(li).outlineWidth]);
-      assert.deepEqual(look, ["dashed", "3px"]);
+      assert.deepEqual(look, ["solid", "2px"]);
       await page.mouse.move(0, 0);
       await page.waitForFunction(() => document.querySelectorAll(".is-partner").length === 0, { timeout: 5000 });
-      // The keyboard on the other homework's hand-out brick: only its own due brick.
+      // The keyboard on the other homework's hand-out brick: only its own two bricks.
       await page.focus(`${panache("handout", "2027-03-01", 1)} .sl-exam-drag-handle`);
       await page.waitForFunction(() => document.querySelectorAll(".is-partner").length > 0, { timeout: 5000 });
-      assert.deepEqual(await partners(page), ["due|2027-03-15|5"]);
+      assert.deepEqual(await partners(page), ["handout|2027-03-01|1", "due|2027-03-15|5"]);
       await page.$eval(`${panache("handout", "2027-03-01", 1)} .sl-exam-drag-handle`, (handle) => handle.blur());
       await page.waitForFunction(() => document.querySelectorAll(".is-partner").length === 0, { timeout: 5000 });
 
@@ -16046,7 +16046,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.equal((await read(student.page, panache("due", "2027-03-15", 5))).title, null);
       await student.page.hover(panache("due", "2027-02-01", 5));
       await student.page.waitForFunction(() => document.querySelectorAll(".is-partner").length > 0, { timeout: 5000 });
-      assert.deepEqual(await partners(student.page), ["handout|2026-09-07|1"]);
+      assert.deepEqual(await partners(student.page), ["handout|2026-09-07|1", "due|2027-02-01|5"]);
     } finally {
       const opened = openDatabase(run.databasePath);
       try {

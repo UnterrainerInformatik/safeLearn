@@ -191,9 +191,9 @@ function entryTarget(cell, under, y, dragged) {
 
 /**
  * A task's two bricks highlighted together (handout-named-bricks D6): while
- * the pointer is on a task brick or the focus is in it, every other brick of
- * the same task - in a lesson or in a week's Info - carries `is-partner`.
- * Delegated from the plan's root, so a redraw needs nothing; nothing is
+ * the pointer is on a task brick or the focus is in it, it and every other
+ * brick of the same task - in a lesson or in a week's Info - carry
+ * `is-partner`; a brick whose counterpart is not shown stays as it is. Delegated from the plan's root, so a redraw needs nothing; nothing is
  * highlighted while a brick is dragged.
  */
 function coupleTaskBricks(root) {
@@ -207,7 +207,8 @@ function coupleTaskBricks(root) {
     clear();
     if (!brick || root.querySelector(".is-dragged")) return;
     shown = brick;
-    for (const other of root.querySelectorAll(`[data-task-id="${CSS.escape(brick.dataset.taskId)}"]`)) if (other !== brick) other.classList.add("is-partner");
+    const bricks = root.querySelectorAll(`[data-task-id="${CSS.escape(brick.dataset.taskId)}"]`);
+    if (bricks.length > 1) for (const each of bricks) each.classList.add("is-partner");
   };
   const brickOf = (target) => (target instanceof Element ? target.closest("[data-task-id]") : null);
   root.addEventListener("pointerover", (event) => show(brickOf(event.target)));
@@ -218,7 +219,7 @@ function coupleTaskBricks(root) {
   root.addEventListener("focusout", (event) => {
     if (brickOf(event.relatedTarget) !== shown) show(brickOf(event.relatedTarget));
   });
-  // A drag starts with the pointer down on a brick: its partner's outline goes.
+  // A drag starts with the pointer down on a brick: the outlines go.
   root.addEventListener("pointerdown", clear);
 }
 
