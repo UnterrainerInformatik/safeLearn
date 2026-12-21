@@ -220,7 +220,7 @@ The module SHALL NOT use the browser's own dialogs. Neither a double click nor a
 
 ### Requirement: An action that can be taken back offers Undo
 
-After an action of the first tier the page SHALL show a notice that says what was done and offers Undo. The notice SHALL stay for eight seconds, and longer while it has the pointer or the focus. It SHALL be announced to assistive technology without taking the focus. Undo SHALL restore the state before the action, including everything the action removed with it. Only the person who did the action SHALL be able to undo it, once. An undo that is no longer possible, because the time has passed or the data has changed since, SHALL be refused with the reason and SHALL change nothing.
+After an action of the first tier the page SHALL show a notice that says what was done and offers Undo. The notice SHALL stay for eight seconds, and longer while it has the pointer or the focus. It SHALL be announced to assistive technology without taking the focus. Undo SHALL restore the state before the action, including everything the action removed with it. Only the person who did the action SHALL be able to undo it, once. An undo that is no longer possible, because the time has passed or the data has changed since, SHALL be refused with the reason and SHALL change nothing. Once Undo is chosen, its button SHALL no longer act, and the notice SHALL stay until the page shows the restored state; only then SHALL it disappear.
 
 #### Scenario: Undoing a removed question
 
@@ -236,6 +236,11 @@ After an action of the first tier the page SHALL show a notice that says what wa
 
 - **WHEN** a teacher keeps the pointer on the notice for twenty seconds
 - **THEN** the notice is still there and Undo still works
+
+#### Scenario: The notice goes once the page is restored
+
+- **WHEN** a teacher pushes the lessons of a lesson plan on by one lesson and chooses Undo, and the page needs a moment to load the restored plan
+- **THEN** the notice stays, without a working Undo, until the plan shows the lessons as before; then it disappears, and a lesson's menu opened after that stays open
 
 ### Requirement: Fields, dialogs and tables share one style
 
