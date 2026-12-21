@@ -15,6 +15,7 @@
     "test:browser": "node tools/test-run.mjs --group browser",
     "test:changed": "node tools/test-run.mjs",
     "test:obsidian": "node --test --test-concurrency=1 \"test/obsidian/*.test.js\"",
+    "demo:exam": "node --env-file-if-exists=.env tools/seed-exam-demo.mjs",
     "docs:screenshots": "node tools/obsidian-screenshots.mjs"
   },
   "dependencies": {

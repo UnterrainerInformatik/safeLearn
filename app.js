@@ -850,7 +850,7 @@ async function registerRoutes(app, identity) {
   // Initial scan
   scanFiles("md/", path.join(basePath, "md"), true).then(() => {
     scanFonts(path.join(basePath, "assets")).then(() => {
-      app.listen(process.env.NEXT_PUBLIC_PORT, "0.0.0.0");
+      app.listen(process.env.NEXT_PUBLIC_PORT, process.env.HOST || "0.0.0.0");
     });
   });
 
