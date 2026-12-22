@@ -14052,7 +14052,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
         wanted.map((key) => {
           const td = document.querySelector(`.sl-exam-plan-cell[data-key="${key}"]`);
           if (!td) return "?";
-          const entries = [...td.querySelectorAll(".sl-exam-plan-entry")].map((li) => li.querySelector(".sl-exam-page-link, .sl-exam-page-name")?.textContent ?? li.querySelector("input")?.value ?? "");
+          const entries = [...td.querySelectorAll(".sl-exam-plan-entry")].map((li) => li.querySelector(".sl-exam-page-link, .sl-exam-page-name")?.textContent ?? li.querySelector(".sl-exam-quiet-field")?.value ?? li.querySelector(".sl-exam-quiet-text")?.textContent ?? "");
           return entries.join("+") || "-";
         }),
       keys
@@ -14108,12 +14108,41 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     };
     const [x1, y1] = await centre(from);
     const [x2, y2] = await centre(to);
+    // Pointed at first, as a reader does: a brick's grip shows only then (planning-quiet-editing D2).
     await target.mouse.move(x1, y1);
+    await target.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await target.mouse.down();
     await target.mouse.move(x2, y2, { steps: 8 });
     await target.mouse.up();
   }
   const undoLast = (target) => undoAndWait(target, ".sl-exam-undo-notice:last-child .sl-exam-undo");
+  /**
+   * Runs an action of the menu `trigger` (planning-quiet-editing D5): `steps`
+   * are the item and, for one that asks how far, its choice. A menu of one
+   * action is that action's button, which runs it or asks at once.
+   */
+  const runMenu = async (target, trigger, ...steps) => {
+    await target.waitForSelector(trigger, { timeout: 10000 });
+    const single = await target.$eval(trigger, (button) => button.classList.contains("sl-exam-menu-single"));
+    await click(target, trigger);
+    for (const [index, step] of steps.entries()) {
+      if (!(single && index === 0)) await click(target, `.sl-exam-menu-item[data-item="${step}"]`);
+    }
+  };
+  /** Changes the text `holder` (a `.sl-exam-quiet-holder`) shows (planning-quiet-editing D1): opened, written anew, Enter. */
+  const changeQuiet = async (target, holder, text) => {
+    await click(target, `${holder} .sl-exam-quiet-text`);
+    await target.waitForSelector(`${holder} .sl-exam-quiet-field`, { timeout: 10000 });
+    await target.$eval(`${holder} .sl-exam-quiet-field`, (field) => field.select());
+    await target.keyboard.type(text);
+    await target.keyboard.press("Enter");
+  };
+  /** Opens a foot's field on demand (planning-quiet-editing D7) inside `scope`, and gives its selector. */
+  const footField = async (target, scope) => {
+    if (!(await target.$(`${scope} .sl-exam-foot-field`))) await click(target, `${scope} .sl-exam-foot-open`);
+    await target.waitForSelector(`${scope} .sl-exam-foot-field`, { timeout: 10000 });
+    return `${scope} .sl-exam-foot-field`;
+  };
   const search = (target, text) =>
     target.$eval(
       "dialog[open] .sl-exam-picker-search",
@@ -14184,12 +14213,12 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await openPage(page, "/exam/curricula", ".sl-exam-curricula");
     await page.type(".sl-exam-curricula-name", "WMC Plan 8XPL");
     await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, ".sl-exam-curricula-create button[type=submit]")]);
-    await page.waitForSelector(".sl-exam-curriculum .sl-exam-curriculum-name", { timeout: 10000 });
+    await page.waitForSelector("#markdown-content h1 .sl-exam-heading-name", { timeout: 10000 });
     curriculum = { id: Number(new URL(page.url()).pathname.split("/").pop()) };
     for (const title of ["Second", "Third"]) {
-      await page.type('.sl-exam-semester[data-semester="1"] .sl-exam-block-new', title);
+      await page.type(await footField(page, '.sl-exam-semester[data-semester="1"]'), title);
       await page.keyboard.press("Enter");
-      await page.waitForFunction((wanted) => [...document.querySelectorAll(".sl-exam-block-title")].some((field) => field.value === wanted), { timeout: 10000 }, title);
+      await page.waitForFunction((wanted) => [...document.querySelectorAll(".sl-exam-block-title .sl-exam-quiet-text")].some((text) => text.textContent === wanted), { timeout: 10000 }, title);
     }
     const blocks = await page.$$eval(".sl-exam-block", (sections) => sections.map((section) => Number(section.dataset.block)));
     assert.equal(blocks.length, 2);
@@ -14203,7 +14232,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     }
     assert.match(await page.$eval("dialog[open] .sl-exam-picker-add", (button) => button.textContent), /3 pages/);
     await click(page, "dialog[open] .sl-exam-picker-add");
-    const names = (block) => page.$$eval(`.sl-exam-block[data-block="${block}"] .sl-exam-item`, (items) => items.map((item) => item.querySelector(".sl-exam-page-link, .sl-exam-page-name")?.textContent ?? item.querySelector("input")?.value ?? "—"));
+    const names = (block) => page.$$eval(`.sl-exam-block[data-block="${block}"] .sl-exam-item`, (items) => items.map((item) => item.querySelector(".sl-exam-page-link, .sl-exam-page-name, .sl-exam-quiet-text")?.textContent ?? "—"));
     assert.deepEqual(await eventually(() => names(blocks[0]), (list) => list.length === 3), ["Basics", "Queries", "Panache"]);
     assert.deepEqual(await page.$$eval(`.sl-exam-block[data-block="${blocks[0]}"] .sl-exam-item .sl-exam-kind`, (kinds) => kinds.map((kind) => kind.textContent)), ["PRES", "PRES", "EXE"]);
 
@@ -14220,8 +14249,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus), `item-${items[1]}`, "the focus stays on the handle");
 
     // A block removed by mistake comes back with its item.
-    await click(page, `.sl-exam-block[data-block="${blocks[1]}"] .sl-exam-menu-button`);
-    await click(page, '.sl-exam-menu-item[data-item="remove"]');
+    await runMenu(page, `.sl-exam-block[data-block="${blocks[1]}"] .sl-exam-block-head .sl-exam-menu-holder > button`, "remove");
     await page.waitForFunction((id) => !document.querySelector(`.sl-exam-block[data-block="${id}"]`), { timeout: 10000 }, blocks[1]);
     await undoLast(page);
     assert.deepEqual(await eventually(() => page.$(`.sl-exam-block[data-block="${blocks[1]}"]`).then((found) => (found ? names(blocks[1]) : [])), ["Panache"]), ["Panache"]);
@@ -14241,9 +14269,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     // the course, the focus on Cancel; then gone, the course without one.
     const chosen = await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: curriculum.id } });
     assert.equal(chosen.status, 200, JSON.stringify(chosen.json));
-    await openPage(page, `/exam/curricula/${curriculum.id}`, ".sl-exam-curriculum-head");
-    await click(page, ".sl-exam-curriculum-head .sl-exam-menu-button");
-    await confirmInDialog(page, '.sl-exam-menu-item[data-item="delete"]', {
+    await openPage(page, `/exam/curricula/${curriculum.id}`, ".sl-exam-curriculum-toolbar");
+    await confirmInDialog(page, ".sl-exam-curriculum-delete", {
       between: (said) => {
         assert.match(said.title, /^Delete the curriculum /);
         assert.match(said.losses[0], /^its \d+ blocks with \d+ items$/);
@@ -14384,7 +14411,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     }));
     assert.ok(conference.cancelled && /Conference/.test(conference.text) && /cancelled: Conference/.test(conference.label), JSON.stringify(conference));
     assert.match(conference.text, /Kept on the conference/, "content of a cancelled lesson stays visible");
-    assert.match(await page.$eval(".sl-exam-plan-cancelled-notice", (p) => p.textContent), /1 cancelled lesson holds content/);
+    assert.match(await page.$eval(".sl-exam-plan-toolbar .sl-exam-plan-cancelled-count", (p) => p.textContent), /1 cancelled lesson holds content/);
     assert.deepEqual(
       await page.$$eval('.sl-exam-plan-week[data-monday="2027-01-18"] .sl-exam-plan-cell', (cells) => cells.map((td) => td.querySelectorAll(".sl-exam-plan-sitting").length)),
       [0, 1, 1]
@@ -14464,8 +14491,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     assert.equal(await page.$eval(`.sl-exam-plan-entry[data-entry="${entry}"] .sl-exam-plan-note-field`, (field) => field.value), "up to Inheritance");
 
     // Removing, and Undo puts it back with its note.
-    await click(page, `.sl-exam-plan-entry[data-entry="${entry}"] .sl-exam-menu-button`);
-    await click(page, '.sl-exam-menu-item[data-item="remove"]');
+    await runMenu(page, `.sl-exam-plan-entry[data-entry="${entry}"] .sl-exam-menu-holder > button`, "remove");
     await eventually(() => contents("2027-02-22|1"), ["-"]);
     await undoLast(page);
     assert.deepEqual(await eventually(() => contents("2027-02-22|1"), ["Basics"]), ["Basics"]);
@@ -14514,9 +14540,9 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await write({ "2026-11-09|1": "W", "2026-11-16|1": "T!+X", "2026-11-23|1": "Y", "2026-11-30|1": "Z" });
     await openPlan(page, "?week=2026-11-09");
     assert.deepEqual(
-      await page.$$eval(`${cell("2026-11-16", 1)} .sl-exam-plan-entry`, (items) => items.map((li) => Boolean(li.querySelector(".sl-exam-plan-entry-held")))),
+      await page.$$eval(`${cell("2026-11-16", 1)} .sl-exam-plan-entry`, (items) => items.map((li) => li.querySelector(".sl-exam-held-toggle")?.getAttribute("aria-pressed") === "true")),
       [true, false],
-      "the held entry's ✓, the other without"
+      "the held entry's box ticked, the other's not"
     );
     assert.equal(await page.$eval(cell("2026-11-16", 1), (td) => td.classList.contains("is-held")), false, "the cell carries no held mark");
     await drag(page, `${cell("2026-11-09", 1)} .sl-exam-plan-lesson-handle`, cell("2026-11-30", 1));
@@ -14525,15 +14551,12 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     // Push in a column, then pull back: as before.
     await write({ "2027-04-12|1": "A", "2027-04-19|1": "B", "2027-04-12|4": "P" });
     await openPlan(page, "?week=2027-04-12");
-    await click(page, `${cell("2027-04-12", 1)} button.sl-exam-plan-lesson-menu`);
-    await click(page, '.sl-exam-menu-item[data-item="push-column"]');
+    await runMenu(page, `${cell("2027-04-12", 1)} .sl-exam-plan-lesson-menu`, "push", "push-column");
     assert.deepEqual(await eventually(() => shown("2027-04-12|1", "2027-04-19|1", "2027-04-26|1", "2027-04-12|4"), ["-", "A", "B", "P"]), ["-", "A", "B", "P"]);
-    await click(page, `${cell("2027-04-12", 1)} button.sl-exam-plan-lesson-menu`);
-    await click(page, '.sl-exam-menu-item[data-item="pull-column"]');
+    await runMenu(page, `${cell("2027-04-12", 1)} .sl-exam-plan-lesson-menu`, "pull", "pull-column");
     assert.deepEqual(await eventually(() => shown("2027-04-12|1", "2027-04-19|1", "2027-04-26|1"), ["A", "B", "-"]), ["A", "B", "-"]);
     // Across all columns.
-    await click(page, `${cell("2027-04-12", 4)} button.sl-exam-plan-lesson-menu`);
-    await click(page, '.sl-exam-menu-item[data-item="push-all"]');
+    await runMenu(page, `${cell("2027-04-12", 4)} .sl-exam-plan-lesson-menu`, "push", "push-all");
     const allColumns = () => shown("2027-04-12|4", "2027-04-12|5", "2027-04-19|1", "2027-04-19|4");
     assert.deepEqual(await eventually(allColumns, ["-", "P", "-", "B"]), ["-", "P", "-", "B"]);
     await undoLast(page);
@@ -14542,46 +14565,53 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     // Content on the cancelled conference lesson is pushed on from it.
     await write({ "2027-01-11|4": "K", "2027-01-18|4": "L" });
     await openPlan(page, "?week=2027-01-11");
-    await click(page, `${cell("2027-01-11", 4)} button.sl-exam-plan-lesson-menu`);
-    await click(page, '.sl-exam-menu-item[data-item="push-column"]');
+    await runMenu(page, `${cell("2027-01-11", 4)} .sl-exam-plan-lesson-menu`, "push", "push-column");
     assert.deepEqual(await eventually(() => shown("2027-01-11|4", "2027-01-18|4", "2027-01-25|4"), ["-", "K", "L"]), ["-", "K", "L"]);
 
     // An entry without a lesson: listed above the grid, and dragged back into a cell.
     await write({ "2027-01-25|3": "Orphan" });
     await openPlan(page, "?week=2027-01-25");
+    // Counted in the page's row; the count unfolds their list (planning-quiet-editing D6).
+    assert.match(await page.$eval(".sl-exam-plan-toolbar .sl-exam-plan-orphans-count", (button) => button.textContent), /1 entry without a lesson/);
+    await click(page, ".sl-exam-plan-orphans-count");
+    await page.waitForSelector('.sl-exam-plan-orphans-count[aria-expanded="true"]', { timeout: 10000 });
     const orphan = await page.$eval(".sl-exam-plan-orphan", (li) => li.dataset.entry);
     await drag(page, `.sl-exam-plan-orphan[data-entry="${orphan}"] .sl-exam-plan-entry-handle`, cell("2027-01-25", 5));
     assert.deepEqual(await eventually(() => shown("2027-01-25|5"), ["Orphan"]), ["Orphan"]);
     await page.waitForFunction(() => !document.querySelector(".sl-exam-plan-orphans"), { timeout: 10000 });
   });
 
-  test("held entries (held-entries): marked from the entry's menu and kept after a reload, a push leaves it and moves the rest, Reached up to with both texts, the students' page with the texts and no ✓", async () => {
+  test("held entries (held-entries): ticked on the brick with Undo and kept after a reload, a push leaves it and moves the rest, Reached up to with both texts, the students' page with the texts and no ✓", async () => {
     await write({ "2026-11-09|1": "A+B", "2026-11-16|1": "C", "2026-11-09|4": "P" });
     await openPlan(page, "?week=2026-11-09");
-    const idOf = (text) => page.$$eval(`${cell("2026-11-09", 1)} .sl-exam-plan-entry`, (items, wanted) => items.find((li) => li.querySelector("input")?.value === wanted)?.dataset.entry, text);
+    const idOf = (text) => page.$$eval(`${cell("2026-11-09", 1)} .sl-exam-plan-entry`, (items, wanted) => items.find((li) => li.querySelector(".sl-exam-quiet-text")?.textContent === wanted)?.dataset.entry, text);
+    const heldBox = (id) => `.sl-exam-plan-entry[data-entry="${id}"] .sl-exam-held-toggle`;
     const a = await idOf("A");
-    await click(page, `.sl-exam-plan-entry[data-entry="${a}"] button.sl-exam-plan-entry-menu`);
-    await click(page, '.sl-exam-menu-item[data-item="held"]');
-    await page.waitForSelector(`.sl-exam-plan-entry[data-entry="${a}"] .sl-exam-plan-entry-held`, { timeout: 10000 });
+    // The box on the brick (planning-quiet-editing D3), named for assistive technology, with Undo.
+    assert.match(await page.$eval(heldBox(a), (box) => box.getAttribute("aria-label")), /A/);
+    await click(page, heldBox(a));
+    await page.waitForSelector(`${heldBox(a)}[aria-pressed="true"]`, { timeout: 10000 });
+    assert.match(await page.$eval(".sl-exam-undo-notice:last-child", (notice) => notice.textContent), /A marked as held/);
+    await undoLast(page);
+    await page.waitForSelector(`${heldBox(a)}[aria-pressed="false"]`, { timeout: 10000 });
+    await click(page, heldBox(a));
+    await page.waitForSelector(`${heldBox(a)}[aria-pressed="true"]`, { timeout: 10000 });
     await openPlan(page, "?week=2026-11-09");
-    assert.ok(await page.$(`.sl-exam-plan-entry[data-entry="${a}"] .sl-exam-plan-entry-held`), "still held after a reload");
-    assert.equal(await page.$eval(`.sl-exam-plan-entry[data-entry="${a}"] .sl-exam-plan-entry-held`, (mark) => mark.textContent.includes("Held")), true, "its word for assistive technology");
+    assert.ok(await page.$(`${heldBox(a)}[aria-pressed="true"]`), "still held after a reload");
 
     // A push from its lesson leaves it and moves the rest.
-    await click(page, `${cell("2026-11-09", 1)} button.sl-exam-plan-lesson-menu`);
-    await click(page, '.sl-exam-menu-item[data-item="push-column"]');
+    await runMenu(page, `${cell("2026-11-09", 1)} .sl-exam-plan-lesson-menu`, "push", "push-column");
     assert.deepEqual(await eventually(() => shown("2026-11-09|1", "2026-11-16|1", "2026-11-23|1"), ["A", "B", "C"]), ["A", "B", "C"]);
 
     // Reached up to Kapitel 4 on P: held, "up to" on it, its continuation in the teacher's next lesson with "from".
     const p = await page.$eval(`${cell("2026-11-09", 4)} .sl-exam-plan-entry`, (li) => li.dataset.entry);
-    await click(page, `.sl-exam-plan-entry[data-entry="${p}"] button.sl-exam-plan-entry-menu`);
-    await click(page, '.sl-exam-menu-item[data-item="reached"]');
+    await runMenu(page, `.sl-exam-plan-entry[data-entry="${p}"] .sl-exam-plan-entry-menu`, "reached");
     await page.waitForSelector("dialog[open].sl-exam-plan-reached-dialog .sl-exam-plan-reached-field", { timeout: 10000 });
     await page.type("dialog[open] .sl-exam-plan-reached-field", "Kapitel 4");
     await click(page, "dialog[open] .sl-exam-plan-reached-confirm");
     await page.waitForSelector(`.sl-exam-plan-entry[data-entry="${p}"] .sl-exam-plan-reached-to-field`, { timeout: 10000 });
     assert.equal(await page.$eval(`.sl-exam-plan-entry[data-entry="${p}"] .sl-exam-plan-reached-to-field`, (field) => field.value), "Kapitel 4");
-    assert.ok(await page.$(`.sl-exam-plan-entry[data-entry="${p}"] .sl-exam-plan-entry-held`));
+    assert.ok(await page.$(`${heldBox(p)}[aria-pressed="true"]`));
     assert.equal(await page.$eval(`${cell("2026-11-16", 1)} .sl-exam-plan-continued-from-field`, (field) => field.value), "Kapitel 4", "the continuation in the teacher's next lesson");
 
     // The students' page: both texts, no ✓ and no word "Held".
@@ -14644,8 +14674,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
 
       // Reached up to on Exercise, with Undo.
       const exercise = await page.$eval(`${tile} .sl-exam-plan-entry:has(button.sl-exam-held-toggle[aria-label*="Exercise"])`, (li) => li.dataset.entry);
-      await click(page, `${tile} .sl-exam-plan-entry[data-entry="${exercise}"] button.sl-exam-plan-entry-menu`);
-      await click(page, '.sl-exam-menu-item[data-item="reached"]');
+      await runMenu(page, `${tile} .sl-exam-plan-entry[data-entry="${exercise}"] .sl-exam-plan-entry-menu`, "reached");
       await page.waitForSelector("dialog[open].sl-exam-plan-reached-dialog .sl-exam-plan-reached-field", { timeout: 10000 });
       await page.type("dialog[open] .sl-exam-plan-reached-field", "Chapter 4");
       await click(page, "dialog[open] .sl-exam-plan-reached-confirm");
@@ -14737,7 +14766,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await openPage(target, "/exam/my", ".sl-exam-my-plans");
     assert.ok(await target.$(`.sl-exam-my-plan-link[href="/exam/my/courses/${course.id}/plan"]`));
     await openPage(target, `/exam/my/courses/${course.id}/plan`, ".sl-exam-plan.is-student .sl-exam-plan-grid");
-    assert.equal(await target.$$eval(".sl-exam-plan input, .sl-exam-plan .sl-exam-drag-handle, .sl-exam-plan .sl-exam-menu-button, .sl-exam-plan-panel", (found) => found.length), 0);
+    assert.equal(await target.$$eval(".sl-exam-plan input, .sl-exam-plan .sl-exam-drag-handle, .sl-exam-plan :is(.sl-exam-menu-button, .sl-exam-menu-single, .sl-exam-held-toggle), .sl-exam-plan-panel", (found) => found.length), 0);
     const lesson = await target.$eval(cell("2027-02-22", 1), (td) => [...td.querySelectorAll(".sl-exam-plan-entry")].map((li) => [li.textContent.trim(), li.querySelector("a")?.getAttribute("href") ?? null]));
     assert.ok(lesson[0][1]?.startsWith("/md/navigation-tests/"), JSON.stringify(lesson));
     assert.equal(lesson[1][1], null, "a teachers' page without a link");
@@ -14745,11 +14774,11 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     assert.ok(await target.$(`section.sl-exam-plan-info[data-info-page="${pages.info}"]`), "the info page below the grid");
     // The teachers' preview from the lesson log: the same grid, links and info page as the student's.
     await openPage(teacher.page, `/exam/courses/${course.id}/plan`, ".sl-exam-plan-grid");
-    await click(teacher.page, ".sl-exam-plan-student-view a");
+    await click(teacher.page, "a.sl-exam-plan-student-view");
     await teacher.page.waitForSelector(".sl-exam-plan.is-student .sl-exam-plan-grid", { timeout: 15000 });
     assert.ok(teacher.page.url().endsWith(`/exam/courses/${course.id}/plan/student-view`));
     assert.ok(await teacher.page.$(".sl-exam-plan-preview-note"));
-    assert.equal(await teacher.page.$$eval(".sl-exam-plan input, .sl-exam-plan .sl-exam-drag-handle, .sl-exam-plan .sl-exam-menu-button, .sl-exam-plan-panel", (found) => found.length), 0);
+    assert.equal(await teacher.page.$$eval(".sl-exam-plan input, .sl-exam-plan .sl-exam-drag-handle, .sl-exam-plan :is(.sl-exam-menu-button, .sl-exam-menu-single, .sl-exam-held-toggle), .sl-exam-plan-panel", (found) => found.length), 0);
     const previewed = await teacher.page.$eval(cell("2027-02-22", 1), (td) => [...td.querySelectorAll(".sl-exam-plan-entry")].map((li) => li.querySelector("a")?.getAttribute("href") ?? null));
     assert.deepEqual(previewed, lesson.map(([, href]) => href), "linked as for the student");
     assert.ok(await teacher.page.$(`section.sl-exam-plan-info[data-info-page="${pages.info}"]`), "the info page in the preview");
@@ -14929,10 +14958,9 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
   const forecastCell = (number) => `.sl-exam-forecast-cell[data-number="${number}"]`;
   /** What the ghosts of a lesson on the open plan page say, `-` for none. */
   const ghostsShown = (key) => page.evaluate((wanted) => [...(document.querySelector(`.sl-exam-plan-cell[data-key="${wanted}"]`)?.querySelectorAll(".sl-exam-plan-ghost") ?? [])].map((li) => li.getAttribute("aria-label")).join("+") || "-", key);
-  const lessonMenu = async (target, key, item) => {
+  const lessonMenu = async (target, key, ...steps) => {
     const [date, period] = key.split("|");
-    await click(target, `${cell(date, Number(period))} button.sl-exam-plan-lesson-menu`);
-    await click(target, `.sl-exam-menu-item[data-item="${item}"]`);
+    await runMenu(target, `${cell(date, Number(period))} .sl-exam-plan-lesson-menu`, ...steps);
   };
 
   // planning-names-and-tabs: the bar's Planning list for a course with a curriculum, and the names a reader sees.
@@ -14968,7 +14996,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       };
       await follow(".sl-exam-plan-panel-name a", `/exam/curricula/${made.id}`);
       await follow(".sl-exam-forecast-link", `/exam/forecasts/${forecast.id}`);
-      await follow(".sl-exam-plan-back a", `/exam/curricula/${made.id}`);
+      await follow(".sl-exam-forecast-curriculum", `/exam/curricula/${made.id}`);
       await openPlan(page);
 
       await chooseInMenu(page, "planning", "lesson-plan");
@@ -14976,15 +15004,18 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await page.waitForSelector(".sl-exam-bar", { visible: true });
       assert.deepEqual([(await readBar(page)).class.chosen, (await readBar(page)).course.chosen], ["8XPL", "WMC"], "the bar still shows the class and the course");
       assert.deepEqual((await readMenus(page)).planning.entries.map((entry) => entry.selected), [false, true, false]);
-      assert.deepEqual(await page.evaluate(() => [document.querySelector("#markdown-content h1").textContent.trim(), document.querySelector(".sl-exam-bar-summary-page").textContent]), ["Lesson plan", "Lesson plan"]);
+      // The lesson plan's name is its heading (planning-quiet-editing D6); the page's name stays the bar's and the window's.
+      await page.waitForSelector("#markdown-content h1 .sl-exam-heading-name", { timeout: 10000 });
+      assert.deepEqual(await page.evaluate(() => [document.querySelector("#markdown-content h1 .sl-exam-quiet-text").textContent.trim(), document.querySelector(".sl-exam-bar-summary-page").textContent]), ["WMC Planning", "Lesson plan"]);
+      assert.match(await page.title(), /Lesson plan/);
 
       await setPreferences(teacher, { lang: "de" });
       const headings = [];
       for (const address of [`/exam/curricula/${made.id}?course=${course.id}`, `/exam/forecasts/${forecast.id}?course=${course.id}`, `/exam/courses/${course.id}/plan`]) {
         await openPage(page, address, ".sl-exam-bar");
-        headings.push(await page.$eval("#markdown-content h1", (heading) => heading.textContent.trim()));
+        headings.push(await page.title());
       }
-      assert.deepEqual(headings, ["Lehrplan", "Stoffplanung", "Lehrstoff"]);
+      assert.deepEqual(headings.map((title) => /Lehrplan|Stoffplanung|Lehrstoff/.exec(title)?.[0]), ["Lehrplan", "Stoffplanung", "Lehrstoff"]);
       assert.deepEqual(
         await page.evaluate(() => [...document.querySelectorAll(".sl-exam-bar-pages .sl-exam-bar-page, .sl-exam-bar-menu [role='option']")].map((element) => element.textContent.trim())),
         ["Notenbuch", "Prüfungen", "Fragen", "Planung", "Lehrplan", "Stoffplanung", "Lehrstoff", "Allfälliges", "Sitzplan", "Kalender"]
@@ -15013,16 +15044,15 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     assert.equal(await page.$$eval(".sl-exam-plan-panel-item.is-ticked", (ticked) => ticked.length), 3);
 
     // Making room: lesson 1 empty, the rest one on, a lesson more; Undo brings the four back.
-    await click(page, `${forecastCell(1)} button.sl-exam-plan-lesson-menu`);
-    await click(page, '.sl-exam-menu-item[data-item="push"]');
+    await runMenu(page, `${forecastCell(1)} .sl-exam-plan-lesson-menu`, "push");
     assert.deepEqual(await eventually(() => forecastLessons(id), ["-", "Basics", "Queries", "Panache", "-"]), ["-", "Basics", "Queries", "Panache", "-"]);
     await undoLast(page);
     assert.deepEqual(await eventually(() => forecastLessons(id), ["Basics", "Queries", "Panache", "-"]), ["Basics", "Queries", "Panache", "-"]);
 
-    // Taking the empty lesson out.
+    // Taking the empty lesson out: the semester's last lesson, empty, offers only that, as a button (planning-quiet-editing D5).
     await page.waitForSelector(`${forecastCell(4)} button.sl-exam-plan-lesson-menu`, { timeout: 10000 });
-    await click(page, `${forecastCell(4)} button.sl-exam-plan-lesson-menu`);
-    await click(page, '.sl-exam-menu-item[data-item="pull"]');
+    assert.equal(await page.$eval(`${forecastCell(4)} .sl-exam-plan-lesson-menu`, (button) => button.classList.contains("sl-exam-menu-single")), true);
+    await runMenu(page, `${forecastCell(4)} .sl-exam-plan-lesson-menu`, "remove-lesson");
     assert.deepEqual(await eventually(() => forecastLessons(id), ["Basics", "Queries", "Panache"]), ["Basics", "Queries", "Panache"]);
 
     // Lesson 3 dragged onto lesson 1: the lessons between take their neighbour's.
@@ -15070,7 +15100,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await write({ [first]: "Extra" });
     assert.equal((await ghostLessons())[0].key, second);
     await openPlan(page);
-    await lessonMenu(page, first, "push-all");
+    await lessonMenu(page, first, "push", "push-all");
     await eventually(async () => (await ghostLessons())[0].key, first);
     assert.equal(await eventually(() => ghostsShown(first), "Lesson plan: Basics"), "Lesson plan: Basics");
     await undoLast(page);
@@ -15087,7 +15117,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await page.waitForSelector(`.sl-exam-plan-cell[data-key="${third}"] button.sl-exam-plan-lesson-menu`, { timeout: 10000 });
     await lessonMenu(page, third, "take-over-up-to");
     assert.deepEqual(await eventually(() => contents(first, second, third), ["Basics", "F2", "F3"]), ["Basics", "F2", "F3"]);
-    const deviation = () => page.$eval(".sl-exam-plan-deviation", (line) => line.textContent).catch(() => "");
+    // The whole sentence is the short deviation's title and description (planning-quiet-editing D6).
+    const deviation = () => page.$eval(".sl-exam-plan-deviation", (line) => line.title).catch(() => "");
     assert.match(await eventually(deviation, (text) => /lesson 3\b/.test(text)), /reached up to lesson 3\b/);
     await undoLast(page);
     assert.deepEqual(await eventually(() => contents(first, second, third), ["-", "-", "-"]), ["-", "-", "-"]);
@@ -15284,8 +15315,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await openPage(page, `/exam/forecasts/${forecastId}?course=${course.id}`, ".sl-exam-forecast");
       const hwEntry = `${forecastCell(2)} .sl-exam-plan-entry[data-entry="${homeworkEntry}"]`;
       await page.waitForSelector(hwEntry, { timeout: 10000 });
-      await click(page, `${hwEntry} button.sl-exam-plan-entry-menu`);
-      await click(page, '.sl-exam-menu-item[data-item="set-due"]');
+      await runMenu(page, `${hwEntry} .sl-exam-plan-entry-menu`, "set-due");
       await page.waitForSelector("dialog[open] .sl-exam-forecast-due-lesson", { timeout: 10000 });
       await page.select("dialog[open] .sl-exam-forecast-due-lesson", String(eighth));
       await click(page, "dialog[open] .sl-exam-forecast-due-confirm");
@@ -15312,8 +15342,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       old = (await fetchAs(teacher, `/exam/api/courses/${course.id}/assessments`, { method: "POST", body: { kind: "homework", name: "Panache", date: dueLesson.date } })).json;
       await openPlan(page, `?week=${handoutLesson.date}`);
       await page.waitForSelector(`${planned(handoutKey, "handout")} button.sl-exam-plan-planned-menu`, { timeout: 10000 });
-      await click(page, `${planned(handoutKey, "handout")} button.sl-exam-plan-planned-menu`);
-      await click(page, '.sl-exam-menu-item[data-item="match"]');
+      await runMenu(page, `${planned(handoutKey, "handout")} .sl-exam-plan-planned-menu`, "match");
       await page.waitForSelector("dialog[open] .sl-exam-plan-match-item", { timeout: 10000 });
       const items = await page.$$eval("dialog[open] .sl-exam-plan-match-item", (lis) => lis.map((li) => [li.dataset.column, li.classList.contains("is-match"), li.textContent]));
       assert.deepEqual(items[0].slice(0, 2), [String(old.id), true]);
@@ -15432,7 +15461,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await openPage(target, `/exam/my/courses/${course.id}/plan`, ".sl-exam-plan.is-student .sl-exam-plan-grid");
       await target.waitForSelector(`.sl-exam-plan-cell[data-key="${key}"] .sl-exam-plan-ghost .sl-exam-plan-ghost-mark`, { timeout: 10000 });
       assert.match(await target.$eval(".sl-exam-plan-forecast-explained", (line) => line.textContent), /expected/);
-      assert.equal(await target.$$eval(".sl-exam-plan input, .sl-exam-plan .sl-exam-menu-button, .sl-exam-plan .sl-exam-drag-handle", (found) => found.length), 0, "no actions");
+      assert.equal(await target.$$eval(".sl-exam-plan input, .sl-exam-plan :is(.sl-exam-menu-button, .sl-exam-menu-single), .sl-exam-plan .sl-exam-drag-handle", (found) => found.length), 0, "no actions");
       await write({ [key]: "Real" });
       await openPage(target, `/exam/my/courses/${course.id}/plan`, ".sl-exam-plan-grid");
       const lesson = await target.$eval(`.sl-exam-plan-cell[data-key="${key}"]`, (td) => [td.querySelectorAll(".sl-exam-plan-ghost").length, td.querySelector(".sl-exam-plan-entry")?.textContent.trim()]);
@@ -15542,9 +15571,11 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
         page.$$eval(".sl-exam-forecast-list li", (lines) => lines.map((li) => [li.querySelector(".sl-exam-forecast-link").textContent, li.querySelector(".sl-exam-forecast-courses").textContent.trim(), li.querySelector(".sl-exam-forecast-link").getAttribute("href")]));
       assert.deepEqual(await listed(), [["Main", "8XPL WMC", `/exam/forecasts/${main}?course=${course.id}`]]);
 
-      // A new one: created by name and opened, then listed without courses.
-      await page.type(".sl-exam-forecast-new-name", "Projects first");
-      await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, ".sl-exam-forecast-create button[type=submit]")]);
+      // A new one: "New lesson plan…" asks for the name in a dialog (planning-quiet-editing D6), then it opens, then it is listed without courses.
+      await click(page, ".sl-exam-curriculum-toolbar .sl-exam-forecast-new");
+      await page.waitForSelector("dialog[open] .sl-exam-forecast-new-name", { timeout: 10000 });
+      await page.type("dialog[open] .sl-exam-forecast-new-name", "Projects first");
+      await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, "dialog[open] .sl-exam-forecast-create-confirm")]);
       await page.waitForSelector(".sl-exam-forecast-empty", { timeout: 10000 });
       const created = Number(new URL(page.url()).pathname.split("/").pop());
       await openPage(page, `/exam/curricula/${id}`, ".sl-exam-forecast-list");
@@ -15554,19 +15585,35 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await openPage(page, `/exam/curricula/${id}/forecast?course=${course.id}`, ".sl-exam-curriculum-forecasts");
       assert.equal(`${new URL(page.url()).pathname}${new URL(page.url()).search}`, `/exam/curricula/${id}?course=${course.id}`);
 
-      // Renamed in place: the course keeps it under its new name.
-      await openPage(page, `/exam/forecasts/${main}?course=${course.id}`, ".sl-exam-forecast-name");
-      assert.equal(await page.$eval(".sl-exam-forecast-curriculum", (link) => link.textContent), "WMC Several 8XPL");
-      await page.$eval(".sl-exam-forecast-name", (field) => {
-        field.value = "Main course";
-        field.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-      assert.equal(await eventually(async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.forecast?.name, "Main course"), "Main course");
+      // Renamed in place, in the page's heading (planning-quiet-editing D6): confirmed beside it with Undo; the course keeps it under its new name.
+      const heading = "#markdown-content h1 .sl-exam-heading-name";
+      const headingText = () => page.$eval(`${heading} .sl-exam-quiet-text`, (text) => text.textContent);
+      const chosenName = async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.forecast?.name;
+      await openPage(page, `/exam/forecasts/${main}?course=${course.id}`, heading);
+      assert.equal(await page.$eval(".sl-exam-forecast-curriculum", (link) => link.textContent), "Curriculum: WMC Several 8XPL");
+      await changeQuiet(page, heading, "Main course");
+      await page.waitForSelector(".sl-exam-rename-done .sl-exam-rename-undo", { timeout: 10000 });
+      assert.equal(await eventually(chosenName, "Main course"), "Main course");
+      assert.equal(await eventually(headingText, "Main course"), "Main course");
+      await click(page, ".sl-exam-rename-done .sl-exam-rename-undo");
+      assert.equal(await eventually(chosenName, "Main"), "Main");
+      assert.equal(await eventually(headingText, "Main"), "Main");
+      assert.equal(await page.$(".sl-exam-rename-done"), null, "the confirmation goes with its Undo");
+      // An empty name is refused beside the field, which stays open; Escape keeps the old name.
+      await click(page, `${heading} .sl-exam-quiet-text`);
+      await page.$eval(`${heading} .sl-exam-quiet-field`, (field) => field.select());
+      await page.keyboard.press("Backspace");
+      await page.keyboard.press("Enter");
+      await page.waitForSelector(`${heading} .sl-exam-quiet-message`, { timeout: 10000 });
+      assert.ok(await page.$(`${heading} .sl-exam-quiet-field`), "the field stays open");
+      await page.keyboard.press("Escape");
+      assert.equal(await eventually(headingText, "Main"), "Main");
+      await changeQuiet(page, heading, "Main course");
+      assert.equal(await eventually(chosenName, "Main course"), "Main course");
 
       // Copied with "Use for" ticked: the copy holds the same lessons, the course uses it, and the copy's page opens.
-      await openPage(page, `/exam/forecasts/${main}?course=${course.id}`, ".sl-exam-forecast-title");
-      await click(page, ".sl-exam-forecast-title .sl-exam-menu-button");
-      await click(page, '.sl-exam-menu-item[data-item="copy"]');
+      await openPage(page, `/exam/forecasts/${main}?course=${course.id}`, ".sl-exam-forecast-toolbar");
+      await click(page, ".sl-exam-forecast-toolbar .sl-exam-forecast-copy");
       await page.waitForSelector("dialog[open] .sl-exam-forecast-copy-use", { timeout: 10000 });
       assert.equal(await page.$eval("dialog[open] .sl-exam-forecast-copy-name", (field) => field.value), "Main course (copy)");
       assert.match(await page.$eval("dialog[open] .sl-exam-forecast-copy-use-label", (label) => label.textContent), /Use it for 8XPL WMC/);
@@ -15593,9 +15640,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.equal(await page.$eval(".sl-exam-plan-forecast-choice", (select) => select.selectedOptions[0].textContent), "Projects first");
 
       // Deleted after a confirmation that names the course: the course uses none, and Planning leaves Lesson plan out.
-      await openPage(page, `/exam/forecasts/${created}?course=${course.id}`, ".sl-exam-forecast-title");
-      await click(page, ".sl-exam-forecast-title .sl-exam-menu-button");
-      await confirmInDialog(page, '.sl-exam-menu-item[data-item="delete"]', {
+      await openPage(page, `/exam/forecasts/${created}?course=${course.id}`, ".sl-exam-forecast-toolbar");
+      await confirmInDialog(page, ".sl-exam-forecast-toolbar .sl-exam-forecast-delete", {
         between: (said) => {
           assert.match(said.losses[0], /^\d+ lessons? with (its|their) entries$/);
           assert.equal(said.losses[1], "the choice of 1 course: 8XPL WMC");
@@ -15805,9 +15851,10 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       // A day off still to come is grey under its hatching, and never the next lesson.
       assert.deepEqual(await timeOf(page, "2027-01-11|4"), ["future"]);
       assert.deepEqual((await timeLook(page, cell("2027-01-11", 4))).looks, ["grey"]);
-      // Past in the cell's name only, not in words on the page.
-      assert.match(await page.$eval(cell("2026-12-14", 1), (td) => td.getAttribute("aria-label")), /Past$/);
+      // Past in the cell's name only, not in words on the page; its entry not checked off is counted in words, in both (planning-quiet-editing D4).
+      assert.match(await page.$eval(cell("2026-12-14", 1), (td) => td.getAttribute("aria-label")), /Past, 1 not checked off$/);
       assert.doesNotMatch(await page.$eval(cell("2026-12-14", 1), (td) => td.textContent), /Past/);
+      assert.equal(await page.$eval(`${cell("2026-12-14", 1)} .sl-exam-plan-unchecked`, (mark) => mark.textContent), "1 not checked off");
       assert.match(await page.$eval(cell("2026-12-21", 1), (td) => td.textContent), /Next lesson/);
       assert.deepEqual(await page.$$eval(`${cell("2026-12-14", 1)} .sl-exam-plan-entry`, (items) => items.map((item) => [item.dataset.brick, item.classList.contains("is-movable")])), [["text", true]]);
     } finally {
@@ -15839,8 +15886,11 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     try {
       await openPlan(page);
       assert.deepEqual(await timeOf(page, "2026-12-21|1", "2026-12-21|4"), ["now", "future"]);
-      const field = `${cell("2026-12-21", 1)} .sl-exam-plan-entry input:not(.sl-exam-plan-note-field)`;
-      await page.focus(field);
+      // The text opened from its brick by Enter (planning-quiet-editing D1).
+      const brick = `${cell("2026-12-21", 1)} .sl-exam-plan-entry`;
+      await page.focus(brick);
+      await page.keyboard.press("Enter");
+      await page.waitForFunction((selector) => document.activeElement?.matches(selector), { timeout: 10000 }, `${brick} .sl-exam-plan-text-field`);
       await page.keyboard.press("End");
       await page.keyboard.type(" on");
       await page.waitForFunction((key) => document.querySelector(`.sl-exam-plan-cell[data-key="${key}"]`).classList.contains("is-past"), { timeout: 10000 }, "2026-12-21|1");
@@ -15866,6 +15916,167 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     }
   });
 
+  test("quiet editing in the lesson log (planning-quiet-editing): texts as text, tools on demand, held on the brick, the count of what is not checked off, the grouped menu and its reach, one row of head, the panel's start", async () => {
+    const long = "A long text that a field of a lesson eight rem wide used to cut off after its first words";
+    await write({ "2026-12-14|1": `${long}+Exercise`, "2026-12-14|4": "Quiz", "2026-11-30|1": "Old", "2027-01-11|4": "K", "2027-03-01|1": "Later" });
+    const fixed = await fixClock(page, "2026-12-19", "15:00");
+    const entryOf = (key, text) =>
+      page.$$eval(`.sl-exam-plan-cell[data-key="${key}"] .sl-exam-plan-entry`, (items, wanted) => items.find((li) => li.querySelector(".sl-exam-quiet-text")?.textContent === wanted)?.dataset.entry, text);
+    const shownOpacity = (selector) => page.$eval(selector, (node) => getComputedStyle(node).opacity);
+    try {
+      await page.evaluate(() => localStorage.clear());
+      await openPlan(page, "?week=2026-12-14");
+      await page.mouse.move(0, 0);
+
+      // D1: a text reads as text, in full, no field at rest; F2 opens it, it saves as it changes, Escape shows what was saved
+      // with the focus back on the brick.
+      const longId = await entryOf("2026-12-14|1", long);
+      const longBrick = `.sl-exam-plan-entry[data-entry="${longId}"]`;
+      assert.deepEqual(await page.$eval(`${longBrick} .sl-exam-quiet-text`, (text) => [text.textContent, text.scrollWidth <= text.clientWidth + 1, text.scrollHeight <= text.clientHeight + 2]), [long, true, true]);
+      assert.equal(await page.$$eval(".sl-exam-plan-grid .sl-exam-plan-text-field", (fields) => fields.length), 0, "no text field at rest");
+      await page.focus(longBrick);
+      await page.keyboard.press("F2");
+      await page.waitForFunction((selector) => document.activeElement?.matches(`${selector} .sl-exam-plan-text-field`), { timeout: 10000 }, longBrick);
+      await page.keyboard.type(" and more");
+      await page.keyboard.press("Escape");
+      await page.waitForFunction((selector) => document.activeElement?.matches(selector), { timeout: 10000 }, longBrick);
+      const longer = `${long} and more`;
+      assert.equal(await page.$eval(`${longBrick} .sl-exam-quiet-text`, (text) => text.textContent), longer);
+      // Changed by Enter on the brick and Enter in the field: stored, and so after a reload.
+      const exercise = `.sl-exam-plan-entry[data-entry="${await entryOf("2026-12-14|1", "Exercise")}"]`;
+      await page.focus(exercise);
+      await page.keyboard.press("Enter");
+      await page.waitForFunction((selector) => document.activeElement?.matches(`${selector} .sl-exam-plan-text-field`), { timeout: 10000 }, exercise);
+      await page.$eval(`${exercise} .sl-exam-plan-text-field`, (field) => field.select());
+      await page.keyboard.type("Exercise in pairs");
+      await page.keyboard.press("Enter");
+      assert.deepEqual(await eventually(() => contents("2026-12-14|1"), [`${longer}+Exercise in pairs`]), [`${longer}+Exercise in pairs`]);
+      await openPlan(page, "?week=2026-12-14");
+      await page.mouse.move(0, 0);
+      assert.equal(await page.$eval(`${exercise} .sl-exam-quiet-text`, (text) => text.textContent), "Exercise in pairs");
+      assert.equal(await page.$eval(`${longBrick} .sl-exam-quiet-text`, (text) => text.textContent), longer, "still after a reload");
+
+      // D2: at rest no brick shows its tools, and only the chosen lesson its own.
+      const chosenKey = await page.$eval(".sl-exam-plan-cell.is-chosen", (td) => td.dataset.key);
+      assert.notEqual(chosenKey, "2026-12-14|1");
+      assert.deepEqual(await page.$$eval(".sl-exam-plan-grid .sl-exam-brick-tools", (chips) => chips.filter((chip) => getComputedStyle(chip).opacity !== "0").length), 0);
+      // The lesson the page opens with the focus on shows its tools too; another one does not.
+      assert.equal(await shownOpacity(`${cell("2026-12-14", 4)} .sl-exam-plan-cell-tools`), "0");
+      assert.equal(await shownOpacity(".sl-exam-plan-cell.is-chosen .sl-exam-plan-cell-tools"), "1");
+      await page.focus(longBrick);
+      assert.equal(await shownOpacity(`${cell("2026-12-14", 4)} .sl-exam-plan-cell-tools`), "0");
+      // Pointing at a brick of another lesson shows its tools and its lesson's, and moves nothing.
+      const boxes = () => page.$$eval(`${cell("2026-12-14", 1)} .sl-exam-plan-entry`, (items) => items.map((li) => JSON.stringify(li.getBoundingClientRect())));
+      const quizBrick = `${cell("2026-12-14", 4)} .sl-exam-plan-entry`;
+      const before = await boxes();
+      await page.hover(quizBrick);
+      assert.deepEqual([await shownOpacity(`${quizBrick} .sl-exam-brick-tools`), await shownOpacity(`${cell("2026-12-14", 4)} .sl-exam-plan-cell-tools`)], ["1", "1"]);
+      await page.hover(exercise);
+      assert.deepEqual(await boxes(), before, "showing the tools moves no brick");
+      await page.mouse.move(0, 0);
+      // The arrow keys reach a hidden control from its brick, and the focus shows it.
+      await page.focus(longBrick);
+      const inChip = () => page.evaluate((selector) => document.activeElement?.closest(".sl-exam-brick-tools")?.parentElement.matches(selector) ?? false, longBrick);
+      for (let step = 0; step < 6 && !(await inChip()); step += 1) await page.keyboard.press("ArrowRight");
+      assert.equal(await inChip(), true, "the arrows reach the brick's grip");
+      assert.equal(await shownOpacity(`${longBrick} .sl-exam-brick-tools`), "1");
+      // An empty lesson that takes place says, pointed at, that it can be chosen and filled.
+      const empty = cell("2026-12-21", 4);
+      await page.hover(empty);
+      assert.equal(await page.$eval(`${empty} .sl-exam-plan-fill-hint`, (hint) => [getComputedStyle(hint).visibility, hint.textContent].join(" ")), "visible Choose to fill this lesson");
+      await page.mouse.move(0, 0);
+
+      // D4: a past lesson within the window counts what is not checked off, in its head and its name; not one older.
+      const unchecked = (key) => page.$eval(`.sl-exam-plan-cell[data-key="${key}"]`, (td) => td.querySelector(".sl-exam-plan-unchecked")?.textContent ?? null);
+      assert.equal(await unchecked("2026-12-14|1"), "2 not checked off");
+      assert.match(await page.$eval(cell("2026-12-14", 1), (td) => td.getAttribute("aria-label")), /2 not checked off$/);
+      // D3: the box on the brick, by keyboard: Space ticks it, the focus stays, the count follows without a reload.
+      const box = `${exercise} .sl-exam-held-toggle`;
+      await page.focus(box);
+      await page.keyboard.press("Space");
+      await page.waitForSelector(`${box}[aria-pressed="true"]`, { timeout: 10000 });
+      assert.equal(await page.evaluate((selector) => document.activeElement?.matches(selector), box), true, "the focus stays on the box");
+      assert.equal(await eventually(() => unchecked("2026-12-14|1"), "1 not checked off"), "1 not checked off");
+      // "Mark all as held" in the head of a past lesson: everything held, the button and the count go.
+      await click(page, `${cell("2026-12-14", 4)} .sl-exam-plan-mark-all`);
+      await page.waitForFunction((selector) => !document.querySelector(`${selector} .sl-exam-plan-mark-all`), { timeout: 10000 }, cell("2026-12-14", 4));
+      assert.equal(await unchecked("2026-12-14|4"), null);
+      assert.equal(await page.$eval(`${cell("2026-12-14", 4)} .sl-exam-held-toggle`, (toggle) => toggle.getAttribute("aria-pressed")), "true");
+      await openPlan(page, "?week=2026-11-30");
+      assert.equal(await unchecked("2026-11-30|1"), null, "no count outside the window");
+      await openPlan(page, "?week=2027-03-01");
+      assert.equal(await page.$(`${cell("2027-03-01", 1)} .sl-exam-held-toggle`), null, "no box in a lesson to come");
+
+      // D5: the lesson's menu, unlike a brick's: a chevron in a framed chip; push once, then its reach; Escape changes nothing.
+      await openPlan(page, "?week=2026-12-14");
+      const lessonTrigger = `${cell("2026-12-14", 1)} .sl-exam-plan-lesson-menu`;
+      assert.equal(await page.$eval(lessonTrigger, (button) => button.querySelector("[data-icon]")?.dataset.icon), "chevron-down");
+      assert.equal(await page.$eval(`${exercise} .sl-exam-plan-entry-menu`, (button) => button.querySelector("[data-icon]")?.dataset.icon), "ellipsis");
+      await click(page, lessonTrigger);
+      await page.waitForSelector(".sl-exam-menu-group", { timeout: 10000 });
+      assert.deepEqual(await page.$$eval(".sl-exam-menu-group .sl-exam-menu-heading", (headings) => headings.map((heading) => heading.textContent)), ["Move", "Held"]);
+      assert.equal(await page.$$eval('.sl-exam-menu-item[data-item="push"]', (items) => items.length), 1);
+      await click(page, '.sl-exam-menu-item[data-item="push"]');
+      await page.waitForSelector(".sl-exam-menu-ask", { timeout: 10000 });
+      assert.equal(await page.$eval(".sl-exam-menu-ask", (heading) => heading.textContent), "Push from here: which lessons?");
+      assert.deepEqual(await page.$$eval(".sl-exam-menu-choice", (choices) => choices.map((choice) => choice.textContent)), ["This column", "All columns"]);
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.querySelector(".sl-exam-menu-ask"), { timeout: 10000 });
+      assert.equal(await page.evaluate((selector) => document.activeElement?.matches(selector), lessonTrigger), true, "the focus back on the menu");
+      assert.deepEqual(await contents("2026-12-14|1"), [`${longer}+Exercise in pairs`], "nothing pushed");
+      // A cancelled lesson holding content offers only the push: a button named with it, asking the reach at once.
+      await openPlan(page, "?week=2027-01-11");
+      const single = `${cell("2027-01-11", 4)} .sl-exam-plan-lesson-menu`;
+      assert.deepEqual(await page.$eval(single, (button) => [button.classList.contains("sl-exam-menu-single"), button.textContent]), [true, "Push from here"]);
+      await click(page, single);
+      await page.waitForSelector(".sl-exam-menu-ask", { timeout: 10000 });
+      await page.keyboard.press("Escape");
+
+      // D6: one row of head; a phone's width wraps it without the page scrolling sideways.
+      assert.equal(await page.$$eval(".sl-exam-plan > .sl-exam-toolbar", (rows) => rows.length), 1);
+      assert.equal(await page.$(".sl-exam-plan-cancelled-notice, .sl-exam-plan-forecast"), null, "no notice of its own before the grid");
+      assert.match(await page.$eval(".sl-exam-plan-toolbar", (row) => row.textContent), /1 cancelled lesson holds content/);
+
+      // D9: with lessons still empty the panel starts open; a teacher's choice is remembered; at a phone's width it starts folded.
+      assert.equal(await page.$eval(".sl-exam-plan-layout", (layout) => layout.classList.contains("is-folded")), false);
+      await click(page, ".sl-exam-plan-panel-toggle");
+      await page.waitForSelector(".sl-exam-plan-layout.is-folded", { timeout: 10000 });
+      await openPlan(page, "?week=2027-01-11");
+      assert.equal(await page.$eval(".sl-exam-plan-layout", (layout) => layout.classList.contains("is-folded")), true, "the choice is remembered");
+      await page.evaluate(() => localStorage.clear());
+      const laptop = page.viewport();
+      await page.setViewport({ width: 390, height: 800 });
+      try {
+        await openPlan(page, "?week=2027-01-11");
+        assert.equal(await page.$eval(".sl-exam-plan-layout", (layout) => layout.classList.contains("is-folded")), true, "folded at a phone's width");
+        assert.ok(await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth + 1), "the row wraps");
+      } finally {
+        await page.setViewport(laptop);
+      }
+      // Every lesson from today on filled: the panel starts folded.
+      const plan = (await fetchAs(teacher, `/exam/api/courses/${course.id}/plan`)).json;
+      const filled = Object.fromEntries(plan.weeks.flatMap((week) => week.lessons.filter(Boolean)).filter((lesson) => !lesson.cancelled && lesson.date >= plan.today).map((lesson) => [`${lesson.date}|${lesson.period}`, "X"]));
+      await write(filled);
+      await openPlan(page);
+      assert.equal(await page.$eval(".sl-exam-plan-layout", (layout) => layout.classList.contains("is-folded")), true, "a planned year starts folded");
+
+      // The students' page: text, no field, no box, no count.
+      await write({ "2026-12-14|1": long });
+      const studentFixed = await fixClock(student.page, "2026-12-19", "15:00");
+      try {
+        await openPage(student.page, `/exam/my/courses/${course.id}/plan?week=2026-12-14`, ".sl-exam-plan.is-student .sl-exam-plan-grid");
+        assert.match(await student.page.$eval(cell("2026-12-14", 1), (td) => td.textContent), new RegExp(long));
+        assert.equal(await student.page.$(".sl-exam-plan-grid :is(textarea, .sl-exam-held-toggle, .sl-exam-plan-unchecked)"), null);
+      } finally {
+        await student.page.removeScriptToEvaluateOnNewDocument(studentFixed.identifier);
+      }
+    } finally {
+      await page.removeScriptToEvaluateOnNewDocument(fixed.identifier);
+      await page.evaluate(() => localStorage.clear());
+      await write({});
+    }
+  });
+
   test("the lesson plan's dates (planning-bricks): the bar's course's lessons of this year, a cancelled one not counted, this week in view, past and next, no lesson left, none with another curriculum", async () => {
     const { id } = await curriculumWithPages("WMC Dates 8XPL");
     const forecastId = forecastOfTexts(id, 60);
@@ -15880,7 +16091,9 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.ok(first.length < 60, "fewer lessons take place than the plan has");
 
       await openPage(page, `/exam/forecasts/${forecastId}?course=${course.id}`, ".sl-exam-forecast-grid");
-      assert.match(await page.$eval(".sl-exam-forecast-dates", (line) => line.textContent), /Dates of 8XPL WMC this year/);
+      // In short in the page's row, the whole sentence its title (planning-quiet-editing D6).
+      assert.equal(await page.$eval(".sl-exam-forecast-toolbar .sl-exam-forecast-dates", (line) => line.textContent), "Dates of 8XPL WMC");
+      assert.match(await page.$eval(".sl-exam-forecast-dates", (line) => line.title), /Dates of 8XPL WMC this year/);
       const shownDates = await page.$$eval('.sl-exam-forecast-cell[data-semester="1"], .sl-exam-forecast-cell', (cells) =>
         cells.slice(0, 3).map((td) => td.querySelector(".sl-exam-forecast-date")?.textContent ?? "")
       );
@@ -15916,7 +16129,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       // The course on another curriculum: no dates, the hint.
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
       await openPage(page, `/exam/forecasts/${forecastId}?course=${course.id}`, ".sl-exam-forecast-grid");
-      assert.match(await page.$eval(".sl-exam-forecast-dates.is-none", (line) => line.textContent), /Choose a course/);
+      assert.equal(await page.$eval(".sl-exam-forecast-dates.is-none", (line) => line.textContent), "No dates: choose a course");
+      assert.match(await page.$eval(".sl-exam-forecast-dates.is-none", (line) => line.title), /Choose a course/);
       assert.equal(await page.$(".sl-exam-forecast-date"), null);
     } finally {
       await page.removeScriptToEvaluateOnNewDocument(fixed.identifier);
@@ -16155,7 +16369,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
   /** The icon buttons in `scope` that are seen: each with its target (the box and its `::before`) and whether two neighbours' targets overlap. */
   const targets = (target, scope) =>
     target.$$eval(`${scope} .sl-exam-icon-button`, (buttons) => {
-      const seen = buttons.filter((button) => button.checkVisibility() && button.getBoundingClientRect().width > 0);
+      // What is shown: a brick's tools only while it is pointed at or focused (planning-quiet-editing D2).
+      const seen = buttons.filter((button) => button.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && button.getBoundingClientRect().width > 0);
       const boxes = seen.map((button) => {
         const box = button.getBoundingClientRect();
         const inset = Number.parseFloat(getComputedStyle(button, "::before").top);
@@ -16192,9 +16407,15 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.equal((await headingSkip(page)).skip, null, "no heading level skipped on the lesson log");
       // Targets of 32 px that do not overlap: the chosen lesson's tools, its bricks, the week's grip and note.
       const lesson = await targets(page, `.sl-exam-plan-week[data-monday="2027-02-22"]`);
-      assert.ok(lesson.count >= 4, `the week's icon buttons are found: ${lesson.count}`);
+      assert.ok(lesson.count >= 2, `the week's icon buttons are found: ${lesson.count}`);
       assert.deepEqual(lesson.small, []);
       assert.deepEqual(lesson.overlapping, []);
+      // A brick's chip, shown while the brick is pointed at (planning-quiet-editing D2): the same.
+      await page.hover(`${cell("2027-02-22", 1)} .sl-exam-plan-entry`);
+      const chip = await targets(page, `${cell("2027-02-22", 1)} .sl-exam-plan-entry:hover`);
+      assert.ok(chip.count >= 2, `the brick's grip and menu are found: ${chip.count}`);
+      assert.deepEqual(chip.small, []);
+      assert.deepEqual(chip.overlapping, []);
 
       // Three lessons a week at 1440 px beside the open panel: every column, Info included, in view, no sideways bar (D2).
       const laptop = page.viewport();
@@ -16327,8 +16548,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       const second = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/blocks`, { method: "POST", body: { semester: 1, title: "Second" } })).json.blocks.find((block) => block.title === "Second").id;
       await openPage(page, `/exam/curricula/${curriculumId}`, ".sl-exam-curriculum .sl-exam-item");
       const blocksNow = async () => (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`)).json.blocks.map((block) => block.title);
-      await click(page, `.sl-exam-block[data-block="${second}"] .sl-exam-menu-button`);
-      await click(page, '.sl-exam-menu-item[data-item="remove"]');
+      await runMenu(page, `.sl-exam-block[data-block="${second}"] .sl-exam-menu-holder > button`, "remove");
       await eventually(blocksNow, ["JPA"]);
       assert.equal(await page.$eval(".sl-exam-undo-notice:last-child .sl-exam-undo", (undo) => [undo.getAttribute("aria-keyshortcuts"), undo.title].join(" | ")), "Control+Z Meta+Z | Undo (Ctrl+Z)");
       await page.waitForFunction(() => document.activeElement?.dataset.focus?.startsWith("block-"), { timeout: 10000 });
@@ -16337,8 +16557,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await page.keyboard.up("Control");
       assert.deepEqual(await eventually(blocksNow, ["JPA", "Second"]), ["JPA", "Second"]);
       await page.waitForSelector(`.sl-exam-block[data-block="${second}"]`, { timeout: 10000 });
-      await click(page, `.sl-exam-block[data-block="${second}"] .sl-exam-menu-button`);
-      await click(page, '.sl-exam-menu-item[data-item="remove"]');
+      await runMenu(page, `.sl-exam-block[data-block="${second}"] .sl-exam-menu-holder > button`, "remove");
       await eventually(blocksNow, ["JPA"]);
       await page.focus(".sl-exam-item .sl-exam-item-note");
       await page.keyboard.down("Control");
@@ -16382,8 +16601,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
 
     // Typed, not sent, and the grid drawn anew by an Undo: the text stays in its field, with the focus.
     const gone = await page.$eval(`${cell("2027-03-01", 1)} .sl-exam-plan-entry`, (li) => li.dataset.entry);
-    await click(page, `.sl-exam-plan-entry[data-entry="${gone}"] .sl-exam-menu-button`);
-    await click(page, '.sl-exam-menu-item[data-item="remove"]');
+    await runMenu(page, `.sl-exam-plan-entry[data-entry="${gone}"] .sl-exam-menu-holder > button`, "remove");
     await eventually(() => contents("2027-03-01|1"), ["-"]);
     await page.waitForSelector(".sl-exam-undo-notice:last-child .sl-exam-undo", { timeout: 10000 });
     await page.type('.sl-exam-plan-week[data-monday="2027-03-15"] .sl-exam-plan-week-note-new', "Half typed");
@@ -16467,11 +16685,9 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       const second = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/blocks`, { method: "POST", body: { semester: 1, title: "Second" } })).json.blocks.find((block) => block.title === "Second").id;
       const first = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`)).json.blocks.find((block) => block.title === "JPA").id;
       await openPage(page, `/exam/curricula/${curriculumId}`, ".sl-exam-curriculum .sl-exam-item");
-      await click(page, `.sl-exam-block[data-block="${first}"] .sl-exam-menu-button`);
-      await click(page, '.sl-exam-menu-item[data-item="remove"]');
+      await runMenu(page, `.sl-exam-block[data-block="${first}"] .sl-exam-menu-holder > button`, "remove");
       await page.waitForFunction((id) => document.activeElement?.dataset.focus === `block-${id}`, { timeout: 10000 }, second);
-      await click(page, `.sl-exam-block[data-block="${second}"] .sl-exam-menu-button`);
-      await click(page, '.sl-exam-menu-item[data-item="remove"]');
+      await runMenu(page, `.sl-exam-block[data-block="${second}"] .sl-exam-menu-holder > button`, "remove");
       await page.waitForFunction(() => document.activeElement?.dataset.focus === "new-block-1", { timeout: 10000 });
     } finally {
       await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
@@ -16487,9 +16703,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     try {
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId, forecastId } });
       // The lesson plan's dialog: its lessons and its course; Enter at once is Cancel.
-      await openPage(page, `/exam/forecasts/${forecastId}?course=${course.id}`, ".sl-exam-forecast-title");
-      await click(page, ".sl-exam-forecast-title .sl-exam-menu-button");
-      const plan = await openDangerDialog(page, '.sl-exam-menu-item[data-item="delete"]');
+      await openPage(page, `/exam/forecasts/${forecastId}?course=${course.id}`, ".sl-exam-forecast-toolbar");
+      const plan = await openDangerDialog(page, ".sl-exam-forecast-toolbar .sl-exam-forecast-delete");
       assert.deepEqual(plan.losses, ["4 lessons with their entries", "the choice of 1 course: 8XPL WMC"]);
       assert.equal(plan.focused, "Cancel");
       await page.keyboard.press("Enter");
@@ -16497,9 +16712,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.equal((await fetchAs(teacher, `/exam/api/forecasts/${forecastId}`)).status, 200, "Enter at once deletes nothing");
 
       // The curriculum's dialog: blocks and items, the lesson plan by name, the course; then deleted.
-      await openPage(page, `/exam/curricula/${curriculumId}`, ".sl-exam-curriculum-head");
-      await click(page, ".sl-exam-curriculum-head .sl-exam-menu-button");
-      await confirmInDialog(page, '.sl-exam-menu-item[data-item="delete"]', {
+      await openPage(page, `/exam/curricula/${curriculumId}`, ".sl-exam-curriculum-toolbar");
+      await confirmInDialog(page, ".sl-exam-curriculum-delete", {
         between: (said) => {
           assert.equal(said.title, "Delete the curriculum WMC Delete 8XPL");
           assert.deepEqual(said.losses, ["its 1 blocks with 4 items", "1 lesson plan: Main", "the curriculum of 1 course: 8XPL WMC"]);
@@ -16513,9 +16727,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       // Without lesson plans and courses the dialog names only the blocks.
       const bare = (await fetchAs(teacher, "/exam/api/curricula", { method: "POST", body: { name: "Bare" } })).json;
       try {
-        await openPage(page, `/exam/curricula/${bare.id}`, ".sl-exam-curriculum-head");
-        await click(page, ".sl-exam-curriculum-head .sl-exam-menu-button");
-        const said = await openDangerDialog(page, '.sl-exam-menu-item[data-item="delete"]');
+        await openPage(page, `/exam/curricula/${bare.id}`, ".sl-exam-curriculum-toolbar");
+        const said = await openDangerDialog(page, ".sl-exam-curriculum-delete");
         assert.deepEqual(said.losses, ["its 0 blocks with 0 items"]);
         assert.equal(said.note, "This cannot be undone.");
         await page.keyboard.press("Escape");

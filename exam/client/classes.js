@@ -420,7 +420,8 @@ function checkTile(lesson) {
       return h("li", { class: "sl-exam-plan-entry sl-exam-brick", "data-brick": "task", "data-role": entry.role }, h("div", { class: "sl-exam-plan-entry-body" }, taskWords(entry)));
     }
     const label = entry.kind === "page" ? (entry.dead ? entry.path : entry.name) : entry.text;
-    const toggle = heldToggle(entry, label, () => write(`/entries/${entry.id}/held`, "PUT", { held: !entry.held }, { focusKey: `held-${entry.id}` }));
+    // Held and taken back offer Undo, named (planning-quiet-editing D3).
+    const toggle = heldToggle(entry, label, () => write(`/entries/${entry.id}/held`, "PUT", { held: !entry.held }, { focusKey: `held-${entry.id}`, undoText: entry.held ? t("exam.plan.heldTakenBack", { label }) : t("exam.plan.heldMarked", { label }) }));
     toggle.dataset.focus = `held-${entry.id}`;
     const reached = { key: "reached", label: t("exam.plan.reachedUpTo"), action: () => askReachedUpTo(label, (text) => write(`/entries/${entry.id}/continue`, "POST", { text }, { focusKey: `held-${entry.id}`, undoText: t("exam.plan.reachedNotice", { label }) })) };
     return h(
@@ -456,7 +457,7 @@ function checkTile(lesson) {
         ? h(
             "p",
             { class: "sl-exam-home-check-actions" },
-            button({ label: t("exam.plan.markAllHeld"), class: "sl-exam-home-check-all", "data-focus": `all-${key}`, action: () => write("/held", "PUT", { date: lesson.date, period: lesson.period, held: true }, { focusKey: `all-${key}` }) })
+            button({ label: t("exam.plan.markAllHeld"), class: "sl-exam-home-check-all", "data-focus": `all-${key}`, action: () => write("/held", "PUT", { date: lesson.date, period: lesson.period, held: true }, { focusKey: `all-${key}`, undoText: t("exam.plan.allHeldMarked", { where: `${displayClass(lesson.class.name)} · ${lesson.title}` }) }) })
           )
         : null,
       h("p", { class: "sl-exam-message sl-exam-home-check-refused", role: "alert", hidden: true })

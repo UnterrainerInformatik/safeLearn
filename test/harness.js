@@ -1566,6 +1566,7 @@ export async function click(target, selector, { timeout = clickTimeoutMs, stable
   if (!stable) locator = locator.setWaitForStableBoundingBox(false);
   try {
     await uncover(target, selector, timeout);
+    await reveal(target, selector);
     await locator.click(options);
   } catch (error) {
     const state = await bounded(() => actionability(target, selector), 3000);
@@ -1686,6 +1687,38 @@ async function uncover(target, selector, timeout) {
       }, selector),
     3000
   );
+}
+
+/**
+ * Points at what holds the element `selector` names when the element is hidden
+ * (by `visibility` or `opacity`) until its holder is pointed at - a brick's or a lesson's
+ * tools (planning-quiet-editing D2) -, as a reader does before clicking it: the
+ * pointer goes to the nearest ancestor that is shown. Nothing for an element
+ * that is shown, or not there.
+ */
+async function reveal(target, selector) {
+  const point = await bounded(
+    () =>
+      target.evaluate((selector) => {
+        const element = document.querySelector(selector);
+        const hidden = (node) => {
+          const style = getComputedStyle(node);
+          return style.visibility === "hidden" || style.opacity === "0";
+        };
+        // The outermost hidden one of the element and its ancestors: the pointer goes to what holds that.
+        let outer = null;
+        for (let node = element; node instanceof Element; node = node.parentElement) if (hidden(node)) outer = node;
+        const holder = outer?.parentElement;
+        if (!holder) return null;
+        const box = holder.getBoundingClientRect();
+        if (box.top < 0 || box.bottom > innerHeight) holder.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+        const shown = holder.getBoundingClientRect();
+        return { x: shown.x + shown.width / 2, y: shown.y + Math.min(shown.height / 2, 10) };
+      }, selector),
+    3000
+  );
+  const mouse = typeof target.mouse === "object" ? target.mouse : target.page?.().mouse;
+  if (point && mouse) await mouse.move(point.x, point.y);
 }
 
 /**
