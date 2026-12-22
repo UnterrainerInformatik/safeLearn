@@ -22,7 +22,7 @@ import { viennaLocal } from "./periods.js";
 import { icon } from "./icons.js";
 import { pickHandout } from "./handout-picker.js";
 import { brickOf, pageLine } from "./curriculum.js";
-import { askReachedUpTo, heldToggle, homeworkNotices, reachLines, runningLines, taskParts, taskWords } from "./held-controls.js";
+import { askReachedUpTo, heldToggle, homeworkNotices, plannedWorkBrick, reachLines, runningLines, taskParts, taskWords } from "./held-controls.js";
 import { seatingButton } from "./seating.js";
 import { eventLine } from "./event-line.js";
 import "./date-input.js";
@@ -419,6 +419,8 @@ function checkTile(lesson) {
     if (entry.kind === "task") {
       return h("li", { class: "sl-exam-plan-entry sl-exam-brick", "data-brick": "task", "data-role": entry.role }, h("div", { class: "sl-exam-plan-entry-body" }, taskWords(entry)));
     }
+    // Graded work that waits is never held (assessments-from-planning D3).
+    if (entry.kind === "planned") return plannedWorkBrick(entry.planned);
     const label = entry.kind === "page" ? (entry.dead ? entry.path : entry.name) : entry.text;
     // Held and taken back offer Undo, named (planning-quiet-editing D3).
     const toggle = heldToggle(entry, label, () => write(`/entries/${entry.id}/held`, "PUT", { held: !entry.held }, { focusKey: `held-${entry.id}`, undoText: entry.held ? t("exam.plan.heldTakenBack", { label }) : t("exam.plan.heldMarked", { label }) }));
@@ -1869,7 +1871,7 @@ export function plannedIn(lesson, { planHref, takeOver = null }) {
     );
   });
   if (material.length > 0) {
-    parts.push(h("ul", { class: "sl-exam-next-entries" }, lesson.entries.map((entry) => (entry.kind === "task" ? taskLines[tasks.indexOf(entry)] : h("li", {}, entry.kind === "page" ? pageLine(entry) : entry.text, entry.note ? ` – ${entry.note}` : "")))));
+    parts.push(h("ul", { class: "sl-exam-next-entries" }, lesson.entries.map((entry) => (entry.kind === "task" ? taskLines[tasks.indexOf(entry)] : entry.kind === "planned" ? plannedWorkBrick(entry.planned) : h("li", {}, entry.kind === "page" ? pageLine(entry) : entry.text, entry.note ? ` – ${entry.note}` : "")))));
   } else if ((lesson.forecast ?? []).length > 0) {
     parts.push(
       h(
@@ -1887,7 +1889,9 @@ export function plannedIn(lesson, { planHref, takeOver = null }) {
                 ", ",
                 t("exam.plan.dueOn", { date: format.date(entry.plannedHomework.dueDate) })
               )
-            : h("li", { class: "sl-exam-plan-ghost", "aria-label": t("exam.forecast.ghostName", { label: entry.kind === "page" ? entry.name : entry.text }) }, h("span", { class: "sl-exam-plan-ghost-mark" }, t("exam.forecast.mark")), " ", entry.kind === "page" ? pageLine(entry) : entry.text, entry.note ? ` – ${entry.note}` : "")
+            : entry.planned
+              ? plannedWorkBrick(entry.planned)
+              : h("li", { class: "sl-exam-plan-ghost", "aria-label": t("exam.forecast.ghostName", { label: entry.kind === "page" ? entry.name : entry.text }) }, h("span", { class: "sl-exam-plan-ghost-mark" }, t("exam.forecast.mark")), " ", entry.kind === "page" ? pageLine(entry) : entry.text, entry.note ? ` – ${entry.note}` : "")
         )
       )
     );
@@ -1923,7 +1927,7 @@ export function plannedIn(lesson, { planHref, takeOver = null }) {
   const running = runningLines(lesson);
   if (running) parts.push(running);
   if (lesson.warning) {
-    const reason = { nothing: t("exam.forecast.warnNothing"), "dead-page": t("exam.forecast.warnDeadPage") }[lesson.warning];
+    const reason = { nothing: t("exam.forecast.warnNothing"), "dead-page": t("exam.forecast.warnDeadPage"), "questions-missing": t("exam.planned.warnQuestions", { title: lesson.warningTest ?? "" }) }[lesson.warning];
     parts.push(
       h(
         "p",

@@ -1579,6 +1579,18 @@ export async function click(target, selector, { timeout = clickTimeoutMs, stable
 }
 
 /**
+ * Adds item `id` of the curriculum's panel beside a lesson log or a lesson
+ * plan to the chosen lesson: its list unfolded, then "Add to the chosen
+ * lesson" (assessments-from-planning D9).
+ */
+export async function addFromPanel(target, id) {
+  const item = `.sl-exam-plan-panel-add[data-item="${id}"]`;
+  await target.waitForSelector(item, { timeout: clickTimeoutMs });
+  if ((await target.$eval(item, (button) => button.getAttribute("aria-expanded"))) !== "true") await click(target, item);
+  await click(target, `[data-panel-item="${id}"] .sl-exam-plan-uses-add`);
+}
+
+/**
  * How long a check waits between the click that asks and the one that answers:
  * longer than the module's 400 ms, within which a click counts as the second
  * half of a double click (exam-ui-foundation-and-delete-tiers design D9).

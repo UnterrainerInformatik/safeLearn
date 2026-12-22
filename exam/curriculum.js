@@ -2,7 +2,9 @@
  * Curricula (`curriculum`, curriculum-and-lesson-plan design D1, D6): named
  * records outside any school year, each with blocks of the first or second
  * semester, each block an ordered list of items - a corpus page with an
- * optional note, a line of text, or a divider.
+ * optional note, a line of text, an online test, or a divider. An online test
+ * is stored as a `text` that is its title and names its settings
+ * (`planned-setup.js`, assessments-from-planning D2).
  *
  * Every teacher reads and changes every curriculum; who may call is decided
  * by the routes and the MCP tools. Positions are dense integers, rewritten in
@@ -22,8 +24,9 @@ import { parsePageName } from "../material-names.js";
 import { ConflictError, currentYear, inTransaction, InvalidInputError, NotFoundError, problemAt, scopeSql } from "./classes.js";
 import { coursesChoosing, forecastsOfCurriculum, ownCourseChoosing } from "./forecast.js";
 import { handoutPath, handoutResolves } from "./handout.js";
+import { checkedSettings, checkedTestTitle, changeSetup, hasPlanned, onlineTestInUse, onlineTestSetup, plannedFields, plannedKindOf, renameOnlineTest, sweepSetups } from "./planned-setup.js";
 
-export const itemKinds = Object.freeze(["page", "text", "divider"]);
+export const itemKinds = Object.freeze(["page", "text", "divider", "onlinetest"]);
 
 /** Whether the database holds curricula yet (migration 045). */
 export function hasCurricula(db) {
@@ -92,11 +95,28 @@ function checkedSemester(semester) {
   return semester;
 }
 
-/** An item as stored: `{ kind, path, text }`, refused as a whole when anything is wrong. */
-export function checkedItem(item) {
+/**
+ * An item as stored: `{ kind, path, text }`, refused as a whole when anything
+ * is wrong. An online test - `title` and optionally `categoryIds` - is a
+ * `text` with `online`, its settings to write; a page of graded work takes
+ * its settings as `setup` when sent (assessments-from-planning D2).
+ */
+export function checkedItem(db, item) {
   const kind = item?.kind;
   if (!itemKinds.includes(kind)) throw new InvalidInputError("exam.errors.curriculum.itemKind");
-  if (kind === "page") return { kind, path: checkedPage(item.path), text: checkedNote(item.note ?? item.text) };
+  if (kind === "onlinetest") {
+    const { template: _none, lengthDays: _neither, ...settings } = item.setup ?? {};
+    return { kind: "text", path: null, text: checkedTestTitle(item.title), online: checkedSettings(db, "onlinetest", { ...settings, ...(item.categoryIds === undefined ? {} : { categoryIds: item.categoryIds }) }) };
+  }
+  if (kind === "page") {
+    const checked = { kind, path: checkedPage(item.path), text: checkedNote(item.note ?? item.text) };
+    const type = plannedKindOf(checked.path);
+    if (item.setup === undefined || item.setup === null) return checked;
+    if (type === null) throw new InvalidInputError("exam.errors.planned.noItem");
+    const { template, durationMinutes, lengthDays } = item.setup;
+    checkedSettings(db, type, { template, durationMinutes, lengthDays });
+    return { ...checked, setup: { template, durationMinutes, lengthDays } };
+  }
   if (kind === "text") return { kind, path: null, text: checkedText(item.text) };
   return { kind, path: null, text: null };
 }
@@ -125,9 +145,37 @@ function itemRow(db, id) {
   return row;
 }
 
-/** An item as read: a page with its name, kind, note, dead and link; a text; a divider. */
-function itemView(row) {
-  if (row.kind === "page") return { id: row.id, kind: "page", ...pageView(row.path), note: row.text };
+/**
+ * Stores the checked items as rows of block `blockId` from `position` on:
+ * an online test finds its settings by its title or gets new ones, a page's
+ * settings are written when sent. Inside the caller's transaction. Answers
+ * the ids.
+ */
+function insertItems(db, curriculumId, blockId, position, items) {
+  const insert = db.prepare("INSERT INTO curriculum_item (block_id, position, kind, path, text) VALUES (?, ?, ?, ?, ?)");
+  return items.map((item, index) => {
+    const id = Number(insert.run(blockId, position + index, item.kind, item.path, item.text).lastInsertRowid);
+    if (item.online) db.prepare("UPDATE curriculum_item SET setup_id = ? WHERE id = ?").run(onlineTestSetup(db, curriculumId, item.text, item.online), id);
+    if (item.setup) changeSetup(db, curriculumId, { path: item.path, ...item.setup });
+    return id;
+  });
+}
+
+/** Refuses an online test whose title another item of the curriculum has already, or `seen`, the titles of the same call. */
+function refuseTitleTwice(title, seen, inUse = () => false) {
+  const key = title.toLowerCase();
+  if (seen.has(key) || inUse(title)) throw new ConflictError("exam.errors.planned.titleTaken", { title });
+  seen.add(key);
+}
+
+/**
+ * An item as read: a page with its name, kind, note, dead and link; a text;
+ * an online test with its title; a divider. Graded work carries `graded`, its
+ * type, its `setup` and `readiness` (`plannedFields`).
+ */
+function itemView(db, curriculumId, row) {
+  if (row.kind === "page") return { id: row.id, kind: "page", ...pageView(row.path), note: row.text, ...plannedFields(db, curriculumId, { path: row.path }) };
+  if (row.kind === "text" && row.setup_id) return { id: row.id, kind: "onlinetest", title: row.text, text: row.text, setupId: row.setup_id, ...plannedFields(db, curriculumId, { setupId: row.setup_id }) };
   if (row.kind === "text") return { id: row.id, kind: "text", text: row.text };
   return { id: row.id, kind: "divider" };
 }
@@ -177,7 +225,7 @@ export function getCurriculum(db, id, scope = null, { username = null } = {}) {
   const blocks = db
     .prepare("SELECT * FROM curriculum_block WHERE curriculum_id = ? ORDER BY semester, position, id")
     .all(id)
-    .map((block) => ({ id: block.id, semester: block.semester, position: block.position, title: block.title, items: items.all(block.id).map(itemView) }));
+    .map((block) => ({ id: block.id, semester: block.semester, position: block.position, title: block.title, items: items.all(block.id).map((item) => itemView(db, id, item)) }));
   const forecasts = forecastsOfCurriculum(db, id).map((forecast) => ({
     ...forecast,
     courses: coursesChoosing(db, forecast.id, scope, { currentOnly: true }),
@@ -316,33 +364,40 @@ export function removeBlock(db, blockId) {
   inTransaction(db, () => {
     db.prepare("DELETE FROM curriculum_block WHERE id = ?").run(blockId);
     renumberBlocks(db, block.curriculum_id, block.semester);
+    sweepSetups(db, block.curriculum_id);
   });
   return getCurriculum(db, block.curriculum_id);
 }
 
 /**
  * Adds items to a block at `position` (the end without one), in their order:
- * several pages of the picker at once, a text or a divider. All or nothing.
+ * several pages of the picker at once, a text, an online test or a divider.
+ * All or nothing; an online test whose title the curriculum has is refused.
  * Answers the curriculum.
  */
 export function addItems(db, blockId, { items, position } = {}) {
   const block = blockRow(db, blockId);
   if (!Array.isArray(items) || items.length === 0) throw new InvalidInputError("exam.errors.curriculum.itemKind");
-  const checked = items.map(checkedItem);
+  const seen = new Set();
+  const checked = items.map((item) => checkedItem(db, item));
+  for (const item of checked) if (item.online) refuseTitleTwice(item.text, seen, (title) => onlineTestInUse(db, block.curriculum_id, title));
   inTransaction(db, () => {
     const ids = db.prepare("SELECT id FROM curriculum_item WHERE block_id = ? ORDER BY position, id").all(blockId).map((row) => row.id);
     const at = checkedPosition(position, ids.length);
-    const insert = db.prepare("INSERT INTO curriculum_item (block_id, position, kind, path, text) VALUES (?, ?, ?, ?, ?)");
-    const added = checked.map((item) => Number(insert.run(blockId, ids.length, item.kind, item.path, item.text).lastInsertRowid));
+    const added = insertItems(db, block.curriculum_id, blockId, ids.length, checked);
     ids.splice(at, 0, ...added);
     writeOrder(db, "curriculum_item", ids);
   });
   return getCurriculum(db, block.curriculum_id);
 }
 
-/** Changes the note of a page item or the text of a text item. Answers the curriculum. */
-export function updateItem(db, itemId, { note, text } = {}) {
+/** Changes the note of a page item, the text of a text item or the title of an online test. Answers the curriculum. */
+export function updateItem(db, itemId, { note, text, title } = {}) {
   const item = itemRow(db, itemId);
+  if (item.setup_id) {
+    inTransaction(db, () => renameOnlineTest(db, item.setup_id, title ?? text));
+    return getCurriculum(db, blockRow(db, item.block_id).curriculum_id);
+  }
   if (item.kind === "divider") throw new InvalidInputError("exam.errors.curriculum.itemKind");
   const value = item.kind === "page" ? checkedNote(note ?? text) : checkedText(text ?? note);
   db.prepare("UPDATE curriculum_item SET text = ? WHERE id = ?").run(value, itemId);
@@ -372,8 +427,21 @@ export function removeItem(db, itemId) {
   inTransaction(db, () => {
     db.prepare("DELETE FROM curriculum_item WHERE id = ?").run(itemId);
     renumberItems(db, item.block_id);
+    sweepSetups(db, blockRow(db, item.block_id).curriculum_id);
   });
   return getCurriculum(db, blockRow(db, item.block_id).curriculum_id);
+}
+
+/**
+ * Changes the settings of one planned item of curriculum `id`
+ * (assessments-from-planning D10), as `changeSetup`. Answers the item's
+ * `{ graded, setup, readiness }`.
+ */
+export function setPlanned(db, id, input = {}) {
+  curriculumRow(db, id);
+  if (!hasPlanned(db)) throw new NotFoundError("exam.errors.planned.noItem");
+  inTransaction(db, () => changeSetup(db, id, input));
+  return plannedFields(db, id, input.setupId ? { setupId: input.setupId } : { path: input.newPath ?? input.path });
 }
 
 /** The curriculum id a block or an item belongs to, for Undo. */
@@ -390,7 +458,9 @@ export function curriculumOfItem(db, itemId) {
  * replaced by what is sent. All or nothing: every refused part is collected
  * as a problem at its field, and nothing is stored while there is one. A
  * plan entry made from an item that goes keeps its path, and with it its
- * tick. Answers the curriculum.
+ * tick. The settings of planned graded work not sent stay, a page's by its
+ * path and an online test's by its title (assessments-from-planning D2).
+ * Answers the curriculum.
  */
 export function setCurriculum(db, { curriculumId = null, name, blocks } = {}) {
   if (curriculumId !== null && curriculumId !== undefined) curriculumRow(db, curriculumId);
@@ -399,10 +469,16 @@ export function setCurriculum(db, { curriculumId = null, name, blocks } = {}) {
     try {
       return fn();
     } catch (error) {
-      if (!(error instanceof InvalidInputError)) throw error;
+      if (!(error instanceof InvalidInputError || error instanceof ConflictError)) throw error;
       problems.push(problemAt(field, error.key, error.params));
       return null;
     }
+  };
+  const seen = new Set();
+  const checkedOnce = (item) => {
+    const checked = checkedItem(db, item);
+    if (checked.online) refuseTitleTwice(checked.text, seen);
+    return checked;
   };
   const checkedNameValue = attempt("name", () => checkedName(name));
   if (checkedNameValue !== null) {
@@ -414,7 +490,7 @@ export function setCurriculum(db, { curriculumId = null, name, blocks } = {}) {
     semester: attempt(`blocks[${b}].semester`, () => checkedSemester(block?.semester)),
     title: attempt(`blocks[${b}].title`, () => checkedTitle(block?.title)),
     items: Array.isArray(block?.items)
-      ? block.items.map((item, i) => attempt(`blocks[${b}].items[${i}]`, () => checkedItem(item)))
+      ? block.items.map((item, i) => attempt(`blocks[${b}].items[${i}]`, () => checkedOnce(item)))
       : (problems.push(problemAt(`blocks[${b}].items`, "exam.errors.curriculum.itemKind")), []),
   }));
   if (problems.length > 0) {
@@ -432,11 +508,11 @@ export function setCurriculum(db, { curriculumId = null, name, blocks } = {}) {
     }
     const positions = { 1: 0, 2: 0 };
     const insertBlock = db.prepare("INSERT INTO curriculum_block (curriculum_id, semester, position, title) VALUES (?, ?, ?, ?)");
-    const insertItem = db.prepare("INSERT INTO curriculum_item (block_id, position, kind, path, text) VALUES (?, ?, ?, ?, ?)");
     for (const block of checkedBlocks) {
       const blockId = Number(insertBlock.run(target, block.semester, positions[block.semester]++, block.title).lastInsertRowid);
-      block.items.forEach((item, index) => insertItem.run(blockId, index, item.kind, item.path, item.text));
+      insertItems(db, target, blockId, 0, block.items);
     }
+    sweepSetups(db, target);
     return target;
   });
   return getCurriculum(db, id);

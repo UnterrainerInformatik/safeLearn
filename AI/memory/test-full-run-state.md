@@ -17,5 +17,6 @@ Keep this file current at all times, because after a `/clear` nothing else knows
 
 **Changes since (no full run yet):**
 - time-off-in-lesson-plan, applied 2026-12-22 (unit group 1651/1651; browser group "curricula and lesson plans" 33/33 green; looked at in Chromium, at 390 px and in Firefox headless)
+- assessments-from-planning, applied 2026-12-22 (unit group 1701/1704 plus the three failed files green in a targeted rerun; browser groups "curricula and lesson plans", "graded work from planning", start page, online and offline tests, projects, module actions, submission platform 90/90; content modules navigation-tree, admin-pages, permissions, exam-embedding; looked at in Chromium, icons measured in Firefox headless)
 
 Used for the question before a full run in [[test-runs-targeted-first]].

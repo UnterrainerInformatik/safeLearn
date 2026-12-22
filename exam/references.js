@@ -14,6 +14,7 @@ import { ConflictError, getCourse, inTransaction, InvalidInputError, NotFoundErr
 import { semesterOf } from "./grading.js";
 import { handoutResolves } from "./handout.js";
 import { followHandout } from "./handout-title.js";
+import { hasPlanned } from "./planned-setup.js";
 
 /**
  * Every place a handout path is stored, by the kind the page and the route
@@ -52,7 +53,8 @@ const places = Object.freeze({
  * per record and path with the number of rows: `rows` selects `{ id, path,
  * count, courseId }` - `courseId` null for a curriculum, which belongs to no
  * class -, `record` is the kind `visibleRecord` scopes the id by, `update`
- * writes the new path into every row of the record that holds the old one.
+ * writes the new path into every row of the record that holds the old one,
+ * `follow` into what is kept by that path beside them, uncounted.
  */
 const groupedPlaces = Object.freeze({
   // A curriculum's items and the entries of all its forecasts together (lesson-forecast design D8): one line, one correction.
@@ -69,12 +71,19 @@ const groupedPlaces = Object.freeze({
       `UPDATE forecast_entry SET path = ? WHERE path = ?
        AND lesson_id IN (SELECT l.id FROM forecast_lesson l JOIN forecast f ON f.id = l.forecast_id WHERE f.curriculum_id = ?)`,
     ],
+    // The settings of planned graded work and what its open courses did with it go with the page, unless the page has its own already (assessments-from-planning D2).
+    follow: [
+      "UPDATE OR IGNORE planned_setup SET path = ? WHERE path = ? AND curriculum_id = ?",
+      `UPDATE OR IGNORE course_planned SET path = ? WHERE path = ? AND course_id IN
+         (SELECT k.id FROM course k JOIN class c ON c.id = k.class_id JOIN school_year y ON y.id = c.school_year_id WHERE k.curriculum_id = ? AND y.closed_at IS NULL)`,
+    ],
     href: (row) => `/exam/curricula/${row.id}`,
   },
   plan: {
     record: "course",
     rows: "SELECT course_id AS id, path, COUNT(*) AS count, course_id AS courseId FROM plan_entry WHERE path IS NOT NULL GROUP BY course_id, path",
     update: "UPDATE plan_entry SET path = ? WHERE path = ? AND course_id = ?",
+    follow: ["UPDATE OR IGNORE course_planned SET path = ? WHERE path = ? AND course_id = ?"],
     href: (row) => `/exam/courses/${row.id}/plan`,
   },
   "course-info": {
@@ -207,7 +216,11 @@ function correctGroup(db, scope, { kind, id, from, to }) {
   if (!handoutResolves(to)) throw new ConflictError("exam.errors.references.gone", { path: String(to ?? "") });
   if (!pagesOfTheSameName(row.path).includes(to)) throw new InvalidInputError("exam.errors.references.otherFile", { path: to });
   const statements = Array.isArray(place.update) ? place.update : [place.update];
-  const changed = inTransaction(db, () => statements.reduce((sum, sql) => sum + db.prepare(sql).run(to, from, id).changes, 0));
+  const changed = inTransaction(db, () => {
+    const count = statements.reduce((sum, sql) => sum + db.prepare(sql).run(to, from, id).changes, 0);
+    if (hasPlanned(db)) for (const sql of place.follow ?? []) db.prepare(sql).run(to, from, id);
+    return count;
+  });
   console.log(`[exam] ${changed} path(s) of ${kind} ${id} corrected: ${from} -> ${to}`);
   return { kind, id, part: null, path: to, count: Number(changed) };
 }

@@ -17,24 +17,37 @@
 import { z } from "zod";
 
 import { getCourse } from "../classes.js";
-import { deleteCurriculum, getCurriculum, listCurricula, setCurriculum } from "../curriculum.js";
+import { deleteCurriculum, getCurriculum, listCurricula, setCurriculum, setPlanned } from "../curriculum.js";
 import { classScope, identityOf } from "../gate.js";
 import { followDueOfForecast, homeworkWithoutHandout, planOf, setLessonPlan, shiftPlan } from "../plan.js";
 import { editForecast, getForecast, listForecasts, setForecast } from "../forecast.js";
-import { startHomeworkAssignments } from "../submissions.js";
+import { setupView } from "../planned-setup.js";
+import { startPlannedAssignments } from "../submissions.js";
+import { notifySittings } from "../live.js";
 import { titleMatches } from "../handout-title.js";
 import { destroys, id, reads, withLessonPlanNames, writes } from "./shared.js";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
 
+/** The settings of a planned item, as set_curriculum and set_planned_setup take them (assessments-from-planning D11). */
+const plannedSettings = {
+  template: z.string().nullable().optional().describe("A graded page's template repository, owner and name such as organisation/template; null for none. Not for an online test."),
+  durationMinutes: z.number().int().nullable().optional().describe("A test's, short test's or online test's working time in minutes, 1 to 600; null for the default."),
+  lengthDays: z.number().int().nullable().optional().describe("A project's length in days from its start to its due date, 1 to 366; null for the default, 28."),
+};
+const unitsArg = z.array(z.number().int().positive()).optional().describe("For an online test: the ids of the question categories of its units, from list_categories. It takes all usable questions of them and of the categories below.");
+
 const curriculumItem = z
   .object({
-    kind: z.enum(["page", "text", "divider"]),
+    kind: z.enum(["page", "text", "divider", "onlinetest"]),
     path: z.string().optional().describe("For a page: its corpus path, e.g. WMC 4/JPA/(04) Queries (PRES).md."),
     note: z.string().nullable().optional().describe("For a page: a note of at most 200 characters, e.g. 'bis Contexts'."),
     text: z.string().optional().describe("For a text: the text, 1 to 200 characters."),
+    title: z.string().optional().describe("For an online test: its title, unique within the curriculum."),
+    categoryIds: unitsArg,
+    setup: z.object(plannedSettings).optional().describe("For a page of graded work (kind HW, STST, MTST or PROJ) or an online test: its settings. What is not sent stays as it is."),
   })
-  .describe("A page of the corpus with an optional note, a line of text, or a divider.");
+  .describe("A page of the corpus with an optional note, a line of text, a divider, or an online test ({ kind: onlinetest, title, categoryIds }).");
 
 const dueOfArg = z
   .string()
@@ -44,14 +57,24 @@ const dueOfArg = z
       "same semester than the page's first entry, at most one per page; the homework taken over is due on that lesson's date."
   );
 
+const onlineItemArg = z
+  .number()
+  .int()
+  .positive()
+  .optional()
+  .describe("Instead of a page or a text: an item of the lesson plan's curriculum by its id, from get_curriculum - this is how an online test (kind onlinetest) becomes an entry.");
+const onlineSetupArg = z.number().int().positive().optional().describe("Instead of `itemId`: an online test by the `setupId` its entry or item was read with.");
+
 const planEntry = z
   .object({
     path: z.string().optional().describe("A page of the corpus by its path."),
     note: z.string().nullable().optional().describe("The page's note, at most 200 characters."),
     text: z.string().optional().describe("A text entry instead of a page, 1 to 200 characters."),
     dueOf: dueOfArg,
+    itemId: onlineItemArg,
+    setupId: onlineSetupArg,
   })
-  .describe("A page with an optional note, a text, or a planned homework's due element ({ dueOf }).");
+  .describe("A page with an optional note, a text, an online test ({ itemId }), or a planned homework's due element ({ dueOf }).");
 
 /** An entry of a course's lesson log: as a lesson plan's, or a homework's or project's brick named as read (lesson-log-tasks D4). */
 const logEntry = z
@@ -71,12 +94,18 @@ const logEntry = z
       .describe(
         "A page or text taken over from the course's lesson plan: the `lessonPlanEntryId` get_lesson_log shows on the lesson's lesson plan entries. " +
           "It then counts as that entry, also when other entries of its lesson are left out; without `path` or `text` the entry's own is taken. " +
-          "Naming a planned homework creates that homework."
+          "Naming planned graded work - a homework, short test, test, project or online test - creates it."
       ),
+    waitingEntryId: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe("Graded work that waits (kind planned): the entry's `id` as get_lesson_log reads it. It stays, in this or another named lesson; left out of its lesson it goes."),
     task: z.number().int().positive().optional().describe("A homework's or project's brick: its `taskId` as get_lesson_log reads it, with `role`."),
     role: z.enum(["handout", "due"]).optional().describe("With `task`: the hand-out or the due brick."),
   })
-  .describe("A page with an optional note, a text, a lesson plan entry taken over ({ lessonPlanEntryId }), or a task brick ({ task, role }) that stands in this or another lesson.");
+  .describe("A page with an optional note, a text, a lesson plan entry taken over ({ lessonPlanEntryId }), waiting graded work kept ({ waitingEntryId }), or a task brick ({ task, role }) that stands in this or another lesson.");
 
 /** One operation of edit_lesson_plan (homework-from-lesson-plan D7). */
 const semesterArg = z.number().int().describe("1 for the first semester, 2 for the second.");
@@ -91,6 +120,8 @@ const lessonPlanOperation = z.discriminatedUnion("op", [
     note: z.string().nullable().optional().describe("The page's note, at most 200 characters."),
     text: z.string().optional().describe("A text entry instead of a page, 1 to 200 characters."),
     dueOf: dueOfArg,
+    itemId: onlineItemArg,
+    setupId: onlineSetupArg,
   }),
   z.object({ op: z.literal("remove"), entryId: z.number().int().positive().describe("The entry's id, from get_lesson_plan.") }),
   z.object({
@@ -131,6 +162,27 @@ function withRunningProjects(plan) {
   return { ...plan, weeks: plan.weeks.map((week) => ({ ...week, lessons: week.lessons.map(lessonOf) })) };
 }
 
+/** The units of an online test as the tools answer them: `[{ categoryId, name, questions }]`, `name` the category's path. */
+const unitViews = (units) => units.map(({ categoryId, path, questions }) => ({ categoryId, name: path.en.join(" / "), questions }));
+
+/**
+ * The plan with its graded work as D11 of assessments-from-planning says: a
+ * planned or waiting entry's `planned` as `{ kind, title, readiness }`, for an
+ * online test with its `units`, which a created one's sitting carries as well.
+ */
+function withPlannedUnits(db, plan) {
+  const plannedView = ({ kind, title, readiness, setup }) => ({ kind, title, readiness, ...(kind === "onlinetest" ? { units: unitViews(setup?.units ?? []) } : {}) });
+  const entryOf = (entry) => (entry?.planned ? { ...entry, planned: plannedView(entry.planned) } : entry);
+  const sittingOf = (sitting) => (sitting?.graded === "onlinetest" && sitting.setupId ? { ...sitting, units: unitViews(setupView(db, { setupId: sitting.setupId }).units) } : sitting);
+  const fields = (holder) => ({
+    ...holder,
+    ...(holder.entries ? { entries: holder.entries.map(entryOf) } : {}),
+    ...(holder.forecast ? { forecast: holder.forecast.map(entryOf) } : {}),
+    ...(holder.sittings ? { sittings: holder.sittings.map(sittingOf) } : {}),
+  });
+  return { ...plan, weeks: plan.weeks.map((week) => ({ ...fields(week), lessons: week.lessons.map((lesson) => lesson && fields(lesson)) })) };
+}
+
 export function planningTools(db, { tool, seen, directory, periods = [] }) {
   const courseOf = async (req, courseId) => getCourse(db, await seen(req, "course", courseId));
   return [
@@ -151,8 +203,11 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       description:
         "Returns a curriculum: its name and its `blocks` in order, each with its `semester` (1 or 2), its `title` and its `items` in " +
         "order - a page (`path`, `name`, `materialKind` such as PRES, TECH or EXE, `note`, `dead` when the path names no page any " +
-        "more), a text, or a divider - `usedBy`, the number of courses of open years that use it, and `lessonPlans`, its lesson plans " +
-        "(`id`, `name`) with the `courses` of the current school year that chose each.",
+        "more), a text, a divider, or an online test (`kind` onlinetest, `title`, `setupId`) - `usedBy`, the number of courses of open years that use it, and `lessonPlans`, its lesson plans " +
+        "(`id`, `name`) with the `courses` of the current school year that chose each. An item that is graded work - a page of kind HW, " +
+        "STST, MTST or PROJ, or an online test - carries `graded`, its type, `setup`, its settings for every class (`template`, " +
+        "`durationMinutes`, `lengthDays`, null when the default holds; an online test's `units`, each a question category with its number of " +
+        "usable `questions`), and `readiness`: `ready`, and in `open` what is still missing (`key`). Change the settings with set_planned_setup.",
       inputSchema: { curriculumId: id("curriculum") },
       annotations: reads,
       handler: async ({ curriculumId }, req) => {
@@ -167,8 +222,9 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "Writes a curriculum as a whole: without `curriculumId` it creates one and answers its id, with it it replaces that " +
         "curriculum's name, blocks and items by what you send. To transfer a Markdown curriculum, read it with read_file, map each " +
         "linked page to its corpus path (search_corpus or list_files) and send every block with its items in order. All or " +
-        "nothing: a taken or empty name, a block without title or semester, a text or note over 200 characters or a path that names " +
+        "nothing: a taken or empty name, an online test's title used twice, a block without title or semester, a text or note over 200 characters or a path that names " +
         "no page stores nothing, and the refusal names every refused part. Lesson logs keep their entries made from items that go. " +
+        "Graded work (a page of kind HW, STST, MTST or PROJ) and online tests keep the settings you do not send, an online test by its title. " +
         "Show the teacher what you will write before you call it.",
       inputSchema: {
         curriculumId: id("curriculum").optional().describe("The curriculum to replace; leave it out to create one."),
@@ -185,6 +241,27 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       },
       annotations: writes,
       handler: async (args) => setCurriculum(db, args),
+    }),
+    tool({
+      name: "set_planned_setup",
+      title: "Set up planned graded work",
+      description:
+        "Changes the settings of one planned piece of graded work of a curriculum - a page of kind HW, STST, MTST or PROJ by its `path`, or " +
+        "an online test by its `setupId` (get_curriculum shows both) - for every class that uses the curriculum. Only what you send changes; " +
+        "null brings a default back. `newPath` names another page of graded work instead: the item, the lesson plans' entries and what " +
+        "waits in lesson logs name the new page. Homework, tests and projects already created keep what they have. Answers `graded`, `setup` and " +
+        "`readiness`, what is still missing. Tell the teacher first what changes.",
+      inputSchema: {
+        curriculumId: id("curriculum"),
+        path: z.string().optional().describe("The graded page by its corpus path, as get_curriculum shows it."),
+        setupId: z.number().int().positive().optional().describe("The online test instead of a page, from get_curriculum."),
+        newPath: z.string().optional().describe("Another page of graded work to put in place of `path`."),
+        title: z.string().optional().describe("An online test's new title, unique within the curriculum."),
+        ...plannedSettings,
+        categoryIds: unitsArg,
+      },
+      annotations: writes,
+      handler: async ({ curriculumId, ...input }) => setPlanned(db, curriculumId, input),
     }),
     tool({
       name: "delete_curriculum",
@@ -216,14 +293,16 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "lessons, without dates. `name`, `curriculum` (`id`, `name`), `perWeek`, the number of lessons a teaching week of it is laid " +
         "out in; `semesters` holds both semesters, each with its `lessons` in order (`number` from 1), each with its `entries` in " +
         "order - a page (`path`, `name`, `materialKind`, `note`, `dead` when the path names no page any more), a `text`, or a planned " +
-        "homework's due element (`kind` due, `dueOf` its homework page's path, `title`; no page itself) - and " +
+        "homework's due element (`kind` due, `dueOf` its homework page's path, `title`; no page itself), or an online test (`kind` " +
+        "onlinetest, `title`, `setupId`, `itemId` its item in the curriculum) - and " +
         "`originId`, the entry of another lesson plan it was copied from, or null. A lesson without entries is kept free. A due " +
         "element sets the due date of the homework taken over from its planned homework: the date of the lesson it falls on, " +
-        "following that lesson until the date is set by hand or the lesson is taken over. A course's " +
+        "following that lesson until the date is set by hand or the lesson is taken over. The first entry of a graded page and an online " +
+        "test carry `graded`, `setup` and `readiness`, as in get_curriculum. A course's " +
         "dated lessons are its lesson log: read them with get_lesson_log.",
       inputSchema: { lessonPlanId: id("lesson plan") },
       annotations: reads,
-      handler: async ({ lessonPlanId }) => withLessonPlanNames(getForecast(db, lessonPlanId)),
+      handler: async ({ lessonPlanId }) => withLessonPlanNames(getForecast(db, lessonPlanId, { planned: true })),
     }),
     tool({
       name: "set_lesson_plan",
@@ -234,12 +313,14 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "creates a new lesson plan of that curriculum and answers it with its `id`. Never both ids; `curriculumId` without `name` is " +
         "refused. Ask the teacher first whether to create a new lesson plan (under which name) or to overwrite one of the " +
         "curriculum's (list_lesson_plans), and which. A lesson is one lesson of the class, in order; a page that takes three lessons is " +
-        "in three lessons, a test or a buffer is a text or a lesson without entries. Every course that chose the lesson plan shows it " +
+        "in three lessons, a buffer is a lesson without entries. A test is its page (kind STST or MTST) or an online test of the curriculum " +
+        "(`{ itemId }`), a project its page (kind PROJ); only a test without either is a text. Every course that chose the lesson plan shows it " +
         "at once in the lessons of its lesson log not yet planned. Overwriting gives every entry a new id: entries a lesson log took " +
         "over from the old lesson plan stay, but texts and pages taken over by id no longer count as taken over, so the lesson plan " +
         "lesson a course reached (`deviation.reached`) can drop until its lesson log takes the lessons over anew. For small " +
         "corrections use edit_lesson_plan, which keeps every other entry's id. The first entry of a homework page (kind HW) is a " +
-        "planned homework: a course shows it as a planned hand-out brick, and taking its lesson over creates the homework. An " +
+        "planned homework: a course shows it as a planned hand-out brick, and taking its lesson over creates the homework; the first entry of a short test's, test's or project's page " +
+        "and an online test create theirs the same way. An " +
         "entry `{ dueOf: <that page's path> }` in a later lesson of the same semester is its due element: the homework taken over " +
         "is due on the date that lesson falls on and follows that lesson until its date is set by hand or the lesson is taken " +
         "over; without one it is due 7 days after its hand-out lesson. A due element before its planned homework, in another " +
@@ -269,7 +350,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       title: "Edit single entries of a lesson plan",
       description:
         "Changes a lesson plan (German Stoffplanung) by `operations`, applied in order, all or nothing: `add` a page (`path`, " +
-        "optional `note`), a `text` or a planned homework's due element (`dueOf`, its homework page's path) to lesson `lesson` of " +
+        "optional `note`), a `text`, an online test of the curriculum (`itemId`) or a planned homework's due element (`dueOf`, its homework page's path) to lesson `lesson` of " +
         "`semester` at `position` (from 1; its end if omitted) - a due element only in a later lesson of the same semester than " +
         "its planned homework, one per page, and it sets the due date of the homework taken over, which follows that lesson " +
         "until set by hand; `remove` an entry by `entryId` (removing a planned homework removes its due element too); `move` an entry to a lesson and position; `note` changes a page's note or a text's text; `addLesson` adds an " +
@@ -324,6 +405,12 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "homework's handout is not shown. `candidates` are the course's homework columns without a handout whose name matches " +
         "the page's title (`columnId`, `name`, `dueDate`): such an old column is probably that homework - after asking the " +
         "teacher, give it the page with update_column's `handout`, and the planned homework is no longer shown. " +
+        "Every planned piece of graded work - a homework, short test, test, project or online test - carries `planned`: `kind`, `title`, " +
+        "`readiness` (`ready`, and in `open` the `key` of what is missing) and for an online test its `units`, each with `categoryId`, `name` " +
+        "and the number of usable `questions`. Taken over but not possible to create yet, it stands among the entries as `kind` planned with " +
+        "`waiting`, the reason, and never appears by itself: the page's \"Create now\" creates it once that is settled. Created, its task brick or " +
+        "sitting carries `graded` and `readiness`, a sitting of an online test its `units` too. When an online test has `questions-missing`, " +
+        "ask the teacher for the scope first, then write the questions into its units (skill generate-online-test-questions), then have the teacher press \"Create now\". " +
         "`deviation` tells for the current semester how many lessons took place (`tookPlace`), the lesson " +
         "of the lesson plan reached (`reached`), `behind` (negative when ahead), `unfit` (lessons of the lesson plan that no longer " +
         "fit) and `semesters` with `reached` per semester. An entry of the lesson log taken over from a lesson plan carries " +
@@ -340,7 +427,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       handler: async ({ courseId, from = null, to = null }, req) => {
         const course = await courseOf(req, courseId);
         const read = planOf(db, course, periods, { from, to, people: directory().people });
-        const plan = withLessonPlanNames(withRunningProjects(withCandidates(read, homeworkWithoutHandout(db, course))));
+        const plan = withLessonPlanNames(withRunningProjects(withCandidates(withPlannedUnits(db, read), homeworkWithoutHandout(db, course))));
         return plan.hasPeriods ? plan : { ...plan, note: "This instance has no periods configured, so there are no lesson logs." };
       },
     }),
@@ -365,12 +452,14 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "brick in no lesson, or names one that does not exist, stores nothing. To take a lesson over from the course's lesson plan, " +
         "send its entries with their `lessonPlanEntryId` (shortened if you like): it counts as that lesson plan lesson. Naming a " +
         "planned homework that way creates the homework - handout the page, visible from the lesson's date, due 7 days later and " +
-        "following that day, named by its handout - with its hand-out brick in that place; with a due element in the lesson plan " +
-        "it is due on the date of the lesson that element falls on instead and follows that lesson. Naming a due element's " +
+        "following that day, named by its handout - with its hand-out brick in that place; a short test, test or online test named that way is created with its sitting in that " +
+        "lesson, a project with its planned start on that day. With a due element in the lesson plan " +
+        "a homework is due on the date of the lesson that element falls on instead and follows that lesson. Naming a due element's " +
         "`lessonPlanEntryId` takes its homework's due brick into that lesson and fixes the due date there; it needs the homework " +
         "to exist or its planned homework named in the same call. The answer's `homework` names each with " +
-        "`id` and `dueDate`. A lesson plan entry not of the course's lesson plan, one named twice, or a planned homework already " +
-        "handed out as a homework of the course (named in the refusal) stores nothing.",
+        "`id` and `dueDate`, `created` the other graded work made (`kind`, `id`, `name`, `date`), and `waiting` what could not be created yet and why: it stays in the " +
+        "lesson as a waiting entry, which you keep with `{ waitingEntryId }` when you write that lesson again. A lesson plan entry not of the course's lesson plan, one named twice, or graded work already " +
+        "created or handed out in the course (named in the refusal) stores nothing.",
       inputSchema: {
         courseId: id("course"),
         lessons: z
@@ -391,9 +480,11 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       },
       annotations: writes,
       handler: async ({ courseId, lessons = [], weeks = [] }, req) => {
-        const answer = withLessonPlanNames(setLessonPlan(db, await courseOf(req, courseId), periods, { lessons, weeks }, { username: identityOf(req) }));
-        // A planned homework taken over gets its assignment after the commit, as a new homework column does (homework-from-lesson-plan D4).
-        await startHomeworkAssignments(db, answer.homework.map((item) => item.id), { by: identityOf(req) });
+        const made = [];
+        const answer = withLessonPlanNames(setLessonPlan(db, await courseOf(req, courseId), periods, { lessons, weeks }, { username: identityOf(req), made }));
+        // The students' streams hear of new sittings; assignments come after the commit, as for a new column (homework-from-lesson-plan D4, assessments-from-planning D11).
+        if (made.some((item) => item.testId !== null)) notifySittings();
+        await startPlannedAssignments(db, made, { by: identityOf(req) });
         return answer;
       },
     }),

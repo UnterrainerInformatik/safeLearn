@@ -5,9 +5,10 @@
  * (columns), with Info per week. The students' grid, and a teacher's of a
  * closed year, only read.
  *
- * A teacher fills the chosen lesson from the curriculum beside the grid - a
- * click adds an item and moves on to the next empty lesson, Shift keeps the
- * choice - or in the cell from the corpus picker and as text. Entries,
+ * A teacher fills the lessons from the curriculum beside the grid - an item is
+ * dragged to its place in a lesson, a click unfolds the lessons that hold it
+ * and offers "Add to the chosen lesson" (assessments-from-planning D9) - or in
+ * the cell from the corpus picker and as text. Entries,
  * lessons and weeks are moved by dragging (`grid-drag.js`) and by Alt with
  * the arrow keys on their handle; each move is one intent the server computes
  * (design D4) and offers Undo. The lesson's menu pushes and pulls everything
@@ -35,7 +36,9 @@ import { icon } from "./icons.js";
 import { brickOf, kindBadge, openNoteOnClick, pageLine, planningFlow } from "./curriculum.js";
 import { followClock, hasEnded, lessonState, mondayOf, nextLesson, schoolClock } from "./lesson-time.js";
 import { barQuery } from "./bar.js";
-import { askReachedUpTo, heldMark, heldToggle, homeworkNotices, plannedTaskBrick, reachLines, runningLines, taskWords } from "./held-controls.js";
+import { askReachedUpTo, heldMark, heldToggle, homeworkNotices, plannedTaskBrick, plannedWorkBrick, reachLines, runningLines, taskWords } from "./held-controls.js";
+import { openPlannedSettings, openPlannedWork, plannedIcon } from "./planned.js";
+import { plannedKindName, waitText } from "./planned-words.js";
 import { entryName } from "./calendar-names.js";
 import { eventLine } from "./event-line.js";
 import { viennaInstant } from "./periods.js";
@@ -106,14 +109,16 @@ function bandOf(week) {
 /**
  * A test's sitting in a cell (a brick of its own colour) or in Info (with its
  * time): its name, linked where the payload links it. A brick that may be
- * moved (`movable`, lesson-log-tasks D5) is picked up like an entry.
+ * moved (`movable`, lesson-log-tasks D5) is picked up like an entry. `mark` is
+ * its icon for a teacher, `uses` the curriculum's items it is of.
  */
-function sittingLine(sitting, withTime = false, movable = false) {
+function sittingLine(sitting, withTime = false, movable = false, { mark = null, uses = null } = {}) {
   const name = sitting.href ? h("a", { href: sitting.href }, sitting.name) : h("span", {}, sitting.name);
   const time = withTime && sitting.opensAt ? ` ${format.weekdayDay(sitting.opensAt)} ${format.time(sitting.opensAt)}` : "";
   return h(
     "li",
-    { class: `sl-exam-plan-sitting${withTime ? "" : " sl-exam-brick"}${movable && !withTime ? " is-movable" : ""}`, "data-brick": withTime ? null : "sitting", "data-sitting": movable && !withTime ? String(sitting.id) : null },
+    { class: `sl-exam-plan-sitting${withTime ? "" : " sl-exam-brick"}${movable && !withTime ? " is-movable" : ""}`, "data-brick": withTime ? null : "sitting", "data-sitting": movable && !withTime ? String(sitting.id) : null, "data-uses": uses },
+    mark,
     h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.test")),
     " ",
     name,
@@ -124,8 +129,11 @@ function sittingLine(sitting, withTime = false, movable = false) {
 /** Whether an entry is planned content: a page or a text, not a task brick (lesson-log-tasks D3). */
 const isMaterial = (entry) => entry.kind !== "task";
 
+/** Whether an entry can be marked as held: a page or a text, not graded work that waits (assessments-from-planning D3). */
+const isHoldable = (entry) => isMaterial(entry) && entry.kind !== "planned";
+
 /** What an entry is called on its brick and in the names of its controls: a page's name, a dead page's path, a text, a task's name. */
-const titleOf = (entry) => (entry.kind === "page" ? (entry.dead ? entry.path : entry.name) : entry.kind === "task" ? entry.name : entry.kind === "due" ? entry.title : entry.text);
+const titleOf = (entry) => (entry.kind === "page" ? (entry.dead ? entry.path : entry.name) : entry.kind === "task" ? entry.name : entry.kind === "due" || entry.kind === "planned" ? entry.title : entry.text);
 
 /** A page's kind for the names of its controls; none for a text or a dead page. */
 const kindOf = (entry) => (entry.kind === "page" && !entry.dead ? entry.materialKind ?? null : null);
@@ -225,37 +233,52 @@ function entryTarget(cell, under, y, dragged) {
 }
 
 /**
- * A task's two bricks highlighted together (handout-named-bricks D6): while
- * the pointer is on a task brick or the focus is in it, it and every other
- * brick of the same task - in a lesson or in a week's Info - carry
- * `is-partner`; a brick whose counterpart is not shown stays as it is. Delegated from the plan's root, so a redraw needs nothing; nothing is
- * highlighted while a brick is dragged.
+ * Bricks that belong together highlighted together, with `is-partner`, while
+ * the pointer is on one of them or the focus is in it: a task's two bricks -
+ * in a lesson or in a week's Info - when both are shown (handout-named-bricks
+ * D6), and an item of the curriculum's panel with every brick of it, or, from
+ * a lesson of its unfolded list, its bricks in that lesson alone
+ * (assessments-from-planning D9). A brick names its items in `data-uses`, what
+ * lights them up names one in `data-shows`. Delegated from the plan's root,
+ * so a redraw needs nothing; nothing is highlighted while a brick is dragged.
  */
-function coupleTaskBricks(root) {
+function coupleBricks(root) {
   let shown = null;
   const clear = () => {
-    for (const brick of root.querySelectorAll("[data-task-id].is-partner")) brick.classList.remove("is-partner");
+    for (const brick of root.querySelectorAll(".is-partner")) brick.classList.remove("is-partner");
     shown = null;
   };
-  const show = (brick) => {
-    if (brick === shown) return;
-    clear();
-    if (!brick || root.querySelector(".is-dragged")) return;
-    shown = brick;
-    const bricks = root.querySelectorAll(`[data-task-id="${CSS.escape(brick.dataset.taskId)}"]`);
-    if (bricks.length > 1) for (const each of bricks) each.classList.add("is-partner");
+  const partnersOf = (source) => {
+    if (source.dataset.shows === undefined) {
+      const bricks = [...root.querySelectorAll(`[data-task-id="${CSS.escape(source.dataset.taskId)}"]`)];
+      return bricks.length > 1 ? bricks : [];
+    }
+    const cell = source.dataset.showsIn ? `.sl-exam-plan-cell[data-key="${CSS.escape(source.dataset.showsIn)}"] ` : "";
+    const bricks = [...root.querySelectorAll(`${cell}[data-uses~="${CSS.escape(source.dataset.shows)}"]`)];
+    return cell ? bricks : [...bricks, ...source.querySelectorAll(".sl-exam-plan-panel-add")];
   };
-  const brickOf = (target) => (target instanceof Element ? target.closest("[data-task-id]") : null);
-  root.addEventListener("pointerover", (event) => show(brickOf(event.target)));
+  const show = (source) => {
+    if (source === shown) return;
+    clear();
+    if (!source || root.querySelector(".is-dragged")) return;
+    shown = source;
+    for (const each of partnersOf(source)) each.classList.add("is-partner");
+  };
+  const sourceOf = (target) => (target instanceof Element ? target.closest("[data-shows], [data-task-id]") : null);
+  root.addEventListener("pointerover", (event) => show(sourceOf(event.target)));
   root.addEventListener("pointerout", (event) => {
-    if (brickOf(event.relatedTarget) !== shown) show(brickOf(event.relatedTarget));
+    if (sourceOf(event.relatedTarget) !== shown) show(sourceOf(event.relatedTarget));
   });
-  root.addEventListener("focusin", (event) => show(brickOf(event.target)));
+  root.addEventListener("focusin", (event) => show(sourceOf(event.target)));
   root.addEventListener("focusout", (event) => {
-    if (brickOf(event.relatedTarget) !== shown) show(brickOf(event.relatedTarget));
+    if (sourceOf(event.relatedTarget) !== shown) show(sourceOf(event.relatedTarget));
   });
   // A drag starts with the pointer down on a brick: the outlines go.
   root.addEventListener("pointerdown", clear);
+  // A press that ends as a click lights them up again; what the click drew anew has the focus.
+  root.addEventListener("click", (event) => {
+    if (event.target instanceof Element && event.target.isConnected) show(sourceOf(event.target));
+  });
 }
 
 class PlanView extends ExamElement {
@@ -300,7 +323,7 @@ class PlanView extends ExamElement {
     this.redraw();
     if (!this.coupled) {
       this.coupled = true;
-      coupleTaskBricks(this.root);
+      coupleBricks(this.root);
     }
     if (this.writable && !this.dragging) {
       this.dragging = true;
@@ -415,7 +438,7 @@ class PlanView extends ExamElement {
   /** How many page and text entries of the lesson `key` are not held: counted only on a teacher's page that may change it. */
   uncheckedIn(key) {
     if (this.student || !this.writable || !this.plan) return 0;
-    return (this.lessons.get(key)?.entries ?? []).filter((entry) => isMaterial(entry) && !entry.held).length;
+    return (this.lessons.get(key)?.entries ?? []).filter((entry) => isHoldable(entry) && !entry.held).length;
   }
 
   /** A lesson's time mark and count follow its tools and, on a lesson plan, its number and date. */
@@ -638,7 +661,7 @@ class PlanView extends ExamElement {
     return this.change("/plan/move", "PUT", { kind: "entry", from: { id: entry.id }, to: { date: lesson.date, period: lesson.period, position } }, options);
   }
 
-  /** Sends a change, asks the plan anew and draws it with focus and scroll kept; offers Undo when the server does. */
+  /** Sends a change, asks the plan anew and draws it with focus and scroll kept; offers Undo when the server does. `focusKey` may be read from the answer. */
   async change(path, method, body, { undoText = null, focusKey = this.focusKey(), after = null, told = null } = {}) {
     let token = null;
     const scroll = this.scrollState();
@@ -646,7 +669,7 @@ class PlanView extends ExamElement {
       const answer = await countedAsSaving(examApi(`${this.base}${path}`, { method, body, onUndo: (given) => (token = given) }));
       clearRefusals();
       after?.(answer);
-      await this.refresh(focusKey, scroll);
+      await this.refresh(typeof focusKey === "function" ? focusKey(answer) : focusKey, scroll);
       // A move by keyboard says where it went (planning-ui-foundations D9).
       if (told) announce(told);
       if (token) undoNotice({ text: [undoText ?? t("exam.plan.changed"), ...homeworkNotices(answer)].join(" "), token, onUndone: () => this.refresh(null, this.scrollState()) });
@@ -659,7 +682,7 @@ class PlanView extends ExamElement {
 
   /** Where the grid and the page are scrolled to, to keep them there across a redraw. */
   scrollState() {
-    return { left: this.scroller?.scrollLeft ?? 0, top: this.scroller?.scrollTop ?? 0, page: window.scrollY };
+    return { left: this.scroller?.scrollLeft ?? 0, top: this.scroller?.scrollTop ?? 0, panel: this.root?.querySelector(".sl-exam-plan-panel")?.scrollTop ?? 0, page: window.scrollY };
   }
 
   async refresh(focusKey, scroll) {
@@ -669,6 +692,8 @@ class PlanView extends ExamElement {
       this.scroller.scrollLeft = scroll.left;
       this.scroller.scrollTop = scroll.top;
     }
+    const panel = scroll?.panel ? this.root.querySelector(".sl-exam-plan-panel") : null;
+    if (panel) panel.scrollTop = scroll.panel;
     if (scroll) window.scrollTo({ top: scroll.page });
     // Whoever types in a field again by now stays there: the answer may come between two letters.
     const typing = document.activeElement;
@@ -805,10 +830,10 @@ class PlanView extends ExamElement {
             },
             h("span", { class: "sl-exam-plan-orphan-when" }, `${format.weekdayDay(entry.date)}, ${t("exam.plan.periodN", { period: entry.period })}`),
             " ",
-            entry.kind === "page" ? pageLine(entry) : entry.kind === "task" ? taskWords(entry) : h("span", {}, entry.text),
+            entry.kind === "page" ? pageLine(entry) : entry.kind === "task" ? taskWords(entry) : h("span", {}, titleOf(entry)),
             this.writable
               ? brickTools(
-                  this.entryHandle(entry.kind === "task" ? { ...entry, kind: "text", text: entry.name } : entry),
+                  this.entryHandle(entry.kind === "task" || entry.kind === "planned" ? { ...entry, kind: "text", text: titleOf(entry) } : entry),
                   // A task brick is never removed by hand (lesson-log-tasks): dragged back into a lesson only.
                   entry.kind !== "task"
                     ? h(
@@ -961,7 +986,7 @@ class PlanView extends ExamElement {
       (lesson.plannedDue?.length ?? 0) > 0 ? h("ul", { class: "sl-exam-plan-ghosts sl-exam-plan-planned-due" }, lesson.plannedDue.map((item) => plannedTaskBrick(item, "due"))) : null,
       // A project running here (project-runs-in-lesson-log D4): after the content, never an entry.
       runningLines(lesson),
-      lesson.sittings.length > 0 ? h("ul", { class: "sl-exam-plan-sittings" }, lesson.sittings.map((sitting) => sittingLine(sitting, false, this.writable && sitting.movable === true))) : null,
+      lesson.sittings.length > 0 ? h("ul", { class: "sl-exam-plan-sittings" }, lesson.sittings.map((sitting) => sittingLine(sitting, false, this.writable && sitting.movable === true, { mark: this.workIcon(sitting, lesson), uses: this.usedItems(sitting) }))) : null,
       h("div", { class: "sl-exam-plan-cell-add" }),
       fillHint
     );
@@ -969,7 +994,7 @@ class PlanView extends ExamElement {
 
   /** Whether a lesson offers "Mark all as held": it takes place, on a day not after today, and holds a page or text not held. */
   offersMarkAll(lesson) {
-    return Boolean(this.plan) && !lesson.cancelled && lesson.date <= this.plan.today && lesson.entries.some((entry) => isMaterial(entry) && !entry.held);
+    return Boolean(this.plan) && !lesson.cancelled && lesson.date <= this.plan.today && lesson.entries.some((entry) => isHoldable(entry) && !entry.held);
   }
 
   /** Every page and text entry of `lesson` held at once, with Undo; the focus to the lesson, as the button goes. */
@@ -981,9 +1006,10 @@ class PlanView extends ExamElement {
   entry(entry, lesson, index) {
     if (entry.kind === "task") return this.taskEntry(entry, lesson, index);
     if (entry.kind === "due") return this.dueElement(entry, lesson, index);
+    if (entry.kind === "planned") return this.waitingEntry(entry, lesson, index);
     const label = entry.kind === "page" ? (entry.dead ? entry.path : entry.name) : entry.text;
     const continued = entry.continued ? h("span", { class: "sl-exam-plan-continued" }, "↳ ", t("exam.plan.continued")) : null;
-    const brick = { "data-brick": brickOf(entry), "data-kind": entry.kind === "page" && !entry.dead ? entry.materialKind ?? null : null };
+    const brick = { "data-brick": brickOf(entry), "data-kind": entry.kind === "page" && !entry.dead ? entry.materialKind ?? null : null, "data-uses": this.usedItems(entry) };
     if (!this.writable) {
       return h(
         "li",
@@ -997,7 +1023,10 @@ class PlanView extends ExamElement {
     }
     let body;
     const name = this.entryName(entry, lesson);
-    if (entry.kind === "page") {
+    if (entry.kind === "onlinetest") {
+      // An online test of a lesson plan is renamed in its settings, for every place it stands (assessments-from-planning D2).
+      body = [h("span", { class: "sl-exam-plan-tag" }, plannedKindName("onlinetest")), " ", h("span", { class: "sl-exam-plan-task-name" }, entry.text)];
+    } else if (entry.kind === "page") {
       const note = h("input", { type: "text", maxlength: "200", value: entry.note ?? "", class: "sl-exam-plan-note-field", "data-focus": `note-${entry.id}`, placeholder: t("exam.curriculum.notePlaceholder"), "aria-label": t("exam.plan.noteOf", { label: name }) });
       saveOnChange(note, { save: (value) => examApi(`${this.base}${this.entryPath(entry)}`, { method: "PATCH", body: { note: value } }), onSaved: (answer, value) => (entry.note = value) });
       // An empty note offered in words in the chosen lesson (planning-quiet-editing D8), on the line the note's field takes; a click on it is a click on the brick.
@@ -1040,7 +1069,7 @@ class PlanView extends ExamElement {
         ...brick,
       },
       toggle,
-      h("div", { class: "sl-exam-plan-entry-body" }, continued, body, this.reachFields(entry, name)),
+      h("div", { class: "sl-exam-plan-entry-body" }, this.settingsIcon(entry, `planned-${entry.id}`), continued, body, this.reachFields(entry, name)),
       brickTools(this.entryHandle(entry, lesson), menu({ label: t("exam.plan.entryMenu", { label: name }), items, class: "sl-exam-plan-entry-menu", single: true, target: name }))
     );
   }
@@ -1111,7 +1140,7 @@ class PlanView extends ExamElement {
    */
   taskEntry(entry, lesson, index) {
     const classes = `sl-exam-plan-entry sl-exam-brick sl-exam-plan-task${entry.role === "due" ? " is-due" : ""}`;
-    const brick = { "data-brick": "task", "data-role": entry.role, "data-task-id": entry.taskId === undefined ? null : String(entry.taskId) };
+    const brick = { "data-brick": "task", "data-role": entry.role, "data-task-id": entry.taskId === undefined ? null : String(entry.taskId), "data-uses": this.usedItems(entry) };
     if (!this.writable) return h("li", { class: classes, ...brick }, h("div", { class: "sl-exam-plan-entry-body" }, taskWords(entry)));
     const label = entry.role === "due" ? t("exam.plan.dueBrickName", { name: entry.name }) : t("exam.plan.handoutBrickName", { name: entry.name });
     const items = [
@@ -1122,7 +1151,7 @@ class PlanView extends ExamElement {
     return h(
       "li",
       { class: `${classes} is-movable`, "data-entry": String(entry.id), "data-focus": `brick-${entry.id}`, ...brick },
-      h("div", { class: "sl-exam-plan-entry-body" }, taskWords(entry)),
+      h("div", { class: "sl-exam-plan-entry-body" }, this.workIcon(entry, lesson), taskWords(entry)),
       brickTools(this.entryHandle({ ...entry, kind: "text", text: label }, lesson), items.every((item) => item.hidden) ? null : menu({ label: t("exam.plan.entryMenu", { label: name }), items, class: "sl-exam-plan-entry-menu", single: true, target: name }))
     );
   }
@@ -1141,6 +1170,8 @@ class PlanView extends ExamElement {
         if (entry.kind === "due") return entry.taskId ? null : plannedTaskBrick({ title: entry.title, dueDate: entry.dueDate, forecastEntryId: entry.forecastEntryId }, "due");
         // A planned homework shows as its hand-out brick (homework-from-lesson-plan D3); taking the lesson over creates it.
         if (entry.plannedHomework) return this.plannedHandout(entry);
+        // Every other planned graded work likewise (assessments-from-planning D3).
+        if (entry.planned) return this.plannedGhost(entry, plannedWorkBrick(entry.planned, { forecastEntryId: entry.forecastEntryId }));
         const label = entry.kind === "page" ? (entry.dead ? entry.path : entry.name) : entry.text;
         let note = entry.note ? h("span", { class: "sl-exam-plan-note" }, entry.note) : null;
         if (this.writable && entry.kind === "page") {
@@ -1154,6 +1185,7 @@ class PlanView extends ExamElement {
             "data-brick": "ghost",
             "data-kind": entry.kind === "page" && !entry.dead ? entry.materialKind ?? null : null,
             "data-forecast-entry": String(entry.forecastEntryId),
+            "data-uses": this.usedItems(entry),
             "aria-label": t("exam.forecast.ghostName", { label }),
           },
           h("span", { class: "sl-exam-plan-ghost-mark" }, t("exam.forecast.mark")),
@@ -1172,10 +1204,149 @@ class PlanView extends ExamElement {
    */
   plannedHandout(entry) {
     const brick = plannedTaskBrick({ ...entry.plannedHomework, forecastEntryId: entry.forecastEntryId }, "handout");
-    if (!this.writable || !(this.plan?.homeworkWithoutHandout > 0)) return brick;
-    const items = [{ key: "match", label: t("exam.plan.matchHomework"), action: () => this.matchHomework(entry.plannedHomework) }];
-    brick.append(" ", menu({ label: t("exam.plan.plannedMenu", { title: entry.plannedHomework.title }), items, class: "sl-exam-plan-planned-menu" }));
+    const items = this.plan?.homeworkWithoutHandout > 0 ? [{ key: "match", label: t("exam.plan.matchHomework"), action: () => this.matchHomework(entry.plannedHomework) }] : [];
+    return this.plannedGhost(entry, brick, items);
+  }
+
+  /**
+   * What a teacher's lesson log adds to the brick of planned graded work
+   * (assessments-from-planning D6, D7): its icon with the settings, and a menu
+   * with "Not in this class" after `items`.
+   */
+  plannedGhost(entry, brick, items = []) {
+    const uses = this.usedItems(entry);
+    if (uses) brick.dataset.uses = uses;
+    if (!this.writable) return brick;
+    const item = this.plannedItem(entry);
+    const mark = this.settingsIcon(item, `planned-ghost-${entry.forecastEntryId}`, [this.skipAction()]);
+    if (mark) brick.prepend(mark, " ");
+    brick.append(" ", menu({ label: t("exam.plan.plannedMenu", { title: item.title }), items: [...items, { key: "skip", label: t("exam.planned.notInClass"), action: () => this.skipPlanned(item) }], class: "sl-exam-plan-planned-menu" }));
     return brick;
+  }
+
+  // --------------------------------------------------------- graded work
+
+  /** A ghost's or a waiting brick's planned item as its dialog takes it. */
+  plannedItem(entry) {
+    const { kind, title, setup, readiness } = entry.planned;
+    return { graded: kind, kind, title, setup, readiness, path: entry.path ?? null, setupId: entry.setupId ?? null, href: entry.dead ? null : entry.href ?? null, waiting: entry.waiting ?? null };
+  }
+
+  /**
+   * The icon of a planned item - on the panel, in a lesson plan or not created
+   * yet in the lesson log - with the dialog of its settings, which hold for
+   * every class; null for any other entry and for a reader.
+   */
+  settingsIcon(item, focusKey, actions = []) {
+    if (!this.writable || !item?.graded || !item.readiness) return null;
+    const title = item.title ?? item.name ?? item.text ?? item.path;
+    const readiness = item.waiting ? { ...item.readiness, ready: false } : item.readiness;
+    const kind = item.graded;
+    return plannedIcon({
+      title,
+      readiness,
+      focusKey,
+      open: () =>
+        openPlannedSettings({
+          curriculumId: this.curriculum?.id ?? this.plan.curriculum.id,
+          item: { kind, path: item.path ?? null, setupId: item.setupId ?? null, title, href: item.href ?? null, setup: item.setup, readiness: item.readiness, waiting: item.waiting ?? null },
+          blockId: this.curriculum?.blocks.find((block) => block.items.some((each) => each.id === (item.itemId ?? item.id)))?.id ?? null,
+          actions,
+          onSaved: () => this.refresh(null, this.scrollState()),
+          onClose: () => this.focusIcon(focusKey),
+        }),
+    });
+  }
+
+  /** The focus back on an icon the page may have drawn anew while its dialog was open. */
+  focusIcon(focusKey) {
+    this.root.querySelector(`[data-focus="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+  }
+
+  /** The brick of the created work `kind`, `id` as the page shows it now. */
+  workNow(kind, id) {
+    const weeks = this.plan.weeks.flatMap((week) => [...(week.tasks ?? []), ...(week.sittings ?? [])]);
+    const all = [...this.order.flatMap((lesson) => [...lesson.entries, ...lesson.sittings]), ...(this.plan.orphans ?? []), ...weeks];
+    return all.find((each) => each.graded === kind && each.readiness && (each.taskId ?? each.testId) === id) ?? null;
+  }
+
+  /** The icon of graded work this course has created, on its task's or its sitting's brick, with the dialog for this class. */
+  workIcon(brick, lesson = null) {
+    if (!this.writable || !brick.graded || !brick.readiness) return null;
+    const { graded: kind, plannedId = null } = brick;
+    const id = brick.taskId ?? brick.testId;
+    // A test over two lessons has its icon in both: each its own focus.
+    const focusKey = `work-${kind}-${id}${lesson ? `-${keyOf(lesson.date, lesson.period)}` : ""}`;
+    const item = { path: brick.itemPath ?? null, setupId: brick.setupId ?? null, title: brick.name };
+    const planned = this.curriculum?.blocks.flatMap((block) => block.items).find((each) => each.setup && (item.setupId ? each.setupId === item.setupId : each.path === item.path));
+    return plannedIcon({
+      title: brick.name,
+      readiness: brick.readiness,
+      focusKey,
+      open: async () => {
+        try {
+          await openPlannedWork({
+            course: this.plan.course,
+            year: this.plan.year,
+            work: { kind, id, title: brick.name, plannedId, removable: brick.removable === true, readiness: brick.readiness },
+            template: planned?.setup.template ?? null,
+            find: () => this.workNow(kind, id),
+            onSaved: () => this.refresh(null, this.scrollState()),
+            remove: plannedId === null ? null : () => this.skipPlanned(item),
+            confirm: plannedId === null ? null : (body) => countedAsSaving(examApi(`${this.base}/plan/planned/confirm`, { method: "PUT", body: { plannedId, ...body } })),
+            onClose: () => this.focusIcon(focusKey),
+          });
+        } catch (error) {
+          this.tell(refusal(error));
+        }
+      },
+    });
+  }
+
+  /** "Not in this class" as an action of the dialog. */
+  skipAction() {
+    return { label: t("exam.planned.notInClass"), class: "sl-exam-planned-skip", action: (item) => this.skipPlanned(item) };
+  }
+
+  /** Takes a planned item out of this course, with Undo; the lesson plan and the other courses keep it (D7). */
+  skipPlanned({ path, setupId, title }) {
+    return this.change("/plan/planned/skip", "PUT", setupId ? { setupId } : { path }, { undoText: t("exam.planned.skipped", { title }) });
+  }
+
+  /**
+   * Graded work that waits in its lesson (assessments-from-planning D3): what
+   * it is, why it waits and "Create now", moved like an entry, never held or
+   * noted. A reader sees that it is planned.
+   */
+  waitingEntry(entry, lesson, index) {
+    const kind = plannedKindName(entry.planned.kind);
+    const title = entry.planned.title;
+    const classes = `sl-exam-plan-entry sl-exam-brick is-planned is-waiting ${entry.planned.kind === "homework" || entry.planned.kind === "project" ? "sl-exam-plan-task" : "sl-exam-plan-sitting"}`;
+    const brick = { "data-brick": "planned", "data-graded": entry.planned.kind, "data-uses": this.usedItems(entry) };
+    const line = [h("span", { class: "sl-exam-plan-ghost-mark" }, t("exam.planned.mark")), " ", h("span", { class: "sl-exam-plan-task-line" }, h("span", { class: "sl-exam-plan-tag" }, kind), " ", h("span", { class: "sl-exam-plan-task-name" }, title))];
+    if (!this.writable) return h("li", { class: classes, ...brick, "aria-label": t("exam.planned.brickName", { kind, title }) }, line);
+    const name = this.entryName(entry, lesson);
+    const item = this.plannedItem(entry);
+    const create = () => this.change(`/plan/planned/${entry.id}/create`, "POST", undefined, { focusKey: `cell-${keyOf(lesson.date, lesson.period)}` });
+    const createAction = { label: t("exam.planned.createNow"), kind: "primary", class: "sl-exam-planned-create", action: create };
+    const items = [
+      { key: "up", label: t("exam.plan.entryUp"), hidden: index === 0, action: () => this.moveEntry(entry, lesson, index - 1, { focusKey: `entry-${entry.id}` }) },
+      { key: "down", label: t("exam.plan.entryDown"), hidden: index === lesson.entries.length - 1, action: () => this.moveEntry(entry, lesson, index + 1, { focusKey: `entry-${entry.id}` }) },
+      { key: "skip", label: t("exam.planned.notInClass"), action: () => this.skipPlanned(item) },
+    ];
+    return h(
+      "li",
+      { class: `${classes} is-movable`, "data-entry": String(entry.id), "data-focus": `brick-${entry.id}`, ...brick },
+      h(
+        "div",
+        { class: "sl-exam-plan-entry-body" },
+        this.settingsIcon(item, `planned-${entry.id}`, [createAction, this.skipAction()]),
+        h("span", {}, line),
+        h("span", { class: "sl-exam-planned-why" }, waitText(entry.waiting)),
+        button({ label: t("exam.planned.createNow"), class: "sl-exam-planned-create", "data-focus": `create-${entry.id}`, "aria-label": t("exam.planned.createNowOf", { title: name }), action: create })
+      ),
+      brickTools(this.entryHandle({ ...entry, kind: "text", text: title }, lesson), menu({ label: t("exam.plan.entryMenu", { label: name }), items, class: "sl-exam-plan-entry-menu", single: true, target: name }))
+    );
   }
 
   /**
@@ -1395,15 +1566,16 @@ class PlanView extends ExamElement {
       parts.push(
         h(
           "li",
-          { class: `sl-exam-plan-homework sl-exam-plan-task-info${item.role === "due" ? " is-due" : ""}`, "data-task-id": item.taskId === undefined ? null : String(item.taskId) },
+          { class: `sl-exam-plan-homework sl-exam-plan-task-info${item.role === "due" ? " is-due" : ""}`, "data-task-id": item.taskId === undefined ? null : String(item.taskId), "data-uses": this.usedItems(item) },
           item.role === "handout" ? [h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.handedOut")), " ", format.date(item.date), " · "] : null,
+          this.workIcon(item),
           taskWords(item)
         )
       );
     }
     // A planned homework due in a week without a lesson for it (homework-from-lesson-plan D3).
     for (const item of week.plannedDue ?? []) parts.push(plannedTaskBrick(item, "due"));
-    for (const sitting of week.sittings ?? []) parts.push(sittingLine(sitting, true));
+    for (const sitting of week.sittings ?? []) parts.push(sittingLine(sitting, true, false, { mark: this.workIcon(sitting), uses: this.usedItems(sitting) }));
     const date = format.date(week.monday);
     const notes = (week.notes ?? []).map((note) => {
       if (!this.writable) return h("li", { class: "sl-exam-plan-week-note" }, note.text);
@@ -1514,23 +1686,42 @@ class PlanView extends ExamElement {
     return h("aside", { class: "sl-exam-plan-panel", "aria-label": t("exam.plan.curriculum") }, h("h2", { class: "sl-exam-plan-panel-heading" }, toggle), body);
   }
 
-  /** The number of lessons an item is planned in (design D6): entries made from it or of the same page. */
-  countsOf() {
-    const counts = new Map();
-    for (const lesson of this.lessons.values()) {
-      for (const entry of lesson.entries) {
-        for (const block of this.curriculum.blocks) {
-          for (const item of block.items) {
-            if (item.id === entry.itemId || (item.kind === "page" && entry.kind === "page" && item.path === entry.path)) counts.set(item.id, (counts.get(item.id) ?? 0) + 1);
-          }
-        }
-      }
+  /**
+   * The ids of the curriculum's items the brick of `entry` is of: the item it
+   * was made from and those of the same page or online test - graded work's by
+   * the item it was created from, else by its handout.
+   */
+  itemsOf(entry) {
+    const path = entry.itemPath ?? entry.path ?? entry.handoutPath ?? null;
+    const items = (this.curriculum?.blocks ?? []).flatMap((block) => block.items);
+    return items.filter((item) => item.kind !== "divider" && (item.id === entry.itemId || (item.kind === "page" && path !== null && item.path === path) || (item.setupId && item.setupId === entry.setupId))).map((item) => item.id);
+  }
+
+  /** The items of `entry` as its brick's `data-uses`, or null for none. */
+  usedItems(entry) {
+    return this.itemsOf(entry).join(" ") || null;
+  }
+
+  /**
+   * The lessons that hold each item, in order of date and period
+   * (assessments-from-planning D9): a lesson holds it with an entry made from
+   * it or of its page, with the hand-out brick of a task and with the first
+   * lesson of a test created from it. What only shows through from the lesson plan is not held.
+   */
+  usesOf() {
+    const uses = new Map();
+    const tests = new Set();
+    for (const lesson of this.order) {
+      const sittings = lesson.sittings.filter((sitting) => !sitting.makeup && !tests.has(sitting.testId));
+      for (const sitting of sittings) tests.add(sitting.testId);
+      const here = new Set([...lesson.entries.filter((entry) => entry.kind !== "due" && entry.role !== "due"), ...sittings].flatMap((entry) => this.itemsOf(entry)));
+      for (const id of here) uses.set(id, [...(uses.get(id) ?? []), lesson]);
     }
-    return counts;
+    return uses;
   }
 
   curriculumList() {
-    const counts = this.countsOf();
+    this.uses = this.usesOf();
     const semesters = [1, 2].map((semester) => {
       const blocks = this.curriculum.blocks.filter((block) => block.semester === semester);
       if (blocks.length === 0) return null;
@@ -1543,43 +1734,105 @@ class PlanView extends ExamElement {
             "div",
             { class: "sl-exam-plan-panel-block" },
             h("h4", {}, block.title),
-            h(
-              "ul",
-              { class: "sl-exam-plan-panel-items" },
-              block.items.map((item) => {
-                if (item.kind === "divider") return h("li", { class: "sl-exam-plan-panel-divider" }, h("hr", { "aria-label": t("exam.curriculum.divider") }));
-                const count = counts.get(item.id) ?? 0;
-                const label = item.kind === "page" ? (item.dead ? item.path : item.name) : item.text;
-                return h(
-                  "li",
-                  { class: `sl-exam-plan-panel-item${count > 0 ? " is-ticked" : ""}${item.dead ? " is-dead" : ""}` },
-                  h(
-                    "button",
-                    {
-                      type: "button",
-                      class: "sl-exam-plan-panel-add sl-exam-brick",
-                      "data-brick": brickOf(item),
-                      "data-kind": item.kind === "page" && !item.dead ? item.materialKind ?? null : null,
-                      "data-item": String(item.id),
-                      "data-focus": `panel-item-${item.id}`,
-                      disabled: item.dead,
-                      "aria-label": t("exam.plan.addItem", { label: controlName(t, { title: label, kind: kindOf(item), where: block.title }), count }),
-                      onClick: (event) => this.addItem(item, event.shiftKey),
-                    },
-                    h("span", { class: "sl-exam-plan-tick", "aria-hidden": "true" }, count > 0 ? "✓" : ""),
-                    item.kind === "page" ? [kindBadge(item.materialKind), " "] : null,
-                    h("span", { class: "sl-exam-plan-panel-label" }, label),
-                    item.note ? h("span", { class: "sl-exam-plan-panel-note" }, ` – ${item.note}`) : null,
-                    count > 0 ? h("span", { class: "sl-exam-plan-count" }, t("exam.plan.plannedIn", { count })) : null
-                  )
-                );
-              })
-            )
+            h("ul", { class: "sl-exam-plan-panel-items" }, block.items.map((item) => (item.kind === "divider" ? h("li", { class: "sl-exam-plan-panel-divider" }, h("hr", { "aria-label": t("exam.curriculum.divider") })) : this.panelItem(item, block))))
           )
         )
       );
     });
     return [h("p", { class: "sl-exam-plan-panel-name" }, h("a", { href: `/exam/curricula/${this.curriculum.id}${barQuery()}` }, this.curriculum.name)), h("p", { class: "sl-exam-quiet sl-exam-plan-panel-hint" }, t("exam.plan.panelHint")), semesters.filter(Boolean)];
+  }
+
+  /**
+   * An item of the panel (assessments-from-planning D9): a brick to drag into
+   * a lesson, whose click unfolds the lessons that hold it.
+   */
+  panelItem(item, block) {
+    const uses = this.uses.get(item.id) ?? [];
+    const count = uses.length;
+    const label = item.kind === "page" ? (item.dead ? item.path : item.name) : item.text;
+    const name = controlName(t, { title: label, kind: kindOf(item), where: block.title });
+    const open = this.unfolded === item.id;
+    const list = `sl-exam-plan-uses-${item.id}`;
+    const mark = this.settingsIcon(item, `panel-planned-${item.id}`);
+    const li = h(
+      "li",
+      { class: `sl-exam-plan-panel-item${mark ? " has-planned-icon" : ""}${count > 0 ? " is-ticked" : ""}${item.dead ? " is-dead" : ""}`, "data-panel-item": String(item.id), "data-shows": String(item.id) },
+      h(
+        "button",
+        {
+          type: "button",
+          class: "sl-exam-plan-panel-add sl-exam-brick",
+          "data-brick": brickOf(item),
+          "data-kind": item.kind === "page" && !item.dead ? item.materialKind ?? null : null,
+          "data-item": String(item.id),
+          "data-focus": `panel-item-${item.id}`,
+          // A dead page is not planned anew; where it stands is still told.
+          "data-draggable": item.dead ? null : "true",
+          "aria-label": t("exam.plan.itemUses", { label: name, count }),
+          "aria-expanded": open ? "true" : "false",
+          "aria-controls": open ? list : null,
+          onClick: () => this.unfold(open ? null : item.id),
+        },
+        h("span", { class: "sl-exam-plan-tick", "aria-hidden": "true" }, count > 0 ? "✓" : ""),
+        item.kind === "page" ? [kindBadge(item.materialKind), " "] : item.kind === "onlinetest" ? [h("span", { class: "sl-exam-plan-tag" }, plannedKindName("onlinetest")), " "] : null,
+        h("span", { class: "sl-exam-plan-panel-label" }, label),
+        item.note ? h("span", { class: "sl-exam-plan-panel-note" }, ` – ${item.note}`) : null,
+        count > 0 ? h("span", { class: "sl-exam-plan-count" }, t("exam.plan.plannedIn", { count })) : null
+      ),
+      mark,
+      open ? this.usesList(item, name, uses, list) : null
+    );
+    li.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || this.unfolded !== item.id) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.unfold(null);
+    });
+    return li;
+  }
+
+  /** What a click on an item unfolds: "Add to the chosen lesson", then the lessons that hold it, each leading there. */
+  usesList(item, name, uses, id) {
+    return h(
+      "div",
+      { class: "sl-exam-plan-uses", id },
+      button({ label: t("exam.plan.addToChosen"), class: "sl-exam-plan-uses-add", "data-focus": `panel-add-${item.id}`, "aria-label": t("exam.plan.addToChosenOf", { label: name }), disabled: item.dead, action: () => this.addItem(item) }),
+      uses.length === 0
+        ? h("p", { class: "sl-exam-quiet sl-exam-plan-uses-none" }, t("exam.plan.notUsedYet"))
+        : h(
+            "ul",
+            { class: "sl-exam-plan-uses-lessons" },
+            uses.map((lesson) => {
+              const key = keyOf(lesson.date, lesson.period);
+              const where = this.useName(lesson);
+              return h("li", {}, h("button", { type: "button", class: "sl-exam-plan-use", "data-shows": String(item.id), "data-shows-in": key, "data-focus": `panel-use-${item.id}-${key}`, "aria-label": t("exam.plan.showUse", { label: name, where }), onClick: () => this.showUse(key) }, where));
+            })
+          )
+    );
+  }
+
+  /** A lesson in an item's list: its weekday, date and period. */
+  useName(lesson) {
+    return this.whereOf(lesson);
+  }
+
+  /** Unfolds the lessons of item `id`, or none, in place: the panel and the grid keep their scroll, the focus is on the item. */
+  unfold(id) {
+    const before = this.unfolded ?? null;
+    this.unfolded = id;
+    for (const each of new Set([before, id])) {
+      const li = each === null ? null : this.root.querySelector(`[data-panel-item="${each}"]`);
+      const block = this.curriculum.blocks.find((candidate) => candidate.items.some((item) => item.id === each));
+      if (li && block) li.replaceWith(this.panelItem(block.items.find((item) => item.id === each), block));
+    }
+    this.root.querySelector(`[data-focus="panel-item-${id ?? before}"]`)?.focus({ preventScroll: true });
+  }
+
+  /** The way to a lesson that holds an item: scrolled to and chosen, the focus still in the list, which keeps its brick highlighted. */
+  showUse(key) {
+    this.choose(key, false);
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.root.querySelector(`.sl-exam-plan-cell[data-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
   }
 
   curriculumChoice() {
@@ -1598,18 +1851,29 @@ class PlanView extends ExamElement {
     return [h("p", {}, t("exam.plan.noCurriculum")), h("label", {}, t("exam.plan.chooseCurriculum"), " ", select)];
   }
 
-  async addItem(item, keep) {
+  /** "Add to the chosen lesson": the item as its last entry, and the choice on to the next empty lesson. */
+  async addItem(item) {
     const lesson = this.chosen && this.lessons.get(this.chosen);
     if (!lesson || !isSlot(lesson)) {
       this.tell(t("exam.plan.chooseFirst"));
       return;
     }
     const at = this.chosen;
-    const answer = await this.change("/plan/entries", "POST", { date: lesson.date, period: lesson.period, itemId: item.id }, { focusKey: `panel-item-${item.id}` });
-    if (answer && !keep) {
-      const next = this.nextEmptyAfter(at);
-      if (next) this.choose(next, false);
-    } else if (answer) this.choose(at, false);
+    const answer = await this.change(item.graded ? "/plan/planned" : "/plan/entries", "POST", { date: lesson.date, period: lesson.period, itemId: item.id }, { focusKey: `panel-add-${item.id}` });
+    const next = answer ? this.nextEmptyAfter(at) : null;
+    if (next) this.choose(next, false);
+  }
+
+  /**
+   * An item dropped at `position` of the lesson `key`: added there, the lesson
+   * chosen, the focus on the new brick. Graded work is created at once
+   * (assessments-from-planning D3), or waits there and says why.
+   */
+  dropItem(id, key, position) {
+    const lesson = this.lessons.get(key);
+    const item = this.curriculum.blocks.flatMap((block) => block.items).find((each) => each.id === id);
+    if (item?.graded) return this.change("/plan/planned", "POST", { date: lesson.date, period: lesson.period, itemId: id, position }, { focusKey: (answer) => (answer.entry ? `brick-${answer.entry.id}` : `cell-${key}`), after: () => (this.chosen = key) });
+    return this.change("/plan/entries", "POST", { date: lesson.date, period: lesson.period, itemId: id, position }, { focusKey: (answer) => `brick-${answer.id}`, after: () => (this.chosen = key) });
   }
 
   // ------------------------------------------------------------- the keys
@@ -1693,6 +1957,9 @@ class PlanView extends ExamElement {
   // ------------------------------------------------------------- dragging
 
   sourceOf(element) {
+    // An item of the curriculum's panel, copied into a lesson (assessments-from-planning D9).
+    const item = element.closest(".sl-exam-plan-panel-add[data-draggable]");
+    if (item) return { kind: "item", id: null, itemId: Number(item.dataset.item), element: item, label: item.textContent.trim().slice(0, 60) };
     // A test's sitting that may be moved, anywhere on its brick (lesson-log-tasks D5).
     const sitting = element.closest(".sl-exam-plan-sitting.is-movable[data-sitting]");
     if (sitting) return { kind: "sitting", id: Number(sitting.dataset.sitting), element: sitting, label: sitting.textContent.trim().slice(0, 60) };
@@ -1775,6 +2042,7 @@ class PlanView extends ExamElement {
     const cell = element.closest(".sl-exam-plan-cell");
     const others = [...cell.querySelectorAll(".sl-exam-plan-entry")].filter((li) => Number(li.dataset.entry) !== dragged.id);
     const position = zone === "into" ? others.length : others.indexOf(element) + (zone === "after" ? 1 : 0);
+    if (dragged.kind === "item") return this.dropItem(dragged.itemId, cell.dataset.key, position);
     return this.change("/plan/move", "PUT", { kind: "entry", from: { id: dragged.id }, to: { date: cell.dataset.date, period: Number(cell.dataset.period), position } }, { focusKey: `entry-${dragged.id}`, undoText: t("exam.plan.entryMoved") });
   }
 }
@@ -1865,6 +2133,7 @@ class ForecastView extends PlanView {
       enableGridDrag(this.root, { sourceOf: (element) => this.sourceOf(element), targetAt: (x, y, item) => this.targetAt(x, y, item), drop: (item, element, zone) => this.dropAt(item, element, zone), ...dragView(this) });
       openNoteOnClick(this.root);
       brickKeys(this.root, { vertical: (event, brick) => this.brickUpDown(event, brick) });
+      coupleBricks(this.root);
     }
     if (!this.scrolled) {
       this.scrolled = true;
@@ -2000,6 +2269,12 @@ class ForecastView extends PlanView {
   /** The forecast's lesson for assistive technology: its semester and number. */
   lessonLabel(lesson) {
     return t("exam.forecast.lessonName", { semester: lesson.semester === 1 ? t("exam.plan.semester1") : t("exam.plan.semester2"), number: lesson.number });
+  }
+
+  /** In an item's list a lesson also says its date where dates are shown. */
+  useName(lesson) {
+    const dated = this.dated.get(keyOf(lesson.date, lesson.period));
+    return dated ? `${this.lessonLabel(lesson)}, ${format.weekdayDay(dated.date)}` : this.lessonLabel(lesson);
   }
 
   /** The courses that chose this forecast, as its curriculum's reading names them: `{ names, count }`. */
@@ -2342,27 +2617,27 @@ class ForecastView extends PlanView {
   }
 
   /** An item of the curriculum into the chosen lesson; the choice moves on to the next empty lesson, or to a new one at the semester's end. */
-  async addItem(item, keep) {
+  async addItem(item) {
     const lesson = this.chosen && this.lessons.get(this.chosen);
     if (!lesson) {
       this.tell(t("exam.forecast.chooseFirst"));
       return;
     }
     const at = this.chosen;
-    const answer = await this.change(`/forecast-lessons/${lesson.id}/entries`, "POST", { itemId: item.id }, { focusKey: `panel-item-${item.id}` });
+    const answer = await this.change(`/forecast-lessons/${lesson.id}/entries`, "POST", { itemId: item.id }, { focusKey: `panel-add-${item.id}` });
     if (!answer) return;
-    if (keep) {
-      this.choose(at, false);
-      return;
-    }
     const next = this.nextEmptyAfter(at);
     if (next) {
       this.choose(next, false);
       return;
     }
     let added = null;
-    await this.change(`/forecasts/${this.forecast.id}/lessons`, "POST", { semester: lesson.semester }, { focusKey: `panel-item-${item.id}`, after: (made) => (added = made.lessonId) });
+    await this.change(`/forecasts/${this.forecast.id}/lessons`, "POST", { semester: lesson.semester }, { focusKey: `panel-add-${item.id}`, after: (made) => (added = made.lessonId) });
     if (added !== null) this.choose(keyOf(`s${lesson.semester}`, added), false);
+  }
+
+  dropItem(id, key, position) {
+    return this.change(`/forecast-lessons/${this.lessons.get(key).id}/entries`, "POST", { itemId: id, position }, { focusKey: (answer) => `brick-${answer.id}`, after: () => (this.chosen = key) });
   }
 
   moveByKey(event, what) {
@@ -2405,6 +2680,7 @@ class ForecastView extends PlanView {
     const cell = element.closest(".sl-exam-plan-cell");
     const others = [...cell.querySelectorAll(".sl-exam-plan-entry")].filter((li) => Number(li.dataset.entry) !== dragged.id);
     const position = zone === "into" ? others.length : others.indexOf(element) + (zone === "after" ? 1 : 0);
+    if (dragged.kind === "item") return this.dropItem(dragged.itemId, cell.dataset.key, position);
     return this.change(move, "PUT", { kind: "entry", from: { id: dragged.id }, to: { lessonId: Number(cell.dataset.lesson), position } }, { focusKey: `entry-${dragged.id}`, undoText: t("exam.plan.entryMoved") });
   }
 }

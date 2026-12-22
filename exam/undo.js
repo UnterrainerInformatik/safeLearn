@@ -23,6 +23,8 @@ import { refreshClassMakeups } from "./makeups.js";
 import { removeBench, checkFree } from "./seating.js";
 import { deleteColumn } from "./gradebook.js";
 import { followDueOfCourse } from "./plan.js";
+import { refuseInUse, removeWork } from "./planned.js";
+import { coursePlanned, restoreSetups, setupRows } from "./planned-setup.js";
 import { windowOnDatesChanged } from "./submission-window.js";
 import { hasVersions, isPaper, refreshCopy, refreshUsageDate, testBegun, testStarted, updateTest } from "./tests.js";
 
@@ -394,23 +396,69 @@ function homeworkDates(db, courseId) {
 }
 
 /**
+ * Every row of the test and the gradebook column `row` (`course_planned`)
+ * created, and all rows that refer to them, parents first, as `[{ table, row
+ * }]`: what deleting the work takes along (assessments-from-planning D8). The
+ * lesson log's rows are kept by `planRows`.
+ */
+function workRows(db, row) {
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'plan_entry'").all().map((table) => table.name);
+  const references = tables.flatMap((table) => db.prepare(`SELECT "table" AS parent, "from" AS child, "to" AS key FROM pragma_foreign_key_list(?)`).all(table).map((reference) => ({ table, ...reference })));
+  const found = [];
+  const seen = new Set();
+  const add = (table, rows) => {
+    for (const each of rows) {
+      const key = `${table}|${JSON.stringify(each)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      found.push({ table, row: { ...each } });
+    }
+  };
+  if (row.assessment_id !== null) add("assessment", db.prepare("SELECT * FROM assessment WHERE id = ?").all(row.assessment_id));
+  if (row.test_id !== null) add("test", db.prepare("SELECT * FROM test WHERE id = ?").all(row.test_id));
+  // `found` grows while it is walked: what refers to a row found is found next.
+  for (const parent of found) {
+    for (const { table, child, key } of references.filter((reference) => reference.parent === parent.table)) {
+      const value = parent.row[key ?? "id"];
+      if (value !== null && value !== undefined) add(table, db.prepare(`SELECT * FROM ${table} WHERE ${child} = ?`).all(value));
+    }
+  }
+  return found;
+}
+
+/** The planned work of the course as Undo compares it: a confirmation since does not matter. */
+const plannedState = (rows) => JSON.stringify(rows.map(({ confirmed_at, no_repository, ...row }) => row));
+
+/**
  * Runs `change()`, a change of the plan of course `courseId` - a removal, a
  * drag, a push or pull, "Reached up to ...", a take-over (curriculum-and-lesson-plan
- * design D5, held-entries D4, homework-from-lesson-plan D6); undone by putting
- * back the course's plan rows as they were, the homework dates it moved, and
- * by deleting the homework it created. Refused when the rows or those
- * homework are no longer what the change left behind - a created homework
- * with a result, a note or another handout among them.
+ * design D5, held-entries D4, homework-from-lesson-plan D6), planned graded
+ * work created or taken out (assessments-from-planning D8); undone by putting
+ * back the course's plan rows as they were, the homework dates it moved, by
+ * deleting the graded work it created and putting back what it deleted.
+ * Refused when the rows or those homework are no longer what the change left
+ * behind - a created homework with a result, a note or another handout among
+ * them -, and, naming it, once somebody worked on other work it created.
  */
 export function withPlanChange(db, courseId, change) {
   const before = planRows(db, courseId);
   const datesBefore = homeworkDates(db, courseId);
+  const plannedBefore = coursePlanned(db, courseId);
+  const waitedFor = new Set(before.entries.filter((row) => row.awaits && row.setup_id).map((row) => row.setup_id));
+  const curriculumId = waitedFor.size > 0 ? db.prepare("SELECT curriculum_id FROM planned_setup WHERE id = ?").get([...waitedFor][0])?.curriculum_id ?? null : null;
+  const settings = setupRows(db, curriculumId);
+  const works = new Map(plannedBefore.filter((row) => row.state === "created").map((row) => [row.id, workRows(db, row)]));
   const answer = change();
   // Due dates that follow their due lessons follow the changed plan inside the change, so Undo puts them back too (homework-due-element-and-matching D4).
   followDueOfCourse(db, courseId);
   const after = JSON.stringify(planRows(db, courseId));
   const datesAfter = JSON.stringify(homeworkDates(db, courseId));
-  if (after === JSON.stringify(before) && datesAfter === JSON.stringify(datesBefore)) return { answer, restore: null };
+  const plannedAfter = coursePlanned(db, courseId);
+  if (after === JSON.stringify(before) && datesAfter === JSON.stringify(datesBefore) && plannedState(plannedAfter) === plannedState(plannedBefore)) return { answer, restore: null };
+  const sameWork = (a) => (b) => a.state === "created" && b.state === "created" && a.assessment_id === b.assessment_id && a.test_id === b.test_id;
+  const createdRows = plannedAfter.filter((row) => row.state === "created" && !plannedBefore.some(sameWork(row)));
+  const deletedWork = plannedBefore.filter((row) => row.state === "created" && !plannedAfter.some(sameWork(row))).flatMap((row) => works.get(row.id));
+  works.clear();
   const known = new Set(datesBefore.map((row) => row.id));
   // Results and notes matter only for a homework the change created, which Undo deletes.
   const watched = (rows) => JSON.stringify(rows.map(({ results, notes, ...row }) => (known.has(row.id) ? row : { ...row, results, notes })));
@@ -419,7 +467,13 @@ export function withPlanChange(db, courseId, change) {
     answer,
     restore() {
       inTransaction(db, () => {
+        // Restored rows refer to each other: checked when all of them are back.
+        db.exec("PRAGMA defer_foreign_keys = ON");
+        if (plannedState(coursePlanned(db, courseId)) !== plannedState(plannedAfter)) throw changed();
+        // Work somebody began or marked is refused by its name before anything is compared.
+        for (const row of createdRows) if (row.kind !== "homework") refuseInUse(db, row);
         if (JSON.stringify(planRows(db, courseId)) !== after || watched(homeworkDates(db, courseId)) !== watchedAfter) throw changed();
+        for (const row of createdRows) if (row.kind !== "homework") removeWork(db, row);
         for (const row of JSON.parse(datesAfter)) {
           if (!known.has(row.id)) deleteColumn(db, row.id);
         }
@@ -436,7 +490,16 @@ export function withPlanChange(db, courseId, change) {
           windowOnDatesChanged(db, row.id);
         }
         db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(courseId);
+        for (const { table, row } of deletedWork) {
+          if (row.id !== undefined && db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(row.id)) throw changed();
+          putBack(db, table, row);
+        }
+        restoreSetups(db, { setups: settings.setups.filter((row) => waitedFor.has(row.id)), units: settings.units.filter((row) => waitedFor.has(row.setup_id)) });
         for (const row of before.entries) putBack(db, "plan_entry", row, { freeId: true });
+        if (plannedState(plannedAfter) !== plannedState(plannedBefore)) {
+          db.prepare("DELETE FROM course_planned WHERE course_id = ?").run(courseId);
+          for (const row of plannedBefore) putBack(db, "course_planned", row, { freeId: true });
+        }
       });
     },
   };
@@ -470,6 +533,7 @@ function forecastItemNames(db, curriculumId) {
  */
 export function withCurriculumChange(db, curriculumId, change) {
   const before = curriculumRows(db, curriculumId);
+  const settings = setupRows(db, curriculumId);
   const names = forecastItemNames(db, curriculumId);
   const answer = change();
   const after = JSON.stringify(curriculumRows(db, curriculumId));
@@ -484,6 +548,8 @@ export function withCurriculumChange(db, curriculumId, change) {
         const current = forecastItemNames(db, curriculumId);
         db.prepare("DELETE FROM curriculum_block WHERE curriculum_id = ?").run(curriculumId);
         for (const row of before.blocks) putBack(db, "curriculum_block", row);
+        // The settings of planned graded work the removal took with it (assessments-from-planning D2).
+        restoreSetups(db, settings);
         for (const row of before.items) putBack(db, "curriculum_item", row);
         const name = db.prepare("UPDATE forecast_entry SET item_id = ? WHERE id = ? AND item_id IS NULL");
         for (const row of [...current, ...names]) name.run(row.item_id, row.id);
@@ -513,6 +579,7 @@ function forecastRows(db, forecastId) {
  */
 export function withForecastChange(db, forecastId, change) {
   const before = forecastRows(db, forecastId);
+  const settings = setupRows(db, db.prepare("SELECT curriculum_id FROM forecast WHERE id = ?").get(forecastId)?.curriculum_id ?? null);
   const answer = change();
   const after = JSON.stringify(forecastRows(db, forecastId));
   if (after === JSON.stringify(before)) return { answer, restore: null };
@@ -524,6 +591,8 @@ export function withForecastChange(db, forecastId, change) {
         if (JSON.stringify(forecastRows(db, forecastId)) !== after) throw changed();
         db.prepare("DELETE FROM forecast_lesson WHERE forecast_id = ?").run(forecastId);
         db.prepare("UPDATE forecast SET per_week = ? WHERE id = ?").run(before.perWeek, forecastId);
+        // The settings of planned graded work the removal took with it (assessments-from-planning D2).
+        restoreSetups(db, settings);
         for (const row of before.lessons) putBack(db, "forecast_lesson", row);
         // An item removed since is no longer named.
         const itemThere = db.prepare("SELECT 1 FROM curriculum_item WHERE id = ?");

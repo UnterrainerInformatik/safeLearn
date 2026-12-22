@@ -16,6 +16,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { z } from "zod";
 import { after, before, describe, test } from "node:test";
 
 import { ToolRefusal, toolErrorResult } from "../middlewares/mcp/errors.js";
@@ -35,6 +36,7 @@ import { listen } from "../exam/live.js";
 import { examTools } from "../exam/mcp-tools/index.js";
 import { formatVersion } from "../exam/question-import.js";
 import { enterTeacher } from "./exam-fixtures.js";
+import { addQuestions, mondays, openPlanned, pages as gradedPages, periods as gradedPeriods, plannedSchool, pool } from "./planned-fixtures.js";
 import { setPlatform } from "../exam/submission-platform/index.js";
 
 /** Claims of an active token of the MCP client, as introspection answers them. */
@@ -1885,5 +1887,112 @@ describe("planned homework and the lesson plan over MCP (homework-from-lesson-pl
     const warned = await call("update_column", { columnId: typed.id, handout: pages.homework });
     assert.deepEqual(warned.warnings, ["handout does not use REPO_LINK"]);
     setPlatform(null);
+  });
+});
+
+describe("planned graded work over MCP (assessments-from-planning)", () => {
+  let school;
+  let units;
+  let world;
+  let call;
+  const blocksOf = (items) => [{ semester: 1, title: "Architecture", items }];
+
+  before(async () => {
+    world = await openPlanned();
+    units = pool(world.db, 6);
+    school = plannedSchool(world.db);
+    enterTeacher(world.db, school.klass.id, "tdent");
+    const tools = examTools(world.db, { periods: gradedPeriods, directory: () => ({ people: [], state: "ready" }) });
+    const handled = caller(tools);
+    // Through the schema as the endpoint reads it: a field it does not know is dropped before the handler.
+    call = (name, args = {}) => handled(name, z.object(tools.find((tool) => tool.name === name).inputSchema).parse(args));
+  });
+
+  after(() => world.close());
+
+  const curriculum = () => call("get_curriculum", { curriculumId: school.curriculum.id });
+  const itemsNow = async () => (await curriculum()).blocks[0].items;
+  const lessonAt = async (date, period) => (await call("get_lesson_log", { courseId: school.course().id, from: date, to: date })).weeks.flatMap((week) => week.lessons).find((lesson) => lesson?.date === date && lesson.period === period);
+
+  test("a curriculum is written with an online test and settings; what a rewrite does not send stays", async () => {
+    const written = await call("set_curriculum", {
+      curriculumId: school.curriculum.id,
+      name: "WMC 5",
+      blocks: blocksOf([
+        { kind: "page", path: gradedPages.homework, setup: { template: "htl/cdi" } },
+        { kind: "page", path: gradedPages.shorttest },
+        { kind: "onlinetest", title: "Architecture", categoryIds: [units.cqrs] },
+      ]),
+    });
+    const [homework, , online] = written.blocks[0].items;
+    assert.deepEqual([homework.graded, homework.setup.template], ["homework", "htl/cdi"]);
+    assert.deepEqual([online.kind, online.title, online.setup.units.map((unit) => [unit.categoryId, unit.questions]), online.readiness.open.map((point) => point.key)], ["onlinetest", "Architecture", [[units.cqrs, 0]], ["questions-missing"]]);
+    // As read, without settings.
+    await call("set_curriculum", { curriculumId: school.curriculum.id, name: "WMC 5", blocks: blocksOf([{ kind: "page", path: gradedPages.homework }, { kind: "page", path: gradedPages.shorttest }, { kind: "onlinetest", title: "Architecture" }]) });
+    const [again, , onlineAgain] = await itemsNow();
+    assert.equal(again.setup.template, "htl/cdi");
+    assert.deepEqual([onlineAgain.setupId, onlineAgain.setup.units.map((unit) => unit.categoryId)], [online.setupId, [units.cqrs]]);
+    const twice = await refusal(call("set_curriculum", { curriculumId: school.curriculum.id, name: "WMC 5", blocks: blocksOf([{ kind: "onlinetest", title: "A" }, { kind: "onlinetest", title: "a" }]) }));
+    assert.equal(twice.problems[0].field, "blocks[0].items[1]");
+  });
+
+  test("set_planned_setup changes one item's settings, a page's file among them", async () => {
+    const online = (await itemsNow())[2];
+    const changed = await call("set_planned_setup", { curriculumId: school.curriculum.id, setupId: online.setupId, durationMinutes: 15 });
+    assert.deepEqual([changed.graded, changed.setup.durationMinutes, changed.setup.units.length], ["onlinetest", 15, 1]);
+    const moved = await call("set_planned_setup", { curriculumId: school.curriculum.id, path: gradedPages.shorttest, newPath: gradedPages.test, durationMinutes: 50 });
+    assert.deepEqual([moved.graded, moved.setup.durationMinutes], ["test", 50]);
+    assert.equal((await itemsNow())[1].path, gradedPages.test);
+    await call("set_planned_setup", { curriculumId: school.curriculum.id, path: gradedPages.test, newPath: gradedPages.shorttest, durationMinutes: null });
+    const refused = await refusal(call("set_planned_setup", { curriculumId: school.curriculum.id, path: gradedPages.homework, durationMinutes: 10 }));
+    assert.equal(refused.status, 400);
+    assert.equal((await itemsNow())[0].setup.template, "htl/cdi");
+  });
+
+  test("a lesson plan holds an online test by the curriculum's item, written whole or by one operation", async () => {
+    const online = (await itemsNow())[2];
+    await call("set_lesson_plan", { lessonPlanId: school.lp, firstSemester: [{ entries: [{ path: gradedPages.shorttest }] }, { entries: [{ itemId: online.id }] }], secondSemester: [] });
+    const entry = (await call("get_lesson_plan", { lessonPlanId: school.lp })).semesters[0].lessons[1].entries[0];
+    assert.deepEqual([entry.kind, entry.title, entry.setupId, entry.itemId, entry.graded, entry.readiness.ready], ["onlinetest", "Architecture", online.setupId, online.id, "onlinetest", false]);
+    const edited = await call("edit_lesson_plan", { lessonPlanId: school.lp, operations: [{ op: "remove", entryId: entry.id }, { op: "add", semester: 1, lesson: 2, setupId: online.setupId }] });
+    assert.deepEqual(edited.semesters[0].lessons[1].entries.map((each) => [each.kind, each.setupId]), [["onlinetest", online.setupId]]);
+  });
+
+  test("the lesson log names the units of an online test without questions; taken over it waits, and is kept as read", async () => {
+    const shown = await lessonAt(mondays[0], 4);
+    const [ghost] = shown.lessonPlan;
+    const unitsRead = [{ categoryId: units.cqrs, name: "WMC 5 / Architecture / (02) CQRS", questions: 0 }];
+    assert.deepEqual([ghost.planned.kind, ghost.planned.readiness.open.map((point) => point.key), ghost.planned.units], ["onlinetest", ["questions-missing"], unitsRead]);
+    const [shorttest] = (await lessonAt(mondays[0], 1)).lessonPlan;
+    assert.deepEqual([shorttest.planned.kind, shorttest.planned.readiness.ready, "units" in shorttest.planned], ["shorttest", true, false]);
+    const taken = await call("set_lesson_log", {
+      courseId: school.course().id,
+      lessons: [
+        { date: mondays[0], period: 1, entries: [{ lessonPlanEntryId: shorttest.lessonPlanEntryId }] },
+        { date: mondays[0], period: 4, entries: [{ lessonPlanEntryId: ghost.lessonPlanEntryId }] },
+      ],
+    });
+    assert.deepEqual(taken.created.map((item) => [item.kind, item.date]), [["shorttest", mondays[0]]]);
+    assert.equal(taken.waiting.length, 1);
+    assert.match(JSON.stringify(taken.waiting), /questions-missing/);
+    const waiting = (await lessonAt(mondays[0], 4)).entries[0];
+    assert.deepEqual([waiting.kind, waiting.waiting.key, waiting.planned.units], ["planned", "questions-missing", unitsRead]);
+    await call("set_lesson_log", { courseId: school.course().id, lessons: [{ date: mondays[0], period: 4, entries: [{ text: "Revision" }, { waitingEntryId: waiting.id }] }] });
+    assert.deepEqual((await lessonAt(mondays[0], 4)).entries.map((entry) => entry.kind), ["text", "planned"]);
+  });
+
+  test("a created online test's sitting carries its type, what is missing and its units", async () => {
+    addQuestions(world.db, units.cqrs, 12);
+    const entry = (await lessonAt(mondays[0], 4)).entries[1];
+    // Dropped and taken over anew, now with questions.
+    await call("set_lesson_log", { courseId: school.course().id, lessons: [{ date: mondays[0], period: 4, entries: [] }] });
+    const weeks = (await call("get_lesson_log", { courseId: school.course().id })).weeks.flatMap((week) => week.lessons).filter(Boolean);
+    const lesson = weeks.find((each) => each.lessonPlan?.some((item) => item.planned?.kind === "onlinetest"));
+    assert.ok(lesson, "the lesson plan shows it again");
+    const taken = await call("set_lesson_log", { courseId: school.course().id, lessons: [{ date: lesson.date, period: lesson.period, entries: [{ lessonPlanEntryId: lesson.lessonPlan[0].lessonPlanEntryId }] }] });
+    assert.deepEqual([taken.created.map((item) => item.kind), taken.waiting], [["onlinetest"], []]);
+    const [sitting] = (await lessonAt(lesson.date, lesson.period)).sittings;
+    assert.deepEqual([sitting.graded, sitting.units.map((unit) => [unit.categoryId, unit.questions])], ["onlinetest", [[units.cqrs, 12]]]);
+    assert.equal(entry.planned.kind, "onlinetest");
   });
 });

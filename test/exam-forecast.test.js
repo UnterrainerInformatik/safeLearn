@@ -480,8 +480,8 @@ describe("the forecast shows through where nothing is planned", () => {
       const forecast = forecastOf([[[1, pages.queries]], [[4, sse], [5, hw]], [[6, pages.rest]], [[7, hw]]]);
       const [first] = layForecast(forecast, [{ path: pages.queries }], { 1: ["a", "b", "c"], 2: [] });
       const shown = [...first.shown.values()];
-      assert.deepEqual(shown[0].entries.map((entry) => [entry.id, entry.planned === true]), [[4, false], [5, true]]);
-      assert.deepEqual(shown[2].entries.map((entry) => [entry.id, entry.planned === true]), [[7, false]]);
+      assert.deepEqual(shown[0].entries.map((entry) => [entry.id, entry.planned ?? false]), [[4, false], [5, "homework"]]);
+      assert.deepEqual(shown[2].entries.map((entry) => [entry.id, entry.planned ?? false]), [[7, false]]);
       // The homework's page in the plan without id: it takes the planned entry's place in the count, covering nothing.
       assert.deepEqual([...coveredEntries(forecast, [{ path: hw }])], []);
       assert.deepEqual([...coveredEntries(forecast, [{ path: hw }, { path: hw }])], [7]);

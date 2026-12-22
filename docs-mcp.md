@@ -149,6 +149,7 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `fill_holidays` | yes, admin | `POST /exam/api/years/:id/holidays` - sets the federal state (`region`) and fills in the year's public holidays and school holidays |
 | `list_curricula`, `get_curriculum` | no | `GET /exam/api/curricula`, `GET /exam/api/curricula/:id` |
 | `set_curriculum` | yes | the curriculum's page as a whole: creates one, or replaces a curriculum's name, blocks and items; all or nothing |
+| `set_planned_setup` | yes | `PUT /exam/api/curricula/:id/planned` - the settings of one planned piece of graded work for every class: a page by `path` or an online test by `setupId`; only what is sent changes |
 | `delete_curriculum` | yes, destructive | `DELETE /exam/api/curricula/:id` - the courses that used it have none afterwards |
 | `get_lesson_log` | no | `GET /exam/api/courses/:id/plan` - a course's lesson log (*Lehrstoff*) for its year or the weeks from `from` to `to` |
 | `set_lesson_log` | yes | the lesson log's page: writes the entries of the lessons named and the notes of the weeks named; all or nothing |
@@ -261,6 +262,18 @@ its original, so it counts in every copy. And `deviation` (`semester`, `tookPlac
 `reached`, `behind` - negative when ahead -, `unfit`, and `semesters`). The core skill `generate-lesson-plan` derives a
 lesson plan from the curriculum, the length of a lesson and the pace of earlier years' lesson logs, asks whether to create
 a new one or overwrite which, shows it as a table and writes it with `set_lesson_plan`.
+
+**Graded work from planning** (`docs-exam-module.md`, Graded work from planning): in `get_curriculum`, `get_lesson_plan` and
+the curriculum's items a page of kind HW, STST, MTST or PROJ and an online test (`kind` `onlinetest`, `title`, `setupId`)
+carry `graded` (the type), `setup` (`template`, `durationMinutes`, `lengthDays`, an online test's `units`) and `readiness`
+(`ready`, `open` with the `key` of each missing thing). `set_curriculum` takes an online test as `{ kind: "onlinetest", title,
+categoryIds }` and any of them with `setup`; settings not sent stay. `set_planned_setup` changes one item, `newPath`
+its file. A lesson plan entry is an online test by `itemId` (or `setupId`). In `get_lesson_log` a lesson plan entry or a waiting
+entry (`kind` `planned`, `waiting` the reason) carries `planned` (`kind`, `title`, `readiness`, an online test's `units` as
+`[{ categoryId, name, questions }]`); a created one's task brick or sitting carries `graded` and `readiness`. `set_lesson_log`
+with a `lessonPlanEntryId` creates it and answers `homework`, `created` and `waiting`; `{ waitingEntryId }` keeps a
+waiting entry of a lesson written anew. For an online test with `questions-missing` the client asks the teacher for the scope
+before it writes questions (skill `generate-online-test-questions`).
 
 *Worked example: moving a Markdown table of lessons over.* A class file holds the year as a table (`| KW | Datum | Thema |`)
 and the subject's curriculum as a list of links. The client reads both with `read_file`, finds each linked page's corpus

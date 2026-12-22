@@ -32,10 +32,14 @@ import {
   removeItem,
   renameBlock,
   renameCurriculum,
+  setPlanned,
   updateItem,
 } from "./curriculum.js";
 import {
   addEntry,
+  createFromPanel,
+  createWaiting,
+  skipPlanned,
   addWeekNote,
   backToForecast,
   continuableLessons,
@@ -81,7 +85,10 @@ import { corpusFiles, readableByClassAt } from "./handout.js";
 import { getHomeworkHandout, servableHomeworkHandout } from "./homework.js";
 import { updateSittingAnnounced } from "./actions.js";
 import { servableProjectHandout } from "./projects.js";
-import { startHomeworkAssignments } from "./submissions.js";
+import { startPlannedAssignments } from "./submissions.js";
+import { notifySittings } from "./live.js";
+import { confirmPlanned } from "./planned.js";
+import { proposedUnits } from "./planned-setup.js";
 import { createUndoStore, offerUndo, withCurriculumChange, withForecastChange, withPlanChange } from "./undo.js";
 import { heldDirectory } from "./routes-classes.js";
 import { embedPlaceholder, mdFilesDirStructure, resolveFileVisibility, wrapInPage } from "../obsidian.js";
@@ -233,6 +240,10 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const curriculumId = curriculumOfItem(db, id);
     return offerUndo(undo, req, res, withCurriculumChange(db, curriculumId, () => removeItem(db, id)), { kind: "curriculum", id: curriculumId });
   });
+  // The settings of one planned item, by its page or an online test's id, for every class (assessments-from-planning D10).
+  api("put", "/curricula/:id/planned", (req) => setPlanned(db, idOf(req.params.id), req.body ?? {}));
+  // The categories the curriculum's presentations suggest as units of an online test; only proposed, never stored.
+  api("get", "/curricula/:id/proposed-units", (req) => ({ units: proposedUnits(db, getCurriculum(db, idOf(req.params.id)).id) }));
   // ------------------------------------------------------------- forecasts
 
   /**
@@ -246,7 +257,7 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     followDueOfForecast(db, forecastId);
     return answer;
   };
-  api("get", "/forecasts/:id", (req) => getForecast(db, idOf(req.params.id)));
+  api("get", "/forecasts/:id", (req) => getForecast(db, idOf(req.params.id), { planned: true }));
   api("put", "/forecasts/:id", (req) => updateForecast(db, idOf(req.params.id), req.body ?? {}));
   // Confirmed on the page with the courses that chose it; cannot be undone.
   api("delete", "/forecasts/:id", async (req) => deleteForecast(db, idOf(req.params.id), await classScope(db, req)));
@@ -299,6 +310,25 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
 
   // ---------------------------------------------------------------- the plan
 
+  /**
+   * Runs a change that creates or deletes graded work (assessments-from-planning
+   * D8, D10): it offers Undo, the students' streams of open tests hear of the
+   * sittings, also of an Undo, and the new work's assignments come after the
+   * commit. `change(made)` puts what it created into `made`.
+   */
+  const creating = async (req, res, course, change) => {
+    const made = [];
+    const { answer, restore } = write(() => withPlanChange(db, course.id, () => change(made)));
+    const undone = () => {
+      restore();
+      notifySittings();
+    };
+    offerUndo(undo, req, res, { answer, restore: restore ? undone : null }, { kind: "course", id: course.id });
+    notifySittings();
+    await startPlannedAssignments(db, made, { by: identityOf(req) });
+    return answer;
+  };
+
   api("get", "/courses/:id/plan", async (req) => {
     const course = await courseOf(req);
     const plan = planOf(db, course, periods, { from: dateQuery(req.query.from), to: dateQuery(req.query.to), people: people() });
@@ -350,10 +380,26 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   // The forecast (lesson-forecast D4): taken over for a lesson or up to it, or the plan back to it from a lesson on.
   api("post", "/courses/:id/plan/take-over", async (req, res) => {
     const course = await courseOf(req);
-    const answer = offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, () => takeOver(db, course, periods, req.body ?? {}))), { kind: "course", id: course.id });
-    // A planned homework taken over is a new homework: its assignment comes after the commit (homework-from-lesson-plan D4).
-    await startHomeworkAssignments(db, (answer?.homework ?? []).map((item) => item.id), { by: identityOf(req) });
-    return answer;
+    return creating(req, res, course, (made) => takeOver(db, course, periods, req.body ?? {}, { made }));
+  });
+  // Planned graded work (assessments-from-planning D10): dropped from the panel, created where it waited, taken out of this course, confirmed.
+  api("post", "/courses/:id/plan/planned", async (req, res) => {
+    const course = await courseOf(req);
+    return creating(req, res, course, (made) => createFromPanel(db, course, periods, req.body ?? {}, { made }));
+  });
+  api("post", "/courses/:id/plan/planned/:entry/create", async (req, res) => {
+    const course = await courseOf(req);
+    const id = idOf(req.params.entry);
+    return creating(req, res, course, (made) => createWaiting(db, course, periods, id, { made }));
+  });
+  api("put", "/courses/:id/plan/planned/skip", async (req, res) => {
+    const course = await courseOf(req);
+    return creating(req, res, course, () => skipPlanned(db, course, periods, req.body ?? {}));
+  });
+  api("put", "/courses/:id/plan/planned/confirm", async (req) => {
+    const course = await courseOf(req);
+    const { plannedId, noRepository } = req.body ?? {};
+    return write(() => confirmPlanned(db, course, plannedId, { noRepository }));
   });
   // A planned homework matched to an old homework column without a handout (homework-due-element-and-matching D6).
   api("get", "/courses/:id/plan/homework-without-handout", async (req) => {

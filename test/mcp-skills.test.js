@@ -144,6 +144,16 @@ describe("the material skills", () => {
     const section = /^### Questions for a unit\n[^]*?(?=^## )/m.exec(textOf("generate-online-test-questions"))?.[0] ?? "";
     for (const hint of [/Never invent one/, /list_questions/, /4 per unit/, /only as many as are missing/, /all files of the unit/]) assert.match(section, hint);
   });
+
+  test("ask for the scope of a waiting online test before they write its questions (assessments-from-planning)", () => {
+    const section = /^### Questions for a planned online test\n[^]*?(?=^## )/m.exec(textOf("generate-online-test-questions"))?.[0] ?? "";
+    for (const hint of [/questions-missing/, /get_lesson_log/, /Ask for the scope first/, /set_planned_setup/, /exactly the categories/]) assert.match(section, hint);
+  });
+
+  test("the lesson plan skill plans graded work as its curriculum item, not as a text (assessments-from-planning)", () => {
+    const text = textOf("generate-lesson-plan");
+    for (const hint of [/never as a text/, /\{ itemId \}/, /set_planned_setup/, /with its units/, /readiness/]) assert.match(text, hint);
+  });
 });
 
 const python = spawnSync("python3", ["--version"]).status === 0;

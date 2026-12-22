@@ -97,6 +97,21 @@ following, one set of questions per unit:
 
 Several units go into **one** file, one `#` category after the other.
 
+### Questions for a planned online test
+
+"Der Online-Test wartet", "Fragen für den geplanten Test" or an online test with `questions-missing` in
+`get_lesson_log` mean this case: the test is planned in a lesson and waits, because its units have no usable question.
+
+1. **Which test**: `get_lesson_log` shows it among the lesson's `entries` or `lessonPlan` with `planned`: its `title` and its `units`,
+   each with the category (`categoryId`, `name`) and its number of usable `questions`. With `units-missing` it has no
+   units yet: propose them from the presentations before it and set them with `set_planned_setup` after the teacher agrees.
+2. **Ask for the scope first**, before you write a single question: which units or parts of them the class really got to
+   (the lesson log's `held` and `reachedTo` say how far), what to leave out, and how many questions. As a guide a question takes
+   1.5 minutes; the test's duration is in `get_curriculum` (`setup.durationMinutes`, 10 when null).
+3. Write them as for a unit, into exactly the categories of the test's units: only questions there reach the test.
+4. After the import the test can be created: tell the teacher that "Create now" at the entry in the lesson log does it. An
+   entry still shown from the lesson plan is taken over with `set_lesson_log` and its `lessonPlanEntryId`, after the teacher agrees.
+
 ## 3. Ask, then generate
 
 One short question block, only for what is missing. Typical gaps:

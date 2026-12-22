@@ -28,7 +28,9 @@ a course.
 1. Call `get_conventions` and read the answer fully. Where it speaks - how tests, buffers or units are named, which
    folders hold the material - it wins over the defaults below.
 2. Ask which curriculum (`list_curricula`), then read it with `get_curriculum`: its blocks per semester, the pages
-   in order with their kind (`materialKind`: PRES, TECH, EXE, HW, …) and notes, texts and dividers.
+   in order with their kind (`materialKind`: PRES, TECH, EXE, HW, …) and notes, texts, dividers and online tests.
+   **Graded work** - a page of kind HW, STST, MTST or PROJ, or an online test - carries `graded`, its settings
+   (`setup`) and what is still missing (`readiness`).
 3. List the curriculum's lesson plans (`list_lesson_plans` with its `curriculumId`): each with its name, its
    lessons per semester and the courses that chose it. Ask the teacher: **a new lesson plan** - under which name? -
    or **overwrite** one of them - which? Overwriting changes what every course that chose it shows; name those
@@ -57,8 +59,15 @@ Per semester, in the curriculum's order:
 
 - each page in as many consecutive lessons as it needs, with a note that says how far each lesson goes when a page
   takes more than one (`Part 1`, `up to Step 3`);
-- two tests per semester unless the conventions or the teacher say otherwise, each a text (`Test 1`) in a lesson of
-  its own, with a revision lesson before it;
+- two tests per semester unless the conventions or the teacher say otherwise, each in as many lessons in a row as its
+  duration (`setup.durationMinutes`) needs, with a revision lesson before it. A test is its page (MTST, STST) from the curriculum; only
+  a test the curriculum has no page for is a text (`Test 1`);
+- graded work as its curriculum item, never as a text: a homework (HW) in the lesson it is handed out in, a project
+  (PROJ) in the lesson it starts in, an online test as `{ itemId }` in the lesson after the last of its units. A class
+  that takes such a lesson over gets the homework, test or project created. Each stands in the plan once as graded
+  work; a later entry of the same page is only its discussion;
+- an online test for a topic the curriculum has none for: propose it with its units - the question categories of the
+  topic's presentations (`list_categories`) - and add it to the curriculum with `set_curriculum` only after the teacher agrees;
 - buffer lessons without entries, spread so that a test is never the first thing after a buffer;
 - texts for what is no page (`Project presentation`), at most 200 characters.
 
@@ -67,7 +76,9 @@ A curriculum item that is a divider ends a topic; it is no lesson.
 ## 4. Show it and ask
 
 Show the teacher one table per semester: lesson number, teaching week (lesson number divided by the lessons a week,
-rounded up), entries with notes. Below it: how many lessons the semester has in the course and how many the lesson
+rounded up), entries with notes, graded work marked with its type. Below it: the graded work whose `readiness` is not
+`ready` with what is missing (an empty file, no duration, an online test without units or questions) - offer to settle
+settings with `set_planned_setup`, which holds for every class of the curriculum; how many lessons the semester has in the course and how many the lesson
 plan uses, and which estimates came from earlier lesson logs and which from slide counts. Ask for changes and apply
 them.
 
@@ -75,7 +86,7 @@ them.
 
 After the teacher agreed, call `set_lesson_plan` with `curriculumId` and `name` for a new lesson plan, or with
 `lessonPlanId` to overwrite the one the teacher named - never both - and `lessonsPerWeek`, `firstSemester` and
-`secondSemester`, each a list of `{ entries: [{ path, note } | { text }] }`, an empty `entries` for a buffer. All or
+`secondSemester`, each a list of `{ entries: [{ path, note } | { text } | { itemId }] }`, an empty `entries` for a buffer. All or
 nothing: a refusal names every refused part (usually a path that names no page - find the right one with
 `search_corpus` and send again).
 

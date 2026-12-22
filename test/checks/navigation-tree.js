@@ -107,6 +107,7 @@ describe("the rows of the navigation tree", () => {
       ["04", "Graded", "PRES MTST"],
       ["05", "REST (Gruppe A)", "STST"],
       ["06", "Podman - Containers, Compose and Podman Desktop", "PRES"],
+      ["07", "Shop", "PROJ"],
       ["", "Notes", "PRES EXE"],
     ]);
     assert.ok(rowNamed(folder, "Panache").name.to.endsWith("(TECH).md"), "without a presentation the first kind is the main page");
@@ -121,12 +122,12 @@ describe("the rows of the navigation tree", () => {
     assert.deepEqual(all.subfolders, ["(02) Second", "(10) Tenth", "Android"]);
     const forTeacher = await folderOf(teacher, second);
     assert.equal(forTeacher.name, "Second");
-    assert.equal(forTeacher.count, 13, "pages in a subfolder count, and the teachers' page does for a teacher");
-    assert.equal(all.count, 16);
+    assert.equal(forTeacher.count, 14, "pages in a subfolder count, and the teachers' page does for a teacher");
+    assert.equal(all.count, 17);
 
     await open(student, deck);
     const forStudent = await folderOf(student, second);
-    assert.equal(forStudent.count, 12, "the teachers' page does not count for a student");
+    assert.equal(forStudent.count, 13, "the teachers' page does not count for a student");
     assert.deepEqual(kindsOf(rowNamed(forStudent, "Graded")), ["PRES"], "a student gets no link to a kind they may not see");
   });
 

@@ -63,6 +63,7 @@ import { displayClass, messageLine, personLabel, personName } from "./classes.js
 import { releaseLine } from "./release.js";
 import { openCreatorOf } from "./bar.js";
 import { dayTimetable, defaultLength, defaultOffset, defaultPeriods, defaultStart, lessonsOn, matchPlan, matchStart, matchWindow, nextWeekday, periodTimes, planFor, startWindowFor, viennaInstant, viennaLocal } from "./periods.js";
+import { minutesFor } from "./question-time.js";
 import { entryName } from "./calendar-names.js";
 import { withEvents } from "./event-marks.js";
 import { deadlineHint, deadlineNote } from "./deadline-hint.js";
@@ -1492,6 +1493,8 @@ class TestDetail extends ExamElement {
       start.setMinutes(0, 0, 0);
       windowState = { opensAt: start.toISOString(), closesAt: new Date(start.getTime() + defaultLength * 60 * 1000).toISOString() };
     }
+    // What the questions take, proposed for the first sitting and offered for a planned one (assessments-from-planning D12).
+    const fitting = makeup || empty ? null : minutesFor(test.questions.length);
     const duration = h("input", {
       type: "number",
       name: "durationMinutes",
@@ -1499,11 +1502,23 @@ class TestDetail extends ExamElement {
       max: "600",
       required: true,
       class: "sl-exam-number",
-      value: String(Math.round((sitting?.durationS ?? first?.durationS ?? 900) / 60)),
+      value: String(sitting || first ? Math.round((sitting ?? first).durationS / 60) : fitting ?? 15),
       disabled: makeup || (sitting !== null && test.sittings.some((candidate) => candidate.makeup)),
     });
     const windowEditor = this.windowEditor(windowState, () => Number(duration.value));
     duration.addEventListener("input", () => windowEditor.refresh());
+    const proposal = h("span", { class: "sl-exam-quiet sl-exam-duration-proposal" });
+    if (fitting !== null) {
+      const count = test.questions.length;
+      const take = () => {
+        duration.value = String(fitting);
+        windowEditor.refresh();
+        proposal.replaceChildren(t("exam.tests.durationProposed", { count, minutes: fitting }));
+        duration.focus();
+      };
+      if (!sitting) proposal.append(t("exam.tests.durationProposed", { count, minutes: fitting }));
+      else if (!duration.disabled && Number(duration.value) !== fitting) proposal.append(t("exam.tests.durationOffered", { count, minutes: fitting }), " ", button({ label: t("exam.planned.takeFitting", { minutes: fitting }), class: "sl-exam-take-duration", action: take }));
+    }
     const { whole, people } = this.participantChoice(sitting, makeup);
     const retakes = makeup ? this.retakeChoice(test, sitting) : null;
     const message = h("p", { class: "sl-exam-message", role: "status" });
@@ -1531,7 +1546,7 @@ class TestDetail extends ExamElement {
         ? helpSection({ id: "makeup", title: sitting ? t("exam.tests.changeSitting") : t("exam.tests.scheduleMakeup"), content: t("exam.tests.makeupExplanation"), level: "h3" })
         : h("h3", {}, sitting ? t("exam.tests.changeSitting") : t("exam.tests.scheduleSitting")),
       windowEditor.element,
-      formField({ label: t("exam.tests.minutesPerAttemptLabel"), field: duration }),
+      formField({ label: t("exam.tests.minutesPerAttemptLabel"), field: duration, beside: proposal.hasChildNodes() ? proposal : null }),
       makeup ? retakes.element : [h("label", {}, whole, ` ${t("exam.tests.wholeClass")}`), people],
       h("p", {}, h("button", { type: "submit", class: "sl-exam-primary", disabled: !sitting && empty, title: !sitting && empty ? t("exam.tests.noQuestions") : null }, sitting ? t("exam.tests.save") : t("exam.tests.schedule")), sitting || makeup ? [" ", h("button", { type: "button", class: "sl-exam-action", onClick: () => this.drawSittingForm(test, null) }, t("exam.tests.cancel"))] : null),
       message

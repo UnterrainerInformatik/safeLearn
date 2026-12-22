@@ -198,6 +198,9 @@ function filledYear(db) {
     db.prepare("INSERT INTO course_lesson (course_id, username, weekday, period, label) VALUES (?, 'tdent', 1, 2, 'POSE')").run(course.id);
   }
   // An entry of the course's plan and a held lesson once the schema has them (045), a held entry from 051 on.
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'course_planned'").get()) {
+    db.prepare("INSERT INTO course_planned (course_id, path, state, kind) VALUES (?, 'POS/Test (MTST).md', 'skipped', 'test')").run(course.id);
+  }
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'plan_entry'").get()) {
     db.prepare("INSERT INTO plan_entry (course_id, date, period, position, text) VALUES (?, '2026-09-14', 2, 0, 'Intro')").run(course.id);
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'plan_held'").get()) {

@@ -326,8 +326,9 @@ function windowPart(current, { assessmentId, readOnly, line, draw, onChange }) {
  * has none, Create with the template field.
  * `assignment` as the column, test or project read it; `undefined` (no
  * platform) draws nothing. `onChange(assignment)` is told each new state.
+ * `template` is what the Create field starts with, a planned item's.
  */
-export function assignmentPanel({ assessmentId, assignment, label, readOnly = false, onChange = () => {}, project = null }) {
+export function assignmentPanel({ assessmentId, assignment, label, readOnly = false, onChange = () => {}, project = null, template = null }) {
   if (assignment === undefined || assessmentId === null || assessmentId === undefined) return null;
   const panel = h("section", { class: "sl-exam-submission-panel" });
   const line = messageLine();
@@ -345,7 +346,7 @@ export function assignmentPanel({ assessmentId, assignment, label, readOnly = fa
     if (!current) {
       parts.push(h("p", { class: "sl-exam-quiet sl-exam-submission-state", "data-state": "none" }, t("exam.submission.stateNone")));
       if (!readOnly) {
-        const repo = h("input", { type: "text", class: "sl-exam-submission-template" });
+        const repo = h("input", { type: "text", class: "sl-exam-submission-template", value: template ?? "" });
         // A project's kind, while the platform keeps teams; for one assignment per group a template per handout.
         const kind = project?.teams ? kindChoice(project.kind ?? "individual") : null;
         const perHandout = (project?.handouts ?? []).map((handout) => ({

@@ -11,8 +11,9 @@
  * - A ghost follows the pointer: a copy of the dragged brick, lifted
  *   (planning-bricks D4), or a label with the dragged thing's `label`.
  * - A press on a field, a link, a button or a label never starts a drag,
- *   unless it is a grip (`.sl-exam-drag-handle`), so a brick can be grabbed
- *   anywhere else on it (planning-bricks D3).
+ *   unless it is a grip (`.sl-exam-drag-handle`) or a button that is a brick
+ *   itself (`data-draggable`, assessments-from-planning D9), so a brick can be
+ *   grabbed anywhere else on it (planning-bricks D3).
  * - `targetAt(x, y, item)` names the element under the pointer and its zone
  *   (`into`, `before`, `after`) or null; the element is marked
  *   `is-drop-<zone>`, which the styles draw as a highlight or a line.
@@ -235,9 +236,9 @@ export function enableGridDrag(root, { sourceOf, targetAt, drop, scroller = null
 
   root.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || drag || pending) return;
-    // A field, a link or a button is used, never dragged; a grip is pressed to drag.
+    // A field, a link or a button is used, never dragged; a grip is pressed to drag, and a button that is a brick itself (`data-draggable`) both.
     const control = event.target.closest("input, textarea, select, a, button, label, [contenteditable]");
-    if (control && !control.matches(".sl-exam-drag-handle")) return;
+    if (control && !control.matches(".sl-exam-drag-handle, [data-draggable]")) return;
     const item = sourceOf(event.target);
     if (!item) return;
     const touch = event.pointerType !== "mouse";

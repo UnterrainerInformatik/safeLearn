@@ -103,9 +103,12 @@ const byName = (a, b) => a.localeCompare(b, undefined, { sensitivity: "base" });
  * false drops the warning for a page the class can read already - a course's
  * info page is meant to be read (`lesson-plan`). With `detail` it resolves to
  * `{ path, title }` instead of the path: `title` is the page's name without
- * position and kind, what a name that follows the handout takes.
+ * position and kind, what a name that follows the handout takes. Without a
+ * course (null) it lists the whole corpus; `kinds` keeps the pages of these
+ * kinds only, `first` those of one until the others are asked for
+ * (assessments-from-planning D6).
  */
-export function pickHandout(courseId, { warnReadable = true, title = t("exam.handouts.pickerTitle"), detail = false } = {}) {
+export function pickHandout(courseId, { warnReadable = true, title = t("exam.handouts.pickerTitle"), detail = false, kinds = null, first = null } = {}) {
   return new Promise((resolve) => {
     let chosen = null;
     const search = h("input", { type: "search", class: "sl-exam-picker-search", placeholder: t("exam.handouts.searchPlaceholder"), "aria-label": t("exam.handouts.searchLabel") });
@@ -136,23 +139,26 @@ export function pickHandout(courseId, { warnReadable = true, title = t("exam.han
       );
     let files = [];
     let openPaths = new Set();
+    const others = first === null ? null : h("input", { type: "checkbox", class: "sl-exam-picker-others" });
     const draw = () => {
       const query = search.value.trim().toLowerCase();
-      const shown = query === "" ? files : files.filter((file) => file.name.toLowerCase().includes(query));
+      const offered = first === null || others.checked ? files : files.filter((file) => file.materialKind === first);
+      const shown = query === "" ? offered : offered.filter((file) => file.name.toLowerCase().includes(query));
       tree.replaceChildren(shown.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.handouts.noMatch")) : branchOf(treeOf(shown), { fileItem, openPaths, all: query !== "" }));
     };
     search.addEventListener("input", draw);
+    others?.addEventListener("change", draw);
     const dialog = openDialog({
       title,
       class: "sl-exam-picker",
-      body: [search, warning, tree],
+      body: [search, others ? h("p", {}, h("label", {}, others, " ", t("exam.planned.otherKinds"))) : null, warning, tree],
       actions: button({ label: t("exam.common.cancel"), class: "sl-exam-dialog-cancel", action: () => dialog.close() }),
       onClose: () => resolve(chosen),
     });
     search.focus();
-    examApi(`/courses/${courseId}/handout-files`).then(
+    examApi(courseId === null ? "/corpus-files" : `/courses/${courseId}/handout-files`).then(
       (answer) => {
-        files = answer.files;
+        files = kinds === null ? answer.files : answer.files.filter((file) => kinds.includes(file.materialKind));
         openPaths = openPathsFor(files);
         draw();
       },

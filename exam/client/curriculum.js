@@ -26,6 +26,8 @@ import { announce, button, clearRefusals, countedAsSaving, dangerButton, defineE
 import { enableGridDrag, halfOf, nearestOf } from "./grid-drag.js";
 import { brickKeys, controlName, nameHeading, quietText, settleBricks, storeOnLeave } from "./brick-keys.js";
 import { pickPages } from "./handout-picker.js";
+import { openNewOnlineTest, openPlannedSettings, plannedIcon } from "./planned.js";
+import { plannedKindName } from "./planned-words.js";
 import { icon } from "./icons.js";
 import { barQuery } from "./bar.js";
 import { kindBadge } from "./kind-badge.js";
@@ -90,6 +92,8 @@ export function openNoteOnClick(root) {
 /** What kind of brick an item or entry is (planning-bricks): a page, a dead page, or a text. */
 export function brickOf(entry) {
   if (entry.kind === "text") return "text";
+  // An online test (assessments-from-planning D2), in the colour of a test's sitting.
+  if (entry.kind === "onlinetest" || entry.kind === "planned") return entry.kind;
   // A homework's or project's hand-out or due brick (lesson-log-tasks D7): one colour, told apart in words.
   if (entry.kind === "task") return "task";
   return entry.dead ? "dead" : "page";
@@ -103,11 +107,13 @@ export function brickOf(entry) {
 function blockCounts(block) {
   const kinds = new Map();
   let texts = 0;
+  const tests = block.items.filter((item) => item.kind === "onlinetest").length;
   for (const item of block.items) {
     if (item.kind === "text") texts += 1;
     else if (item.kind === "page" && !item.dead && item.materialKind) kinds.set(item.materialKind, (kinds.get(item.materialKind) ?? 0) + 1);
   }
   const parts = [...kinds].map(([kind, count]) => h("span", { class: "sl-exam-block-count" }, `${count} `, kindBadge(kind)));
+  if (tests > 0) parts.push(h("span", { class: "sl-exam-block-count is-online-test" }, t("exam.planned.countOnlineTests", { count: tests })));
   if (texts > 0) parts.push(h("span", { class: "sl-exam-block-count is-text" }, t("exam.curriculum.countText", { count: texts })));
   if (block.items.length === 0) parts.push(h("span", { class: "sl-exam-block-count is-empty" }, t("exam.curriculum.blockEmpty")));
   return h("span", { class: "sl-exam-block-counts", role: "group", "aria-label": t("exam.curriculum.blockCounts") }, parts);
@@ -497,6 +503,7 @@ class CurriculumView extends ExamElement {
         { class: "sl-exam-block-add-items" },
         button({ label: t("exam.curriculum.addPages"), kind: "primary", class: "sl-exam-add-pages is-small", "data-focus": `add-pages-${block.id}`, "aria-label": t("exam.curriculum.addPagesTo", { title: block.title }), action: addPages }),
         addText,
+        button({ label: t("exam.planned.addOnlineTest"), class: "sl-exam-add-online-test sl-exam-quiet-action", "data-focus": `add-online-test-${block.id}`, "aria-label": t("exam.planned.addOnlineTestTo", { title: block.title }), action: () => this.addOnlineTest(block) }),
         button({ label: t("exam.curriculum.addDivider"), class: "sl-exam-add-divider sl-exam-quiet-action", "data-focus": `add-divider-${block.id}`, "aria-label": t("exam.curriculum.addDividerTo", { title: block.title }), action: () => this.change(`/curriculum-blocks/${block.id}/items`, "POST", { items: [{ kind: "divider" }] }, { focusKey: `add-divider-${block.id}` }) })
       )
     );
@@ -504,7 +511,7 @@ class CurriculumView extends ExamElement {
 
   /** The item's label for the handle and the ghost. */
   static itemLabel(item) {
-    return item.kind === "page" ? (item.dead ? item.path : item.name) : item.kind === "text" ? item.text : t("exam.curriculum.divider");
+    return item.kind === "page" ? (item.dead ? item.path : item.name) : item.kind === "text" || item.kind === "onlinetest" ? item.text : t("exam.curriculum.divider");
   }
 
   item(item, block) {
@@ -541,6 +548,9 @@ class CurriculumView extends ExamElement {
           },
         }),
       ];
+    } else if (item.kind === "onlinetest") {
+      // Renamed in its settings, for every place it stands (assessments-from-planning D2).
+      body = [h("span", { class: "sl-exam-plan-tag" }, plannedKindName("onlinetest")), h("span", { class: "sl-exam-item-text" }, item.text)];
     } else {
       body = [h("hr", { class: "sl-exam-divider", "aria-label": t("exam.curriculum.divider") })];
     }
@@ -564,10 +574,42 @@ class CurriculumView extends ExamElement {
         "data-brick": brick ? brickOf(item) : null,
         "data-kind": brick && !item.dead ? item.materialKind ?? null : null,
       },
-      h("div", { class: "sl-exam-item-body" }, body),
+      h("div", { class: "sl-exam-item-body" }, this.settingsIcon(item, block), body),
       // Its grip and remove button in one chip, shown on the brick pointed at or focused (planning-quiet-editing D2).
       h("span", { class: "sl-exam-brick-tools" }, handle, remove)
     );
+  }
+
+  /** The icon of graded work with the dialog of its settings, which hold for every class (assessments-from-planning D6); null for any other item. */
+  settingsIcon(item, block) {
+    if (!item.graded || !item.readiness) return null;
+    const title = CurriculumView.itemLabel(item);
+    const focusKey = `planned-${item.id}`;
+    return plannedIcon({
+      title,
+      readiness: item.readiness,
+      focusKey,
+      open: () =>
+        openPlannedSettings({
+          curriculumId: this.data.id,
+          item: { kind: item.graded, path: item.path ?? null, setupId: item.setupId ?? null, title, href: item.dead ? null : item.href ?? null, setup: item.setup, readiness: item.readiness },
+          blockId: block.id,
+          onSaved: async () => this.take(await examApi(`/curricula/${this.data.id}`), null),
+          onClose: () => this.root.querySelector(`[data-focus="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true }),
+        }),
+    });
+  }
+
+  /** "Add an online test": its title and its units, proposed from the block's presentations; stored as the block's last item. */
+  addOnlineTest(block) {
+    openNewOnlineTest({
+      curriculumId: this.data.id,
+      blockId: block.id,
+      title: block.title,
+      add: async (item) => {
+        this.take(await countedAsSaving(examApi(`/curriculum-blocks/${block.id}/items`, { method: "POST", body: { items: [item] } })), `add-online-test-${block.id}`);
+      },
+    });
   }
 
   /**

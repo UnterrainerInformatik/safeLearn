@@ -7,6 +7,7 @@
  */
 
 import { button, format, h, openDialog, t } from "./frame.js";
+import { plannedKindName, waitText } from "./planned-words.js";
 
 /** A held entry's ✓ (held-entries D5): the sign for the eye, the word for assistive technology. */
 export function heldMark(entry) {
@@ -70,13 +71,16 @@ export function taskWords(task) {
 }
 
 /**
- * What a change of the plan did to homework, for its notice: the homework a
- * take-over created, with their due dates, and those whose hand-out or due
+ * What a change of the plan did to graded work, for its notice: the homework,
+ * tests and projects it created, with their dates, and what waits and why
+ * (assessments-from-planning D3), and those whose hand-out or due
  * date a move changed (homework-from-lesson-plan D4, D6).
  */
 export function homeworkNotices(answer) {
   const notices = [];
   for (const item of answer?.homework ?? []) notices.push(t("exam.forecast.homeworkCreated", { name: item.name, date: format.date(item.dueDate) }));
+  for (const item of answer?.created ?? []) notices.push(t("exam.planned.createdNotice", { kind: plannedKindName(item.kind), name: item.name, date: format.date(item.date) }));
+  for (const item of answer?.waiting ?? []) notices.push(t("exam.planned.waitingNotice", { kind: plannedKindName(item.kind), name: item.title, reason: waitText(item.reason) }));
   for (const item of answer?.moved ?? []) notices.push(t("exam.plan.datesMoved", { name: item.name, handout: format.date(item.visibleFrom), due: format.date(item.dueDate) }));
   return notices;
 }
@@ -174,4 +178,26 @@ export function askReachedUpTo(label, confirm) {
     ],
   });
   field.focus();
+}
+
+/**
+ * Planned graded work other than a homework (assessments-from-planning D6): a
+ * short test, test, project or online test the lesson plan has here, not
+ * created yet - its type and its title, never a link.
+ */
+export function plannedWorkBrick({ kind, title }, { forecastEntryId = null } = {}) {
+  const name = plannedKindName(kind);
+  return h(
+    "li",
+    {
+      class: `sl-exam-plan-ghost ${kind === "project" ? "sl-exam-plan-task" : "sl-exam-plan-sitting"} sl-exam-brick is-planned`,
+      "data-brick": "planned",
+      "data-graded": kind,
+      "data-forecast-entry": forecastEntryId === null ? null : String(forecastEntryId),
+      "aria-label": t("exam.planned.brickName", { kind: name, title }),
+    },
+    h("span", { class: "sl-exam-plan-ghost-mark" }, t("exam.planned.mark")),
+    " ",
+    h("span", { class: "sl-exam-plan-task-line" }, h("span", { class: "sl-exam-plan-tag" }, name), " ", h("span", { class: "sl-exam-plan-task-name" }, title))
+  );
 }

@@ -6918,8 +6918,8 @@ button.sl-exam-calendar-month-name {
   display: block;
 }
 
-/* A task's bricks while one of them is pointed at or focused (handout-named-bricks D6): the same ring around each, not only a colour. */
-.sl-exam [data-task-id].is-partner {
+/* A task's bricks while one of them is pointed at or focused (handout-named-bricks D6), and the bricks of a panel item (assessments-from-planning D9): the same ring around each, not only a colour. */
+.sl-exam :is([data-task-id], [data-uses], .sl-exam-plan-panel-add).is-partner {
   outline: 2px solid var(--sl-exam-brick-partner);
   outline-offset: 2px;
   border-radius: var(--sl-exam-radius-s);
@@ -7288,6 +7288,12 @@ button.sl-exam-quiet-text:focus-visible {
   box-shadow: none;
 }
 
+/* An item of the panel is copied into the lesson: it stays as it is. */
+.sl-exam .sl-exam-plan-panel-add.is-dragged {
+  opacity: 1;
+  border-style: solid;
+}
+
 /* The slot opens and closes at once, not animated: grid-drag decides where a
    brick lands on the layout shown, and a slot still opening or closing moved
    the bricks under a quick pointer, so the place flipped. */
@@ -7573,7 +7579,7 @@ button.sl-exam-quiet-text:focus-visible {
   padding: 0;
 }
 
-/* The panel's items are bricks too: a click puts one into the chosen lesson. */
+/* The panel's items are bricks too: dragged into a lesson, a click unfolds where one is used. */
 .sl-exam-plan-panel-add {
   display: flex;
   width: 100%;
@@ -7584,14 +7590,45 @@ button.sl-exam-quiet-text:focus-visible {
   font-size: var(--sl-exam-text-secondary);
   text-align: left;
   cursor: pointer;
+  -webkit-touch-callout: none;
+  user-select: none;
 }
 
-.sl-exam-plan-panel-add:hover:not(:disabled) {
+/* The lessons that hold an item, unfolded below it. */
+.sl-exam-plan-uses {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sl-exam-space-1);
+  margin: var(--sl-exam-space-1) 0 var(--sl-exam-space-2);
+  padding-left: calc(1em + var(--sl-exam-space-2));
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-plan-uses-lessons {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sl-exam-plan-uses-none {
+  margin: 0;
+}
+
+.sl-exam-plan-use {
+  min-height: 24px;
+  padding: 2px var(--sl-exam-space-1);
+  border: 0;
+  background: none;
+  color: var(--sl-exam-accent);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.sl-exam-plan-panel-add:hover {
   box-shadow: inset 0 1px 0 var(--sl-exam-brick-highlight), 0 2px 5px var(--sl-exam-brick-lift);
-}
-
-.sl-exam-plan-panel-add:disabled {
-  cursor: not-allowed;
 }
 
 .sl-exam-plan-panel-label {
@@ -7989,6 +8026,7 @@ button.sl-exam-quiet-text:focus-visible {
 }
 
 .sl-exam-plan-cell:focus-visible,
+.sl-exam-plan-use:focus-visible,
 .sl-exam-plan-panel-add:focus-visible {
   outline: 3px solid var(--sl-exam-accent);
   outline-offset: -3px;
@@ -8279,7 +8317,7 @@ button.sl-exam-quiet-text:focus-visible {
 }
 
 :is(.sl-exam-plan, .sl-exam-curriculum) .sl-exam-brick.is-movable:hover,
-.sl-exam-plan .sl-exam-plan-panel-add:hover:not(:disabled) {
+.sl-exam-plan .sl-exam-plan-panel-add:hover {
   border-color: var(--sl-exam-border-strong);
   box-shadow: none;
 }
@@ -9322,4 +9360,186 @@ button.sl-exam-quiet-text:focus-visible {
 
 .sl-exam-deadline-hint:empty {
   display: none;
+}
+
+/* Graded work that is planned (assessments-from-planning D6). Its icon stands
+   first on a brick, at rest and always, so the chip of the brick's tools at
+   the other end never covers it. Ready and still to configure are two shapes
+   in the brick's own ink. */
+.sl-exam-brick:is([data-brick="onlinetest"], [data-brick="planned"]:is([data-graded="shorttest"], [data-graded="test"], [data-graded="onlinetest"])) {
+  --brick-fill: var(--sl-exam-brick-sitting-fill);
+  --brick-edge: var(--sl-exam-brick-sitting-edge);
+}
+
+.sl-exam-planned-icon {
+  flex: none;
+  margin: -2px 2px -2px -2px;
+  color: var(--sl-exam-text);
+}
+
+.sl-exam-planned-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.sl-exam-plan-panel-item.has-planned-icon {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.sl-exam-plan-panel-item.has-planned-icon > .sl-exam-planned-icon {
+  margin: 0 0 0 2px;
+}
+
+.sl-exam-plan-panel-item.has-planned-icon > .sl-exam-plan-uses {
+  grid-column: 1 / -1;
+}
+
+/* Why graded work waits, below its name, and "Create now". */
+.sl-exam-planned-why {
+  display: block;
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+}
+
+.sl-exam-plan-entry .sl-exam-planned-create {
+  margin: 2px 0 0;
+  padding: 0 6px;
+  font-size: var(--sl-exam-text-small);
+  line-height: 22px;
+  white-space: normal;
+  text-align: start;
+}
+
+/* The dialog: what is still open, then its fields below each other. */
+.sl-exam-planned-dialog {
+  width: min(36em, calc(100vw - 2em));
+}
+
+.sl-exam-planned-scope {
+  margin-top: 0;
+}
+
+.sl-exam-planned-points :is(ul, p) {
+  list-style: none;
+  margin: 0 0 var(--sl-exam-space-2);
+  padding: 0;
+}
+
+.sl-exam-planned-points :is(li, p) {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sl-exam-space-1);
+}
+
+.sl-exam-planned-points svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 4px;
+}
+
+.sl-exam-planned-point {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.sl-exam-planned-settle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sl-exam-space-2);
+}
+
+.sl-exam-planned-settle:not(:empty) {
+  margin-bottom: var(--sl-exam-space-3);
+}
+
+.sl-exam-planned-label {
+  display: block;
+}
+
+.sl-exam-planned-file p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sl-exam-planned-units {
+  min-width: 0;
+  margin: var(--sl-exam-space-2) 0;
+  padding: 0;
+  border: 0;
+}
+
+.sl-exam-planned-units ul,
+.sl-exam-planned-questions ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sl-exam-planned-units label {
+  display: block;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+.sl-exam-planned-more-units {
+  max-width: 100%;
+}
+
+.sl-exam-planned-questions li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sl-exam-space-2);
+  min-height: 28px;
+  border-top: 1px solid var(--sl-exam-border);
+}
+
+.sl-exam-planned-questions li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* On an entry the icon shares the first line with what it is about; the rest stands below, over the full width. */
+.sl-exam-plan-entry-body:has(> .sl-exam-planned-icon) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+}
+
+.sl-exam-plan-entry-body:has(> .sl-exam-planned-icon) > * {
+  grid-column: 1 / -1;
+}
+
+.sl-exam-plan-entry-body > .sl-exam-planned-icon {
+  grid-column: 1;
+}
+
+.sl-exam-plan-entry-body > .sl-exam-planned-icon + * {
+  grid-column: 2;
+}
+
+.sl-exam-planned-fields {
+  display: grid;
+  gap: var(--sl-exam-space-3);
+}
+
+.sl-exam-planned-fields > div:not([class]) {
+  display: grid;
+  gap: var(--sl-exam-space-3);
+}
+
+:is(.sl-exam-planned-label, .sl-exam-planned-units > legend) {
+  padding: 0;
+  font-weight: 600;
 }

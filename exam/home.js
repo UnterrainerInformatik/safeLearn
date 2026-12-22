@@ -25,7 +25,7 @@ import { releaseKinds } from "./gradebook.js";
 import { liveSnapshot } from "./live.js";
 import { runningUntil, sittingState } from "./tests.js";
 import { nextDate, viennaInstant, viennaLocal } from "./client/periods.js";
-import { checkOffWindow, hasPlans, lessonsStillToCheck, mondayOf, planOf, unprepared } from "./plan.js";
+import { checkOffWindow, hasPlans, lessonsStillToCheck, mondayOf, planOf, questionlessTest, unprepared } from "./plan.js";
 import { addDays } from "./holidays.js";
 import { hasEvents } from "./calendar.js";
 
@@ -232,7 +232,8 @@ function teachingCourseIds(db, yearId, key, periods) {
  * The teacher's own dated lessons of the current school year that start from
  * `at` to the end of the seventh day ahead and take place, earliest first,
  * each with what is planned in it as the plan shows it - entries, the
- * forecast, sittings - and `warning`, the reason it is unprepared
+ * forecast, sittings - and `warning`, the reason it is unprepared, with
+ * `warningTest`, the online test without questions it names
  * (lesson-forecast design D6). One plan reading per course the teacher has
  * lessons in, for those days only. `events` are the events of those days the
  * teacher sees (`eventsAhead`); they never count as lessons. Null without
@@ -272,6 +273,7 @@ export function lessonsAhead(db, { username, at = new Date().toISOString(), peri
           sittings: lesson.sittings.map((sitting) => ({ id: sitting.id, name: sitting.name, href: sitting.href })),
           running: lesson.running ?? [],
           warning: unprepared(lesson),
+          warningTest: questionlessTest(lesson),
         });
       }
     }

@@ -25,7 +25,8 @@ import { createColumn } from "./gradebook.js";
 import { copyProject } from "./projects.js";
 import { copyTest, createOfflineTest } from "./tests.js";
 import { asPlatformError, platform, redact } from "./submission-platform/index.js";
-import { assignmentKinds, assignmentView, closesWindows, groupName, hasGroupTables, hasSubmissionTables, keepsTeams, projectKind } from "./submission-link.js";
+import { assignmentKinds, assignmentView, closesWindows, groupName, hasGroupTables, hasSubmissionTables, keepsTeams, projectKind, repoLinkVariable } from "./submission-link.js";
+import { variableNamesOf } from "./handout.js";
 import { dueAfterDays, getHomeworkHandout, updateHomeworkHandout } from "./homework.js";
 import { addDays } from "./holidays.js";
 import { closeDueWindows, dueDay, initialWindow, openDueWindows, rewriteWindowsOnce, windowByTeacher } from "./submission-window.js";
@@ -613,20 +614,29 @@ export async function createColumnWithAssignment(db, courseId, input) {
   return withHandout({ ...column, assignment });
 }
 
+/** Whether planned graded work gets a repository without being asked: a homework always, a short test or test whose item names a template or whose page uses the link. */
+function wantsRepository({ kind, template, path }) {
+  if (kind === "homework") return true;
+  return (kind === "shorttest" || kind === "test") && (template !== null || variableNamesOf(path).includes(repoLinkVariable));
+}
+
 /**
- * Gives each homework of `ids`, just created by taking over a lesson plan's
- * planned homework (homework-from-lesson-plan D4), its assignment as a new
- * homework column gets one: in a bound course, with the default template,
- * after the take-over's commit. A failure shows on the column and never
- * undoes the take-over. Answers the homework's assignments by id.
+ * Gives the graded work just created from a lesson plan or its curriculum
+ * (homework-from-lesson-plan D4, assessments-from-planning D3) its assignment
+ * as a new column gets one: in a bound course, with the template its item
+ * brings along, after the commit. A project gets none before its kind is
+ * chosen, an online test never. `made` are `{ kind, columnId, template, path
+ * }`. A failure shows on the column and never undoes the creation. Answers
+ * the assignments by column id.
  */
-export async function startHomeworkAssignments(db, ids, { by = null } = {}) {
+export async function startPlannedAssignments(db, made, { by = null } = {}) {
   const started = [];
-  for (const id of ids ?? []) {
-    const row = db.prepare("SELECT course_id FROM assessment WHERE id = ? AND kind = 'homework'").get(id);
+  for (const { columnId: id, ...item } of made ?? []) {
+    if (!id || !wantsRepository(item)) continue;
+    const row = db.prepare("SELECT course_id FROM assessment WHERE id = ?").get(id);
     if (!row || !wantsAssignment(db, row.course_id, undefined)) continue;
     if (db.prepare("SELECT 1 FROM submission_assignment WHERE assessment_id = ?").get(id)) continue;
-    inTransaction(db, () => beginAssignment(db, id, null, { by }));
+    inTransaction(db, () => beginAssignment(db, id, item.template ?? null, { by }));
     started.push(id);
   }
   const assignments = {};
