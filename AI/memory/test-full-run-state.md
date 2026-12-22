@@ -13,8 +13,8 @@ Keep this file current at all times, because after a `/clear` nothing else knows
 - After a full run that has finished: rewrite "Last full run" (date, counts, failures) and empty "Changes since". The names may be forgotten once a full run has gone through after them.
 - A run that is still going or was stopped does not count: then the list stays.
 
-**Last full run:** 2026-12-22, full `npm test` after brick-sets-date and planning-anchors-checked: exam module in the browser 347/347, shared browser lane 329/330, without identity provider 22/22, unit 1707/1707. The one red check (legibility, `font-family: inherit` in `css/exam.css`) was fixed right after, legibility alone 16/16 afterwards. Node reported 17 unit checks at the end of `exam-gradebook.test.js` not at all in that run (1724 in the unit run before it); that file alone is green.
+**Last full run:** 2026-12-22, full `npm test` after work-name-opens-dialog and planning-page-insights: all green - exam module in the browser 354/354, shared browser lane 330/330, without identity provider 22/22, unit 1748/1748.
 
-**Changes since (no full run yet):** work-name-opens-dialog, planning-page-insights
+**Changes since (no full run yet):** none
 
 Used for the question before a full run in [[test-runs-targeted-first]].
