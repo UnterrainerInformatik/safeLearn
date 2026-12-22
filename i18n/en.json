@@ -2833,6 +2833,7 @@
       "noRepository": "No repository needed",
       "openTest": "Open the test’s page",
       "openProject": "Groups and more on the project’s page",
+      "openGradebook": "Open in the gradebook",
       "removeTitle": "Not in this class",
       "removeQuestionAsk": "Delete “{name}” in this class? The lesson plan keeps it.",
       "removeConfirm": "Delete",

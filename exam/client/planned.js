@@ -413,9 +413,9 @@ export async function openPlannedWork({ course, year, work, template = null, fin
     return formField({ label: t("exam.gradebook.name"), hint: isTest && kind === "onlinetest" ? null : t("exam.gradebook.nameFromHandoutHint"), field: name });
   };
 
-  const dateField = ({ name, label, value, save, required = true, placeholder = null, hint = null }) => {
+  const dateField = ({ name, label, value, save, required = true, placeholder = null, hint = null, onStored = () => {} }) => {
     const field = h("sl-date-input", { name, required, emptiable: !required, min: year.startsOn, max: year.endsOn, value: value ?? "", placeholder });
-    saveOnChange(field, { check: (text) => (text || !required ? null : t("exam.gradebook.dateMissing")), save, onSaved: () => saved() });
+    saveOnChange(field, { check: (text) => (text || !required ? null : t("exam.gradebook.dateMissing")), save, onSaved: (answer) => (onStored(answer), saved()) });
     return formField({ label, hint, field });
   };
 
@@ -450,11 +450,19 @@ export async function openPlannedWork({ course, year, work, template = null, fin
     );
   };
 
+  /** The gradebook of the semester a homework is due in (work-name-opens-dialog D5). */
+  const gradebookHref = () => `/exam/courses/${course.id}/gradebook?semester=${column.date < year.summerStartsOn ? "ws" : "ss"}`;
+  /** A homework's due date stored: its link leads to that date's semester. */
+  const dueNow = (date) => {
+    column.date = date;
+    content.querySelector(".sl-exam-planned-page")?.setAttribute("href", gradebookHref());
+  };
+
   const whenPart = () => {
     if (kind === "homework") {
       return [
-        handout.path === null ? null : dateField({ name: "visibleFrom", label: t("exam.planned.handoutDay"), value: handout.visibleFrom, save: (value) => send(`/columns/${id}/handout`, { visibleFrom: value }) }),
-        h("div", { "data-planned-field": "due" }, dateField({ name: "due", label: t("exam.projects.dueDate"), value: column.dueFollows ? "" : column.date, required: handout.path === null, placeholder: column.dueFollows ? format.date(column.date) : null, hint: handout.path === null ? null : t("exam.gradebook.dueFollowsHint"), save: (value) => send(`/assessments/${id}`, { date: value }) })),
+        handout.path === null ? null : dateField({ name: "visibleFrom", label: t("exam.planned.handoutDay"), value: handout.visibleFrom, save: (value) => send(`/columns/${id}/handout`, { visibleFrom: value }), onStored: (answer) => dueNow(answer.columnDate) }),
+        h("div", { "data-planned-field": "due" }, dateField({ name: "due", label: t("exam.projects.dueDate"), value: column.dueFollows ? "" : column.date, required: handout.path === null, placeholder: column.dueFollows ? format.date(column.date) : null, hint: handout.path === null ? null : t("exam.gradebook.dueFollowsHint"), save: (value) => send(`/assessments/${id}`, { date: value }), onStored: (answer) => dueNow(answer.date) })),
       ];
     }
     if (kind === "project") {
@@ -531,7 +539,7 @@ export async function openPlannedWork({ course, year, work, template = null, fin
   };
 
   const draw = () => {
-    const page = isTest ? { label: t("exam.planned.openTest"), href: `/exam/tests/${id}` } : kind === "project" ? { label: t("exam.planned.openProject"), href: `/exam/projects/${id}` } : null;
+    const page = isTest ? { label: t("exam.planned.openTest"), href: `/exam/tests/${id}` } : kind === "project" ? { label: t("exam.planned.openProject"), href: `/exam/projects/${id}` } : { label: t("exam.planned.openGradebook"), href: gradebookHref() };
     content.replaceChildren(
       ...[
         nameField(),
@@ -539,7 +547,7 @@ export async function openPlannedWork({ course, year, work, template = null, fin
         ...(kind === "onlinetest" ? [questionsPart()] : handoutPart()),
         kind === "onlinetest" ? null : variablesPart(),
         repositoryPart(),
-        page ? h("p", { "data-planned-field": "groups" }, linkButton({ ...page, class: "sl-exam-planned-page" })) : null,
+        h("p", { "data-planned-field": "groups" }, linkButton({ ...page, class: "sl-exam-planned-page" })),
       ].filter(Boolean)
     );
     drawPoints();

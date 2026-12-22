@@ -1012,7 +1012,8 @@ export function popover({ anchor, content, onClose = () => {}, returnFocus = nul
  *   does nothing.
  * - `single: true`: when exactly one item is shown, the answer is a text
  *   button that does it, showing its label and named with it and `target`;
- *   an item with choices opens its choices from it at once.
+ *   an item with choices opens its choices from it at once. An item with an
+ *   `icon` shows that instead of its label, which stays its name and title.
  *
  * The menu opens with the focus on its first item; the arrow keys, Home and
  * End move between the items, Escape closes it and puts the focus back on the
@@ -1037,14 +1038,14 @@ export function menu({ label, items, class: className = null, single = false, ta
         "button",
         {
           type: "button",
-          class: ["sl-exam-action sl-exam-menu-single", className].filter(Boolean).join(" "),
+          class: [oneAction.icon ? "sl-exam-icon-button" : "sl-exam-action sl-exam-menu-single", className].filter(Boolean).join(" "),
           "data-item": oneAction.key ?? null,
           "aria-haspopup": oneAction.choices || oneAction.confirm ? "menu" : oneAction.danger ? "dialog" : null,
           "aria-expanded": oneAction.choices || oneAction.confirm ? "false" : null,
           "aria-label": target ? t("exam.frame.actionOn", { action: oneAction.label, target }) : oneAction.label,
           title: oneAction.title ?? (target ? t("exam.frame.actionOn", { action: oneAction.label, target }) : null),
         },
-        oneAction.label
+        oneAction.icon ? icon(oneAction.icon) : oneAction.label
       )
     : h(
         "button",

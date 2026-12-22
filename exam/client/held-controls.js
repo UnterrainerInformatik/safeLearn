@@ -52,14 +52,26 @@ export function breakableDates(text) {
 }
 
 /**
+ * The name of created graded work, a link where it has a page. `open`, `{
+ * focusKey, onClick }` from the teacher's lesson log, lets a plain click open
+ * its dialog instead (work-name-opens-dialog D1, D3); without it the link is
+ * only followed.
+ */
+export function workName({ name, href }, { open = null, class: className = null } = {}) {
+  if (!href) return h("span", { class: className }, name);
+  return h("a", { href, class: className, ...(open ? { "data-focus": open.focusKey, "aria-haspopup": "dialog", onClick: open.onClick } : {}) }, name);
+}
+
+/**
  * What a homework's or a project's brick reads (lesson-log-tasks): a
  * hand-out brick its kind, its name and its due date, a due brick that it is
  * due, its name, the date and when it was handed out; both the handout's
  * title below a name that differs - in words, the colour only groups them.
+ * `open` is what a click on the name does (`workName`).
  */
-export function taskWords(task) {
+export function taskWords(task, { open = null } = {}) {
   const { tag, date, handedOut, title } = taskParts(task);
-  const name = task.href ? h("a", { href: task.href, class: "sl-exam-plan-task-name" }, task.name) : h("span", { class: "sl-exam-plan-task-name" }, task.name);
+  const name = workName(task, { open, class: "sl-exam-plan-task-name" });
   // The tag and the name on one line, as a page's kind and name; the title and the dates below it, as a note.
   return [
     h("span", { class: "sl-exam-plan-task-line" }, h("span", { class: "sl-exam-plan-tag" }, tag), " ", name),
@@ -122,16 +134,17 @@ export function plannedTaskBrick(item, role) {
  * The projects running in a lesson (project-runs-in-lesson-log D4), after its
  * entries and forecast: one compact line each - "Project running", its name
  * (a link where `href` is set) and its due date in words -, no entry, never
- * dragged. Null when none runs.
+ * dragged. Null when none runs. `open(project)` answers what a click on a
+ * project's name does (`workName`).
  */
-export function runningLines(lesson) {
+export function runningLines(lesson, { open = () => null } = {}) {
   const running = lesson?.running ?? [];
   if (running.length === 0) return null;
   return h(
     "ul",
     { class: "sl-exam-plan-running" },
     running.map((project) => {
-      const name = project.href ? h("a", { href: project.href, class: "sl-exam-plan-task-name" }, project.name) : h("span", { class: "sl-exam-plan-task-name" }, project.name);
+      const name = workName(project, { open: open(project), class: "sl-exam-plan-task-name" });
       return h(
         "li",
         { class: "sl-exam-plan-running-item sl-exam-brick", "data-brick": "running" },

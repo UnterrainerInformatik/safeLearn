@@ -16588,6 +16588,186 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     }
   });
 
+  test("the name of created graded work (work-name-opens-dialog): a click opens its dialog on every place that names it, Ctrl and the middle button the page in a new tab, the focus comes back, also where a new date moved the brick; the homework's dialog leads to its semester's gradebook", async () => {
+    await write({});
+    const at = (date, time) => new Date(viennaInstant(date, time)).toISOString();
+    const ids = {};
+    const { db } = openDatabase(run.databasePath);
+    try {
+      const homework = (name, date) => createColumn(db, course.id, { kind: "homework", name, date }).id;
+      const project = (name) => db.prepare("INSERT INTO assessment (course_id, kind, name, held_on, created_at) VALUES (?, 'project', ?, '2027-03-15', 'x') RETURNING id").get(course.id, name).id;
+      const quiz = (name) => db.prepare("INSERT INTO test (course_id, name, created_at, updated_at, kind) VALUES (?, ?, 'x', 'x', 'online') RETURNING id").get(course.id, name).id;
+      const sitting = (testId, date, makeup = 0) => db.prepare("INSERT INTO sitting (test_id, opens_at, closes_at, duration_s, makeup, created_at) VALUES (?, ?, ?, 600, ?, 'x') RETURNING id").get(testId, at(date, "11:00"), at(date, "11:10"), makeup).id;
+      ids.homework = homework("Named HW", "2027-03-15");
+      db.prepare("INSERT INTO homework_handout (assessment_id, path, visible_from) VALUES (?, ?, '2027-03-01')").run(ids.homework, pages.homework);
+      ids.bare = homework("Named bare", "2027-03-22");
+      ids.past = homework("Named past", "2026-10-05");
+      ids.project = project("Named project");
+      db.prepare("INSERT INTO project_run (assessment_id, planned_start) VALUES (?, '2027-03-01')").run(ids.project);
+      ids.ended = project("Named ended");
+      db.prepare("INSERT INTO project_run (assessment_id, started_at, first_started_at, ended_at) VALUES (?, ?, ?, ?)").run(ids.ended, at("2026-10-05", "08:00"), at("2026-10-05", "08:00"), at("2026-11-09", "08:00"));
+      ids.test = quiz("Named test");
+      ids.sitting = sitting(ids.test, "2027-03-08");
+      ids.makeup = sitting(ids.test, "2027-04-19", 1);
+      ids.written = quiz("Named written");
+      sitting(ids.written, "2026-10-12");
+      // A Tuesday, on which the course has no lesson: it stands in the week's Info.
+      ids.info = quiz("Named in Info");
+      sitting(ids.info, "2027-03-09");
+    } finally {
+      db.close();
+    }
+    const task = (id, role) => `.sl-exam-plan-cell .sl-exam-plan-task[data-task-id="${id}"][data-role="${role}"] a`;
+    const link = (scope, href) => `${scope} a[href="${href}"]`;
+    const names = {
+      handout: task(ids.homework, "handout"),
+      due: task(ids.homework, "due"),
+      sitting: link(cell("2027-03-08", 4), `/exam/tests/${ids.test}`),
+      running: link(`${cell("2027-03-08", 1)} .sl-exam-plan-running-item`, `/exam/projects/${ids.project}`),
+      info: link('.sl-exam-plan-week[data-monday="2027-03-08"] .sl-exam-plan-info', `/exam/tests/${ids.info}`),
+    };
+    const dialog = "dialog[open].sl-exam-planned-dialog";
+    const opened = () => page.waitForSelector(dialog, { timeout: 10000 });
+    const title = () => page.$eval(`${dialog} .sl-exam-dialog-title`, (heading) => heading.textContent);
+    const closed = () => page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 5000 });
+    const close = async () => (await click(page, `${dialog} .sl-exam-planned-close`), closed());
+    const focused = (selector) => page.waitForFunction((wanted) => document.activeElement === document.querySelector(wanted), { timeout: 10000 }, selector);
+    const setDue = (value) =>
+      page.$eval(`${dialog} sl-date-input[name="due"]`, (field, date) => {
+        field.value = date;
+        field.dispatchEvent(new Event("change"));
+      }, value);
+    try {
+      await openPlan(page, "?week=2027-03-08");
+      const url = page.url();
+      // Its lesson holds two bricks, so moving down is its one action: a button named with it, beside the name and not over it.
+      const lone = `.sl-exam-plan-cell .sl-exam-plan-task[data-task-id="${ids.homework}"][data-role="handout"] button.sl-exam-plan-entry-menu`;
+      await page.waitForSelector(lone, { timeout: 10000 });
+      assert.deepEqual(await page.$eval(lone, (button) => [button.dataset.item, button.textContent, button.getAttribute("aria-haspopup"), /^Down in the lesson/.test(button.getAttribute("aria-label")), button.title !== ""]), ["down", "", null, true, true]);
+      const expected = { handout: "Named HW", due: "Named HW", sitting: "Named test", running: "Named project", info: "Named in Info" };
+      for (const [place, selector] of Object.entries(names)) {
+        await page.waitForSelector(selector, { timeout: 10000 });
+        assert.equal(await page.$eval(selector, (a) => a.getAttribute("aria-haspopup")), "dialog", place);
+        await click(page, selector);
+        await opened();
+        assert.equal(await title(), expected[place], place);
+        assert.equal(page.url(), url, `${place}: the lesson log stays`);
+        await close();
+        await focused(selector);
+      }
+
+      // Enter on the name, and back by Escape.
+      await page.focus(names.due);
+      await page.keyboard.press("Enter");
+      await opened();
+      await page.keyboard.press("Escape");
+      await closed();
+      await focused(names.due);
+
+      // Ctrl and the middle button: the test's page in a new tab, no dialog.
+      for (const way of ["Control", "middle"]) {
+        const known = new Set(page.browserContext().targets());
+        if (way === "Control") await page.keyboard.down("Control");
+        try {
+          await click(page, names.sitting, way === "middle" ? { button: "middle" } : {});
+        } finally {
+          if (way === "Control") await page.keyboard.up("Control");
+        }
+        const tab = await page.browserContext().waitForTarget((target) => !known.has(target) && target.type() === "page" && target.url().endsWith(`/exam/tests/${ids.test}`), { timeout: 10000 });
+        await (await tab.page()).close();
+        await page.bringToFront();
+        assert.equal(await page.$("dialog[open]"), null, way);
+        assert.equal(page.url(), url, way);
+      }
+
+      // A new due date moves the brick: the focus is on the name where it stands now.
+      await click(page, names.due);
+      await opened();
+      await setDue("2027-04-12");
+      const moved = `${cell("2027-04-12", 5)} .sl-exam-plan-task[data-task-id="${ids.homework}"][data-role="due"] a`;
+      await page.waitForSelector(moved, { timeout: 10000 });
+      await close();
+      await focused(moved);
+
+      // The homework's way to the gradebook follows the due date the dialog shows.
+      const gradebook = (semester) => page.waitForSelector(`${dialog} .sl-exam-planned-page[href="/exam/courses/${course.id}/gradebook?semester=${semester}"]`, { timeout: 10000 });
+      await click(page, task(ids.bare, "due"));
+      await opened();
+      await gradebook("ss");
+      assert.equal(await page.$eval(`${dialog} .sl-exam-planned-page`, (a) => a.textContent), "Open in the gradebook");
+      await setDue("2027-01-25");
+      await gradebook("ws");
+      await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, `${dialog} .sl-exam-planned-page`)]);
+      assert.equal(new URL(page.url()).search, "?semester=ws");
+
+      // Nothing to configure: a plain link, which is followed.
+      await openPlan(page, "?week=2026-10-05");
+      const plain = {
+        "a homework past its due date": task(ids.past, "due"),
+        "an ended project": task(ids.ended, "due"),
+        "an ended project's line": link(".sl-exam-plan-running-item", `/exam/projects/${ids.ended}`),
+        "a make-up": link(cell("2027-04-19", 4), `/exam/tests/${ids.test}`),
+        "a sitting that has opened": link(cell("2026-10-12", 4), `/exam/tests/${ids.written}`),
+      };
+      for (const [what, selector] of Object.entries(plain)) {
+        await page.waitForSelector(selector, { timeout: 10000 });
+        assert.equal(await page.$eval(selector, (a) => a.getAttribute("aria-haspopup")), null, what);
+      }
+      await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, plain["a sitting that has opened"])]);
+      assert.equal(new URL(page.url()).pathname, `/exam/tests/${ids.written}`);
+
+      // The course page, the start page and the students' pages: no name opens a dialog.
+      const dialogs = (target) => target.$$eval('a[aria-haspopup="dialog"]', (all) => all.length);
+      await openPage(page, `/exam/courses/${course.id}`, ".sl-exam-course-gradebook");
+      assert.equal(await dialogs(page), 0, "the course page");
+      await openPage(page, "/exam/", "#markdown-content h1");
+      assert.equal(await dialogs(page), 0, "the start page");
+      await openPage(page, `/exam/courses/${course.id}/plan/student-view`, ".sl-exam-plan-grid");
+      assert.equal(await dialogs(page), 0, "the view as a student");
+      await openPage(student.page, `/exam/my/courses/${course.id}/plan`, ".sl-exam-plan.is-student .sl-exam-plan-grid");
+      assert.match(await student.page.$eval(".sl-exam-plan-grid", (grid) => grid.textContent), /Named HW/);
+      assert.equal(await dialogs(student.page), 0, "the students' page");
+
+      // A closed year: the names are links.
+      const closeYear = (value) => {
+        const file = openDatabase(run.databasePath);
+        try {
+          // A closed year is never opened again, by its trigger: put aside in this run's own database.
+          const { sql } = file.db.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'school_year_closed_update'").get();
+          file.db.exec("DROP TRIGGER school_year_closed_update");
+          file.db.prepare("UPDATE school_year SET closed_at = ? WHERE id = ?").run(value, year.id);
+          file.db.exec(sql);
+        } finally {
+          file.db.close();
+        }
+      };
+      closeYear(new Date().toISOString());
+      try {
+        await openPlan(page, "?week=2027-03-08");
+        await page.waitForSelector(names.sitting, { timeout: 10000 });
+        assert.equal(await dialogs(page), 0, "a closed year");
+      } finally {
+        closeYear(null);
+      }
+    } finally {
+      const file = openDatabase(run.databasePath);
+      try {
+        for (const id of [ids.homework, ids.bare, ids.past, ids.project, ids.ended]) {
+          file.db.prepare("DELETE FROM plan_entry WHERE task_id = ?").run(id);
+          file.db.prepare("DELETE FROM homework_handout WHERE assessment_id = ?").run(id);
+          file.db.prepare("DELETE FROM project_run WHERE assessment_id = ?").run(id);
+          file.db.prepare("DELETE FROM assessment WHERE id = ?").run(id);
+        }
+        for (const id of [ids.test, ids.written, ids.info]) {
+          file.db.prepare("DELETE FROM sitting WHERE test_id = ?").run(id);
+          file.db.prepare("DELETE FROM test WHERE id = ?").run(id);
+        }
+      } finally {
+        file.db.close();
+      }
+    }
+  });
+
   // planning-ui-foundations: the grid's own table rules, notices, nothing typed lost, the keyboard, deleting, targets and structure.
   /** Chooses a lesson as a click on its free space does: the middle of a cell may be a brick's link. */
   const choose = (target, date, period) => target.$eval(cell(date, period), (td) => td.click());

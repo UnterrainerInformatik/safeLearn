@@ -36,7 +36,7 @@ import { icon } from "./icons.js";
 import { brickOf, kindBadge, openNoteOnClick, pageLine, planningFlow } from "./curriculum.js";
 import { followClock, hasEnded, lessonState, mondayOf, nextLesson, schoolClock } from "./lesson-time.js";
 import { barQuery } from "./bar.js";
-import { askReachedUpTo, heldMark, heldToggle, homeworkNotices, plannedTaskBrick, plannedWorkBrick, reachLines, runningLines, taskWords } from "./held-controls.js";
+import { askReachedUpTo, heldMark, heldToggle, homeworkNotices, plannedTaskBrick, plannedWorkBrick, reachLines, runningLines, taskWords, workName } from "./held-controls.js";
 import { openPlannedSettings, openPlannedWork, plannedIcon } from "./planned.js";
 import { plannedKindName, waitText } from "./planned-words.js";
 import { entryName } from "./calendar-names.js";
@@ -110,10 +110,11 @@ function bandOf(week) {
  * A test's sitting in a cell (a brick of its own colour) or in Info (with its
  * time): its name, linked where the payload links it. A brick that may be
  * moved (`movable`, lesson-log-tasks D5) is picked up like an entry. `mark` is
- * its icon for a teacher, `uses` the curriculum's items it is of.
+ * its icon for a teacher, `uses` the curriculum's items it is of, `open` what
+ * a click on its name does (`workName`).
  */
-function sittingLine(sitting, withTime = false, movable = false, { mark = null, uses = null } = {}) {
-  const name = sitting.href ? h("a", { href: sitting.href }, sitting.name) : h("span", {}, sitting.name);
+function sittingLine(sitting, withTime = false, movable = false, { mark = null, uses = null, open = null } = {}) {
+  const name = workName(sitting, { open });
   const time = withTime && sitting.opensAt ? ` ${format.weekdayDay(sitting.opensAt)} ${format.time(sitting.opensAt)}` : "";
   return h(
     "li",
@@ -830,7 +831,7 @@ class PlanView extends ExamElement {
             },
             h("span", { class: "sl-exam-plan-orphan-when" }, `${format.weekdayDay(entry.date)}, ${t("exam.plan.periodN", { period: entry.period })}`),
             " ",
-            entry.kind === "page" ? pageLine(entry) : entry.kind === "task" ? taskWords(entry) : h("span", {}, titleOf(entry)),
+            entry.kind === "page" ? pageLine(entry) : entry.kind === "task" ? taskWords(entry, { open: this.nameOpener(entry, `orphan-${entry.id}`) }) : h("span", {}, titleOf(entry)),
             this.writable
               ? brickTools(
                   this.entryHandle(entry.kind === "task" || entry.kind === "planned" ? { ...entry, kind: "text", text: titleOf(entry) } : entry),
@@ -985,8 +986,8 @@ class PlanView extends ExamElement {
       // A planned homework's due brick (homework-from-lesson-plan D3): after the content, never an entry.
       (lesson.plannedDue?.length ?? 0) > 0 ? h("ul", { class: "sl-exam-plan-ghosts sl-exam-plan-planned-due" }, lesson.plannedDue.map((item) => plannedTaskBrick(item, "due"))) : null,
       // A project running here (project-runs-in-lesson-log D4): after the content, never an entry.
-      runningLines(lesson),
-      lesson.sittings.length > 0 ? h("ul", { class: "sl-exam-plan-sittings" }, lesson.sittings.map((sitting) => sittingLine(sitting, false, this.writable && sitting.movable === true, { mark: this.workIcon(sitting, lesson), uses: this.usedItems(sitting) }))) : null,
+      runningLines(lesson, { open: (project) => this.nameOpener({ ...project, taskKind: "project", role: "running" }, key) }),
+      lesson.sittings.length > 0 ? h("ul", { class: "sl-exam-plan-sittings" }, lesson.sittings.map((sitting) => sittingLine(sitting, false, this.writable && sitting.movable === true, { mark: this.workIcon(sitting, lesson), uses: this.usedItems(sitting), open: this.nameOpener(sitting, key) }))) : null,
       h("div", { class: "sl-exam-plan-cell-add" }),
       fillHint
     );
@@ -1147,22 +1148,24 @@ class PlanView extends ExamElement {
   /**
    * A homework's or project's brick (lesson-log-tasks): moved like an entry -
    * by its grip, anywhere on it, Alt with the arrows, up and down in its
-   * lesson -, never removed, noted or continued. Its link keeps working.
+   * lesson -, never removed, noted or continued. Its name opens its dialog
+   * while there is one, else its link is followed.
    */
   taskEntry(entry, lesson, index) {
     const classes = `sl-exam-plan-entry sl-exam-brick sl-exam-plan-task${entry.role === "due" ? " is-due" : ""}`;
     const brick = { "data-brick": "task", "data-role": entry.role, "data-task-id": entry.taskId === undefined ? null : String(entry.taskId), "data-uses": this.usedItems(entry) };
     if (!this.writable) return h("li", { class: classes, ...brick }, h("div", { class: "sl-exam-plan-entry-body" }, taskWords(entry)));
     const label = entry.role === "due" ? t("exam.plan.dueBrickName", { name: entry.name }) : t("exam.plan.handoutBrickName", { name: entry.name });
+    // Alone, an action is a button with its arrow: its words would cover the name, whose click opens the dialog.
     const items = [
-      { key: "up", label: t("exam.plan.entryUp"), hidden: index === 0, action: () => this.moveEntry(entry, lesson, index - 1, { focusKey: `entry-${entry.id}` }) },
-      { key: "down", label: t("exam.plan.entryDown"), hidden: index === lesson.entries.length - 1, action: () => this.moveEntry(entry, lesson, index + 1, { focusKey: `entry-${entry.id}` }) },
+      { key: "up", icon: "arrow-up", label: t("exam.plan.entryUp"), hidden: index === 0, action: () => this.moveEntry(entry, lesson, index - 1, { focusKey: `entry-${entry.id}` }) },
+      { key: "down", icon: "arrow-down", label: t("exam.plan.entryDown"), hidden: index === lesson.entries.length - 1, action: () => this.moveEntry(entry, lesson, index + 1, { focusKey: `entry-${entry.id}` }) },
     ];
     const name = controlName(t, { title: label, where: this.whereOf(lesson) });
     return h(
       "li",
       { class: `${classes} is-movable`, "data-entry": String(entry.id), "data-focus": `brick-${entry.id}`, ...brick },
-      h("div", { class: "sl-exam-plan-entry-body" }, this.workIcon(entry, lesson), taskWords(entry)),
+      h("div", { class: "sl-exam-plan-entry-body" }, this.workIcon(entry, lesson), taskWords(entry, { open: this.nameOpener(entry, keyOf(lesson.date, lesson.period)) })),
       brickTools(this.entryHandle({ ...entry, kind: "text", text: label }, lesson), items.every((item) => item.hidden) ? null : menu({ label: t("exam.plan.entryMenu", { label: name }), items, class: "sl-exam-plan-entry-menu", single: true, target: name }))
     );
   }
@@ -1281,37 +1284,91 @@ class PlanView extends ExamElement {
     return all.find((each) => each.graded === kind && each.readiness && (each.taskId ?? each.testId) === id) ?? null;
   }
 
+  /**
+   * The dialog of created graded work for this class, opened by its icon or
+   * its name (work-name-opens-dialog D2); `focusKey` is what opened it, which
+   * gets the focus back. One dialog for a double click.
+   */
+  async openWork(brick, focusKey) {
+    if (this.openingWork) return;
+    this.openingWork = true;
+    const { graded: kind, plannedId = null } = brick;
+    const id = brick.taskId ?? brick.testId;
+    const item = { path: brick.itemPath ?? null, setupId: brick.setupId ?? null, title: brick.name };
+    const planned = this.curriculum?.blocks.flatMap((block) => block.items).find((each) => each.setup && (item.setupId ? each.setupId === item.setupId : each.path === item.path));
+    let closed = false;
+    try {
+      await openPlannedWork({
+        course: this.plan.course,
+        year: this.plan.year,
+        work: { kind, id, title: brick.name, plannedId, removable: brick.removable === true, readiness: brick.readiness },
+        template: planned?.setup.template ?? null,
+        find: () => this.workNow(kind, id),
+        onSaved: async () => {
+          await this.refresh(null, this.scrollState());
+          // Closed before the page was drawn anew: the focus went with the old name or icon.
+          if (closed && document.activeElement === document.body) this.focusWork(focusKey, kind, id);
+        },
+        remove: plannedId === null ? null : () => this.skipPlanned(item),
+        confirm: plannedId === null ? null : (body) => countedAsSaving(examApi(`${this.base}/plan/planned/confirm`, { method: "PUT", body: { plannedId, ...body } })),
+        onClose: () => {
+          closed = true;
+          this.focusWork(focusKey, kind, id);
+        },
+      });
+    } catch (error) {
+      this.tell(refusal(error));
+    } finally {
+      this.openingWork = false;
+    }
+  }
+
+  /**
+   * The focus back on the name or icon that opened a dialog. When a date
+   * changed there moved the brick, on the same name (or icon) where it stands
+   * now, else on another name of the work, else on its icon
+   * (work-name-opens-dialog D4).
+   */
+  focusWork(focusKey, kind, id) {
+    const starts = (prefix) => this.root.querySelector(`[data-focus^="${CSS.escape(prefix)}"]`);
+    const samePlace = focusKey.slice(0, focusKey.lastIndexOf("@") + 1);
+    const target = this.root.querySelector(`[data-focus="${CSS.escape(focusKey)}"]`) ?? starts(samePlace) ?? starts(`name-${kind}-${id}-`) ?? starts(`work-${kind}-${id}@`);
+    target?.focus({ preventScroll: true });
+  }
+
+  /**
+   * What a click on the name of created graded work does, for `workName`, or
+   * null when it has no dialog and the link is followed. A task's brick, line
+   * or Info uses what the task's one brick with the icon carries
+   * (`workNow`); a sitting only its own, since another sitting of the test
+   * may still be open to change. Looked up again at the click. Ctrl, Cmd,
+   * Shift and Alt keep the browser's own way with a link. `place` tells the
+   * names of the same work apart.
+   */
+  nameOpener(brick, place) {
+    if (!this.writable) return null;
+    const isTask = brick.taskId !== undefined;
+    const kind = isTask ? brick.taskKind : brick.graded;
+    const id = isTask ? brick.taskId : brick.testId;
+    if (!isTask && !brick.readiness) return null;
+    if (!this.workNow(kind, id)) return null;
+    const focusKey = `name-${kind}-${id}-${isTask ? brick.role : `sitting-${brick.id}`}@${place}`;
+    const onClick = (event) => {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const now = this.workNow(kind, id);
+      if (!now) return;
+      event.preventDefault();
+      this.openWork(now, focusKey);
+    };
+    return { focusKey, onClick };
+  }
+
   /** The icon of graded work this course has created, on its task's or its sitting's brick, with the dialog for this class. */
   workIcon(brick, lesson = null) {
     if (!this.writable || !brick.graded || !brick.readiness) return null;
-    const { graded: kind, plannedId = null } = brick;
-    const id = brick.taskId ?? brick.testId;
     // A test over two lessons has its icon in both: each its own focus.
-    const focusKey = `work-${kind}-${id}${lesson ? `-${keyOf(lesson.date, lesson.period)}` : ""}`;
-    const item = { path: brick.itemPath ?? null, setupId: brick.setupId ?? null, title: brick.name };
-    const planned = this.curriculum?.blocks.flatMap((block) => block.items).find((each) => each.setup && (item.setupId ? each.setupId === item.setupId : each.path === item.path));
-    return plannedIcon({
-      title: brick.name,
-      readiness: brick.readiness,
-      focusKey,
-      open: async () => {
-        try {
-          await openPlannedWork({
-            course: this.plan.course,
-            year: this.plan.year,
-            work: { kind, id, title: brick.name, plannedId, removable: brick.removable === true, readiness: brick.readiness },
-            template: planned?.setup.template ?? null,
-            find: () => this.workNow(kind, id),
-            onSaved: () => this.refresh(null, this.scrollState()),
-            remove: plannedId === null ? null : () => this.skipPlanned(item),
-            confirm: plannedId === null ? null : (body) => countedAsSaving(examApi(`${this.base}/plan/planned/confirm`, { method: "PUT", body: { plannedId, ...body } })),
-            onClose: () => this.focusIcon(focusKey),
-          });
-        } catch (error) {
-          this.tell(refusal(error));
-        }
-      },
-    });
+    const focusKey = `work-${brick.graded}-${brick.taskId ?? brick.testId}@${lesson ? keyOf(lesson.date, lesson.period) : ""}`;
+    return plannedIcon({ title: brick.name, readiness: brick.readiness, focusKey, open: () => this.openWork(brick, focusKey) });
   }
 
   /** "Not in this class" as an action of the dialog. */
@@ -1580,13 +1637,13 @@ class PlanView extends ExamElement {
           { class: `sl-exam-plan-homework sl-exam-plan-task-info${item.role === "due" ? " is-due" : ""}`, "data-task-id": item.taskId === undefined ? null : String(item.taskId), "data-uses": this.usedItems(item) },
           item.role === "handout" ? [h("span", { class: "sl-exam-plan-tag" }, t("exam.plan.handedOut")), " ", format.date(item.date), " · "] : null,
           this.workIcon(item),
-          taskWords(item)
+          taskWords(item, { open: this.nameOpener(item, `info-${week.monday}`) })
         )
       );
     }
     // A planned homework due in a week without a lesson for it (homework-from-lesson-plan D3).
     for (const item of week.plannedDue ?? []) parts.push(plannedTaskBrick(item, "due"));
-    for (const sitting of week.sittings ?? []) parts.push(sittingLine(sitting, true, false, { mark: this.workIcon(sitting), uses: this.usedItems(sitting) }));
+    for (const sitting of week.sittings ?? []) parts.push(sittingLine(sitting, true, false, { mark: this.workIcon(sitting), uses: this.usedItems(sitting), open: this.nameOpener(sitting, `info-${week.monday}`) }));
     const date = format.date(week.monday);
     const notes = (week.notes ?? []).map((note) => {
       if (!this.writable) return h("li", { class: "sl-exam-plan-week-note" }, note.text);
