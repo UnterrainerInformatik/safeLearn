@@ -17,10 +17,14 @@
  * After every change the plan is asked anew and drawn with the scroll and the
  * focus where they were.
  *
- * What a lesson holds is shown as bricks in its kind's colour, grabbed
- * anywhere but their controls; a lesson whose end has passed is marked as
- * past, the running one as now, otherwise the next one, by the school's clock
- * from the answer, kept current while the page is open (planning-bricks).
+ * What a lesson holds is shown as bricks with their kind's tag, grabbed
+ * anywhere but their controls; the running lesson is marked as now, otherwise
+ * the next one, by the school's clock from the answer, kept current while the
+ * page is open (planning-bricks).
+ *
+ * The current week stands open, its lessons side by side with their day and
+ * time; every other week is a slim row. The whole year stays on the page, so
+ * a lesson can be dragged to any week, and the month bar above it leads there.
  */
 
 import { announce, button, clearRefusals, countedAsSaving, dangerButton, defineExamElement, ExamElement, examApi, examMe, focusField, format, h, keepUnsent, linkButton, menu, openDanger, openDialog, pageHelp, refusal, refusalNotice, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
@@ -63,6 +67,28 @@ const isSlot = (lesson) => lesson && !lesson.cancelled;
 /** Whether a lesson holds an entry that moves with the plan: one that is not held, a task brick included. */
 const holdsMoving = (lesson) => lesson.entries.some((entry) => !entry.held);
 
+/** A column's teachers, by name where the directory knows them. */
+const teacherNames = (column) => column.teachers.map((teacher) => teacher.name ?? teacher.username).filter(Boolean).join(", ");
+
+/**
+ * How a view scrolls under a drag (`enableGridDrag`): a grid too wide for the
+ * page in its own frame, every other with the page, from below the heads that
+ * stay in place - for a pointer over the grid, not over the curriculum beside it.
+ */
+const dragView = (view) => ({
+  scroller: () => (view.scroller?.querySelector(":scope > .is-wide") ? view.scroller : null),
+  topEdge: (x) => {
+    const grid = view.scroller?.getBoundingClientRect();
+    if (!grid || x < grid.left || x > grid.right) return 0;
+    // On a phone the columns' heads are left out: the months' bar is the lowest of the heads.
+    const head = view.scroller.querySelector("thead");
+    return Math.max(0, head?.offsetHeight ? head.getBoundingClientRect().bottom : view.stickyEdge ?? 0);
+  },
+});
+
+/** The month a week belongs to, that of its Thursday within the school year, as `YYYY-MM`: the week of 31 August opens September. */
+const monthOf = (monday, year) => [[addDays(monday, 3), year.startsOn].sort()[1], year.endsOn].sort()[0].slice(0, 7);
+
 /** The lesson's name for assistive technology: date, lesson, and whether it is cancelled. */
 function lessonName(lesson, column) {
   const parts = [format.longDate(lesson.date), t("exam.plan.lessonOf", { title: column.title, period: column.period })];
@@ -104,11 +130,12 @@ const titleOf = (entry) => (entry.kind === "page" ? (entry.dead ? entry.path : e
 /** A page's kind for the names of its controls; none for a text or a dead page. */
 const kindOf = (entry) => (entry.kind === "page" && !entry.dead ? entry.materialKind ?? null : null);
 
-/** Whether `element` lies inside `frame`'s visible box and the window's. */
-function inView(element, frame) {
+/** Whether `element` is seen whole: below the heads that stay in place, inside the window and, where the grid of `view` has one, its own frame. */
+function inView(element, view) {
   const box = element.getBoundingClientRect();
-  const bounds = frame?.getBoundingClientRect() ?? { top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth };
-  return box.top >= Math.max(bounds.top, 0) - 1 && box.bottom <= Math.min(bounds.bottom, window.innerHeight) + 1 && box.left >= bounds.left - 1 && box.right <= bounds.right + 1;
+  const { scroller, topEdge } = dragView(view);
+  const frame = scroller()?.getBoundingClientRect() ?? { left: 0, bottom: window.innerHeight, right: window.innerWidth };
+  return box.top >= topEdge(box.left) - 1 && box.bottom <= Math.min(frame.bottom, window.innerHeight) + 1 && box.left >= frame.left - 1 && box.right <= frame.right + 1;
 }
 
 /** The browser's clock as the school's, for a page without an answer that carries it. */
@@ -116,6 +143,55 @@ function browserNow() {
   const at = new Date();
   const pad = (n) => String(n).padStart(2, "0");
   return { date: `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`, time: `${pad(at.getHours())}:${pad(at.getMinutes())}` };
+}
+
+/**
+ * The roles of a table whose rows are laid out as grids (the open week, the
+ * slim rows, a phone's blocks): a browser drops a table's own semantics once
+ * its parts are no longer displayed as a table, so they are said outright.
+ */
+function withTableRoles(table) {
+  table.setAttribute("role", "table");
+  for (const group of table.querySelectorAll("thead, tbody")) group.setAttribute("role", "rowgroup");
+  for (const row of table.querySelectorAll("tr")) row.setAttribute("role", "row");
+  for (const cell of table.querySelectorAll("td")) cell.setAttribute("role", "cell");
+  for (const head of table.querySelectorAll("th")) head.setAttribute("role", head.scope === "col" ? "columnheader" : "rowheader");
+  return table;
+}
+
+/** How a grid of `count` lessons a week is laid out. */
+function layGrid(table, count) {
+  table.style.setProperty("--plan-columns", String(count));
+  return withTableRoles(table);
+}
+
+/** The least width of a lesson's column and of the weeks' (css/exam.css, `--plan-week-column`), in rem. */
+const LESSON_REM = 9;
+const WEEK_REM = 10.5;
+const FORECAST_WEEK_REM = 6.5;
+
+/**
+ * Lets the grid in `scroller` scroll sideways in a frame of its own while its
+ * lessons have too little room beside each other, and with the page
+ * otherwise. Followed while the room changes: a narrower window, the
+ * curriculum folded away. The next call takes the place of the last.
+ */
+function fitGrid(view, scroller) {
+  const table = scroller.querySelector(".sl-exam-plan-grid");
+  const fit = () => {
+    // Not on the page yet: there is no room to measure.
+    if (scroller.offsetWidth === 0) return;
+    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const weeks = table.classList.contains("sl-exam-forecast-grid") ? FORECAST_WEEK_REM : WEEK_REM;
+    const least = (weeks + LESSON_REM * Number(table.style.getPropertyValue("--plan-columns"))) * rem;
+    // The frame's outer width: its scroll bar must not decide whether it is one.
+    table.classList.toggle("is-wide", scroller.offsetWidth < Math.floor(least));
+  };
+  view.widthObserver?.disconnect();
+  view.widthObserver = new ResizeObserver(fit);
+  view.widthObserver.observe(scroller);
+  view.fitGrid = fit;
+  fit();
 }
 
 /** A week's row as `past`, `current`, `future` or without time (null). */
@@ -150,9 +226,9 @@ function entryTarget(cell, under, y, dragged) {
 
 /**
  * A task's two bricks highlighted together (handout-named-bricks D6): while
- * the pointer is on a task brick or the focus is in it, every other brick of
- * the same task - in a lesson or in a week's Info - carries `is-partner`.
- * Delegated from the plan's root, so a redraw needs nothing; nothing is
+ * the pointer is on a task brick or the focus is in it, it and every other
+ * brick of the same task - in a lesson or in a week's Info - carry
+ * `is-partner`; a brick whose counterpart is not shown stays as it is. Delegated from the plan's root, so a redraw needs nothing; nothing is
  * highlighted while a brick is dragged.
  */
 function coupleTaskBricks(root) {
@@ -166,7 +242,8 @@ function coupleTaskBricks(root) {
     clear();
     if (!brick || root.querySelector(".is-dragged")) return;
     shown = brick;
-    for (const other of root.querySelectorAll(`[data-task-id="${CSS.escape(brick.dataset.taskId)}"]`)) if (other !== brick) other.classList.add("is-partner");
+    const bricks = root.querySelectorAll(`[data-task-id="${CSS.escape(brick.dataset.taskId)}"]`);
+    if (bricks.length > 1) for (const each of bricks) each.classList.add("is-partner");
   };
   const brickOf = (target) => (target instanceof Element ? target.closest("[data-task-id]") : null);
   root.addEventListener("pointerover", (event) => show(brickOf(event.target)));
@@ -177,7 +254,7 @@ function coupleTaskBricks(root) {
   root.addEventListener("focusout", (event) => {
     if (brickOf(event.relatedTarget) !== shown) show(brickOf(event.relatedTarget));
   });
-  // A drag starts with the pointer down on a brick: its partner's outline goes.
+  // A drag starts with the pointer down on a brick: the outlines go.
   root.addEventListener("pointerdown", clear);
 }
 
@@ -227,7 +304,7 @@ class PlanView extends ExamElement {
     }
     if (this.writable && !this.dragging) {
       this.dragging = true;
-      enableGridDrag(this.root, { sourceOf: (element) => this.sourceOf(element), targetAt: (x, y, item) => this.targetAt(x, y, item), drop: (item, element, zone) => this.dropAt(item, element, zone), scroller: () => this.scroller });
+      enableGridDrag(this.root, { sourceOf: (element) => this.sourceOf(element), targetAt: (x, y, item) => this.targetAt(x, y, item), drop: (item, element, zone) => this.dropAt(item, element, zone), ...dragView(this) });
       openNoteOnClick(this.root);
       brickKeys(this.root, { vertical: (event, brick) => this.brickUpDown(event, brick) });
     }
@@ -235,9 +312,11 @@ class PlanView extends ExamElement {
       this.scrolled = true;
       // The week a link names (`?week=`, the course page's next lesson), else that of the lesson still to check off, else the current one.
       const week = named ?? (openAt ? plan.openAt.monday : "");
+      // Measured first: a grid that gets a frame of its own scrolls there and not with the page.
       requestAnimationFrame(() => {
+        this.fitGrid?.();
         const row = this.root.querySelector(`.sl-exam-plan-week[data-monday="${CSS.escape(week)}"]`) ?? this.root.querySelector(".sl-exam-plan-week.is-current");
-        row?.scrollIntoView({ block: "center" });
+        this.showWeek(row, { block: "center" });
         if (this.writable && !plan.year?.closed) this.focusOpening(row);
       });
     }
@@ -283,6 +362,10 @@ class PlanView extends ExamElement {
   disconnectedCallback() {
     this.stopClock?.();
     this.stopClock = null;
+    this.stopScroll?.();
+    this.stopScroll = null;
+    this.widthObserver?.disconnect();
+    this.widthObserver = null;
   }
 
   /** The dated lessons the marks follow, in order: `{ date, start, end, cancelled }`. */
@@ -298,11 +381,11 @@ class PlanView extends ExamElement {
   /**
    * Marks every dated lesson by the clock (planning-bricks D5, D9): past, the
    * running one or else the next (in words), and the rest as future; a
-   * cancelled lesson is past or future under its hatching, never running or
-   * next. In place: classes and the
-   * words beside them change, nothing is drawn anew, so the focus and what is
-   * typed stay. Past is told by its tray's colour and, for assistive
-   * technology, in the cell's name.
+   * cancelled lesson is past or future on its grey ground, never running or
+   * next. In place: classes and the words beside them change, nothing is drawn
+   * anew, so the focus and what is typed stay. Past is told by "over" beside
+   * the times of the open week and, for assistive technology, in every cell's
+   * name.
    */
   applyTime(now = this.clock.current()) {
     this.now = now;
@@ -319,12 +402,14 @@ class PlanView extends ExamElement {
       head?.querySelector(".sl-exam-plan-unchecked")?.remove();
       const words = timeWords(state);
       if (words && head && state !== "past") this.placeTimeMark(head, h("span", { class: `sl-exam-plan-mark sl-exam-plan-time-mark sl-exam-plan-${state}-mark` }, words));
+      const over = cell.querySelector(".sl-exam-plan-over");
+      if (over) over.hidden = state !== "past";
       const open = state === "past" && timed && !timed.cancelled && timed.date >= windowFrom ? this.uncheckedIn(cell.dataset.key) : 0;
       const counted = open > 0 ? t("exam.plan.unchecked", { count: open }) : null;
       if (counted && head) this.placeTimeMark(head, h("span", { class: "sl-exam-plan-mark sl-exam-plan-unchecked" }, counted));
       if (cell.dataset.name) cell.setAttribute("aria-label", [cell.dataset.name, words, counted].filter(Boolean).join(", "));
     }
-    this.applyWeeks(now);
+    this.applyWeeks(now, anchor);
   }
 
   /** How many page and text entries of the lesson `key` are not held: counted only on a teacher's page that may change it. */
@@ -341,9 +426,125 @@ class PlanView extends ExamElement {
   }
 
   /** Each week's row as over, current (where the page opens) or to come: its date column and a whole-week band take the time's colour. */
-  applyWeeks(now) {
+  applyWeeks(now, anchor) {
     const monday = mondayOf(now.date);
-    for (const row of this.root.querySelectorAll(".sl-exam-plan-week[data-monday]")) markWeek(row, row.dataset.monday < monday ? "past" : row.dataset.monday === monday ? "current" : "future");
+    for (const row of this.root.querySelectorAll(".sl-exam-plan-week[data-monday]")) {
+      const state = row.dataset.monday < monday ? "past" : row.dataset.monday === monday ? "current" : "future";
+      markWeek(row, state);
+      const words = row.querySelector(".sl-exam-plan-this-week");
+      if (words) words.hidden = state !== "current";
+      this.placeNextJump(row, state === "current" && anchor && mondayOf(anchor.date) !== monday ? anchor : null);
+    }
+  }
+
+  /** In the head of the open week: the next lesson when it lies in a later week, leading there; nothing without `lesson`. */
+  placeNextJump(row, lesson) {
+    const there = row.querySelector(".sl-exam-plan-next-jump");
+    const label = lesson ? `${t("exam.plan.nextLesson")}: ${format.weekdayDay(lesson.date)}, ${lesson.start}` : null;
+    // Unchanged it stays, and with it the focus it may hold.
+    if ((there?.textContent ?? null) === label) return;
+    there?.remove();
+    if (!lesson) return;
+    const target = () => this.root.querySelector(`.sl-exam-plan-week[data-monday="${CSS.escape(mondayOf(lesson.date))}"]`);
+    row.querySelector(".sl-exam-plan-week-cell")?.append(h("button", { type: "button", class: "sl-exam-plan-next-jump", "data-focus": "next-jump", onClick: () => this.showWeek(target(), { smooth: true, block: "center" }) }, label));
+    // Drawn after the grid's stops were set: a stop only while the chosen lesson is in its week.
+    this.settleStops();
+  }
+
+  // ----------------------------------------------------------- the months
+
+  /** Where the page is left to the weeks: below the top bar, the module bar and this page's own sticky head. */
+  get stickyEdge() {
+    return this.monthBar ? this.monthBar.getBoundingClientRect().bottom : 0;
+  }
+
+  /** The teachers' names when every lesson has the same ones, said once above the weeks; null when they differ. */
+  sharedTeachers() {
+    const names = new Set(this.plan.columns.map(teacherNames));
+    return names.size === 1 ? [...names][0] || null : null;
+  }
+
+  /** Brings a week's row into view: near the middle on opening, below the sticky head when asked for. */
+  showWeek(row, { smooth = false, block = "start" } = {}) {
+    if (!row) return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // A week taller than the page has room for starts at its head.
+    if (row.offsetHeight > window.innerHeight * 0.55) block = "start";
+    row.scrollIntoView({ block, behavior: smooth && !calm ? "smooth" : "auto" });
+  }
+
+  /**
+   * The head above the weeks: the class and its year, and the bar that stays
+   * in view - the year's months, each leading to its first week, and the way
+   * back to the current week. The month in view is marked while the page scrolls.
+   */
+  yearHead() {
+    const { plan } = this;
+    const months = new Map();
+    for (const week of plan.weeks) {
+      const month = monthOf(week.monday, plan.year);
+      if (!months.has(month)) months.set(month, week.monday);
+    }
+    const rowOf = (monday) => this.root.querySelector(`.sl-exam-plan-week[data-monday="${CSS.escape(monday)}"]`);
+    const today = mondayOf(this.clock.current().date);
+    const inYear = plan.weeks.some((week) => week.monday === today);
+    const head = h("h2", { class: "sl-exam-plan-class" }, plan.course.className.toUpperCase(), " ", h("span", {}, [plan.year.name, this.sharedTeachers()].filter(Boolean).join(", ")));
+    const back = inYear ? button({ label: t("exam.plan.thisWeek"), class: "sl-exam-plan-to-today", "data-focus": "to-today", action: () => this.showWeek(this.root.querySelector(".sl-exam-plan-week.is-current"), { smooth: true, block: "center" }) }) : null;
+    this.monthBar = h(
+      "nav",
+      { class: "sl-exam-plan-months", "aria-label": t("exam.plan.months") },
+      [...months].map(([month, monday]) =>
+        h("button", { type: "button", class: "sl-exam-plan-month", "data-month": month, "data-focus": `month-${month}`, "aria-label": format.monthYear(`${month}-01`), onClick: () => this.showWeek(rowOf(monday), { smooth: true }) }, format.monthShort(`${month}-01`))
+      )
+    );
+    return [head, h("div", { class: "sl-exam-plan-bar" }, this.monthBar, back)];
+  }
+
+  /** Marks the month of the first week in view, and keeps that month in view where the months scroll sideways. */
+  markMonth() {
+    const bar = this.monthBar;
+    if (!bar?.isConnected) return;
+    const head = this.scroller?.querySelector("thead");
+    const edge = Math.max(this.stickyEdge, head?.offsetHeight ? head.getBoundingClientRect().bottom : 0) + 20;
+    const rows = [...this.root.querySelectorAll(".sl-exam-plan-week[data-monday]")];
+    const shown = (rows.find((row) => row.getBoundingClientRect().bottom > edge) ?? rows.at(-1))?.dataset.monday;
+    const month = shown ? monthOf(shown, this.plan.year) : null;
+    for (const each of bar.children) {
+      const on = each.dataset.month === month;
+      if (on === (each.getAttribute("aria-current") === "true")) continue;
+      if (!on) each.removeAttribute("aria-current");
+      else {
+        each.setAttribute("aria-current", "true");
+        if (bar.scrollWidth > bar.clientWidth) bar.scrollLeft = each.offsetLeft - (bar.clientWidth - each.offsetWidth) / 2;
+      }
+    }
+  }
+
+  /** Follows the scrolling for the month in view, and the module bar's height for where the sticky head stands. */
+  followScroll() {
+    if (this.stopScroll) return;
+    let waiting = false;
+    const mark = () => {
+      if (waiting) return;
+      waiting = true;
+      requestAnimationFrame(() => {
+        waiting = false;
+        const bar = document.querySelector(".sl-exam-bar");
+        this.root.style.setProperty("--plan-bar", `${bar && getComputedStyle(bar).position === "sticky" ? Math.round(bar.getBoundingClientRect().height) : 0}px`);
+        // One line high or, with names and teachers, three: what comes into view stops below them.
+        const head = this.scroller?.querySelector("thead")?.offsetHeight;
+        if (head) this.root.style.setProperty("--plan-head", `${head + 8}px`);
+        this.markMonth();
+      });
+    };
+    // Captured, since a wide grid scrolls in its own frame and that scroll does not bubble.
+    window.addEventListener("scroll", mark, { passive: true, capture: true });
+    window.addEventListener("resize", mark);
+    this.stopScroll = () => {
+      window.removeEventListener("scroll", mark, { capture: true });
+      window.removeEventListener("resize", mark);
+    };
+    mark();
   }
 
   // ----------------------------------------------------------- the choice
@@ -469,6 +670,9 @@ class PlanView extends ExamElement {
       this.scroller.scrollTop = scroll.top;
     }
     if (scroll) window.scrollTo({ top: scroll.page });
+    // Whoever types in a field again by now stays there: the answer may come between two letters.
+    const typing = document.activeElement;
+    if (this.root.contains(typing) && typing.matches("input[data-focus], textarea[data-focus]") && typing.value !== typing.defaultValue) return;
     if (focusKey) focusField(this.root.querySelector(`[data-focus="${CSS.escape(focusKey)}"]`));
   }
 
@@ -484,10 +688,9 @@ class PlanView extends ExamElement {
     const parts = [];
     if (!this.student) {
       parts.push(pageHelp({ id: "plan", content: [h("p", {}, t("exam.plan.help")), h("p", {}, t("exam.plan.helpKeys")), ...planningFlow()] }), this.toolbar());
-      if (this.orphansOpen) parts.push(this.orphansList());
     }
     if (!plan.hasPeriods) {
-      parts.push(h("p", { class: "sl-exam-empty" }, t("exam.plan.noPeriods")));
+      parts.push(h("p", { class: "sl-exam-empty" }, t("exam.plan.noPeriods")), this.orphansOpen ? this.orphansList() : null);
       this.root.replaceChildren(...parts.filter(Boolean));
       return;
     }
@@ -501,12 +704,19 @@ class PlanView extends ExamElement {
     if (plan.columns.length > 0) {
       this.scroller = h("div", { class: "sl-exam-plan-scroll sl-exam-scroll" }, this.table());
       const panel = this.writable ? this.panel() : null;
+      parts.push(...this.yearHead());
       parts.push(h("div", { class: `sl-exam-plan-layout${panel ? " has-panel" : ""}${this.folded ? " is-folded" : ""}` }, panel, this.scroller));
     }
+    // Below the weeks and always in reach: from there an entry is dragged into the week in view.
+    if (this.orphansOpen) parts.push(this.orphansList());
     this.root.replaceChildren(...parts.filter(Boolean));
     if (this.writable) this.drawCellTools();
     this.settleStops();
     this.applyTime();
+    if (plan.columns.length > 0) {
+      fitGrid(this, this.scroller);
+      this.followScroll();
+    }
   }
 
   /**
@@ -547,7 +757,7 @@ class PlanView extends ExamElement {
     });
   }
 
-  /** In the row: how many entries have no lesson, unfolding their list below the row. */
+  /** In the row: how many entries have no lesson, unfolding their list at the window's lower edge. */
   orphansCount() {
     const count = this.plan.orphans?.length ?? 0;
     if (count === 0) return null;
@@ -559,27 +769,27 @@ class PlanView extends ExamElement {
         "data-focus": "orphans-count",
         "aria-expanded": this.orphansOpen ? "true" : "false",
         "aria-controls": "sl-exam-plan-orphans",
-        // Unfolded in place below the row: the grid keeps where it is scrolled to.
+        // Unfolded in place, at the window's lower edge: the grid keeps where it is scrolled to.
         onClick: (event) => {
           const toggle = event.currentTarget;
           this.orphansOpen = !this.orphansOpen;
           toggle.setAttribute("aria-expanded", this.orphansOpen ? "true" : "false");
           this.root.querySelector(".sl-exam-plan-orphans")?.remove();
-          if (this.orphansOpen) toggle.closest(".sl-exam-toolbar")?.after(this.orphansList() ?? "");
+          if (this.orphansOpen) this.root.append(this.orphansList() ?? "");
         },
       },
       t("exam.plan.orphansCount", { count })
     );
   }
 
-  /** Below the row, unfolded: the entries on a date and period that is no lesson of the course any more. */
+  /** Unfolded from its count in the row, below the weeks and at the window's lower edge while they scroll: the entries on a date and period that is no lesson of the course any more. */
   orphansList() {
     const { orphans } = this.plan;
     if (!orphans || orphans.length === 0) return null;
     return h(
       "section",
       { class: "sl-exam-plan-orphans", id: "sl-exam-plan-orphans", "aria-label": t("exam.plan.orphans") },
-      h("p", { class: "sl-exam-quiet" }, t("exam.plan.orphansHelp")),
+      h("h2", {}, t("exam.plan.orphans")),
       h(
         "ul",
         { class: "sl-exam-plan-orphan-list" },
@@ -611,13 +821,18 @@ class PlanView extends ExamElement {
               : null
           )
         )
-      )
+      ),
+      // Last, so no entry starts its drag in the band at the window's edge that scrolls the page.
+      h("p", { class: "sl-exam-quiet" }, t("exam.plan.orphansHelp"))
     );
   }
 
   table() {
     const { plan } = this;
-    const weekdays = format.weekdayNames();
+    const weekdays = format.weekdayLongNames();
+    // One subject on the whole site: a lesson is told by its day and period. Its name stands out only where it says more.
+    const alike = this.sharedTeachers() !== null;
+    const named = plan.columns.some((column) => column.title !== plan.course.subject);
     const head = h(
       "tr",
       {},
@@ -626,9 +841,9 @@ class PlanView extends ExamElement {
         h(
           "th",
           { scope: "col", class: "sl-exam-plan-column-head", "data-column": column.key },
-          h("span", { class: "sl-exam-plan-column-title" }, column.title),
           h("span", { class: "sl-exam-plan-column-when" }, `${weekdays[column.weekday - 1]}, ${t("exam.plan.periodN", { period: column.period })}`),
-          h("span", { class: "sl-exam-plan-column-teachers" }, column.teachers.map((teacher) => teacher.name ?? teacher.username).filter(Boolean).join(", "))
+          h("span", { class: `sl-exam-plan-column-title${named ? "" : " sl-exam-visually-hidden"}` }, column.title),
+          h("span", { class: `sl-exam-plan-column-teachers${alike ? " sl-exam-visually-hidden" : ""}` }, teacherNames(column))
         )
       ),
       h("th", { scope: "col", class: "sl-exam-plan-info-head" }, t("exam.plan.info"))
@@ -645,6 +860,7 @@ class PlanView extends ExamElement {
       groups.at(-1).append(this.weekRow(week, week.monday === currentMonday));
     }
     const table = h("table", { class: "sl-exam-plan-grid", "aria-label": t("exam.plan.gridLabel", { subject: plan.course.subject }) }, h("thead", {}, head), groups);
+    layGrid(table, plan.columns.length);
     table.addEventListener("keydown", (event) => this.keys(event));
     table.addEventListener("click", (event) => {
       if (!this.writable || event.target.closest("button, a, input, textarea, select, label")) return;
@@ -682,8 +898,9 @@ class PlanView extends ExamElement {
       "th",
       { scope: "row", class: "sl-exam-plan-week-cell" },
       this.writable ? this.weekHandle(week) : null,
-      h("span", { class: "sl-exam-plan-week-date" }, format.date(week.monday)),
-      h("span", { class: "sl-exam-plan-week-number" }, t("exam.plan.weekNumber", { number: week.number }))
+      h("span", { class: "sl-exam-plan-week-date" }, format.dayMonth(week.monday), h("span", { class: "sl-exam-plan-week-to" }, ` – ${format.dayMonth(addDays(week.monday, 4))}`)),
+      h("span", { class: "sl-exam-plan-week-number" }, t("exam.plan.weekNumber", { number: week.number })),
+      h("span", { class: "sl-exam-plan-this-week", hidden: !current }, t("exam.plan.thisWeek"))
     );
     const cells = band
       ? [h("td", { colspan: String(plan.columns.length), class: "sl-exam-plan-band" }, h("span", { class: "sl-exam-plan-band-label" }, band))]
@@ -728,6 +945,15 @@ class PlanView extends ExamElement {
       },
       chosen ? h("span", { class: "sl-exam-visually-hidden sl-exam-plan-chosen-mark" }, t("exam.plan.chosen")) : null,
       h("div", { class: "sl-exam-plan-cell-head" }, tools ?? cancelledTools, marks, markAll),
+      // The lesson's own day and time, for the open week and a phone; the cell's name says it already.
+      h(
+        "p",
+        { class: "sl-exam-plan-cell-when", "aria-hidden": "true" },
+        column.title === this.plan.course.subject ? null : h("span", { class: "sl-exam-plan-cell-title" }, column.title),
+        h("span", { class: "sl-exam-plan-cell-day" }, format.weekdayDay(lesson.date)),
+        h("span", { class: "sl-exam-plan-cell-time" }, `${lesson.start}–${lesson.end}`),
+        h("span", { class: "sl-exam-plan-over", hidden: true }, t("exam.plan.over"))
+      ),
       lesson.cancelled && lesson.entries.length > 0 ? h("p", { class: "sl-exam-plan-cancelled-content" }, t("exam.plan.cancelledContentHere")) : null,
       entries,
       ghosts,
@@ -1197,7 +1423,7 @@ class PlanView extends ExamElement {
       // Stored on Enter and on leaving the field (planning-ui-foundations D6).
       add = storeOnLeave(h("form", { class: "sl-exam-plan-week-note-add" }, field), field, (text, focusKey, clear) => this.change("/plan/notes", "POST", { monday: week.monday, text }, { focusKey, after: clear }));
     }
-    return h("td", { class: "sl-exam-plan-info", "data-label": t("exam.plan.info") }, parts.length > 0 ? h("ul", { class: "sl-exam-plan-derived" }, parts) : null, notes.length > 0 ? h("ul", { class: "sl-exam-plan-notes" }, notes) : null, add);
+    return h("td", { class: "sl-exam-plan-info", "data-label": t("exam.plan.alsoThisWeek") }, parts.length > 0 ? h("ul", { class: "sl-exam-plan-derived" }, parts) : null, notes.length > 0 ? h("ul", { class: "sl-exam-plan-notes" }, notes) : null, add);
   }
 
   /** The chosen cell's own tools: a page from the picker and a text. */
@@ -1631,18 +1857,19 @@ class ForecastView extends PlanView {
     this.redraw();
     if (!this.dragging) {
       this.dragging = true;
-      enableGridDrag(this.root, { sourceOf: (element) => this.sourceOf(element), targetAt: (x, y, item) => this.targetAt(x, y, item), drop: (item, element, zone) => this.dropAt(item, element, zone), scroller: () => this.scroller });
+      enableGridDrag(this.root, { sourceOf: (element) => this.sourceOf(element), targetAt: (x, y, item) => this.targetAt(x, y, item), drop: (item, element, zone) => this.dropAt(item, element, zone), ...dragView(this) });
       openNoteOnClick(this.root);
       brickKeys(this.root, { vertical: (event, brick) => this.brickUpDown(event, brick) });
     }
     if (!this.scrolled) {
       this.scrolled = true;
       requestAnimationFrame(() => {
+        this.fitGrid?.();
         if (this.dates) this.root.querySelector(".sl-exam-plan-cell.is-this-week")?.scrollIntoView({ block: "center" });
         // The focus on the chosen lesson when it is in view, else on the first lesson in view (planning-ui-foundations D7).
         const cells = [...this.root.querySelectorAll(".sl-exam-plan-cell[data-key]")];
         const chosen = cells.find((cell) => cell.dataset.key === this.chosen);
-        const target = chosen && inView(chosen, this.scroller) ? chosen : cells.find((cell) => inView(cell, this.scroller));
+        const target = chosen && inView(chosen, this) ? chosen : cells.find((cell) => inView(cell, this));
         target?.focus({ preventScroll: true });
       });
     }
@@ -1667,15 +1894,15 @@ class ForecastView extends PlanView {
    * at; each row's date column as over, current or to come by the weeks its
    * lessons are dated in. An undated row has no time.
    */
-  applyWeeks(now) {
+  applyWeeks(now, anchor) {
     const monday = mondayOf(now.date);
     for (const cell of this.root.querySelectorAll(".sl-exam-plan-cell[data-key]")) {
       const timed = this.timeOf(cell.dataset.key);
       cell.classList.toggle("is-this-week", Boolean(timed) && mondayOf(timed.date) === monday);
     }
     for (const row of this.root.querySelectorAll(".sl-exam-plan-week[data-week]")) {
-      const mondays = [...row.querySelectorAll(".sl-exam-plan-cell[data-key]")].map((cell) => this.timeOf(cell.dataset.key)?.date).filter(Boolean).map(mondayOf);
-      markWeek(row, mondays.length === 0 ? null : mondays.includes(monday) ? "current" : mondays.every((each) => each < monday) ? "past" : "future");
+      const dated = [...row.querySelectorAll(".sl-exam-plan-cell[data-key]")].map((cell) => this.timeOf(cell.dataset.key)).filter(Boolean);
+      markWeek(row, dated.length === 0 ? null : dated.includes(anchor) ? "current" : dated.every((lesson) => hasEnded(lesson, now)) ? "past" : "future");
     }
   }
 
@@ -1893,6 +2120,8 @@ class ForecastView extends PlanView {
     this.drawCellTools();
     this.settleStops();
     this.applyTime();
+    fitGrid(this, this.scroller);
+    this.followScroll();
   }
 
   /** Whose dates the lessons show, in short - the whole sentence as its title and description - or how to see them (lesson-forecast). */
@@ -1951,6 +2180,7 @@ class ForecastView extends PlanView {
       );
     }
     const table = h("table", { class: "sl-exam-plan-grid sl-exam-forecast-grid", "aria-label": t("exam.forecast.gridLabel", { name: forecast.name }) }, h("thead", {}, head), body);
+    layGrid(table, perWeek);
     table.addEventListener("keydown", (event) => this.keys(event));
     table.addEventListener("click", (event) => {
       if (event.target.closest("button, a, input, textarea, select, label")) return;

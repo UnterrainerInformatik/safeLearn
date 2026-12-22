@@ -14,6 +14,7 @@
  * memory and does not survive a restart.
  */
 
+import { myCrumbs } from "./bar.js";
 import { checkDevice, keptUserAgent, nextOpenTestsChange, openTestsOf, ownAttempt, recordBeat, recordFocus, resultView, saveAnswer, startAttempt, studentReview, submitAttempt, writingView } from "./attempts.js";
 import { NotFoundError, viennaToday } from "./classes.js";
 import { runningProjectsOf } from "./projects.js";
@@ -364,7 +365,7 @@ export function registerAttemptRoutes(router, { db, handle, startPage, periods =
   );
 
   // The review of one of the student's attempts, opened from their results:
-  // like `/my`, no bar, and a way back to it. The element asks the review
+  // like `/my`, no bar, and the way back to it in the top bar's path. The element asks the review
   // route, which decides whether the asker may see it.
   router.get(
     "/my/attempts/:id",
@@ -373,10 +374,9 @@ export function registerAttemptRoutes(router, { db, handle, startPage, periods =
       const { t } = await i18nOf(req);
       const title = t("exam.review.title");
       const body = `
-        <p class="sl-exam-review-back"><a href="/exam/my">${escapeHtml(t("exam.review.backToResults"))}</a></p>
         <h1>${escapeHtml(title)}</h1>
         ${embedPlaceholder("attempt-review", { attempt: String(idParam(req.params.id)) }, t("app.embed.loading"))}`;
-      res.send(await wrapInPage(body, startPage(), req, { title, wide: true }));
+      res.send(await wrapInPage(body, startPage(), req, { title, wide: true, crumbs: myCrumbs(t) }));
     })
   );
 

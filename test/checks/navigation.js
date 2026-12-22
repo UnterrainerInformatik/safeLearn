@@ -310,9 +310,7 @@ describe("navigation", () => {
           address,
           `${address} should be served where it was asked for`
         );
-        const shownAs = await session.page.$eval("#topbar .topbar-title", (title) =>
-          title.textContent.trim()
-        );
+        const shownAs = await session.page.$eval("#topbar .topbar-title", (title) => title.title);
         assert.ok(
           shownAs.includes(folder) && shownAs.includes(file),
           `the open page should be named as it is written — "${folder}/${file}" — but is named "${shownAs}"`
@@ -638,15 +636,15 @@ describe("navigation", () => {
       // also scroll a clipped folder, which no reader is able to do.
       pane.scrollTop += entry.getBoundingClientRect().bottom - column.bottom + 20;
       const box = entry.getBoundingClientRect();
-      // A pseudo-element has no box to ask for, so the handle is read off its styles.
-      const handle = getComputedStyle(sidebar, "::before");
+      const handle = document.querySelector(".sl-sidebar-resize").getBoundingClientRect();
+      const around = sidebar.getBoundingClientRect();
       return {
         scrolled: pane.scrollTop,
         sidebarScrolled: sidebar.scrollTop,
         reachable: document.elementFromPoint(box.left + 3, box.top + box.height / 2) === entry,
         entryBottom: box.bottom,
         columnBottom: column.bottom,
-        handle: { top: parseFloat(handle.top), height: parseFloat(handle.height), column: sidebar.clientHeight },
+        handle: { top: handle.top - around.top, height: handle.height, column: sidebar.clientHeight },
       };
     });
     assert.ok(end.scrolled > 2500, `the tree should scroll through the whole list, but stops at ${end.scrolled}px`);

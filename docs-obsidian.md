@@ -214,7 +214,7 @@ The rule for `$` is Obsidian's: the opening `$` is not followed by a space, the 
 KaTeX is not MathJax, which Obsidian uses. Nearly everything a lesson needs is the same, but a command KaTeX does not know is shown in red as its source, and a formula that does not parse at all is shown as its source marked as an error. Either is visible on the first render, and the rest of the page is not affected.
 
 ## Links To Headings And Blocks
-Every heading carries an anchor made of its text: lowercased, spaces as `-`, punctuation removed, umlauts kept. `## Übung 3: Größen` is `#übung-3-größen`. A second heading with the same text gets `-2`, a third `-3`. The Content list in the sidebar uses these anchors, so a link to a heading is the same for every reader and every load.
+Every heading carries an anchor made of its text: lowercased, spaces as `-`, punctuation removed, umlauts kept. `## Übung 3: Größen` is `#übung-3-größen`. A second heading with the same text gets `-2`, a third `-3`. The Content list at the right of the text uses these anchors, so a link to a heading is the same for every reader and every load.
 
 A wiki link can name a heading or a block, of another note or of the same page:
 

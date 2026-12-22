@@ -49,6 +49,7 @@ const compose = readFileSync(path.join(projectRoot, composePath), "utf8");
  * somebody makes rather than one that happens by omission.
  */
 const optionalWithDefault = new Map([
+  ["HOST", "app.js listens on 0.0.0.0 without it; only a local run names an address of its own."],
   [
     "PERMISSION_VISIBILITY_INTERVAL_MS",
     "obsidian.js defaults it to 5000 ms; a deployment only sets it to tune that.",

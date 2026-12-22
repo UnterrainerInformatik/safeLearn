@@ -446,7 +446,7 @@ An entry of a copy SHALL count, for whether a plan's text entry covers it (`less
 
 When the page of a lesson plan is opened with a course in the bar that uses the lesson plan's curriculum, in a school year that is not closed, and that the reader may read, the page SHALL carry that course's dates: the n-th lesson of a semester of the lesson plan SHALL show the date, weekday and period of the n-th lesson of the course that takes place in that semester of the school year, cancelled lessons not counted. The page SHALL name the course whose dates it shows and SHALL say that the dates follow the lesson plan lesson by lesson, not what the lesson log holds. A row of the lesson plan SHALL show beside its number the dates its lessons span.
 
-With dates the page SHALL bring the first lesson dated in the current week into view when it opens, and SHALL show its lessons in the lesson log's looks (`lesson-plan`): a lesson whose dated lesson has ended green; the one that runs now, or else the next one, with the plain tray, an orange outline and the words "Now" or "Next lesson"; the later ones grey. A row's date column SHALL take the colour of the weeks its lessons are dated in: green when they are all over, the orange tint when one lies in the current week, grey otherwise; an undated row keeps the plain look.
+With dates the page SHALL bring the first lesson dated in the current week into view when it opens, and SHALL show its lessons in the lesson log's looks (`lesson-plan`): the one that runs now, or else the next one, on the light orange ground with the words "Now" or "Next lesson"; only the row that holds that lesson standing open as a card; every other lesson, past or to come, on the plain ground, a past one said to be past for assistive technology. The rows SHALL all be shown alike, since a row of a lesson plan is no calendar week: none stands open and none says "This week".
 
 A lesson of the lesson plan beyond the last lesson the course has in that semester SHALL say that the course has no lesson left for it. When today lies outside the school year, no lesson SHALL be brought into view as this week's.
 
@@ -467,7 +467,7 @@ Without a course in the bar, with a course of another curriculum or of a closed 
 #### Scenario: The current week
 
 - **WHEN** the teacher opens that page on Saturday 2026-12-19
-- **THEN** the lessons dated Monday 2026-12-14 are in view and green like the lessons before them, the lesson dated Monday 2026-12-21, period 1 is outlined in orange and says "Next lesson", and the lessons after it are grey, as in the lesson log
+- **THEN** the lessons dated Monday 2026-12-14 are in view on the plain ground like the lessons before them, the lesson dated Monday 2026-12-21, period 1 stands on the orange ground and says "Next lesson", and the lessons after it stand on the plain ground, as in the lesson log
 
 #### Scenario: More lessons than the semester has
 
@@ -491,12 +491,12 @@ Without a course in the bar, with a course of another curriculum or of a closed 
 
 ### Requirement: A lesson plan's row is clearly bounded
 
-On a lesson plan's page, each row SHALL be set apart from the rows above and below it by a boundary that is clearly stronger than the borders between the lessons within the row, so that a reader looking at one lesson perceives where its row begins and ends, as in the lesson log (`lesson-plan`). It SHALL hold with and without a course's dates, in light and in dark mode against every look of a lesson, in Chromium and in Firefox, and at a phone's width.
+On a lesson plan's page, each row SHALL be set apart from the rows above and below it by a line, with none between the lessons within the row, so that a reader looking at one lesson perceives where its row begins and ends, as in the lesson log (`lesson-plan`). It SHALL hold with and without a course's dates, in light and in dark mode against every look of a lesson, in Chromium and in Firefox, and at a phone's width.
 
 #### Scenario: A lesson plan with dates
 
 - **WHEN** a teacher opens the lesson plan `WMC 4` with `4BHIF WMC` in the bar and looks at lesson 4
-- **THEN** its row has a boundary above and below that is clearly stronger than the lines between its lessons
+- **THEN** its row has a line above and below, and none between its lessons
 
 #### Scenario: Without dates
 
@@ -584,14 +584,14 @@ A click on an item of the curriculum SHALL always find a chosen lesson to go int
 
 ### Requirement: The lesson plan's page moves and stores as the lesson log does
 
-On a lesson plan's page, while an entry or a lesson is dragged and the pointer nears an edge of the grid's frame, the grid SHALL scroll in that direction, so that a drop can land on a lesson that was not in view. A move by keyboard SHALL be announced to assistive technology without taking the focus, with what was moved and the semester and number of the lesson it now stands in, and a move that is not possible SHALL be announced as such.
+On a lesson plan's page, while an entry or a lesson is dragged and the pointer nears an edge of what is in view of the grid, the page, or the frame of a grid that scrolls sideways, SHALL scroll in that direction, so that a drop can land on a lesson that was not in view. A move by keyboard SHALL be announced to assistive technology without taking the focus, with what was moved and the semester and number of the lesson it now stands in, and a move that is not possible SHALL be announced as such.
 
 The field for a new text of a lesson SHALL store what was typed on Enter and when the focus leaves the field; text that is only whitespace SHALL store nothing, and Escape SHALL empty the field and store nothing (`lesson-plan`, "A week's note and a lesson's new text are stored on leaving the field").
 
 #### Scenario: A drag to the second semester
 
-- **WHEN** a teacher picks up an entry of lesson 3 of the first semester and holds the pointer at the lower edge of the grid's frame
-- **THEN** the grid scrolls down, and releasing over lesson 2 of the second semester puts the entry there
+- **WHEN** a teacher picks up an entry of lesson 3 of the first semester and holds the pointer at the lower edge of the window
+- **THEN** the page scrolls down, and releasing over lesson 2 of the second semester puts the entry there
 
 #### Scenario: A text left by Tab
 

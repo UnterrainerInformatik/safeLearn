@@ -57,6 +57,12 @@ function markTopAnchor() {
     );
     if (sidebarAnchor) {
       sidebarAnchor.classList.add("highlight");
+      // A list longer than its column follows; the page itself is not scrolled.
+      const list = sidebarAnchor.parentElement;
+      const row = sidebarAnchor.getBoundingClientRect();
+      const box = list.getBoundingClientRect();
+      if (row.top < box.top) list.scrollTop -= box.top - row.top;
+      else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
     }
   }
 }
@@ -100,6 +106,45 @@ document.addEventListener("DOMContentLoaded", (event) => {
 });
 
 /**
+ * Remembers what the reader has before them and answers a function that puts it
+ * back at its height. A new sidebar width wraps the page's lines anew, which
+ * makes a long page taller or shorter above the window too: without this the
+ * lesson log would stand at another week. The browser's own scroll anchoring
+ * does not act on a change of padding. At the top of the page nothing is held.
+ */
+function holdReadingPlace() {
+  const content = document.querySelector("#markdown-content");
+  if (!content || window.scrollY === 0) return () => {};
+  const stays = (element) => {
+    for (let part = element; part && part !== content; part = part.parentElement) {
+      if (["sticky", "fixed"].includes(getComputedStyle(part).position)) return true;
+    }
+    return false;
+  };
+  const style = getComputedStyle(content);
+  const box = content.getBoundingClientRect();
+  const left = box.left + parseFloat(style.paddingLeft);
+  const x = left + (Math.min(box.right, window.innerWidth) - left) * 0.6;
+  let place = null;
+  for (let y = 120; y < window.innerHeight && !place; y += 24) {
+    const hit = document.elementFromPoint(x, y);
+    if (!hit || hit === content || !content.contains(hit) || stays(hit)) continue;
+    const block = hit.closest("tr, li, p, pre, h1, h2, h3, h4, h5, h6") ?? hit;
+    if (content.contains(block) && block.getBoundingClientRect().height < window.innerHeight) place = block;
+  }
+  if (!place) return () => {};
+  const top = place.getBoundingClientRect().top;
+  const restore = () => {
+    if (place.isConnected) window.scrollBy({ top: place.getBoundingClientRect().top - top, behavior: "instant" });
+  };
+  return () => {
+    restore();
+    // Tables that fit themselves to the new width do so once it is laid out.
+    requestAnimationFrame(() => requestAnimationFrame(restore));
+  };
+}
+
+/**
  * The burger: an overlay the button opens and closes at 1024px and below, a
  * column it folds away above. Decided at click time and kept as two separate
  * states, so a column folded on a wide window does not turn into an open
@@ -110,7 +155,9 @@ function toggleSidebar() {
   const wrapper = document.querySelector("#wrapper");
   if (!window.matchMedia("(max-width: 1024px)").matches) {
     if (wrapper) {
+      const keepPlace = holdReadingPlace();
       wrapper.classList.toggle("sl-sidebar-folded");
+      keepPlace();
     }
   } else if (sidebar) {
     if (sidebar.classList.contains("width-reveal")) {
@@ -142,8 +189,58 @@ function toggleSidebar() {
     } else {
       burger.classList.add("force-rotate-left");
     }
+    const expanded = window.matchMedia("(max-width: 1024px)").matches
+      ? sidebar?.classList.contains("width-reveal")
+      : !wrapper?.classList.contains("sl-sidebar-folded");
+    burger.setAttribute("aria-expanded", String(Boolean(expanded)));
   }
 }
+
+function syncSidebarState() {
+  const burger = document.querySelector(".topbar-burger");
+  const sidebar = document.querySelector("#sidebar");
+  const wrapper = document.querySelector("#wrapper");
+  if (!burger) return;
+  const mobile = window.matchMedia("(max-width: 1024px)").matches;
+  if (!mobile) {
+    // Mobile inline sizing must not leak into the desktop layout.
+    sidebar?.classList.remove("width-reveal");
+    sidebar?.style.removeProperty("max-width");
+    sidebar?.style.removeProperty("display");
+    sidebar?.style.removeProperty("visibility");
+  }
+  const expanded = mobile
+    ? Boolean(sidebar?.classList.contains("width-reveal"))
+    : !wrapper?.classList.contains("sl-sidebar-folded");
+  burger.setAttribute("aria-expanded", String(expanded));
+  if (expanded) {
+    burger.classList.remove("force-rotate-left");
+  } else if (!mobile) {
+    burger.classList.add("force-rotate-left");
+  } else {
+    burger.classList.remove("force-rotate-left");
+  }
+}
+syncSidebarState();
+window.addEventListener("resize", syncSidebarState);
+
+document.addEventListener("click", (event) => {
+  if (!window.matchMedia("(max-width: 1024px)").matches) return;
+  const sidebar = document.querySelector("#sidebar");
+  if (!sidebar?.classList.contains("width-reveal")) return;
+  if (sidebar.contains(event.target) || event.target.closest(".topbar-burger")) return;
+  toggleSidebar();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.defaultPrevented) return;
+  if (!window.matchMedia("(max-width: 1024px)").matches) return;
+  const sidebar = document.querySelector("#sidebar");
+  if (!sidebar?.classList.contains("width-reveal")) return;
+  event.preventDefault();
+  toggleSidebar();
+  document.querySelector(".topbar-burger")?.focus();
+});
 
 // The length of the max-height transition of a folder, with some slack.
 const dirListTransitionMs = 350;
@@ -176,6 +273,15 @@ function toggleDirList(name) {
       list.style.visibility = "";
       list.classList.add("normal-reveal");
     }
+  }
+  const control = list?.classList.contains("sidebar-dirlist")
+    ? document.querySelector(".sidebar-title-dirlist")
+    : document.querySelector(`.folder-name[aria-controls="${name}-contents"]`);
+  if (list) {
+    list.inert = !list.classList.contains("normal-reveal");
+  }
+  if (control) {
+    control.setAttribute("aria-expanded", String(Boolean(list?.classList.contains("normal-reveal"))));
   }
   const chevron = document.querySelector(`.${name}-chevron`);
   if (chevron) {
@@ -292,38 +398,73 @@ function initFolderLine() {
 }
 initFolderLine();
 
-function toggleTopdownMenu() {
-  const sidebar = document.querySelector("#topdown-menu");
-  if (sidebar) {
-    if (sidebar.classList.contains("width-reveal")) {
-      sidebar.style.maxWidth = "0px";
-      sidebar.classList.remove("width-reveal");
-    } else {
-      sidebar.style.display = "block !important";
-      sidebar.style.visibility = "hidden";
-      sidebar.style.maxWidth = "none";
-      // Force a reflow to ensure that scrollWidth is calculated correctly
-      void sidebar.offsetWidth;
-      const width = sidebar.scrollWidth;
-      // Set max-height back to 0 and then to the height so it transitions
-      sidebar.style.maxWidth = "0px";
-      window.getComputedStyle(sidebar).width; // Force repaint
-      sidebar.style.maxWidth = width + "px";
-      // Make the content invisible again and let the transition make it visible
-      sidebar.style.display = "";
-      sidebar.style.visibility = "";
-      sidebar.classList.add("width-reveal");
-    }
-  }
+/**
+ * Opens or closes the Content list where it is a panel below the top bar
+ * (`page-navigation`). A click on an entry or elsewhere and Escape close it.
+ */
+function toggleContentPane(open = !document.querySelector(".sl-content-pane").classList.contains("is-open")) {
+  document.querySelector(".sl-content-pane").classList.toggle("is-open", open);
+  document.querySelector(".sl-content-button").setAttribute("aria-expanded", String(open));
+  if (open) markTopAnchor();
+}
 
-  const chevron = document.querySelector(".topdown-menu-chevron");
-  if (chevron) {
-    if (chevron.classList.contains("force-rotate-right")) {
-      chevron.classList.remove("force-rotate-right");
-    } else {
-      chevron.classList.add("force-rotate-right");
-    }
+function initContentPane() {
+  const pane = document.querySelector(".sl-content-pane");
+  const button = document.querySelector(".sl-content-button");
+  if (!pane || !button) return;
+  document.addEventListener("click", (event) => {
+    if (!pane.classList.contains("is-open") || button.contains(event.target)) return;
+    if (!pane.contains(event.target) || event.target.closest("a")) toggleContentPane(false);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented || !pane.classList.contains("is-open")) return;
+    event.preventDefault();
+    toggleContentPane(false);
+    button.focus();
+  });
+}
+initContentPane();
+
+/**
+ * Shows a folder in the navigation tree, for the top bar's path: brings the
+ * sidebar in, opens the tree and the folders down to `path`, and puts the
+ * folder's row at the top of the tree with the focus on it.
+ */
+function showFolderInTree(path) {
+  const scroller = document.querySelector(".sl-tree-scroll");
+  const folder = scroller?.querySelector(`.folder[data-path="${CSS.escape(path)}"]`);
+  if (!folder) return;
+  const overlay = window.matchMedia("(max-width: 1024px)").matches;
+  const shown = overlay
+    ? document.querySelector("#sidebar").classList.contains("width-reveal")
+    : !document.querySelector("#wrapper").classList.contains("sl-sidebar-folded");
+  if (!shown) toggleSidebar();
+  const closed = [];
+  for (let list = folder.querySelector(":scope > .folder-files"); list; list = list.parentElement.closest(".folder-files, .sidebar-dirlist")) {
+    if (!list.classList.contains("normal-reveal")) closed.unshift(list);
   }
+  for (const list of closed) {
+    toggleDirList(list.classList.contains("sidebar-dirlist") ? "sidebar-dirlist" : list.id.replace(/-contents$/, ""));
+    list.style.maxHeight = "none";
+  }
+  const row = folder.querySelector(":scope > .folder-name");
+  const start = performance.now();
+  // The sidebar as an overlay has no room until it has slid in.
+  const reveal = () => {
+    const box = row.getBoundingClientRect();
+    scroller.scrollTop += box.top - scroller.getBoundingClientRect().top;
+    if (performance.now() - start < (shown ? 0 : sidebarTransitionMs)) requestAnimationFrame(reveal);
+    else row.focus({ preventScroll: true });
+  };
+  reveal();
+}
+
+// The slide itself is css/movement.css; only the state is set here.
+function toggleTopdownMenu() {
+  const menu = document.querySelector("#topdown-menu");
+  if (!menu) return;
+  const open = menu.classList.toggle("width-reveal");
+  document.querySelector(".topdown-menu-chevron")?.classList.toggle("menu-open", open);
 }
 
 // Any click outside the open settings menu closes it. The chevron is left
@@ -1171,7 +1312,7 @@ const darkModeAffectedElements = [
   "#topdown-menu",
   "#searchField",
   ".sidebar-dirlist a",
-  ".sidebar-anchors a",
+  ".sl-content-pane",
 ];
 
 function applyAttributes() {
@@ -1326,34 +1467,58 @@ function setLocale(loc) {
 /*
  * This script is used to resize the right panel by dragging the border.
  */
-const BORDER_SIZE = 4;
 const panel = document.getElementById("sidebar");
 
-let m_pos;
+// The width and the pointer where the drag began: the width follows from
+// them, so the handle meets the pointer again after it went past a bound.
+let dragFrom;
 function resize(e) {
-  const dx = m_pos - e.x;
-  m_pos = e.x;
-  panel.style.width = parseInt(getComputedStyle(panel, "").width) - dx + "px";
+  setSidebarWidth(dragFrom.width + e.x - dragFrom.x);
+}
+
+function setSidebarWidth(width) {
+  const bounded = Math.max(250, Math.min(360, width));
+  const keepPlace = window.matchMedia("(max-width: 1024px)").matches ? () => {} : holdReadingPlace();
+  document.documentElement.style.setProperty("--sl-sidebar-width", `${bounded}px`);
+  keepPlace();
+  document.querySelector(".sl-sidebar-resize")?.setAttribute("aria-valuenow", String(bounded));
 }
 
 panel.addEventListener(
   "mousedown",
   function (e) {
-    const cs = getComputedStyle(panel, "");
-    const w =
-      parseInt(cs.width) + parseInt(cs.paddingLeft) + parseInt(cs.paddingRight);
-    if (e.offsetX >= w - BORDER_SIZE) {
-      m_pos = e.x;
-      document.addEventListener("mousemove", resize, false);
-    }
+    if (!e.target.closest(".sl-sidebar-resize")) return;
+    e.preventDefault();
+    dragFrom = { x: e.x, width: parseInt(getComputedStyle(panel).width, 10) };
+    document.documentElement.classList.add("sl-sidebar-resizing");
+    document.addEventListener("mousemove", resize, false);
   },
   false
 );
+
+const sidebarResizeHandle = document.querySelector(".sl-sidebar-resize");
+if (sidebarResizeHandle) {
+  const initialWidth = parseInt(getComputedStyle(panel).width, 10);
+  sidebarResizeHandle.setAttribute("aria-valuenow", String(initialWidth));
+  sidebarResizeHandle.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const step = event.shiftKey ? 20 : 10;
+    const width = parseInt(getComputedStyle(panel).width, 10);
+    setSidebarWidth(width + (event.key === "ArrowRight" ? step : -step));
+  });
+}
 
 document.addEventListener(
   "mouseup",
   function () {
     document.removeEventListener("mousemove", resize, false);
+    document.documentElement.classList.remove("sl-sidebar-resizing");
   },
   false
 );
+
+window.addEventListener("blur", () => {
+  document.removeEventListener("mousemove", resize, false);
+  document.documentElement.classList.remove("sl-sidebar-resizing");
+});

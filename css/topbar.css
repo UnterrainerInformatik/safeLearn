@@ -14,33 +14,103 @@
   padding: 0 10px;
 }
 
+/* The way to the page shown (`page-navigation`): Home, the folders or pages
+   between, and the page. One line, whatever the length: the parts between
+   shrink first, so the page's own name stays readable the longest, and what is
+   too long ends in an ellipsis. */
 .topbar-title {
-  font-size: 18px;
-  font-weight: 700;
   flex: 1 1 0;
   min-width: 0;
-  display: flex;
-  justify-content: center;
   margin: 0 6px;
+  font-size: 15px;
 }
 
-/* One line, whatever the length: a name that is too long ends in an ellipsis.
-   The folders shrink first, so the file name stays readable the longest. */
-.topbar-title-folders,
-.topbar-title-name {
+.topbar-crumbs {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.topbar-crumb {
+  display: flex;
+  flex: 0 9999 auto;
+  align-items: center;
   min-width: 0;
   overflow: hidden;
+}
+
+.topbar-crumb + .topbar-crumb::before {
+  content: "›";
+  flex: none;
+  margin: 0 2px;
+  opacity: 0.55;
+}
+
+.topbar-crumb :is(a, button) {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 32px;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: pre;
+  opacity: 0.75;
+  cursor: pointer;
+  transition: background-color 0.12s ease, opacity 0.12s ease;
+}
+
+.topbar-crumb :is(a, button):is(:hover, :focus-visible) {
+  background-color: rgba(127, 127, 127, 0.16);
+  opacity: 1;
+}
+
+.topbar-crumb :is(a, button):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+/* The theme's link colours stay out of the path. */
+#topbar .topbar-crumb a {
+  color: inherit;
+}
+
+.topbar-crumb-home {
+  flex: none;
+}
+
+.topbar-crumb-home a {
+  display: flex;
+  align-items: center;
+  line-height: 1;
+}
+
+.topbar-crumb-home svg {
+  display: block;
+}
+
+.topbar-title-name {
+  display: block;
+  flex: 0 1 auto;
+  padding-right: 8px;
+  font-weight: 700;
+  line-height: 32px;
   text-overflow: ellipsis;
   white-space: pre;
 }
 
-.topbar-title-folders {
-  flex: 0 1 auto;
-}
-
-.topbar-title-name {
-  flex: 0 0 auto;
-  max-width: 100%;
+.topbar-title-name::before {
+  margin-right: 8px !important;
+  font-weight: 400;
 }
 
 .topbar-menu {
@@ -76,8 +146,37 @@
     margin: 6px 1px !important;
   }
 
-  .topbar-title {
-    font-size: 16px;
+  /* Of the way there, the last link stays, as a way back, or else Home; the folders are in the sidebar. */
+  .topbar-crumb:not(.topbar-crumb-home, .topbar-crumb-back, .topbar-title-name),
+  .topbar-crumb-home:has(~ .topbar-crumb-back) {
+    display: none;
+  }
+
+  .topbar-crumb::before {
+    display: none;
+  }
+
+  .topbar-crumb-back {
+    flex: none;
+  }
+
+  .topbar-crumb-back a {
+    width: 32px;
+    padding: 0;
+    font-size: 24px;
+    text-align: center;
+  }
+
+  .topbar-crumb-back a::before {
+    content: "‹";
+  }
+
+  .topbar-crumb-back span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .sl-teacher-switch-bar {

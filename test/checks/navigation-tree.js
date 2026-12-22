@@ -1,7 +1,7 @@
 /**
  * The rows of the navigation tree (`page-navigation`): one row per unit with
  * its kinds as links, folders with the number of their pages, long names, the
- * line naming the folder being read, and the two panes of the sidebar.
+ * line naming the folder being read, and the Content list beside the text.
  *
  * Reads the folder `md/navigation-tests/`, which exists for this file and for
  * `test/checks/references.js`.
@@ -252,7 +252,7 @@ describe("the rows of the navigation tree", () => {
           const name = document.querySelector(".topbar-title-name");
           return {
             bar: document.querySelector("#topbar").getBoundingClientRect().toJSON(),
-            buttons: [...document.querySelectorAll("#topbar .sl-button, #topbar .sl-button-accent")].map((button) => {
+            buttons: [...document.querySelectorAll("#topbar .sl-button, #topbar .sl-button-accent")].filter((button) => button.checkVisibility()).map((button) => {
               const box = button.getBoundingClientRect();
               const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
               return { ...box.toJSON(), reached: button.contains(hit) };
@@ -295,7 +295,7 @@ describe("the rows of the navigation tree", () => {
         assert.deepEqual(await leftAtTheEdge(), [], `the closed menu, the switch ${checked ? "on" : "off"}`);
       }
       await click(teacher.page, ".topdown-menu-chevron");
-      await teacher.page.waitForFunction(() => document.querySelector("#topdown-menu").getBoundingClientRect().width > 200);
+      await teacher.page.waitForFunction(() => document.querySelector("#topdown-menu").getBoundingClientRect().right <= innerWidth);
       await click(teacher.page, ".topdown-menu-chevron");
       await teacher.page.waitForFunction(() => getComputedStyle(document.querySelector("#topdown-menu")).visibility === "hidden");
       assert.deepEqual(await leftAtTheEdge(), [], "closed again");
@@ -400,49 +400,152 @@ describe("the rows of the navigation tree", () => {
     }
   });
 
-  for (const [what, viewport] of [
-    ["1440px", { width: 1440, height: 600 }],
-    ["390px", { width: 390, height: 600, isMobile: true, hasTouch: true }],
-  ]) {
-    test(`at ${what} the Content list stays in view below the tree and scrolls on its own`, async () => {
-      await teacher.page.setViewport(viewport);
-      try {
-        await open(teacher, manyHeadings);
-        if (viewport.isMobile) {
-          await teacher.page.evaluate(() => toggleSidebar());
-          await new Promise((resolve) => setTimeout(resolve, 500));
-        }
-        const measured = await teacher.page.evaluate(() => {
-          const sidebar = document.querySelector("#sidebar").getBoundingClientRect();
-          const tree = document.querySelector(".sl-tree-scroll");
-          const pane = document.querySelector(".sl-content-pane");
-          const list = pane.querySelector(".sidebar-anchors");
-          const natural = pane.getBoundingClientRect().height;
-          for (let i = 0; i < 80; i++) list.append(document.createElement("br"), `heading ${i}`);
-          tree.scrollTop = 40;
-          list.scrollTop = 100;
-          const box = pane.getBoundingClientRect();
-          return {
-            natural,
-            sidebar: sidebar.height,
-            grown: box.height,
-            inView: box.bottom <= sidebar.bottom + 1 && box.top >= tree.getBoundingClientRect().bottom - 1,
-            treeScroll: tree.scrollTop,
-            listScroll: list.scrollTop,
-            treeLonger: tree.scrollHeight > tree.clientHeight,
-            column: document.querySelector("#sidebar").scrollTop,
-          };
-        });
-        assert.ok(measured.treeLonger, "the tree should be longer than its pane here");
-        assert.ok(measured.natural <= measured.sidebar * 0.4 + 1);
-        assert.ok(Math.abs(measured.grown - measured.sidebar * 0.4) <= 1, `a long list takes 40 % of ${measured.sidebar}px, but is ${measured.grown}px high`);
-        assert.ok(measured.inView, "the Content list is below the tree and in view");
-        assert.deepEqual([measured.treeScroll, measured.listScroll, measured.column], [40, 100, 0], "each part keeps its own place");
-      } finally {
-        await teacher.page.setViewport(desktop);
-      }
+  test("sidebar controls expose their state and support keyboard dismissal", async () => {
+    await open(teacher, deck);
+    const shown = await teacher.page.evaluate(() => ({
+      burger: {
+        tag: document.querySelector(".topbar-burger")?.tagName,
+        controls: document.querySelector(".topbar-burger")?.getAttribute("aria-controls"),
+        expanded: document.querySelector(".topbar-burger")?.getAttribute("aria-expanded"),
+      },
+      site: {
+        tag: document.querySelector(".sidebar-title-dirlist")?.tagName,
+        controls: document.querySelector(".sidebar-title-dirlist")?.getAttribute("aria-controls"),
+        expanded: document.querySelector(".sidebar-title-dirlist")?.getAttribute("aria-expanded"),
+      },
+      home: {
+        icon: Boolean(document.querySelector(".topbar-crumb-home a svg")),
+        named: Boolean(document.querySelector(".topbar-crumb-home a")?.getAttribute("aria-label")),
+        inSidebar: [...document.querySelectorAll("#sidebar > .sidebar-menu a")].length > 0,
+      },
+      folders: [...document.querySelectorAll(".folder-name")].map((button) => ({
+        tag: button.tagName,
+        controls: button.getAttribute("aria-controls"),
+        expanded: button.getAttribute("aria-expanded"),
+        target: Boolean(document.getElementById(button.getAttribute("aria-controls"))),
+        inert: document.getElementById(button.getAttribute("aria-controls"))?.inert,
+      })),
+      resize: {
+        role: document.querySelector(".sl-sidebar-resize")?.getAttribute("role"),
+        tabindex: document.querySelector(".sl-sidebar-resize")?.getAttribute("tabindex"),
+      },
+    }));
+    assert.deepEqual(shown.burger, { tag: "BUTTON", controls: "sidebar", expanded: "true" });
+    assert.equal(shown.site.tag, "BUTTON");
+    assert.equal(shown.site.controls, "sidebar-dirlist");
+    assert.equal(shown.site.expanded, "true");
+    assert.deepEqual(shown.home, { icon: true, named: true, inSidebar: false }, "Home stands in the top bar's path, not in the sidebar");
+    assert.ok(shown.folders.length > 0);
+    assert.ok(shown.folders.every((folder) => folder.tag === "BUTTON" && folder.target));
+    assert.ok(shown.folders.some((folder) => folder.expanded === "false" && folder.inert));
+    assert.deepEqual(shown.resize, { role: "separator", tabindex: "0" });
+
+    const collapsedFolder = await teacher.page.$eval(".folder-name[aria-expanded='false']", (button) => button.getAttribute("aria-controls"));
+    const canFocusCollapsedItem = await teacher.page.evaluate((id) => {
+      const link = document.getElementById(id).querySelector("a");
+      link?.focus();
+      return document.activeElement === link;
+    }, collapsedFolder);
+    assert.equal(canFocusCollapsedItem, false, "items in a collapsed folder must be skipped by keyboard focus");
+    await teacher.page.$eval(`.folder-name[aria-controls="${collapsedFolder}"]`, (button) => button.click());
+    assert.equal(await teacher.page.$eval(`#${collapsedFolder}`, (list) => list.inert), false);
+    await teacher.page.$eval(`.folder-name[aria-controls="${collapsedFolder}"]`, (button) => button.click());
+    assert.equal(await teacher.page.$eval(`#${collapsedFolder}`, (list) => list.inert), true);
+
+    await teacher.page.$eval(".sl-sidebar-resize", (handle) => {
+      handle.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: 360 }));
     });
-  }
+    assert.equal(await teacher.page.evaluate(() => document.documentElement.classList.contains("sl-sidebar-resizing")), true);
+    assert.equal(await teacher.page.evaluate(() => getComputedStyle(document.querySelector(".sidebar-title-dirlist")).userSelect), "none");
+    await teacher.page.evaluate(() => document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })));
+    assert.equal(await teacher.page.evaluate(() => document.documentElement.classList.contains("sl-sidebar-resizing")), false);
+
+    await teacher.page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+    await open(teacher, deck);
+    await teacher.page.evaluate(() => toggleSidebar());
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(await teacher.page.$eval(".topbar-burger", (button) => button.getAttribute("aria-expanded")), "true");
+    await teacher.page.keyboard.press("Escape");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(await teacher.page.$eval(".topbar-burger", (button) => button.getAttribute("aria-expanded")), "false");
+    assert.equal(await teacher.page.evaluate(() => document.activeElement?.classList.contains("topbar-burger")), true);
+
+    await teacher.page.evaluate(() => toggleSidebar());
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(await teacher.page.$eval("#sidebar", (sidebar) => getComputedStyle(sidebar).backgroundColor), "rgb(244, 244, 244)");
+    await teacher.page.setViewport(desktop);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const desktopAfterSwitch = await teacher.page.evaluate(() => {
+      const sidebar = document.querySelector("#sidebar");
+      return {
+        width: sidebar.getBoundingClientRect().width,
+        maxWidth: sidebar.style.maxWidth,
+        widthReveal: sidebar.classList.contains("width-reveal"),
+        expanded: document.querySelector(".topbar-burger")?.getAttribute("aria-expanded"),
+      };
+    });
+    assert.ok(desktopAfterSwitch.width > 0, "the sidebar should remain visible after switching to desktop");
+    assert.equal(desktopAfterSwitch.maxWidth, "");
+    assert.equal(desktopAfterSwitch.widthReveal, false);
+    assert.equal(desktopAfterSwitch.expanded, "true");
+  });
+
+  test("at 1440px the Content list stands at the right of the text and scrolls on its own", async () => {
+    await teacher.page.setViewport({ width: 1440, height: 600 });
+    try {
+      await open(teacher, manyHeadings);
+      const measured = await teacher.page.evaluate(() => {
+        const pane = document.querySelector(".sl-content-pane");
+        const list = pane.querySelector(".sidebar-anchors");
+        for (let i = 0; i < 80; i++) list.append(Object.assign(document.createElement("a"), { textContent: `heading ${i}` }));
+        list.scrollTop = 100;
+        const box = pane.getBoundingClientRect();
+        const content = document.querySelector("#markdown-content");
+        const text = content.getBoundingClientRect().right - parseFloat(getComputedStyle(content).paddingRight);
+        return {
+          besideText: box.left >= text - 1,
+          atRight: Math.round(document.documentElement.clientWidth - box.right),
+          top: box.top,
+          inView: box.bottom <= innerHeight + 1,
+          listScroll: list.scrollTop,
+          page: scrollY,
+          sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          button: getComputedStyle(document.querySelector(".sl-content-button")).display,
+          inSidebar: document.querySelector("#sidebar .sl-content-pane") !== null,
+        };
+      });
+      assert.deepEqual(measured, { besideText: true, atRight: 0, top: 50, inView: true, listScroll: 100, page: 0, sideways: 0, button: "none", inSidebar: false });
+    } finally {
+      await teacher.page.setViewport(desktop);
+    }
+  });
+
+  test("at 390px the top bar's Content button opens the list, and an entry, a click elsewhere and Escape close it", async () => {
+    await teacher.page.setViewport({ width: 390, height: 600, isMobile: true, hasTouch: true });
+    try {
+      await open(teacher, manyHeadings);
+      const shown = () =>
+        teacher.page.evaluate(() => [
+          getComputedStyle(document.querySelector(".sl-content-pane")).display !== "none",
+          document.querySelector(".sl-content-button").getAttribute("aria-expanded"),
+        ]);
+      assert.deepEqual(await shown(), [false, "false"]);
+      await click(teacher.page, ".sl-content-button");
+      assert.deepEqual(await shown(), [true, "true"]);
+      const box = await teacher.page.$eval(".sl-content-pane", (pane) => pane.getBoundingClientRect().toJSON());
+      assert.ok(box.left >= 0 && box.right <= 390 && box.top >= 50 && box.bottom <= 600, `the panel is in the window: ${JSON.stringify(box)}`);
+      await teacher.page.keyboard.press("Escape");
+      assert.deepEqual(await shown(), [false, "false"]);
+      await click(teacher.page, ".sl-content-button");
+      await click(teacher.page, ".sidebar-anchors a:nth-of-type(2)");
+      assert.deepEqual(await shown(), [false, "false"], "an entry leads to its heading and closes the panel");
+      await click(teacher.page, ".sl-content-button");
+      await click(teacher.page, ".topbar-title-name");
+      assert.deepEqual(await shown(), [false, "false"], "a click elsewhere closes it");
+    } finally {
+      await teacher.page.setViewport(desktop);
+    }
+  });
 
   test("on a page without a Content list the tree takes the whole height", async () => {
     await open(teacher, modulePage);

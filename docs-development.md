@@ -5,6 +5,10 @@ Here you can find what the Keycloak realm behind a development instance has to l
 
 For what the suite does and how to run it, see [testing](docs-testing.md). For the general client setup, and for hosting SafeLearn against a school LDAP, see [keycloak](docs-keycloak.md). This page is about the realm you develop and test against.
 
+## Local exam demo data
+
+With the exam module enabled, run `npm run demo:exam` to seed an empty local exam database with an open school year, a `4AHIF` class, the `student` roster account, a teacher, and an Informatik course with sample lessons and plan entries. The command is safe to repeat and refuses to seed over unrelated existing school data. It prints the plan URL; sign in to the development realm as `student` / `student`. Configure the same `SCHOOL_PERIODS` in `.env` for the running app; the seed command uses a small demo schedule when that variable is unset.
+
 ## Such a realm has no LDAP, on purpose
 
 A production instance takes its roles from the school's directory: `getLdapGroups` reads the `ldap` claim, pulls every `OU=…` out of it and maps `Teachers` to `teacher` and `Students` to `student`.

@@ -19,7 +19,9 @@
  * - Near an edge of `scroller` - a table's frame scrolls both ways - and of
  *   the window, the view scrolls by itself, faster the farther in, and the
  *   target is found anew as it scrolls. `scroller` may be a function that
- *   answers the frame, for a page that draws its frame anew.
+ *   answers the frame, for a page that draws its frame anew. Where heads stay
+ *   in place above a list, `topEdge(x)` says where the list begins to show, so
+ *   the band lies below them.
  * - Escape cancels; a drop calls `drop(item, element, zone)`.
  *
  * The click a drag ends with is swallowed, so dropping never also chooses.
@@ -70,9 +72,10 @@ function ghostOf(item, source) {
 /**
  * Makes what lies under `root` draggable. `sourceOf(element)` answers the
  * thing a press on `element` would drag (any value, with a `label` and
- * optionally the `element` to mark as dragged), or null.
+ * optionally the `element` to mark as dragged), or null. `scroller` is the
+ * element that scrolls, or a function that answers it, for a view drawn anew.
  */
-export function enableGridDrag(root, { sourceOf, targetAt, drop, scroller = null }) {
+export function enableGridDrag(root, { sourceOf, targetAt, drop, scroller = null, topEdge = () => 0 }) {
   let pending = null;
   let drag = null;
 
@@ -137,7 +140,7 @@ export function enableGridDrag(root, { sourceOf, targetAt, drop, scroller = null
       moved = scrollBy(frame, stepAt(drag.x, box.left, box.right), stepAt(drag.y, box.top, box.bottom));
     }
     const page = document.scrollingElement;
-    if (!moved && page) moved = scrollBy(page, 0, stepAt(drag.y, 0, window.innerHeight));
+    if (!moved && page) moved = scrollBy(page, 0, stepAt(drag.y, topEdge(drag.x), window.innerHeight));
     if (moved) locate();
     drag.frame = requestAnimationFrame(autoScroll);
   };

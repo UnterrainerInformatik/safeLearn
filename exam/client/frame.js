@@ -1272,6 +1272,9 @@ export function saveStatus() {
           ? button({
               label: text,
               class: "sl-exam-save-first",
+              // The press must not take the focus: a refused field that loses it is saved again, which redraws this
+              // button before the click is complete.
+              onMouseDown: (event) => event.preventDefault(),
               action: () => {
                 const first = [...refused, ...unsent].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))[0];
                 focusField(first?.matches("table") ? first.querySelector("input, select") : first);

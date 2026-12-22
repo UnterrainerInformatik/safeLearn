@@ -9,7 +9,7 @@ import { getPermissionContext } from "./permission-context.js";
 import { withoutIdentity } from "./auth-mode.js";
 import { actsAsTeacherWithIdentity } from "./admin/gate.js";
 import { i18nOf } from "./i18n/server.js";
-import { compareCorpusFiles, groupUnits, parseFolderName } from "./material-names.js";
+import { compareCorpusFiles, groupUnits, parseFolderName, parsePageName } from "./material-names.js";
 import { createPageSuggester } from "./page-suggestions.js";
 import { createFormat } from "./i18n/format.js";
 import { languageNames, languages, locales } from "./i18n/t.js";
@@ -4117,10 +4117,10 @@ function getCssHashKey(folderPath) {
 function folderRow(name, folder, selected) {
   const key = getCssHashKey(folder.path);
   return `<div class="folder" data-path="${escapeHtmlAttribute(folder.path)}">
-      <div class="folder-name" onclick="toggleDirList('${key}')" style="--sl-depth: ${folder.depth - 1}"><span class="sl-nav-name">${escapeHtmlAttribute(
+      <button type="button" class="folder-name" aria-expanded="false" aria-controls="${key}-contents" onclick="toggleDirList('${key}')" style="--sl-depth: ${folder.depth - 1}"><span class="sl-nav-name">${escapeHtmlAttribute(
         parseFolderName(name).name
-      )}</span><span class="sl-nav-chevron ${key}-chevron">${lucideIcon("ChevronRight", null, "12px")}</span><span class="sl-nav-count">${folder.count}</span></div>
-      <div class="folder-files ${key}">${folderContents(folder, selected)}</div>
+      )}</span><span class="sl-nav-chevron ${key}-chevron">${lucideIcon("ChevronRight", null, "12px")}</span><span class="sl-nav-count">${folder.count}</span></button>
+      <div id="${key}-contents" class="folder-files ${key}" inert>${folderContents(folder, selected)}</div>
     </div>`;
 }
 
@@ -4154,10 +4154,9 @@ function getContentListing(req) {
   const contentMap = req.contentListing;
   const list = Object.keys(contentMap).map((guid) => {
     const o = contentMap[guid];
-    let indentation = "&nbsp;".repeat((o.indent - 1) * 2);
-    return `${indentation}<a href="#${guid}">${escapeHtmlAttribute(o.text)}</a>`;
+    return `<a href="#${guid}" style="--sl-indent: ${o.indent - 1}">${escapeHtmlAttribute(o.text)}</a>`;
   });
-  return list.join("<br>");
+  return list.join("");
 }
 
 /**
@@ -4441,21 +4440,39 @@ function propertiesDialog(properties, t) {
 }
 
 /**
- * What the top bar names: `title`, or the path of the page shown, its folders
- * apart from its file name so that the folders give way first where the bar is
- * too narrow for both. The whole text is the element's tooltip.
+ * The way to the page shown, in the top bar (`page-navigation`): Home, what
+ * lies between, and the page itself. A corpus page stands behind its folders,
+ * each a button that shows the folder in the navigation tree; a page that is no
+ * corpus file, named by `title`, behind the `crumbs` its route gives, each
+ * `{ label, href }`. Where the bar is too narrow the parts between give way
+ * before the page's name; a phone keeps the last link as a way back. The whole
+ * path, as written, is the element's tooltip.
  */
-function topBarTitle(req, title) {
-  let text = title;
-  if (text === null) {
+function topBarTitle(t, startPage, req, title, crumbs) {
+  let whole = title;
+  let name = title;
+  let folders = [];
+  if (title === null) {
     const path = decodeURIComponent(req.path);
-    text = path.startsWith(`/${dirPrefix}`) ? path.slice(dirPrefix.length + 1) : path;
+    whole = path.startsWith(`/${dirPrefix}`) ? path.slice(dirPrefix.length + 1) : path;
+    folders = whole.split("/").filter(Boolean);
+    const page = parsePageName(folders.pop() ?? "");
+    name = page.kind === null ? page.name : `${page.name} (${page.kind})`;
   }
-  const split = title === null ? text.lastIndexOf("/") + 1 : 0;
-  const folders = split === 0 ? "" : `<span class="topbar-title-folders">${escapeHtmlAttribute(text.slice(0, split))}</span>`;
-  return `<div class="topbar-title nav-font" title="${escapeHtmlAttribute(text)}">${folders}<span class="topbar-title-name">${escapeHtmlAttribute(
-    text.slice(split)
-  )}</span></div>`;
+  const home = t("app.sidebar.home");
+  const parts = [
+    `<li class="topbar-crumb topbar-crumb-home"><a href="${escapeHtmlAttribute(startPage)}" title="${escapeHtmlAttribute(home)}" aria-label="${escapeHtmlAttribute(home)}">${lucideIcon("Home")}</a></li>`,
+    ...folders.map((folder, index) => {
+      const path = folders.slice(0, index + 1).join("/");
+      return `<li class="topbar-crumb"><button type="button" data-path="${escapeHtmlAttribute(path)}" title="${escapeHtmlAttribute(t("app.topbar.showFolder"))}" onclick="showFolderInTree(this.dataset.path)">${escapeHtmlAttribute(parseFolderName(folder).name)}</button></li>`;
+    }),
+    ...crumbs.map(
+      ({ label, href }, index) =>
+        `<li class="topbar-crumb${index === crumbs.length - 1 ? " topbar-crumb-back" : ""}"><a href="${escapeHtmlAttribute(href)}"><span>${escapeHtmlAttribute(label)}</span></a></li>`
+    ),
+    `<li class="topbar-crumb topbar-title-name" aria-current="page">${escapeHtmlAttribute(name)}</li>`,
+  ];
+  return `<nav class="topbar-title nav-font" aria-label="${escapeHtmlAttribute(t("app.topbar.path"))}" title="${escapeHtmlAttribute(whole)}"><ol class="topbar-crumbs">${parts.join("")}</ol></nav>`;
 }
 
 /**
@@ -4472,13 +4489,13 @@ function teacherSwitch(t, id, place) {
       </div>`;
 }
 
-async function getTopBar(startPage, req, title = null, properties = null) {
+async function getTopBar(startPage, req, title = null, properties = null, crumbs = []) {
   const { t } = await i18nOf(req);
   return `
-    <button class="sl-button topbar-burger" style="height: 32px; margin: 6px; margin-left: 0px;" onclick="toggleSidebar()">${lucideIcon(
+    <button type="button" class="sl-button topbar-burger" aria-controls="sidebar" aria-expanded="true" aria-label="${escapeHtmlAttribute(t("app.sidebar.navigation"))}" style="height: 32px; margin: 6px; margin-left: 0px;" onclick="toggleSidebar()">${lucideIcon(
       "Menu"
     )}</button>
-    ${topBarTitle(req, title)}
+    ${topBarTitle(t, startPage, req, title, crumbs)}
     <div class="topbar-menu">
       ${
         // The exam module's home, for a session acting as a teacher, on an
@@ -4517,6 +4534,14 @@ async function getTopBar(startPage, req, title = null, properties = null) {
             )}</button>`
           : ""
       }
+      ${
+        // Where the Content list has no column of its own, the way to it.
+        req.contentListing
+          ? `<button type="button" class="sl-button sl-content-button" style="height: 32px; margin: 6px;" title="${escapeHtmlAttribute(t("app.sidebar.content"))}" aria-label="${escapeHtmlAttribute(t("app.sidebar.content"))}" aria-expanded="false" aria-controls="sl-content-pane" onclick="toggleContentPane()">${lucideIcon(
+              "List"
+            )}</button>`
+          : ""
+      }
       <button class="sl-button" style="height: 32px; margin: 6px;" onclick="openAsPresentation(false)">${lucideIcon(
         "Presentation"
       )}</button>
@@ -4530,9 +4555,7 @@ async function getTopBar(startPage, req, title = null, properties = null) {
 async function getSideBar(startPage, req) {
   const { t } = await i18nOf(req);
   return `
-    <div class="sidebar-menu">
-      <a href="${startPage}">${t("app.sidebar.home")}</a>
-    </div>
+    <div class="sl-sidebar-resize" role="separator" tabindex="0" aria-label="${escapeHtmlAttribute(t("app.sidebar.resize"))}" aria-orientation="vertical" aria-valuemin="250" aria-valuemax="360" aria-valuenow="360"></div>
     <!-- The search field, beside the tree rather than above the content,
          because it answers the same question the tree does: where is this.
          The two numbers are read by the field's script instead of being
@@ -4572,33 +4595,37 @@ async function getSideBar(startPage, req) {
         data-text-show-headings="${escapeHtmlAttribute(t("app.sidebar.showHeadings"))}"
         data-text-untitled="${escapeHtmlAttribute(t("app.sidebar.untitled"))}"></div>
     </div>
-    <div class="sidebar-title sidebar-title-dirlist row" onclick="toggleDirList('sidebar-dirlist')"><b>${t("app.sidebar.site")}</b><div class="sidebar-dirlist-chevron">${lucideIcon(
+    <button type="button" class="sidebar-title sidebar-title-dirlist row" aria-expanded="false" aria-controls="sidebar-dirlist" onclick="toggleDirList('sidebar-dirlist')"><b>${t("app.sidebar.site")}</b><span class="sidebar-dirlist-chevron">${lucideIcon(
       "ChevronRight",
       null,
-      "12px"
-    )}</div></div>
-    <!-- The tree and the Content list scroll on their own (page-navigation).
-         The button over the tree names the folder being read while its row is
+      "18px"
+    )}</span></button>
+    <!-- The tree scrolls on its own (page-navigation). The button over the tree names the folder being read while its row is
          scrolled out; obsidian-page.js fills it. -->
     <div class="sl-tree-pane">
       <button type="button" class="sl-folder-line" hidden></button>
       <div class="sl-tree-scroll">
-        <div class="sidebar-menu sidebar-dirlist">
+        <div id="sidebar-dirlist" class="sidebar-menu sidebar-dirlist" inert>
           ${await getDirectoryListing(req)}
         </div>
       </div>
     </div>
-    ${
-      req.contentListing
-        ? `<div class="sl-content-pane">
-      <div class="sidebar-title sidebar-title-content"><b>${t("app.sidebar.content")}</b></div>
-      <div class="sidebar-menu sidebar-anchors">
-        ${getContentListing(req)}
-      </div>
-    </div>`
-        : ""
-    }
   `;
+}
+
+/**
+ * The Content list of the page shown (`page-navigation`): its headings, in a
+ * column of its own at the right of the text, or, where there is no room for
+ * one, in a panel the top bar's Content button opens. Nothing for a page
+ * without rendered headings.
+ */
+async function getContentPane(req) {
+  if (!req.contentListing) return "";
+  const { t } = await i18nOf(req);
+  return `<nav id="sl-content-pane" class="sl-content-pane nav-font" aria-labelledby="sl-content-title">
+            <div id="sl-content-title" class="sidebar-title sidebar-title-content"><b>${t("app.sidebar.content")}</b></div>
+            <div class="sidebar-anchors">${getContentListing(req)}</div>
+          </nav>`;
 }
 
 function getMermaidScriptEntry() {
@@ -4937,6 +4964,8 @@ function getAutoReloadScript() {
 /**
  * `options.title` names a page that is not a corpus file - a module page under
  * /exam/ - in the top bar and the tab, where a corpus page shows its path.
+ * `options.crumbs` are the pages that lead to it, each `{ label, href }`, the
+ * outermost first; the top bar shows them between Home and the title.
  * `options.wide` lets the content use the whole width beside the sidebar
  * instead of the reading column, for the module's tables.
  * `options.sidebarFolded` opens the page with the sidebar folded away above
@@ -4992,9 +5021,9 @@ export async function wrapInPage(html, startPage, req, options = {}) {
            is the only thing that does; wrapAsDocument below serves the body the
            same way for the same reason. -->
       <body style="display: none;">
-        <div id="topbar" class="nav-font">${await getTopBar(startPage, req, title, properties)}</div>
+        <div id="topbar" class="nav-font">${await getTopBar(startPage, req, title, properties, options.crumbs)}</div>
         <div id="wrapper"${options.sidebarFolded ? ' class="sl-sidebar-folded"' : ""}>
-          <div id="sidebar" class="nav-font">${await getSideBar(
+          <div id="sidebar" class="nav-font" role="complementary" aria-label="${escapeHtmlAttribute(await i18nOf(req).then(({ t }) => t("app.sidebar.navigation")))}">${await getSideBar(
             startPage,
             req
           )}</div>
@@ -5004,6 +5033,7 @@ export async function wrapInPage(html, startPage, req, options = {}) {
   const post = `
           ${footer}${propertiesDialog(properties, t)}
           </div>
+          ${await getContentPane(req)}
           <div id="topdown-menu" class="nav-font">
             ${await getTopdownMenu(req)}
           </div>

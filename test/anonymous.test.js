@@ -299,6 +299,38 @@ describe("without an identity provider, with teacher as the reader role", () => 
     }
   });
 
+  test("the content follows the sidebar's width at once, resized, folded and unfolded", async () => {
+    const fresh = await instance.reader();
+    try {
+      await fresh.page.setViewport({ width: 1300, height: 900 });
+      await render(fresh, permissionsPage);
+      const measured = await fresh.page.evaluate(() => {
+        const state = () => [
+          document.querySelector("#sidebar").getBoundingClientRect().width,
+          getComputedStyle(document.querySelector("#markdown-content")).paddingLeft,
+        ];
+        state();
+        setSidebarWidth(260);
+        const resized = state();
+        toggleSidebar();
+        const folded = state();
+        toggleSidebar();
+        return { resized, folded, unfolded: state() };
+      });
+      assert.deepEqual(measured, { resized: [270, "260px"], folded: [0, "0px"], unfolded: [270, "260px"] });
+      // A module page (`sl-wide`) ends at the window's edge beside the sidebar as well, however little it holds.
+      const right = await fresh.page.evaluate(() => {
+        const content = document.querySelector("#markdown-content");
+        content.classList.add("sl-wide");
+        content.innerHTML = "<p>short</p>";
+        return [content.getBoundingClientRect().right, document.documentElement.clientWidth];
+      });
+      assert.equal(right[0], right[1], "a wide page takes the whole row");
+    } finally {
+      await fresh.close();
+    }
+  });
+
   test("a bookmarked presentation opens in a fresh browser without cookies", async () => {
     const fresh = await instance.reader();
     try {

@@ -2,18 +2,18 @@
 
 ## Purpose
 
-Defines the sidebar of the page view: that its Content list reflects only the page it is drawn on and the reader it is drawn for, that each folder of the navigation tree opens and closes on its own and the folders leading to the open page are shown open, how the tree shows a folder's pages as units with their kinds, that the tree and the Content list scroll independently, that the top bar stays on one line, and that the ☰ button shows and hides it at every viewport width.
+Defines the sidebar of the page view: that its Content list reflects only the page it is drawn on and the reader it is drawn for, that each folder of the navigation tree opens and closes on its own and the folders leading to the open page are shown open, how the tree shows a folder's pages as units with their kinds, that the Content list stands at the right of the text, that the top bar stays on one line, and that the ☰ button shows and hides it at every viewport width.
 
 ## Requirements
 
 ### Requirement: The Content list shows the headings of the page it is drawn on
 
-The sidebar's **Content** section SHALL list the headings of the page it is drawn on and of no other page. It SHALL be built from the same rendering of that page the reader receives, so it SHALL NOT list a heading the reader's rendering omitted. Pages rendered for other readers, before or at the same time, SHALL NOT affect it. A page of the page view that carries no rendered corpus content (the administration pages and the exam module's pages) SHALL show no Content section at all. Each entry SHALL lead to its heading by the heading's stable anchor (`note-anchors`), so an entry's address is the same address a wiki link to that heading uses.
+The page view's **Content** list SHALL list the headings of the page it is drawn on and of no other page. It SHALL be built from the same rendering of that page the reader receives, so it SHALL NOT list a heading the reader's rendering omitted. Pages rendered for other readers, before or at the same time, SHALL NOT affect it. A page of the page view that carries no rendered corpus content (the administration pages and the exam module's pages) SHALL show no Content section at all. Each entry SHALL lead to its heading by the heading's stable anchor (`note-anchors`), so an entry's address is the same address a wiki link to that heading uses.
 
 #### Scenario: A module page after a corpus page
 
 - **WHEN** a teacher reads a corpus page with headings and then opens the gradebook
-- **THEN** the gradebook's sidebar has no Content section
+- **THEN** the gradebook has no Content list
 - **AND** none of the corpus page's headings appear in it
 
 #### Scenario: An administration page after another reader's page
@@ -96,7 +96,7 @@ Every folder in the sidebar's navigation tree SHALL be identified by its full pa
 
 ### Requirement: The navigation tree is reachable to its end
 
-An open folder of the navigation tree SHALL show all of its content, whatever its length and however many folders inside it are open; nothing in it SHALL be cut off. The tree SHALL be scrollable to its last entry with one vertical scrollbar of its own, and the handle the sidebar is resized by SHALL stay in place, over the sidebar's full height, while the tree or the Content list scrolls.
+An open folder of the navigation tree SHALL show all of its content, whatever its length and however many folders inside it are open; nothing in it SHALL be cut off. The tree SHALL be scrollable to its last entry with one vertical scrollbar of its own, and the handle the sidebar is resized by SHALL stay in place, over the sidebar's full height, while the tree scrolls.
 
 #### Scenario: A tree much longer than the window
 
@@ -144,9 +144,23 @@ The navigation tree SHALL show `TECH` in dark green, `PRES` in light green, the 
 - **WHEN** a unit has the kinds `PRES`, `TECH`, `EXE` and `HW`
 - **THEN** they are light green, dark green, yellow and red
 
+### Requirement: The top bar shows the way to the page
+
+The top bar SHALL show the path to the page as a breadcrumb: Home, a link to the start page, then what lies between, then the page's name, marked as the current page. For a page of the corpus the parts between are its folders, each without its position (`material-names`), and the page's name is without its position and with its kind. Choosing a folder SHALL show that folder's row in the navigation tree, bringing the sidebar in where it is folded away. For a page of the exam module the part between SHALL be a link to the page it is reached from: a student's pages lead back to `/exam/my`, a teacher's to the module's start page. At 700 px and below only the last such link, as a way back, or else Home, and the page's name SHALL be shown. Home SHALL stand in this path only, not in the sidebar as well. While a test is written or previewed only the page's name SHALL be shown.
+
+#### Scenario: A page in a folder
+
+- **WHEN** a reader opens `demo/(02) Security/(01) Keycloak (PRES).md`
+- **THEN** the top bar shows Home, `demo`, `Security` and `Keycloak (PRES)`, and choosing `Security` shows that folder's row in the navigation tree
+
+#### Scenario: A student's lesson log
+
+- **WHEN** a student opens the lesson log of a course
+- **THEN** the top bar shows Home, a link to their overview and the page's name, on a phone the link as a way back beside the name
+
 ### Requirement: The top bar stays on one line
 
-The top bar SHALL stay on one line at every width, with every one of its buttons inside it. A name that does not fit SHALL end in an ellipsis, the folders giving way before the file name, and SHALL be readable in full as the name's tooltip. At 700 px and below, the student/teacher switch SHALL stand in the settings menu instead of the top bar.
+The top bar SHALL stay on one line at every width, with every one of its buttons inside it. A name that does not fit SHALL end in an ellipsis, the parts of the path before it giving way first, and the whole path, as written, SHALL be readable as the path's tooltip. At 700 px and below, the student/teacher switch SHALL stand in the settings menu instead of the top bar.
 
 #### Scenario: A long path on a phone
 
@@ -219,21 +233,17 @@ On a device whose pointer is coarse, every kind link of the navigation tree SHAL
 - **WHEN** a reader opens the sidebar on a phone and a row shows `PRES` and `EXE`
 - **THEN** each of the two can be tapped on an area of at least 40 px by 32 px, and the areas do not overlap
 
-### Requirement: The Content list scrolls on its own
+### Requirement: The Content list stands at the right of the text
 
-The sidebar SHALL show the navigation tree and the Content list in two parts that scroll independently. The Content list SHALL stand below the tree, be as high as its entries and at most 40 % of the sidebar's height, and SHALL stay in view however long the open tree is. On a page without a Content list the tree SHALL take the whole height.
+The Content list SHALL NOT be part of the sidebar. From 1400 px on it SHALL stand in a column of its own at the right of the text, directly below the top bar, without covering the text or widening the page, and SHALL stay in view while the page scrolls. Below that width, and on a page that uses the whole width, a Content button in the top bar SHALL open and close it as a panel below the bar; choosing an entry, a click elsewhere and Escape SHALL close the panel. A list longer than the window SHALL scroll by itself. The entry of the heading being read SHALL be marked, not by colour alone, and kept in view in the list. A page without a Content list SHALL have neither the column nor the button.
 
-#### Scenario: A long tree
+#### Scenario: A page with headings on a wide screen
 
-- **WHEN** the reader opens folders several times as high as the window on a page with headings
-- **THEN** the Content list is visible below the tree without scrolling the tree to its end
+- **WHEN** a reader opens a page with headings at 1440 px
+- **THEN** the Content list stands at the right of the text, and the top bar has no Content button
 
-#### Scenario: A long Content list
+#### Scenario: The same page on a phone
 
-- **WHEN** a page has more headings than fit into 40 % of the sidebar
-- **THEN** the Content list scrolls by itself and the tree keeps its place
+- **WHEN** the reader opens it at 390 px and chooses the Content button and then an entry
+- **THEN** the page is at that heading and the panel is closed
 
-#### Scenario: A page without headings of its own
-
-- **WHEN** the reader opens an administration page
-- **THEN** the tree uses the sidebar's whole height
