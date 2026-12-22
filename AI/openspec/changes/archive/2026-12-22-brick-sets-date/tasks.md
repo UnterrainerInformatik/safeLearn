@@ -16,4 +16,4 @@
 ## 4. Wrap-up
 
 - [x] 4.1 Adjust existing checks that assert the deadline stays, and update `docs-exam-module.md`, `docs-mcp.md`, `AI/architecture.md` and the Purpose of `lesson-log-tasks`. Run the unit tests and the affected groups; ask Gerald before a full `npm test`.
-- [ ] 4.2 After deployment, move a due brick on htl.dev together with Gerald and check the deadline in Classroom 50.
+- [x] 4.2 After deployment, move a due brick on htl.dev together with Gerald and check the deadline in Classroom 50.
