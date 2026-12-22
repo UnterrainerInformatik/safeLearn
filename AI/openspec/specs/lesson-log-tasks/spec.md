@@ -51,7 +51,7 @@ A homework without a handout and a project with neither a start nor a planned st
 
 A hand-out brick SHALL show the kind of task in words (homework or project), the task's name and its due date; a due brick SHALL say in words that the task is due, with its name and its due date. The dates SHALL be written in the reader's locale (`locale-formats`). The due date shown SHALL always be the task's current due date, wherever the brick stands.
 
-On the teacher's page a task brick's name SHALL link to the homework's column in the gradebook or to the project's page. On the students' page a homework's hand-out brick SHALL link to its handout while it is served to the student (`homework-handout`), a project's hand-out brick to the student's group's handout while the project runs (`project-handout`), and otherwise neither SHALL be a link; a due brick SHALL NOT be a link.
+On the teacher's page a task brick's name SHALL link to the homework's column in the gradebook or to the project's page. While the task can be configured in the lesson log (`planned-assessments`), a plain click on the name SHALL open its dialog instead of following the link. On the students' page a homework's hand-out brick SHALL link to its handout while it is served to the student (`homework-handout`), a project's hand-out brick to the student's group's handout while the project runs (`project-handout`), and otherwise neither SHALL be a link; a due brick SHALL NOT be a link.
 
 #### Scenario: What a student reads
 
@@ -67,6 +67,11 @@ On the teacher's page a task brick's name SHALL link to the homework's column in
 
 - **WHEN** the project `Web Shop` has a planned start and has not started
 - **THEN** its hand-out brick on the students' page names `Web Shop` without a link
+
+#### Scenario: A teacher clicks the due brick's name
+
+- **WHEN** today is 2026-10-12, `CDI 1` was handed out on 2026-10-05 and is due on 2026-11-09, and a teacher clicks `CDI 1` on its due brick
+- **THEN** the dialog of `CDI 1` opens and the lesson log stays open
 
 ### Requirement: A task brick follows a change of its dates
 
@@ -206,7 +211,9 @@ Moving a task brick onto a lesson of another date, today or later, by dragging i
 - a hand-out brick, while the task is not handed out yet: for a homework the visible-from day of its handout (`homework-handout`), for a project its planned start (`project-handout`);
 - a due brick, unless its project has ended: the due date, the date of its column in the gradebook.
 
-The hand-out day SHALL stay before the due date. When a moved hand-out brick puts the hand-out day on or after the due date, the due date SHALL become the hand-out day + 7 days, also when it was set by hand. When a moved due brick puts the due date on or before the hand-out day, the hand-out day SHALL become the due date - 7 days, but not a day before today. When both bricks were moved, the hand-out day SHALL win. Dates set this way SHALL stay within the school year; when they cannot, the move SHALL be refused and nothing stored.
+The hand-out day of a task not handed out yet SHALL be the date of the lesson its hand-out brick stands in after every move of one of its two bricks: a move of the hand-out brick onto another lesson of the same date, and a move of the due brick, SHALL set it to that date when it was another day, unless that lesson lies before today. This alone SHALL NOT move a due date set by hand or by the moved due brick.
+
+The hand-out day SHALL stay before the due date. When a moved hand-out brick puts the hand-out day on or after the due date, the due date SHALL become the hand-out day + 7 days, also when it was set by hand. When a moved due brick puts the due date on or before the hand-out day, the hand-out SHALL move to a lesson of the course that takes place, today or later: the last one on or before the due date - 7 days, or, when there is none, the first one after that day and before the due date. The hand-out day SHALL become that lesson's date and the hand-out brick SHALL stand in the first lesson of that date that takes place. When both bricks were moved, the hand-out day SHALL win. Dates set this way SHALL stay within the school year; when they cannot, or when there is no lesson to hand the task out in before its due date, the move SHALL be refused, naming the task and the reason, and nothing stored.
 
 A brick moved onto a lesson before today, the hand-out brick of a task already handed out, a brick of an ended project, and a due brick moved onto the very day its task was handed out SHALL move alone, without changing a date. A due date that follows (`homework-handout`) SHALL be treated as that capability says.
 
@@ -278,3 +285,18 @@ A task brick SHALL NOT be removed by hand, SHALL NOT be offered "Reached up to â
 
 - **WHEN** the teacher drags the hand-out brick of the project `Web Shop`, not yet started, into a lesson of a later day before its due date
 - **THEN** that day is the project's planned start, and its due date is unchanged
+
+#### Scenario: No lesson left to hand it out
+
+- **WHEN** today is 2026-12-22, `REST with DB` is to be handed out on Monday 2027-01-11 and is due on 2027-01-18, no lesson takes place from 2026-12-22 to 2027-01-10, and the teacher drags its due brick into a lesson of 2027-01-11
+- **THEN** the move is refused with the reason that no lesson before 11.01.2027 is left to hand it out, both bricks stand where they stood, and it is still visible from 2027-01-11 and due on 2027-01-18
+
+#### Scenario: The lesson a week before is cancelled
+
+- **WHEN** today is 2026-12-22, a homework is to be handed out on Monday 2027-02-01 and is due on 2027-02-08, the lessons of 2027-01-25 are cancelled, those of 2027-01-18 take place, and the teacher drags its due brick into a lesson of 2027-02-01
+- **THEN** it is due on 2027-02-01 and handed out on 2027-01-18, and its hand-out brick stands in the first lesson of 2027-01-18
+
+#### Scenario: A hand-out day off its brick is repaired
+
+- **WHEN** today is 2026-12-22, a homework is visible from 2027-01-04, a day without a lesson, its hand-out brick stands in the lesson of 2027-01-11, period 1, it is due on 2027-01-18, set by hand, and the teacher drags its due brick into a lesson of 2027-01-25
+- **THEN** it is due on 2027-01-25 and visible from 2027-01-11, and the page names both dates
