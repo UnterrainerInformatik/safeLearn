@@ -16,6 +16,6 @@ Keep this file current at all times, because after a `/clear` nothing else knows
 **Last full run:** 2026-12-22, full `npm test` after planning-quiet-editing (applied, not archived): unit 1636/1636, exam module in the browser 338/338, shared browser lane 329/329, without identity provider 21/21. 0 failed, 0 cancelled.
 
 **Changes since (no full run yet):**
-- none
+- planning-quiet-editing, follow-up 2026-12-22: the note offer "Add a note" stands in the flow instead of over the brick (CSS only plus spec/design wording; exam-css and exam-brick-contrast 6/6, browser group "curricula and lesson plans" 33/33 green)
 
 Used for the question before a full run in [[test-runs-targeted-first]].

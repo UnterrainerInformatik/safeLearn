@@ -59,7 +59,7 @@
 
 - [x] 7.1 `curriculum.js`: the block foot as one row: "Add pages" (`kind: "primary"`, small), "Add a text" and "Add a divider" quiet; "Add a text" opens `new-text-field-${id}` via `this.open`, Enter stores and reopens empty, blur stores non-blank text and closes, Escape closes without storing and focuses "Add a text"
 - [x] 7.2 `curriculum.js`: the semester foot as one quiet "Add a block" with the same pattern (`new-block-field-${semester}`); the removal focus keys (`add-pages-${id}`, `new-block-${semester}`) stay on the buttons; drop `storeOnLeave`'s always-open field on the curriculum
-- [x] 7.3 `plan.js` `entry()`: `span.sl-exam-note-offer` ("Add a note"), `aria-hidden`, absolutely positioned at the brick's bottom-right in the chosen lesson for an empty note; the hover "✎" stays for other bricks; a click on it reaches the note through `openNoteOnClick`
+- [x] 7.3 `plan.js` `entry()`: `span.sl-exam-note-offer` ("Add a note"), `aria-hidden`, on a line of its own below the page's name in the chosen lesson for an empty note; the hover "✎" stays for other bricks; a click on it reaches the note through `openNoteOnClick`
 - [x] 7.4 `curriculum.js`: the note field's placeholder becomes "Add a note"; contrast of the offer and placeholder in `test/exam-brick-contrast.test.js`
 - [x] 7.5 `plan.js` panel: `folded` reads "1"/"0"/absent; folded at ≤ 700 px whatever is stored; otherwise a stored choice wins; without one `PlanView` folds when `firstEmptyFrom(today)` is null, `ForecastView` keeps starting open; the toggle writes "0" or "1"
 - [x] 7.6 i18n `de`/`en`: "Add a note", the block foot's and semester foot's labels

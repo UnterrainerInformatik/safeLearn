@@ -774,7 +774,7 @@ class PlanView extends ExamElement {
     if (entry.kind === "page") {
       const note = h("input", { type: "text", maxlength: "200", value: entry.note ?? "", class: "sl-exam-plan-note-field", "data-focus": `note-${entry.id}`, placeholder: t("exam.curriculum.notePlaceholder"), "aria-label": t("exam.plan.noteOf", { label: name }) });
       saveOnChange(note, { save: (value) => examApi(`${this.base}${this.entryPath(entry)}`, { method: "PATCH", body: { note: value } }), onSaved: (answer, value) => (entry.note = value) });
-      // An empty note offered in words in the chosen lesson (planning-quiet-editing D8); a click on it is a click on the brick.
+      // An empty note offered in words in the chosen lesson (planning-quiet-editing D8), on the line the note's field takes; a click on it is a click on the brick.
       body = [pageLine(entry), note, entry.note ? null : h("span", { class: "sl-exam-note-offer", "aria-hidden": "true" }, t("exam.plan.addNote"))];
     } else {
       // A text shown as text, a field when worked on (planning-quiet-editing D1).

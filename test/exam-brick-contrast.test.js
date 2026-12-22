@@ -157,7 +157,7 @@ for (const [mode, vars] of [["light", light], ["dark", dark]]) {
     // out at 3:1 from the brick under it and from its own inside; its ✓, in the held green, reads at 4.5:1 inside it.
     assert.match(rule(".sl-exam-brick > .sl-exam-held-toggle"), /border-color:\s*var\(--sl-exam-brick-quiet\)/);
     assert.ok(!css.includes(".sl-exam-brick > .sl-exam-held-toggle.is-held {"), "a ticked box keeps the brick's edge");
-    // D8: the note's offer and placeholder take the brick's quiet ink; the offer lies on the brick's fill over the page.
+    // D8: the note's offer and placeholder take the brick's quiet ink; the offer stands in the brick, on its fill over the page.
     assert.match(rule(".sl-exam-item-note::placeholder,\n.sl-exam-plan-note-field::placeholder"), /color:\s*var\(--sl-exam-brick-quiet\)/);
     for (const kind of kinds) {
       const offer = over(colour(`--sl-exam-brick-${kind}-fill`), surface);

@@ -7044,21 +7044,15 @@ button.sl-exam-calendar-month-name {
 }
 
 /* In the chosen lesson an empty note is offered in words (planning-quiet-editing
-   D8), over the brick's lower right corner on its own fill, so it moves
-   nothing; the pencil is for the other bricks. */
+   D8), on a line of its own below the page's name, where the note's field
+   stands once the brick holds the focus - so it never covers the name, also
+   in a narrow column; the pencil is for the other bricks. */
 .sl-exam-note-offer {
   display: none;
 }
 
 .sl-exam-plan-cell.is-chosen .sl-exam-brick:has(.sl-exam-plan-note-field:placeholder-shown):not(:focus-within) .sl-exam-note-offer {
   display: block;
-  position: absolute;
-  right: var(--sl-exam-space-1);
-  bottom: 1px;
-  padding: 0 var(--sl-exam-space-1);
-  border-radius: var(--sl-exam-radius-s);
-  background-color: var(--sl-exam-surface);
-  background-image: linear-gradient(var(--brick-fill), var(--brick-fill));
   color: var(--sl-exam-brick-quiet);
   font-size: var(--sl-exam-text-small);
   cursor: text;

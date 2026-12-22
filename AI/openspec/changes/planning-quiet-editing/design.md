@@ -138,10 +138,10 @@ A notice with nothing to say is not drawn.
 - **The semester foot** is one quiet button, "Add a block", with the same pattern. The focus keys the removal code uses (`add-pages-${id}`, `new-block-${semester}`) stay on the buttons. The fields get their own keys (`new-text-field-${id}`, `new-block-field-${semester}`).
 - This replaces `storeOnLeave`'s always-open field on the curriculum. The lesson's cell keeps its field (Non-Goals).
 
-### D8: The note is offered in words, over the brick
+### D8: The note is offered in words, on its own line in the brick
 
 - The empty note's "✎" on hover is kept for bricks that are not chosen.
-- In the chosen lesson (`.is-chosen .sl-exam-brick`) a brick with an empty note shows `span.sl-exam-note-offer` ("Add a note"), drawn by `entry()`. It is absolutely positioned at the brick's bottom-right on its fill, so its appearing or going moves nothing. A click on it is a click on the brick, and `openNoteOnClick` puts the focus into the field. It is `aria-hidden`: the keyboard reaches the note with Enter/F2 as before.
+- In the chosen lesson (`.is-chosen .sl-exam-brick`) a brick with an empty note shows `span.sl-exam-note-offer` ("Add a note"), drawn by `entry()`. It stands in the flow, on a line of its own below the page's name, where the note's field stands once the brick holds the focus (decided 2026-12-22: laid over the brick's bottom-right corner it covered the page's name in a column of 8rem). The chosen lesson grows by that line per brick with an empty note, as it grows by its fields for adding. A click on it is a click on the brick, and `openNoteOnClick` puts the focus into the field. It is `aria-hidden`: the keyboard reaches the note with Enter/F2 as before.
 - On the curriculum, a focused brick already shows its empty field (planning-bricks). The field's placeholder becomes "Add a note", which is the offer in words.
 
 ### D9: The panel's default
