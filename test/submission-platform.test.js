@@ -32,6 +32,7 @@ import {
   createCourse,
   createNextClass,
   createYear,
+  getCourse,
   InvalidInputError,
   removeFromRoster,
   setCurrentYear,
@@ -64,7 +65,10 @@ import { init } from "../exam/index.js";
 import { examTools } from "../exam/mcp-tools/index.js";
 import { mcpRequestFor } from "../middlewares/mcp/auth.js";
 import { ToolRefusal } from "../middlewares/mcp/errors.js";
-import { enterTeacher } from "./exam-fixtures.js";
+import { parsePeriods } from "../exam/client/periods.js";
+import { movePlan, planOf } from "../exam/plan.js";
+import { withPlanChange } from "../exam/undo.js";
+import { enterLessons, enterTeacher } from "./exam-fixtures.js";
 import { startFakeGitHub } from "./fake-github.js";
 import express from "express";
 
@@ -1230,6 +1234,38 @@ describe("the window follows the hand-out day and the due date", () => {
     assert.equal("closed" in entry("hw-3"), false);
   });
 
+  test("a dragged due brick rewrites the deadline of a homework and a project, reopens the server's close, leaves a teacher's; Undo", async () => {
+    at("2027-01-12T10:00");
+    const { db, course } = await seeded();
+    const periods = parsePeriods("1=08:00-08:50,4=10:55-11:45");
+    enterLessons(db, course.id, "tdent", [{ weekday: 1, period: 1 }, { weekday: 1, period: 4 }], periods);
+    const homework = await homeworkWith(db, course, { date: "2027-01-18", visibleFrom: "2027-01-11" });
+    const project = await createColumnWithAssignment(db, course.id, { kind: "project", name: "Web Shop", date: "2027-01-18" });
+    const current = () => getCourse(db, course.id);
+    planOf(db, current(), periods);
+    const drag = async (id, date) => {
+      const brick = db.prepare("SELECT id FROM plan_entry WHERE task_id = ? AND task_role = 'due'").get(id).id;
+      const { restore } = withPlanChange(db, course.id, () => movePlan(db, current(), periods, { kind: "entry", from: { id: brick }, to: { date, period: 1 } }));
+      await flushAssignments(db);
+      return restore;
+    };
+    const restore = await drag(homework.id, "2027-01-25");
+    assert.equal(entry("hw-3").due, "2027-01-24T22:59:00Z", "the day before, 23:59 in Vienna");
+    restore();
+    await flushAssignments(db);
+    assert.equal(entry("hw-3").due, "2027-01-17T22:59:00Z");
+    await drag(project.id, "2027-01-25");
+    assert.equal(entry("web-shop").due, "2027-01-24T22:59:00Z");
+    // Past its due date and closed by the server: dragged on, it opens again.
+    await sweepAt(db, "2027-01-19T00:05");
+    assert.equal(entry("hw-3").closed, true);
+    await drag(homework.id, "2027-01-25");
+    assert.equal("closed" in entry("hw-3"), false);
+    await setAssignmentClosed(db, homework.id, true, "tdent");
+    await drag(homework.id, "2027-02-01");
+    assert.deepEqual([entry("hw-3").closed, entry("hw-3").due], [true, "2027-01-31T22:59:00Z"], "a teacher's close stays");
+  });
+
   test("every writer of a task's dates moves the window, and the writers are all known", async () => {
     at("2027-01-12T10:00");
     const { db, course } = await seeded();
@@ -1269,13 +1305,13 @@ describe("the window follows the hand-out day and the due date", () => {
     const writers = {
       "exam/gradebook.js": 1, // updateColumn → windowOnRedate
       "exam/homework.js": 4, // followDue → windowOnRedate; setHomeworkHandout (path, removal) and setHomeworkVisibleFrom → windowOnDatesChanged
-      "exam/plan.js": 3, // followDueLessons, takeOverDue → windowOnRedate; matchHomework's undo → windowOnDatesChanged
+      "exam/plan.js": 4, // followDueLessons, takeOverDue, settleTask (moved bricks; the hand-out day through homework.js and projects.js) → windowOnRedate; matchHomework's undo → windowOnDatesChanged
       "exam/projects.js": 3, // setProjectPlannedStart → windowOnDatesChanged; startProject → windowOnProjectStart + windowOnDatesChanged; endProject → windowOnProjectEnd
       "exam/tests.js": 1, // refreshColumnDate (offline tests) → windowOnRedate
-      "exam/undo.js": 2, // the lesson log's undo restores held_on and visible_from → windowOnDatesChanged
+      "exam/undo.js": 3, // the lesson log's undo restores held_on, visible_from and planned_start → windowOnDatesChanged
       "exam/references.js": 1, // renames a handout's path: the hand-out day stays
     };
-    const pattern = /UPDATE assessment SET[^"`]*\bheld_on = |INTO homework_handout|UPDATE homework_handout SET (path|visible_from)|writeRun\(db, id, \{/g;
+    const pattern = /UPDATE assessment SET[^"`]*\bheld_on = |INTO homework_handout|UPDATE homework_handout SET (path|visible_from)|UPDATE project_run SET planned_start|writeRun\(db, id, \{/g;
     const found = {};
     for (const file of fs.readdirSync("exam").filter((name) => name.endsWith(".js"))) {
       const count = (fs.readFileSync(path.join("exam", file), "utf8").match(pattern) ?? []).length;

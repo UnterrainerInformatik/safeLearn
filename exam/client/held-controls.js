@@ -70,18 +70,25 @@ export function taskWords(task) {
   ];
 }
 
+/** A homework or project whose dates a move changed, with its new dates (brick-sets-date D6): `visibleFrom` is a project's planned start, null without one. */
+function datesMovedText({ kind, name, visibleFrom, dueDate }) {
+  const due = format.date(dueDate);
+  if (!visibleFrom) return t("exam.plan.dueMoved", { name, due });
+  return kind === "project" ? t("exam.plan.projectDatesMoved", { name, start: format.date(visibleFrom), due }) : t("exam.plan.datesMoved", { name, handout: format.date(visibleFrom), due });
+}
+
 /**
  * What a change of the plan did to graded work, for its notice: the homework,
  * tests and projects it created, with their dates, and what waits and why
- * (assessments-from-planning D3), and those whose hand-out or due
- * date a move changed (homework-from-lesson-plan D4, D6).
+ * (assessments-from-planning D3), and those whose dates a move changed
+ * (brick-sets-date D6).
  */
 export function homeworkNotices(answer) {
   const notices = [];
   for (const item of answer?.homework ?? []) notices.push(t("exam.forecast.homeworkCreated", { name: item.name, date: format.date(item.dueDate) }));
   for (const item of answer?.created ?? []) notices.push(t("exam.planned.createdNotice", { kind: plannedKindName(item.kind), name: item.name, date: format.date(item.date) }));
   for (const item of answer?.waiting ?? []) notices.push(t("exam.planned.waitingNotice", { kind: plannedKindName(item.kind), name: item.title, reason: waitText(item.reason) }));
-  for (const item of answer?.moved ?? []) notices.push(t("exam.plan.datesMoved", { name: item.name, handout: format.date(item.visibleFrom), due: format.date(item.dueDate) }));
+  for (const item of answer?.moved ?? []) notices.push(datesMovedText(item));
   return notices;
 }
 

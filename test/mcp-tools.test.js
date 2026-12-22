@@ -1888,6 +1888,23 @@ describe("planned homework and the lesson plan over MCP (homework-from-lesson-pl
     assert.deepEqual(warned.warnings, ["handout does not use REPO_LINK"]);
     setPlatform(null);
   });
+
+  test("a due brick moved over MCP sets the date, and `moved` names the project (brick-sets-date)", async () => {
+    const project = { id: Number(db.prepare("INSERT INTO assessment (course_id, kind, name, held_on, created_at) VALUES (?, 'project', 'AlpinNetz', '2030-11-04', 'x')").run(course.id).lastInsertRowid) };
+    await call("get_lesson_log", { courseId: course.id });
+    const lessonOf = async (date, period) => (await call("get_lesson_log", { courseId: course.id, from: date, to: date })).weeks[0].lessons.find((lesson) => lesson?.period === period);
+    assert.deepEqual((await lessonOf("2030-11-04", 5)).entries.map((entry) => [entry.taskId, entry.role]), [[project.id, "due"]]);
+    const answer = await call("set_lesson_log", {
+      courseId: course.id,
+      lessons: [{ date: "2030-11-04", period: 5, entries: [] }, { date: "2030-11-11", period: 4, entries: [{ task: project.id, role: "due" }] }],
+    });
+    assert.deepEqual(answer.moved, [{ id: project.id, kind: "project", name: "AlpinNetz", visibleFrom: null, dueDate: "2030-11-11" }]);
+    const shifted = await call("shift_lesson_log", { courseId: course.id, date: "2030-11-11", period: 4, direction: "push" });
+    const { date: dueDate } = getColumn(db, project.id);
+    assert.ok(dueDate > "2030-11-11", dueDate);
+    assert.deepEqual(shifted.moved.map((item) => [item.id, item.dueDate]), [[project.id, dueDate]]);
+    deleteColumn(db, project.id);
+  });
 });
 
 describe("planned graded work over MCP (assessments-from-planning)", () => {

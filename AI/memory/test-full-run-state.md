@@ -15,6 +15,6 @@ Keep this file current at all times, because after a `/clear` nothing else knows
 
 **Last full run:** 2026-12-22, full `npm test` after time-off-in-lesson-plan and assessments-from-planning: unit 1704/1704, exam module in the browser 346/346, shared browser lane 330/330, without identity provider 22/22. 0 failed, 0 cancelled.
 
-**Changes since (no full run yet):** none
+**Changes since (no full run yet):** brick-sets-date (applied 2026-12-22; unit tests and the browser group "curricula and lesson plans" green)
 
 Used for the question before a full run in [[test-runs-targeted-first]].

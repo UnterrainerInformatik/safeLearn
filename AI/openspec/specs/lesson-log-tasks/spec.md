@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Puts a course's homework and projects into its lesson log by themselves, as a hand-out brick in the lesson they are handed out in and a due brick in the last lesson before they are due, movable by the teacher without touching the real deadline, and lets a teacher move a test's sitting by dragging its brick onto another lesson.
+Puts a course's homework and projects into its lesson log by themselves, as a hand-out brick in the lesson they are handed out in and a due brick in the last lesson before they are due, movable by the teacher, which sets the task's dates, and lets a teacher move a test's sitting by dragging its brick onto another lesson.
 
 ## Requirements
 

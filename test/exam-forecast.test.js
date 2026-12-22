@@ -947,6 +947,26 @@ describe("a planned homework's due element (homework-due-element-and-matching)",
     movePlan(db, course(), periods, { kind: "entry", from: { id: brick }, to: { date: "2027-01-18", period: 1 } }, { at: friday });
     plan(course);
     assert.deepEqual([getHomeworkHandout(db, id).visibleFrom, getColumn(db, id).date, getColumn(db, id).dueFollows], ["2027-01-18", "2027-01-25", true]);
+    // Behind the due lesson: due 7 days later, following the hand-out day from then on (brick-sets-date D2).
+    movePlan(db, course(), periods, { kind: "entry", from: { id: brick }, to: { date: "2027-02-01", period: 1 } }, { at: friday });
+    plan(course);
+    plan(course);
+    assert.deepEqual([getHomeworkHandout(db, id).visibleFrom, getColumn(db, id).date, getColumn(db, id).dueFollows, dueEntryOf(id)], ["2027-02-01", "2027-02-08", true, null]);
+  });
+
+  test("a push leaves a due date to its due lesson, its due brick with it; dragged, the due brick sets it", () => {
+    const { course } = withDue();
+    takeOver(db, course(), periods, { date: "2027-01-11", period: 1 }, { at: friday });
+    const [id] = homeworkOf(course);
+    const due = () => db.prepare("SELECT id, date, period FROM plan_entry WHERE task_id = ? AND task_role = 'due'").get(id);
+    const moved = [];
+    shiftPlan(db, course(), periods, { from: { date: "2027-01-25", period: 5 }, direction: "push" }, { at: friday, moved });
+    plan(course);
+    assert.deepEqual([getColumn(db, id).date, getColumn(db, id).dueFollows, dueEntryOf(id) !== null, due().date], ["2027-01-25", true, true, "2027-01-25"]);
+    assert.deepEqual(moved, []);
+    movePlan(db, course(), periods, { kind: "entry", from: { id: due().id }, to: { date: "2027-02-01", period: 4 } }, { at: friday });
+    plan(course);
+    assert.deepEqual([getColumn(db, id).date, getColumn(db, id).dueFollows, due().date, due().period], ["2027-02-01", false, "2027-02-01", 4]);
   });
 
   test("over the lesson log as a whole: the due element is taken with its homework only", () => {

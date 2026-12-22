@@ -16295,7 +16295,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     }
   });
 
-  test("task bricks (lesson-log-tasks): hand-out and due bricks on the teacher's and the students' page, a due brick dragged keeps the gradebook date, a new date puts it back, a test moved with confirmation and Undo, the week rules", async () => {
+  test("task bricks (lesson-log-tasks): hand-out and due bricks on the teacher's and the students' page, a due brick dragged sets the gradebook date and is named with it, a new date puts it back, a test moved with confirmation and Undo, the week rules", async () => {
     await write({});
     const { db } = openDatabase(run.databasePath);
     let homeworkId;
@@ -16325,7 +16325,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       const rules = await page.$eval('.sl-exam-plan-week[data-monday="2027-03-08"]', (row) => [getComputedStyle(row).borderTopWidth, ...[...row.children].map((child) => getComputedStyle(child).borderLeftWidth)]);
       assert.deepEqual(rules, ["1px", ...rules.slice(1).map(() => "0px")]);
 
-      // Dragged past the Easter break: stays there, the gradebook date does not move.
+      // Dragged past the Easter break: stays there and sets the gradebook date, which the notice names (brick-sets-date).
       await drag(page, `${brick("2027-03-15|5", "due")} .sl-exam-drag-handle`, cell("2027-04-05", 1));
       await page.waitForSelector(brick("2027-04-05|1", "due"), { timeout: 10000 });
       const heldOn = () => {
@@ -16336,10 +16336,11 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
           opened.db.close();
         }
       };
-      assert.equal(heldOn(), "2027-03-15");
+      assert.equal(heldOn(), "2027-04-05");
+      await page.waitForFunction(() => /Hand-out\/due moved: Brick HW, handed out 01\D03\D2027, due 05\D04\D2027/.test(document.body.textContent), { timeout: 10000 });
       await openPlan(page, "?week=2027-04-05");
       await page.waitForSelector(brick("2027-04-05|1", "due"), { timeout: 10000 });
-      assert.match(await page.$eval(brick("2027-04-05|1", "due"), (li) => li.textContent), /15\D03\D2027/, "the real due date");
+      assert.match(await page.$eval(brick("2027-04-05|1", "due"), (li) => li.textContent), /05\D04\D2027/, "its new due date");
       // A new due date in the gradebook puts it back by its date.
       const changed = await fetchAs(teacher, `/exam/api/assessments/${homeworkId}`, { method: "PUT", body: { date: "2027-04-12" } });
       assert.equal(changed.status, 200, JSON.stringify(changed.json));
@@ -16488,6 +16489,9 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await page.waitForSelector(`${cell("2027-03-08", 1)} .sl-exam-plan-task[data-role="due"]`, { timeout: 10000 });
       await page.waitForFunction((selector) => !document.querySelector(selector), { timeout: 10000 }, marker("2027-03-08", 4));
       assert.ok(await page.$(marker("2027-03-01", 4)), "the lessons before it still show the project");
+      // A project is named with its planned start; its brick reads the new date.
+      await page.waitForFunction(() => /Project dates moved: Run Shop, planned start 01\D03\D2027, due 08\D03\D2027/.test(document.body.textContent), { timeout: 10000 });
+      assert.match(await page.$eval(`${cell("2027-03-08", 1)} .sl-exam-plan-task[data-role="due"]`, (li) => li.textContent), /08\D03\D2027/);
     } finally {
       const opened = openDatabase(run.databasePath);
       try {

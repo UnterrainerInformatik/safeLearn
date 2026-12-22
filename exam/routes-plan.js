@@ -368,7 +368,7 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   });
   api("put", "/courses/:id/plan/move", async (req, res) => {
     const course = await courseOf(req);
-    // `moved`: the homework whose hand-out or due date the move changed (homework-from-lesson-plan D6).
+    // `moved`: the homework and projects whose dates the move changed (brick-sets-date D6).
     const moved = [];
     return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, () => ({ changed: movePlan(db, course, periods, req.body ?? {}, { moved }), moved }))), { kind: "course", id: course.id });
   });

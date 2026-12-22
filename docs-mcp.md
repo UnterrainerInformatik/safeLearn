@@ -241,7 +241,10 @@ is refused with a pointer to the entries: held is a mark of an entry, and held e
 brick is never made or removed this way, only moved: one standing in a lesson named has to be named again there or in
 another named lesson, and a call that leaves one out or names an unknown one stores nothing; each week named by its Monday gets the
 `notes` sent; nothing else changes. `shift_lesson_log` takes `date`, `period`, `direction` (`push`, `pull`) and `scope`
-(`column`, `all`). `update_course` takes `curriculumId` and `infoPage` (a corpus path, `null` removes it), and `get_course`
+(`column`, `all`). Both change dates as moving a brick on the page does: a task brick moved onto a lesson of another date, today
+or later, sets the due date or the hand-out day (a project's planned start), dates that would cross move along by 7 days, and the
+deadline on the submission platform follows. Their `moved` names each homework and project whose dates changed, `{ id, kind,
+name, visibleFrom, dueDate }`, `visibleFrom` null without a hand-out day. `update_course` takes `curriculumId` and `infoPage` (a corpus path, `null` removes it), and `get_course`
 returns them with `nextLesson`. Without `SCHOOL_PERIODS` there are no lesson logs; `get_lesson_log` says so.
 
 **Lesson plans** (`docs-exam-module.md`, The Lesson Plan): a curriculum holds any number of them, each named uniquely

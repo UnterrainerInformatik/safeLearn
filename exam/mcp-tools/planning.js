@@ -446,9 +446,11 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "closed school year stores nothing, and the refusal names every refused part. A cancelled lesson is written and named in " +
         "the answer's `cancelled`. Task bricks of homework and projects are never made or removed here: a lesson you name that holds one " +
         "has to list it again as `{ task, role }` - in its own list or in another named lesson's, which moves it there. Moving a " +
-        "homework's hand-out brick onto another day, today or later, while its handout is not yet visible, makes that day its " +
-        "hand-out day and moves a due date that follows it; moving its due brick stops the due date from following, the date stays; " +
-        "a project's dates never change. The answer's `moved` names the homework whose dates changed. A call that leaves a task " +
+        "task brick onto a lesson of another date, today or later, sets the task's date to that lesson's: a due brick the due date " +
+        "(not of an ended project), a hand-out brick the hand-out day of a homework not yet handed out, or the planned start of a project not yet " +
+        "started. When hand-out day and due date would cross, the other one moves along by 7 days. The deadline on the submission " +
+        "platform follows. The answer's `moved` names each homework and project whose dates changed (`id`, `kind`, `name`, `visibleFrom` - " +
+        "a project's planned start, null without one -, `dueDate`): tell the teacher. A call that leaves a task " +
         "brick in no lesson, or names one that does not exist, stores nothing. To take a lesson over from the course's lesson plan, " +
         "send its entries with their `lessonPlanEntryId` (shortened if you like): it counts as that lesson plan lesson. Naming a " +
         "planned homework that way creates the homework - handout the page, visible from the lesson's date, due 7 days later and " +
@@ -498,9 +500,10 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "year, where the last lesson keeps both - for a lesson that fell out. `pull` moves the following entries back into this " +
         "lesson, which must hold no entry that is not held - to close a gap. `scope` `column` keeps to the lesson's weekday and " +
         "period, `all` runs across all columns in order of date and period. Cancelled lessons are passed over. Answers the lessons whose content " +
-        "changed, and in `moved` the homework whose dates changed (`id`, `name`, `visibleFrom`, `dueDate`): a homework's hand-out brick " +
-        "carried onto another day, today or later, while its handout is not yet visible, makes that day its hand-out day, and a due date " +
-        "that follows it moves along. Tell the teacher first what moves.",
+        "changed, and in `moved` each homework and project whose dates changed (`id`, `kind`, `name`, `visibleFrom` - a project's planned " +
+        "start, null without one -, `dueDate`): a task brick carried onto a lesson of another date, today or later, sets the task's date to that " +
+        "lesson's - a due brick the due date, a hand-out brick the hand-out day while the task is not handed out yet; dates that would " +
+        "cross move along by 7 days, and the deadline on the submission platform follows. Tell the teacher first what moves.",
       inputSchema: {
         courseId: id("course"),
         date: isoDate,

@@ -372,12 +372,13 @@ function planRows(db, courseId) {
 }
 
 /**
- * The dates of a course's homework a plan change may move or create
- * (homework-from-lesson-plan D6), by id: due date, whether it follows and
- * which due element (homework-due-element-and-matching D5), the handout's
- * path and visible-from day, and its results and notes.
+ * The dates of a course's homework and projects a plan change may move or
+ * create (homework-from-lesson-plan D6, brick-sets-date D5), by id: due date,
+ * whether it follows and which due element (homework-due-element-and-matching
+ * D5), the handout's path and visible-from day, a project's planned start,
+ * and its results and notes.
  */
-function homeworkDates(db, courseId) {
+function taskDates(db, courseId) {
   const follows = db.prepare("SELECT 1 FROM pragma_table_info('assessment') WHERE name = 'due_follows'").get() !== undefined;
   const dueEntry = db.prepare("SELECT 1 FROM pragma_table_info('assessment') WHERE name = 'due_entry_id'").get() !== undefined;
   const notes = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'result_note'").get() !== undefined;
@@ -385,11 +386,12 @@ function homeworkDates(db, courseId) {
   if (!handouts) return [];
   return db
     .prepare(
-      `SELECT a.id, a.held_on, ${follows ? "a.due_follows" : "0 AS due_follows"}, ${dueEntry ? "a.due_entry_id" : "NULL AS due_entry_id"}, h.path, h.visible_from,
+      `SELECT a.id, a.kind, a.held_on, ${follows ? "a.due_follows" : "0 AS due_follows"}, ${dueEntry ? "a.due_entry_id" : "NULL AS due_entry_id"}, h.path, h.visible_from, r.planned_start,
          (SELECT COUNT(*) FROM manual_entry m WHERE m.assessment_id = a.id) AS results,
          ${notes ? "(SELECT COUNT(*) FROM result_note n WHERE n.assessment_id = a.id)" : "0"} AS notes
        FROM assessment a LEFT JOIN homework_handout h ON h.assessment_id = a.id
-       WHERE a.course_id = ? AND a.kind = 'homework' ORDER BY a.id`
+       LEFT JOIN project_run r ON r.assessment_id = a.id
+       WHERE a.course_id = ? AND a.kind IN ('homework', 'project') ORDER BY a.id`
     )
     .all(courseId)
     .map((row) => ({ ...row }));
@@ -434,15 +436,15 @@ const plannedState = (rows) => JSON.stringify(rows.map(({ confirmed_at, no_repos
  * drag, a push or pull, "Reached up to ...", a take-over (curriculum-and-lesson-plan
  * design D5, held-entries D4, homework-from-lesson-plan D6), planned graded
  * work created or taken out (assessments-from-planning D8); undone by putting
- * back the course's plan rows as they were, the homework dates it moved, by
+ * back the course's plan rows as they were, the homework and project dates it moved, by
  * deleting the graded work it created and putting back what it deleted.
- * Refused when the rows or those homework are no longer what the change left
+ * Refused when the rows or those tasks' dates are no longer what the change left
  * behind - a created homework with a result, a note or another handout among
  * them -, and, naming it, once somebody worked on other work it created.
  */
 export function withPlanChange(db, courseId, change) {
   const before = planRows(db, courseId);
-  const datesBefore = homeworkDates(db, courseId);
+  const datesBefore = taskDates(db, courseId);
   const plannedBefore = coursePlanned(db, courseId);
   const waitedFor = new Set(before.entries.filter((row) => row.awaits && row.setup_id).map((row) => row.setup_id));
   const curriculumId = waitedFor.size > 0 ? db.prepare("SELECT curriculum_id FROM planned_setup WHERE id = ?").get([...waitedFor][0])?.curriculum_id ?? null : null;
@@ -452,7 +454,7 @@ export function withPlanChange(db, courseId, change) {
   // Due dates that follow their due lessons follow the changed plan inside the change, so Undo puts them back too (homework-due-element-and-matching D4).
   followDueOfCourse(db, courseId);
   const after = JSON.stringify(planRows(db, courseId));
-  const datesAfter = JSON.stringify(homeworkDates(db, courseId));
+  const datesAfter = JSON.stringify(taskDates(db, courseId));
   const plannedAfter = coursePlanned(db, courseId);
   if (after === JSON.stringify(before) && datesAfter === JSON.stringify(datesBefore) && plannedState(plannedAfter) === plannedState(plannedBefore)) return { answer, restore: null };
   const sameWork = (a) => (b) => a.state === "created" && b.state === "created" && a.assessment_id === b.assessment_id && a.test_id === b.test_id;
@@ -472,10 +474,11 @@ export function withPlanChange(db, courseId, change) {
         if (plannedState(coursePlanned(db, courseId)) !== plannedState(plannedAfter)) throw changed();
         // Work somebody began or marked is refused by its name before anything is compared.
         for (const row of createdRows) if (row.kind !== "homework") refuseInUse(db, row);
-        if (JSON.stringify(planRows(db, courseId)) !== after || watched(homeworkDates(db, courseId)) !== watchedAfter) throw changed();
+        if (JSON.stringify(planRows(db, courseId)) !== after || watched(taskDates(db, courseId)) !== watchedAfter) throw changed();
         for (const row of createdRows) if (row.kind !== "homework") removeWork(db, row);
         for (const row of JSON.parse(datesAfter)) {
-          if (!known.has(row.id)) deleteColumn(db, row.id);
+          // A created project went with `removeWork` above.
+          if (!known.has(row.id) && row.kind === "homework") deleteColumn(db, row.id);
         }
         for (const row of datesBefore) {
           db.prepare("UPDATE assessment SET held_on = ? WHERE id = ? AND held_on <> ?").run(row.held_on, row.id, row.held_on);
@@ -486,6 +489,7 @@ export function withPlanChange(db, courseId, change) {
             db.prepare("UPDATE assessment SET due_entry_id = ? WHERE id = ?").run(row.due_entry_id, row.id);
           }
           if (row.visible_from !== null) db.prepare("UPDATE homework_handout SET visible_from = ? WHERE assessment_id = ?").run(row.visible_from, row.id);
+          if (row.kind === "project") db.prepare("UPDATE project_run SET planned_start = ? WHERE assessment_id = ?").run(row.planned_start, row.id);
           // The restored dates move the assignment's window back with them (submission-window-by-dates D3).
           windowOnDatesChanged(db, row.id);
         }
