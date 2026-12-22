@@ -1039,10 +1039,27 @@ describe("the clock and a course's dates (planning-bricks)", () => {
     assert.deepEqual(dates.semesters.map((semester) => semester.semester), [1, 2]);
   });
 
+  test("the time off between a course's lessons: its place, days and name, a break around a public holiday once, periods named", () => {
+    const { course, year } = school();
+    const target = resolveTarget(db, { yearId: year.id });
+    db.prepare("DELETE FROM time_off").run();
+    setTimeOff(db, target, { from: "2026-09-21", fromPeriod: 4, toPeriod: 5, off: true, label: "Conference" }, periods);
+    setTimeOff(db, target, { from: "2026-10-05", to: "2026-10-20", off: true, label: "Break" }, periods);
+    setTimeOff(db, target, { from: "2026-10-12", off: true, label: "Holiday" }, periods);
+    setTimeOff(db, target, { from: "2026-10-28", off: true, label: "No lesson that day" }, periods);
+    const [first, second] = lessonDatesOf(db, course(), periods).semesters;
+    assert.deepEqual(first.off.map(({ after, label, from, to, periods: some }) => ({ after, label, from, to, some })), [
+      { after: 4, label: "Conference", from: "2026-09-21", to: "2026-09-21", some: [4, 5] },
+      { after: 7, label: "Break", from: "2026-10-05", to: "2026-10-20", some: null },
+    ]);
+    assert.equal(first.lessons[7].date, "2026-10-26");
+    assert.deepEqual(second.off, []);
+  });
+
   test("a course without lessons and a school without periods answer empty semesters", () => {
     const { klass, course: taught } = school();
     const course = getCourse(db, createCourse(db, klass.id, { subject: "POS" }).id);
-    assert.deepEqual(lessonDatesOf(db, course, periods).semesters, [{ semester: 1, lessons: [] }, { semester: 2, lessons: [] }]);
-    assert.deepEqual(lessonDatesOf(db, taught(), []).semesters, [{ semester: 1, lessons: [] }, { semester: 2, lessons: [] }]);
+    assert.deepEqual(lessonDatesOf(db, course, periods).semesters, [{ semester: 1, lessons: [], off: [] }, { semester: 2, lessons: [], off: [] }]);
+    assert.deepEqual(lessonDatesOf(db, taught(), []).semesters, [{ semester: 1, lessons: [], off: [] }, { semester: 2, lessons: [], off: [] }]);
   });
 });

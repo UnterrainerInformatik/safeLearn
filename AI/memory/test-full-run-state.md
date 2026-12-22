@@ -15,6 +15,7 @@ Keep this file current at all times, because after a `/clear` nothing else knows
 
 **Last full run:** 2026-12-22, full `npm test` on PR #19 merged with master (`b180a64`; with planning-quiet-editing and offline-test-named-by-handout): unit 1650/1650, exam module in the browser 339/339, shared browser lane 330/330, without identity provider 22/22. 0 failed, 0 cancelled.
 
-**Changes since (no full run yet):** none
+**Changes since (no full run yet):**
+- time-off-in-lesson-plan, applied 2026-12-22 (unit group 1651/1651; browser group "curricula and lesson plans" 33/33 green; looked at in Chromium, at 390 px and in Firefox headless)
 
 Used for the question before a full run in [[test-runs-targeted-first]].

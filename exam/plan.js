@@ -753,25 +753,58 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
  * The lessons of a course that take place in its school year, per semester and
  * in order, for a lesson plan's page to date its lessons by (`lesson-forecast`,
  * planning-bricks D6): `{ course, curriculumId, year, now, semesters: [{
- * semester, lessons: [{ date, weekday, period, start, end }] }] }`. Cancelled
- * lessons are left out, so the n-th lesson of a semester is the n-th that
- * takes place. `at` is now.
+ * semester, lessons: [{ date, weekday, period, start, end }], off }] }`.
+ * Cancelled lessons are left out, so the n-th lesson of a semester is the n-th
+ * that takes place; what cancels them is `off`, by its place (`addOff`). `at` is now.
  */
 export function lessonDatesOf(db, course, periods, { people = null, at = now() } = {}) {
   const local = viennaLocal(at);
   const year = course.year;
-  const semesters = [1, 2].map((semester) => ({ semester, lessons: [] }));
+  const semesters = [1, 2].map((semester) => ({ semester, lessons: [], off: [] }));
   for (const lesson of collapsedLessons(db, course, periods, year.startsOn, year.endsOn, people)) {
-    if (lesson.cancelled) continue;
-    semesters[semesterOfDate(lesson.date, year) - 1].lessons.push({ date: lesson.date, weekday: lesson.weekday, period: lesson.period, start: lesson.start, end: lesson.end });
+    const held = semesters[semesterOfDate(lesson.date, year) - 1];
+    if (lesson.cancelled) {
+      addOff(held.off, held.lessons.length, lesson);
+      continue;
+    }
+    held.lessons.push({ date: lesson.date, weekday: lesson.weekday, period: lesson.period, start: lesson.start, end: lesson.end });
   }
   return {
     course: { id: course.id, subject: course.subject, className: course.className },
     curriculumId: course.curriculum?.id ?? null,
     year: { id: year.id, name: year.name, closed: year.closed },
     now: { date: local.date, time: local.time },
-    semesters,
+    semesters: semesters.map((each) => ({ ...each, off: withoutContained(each.off) })),
   };
+}
+
+/**
+ * Notes the time off that cancels `lesson` in `off`, after `after` lessons that
+ * take place: `{ after, level, kind, code, label, from, to, periods }`. The
+ * lessons one name cancels between the same two lessons are one: a break cut in
+ * two by a public holiday spans both parts. `periods` lists the periods when
+ * the time off covers only some of the day, whose dates are then the lessons';
+ * null for whole days.
+ */
+function addOff(off, after, lesson) {
+  const by = lesson.cancelledBy;
+  const partial = by.fromPeriod !== null || by.toPeriod !== null;
+  const from = partial ? lesson.date : by.fromDate;
+  const to = partial ? lesson.date : by.toDate;
+  const same = off.find((each) => each.after === after && each.kind === by.kind && each.code === by.code && each.label === by.label && (each.periods !== null) === partial && (!partial || each.from === lesson.date));
+  if (!same) {
+    off.push({ after, level: by.level, kind: by.kind, code: by.code, label: by.label, from, to, periods: partial ? [lesson.period] : null });
+    return;
+  }
+  if (from < same.from) same.from = from;
+  if (to > same.to) same.to = to;
+  if (partial) same.periods.push(lesson.period);
+}
+
+/** `off` without what lies inside a longer time off at the same place: Christmas Day within the Christmas break. */
+function withoutContained(off) {
+  const days = (each) => Date.parse(each.to) - Date.parse(each.from);
+  return off.filter((each) => !off.some((other) => other.after === each.after && other.periods === null && other.from <= each.from && other.to >= each.to && days(other) > days(each)));
 }
 
 /**

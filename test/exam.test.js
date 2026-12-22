@@ -16190,9 +16190,35 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       }, { timeout: 5000 });
       assert.match(await page.$eval(`.sl-exam-forecast-cell[data-number="${first.length + 1}"] .sl-exam-forecast-date`, (span) => span.textContent), /No lesson left/);
 
+      // The holidays stand between the lessons they part, on the lesson log's band; the row's lessons keep their columns.
+      const offs = dates.semesters[0].off;
+      const breakAt = offs.find((off) => off.from <= "2026-12-28" && off.to >= "2026-12-28");
+      assert.ok(breakAt, "the Christmas break is told");
+      const around = await page.evaluate((after) => {
+        const td = document.querySelector(`.sl-exam-forecast-cell[data-number="${after + 1}"]`);
+        const row = td.closest("tr");
+        const bands = [];
+        let above = row.previousElementSibling;
+        for (; above?.classList.contains("sl-exam-forecast-off"); above = above.previousElementSibling) bands.unshift(above.textContent);
+        return { bands, column: [...row.children].indexOf(td), before: Number([...above.querySelectorAll(".sl-exam-forecast-cell")].at(-1).dataset.number) };
+      }, breakAt.after);
+      assert.equal(around.bands.length, offs.filter((off) => off.after === breakAt.after).length);
+      assert.ok(around.bands.some((text) => /24\.12\. – /.test(text)), around.bands.join(" | "));
+      assert.equal(around.before, breakAt.after);
+      assert.equal(around.column, (breakAt.after % 3) + 1);
+      // The keyboard walks across the break as if it were not there.
+      await click(page, number(breakAt.after));
+      await page.waitForSelector(`${number(breakAt.after)}.is-chosen`, { timeout: 10000 });
+      if (breakAt.after % 3 !== 0) {
+        await page.focus(number(breakAt.after));
+        await page.keyboard.press("ArrowRight");
+        await page.waitForSelector(`${number(breakAt.after + 1)}.is-chosen`, { timeout: 10000 });
+      }
+
       // The course on another curriculum: no dates, the hint.
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
       await openPage(page, `/exam/forecasts/${forecastId}?course=${course.id}`, ".sl-exam-forecast-grid");
+      assert.equal(await page.$(".sl-exam-forecast-off"), null);
       assert.equal(await page.$eval(".sl-exam-forecast-dates.is-none", (line) => line.textContent), "No dates: choose a course");
       assert.match(await page.$eval(".sl-exam-forecast-dates.is-none", (line) => line.title), /Choose a course/);
       assert.equal(await page.$(".sl-exam-forecast-date"), null);

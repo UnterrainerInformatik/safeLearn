@@ -1632,7 +1632,9 @@ class PlanView extends ExamElement {
     if (!here) return null;
     const row = here.closest("tr");
     if (columns !== 0) {
-      const inRow = [...row.querySelectorAll(".sl-exam-plan-cell[data-key]")];
+      // A lesson plan's row parted by time off is still one row of lessons.
+      const parts = row.dataset.week ? [...this.root.querySelectorAll(`.sl-exam-plan-week[data-week="${CSS.escape(row.dataset.week)}"]`)] : [row];
+      const inRow = parts.flatMap((part) => [...part.querySelectorAll(".sl-exam-plan-cell[data-key]")]);
       return inRow[inRow.indexOf(here) + columns]?.dataset.key ?? null;
     }
     const index = [...row.children].indexOf(here);
@@ -1784,6 +1786,9 @@ class MyPlanView extends PlanView {
   }
 }
 
+/** The days from `from` to `to` in short, a single one with its weekday. */
+const spanOf = (from, to) => (from === to ? format.weekdayDay(from) : t("exam.forecast.span", { from: format.dayMonth(from), to: format.dayMonth(to) }));
+
 /**
  * A forecast of a curriculum (`lesson-forecast`, design D5), shown as a
  * "Lesson plan": the plan's grid over a row of numbered lessons per semester,
@@ -1887,6 +1892,18 @@ class ForecastView extends PlanView {
 
   timeOf(key) {
     return this.dated?.get(key) ?? null;
+  }
+
+  /** A course's time off between two lessons, on the lesson log's grey band: its days and its name. */
+  offRow(off, perWeek) {
+    const days = spanOf(off.from, off.to);
+    const name = [offName(off), ...(off.periods ?? []).map((period) => t("exam.plan.periodN", { period }))].join(", ");
+    return h(
+      "tr",
+      { class: "sl-exam-plan-week is-band sl-exam-forecast-off", "aria-label": `${name}, ${days}` },
+      h("th", { scope: "row", class: "sl-exam-plan-week-cell" }, h("span", { class: "sl-exam-plan-week-number" }, days)),
+      h("td", { colspan: String(perWeek), class: "sl-exam-plan-band" }, h("span", { class: "sl-exam-plan-band-label" }, name))
+    );
   }
 
   /**
@@ -2146,21 +2163,31 @@ class ForecastView extends PlanView {
       const group = this.semesterGroup(semester, perWeek + 1);
       body.push(group);
       const rows = this.order.filter((lesson) => lesson.semester === semester);
+      const offs = this.dates?.semesters.find((each) => each.semester === semester)?.off ?? [];
+      const offAfter = (count) => offs.filter((off) => off.after === count);
       for (let start = 0, week = 1; start < rows.length; start += perWeek, week += 1) {
-        const cells = rows.slice(start, start + perWeek).map((lesson) => this.cell(lesson));
-        while (cells.length < perWeek) cells.push(h("td", { class: "sl-exam-plan-cell is-none" }));
-        const label = t("exam.forecast.weekN", { number: week });
-        const span = rows.slice(start, start + perWeek).map((lesson) => this.dated.get(keyOf(lesson.date, lesson.period))?.date).filter(Boolean);
-        const spanText = span.length === 0 ? null : span[0] === span[span.length - 1] ? format.weekdayDay(span[0]) : t("exam.forecast.span", { from: format.dayMonth(span[0]), to: format.dayMonth(span[span.length - 1]) });
-        group.append(
-          h(
-            "tr",
-            { class: "sl-exam-plan-week", "data-week": `${semester}-${week}`, "aria-label": spanText ? `${label}, ${spanText}` : label },
-            h("th", { scope: "row", class: "sl-exam-plan-week-cell" }, h("span", { class: "sl-exam-plan-week-date" }, label), spanText ? h("span", { class: "sl-exam-plan-week-number" }, spanText) : null),
-            cells
-          )
-        );
+        const lessonsOfRow = rows.slice(start, start + perWeek);
+        // Time off between two lessons of the row parts it: the lessons keep their columns, before it and after it.
+        const cuts = [0, ...lessonsOfRow.map((_, index) => index).filter((index) => index > 0 && offAfter(start + index).length > 0), lessonsOfRow.length];
+        for (let part = 0; part + 1 < cuts.length; part += 1) {
+          const [from, to] = [cuts[part], cuts[part + 1]];
+          group.append(...offAfter(start + from).map((off) => this.offRow(off, perWeek)));
+          const cells = Array.from({ length: perWeek }, (_, index) => (index >= from && index < to ? this.cell(lessonsOfRow[index]) : h("td", { class: "sl-exam-plan-cell is-none" })));
+          const label = t("exam.forecast.weekN", { number: week });
+          const span = lessonsOfRow.slice(from, to).map((lesson) => this.dated.get(keyOf(lesson.date, lesson.period))?.date).filter(Boolean);
+          const spanText = span.length === 0 ? null : spanOf(span[0], span[span.length - 1]);
+          group.append(
+            h(
+              "tr",
+              { class: "sl-exam-plan-week", "data-week": `${semester}-${week}`, "aria-label": spanText ? `${label}, ${spanText}` : label },
+              h("th", { scope: "row", class: "sl-exam-plan-week-cell" }, h("span", { class: "sl-exam-plan-week-date" }, label), spanText ? h("span", { class: "sl-exam-plan-week-number" }, spanText) : null),
+              cells
+            )
+          );
+        }
       }
+      // What follows the last lesson, such as the semester break.
+      if (rows.length > 0) group.append(...offAfter(rows.length).map((off) => this.offRow(off, perWeek)));
       group.append(
         h(
           "tr",
