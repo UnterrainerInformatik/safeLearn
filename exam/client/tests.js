@@ -550,12 +550,51 @@ function handoutPaths(handouts = []) {
 }
 
 /**
- * The form that creates an offline test for a course: its name, its duration
- * and whether it counts as a test or a short test, of the `kinds` the course
- * uses. Its page opens after.
+ * The form that creates an offline test for a course: its name or the
+ * handout it takes its name from, its duration and whether it counts as a
+ * test or a short test, of the `kinds` the course uses. With a handout
+ * chosen the name may stay empty: the field shows the handout's title, and
+ * the test follows its handouts (`offline-test`, offline-test-named-by-handout
+ * D4). The server decides the stored name. Its page opens after.
  */
 function offlineTestForm(courseId, kinds, close) {
-  const name = h("input", { type: "text", name: "name", maxlength: "80", required: true });
+  const name = h("input", { type: "text", name: "name", maxlength: "80" });
+  // The handout chosen as handout A, `{ path, title }`, or null.
+  let handout = null;
+  const handoutLine = h("div", { class: "sl-exam-field sl-exam-offline-new-handout" });
+  const choose = async () => {
+    const picked = await pickHandout(courseId, { detail: true });
+    if (picked === null) return;
+    handout = picked;
+    sync();
+  };
+  /** The handout line, the name's placeholder, and whether the form can be sent: a name or a handout is needed. */
+  function sync() {
+    name.placeholder = handout?.title ?? "";
+    name.setCustomValidity(name.value.trim() === "" && handout === null ? t("exam.offline.nameOrHandout") : "");
+    handoutLine.replaceChildren(
+      handout === null
+        ? button({ label: t("exam.offline.chooseHandout"), class: "sl-exam-handout-add", action: choose })
+        : h(
+            "div",
+            { class: "sl-exam-field-line" },
+            h("strong", {}, t("exam.offline.handoutLabel", { group: "A" })),
+            h("code", { class: "sl-exam-handout-path" }, handout.path),
+            button({ label: t("exam.offline.changeHandout"), class: "sl-exam-handout-change", action: choose }),
+            button({
+              label: t("exam.offline.removeHandout"),
+              class: "sl-exam-handout-remove",
+              action: () => {
+                handout = null;
+                sync();
+              },
+            })
+          )
+    );
+    name.judge?.();
+  }
+  // Before `formField` adds its own listener, so the field is judged by what holds now.
+  name.addEventListener("input", sync);
   const minutes = h("input", { type: "number", name: "durationMinutes", min: "1", max: "600", required: true, value: "50", class: "sl-exam-number" });
   const labels = { test: t("exam.offline.countsAsTest"), shorttest: t("exam.offline.countsAsShortTest") };
   const kind = h("select", { name: "gradebookKind" }, kinds.map((value) => h("option", { value }, labels[value])));
@@ -569,6 +608,8 @@ function offlineTestForm(courseId, kinds, close) {
       optionHolder.replaceChildren(...option.nodes.filter(Boolean));
     })
     .catch(() => {});
+  const nameField = formField({ label: t("exam.tests.nameLabel"), hint: t("exam.offline.nameFollowsHint"), field: name });
+  sync();
   return h(
     "form",
     {
@@ -578,7 +619,14 @@ function offlineTestForm(courseId, kinds, close) {
         try {
           const test = await examApi(`/courses/${courseId}/offline-tests`, {
             method: "POST",
-            body: { name: name.value, durationMinutes: Number(minutes.value), gradebookKind: kind.value, ...option.body() },
+            body: {
+              // An empty name is left out: the test then follows its handout.
+              ...(name.value.trim() === "" ? {} : { name: name.value }),
+              ...(handout === null ? {} : { handoutA: handout.path }),
+              durationMinutes: Number(minutes.value),
+              gradebookKind: kind.value,
+              ...option.body(),
+            },
           });
           window.location.assign(`/exam/tests/${test.id}`);
         } catch (error) {
@@ -587,7 +635,8 @@ function offlineTestForm(courseId, kinds, close) {
       },
     },
     h("h3", {}, t("exam.offline.newTest")),
-    formField({ label: t("exam.tests.nameLabel"), field: name }),
+    nameField,
+    handoutLine,
     formField({ label: t("exam.offline.durationLabel"), field: minutes }),
     formField({ label: t("exam.offline.gradebookKindLabel"), field: kind }),
     optionHolder,
@@ -991,9 +1040,25 @@ class TestDetail extends ExamElement {
     return holder;
   }
 
-  /** Rename, in a small form beside the menu: the name and Save; a refusal is told inside it. */
+  /**
+   * Rename, in a small form beside the menu: the name and Save; a refusal is
+   * told inside it. An offline test with a handout, not on paper, may be saved
+   * with an empty name and then follows its handouts; one that follows opens
+   * with the field empty and its name as the placeholder
+   * (offline-test-named-by-handout D5).
+   */
   openRename(test, holder) {
-    const name = h("input", { type: "text", name: "name", value: test.name, maxlength: "80", required: true, class: "sl-exam-test-rename-name" });
+    const canFollow = test.kind === "offline" && !test.paper && test.handouts.length > 0;
+    const follows = canFollow && test.nameFromHandout === true;
+    const name = h("input", {
+      type: "text",
+      name: "name",
+      value: follows ? "" : test.name,
+      placeholder: follows ? test.name : null,
+      maxlength: "80",
+      required: canFollow ? null : true,
+      class: "sl-exam-test-rename-name",
+    });
     const message = h("p", { class: "sl-exam-message", role: "status" });
     let open = null;
     const form = h(
@@ -1009,7 +1074,7 @@ class TestDetail extends ExamElement {
           }
         },
       },
-      formField({ label: t("exam.tests.nameLabel"), field: name }),
+      formField({ label: t("exam.tests.nameLabel"), hint: canFollow ? t("exam.offline.nameFollowsHint") : null, field: name }),
       h(
         "p",
         { class: "sl-exam-actions" },
@@ -1753,7 +1818,8 @@ class TestDetail extends ExamElement {
   async change(body, { renamed = false, onUndo, message = this.message } = {}) {
     try {
       const test = await examApi(`/tests/${this.test.id}`, { method: "PUT", body, onUndo });
-      if (renamed) this.retitle(test);
+      // A handout chosen, changed or removed renames a test that follows its handouts.
+      if (renamed || test.name !== this.test.name) this.retitle(test);
       this.show(this.render(test));
       return true;
     } catch (error) {

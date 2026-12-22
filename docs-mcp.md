@@ -109,8 +109,8 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `undo_import` | yes, destructive | `DELETE /exam/api/pool/imports/:id` |
 | `list_courses`, `list_tests`, `get_test` | no | `GET /exam/api/tests`, `GET /exam/api/tests/:id` - per question of a written test its `attempts`, `changedInPool` and earlier `versions` |
 | `preview_test` | no | the test preview, as text: the questions in order, correct answers marked |
-| `create_test` | yes | `POST /exam/api/courses/:id/tests`, `…/offline-tests` |
-| `update_test`, `copy_test`, `set_test_variables` | yes | `PUT /exam/api/tests/:id`, `POST …/:id/copy`, `PUT …/:id/variables` |
+| `create_test` | yes | `POST /exam/api/courses/:id/tests`, `…/offline-tests` - an offline test with `handoutA` and no `name` is named by its handouts and follows them (`nameFromHandout`) |
+| `update_test`, `copy_test`, `set_test_variables` | yes | `PUT /exam/api/tests/:id`, `POST …/:id/copy`, `PUT …/:id/variables` - a `name` given to an offline test stops it following its handouts, an empty one makes it follow again |
 | `delete_test` | yes, destructive | `DELETE /exam/api/tests/:id` - a written test only for an admin |
 | `discard_test` | yes, destructive | `POST /exam/api/tests/:id/discard` - `attempts` confirms how many results go |
 | `correct_test_question` | yes | `POST /exam/api/tests/:id/questions/:testQuestion/correction` - takes a pool correction over into a written test as a new version for the attempts still to come; `treatment` (`graded`, `corrected`, `credited`) and `earlierWeight` for the earlier version, `weight` for the new one; every attempt is graded again |

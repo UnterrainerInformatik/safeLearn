@@ -101,9 +101,11 @@ const byName = (a, b) => a.localeCompare(b, undefined, { sensitivity: "base" });
  * Opens the picker for the course `courseId`. Resolves to the chosen file's
  * path, or null when the dialog is closed without a choice. `warnReadable`
  * false drops the warning for a page the class can read already - a course's
- * info page is meant to be read (`lesson-plan`).
+ * info page is meant to be read (`lesson-plan`). With `detail` it resolves to
+ * `{ path, title }` instead of the path: `title` is the page's name without
+ * position and kind, what a name that follows the handout takes.
  */
-export function pickHandout(courseId, { warnReadable = true, title = t("exam.handouts.pickerTitle") } = {}) {
+export function pickHandout(courseId, { warnReadable = true, title = t("exam.handouts.pickerTitle"), detail = false } = {}) {
   return new Promise((resolve) => {
     let chosen = null;
     const search = h("input", { type: "search", class: "sl-exam-picker-search", placeholder: t("exam.handouts.searchPlaceholder"), "aria-label": t("exam.handouts.searchLabel") });
@@ -117,7 +119,7 @@ export function pickHandout(courseId, { warnReadable = true, title = t("exam.han
         warning.textContent = t("exam.handouts.classReadable", { path: file.path });
         return;
       }
-      chosen = file.path;
+      chosen = detail ? { path: file.path, title: file.title ?? null } : file.path;
       rememberFolder(file.folder);
       dialog.close();
     };

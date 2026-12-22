@@ -4810,6 +4810,11 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   padding-left: 1.2em;
 }
 
+/* The new offline test's name shows its handout's title as the placeholder, so it is wide enough to read one. */
+.sl-exam .sl-exam-offline-new .sl-exam-field > input[name="name"] {
+  width: min(32em, 100%);
+}
+
 /* A handout variable without a value: its name in red, as an unresolved handout (`exam-handout`). */
 .sl-exam-variable-name.is-missing {
   color: var(--sl-exam-broken);

@@ -6355,6 +6355,73 @@ describe("offline tests and their handouts", () => {
     assert.deepEqual(test.handouts.map((h) => h.path), [handoutA, handoutB], "nothing changed");
   });
 
+  test("a new offline test takes its name from the handout chosen in its form, follows it on its page, and Rename switches following off and on", async () => {
+    const page = teacher.page;
+    const tests = async () => (await fetchAs(teacher, `/exam/api/tests?course=${course.id}`)).json.groups[0].tests;
+    const before = (await tests()).length;
+    const heading = () => page.$eval("#markdown-content h1", (h1) => h1.firstChild.textContent.trim());
+    /** Chooses `path` in the open picker and waits for it to close. */
+    const pick = async (path) => {
+      await page.waitForSelector("dialog[open] .sl-exam-picker-choose", { timeout: 10000 });
+      await page.type("dialog[open] .sl-exam-picker-search", path.replace(/\.md$/, ""));
+      await click(page, `dialog[open] .sl-exam-picker-choose[data-path="${path}"]`);
+      await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 10000 });
+    };
+    let created = null;
+    try {
+      await openPage(page, `/exam/tests?course=${course.id}`, ".sl-exam-tests-new-offline");
+      await click(page, ".sl-exam-tests-new-offline");
+      await page.waitForSelector(".sl-exam-offline-new input[name=name]");
+      // Neither a name nor a handout: the form says so and creates nothing.
+      await click(page, ".sl-exam-offline-new button[type=submit]");
+      await page.waitForFunction(() => document.querySelector(".sl-exam-offline-new .sl-exam-field-message:not([hidden])")?.textContent.length > 0, { timeout: 5000 });
+      assert.equal(await page.$eval(".sl-exam-offline-new .sl-exam-field-message:not([hidden])", (p) => p.textContent), "Type a name or choose a handout.");
+      assert.equal((await tests()).length, before, "no test was created");
+
+      // A handout chosen: its title is the empty name's placeholder, and the test is created from it.
+      await click(page, ".sl-exam-offline-new .sl-exam-handout-add");
+      await pick(handoutA);
+      await page.waitForSelector(".sl-exam-offline-new .sl-exam-handout-path", { timeout: 5000 });
+      assert.deepEqual(
+        await page.$eval(".sl-exam-offline-new", (form) => [form.querySelector(".sl-exam-handout-path").textContent, form.querySelector("input[name=name]").placeholder, form.querySelector("input[name=name]").value]),
+        [handoutA, "test-exam-handout", ""]
+      );
+      await Promise.all([page.waitForNavigation({ timeout: 20000 }), click(page, ".sl-exam-offline-new button[type=submit]")]);
+      await page.waitForSelector(".sl-exam-test-offline .sl-exam-test-handouts", { timeout: 20000 });
+      created = Number(new URL(page.url()).pathname.split("/").pop());
+      assert.equal(await heading(), "test-exam-handout", "the page is titled by the handout");
+      assert.deepEqual(await page.$$eval(".sl-exam-handouts li", (rows) => rows.map((li) => [li.dataset.group, li.querySelector("code").textContent])), [["A", handoutA]]);
+      const read = async () => (await fetchAs(teacher, `/exam/api/tests/${created}`)).json;
+      assert.deepEqual([(await read()).name, (await read()).nameFromHandout], ["test-exam-handout", true]);
+
+      // Another handout chosen on the page renames the head.
+      await click(page, `.sl-exam-handouts li[data-group="A"] .sl-exam-handout-change`);
+      await pick(handoutB);
+      await page.waitForFunction(() => document.querySelector("#markdown-content h1")?.firstChild.textContent.trim() === "test-exam-handout-b", { timeout: 10000 });
+      assert.equal((await read()).name, "test-exam-handout-b");
+
+      // A typed name stands; Rename opens with it, and emptied makes the test follow again.
+      await renameTest(page, "LT 1 Nachtermin");
+      assert.deepEqual([(await read()).name, (await read()).nameFromHandout], ["LT 1 Nachtermin", false]);
+      await testMenu(page, "rename");
+      const field = ".sl-exam-test-rename-form input[name=name]";
+      await page.waitForSelector(field, { timeout: 20000 });
+      assert.deepEqual(await page.$eval(field, (input) => [input.value, input.placeholder, input.required]), ["LT 1 Nachtermin", "", false]);
+      await page.$eval(field, (input) => (input.value = ""));
+      await click(page, ".sl-exam-test-rename-save");
+      await page.waitForFunction(() => document.querySelector("#markdown-content h1")?.firstChild.textContent.trim() === "test-exam-handout-b", { timeout: 10000 });
+      assert.deepEqual([(await read()).name, (await read()).nameFromHandout], ["test-exam-handout-b", true]);
+      // A following test's Rename opens empty, its name as the placeholder.
+      await page.waitForFunction(() => !document.querySelector(".sl-exam-test-rename-form"), { timeout: 5000 });
+      await testMenu(page, "rename");
+      await page.waitForSelector(field, { timeout: 20000 });
+      assert.deepEqual(await page.$eval(field, (input) => [input.value, input.placeholder]), ["", "test-exam-handout-b"]);
+      await page.keyboard.press("Escape");
+    } finally {
+      if (created !== null) await fetchAs(teacher, `/exam/api/tests/${created}`, { method: "DELETE" });
+    }
+  });
+
   test("a planned sitting is not open at its time; groups are assigned in the attendance table and kept", async () => {
     const planned = await fetchAs(teacher, `/exam/api/tests/${offline.id}/sittings`, { method: "POST", body: { opensAt: new Date(Date.now() - 5 * 60000).toISOString() } });
     assert.equal(planned.status, 200, JSON.stringify(planned.json));

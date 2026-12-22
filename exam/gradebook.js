@@ -227,7 +227,8 @@ function columnFromRow(row, results = 0, notes = 0) {
     // its students, and since when (column-grade-release D1, D6). A database before migration 031 reads as released.
     ...(releaseKinds.includes(row.kind) ? { released: row.released_at !== null, releasedAt: row.released_at ?? null } : {}),
     // Whether a homework's or project's name follows its handout (handout-named-bricks D1); 0 before migration 052.
-    ...(handoutNamedKinds.includes(row.kind) ? { nameFromHandout: row.name_from_handout === 1 } : {}),
+    // An offline test's column says the same of its test's name, unless the test is on paper (offline-test-named-by-handout D1).
+    ...(handoutNamedKinds.includes(row.kind) || followingTestColumn(row) ? { nameFromHandout: row.name_from_handout === 1 } : {}),
     // Whether a homework's due date follows its hand-out day (homework-from-lesson-plan D5); 0 before migration 053.
     ...(row.kind === "homework" ? { dueFollows: row.due_follows === 1 } : {}),
   };
@@ -236,6 +237,11 @@ function columnFromRow(row, results = 0, notes = 0) {
 /** Whether a date sent for a homework is empty: its due date then follows its hand-out day (homework-from-lesson-plan D5). */
 function emptyDate(value) {
   return value === null || (typeof value === "string" && value.trim() === "");
+}
+
+/** Whether `row` is the column of an offline test whose name can follow its handouts: one that is not on paper. */
+function followingTestColumn(row) {
+  return row.test_id !== null && row.test_id !== undefined && !row.paper;
 }
 
 /** Whether a name given to a column is empty: it then follows the handout, for a homework or a project. */
@@ -577,12 +583,16 @@ export function updateColumn(db, id, input = {}) {
   }
   // A homework's or project's empty name follows its handout again, a typed one stops it (handout-named-bricks D1).
   const follows = !handoutNamedKinds.includes(row.kind) || input.name === undefined || !hasFlag(db) ? null : emptyName(input.name) ? 1 : 0;
+  // Another name given to an offline test's column is a typed one: the test's name stops following its handouts
+  // (offline-test-named-by-handout D3). Following is switched back on in Rename on the test's page.
+  const typedForTest = followingTestColumn(row) && input.name !== undefined && name !== row.name && hasFlag(db);
   inTransaction(db, () => {
     db.prepare("UPDATE assessment SET name = ?, held_on = ?, max_points = ? WHERE id = ?").run(name, date, maxPoints, id);
     if (follows !== null) {
       db.prepare("UPDATE assessment SET name_from_handout = ? WHERE id = ?").run(follows, id);
       if (follows === 1) followHandout(db, id);
     }
+    if (typedForTest) db.prepare("UPDATE assessment SET name_from_handout = 0 WHERE id = ?").run(id);
     // A homework's date moved to today or later opens the assignment the server closed (submission-close).
     windowOnRedate(db, id, row.held_on);
     if (weight !== null) db.prepare("UPDATE assessment SET weight = ? WHERE id = ?").run(weight, id);

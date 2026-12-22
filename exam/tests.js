@@ -52,6 +52,7 @@ import { effectiveTreatment, finalizeDue, heldWeight, latestVersion, versionsMat
 import { entryCategory } from "./grading.js";
 import { setColumnRelease } from "./gradebook.js";
 import { handoutGroups, handoutPath, handoutResolves, handoutsOf, handoutVariableNames, variableNamesOf } from "./handout.js";
+import { followHandout, hasFlag, testHandoutTitle } from "./handout-title.js";
 import { handoutVariableName } from "../obsidian.js";
 import { activeRoster, refreshMakeups, writtenOf } from "./makeups.js";
 import { sittingArrangement } from "./seating.js";
@@ -62,6 +63,23 @@ import { windowOnRedate } from "./submission-window.js";
 /** The calendar date in Vienna of an ISO timestamp, as `YYYY-MM-DD`. */
 export function viennaDate(iso) {
   return viennaLocal(iso).date;
+}
+
+/** Whether a name given to an offline test is empty: it then follows the test's handouts (`offline-test`). */
+function emptyName(name) {
+  return name === undefined || name === null || (typeof name === "string" && name.trim() === "");
+}
+
+/** Whether the column `assessmentId` of an offline test says that the test's name follows its handouts. */
+function nameFollows(db, assessmentId) {
+  if (assessmentId === null || assessmentId === undefined || !hasFlag(db)) return false;
+  return db.prepare("SELECT name_from_handout FROM assessment WHERE id = ?").get(assessmentId)?.name_from_handout === 1;
+}
+
+/** Writes whether the name of the offline test of column `assessmentId` follows its handouts. */
+function setNameFollows(db, assessmentId, follows) {
+  if (assessmentId === null || assessmentId === undefined || !hasFlag(db)) return;
+  db.prepare("UPDATE assessment SET name_from_handout = ? WHERE id = ?").run(follows ? 1 : 0, assessmentId);
 }
 
 function normalizeName(name) {
@@ -544,6 +562,11 @@ export function copyTest(db, sourceId, targetCourseId, { name, gradebookKind } =
     if (b.questions.length > 0) snapshot(db, test, b.questions, { group: "B", settings: b.settings });
     if (offline) {
       db.prepare("INSERT INTO test_variable (test_id, name, value) SELECT ?, name, value FROM test_variable WHERE test_id = ?").run(test.id, source.id);
+      // A copy that keeps the name of a source following its handouts follows too (offline-test-named-by-handout D3).
+      if (trimmed === source.name && nameFollows(db, source.assessment_id)) {
+        setNameFollows(db, test.assessment_id, true);
+        followHandout(db, test.assessment_id);
+      }
     }
     return { ...getTest(db, test.id), leftOut: [...leftOut.values()] };
   });
@@ -1171,6 +1194,8 @@ function courseTests(db, courseId) {
       ...test,
       // A test on paper composed from the pool lists its number of questions like an online test.
       paper: isPaper(testRow(db, test.id)),
+      // Whether an offline test's name follows its handouts (`offline-test`).
+      ...(test.kind === "offline" ? { nameFromHandout: nameFollows(db, testRow(db, test.id).assessment_id) } : {}),
       handouts: handoutsOf({ handout_a, handout_b }).map(({ group, path, resolves }) => ({ group, path, resolves })),
       sittings: testSittings(db, test.id).map(({ participants, retakes, absent, ...sitting }) => ({ ...sitting, participants: participants.length, retakes: retakes.length })),
       ...attemptCounts(db, test.id),
@@ -1678,6 +1703,8 @@ function offlineFields(db, row) {
     gradebookKind: column?.kind ?? null,
     assessmentId: row.assessment_id,
     handouts: handoutsOf(row),
+    // Whether the test's name follows its handouts: its column's flag (offline-test-named-by-handout D1).
+    nameFromHandout: column?.name_from_handout === 1,
     variables: testVariables(db, row),
     // Whether the test's results reach its students, and since when: its column's release (column-grade-release D3).
     // A database before migration 031 has no release on the column and reads as released.
@@ -1855,25 +1882,36 @@ export function setTestVariables(db, id, values) {
  * those the course uses - and optionally its handouts, or the pool questions
  * `questionIds` of its group A instead (`offline-test-questions`). Its column
  * is created with it, named by the test and dated today until a sitting is
- * planned.
+ * planned. Without a name the test takes its handouts' title and follows
+ * them (offline-test-named-by-handout D3); that needs a handout, and a test
+ * on paper needs a name.
  */
 export function createOfflineTest(db, courseId, { name, durationMinutes, gradebookKind, handoutA = null, handoutB = null, questionIds } = {}) {
   const course = getCourse(db, courseId);
-  const trimmed = normalizeName(name);
+  const follows = emptyName(name);
+  if (follows && questionIds !== undefined) throw new InvalidInputError("exam.errors.tests.name");
+  if (follows && (emptyName(handoutA) || !hasFlag(db))) throw new InvalidInputError("exam.errors.tests.nameOrHandout");
+  const typed = follows ? null : normalizeName(name);
   const durationS = offlineDuration(durationMinutes);
   checkGradebookKind(course, gradebookKind);
   const handouts = nextHandouts({ a: null, b: null }, { handoutA, handoutB });
   const questions = questionIds === undefined ? null : chosenQuestions(db, questionIds, { paper: true });
   if (questions !== null && handouts.a !== null) throw new ConflictError("exam.errors.tests.handoutsOrQuestions");
+  const trimmed = typed ?? testHandoutTitle(handouts.a, handouts.b);
+  // A handout page whose name is only position and kind gives no title.
+  if (trimmed === null) throw new InvalidInputError("exam.errors.tests.name");
   return inTransaction(db, () => {
     const test = insertTest(db, course, trimmed, { durationS, handouts, gradebookKind, paper: questions !== null });
+    if (follows) setNameFollows(db, test.assessment_id, true);
     if (questions !== null) snapshot(db, test, questions);
     return getTest(db, test.id);
   });
 }
 
 /**
- * Changes an offline test: its name, which renames its column; its duration,
+ * Changes an offline test: its name, which renames its column and stops it
+ * following its handouts - an empty one makes it follow them again, refused
+ * without a handout and on paper (offline-test-named-by-handout D3); its duration,
  * only while none of its sittings has started, which the planned ones take
  * on; its handouts; or the questions `questionIds` of its `group`, A by
  * default, in that order, only while no sitting has started
@@ -1892,12 +1930,16 @@ function updateOfflineTest(db, test, { name, durationMinutes, handoutA, handoutB
     if (testBegun(db, test.id)) throw new ConflictError("exam.errors.tests.paperQuestionsFixed");
   }
   if ((handoutA || handoutB) && isPaper(test)) throw new ConflictError("exam.errors.tests.handoutsOrQuestions");
-  const trimmed = name === undefined ? test.name : normalizeName(name);
+  // A name left out stays as it is; an empty one follows the handouts, a typed one stands.
+  const follows = name === undefined ? null : emptyName(name);
+  if (follows && isPaper(test)) throw new InvalidInputError("exam.errors.tests.name");
+  const trimmed = follows === false ? normalizeName(name) : test.name;
   const durationS = durationMinutes === undefined ? test.duration_s : offlineDuration(durationMinutes);
   if (durationS !== test.duration_s && db.prepare("SELECT 1 FROM sitting WHERE test_id = ? AND started_at IS NOT NULL").get(test.id)) {
     throw new ConflictError("exam.errors.tests.offlineDurationFixed");
   }
   const handouts = nextHandouts({ a: test.handout_a, b: test.handout_b }, { handoutA, handoutB });
+  if (follows && (handouts.a === null || test.assessment_id === null || !hasFlag(db))) throw new InvalidInputError("exam.errors.tests.nameOrHandout");
   return inTransaction(db, () => {
     db.prepare("UPDATE test SET name = ?, duration_s = ?, handout_a = ?, handout_b = ?, updated_at = ? WHERE id = ?").run(
       trimmed,
@@ -1910,6 +1952,9 @@ function updateOfflineTest(db, test, { name, durationMinutes, handoutA, handoutB
     if (test.assessment_id !== null && trimmed !== test.name) {
       db.prepare("UPDATE assessment SET name = ? WHERE id = ?").run(trimmed, test.assessment_id);
     }
+    if (follows !== null) setNameFollows(db, test.assessment_id, follows);
+    // Every write of a handout path renames a test that follows its handouts.
+    if (test.assessment_id !== null) followHandout(db, test.assessment_id);
     if (questions !== null) replaceGroup(db, test, group, questions);
     // The test's duration is only the proposal for a first sitting: sittings
     // already planned keep their own (offline-sitting-periods design D4).
