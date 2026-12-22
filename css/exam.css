@@ -7191,7 +7191,8 @@ button.sl-exam-forecast-homework-line {
   border: 0;
   border-radius: var(--sl-exam-radius-s);
   background: none;
-  font-family: inherit;
+  font: inherit;
+  font-size: var(--sl-exam-text-small);
   text-align: start;
   text-decoration: underline dotted;
   text-underline-offset: 3px;
