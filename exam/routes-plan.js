@@ -381,14 +381,18 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const restore = () => write(() => updateSittingAnnounced(db, sittingId, move.former));
     return offerUndo(undo, req, res, { answer: move, restore }, { kind: "course", id: course.id });
   });
-  // Held per entry (held-entries D5), saved as made; the lesson's route marks all its page and text entries.
-  api("put", "/courses/:id/plan/entries/:entry/held", async (req) => {
+  // Held per entry (held-entries D5), saved as made; the lesson's route marks
+  // all its page and text entries. Each offers Undo (planning-quiet-editing
+  // D3): the lesson log's rows as they were, who held them and when included.
+  api("put", "/courses/:id/plan/entries/:entry/held", async (req, res) => {
     const course = await courseOf(req);
-    return write(() => setEntryHeld(db, course, periods, idOf(req.params.entry), req.body ?? {}, { username: identityOf(req) }));
+    const change = () => setEntryHeld(db, course, periods, idOf(req.params.entry), req.body ?? {}, { username: identityOf(req) });
+    return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, change)), { kind: "course", id: course.id });
   });
-  api("put", "/courses/:id/plan/held", async (req) => {
+  api("put", "/courses/:id/plan/held", async (req, res) => {
     const course = await courseOf(req);
-    return write(() => markLessonHeld(db, course, periods, req.body ?? {}, { username: identityOf(req) }));
+    const change = () => markLessonHeld(db, course, periods, req.body ?? {}, { username: identityOf(req) });
+    return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, change)), { kind: "course", id: course.id });
   });
 
   // ------------------------------------------------------------ the student's

@@ -991,77 +991,142 @@ export function popover({ anchor, content, onClose = () => {}, returnFocus = nul
  *
  * `items` - or a function answering them, asked each time the menu opens, so
  * they follow the record - are `{ key, label, action, class, title, hidden,
- * danger, confirm }`. Choosing one closes the menu and runs its `action`. A
- * `danger` item asks in the dialog for what destroys student data:
+ * danger, confirm, choices }`. Choosing one closes the menu and runs its
+ * `action`. A `danger` item asks in the dialog for what destroys student data:
  * `danger` is what `openDanger` takes. A `confirm` item - final, but nothing
  * of a student's goes - asks inside the menu first: `confirm` is `{ question,
  * label }`, and only its button runs the action. Hidden items are left out.
+ *
+ * Planning's menus (planning-quiet-editing D5) add three things:
+ *
+ * - `{ group: "Moving" }` among the items starts a group: the items after it,
+ *   up to the next group, stand in a `role="group"` under a visible heading
+ *   that names it and is never focused. A group whose items are all hidden is
+ *   left out.
+ * - `choices: [{ key, label, action }]` on an item: choosing it replaces the
+ *   list with a second menu of the choices, titled by `ask` (else the item's
+ *   label). Escape there closes it, puts the focus back on the button and
+ *   does nothing.
+ * - `single: true`: when exactly one item is shown, the answer is a text
+ *   button that does it, showing its label and named with it and `target`;
+ *   an item with choices opens its choices from it at once.
  *
  * The menu opens with the focus on its first item; the arrow keys, Home and
  * End move between the items, Escape closes it and puts the focus back on the
  * button, and so does choosing an item that opens nothing.
  */
-export function menu({ label, items, class: className = null }) {
-  const trigger = h(
-    "button",
-    {
-      type: "button",
-      class: ["sl-exam-icon-button sl-exam-menu-button", className].filter(Boolean).join(" "),
-      "aria-haspopup": "menu",
-      "aria-expanded": "false",
-      "aria-label": label,
-      title: label,
-    },
-    icon("ellipsis")
-  );
-  const holder = h("span", { class: "sl-exam-menu-holder" }, trigger);
-  let current = null;
-  const shown = () => (typeof items === "function" ? items() : items).filter((item) => item && !item.hidden);
-  const focusables = (list) => [...list.querySelectorAll("button:not([disabled])")];
-  const open = () => {
-    const list = h("div", { class: "sl-exam-menu", role: "menu", "aria-label": label });
-    const choose = (item) => {
-      if (item.confirm) {
-        const yes = button({ label: item.confirm.label, kind: "danger", class: `sl-exam-menu-confirm ${item.class ?? ""}`.trim(), action: () => {
-          current?.close();
-          trigger.focus();
-          item.action();
-        } });
-        const no = button({ label: t("exam.common.cancel"), class: "sl-exam-menu-cancel", action: () => {
-          current?.close();
-          trigger.focus();
-        } });
-        list.removeAttribute("role");
-        list.replaceChildren(h("p", { class: "sl-exam-menu-question" }, item.confirm.question), h("p", { class: "sl-exam-actions" }, yes, no));
-        yes.focus();
-        current?.place();
-        return;
-      }
-      current?.close();
-      // The dialog or form an item opens hands the focus back to the button.
-      trigger.focus();
-      if (item.danger) openDanger(item.danger);
-      else item.action();
-    };
-    list.append(
-      ...shown().map((item) =>
-        h(
-          "button",
-          {
-            type: "button",
-            role: "menuitem",
-            tabindex: "-1",
-            class: ["sl-exam-menu-item", item.danger || item.confirm ? "is-danger" : null, item.class].filter(Boolean).join(" "),
-            "data-item": item.key ?? null,
-            "aria-haspopup": item.danger ? "dialog" : null,
-            title: item.title ?? null,
-            disabled: item.disabled ?? false,
-            onClick: () => choose(item),
-          },
-          item.label
-        )
+export function menu({ label, items, class: className = null, single = false, target = null, icon: iconName = "ellipsis" }) {
+  const listed = () => (typeof items === "function" ? items() : items).filter(Boolean);
+  /** The shown items, each with the group it stands in; groups without a shown item left out. */
+  const shownGroups = () => {
+    const groups = [{ heading: null, items: [] }];
+    for (const item of listed()) {
+      if (item.group !== undefined && item.label === undefined) groups.push({ heading: item.group, items: [] });
+      else if (!item.hidden) groups.at(-1).items.push(item);
+    }
+    return groups.filter((group) => group.items.length > 0);
+  };
+  const shown = () => shownGroups().flatMap((group) => group.items);
+  const only = single ? shown() : [];
+  const oneAction = single && only.length === 1 ? only[0] : null;
+  const trigger = oneAction
+    ? h(
+        "button",
+        {
+          type: "button",
+          class: ["sl-exam-action sl-exam-menu-single", className].filter(Boolean).join(" "),
+          "data-item": oneAction.key ?? null,
+          "aria-haspopup": oneAction.choices || oneAction.confirm ? "menu" : oneAction.danger ? "dialog" : null,
+          "aria-expanded": oneAction.choices || oneAction.confirm ? "false" : null,
+          "aria-label": target ? t("exam.frame.actionOn", { action: oneAction.label, target }) : oneAction.label,
+          title: oneAction.title ?? (target ? t("exam.frame.actionOn", { action: oneAction.label, target }) : null),
+        },
+        oneAction.label
       )
+    : h(
+        "button",
+        {
+          type: "button",
+          class: ["sl-exam-icon-button sl-exam-menu-button", className].filter(Boolean).join(" "),
+          "aria-haspopup": "menu",
+          "aria-expanded": "false",
+          "aria-label": label,
+          title: label,
+        },
+        icon(iconName)
+      );
+  const holder = h("span", { class: `sl-exam-menu-holder${oneAction ? " is-single" : ""}` }, trigger);
+  let current = null;
+  let list = null;
+  const focusables = (within) => [...within.querySelectorAll("button:not([disabled])")];
+  const run = (item) => {
+    current?.close();
+    // The dialog or form an item opens hands the focus back to the button.
+    trigger.focus();
+    if (item.danger) openDanger(item.danger);
+    else item.action();
+  };
+  /** The list's second step: an item's choices, or its question. */
+  const step = (item) => {
+    if (item.choices) {
+      const id = freshId("menu-ask");
+      list.setAttribute("role", "menu");
+      list.setAttribute("aria-labelledby", id);
+      list.removeAttribute("aria-label");
+      list.replaceChildren(
+        h("p", { class: "sl-exam-menu-heading sl-exam-menu-ask", id }, item.ask ?? item.label),
+        ...item.choices.map((choice) => h("button", { type: "button", role: "menuitem", tabindex: "-1", class: "sl-exam-menu-item sl-exam-menu-choice", "data-item": choice.key ?? null, onClick: () => run(choice) }, choice.label))
+      );
+      focusables(list)[0]?.focus();
+      current?.place();
+      return;
+    }
+    const yes = button({ label: item.confirm.label, kind: "danger", class: `sl-exam-menu-confirm ${item.class ?? ""}`.trim(), action: () => {
+      current?.close();
+      trigger.focus();
+      item.action();
+    } });
+    const no = button({ label: t("exam.common.cancel"), class: "sl-exam-menu-cancel", action: () => {
+      current?.close();
+      trigger.focus();
+    } });
+    list.removeAttribute("role");
+    list.replaceChildren(h("p", { class: "sl-exam-menu-question" }, item.confirm.question), h("p", { class: "sl-exam-actions" }, yes, no));
+    yes.focus();
+    current?.place();
+  };
+  const choose = (item) => {
+    if (item.confirm || item.choices) return step(item);
+    return run(item);
+  };
+  const itemButton = (item) =>
+    h(
+      "button",
+      {
+        type: "button",
+        role: "menuitem",
+        tabindex: "-1",
+        class: ["sl-exam-menu-item", item.danger || item.confirm ? "is-danger" : null, item.class].filter(Boolean).join(" "),
+        "data-item": item.key ?? null,
+        "aria-haspopup": item.danger ? "dialog" : item.choices ? "menu" : null,
+        title: item.title ?? null,
+        disabled: item.disabled ?? false,
+        onClick: () => choose(item),
+      },
+      item.label
     );
+  const open = (first = null) => {
+    list = h("div", { class: "sl-exam-menu", role: "menu", "aria-label": label });
+    if (!first) {
+      for (const group of shownGroups()) {
+        if (group.heading === null) {
+          list.append(...group.items.map(itemButton));
+          continue;
+        }
+        const id = freshId("menu-group");
+        list.append(h("div", { role: "group", class: "sl-exam-menu-group", "aria-labelledby": id }, h("p", { class: "sl-exam-menu-heading", id, "aria-hidden": "true" }, group.heading), group.items.map(itemButton)));
+      }
+    }
     list.addEventListener("keydown", (event) => {
       const all = focusables(list);
       const at = all.indexOf(document.activeElement);
@@ -1082,13 +1147,17 @@ export function menu({ label, items, class: className = null }) {
       onClose: () => {
         trigger.setAttribute("aria-expanded", "false");
         current = null;
+        list = null;
       },
     });
-    focusables(list)[0]?.focus();
+    if (first) step(first);
+    else focusables(list)[0]?.focus();
   };
   trigger.addEventListener("click", () => {
     if (current?.open) current.close();
-    else open();
+    else if (!oneAction) open();
+    else if (oneAction.choices || oneAction.confirm) open(oneAction);
+    else run(oneAction);
   });
   holder.trigger = trigger;
   holder.close = () => current?.close();

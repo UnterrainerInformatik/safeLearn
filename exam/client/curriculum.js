@@ -22,9 +22,9 @@
  * one of them chose it, so its page opens with that course in the bar.
  */
 
-import { announce, button, clearRefusals, countedAsSaving, defineExamElement, ExamElement, examApi, focusField, h, keepUnsent, menu, pageHelp, refusal, refusalNotice, saveOnChange, saveStatus, t, undoNotice, unsentField } from "./frame.js";
+import { announce, button, clearRefusals, countedAsSaving, dangerButton, defineExamElement, ExamElement, examApi, focusField, h, keepUnsent, menu, openDialog, pageHelp, refusal, refusalNotice, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
 import { enableGridDrag, halfOf, nearestOf } from "./grid-drag.js";
-import { brickKeys, controlName, settleBricks } from "./brick-keys.js";
+import { brickKeys, controlName, nameHeading, quietText, settleBricks, storeOnLeave } from "./brick-keys.js";
 import { pickPages } from "./handout-picker.js";
 import { icon } from "./icons.js";
 import { barQuery } from "./bar.js";
@@ -69,13 +69,20 @@ export function pageLine(page) {
 
 /**
  * A click on a brick that is no drag and hits none of its controls opens its
- * note's field (planning-bricks D7): the way to a note for a pointer, beside
- * Tab for the keyboard.
+ * text shown as text (planning-quiet-editing D1), else its note's field
+ * (planning-bricks D7): the way to them for a pointer, beside Enter and F2 for
+ * the keyboard. The swallowed click that ends a drag opens nothing.
  */
 export function openNoteOnClick(root) {
   root.addEventListener("click", (event) => {
     if (event.target.closest("a, button, input, textarea, select, label")) return;
-    const field = event.target.closest(".sl-exam-brick")?.querySelector(".sl-exam-item-note, .sl-exam-plan-note-field");
+    const brick = event.target.closest(".sl-exam-brick");
+    const quiet = brick?.querySelector("[data-quiet]");
+    if (quiet?.openQuiet && quiet.closest(".sl-exam-brick") === brick) {
+      quiet.openQuiet();
+      return;
+    }
+    const field = brick?.querySelector(".sl-exam-item-note, .sl-exam-plan-note-field");
     if (field && document.activeElement !== field) focusField(field);
   });
 }
@@ -176,7 +183,8 @@ class CurriculumView extends ExamElement {
     this.forecasts = data.forecasts ?? [];
     this.root ??= h("div", { class: "sl-exam sl-exam-curriculum" });
     this.status ??= saveStatus();
-    this.help ??= pageHelp({ id: "curriculum", content: [h("p", {}, t("exam.curriculum.help")), h("p", {}, t("exam.curriculum.helpKeys")), ...planningFlow()] });
+    // The texts open as fields and the feet's fields opened, by focus key (planning-quiet-editing D1, D7).
+    this.open ??= new Set();
     this.draw();
     if (!this.dragging) {
       this.dragging = true;
@@ -231,25 +239,75 @@ class CurriculumView extends ExamElement {
 
   draw() {
     const { data } = this;
-    const name = h("input", { type: "text", maxlength: "80", value: data.name, class: "sl-exam-curriculum-name", "data-focus": "name", "aria-label": t("exam.curriculum.name") });
-    saveOnChange(name, { save: (value) => examApi(`/curricula/${data.id}`, { method: "PATCH", body: { name: value } }), check: (value) => (value.trim() === "" ? t("exam.curriculum.nameMissing") : null) });
+    this.drawHeading();
     const used = data.courses.length === 0 ? t("exam.curriculum.usedByNone") : t("exam.curriculum.usedBy", { courses: data.courses.map((course) => `${course.className.toUpperCase()} ${course.subject}`).join(", ") });
-    const actions = menu({
-      label: t("exam.curriculum.menu"),
-      items: () => [{ key: "delete", label: t("exam.curriculum.delete"), danger: this.deleteDanger() }],
-    });
-    const head = h(
+    // The page's one row of head (planning-quiet-editing D6).
+    const toolbar = h(
       "div",
-      { class: "sl-exam-curriculum-head" },
-      h("label", { class: "sl-exam-curriculum-name-label" }, t("exam.curriculum.name"), " ", name),
-      this.status,
-      actions
+      { class: "sl-exam-toolbar sl-exam-curriculum-toolbar" },
+      h("a", { href: `/exam/curricula${barQuery()}`, class: "sl-exam-curriculum-back" }, t("exam.curriculum.allCurricula")),
+      h("span", { class: "sl-exam-curriculum-used" }, used),
+      button({ label: t("exam.forecast.createDialog"), class: "sl-exam-forecast-new", "data-focus": "new-forecast", "aria-haspopup": "dialog", action: () => this.newLessonPlan() }),
+      dangerButton({ label: t("exam.curriculum.delete"), class: "sl-exam-curriculum-delete", ...this.deleteDanger() }),
+      h("span", { class: "sl-exam-toolbar-end sl-exam-curriculum-status" }, this.status)
     );
-    const back = h("p", { class: "sl-exam-curriculum-back" }, h("a", { href: `/exam/curricula${barQuery()}` }, t("exam.curriculum.allCurricula")));
     const semesters = [1, 2].map((semester) => this.semester(semester));
-    this.root.replaceChildren(back, this.help, head, h("p", { class: "sl-exam-curriculum-used" }, used), this.lessonPlans(), ...semesters);
+    this.root.replaceChildren(this.help, toolbar, this.lessonPlans(), ...semesters);
     // Every item one stop of the Tab key; its grip, fields, link and button are reached from it (planning-ui-foundations D7).
     settleBricks(this.root);
+  }
+
+  /** The page's heading is the curriculum's name, renamed in place with Undo (planning-quiet-editing D6). */
+  drawHeading() {
+    const { data } = this;
+    if (this.headingName === data.name && this.heading?.isConnected) return;
+    if (this.open.has("name") && this.heading?.isConnected) return;
+    this.headingName = data.name;
+    this.heading = nameHeading({
+      name: data.name,
+      focusKey: "name",
+      open: this.open,
+      label: t("exam.curriculum.name"),
+      check: (value) => (value.trim() === "" ? t("exam.curriculum.nameMissing") : null),
+      save: (value) => countedAsSaving(examApi(`/curricula/${data.id}`, { method: "PATCH", body: { name: value } })),
+      renamed: (value) => {
+        this.data = { ...this.data, name: value };
+        this.headingName = value;
+      },
+    });
+    // The page's "?" behind the name.
+    this.help = pageHelp({ id: "curriculum", content: [h("p", {}, t("exam.curriculum.help")), h("p", {}, t("exam.curriculum.helpKeys")), ...planningFlow()] });
+  }
+
+  /**
+   * "New lesson plan…" (planning-quiet-editing D6): a small dialog asks for
+   * the name, creates the lesson plan and opens it; a refusal is told in it.
+   */
+  newLessonPlan() {
+    const { data } = this;
+    const name = h("input", { type: "text", maxlength: "80", class: "sl-exam-forecast-new-name", "aria-label": t("exam.forecast.newName") });
+    const message = h("p", { class: "sl-exam-message", role: "alert", hidden: true });
+    const create = async () => {
+      if (name.value.trim() === "") return focusField(name);
+      message.hidden = true;
+      try {
+        const created = await countedAsSaving(examApi(`/curricula/${data.id}/forecasts`, { method: "POST", body: { name: name.value } }));
+        dialog.close();
+        window.location.assign(`/exam/forecasts/${created.id}${barQuery()}`);
+      } catch (error) {
+        message.textContent = refusal(error);
+        message.hidden = false;
+        focusField(name);
+      }
+      return null;
+    };
+    const dialog = openDialog({
+      title: t("exam.forecast.create"),
+      class: "sl-exam-forecast-new-dialog",
+      body: h("form", { class: "sl-exam-forecast-create", onSubmit: (event) => (event.preventDefault(), create()) }, h("label", {}, t("exam.forecast.newName"), " ", name), message),
+      actions: [button({ label: t("exam.forecast.createConfirm"), kind: "primary", class: "sl-exam-forecast-create-confirm", action: create }), button({ label: t("exam.common.cancel"), action: () => dialog.close() })],
+    });
+    focusField(name);
   }
 
   /**
@@ -281,27 +339,10 @@ class CurriculumView extends ExamElement {
 
   /**
    * Its lesson plans (`lesson-forecast`): each by name as a link with the
-   * courses of the current year that chose it, and a field that creates a
-   * new one and opens it.
+   * courses of the current year that chose it. A new one is made from the
+   * page's row (planning-quiet-editing D6).
    */
   lessonPlans() {
-    const { data } = this;
-    const message = h("p", { class: "sl-exam-message", role: "alert", hidden: true });
-    const name = h("input", { type: "text", maxlength: "80", class: "sl-exam-forecast-new-name", "data-focus": "new-forecast", placeholder: t("exam.forecast.newName"), "aria-label": t("exam.forecast.newName") });
-    const create = async (event) => {
-      event.preventDefault();
-      if (name.value.trim() === "") return focusField(name);
-      message.hidden = true;
-      try {
-        const created = await countedAsSaving(examApi(`/curricula/${data.id}/forecasts`, { method: "POST", body: { name: name.value } }));
-        window.location.assign(`/exam/forecasts/${created.id}${barQuery()}`);
-      } catch (error) {
-        message.textContent = refusal(error);
-        message.hidden = false;
-        focusField(name);
-      }
-      return null;
-    };
     const courses = (forecast) =>
       forecast.courses.length === 0
         ? h("span", { class: "sl-exam-quiet" }, t("exam.forecast.chosenByNone"))
@@ -321,36 +362,93 @@ class CurriculumView extends ExamElement {
               )
             )
           );
-    return h(
-      "section",
-      { class: "sl-exam-curriculum-forecasts" },
-      h("h2", {}, t("exam.forecast.listHeading")),
-      list,
-      h("form", { class: "sl-exam-forecast-create", onSubmit: create }, name, button({ label: t("exam.forecast.create"), type: "submit" })),
-      message
-    );
+    return h("section", { class: "sl-exam-curriculum-forecasts" }, h("h2", {}, t("exam.forecast.listHeading")), list);
+  }
+
+  /**
+   * A foot's field opened on demand (planning-quiet-editing D7): the button
+   * `buttonKey` until chosen, then the field `fieldKey` in its place with the
+   * focus in it. Enter stores and keeps it open, empty; leaving it stores
+   * text that is not only whitespace and closes it; Escape closes it without
+   * storing, the focus back on the button. `store(text, focusKey, field)`
+   * sends it.
+   */
+  footField({ fieldKey, buttonKey, label, buttonLabel, buttonName, maxlength, store, quiet = true }) {
+    if (!this.open.has(fieldKey)) {
+      return button({
+        label: buttonLabel,
+        class: `sl-exam-foot-open${quiet ? " sl-exam-quiet-action" : ""}`,
+        "data-focus": buttonKey,
+        "aria-label": buttonName,
+        action: () => {
+          this.open.add(fieldKey);
+          this.take(this.data, fieldKey);
+        },
+      });
+    }
+    const field = h("input", { type: "text", maxlength: String(maxlength), class: "sl-exam-foot-field", "data-focus": fieldKey, "aria-label": label });
+    const close = (focusBack) => {
+      this.open.delete(fieldKey);
+      this.take(this.data, focusBack ? buttonKey : this.focusKey());
+    };
+    const form = storeOnLeave(h("form", { class: "sl-exam-foot-form" }, field), field, (text, focusKey) => {
+      // Left for another control: the field closes with the store.
+      if (focusKey !== fieldKey) this.open.delete(fieldKey);
+      return store(text, focusKey, field);
+    });
+    field.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      field.value = "";
+      field.countUnsent?.();
+      close(true);
+    });
+    field.addEventListener("focusout", () => {
+      // Left empty: it closes, storing nothing; a redraw that draws it again is no leaving.
+      if (keepUnsent.drawing || field.value.trim() !== "" || !document.hasFocus()) return;
+      setTimeout(() => {
+        if (field.isConnected && document.activeElement !== field && this.open.has(fieldKey)) close(false);
+      });
+    });
+    return form;
   }
 
   semester(semester) {
     const blocks = this.data.blocks.filter((block) => block.semester === semester);
-    const title = unsentField(h("input", { type: "text", maxlength: "80", class: "sl-exam-block-new", "data-focus": `new-block-${semester}`, "aria-label": t("exam.curriculum.newBlock", { semester }) }));
-    const add = async (event) => {
-      event.preventDefault();
-      if (title.value.trim() === "") return focusField(title);
-      return this.change(`/curricula/${this.data.id}/blocks`, "POST", { semester, title: title.value }, { focusKey: `new-block-${semester}`, clear: title });
-    };
+    // One quiet row at the semester's foot, its field on demand (planning-quiet-editing D7).
+    const add = this.footField({
+      fieldKey: `new-block-field-${semester}`,
+      buttonKey: `new-block-${semester}`,
+      label: t("exam.curriculum.newBlock", { semester }),
+      buttonLabel: t("exam.curriculum.addBlock"),
+      buttonName: t("exam.curriculum.addBlockTo", { semester }),
+      maxlength: 80,
+      store: (title, focusKey, field) => this.change(`/curricula/${this.data.id}/blocks`, "POST", { semester, title }, { focusKey, clear: field }),
+    });
     return h(
       "section",
       { class: "sl-exam-semester", "data-semester": String(semester) },
       h("h2", {}, (semester === 1 ? t("exam.curriculum.semester1") : t("exam.curriculum.semester2"))),
       h("div", { class: "sl-exam-blocks", "data-semester": String(semester) }, blocks.length === 0 ? h("p", { class: "sl-exam-quiet sl-exam-blocks-empty" }, t("exam.curriculum.noBlocks")) : blocks.map((block) => this.block(block, blocks))),
-      h("form", { class: "sl-exam-block-add", onSubmit: add }, title, button({ label: t("exam.curriculum.addBlock"), type: "submit" }))
+      h("div", { class: "sl-exam-block-add" }, add)
     );
   }
 
   block(block, siblings) {
-    const title = h("input", { type: "text", maxlength: "80", value: block.title, class: "sl-exam-block-title", "data-focus": `block-title-${block.id}`, "aria-label": t("exam.curriculum.blockTitleOf", { title: block.title }) });
-    saveOnChange(title, { save: (value) => examApi(`/curriculum-blocks/${block.id}`, { method: "PATCH", body: { title: value } }), check: (value) => (value.trim() === "" ? t("exam.curriculum.blockTitleMissing") : null) });
+    // The title as text, a field when worked on (planning-quiet-editing D1).
+    const title = quietText({
+      value: block.title,
+      focusKey: `block-title-${block.id}`,
+      open: this.open,
+      brick: false,
+      class: "sl-exam-block-title",
+      name: t("exam.curriculum.blockTitleNamed", { title: block.title }),
+      field: () => {
+        const field = h("textarea", { rows: "1", maxlength: "80", class: "sl-exam-block-title-field", "data-focus": `block-title-${block.id}`, "aria-label": t("exam.curriculum.blockTitleOf", { title: block.title }) }, block.title);
+        return saveOnChange(field, { save: (value) => examApi(`/curriculum-blocks/${block.id}`, { method: "PATCH", body: { title: value } }), check: (value) => (value.trim() === "" ? t("exam.curriculum.blockTitleMissing") : null), onSaved: (answer, value) => (block.title = value) });
+      },
+    });
     const handle = h(
       "button",
       { type: "button", class: "sl-exam-icon-button sl-exam-drag-handle sl-exam-block-handle", "data-focus": `block-${block.id}`, "data-block-handle": String(block.id), "aria-label": t("exam.curriculum.blockHandle", { title: block.title }), title: t("exam.curriculum.handleHint") },
@@ -367,22 +465,28 @@ class CurriculumView extends ExamElement {
     const other = block.semester === 1 ? 2 : 1;
     const actions = menu({
       label: t("exam.curriculum.blockMenu", { title: block.title }),
+      single: true,
+      target: block.title,
       items: [
         { key: "semester", label: (other === 1 ? t("exam.curriculum.toSemester1") : t("exam.curriculum.toSemester2")), action: () => this.change(`/curriculum-blocks/${block.id}/move`, "PUT", { semester: other, position: this.data.blocks.filter((each) => each.semester === other).length }, { focusKey: `block-${block.id}` }) },
         { key: "remove", label: t("exam.curriculum.removeBlock"), action: () => this.removeBlock(block, siblings) },
       ],
     });
     const items = h("ol", { class: "sl-exam-items", "data-block": String(block.id) }, block.items.map((item) => this.item(item, block)));
-    const text = unsentField(h("input", { type: "text", maxlength: "200", class: "sl-exam-item-new-text", "data-focus": `new-text-${block.id}`, "aria-label": t("exam.curriculum.newTextIn", { title: block.title }) }));
-    const addText = async (event) => {
-      event.preventDefault();
-      if (text.value.trim() === "") return focusField(text);
-      return this.change(`/curriculum-blocks/${block.id}/items`, "POST", { items: [{ kind: "text", text: text.value }] }, { focusKey: `new-text-${block.id}`, clear: text });
-    };
     const addPages = async () => {
       const paths = await pickPages();
       if (paths.length > 0) await this.change(`/curriculum-blocks/${block.id}/items`, "POST", { items: paths.map((path) => ({ kind: "page", path })) }, { focusKey: `add-pages-${block.id}` });
     };
+    // The block's foot in one quiet row, "Add pages" its one emphasised action, the text's field on demand (planning-quiet-editing D7).
+    const addText = this.footField({
+      fieldKey: `new-text-field-${block.id}`,
+      buttonKey: `add-text-${block.id}`,
+      label: t("exam.curriculum.newTextIn", { title: block.title }),
+      buttonLabel: t("exam.curriculum.addText"),
+      buttonName: t("exam.curriculum.addTextTo", { title: block.title }),
+      maxlength: 200,
+      store: (text, focusKey, field) => this.change(`/curriculum-blocks/${block.id}/items`, "POST", { items: [{ kind: "text", text }] }, { focusKey, clear: field }),
+    });
     return h(
       "section",
       { class: "sl-exam-block", "data-block": String(block.id), "aria-label": block.title },
@@ -391,9 +495,9 @@ class CurriculumView extends ExamElement {
       h(
         "div",
         { class: "sl-exam-block-add-items" },
-        button({ label: t("exam.curriculum.addPages"), class: "sl-exam-add-pages", "data-focus": `add-pages-${block.id}`, "aria-label": t("exam.curriculum.addPagesTo", { title: block.title }), action: addPages }),
-        h("form", { class: "sl-exam-item-add-text", onSubmit: addText }, text, button({ label: t("exam.curriculum.addText"), type: "submit", "aria-label": t("exam.curriculum.addTextTo", { title: block.title }) })),
-        button({ label: t("exam.curriculum.addDivider"), class: "sl-exam-add-divider", "data-focus": `add-divider-${block.id}`, "aria-label": t("exam.curriculum.addDividerTo", { title: block.title }), action: () => this.change(`/curriculum-blocks/${block.id}/items`, "POST", { items: [{ kind: "divider" }] }, { focusKey: `add-divider-${block.id}` }) })
+        button({ label: t("exam.curriculum.addPages"), kind: "primary", class: "sl-exam-add-pages is-small", "data-focus": `add-pages-${block.id}`, "aria-label": t("exam.curriculum.addPagesTo", { title: block.title }), action: addPages }),
+        addText,
+        button({ label: t("exam.curriculum.addDivider"), class: "sl-exam-add-divider sl-exam-quiet-action", "data-focus": `add-divider-${block.id}`, "aria-label": t("exam.curriculum.addDividerTo", { title: block.title }), action: () => this.change(`/curriculum-blocks/${block.id}/items`, "POST", { items: [{ kind: "divider" }] }, { focusKey: `add-divider-${block.id}` }) })
       )
     );
   }
@@ -421,12 +525,22 @@ class CurriculumView extends ExamElement {
     let body;
     if (item.kind === "page") {
       const note = h("input", { type: "text", maxlength: "200", value: item.note ?? "", class: "sl-exam-item-note", "data-focus": `note-${item.id}`, placeholder: t("exam.curriculum.notePlaceholder"), "aria-label": t("exam.curriculum.note", { label: name }) });
-      saveOnChange(note, { save: (value) => examApi(`/curriculum-items/${item.id}`, { method: "PATCH", body: { note: value } }) });
+      saveOnChange(note, { save: (value) => examApi(`/curriculum-items/${item.id}`, { method: "PATCH", body: { note: value } }), onSaved: (answer, value) => (item.note = value) });
       body = [pageLine(item), note];
     } else if (item.kind === "text") {
-      const text = h("input", { type: "text", maxlength: "200", value: item.text, class: "sl-exam-item-text", "data-focus": `text-${item.id}`, "aria-label": t("exam.curriculum.textOf", { label: name }) });
-      saveOnChange(text, { save: (value) => examApi(`/curriculum-items/${item.id}`, { method: "PATCH", body: { text: value } }), check: (value) => (value.trim() === "" ? t("exam.curriculum.textMissing") : null) });
-      body = [text];
+      // A text item reads as text, in full, a field when worked on (planning-quiet-editing D1).
+      body = [
+        quietText({
+          value: item.text,
+          focusKey: `text-${item.id}`,
+          open: this.open,
+          class: "sl-exam-item-text",
+          field: () => {
+            const text = h("textarea", { rows: "1", maxlength: "200", class: "sl-exam-item-text-field", "data-focus": `text-${item.id}`, "aria-label": t("exam.curriculum.textOf", { label: name }) }, item.text);
+            return saveOnChange(text, { save: (value) => examApi(`/curriculum-items/${item.id}`, { method: "PATCH", body: { text: value } }), check: (value) => (value.trim() === "" ? t("exam.curriculum.textMissing") : null), onSaved: (answer, value) => (item.text = value) });
+          },
+        }),
+      ];
     } else {
       body = [h("hr", { class: "sl-exam-divider", "aria-label": t("exam.curriculum.divider") })];
     }
@@ -446,12 +560,13 @@ class CurriculumView extends ExamElement {
         "data-item": String(item.id),
         "data-focus": `item-brick-${item.id}`,
         "aria-label": item.kind === "divider" ? controlName(t, { title: label, where: block.title }) : null,
+        "aria-description": item.kind === "text" ? t("exam.planning.changeHint") : null,
         "data-brick": brick ? brickOf(item) : null,
         "data-kind": brick && !item.dead ? item.materialKind ?? null : null,
       },
-      handle,
       h("div", { class: "sl-exam-item-body" }, body),
-      remove
+      // Its grip and remove button in one chip, shown on the brick pointed at or focused (planning-quiet-editing D2).
+      h("span", { class: "sl-exam-brick-tools" }, handle, remove)
     );
   }
 

@@ -1467,14 +1467,13 @@ function setLocale(loc) {
 /*
  * This script is used to resize the right panel by dragging the border.
  */
-const BORDER_SIZE = 4;
 const panel = document.getElementById("sidebar");
 
-let m_pos;
+// The width and the pointer where the drag began: the width follows from
+// them, so the handle meets the pointer again after it went past a bound.
+let dragFrom;
 function resize(e) {
-  const dx = m_pos - e.x;
-  m_pos = e.x;
-  setSidebarWidth(parseInt(getComputedStyle(panel, "").width) - dx);
+  setSidebarWidth(dragFrom.width + e.x - dragFrom.x);
 }
 
 function setSidebarWidth(width) {
@@ -1490,7 +1489,7 @@ panel.addEventListener(
   function (e) {
     if (!e.target.closest(".sl-sidebar-resize")) return;
     e.preventDefault();
-    m_pos = e.x;
+    dragFrom = { x: e.x, width: parseInt(getComputedStyle(panel).width, 10) };
     document.documentElement.classList.add("sl-sidebar-resizing");
     document.addEventListener("mousemove", resize, false);
   },

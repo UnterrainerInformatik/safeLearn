@@ -156,13 +156,15 @@ export function corpusFiles(className = null) {
 /**
  * A file's kind and the label the pickers show beside it (`corpus-picker`,
  * picker-kind-tags D1): the file name without `.md` and without its kind's
- * suffix, its position kept. Read by `material-names`, so the client parses
- * nothing.
+ * suffix, its position kept. `title` is the page's name without position and
+ * kind: what a name that follows the handout takes, for a form's placeholder
+ * (offline-test-named-by-handout D4). Read by `material-names`, so the
+ * client parses nothing.
  */
 export function pickerName(fileName) {
   const parsed = parsePageName(fileName);
   const label = parsed.kind === null ? fileName.replace(/\.md$/, "") : parsed.positionText === null ? parsed.name : `(${parsed.positionText}) ${parsed.name}`;
-  return { materialKind: parsed.kind, label };
+  return { materialKind: parsed.kind, label, title: parsed.name };
 }
 
 /** The path a participant in `group` is served, of a test with these handouts, or null. */

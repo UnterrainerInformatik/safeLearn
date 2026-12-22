@@ -285,7 +285,8 @@ describe("an offline test", () => {
   test("refuses a name, a duration, a category and a handout it cannot take", () => {
     const { db, course } = seeded();
     const base = { name: "T", durationMinutes: 50, gradebookKind: "test" };
-    assert.equal(keyOf(() => createOfflineTest(db, course.id, { ...base, name: " " })), "exam.errors.tests.name");
+    assert.equal(keyOf(() => createOfflineTest(db, course.id, { ...base, name: " " })), "exam.errors.tests.nameOrHandout", "neither a name nor a handout");
+    assert.equal(keyOf(() => createOfflineTest(db, course.id, { ...base, name: "x".repeat(81) })), "exam.errors.tests.name");
     assert.equal(keyOf(() => createOfflineTest(db, course.id, { ...base, durationMinutes: 0 })), "exam.errors.tests.durationMinutes");
     assert.equal(keyOf(() => createOfflineTest(db, course.id, { ...base, gradebookKind: "homework" })), "exam.errors.tests.gradebookKind");
     assert.equal(keyOf(() => createOfflineTest(db, course.id, { ...base, handoutA: "../secret.md" })), "exam.errors.handouts.path");
@@ -1152,11 +1153,11 @@ describe("a handout", () => {
   });
 
   test("the picker's files carry their kind and a label without the kind's suffix (corpus-picker)", () => {
-    assert.deepEqual(pickerName("(04) Queries (PRES).md"), { materialKind: "PRES", label: "(04) Queries" });
-    assert.deepEqual(pickerName("Notes.md"), { materialKind: null, label: "Notes" });
-    assert.deepEqual(pickerName("Docker Compose (TECH).md"), { materialKind: "TECH", label: "Docker Compose" });
-    assert.deepEqual(pickerName("(02) Test (draft).md"), { materialKind: null, label: "(02) Test (draft)" }, "a parenthesis that is no kind stays");
-    assert.deepEqual(pickerName("(01) (PRES).md"), { materialKind: null, label: "(01) (PRES)" }, "a position and a kind only are a name");
+    assert.deepEqual(pickerName("(04) Queries (PRES).md"), { materialKind: "PRES", label: "(04) Queries", title: "Queries" });
+    assert.deepEqual(pickerName("Notes.md"), { materialKind: null, label: "Notes", title: "Notes" });
+    assert.deepEqual(pickerName("Docker Compose (TECH).md"), { materialKind: "TECH", label: "Docker Compose", title: "Docker Compose" });
+    assert.deepEqual(pickerName("(02) Test (draft).md"), { materialKind: null, label: "(02) Test (draft)", title: "Test (draft)" }, "a parenthesis that is no kind stays");
+    assert.deepEqual(pickerName("(01) (PRES).md"), { materialKind: null, label: "(01) (PRES)", title: "(01) (PRES)" }, "a position and a kind only are a name");
     for (const files of [corpusFiles(null), corpusFiles("4BHIF")]) {
       assert.ok(files.every((file) => typeof file.label === "string" && "materialKind" in file && file.name.endsWith(".md")), "name stays the whole file name");
     }

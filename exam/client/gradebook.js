@@ -1531,7 +1531,10 @@ class GradebookView extends ExamElement {
     // A homework's or project's name that follows its handout stays empty, the name as its placeholder, so saving
     // keeps it following; a new one starts empty and follows (handout-named-bricks D7).
     const followsHandout = kind === "homework" || kind === "project";
-    const name = h("input", { type: "text", name: "name", value: column?.nameFromHandout ? "" : column?.name ?? "", placeholder: column?.nameFromHandout ? column.name : null });
+    // An offline test's column says `nameFromHandout` too, but shows its stored name here: its test's name is
+    // made to follow again in Rename on the test's page (offline-test-named-by-handout D3).
+    const emptyName = followsHandout && column?.nameFromHandout;
+    const name = h("input", { type: "text", name: "name", value: emptyName ? "" : column?.name ?? "", placeholder: emptyName ? column.name : null });
     const proposed = column ? column.date : defaultDate(course.year, semester);
     // A homework's or project's date is its due date (`DUE_DATE`), so say so.
     const dateLabel = kind === "homework" || kind === "project" ? t("exam.projects.dueDate") : t("exam.gradebook.date");

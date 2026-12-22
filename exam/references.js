@@ -184,7 +184,9 @@ export function correctHandout(db, scope, { kind, id, part = null, from, to } = 
   else if (kind === "project") db.prepare(place.update).run(to, id, part);
   else db.prepare(place.update).run(to, id);
   // The file name stays, so a name that follows the handout keeps its title; followed anyway, as every handout write is.
-  if (kind !== "test") followHandout(db, id);
+  // A test's name follows by its column (offline-test-named-by-handout D2).
+  const followed = kind === "test" ? db.prepare("SELECT assessment_id FROM test WHERE id = ?").get(id)?.assessment_id ?? null : id;
+  if (followed !== null) followHandout(db, followed);
   console.log(`[exam] Handout of ${kind} ${id}${part === null ? "" : ` (${part})`} corrected: ${from} -> ${to}`);
   return { kind, id, part, path: to };
 }

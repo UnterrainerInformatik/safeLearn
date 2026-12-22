@@ -419,6 +419,13 @@ describe("the assignment service", () => {
     updateTest(db, test.id, { name: "Test 1 (WMC)" });
     await flushAssignments(db);
     assert.equal(entries().find((entry) => entry.slug === "test-1").name, "Test 1 (WMC)", "the offline test's name renames it");
+    // A name that follows the handout reaches the assignment as a hand rename does (offline-test-named-by-handout).
+    assert.equal(updateTest(db, test.id, { name: "" }).name, "Test");
+    await flushAssignments(db);
+    assert.equal(entries().find((entry) => entry.slug === "test-1").name, "Test", "a following name renames it too");
+    updateTest(db, test.id, { handoutA: "WMC/Webshop.md" });
+    await flushAssignments(db);
+    assert.equal(entries().find((entry) => entry.slug === "test-1").name, "Webshop", "and so does another handout");
   });
 
   test("a copy gets its own assignment in the target's classroom with the source's template; the source stays", async () => {

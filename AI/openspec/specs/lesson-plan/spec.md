@@ -54,7 +54,7 @@ A course's page SHALL link to the page of its plan. The plan's page SHALL show a
 
 Above the grid the page SHALL show a bar of the school year's months, each leading to its first week, with the month in view marked, and a way back to the current week while the year holds it. The bar and the columns' heads SHALL stay in view while the page scrolls; the grid SHALL scroll with the page and not in a frame of its own, except sideways where a course has more weekly lessons than the page is wide.
 
-A cell SHALL show the entries of its dated lesson in their order: a page by its name without its position, with its kind (`material-names`), as a link to the page, and its note; a dead page marked as dead, not by colour alone; a text as its text; a task brick of a homework or a project (`lesson-log-tasks`). A held entry SHALL be shown as held by its ✓, and an entry's "up to" and "from" by their texts ("An entry is marked as held, and an entry reached part-way continues in the next"). A cell whose lesson is cancelled SHALL say so with the name of the time off; a week in which every lesson of the course is cancelled SHALL be shown as one band with that name.
+A cell SHALL show the entries of its dated lesson in their order: a page by its name without its position, with its kind (`material-names`), as a link to the page, and its note; a dead page marked as dead, not by colour alone; a text as its text; a task brick of a homework or a project (`lesson-log-tasks`). A held entry SHALL be shown as held by the ticked check box on its brick, and an entry's "up to" and "from" by their texts ("An entry is marked as held, and an entry reached part-way continues in the next"). A cell whose lesson is cancelled SHALL say so with the name of the time off; a week in which every lesson of the course is cancelled SHALL be shown as one band with that name.
 
 The grid SHALL show, without anybody typing it:
 
@@ -112,11 +112,11 @@ A course without lessons SHALL show no grid and SHALL lead to entering the lesso
 
 ### Requirement: A lesson is filled by choosing from the curriculum
 
-For a user who may change the plan, the page SHALL show the course's curriculum (`curriculum`) beside the grid: its blocks under their semesters with their items and dividers. An item SHALL be ticked when the plan holds an entry that was made from it or an entry of the same page; the number of lessons it is planned in SHALL be told. The panel SHALL be foldable, and its state SHALL be remembered per user. A course without a curriculum SHALL offer the choice of one there.
+For a user who may change the plan, the page SHALL show the course's curriculum (`curriculum`) beside the grid: its blocks under their semesters with their items and dividers. An item SHALL be ticked when the plan holds an entry that was made from it or an entry of the same page; the number of lessons it is planned in SHALL be told. The panel SHALL be foldable. Until the teacher has folded or opened it, the panel SHALL start open when a lesson from today on that takes place holds no entry, and folded otherwise; at a phone's width it SHALL start folded. Once the teacher folds or opens it, that choice SHALL be remembered per user and SHALL decide how the panel starts on wider screens. A course without a curriculum SHALL offer the choice of one there.
 
 A click on a cell SHALL make its lesson the chosen lesson; when the page opens, the chosen lesson SHALL be the first lesson from today on that takes place and holds no entry. A click on an item of the curriculum SHALL add it to the chosen lesson as its last entry — a page item as that page with the item's note, a text item as its text — and SHALL then move the choice to the next lesson after it that takes place and holds no entry. Holding Shift while clicking SHALL add the item and leave the choice where it is. A lesson that is cancelled SHALL NOT be filled this way.
 
-In a cell, a user who may change the plan SHALL also be able to add a page from the corpus picker, to type a text entry, to change an entry's note or text in a field that saves as it changes, to reorder the cell's entries, and to remove an entry. In the Info of a week they SHALL be able to add, change and remove the week's notes. Every change SHALL be saved as it is made, without a separate save button, with the page's save status telling the outcome, and removing SHALL offer Undo (`exam-ui-conventions`).
+In a cell, a user who may change the plan SHALL also be able to add a page from the corpus picker, to type a text entry, to change an entry's note or text, which is shown as text and becomes a field that saves as it changes when worked on (`planning-bricks`), to reorder the cell's entries, and to remove an entry. In the Info of a week they SHALL be able to add, change and remove the week's notes. Every change SHALL be saved as it is made, without a separate save button, with the page's save status telling the outcome, and removing SHALL offer Undo (`exam-ui-conventions`).
 
 All of this SHALL be possible by keyboard: the arrow keys SHALL move the choice between cells, the items of the curriculum SHALL be reachable and addable with Enter, and each cell SHALL carry an accessible name with its date, its lesson and whether it is cancelled.
 
@@ -159,6 +159,26 @@ All of this SHALL be possible by keyboard: the arrow keys SHALL move the choice 
 
 - **WHEN** a teacher opens the plan of a course of a closed school year
 - **THEN** the grid shows the entries, and the page offers no curriculum, no fields and no actions that change it
+
+#### Scenario: The panel of a planned year
+
+- **WHEN** a teacher who has never folded or opened the panel opens a lesson log in which every lesson from today to the end of the year holds an entry
+- **THEN** the panel starts folded
+
+#### Scenario: The panel with lessons to fill
+
+- **WHEN** the same teacher opens a lesson log in which lessons of January are empty
+- **THEN** the panel starts open
+
+#### Scenario: The teacher's choice
+
+- **WHEN** a teacher folds the panel and later opens a lesson log with empty lessons ahead at 1440 pixels
+- **THEN** the panel starts folded
+
+#### Scenario: On a phone
+
+- **WHEN** a teacher opens a lesson log with empty lessons ahead at a width of 390 pixels
+- **THEN** the panel starts folded
 
 ### Requirement: Entries, lessons and weeks are moved by dragging
 
@@ -264,7 +284,7 @@ A week's notes, tests and homework SHALL NOT move. Each shift SHALL be saved as 
 
 ### Requirement: Content on a lesson that does not take place stays visible
 
-A cancelled lesson that holds entries SHALL be shown with them, marked as content of a cancelled lesson, not by colour alone, and the page SHALL tell above the grid how many cancelled lessons hold content and lead to the first. Entries held on a date and period that is no lesson of the course any more — its lesson was removed from the timetable, or its period is no longer configured — SHALL be listed at the lower edge of the window, in reach of whichever week is in view, as entries without a lesson, each with its date and period, and SHALL be draggable into a cell and removable. Neither SHALL be moved or removed by the server on its own.
+A cancelled lesson that holds entries SHALL be shown with them, marked as content of a cancelled lesson, not by colour alone, and the page SHALL tell above the grid how many cancelled lessons hold content and lead to the first, and how many entries have no lesson. Entries held on a date and period that is no lesson of the course any more — its lesson was removed from the timetable, or its period is no longer configured — SHALL be listed, unfolded from that count, at the lower edge of the window, in reach of whichever week is in view, as entries without a lesson, each with its date and period, and SHALL be draggable into a cell and removable. Neither SHALL be moved or removed by the server on its own.
 
 #### Scenario: A ski course is entered after planning
 
@@ -274,7 +294,7 @@ A cancelled lesson that holds entries SHALL be shown with them, marked as conten
 #### Scenario: A lesson is removed from the timetable
 
 - **WHEN** `amaier` unticks Monday, period 4, whose dated lessons hold twelve entries
-- **THEN** the grid has no column for Monday, period 4, and the twelve entries are listed at the window's lower edge as entries without a lesson, whichever week is in view
+- **THEN** the grid has no column for Monday, period 4, the page says that twelve entries have no lesson, and choosing that lists them at the window's lower edge, whichever week is in view
 
 #### Scenario: Putting an orphaned entry back
 
@@ -283,7 +303,9 @@ A cancelled lesson that holds entries SHALL be shown with them, marked as conten
 
 ### Requirement: An entry is marked as held, and an entry reached part-way continues in the next
 
-A user who may change the plan SHALL be able to mark a page or text entry of a dated lesson that takes place, on a date not after today, as held, and to take the mark back, from the entry's actions. Each lesson that takes place, on a date not after today, and holds a page or text entry that is not held SHALL also offer to mark all its page and text entries as held at once. Each of these SHALL be saved as it is made. A held entry SHALL show a ✓ on its brick and SHALL say that it is held in its accessible name, not by colour alone.
+A user who may change the plan SHALL be able to mark a page or text entry of a dated lesson that takes place, on a date not after today, as held, and to take the mark back, by a check box on the entry's brick: one click or Space SHALL mark it, another SHALL take the mark back. The check box SHALL be shown on every such entry, with or without the pointer on it, and on no other brick; it SHALL be a control of the brick (`planning-bricks`), named with the entry and its lesson, and SHALL say whether the entry is held. Marking and taking back SHALL NOT be offered in the entry's menu.
+
+Each lesson that takes place, on a date not after today, and holds a page or text entry that is not held SHALL offer in its head "Mark all as held", which marks all its page and text entries as held at once; the action SHALL be shown in the lesson's head while the lesson is past or running, without opening a menu, and SHALL NOT be shown once every entry is held. Each of these SHALL be saved as it is made and SHALL offer Undo, which SHALL restore the marks as they were. A held entry SHALL show its ticked check box, read as a ✓, and SHALL say that it is held in its accessible name, not by colour alone.
 
 A held entry SHALL stay fixed only against moves of lessons and weeks, shifts and going back to the forecast (`lesson-forecast`): by hand it SHALL stay changeable like any entry — its note, its place in its lesson, its removal with Undo, and dragging it into another lesson. Dragged into a lesson after today it SHALL no longer be held. A task brick (`lesson-log-tasks`) SHALL NOT be marked as held. A request to mark as held an entry of a lesson after today, an entry of a cancelled lesson or a task brick SHALL be refused.
 
@@ -299,8 +321,23 @@ A brick SHALL show its entry's "up to" as `up to: <text>` and its "from" as `fro
 
 #### Scenario: Marking an entry as held
 
-- **WHEN** a teacher marks the entry `(02) In Depth (PRES)` of the lesson of Monday 2026-12-14, period 1 as held on 2026-12-14
-- **THEN** its brick shows a ✓, still after a reload, the other entries of that lesson are not held, and the cell itself carries no held mark
+- **WHEN** a teacher clicks the check box of the entry `(02) In Depth (PRES)` of the lesson of Monday 2026-12-14, period 1 on 2026-12-14
+- **THEN** its brick shows the ticked box, still after a reload, the other entries of that lesson are not held, and the cell itself carries no held mark
+
+#### Scenario: Taking the mark back
+
+- **WHEN** the teacher clicks the same check box again
+- **THEN** the entry is no longer held, and the save status confirms it
+
+#### Scenario: Undo of a mark
+
+- **WHEN** a teacher ticks an entry by mistake and chooses Undo in the notice
+- **THEN** the entry is not held, as before
+
+#### Scenario: No check box in the future
+
+- **WHEN** a teacher looks at a lesson of next week that holds two pages
+- **THEN** neither brick shows a check box, and the entries' menus offer no marking as held
 
 #### Scenario: An entry in the future
 
@@ -309,8 +346,13 @@ A brick SHALL show its entry's "up to" as `up to: <text>` and its "from" as `fro
 
 #### Scenario: A whole lesson at once
 
-- **WHEN** the lesson of Monday 2026-12-14, period 5 holds two pages, a text and the due brick of `CDI 1`, and a teacher chooses to mark all its entries as held
-- **THEN** the two pages and the text are held, and the due brick is not
+- **WHEN** the lesson of Monday 2026-12-14, period 5 holds two pages, a text and the due brick of `CDI 1`, and a teacher chooses "Mark all as held" in its head
+- **THEN** the two pages and the text are held, the due brick is not and shows no check box, and the lesson's head no longer offers "Mark all as held"
+
+#### Scenario: By keyboard
+
+- **WHEN** the focus is on the brick `In Depth` of a past lesson and the teacher moves with the arrow keys to its check box and presses Space
+- **THEN** the entry is held, and the focus stays on the check box
 
 #### Scenario: Reached up to chapter 4
 
@@ -474,11 +516,11 @@ The lesson log's grid SHALL show by the clock which lesson counts now, without a
 - a lesson whose end has passed SHALL be past: in the current week it SHALL say "over" beside its times; in every week the cell's name for assistive technology SHALL say that it is past;
 - every other lesson SHALL stand on the page's plain ground, past or to come.
 
-A held entry SHALL be told only by the ✓ on its brick, not by a colour of its own; a lesson SHALL carry no held mark. A cancelled lesson (a holiday, a day off) SHALL stand on a grey ground with the name of its time off, before and after its end alike, and SHALL never be the running or the next lesson; a week that is all holidays SHALL be grey across. The current week SHALL say "This week" beside its dates, and no other week SHALL. When the next lesson lies in a later week, the head of the current week SHALL name its day and time and lead to it. The page SHALL open at the current week, unless it opens at a lesson still to check off ("The lesson log opens at the lesson still to check off"). The marked lesson and the chosen lesson SHALL be told apart from each other, and a lesson that is both SHALL show both.
+A held entry SHALL be told by the ticked check box on its brick, not by a colour of its own; a lesson SHALL carry no held mark and SHALL NOT change its look by what is held. On the teacher's page, a past lesson that takes place within the window of "The lesson log opens at the lesson still to check off" (the last 14 days, today included) and holds page or text entries not marked as held SHALL say in its head, in words, how many of its entries are not checked off yet (for example "2 not checked off"), and SHALL say nothing of the kind once every one is held; the count SHALL follow every mark and Undo without a reload and SHALL be part of the cell's name for assistive technology. The count SHALL NOT be told by colour alone. A cancelled lesson (a holiday, a day off) SHALL stand on a grey ground with the name of its time off, before and after its end alike, SHALL count nothing, and SHALL never be the running or the next lesson; a week that is all holidays SHALL be grey across. The current week SHALL say "This week" beside its dates, and no other week SHALL. When the next lesson lies in a later week, the head of the current week SHALL name its day and time and lead to it. The page SHALL open at the current week, unless it opens at a lesson still to check off ("The lesson log opens at the lesson still to check off"). The marked lesson and the chosen lesson SHALL be told apart from each other, and a lesson that is both SHALL show both.
 
 Being past SHALL NOT change what a lesson or an entry is for moving, shifting and the lesson plan's coverage: only an entry's mark as held does, for that entry (`lesson-plan`, `lesson-forecast`).
 
-The looks SHALL follow the clock while the page stays open: when a lesson starts or ends, they SHALL change without a reload, without moving the focus and without discarding what is being typed. The students' page SHALL show the same looks, read-only and compact: no room SHALL be kept for grips, menus or note fields, and a lesson's head SHALL take room only when it says something.
+The looks SHALL follow the clock while the page stays open: when a lesson starts or ends, they SHALL change without a reload, without moving the focus and without discarding what is being typed. The students' page SHALL show the same looks, read-only and compact: no room SHALL be kept for grips, menus, check boxes or note fields, a lesson's head SHALL take room only when it says something, and no count of entries not checked off SHALL be shown.
 
 Times SHALL be read in the school's time zone, as the next lesson is.
 
@@ -499,8 +541,20 @@ Times SHALL be read in the school's time zone, as the next lesson is.
 
 #### Scenario: Held and past
 
-- **WHEN** the entry `(02) In Depth (PRES)` of Monday 2026-12-07, period 1 was marked as held
-- **THEN** its cell stands on the plain ground like every past lesson, the brick of `In Depth` shows a ✓, and the cell has no held mark of its own
+- **WHEN** the entry `(02) In Depth (PRES)` of Monday 2026-12-07, period 1 was marked as held, and it is the lesson's only entry
+- **THEN** its cell stands on the plain ground like every past lesson, the brick of `In Depth` shows its ticked check box, and the cell has no held mark and no count of its own
+
+#### Scenario: A past lesson not checked off
+
+- **WHEN** the lesson of Monday 2026-12-14, period 5 is over and holds two pages and a text, one page marked as held
+- **THEN** its head reads that 2 are not checked off
+- **WHEN** the teacher ticks the other two
+- **THEN** the count is gone without a reload
+
+#### Scenario: Older than the window
+
+- **WHEN** a teacher opens the lesson log on Monday 2026-12-21 and the lesson of Monday 2026-11-30, period 1 is over and holds two pages, neither marked as held
+- **THEN** its head counts nothing, while the past lessons from Tuesday 2026-12-08 on with unheld entries carry their counts
 
 #### Scenario: Past, not held, still moves
 
@@ -510,12 +564,12 @@ Times SHALL be read in the school's time zone, as the next lesson is.
 #### Scenario: A cancelled lesson last week
 
 - **WHEN** the lesson of Monday 2026-12-07, period 4 was cancelled by `Conference`
-- **THEN** its cell names `Conference` on a grey ground, and is never marked as the next lesson
+- **THEN** its cell names `Conference` on a grey ground, counts nothing, and is never marked as the next lesson
 
 #### Scenario: A student on Saturday
 
 - **WHEN** a student opens the lesson log of their course on Saturday 2026-12-19
-- **THEN** the lessons of Monday 2026-12-14 say "over", the next lesson stands on the orange ground, and no lesson keeps empty room for controls
+- **THEN** the lessons of Monday 2026-12-14 say "over", the next lesson stands on the orange ground, no lesson keeps empty room for controls, and no lesson counts entries not checked off
 
 ### Requirement: The lesson log opens at the lesson still to check off
 
@@ -564,3 +618,120 @@ In the lesson log's grid, on the teacher's page and on the students' page, each 
 
 - **WHEN** a student opens the lesson log at a width of 390 pixels
 - **THEN** each week's block is set apart from the next by the same line
+
+### Requirement: The lesson log takes the keyboard where it opens
+
+When the teacher's lesson log opens, the keyboard focus SHALL be on a lesson that is in view: the chosen lesson when it lies in the week the page opens at, otherwise the first lesson of that week that takes place, otherwise that week's head. Putting the focus there SHALL NOT change the chosen lesson, and SHALL NOT scroll the page away from where it opened. From there the arrow keys SHALL move as before (`A lesson is filled by choosing from the curriculum`).
+
+The grid SHALL have exactly one lesson that is a stop of the Tab key: the chosen lesson. When no lesson from today on takes place and holds no entry, the chosen lesson SHALL be the next lesson that takes place, and after the last lesson of the year the last lesson that takes place, so that a grid with lessons always has one. The tools of the chosen lesson, of its week and of its bricks SHALL be the only tools of the grid that are stops of the Tab key (`planning-bricks`); the grips, menus and fields of every other lesson and week SHALL be reached by moving the choice there.
+
+The students' page and the page of a closed school year, which offer nothing to change, SHALL keep the focus at the top of the page.
+
+#### Scenario: Opening on a Saturday
+
+- **WHEN** a teacher opens the lesson log on Saturday 2026-12-19, every entry of the last 14 days is held, and the first empty lesson from today on is Monday 2026-12-21, period 4
+- **THEN** the page opens at the week of 2026-12-14, the focus is on the first lesson of that week that takes place, and the chosen lesson is still that of 2026-12-21, period 4
+
+#### Scenario: Opening at a lesson to check off
+
+- **WHEN** the lesson log opens at the lesson of Monday 2026-12-14, period 5, which still has to be checked off
+- **THEN** that lesson is chosen and holds the focus, and the down arrow key moves to the lesson of 2026-12-21, period 5
+
+#### Scenario: Every lesson is planned
+
+- **WHEN** every lesson from today to the end of the school year holds an entry
+- **THEN** the chosen lesson is the next lesson that takes place, and pressing Tab from the page's head reaches it
+
+#### Scenario: Tools of another week
+
+- **WHEN** the chosen lesson is in the week of 2026-12-14 and a teacher moves through the page with the Tab key
+- **THEN** the focus does not land on a grip, a menu or a field of the week of 2026-11-30
+
+### Requirement: A week's note and a lesson's new text are stored on leaving the field
+
+The field for a new note of a week and the field for a new text of a lesson SHALL store what was typed when the teacher presses Enter and likewise when the focus leaves the field, by Tab or by a click elsewhere. Text that is only whitespace SHALL store nothing. Escape in the field SHALL empty it and store nothing. After storing, the field SHALL be empty and the note or entry SHALL stand at its place; when it was stored with Enter, the focus SHALL be in the field again, and when the focus left, the focus SHALL be where the teacher put it. A refusal SHALL keep the text in the field and SHALL be told as every refusal of the page (`exam-ui-conventions`).
+
+#### Scenario: A note left by Tab
+
+- **WHEN** a teacher types `End of grade entry: 5 Feb` into "Note for the week" of the week of 2027-02-01 and presses Tab
+- **THEN** the note is stored, the Info of that week shows it, the save status confirms it, and it is still there after a reload
+
+#### Scenario: A text left by a click
+
+- **WHEN** a teacher types `Repetition` into "Add a text" of the chosen lesson and clicks another lesson
+- **THEN** the first lesson holds the text entry `Repetition`, and the lesson clicked is the chosen one
+
+#### Scenario: Changing one's mind
+
+- **WHEN** a teacher types `Repe` into "Add a text" and presses Escape
+- **THEN** the field is empty and the lesson holds no new entry
+
+### Requirement: A drag reaches every week and a move by keyboard is announced
+
+While an entry, a lesson or a week is dragged and the pointer nears the upper or lower edge of what is in view of the grid, or the left or right edge of a grid that scrolls sideways in its frame, the page or the frame SHALL scroll in that direction, so that a drop can land on a week that was not in view when the drag began. The slot or mark of the drop SHALL follow what is under the pointer while the view scrolls.
+
+A move by keyboard (`Entries, lessons and weeks are moved by dragging`) SHALL be announced to assistive technology without taking the focus: what was moved and where it now stands, by date and period for an entry and a lesson and by the week's date for a week. A move by keyboard that is not possible, because no lesson lies in that direction, SHALL be announced as such.
+
+#### Scenario: From October to December
+
+- **WHEN** a teacher picks up an entry of Monday 2026-10-12 and holds the pointer at the lower edge of the window
+- **THEN** the page scrolls down, and releasing over a lesson of Monday 2026-12-14 puts the entry there
+
+#### Scenario: An entry moved by key
+
+- **WHEN** a teacher focuses the entry `Queries` (PRES) of Monday 2026-12-14, period 1 and presses the key for moving with the down arrow
+- **THEN** the entry stands in the lesson of 2026-12-21, period 1, keeps the focus, and assistive technology is told that `Queries` now stands on Monday 2026-12-21, period 1
+
+#### Scenario: Nowhere to go
+
+- **WHEN** the teacher presses the key for moving with the down arrow on an entry of the last lesson of the school year
+- **THEN** nothing moves, and assistive technology is told that there is no later lesson
+
+### Requirement: The lesson log's columns fit beside the curriculum
+
+At a window width of 1440 pixels, with the reader's navigation and the curriculum's panel open, the lesson log of a course with up to three lessons a week SHALL show every lesson's column, and the Info below them, without scrolling sideways. With more lessons a week, or less room, the grid SHALL scroll sideways in its frame (`planning-bricks`).
+
+#### Scenario: Three lessons a week
+
+- **WHEN** a teacher opens the lesson log of `WMC` of `4BHIF`, taught on Monday in periods 1, 4 and 5, at 1440 pixels with the panel open
+- **THEN** the week, the three lessons and the Info are all in view, and nothing scrolls sideways
+
+### Requirement: A lesson's tools stand apart from a brick's and its menu is grouped
+
+In a lesson log a lesson's grip and menu SHALL stand in the lesson's head, in a place and a form of their own, so that they are not mistaken for the grip and the menu of the lesson's first brick: the lesson's menu SHALL NOT look like a brick's menu, and the two SHALL NOT stand one above the other at the same distance from the edge. The lesson's menu SHALL group its actions under headings in this order: moving (push from here, pull back from here), held (marking all entries as held, when it is offered), and the lesson plan (taking over, going back). Push from here and pull back from here SHALL each appear once; choosing one SHALL then ask for its reach, this column or all columns, before anything changes, and Escape there SHALL change nothing. An action that is not offered for the lesson SHALL NOT be listed. A menu of a lesson, a week or a brick that would hold a single action SHALL instead be a button that does that action and names it.
+
+The menus and their groups SHALL be reachable and named by keyboard and for assistive technology as before.
+
+#### Scenario: The lesson's menu and the first brick's
+
+- **WHEN** a teacher looks at the chosen lesson, which holds `In Depth` (PRES) as its first entry
+- **THEN** the lesson's tools stand in its head and look different from the menu of `In Depth`
+
+#### Scenario: Pushing in one column
+
+- **WHEN** a teacher opens the menu of Monday 2026-12-14, period 1, chooses push from here and then this column
+- **THEN** the push happens in that column only, as pushing from a lesson says, and the menu listed push from here once
+
+#### Scenario: Changing one's mind about the reach
+
+- **WHEN** a teacher chooses pull back from here and presses Escape when asked for the reach
+- **THEN** nothing changes and the focus is back on the lesson's menu
+
+#### Scenario: A lesson that offers one action
+
+- **WHEN** a cancelled lesson holds entries and offers only to push from here
+- **THEN** its head shows one button that pushes from here, asking for the reach, and no menu
+
+### Requirement: The lesson log puts one row of head before its grid
+
+The teacher's lesson log SHALL show before its grid the page's heading and one row that holds the page's tools and notices, among them "View as a student", the counts of cancelled lessons that hold content and of entries without a lesson ("Content on a lesson that does not take place stays visible"), and the page's save status. A notice that has nothing to say SHALL NOT be shown. Everything the page showed before its grid SHALL stay reachable from that row: the list of entries without a lesson SHALL open from its count at the window's lower edge, in reach of whichever week is in view, and the first cancelled lesson with content SHALL be reached from its count. At a phone's width the row SHALL wrap without the page scrolling sideways.
+
+#### Scenario: A lesson log without notices
+
+- **WHEN** a teacher opens the lesson log of a course without cancelled lessons with content and without entries without a lesson
+- **THEN** one row of tools stands between the page's heading and the grid
+
+#### Scenario: Entries without a lesson
+
+- **WHEN** twelve entries have no lesson after Monday, period 4 was removed from the timetable
+- **THEN** the row says that twelve entries have no lesson, and choosing it lists them at the window's lower edge with date and period, each draggable into a cell and removable

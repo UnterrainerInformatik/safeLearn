@@ -30,6 +30,7 @@ import { pull, push, rotate } from "../exam/plan-moves.js";
 import {
   addEntry,
   addWeekNote,
+  checkOffDays,
   continueEntry,
   lessonDatesOf,
   movePlan,
@@ -508,6 +509,14 @@ describe("everything from a lesson on is shifted by one lesson", () => {
   });
 });
 
+describe("the lesson log counts what is not checked off (planning-quiet-editing D4)", () => {
+  test("the page's window is the server's: the plan's answer does not carry it", () => {
+    const source = fs.readFileSync(path.join(import.meta.dirname, "..", "exam", "client", "plan.js"), "utf8");
+    const days = Number(/const CHECK_OFF_DAYS = (\d+);/.exec(source)?.[1]);
+    assert.equal(days, checkOffDays);
+  });
+});
+
 describe("an entry is marked as held, and an entry reached part-way continues in the next", () => {
   test("marking an entry, taking it back; the future, a cancelled lesson and a task brick refused", () => {
     const { course } = school();
@@ -819,6 +828,19 @@ describe("the routes", () => {
       assert.ok(shift.token, "a shift offers Undo");
       assert.equal((await ask("POST", `/undo/${shift.token}`)).status, 200);
       assert.equal(contents(s.course(), "2026-12-14", 1), "Intro");
+      // Held, one entry or the whole lesson, offers Undo (planning-quiet-editing D3): who held it and when go back too.
+      const heldOne = await ask("PUT", `/courses/${course}/plan/entries/${idOf("Intro")}/held`, { body: { held: true } });
+      assert.equal(heldOne.status, 200);
+      assert.ok(heldOne.token, "holding an entry offers Undo");
+      assert.equal(isHeld("Intro"), true);
+      assert.equal((await ask("POST", `/undo/${heldOne.token}`)).status, 200);
+      assert.deepEqual({ ...db.prepare("SELECT held_by, held_at FROM plan_entry WHERE text = 'Intro'").get() }, { held_by: null, held_at: null });
+      const heldAll = await ask("PUT", `/courses/${course}/plan/held`, { body: { date: "2026-12-14", period: 1, held: true } });
+      assert.equal(heldAll.status, 200);
+      assert.ok(heldAll.token, "marking a lesson as held offers Undo");
+      assert.equal(isHeld("Intro"), true);
+      assert.equal((await ask("POST", `/undo/${heldAll.token}`)).status, 200);
+      assert.equal(isHeld("Intro"), false);
       assert.equal((await ask("GET", `/courses/${course}`)).body.nextLesson !== undefined, true);
       // The student's: their own course, nothing of a teacher's view.
       const mine = await ask("GET", `/my/courses/${course}/plan`, { as: "schueler1", role: "student" });

@@ -31,7 +31,7 @@ Every element of the module that triggers an action or opens a tool SHALL be a b
 
 ### Requirement: Actions stand at the structure they act on
 
-An action SHALL be placed at the structure it acts on: a record's actions in that record's head, a list's "new" action at the list, and a page's main action above the content it applies to. No action SHALL be reachable only through a line at the end of a page. A message about an action's outcome SHALL be shown next to that action.
+An action SHALL be placed at the structure it acts on: a record's actions in that record's head, a list's "new" action at the list, and a page's main action above the content it applies to. No action SHALL be reachable only through a line at the end of a page. A message about an action's outcome SHALL be shown next to that action; on the planning pages, whose grids and lists are longer than a window, it SHALL be shown in the notice layer instead (`A refusal on a planning page is shown in the notice layer`).
 
 #### Scenario: Deleting a test
 
@@ -168,13 +168,14 @@ Every action that deletes, removes, overwrites or withdraws something on the mod
 - removing a student's link to a submission account;
 - overwriting groups, dropping a sitting's own seats, ending a project, and taking back a release.
 
-**Final, with student data.** The action SHALL open a dialog of the page that names the object, lists what is lost or changed for students with its number, and says that it cannot be undone. Its confirming button SHALL be in the danger style and SHALL name the action. The focus SHALL start on the button that cancels. A refusal SHALL be shown in the dialog. These are:
+**Final, with student data or with records shared among teachers.** The action SHALL open a dialog of the page that names the object, lists what is lost or changed, for students or for the courses of other teachers, with its number, and says that it cannot be undone. Its confirming button SHALL be in the danger style and SHALL name the action. The focus SHALL start on the button that cancels. A refusal SHALL be shown in the dialog. These are:
 - discarding a test, and deleting a test somebody has begun;
 - ending a sitting, rescheduling a sitting with attempts, and deleting an attempt;
 - removing a question from a test somebody has begun;
 - deleting a gradebook column or project with results or notes;
 - deleting a course, a class or a school year, and closing a school year;
-- removing the records of students whose retention period has passed, and deleting photos.
+- removing the records of students whose retention period has passed, and deleting photos;
+- deleting a curriculum (`curriculum`) and deleting a lesson plan (`lesson-forecast`), which every teacher shares.
 
 The module SHALL NOT use the browser's own dialogs. Neither a double click nor a held key SHALL carry out an action of the second or third tier. Releasing an attempt's browser binding SHALL NOT ask for confirmation.
 
@@ -213,6 +214,11 @@ The module SHALL NOT use the browser's own dialogs. Neither a double click nor a
 - **WHEN** a teacher opens the dialog for discarding a test and presses Escape
 - **THEN** the dialog closes, nothing is deleted, and the focus is back on the button that opened it
 
+#### Scenario: A shared record
+
+- **WHEN** a teacher chooses Delete for a lesson plan that two courses chose
+- **THEN** the danger dialog opens with the focus on Cancel and names both courses, and no second click on a button deletes it
+
 #### Scenario: No browser dialog
 
 - **WHEN** a teacher uses any action of the three tiers
@@ -220,7 +226,9 @@ The module SHALL NOT use the browser's own dialogs. Neither a double click nor a
 
 ### Requirement: An action that can be taken back offers Undo
 
-After an action of the first tier the page SHALL show a notice that says what was done and offers Undo. The notice SHALL stay for eight seconds, and longer while it has the pointer or the focus. It SHALL be announced to assistive technology without taking the focus. Undo SHALL restore the state before the action, including everything the action removed with it. Only the person who did the action SHALL be able to undo it, once. An undo that is no longer possible, because the time has passed or the data has changed since, SHALL be refused with the reason and SHALL change nothing. Once Undo is chosen, its button SHALL no longer act, and the notice SHALL stay until the page shows the restored state; only then SHALL it disappear.
+After an action of the first tier the page SHALL show a notice that says what was done and offers Undo. The notice SHALL stay for eight seconds, and longer while it has the pointer or the focus. It SHALL be announced to assistive technology without taking the focus. Undo SHALL restore the state before the action, including everything the action removed with it. Only the person who did the action SHALL be able to undo it, once. An undo that is no longer possible, because the time has passed or the data has changed since, SHALL be refused with the reason and SHALL change nothing.
+
+Undo SHALL be reachable by keyboard from wherever the focus is: while a notice offers Undo, Ctrl+Z, or Cmd+Z on a Mac, SHALL do what the Undo of the newest notice does, unless the focus is in a field that takes text, where the key keeps undoing what was typed. The notice's button SHALL tell the key, also to assistive technology. Without a notice the key SHALL do nothing of the module's.
 
 #### Scenario: Undoing a removed question
 
@@ -237,10 +245,15 @@ After an action of the first tier the page SHALL show a notice that says what wa
 - **WHEN** a teacher keeps the pointer on the notice for twenty seconds
 - **THEN** the notice is still there and Undo still works
 
-#### Scenario: The notice goes once the page is restored
+#### Scenario: Undo by key
 
-- **WHEN** a teacher pushes the lessons of a lesson plan on by one lesson and chooses Undo, and the page needs a moment to load the restored plan
-- **THEN** the notice stays, without a working Undo, until the plan shows the lessons as before; then it disappears, and a lesson's menu opened after that stays open
+- **WHEN** a teacher removes a block of a curriculum with the keyboard and presses Ctrl+Z three seconds later, the focus being on a neighbouring block's grip
+- **THEN** the block is back at its place with its items
+
+#### Scenario: The key in a field
+
+- **WHEN** a teacher removes an item, types into a note's field and presses Ctrl+Z there
+- **THEN** the field takes back what was typed, and the item stays removed
 
 ### Requirement: Fields, dialogs and tables share one style
 
@@ -299,3 +312,45 @@ Every control of the module's teacher pages SHALL offer a pointer target of at l
 
 - **WHEN** a teacher opens the gradebook with an unreleased column, a note and an evaluation
 - **THEN** each of these controls is at least 24 × 24 px and is announced with its purpose
+
+### Requirement: A refusal on a planning page is shown in the notice layer
+
+On the page of a curriculum, of a lesson plan and of a lesson log, an action that is refused and belongs to no field (adding, removing, moving, pushing, pulling, an action of a menu) SHALL tell its reason in the fixed notice layer at the page's lower edge, the one that holds the Undo notices, so that it is in view wherever the page is scrolled. It SHALL NOT be written into a place of the page that can lie outside the window.
+
+The refusal SHALL be announced to assistive technology at once, without taking the focus. It SHALL stay until the teacher closes it with its own button or with Escape while it holds the focus, or until the page's next action succeeds; it SHALL NOT disappear by time alone. It SHALL be told apart from an Undo notice by more than its colour. Several notices SHALL stand above each other.
+
+A value a field refuses SHALL stay at its field as before (`Every field saves as it changes`), and a refusal inside a dialog in that dialog.
+
+#### Scenario: A move refused far down a lesson log
+
+- **WHEN** a teacher has scrolled a lesson log to June, drags an entry onto a lesson, and the server refuses the move
+- **THEN** the reason appears at the lower edge of the window without the page scrolling, and nothing is written at the top of the page
+
+#### Scenario: It stays until it is read
+
+- **WHEN** the teacher does nothing for a minute after the refusal
+- **THEN** the refusal is still shown
+
+#### Scenario: The next action succeeds
+
+- **WHEN** the teacher then drags the entry onto another lesson and the move is stored
+- **THEN** the refusal is gone and the notice of the move offers Undo
+
+#### Scenario: A refused field
+
+- **WHEN** a teacher empties a block's title on a curriculum's page
+- **THEN** the reason stands at that field, and the notice layer shows nothing
+
+### Requirement: A field's unsent text survives a redraw
+
+When a page of the module draws itself again while a teacher has typed into a field what is not yet stored or sent (after an answer of the server, after another action of the page, when the clock changes a lesson's look), the field SHALL hold the same text afterwards, with the focus and the cursor where they were when the field had the focus. The page's save status SHALL NOT say that everything is saved while a field that stores what is typed into it holds text that is not stored.
+
+#### Scenario: A week's note and an Undo
+
+- **WHEN** a teacher types `Grade conference` into the field for a new note of a week, does not confirm it, and chooses Undo in the notice of an earlier move, which draws the grid again
+- **THEN** the field still reads `Grade conference`
+
+#### Scenario: Typing while a lesson ends
+
+- **WHEN** a teacher is typing into the field for a new text of a lesson and another lesson ends by the clock
+- **THEN** the field keeps the text, the focus and the cursor's place

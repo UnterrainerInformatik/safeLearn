@@ -1,12 +1,17 @@
 /**
- * The title of a homework's or project's handout, and the column name that
- * follows it (`gradebook-sheet`, handout-named-bricks design D1, D2).
+ * The title of a homework's, project's or offline test's handout, and the
+ * name that follows it (`gradebook-sheet`, handout-named-bricks design D1,
+ * D2; `offline-test`, offline-test-named-by-handout design D1, D2).
  *
  * A homework or project added or renamed with an empty name carries
  * `assessment.name_from_handout = 1`; its `name` is then the handout's title,
  * rewritten by `followHandout` after every write of a handout path. The name
  * stays the one stored name every reader shows (gradebook, students' grade
  * view, submission platform, MCP, lesson log).
+ *
+ * An offline test that is not on paper follows the same way, by the flag of
+ * its column: its title is that of its handouts A and B as a project's, and
+ * `followHandout` writes it to the column and to `test.name` alike.
  */
 
 import path from "node:path";
@@ -15,6 +20,12 @@ import { parsePageName } from "../material-names.js";
 
 /** The longest a column's name may be (`assessment.name`). */
 const maxName = 100;
+
+/** The longest a test's name may be (`test.name`); a following test's column is cut to it too, so the two cannot differ. */
+export const maxTestName = 80;
+
+/** The kinds of column an offline test has. */
+const testKinds = Object.freeze(["test", "shorttest"]);
 
 /** Separators a shared word prefix does not end in. */
 const trailing = /[\s\-–—:/_,]+$/u;
@@ -72,8 +83,31 @@ export function hasFlag(db) {
   return db.prepare("SELECT 1 FROM pragma_table_info('assessment') WHERE name = 'name_from_handout'").get() !== undefined;
 }
 
-/** The current handout title of the homework or project `row` (`{ id, kind }`), or null. */
+/**
+ * The offline test the column `row` belongs to when its name can follow its
+ * handouts: one that is not on paper (`offline-test-questions`). Null for
+ * every other column.
+ */
+function followingTest(db, row) {
+  if (!testKinds.includes(row.kind)) return null;
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('test') WHERE name = 'assessment_id'").get()) return null;
+  const test = db.prepare("SELECT * FROM test WHERE assessment_id = ? AND kind = 'offline'").get(row.id);
+  return test && test.paper !== 1 ? test : null;
+}
+
+/** The title of an offline test's handouts A and B, cut to a test's name; null without a handout. */
+export function testHandoutTitle(handoutA, handoutB = null) {
+  const title = projectHandoutTitle([handoutA, handoutB]);
+  return title === null ? null : [...title].slice(0, maxTestName).join("");
+}
+
+/**
+ * The current handout title of the homework, project or offline test's
+ * column `row` (`{ id, kind }`), or null.
+ */
 export function handoutTitleOf(db, row) {
+  const test = followingTest(db, row);
+  if (test) return testHandoutTitle(test.handout_a, test.handout_b);
   if (row.kind === "homework") {
     const handout = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'homework_handout'").get()
       ? db.prepare("SELECT path FROM homework_handout WHERE assessment_id = ?").get(row.id)
@@ -94,9 +128,10 @@ export function asColumnName(title) {
 }
 
 /**
- * Renames the homework or project `assessmentId` after its handout when its
- * name follows it (design D2). Without a handout the name keeps its last
- * title. Answers whether the name changed.
+ * Renames the homework, the project or the offline test of the column
+ * `assessmentId` after its handout when its name follows it (design D2). An
+ * offline test takes the name too. Without a handout the name keeps its last
+ * title. Answers whether a name changed.
  */
 export function followHandout(db, assessmentId) {
   if (!hasFlag(db)) return false;
@@ -105,7 +140,9 @@ export function followHandout(db, assessmentId) {
   const title = handoutTitleOf(db, row);
   if (title === null) return false;
   const name = asColumnName(title);
-  if (name === row.name) return false;
+  const test = followingTest(db, row);
+  if (name === row.name && (!test || test.name === name)) return false;
   db.prepare("UPDATE assessment SET name = ? WHERE id = ?").run(name, row.id);
+  if (test) db.prepare("UPDATE test SET name = ? WHERE id = ?").run(name, test.id);
   return true;
 }

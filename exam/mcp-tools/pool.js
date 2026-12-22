@@ -297,7 +297,8 @@ export function poolTools(db, { tool, seen }) {
       title: "List tests",
       description:
         "Lists the tests of one course (`courseId`), of a class's courses (`classId`), or of a school year's (`yearId`, the " +
-        "current one if nothing is given), each with its sittings and attempt counts, and per course its gradebook projects " +
+        "current one if nothing is given), each with its sittings and attempt counts (an offline test with `nameFromHandout`: " +
+        "whether its name follows its handouts), and per course its gradebook projects " +
         "(`projects`: id, name, date, state, number of handouts; read one with get_project).",
       inputSchema: { courseId: id("course").optional(), classId: id("class").optional(), yearId: id("school year").optional() },
       annotations: reads,
@@ -311,7 +312,8 @@ export function poolTools(db, { tool, seen }) {
         "Returns a test as its page shows it: course, questions with correct answers, sittings and attempt counts. " +
         "Per question of a written online test: `attempts` (how many attempts hold its current version), `changedInPool` " +
         "(its pool question has a correction not yet taken over; `poolMatches` says whether `corrected` is possible) and " +
-        "`versions` (earlier versions, newest first: id, texts, answers, `treatment`, `effectiveTreatment`, `weight`, `attempts`)." +
+        "`versions` (earlier versions, newest first: id, texts, answers, `treatment`, `effectiveTreatment`, `weight`, `attempts`). " +
+        "An offline test says in `nameFromHandout` whether its name follows its handouts." +
         (adapter ? ` An offline test carries its column's ${adapter.label} \`assignment\` (state, slug, acceptLink), null without one.` + (adapter.capabilities?.has("close") ? " Its `window` says whether it is `closed` to new acceptances, `since` when, `by` whom (`byServer` for the server's own close or reopen) and whether it is still being written (`dirty`)." : "") : ""),
       inputSchema: { testId: id("test") },
       annotations: reads,
@@ -323,14 +325,17 @@ export function poolTools(db, { tool, seen }) {
       description:
         "Creates a test in a course, as the browser does. `online` (default): an online test from pool questions (`questionIds`). " +
         "`offline`: a test on paper or with handouts - `durationMinutes`, `gradebookKind` (`test` or `shorttest`), and either " +
-        "handout files (`handoutA`, optionally `handoutB`, paths relative to md/) or pool questions (`questionIds`)." +
+        "handout files (`handoutA`, optionally `handoutB`, paths relative to md/) or pool questions (`questionIds`). " +
+        "An offline test with `handoutA` and no `name` is named by its handouts and follows them (`nameFromHandout` in the " +
+        "answer): the handout page's name without position and kind, with two handouts the leading words both share. " +
+        "Every other test needs a `name`; a name given stays." +
         (adapter
           ? ` An offline test in a course bound to ${adapter.label} gets its column's assignment there (\`assignment\`, on by default; ` +
             "`template` optional); the result's `assignment` carries its state, slug and `acceptLink`, which fills `REPO_LINK` in its handouts."
           : ""),
       inputSchema: platformSchema(adapter, {
         courseId: id("course"),
-        name: z.string().describe("The test's name."),
+        name: z.string().optional().describe("The test's name. Leave it out only for an offline test with `handoutA`: it then follows its handouts."),
         kind: z.enum(["online", "offline"]).optional().describe("`online` if omitted."),
         questionIds: z.array(z.number().int().positive()).optional().describe("Pool question ids, in the test's order."),
         durationMinutes: z.number().int().positive().optional().describe("Offline only: the duration."),
@@ -367,7 +372,8 @@ export function poolTools(db, { tool, seen }) {
       description:
         "Changes a test's `name` and its questions (`questionIds`, in the test's order; for a test on paper the questions of " +
         "`group` A or B), an offline test's `durationMinutes` and handouts. Questions of a test students have written cannot " +
-        "be changed.",
+        "be changed. An offline test whose name follows its handouts (`nameFromHandout`) is renamed when they change. A `name` " +
+        "given stops that; an empty `name` makes an offline test with a handout follow them again.",
       inputSchema: {
         testId: id("test"),
         name: z.string().optional(),

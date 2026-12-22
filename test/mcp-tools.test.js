@@ -1234,6 +1234,7 @@ describe("the homework handout through the column tools", () => {
     write("WMC/HÜ 4.md", "@@@ teacher\n# HÜ 4 - %%var CLASS%%\nAusgabe %%var DATE%% - Abgabe %%var DUE_DATE%% %%var DEADLINE_TIME%%\n");
     write("WMC/Open.md", "# Open to everyone\n");
     write("WMC/(01) CDI 1 (EXE).md", "@@@ teacher\n# CDI 1\n");
+    write("WMC/(03) Langtest 1 (TEST).md", "@@@ teacher\n# Langtest 1\n");
     const log = console.log;
     console.log = () => {};
     try {
@@ -1293,6 +1294,28 @@ describe("the homework handout through the column tools", () => {
     assert.deepEqual([named.name, named.nameFromHandout], ["HÜ 1", false]);
     const again = await call("update_column", { columnId: created.id, name: "", handout: "WMC/HÜ 4.md" });
     assert.deepEqual([again.name, again.nameFromHandout], ["HÜ 4", true]);
+  });
+
+  test("Creating an offline test from its handout, naming it, and no name and no handout (offline-test-named-by-handout)", async () => {
+    const created = await call("create_test", { courseId: course.id, kind: "offline", durationMinutes: 100, gradebookKind: "test", handoutA: "WMC/(03) Langtest 1 (TEST).md" });
+    assert.deepEqual([created.name, created.nameFromHandout], ["Langtest 1", true]);
+    const listed = (await call("list_tests", { courseId: course.id })).groups[0].tests.find((each) => each.id === created.id);
+    assert.deepEqual([listed.name, listed.nameFromHandout], ["Langtest 1", true]);
+    const moved = await call("update_test", { testId: created.id, handoutA: "WMC/(01) CDI 1 (EXE).md" });
+    assert.deepEqual([moved.name, moved.nameFromHandout], ["CDI 1", true], "another handout renames it");
+    const named = await call("update_test", { testId: created.id, name: "LT 1" });
+    assert.deepEqual([named.name, named.nameFromHandout], ["LT 1", false]);
+    assert.equal((await call("update_test", { testId: created.id, handoutA: "WMC/(03) Langtest 1 (TEST).md" })).name, "LT 1", "a name given stays");
+    const again = await call("update_test", { testId: created.id, name: "" });
+    assert.deepEqual([again.name, (await call("get_test", { testId: created.id })).nameFromHandout], ["Langtest 1", true]);
+
+    const count = () => db.prepare("SELECT COUNT(*) AS n FROM test").get().n;
+    const before = count();
+    const refused = await refusal(call("create_test", { courseId: course.id, kind: "offline", durationMinutes: 100, gradebookKind: "test" }));
+    assert.equal(refused.status, 400);
+    assert.match(refused.message, /a name or a handout/);
+    assert.match((await refusal(call("create_test", { courseId: course.id, questionIds: [1] }))).message, /needs a name/, "an online test needs its name");
+    assert.equal(count(), before, "no test was created");
   });
 
   test("refusals change nothing: a handout on another kind, a missing file, an auto variable, a date outside the year", async () => {

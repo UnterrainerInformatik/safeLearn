@@ -38,3 +38,11 @@ None.
 - Checks: browser checks in the lesson log group (toggle and its Undo, "Mark all as held", the count, tools by keyboard in a lesson that is not chosen) and the curricula and lesson plans group (text to field and back, rename with Undo). Before and after pictures with `AI/ui-review/shots/planning.mjs` at 1440 and 390 px, light and dark.
 - Docs: `docs-exam-module.md` (Held, the lesson's menu, the curriculum's block).
 - No migration. The MCP tools and the API of held stay as they are.
+
+## Open questions for the design
+
+Settled provisionally in the specs; confirm or change in `design.md`:
+
+1. **The curriculum's panel at the start.** The specs open it when a lesson from today on that takes place holds no entry, fold it otherwise, and always fold it on a phone. Once the teacher folds or opens it, that choice wins on wider screens. Is a remembered choice meant to override the default for good, or only for a while?
+2. **The count of entries not checked off has no time limit.** In a course whose teacher never marks held, nearly every past lesson of the year would carry a count. Limit it to the last 14 days, the window of "The lesson log opens at the lesson still to check off"?
+3. **What each page's one row of head holds.** The specs require one row and that everything shown before the grid stays reachable, but do not list the contents. The design lists today's rows of the lesson log, the lesson plan and the curriculum, and where each element goes (the row, the heading, a count that opens a list, or the page's foot).

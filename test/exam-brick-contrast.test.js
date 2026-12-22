@@ -10,7 +10,9 @@ import fs from "node:fs";
 // ground, the tray over it, the brick's fill, the wash, and the gloss at its
 // strongest, the top edge. The quiet text, a link, a placeholder, the grip at
 // rest and a field's border are held to their ratios too
-// (planning-ui-foundations D11).
+// (planning-ui-foundations D11), and so are the held box on a brick, the
+// note's offer and placeholder, and a past lesson's count of entries not
+// checked off (planning-quiet-editing D3, D4, D8).
 
 const css = fs.readFileSync(new URL("../css/exam.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -135,13 +137,19 @@ for (const [mode, vars] of [["light", light], ["dark", dark]]) {
       if (held < 4.5) failing.push(`held mark on ${ground}: ${held.toFixed(2)}`);
     }
     // planning-ui-foundations D11: on every brick, washed or under its gloss, the quiet text and a link read at
-    // 4.5:1 and the grip at rest shows at 3:1; a link takes the brick's own ink.
+    // 4.5:1 and the grip at rest shows at 3:1; a link takes the brick's own ink - on the planning pages, whose bricks
+    // lie flat, the theme's link colour, which reads on every ground there.
     assert.match(rule("#markdown-content .sl-exam .sl-exam-brick a:is(:link, :visited)"), /color:\s*inherit/);
+    assert.match(rule("#markdown-content .sl-exam.sl-exam-curriculum .sl-exam-brick a"), /color:\s*var\(--sl-exam-accent\)/);
+    for (const [ground, behind] of [["surface", surface], ["next", grounds.next], ["cancelled", grounds.block]]) {
+      const ratio = contrast(colour("--sl-exam-accent"), behind);
+      if (ratio < 4.5) failing.push(`flat link on ${ground}: ${ratio.toFixed(2)}`);
+    }
     const grip = Number.parseFloat(rule(".sl-exam-brick .sl-exam-drag-handle").match(/opacity:\s*([\d.]+)/)[1]);
     for (const kind of kinds) {
       for (const [ground, behind] of Object.entries(grounds)) {
         const filled = over(colour(`--sl-exam-brick-${kind}-fill`), behind);
-        const washed = ground === "tray" || ground === "future" ? [filled, over(colour("--sl-exam-brick-wash-past"), filled)] : [filled];
+        const washed = ground === "tray" || ground === "next" ? [filled, over(colour("--sl-exam-brick-wash-past"), filled)] : [filled];
         for (const base of washed.flatMap((each) => [each, over(colour("--sl-exam-brick-gloss"), each)])) {
           for (const [what, ink] of [["quiet text", colour("--sl-exam-brick-quiet")], ["link", colour("--sl-exam-text")]]) {
             const ratio = contrast(ink, base);
@@ -151,6 +159,32 @@ for (const [mode, vars] of [["light", light], ["dark", dark]]) {
           if (shown < 3) failing.push(`grip on ${kind} on ${ground}: ${shown.toFixed(2)}`);
         }
       }
+    }
+    // planning-quiet-editing D3: the held box on a brick - its edge in the brick's quiet ink, ticked or not - stands
+    // out at 3:1 from the brick under it and from its own inside; its ✓, in the held green, reads at 4.5:1 inside it.
+    assert.match(rule(".sl-exam-brick > .sl-exam-held-toggle"), /border-color:\s*var\(--sl-exam-brick-quiet\)/);
+    assert.ok(!css.includes(".sl-exam-brick > .sl-exam-held-toggle.is-held {"), "a ticked box keeps the brick's edge");
+    // D8: the note's offer and placeholder take the brick's quiet ink; the offer stands in the brick, on its fill over the page.
+    assert.match(rule(".sl-exam-item-note::placeholder,\n.sl-exam-plan-note-field::placeholder"), /color:\s*var\(--sl-exam-brick-quiet\)/);
+    for (const kind of kinds) {
+      const offer = over(colour(`--sl-exam-brick-${kind}-fill`), surface);
+      const ratio = contrast(colour("--sl-exam-brick-quiet"), offer);
+      if (ratio < 4.5) failing.push(`note offer on ${kind}: ${ratio.toFixed(2)}`);
+      for (const [ground, behind] of Object.entries(grounds)) {
+        const filled = over(colour(`--sl-exam-brick-${kind}-fill`), behind);
+        for (const base of [filled, over(colour("--sl-exam-brick-gloss"), filled)]) {
+          const ratio = Math.min(contrast(colour("--sl-exam-brick-quiet"), base), contrast(colour("--sl-exam-brick-quiet"), surface));
+          if (ratio < 3) failing.push(`held box on ${kind} on ${ground}: ${ratio.toFixed(2)}`);
+        }
+      }
+    }
+    const tick = contrast(colour("--sl-exam-held-text"), surface);
+    if (tick < 4.5) failing.push(`held box's tick: ${tick.toFixed(2)}`);
+    // D4: a past lesson's count of entries not checked off, in the text's ink on a lesson's plain ground, chosen or not.
+    assert.match(rule(".sl-exam-plan-unchecked"), /color:\s*var\(--sl-exam-text\)/);
+    for (const ground of ["tray", "chosen tray"]) {
+      const ratio = contrast(colour("--sl-exam-text"), grounds[ground]);
+      if (ratio < 4.5) failing.push(`not checked off on ${ground}: ${ratio.toFixed(2)}`);
     }
     // A placeholder stands in a field, the quiet ink of the page and of a brick alike.
     for (const name of ["--sl-exam-text-quiet", "--sl-exam-brick-quiet"]) {

@@ -3,7 +3,7 @@
 - [x] 1.1 Take "before" pictures and measurements of the three planning pages with `AI/ui-review/shots/planning.mjs` and `measure-planning.mjs` (1440 and 390 px, light and dark, Chromium and Firefox) into a directory of their own
 - [x] 1.2 `css/exam.css`: reset the reader's table rule for `#markdown-content .sl-exam-plan-grid` and its `th`/`td` (display, width, max-width, overflow, margin, border, background, alignment, `text-transform`, weight, padding) and move the grid's losing rules under that prefix (D1)
 - [x] 1.3 `css/exam.css`: `#markdown-content .sl-exam-brick a:is(:link, :visited)` takes the brick's ink, underlined (D1)
-- [ ] 1.4 `css/exam.css`: lesson and Info columns shrink to 9rem; check the lesson log at 1440 px with the panel open and three lessons a week shows Info without a sideways bar (D2)
+- [x] 1.4 `css/exam.css`: lesson and Info columns shrink to 8rem, what holds them wider breaks (names, dates before the year, "Add pages…"), a brick's grip and menu stand in one rail in the grid; check the lesson log at 1440 px with the panel open and three lessons a week shows Info without a sideways bar (D2)
 - [x] 1.5 `plan.js`: both grids pass `this.scroller` to `enableGridDrag`; check `grid-drag.js` scrolls the frame on both axes with a course of six lessons a week and that the slot follows while it scrolls (D2)
 - [x] 1.6 Extend `measure-planning.mjs` with the head's position after scrolling the frame by 600 px and with the frame's sideways overflow; compare the "after" pictures with 1.1 and note every difference that was not intended
 - [x] 1.7 Browser checks: the column head is at the frame's upper edge after scrolling (lesson log teacher, students, lesson plan); a head cell reads `First semester`; a brick's link is not `rgb(0, 0, 238)`

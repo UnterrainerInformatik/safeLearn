@@ -17,8 +17,8 @@ colors:
   error-red: "#c0392b"
   warning-amber: "#b35900"
   saved-green: "#2e8b57"
-  lesson-past: "#d6eedc"
-  lesson-future: "#eef0f2"
+  lesson-next: "#fff3ea"
+  open-week: "#eaf2fc"
   week-now: "#fde3cf"
   now-orange: "#c2410c"
   kind-tech: "#1b6e33"
@@ -135,14 +135,14 @@ A neutral paper-and-ink ground with one blue for action and focus, and a fixed v
 
 - **Correction Red** (`--sl-exam-danger`, #b42318): destructive actions. **Error Red** (`--sl-exam-error`, #c0392b): a refusal, a page that is gone.
 - **Warning Amber** (#b35900), **Saved Green** (#2e8b57).
-- **Lesson by the clock:** past is green (`--sl-exam-surface-past`, #d6eedc), still to come is grey (`--sl-exam-surface-future`, #eef0f2), the current week's date column is tinted orange (`--sl-exam-surface-now`, #fde3cf), and the running or next lesson carries an orange outline (`--sl-exam-now`, #c2410c).
+- **Lesson by the clock:** only the running or next lesson has a ground of its own, light orange (`--sl-exam-surface-next`, #fff3ea) with its word on a filled mark (`--sl-exam-now`, #a63505); a cancelled one is grey; every other lesson, past or to come, stands on the plain page. The open week's head is light blue (`--sl-exam-surface-open-week`, #eaf2fc).
 - **Material kinds**, shared with the navigation tree: TECH dark green (#1b6e33), PRES light green (#9be29b), EXE and ROUT yellow (#ffd740), any other kind red (#c62828). A test's sitting is violet (#7c3aed), a homework or project brick cyan (#0891b2).
 
 ### Named Rules
 
 **The Variable Rule.** A rule in `css/exam.css` names a variable, never a colour of its own. `test/exam-css.test.js` enforces it. A new colour is a new token with a light and a dark value.
 
-**The Second Sign Rule.** Colour is never the only sign. A kind carries its tag, a held entry its ✓, a past lesson the word "Past" for a screen reader, a dead page its ⚠.
+**The Second Sign Rule.** Colour is never the only sign. A kind carries its tag, a held entry its ticked box, a past lesson the word "Past" for a screen reader, a dead page its ⚠.
 
 ## Typography
 
@@ -177,15 +177,15 @@ Flat, with tonal layering. Shadow marks only what floats above the page.
 - `0 2px 8px var(--sl-exam-shadow)`: a popover, a menu.
 - `0 4px 16px var(--sl-exam-shadow)`: a larger floating panel.
 - `0 8px 24px var(--sl-exam-shadow)`: a dialog, over a backdrop of `rgba(0, 0, 0, 0.4)`.
-- `inset 0 1px 0 var(--sl-exam-brick-highlight), 0 1px 2px var(--sl-exam-brick-shadow)`: a brick at rest. Dragged, it lifts to `0 2px 5px var(--sl-exam-brick-lift)`.
+- `inset 0 1px 0 var(--sl-exam-brick-highlight), 0 1px 2px var(--sl-exam-brick-shadow)`: a filled brick at rest, as on the start page; on the planning pages a brick has none. Dragged, it lifts to `0 2px 5px var(--sl-exam-brick-lift)`.
 - `inset 5px 0 0 <tone>`: a row's meaning, as a bar at its left edge.
 
-**The Floating Rule.** A shadow means "this floats": a menu, a dialog, a brick being carried. Nothing that lies in the page's flow casts one, the brick's hairline excepted.
+**The Floating Rule.** A shadow means "this floats": a menu, a dialog, a brick being carried. Nothing that lies in the page's flow casts one, the brick's hairline and the open week's card excepted.
 
 ## Shapes
 
 - Three radii: 4px (`-s`, small marks and tags), 6px (`-m`, buttons, fields, bricks), 8px (`-l`, dialogs and panels).
-- Borders are 1px. A heavier edge is a sign: a due brick's 4px left edge, the 2px rule under a table head, the week rule.
+- Borders are 1px. A heavier edge is a sign: the 2px rule under a table head, the week rule.
 - A dashed edge means provisional or missing: a lesson plan showing through, a page that is gone.
 
 ## Components
@@ -214,10 +214,10 @@ One look for every action (`button()`, `linkButton()`, `confirmButton()` in `exa
 
 ### Bricks and Trays (signature)
 
-What the planning pages hold is a brick: a translucent tile with a 1px edge in its kind's colour, a 6px radius, a faint gloss and the kind's tag on it. Blocks, lessons and week heads are trays the bricks lie in.
+What the planning pages hold is a brick: a flat tile with a 6px radius, a quiet 1px edge where it can be moved, and the kind's tag on it, a pill whose pale fill alone carries the kind's colour. A curriculum's blocks are trays the bricks lie in; the current week stands open as a card. Outside the planning pages (the start page, a course's next lesson) a brick keeps its translucent fill and faint gloss.
 
-- **Kinds:** TECH, PRES, EXE/ROUT, other, a text (neutral), a sitting (violet), a task (cyan; the due brick with a 4px left edge), a page that is gone (neutral with a dashed red edge).
-- **States:** in a past lesson a wash lies over the fill; held shows ✓; dragged, the brick lifts and an empty slot opens where it would land; a lesson plan's entry shows through pale, in italics, with a dashed rule.
+- **Kinds:** TECH, PRES, EXE/ROUT, other, a text (neutral), a sitting (violet), a task (cyan; the due brick told by its word), a page that is gone (neutral with a dashed red edge).
+- **States:** held shows its ticked box; grip and menu appear in a chip when pointed at or focused; dragged, the brick lifts and an empty slot opens where it would land; a lesson plan's entry shows through pale, in italics, with a dashed rule.
 - **Handling:** grabbed anywhere but its links, buttons and fields; the grip at the left edge serves the keyboard (Alt+Arrow).
 
 ## Do's and Don'ts
