@@ -22,4 +22,4 @@
 - [x] 4.1 Browser tests in `test/exam-offline.test.js`: create a test by choosing a handout with an empty name → its page is titled by the handout and lists it as handout A; submit with neither → message, no test; Rename emptied → follows again; choosing another handout on the page renames the head
 - [x] 4.2 Firefox headless: measure the form with the handout line at a narrow width ([[gerald-uses-firefox]])
 - [x] 4.3 Update `test/coverage-map.json`, `docs-exam-module.md` (new offline test) and `AI/architecture.md` (names that follow a handout now include offline tests)
-- [ ] 4.4 Run the unit tests and the touched browser groups; ask Gerald before a full `npm test` ([[test-runs-targeted-first]]) and add the change to `test-full-run-state`
+- [x] 4.4 Run the unit tests and the touched browser groups; ask Gerald before a full `npm test` ([[test-runs-targeted-first]]) and add the change to `test-full-run-state`
