@@ -206,6 +206,12 @@ given or else its kind's in the caller's language. `set_event` marks or clears o
 level holds one event per kind and day. An event cancels no lesson; an assistant points out a test it proposes after
 the grade deadline of its semester.
 
+**What an assistant wrote is marked.** What `set_curriculum`, `set_planned_setup`, `set_lesson_plan`,
+`edit_lesson_plan` and `set_lesson_log` add or change is kept with the user, the time and that it came through a tool. On
+its page every teacher, the one in whose name it was written included, sees it as **New** or **Changed** since their last
+visit, "by an assistant". Entries sent again with the same content stay unmarked, so replacing a whole record marks only
+what differs. No tool answers these marks, and reading a record over MCP is no visit.
+
 **Names.** The tools carry the names a teacher sees: a **curriculum** (*Lehrplan*), its **lesson plan** (*Stoffplanung*,
 the expected course of the year, which the code and the routes call the forecast) and a course's **lesson log**
 (*Lehrstoff*, its dated lessons, which the routes call the plan). *Breaking since planning-names-and-tabs:* the course's

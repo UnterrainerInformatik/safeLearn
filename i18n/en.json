@@ -2942,6 +2942,24 @@
       "STST": "Short test",
       "MTST": "Test",
       "PROJ": "Project"
+    },
+    "changes": {
+      "new": "New",
+      "changed": "Changed",
+      "addedBy": "Added by {name}, {time}.",
+      "changedBy": "Changed by {name}, {time}.",
+      "addedByAssistant": "Added by an assistant for {name}, {time}.",
+      "changedByAssistant": "Changed by an assistant for {name}, {time}.",
+      "count_one": "{count} entry added or changed since {since}",
+      "count_other": "{count} entries added or changed since {since}",
+      "shown": "Only these are shown.",
+      "only": "Show only these",
+      "all": "Show everything",
+      "seen": "Mark all as seen",
+      "shownTold_one": "Only {count} entry added or changed is shown.",
+      "shownTold_other": "Only {count} entries added or changed are shown.",
+      "allTold": "Everything is shown again.",
+      "seenTold": "All marked as seen."
     }
   }
 }

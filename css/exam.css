@@ -7771,6 +7771,53 @@ button.sl-exam-quiet-text:focus-visible {
   font-weight: 700;
 }
 
+/* What was added or changed since the last visit (planning-page-insights D4): a word in the brick's line, never
+   appearing by pointing; its title in words below it while the brick, or a note's field, has the focus by key. */
+.sl-exam-change-mark {
+  display: inline-block;
+  padding: 0 0.35em;
+  border: 1px solid currentColor;
+  border-radius: var(--sl-exam-radius-s);
+  color: var(--sl-exam-text);
+  font-size: var(--sl-exam-text-small);
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+/* Before a text at rest, on its line. */
+.sl-exam-change + .sl-exam-quiet-holder:not(:has(.sl-exam-quiet-field)) {
+  display: inline;
+}
+
+.sl-exam-change-told {
+  display: none;
+  color: var(--sl-exam-text);
+  font-size: var(--sl-exam-text-small);
+}
+
+:is(.sl-exam-brick:focus-visible, .sl-exam-plan-week-note:focus-within) .sl-exam-change-told {
+  display: inline;
+}
+
+.sl-exam-changes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sl-exam-space-2) var(--sl-exam-space-3);
+  margin: var(--sl-exam-space-3) 0;
+}
+
+#markdown-content .sl-exam-changes p {
+  margin: 0;
+}
+
+#markdown-content .sl-exam-plan-grid tr[hidden],
+#markdown-content .sl-exam-block[hidden],
+#markdown-content .sl-exam-semester[hidden] {
+  display: none;
+}
+
 /* What is not planned yet (planning-page-insights D8): a planned item is told by its tick and its count, never paler. */
 .sl-exam-plan-unplanned {
   display: flex;
@@ -8331,13 +8378,13 @@ button.sl-exam-quiet-text:focus-visible {
    says (planning-page-insights D7); its time in the open week, in the marked
    lesson and on a phone, there with its period. */
 .sl-exam-plan-cell-when {
+  /* Its parts keep whole and take a new line where a lesson is narrow. */
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sl-exam-space-2);
   margin: 0;
   color: var(--sl-exam-text-quiet);
   font-size: var(--sl-exam-text-secondary);
-}
-
-.sl-exam-plan-cell-when > span + span {
-  margin-left: var(--sl-exam-space-2);
 }
 
 .sl-exam-plan-cell-day {

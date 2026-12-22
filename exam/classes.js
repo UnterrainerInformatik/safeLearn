@@ -1045,7 +1045,7 @@ export function listCourses(db, classId) {
 // --------------------------------------------------------------------- lessons
 
 /** A teacher's name as lessons show it: family and given name where the directory (`people`) knows them, else the username. */
-function lessonTeacherName(people, username) {
+export function lessonTeacherName(people, username) {
   const person = findPerson(people, username);
   return [person?.lastName, person?.firstName].filter(Boolean).join(" ") || username;
 }

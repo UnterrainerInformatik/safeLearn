@@ -21,6 +21,7 @@ import { deleteCurriculum, getCurriculum, listCurricula, setCurriculum, setPlann
 import { classScope, identityOf } from "../gate.js";
 import { followDueOfForecast, homeworkWithoutHandout, planOf, setLessonPlan, shiftPlan } from "../plan.js";
 import { editForecast, getForecast, listForecasts, setForecast } from "../forecast.js";
+import { recorded } from "../planning-marks.js";
 import { setupView } from "../planned-setup.js";
 import { startPlannedAssignments } from "../submissions.js";
 import { notifySittings } from "../live.js";
@@ -48,6 +49,9 @@ const curriculumItem = z
     setup: z.object(plannedSettings).optional().describe("For a page of graded work (kind HW, STST, MTST or PROJ) or an online test: its settings. What is not sent stays as it is."),
   })
   .describe("A page of the corpus with an optional note, a line of text, a divider, or an online test ({ kind: onlinetest, title, categoryIds }).");
+
+/** Who writes through a tool, as `recorded` keeps it (planning-page-insights D2). */
+const byTool = (req) => ({ username: identityOf(req), via: "mcp" });
 
 const dueOfArg = z
   .string()
@@ -240,7 +244,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
           .describe("The blocks in order: those of the first semester, then those of the second."),
       },
       annotations: writes,
-      handler: async (args) => setCurriculum(db, args),
+      handler: async (args, req) => recorded(db, { kind: "curriculum", id: args.curriculumId ?? null }, byTool(req), () => setCurriculum(db, args), { rewritten: true, idOf: (written) => written.id }),
     }),
     tool({
       name: "set_planned_setup",
@@ -261,7 +265,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         categoryIds: unitsArg,
       },
       annotations: writes,
-      handler: async ({ curriculumId, ...input }) => setPlanned(db, curriculumId, input),
+      handler: async ({ curriculumId, ...input }, req) => recorded(db, { kind: "curriculum", id: curriculumId }, byTool(req), () => setPlanned(db, curriculumId, input)),
     }),
     tool({
       name: "delete_curriculum",
@@ -338,8 +342,8 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         secondSemester: lessonPlanLessons("second"),
       },
       annotations: writes,
-      handler: async ({ lessonPlanId, curriculumId, name, ...input }) => {
-        const written = setForecast(db, { forecastId: lessonPlanId, curriculumId, name }, input);
+      handler: async ({ lessonPlanId, curriculumId, name, ...input }, req) => {
+        const written = recorded(db, { kind: "forecast", id: lessonPlanId ?? null }, byTool(req), () => setForecast(db, { forecastId: lessonPlanId, curriculumId, name }, input), { rewritten: true, idOf: (made) => made.id });
         // The due dates that follow a due element of it follow at once (homework-due-element-and-matching D4).
         followDueOfForecast(db, written.id);
         return withLessonPlanNames(written);
@@ -365,8 +369,8 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         operations: z.array(lessonPlanOperation).min(1).describe("The operations, in order."),
       },
       annotations: writes,
-      handler: async ({ lessonPlanId, operations }) => {
-        const edited = editForecast(db, lessonPlanId, operations);
+      handler: async ({ lessonPlanId, operations }, req) => {
+        const edited = recorded(db, { kind: "forecast", id: lessonPlanId }, byTool(req), () => editForecast(db, lessonPlanId, operations));
         followDueOfForecast(db, lessonPlanId);
         return withLessonPlanNames(edited);
       },
@@ -486,7 +490,8 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       annotations: writes,
       handler: async ({ courseId, lessons = [], weeks = [] }, req) => {
         const made = [];
-        const answer = withLessonPlanNames(setLessonPlan(db, await courseOf(req, courseId), periods, { lessons, weeks }, { username: identityOf(req), made }));
+        const course = await courseOf(req, courseId);
+        const answer = withLessonPlanNames(recorded(db, { kind: "course", id: course.id }, byTool(req), () => setLessonPlan(db, course, periods, { lessons, weeks }, { username: identityOf(req), made }), { rewritten: true }));
         // The students' streams hear of new sittings; assignments come after the commit, as for a new column (homework-from-lesson-plan D4, assessments-from-planning D11).
         if (made.some((item) => item.testId !== null)) notifySittings();
         await startPlannedAssignments(db, made, { by: identityOf(req) });

@@ -274,6 +274,7 @@ function filled(routePath, fixture) {
     "curriculum-blocks": () => curriculum.block,
     "curriculum-items": () => curriculum.item,
     forecasts: () => curriculum.forecast,
+    course: () => ((namesForeign = true), foreign.course.id),
     "forecast-lessons": () => curriculum.forecastLesson,
     "forecast-entries": () => curriculum.forecastEntry,
   };
@@ -296,6 +297,8 @@ function filled(routePath, fixture) {
     entry: () => foreign.planEntry,
     // A test moved by its brick (`lesson-log-tasks`): the course in the path decides first.
     sitting: () => foreign.sitting.id,
+    // A visit of a planning page (`planning-change-marks`): of the foreign course's lesson log.
+    kind: () => "course",
     // One lesson of a course (`course-timetable`): the course in the path decides first.
     weekday: () => 1,
     period: () => 1,

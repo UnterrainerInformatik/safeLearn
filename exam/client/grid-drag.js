@@ -273,6 +273,8 @@ export function nearestOf(items, y) {
   let best = null;
   let bestDistance = Infinity;
   for (const element of items) {
+    // One the page hides has no place to land beside.
+    if (element.hidden) continue;
     const box = element.getBoundingClientRect();
     const distance = y < box.top ? box.top - y : y > box.bottom ? y - box.bottom : 0;
     if (distance < bestDistance) {

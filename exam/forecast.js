@@ -776,8 +776,7 @@ export function editForecast(db, forecastId, operations) {
         throw new InvalidInputError("exam.errors.forecast.operation");
     }
   };
-  db.exec("BEGIN");
-  try {
+  inTransaction(db, () => {
     operations.forEach((operation, at) => {
       // Each operation on its own savepoint: a refused one leaves nothing behind for the next to see.
       db.exec("SAVEPOINT operation");
@@ -796,11 +795,7 @@ export function editForecast(db, forecastId, operations) {
       error.problems = problems;
       throw error;
     }
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
+  });
   return getForecast(db, forecastId);
 }
 

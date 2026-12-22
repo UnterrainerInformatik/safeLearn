@@ -562,6 +562,9 @@
         "exam/migrations/054-homework-due-element.sql",
         "exam/client/brick-keys.js",
         "exam/client/curriculum.js",
+        "exam/client/change-marks.js",
+        "exam/client/plan-rows.js",
+        "exam/planning-marks.js",
         "exam/client/grid-drag.js",
         "exam/client/planned.js",
         "exam/client/planned-words.js",
@@ -1363,6 +1366,19 @@
         "exam/planned-setup.js",
         "exam/undo.js",
         "exam/mcp-tools/planning.js",
+        "test/plan-routes.js"
+      ],
+      "corpus": []
+    },
+    "test/exam-planning-marks.test.js": {
+      "what": "The change marks without a browser (planning-change-marks), over a database, a corpus and a clock of their own: which entries every planning route and MCP tool stamps with who, when and page or assistant, and which it leaves - moved, pushed, held, undone, rewritten with the same content, a corrected path -, every writing route listed; a teacher's visits: the first, a reload, a return after half an hour, one's own writes, marked as seen, a closed year, a record one may not read, deleted with the record, no other teacher's in any answer; migration 057.",
+      "guards": [
+        "exam/planning-marks.js",
+        "exam/migrations/057-planning-change-marks.sql",
+        "exam/routes-plan.js",
+        "exam/mcp-tools/planning.js",
+        "exam/undo.js",
+        "exam/forecast.js",
         "test/plan-routes.js"
       ],
       "corpus": []

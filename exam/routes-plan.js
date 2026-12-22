@@ -90,6 +90,7 @@ import { startPlannedAssignments } from "./submissions.js";
 import { notifySittings } from "./live.js";
 import { confirmPlanned } from "./planned.js";
 import { proposedUnits } from "./planned-setup.js";
+import { markSeen, openVisit, recorded, visitOf } from "./planning-marks.js";
 import { createUndoStore, offerUndo, withCurriculumChange, withForecastChange, withPlanChange } from "./undo.js";
 import { heldDirectory } from "./routes-classes.js";
 import { embedPlaceholder, mdFilesDirStructure, resolveFileVisibility, wrapInPage } from "../obsidian.js";
@@ -209,6 +210,11 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   const people = () => directory().people;
   /** The course of a plan route, refused as not found outside the request's scope. */
   const courseOf = async (req) => getCourse(db, visibleRecord(db, await classScope(db, req), "course", idOf(req.params.id)));
+  // What a write on a page adds or changes is kept with its author (planning-page-insights D2).
+  const onPage = (req) => ({ username: identityOf(req), via: "page" });
+  const inCurriculum = (req, id, change, options) => recorded(db, { kind: "curriculum", id }, onPage(req), change, options);
+  const inForecast = (req, id, change, options) => recorded(db, { kind: "forecast", id }, onPage(req), change, options);
+  const inPlan = (req, course, change, options) => recorded(db, { kind: "course", id: course.id }, onPage(req), change, options);
   const write = (fn) => {
     try {
       return fn();
@@ -233,13 +239,17 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const curriculumId = curriculumOfBlock(db, id);
     return offerUndo(undo, req, res, withCurriculumChange(db, curriculumId, () => removeBlock(db, id)), { kind: "curriculum", id: curriculumId });
   });
-  api("post", "/curriculum-blocks/:id/items", (req) => addItems(db, idOf(req.params.id), req.body ?? {}));
+  api("post", "/curriculum-blocks/:id/items", (req) => {
+    const id = idOf(req.params.id);
+    return inCurriculum(req, curriculumOfBlock(db, id), () => addItems(db, id, req.body ?? {}));
+  });
   api("patch", "/curriculum-items/:id", (req, res) => {
     const id = idOf(req.params.id);
-    if (req.body?.path === undefined) return updateItem(db, id, req.body ?? {});
     // Another page for this item (planning-page-insights D10) can be undone; a note or a text is typed back.
     const curriculumId = curriculumOfItem(db, id);
-    return offerUndo(undo, req, res, withCurriculumChange(db, curriculumId, () => updateItem(db, id, req.body)), { kind: "curriculum", id: curriculumId });
+    const change = () => inCurriculum(req, curriculumId, () => updateItem(db, id, req.body ?? {}));
+    if (req.body?.path === undefined) return change();
+    return offerUndo(undo, req, res, withCurriculumChange(db, curriculumId, change), { kind: "curriculum", id: curriculumId });
   });
   api("put", "/curriculum-items/:id/move", (req) => moveItem(db, idOf(req.params.id), req.body ?? {}));
   api("delete", "/curriculum-items/:id", (req, res) => {
@@ -248,7 +258,10 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     return offerUndo(undo, req, res, withCurriculumChange(db, curriculumId, () => removeItem(db, id)), { kind: "curriculum", id: curriculumId });
   });
   // The settings of one planned item, by its page or an online test's id, for every class (assessments-from-planning D10).
-  api("put", "/curricula/:id/planned", (req) => setPlanned(db, idOf(req.params.id), req.body ?? {}));
+  api("put", "/curricula/:id/planned", (req) => {
+    const id = idOf(req.params.id);
+    return inCurriculum(req, id, () => setPlanned(db, id, req.body ?? {}));
+  });
   // The categories the curriculum's presentations suggest as units of an online test; only proposed, never stored.
   api("get", "/curricula/:id/proposed-units", (req) => ({ units: proposedUnits(db, getCurriculum(db, idOf(req.params.id)).id) }));
   // ------------------------------------------------------------- forecasts
@@ -280,14 +293,16 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   api("post", "/curricula/:id/forecasts", async (req) => {
     const curriculumId = idOf(req.params.id);
     const { name, from, course } = req.body ?? {};
+    // Every entry of a copy counts as added now.
+    const copied = (change) => inForecast(req, null, change, { idOf: (copy) => copy.id });
     if (from === undefined || from === null) return createForecast(db, curriculumId, { name });
     if (!Number.isInteger(from) || getForecast(db, from).curriculum.id !== curriculumId) throw new NotFoundError("exam.errors.forecast.noForecast");
-    if (course === undefined || course === null) return copyForecast(db, from, { name });
+    if (course === undefined || course === null) return copied(() => copyForecast(db, from, { name }));
     const chosen = getCourse(db, visibleRecord(db, await classScope(db, req), "course", Number.isInteger(course) ? course : -1));
     if (chosen.year.closed) throw new ConflictError("exam.errors.years.closed");
     return write(() =>
       inTransaction(db, () => {
-        const copy = copyForecast(db, from, { name });
+        const copy = copied(() => copyForecast(db, from, { name }));
         updateCourse(db, chosen.id, { forecastId: copy.id });
         return { ...copy, chosenFor: chosen.id };
       })
@@ -308,11 +323,14 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   });
   api("post", "/forecast-lessons/:id/entries", (req) => {
     const lessonId = idOf(req.params.id);
-    const entry = addForecastEntry(db, lessonId, req.body ?? {});
+    const entry = inForecast(req, forecastOfLesson(db, lessonId), () => addForecastEntry(db, lessonId, req.body ?? {}));
     followDueOfForecast(db, forecastOfLesson(db, lessonId));
     return entry;
   });
-  api("patch", "/forecast-entries/:id", (req) => updateForecastEntry(db, idOf(req.params.id), req.body ?? {}));
+  api("patch", "/forecast-entries/:id", (req) => {
+    const id = idOf(req.params.id);
+    return inForecast(req, forecastOfEntry(db, id), () => updateForecastEntry(db, id, req.body ?? {}));
+  });
   api("delete", "/forecast-entries/:id", (req, res) => {
     const id = idOf(req.params.id);
     return forecastChange(req, res, forecastOfEntry(db, id), () => removeForecastEntry(db, id));
@@ -331,7 +349,7 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
    */
   const creating = async (req, res, course, change) => {
     const made = [];
-    const { answer, restore } = write(() => withPlanChange(db, course.id, () => change(made)));
+    const { answer, restore } = write(() => withPlanChange(db, course.id, () => inPlan(req, course, () => change(made))));
     const undone = () => {
       restore();
       notifySittings();
@@ -357,15 +375,15 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   api("get", "/courses/:id/plan/student-view", async (req) => studentPreviewFor(db, await courseOf(req), periods, people()));
   api("post", "/courses/:id/plan/entries", async (req) => {
     const course = await courseOf(req);
-    return write(() => addEntry(db, course, periods, req.body ?? {}));
+    return write(() => inPlan(req, course, () => addEntry(db, course, periods, req.body ?? {})));
   });
   api("post", "/courses/:id/plan/notes", async (req) => {
     const course = await courseOf(req);
-    return write(() => addWeekNote(db, course, periods, req.body ?? {}));
+    return write(() => inPlan(req, course, () => addWeekNote(db, course, periods, req.body ?? {})));
   });
   api("patch", "/courses/:id/plan/entries/:entry", async (req) => {
     const course = await courseOf(req);
-    return write(() => updateEntry(db, course, periods, idOf(req.params.entry), req.body ?? {}));
+    return write(() => inPlan(req, course, () => updateEntry(db, course, periods, idOf(req.params.entry), req.body ?? {})));
   });
   api("delete", "/courses/:id/plan/entries/:entry", async (req, res) => {
     const course = await courseOf(req);
@@ -376,7 +394,7 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const course = await courseOf(req);
     const id = idOf(req.params.entry);
     // "Reached up to ..." (held-entries D4): `{ text }` optional; the continuation, the "up to" and the held mark undo as one.
-    const change = () => ({ changed: [continueEntry(db, course, periods, id, { text: req.body?.text }, { username: identityOf(req) })] });
+    const change = () => inPlan(req, course, () => ({ changed: [continueEntry(db, course, periods, id, { text: req.body?.text }, { username: identityOf(req) })] }));
     return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, change)), { kind: "course", id: course.id });
   });
   api("put", "/courses/:id/plan/move", async (req, res) => {
@@ -453,6 +471,31 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const change = () => markLessonHeld(db, course, periods, req.body ?? {}, { username: identityOf(req) });
     return offerUndo(undo, req, res, write(() => withPlanChange(db, course.id, change)), { kind: "course", id: course.id });
   });
+
+  // ---------------------------------------------- what changed since a visit
+
+  /**
+   * The record a visit names, with the rights of its page: a course as
+   * `courseOf`, a curriculum and a lesson plan for every teacher. Null for the
+   * lesson log of a closed year, which keeps no visit and shows no marks.
+   */
+  const visited = async (req, kind, id) => {
+    if (kind === "curriculum") getCurriculum(db, id);
+    else if (kind === "forecast") getForecast(db, id);
+    else if (kind !== "course") throw new NotFoundError("exam.errors.noSuchRecord");
+    else if (getCourse(db, visibleRecord(db, await classScope(db, req), "course", id)).year.closed) return null;
+    return { kind, id };
+  };
+  const visit = (read, kindOf) => async (req) => {
+    const { kind, id } = kindOf(req);
+    const record = await visited(req, kind, id);
+    return record === null ? { since: null, marks: [] } : read(db, identityOf(req), record, { people: people() });
+  };
+  const inPath = (req) => ({ kind: req.params.kind, id: idOf(req.params.id) });
+  // The page says once per load that it was opened; nobody else is told (planning-page-insights D3).
+  api("post", "/planning-visits", visit(openVisit, (req) => ({ kind: req.body?.kind, id: idOf(String(req.body?.id ?? "")) })));
+  api("get", "/planning-visits/:kind/:id", visit(visitOf, inPath));
+  api("post", "/planning-visits/:kind/:id/seen", visit(markSeen, inPath));
 
   // ------------------------------------------------------------ the student's
 

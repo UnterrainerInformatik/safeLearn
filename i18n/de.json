@@ -2942,6 +2942,24 @@
       "STST": "Kurztest",
       "MTST": "Test",
       "PROJ": "Projekt"
+    },
+    "changes": {
+      "new": "Neu",
+      "changed": "Geändert",
+      "addedBy": "Hinzugefügt von {name}, {time}.",
+      "changedBy": "Geändert von {name}, {time}.",
+      "addedByAssistant": "Von einem Assistenten für {name} hinzugefügt, {time}.",
+      "changedByAssistant": "Von einem Assistenten für {name} geändert, {time}.",
+      "count_one": "{count} Eintrag neu oder geändert seit {since}",
+      "count_other": "{count} Einträge neu oder geändert seit {since}",
+      "shown": "Nur diese werden gezeigt.",
+      "only": "Nur diese zeigen",
+      "all": "Alles zeigen",
+      "seen": "Alle als gesehen markieren",
+      "shownTold_one": "Nur {count} neuer oder geänderter Eintrag wird gezeigt.",
+      "shownTold_other": "Nur {count} neue oder geänderte Einträge werden gezeigt.",
+      "allTold": "Es wird wieder alles gezeigt.",
+      "seenTold": "Alle als gesehen markiert."
     }
   }
 }

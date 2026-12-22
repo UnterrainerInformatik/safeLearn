@@ -46,6 +46,8 @@ import { openDatabase } from "../exam/db.js";
 import { importPool, poolImported } from "../exam/pool-import.js";
 import { purgeUploads } from "../exam/pool-edit.js";
 import { defaultPeriods, defaultStart, nextDate, offAt, parsePeriods, viennaInstant, viennaLocal, weekdayOf } from "../exam/client/periods.js";
+import { examTools } from "../exam/mcp-tools/index.js";
+import { mcpRequestFor } from "../middlewares/mcp/auth.js";
 import { enterLessons, enterTeacher } from "./exam-fixtures.js";
 import { barPath, barTabs, chooseInBar, chooseInMenu, createInBar, readBar, readMenus } from "./exam-bar.js";
 import {
@@ -15559,6 +15561,186 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.deepEqual((await panel()).blocks, []);
     } finally {
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
+      await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
+      await write({});
+    }
+  });
+
+  test("what changed since the last visit (planning-page-insights): a lesson log, a lesson plan and a curriculum mark what a colleague and an assistant wrote, count it, narrow to it and mark it as seen for this teacher only", async () => {
+    const { id: curriculumId, itemIds } = await curriculumWithPages("WMC Changes 8XPL");
+    const forecastId = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/forecasts`, { method: "POST", body: { name: "WMC Changes" } })).json.id;
+    /** A tool of `who`'s assistant, on the application's own database. */
+    const assistant = async (name, args, who = teacher) => {
+      const { db } = openDatabase(run.databasePath);
+      try {
+        const claims = { preferred_username: who.username.toLowerCase(), name: who.username, ldap: "CN=x,OU=Teachers,DC=example" };
+        return await examTools(db, { periods }).find((tool) => tool.name === name).handler(args, { req: (views) => mcpRequestFor(claims, views), claims });
+      } finally {
+        db.close();
+      }
+    };
+    const days = (count) => new Date(Date.now() - count * 24 * 3600 * 1000).toISOString();
+    /** The visits so far lie four days back. */
+    const age = () => {
+      const { db } = openDatabase(run.databasePath);
+      try {
+        db.prepare("UPDATE planning_visit SET since = ?, seen_at = ?").run(days(5), days(4));
+      } finally {
+        db.close();
+      }
+    };
+    // Read in one step: an edit takes a mark away between finding it and asking it.
+    const marks = (target = page) =>
+      target.evaluate(() =>
+        [...document.querySelectorAll(".sl-exam-change-mark")].map((word) => {
+          const named = word.closest("li").querySelector(".sl-exam-page-link, .sl-exam-quiet-text, .sl-exam-quiet-field, input[type=text]");
+          return `${word.innerText} ${named.value ?? named.textContent}`;
+        })
+      );
+    const line = (target = page) => target.evaluate(() => document.querySelector(".sl-exam-changes p")?.innerText.replace(/\d\d[./]\d\d\.?/, "DAY") ?? null);
+    const weeks = () => page.evaluate(() => [...document.querySelectorAll(".sl-exam-plan-scroll .sl-exam-plan-week")].filter((row) => row.checkVisibility()).map((row) => row.dataset.monday));
+    const told = () => page.$eval(".sl-exam-announcer", (region) => region.textContent);
+    const focused = () => page.evaluate(() => document.activeElement?.closest("[data-focus]")?.dataset.focus ?? null);
+    const chosen = () => page.$eval(".sl-exam-plan-cell.is-chosen", (td) => td.dataset.key);
+    const reopenLog = (target = page) => openPage(target, `/exam/courses/${course.id}/plan?week=2027-02-22`, ".sl-exam-plan-grid");
+    const entries = `/exam/api/courses/${course.id}/plan/entries`;
+    try {
+      // ---------------------------------------------------- the lesson log
+      await write({ "2027-02-22|1": pages.queries, "2027-03-01|1": "Old", "2027-03-15|1": "Stays" }, [["2027-03-08", "Open day"]]);
+      const idOf = (text) => {
+        const { db } = openDatabase(run.databasePath);
+        try {
+          return db.prepare("SELECT id FROM plan_entry WHERE course_id = ? AND (text = ? OR path = ?)").get(course.id, text, text).id;
+        } finally {
+          db.close();
+        }
+      };
+      await reopenLog();
+      assert.deepEqual([await marks(), await line()], [[], null], "the first visit marks nothing");
+      age();
+      await assistant("set_lesson_log", { courseId: course.id, lessons: [{ date: "2027-03-01", period: 1, entries: [{ text: "Old" }, { text: "Compose" }] }, { date: "2027-04-12", period: 1, entries: [{ text: "Deployment" }] }] });
+      const colleagues = async (path, method, body) => assert.equal((await fetchAs(admin, path, { method, body })).status, 200);
+      await colleagues(`${entries}/${idOf(pages.queries)}`, "PATCH", { note: "up to JPQL" });
+      await colleagues(`${entries}/${idOf("Open day")}`, "PATCH", { text: "Open day, 4th lesson" });
+      await fetchAs(teacher, entries, { method: "POST", body: { date: "2027-03-15", period: 1, text: "My own" } });
+      await reopenLog();
+      const logged = ["Changed Queries", "New Compose", "Changed Open day, 4th lesson", "New Deployment"];
+      assert.deepEqual(await marks(), logged);
+      assert.equal(await line(), "4 entries added or changed since DAY");
+      assert.match(await eventually(told, /4 entries added or changed/), /4 entries added or changed/);
+      const brick = `.sl-exam-plan-entry[data-entry="${idOf("Compose")}"]`;
+      const words = await page.$eval(brick, (li) => [li.getAttribute("aria-description"), li.querySelector(".sl-exam-change-mark").title]);
+      assert.match(words[1], new RegExp(`^Added by an assistant for .+, .*\\d\\d:\\d\\d`));
+      assert.equal(words[0], `${words[1]} Enter or F2 to change`);
+      assert.match(await page.$eval(`.sl-exam-plan-entry[data-entry="${idOf(pages.queries)}"] .sl-exam-change-mark`, (word) => word.title), /^Changed by /);
+      // The mark follows the kind's tag, covers nothing, and pointing changes nothing about it.
+      const places = await page.$eval(`.sl-exam-plan-entry[data-entry="${idOf(pages.queries)}"]`, (li) => [".sl-exam-kind", ".sl-exam-change-mark", ".sl-exam-page-link"].map((part) => { const box = li.querySelector(part).getBoundingClientRect(); return [box.left, box.top, box.right, box.bottom]; }));
+      for (const [a, b] of [[0, 1], [1, 2]]) assert.ok(places[a][2] <= places[b][0] + 1 || places[a][3] <= places[b][1] + 1, `no overlap: ${JSON.stringify(places)}`);
+      await page.hover(brick);
+      assert.deepEqual(await marks(), logged);
+      // By key the brick says in words who and when.
+      await page.focus(brick);
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("ArrowDown");
+      assert.equal(await page.$eval(`${brick} .sl-exam-change-told`, (text) => text.checkVisibility()), true);
+
+      // A reload keeps the marks; narrowed, only the weeks that hold one are left, the choice on the first, skipped over by key.
+      await reopenLog();
+      assert.deepEqual(await marks(), logged);
+      await click(page, ".sl-exam-changes-only");
+      const only = ["2027-02-22", "2027-03-01", "2027-03-08", "2027-04-12"];
+      assert.deepEqual(await weeks(), only);
+      assert.equal(await line(), "4 entries added or changed since DAY Only these are shown.");
+      assert.equal(await focused(), "changes-only");
+      assert.equal(await chosen(), "2027-02-22|1");
+      assert.match(await eventually(told, /Only 4 entries/), /Only 4 entries/);
+      assert.deepEqual(await page.$$eval(".sl-exam-plan-semester", (rows) => rows.map((row) => row.checkVisibility())), [false, true]);
+      await page.focus(cell("2027-03-08", 1));
+      await page.keyboard.press("ArrowDown");
+      assert.equal(await chosen(), "2027-04-12|1", "hidden weeks are passed over");
+      // A way to a hidden week shows everything again; so does Escape, which a field uses first.
+      await click(page, '.sl-exam-plan-to-semester[data-semester="1"]');
+      assert.ok((await eventually(weeks, (list) => list.length > 30)).length > 30);
+      await click(page, ".sl-exam-changes-only");
+      assert.deepEqual(await weeks(), only);
+      await page.focus('.sl-exam-plan-week[data-monday="2027-03-01"] .sl-exam-plan-week-note-new');
+      await page.keyboard.press("Escape");
+      assert.deepEqual(await weeks(), only);
+      await page.focus(cell("2027-04-12", 1));
+      await page.keyboard.press("Escape");
+      assert.ok((await eventually(weeks, (list) => list.length > 30)).length > 30);
+      assert.equal(await line(), "4 entries added or changed since DAY");
+
+      // Edited here, an entry loses its mark at once; its week stays while the page is narrowed. A reload shows everything.
+      await click(page, ".sl-exam-changes-only");
+      await changeQuiet(page, brick, "Compose files");
+      assert.deepEqual(await eventually(marks, (list) => list.length === 3), logged.filter((word) => !word.includes("Compose")));
+      assert.equal(await line(), "3 entries added or changed since DAY Only these are shown.");
+      assert.deepEqual(await weeks(), only);
+      await reopenLog();
+      assert.ok((await weeks()).length > 30, "not remembered");
+      assert.equal((await marks()).length, 3);
+
+      // Seen: gone at once and after a reload, for this teacher only; a colleague's visit begins with their first opening.
+      await openPage(admin.page, `/exam/courses/${course.id}/plan?week=2027-02-22`, ".sl-exam-plan-grid");
+      assert.deepEqual(await marks(admin.page), [], "a colleague's first visit");
+      age();
+      await assistant("set_lesson_log", { courseId: course.id, lessons: [{ date: "2027-04-12", period: 1, entries: [{ text: "Deployment" }, { text: "Rollback" }] }] });
+      await reopenLog();
+      const before = await contents("2027-03-01|1", "2027-04-12|1");
+      await click(page, ".sl-exam-changes-seen");
+      assert.deepEqual(await eventually(marks, (list) => list.length === 0), []);
+      assert.equal(await line(), null);
+      assert.equal(await eventually(told, "All marked as seen."), "All marked as seen.");
+      assert.match(await focused(), /^cell-/);
+      await reopenLog();
+      assert.deepEqual([await marks(), await line()], [[], null]);
+      assert.deepEqual(await contents("2027-03-01|1", "2027-04-12|1"), before);
+      await openPage(admin.page, `/exam/courses/${course.id}/plan?week=2027-02-22`, ".sl-exam-plan-grid");
+      assert.ok((await marks(admin.page)).includes("New Rollback"), "the colleague still sees theirs");
+      // The preview as a student neither marks nor visits.
+      await openPage(page, `/exam/courses/${course.id}/plan/student-view`, ".sl-exam-plan-grid");
+      assert.equal(await page.$(".sl-exam-change-mark, .sl-exam-changes"), null);
+
+      // --------------------------------------------------- the lesson plan
+      const forecast = `/exam/forecasts/${forecastId}`;
+      for (let index = 0; index < 9; index += 1) {
+        const { lessonId } = (await fetchAs(teacher, `/exam/api/forecasts/${forecastId}/lessons`, { method: "POST", body: { semester: 1 } })).json;
+        await fetchAs(teacher, `/exam/api/forecast-lessons/${lessonId}/entries`, { method: "POST", body: { text: `Lesson ${index + 1}` } });
+      }
+      await openPage(page, forecast, ".sl-exam-forecast-grid .sl-exam-plan-cell[data-key]");
+      assert.deepEqual(await marks(), []);
+      age();
+      await assistant("edit_lesson_plan", { lessonPlanId: forecastId, operations: [{ op: "add", semester: 1, lesson: 8, text: "Quiz" }] });
+      await openPage(page, forecast, ".sl-exam-forecast-grid .sl-exam-plan-cell[data-key]");
+      assert.deepEqual([await marks(), await line()], [["New Quiz"], "1 entry added or changed since DAY"]);
+      await click(page, ".sl-exam-changes-only");
+      assert.equal((await weeks()).length, 1);
+      assert.equal(await page.$eval(".sl-exam-plan-cell.is-chosen", (td) => td.dataset.number), "8");
+      await runMenu(page, `${forecastCell(8)} .sl-exam-plan-entry:last-child .sl-exam-plan-entry-menu`, "remove");
+      assert.ok((await eventually(weeks, (list) => list.length >= 3)).length >= 3, "nothing marked is left: the page shows everything");
+      assert.equal(await line(), null);
+
+      // ---------------------------------------------------- the curriculum
+      const open = () => openPage(page, `/exam/curricula/${curriculumId}`, ".sl-exam-curriculum .sl-exam-block");
+      await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/blocks`, { method: "POST", body: { semester: 2, title: "Untouched" } });
+      await open();
+      age();
+      await colleagues(`/exam/api/curriculum-items/${itemIds[0]}`, "PATCH", { note: "slides 1-9" });
+      const folded = await page.$eval(".sl-exam-block", (section) => Number(section.dataset.block));
+      await click(page, `[data-focus="fold-${folded}"]`);
+      await open();
+      assert.deepEqual([await marks(), await line()], [["Changed Basics"], "1 entry added or changed since DAY"]);
+      const blocks = () => page.$$eval(".sl-exam-block", (all) => all.filter((section) => section.checkVisibility()).map((section) => section.querySelector(".sl-exam-items").checkVisibility()));
+      assert.deepEqual(await blocks(), [false, true]);
+      await click(page, ".sl-exam-changes-only");
+      assert.deepEqual(await blocks(), [true], "the folded block with a mark stands open, the other is hidden");
+      await click(page, ".sl-exam-changes-only");
+      assert.deepEqual(await blocks(), [false, true], "folded as before");
+      await click(page, ".sl-exam-changes-seen");
+      assert.equal(await eventually(line, null), null);
+      await page.evaluate((id) => localStorage.removeItem(`sl-exam-curriculum-folded-${id}`), curriculumId);
+    } finally {
       await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
       await write({});
     }

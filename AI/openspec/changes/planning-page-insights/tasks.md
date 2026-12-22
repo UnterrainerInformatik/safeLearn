@@ -59,24 +59,24 @@
 
 ## 9. Change marks: recording (D2)
 
-- [ ] 9.1 Migration `057-planning-change-marks.sql`: the four nullable columns on `curriculum_item`, `forecast_entry` and `plan_entry`, the table `planning_visit`, the three delete triggers. Verify that it runs on a database with entries and a closed year and changes no row
-- [ ] 9.2 New `exam/planning-marks.js` with `recorded(db, record, by, change, { rewritten })`; task bricks and dividers left out, week notes included. Unit tests: added, note changed, moved, pushed, reordered, held, a whole rewrite with one difference, reused ids, two entries of the same content, a refused change that records nothing
-- [ ] 9.3 Call it from every writing route in `exam/routes-plan.js`, inside `withPlanChange`, `withCurriculumChange` and `withForecastChange`; a copied lesson plan, whose id is known only after the change, and entries taken over from a lesson plan count as added. Verify that Undo is still accepted and brings the earlier author and time back
-- [ ] 9.4 Call it from every writing tool in `exam/mcp-tools/planning.js` with `via: "mcp"`, the whole writers with `rewritten: true`; schemas and answers unchanged
-- [ ] 9.5 A unit check that calls every planning route and tool that writes content and expects a stamp, and that a corrected path on the references page leaves the stamps alone
+- [x] 9.1 Migration `057-planning-change-marks.sql`: the four nullable columns on `curriculum_item`, `forecast_entry` and `plan_entry`, the table `planning_visit`, the three delete triggers. Verify that it runs on a database with entries and a closed year and changes no row
+- [x] 9.2 New `exam/planning-marks.js` with `recorded(db, record, by, change, { rewritten })`; task bricks and dividers left out, week notes included. Unit tests: added, note changed, moved, pushed, reordered, held, a whole rewrite with one difference, reused ids, two entries of the same content, a refused change that records nothing
+- [x] 9.3 Call it from every writing route in `exam/routes-plan.js`, inside `withPlanChange`, `withCurriculumChange` and `withForecastChange`; a copied lesson plan, whose id is known only after the change, and entries taken over from a lesson plan count as added. Verify that Undo is still accepted and brings the earlier author and time back
+- [x] 9.4 Call it from every writing tool in `exam/mcp-tools/planning.js` with `via: "mcp"`, the whole writers with `rewritten: true`; schemas and answers unchanged
+- [x] 9.5 A unit check that calls every planning route and tool that writes content and expects a stamp, and that a corrected path on the references page leaves the stamps alone
 
 ## 10. Change marks: visits and the page (D3, D4)
 
-- [ ] 10.1 `POST /exam/api/planning-visits`, `GET /exam/api/planning-visits/:kind/:id` and `POST …/seen` with the page's own rights. Unit tests with a set clock: the first visit, a reload after 10 minutes, a return after 30 minutes and more, one's own writes on the page and over MCP, a closed year, a record one may not read, visits deleted with their record, no other teacher's visit in any answer
-- [ ] 10.2 The three teacher pages report the visit once per page load and read the marks with each `refresh()`; the students' page and the preview as a student do neither
-- [ ] 10.3 The word "New" or "Changed" after the kind's tag, with who, when and "by an assistant" as title and in the brick's description; it goes when the entry is edited
-- [ ] 10.4 The line above the record: the number and the visit's date, "show only these", "mark all as seen"; narrowing hides the rest with `hidden`, unfolds a folded block for its marked entries, lets `neighbour()` skip hidden rows, moves the choice to the first marked lesson and ends with the same control or Escape; both outcomes announced
-- [ ] 10.5 Styles, keys in both BabelEdit files, and the word's contrast of at least 4.5:1 in light and dark mode in `test/exam-brick-contrast.test.js`
-- [ ] 10.6 Browser checks on a curriculum, a lesson plan and a lesson log for the scenarios of the `planning-change-marks` delta, with a second teacher account and a write over MCP
+- [x] 10.1 `POST /exam/api/planning-visits`, `GET /exam/api/planning-visits/:kind/:id` and `POST …/seen` with the page's own rights. Unit tests with a set clock: the first visit, a reload after 10 minutes, a return after 30 minutes and more, one's own writes on the page and over MCP, a closed year, a record one may not read, visits deleted with their record, no other teacher's visit in any answer
+- [x] 10.2 The three teacher pages report the visit once per page load and read the marks with each `refresh()`; the students' page and the preview as a student do neither
+- [x] 10.3 The word "New" or "Changed" after the kind's tag, with who, when and "by an assistant" as title and in the brick's description; it goes when the entry is edited
+- [x] 10.4 The line above the record: the number and the visit's date, "show only these", "mark all as seen"; narrowing hides the rest with `hidden`, unfolds a folded block for its marked entries, lets `neighbour()` skip hidden rows, moves the choice to the first marked lesson and ends with the same control or Escape; both outcomes announced
+- [x] 10.5 Styles, keys in both BabelEdit files, and the word's contrast of at least 4.5:1 in light and dark mode in `test/exam-brick-contrast.test.js`
+- [x] 10.6 Browser checks on a curriculum, a lesson plan and a lesson log for the scenarios of the `planning-change-marks` delta, with a second teacher account and a write over MCP
 
 ## 11. Docs, pictures and wrap-up
 
-- [ ] 11.1 `docs-exam-module.md`: the three planning sections, the picker and the change marks; `docs-mcp.md`: a write over MCP is marked on the page as an assistant's; `AI/architecture.md`: `plan-rows.js`, `planning-marks.js` and `planning_visit`
-- [ ] 11.2 `test/coverage-map.json` for the new and the guarded files touched
-- [ ] 11.3 "After" pictures and measurements as in 1.1; note every difference that was not intended, and look at the marks once in headless Firefox
-- [ ] 11.4 Run the unit tests and the two browser groups; ask Gerald before the full `npm test`
+- [x] 11.1 `docs-exam-module.md`: the three planning sections, the picker and the change marks; `docs-mcp.md`: a write over MCP is marked on the page as an assistant's; `AI/architecture.md`: `plan-rows.js`, `planning-marks.js` and `planning_visit`
+- [x] 11.2 `test/coverage-map.json` for the new and the guarded files touched
+- [x] 11.3 "After" pictures and measurements as in 1.1; note every difference that was not intended, and look at the marks once in headless Firefox
+- [x] 11.4 Run the unit tests and the two browser groups; ask Gerald before the full `npm test`

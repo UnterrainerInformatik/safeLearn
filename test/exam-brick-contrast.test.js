@@ -188,6 +188,13 @@ for (const [mode, vars] of [["light", light], ["dark", dark]]) {
         if (ratio < 4.5) failing.push(`${name} on the ${ground}: ${ratio.toFixed(2)}`);
       }
     }
+    // planning-page-insights D4: "New" and "Changed" and what they tell take the text's ink, on every brick (above) and,
+    // on a week's note, on the page.
+    for (const selector of [".sl-exam-change-mark", ".sl-exam-change-told"]) assert.match(rule(selector), /[^-]color:\s*var\(--sl-exam-text\)/);
+    for (const [ground, behind] of [["surface", surface], ["next", grounds.next], ["block", grounds.block]]) {
+      const ratio = contrast(colour("--sl-exam-text"), behind);
+      if (ratio < 4.5) failing.push(`change mark on ${ground}: ${ratio.toFixed(2)}`);
+    }
     const tick = contrast(colour("--sl-exam-held-text"), surface);
     if (tick < 4.5) failing.push(`held box's tick: ${tick.toFixed(2)}`);
     // D4: a past lesson's count of entries not checked off, in the text's ink on a lesson's plain ground, chosen or not.
