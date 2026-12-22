@@ -14,6 +14,7 @@ A curriculum SHALL hold blocks in an order. A block SHALL have a title of 1 to 8
 
 - a page: a page of the corpus, stored by its path, with an optional note of up to 200 characters;
 - a text: a line of 1 to 200 characters;
+- an online test: a title of 1 to 200 characters, unique among the curriculum's online tests whatever its capitalization, and the units it asks about (`planned-assessments`);
 - a divider, which separates two topic areas and holds nothing.
 
 A page item's kind (`material-names`) SHALL be read from the page's name and SHALL NOT be stored. A page item whose path names no page of the corpus SHALL be kept and SHALL count as dead. The same page SHALL be allowed in several items.
@@ -49,6 +50,11 @@ Every teacher SHALL be able to read and to change every curriculum. A student SH
 
 - **WHEN** a student asks for the list of curricula or for one of them
 - **THEN** the request is refused
+
+#### Scenario: An online test in a block
+
+- **WHEN** a teacher adds the online test `ACID and BASE` to the block `Architecture`
+- **THEN** the block holds it after its other items, shown as an online test, and a second one named `acid and base` is refused
 
 ### Requirement: Curricula are listed and edited on pages of their own
 

@@ -50,7 +50,7 @@ Each forecast SHALL have a page of its own, reached from its curriculum's page. 
 
 A teacher SHALL be able to:
 
-- fill a lesson by choosing it and clicking an item of the curriculum, after which the choice moves to the next lesson of the semester without entries, and to a new lesson at the semester's end when there is none; with Shift held the choice stays;
+- fill a lesson by dragging an item of the curriculum to a place in it, or by "Add to the chosen lesson" in the list a click on the item unfolds, after which the choice moves to the next lesson of the semester without entries, and to a new lesson at the semester's end when there is none; the list and the highlight SHALL be those of the lesson log (`lesson-plan`, "Where an item of the curriculum is used"), each lesson named by its semester and number and by its date when dates are shown;
 - add a page from the corpus picker or a text to a lesson, change an entry's note or text in a field that saves as it changes, reorder a lesson's entries, and remove an entry;
 - drag an entry to another lesson, and drag a lesson onto another, the lessons between each taking their neighbour's entries as in a plan;
 - push from a lesson on, which SHALL move every lesson's entries from that lesson to the semester's end one lesson on and add a lesson at the end, and pull back from a lesson without entries, which SHALL move them one lesson back and remove the last lesson;
@@ -63,7 +63,7 @@ The page that showed the forecast of a curriculum before (`/exam/curricula/:id/f
 
 #### Scenario: Filling by clicks
 
-- **WHEN** a teacher chooses lesson 1 of the first semester of an empty forecast and clicks three items of the curriculum
+- **WHEN** a teacher chooses lesson 1 of the first semester of an empty forecast and chooses "Add to the chosen lesson" on three items of the curriculum
 - **THEN** lessons 1, 2 and 3 hold one entry each, the three items are ticked, and the chosen lesson is a new lesson 4
 
 #### Scenario: Ticks of this forecast only
@@ -101,6 +101,11 @@ The page that showed the forecast of a curriculum before (`/exam/curricula/:id/f
 - **WHEN** a teacher opens `/exam/curricula/7/forecast` and the curriculum 7 holds the forecasts `WMC 4` and `WMC 4 – Maier`
 - **THEN** the curriculum's page opens with its list of forecasts
 
+#### Scenario: Dropped into a lesson
+
+- **WHEN** lesson 1 is chosen and a teacher drags an item to the first place of lesson 12
+- **THEN** it is the first entry of lesson 12, and lesson 1 is unchanged
+
 ### Requirement: The forecast shows through where nothing is planned
 For a course that uses the forecast, an entry of the forecast SHALL count as covered:
 
@@ -112,9 +117,11 @@ For each semester the forecast lesson the course has reached SHALL be the last o
 
 The first entry of a page of the kind HW (`material-names`) in the forecast's order SHALL be a planned homework; every later entry of the same page SHALL be a page as any other. A planned homework whose page is the handout of a homework of the course (`homework-handout`) SHALL be handed out already: it SHALL NOT be shown, SHALL NOT be taken over and SHALL NOT count for the reached lesson.
 
-The plan SHALL show, in each open lesson of a semester in order of date and period, the entries of the next forecast lesson of that semester after the one reached — the first open lesson the first after it, the second the next, and so on. A lesson SHALL be open when its date is today or later, it takes place, it holds no entry of the plan other than task bricks (`lesson-log-tasks`), held or not, and no sitting of a test of the course overlaps it. A forecast lesson without entries, or with only entries handed out already, SHALL take an open lesson and show nothing in it. Forecast lessons for which no open lesson of their semester is left SHALL NOT be shown.
+The plan SHALL show, in each open lesson of a semester in order of date and period, the entries of the next forecast lesson of that semester after the one reached — the first open lesson the first after it, the second the next, and so on. A lesson SHALL be open when its date is today or later, it takes place, it holds no entry of the plan other than task bricks (`lesson-log-tasks`), held or not, and no sitting of a test of the course covers half of it or more. A forecast lesson without entries, or with only entries handed out already, SHALL take an open lesson and show nothing in it. Forecast lessons for which no open lesson of their semester is left SHALL NOT be shown.
 
 A forecast entry SHALL be shown as the plan shows an entry — kind, name as a link, note — pale and marked as forecast, not by paleness alone, and SHALL say so in its accessible name. A planned homework SHALL be shown instead as a planned hand-out brick: in the look of a task brick (`planning-bricks`), pale and marked as planned in words, naming the homework by its handout's title and its due date, the lesson's date + 7 days. The last lesson of the course that takes place on or before that due date SHALL show a planned due brick after its entries, alike in look, or the Info of the week of the due date when there is no such lesson. A forecast entry and a planned brick SHALL NOT be stored in the course's plan, SHALL NOT be dragged, pushed or pulled, SHALL NOT be marked as held, and SHALL NOT count as an entry anywhere else: a lesson that shows forecast entries or a planned due brick SHALL still count as holding no entry.
+
+Planned graded work of the other types (`planned-assessments`) SHALL be shown and handled as a planned homework is, with one planned brick in its lesson and its type in words. A short test, a test or a project SHALL also count as covered by an entry of its page in the course's plan, as any page does. One whose page is a handout of graded work of the course, or that the course created or took out, SHALL NOT be shown.
 
 Because the forecast is laid out anew on every reading, it SHALL follow the plan by itself: when real entries are pushed, pulled, dragged, added, removed or marked as held, when a lesson is cancelled, when a homework is created, changed or deleted, and when the forecast or the curriculum's choice changes.
 
@@ -188,12 +195,24 @@ Because the forecast is laid out anew on every reading, it SHALL follow the plan
 - **WHEN** the course has the homework `First Backend 3 - Queries` with that page as its handout, created in the gradebook, and the forecast is reached up to lesson 36
 - **THEN** no lesson shows a planned homework of that page, lesson 39 shows `SSE Chat` only, and the forecast is still reached up to lesson 36
 
+#### Scenario: A short test leaves the lesson open
+
+- **WHEN** the lesson of Monday 2027-01-11, period 1, 08:00 to 08:50, holds no entry and a short test runs in it from 08:10 to 08:30
+- **THEN** the lesson shows the next forecast lesson beside the test
+
+#### Scenario: A short test's page in an older log
+
+- **WHEN** the course's plan holds the page `(02) Quickie CDI (STST)` as an entry from before this change
+- **THEN** the forecast's entry of that page counts as covered, and the reached lesson is what it was
+
 ### Requirement: The forecast is taken over, and a plan goes back to it
 A lesson that shows forecast entries SHALL offer, to a user who may change the plan, to take them over: the lesson SHALL then hold them as entries of the plan, in their order and with their notes, each remembered as taken over from its forecast entry. A second action SHALL take over every lesson that shows forecast entries up to and including that lesson. Changing the note of a forecast entry in the cell SHALL take over its lesson first. Filling such a lesson from the curriculum or the picker SHALL add the new entry only; the forecast entries are no longer shown there, because the lesson now holds an entry.
 
 Taking over a planned homework SHALL create a homework of the course (`gradebook-sheet`, `homework-handout`) instead of a page entry: its handout SHALL be the page, its handout SHALL be visible from the lesson's date, its due date SHALL be that date + 7 days and follow its hand-out day (`homework-handout`), its name SHALL follow its handout, and it SHALL have no maximum in points. Its hand-out brick (`lesson-log-tasks`) SHALL stand in that lesson in the planned homework's place, remembered as taken over from it, and its due brick where its due date places it. On a course bound to a classroom its assignment SHALL be created as for any new homework (`submission-platform`). The page SHALL say which homework was created, with its due date.
 
-Each lesson that takes place SHALL offer "Back to the forecast from here": it SHALL remove the plan's entries that are not held from that lesson to the end of the school year, after a confirmation that names the number of entries, so that the forecast shows there again where a lesson is left without entries. Held entries, task bricks, the homework created by taking over and the weeks' notes SHALL stay.
+Taking over planned graded work of another type SHALL create it as `planned-assessments` says, or leave it waiting in the lesson when it cannot be created yet. The page SHALL name everything that was created and everything that waits.
+
+Each lesson that takes place SHALL offer "Back to the forecast from here": it SHALL remove the plan's entries that are not held from that lesson to the end of the school year, after a confirmation that names the number of entries, so that the forecast shows there again where a lesson is left without entries. Held entries, task bricks, the graded work created by taking over and the weeks' notes SHALL stay.
 
 Each of these SHALL be saved as one change and SHALL offer Undo as a move of the plan does. Undo of a take-over SHALL delete the homework it created while that homework has no result, no note and the same handout; otherwise Undo SHALL be refused and say why. The assignment of a deleted homework SHALL stay on the platform, as for any deleted column.
 
@@ -281,9 +300,11 @@ The students' page of a plan (`lesson-plan`) SHALL show the forecast entries of 
 
 ### Requirement: A teacher is warned about an unprepared lesson
 
-A lesson of a teacher SHALL count as unprepared when it starts within the next seven days, takes place, no sitting of a test of the course overlaps it, no project runs in it, it shows no forecast entry, and it holds no entry of the plan other than task bricks (`lesson-log-tasks`) or holds an entry whose page no longer exists. A project SHALL count as running in a lesson when the lesson is shown with the project as running (`lesson-log-tasks`) or holds the project's hand-out or due brick; the students work on it there under the teacher's supervision. Forecast entries the lesson shows SHALL make it prepared, as a text entry does; task bricks of a homework SHALL NOT. An entry whose page no longer exists SHALL be warned about also in a lesson in which a project runs.
+A lesson of a teacher SHALL count as unprepared when it starts within the next seven days, takes place, no sitting of a test of the course covers half of it or more, no project runs in it, it shows no forecast entry, and it holds no entry of the plan other than task bricks (`lesson-log-tasks`) or holds an entry whose page no longer exists. A project SHALL count as running in a lesson when the lesson is shown with the project as running (`lesson-log-tasks`) or holds the project's hand-out or due brick; the students work on it there under the teacher's supervision. Forecast entries the lesson shows SHALL make it prepared, as a text entry does; task bricks of a homework SHALL NOT. An entry whose page no longer exists SHALL be warned about also in a lesson in which a project runs.
 
-The course's page SHALL show the warning at the teacher's next lesson (`lesson-plan`) when that lesson is unprepared. Where the next lesson shows forecast entries, the page SHALL show them, marked as forecast, with the action that takes them over, without a warning. The warning SHALL NOT rely on colour alone and SHALL name what is missing: nothing planned, or a page that no longer exists. A course without lessons of the teacher SHALL warn about nothing, and nothing SHALL be warned about in a closed school year.
+A lesson that takes place within the next seven days and holds or shows an online test without usable questions (`planned-assessments`) SHALL count as unprepared whatever else it holds, and the warning SHALL say that the questions are missing and name the test.
+
+The course's page SHALL show the warning at the teacher's next lesson (`lesson-plan`) when that lesson is unprepared. Where the next lesson shows forecast entries, the page SHALL show them, marked as forecast, with the action that takes them over, without a warning. The warning SHALL NOT rely on colour alone and SHALL name what is missing: nothing planned, a page that no longer exists, or a test's missing questions. A course without lessons of the teacher SHALL warn about nothing, and nothing SHALL be warned about in a closed school year.
 
 #### Scenario: Only the forecast
 
@@ -334,6 +355,11 @@ The course's page SHALL show the warning at the teacher's next lesson (`lesson-p
 
 - **WHEN** `Web Shop` runs in that lesson and the lesson holds an entry whose page was moved
 - **THEN** the warning says that a page no longer exists
+
+#### Scenario: An online test without questions
+
+- **WHEN** that lesson holds two pages and the waiting online test `JPA Queries`, whose unit has no questions
+- **THEN** the start page and the course's page warn that the questions of `JPA Queries` are missing and lead to the lesson
 
 ### Requirement: A course chooses one forecast of its curriculum
 
@@ -448,6 +474,8 @@ When the page of a lesson plan is opened with a course in the bar that uses the 
 
 With dates the page SHALL bring the first lesson dated in the current week into view when it opens, and SHALL show its lessons in the lesson log's looks (`lesson-plan`): the one that runs now, or else the next one, on the light orange ground with the words "Now" or "Next lesson"; only the row that holds that lesson standing open as a card; every other lesson, past or to come, on the plain ground, a past one said to be past for assistive technology. The rows SHALL all be shown alike, since a row of a lesson plan is no calendar week: none stands open and none says "This week".
 
+Time off that cancels lessons of the course SHALL stand between the lessons it falls between, as a row on the lesson log's grey band with its days and its name, and with the periods when it covers only some of a day. Time off between two lessons of one row SHALL part the row there, the lessons keeping their columns and each part showing the dates it spans; the arrow keys SHALL move across it as within one row. A break that a public holiday cuts SHALL stand once, with its whole span. Time off that cancels no lesson of the course SHALL NOT be shown.
+
 A lesson of the lesson plan beyond the last lesson the course has in that semester SHALL say that the course has no lesson left for it. When today lies outside the school year, no lesson SHALL be brought into view as this week's.
 
 The dates SHALL be shown only: they SHALL NOT change the lesson plan, what its lessons hold, their numbers or what moving does, and other courses that chose the lesson plan SHALL NOT be affected. The dates SHALL follow the page's changes: after lessons are added, removed, pushed or pulled, every lesson SHALL show the date of its new number. The marks SHALL follow the clock while the page is open.
@@ -488,6 +516,16 @@ Without a course in the bar, with a course of another curriculum or of a closed 
 
 - **WHEN** the bar's course uses the curriculum `POSE 3` and the teacher opens a lesson plan of `WMC 4`
 - **THEN** the page shows no dates
+
+#### Scenario: The Christmas break within a row
+
+- **WHEN** lesson 43 falls on Wednesday 2026-12-23, lesson 44 on Thursday 2027-01-07, both in week 15, and the school is off from 2026-12-24 to 2027-01-06 as `Weihnachtsferien`
+- **THEN** a grey row `Weihnachtsferien` with `24.12. – 06.01.` stands between them, lesson 43 in the first column above it and lesson 44 in the second column below it
+
+#### Scenario: No dates, no time off
+
+- **WHEN** the page is opened without a course in the bar
+- **THEN** no time off is shown and every row stands whole
 
 ### Requirement: A lesson plan's row is clearly bounded
 
@@ -565,7 +603,7 @@ On a lesson plan's page with at least one lesson, exactly one lesson SHALL be th
 
 When the page opens, the keyboard focus SHALL be on the chosen lesson when it is in view after the page has scrolled to the current week (`A lesson plan's page shows a course's dates of this year`), and on the first lesson brought into view otherwise, without changing the choice. The tools of the chosen lesson and of its bricks SHALL be the only tools of the grid that are stops of the Tab key (`planning-bricks`).
 
-A click on an item of the curriculum SHALL always find a chosen lesson to go into.
+"Add to the chosen lesson" on an item of the curriculum SHALL always find a chosen lesson to go into.
 
 #### Scenario: A lesson plan filled to the end
 
