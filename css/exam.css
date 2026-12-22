@@ -5933,6 +5933,26 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   color: var(--sl-exam-danger);
 }
 
+/* An item that cannot be chosen, with its reason below its label. */
+#markdown-content .sl-exam-menu-item.is-disabled {
+  cursor: default;
+}
+
+#markdown-content .sl-exam-menu-item.is-disabled:hover {
+  background: none;
+}
+
+.sl-exam-menu-item.is-disabled > span {
+  display: block;
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-menu-reason {
+  max-width: 32ch;
+  font-size: var(--sl-exam-text-small);
+  white-space: normal;
+}
+
 .sl-exam-menu-question {
   max-width: 32ch;
 }
@@ -7152,6 +7172,39 @@ button.sl-exam-quiet-text {
   font: inherit;
   text-align: start;
   cursor: text;
+}
+
+/* When a lesson plan's homework is due, or where it is handed out: a line of
+   its own below the page's name, always shown (planning-anchors-checked D4). */
+.sl-exam-forecast-homework-line {
+  align-self: flex-start;
+  color: var(--sl-exam-brick-quiet);
+  font-size: var(--sl-exam-text-small);
+  overflow-wrap: anywhere;
+}
+
+button.sl-exam-forecast-homework-line {
+  appearance: none;
+  min-height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--sl-exam-radius-s);
+  background: none;
+  font-family: inherit;
+  text-align: start;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+button.sl-exam-forecast-homework-line:hover {
+  text-decoration-style: solid;
+}
+
+button.sl-exam-forecast-homework-line:focus-visible {
+  outline: 2px solid var(--sl-exam-accent);
+  outline-offset: 2px;
 }
 
 button.sl-exam-quiet-text:hover {

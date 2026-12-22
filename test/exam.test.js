@@ -15543,6 +15543,89 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     }
   });
 
+  test("a lesson plan says when a homework is due and which entry hands it out (planning-anchors-checked): the words open Set due ..., a later entry names the hand-out lesson and says why it takes no due lesson, removing the first makes it the planned one", async () => {
+    const { id } = await curriculumWithPages("WMC Due words 8XPL");
+    const forecastId = forecastOfTexts(id, 12);
+    let itemId;
+    let firstEntry;
+    {
+      const { db } = openDatabase(run.databasePath);
+      try {
+        const block = db.prepare("SELECT id FROM curriculum_block WHERE curriculum_id = ?").get(id).id;
+        itemId = db.prepare("INSERT INTO curriculum_item (block_id, position, kind, path) VALUES (?, 9, 'page', ?) RETURNING id").get(block, pages.homework).id;
+        const ninth = db.prepare("SELECT id FROM forecast_lesson WHERE forecast_id = ? AND semester = 1 AND position = 8").get(forecastId).id;
+        firstEntry = db.prepare("INSERT INTO forecast_entry (lesson_id, position, path) VALUES (?, 1, ?) RETURNING id").get(ninth, pages.homework).id;
+      } finally {
+        db.close();
+      }
+    }
+    const line = ".sl-exam-forecast-homework-line";
+    const first = `.sl-exam-plan-entry[data-entry="${firstEntry}"]`;
+    const reads = (selector, words) => page.waitForFunction((at, wanted) => document.querySelector(at)?.textContent === wanted, { timeout: 10000 }, selector, words);
+    try {
+      const lessons = (await fetchAs(teacher, `/exam/api/forecasts/${forecastId}`)).json.semesters;
+      await openPage(page, `/exam/forecasts/${forecastId}`, ".sl-exam-forecast");
+      await reads(`${first} ${line}`, "Due: 7 days later");
+      assert.equal(await page.$$eval(line, (all) => all.length), 1, "no other page says anything");
+      // The words open "Set due ..."; set, they name the lesson, and open it chosen.
+      await click(page, `${first} ${line}`);
+      await page.waitForSelector("dialog[open] .sl-exam-forecast-due-lesson", { timeout: 10000 });
+      await page.select("dialog[open] .sl-exam-forecast-due-lesson", String(lessons[0].lessons[11].id));
+      await click(page, "dialog[open] .sl-exam-forecast-due-confirm");
+      await reads(`${first} ${line}`, "Due: lesson 12");
+      await click(page, `${first} ${line}`);
+      await page.waitForSelector("dialog[open] .sl-exam-forecast-due-lesson", { timeout: 10000 });
+      assert.equal(await page.$eval("dialog[open] .sl-exam-forecast-due-lesson", (field) => field.value), String(lessons[0].lessons[11].id));
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 5000 });
+      // Its due element dragged to another lesson: the words follow at once.
+      await drag(page, ".sl-exam-plan-due-element .sl-exam-drag-handle", `.sl-exam-plan-cell[data-lesson="${lessons[0].lessons[10].id}"]`);
+      await reads(`${first} ${line}`, "Due: lesson 11");
+
+      // The same homework again, from the panel into lesson 1 of the second semester.
+      const second = `.sl-exam-plan-cell[data-lesson="${lessons[1].lessons[0].id}"]`;
+      await drag(page, `.sl-exam-plan-panel-add[data-item="${itemId}"]`, second);
+      await reads(`${second} ${line}`, "Handed out in lesson 9 of the first semester");
+      assert.equal(await page.$eval(`${second} ${line}`, (element) => element.tagName), "SPAN");
+      const again = `${second} .sl-exam-plan-entry:has(${line})`;
+      await click(page, `${again} .sl-exam-plan-entry-menu`);
+      const item = await page.waitForSelector(`${again} .sl-exam-menu-item[data-item="set-due"]`, { timeout: 10000 });
+      const read = await page.accessibility.snapshot({ root: item, interestingOnly: false });
+      const reason = "The due lesson is set where the homework is handed out: First semester, lesson 9.";
+      assert.deepEqual([read.role, read.name, read.disabled, read.description], ["menuitem", "Set due …", true, reason]);
+      assert.match(await item.evaluate((element) => element.textContent), /lesson 9/, "and on the screen");
+      await item.click();
+      assert.equal(await page.$("dialog[open]"), null, "it does nothing");
+      await page.keyboard.press("Escape");
+
+      // Someone who may not change the plan reads the words as text.
+      const plain = await page.evaluate((selector) => {
+        const view = document.querySelector(".sl-exam-forecast").parentElement.closest("*:not(div)") ?? document.querySelector(".sl-exam-forecast").parentElement;
+        const owner = [view, ...document.querySelectorAll("*")].find((element) => typeof element.homeworkLine === "function");
+        owner.writable = false;
+        owner.redraw();
+        const drawn = [...document.querySelectorAll(selector)].map((element) => [element.tagName, element.textContent]);
+        owner.writable = true;
+        owner.redraw();
+        return drawn;
+      }, line);
+      assert.deepEqual(plain, [["SPAN", "Due: lesson 11"], ["SPAN", "Handed out in lesson 9 of the first semester"]]);
+
+      // The first entry removed: the one in the second semester is the planned homework.
+      await runMenu(page, `${first} .sl-exam-plan-entry-menu`, "remove");
+      await reads(`${second} ${line}`, "Due: 7 days later");
+      await click(page, `${again} .sl-exam-plan-entry-menu`);
+      const offered = await page.waitForSelector(`${again} .sl-exam-menu-item[data-item="set-due"]`, { timeout: 10000 });
+      assert.equal(await offered.evaluate((element) => element.getAttribute("aria-disabled")), null);
+      await offered.click();
+      await page.waitForSelector("dialog[open] .sl-exam-forecast-due-lesson", { timeout: 10000 });
+      await page.keyboard.press("Escape");
+    } finally {
+      await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+      curriculum = null;
+    }
+  });
+
   test("a homework's due date in its column dialog (homework-from-lesson-plan): with a handout it may be emptied, then it follows the hand-out day, the date it follows shown in the empty field", async () => {
     const made = await fetchAs(teacher, `/exam/api/courses/${course.id}/assessments`, { method: "POST", body: { kind: "homework", name: "Follow HW", date: "2027-03-20", handoutFields: { path: pages.homework, visibleFrom: "2027-03-01" } } });
     assert.equal(made.status, 200, JSON.stringify(made.json));

@@ -1266,6 +1266,24 @@ describe("the window follows the hand-out day and the due date", () => {
     assert.deepEqual([entry("hw-3").closed, entry("hw-3").due], [true, "2027-01-31T22:59:00Z"], "a teacher's close stays");
   });
 
+  test("a due brick refused for want of a lesson to hand the homework out leaves its assignment's deadline (planning-anchors-checked)", async () => {
+    at("2027-01-12T10:00");
+    const { db, course } = await seeded();
+    const periods = parsePeriods("1=08:00-08:50,4=10:55-11:45");
+    enterLessons(db, course.id, "tdent", [{ weekday: 1, period: 1 }, { weekday: 1, period: 4 }], periods);
+    const homework = await homeworkWith(db, course, { date: "2027-01-25", visibleFrom: "2027-01-18" });
+    planOf(db, getCourse(db, course.id), periods);
+    const brick = db.prepare("SELECT id FROM plan_entry WHERE task_id = ? AND task_role = 'due'").get(homework.id).id;
+    const before = JSON.stringify(entry("hw-3"));
+    assert.throws(
+      () => withPlanChange(db, course.id, () => movePlan(db, getCourse(db, course.id), periods, { kind: "entry", from: { id: brick }, to: { date: "2027-01-18", period: 1 } })),
+      (error) => error.key === "exam.errors.plan.noHandoutLesson"
+    );
+    await flushAssignments(db);
+    assert.equal(JSON.stringify(entry("hw-3")), before);
+    assert.equal(entry("hw-3").due, "2027-01-24T22:59:00Z");
+  });
+
   test("every writer of a task's dates moves the window, and the writers are all known", async () => {
     at("2027-01-12T10:00");
     const { db, course } = await seeded();

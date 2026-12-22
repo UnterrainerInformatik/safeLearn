@@ -38,6 +38,7 @@ import { formatVersion } from "../exam/question-import.js";
 import { enterTeacher } from "./exam-fixtures.js";
 import { addQuestions, mondays, openPlanned, pages as gradedPages, periods as gradedPeriods, plannedSchool, pool } from "./planned-fixtures.js";
 import { setPlatform } from "../exam/submission-platform/index.js";
+import { setProjectPlannedStart } from "../exam/projects.js";
 
 /** Claims of an active token of the MCP client, as introspection answers them. */
 function claims(username, name, ldap) {
@@ -1903,6 +1904,27 @@ describe("planned homework and the lesson plan over MCP (homework-from-lesson-pl
     const { date: dueDate } = getColumn(db, project.id);
     assert.ok(dueDate > "2030-11-11", dueDate);
     assert.deepEqual(shifted.moved.map((item) => [item.id, item.dueDate]), [[project.id, dueDate]]);
+    deleteColumn(db, project.id);
+  });
+
+  test("a due brick moved before the hand-out over MCP hands out in a lesson, and is refused without one (planning-anchors-checked)", async () => {
+    const project = { id: Number(db.prepare("INSERT INTO assessment (course_id, kind, name, held_on, created_at) VALUES (?, 'project', 'DonauNetz', '2030-11-18', 'x')").run(course.id).lastInsertRowid) };
+    setProjectPlannedStart(db, project.id, "2030-11-11");
+    const log = async () => (await call("get_lesson_log", { courseId: course.id })).weeks.flatMap((week) => week.lessons.filter(Boolean));
+    const standing = async (role) => (await log()).find((lesson) => lesson.entries.some((entry) => entry.taskId === project.id && entry.role === role));
+    const lessons = (await log()).filter((lesson) => !lesson.cancelled);
+    const moveDue = async (target) => {
+      const from = await standing("due");
+      return { courseId: course.id, lessons: [{ date: from.date, period: from.period, entries: [] }, { date: target.date, period: target.period, entries: [{ task: project.id, role: "due" }] }] };
+    };
+    const target = lessons.find((lesson) => lesson.date === "2030-11-11" && lesson.entries.length === 0);
+    const answer = await call("set_lesson_log", await moveDue(target));
+    const wanted = lessons.findLast((lesson) => lesson.date <= "2030-11-04").date;
+    assert.deepEqual(answer.moved, [{ id: project.id, kind: "project", name: "DonauNetz", visibleFrom: wanted, dueDate: "2030-11-11" }]);
+    assert.equal((await standing("handout")).date, wanted);
+    // Onto the school year's first lesson: none is left before it to hand the project out.
+    await assert.rejects(async () => call("set_lesson_log", await moveDue(lessons[0])), (error) => /DonauNetz/.test(error.message) && /No lesson before/.test(error.message));
+    assert.deepEqual([(await standing("handout")).date, (await standing("due")).date, getColumn(db, project.id).date], [wanted, "2030-11-11", "2030-11-11"], "nothing stored");
     deleteColumn(db, project.id);
   });
 });

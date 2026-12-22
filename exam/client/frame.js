@@ -996,6 +996,9 @@ export function popover({ anchor, content, onClose = () => {}, returnFocus = nul
  * `danger` is what `openDanger` takes. A `confirm` item - final, but nothing
  * of a student's goes - asks inside the menu first: `confirm` is `{ question,
  * label }`, and only its button runs the action. Hidden items are left out.
+ * An item with a `reason` cannot be chosen: it stands disabled with the reason
+ * below its label, still reached by the arrow keys and described by the reason
+ * for assistive technology.
  *
  * Planning's menus (planning-quiet-editing D5) add three things:
  *
@@ -1028,7 +1031,7 @@ export function menu({ label, items, class: className = null, single = false, ta
   };
   const shown = () => shownGroups().flatMap((group) => group.items);
   const only = single ? shown() : [];
-  const oneAction = single && only.length === 1 ? only[0] : null;
+  const oneAction = single && only.length === 1 && !only[0].reason ? only[0] : null;
   const trigger = oneAction
     ? h(
         "button",
@@ -1099,8 +1102,17 @@ export function menu({ label, items, class: className = null, single = false, ta
     if (item.confirm || item.choices) return step(item);
     return run(item);
   };
-  const itemButton = (item) =>
-    h(
+  const itemButton = (item) => {
+    if (item.reason) {
+      const id = freshId("menu-reason");
+      return h(
+        "button",
+        { type: "button", role: "menuitem", tabindex: "-1", class: ["sl-exam-menu-item is-disabled", item.class].filter(Boolean).join(" "), "data-item": item.key ?? null, "aria-disabled": "true", "aria-label": item.label, "aria-describedby": id },
+        h("span", { class: "sl-exam-menu-item-label" }, item.label),
+        h("span", { class: "sl-exam-menu-reason", id }, item.reason)
+      );
+    }
+    return h(
       "button",
       {
         type: "button",
@@ -1115,6 +1127,7 @@ export function menu({ label, items, class: className = null, single = false, ta
       },
       item.label
     );
+  };
   const open = (first = null) => {
     list = h("div", { class: "sl-exam-menu", role: "menu", "aria-label": label });
     if (!first) {

@@ -448,7 +448,10 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "has to list it again as `{ task, role }` - in its own list or in another named lesson's, which moves it there. Moving a " +
         "task brick onto a lesson of another date, today or later, sets the task's date to that lesson's: a due brick the due date " +
         "(not of an ended project), a hand-out brick the hand-out day of a homework not yet handed out, or the planned start of a project not yet " +
-        "started. When hand-out day and due date would cross, the other one moves along by 7 days. The deadline on the submission " +
+        "started. The hand-out day of a task not handed out yet is the date of the lesson its hand-out brick stands in, checked whenever one of its two bricks moves. " +
+        "When hand-out day and due date would cross, the other one moves along by about 7 days: the due date to 7 days after the hand-out day, " +
+        "the hand-out onto a lesson that takes place, the last one at least 7 days before the due date or else the first after that and before the due date; " +
+        "without such a lesson, today or later, the call is refused, naming the task, and stores nothing. The deadline on the submission " +
         "platform follows. The answer's `moved` names each homework and project whose dates changed (`id`, `kind`, `name`, `visibleFrom` - " +
         "a project's planned start, null without one -, `dueDate`): tell the teacher. A call that leaves a task " +
         "brick in no lesson, or names one that does not exist, stores nothing. To take a lesson over from the course's lesson plan, " +
@@ -502,8 +505,9 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "period, `all` runs across all columns in order of date and period. Cancelled lessons are passed over. Answers the lessons whose content " +
         "changed, and in `moved` each homework and project whose dates changed (`id`, `kind`, `name`, `visibleFrom` - a project's planned " +
         "start, null without one -, `dueDate`): a task brick carried onto a lesson of another date, today or later, sets the task's date to that " +
-        "lesson's - a due brick the due date, a hand-out brick the hand-out day while the task is not handed out yet; dates that would " +
-        "cross move along by 7 days, and the deadline on the submission platform follows. Tell the teacher first what moves.",
+        "lesson's - a due brick the due date, a hand-out brick the hand-out day while the task is not handed out yet, which is always the date of its brick's lesson; dates that would " +
+        "cross move along by about 7 days, the hand-out onto a lesson that takes place, a shift without such a lesson before the due date is " +
+        "refused and stores nothing, and the deadline on the submission platform follows. Tell the teacher first what moves.",
       inputSchema: {
         courseId: id("course"),
         date: isoDate,

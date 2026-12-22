@@ -1354,7 +1354,19 @@ function namedDatesOf(db, courseId) {
 const beforeMove = (db, courseId) => ({ rows: taskRowsOf(db, courseId), dates: namedDatesOf(db, courseId) });
 
 const earliest = (a, b) => (a < b ? a : b);
-const latest = (...dates) => dates.reduce((a, b) => (a > b ? a : b));
+
+/**
+ * The lesson a homework or project due on `heldOn` is handed out in when its
+ * due date moved onto or before its hand-out day (planning-anchors-checked
+ * D2): of `lessons`, those that take place `today` or later, the last one at
+ * least `dueAfterDays` before `heldOn`, else the first after that and before
+ * `heldOn`; null when there is none.
+ */
+function handoutLessonBefore(lessons, heldOn, today) {
+  const open = lessons.filter((lesson) => isSlot(lesson) && lesson.date >= today && lesson.date < heldOn);
+  const wanted = addDays(heldOn, -dueAfterDays);
+  return open.findLast((lesson) => lesson.date <= wanted) ?? open[0] ?? null;
+}
 
 /**
  * What moving task bricks does to their tasks' dates (lesson-log-tasks,
@@ -1362,7 +1374,9 @@ const latest = (...dates) => dates.reduce((a, b) => (a > b ? a : b));
  * `beforeMove` before it. A brick moved onto a lesson of another date, `at`'s
  * day or later, sets its task's date to that lesson's: a hand-out brick the
  * hand-out day while the task is not handed out yet, a due brick the due date
- * unless its project has ended. Each task is settled once, both bricks
+ * unless its project has ended. A brick moved within its date sets none, but
+ * its task's hand-out day is still checked against the hand-out brick's lesson
+ * (planning-anchors-checked D1). Each task is settled once, both bricks
  * together (`settleTask`). With `pinDue` - a drag, or a lesson written over
  * MCP - a homework's due brick moved to another lesson, whatever its date,
  * stops its due date from following. Due dates that follow a due lesson follow
@@ -1376,12 +1390,16 @@ function followMovedBricks(db, course, periods, before, { at, pinDue = false }) 
     const old = before.rows.get(row.id);
     if (!old || (old.date === row.date && old.period === row.period)) continue;
     if (pinDue && row.task_role === "due" && hasDueFollows(db)) db.prepare("UPDATE assessment SET due_follows = 0 WHERE id = ? AND kind = 'homework'").run(row.task_id);
-    if (row.date === old.date || row.date < today) continue;
+    if (row.date < today) continue;
     if (!moves.has(row.task_id)) moves.set(row.task_id, {});
-    moves.get(row.task_id)[row.task_role] = row;
+    const bricks = moves.get(row.task_id);
+    if (row.task_role === "handout") Object.assign(bricks, { handout: row, sameDay: row.date === old.date });
+    else if (row.date !== old.date) bricks.due = row;
   }
   followDueLessons(db, course, periods, { at });
-  for (const [id, bricks] of moves) settleTask(db, course, id, bricks, { at, today });
+  let dated = null;
+  const lessons = () => (dated ??= collapsedLessons(db, course, periods, course.year.startsOn, course.year.endsOn, null));
+  for (const [id, bricks] of moves) settleTask(db, course, id, bricks, { at, today, lessons });
   reconcileTasks(db, course, periods);
   return [...namedDatesOf(db, course.id).values()].filter((task) => {
     const old = before.dates.get(task.id);
@@ -1390,29 +1408,42 @@ function followMovedBricks(db, course, periods, before, { at, pinDue = false }) 
 }
 
 /**
- * Settles the dates of task `id` whose bricks `handout` and `due`, either or
- * both, were moved (brick-sets-date D1-D4). The hand-out day stays before the
- * due date: where the two would cross, the date that was not moved goes along
- * by `dueAfterDays`, the hand-out day winning when both were moved, within the
- * school year and never handed out before `today`; where they still cross, the
- * move is refused. A due brick on the very day its task was handed out moves
- * alone.
+ * Settles the dates of task `id` after a move of its bricks (brick-sets-date
+ * D1-D4, planning-anchors-checked D1-D3): `handout` the moved hand-out brick,
+ * `sameDay` when it stayed within its date, `due` the due brick moved onto
+ * another date; neither when the due brick moved within its date. The hand-out
+ * day of a task not handed out yet is the date of the lesson its hand-out
+ * brick stands in, unless that lies before `today`. It stays before the due
+ * date: a moved hand-out brick on or behind the due date takes that along by
+ * `dueAfterDays`, within the school year and also when both bricks were moved;
+ * otherwise the hand-out goes to a lesson before the due date
+ * (`handoutLessonBefore`, of `lessons()`). Where neither is possible the move
+ * is refused. A due brick on the very day its task was handed out moves alone.
  */
-function settleTask(db, course, id, { handout = null, due = null }, { at, today }) {
+function settleTask(db, course, id, { handout = null, sameDay = false, due = null }, { at, today, lessons }) {
   const stored = taskDates(db, id);
   if (stored.ended) return;
   const homework = stored.kind === "homework";
   const handedOut = homework ? stored.from !== null && stored.from <= today : Boolean(db.prepare("SELECT first_started_at FROM project_run WHERE assessment_id = ?").get(id)?.first_started_at);
-  const handing = handout !== null && stored.from !== null && !handedOut;
-  if (!handing && due === null) return;
+  const planned = stored.from !== null && !handedOut;
+  const handing = handout !== null && planned;
+  // The hand-out brick, moved or not, whose lesson's date is the hand-out day.
+  let brick = null;
+  if (handing) brick = handout;
+  else if (planned) {
+    const stands = db.prepare("SELECT id, date, period FROM plan_entry WHERE course_id = ? AND task_id = ? AND task_role = 'handout'").get(course.id, id);
+    if (stands && stands.date >= today && (stands.date === stored.from || lessons().some((lesson) => lesson.date === stands.date && lesson.period === stands.period))) brick = stands;
+  }
+  if (due === null && brick === null) return;
   const row = db.prepare(`SELECT name, ${hasDueFollows(db) ? "due_follows" : "0 AS due_follows"}, ${hasDueEntry(db) ? "due_entry_id" : "NULL AS due_entry_id"} FROM assessment WHERE id = ?`).get(id);
-  const { startsOn, endsOn } = course.year;
+  const { endsOn } = course.year;
   const follows = homework && row.due_follows === 1;
   const followsLesson = follows && row.due_entry_id !== null;
-  let from = handing ? handout.date : stored.from;
+  let from = brick?.date ?? stored.from;
   let heldOn = stored.heldOn;
   let pin = false;
-  if (follows && !followsLesson && from !== stored.from) {
+  // A day only repaired never outweighs a moved due brick (planning-anchors-checked D1).
+  if (follows && !followsLesson && from !== stored.from && ((handing && !sameDay) || due === null)) {
     // It keeps following: 7 days after the new hand-out day, as `followDue` would write it.
     if (addDays(from, dueAfterDays) <= endsOn) heldOn = addDays(from, dueAfterDays);
   } else if (due !== null && !followsLesson) {
@@ -1422,6 +1453,7 @@ function settleTask(db, course, id, { handout = null, due = null }, { at, today 
   }
   let alone = false;
   let leavesLesson = false;
+  let rehanded = false;
   if (from !== null && from >= heldOn) {
     if (handing) {
       heldOn = earliest(addDays(from, dueAfterDays), endsOn);
@@ -1430,26 +1462,36 @@ function settleTask(db, course, id, { handout = null, due = null }, { at, today 
     } else if (handedOut) {
       alone = true;
     } else {
-      from = latest(addDays(heldOn, -dueAfterDays), today, startsOn);
+      const lesson = handoutLessonBefore(lessons(), heldOn, today);
+      if (!lesson) throw new InvalidInputError("exam.errors.plan.noHandoutLesson", { name: row.name, date: heldOn });
+      from = lesson.date;
+      rehanded = true;
     }
     if (!alone && from >= heldOn) throw new InvalidInputError("exam.errors.plan.datesCross", { name: row.name });
   }
   if (alone && !followsLesson) return;
+  if (due === null && from === stored.from && heldOn === stored.heldOn) return;
   if (pin) db.prepare("UPDATE assessment SET due_follows = 0 WHERE id = ?").run(id);
   if (leavesLesson) db.prepare("UPDATE assessment SET due_entry_id = NULL WHERE id = ?").run(id);
-  // The anchors before the dates (D3), so that a brick stays where it was put; a due brick whose date is another than its lesson's is placed anew.
-  if (handing) db.prepare("UPDATE plan_entry SET task_anchor = ? WHERE id = ?").run(handout.date, handout.id);
+  // The anchors before the dates (D3), so that a brick stays where it was put; a brick whose date is another than its lesson's is placed anew.
+  if (rehanded) removeBrick(db, course, id, "handout");
+  else if (brick !== null) db.prepare("UPDATE plan_entry SET task_anchor = ? WHERE id = ?").run(brick.date, brick.id);
   if (due !== null && heldOn === due.date) db.prepare("UPDATE plan_entry SET task_anchor = ? WHERE id = ?").run(due.date, due.id);
-  else if (due !== null) {
-    db.prepare("DELETE FROM plan_entry WHERE id = ?").run(due.id);
-    placeEntries(db, rowIdsOf(db, course.id, due.date, due.period), due.date, due.period);
-  }
+  else if (due !== null) removeBrick(db, course, id, "due");
   if (heldOn !== stored.heldOn) db.prepare("UPDATE assessment SET held_on = ? WHERE id = ?").run(heldOn, id);
   if (from !== stored.from) {
     if (homework) setHomeworkVisibleFrom(db, id, from, at);
     else setProjectPlannedStart(db, id, from);
   }
   windowOnRedate(db, id, stored.heldOn, today);
+}
+
+/** Takes the brick of `role` of task `id` out of its lesson, the others closing up; `reconcileTasks` places it anew by its date. */
+function removeBrick(db, course, id, role) {
+  const row = db.prepare("SELECT id, date, period FROM plan_entry WHERE course_id = ? AND task_id = ? AND task_role = ?").get(course.id, id, role);
+  if (!row) return;
+  db.prepare("DELETE FROM plan_entry WHERE id = ?").run(row.id);
+  placeEntries(db, rowIdsOf(db, course.id, row.date, row.period), row.date, row.period);
 }
 
 /** The slots of `model` in one column (`weekday`, `period`) or of all columns, in their order. */

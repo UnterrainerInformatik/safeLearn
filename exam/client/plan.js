@@ -1017,6 +1017,7 @@ class PlanView extends ExamElement {
         heldMark(entry),
         continued,
         entry.kind === "page" ? pageLine(entry) : h("span", { class: "sl-exam-plan-text" }, entry.text),
+        this.homeworkLine(entry, lesson),
         entry.note ? h("span", { class: "sl-exam-plan-note" }, entry.note) : null,
         reachLines(entry)
       );
@@ -1030,7 +1031,7 @@ class PlanView extends ExamElement {
       const note = h("input", { type: "text", maxlength: "200", value: entry.note ?? "", class: "sl-exam-plan-note-field", "data-focus": `note-${entry.id}`, placeholder: t("exam.curriculum.notePlaceholder"), "aria-label": t("exam.plan.noteOf", { label: name }) });
       saveOnChange(note, { save: (value) => examApi(`${this.base}${this.entryPath(entry)}`, { method: "PATCH", body: { note: value } }), onSaved: (answer, value) => (entry.note = value) });
       // An empty note offered in words in the chosen lesson (planning-quiet-editing D8), on the line the note's field takes; a click on it is a click on the brick.
-      body = [pageLine(entry), note, entry.note ? null : h("span", { class: "sl-exam-note-offer", "aria-hidden": "true" }, t("exam.plan.addNote"))];
+      body = [pageLine(entry), this.homeworkLine(entry, lesson), note, entry.note ? null : h("span", { class: "sl-exam-note-offer", "aria-hidden": "true" }, t("exam.plan.addNote"))];
     } else {
       // A text shown as text, a field when worked on (planning-quiet-editing D1).
       body = [
@@ -1056,7 +1057,7 @@ class PlanView extends ExamElement {
       { key: "down", label: t("exam.plan.entryDown"), hidden: index === lesson.entries.length - 1, action: () => this.moveEntry(entry, lesson, index + 1, { focusKey: `entry-${entry.id}` }) },
       { key: "reached", label: t("exam.plan.reachedUpTo"), hidden: lesson.cancelled || !this.continuable.has(key), action: () => this.reachedUpTo(entry, label) },
       // A lesson plan's planned homework gets its due element here (homework-due-element-and-matching D1).
-      { key: "set-due", label: t("exam.forecast.setDue"), hidden: !this.isPlannedHomework(entry), action: () => this.setDue(entry, lesson) },
+      { key: "set-due", label: t("exam.forecast.setDue"), hidden: !this.homeworkPlace(entry), reason: this.setDueReason(entry), action: () => this.setDue(entry, lesson) },
       { key: "remove", label: t("exam.plan.removeEntry"), action: () => this.change(this.entryPath(entry), "DELETE", undefined, { focusKey: `cell-${key}`, undoText: t("exam.plan.entryRemoved") }) },
     ];
     return h(
@@ -1074,9 +1075,19 @@ class PlanView extends ExamElement {
     );
   }
 
-  /** Whether `entry` is a planned homework of a lesson plan, which takes a due element; never in a lesson log. */
-  isPlannedHomework() {
-    return false;
+  /** Where the homework of `entry`'s page is planned in a lesson plan (`ForecastView`); never in a lesson log. */
+  homeworkPlace() {
+    return null;
+  }
+
+  /** Why "Set due ..." cannot be chosen on `entry`, or null. */
+  setDueReason() {
+    return null;
+  }
+
+  /** The line of a lesson plan's homework brick: when it is due, or where it is handed out. */
+  homeworkLine() {
+    return null;
   }
 
   /**
@@ -2112,6 +2123,7 @@ class ForecastView extends PlanView {
       }
     }
     this.order = [...this.lessons.values()];
+    this.homeworkPlaces = this.placesOfHomework();
     // Lesson n of a semester on the n-th lesson of the course that takes place in it, laid anew at every draw (D6).
     this.dated = new Map();
     if (this.dates) {
@@ -2219,11 +2231,53 @@ class ForecastView extends PlanView {
     return found ? keyOf(found.date, found.period) : null;
   }
 
-  /** Whether `entry` is a planned homework: the first entry of a homework page (kind HW) in the lesson plan's order. */
-  isPlannedHomework(entry) {
-    if (entry.kind !== "page" || entry.materialKind !== "HW") return false;
-    const first = this.order.flatMap((lesson) => lesson.entries).find((each) => each.kind === "page" && each.path === entry.path);
-    return first?.id === entry.id;
+  /**
+   * Each homework page (kind HW) of the lesson plan by its path, read once per
+   * drawing (planning-anchors-checked D4): `{ entryId, lesson, due }`, its
+   * first entry - the planned homework - with its lesson, and the lesson of its
+   * due element, null without one.
+   */
+  placesOfHomework() {
+    const places = new Map();
+    const dues = new Map();
+    for (const lesson of this.order) {
+      for (const entry of lesson.entries) {
+        if (entry.kind === "due") dues.set(entry.dueOf, lesson);
+        else if (entry.kind === "page" && entry.materialKind === "HW" && !places.has(entry.path)) places.set(entry.path, { entryId: entry.id, lesson, due: null });
+      }
+    }
+    for (const [path, place] of places) place.due = dues.get(path) ?? null;
+    return places;
+  }
+
+  homeworkPlace(entry) {
+    return entry.kind === "page" ? this.homeworkPlaces.get(entry.path) ?? null : null;
+  }
+
+  setDueReason(entry) {
+    const place = this.homeworkPlace(entry);
+    return place && place.entryId !== entry.id ? t("exam.forecast.setDueElsewhere", { where: this.lessonLabel(place.lesson) }) : null;
+  }
+
+  /**
+   * When the planned homework is due, for who may change the plan a button that
+   * opens "Set due ..."; on a later entry of its page where it is handed out
+   * (planning-anchors-checked D4).
+   */
+  homeworkLine(entry, lesson) {
+    const place = this.homeworkPlace(entry);
+    if (!place) return null;
+    if (place.entryId !== entry.id) {
+      const { number, semester } = place.lesson;
+      return h("span", { class: "sl-exam-forecast-homework-line" }, semester === lesson.semester ? t("exam.forecast.handedOutIn", { number }) : t("exam.forecast.handedOutInFirst", { number }));
+    }
+    const words = place.due ? t("exam.forecast.dueInLesson", { number: place.due.number }) : t("exam.forecast.dueAfterWeek");
+    if (!this.writable) return h("span", { class: "sl-exam-forecast-homework-line" }, words);
+    return h(
+      "button",
+      { type: "button", class: "sl-exam-forecast-homework-line", "data-focus": `due-line-${entry.id}`, "aria-haspopup": "dialog", "aria-label": t("exam.frame.actionOn", { action: words, target: this.entryName(entry, lesson) }), title: t("exam.forecast.setDue"), onClick: () => this.setDue(entry, lesson) },
+      words
+    );
   }
 
   /**
