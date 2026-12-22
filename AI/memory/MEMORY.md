@@ -58,7 +58,7 @@ Echter Ablageort: `/mnt/data/source/HTL/safeLearn/AI/memory/`
 - [Classroom-50-Bot](classroom50-bot-account.md) — GitHub-User boterainer (Org-Owner), PAT als Secret `CLASSROOM50_TOKEN` in beiden Repos; neue Jahres-Orgs brauchen ihn als Owner; zugleich legitimes Konto des Testschülers, nie ausschließen
 - [secureLectures: TOPICS/-Layout](securelectures-topics-layout.md) — seit 2026-12-16 `TOPICS/<Jahrgang>/(NN) <Thema>/(NN) <Titel> (<ART>)`; Klassenangaben im Klassenordner, Code nach HTL-LEO-WMC
 - [CONVENTIONS.md von secureLectures](securelectures-conventions-file.md) — Ablage-/Namensschema liegt im Nextcloud-Skills-Ordner, Skills lesen es per `get_conventions`; dort ändern, nicht in den Core-Skills
-- [secureLectures-Checkout: md/ gehörte root](securelectures-checkout-root-owned-md.md) — seit 2026-12-17 behoben, normal im Checkout mergen; nur falls `md/` wieder root gehört, über einen temporären Worktree
+- [secureLectures-Checkout: md/ gehörte root](securelectures-checkout-root-owned-md.md) — 2026-12-17 behoben, am 2026-12-22 wieder root; neue `md/`-Testseiten beim Merge weglassen, sonst über einen temporären Worktree
 - [Gerald nutzt Firefox](gerald-uses-firefox.md) — Harness ist nur Chromium; Layout-Änderungen zusätzlich headless in Firefox messen (statische Seite mit echtem CSS)
 - [Kanban-Standard-Board](kanban-default-board.md) — neue Karten auf Board `cms`, außer Gerald nennt ein anderes
 - [Zweite Demo-Konten](demo-realm-second-accounts.md) — student2/teacher2/admin2 seit 2026-12-18 für die parallele Exam-Suite; neue Rollen immer auch am Zwilling setzen
