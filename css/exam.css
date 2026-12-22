@@ -7374,6 +7374,38 @@ button.sl-exam-quiet-text:focus-visible {
   margin-top: var(--sl-exam-space-5);
 }
 
+.sl-exam-semester-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sl-exam-space-3);
+}
+
+/* Folded to its head (planning-page-insights D10). */
+.sl-exam-curriculum :is(.sl-exam-items, .sl-exam-block-add-items)[hidden] {
+  display: none;
+}
+
+/* Pages that are gone: in words, and in the ink of a dead brick. */
+.sl-exam-block-count.is-gone,
+.sl-exam-curricula-gone,
+.sl-exam-curriculum-gone > strong {
+  color: var(--sl-exam-error);
+  font-weight: 600;
+}
+
+.sl-exam-curriculum-gone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sl-exam-space-2) var(--sl-exam-space-3);
+}
+
+.sl-exam-curriculum-first {
+  max-width: 60ch;
+  margin-top: var(--sl-exam-space-4);
+}
+
 .sl-exam-blocks {
   display: flex;
   flex-direction: column;
@@ -7570,6 +7602,49 @@ button.sl-exam-quiet-text:focus-visible {
   background: var(--sl-exam-slot);
 }
 
+/* Dropped on a folded block's head: into the block, at its end (planning-page-insights D10). */
+.sl-exam-block-head.is-drop-into {
+  outline: 2px dashed var(--sl-exam-accent);
+  outline-offset: 2px;
+  border-radius: var(--sl-exam-radius-m);
+  background: var(--sl-exam-slot);
+}
+
+/* A folder's check box before its details, not inside its summary (planning-page-insights D11). */
+.sl-exam-picker-multiple .sl-exam-picker-folder {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sl-exam-space-1);
+}
+
+.sl-exam-picker-folder > details {
+  flex: 1;
+  min-width: 0;
+}
+
+.sl-exam-picker-folder-tick {
+  flex: none;
+}
+
+.sl-exam-picker-ticks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sl-exam-space-2) var(--sl-exam-space-3);
+  min-height: 2.25rem;
+  margin-top: var(--sl-exam-space-2);
+}
+
+.sl-exam-picker-ticks > p,
+.sl-exam-picker-left-out {
+  margin: 0;
+}
+
+.sl-exam-picker-in-use {
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+}
+
 .sl-exam-picker-tick {
   display: inline-flex;
   gap: var(--sl-exam-space-1);
@@ -7696,8 +7771,31 @@ button.sl-exam-quiet-text:focus-visible {
   font-weight: 700;
 }
 
-.sl-exam-plan-panel-item.is-ticked .sl-exam-plan-panel-label {
+/* What is not planned yet (planning-page-insights D8): a planned item is told by its tick and its count, never paler. */
+.sl-exam-plan-unplanned {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sl-exam-space-1) var(--sl-exam-space-2);
+  margin: 0 0 var(--sl-exam-space-3);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+#markdown-content .sl-exam-plan-unplanned p {
+  margin: 0;
+}
+
+.sl-exam-plan-panel-block-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--sl-exam-space-2);
+}
+
+.sl-exam-plan-unplanned-in {
   color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
 }
 
 .sl-exam-plan-count,
@@ -7750,8 +7848,85 @@ button.sl-exam-quiet-text:focus-visible {
   scrollbar-width: none;
 }
 
+/* To each semester and to the current week: never scrolled away with the months (planning-page-insights D7). */
+.sl-exam-plan-jumps {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
 .sl-exam-plan-bar .sl-exam-plan-to-today {
   flex: none;
+  margin-left: var(--sl-exam-space-1);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+/* The current week is in view already: a rule and its weight, and in words for assistive technology. */
+.sl-exam-plan-bar .sl-exam-plan-to-today[aria-current="true"] {
+  border-color: var(--sl-exam-text);
+  font-weight: 600;
+}
+
+.sl-exam-plan-to-semester-short {
+  display: none;
+}
+
+.sl-exam-plan-semester-years {
+  color: var(--sl-exam-text-quiet);
+  font-weight: 400;
+}
+
+/* The legend (planning-page-insights D7): a sample beside its words, drawn by the grid's own rules. */
+.sl-exam-plan-legend-line {
+  margin: 0 0 var(--sl-exam-space-2);
+}
+
+.sl-exam-plan-legend-line > summary {
+  min-height: 24px;
+  cursor: pointer;
+}
+
+#markdown-content .sl-exam-plan .sl-exam-plan-legend-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
+  gap: var(--sl-exam-space-2) var(--sl-exam-space-5);
+  margin: var(--sl-exam-space-2) 0 var(--sl-exam-space-3);
+  padding: var(--sl-exam-space-3);
+  border: 1px solid var(--sl-exam-border);
+  border-radius: var(--sl-exam-radius-m);
+  /* The grid's own ground, so the looks read as they do there. */
+  background: var(--sl-exam-surface);
+  list-style: none;
+}
+
+#markdown-content .sl-exam-plan .sl-exam-plan-legend-sample .sl-exam-plan-over {
+  display: inline;
+}
+
+.sl-exam-plan-legend-list > li {
+  display: grid;
+  grid-template-columns: 12.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sl-exam-space-3);
+}
+
+.sl-exam-plan-legend-sample {
+  min-width: 0;
+}
+
+#markdown-content .sl-exam-plan .sl-exam-plan-legend-sample :is(ul, ol) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sl-exam-plan-legend-sample .sl-exam-plan-grid tr {
+  grid-template-columns: minmax(0, 1fr);
+  border: 0;
+}
+
+.sl-exam-plan-legend-words {
   font-size: var(--sl-exam-text-secondary);
 }
 
@@ -7941,12 +8116,13 @@ button.sl-exam-quiet-text:focus-visible {
 
 /* A week, and whatever in it takes the focus, comes to rest below the heads
    that stay in place, not behind them. */
+.sl-exam-plan-semester,
 .sl-exam-plan-week,
 .sl-exam-plan-week :is(td, a, button, input) {
   scroll-margin-top: calc(var(--plan-top) + var(--plan-months) + var(--plan-head, 4.5rem));
 }
 
-.sl-exam-plan-scroll:has(> .is-wide) :is(.sl-exam-plan-week, .sl-exam-plan-week :is(td, a, button, input)) {
+.sl-exam-plan-scroll:has(> .is-wide) :is(.sl-exam-plan-semester, .sl-exam-plan-week, .sl-exam-plan-week :is(td, a, button, input)) {
   scroll-margin-top: var(--plan-head, 4.5rem);
 }
 
@@ -7988,8 +8164,12 @@ button.sl-exam-quiet-text:focus-visible {
 }
 
 /* Little room, or a row that is no calendar week: the second line below the first. */
-#markdown-content .sl-exam-plan-grid:is(.is-wide, .sl-exam-forecast-grid) {
+#markdown-content .sl-exam-plan-grid.is-wide {
   --plan-week-column: 6.5rem;
+}
+
+#markdown-content .sl-exam-plan-grid.sl-exam-forecast-grid {
+  --plan-week-column: 7.25rem;
 }
 
 :is(.is-wide, .sl-exam-forecast-grid) .sl-exam-plan-week:not(.is-current) .sl-exam-plan-week-date {
@@ -8147,9 +8327,10 @@ button.sl-exam-quiet-text:focus-visible {
   background: var(--sl-exam-surface-subtle);
 }
 
-/* A lesson's day and time: the slim rows leave them to the column's head. */
+/* A lesson's day stands in every week, quiet and small beside what its head
+   says (planning-page-insights D7); its time in the open week, in the marked
+   lesson and on a phone, there with its period. */
 .sl-exam-plan-cell-when {
-  display: none;
   margin: 0;
   color: var(--sl-exam-text-quiet);
   font-size: var(--sl-exam-text-secondary);
@@ -8160,8 +8341,40 @@ button.sl-exam-quiet-text:focus-visible {
 }
 
 .sl-exam-plan-cell-day {
+  white-space: nowrap;
   color: var(--sl-exam-text);
   font-weight: 600;
+}
+
+.sl-exam-plan-cell-head > .sl-exam-plan-cell-when {
+  flex: 0 0 100%;
+  order: 1;
+}
+
+.sl-exam-plan-cell-period {
+  display: none;
+}
+
+@media (min-width: 701px) {
+  .sl-exam-plan-week:not(.is-current) > .sl-exam-plan-cell:not(.is-now, .is-next) .sl-exam-plan-cell-head > .sl-exam-plan-cell-when {
+    flex: none;
+    order: -1;
+    font-size: var(--sl-exam-text-small);
+  }
+
+  .sl-exam-plan-week:not(.is-current) > .sl-exam-plan-cell:not(.is-now, .is-next) .sl-exam-plan-cell-tools {
+    order: -2;
+  }
+
+  .sl-exam-plan-week:not(.is-current) > .sl-exam-plan-cell:not(.is-now, .is-next) .sl-exam-plan-cell-day {
+    margin-left: 0;
+    color: inherit;
+    font-weight: 400;
+  }
+
+  .sl-exam-plan-week:not(.is-current) > .sl-exam-plan-cell:not(.is-now, .is-next) :is(.sl-exam-plan-cell-title, .sl-exam-plan-cell-time, .sl-exam-plan-over) {
+    display: none;
+  }
 }
 
 /* The lesson plan has no bar of months above its heads. */
@@ -8177,13 +8390,6 @@ button.sl-exam-quiet-text:focus-visible {
 @media (min-width: 701px) {
   .sl-exam-plan-week:not(.is-current):has(> .sl-exam-plan-info) > .sl-exam-plan-week-cell {
     grid-row: span 2;
-  }
-}
-
-/* The date on the line of the first brick's name, which has its own room above. */
-@media (min-width: 701px) {
-  #markdown-content .sl-exam-plan.is-student .sl-exam-plan-week:not(.is-current, .is-band) > .sl-exam-plan-week-cell {
-    padding-top: calc(var(--sl-exam-space-2) + 6px);
   }
 }
 
@@ -8262,11 +8468,6 @@ button.sl-exam-quiet-text:focus-visible {
 
 #markdown-content .sl-exam-plan-week.is-current > .sl-exam-plan-cell + .sl-exam-plan-cell {
   border-left: 1px solid var(--sl-exam-border);
-}
-
-.sl-exam-plan-cell:is(.is-now, .is-next) .sl-exam-plan-cell-when,
-.sl-exam-plan-week.is-current .sl-exam-plan-cell-when {
-  display: block;
 }
 
 .sl-exam-plan-week.is-current .sl-exam-plan-cell-title {
@@ -9166,6 +9367,71 @@ button.sl-exam-quiet-text:focus-visible {
   color: var(--sl-exam-text-quiet);
 }
 
+/* Who uses the lesson plan, below its name, and the notice of a copy
+   (planning-page-insights D6). The course whose dates are shown stands out by
+   weight and a rule, and says so for assistive technology. */
+.sl-exam-forecast-users {
+  margin: 0 0 var(--sl-exam-space-2);
+}
+
+.sl-exam-forecast-user[aria-current="true"] {
+  font-weight: 700;
+  text-decoration-thickness: 2px;
+}
+
+.sl-exam-forecast-not-user {
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-forecast-copied {
+  display: flex;
+  align-items: center;
+  gap: var(--sl-exam-space-2);
+  margin: 0 0 var(--sl-exam-space-2);
+  padding: var(--sl-exam-space-1) var(--sl-exam-space-3);
+  border: 1px solid var(--sl-exam-border-strong);
+  border-left: 4px solid var(--sl-exam-accent);
+  border-radius: var(--sl-exam-radius-s);
+  background: var(--sl-exam-surface-subtle);
+}
+
+.sl-exam-forecast-copied p {
+  flex: 1;
+  margin: 0;
+}
+
+.sl-exam-forecast-per-week-unused {
+  font-size: var(--sl-exam-text-small);
+}
+
+/* Whether a semester fits the year, beside its heading (planning-page-insights D5). */
+#markdown-content .sl-exam-plan .sl-exam-forecast-fit {
+  margin: 0;
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+  font-weight: 400;
+}
+
+.sl-exam-forecast-fit-over {
+  color: var(--sl-exam-warning);
+}
+
+.sl-exam-forecast-fit-over::before {
+  content: "⚠ ";
+}
+
+/* The days a part of a week spans that time off cuts in two. */
+.sl-exam-plan-grid .sl-exam-forecast-week-span {
+  display: block;
+}
+
+#markdown-content .sl-exam-plan .sl-exam-forecast-beyond td {
+  grid-column: 1 / -1;
+  padding-top: var(--sl-exam-space-4);
+  color: var(--sl-exam-warning);
+  font-weight: 600;
+}
+
 .sl-exam-forecast-dates.is-none::before {
   content: "ⓘ ";
 }
@@ -9183,6 +9449,23 @@ button.sl-exam-quiet-text:focus-visible {
 
 /* At a phone's width each week is a block, each cell naming its column. */
 @media (max-width: 700px) {
+  .sl-exam-plan-to-semester-long {
+    display: none;
+  }
+
+  .sl-exam-plan-to-semester-short {
+    display: inline;
+  }
+
+  .sl-exam-plan-jumps .sl-exam-plan-to-semester {
+    min-width: 2.25rem;
+    padding: 0 var(--sl-exam-space-1);
+  }
+
+  .sl-exam-plan-legend-list > li {
+    grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr);
+  }
+
   .sl-exam-plan-layout {
     flex-direction: column;
   }
@@ -9230,9 +9513,10 @@ button.sl-exam-quiet-text:focus-visible {
     padding: var(--sl-exam-space-2) 0;
   }
 
+  .sl-exam-plan-semester,
   .sl-exam-plan-week,
   .sl-exam-plan-week :is(td, a, button, input),
-  .sl-exam-plan-scroll:has(> .is-wide) :is(.sl-exam-plan-week, .sl-exam-plan-week :is(td, a, button, input)) {
+  .sl-exam-plan-scroll:has(> .is-wide) :is(.sl-exam-plan-semester, .sl-exam-plan-week, .sl-exam-plan-week :is(td, a, button, input)) {
     scroll-margin-top: calc(var(--plan-top) + var(--plan-months) + var(--sl-exam-space-2));
   }
 
@@ -9265,8 +9549,8 @@ button.sl-exam-quiet-text:focus-visible {
     padding-bottom: var(--sl-exam-space-1);
   }
 
-  .sl-exam-plan-cell-when {
-    display: block;
+  .sl-exam-plan-cell-period {
+    display: inline;
   }
 
   .sl-exam-plan-week:not(.is-current) .sl-exam-plan-over {

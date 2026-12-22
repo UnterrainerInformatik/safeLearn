@@ -875,8 +875,10 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
 /**
  * The lessons of a course that take place in its school year, per semester and
  * in order, for a lesson plan's page to date its lessons by (`lesson-forecast`,
- * planning-bricks D6): `{ course, curriculumId, year, now, semesters: [{
- * semester, lessons: [{ date, weekday, period, start, end }], off }] }`.
+ * planning-bricks D6): `{ course, curriculumId, year, now, columns: [{ weekday,
+ * period }], semesters: [{ semester, lessons: [{ date, week, weekday, period,
+ * start, end }], off }] }`, `columns` the course's weekly lessons as the lesson
+ * log's grid has them and `week` the ISO week number (planning-page-insights D5).
  * Cancelled lessons are left out, so the n-th lesson of a semester is the n-th
  * that takes place; what cancels them is `off`, by its place (`addOff`). `at` is now.
  */
@@ -890,13 +892,14 @@ export function lessonDatesOf(db, course, periods, { people = null, at = now() }
       addOff(held.off, held.lessons.length, lesson);
       continue;
     }
-    held.lessons.push({ date: lesson.date, weekday: lesson.weekday, period: lesson.period, start: lesson.start, end: lesson.end });
+    held.lessons.push({ date: lesson.date, week: isoWeek(lesson.date), weekday: lesson.weekday, period: lesson.period, start: lesson.start, end: lesson.end });
   }
   return {
     course: { id: course.id, subject: course.subject, className: course.className },
     curriculumId: course.curriculum?.id ?? null,
-    year: { id: year.id, name: year.name, closed: year.closed },
+    year: { id: year.id, name: year.name, endsOn: year.endsOn, closed: year.closed },
     now: { date: local.date, time: local.time },
+    columns: columnsOf(db, course, periods, people).map(({ weekday, period }) => ({ weekday, period })),
     semesters: semesters.map((each) => ({ ...each, off: withoutContained(each.off) })),
   };
 }

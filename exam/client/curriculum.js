@@ -20,12 +20,17 @@
  * several-lesson-plans D5) with the courses that chose each, and creates a
  * new one. A lesson plan's link names the reader's own course when exactly
  * one of them chose it, so its page opens with that course in the bar.
+ *
+ * Pages that are gone are counted in their block's head and above the
+ * semesters, and another page is chosen on the brick; blocks fold to their
+ * head, remembered in this browser; a curriculum without a block opens with
+ * its first step (planning-page-insights D10).
  */
 
 import { announce, button, clearRefusals, countedAsSaving, dangerButton, defineExamElement, ExamElement, examApi, focusField, h, keepUnsent, menu, openDialog, pageHelp, refusal, refusalNotice, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
 import { enableGridDrag, halfOf, nearestOf } from "./grid-drag.js";
 import { brickKeys, controlName, nameHeading, quietText, settleBricks, storeOnLeave } from "./brick-keys.js";
-import { pickPages } from "./handout-picker.js";
+import { pickHandout, pickPages } from "./handout-picker.js";
 import { openNewOnlineTest, openPlannedSettings, plannedIcon } from "./planned.js";
 import { plannedKindName } from "./planned-words.js";
 import { icon } from "./icons.js";
@@ -33,6 +38,9 @@ import { barQuery } from "./bar.js";
 import { kindBadge } from "./kind-badge.js";
 
 export { kindBadge };
+
+/** Whether an item names a page that no longer exists. */
+const isGone = (item) => item.kind === "page" && item.dead === true;
 
 /**
  * The way from curriculum to lesson plan to lesson log, and why there are
@@ -101,8 +109,8 @@ export function brickOf(entry) {
 
 /**
  * A block's head tells what it holds (`curriculum`): the number of pages of
- * each kind, in the kind's colour with its letters, and of texts; an empty
- * block says so.
+ * each kind, in the kind's colour with its letters, of texts and, set apart,
+ * of pages that are gone; an empty block says so.
  */
 function blockCounts(block) {
   const kinds = new Map();
@@ -115,6 +123,8 @@ function blockCounts(block) {
   const parts = [...kinds].map(([kind, count]) => h("span", { class: "sl-exam-block-count" }, `${count} `, kindBadge(kind)));
   if (tests > 0) parts.push(h("span", { class: "sl-exam-block-count is-online-test" }, t("exam.planned.countOnlineTests", { count: tests })));
   if (texts > 0) parts.push(h("span", { class: "sl-exam-block-count is-text" }, t("exam.curriculum.countText", { count: texts })));
+  const gone = block.items.filter(isGone).length;
+  if (gone > 0) parts.push(h("span", { class: "sl-exam-block-count is-gone" }, t("exam.curriculum.goneIn", { count: gone })));
   if (block.items.length === 0) parts.push(h("span", { class: "sl-exam-block-count is-empty" }, t("exam.curriculum.blockEmpty")));
   return h("span", { class: "sl-exam-block-counts", role: "group", "aria-label": t("exam.curriculum.blockCounts") }, parts);
 }
@@ -157,7 +167,8 @@ class CurriculaView extends ExamElement {
         "tr",
         { "data-curriculum": String(curriculum.id) },
         h("th", { scope: "row" }, h("a", { href: `/exam/curricula/${curriculum.id}${barQuery()}` }, curriculum.name)),
-        h("td", { class: "sl-exam-number" }, String(curriculum.items)),
+        h("td", { class: "sl-exam-number" }, String(curriculum.items), curriculum.gone > 0 ? [" ", h("span", { class: "sl-exam-curricula-gone" }, t("exam.curriculum.gonePages", { count: curriculum.gone }))] : null),
+        h("td", { class: "sl-exam-number sl-exam-curricula-plans" }, String(curriculum.lessonPlans)),
         h("td", {}, curriculum.courses.length === 0 ? h("span", { class: "sl-exam-quiet" }, t("exam.curriculum.noCourses")) : curriculum.courses.map((course) => `${course.className.toUpperCase()} ${course.subject}`).join(", "))
       )
     );
@@ -168,7 +179,7 @@ class CurriculaView extends ExamElement {
       h(
         "table",
         { class: "sl-exam-table sl-exam-curricula-table" },
-        h("thead", {}, h("tr", {}, h("th", { scope: "col" }, t("exam.curriculum.name")), h("th", { scope: "col" }, t("exam.curriculum.items")), h("th", { scope: "col" }, t("exam.curriculum.courses")))),
+        h("thead", {}, h("tr", {}, h("th", { scope: "col" }, t("exam.curriculum.name")), h("th", { scope: "col" }, t("exam.curriculum.items")), h("th", { scope: "col" }, t("exam.curriculum.lessonPlans")), h("th", { scope: "col" }, t("exam.curriculum.courses")))),
         h("tbody", {}, rows)
       ),
       form
@@ -191,6 +202,15 @@ class CurriculumView extends ExamElement {
     this.status ??= saveStatus();
     // The texts open as fields and the feet's fields opened, by focus key (planning-quiet-editing D1, D7).
     this.open ??= new Set();
+    this.folded ??= this.storedFolds();
+    // A curriculum without a block opens with its first step, once (planning-page-insights D10).
+    if (this.leadsOn === undefined) {
+      this.leadsOn = data.blocks.length === 0;
+      if (this.leadsOn) {
+        this.open.add("new-block-field-1");
+        requestAnimationFrame(() => focusField(this.root.querySelector('[data-focus="new-block-field-1"]')));
+      }
+    }
     this.draw();
     if (!this.dragging) {
       this.dragging = true;
@@ -204,10 +224,14 @@ class CurriculumView extends ExamElement {
   /**
    * Takes a curriculum the server answered and draws it, the focus back on
    * `focusKey` or where it was, and what was typed and not sent kept in its
-   * fields (planning-ui-foundations D5).
+   * fields (planning-ui-foundations D5). A folded block the focus leads into
+   * unfolds (planning-page-insights D10).
    */
   take(curriculum, focusKey = this.focusKey()) {
     this.data = curriculum;
+    const led = /^(?:item-brick|item|note|text|planned|another-page)-(\d+)$/.exec(focusKey ?? "");
+    const block = led && curriculum.blocks.find((each) => each.items.some((item) => item.id === Number(led[1])));
+    if (block) this.fold([block.id], false);
     keepUnsent(this.root, () => this.draw());
     if (focusKey) focusField(this.root.querySelector(`[data-focus="${CSS.escape(focusKey)}"]`));
   }
@@ -258,7 +282,8 @@ class CurriculumView extends ExamElement {
       h("span", { class: "sl-exam-toolbar-end sl-exam-curriculum-status" }, this.status)
     );
     const semesters = [1, 2].map((semester) => this.semester(semester));
-    this.root.replaceChildren(this.help, toolbar, this.lessonPlans(), ...semesters);
+    const first = data.blocks.length === 0 ? h("div", { class: "sl-exam-curriculum-first" }, h("p", {}, t("exam.curriculum.firstStep")), h("p", { class: "sl-exam-quiet" }, t("exam.curriculum.firstStepAssistant"))) : null;
+    this.root.replaceChildren(...[this.help, toolbar, this.lessonPlans(), first, this.goneLine(), ...semesters].filter(Boolean));
     // Every item one stop of the Tab key; its grip, fields, link and button are reached from it (planning-ui-foundations D7).
     settleBricks(this.root);
   }
@@ -420,6 +445,58 @@ class CurriculumView extends ExamElement {
     return form;
   }
 
+  // --------------------------------------------- gone pages, folded blocks
+
+  /** How many pages are gone, with the way to the first and to the page that repairs a moved one everywhere; null without any. */
+  goneLine() {
+    const gone = this.data.blocks.flatMap((block) => block.items).filter(isGone);
+    if (gone.length === 0) return null;
+    return h(
+      "p",
+      { class: "sl-exam-curriculum-gone" },
+      h("strong", {}, t("exam.curriculum.goneLine", { count: gone.length })),
+      button({ label: t("exam.curriculum.goneFirst"), class: "sl-exam-curriculum-gone-first", "data-focus": "gone-first", action: () => this.take(this.data, `item-brick-${gone[0].id}`) }),
+      h("a", { href: "/admin/references" }, t("exam.curriculum.goneReferences"))
+    );
+  }
+
+  /** "Choose another page" for a dead item: this item only, with Undo, the focus back on its brick. */
+  async anotherPage(item, label) {
+    const path = await pickHandout(null, { warnReadable: false, title: t("exam.curriculum.anotherPageTitle", { path: item.path }) });
+    if (path === null) return this.root.querySelector(`[data-focus="another-page-${item.id}"]`)?.focus({ preventScroll: true });
+    return this.change(`/curriculum-items/${item.id}`, "PATCH", { path }, { focusKey: `item-brick-${item.id}`, undoText: t("exam.curriculum.pageReplaced", { label }) });
+  }
+
+  get foldKey() {
+    return `sl-exam-curriculum-folded-${this.data.id}`;
+  }
+
+  /** The blocks folded in this browser, as far as they still exist. */
+  storedFolds() {
+    try {
+      const ids = JSON.parse(window.localStorage.getItem(this.foldKey) ?? "[]");
+      return new Set(this.data.blocks.map((block) => block.id).filter((id) => ids.includes(id)));
+    } catch {
+      return new Set();
+    }
+  }
+
+  /** Folds (`on`) or unfolds the blocks `ids`, remembered in this browser; the caller draws. */
+  fold(ids, on) {
+    const known = new Set(this.data.blocks.map((block) => block.id));
+    for (const id of ids) {
+      if (on) this.folded.add(id);
+      else this.folded.delete(id);
+    }
+    for (const id of this.folded) if (!known.has(id)) this.folded.delete(id);
+    try {
+      if (this.folded.size > 0) window.localStorage.setItem(this.foldKey, JSON.stringify([...this.folded]));
+      else window.localStorage.removeItem(this.foldKey);
+    } catch {
+      // Not remembered; it still folds now.
+    }
+  }
+
   semester(semester) {
     const blocks = this.data.blocks.filter((block) => block.semester === semester);
     // One quiet row at the semester's foot, its field on demand (planning-quiet-editing D7).
@@ -430,12 +507,36 @@ class CurriculumView extends ExamElement {
       buttonLabel: t("exam.curriculum.addBlock"),
       buttonName: t("exam.curriculum.addBlockTo", { semester }),
       maxlength: 80,
-      store: (title, focusKey, field) => this.change(`/curricula/${this.data.id}/blocks`, "POST", { semester, title }, { focusKey, clear: field }),
+      store: (title, focusKey, field) => {
+        const first = this.data.blocks.length === 0;
+        // The first block leads on to its pages, unless a field is typed in by then.
+        const focusAfter = (answer) => {
+          const typing = document.activeElement;
+          if (!first || answer.blocks.length === 0 || (typing !== field && typing?.matches("input, textarea"))) return null;
+          this.open.delete(`new-block-field-${semester}`);
+          return `add-pages-${answer.blocks[0].id}`;
+        };
+        return this.change(`/curricula/${this.data.id}/blocks`, "POST", { semester, title }, { focusKey, clear: field, focusAfter });
+      },
     });
+    const allFolded = blocks.length > 0 && blocks.every((block) => this.folded.has(block.id));
+    const foldAll =
+      blocks.length === 0
+        ? null
+        : button({
+            label: allFolded ? t("exam.curriculum.unfoldAll") : t("exam.curriculum.foldAll"),
+            class: "sl-exam-quiet-action sl-exam-fold-all",
+            "data-focus": `fold-all-${semester}`,
+            "aria-label": allFolded ? t("exam.curriculum.unfoldAllOf", { semester }) : t("exam.curriculum.foldAllOf", { semester }),
+            action: () => {
+              this.fold(blocks.map((block) => block.id), !allFolded);
+              this.take(this.data, `fold-all-${semester}`);
+            },
+          });
     return h(
       "section",
       { class: "sl-exam-semester", "data-semester": String(semester) },
-      h("h2", {}, (semester === 1 ? t("exam.curriculum.semester1") : t("exam.curriculum.semester2"))),
+      h("div", { class: "sl-exam-semester-head" }, h("h2", {}, (semester === 1 ? t("exam.curriculum.semester1") : t("exam.curriculum.semester2"))), foldAll),
       h("div", { class: "sl-exam-blocks", "data-semester": String(semester) }, blocks.length === 0 ? h("p", { class: "sl-exam-quiet sl-exam-blocks-empty" }, t("exam.curriculum.noBlocks")) : blocks.map((block) => this.block(block, blocks))),
       h("div", { class: "sl-exam-block-add" }, add)
     );
@@ -478,9 +579,31 @@ class CurriculumView extends ExamElement {
         { key: "remove", label: t("exam.curriculum.removeBlock"), action: () => this.removeBlock(block, siblings) },
       ],
     });
-    const items = h("ol", { class: "sl-exam-items", "data-block": String(block.id) }, block.items.map((item) => this.item(item, block)));
+    const folded = this.folded.has(block.id);
+    const contents = `sl-exam-block-contents-${block.id}`;
+    const toggle = h(
+      "button",
+      {
+        type: "button",
+        class: "sl-exam-icon-button sl-exam-block-fold",
+        "data-focus": `fold-${block.id}`,
+        "aria-expanded": folded ? "false" : "true",
+        "aria-controls": contents,
+        "aria-label": t("exam.curriculum.blockContents", { title: block.title }),
+        title: folded ? t("exam.curriculum.unfold") : t("exam.curriculum.fold"),
+        onClick: () => {
+          this.fold([block.id], !folded);
+          this.take(this.data, `fold-${block.id}`);
+        },
+      },
+      icon(folded ? "chevron-right" : "chevron-down")
+    );
+    // Folded, its items stay in the document, hidden: a drop counts its position as before.
+    const items = h("ol", { class: "sl-exam-items", "data-block": String(block.id), id: contents, hidden: folded }, block.items.map((item) => this.item(item, block)));
     const addPages = async () => {
-      const paths = await pickPages();
+      const inUse = new Map();
+      for (const each of this.data.blocks) for (const item of each.items) if (item.kind === "page") inUse.set(item.path, [...new Set([...(inUse.get(item.path) ?? []), each.title])]);
+      const paths = await pickPages({ inUse });
       if (paths.length > 0) await this.change(`/curriculum-blocks/${block.id}/items`, "POST", { items: paths.map((path) => ({ kind: "page", path })) }, { focusKey: `add-pages-${block.id}` });
     };
     // The block's foot in one quiet row, "Add pages" its one emphasised action, the text's field on demand (planning-quiet-editing D7).
@@ -495,12 +618,12 @@ class CurriculumView extends ExamElement {
     });
     return h(
       "section",
-      { class: "sl-exam-block", "data-block": String(block.id), "aria-label": block.title },
-      h("div", { class: "sl-exam-block-head" }, handle, title, blockCounts(block), actions),
+      { class: `sl-exam-block${folded ? " is-folded" : ""}`, "data-block": String(block.id), "aria-label": block.title },
+      h("div", { class: "sl-exam-block-head" }, handle, toggle, title, blockCounts(block), actions),
       items,
       h(
         "div",
-        { class: "sl-exam-block-add-items" },
+        { class: "sl-exam-block-add-items", hidden: folded },
         button({ label: t("exam.curriculum.addPages"), kind: "primary", class: "sl-exam-add-pages is-small", "data-focus": `add-pages-${block.id}`, "aria-label": t("exam.curriculum.addPagesTo", { title: block.title }), action: addPages }),
         addText,
         button({ label: t("exam.planned.addOnlineTest"), class: "sl-exam-add-online-test sl-exam-quiet-action", "data-focus": `add-online-test-${block.id}`, "aria-label": t("exam.planned.addOnlineTestTo", { title: block.title }), action: () => this.addOnlineTest(block) }),
@@ -533,7 +656,8 @@ class CurriculumView extends ExamElement {
     if (item.kind === "page") {
       const note = h("input", { type: "text", maxlength: "200", value: item.note ?? "", class: "sl-exam-item-note", "data-focus": `note-${item.id}`, placeholder: t("exam.curriculum.notePlaceholder"), "aria-label": t("exam.curriculum.note", { label: name }) });
       saveOnChange(note, { save: (value) => examApi(`/curriculum-items/${item.id}`, { method: "PATCH", body: { note: value } }), onSaved: (answer, value) => (item.note = value) });
-      body = [pageLine(item), note];
+      const another = item.dead ? button({ label: t("exam.curriculum.anotherPage"), class: "sl-exam-item-another", "data-focus": `another-page-${item.id}`, "aria-label": t("exam.curriculum.anotherPageFor", { label: name }), "aria-haspopup": "dialog", action: () => this.anotherPage(item, label) }) : null;
+      body = [pageLine(item), another, note];
     } else if (item.kind === "text") {
       // A text item reads as text, in full, a field when worked on (planning-quiet-editing D1).
       body = [
@@ -671,6 +795,8 @@ class CurriculumView extends ExamElement {
       const blocks = under.closest(".sl-exam-blocks");
       const block = under.closest(".sl-exam-block") ?? (blocks ? nearestOf(blocks.querySelectorAll(":scope > .sl-exam-block"), y)?.element : null);
       if (!block || li) return null;
+      // A folded block takes the item at its end, on its head.
+      if (block.classList.contains("is-folded")) return { element: block.querySelector(".sl-exam-block-head"), zone: "into" };
       const list = block.querySelector(".sl-exam-items");
       const others = [...list.querySelectorAll(":scope > .sl-exam-item")].filter((each) => Number(each.dataset.item) !== dragged.id);
       return nearestOf(others, y) ?? { element: list, zone: "into" };
@@ -685,11 +811,12 @@ class CurriculumView extends ExamElement {
 
   dropAt(dragged, element, zone) {
     if (dragged.kind === "item") {
-      const list = zone === "into" ? element : element.closest(".sl-exam-items");
+      const folded = element.closest(".sl-exam-block")?.classList.contains("is-folded") === true;
+      const list = folded ? element.closest(".sl-exam-block").querySelector(".sl-exam-items") : zone === "into" ? element : element.closest(".sl-exam-items");
       const blockId = Number(list.dataset.block);
       const others = [...list.querySelectorAll(":scope > .sl-exam-item")].filter((li) => Number(li.dataset.item) !== dragged.id);
       const position = zone === "into" ? others.length : others.indexOf(element) + (zone === "after" ? 1 : 0);
-      return this.change(`/curriculum-items/${dragged.id}/move`, "PUT", { blockId, position }, { focusKey: `item-${dragged.id}` });
+      return this.change(`/curriculum-items/${dragged.id}/move`, "PUT", { blockId, position }, { focusKey: folded ? `block-${blockId}` : `item-${dragged.id}` });
     }
     const list = zone === "into" ? element : element.closest(".sl-exam-blocks");
     const semester = Number(list.dataset.semester);

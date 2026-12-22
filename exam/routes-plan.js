@@ -16,7 +16,7 @@
  * write of that course, in its class's scope.
  */
 
-import { asRefusal, ConflictError, getCourse, inTransaction, NotFoundError, updateCourse, visibleRecord } from "./classes.js";
+import { asRefusal, ConflictError, currentYear, getCourse, inTransaction, NotFoundError, updateCourse, visibleRecord } from "./classes.js";
 import {
   addBlock,
   addItems,
@@ -70,6 +70,7 @@ import {
   deleteForecast,
   forecastOfEntry,
   forecastOfLesson,
+  coursesChoosing,
   forecastsOfCurriculum,
   getForecast,
   moveForecast,
@@ -218,7 +219,7 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
 
   // ----------------------------------------------------------------- curricula
 
-  api("get", "/curricula", async (req) => ({ curricula: listCurricula(db, await classScope(db, req)) }));
+  api("get", "/curricula", async (req) => ({ curricula: listCurricula(db, await classScope(db, req), { insights: true }) }));
   api("post", "/curricula", (req) => createCurriculum(db, req.body ?? {}));
   api("get", "/curricula/:id", async (req) => getCurriculum(db, idOf(req.params.id), await classScope(db, req), { username: identityOf(req) }));
   api("patch", "/curricula/:id", (req) => renameCurriculum(db, idOf(req.params.id), req.body ?? {}));
@@ -233,7 +234,13 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     return offerUndo(undo, req, res, withCurriculumChange(db, curriculumId, () => removeBlock(db, id)), { kind: "curriculum", id: curriculumId });
   });
   api("post", "/curriculum-blocks/:id/items", (req) => addItems(db, idOf(req.params.id), req.body ?? {}));
-  api("patch", "/curriculum-items/:id", (req) => updateItem(db, idOf(req.params.id), req.body ?? {}));
+  api("patch", "/curriculum-items/:id", (req, res) => {
+    const id = idOf(req.params.id);
+    if (req.body?.path === undefined) return updateItem(db, id, req.body ?? {});
+    // Another page for this item (planning-page-insights D10) can be undone; a note or a text is typed back.
+    const curriculumId = curriculumOfItem(db, id);
+    return offerUndo(undo, req, res, withCurriculumChange(db, curriculumId, () => updateItem(db, id, req.body)), { kind: "curriculum", id: curriculumId });
+  });
   api("put", "/curriculum-items/:id/move", (req) => moveItem(db, idOf(req.params.id), req.body ?? {}));
   api("delete", "/curriculum-items/:id", (req, res) => {
     const id = idOf(req.params.id);
@@ -257,7 +264,13 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     followDueOfForecast(db, forecastId);
     return answer;
   };
-  api("get", "/forecasts/:id", (req) => getForecast(db, idOf(req.params.id), { planned: true }));
+  // With who uses it (planning-page-insights D6): the courses of open years that chose it as far as the request sees their classes, and how many there are.
+  api("get", "/forecasts/:id", async (req) => {
+    const forecast = getForecast(db, idOf(req.params.id), { planned: true });
+    const current = currentYear(db)?.id ?? null;
+    const courses = coursesChoosing(db, forecast.id, await classScope(db, req)).map((course) => ({ ...course, current: course.yearId === current }));
+    return { ...forecast, users: { courses, count: coursesChoosing(db, forecast.id).length } };
+  });
   api("put", "/forecasts/:id", (req) => updateForecast(db, idOf(req.params.id), req.body ?? {}));
   // Confirmed on the page with the courses that chose it; cannot be undone.
   api("delete", "/forecasts/:id", async (req) => deleteForecast(db, idOf(req.params.id), await classScope(db, req)));

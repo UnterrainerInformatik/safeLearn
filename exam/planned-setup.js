@@ -327,6 +327,20 @@ function changePage(db, curriculumId, corpusPath, newPath) {
 }
 
 /**
+ * One item of curriculum `curriculumId` names the page `newPath` instead of
+ * `corpusPath` (planning-page-insights D10): the settings stay with
+ * `corpusPath` for every other place that names it, and `newPath` gets a copy
+ * when it is graded work of the same type without settings here. Inside the
+ * caller's transaction, before the item is written.
+ */
+export function copySetup(db, curriculumId, corpusPath, newPath) {
+  const kind = plannedKindOf(newPath);
+  const setup = setupOfPage(db, curriculumId, corpusPath);
+  if (!setup || kind === null || kind !== plannedKindOf(corpusPath) || setupOfPage(db, curriculumId, newPath)) return;
+  db.prepare("INSERT INTO planned_setup (curriculum_id, kind, path, template, duration_min, length_days) VALUES (?, 'page', ?, ?, ?, ?)").run(curriculumId, newPath, setup.template, setup.duration_min, setup.length_days);
+}
+
+/**
  * Changes the settings of one planned item of curriculum `curriculumId`
  * (D10), named by its page `path` or, for an online test, its `setupId`:
  * `template`, `durationMinutes`, `lengthDays`, `title` and `categoryIds`, each

@@ -178,6 +178,16 @@ for (const [mode, vars] of [["light", light], ["dark", dark]]) {
         }
       }
     }
+    // planning-page-insights: a page that is gone is counted in a block's head and above the semesters; a semester's year,
+    // a block's open items, a page's blocks in the picker and what a folder left out read in the page's quiet ink.
+    for (const selector of [".sl-exam-block-count.is-gone,\n.sl-exam-curricula-gone,\n.sl-exam-curriculum-gone > strong"]) assert.match(rule(selector), /color:\s*var\(--sl-exam-error\)/);
+    for (const selector of [".sl-exam-plan-semester-years", ".sl-exam-plan-unplanned-in", ".sl-exam-picker-in-use"]) assert.match(rule(selector), /color:\s*var\(--sl-exam-text-quiet\)/);
+    for (const [ground, behind] of [["surface", surface], ["block", grounds.block]]) {
+      for (const name of ["--sl-exam-error", "--sl-exam-text-quiet"]) {
+        const ratio = contrast(colour(name), behind);
+        if (ratio < 4.5) failing.push(`${name} on the ${ground}: ${ratio.toFixed(2)}`);
+      }
+    }
     const tick = contrast(colour("--sl-exam-held-text"), surface);
     if (tick < 4.5) failing.push(`held box's tick: ${tick.toFixed(2)}`);
     // D4: a past lesson's count of entries not checked off, in the text's ink on a lesson's plain ground, chosen or not.

@@ -24,7 +24,7 @@ import { removeBench, checkFree } from "./seating.js";
 import { deleteColumn } from "./gradebook.js";
 import { followDueOfCourse } from "./plan.js";
 import { refuseInUse, removeWork } from "./planned.js";
-import { coursePlanned, restoreSetups, setupRows } from "./planned-setup.js";
+import { coursePlanned, restoreSetups, setupRows, sweepSetups } from "./planned-setup.js";
 import { windowOnDatesChanged } from "./submission-window.js";
 import { hasVersions, isPaper, refreshCopy, refreshUsageDate, testBegun, testStarted, updateTest } from "./tests.js";
 
@@ -557,6 +557,8 @@ export function withCurriculumChange(db, curriculumId, change) {
         for (const row of before.items) putBack(db, "curriculum_item", row);
         const name = db.prepare("UPDATE forecast_entry SET item_id = ? WHERE id = ? AND item_id IS NULL");
         for (const row of [...current, ...names]) name.run(row.item_id, row.id);
+        // Settings the change gave a page no item names any more, such as another page's copy (planning-page-insights D10).
+        sweepSetups(db, curriculumId);
       });
     },
   };

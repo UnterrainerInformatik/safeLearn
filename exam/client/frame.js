@@ -735,9 +735,10 @@ const helpKey = (id) => `sl-exam-help:${reader}:${id}`;
 /**
  * An explanation behind a "?" (design D6): `{ button, body }`, the body
  * folded away at first, its state kept for the user in this browser.
- * `title` names what is explained, for the button.
+ * `title` names what is explained, for the button; `onShow` is called each
+ * time it is unfolded, for what is only drawn then.
  */
-export function helpToggle({ id, title, content }) {
+export function helpToggle({ id, title, content, onShow = () => {} }) {
   const body = h("div", { class: "sl-exam-help-body", id: freshId("help"), hidden: true }, typeof content === "string" ? h("p", {}, content) : content);
   const toggle = h(
     "button",
@@ -766,6 +767,7 @@ export function helpToggle({ id, title, content }) {
   const show = (open) => {
     body.hidden = !open;
     toggle.setAttribute("aria-expanded", String(open));
+    if (open) onShow();
   };
   const restore = () => {
     try {
@@ -785,13 +787,13 @@ export function helpToggle({ id, title, content }) {
 }
 
 /** Puts a page's "?" behind its title and answers the explanation, which the element draws at its top. */
-export function pageHelp({ id, content }) {
+export function pageHelp({ id, content, onShow }) {
   const heading = document.querySelector("#markdown-content h1");
   // The page's name, without a state mark the page writes beside it (test-page-and-live-view D2).
   const named = heading?.cloneNode(true);
   named?.querySelectorAll(".sl-exam-state, .sl-exam-help").forEach((element) => element.remove());
   const title = named?.textContent.trim() ?? "";
-  const help = helpToggle({ id, title, content });
+  const help = helpToggle({ id, title, content, onShow });
   heading?.querySelector(".sl-exam-help")?.remove();
   heading?.append(" ", help.button);
   return help.body;

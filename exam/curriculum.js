@@ -24,7 +24,7 @@ import { parsePageName } from "../material-names.js";
 import { ConflictError, currentYear, inTransaction, InvalidInputError, NotFoundError, problemAt, scopeSql } from "./classes.js";
 import { coursesChoosing, forecastsOfCurriculum, ownCourseChoosing } from "./forecast.js";
 import { handoutPath, handoutResolves } from "./handout.js";
-import { checkedSettings, checkedTestTitle, changeSetup, hasPlanned, onlineTestInUse, onlineTestSetup, plannedFields, plannedKindOf, renameOnlineTest, sweepSetups } from "./planned-setup.js";
+import { checkedSettings, checkedTestTitle, changeSetup, copySetup, hasPlanned, onlineTestInUse, onlineTestSetup, plannedFields, plannedKindOf, renameOnlineTest, sweepSetups } from "./planned-setup.js";
 
 export const itemKinds = Object.freeze(["page", "text", "divider", "onlinetest"]);
 
@@ -199,15 +199,24 @@ export function coursesUsing(db, id, scope = null, { currentOnly = false } = {})
 /**
  * The curricula by name, each with the number of its items (dividers not
  * counted) and the courses of the current school year that use it, as far as
- * `scope` sees their classes.
+ * `scope` sees their classes. With `insights`, which only the page's route
+ * asks for (planning-page-insights D10), also how many `lessonPlans` it has
+ * and how many of its items name a page that is `gone`.
  */
-export function listCurricula(db, scope = null) {
+export function listCurricula(db, scope = null, { insights = false } = {}) {
   if (!hasCurricula(db)) return [];
   const count = db.prepare("SELECT COUNT(*) AS n FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE b.curriculum_id = ? AND i.kind <> 'divider'");
+  const paths = db.prepare("SELECT i.path FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE b.curriculum_id = ? AND i.kind = 'page'");
   return db
     .prepare("SELECT * FROM curriculum ORDER BY name COLLATE NOCASE")
     .all()
-    .map((row) => ({ id: row.id, name: row.name, items: count.get(row.id).n, courses: coursesUsing(db, row.id, scope, { currentOnly: true }) }));
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      items: count.get(row.id).n,
+      courses: coursesUsing(db, row.id, scope, { currentOnly: true }),
+      ...(insights ? { lessonPlans: forecastsOfCurriculum(db, row.id).length, gone: paths.all(row.id).filter((item) => !handoutResolves(item.path)).length } : {}),
+    }));
 }
 
 /**
@@ -391,9 +400,26 @@ export function addItems(db, blockId, { items, position } = {}) {
   return getCurriculum(db, block.curriculum_id);
 }
 
-/** Changes the note of a page item, the text of a text item or the title of an online test. Answers the curriculum. */
-export function updateItem(db, itemId, { note, text, title } = {}) {
+/**
+ * Changes the note of a page item, the text of a text item or the title of an
+ * online test. `path` gives a page item another page (planning-page-insights
+ * D10): this item only, at its place and with its note; lesson plans and
+ * lesson logs keep what they name. Answers the curriculum.
+ */
+export function updateItem(db, itemId, { note, text, title, path: newPath } = {}) {
   const item = itemRow(db, itemId);
+  if (newPath !== undefined) {
+    if (item.kind !== "page") throw new InvalidInputError("exam.errors.curriculum.itemKind");
+    const checked = checkedPage(newPath);
+    const curriculumId = blockRow(db, item.block_id).curriculum_id;
+    inTransaction(db, () => {
+      copySetup(db, curriculumId, item.path, checked);
+      db.prepare("UPDATE curriculum_item SET path = ? WHERE id = ?").run(checked, itemId);
+      if (note !== undefined) db.prepare("UPDATE curriculum_item SET text = ? WHERE id = ?").run(checkedNote(note), itemId);
+      sweepSetups(db, curriculumId);
+    });
+    return getCurriculum(db, curriculumId);
+  }
   if (item.setup_id) {
     inTransaction(db, () => renameOnlineTest(db, item.setup_id, title ?? text));
     return getCurriculum(db, blockRow(db, item.block_id).curriculum_id);

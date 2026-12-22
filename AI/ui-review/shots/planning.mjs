@@ -6,6 +6,9 @@
 // page can be measured in Firefox without a login (measure-planning.mjs).
 //
 //   PLANNING_OUT=planning-before node AI/ui-review/shots/driver.mjs planning.mjs
+//
+// PLANNING_PAGES=lesson-log,curriculum shoots only these pages (`none`: only
+// seeds), PLANNING_LIGHT=1 only light mode: a quick look while working.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -91,9 +94,9 @@ export default async function planning(ctx) {
     ["lesson-plan", teacher, `/exam/forecasts/${forecastId}?course=${course}`],
     ["lesson-log", teacher, `/exam/courses/${course}/plan`],
     ["lesson-log-student", student, `/exam/my/courses/${course}/plan`],
-  ];
+  ].filter(([name]) => !process.env.PLANNING_PAGES || process.env.PLANNING_PAGES.split(",").includes(name));
   const css = ["main.css"].map((file) => `<link rel="stylesheet" href="file://${path.resolve(ctx.here, "../../../css", file)}">`).join("");
-  for (const dark of [false, true]) {
+  for (const dark of process.env.PLANNING_LIGHT ? [false] : [false, true]) {
     for (const [, session] of routes) await ctx.harness.setPreferences(session, dark ? { dm: 1 } : {}).catch(() => {});
     for (const [name, session, route] of routes) {
       for (const [prefix, viewport] of [["d", desktop], ["m", mobile]]) {

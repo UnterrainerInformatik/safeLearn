@@ -1355,6 +1355,25 @@
       ],
       "corpus": []
     },
+    "test/exam-plan-routes.test.js": {
+      "what": "The planning routes in this process, over a database and a corpus of their own (planning-page-insights): who uses a lesson plan, by class and subject for the classes the teacher sees and by number for the others; another page for one item of a curriculum with its place, note and settings, lesson plans unchanged, Undo and a path that names no page; the curricula's list with lesson plans and pages that are gone; the MCP tools' answers as they were.",
+      "guards": [
+        "exam/routes-plan.js",
+        "exam/curriculum.js",
+        "exam/planned-setup.js",
+        "exam/undo.js",
+        "exam/mcp-tools/planning.js",
+        "test/plan-routes.js"
+      ],
+      "corpus": []
+    },
+    "test/exam-plan-rows.test.js": {
+      "what": "A lesson plan's rows without a browser (planning-page-insights): with a course's dates calendar weeks with each lesson in its weekday's and period's column, time off between two weeks or within one, whose parts share a Monday, no row for a week without a lesson, lessons beyond the course's last in rows of their own; without dates the plan's lessons a week; whether the plan fits - open, exactly, too many; and the lesson the page opens at: this week's first, else the next, else the last, none after the school year.",
+      "guards": [
+        "exam/client/plan-rows.js"
+      ],
+      "corpus": []
+    },
     "test/page-suggestions.test.js": {
       "what": "The pages offered for a dead wiki link (corpus-references): a renamed page found by the words of its name or title, the likeliest first, at most five, none for an unlike name or an attachment. No browser, no login, no server.",
       "guards": [

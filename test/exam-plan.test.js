@@ -1033,6 +1033,10 @@ describe("the clock and a course's dates (planning-bricks)", () => {
     const first = dates.semesters[0].lessons;
     assert.deepEqual(first.slice(0, 6).map((lesson) => `${lesson.date}|${lesson.period}`), ["2026-09-14|1", "2026-09-14|4", "2026-09-14|5", "2026-09-21|1", "2026-09-21|5", "2026-09-28|1"]);
     assert.deepEqual([first[0].weekday, first[0].start, first[0].end], [1, "08:00", "08:50"]);
+    // The grid's columns and the weeks' numbers, for the lesson plan's rows (planning-page-insights D5).
+    assert.deepEqual(dates.columns, [{ weekday: 1, period: 1 }, { weekday: 1, period: 4 }, { weekday: 1, period: 5 }]);
+    assert.deepEqual([first[0].week, first[3].week, first.find((lesson) => lesson.date === "2027-01-11").week], [38, 39, 2]);
+    assert.equal(dates.year.endsOn, year.endsOn);
     assert.ok(first.every((lesson) => lesson.date < year2026.summerStartsOn));
     assert.ok(dates.semesters[1].lessons.every((lesson) => lesson.date >= year2026.summerStartsOn));
     assert.ok(!first.some((lesson) => lesson.date >= "2026-12-24" && lesson.date <= "2027-01-06"), "the Christmas break is left out");

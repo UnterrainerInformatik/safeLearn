@@ -12,6 +12,8 @@
  * `pickPages` is the same tree for a curriculum and a lesson plan
  * (curriculum-and-lesson-plan design D7): several pages are ticked and come
  * back in the tree's order, and being readable by a class is no warning there.
+ * There a folder is ticked as a whole, and so is everything a search shows
+ * (planning-page-insights D11).
  *
  * Both show each file's kind as a coloured tag before its label, and open the
  * tree at the folder last chosen from in any picker of this browser, else at
@@ -65,9 +67,11 @@ function fileLabel(file) {
 
 /**
  * The tree of `node` under the folder path `prefix`: a folder is open while a
- * search is typed (`all`) or when `openPaths` holds its path.
+ * search is typed (`all`) or when `openPaths` holds its path. `folderBox(name,
+ * node)` answers what stands before a folder, beside its `details` and not in
+ * its `summary`, where a click could also open it.
  */
-function branchOf(node, { fileItem, openPaths, all, prefix = "" }) {
+function branchOf(node, { fileItem, openPaths, all, folderBox = null, prefix = "" }) {
   return h(
     "ul",
     { role: "group" },
@@ -75,7 +79,7 @@ function branchOf(node, { fileItem, openPaths, all, prefix = "" }) {
       .sort(([a], [b]) => byName(a, b))
       .map(([name, child]) => {
         const path = prefix === "" ? name : `${prefix}/${name}`;
-        return h("li", { role: "treeitem", class: "sl-exam-picker-folder" }, h("details", { open: all || openPaths.has(path) }, h("summary", {}, name), branchOf(child, { fileItem, openPaths, all, prefix: path })));
+        return h("li", { role: "treeitem", class: "sl-exam-picker-folder" }, folderBox?.(name, child) ?? null, h("details", { open: all || openPaths.has(path) }, h("summary", {}, name), branchOf(child, { fileItem, openPaths, all, folderBox, prefix: path })));
       }),
     [...node.files].sort((a, b) => byName(a.name, b.name)).map(fileItem)
   );
@@ -94,6 +98,9 @@ function treeOf(files) {
   }
   return root;
 }
+
+/** Every file below `node`, its subfolders' included. */
+const filesBelow = (node) => [...node.files, ...[...node.folders.values()].flatMap(filesBelow)];
 
 const byName = (a, b) => a.localeCompare(b, undefined, { sensitivity: "base" });
 
@@ -184,10 +191,15 @@ function treeOrder(files) {
  * Opens the picker to tick several pages: the list of `/corpus-files`, or of
  * the course `courseId`'s when given. Resolves to the ticked paths in the
  * tree's order, an empty list when the dialog is closed without adding.
+ * `inUse`, a map from path to the titles of the blocks that hold it, comes
+ * from the curriculum's page: such a page says so and is ticked only by
+ * itself, never with its folder or a search.
  */
-export function pickPages({ courseId = null } = {}) {
+export function pickPages({ courseId = null, inUse = new Map() } = {}) {
   return new Promise((resolve) => {
     const ticked = new Set();
+    // The folders' check boxes of the tree as drawn, each with the paths it ticks.
+    let boxes = [];
     let answer = [];
     let order = [];
     const search = h("input", { type: "search", class: "sl-exam-picker-search", placeholder: t("exam.handouts.searchPlaceholder"), "aria-label": t("exam.handouts.searchLabel") });
@@ -205,9 +217,50 @@ export function pickPages({ courseId = null } = {}) {
         dialog.close();
       },
     });
+    const told = h("p", { class: "sl-exam-picker-count" });
+    const leftOut = h("p", { class: "sl-exam-quiet sl-exam-picker-left-out", role: "status" });
+    const all = button({ label: "", class: "sl-exam-picker-all", hidden: true, action: () => {
+      tickAll(shown, true);
+      search.focus();
+    } });
+    const tickable = (list) => list.filter((file) => !inUse.has(file.path)).map((file) => file.path);
+    /** What follows from the ticks: the counts, each folder's state and the offer of a search - the tree itself stays as it is. */
     const count = () => {
       add.textContent = t("exam.curriculum.pickerAdd", { count: ticked.size });
       add.disabled = ticked.size === 0;
+      told.textContent = t("exam.curriculum.pickerTicked", { count: ticked.size });
+      for (const { box, paths } of boxes) {
+        const on = paths.filter((path) => ticked.has(path)).length;
+        box.checked = paths.length > 0 && on === paths.length;
+        box.indeterminate = on > 0 && on < paths.length;
+      }
+      const offered = search.value.trim() === "" ? [] : tickable(shown);
+      all.hidden = offered.every((path) => ticked.has(path));
+      all.textContent = t("exam.curriculum.pickerAll", { count: offered.length });
+    };
+    /** Ticks or unticks every page of `list` the curriculum does not hold, and says how many it left out. */
+    const tickAll = (list, on) => {
+      const paths = new Set(tickable(list));
+      for (const path of paths) {
+        if (on) ticked.add(path);
+        else ticked.delete(path);
+      }
+      for (const input of tree.querySelectorAll("input[data-path]")) {
+        if (!paths.has(input.dataset.path)) continue;
+        input.checked = on;
+        input.closest("li").setAttribute("aria-selected", on ? "true" : "false");
+      }
+      const left = list.length - paths.size;
+      leftOut.textContent = on && left > 0 ? t("exam.curriculum.pickerLeftOut", { count: left }) : "";
+      count();
+    };
+    const folderBox = (name, node) => {
+      const below = filesBelow(node);
+      const paths = tickable(below);
+      const label = t("exam.curriculum.pickerFolder", { name });
+      const box = h("input", { type: "checkbox", "aria-label": label, title: label, disabled: paths.length === 0, onChange: () => tickAll(below, box.checked) });
+      boxes.push({ box, paths });
+      return h("label", { class: "sl-exam-picker-folder-tick" }, box);
     };
     const fileItem = (file) =>
       h(
@@ -224,24 +277,30 @@ export function pickPages({ courseId = null } = {}) {
               if (event.target.checked) ticked.add(file.path);
               else ticked.delete(file.path);
               event.target.closest("li").setAttribute("aria-selected", event.target.checked ? "true" : "false");
+              leftOut.textContent = "";
               count();
             },
           }),
-          fileLabel(file)
+          fileLabel(file),
+          inUse.has(file.path) ? h("span", { class: "sl-exam-picker-in-use" }, " ", t("exam.curriculum.pickerInUse", { blocks: inUse.get(file.path).join(", ") })) : null
         )
       );
     let files = [];
+    let shown = [];
     let openPaths = new Set();
     const draw = () => {
       const query = search.value.trim().toLowerCase();
-      const shown = query === "" ? files : files.filter((file) => file.name.toLowerCase().includes(query));
-      tree.replaceChildren(shown.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.handouts.noMatch")) : branchOf(treeOf(shown), { fileItem, openPaths, all: query !== "" }));
+      shown = query === "" ? files : files.filter((file) => file.name.toLowerCase().includes(query));
+      boxes = [];
+      leftOut.textContent = "";
+      tree.replaceChildren(shown.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.handouts.noMatch")) : branchOf(treeOf(shown), { fileItem, openPaths, all: query !== "", folderBox }));
+      count();
     };
     search.addEventListener("input", draw);
     const dialog = openDialog({
       title: t("exam.curriculum.pickerTitle"),
       class: "sl-exam-picker sl-exam-picker-multiple",
-      body: [search, tree],
+      body: [search, h("div", { class: "sl-exam-picker-ticks" }, told, all), leftOut, tree],
       actions: [button({ label: t("exam.common.cancel"), class: "sl-exam-dialog-cancel", action: () => dialog.close() }), add],
       onClose: () => resolve(answer),
     });
