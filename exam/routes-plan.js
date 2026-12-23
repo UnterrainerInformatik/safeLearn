@@ -80,9 +80,10 @@ import {
   updateForecast,
   updateForecastEntry,
 } from "./forecast.js";
-import { classScope, identityOf, requireTeacher, teacherPage } from "./gate.js";
+import { actsAsTeacher, classScope, identityOf, requireTeacher, teacherPage } from "./gate.js";
 import { contextFromQuery, moduleCrumbs, myCrumbs, teacherShell } from "./bar.js";
 import { corpusFiles, readableByClassAt } from "./handout.js";
+import { guidePage, guideSpan, lessonGuideCourses, onRoster } from "./guide.js";
 import { getHomeworkHandout, servableHomeworkHandout } from "./homework.js";
 import { updateSittingAnnounced } from "./actions.js";
 import { servableProjectHandout } from "./projects.js";
@@ -146,6 +147,37 @@ export function myPlanCourses(db, username, periods) {
     .map((row) => ({ ...row }));
 }
 
+/** Whether the corpus's own permission check lets this request read the page `corpusPath`. */
+async function mayRead(req, corpusPath) {
+  const file = Object.hasOwn(mdFilesDirStructure, corpusPath) ? mdFilesDirStructure[corpusPath] : null;
+  return file !== null && (await resolveFileVisibility(req, file.permissions)).visible;
+}
+
+/** The pages a plan names that this request may read. */
+async function readablePages(req, plan) {
+  const readable = new Set();
+  for (const corpusPath of pagesOfPlan(plan)) if (await mayRead(req, corpusPath)) readable.add(corpusPath);
+  return readable;
+}
+
+/**
+ * The plan of `course` for the reader's sidebar (`reader-lesson-guide`, design
+ * D2): a student of its class gets `studentPlanFor`; its teacher the same
+ * fields - nothing of held entries -, with the pages linked that the teacher
+ * may read, and a served homework's handout linked to the teachers' preview.
+ */
+async function guidePlanFor(db, req, course, periods, people) {
+  if (onRoster(db, identityOf(req), course.classId)) return studentPlanFor(db, req, course, periods, people);
+  const plan = planOf(db, course, periods, { people });
+  const handoutLinks = new Map();
+  if (await actsAsTeacher(req)) {
+    for (const { taskId, taskKind } of handoutTasksOfPlan(plan)) {
+      if (taskKind === "homework" && getHomeworkHandout(db, taskId).served) handoutLinks.set(taskId, `/exam/homework/${taskId}/handout/preview`);
+    }
+  }
+  return studentPlan(plan, { readable: await readablePages(req, plan), handoutLinks, makeups: new Set() });
+}
+
 /**
  * The plan of `course` as the student of `req` sees it (design D3): each
  * page linked only when the corpus's own permission check lets this request
@@ -155,11 +187,7 @@ export function myPlanCourses(db, username, periods) {
 export async function studentPlanFor(db, req, course, periods, people = null) {
   const username = identityOf(req);
   const plan = planOf(db, course, periods, { people });
-  const readable = new Set();
-  for (const corpusPath of pagesOfPlan(plan)) {
-    const file = mdFilesDirStructure[corpusPath];
-    if (file && (await resolveFileVisibility(req, file.permissions)).visible) readable.add(corpusPath);
-  }
+  const readable = await readablePages(req, plan);
   const handoutLinks = new Map();
   for (const { taskId, taskKind } of handoutTasksOfPlan(plan)) {
     if (taskKind === "homework" && servableHomeworkHandout(db, username, taskId)) handoutLinks.set(taskId, `/exam/my/homework/${taskId}/handout`);
@@ -505,6 +533,25 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     handle(async (req, res) => {
       const course = studentCourse(db, identityOf(req), idOf(req.params.id));
       res.json(await studentPlanFor(db, req, course, periods, people()));
+    })
+  );
+
+  // A span of one course's lesson log for the reader's sidebar, and where the open page stands in it
+  // (`reader-lesson-guide`, design D2): the user's own courses only, any other answered as one that does not exist.
+  router.get(
+    "/api/my/guide",
+    (req, res, next) => (identityOf(req) ? next() : res.status(403).json({ error: "Forbidden" })),
+    handle(async (req, res) => {
+      const courses = lessonGuideCourses(db, identityOf(req), periods);
+      const id = idOf(req.query.course);
+      if (!courses.some((course) => course.id === id)) throw new NotFoundError("exam.errors.classes.noCourse", { id });
+      const planFor = (courseId) => guidePlanFor(db, req, getCourse(db, courseId), periods, people());
+      const plan = await planFor(id);
+      const answer = { course: courses.find((course) => course.id === id), courses, now: plan.now, ...guideSpan(plan, { from: dateQuery(req.query.from), to: dateQuery(req.query.to) }) };
+      // Of a page the reader may not read nothing is told, not even that a plan names it.
+      const page = typeof req.query.page === "string" ? req.query.page : null;
+      if (page !== null) answer.page = (await mayRead(req, page)) ? await guidePage(db, { plan, courses, courseId: id, page, planFor }) : null;
+      res.json(answer);
     })
   );
 

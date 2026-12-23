@@ -45,7 +45,7 @@
 }
 
 .sl-search-results {
-  grid-row: 2 / 4;
+  grid-row: 2 / 5;
   display: none;
   min-height: 0;
   margin-right: 5px;
@@ -61,7 +61,7 @@
   display: block;
 }
 
-#sidebar.sl-searching > :is(.sidebar-title-dirlist, .sl-tree-pane) {
+#sidebar.sl-searching > :is(.sidebar-title-dirlist, .sl-tree-pane, .sl-view-switch, .sl-guide) {
   visibility: hidden;
 }
 

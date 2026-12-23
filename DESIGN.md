@@ -274,7 +274,10 @@ What the planning pages hold is a brick: a flat tile with a 6px radius, a quiet 
 - **Code:** on the wash behind an accent edge, its language named in small capitals.
 - **Drawer:** at 1024px and below the sidebar covers the page's left part over the full height, the rest dimmed and held still.
 - **Settings menu:** groups with a small-caps heading, a label left and its control right; the whole screen on a phone. Never an icon without a word.
-- **Search results** stand where the tree stands, the query marked by ground and underline.
+- **Lesson log view** (readers with a course): a switch over the sidebar's lower part, then the course on the dark cover, subject large, class beside it. Weeks under small-caps headings, a lesson as date, number, name, kind. Today is the word on ink over the wash; the open page is marked as in the tree. No tick, no sign of what was held.
+- **Line below the top bar:** the wash over the full width, the course as an ink label, then date and period, then before and after. Its height (40px, 64px in two rows at 640px and below) is the same empty and filled, a long name is cut, and it is given back on a page outside the lesson log. Only for readers with a course.
+- **Before and after** at a page's end: two outlined cells, the caption saying whether the lesson log or the folder leads; one below the other at 640px and below.
+- **Search results** stand where the tree or the lesson log stands, the query marked by ground and underline.
 
 ### Rules
 

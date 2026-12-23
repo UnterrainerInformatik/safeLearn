@@ -344,13 +344,18 @@ describe("presentation and document", () => {
 
   test("the document view is the content without the page shell", async () => {
     const asPage = await render(session, documentPath);
+    // The way to the pages before and after belongs to the shell, though it stands below the content.
+    const pager = await session.page.$eval(".sl-pager", (nav) => nav.textContent);
+    assert.ok(pager.length > 0 && asPage.text.split(pager).length === 2, "the page view ends with the pages before and after");
     const asDocument = await render(session, documentPath, { view: "document" });
 
     const shell = await session.page.evaluate(() => ({
       sidebar: Boolean(document.querySelector("#sidebar")),
       topbar: Boolean(document.querySelector("#topbar")),
       menu: Boolean(document.querySelector("#topdown-menu")),
+      pager: Boolean(document.querySelector(".sl-pager")),
     }));
+    assert.ok(!shell.pager, "the document view should not lead to other pages");
     assert.ok(!shell.sidebar, "the document view should not carry the navigation tree");
     assert.ok(!shell.topbar, "the document view should not carry the top bar");
     assert.ok(!shell.menu, "the document view should not carry the settings menu");
@@ -358,7 +363,7 @@ describe("presentation and document", () => {
     assert.ok(asDocument.text.trim().length > 0, "the document view should carry the rendered content");
     assert.equal(
       asDocument.text,
-      asPage.text,
+      asPage.text.replace(pager, ""),
       "the document view should show the same session the same content as the page view"
     );
   });

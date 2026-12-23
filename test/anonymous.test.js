@@ -117,6 +117,32 @@ describe("without an identity provider and without reader roles", () => {
     }
   });
 
+  test("a page's end leads to the pages before and after in its folder, past one the reader may not see, and the sidebar has the tree alone", async () => {
+    const pager = async (file) => {
+      await render(reader, file);
+      return reader.page.evaluate(() => ({
+        links: ["before", "after"].map((side) => document.querySelector(`.sl-pager .sl-pager-${side}`)).map((a) => (a ? decodeURIComponent(a.getAttribute("href")) : null)),
+        guide: document.querySelectorAll(".sl-view-switch, .sl-guide, #slGuideLine").length,
+      }));
+    };
+    await render(reader, permissionsPage);
+    const folder = (await treeEntries(reader)).map((entry) => decodeURIComponent(entry)).filter((entry) => /^\/md\/navigation-tests\/\(02\) Second\/[^/]+$/.test(entry));
+    const pages = [...new Set(folder)];
+    assert.ok(pages.length > 5);
+    const middle = await pager(pages[2]);
+    assert.deepEqual(middle, { links: [pages[1], pages[3]], guide: 0 });
+    assert.equal((await pager(pages[0])).links[0], null, "nothing before the first page");
+    assert.equal((await pager(pages.at(-1))).links[1], null, "nothing after the last");
+    // The corpus root, where restricted pages lie between open ones: walked to its end, none is met.
+    const root = [...new Set((await treeEntries(reader)).map((entry) => decodeURIComponent(entry)))].filter((entry) => /^\/md\/[^/]+$/.test(entry));
+    const around = root.findIndex((entry, index) => index > 0 && entry > "/md/test-fileperms");
+    for (const entry of root.slice(Math.max(1, around - 1), around + 2)) {
+      const { links } = await pager(entry);
+      assert.deepEqual(links, [root[root.indexOf(entry) - 1] ?? null, root[root.indexOf(entry) + 1] ?? null], entry);
+      for (const file of restrictedFiles) assert.ok(!links.includes(file.path));
+    }
+  });
+
   test("every file whose first line restricts it is refused by direct path and absent from the tree", async () => {
     await render(reader, permissionsPage);
     const tree = await treeEntries(reader);

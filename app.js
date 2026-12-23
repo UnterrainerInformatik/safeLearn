@@ -116,7 +116,7 @@ const { mode: authMode } = establishAuthMode();
 const app = express();
 app.set("trust proxy", true);
 
-import { registerEmbedHandler, registerEmbedClientScript, registerOpenTestsCheck, obsidianMarkedExtensions, scanFiles, scanFonts, preParse, manipulateHtml, anchorHeadings, wrapInPage, wrapInReveal, splitForReveal, parseFirstLineForPermissions, splitFrontmatter, stripComments, fillVariables, wrapAsDocument, resolveFileVisibility, registerVisibilityChangeCallback, searchCorpus, minimumQueryLength, recordAttachmentGrants, hasAttachmentGrant, dropAttachmentGrants, mayServeAttachment, normalizeCorpusPath, registerHandoutAttachmentCheck, mayServeHandoutAttachment } from "./obsidian.js";
+import { registerEmbedHandler, registerEmbedClientScript, registerOpenTestsCheck, registerLessonGuide, obsidianMarkedExtensions, scanFiles, scanFonts, preParse, manipulateHtml, anchorHeadings, wrapInPage, wrapInReveal, splitForReveal, parseFirstLineForPermissions, splitFrontmatter, stripComments, fillVariables, wrapAsDocument, resolveFileVisibility, registerVisibilityChangeCallback, searchCorpus, minimumQueryLength, recordAttachmentGrants, hasAttachmentGrant, dropAttachmentGrants, mayServeAttachment, normalizeCorpusPath, registerHandoutAttachmentCheck, mayServeHandoutAttachment } from "./obsidian.js";
 
 import { watchCorpus } from "./corpus-watcher.js";
 import { openEventStream } from "./event-stream.js";
@@ -450,6 +450,7 @@ async function loadExamModule() {
     }
     registerEmbedClientScript(started.clientScript);
     registerOpenTestsCheck(started.hasOpenTests);
+    registerLessonGuide({ courses: started.lessonGuideCourses, script: started.guideScript });
     registerHandoutAttachmentCheck(started.handoutAttachmentCheck);
     console.log(`Exam module: active, database ${started.dbPath}`);
     return started;

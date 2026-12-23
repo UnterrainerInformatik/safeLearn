@@ -163,6 +163,7 @@ function setDrawer(open) {
   if (open) {
     document.getElementById("searchField")?.focus({ preventScroll: true });
     revealOpenPage();
+    loadGuide();
   } else {
     document.querySelector(".topbar-burger")?.focus({ preventScroll: true });
   }
@@ -185,12 +186,15 @@ function toggleSidebar() {
   wrapper.classList.toggle("sl-sidebar-folded");
   keepPlace();
   syncBurger();
+  loadGuide();
 }
+
+/** Whether the sidebar is there to be seen: the open drawer, or the column not folded away. */
+const sidebarShown = () => (isDrawer() ? drawerOpen() : !document.querySelector("#wrapper")?.classList.contains("sl-sidebar-folded"));
 
 /** What the burger says of the sidebar: shown or not. */
 function syncBurger() {
-  const shown = isDrawer() ? drawerOpen() : !document.querySelector("#wrapper")?.classList.contains("sl-sidebar-folded");
-  document.querySelector(".topbar-burger")?.setAttribute("aria-expanded", String(shown));
+  document.querySelector(".topbar-burger")?.setAttribute("aria-expanded", String(sidebarShown()));
 }
 
 function syncSidebarState() {
@@ -394,9 +398,10 @@ function showFolderInTree(path) {
   const scroller = document.querySelector(".sl-tree-scroll");
   const folder = scroller?.querySelector(`.folder[data-path="${CSS.escape(path)}"]`);
   if (!folder) return;
-  const shown = isDrawer() ? drawerOpen() : !document.querySelector("#wrapper").classList.contains("sl-sidebar-folded");
-  if (!shown) toggleSidebar();
+  if (!sidebarShown()) toggleSidebar();
   clearSearch();
+  // For this page only: the view the reader chose stays the one remembered.
+  setSidebarView("tree");
   const closed = [];
   for (let list = folder.querySelector(":scope > .folder-files"); list; list = list.parentElement.closest(".folder-files, .sidebar-dirlist")) {
     if (!list.classList.contains("normal-reveal")) closed.unshift(list);
@@ -408,6 +413,69 @@ function showFolderInTree(path) {
   const row = folder.querySelector(":scope > .folder-name");
   scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
   row.focus({ preventScroll: true });
+}
+
+/**
+ * The lesson log view (`reader-lesson-guide`). The server has rendered the
+ * switch, the view shown first and the course's name for a reader with a
+ * course; the lessons, the line below the top bar and the lesson log's pages
+ * before and after are asked for once the page is shown, by the exam module's
+ * script (`exam/client/guide.js`). Without that answer the tree is what the
+ * reader has, and the page is as readable as before.
+ */
+const guidePane = () => document.querySelector("#sidebar .sl-guide");
+
+/** The guide's own functions once its script runs, `undefined` before it is asked for. */
+let guide;
+
+/** Shows the view `view`, `log` or `tree`, without remembering it. */
+function setSidebarView(view) {
+  const sidebar = document.querySelector("#sidebar");
+  if (!sidebar?.dataset.view || sidebar.dataset.view === view) return;
+  sidebar.dataset.view = view;
+  for (const button of sidebar.querySelectorAll(".sl-view-switch button")) button.setAttribute("aria-pressed", String(button.dataset.value === view));
+  if (view === "tree") revealOpenPage();
+  else loadGuide();
+}
+
+/** The switch between the lesson log and all pages; the choice is remembered. */
+function showSidebarView(view) {
+  setSidebarView(view);
+  setParam("sv", view === "tree" ? "t" : "l");
+}
+
+/** The course chosen for the lesson log view, remembered once its lessons are there. */
+async function chooseGuideCourse(id) {
+  if ((await (await guide)?.choose(Number(id))) === true) setParam("gc", Number(id));
+}
+
+/**
+ * Loads the guide, once: on a page of the corpus always, since the page itself
+ * says where it stands; elsewhere when the view is there to be seen, and never
+ * while the page around a test hides the sidebar.
+ */
+function loadGuide() {
+  const pane = guidePane();
+  if (!pane || !pageRevealed || guide !== undefined) return;
+  const ofCorpus = !document.body.classList.contains("sl-module-page");
+  const hidden = document.documentElement.matches(".sl-writing, .sl-previewing");
+  if (!ofCorpus && (hidden || !sidebarShown() || document.querySelector("#sidebar").dataset.view !== "log")) return;
+  const page = ofCorpus ? decodeURIComponent(location.pathname).replace(/^\/md\//, "").replace(/^\/+/, "") : null;
+  guide = import(pane.dataset.script)
+    .then(({ startGuide }) => startGuide({ pane, line: document.getElementById("slGuideLine"), pager: document.querySelector(".sl-pager"), page, choose: chooseGuideCourse }))
+    .catch((error) => {
+      console.warn("[guide] The lesson log could not be loaded, the sidebar shows the tree:", error);
+      dropGuide();
+      return null;
+    });
+}
+
+/** Leaves the reader with the tree alone, as on an instance without the module. */
+function dropGuide() {
+  setSidebarView("tree");
+  guidePane()?.remove();
+  document.querySelector(".sl-view-switch")?.remove();
+  document.getElementById("slGuideLine")?.remove();
 }
 
 /**
@@ -1273,6 +1341,7 @@ function revealPage() {
   revealOpenPage(); // Nothing had a height before
   const restored = window.safeLearnRestorePosition?.();
   if (!restored) window.safeLearnJumpToHeading?.();
+  loadGuide();
 }
 
 function init() {
@@ -1324,6 +1393,10 @@ function init() {
       // here would be dropped by the next save of any other preference.
       lang: a.lang,
       loc: a.loc,
+      // The sidebar's view and the course of its lesson log (`reader-lesson-guide`),
+      // as stored too: the server reads a missing or outdated one.
+      sv: a.sv,
+      gc: a.gc,
     };
     applyAttributes();
     revealPage();

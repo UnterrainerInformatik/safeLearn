@@ -6,9 +6,10 @@
 }
 
 /* A column over the whole height: at its outer edge the thumb index, where the
-   page has one (css/theme-tabellenbuch.css), beside it the search and below
-   that the tree, which scrolls on its own (page-navigation). The results of a
-   search lie in the tree's place. */
+   page has one (css/theme-tabellenbuch.css), beside it the search, below that
+   the switch between the two views for a reader who has them (css/guide.css),
+   and the tree or the lesson log, which scrolls on its own (page-navigation).
+   The results of a search lie in their place. */
 #sidebar {
   box-sizing: border-box;
   position: fixed;
@@ -19,7 +20,7 @@
   width: var(--sl-sidebar-width);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
   overflow: hidden;
   border-right: 1px solid var(--sl-line);
   background-color: var(--sl-paper);
@@ -63,7 +64,7 @@ html.sl-sidebar-resizing * {
 /* Beside the handle, so a pane's scrollbar can be grabbed. */
 .sl-tree-pane {
   position: relative;
-  grid-row: 3;
+  grid-row: 4;
   min-height: 0;
   margin-right: 5px;
 }
@@ -214,7 +215,7 @@ html.sl-sidebar-resizing * {
 
 /* The tree's own row, and the tree below it. */
 .sidebar-title-dirlist {
-  grid-row: 2;
+  grid-row: 3;
   display: flex;
   align-items: center;
   justify-content: space-between;

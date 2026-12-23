@@ -26,6 +26,7 @@ import {
   confirmInDialog,
   consoleErrors,
   confirmPauseMs,
+  effectivePreferences,
   eventually,
   keepEvidenceOnFailure,
   openDangerDialog,
@@ -18404,5 +18405,336 @@ describe("graded work from planning (assessments-from-planning)", () => {
       await setOwnLessons(teacher, course.id, [{ weekday: 1, period: 1 }, { weekday: 1, period: 4 }, { weekday: 1, period: 5 }]);
       await api(`/curriculum-items/${online.id}`, "DELETE");
     }
+  });
+});
+
+describe("the lesson log as the reader's guide (reader-lesson-guide)", () => {
+  const periodList = "1=08:00-08:50,2=08:55-09:45,3=10:00-10:50,4=10:55-11:45";
+  const folder = "navigation-tests/(02) Second";
+  const pages = {
+    basics: `${folder}/(01) Basics (PRES).md`,
+    queries: `${folder}/(02) Queries (PRES).md`,
+    teachers: "test-fileperms-teachers.md",
+    panache: `${folder}/(03) Panache (EXE).md`,
+    homework: `${folder}/(03) Panache (HW).md`,
+    tenth: "navigation-tests/(10) Tenth/(01) Basics (PRES).md",
+    unplanned: `${folder}/(06) Podman - Containers, Compose and Podman Desktop (PRES).md`,
+  };
+  const addDays = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+  const today = viennaLocal(new Date().toISOString()).date;
+  const monday = addDays(today, 1 - weekdayOf(today));
+  /** The day `offset` days after this week's Monday. */
+  const day = (offset) => addDays(monday, offset);
+  let teacher;
+  let student;
+  let klass;
+  let wmc;
+  let pos;
+  /** The school's own days off, put away for this suite: the weeks it looks at are the real ones, holidays included. */
+  let schoolDaysOff = [];
+
+  const database = (work) => {
+    const { db } = openDatabase(run.databasePath);
+    try {
+      return work(db);
+    } finally {
+      db.close();
+    }
+  };
+  const href = (file) => `/md/${file}`;
+  /** Opens a page of the corpus and waits until the guide has answered or is not there. */
+  async function open(session, file) {
+    await openPage(session.page, href(file), "#markdown-content");
+    await session.page.waitForFunction(() => !document.querySelector(".sl-guide-weeks[aria-busy]"), { timeout: 20000 });
+  }
+  /** What the sidebar, the line and the page's end say. */
+  const shown = (session) =>
+    session.page.evaluate(() => {
+      const seen = (selector) => {
+        const element = document.querySelector(selector);
+        return Boolean(element?.checkVisibility({ visibilityProperty: true }));
+      };
+      const link = (a) => (a ? { to: decodeURIComponent(a.getAttribute("href")), text: a.textContent } : null);
+      const line = document.querySelector("#slGuideLine");
+      const state = (li) => ["is-off", "is-over", "is-today"].filter((name) => li.classList.contains(name)).join(" ");
+      return {
+        view: document.querySelector("#sidebar").dataset.view ?? null,
+        switch: seen(".sl-view-switch"),
+        tree: seen(".sl-tree-pane"),
+        guide: seen(".sl-guide"),
+        course: [document.querySelector(".sl-guide-subject")?.textContent, document.querySelector(".sl-guide-class")?.textContent].join(" "),
+        weeks: [...document.querySelectorAll(".sl-guide-week")].map((week) => ({
+          name: week.querySelector("h3").textContent,
+          rows: [...week.querySelectorAll(".sl-guide-lesson")].map((li) => ({
+            date: li.dataset.date,
+            state: state(li),
+            entries: [...li.querySelectorAll(".sl-guide-entry")].map((entry) => ({ text: [...entry.children].map((part) => part.textContent).join(" "), to: entry.href ? decodeURIComponent(entry.getAttribute("href")) : null, open: entry.getAttribute("aria-current") === "page" })),
+            quiet: [...li.querySelectorAll(".sl-guide-quiet")].map((each) => each.textContent),
+            body: li.querySelector(".sl-guide-body").textContent,
+          })),
+        })),
+        line: line && line.getClientRects().length > 0 ? line.innerText.replace(/\s+/g, " ") : null,
+        lineLinks: line ? [...line.querySelectorAll("a")].map((a) => decodeURIComponent(a.getAttribute("href"))) : [],
+        before: link(document.querySelector(".sl-pager:not([hidden]) .sl-pager-before")),
+        after: link(document.querySelector(".sl-pager:not([hidden]) .sl-pager-after")),
+        other: document.querySelector(".sl-guide-other")?.textContent ?? null,
+      };
+    });
+  /** Waits until the account holds `value` under `key`: the page stores a choice without waiting for it. */
+  const remembered = async (session, key, value) => assert.equal(await eventually(async () => (await effectivePreferences(session))?.[key], value), value, `${key} is remembered`);
+  const rowsOf = (state) => state.weeks.flatMap((week) => week.rows);
+  const rowOn = (state, date) => rowsOf(state).find((row) => row.date === date);
+  /** Runs `work` with the requests of the session's page to the guide collected. */
+  async function guideRequests(session, work) {
+    const seen = [];
+    const note = (request) => (/\/exam\/(api\/my\/guide|assets\/guide\.js)/.test(request.url()) ? seen.push(request.url()) : null);
+    session.page.on("request", note);
+    try {
+      await work();
+    } finally {
+      session.page.off("request", note);
+    }
+    return seen;
+  }
+
+  before(async () => {
+    teacher = await sharedSession("teacher");
+    if (!(await fetchAs(teacher, "/exam/api/me")).json.periods.some((period) => period.n === 3 && period.start === "10:00")) {
+      await restartApplication({ env: { SCHOOL_PERIODS: periodList } });
+      await reauthenticate(teacher);
+    }
+    await reauthenticate(await sharedSession("admin"));
+    student = await sharedSession("student");
+    await reauthenticate(student);
+    for (const session of [teacher, student]) await session.page.setViewport({ width: 1440, height: 900 });
+    const { year } = await examFixture(teacher);
+    const made = await createClassFor(teacher, year.id, { name: "8XLG", students: [student.username] });
+    assert.equal(made.status, 200, JSON.stringify(made.json));
+    klass = made.json;
+    const courseOf = async (subject) => (await fetchAs(teacher, `/exam/api/classes/${klass.id}/courses`, { method: "POST", body: { subject, language: "en" } })).json;
+    wmc = await courseOf("WMC");
+    pos = await courseOf("POS");
+    const excursion = await fetchAs(teacher, `/exam/api/calendar?class=${klass.id}`, { method: "PUT", body: { from: day(4), to: day(4), off: true, label: "Excursion" } });
+    assert.equal(excursion.status, 200, JSON.stringify(excursion.json));
+    database((db) => {
+      schoolDaysOff = db.prepare("SELECT * FROM time_off WHERE class_id IS NULL AND course_id IS NULL").all();
+      db.prepare("DELETE FROM time_off WHERE class_id IS NULL AND course_id IS NULL").run();
+      const periods = parsePeriods(periodList);
+      const every = (period) => [1, 2, 3, 4, 5].map((weekday) => ({ weekday, period }));
+      // POS is taught later the same day, so WMC's next lesson comes first except between the two.
+      enterLessons(db, wmc.id, teacher.username, every(3), periods);
+      enterLessons(db, pos.id, teacher.username, every(4), periods);
+      const insert = db.prepare("INSERT INTO plan_entry (course_id, date, period, position, path, text) VALUES (?, ?, ?, 0, ?, ?)");
+      const put = (course, date, period, what) => insert.run(course.id, date, period, what.endsWith(".md") ? what : null, what.endsWith(".md") ? null : what);
+      put(wmc, day(-4), 3, pages.basics);
+      put(wmc, day(1), 3, pages.queries);
+      put(wmc, day(2), 3, pages.teachers);
+      put(wmc, day(3), 3, pages.panache);
+      put(wmc, day(7), 3, "Repetition");
+      put(pos, day(1), 4, pages.tenth);
+      const homework = createColumn(db, wmc.id, { kind: "homework", name: "Panache HW", date: day(9) });
+      db.prepare("INSERT INTO homework_handout (assessment_id, path, visible_from) VALUES (?, ?, ?)").run(homework.id, pages.homework, day(1));
+    });
+  });
+
+  after(async () => {
+    for (const session of [student, teacher]) if (session) await setPreferences(session, {});
+    if (!klass) return;
+    database((db) => {
+      for (const row of schoolDaysOff) db.prepare(`INSERT INTO time_off (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`).run(...Object.values(row));
+      for (const course of [wmc, pos].filter(Boolean)) {
+        db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(course.id);
+        db.prepare("DELETE FROM homework_handout WHERE assessment_id IN (SELECT id FROM assessment WHERE course_id = ?)").run(course.id);
+        db.prepare("DELETE FROM assessment WHERE course_id = ?").run(course.id);
+      }
+    });
+    for (const course of [wmc, pos].filter(Boolean)) await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "DELETE" });
+    await deleteClassAsAdmin(klass.id);
+  });
+
+  test("a student starts in the lesson log, the tree is one press away, and the choice is remembered; the search covers the corpus from both", async () => {
+    const { page } = student;
+    await setPreferences(student, { sv: undefined, gc: wmc.id });
+    const html = await page.evaluate(async (url) => (await fetch(url)).text(), href(pages.queries));
+    assert.match(html, /<div id="sidebar"[^>]* data-view="log"/, "decided on the server, so no tree flashes up");
+    await open(student, pages.queries);
+    const first = await shown(student);
+    assert.deepEqual([first.view, first.switch, first.guide, first.tree, first.course], ["log", true, true, false, "WMC 8XLG"]);
+    assert.deepEqual(await page.$$eval(".sl-view-switch button", (buttons) => buttons.map((button) => [button.textContent.trim(), button.getAttribute("aria-pressed")])), [["Lesson log", "true"], ["All pages", "false"]]);
+
+    await page.focus("#searchField");
+    await page.keyboard.type("Podman");
+    await page.waitForFunction(() => /Podman/.test(document.querySelector(".sl-search-results")?.textContent ?? ""), { timeout: 10000 });
+    const searching = await shown(student);
+    assert.deepEqual([searching.guide, searching.switch, searching.tree], [false, false, false]);
+    await page.evaluate(() => clearSearch());
+    assert.equal((await shown(student)).guide, true, "the view comes back after the search");
+
+    await click(page, '.sl-view-switch button[data-value="tree"]');
+    const switched = await shown(student);
+    assert.deepEqual([switched.view, switched.guide, switched.tree], ["tree", false, true]);
+    await remembered(student, "sv", "t");
+    await open(student, pages.basics);
+    assert.equal((await shown(student)).view, "tree", "remembered on the next page");
+    await click(page, '.sl-view-switch button[data-value="log"]');
+    await remembered(student, "sv", "l");
+    await open(student, pages.queries);
+    assert.equal((await shown(student)).view, "log");
+  });
+
+  test("the lessons by their weeks: numbers, names and kinds, a page without a link, a day off, homework; nothing of held", async () => {
+    await setPreferences(student, { sv: "l", gc: wmc.id });
+    await open(student, pages.queries);
+    const state = await shown(student);
+    assert.deepEqual(state.weeks.slice(0, 3).map((week) => week.name), ["Last week", "This week", "Next week"]);
+    const queries = rowOn(state, day(1));
+    assert.deepEqual(queries.entries, [{ text: "2.02 Queries PRES", to: href(pages.queries), open: true }]);
+    assert.ok(queries.quiet.some((text) => text.includes("Panache HW")), `the homework is handed out: ${queries.quiet}`);
+    assert.deepEqual(rowOn(state, day(2)).entries.map(({ to }) => to), [null], "a page for teachers is a name");
+    const off = rowOn(state, day(4));
+    assert.deepEqual([off.state.includes("is-off"), off.body], [true, "Excursion"]);
+    assert.ok(rowOn(state, day(9)).quiet.some((text) => /due/i.test(text) && text.includes("Panache HW")));
+    assert.deepEqual(rowOn(state, day(7)).entries.map(({ text }) => text), ["Repetition"]);
+    assert.doesNotMatch(await student.page.$eval(".sl-guide", (guide) => guide.outerHTML), /held/i);
+
+    const before = state.weeks.length;
+    if (await student.page.$(".sl-guide-earlier")) {
+      const place = () => student.page.$eval('[aria-current="page"].sl-guide-entry', (entry) => entry.getBoundingClientRect().top);
+      const was = await place();
+      await click(student.page, ".sl-guide-earlier");
+      await student.page.waitForFunction((count) => document.querySelectorAll(".sl-guide-week").length > count, { timeout: 10000 }, before);
+      assert.ok(Math.abs((await place()) - was) < 60, "what was read stays where it was");
+    }
+  });
+
+  test("a second course is chosen without a reload and remembered; a page of the other course offers the change and does not switch", async () => {
+    const { page } = student;
+    await setPreferences(student, { sv: "l", gc: wmc.id });
+    await open(student, pages.tenth);
+    const offered = await shown(student);
+    assert.equal(offered.course, "WMC 8XLG");
+    assert.match(offered.other, /POS 8XLG/);
+    assert.equal(offered.line, null, "the chosen course does not name the page");
+    await page.evaluate(() => (window.__same = true));
+    await click(page, ".sl-guide-other button");
+    await page.waitForFunction(() => document.querySelector(".sl-guide-subject").textContent === "POS", { timeout: 10000 });
+    const changed = await shown(student);
+    assert.equal(changed.other, null);
+    assert.match(changed.line, /POS · 8XLG/);
+    assert.equal(await page.evaluate(() => window.__same), true, "no reload");
+    await remembered(student, "gc", pos.id);
+    await open(student, pages.queries);
+    assert.equal((await shown(student)).course, "POS 8XLG", "remembered on the next page");
+    await page.select(".sl-guide-choice select", String(wmc.id));
+    await page.waitForFunction(() => document.querySelector(".sl-guide-subject").textContent === "WMC", { timeout: 10000 });
+  });
+
+  test("the line and before and after come from the plan on a planned page, from the folder on another; an unreadable page is passed over", async () => {
+    await setPreferences(student, { sv: "l", gc: wmc.id });
+    await open(student, pages.queries);
+    const planned = await shown(student);
+    assert.match(planned.line, /WMC · 8XLG/);
+    assert.match(planned.line, /period 3/i);
+    assert.deepEqual([planned.before.to, planned.after.to], [href(pages.basics), href(pages.panache)], "Wednesday's page is a teacher's");
+    assert.match(planned.after.text, /lesson log/);
+    assert.deepEqual(planned.lineLinks, [href(pages.basics), href(pages.panache)]);
+    const [line, bar] = await student.page.evaluate(() => [document.querySelector("#slGuideLine"), document.querySelector("#markdown-content")].map((element) => element.getBoundingClientRect().top));
+    assert.ok(line >= 0 && line - bar < 60, `the line stands at the page's top: ${line}, ${bar}`);
+
+    await open(student, pages.unplanned);
+    const other = await shown(student);
+    assert.equal(other.line, null);
+    assert.equal(other.other, null);
+    assert.match(other.before.text, /in the folder Second/);
+    assert.ok(other.after.to.startsWith(`/md/${folder}/`));
+  });
+
+  test("today's lesson turns to over while the page is open", async () => {
+    const { page } = student;
+    await setPreferences(student, { sv: "l", gc: wmc.id });
+    // The school's clock at a minute before the end of Wednesday's lesson, whatever day the check runs on.
+    const { identifier } = await page.evaluateOnNewDocument((date) => {
+      const real = { fetch: window.fetch.bind(window), now: Date.now.bind(Date) };
+      window.__skipped = 0;
+      Date.now = () => real.now() + window.__skipped;
+      window.fetch = async (...args) => {
+        const response = await real.fetch(...args);
+        if (!String(args[0]).includes("/exam/api/my/guide")) return response;
+        return new Response(JSON.stringify({ ...(await response.json()), now: { date, time: "10:49" } }), { headers: { "Content-Type": "application/json" } });
+      };
+    }, day(2));
+    try {
+      await open(student, pages.queries);
+      const running = rowOn(await shown(student), day(2));
+      assert.equal(running.state, "is-today");
+      assert.match(running.body, /Today/);
+      assert.equal(rowOn(await shown(student), day(1)).state, "is-over");
+      await page.evaluate(() => {
+        window.__skipped = 2 * 60000;
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      const over = rowOn(await shown(student), day(2));
+      assert.equal(over.state, "is-over");
+    } finally {
+      await page.removeScriptToEvaluateOnNewDocument(identifier);
+    }
+  });
+
+  test("a teacher sees their courses, and a link to a page only teachers may read", async () => {
+    await setPreferences(teacher, { sv: "l", gc: wmc.id });
+    await open(teacher, pages.queries);
+    const state = await shown(teacher);
+    assert.equal(state.course, "WMC 8XLG");
+    assert.ok((await teacher.page.$$eval(".sl-guide-choice option", (options) => options.map((option) => option.textContent))).includes("POS 8XLG"));
+    assert.deepEqual(rowOn(state, day(2)).entries.map(({ to }) => to), [href(pages.teachers)]);
+    assert.equal(state.after.to, href(pages.teachers));
+  });
+
+  test("without a course of theirs a reader has the tree alone and asks for nothing", async () => {
+    const lessons = (from, to) => database((db) => db.prepare("UPDATE course_lesson_teacher SET username = ? WHERE username = ? AND course_id IN (?, ?)").run(to, from, wmc.id, pos.id));
+    const own = teacher.username.toLowerCase();
+    database((db) => db.prepare("UPDATE roster_entry SET left_at = ? WHERE class_id = ?").run(new Date().toISOString(), klass.id));
+    lessons(own, "lg-colleague");
+    try {
+      for (const session of [student, teacher]) {
+        await setPreferences(session, { sv: "l", gc: wmc.id });
+        const asked = await guideRequests(session, async () => {
+          await openPage(session.page, href(pages.queries), ".sl-tree-pane");
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        });
+        const state = await shown(session);
+        assert.deepEqual([state.view, state.switch, state.guide, state.tree, state.line], [null, false, false, true, null], session.role);
+        assert.deepEqual(asked, [], session.role);
+        assert.match(state.after.text, /in the folder Second/);
+      }
+    } finally {
+      lessons("lg-colleague", own);
+      database((db) => db.prepare("UPDATE roster_entry SET left_at = NULL WHERE class_id = ?").run(klass.id));
+    }
+  });
+
+  test("a guide that does not answer leaves a readable page, one that fails leaves the tree, and nothing is remembered", async () => {
+    const { page } = student;
+    await setPreferences(student, { sv: "l", gc: wmc.id });
+    await whileUnanswered(student, "/exam/api/my/guide", async () => {
+      await openPage(page, href(pages.queries), "#markdown-content");
+      const waiting = await page.evaluate(() => ({ text: document.querySelector("#markdown-content").innerText.length, line: document.querySelector("#slGuideLine").getBoundingClientRect().height }));
+      assert.ok(waiting.text > 20 && waiting.line >= 40, `the page is there, the line's place kept: ${JSON.stringify(waiting)}`);
+    });
+    const { identifier } = await page.evaluateOnNewDocument(() => {
+      const real = window.fetch;
+      window.fetch = (...args) => (String(args[0]).includes("/exam/api/my/guide") ? Promise.resolve(new Response("{}", { status: 500 })) : real(...args));
+    });
+    try {
+      await openPage(page, href(pages.queries), "#markdown-content");
+      await page.waitForFunction(() => !document.querySelector(".sl-guide"), { timeout: 10000 });
+      const state = await shown(student);
+      assert.deepEqual([state.view, state.switch, state.tree, state.line], ["tree", false, true, null]);
+      assert.match(state.after.text, /in the folder Second/);
+    } finally {
+      await page.removeScriptToEvaluateOnNewDocument(identifier);
+    }
+    await open(student, pages.queries);
+    assert.equal((await shown(student)).view, "log");
   });
 });

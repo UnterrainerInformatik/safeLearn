@@ -996,7 +996,8 @@ export function studentPlan(plan, viewer) {
     ...(item.plannedHomework ? { plannedHomework: { title: item.plannedHomework.title, dueDate: item.plannedHomework.dueDate } } : {}),
   });
   const plannedDue = (item) => ({ title: item.title, dueDate: item.dueDate });
-  const cancelledBy = (by) => (by ? { level: by.level, kind: by.kind, code: by.code, label: by.label } : null);
+  // With its days: the reader's sidebar shows school holidays as one row (`reader-lesson-guide`).
+  const cancelledBy = (by) => (by ? { level: by.level, kind: by.kind, code: by.code, label: by.label, fromDate: by.fromDate, toDate: by.toDate } : null);
   return {
     readOnly: true,
     course: { id: plan.course.id, subject: plan.course.subject, className: plan.course.className },

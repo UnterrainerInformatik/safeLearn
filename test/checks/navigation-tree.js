@@ -672,6 +672,29 @@ describe("the rows of the navigation tree", () => {
     }
   });
 
+  test("a page's end names the pages before and after it in the tree's order, and without the exam module the sidebar has no second view", async () => {
+    const pager = async (page) => {
+      await open(teacher, page);
+      return teacher.page.evaluate(() => ({
+        links: ["before", "after"].map((side) => document.querySelector(`.sl-pager .sl-pager-${side}`)).map((a) => (a ? [decodeURIComponent(a.getAttribute("href")), a.querySelector("small").textContent] : null)),
+        guide: document.querySelectorAll(".sl-view-switch, .sl-guide, #slGuideLine").length,
+      }));
+    };
+    const folder = await (async () => {
+      await open(teacher, deck);
+      return folderOf(teacher, second);
+    })();
+    const inOrder = folder.rows.flatMap((row) => (row.kinds.length > 0 ? row.kinds : [row.name]).map(({ to }) => to));
+    const at = inOrder.indexOf(deck);
+    const { links, guide } = await pager(deck);
+    assert.deepEqual(links.map((link) => link?.[0]), [inOrder[at - 1], inOrder[at + 1]]);
+    assert.deepEqual(links.map((link) => link[1]), ["before in the folder Second", "next in the folder Second"]);
+    assert.equal(guide, 0);
+    assert.equal((await pager(inOrder[0])).links[0], null);
+    assert.equal((await pager(inOrder.at(-1))).links[1], null);
+    assert.equal(await teacher.page.evaluate(async (url) => new DOMParser().parseFromString(await (await fetch(url)).text(), "text/html").querySelectorAll(".sl-pager").length, modulePage), 0, "no page of the corpus, no pages beside it");
+  });
+
   test("on a page without a Content list the tree takes the whole height", async () => {
     await open(teacher, modulePage);
     const { gap, pane } = await teacher.page.evaluate(() => ({

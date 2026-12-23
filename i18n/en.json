@@ -80,6 +80,27 @@
       "backToReference": "Back to reference {label}",
       "heading": "Footnotes"
     },
+    "guide": {
+      "after": "after: {name}",
+      "allPages": "All pages",
+      "before": "before: {name}",
+      "changeTo": "Change to {course}",
+      "course": "Course",
+      "earlier": "Earlier weeks",
+      "homeworkDue": "Homework due: {name}",
+      "homeworkHandout": "Homework handed out: {name}",
+      "lastWeek": "Last week",
+      "nextWeek": "Next week",
+      "noLessons": "No lessons in these weeks.",
+      "otherCourse": "This page is in the lesson log of {course}.",
+      "planned": "{name} (planned)",
+      "projectDue": "Project due: {name}",
+      "projectHandout": "Project handed out: {name}",
+      "projectRunning": "Project running: {name}",
+      "test": "Test: {name}",
+      "today": "Today",
+      "views": "View of the sidebar"
+    },
     "menu": {
       "appearance": "Appearance",
       "close": "Close",
@@ -118,6 +139,13 @@
         "close": "Close",
         "title": "Properties of this page"
       }
+    },
+    "pager": {
+      "afterInFolder": "next in the folder {folder}",
+      "afterInLog": "next in the lesson log · {date}",
+      "beforeInFolder": "before in the folder {folder}",
+      "beforeInLog": "before in the lesson log · {date}",
+      "label": "Page before and page after"
     },
     "sidebar": {
       "content": "Content",

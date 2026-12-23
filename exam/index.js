@@ -53,6 +53,7 @@ import { configurePlatform, platform } from "./submission-platform/index.js";
 import { flushAssignments, scheduleWindowSweep } from "./submissions.js";
 import { rosterPlatform, startRosterAutoSync } from "./roster-sync.js";
 import { handoutAttachmentCheck } from "./handout.js";
+import { lessonGuideCourses } from "./guide.js";
 import { openTestsOf, scheduleSweep } from "./attempts.js";
 import { parsePeriods } from "./client/periods.js";
 import { parseRetentionYears } from "./retention.js";
@@ -61,6 +62,8 @@ import { i18nOf } from "../i18n/server.js";
 
 const clientDir = path.join(import.meta.dirname, "client");
 const clientScript = "/exam/assets/exam-client.js";
+/** What fills the reader's lesson log view (`reader-lesson-guide`); loaded by the page script. */
+const guideScript = "/exam/assets/guide.js";
 
 /**
  * Express 4 does not see a rejected promise, so every async handler goes
@@ -295,12 +298,15 @@ export async function init({ startPage, renderHandout, renderPage = async () => 
     router: buildRouter(db, startPage, periods, retentionYears, renderHandout, renderPage, directory),
     embedHandlers: buildEmbedHandlers(),
     clientScript,
+    guideScript,
     // Whether the session has a test open for it right now, for the colour of
     // the top bar's Exams button.
     hasOpenTests: (req) => {
       const username = identityOf(req);
       return username !== null && openTestsOf(db, username).length > 0;
     },
+    // The courses whose lesson log the reader's sidebar offers this session (`reader-lesson-guide`).
+    lessonGuideCourses: (req) => lessonGuideCourses(db, identityOf(req), periods),
     // The stored handout paths that name no page, of the classes the request
     // sees (`corpus-references`), for the administration page and its MCP tool.
     unresolvedHandouts: async (req) => unresolvedHandouts(db, await classScope(db, req)),

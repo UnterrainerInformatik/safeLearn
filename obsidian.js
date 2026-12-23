@@ -1641,6 +1641,44 @@ export function registerOpenTestsCheck(check) {
   openTestsCheck = check;
 }
 
+let lessonGuide = null;
+
+/**
+ * What leads a reader along their courses' lesson logs (`reader-lesson-guide`,
+ * design D1), set by the module at start-up: `courses(req)` answers the
+ * reader's courses (`[{ id, subject, className }]`) at once, the one whose next
+ * lesson comes first at the front; `script` is the module script that fills
+ * the lesson log view. Null takes it away again.
+ */
+export function registerLessonGuide(guide) {
+  lessonGuide = guide;
+}
+
+/**
+ * The lesson log view of this request: `{ courses, course, view }` with the
+ * course chosen and the view shown first, `log` or `tree`. Null for a reader
+ * without a course, without the module, and when the module fails: they have
+ * the tree alone.
+ */
+async function guideOf(req) {
+  if (lessonGuide === null) return null;
+  if (req.lessonGuide === undefined) {
+    let courses = [];
+    try {
+      courses = lessonGuide.courses(req);
+    } catch (error) {
+      console.error("The reader's courses could not be read; the sidebar shows the tree:", error);
+    }
+    if (courses.length === 0) {
+      req.lessonGuide = null;
+    } else {
+      const { sv, gc } = (await getPermissionContext(req)).preferences;
+      req.lessonGuide = { courses, course: courses.find((course) => course.id === Number(gc)) ?? courses[0], view: sv === "t" ? "tree" : "log" };
+    }
+  }
+  return req.lessonGuide;
+}
+
 function escapeHtmlAttribute(value) {
   return String(value)
     .replace(/&/g, "&amp;")
@@ -4041,6 +4079,31 @@ function replacePreMarkCallouts(html) {
  * shown on the request, for `wrapInPage` to place behind the page's own.
  */
 async function getDirectoryListing(req) {
+  const root = await visibleTree(req);
+  const selected = selectedPath(req);
+  const opened = ["sidebar-dirlist"];
+  // The full path of every folder leading to the page, from the corpus root,
+  // so a namesake elsewhere in the tree is never opened.
+  const segments = selected.split("/").slice(0, -1);
+  let around = root;
+  for (const name of segments) {
+    around = around.folders.get(name);
+    if (!around) break;
+    opened.push(getCssHashKey(around.path));
+  }
+  req.openNavTreeScript = `<script lang="javascript">\nopenNavTree(${JSON.stringify(opened)});
+</script>`;
+  const topic = topicFolder(root, segments);
+  return { tree: folderContents(root, selected, topic?.folder.path ?? null), index: topic === null ? "" : await thumbIndex(req, topic) };
+}
+
+/** The folders and pages this session may see, nested, in the index's order; read once per request. */
+function visibleTree(req) {
+  req.visibleTree ??= readVisibleTree(req);
+  return req.visibleTree;
+}
+
+async function readVisibleTree(req) {
   const files = await Promise.all(
     Object.values(mdFilesDirStructure).map(async (file) => {
       const { visible } = await resolveFileVisibility(req, file.permissions);
@@ -4061,22 +4124,7 @@ async function getDirectoryListing(req) {
     }
     folder.pages.push(file);
   }
-
-  const selected = selectedPath(req);
-  const opened = ["sidebar-dirlist"];
-  // The full path of every folder leading to the page, from the corpus root,
-  // so a namesake elsewhere in the tree is never opened.
-  const segments = selected.split("/").slice(0, -1);
-  let around = root;
-  for (const name of segments) {
-    around = around.folders.get(name);
-    if (!around) break;
-    opened.push(getCssHashKey(around.path));
-  }
-  req.openNavTreeScript = `<script lang="javascript">\nopenNavTree(${JSON.stringify(opened)});
-</script>`;
-  const topic = topicFolder(root, segments);
-  return { tree: folderContents(root, selected, topic?.folder.path ?? null), index: topic === null ? "" : await thumbIndex(req, topic) };
+  return root;
 }
 
 /**
@@ -4133,6 +4181,43 @@ export function pagePlace(fullPath) {
     kind: page.kind,
   };
 }
+
+/**
+ * The page before and the page after the one shown, at its end
+ * (`page-navigation`): its neighbours in the folder, in the order of the
+ * tree's rows and of the kinds within one. The page script puts the lesson
+ * log's in their place on a page the chosen course's plan names
+ * (`reader-lesson-guide`), so a reader with a course gets the place for them
+ * also where the folder has none.
+ */
+async function getPager(req) {
+  const { t } = await i18nOf(req);
+  const selected = selectedPath(req);
+  const names = selected.split("/").slice(0, -1);
+  let folder = await visibleTree(req);
+  for (const name of names) folder = folder?.folders.get(name);
+  const pages = folder ? groupUnits(folder.pages).flatMap((unit) => unit.pages.map(({ page }) => page.path)) : [];
+  const at = pages.indexOf(selected);
+  const before = at > 0 ? pages[at - 1] : null;
+  const after = at >= 0 && at < pages.length - 1 ? pages[at + 1] : null;
+  if (before === null && after === null && (await guideOf(req)) === null) return "";
+  const inFolder = names.length === 0 ? t("app.sidebar.site") : parseFolderName(names.at(-1)).name;
+  const link = (path, side, caption) => {
+    if (path === null) return "";
+    const { number, name, kind } = pagePlace(path);
+    return `<a class="sl-pager-${side}" rel="${side === "before" ? "prev" : "next"}" href="/${encodePathPreservingSlashes(dirPrefix + path)}"><small>${escapeHtmlAttribute(caption)}</small><span class="sl-pager-page">${
+      number === null ? "" : `<span class="sl-pager-number">${number}</span>`
+    }<span class="sl-pager-name">${escapeHtmlAttribute(name)}</span>${kind === null ? "" : kindChip(kind)}</span></a>`;
+  };
+  return `<nav class="sl-pager nav-font" aria-label="${escapeHtmlAttribute(t("app.pager.label"))}"${before === null && after === null ? " hidden" : ""}>${link(before, "before", t("app.pager.beforeInFolder", { folder: inFolder }))}${link(
+    after,
+    "after",
+    t("app.pager.afterInFolder", { folder: inFolder })
+  )}</nav>`;
+}
+
+/** The line below the top bar that says where the page stands in the lesson log: its place, which the page script fills or gives back. */
+const guideLine = `<div id="slGuideLine" class="sl-guide-line nav-font"></div>`;
 
 /** A kind as the chip that has its colour (css/sidebar.css). */
 const kindChip = (kind) => `<span class="sl-kind" data-kind="${kind}">${kind}</span>`;
@@ -4654,6 +4739,31 @@ async function getTopBar(startPage, req, title = null, properties = null, crumbs
   `;
 }
 
+/**
+ * The lesson log view of the sidebar and the switch between it and the tree
+ * (`reader-lesson-guide`): the frame the page script fills after the page is
+ * shown. Empty for a reader without a course.
+ */
+async function getGuidePane(req) {
+  const guide = await guideOf(req);
+  if (guide === null) return "";
+  const { t } = await i18nOf(req);
+  const { courses, course, view } = guide;
+  const nameOf = ({ subject, className }) => `${subject} ${className.toUpperCase()}`;
+  return `
+    <div class="sl-view-switch sl-segments" role="group" aria-label="${escapeHtmlAttribute(t("app.guide.views"))}">${segments("showSidebarView", [["log", t("exam.plan.title")], ["tree", t("app.guide.allPages")]], view)}</div>
+    <div class="sl-guide" data-course="${course.id}" data-script="${escapeHtmlAttribute(lessonGuide.script)}">
+      <div class="sl-guide-head"><b class="sl-guide-subject">${escapeHtmlAttribute(course.subject)}</b><span class="sl-guide-class">${escapeHtmlAttribute(course.className.toUpperCase())}</span>${
+        courses.length < 2
+          ? ""
+          : `<span class="sl-guide-choice"><span aria-hidden="true">${escapeHtmlAttribute(t("app.guide.course"))}</span>${lucideIcon("ChevronDown", null, "14px")}<select aria-label="${escapeHtmlAttribute(t("app.guide.course"))}" onchange="chooseGuideCourse(this.value)">${courses
+              .map((each) => `<option value="${each.id}"${each === course ? " selected" : ""}>${escapeHtmlAttribute(nameOf(each))}</option>`)
+              .join("")}</select></span>`
+      }</div>
+      <div class="sl-guide-scroll"><div class="sl-guide-weeks" aria-busy="true"></div></div>
+    </div>`;
+}
+
 async function getSideBar(req) {
   const { t } = await i18nOf(req);
   const { tree, index } = await getDirectoryListing(req);
@@ -4702,6 +4812,7 @@ async function getSideBar(req) {
     <div id="searchResults" class="sidebar-menu sl-search-results" role="listbox" aria-label="${escapeHtmlAttribute(t("app.sidebar.searchResults"))}"
         data-text-show-headings="${escapeHtmlAttribute(t("app.sidebar.showHeadings"))}"
         data-text-untitled="${escapeHtmlAttribute(t("app.sidebar.untitled"))}"></div>
+    ${await getGuidePane(req)}
     <button type="button" class="sidebar-title sidebar-title-dirlist" aria-expanded="false" aria-controls="sidebar-dirlist" onclick="toggleDirList('sidebar-dirlist')"><b>${t("app.sidebar.site")}</b><span class="sidebar-dirlist-chevron">${lucideIcon(
       "ChevronRight",
       null,
@@ -5098,6 +5209,7 @@ export async function wrapInPage(html, startPage, req, options = {}) {
   // corpus, and its content is not the reader's to dress (css/module-base.css).
   const place = title === null ? pagePlace(selectedPath(req)) : { topic: null, number: null };
   const look = await lookAttributes(req, place.topic);
+  const guide = await guideOf(req);
   // The properties message sits inside #markdown-content, as the module's
   // dialogs do, so it follows the dark mode as that is switched. It is on the
   // footer's line, so the page view's text has the document view's lines.
@@ -5135,13 +5247,13 @@ export async function wrapInPage(html, startPage, req, options = {}) {
         ${await getBurger(req)}
         <div id="topbar" class="nav-font">${await getTopBar(startPage, req, title, properties, options.crumbs, place.number)}</div>
         <div id="wrapper"${options.sidebarFolded ? ' class="sl-sidebar-folded"' : ""}>
-          <div id="sidebar" class="nav-font" role="complementary" aria-label="${escapeHtmlAttribute(t("app.sidebar.navigation"))}">${await getSideBar(req)}</div>
+          <div id="sidebar" class="nav-font"${guide === null ? "" : ` data-view="${guide.view}"`} role="complementary" aria-label="${escapeHtmlAttribute(t("app.sidebar.navigation"))}">${await getSideBar(req)}</div>
           <div class="sl-scrim"></div>
           <div id="markdown-content"${options.wide ? ` class="sl-wide${options.margins ? " sl-margins" : ""}"` : ""}>
-          ${header}${pageHead(place)}
+          ${title === null && guide !== null ? guideLine : ""}${header}${pageHead(place)}
     `;
   const post = `
-          ${footer}${propertiesDialog(properties, t)}
+          ${footer}${title === null ? await getPager(req) : ""}${propertiesDialog(properties, t)}
           </div>
           ${await getContentPane(req)}
           <div id="topdown-menu" class="nav-font" role="dialog" aria-labelledby="sl-menu-title">

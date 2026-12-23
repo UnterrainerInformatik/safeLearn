@@ -80,6 +80,27 @@
       "backToReference": "Zurück zum Verweis {label}",
       "heading": "Fußnoten"
     },
+    "guide": {
+      "after": "danach: {name}",
+      "allPages": "Alle Seiten",
+      "before": "davor: {name}",
+      "changeTo": "Zu {course} wechseln",
+      "course": "Kurs",
+      "earlier": "Frühere Wochen",
+      "homeworkDue": "Abgabe Hausübung: {name}",
+      "homeworkHandout": "Hausübung wird ausgegeben: {name}",
+      "lastWeek": "Letzte Woche",
+      "nextWeek": "Nächste Woche",
+      "noLessons": "Keine Stunden in diesen Wochen.",
+      "otherCourse": "Diese Seite steht im Lehrstoff von {course}.",
+      "planned": "{name} (geplant)",
+      "projectDue": "Abgabe Projekt: {name}",
+      "projectHandout": "Projekt wird ausgegeben: {name}",
+      "projectRunning": "Projekt läuft: {name}",
+      "test": "Test: {name}",
+      "today": "Heute",
+      "views": "Ansicht der Seitenleiste"
+    },
     "menu": {
       "appearance": "Erscheinungsbild",
       "close": "Schließen",
@@ -118,6 +139,13 @@
         "close": "Schließen",
         "title": "Eigenschaften dieser Seite"
       }
+    },
+    "pager": {
+      "afterInFolder": "als Nächstes im Ordner {folder}",
+      "afterInLog": "als Nächstes im Lehrstoff · {date}",
+      "beforeInFolder": "davor im Ordner {folder}",
+      "beforeInLog": "davor im Lehrstoff · {date}",
+      "label": "Seite davor und Seite danach"
     },
     "sidebar": {
       "content": "Inhalt",
