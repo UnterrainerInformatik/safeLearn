@@ -1,39 +1,57 @@
+/* A callout is a note at the margin: a line in its own colour, its title in a
+   shade of it that reads on the ground in both schemes. The colour is the
+   callout's kind, set by the renderer as `--sl-callout`. */
 .obsidian-callout {
-  line-height: 1em;
-  padding: 0.6em;
-  padding-left: 1.35em;
-  padding-right: 1.35em;
-  border-radius: 5px;
-  margin-top: 0.5em;
-  margin-bottom: 0.5em;
+  box-sizing: border-box;
+  margin: 1em 0;
+  padding: 0.7em 0.95em;
+  border: 1px solid var(--sl-line);
+  border-left: 4px solid var(--sl-callout, var(--sl-accent));
+  background-color: var(--sl-wash);
+  font-size: 0.96em;
+}
+
+.obsidian-collapsable-trigger {
+  align-items: center;
+  color: color-mix(in srgb, var(--sl-callout, var(--sl-accent)) 55%, var(--sl-ink));
 }
 
 .obsidian-callout-icon {
-  width: 1em;
-  height: 1em;
-  line-height: 1.35em;
-  margin-right: 1em;
+  flex: none;
+  display: flex;
+  margin-right: 0.5em;
+}
+
+.obsidian-callout-icon span,
+.obsidian-callout-chevron span {
+  display: flex;
 }
 
 .obsidian-callout-title {
-  line-height: 1.35em;
-  position: relative;
-  top: 0em;
+  min-width: 0;
   font-size: 0.89em;
-  font-weight: 600;
-  display: inline-block;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
-.obsidian-callout-content {
-  vertical-align: middle;
-  padding-top: 0px;
+.obsidian-callout-content > :first-child {
+  margin-top: 0.2em;
+}
+
+.obsidian-callout-content > :last-child {
+  margin-bottom: 0;
 }
 
 .collapsable {
-  vertical-align: middle;
   opacity: 0;
-  padding-top: 0px;
+  padding-top: 0;
   max-height: 0;
   overflow: hidden;
   transition: padding 0.3s ease, max-height 0.3s ease, transform 0.3s ease, opacity 0.3s ease;
+}
+
+/* On the callout's own ground, code stands on the page's. */
+#markdown-content .callout :not(pre) > code {
+  background-color: var(--sl-paper);
 }

@@ -45,6 +45,10 @@
   --sl-exam-border-field: #6e7781;
   --sl-exam-border-solid: #d0d7de;
   --sl-exam-border-rule: #5f5f5f;
+  /* The ink, the links and the table heads a module page has of its own (css/module-base.css). */
+  --sl-exam-page-ink: #000000;
+  --sl-exam-page-link: #0000ee;
+  --sl-exam-surface-head: #d0d0d0;
   --sl-exam-border-dashed: rgba(127, 127, 127, 0.5);
   --sl-exam-text: #24292e;
   --sl-exam-text-disabled: #959da5;
@@ -94,7 +98,6 @@
   --sl-exam-shadow-button-inset: rgba(255, 255, 255, 0.25);
   --sl-exam-shadow-ghost: rgba(0, 0, 0, 0.3);
   --sl-exam-backdrop: rgba(0, 0, 0, 0.4);
-  --sl-exam-text-on-light: #24292e;
   /* The planning pages' bricks (planning-bricks D1): per kind a translucent
      fill and an opaque edge, from the kinds' palette in css/sidebar.css; a
      neutral brick for texts, a violet one for a test's sitting. */
@@ -146,6 +149,9 @@
 .dark-mode,
 .sl-exam-drag-ghost.is-dark {
   --sl-exam-surface: #1e1e1e;
+  --sl-exam-page-ink: #e2e2e2;
+  --sl-exam-page-link: #b4b4ff;
+  --sl-exam-surface-head: #505050;
   --sl-exam-surface-field: #22272e;
   --sl-exam-surface-subtle: #2a2a2a;
   --sl-exam-surface-hover: rgba(255, 255, 255, 0.12);
@@ -872,6 +878,14 @@
   }
 }
 
+/* A student's page is read like the material and keeps the material's margin. */
+@media screen and (max-width: 1024px) {
+  #markdown-content.sl-wide.sl-margins {
+    padding-left: var(--sl-pad);
+    padding-right: var(--sl-pad);
+  }
+}
+
 /* While a student's own attempt is open (`sl-writing` on <html>), and while a
    teacher's preview shows the test (`sl-previewing`), the page offers no way
    off it: no sidebar, no burger, none of the top bar's buttons on the right and
@@ -900,11 +914,13 @@ html.sl-previewing .sl-content-pane {
 @media screen and (min-width: 1025px) {
   html.sl-writing #markdown-content,
   html.sl-previewing #markdown-content {
-    padding-left: 0;
+    max-width: calc(var(--sl-measure) + 2 * var(--sl-pad));
+    padding-left: var(--sl-pad);
   }
 
   html.sl-writing #markdown-content.sl-wide,
   html.sl-previewing #markdown-content.sl-wide {
+    max-width: none;
     padding-left: 20px;
   }
 }
@@ -927,54 +943,6 @@ html.sl-previewing:fullscreen body::after {
   border: 8px solid var(--sl-exam-open);
   pointer-events: none;
   z-index: 2147483647;
-}
-
-/* An anchor drawn as the top bar's buttons are, in their ink: the buttons stay
-   light in the dark theme, so the theme's link colours (`movement.css`, at a
-   higher specificity) would paint a pale icon on a light button. */
-a.sl-exam-button,
-.dark-mode a.sl-exam-button:link,
-.dark-mode a.sl-exam-button:visited,
-.dark-mode a.sl-exam-button:hover {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--sl-exam-text-on-light);
-  text-decoration: none;
-}
-
-/* A student's Exams button while a test is open for them: violet, in both
-   themes, so it is seen from any page without being looked for. */
-a.sl-exam-button.sl-exam-open,
-.dark-mode a.sl-exam-button.sl-exam-open:link,
-.dark-mode a.sl-exam-button.sl-exam-open:visited {
-  background-color: var(--sl-exam-open);
-  border-color: var(--sl-exam-open-hover);
-  color: var(--sl-exam-text-on-fill);
-}
-a.sl-exam-button.sl-exam-open:hover,
-.dark-mode a.sl-exam-button.sl-exam-open:hover {
-  background-color: var(--sl-exam-open-hover);
-  color: var(--sl-exam-text-on-fill);
-}
-
-/* The module's button stands left of the student/teacher switch, with room
-   between the two. */
-.topbar-menu .sl-exam-button + .flipswitch {
-  margin-left: var(--sl-exam-space-3);
-}
-
-/* A student's button names its page beside the icon while there is room. */
-.sl-exam-button-label {
-  margin-left: 6px;
-  margin-right: var(--sl-exam-space-1);
-  position: relative;
-  top: -1px;
-}
-@media screen and (max-width: 700px) {
-  .sl-exam-button-label {
-    display: none;
-  }
 }
 
 /* The table conventions every module table shares (`gradebook-sheet`). */

@@ -92,7 +92,7 @@ components:
 
 # Design System: SafeLearn
 
-This file records the incumbent system of the exam module (the teacher area and the students' module pages), whose tokens live in `css/exam.css`. The Markdown reader, the navigation and the presentation have stylesheets of their own (`css/markdown.css`, `css/sidebar.css`, `css/reveal-theme-moon.css`) and follow the reader's chosen fonts; they are not described here.
+This file records two systems. The sections from Overview to Do's and Don'ts describe the exam module (the teacher area and the students' module pages), whose tokens live in `css/exam.css`. The last section, [The Reader](#the-reader), describes what a reader of the material sees: the frame around every page and the rendered Markdown, whose tokens live in `css/tokens.css`. The presentation has a stylesheet of its own (`css/reveal-theme-moon.css`) and is not described here.
 
 ## Overview
 
@@ -245,3 +245,40 @@ What the planning pages hold is a brick: a flat tile with a 6px radius, a quiet 
 - **Don't** add mascots, badges, illustrations or reward animations.
 - **Don't** nest menus or send the teacher to another page for a step that fits where they are.
 - **Don't** weight every cell the same; a grid shows what matters first.
+
+## The Reader
+
+**North Star: "Tabellenbuch"**, the printed book of tables a technician keeps at the bench: numbered chapters with a coloured thumb index at the edge, one accent per chapter, tables ruled by lines, text set to be read. The frame (top bar, sidebar, settings menu) is the same around the material and around the module's pages; the content of a module page keeps the values of the sections above.
+
+### Colour
+
+- A page has **one accent**: the colour of the numbered folder it lies in, by the folder's position, eight colours repeating (`--sl-topic-1` to `-8`). Outside a numbered folder the accent is a neutral slate (`--sl-topic-none`). It marks the rule over a second-level heading, the head of a table, the page's number, the open page in the tree and the current entry of the Content list. White text on every one of them clears 4.5:1.
+- `--sl-accent-deep` is the accent mixed until it can be read as text, `--sl-accent-wash` until it is a ground. Both are computed, so a new topic colour is one value.
+- Ground and text: Paper `#ffffff` / `#14171c`, Ink `#14181f` / `#e6e9ee`, Soft `#56606e` / `#9aa4b2`, Wash `#f3f5f8` / `#1c2027`, Line `#d9dee5` / `#2c323b` (light / dark). Prose clears 7:1 in both schemes.
+- Links are blue (`--sl-link`) and underlined, never the accent. The kinds TECH, PRES, EXE keep one filled palette in both schemes, shared with the module's bricks.
+- A callout keeps its type's colour in its title, icon and left edge; its ground is the neutral wash.
+
+**The One Look Rule.** Every button of the top bar looks the same. Filled means "on now": the chosen side of a switch, the open settings menu. Violet means a test is open.
+
+### Type and measure
+
+- The reader's own fonts and text size govern: headings are sized in `em` (2.15, 1.55, 1.2, 1), code at 0.9em.
+- The reading column is 720px (`--sl-measure`), at most 90 characters a line, with a margin of 40px, 32px at 1024px and below, 20px at 640px and below (`--sl-pad`).
+- Nothing widens the page: a table, a code block or a formula scrolls within itself; side-by-side blocks stack at 640px and below.
+
+### Parts
+
+- **Thumb index:** 52px at the left edge, one tab per numbered folder beside the open one, number over a short name; the open one is larger. It is the index of a book, not a menu: it opens the folder in the tree and stays on the page.
+- **Page number:** folder and position, `3.02`, in the top bar and with the kind above the first heading. No number, no head.
+- **Table:** the head on the accent wash under a 3px accent rule, rows parted by lines, no vertical ones.
+- **Code:** on the wash behind an accent edge, its language named in small capitals.
+- **Drawer:** at 1024px and below the sidebar covers the page's left part over the full height, the rest dimmed and held still.
+- **Settings menu:** groups with a small-caps heading, a label left and its control right; the whole screen on a phone. Never an icon without a word.
+- **Search results** stand where the tree stands, the query marked by ground and underline.
+
+### Rules
+
+- **Do** name a variable of `css/tokens.css` for every colour; a reader stylesheet holds none of its own and no rule for the dark scheme (`test/reader-css.test.js`).
+- **Do** give a further theme its own file of values; the parts and their behaviour stay.
+- **Don't** give a page a second accent, or use the accent for a state.
+- **Don't** let a rule for the material reach an element of the exam module, or the other way round (`css/module-base.css`).

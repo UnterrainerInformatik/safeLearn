@@ -1,89 +1,92 @@
-.flipswitch {
-  position: relative;
-  width: 80px;
-}
-
-.flipswitch input[type=checkbox] {
-  display: none;
+/* The student/teacher switch of the top bar: both words, the one in effect
+   filled. A checkbox underneath, so it is one control for the keyboard. */
+.flipswitch input[type="checkbox"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
 }
 
 .flipswitch-label {
-  display: block;
-  overflow: hidden;
-  cursor: pointer;
-  border: 1px solid #999999;
-  border-radius: 8px;
-}
-
-.flipswitch-inner {
-  width: 200%;
-  margin-left: -100%;
-  transition: margin 0.3s ease-in 0s;
-}
-
-.flipswitch-inner:before, .flipswitch-inner:after {
-  float: left;
-  width: 50%;
-  height: 20px;
-  padding: 0;
-  line-height: 12px;
-  font-size: 14px;
-  color: #fffffff0;
-  font-family: Consolas, monospace;
-  font-weight: bold;
+  display: inline-flex;
   box-sizing: border-box;
+  height: 36px;
+  overflow: hidden;
+  border: 1px solid var(--sl-line);
+  border-radius: var(--sl-radius-m);
+  background-color: var(--sl-paper);
+  color: var(--sl-ink);
+  font-size: 13px;
+  line-height: 34px;
+  cursor: pointer;
+  user-select: none;
 }
 
-.flipswitch-inner:before {
-  content: attr(data-off);
-  padding-left: 8px;
-  padding-right: 20px;
-  padding-top: 3px;
-  background-color: #256799f0;
-  color: #FFFFFF;
+.flipswitch-label span {
+  padding: 0 9px;
 }
 
-.flipswitch-inner:after {
-  content: attr(data-on);
-  padding-right: 8px;
-  padding-top: 3px;
-  background-color: #ff5050f0;
-  color: #ffffff;
-  text-align: right;
+.flipswitch-cb:checked + .flipswitch-label span:first-child,
+.flipswitch-cb:not(:checked) + .flipswitch-label span:last-child {
+  background-color: var(--sl-ink);
+  color: var(--sl-paper);
+  font-weight: 700;
 }
 
-.flipswitch-switch {
-  width: 15px;
-  margin: -3.5px;
-  background: #FAFBFCf0;
-  border: 1px solid #999999f0;
-  border-radius: 8px;
+.flipswitch-cb:focus-visible + .flipswitch-label {
+  outline: 2px solid var(--sl-focus);
+  outline-offset: 1px;
+}
+
+/* A labelled setting that is on or off: the words, then the switch. */
+.sl-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.sl-switch input {
+  appearance: none;
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 40px;
+  height: 22px;
+  margin: 0;
+  border: 1px solid var(--sl-soft);
+  border-radius: 11px;
+  background-color: var(--sl-wash);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.sl-switch input::after {
+  content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
-  right: 75px;
-  /* Not `all`: it would hold back the hiding it inherits from a closed menu. */
-  transition: right 0.3s ease-in 0s;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background-color: var(--sl-soft);
+  transition: transform 0.15s ease;
 }
 
-.flipswitch-cb:checked + .flipswitch-label .flipswitch-inner {
-  margin-left: 0;
+.sl-switch input:checked {
+  border-color: var(--sl-ink);
+  background-color: var(--sl-ink);
 }
 
-.flipswitch-cb:checked + .flipswitch-label .flipswitch-switch {
-  right: 0;
+.sl-switch input:checked::after {
+  background-color: var(--sl-paper);
+  transform: translateX(18px);
 }
 
-.menu.flipswitch {
-  width: 180px;
+.sl-switch input:focus-visible {
+  outline: 2px solid var(--sl-focus);
+  outline-offset: 2px;
 }
-.menu.flipswitch-inner:before {
-  background-color: #256799;
-}
-.menu.flipswitch-inner:after {
-  background-color: #9d4444;
-}
-.menu.flipswitch-switch {
-  right: 170px;
-}
-/* The labels come from the markup (data-off, data-on), in the reader's language. */

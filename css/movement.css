@@ -1,61 +1,3 @@
-/* The settings menu slides in from the right edge as a whole. It keeps its width
-   and its ground throughout: a width that grows would wrap its rows anew in
-   every frame, and a ground that fades in lets the page show through them. */
-#topdown-menu {
-  width: 270px;
-  padding-top: 10px;
-  padding-left: 10px;
-  position: fixed;
-  right: 0px;
-  z-index: 1000;
-  border-bottom-left-radius: 10px;
-  border-top-left-radius: 10px;
-  font-size: 12px;
-  overflow: hidden;
-  background-color: #f0f0f0f0;
-  transform: translateX(100%);
-  /* Closed, it can be neither seen, hit nor reached by keyboard. Only once the
-     slide is over, so closing stays visible. */
-  visibility: hidden;
-  transition: background-color 0.3s ease-in-out, transform 0.2s cubic-bezier(0.4, 0, 1, 1), opacity 0.15s ease-out, visibility 0s linear 0.2s;
-}
-
-#topdown-menu.dark-mode {
-  background-color: #2d2d2d !important;
-}
-
-#topdown-menu.width-reveal {
-  transform: none;
-  visibility: visible;
-  transition: background-color 0.3s ease-in-out, transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.15s ease-out, visibility 0s;
-}
-
-/* The gear turns inside its button; the button itself stays upright. */
-.topdown-menu-chevron svg {
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.topdown-menu-chevron.menu-open svg {
-  transform: rotate(90deg);
-}
-
-/* Without movement: the menu fades in its place, the gear stands still. */
-@media (prefers-reduced-motion: reduce) {
-  #topdown-menu {
-    transform: none;
-    opacity: 0;
-    transition-delay: 0s, 0s, 0s, 0.15s;
-  }
-
-  #topdown-menu.width-reveal {
-    transition-delay: 0s;
-  }
-
-  .topdown-menu-chevron.menu-open svg {
-    transform: none;
-  }
-}
-
 .row {
   display: flex;
 }
@@ -72,9 +14,6 @@
 .obsidian-callout-chevron {
   margin-left: 0px;
   transition: transform 0.3s ease;
-  transform-origin: 50% 10.4px;
-  align-self: top;
-  justify-self: center;
 }
 
 .rotated.obsidian-callout-chevron {
@@ -86,74 +25,26 @@
    link that changes appearance once it has been followed reads as a different
    kind of element, and where a reader has been is invisible to the author. */
 .sidebar-menu a:link,
-.sidebar-menu a:visited,
-.folder-files a:link,
-.folder-files a:visited {
-  color: blue;
+.sidebar-menu a:visited {
+  color: var(--sl-ink);
   text-decoration: none;
-}
-
-.sidebar-menu a:hover,
-.folder-files a:hover {
-  color: darkblue;
 }
 
 /* Running text, where a link does carry an underline, so colour is not the only
    thing marking it. */
 #markdown-content a:link,
 #markdown-content a:visited {
-  color: #0000EE;
+  color: var(--sl-link);
   text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
 }
 
-/* The dark theme, written at the specificity the rule above forces: it carries
-   an ID, so a bare `.dark-mode a:link` would lose to it and paint #0000EE on a
-   near-black page at about 1.3:1. The navigation selector stays beside it for
-   the chrome, which no ID scopes. */
-.dark-mode a:link,
-.dark-mode a:visited,
-#markdown-content.dark-mode a:link,
-#markdown-content.dark-mode a:visited {
-  color: #b4b4ff;
+#markdown-content a:hover {
+  text-decoration-thickness: 2px;
 }
 
-/* Lighter than its own resting state, which is the direction a hover goes on a
-   dark ground; the value it replaces was darker, and measured 4.47:1. */
-.dark-mode a:hover,
-#markdown-content.dark-mode a:hover {
-  color: #d4d4ff;
-}
-
-.sidebar-title-content {
-  margin-top: 20px;
-}
-
-.sidebar-title-dirlist {
-  margin-top: 10px;
-  cursor: pointer;
-}
-
-.sidebar-dirlist {
-  opacity: 0;
-  visibility: visible;
-  padding-top: 0px;
-  margin-left: 7px;
-  max-height: 0;
-  overflow: hidden;
-  transition: background-color 0.3s ease-in-out, padding 0.3s ease, max-height 0.3s ease, opacity 0.3s ease-in-out, visibility 0.3s step-start;
-}
-
-.sidebar-dirlist-chevron {
-  display: inline-flex;
-  flex: 0 0 26px;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  color: #333;
-  transition: transform 0.3s ease;
-}
-
-#sidebar.dark-mode .sidebar-dirlist-chevron {
-  color: #e2e2e2;
+#markdown-content a:focus-visible {
+  outline: 2px solid var(--sl-focus);
+  outline-offset: 2px;
 }

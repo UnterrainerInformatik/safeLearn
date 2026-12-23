@@ -565,7 +565,8 @@ describe("search", () => {
    */
   const answerShape = {
     body: ["results"],
-    result: ["name", "path", "snippet", "headings"],
+    // `title`, `number` and `kind` are the file name and its folder's, read as a unit.
+    result: ["name", "title", "number", "kind", "path", "snippet", "headings"],
     heading: ["text", "occurrence"],
   };
 
@@ -874,6 +875,74 @@ describe("search", () => {
         `${jumpPage} matches in its headings but is ranked below ${found[bodyOnly].path}, which matches ` +
           `only in body text`
       );
+    }
+  });
+
+  // ---- What the reader is shown ----
+
+  /** Types `text` into the empty search field and waits for a result. */
+  const typeQuery = async (session, text) => {
+    await session.page.focus("#searchField");
+    await session.page.keyboard.type(text);
+    await session.page.waitForSelector("#searchResults .sl-search-result", { visible: true });
+  };
+
+  test("a passage is quoted without markup, and a tag in it stays text", async () => {
+    const session = sessions.get("teacher");
+    const found = await results(session, "inline-permissions");
+    assert.ok(found.length > 0);
+    for (const { path: file, snippet } of found) {
+      assert.ok(!/(^|\s)#{2,}\s|\]\]|\[\[|\*\*/.test(snippet ?? ""), `${file} quotes markup: ${snippet}`);
+    }
+    await render(session, jumpPage);
+    const nodes = await session.page.evaluate(() => {
+      showSearchResults([{ name: "x", title: "x", number: null, kind: null, path: "/x", snippet: "the <b>element</b>", headings: [] }], "element");
+      const snippet = document.querySelector(".sl-search-snippet");
+      return { text: snippet.textContent, bold: snippet.querySelectorAll("b").length, marks: [...snippet.querySelectorAll("mark")].map((mark) => mark.textContent) };
+    });
+    assert.deepEqual(nodes, { text: "the <b>element</b>", bold: 0, marks: ["element"] });
+  });
+
+  test("the query is marked without regard to case in the name, the passage and the headings", async () => {
+    const session = sessions.get("student");
+    await render(session, jumpPage);
+    await typeQuery(session, "WIDE");
+    const shown = await session.page.evaluate(() => {
+      const entry = [...document.querySelectorAll(".sl-search-result")].find((one) => one.querySelector("a").href.includes("Wide%20things"));
+      const marks = (selector) => [...entry.querySelectorAll(`${selector} mark`)].map((mark) => mark.textContent);
+      const line = getComputedStyle(entry.querySelector("mark")).borderBottomStyle;
+      return { name: marks(".sl-search-name"), passage: marks(".sl-search-snippet").length > 0, headings: marks(".sl-search-headings"), line };
+    });
+    assert.deepEqual(shown.name, ["Wide"]);
+    assert.ok(shown.passage && shown.headings.includes("Wide"), JSON.stringify(shown));
+    assert.equal(shown.line, "solid", "the mark has a sign besides its colour");
+  });
+
+  test("the results stand in the tree's place, a unit with its number and kind, and the emptied field shows the tree as it was", async () => {
+    const session = sessions.get("student");
+    await session.page.setViewport({ width: 1440, height: 500 });
+    try {
+      await render(session, "/md/navigation-tests/(02) Second/(02) Queries (PRES).md");
+      await session.page.evaluate(() => (document.querySelector(".sl-tree-scroll").scrollTop = 130));
+      const tree = () =>
+        session.page.evaluate(() => ({
+          scrolled: document.querySelector(".sl-tree-scroll").scrollTop,
+          open: [...document.querySelectorAll('.folder-name[aria-expanded="true"]')].length,
+          shown: [...document.querySelectorAll(".sidebar-dirlist :is(.sl-nav-row, .folder-name)")].filter((row) => row.checkVisibility({ visibilityProperty: true })).length > 0,
+        }));
+      const before = await tree();
+      assert.ok(before.shown && before.scrolled === 130 && before.open > 0);
+      await typeQuery(session, "Panache");
+      assert.equal((await tree()).shown, false, "no row of the tree is visible beside the results");
+      const unit = await session.page.evaluate(() => {
+        const row = [...document.querySelectorAll(".sl-search-result-row")].find((one) => one.querySelector("a").href.includes("Panache%20(TECH)"));
+        return ["number", "name", "row-kind"].map((part) => row.querySelector(`.sl-search-${part}`).textContent);
+      });
+      assert.deepEqual(unit, ["2.03", "Panache", "TECH"]);
+      for (let i = 0; i < "Panache".length; i++) await session.page.keyboard.press("Backspace");
+      assert.deepEqual(await tree(), before);
+    } finally {
+      await session.page.setViewport({ width: 1280, height: 900 });
     }
   });
 

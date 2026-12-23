@@ -31,7 +31,7 @@ import express from "express";
 
 import { Marked } from "marked";
 import markedShiki from "marked-shiki";
-import { bundledLanguages, getHighlighter } from "shiki";
+import { bundledLanguages, createCssVariablesTheme, getHighlighter } from "shiki";
 import { sanitizeHtml } from "./sanitize.js";
 import {
   transformerNotationDiff,
@@ -43,14 +43,26 @@ import {
   transformerMetaWordHighlight,
 } from "@shikijs/transformers";
 
+// A page's code takes its colours from the reader's theme: this one writes
+// `var(--sl-code-…)` for every colour (css/tokens.css), so a block follows a
+// change of the scheme without being rendered again. A deck has a look of its
+// own and no such variables; its code keeps the two fixed themes.
+const pageTheme = createCssVariablesTheme({ name: "sl-page", variablePrefix: "--sl-code-", fontStyle: true });
 const lightTheme = "material-theme-lighter";
 const darkTheme = "one-dark-pro";
 const highlighter = await getHighlighter({
   langs: Object.keys(bundledLanguages),
-  themes: [darkTheme, lightTheme]
+  themes: [darkTheme, lightTheme, pageTheme]
 });
+/** Writes the block's language on it, for the label css/markdown.css draws. */
+const nameTheLanguage = (lang) => ({
+  pre(node) {
+    if (lang && !["text", "plaintext", "txt", "plain"].includes(lang)) node.properties["data-language"] = lang;
+  },
+});
+
 /**
- * A `marked` for one render, in the session's light or dark code theme.
+ * A `marked` for one render, its code in `theme`.
  *
  * Built per render rather than once per theme: `marked-footnote` keeps its
  * numbering in the extension instance, and a render that lexes while another
@@ -74,6 +86,7 @@ function buildMarked(theme, labels) {
           theme,
           meta: { __raw: props.join(" ") }, // required by `transformerMeta*`
           transformers: [
+            nameTheLanguage(lang),
             transformerNotationDiff(),
             transformerNotationHighlight(),
             transformerNotationWordHighlight(),
@@ -143,7 +156,7 @@ async function sanitizeAndParseMarkdown(data, req, options = {}) {
     // the text (`obsidian-comments`), so no view renders one.
     d = stripComments(d);
     d = await preParse(d, req, options);
-    const marked = await markedFor(req);
+    const marked = await markedFor(req, options);
     let html = await marked.parse(d);
     html = manipulateHtml(html, req);
     // Reached only for a file this session may see, so only such a file hands
@@ -160,17 +173,18 @@ async function sanitizeAndParseMarkdown(data, req, options = {}) {
   }
 }
 
-/** A `marked` for this render, in the code theme of the session's dark-mode preference. */
-async function markedFor(req) {
-  let dm = 0;
-  if (withoutIdentity()) {
-    dm = (await getPermissionContext(req)).preferences.dm;
-  } else if (req.user.accessTokenDecoded.config) {
-    const a = JSON.parse(req.user.accessTokenDecoded.config);
-    dm = a.dm;
+/**
+ * A `marked` for this render: a page's code in the reader's theme, a deck's in
+ * the code theme of the session's dark-mode preference.
+ */
+async function markedFor(req, { deck = false } = {}) {
+  let theme = pageTheme.name;
+  if (deck) {
+    const { dm } = (await getPermissionContext(req)).preferences;
+    theme = dm === 1 ? darkTheme : lightTheme;
   }
   const { t } = await i18nOf(req);
-  return buildMarked(dm == 1 ? darkTheme : lightTheme, {
+  return buildMarked(theme, {
     footnotes: t("app.footnotes.heading"),
     backToReference: t("app.footnotes.backToReference", { label: "{0}" }),
   });
@@ -604,7 +618,7 @@ async function registerRoutes(app, identity) {
         }
         const reveal = req.query.reveal;
         if (reveal) {
-          render(data, { embedDefaults: true })
+          render(data, { embedDefaults: true, deck: true })
             .then(({ html, properties }) => wrapInReveal(splitForReveal(html), req, { properties }))
             .then((r) => {
               res.send(r);

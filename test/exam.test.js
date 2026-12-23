@@ -2651,7 +2651,7 @@ describe("the module bar", () => {
       await open(`/exam/courses/${course.id}/gradebook?semester=ws`);
       const sidebar = () => teacher.page.evaluate(() => document.querySelector("#sidebar").getBoundingClientRect().width);
       assert.equal(await sidebar(), 0, "folded on a module page");
-      await click(teacher.page, "#topbar .topbar-burger");
+      await click(teacher.page, ".topbar-burger");
       await teacher.page.waitForFunction(() => document.querySelector("#sidebar").getBoundingClientRect().width > 100, { timeout: 5000 });
       await render(teacher, plainPage);
       assert.ok((await sidebar()) > 100, "shown again on the next corpus page");

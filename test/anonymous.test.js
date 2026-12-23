@@ -248,6 +248,22 @@ describe("without an identity provider, with teacher as the reader role", () => 
     assert.ok(text.includes(examVariant) && !text.includes(practiceVariant), "exam view on: exam only");
   });
 
+  test("the colour scheme and the theme are kept in the browser, and the menu has no account line", async () => {
+    await setPreferences(reader, { dm: 0 });
+    await render(reader, permissionsPage);
+    await reader.page.evaluate(() => toggleTopdownMenu(true));
+    assert.equal(await reader.page.$(".sl-menu-account"), null, "nobody is signed in, so there is nothing to sign out of");
+    assert.equal(await reader.page.$('#topdown-menu [onclick*="logout"]'), null);
+    for (const act of [() => click(reader.page, '#schemeChoice button[data-value="1"]'), () => reader.page.evaluate(() => setTheme("tabellenbuch"))]) {
+      const stored = reader.page.waitForResponse((response) => response.url().endsWith("/userattributes") && response.request().method() === "POST");
+      await act();
+      await stored;
+    }
+    await render(reader, examPage);
+    assert.deepEqual(await reader.page.evaluate(() => ({ ...document.documentElement.dataset })).then(({ slTheme, slScheme }) => [slTheme, slScheme]), ["tabellenbuch", "dark"]);
+    await setPreferences(reader, { dm: 0 });
+  });
+
   test("a second browser keeps preferences of its own", async () => {
     await setPreferences(reader, { vt: 1, ve: 1 });
     const second = await instance.reader();
@@ -317,7 +333,7 @@ describe("without an identity provider, with teacher as the reader role", () => 
         toggleSidebar();
         return { resized, folded, unfolded: state() };
       });
-      assert.deepEqual(measured, { resized: [270, "260px"], folded: [0, "0px"], unfolded: [270, "260px"] });
+      assert.deepEqual(measured, { resized: [260, "300px"], folded: [0, "40px"], unfolded: [260, "300px"] }, "the text keeps its margin beside the sidebar and without it");
       // A module page (`sl-wide`) ends at the window's edge beside the sidebar as well, however little it holds.
       const right = await fresh.page.evaluate(() => {
         const content = document.querySelector("#markdown-content");

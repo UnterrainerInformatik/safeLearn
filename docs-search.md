@@ -186,11 +186,16 @@ A result is a **document**, not an occurrence. It carries its name, its path, on
 ```json
 {
   "name": "Sorting Algorithms",
+  "title": "Sorting Algorithms",
+  "number": null,
+  "kind": null,
   "path": "/md/algorithms/sorting.md",
   "snippet": "…comparison sorts, of which quicksort is the one that…",
   "headings": [ { "text": "Quicksort", "occurrence": 1 } ]
 }
 ```
+
+`title`, `number` and `kind` are the file name read as a unit (`material-names.js`); `number` and `kind` are `null` for a page that has none. The snippet is text: `readableText` in `search-text.js` takes the Markdown marks out after it was cut from the filtered passage, so it cannot bring back what the filter removed.
 
 One snippet per document is what the sidebar has room to show, and what is not shown is not sent. The list itself is built client-side with `createElement` and `textContent` throughout: a snippet is corpus text quoted back, and corpus text is written by people who may write angle brackets, so assembling the list as markup would make every document containing a `<script>` in a code fence a hazard on the way to the reader.
 ## What The Search Deliberately Does Not Do

@@ -81,11 +81,36 @@
       "heading": "Footnotes"
     },
     "menu": {
+      "appearance": "Appearance",
+      "close": "Close",
+      "content": "Content",
+      "font": "Font",
+      "fontNavigation": "Navigation",
+      "fontText": "Text",
       "format": "Format",
       "language": "Language",
-      "lightDark": "light/dark",
-      "logout": "logout",
-      "rememberLastPage": "remember last visited page"
+      "languageAndFormat": "Language and format",
+      "logout": "Log out",
+      "optional": "Show optional blocks",
+      "print": "Print",
+      "printDocument": "As a document",
+      "printPresentation": "As a presentation",
+      "rememberLastPage": "Remember the last visited page",
+      "scheme": "Colours",
+      "schemeDark": "Dark",
+      "schemeDevice": "Device",
+      "schemeLight": "Light",
+      "size": "Text size",
+      "sizeLarger": "Larger",
+      "sizeSmaller": "Smaller",
+      "spacing": "Line spacing",
+      "spacingTighter": "Tighter",
+      "spacingWider": "Wider",
+      "standard": "Standard",
+      "theme": "Theme",
+      "title": "Settings",
+      "variantPrivate": "Show the private variant",
+      "view": "View as"
     },
     "page": {
       "properties": {
@@ -101,18 +126,16 @@
       "resize": "Resize sidebar",
       "search": "Search",
       "searchHint": "at least {count} characters",
+      "searchPlaceholder": "Search the pages",
       "searchResults": "Search results",
       "showHeadings": "Show the headings the matches are under",
       "site": "Site",
+      "topics": "Topics",
       "untitled": "(untitled)"
     },
     "switch": {
-      "optionalHidden": "no optional",
-      "optionalShown": "optional blocks",
-      "student": "student",
-      "teacher": "teacher",
-      "variantPrivate": "private variant",
-      "variantPublic": "public variant"
+      "student": "Student",
+      "teacher": "Teacher"
     },
     "topbar": {
       "examModule": "Exam module",
@@ -120,6 +143,7 @@
       "exams": "Exams",
       "examsTitle": "My tests and results",
       "path": "Path to this page",
+      "presentation": "Open as a presentation",
       "showFolder": "Show this folder in the sidebar"
     }
   },

@@ -1,0 +1,268 @@
+/* The reader's design values ("Tabellenbuch", `reader-themes`): every colour,
+   space and radius the reader's stylesheets use, the light scheme first and the
+   dark one below. A reader stylesheet names a variable and never a colour of
+   its own (`test/reader-css.test.js`).
+
+   `<html>` carries `data-sl-theme` and `data-sl-scheme` from the server, and
+   `data-sl-topic` on a page inside a numbered folder. A further theme is a file
+   `css/theme-<name>.css` that gives these variables other values under
+   `html[data-sl-theme="<name>"]`; see docs-development.md.
+
+   The dark values stand twice, for the scheme chosen and for the device's: CSS
+   cannot join a selector and a media query. The check compares the two. */
+:root {
+  /* Without it Firefox draws light bars into the dark scheme. */
+  scrollbar-color: var(--sl-soft) transparent;
+  --sl-accent: var(--sl-topic-none);
+  /* Ground, text and lines. */
+  --sl-paper: #ffffff;
+  --sl-ink: #14181f;
+  --sl-soft: #56606e;
+  --sl-line: #d9dee5;
+  --sl-wash: #f3f5f8;
+  --sl-edge: #eceff3;
+  --sl-cover: #14181f;
+  --sl-float: #ffffff;
+  --sl-link: #1850b8;
+  --sl-focus: #1850b8;
+  --sl-scrim: rgba(10, 14, 20, 0.55);
+  --sl-shadow: 0 8px 28px rgba(15, 20, 30, 0.18);
+  /* The colour a numbered folder has by its position (mod 8), with white text
+     on it; a page in no such folder has the neutral accent. */
+  --sl-on-accent: #ffffff;
+  --sl-topic-1: #2456d6;
+  --sl-topic-2: #d1361f;
+  --sl-topic-3: #7a4fd0;
+  --sl-topic-4: #0e8058;
+  --sl-topic-5: #0e7fa8;
+  --sl-topic-6: #b5179e;
+  --sl-topic-7: #587f00;
+  --sl-topic-8: #a66900;
+  --sl-topic-none: #4b5a6f;
+  /* What an accent is mixed with to be read as text, and to be a ground. */
+  --sl-deep-share: 72%;
+  --sl-deep-with: #000000;
+  --sl-wash-share: 11%;
+  --sl-wash-with: #ffffff;
+  /* The kinds (`material-names`), one palette for the navigation's chips and
+     the module's kind tags and bricks (css/exam.css): each pair at 4.5:1 or
+     better, the same in both schemes. */
+  --sl-kind-other: #c62828;
+  --sl-kind-other-text: #ffffff;
+  --sl-kind-tech: #1b6e33;
+  --sl-kind-tech-text: #ffffff;
+  --sl-kind-pres: #9be29b;
+  --sl-kind-pres-text: #10361a;
+  /* What a student works through: an exercise, a learning route. */
+  --sl-kind-exe: #ffd740;
+  --sl-kind-exe-text: #3a2c00;
+  /* The tests button while a test is open. */
+  --sl-open: #6d28d9;
+  --sl-open-text: #ffffff;
+  /* The query in a search result, and the author's highlights. */
+  --sl-mark: #ffe36b;
+  --sl-highlight: rgba(255, 208, 0, 0.4);
+  --sl-highlight-red: rgba(233, 49, 71, 0.25);
+  --sl-highlight-orange: rgba(236, 117, 0, 0.25);
+  --sl-highlight-yellow: rgba(224, 172, 0, 0.3);
+  --sl-highlight-green: rgba(8, 185, 78, 0.25);
+  --sl-highlight-blue: rgba(8, 109, 221, 0.22);
+  --sl-highlight-purple: rgba(120, 82, 238, 0.22);
+  /* Code: the names Shiki's variable theme writes into the markup (app.js). */
+  --sl-code-background: #f3f5f8;
+  --sl-code-foreground: #14181f;
+  --sl-code-token-keyword: #8b2fc9;
+  --sl-code-token-constant: #a84b08;
+  --sl-code-token-string: #0a6243;
+  --sl-code-token-string-expression: #0a6243;
+  --sl-code-token-comment: #5d6673;
+  --sl-code-token-function: #1850b8;
+  --sl-code-token-parameter: #a84b08;
+  --sl-code-token-punctuation: #56606e;
+  --sl-code-token-link: #1850b8;
+
+  /* Space and shape, the same in both schemes. */
+  --sl-measure: 720px;
+  --sl-pad: 40px;
+  --sl-topbar-height: 50px;
+  --sl-thumb-width: 52px;
+  --sl-radius-s: 3px;
+  --sl-radius-m: 6px;
+  --sl-radius-l: 8px;
+}
+
+@media screen and (max-width: 1024px) {
+  :root {
+    --sl-pad: 32px;
+  }
+}
+
+@media screen and (max-width: 640px) {
+  :root {
+    --sl-pad: 20px;
+  }
+}
+
+html {
+  color-scheme: light;
+}
+
+html[data-sl-scheme="dark"] {
+  color-scheme: dark;
+  --sl-paper: #14171c;
+  --sl-ink: #e6e9ee;
+  --sl-soft: #9aa4b2;
+  --sl-line: #2c323b;
+  --sl-wash: #1c2027;
+  --sl-edge: #0e1014;
+  --sl-cover: #0e1014;
+  --sl-float: #1f242c;
+  --sl-link: #8ab4ff;
+  --sl-focus: #8ab4ff;
+  --sl-scrim: rgba(0, 0, 0, 0.65);
+  --sl-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);
+  --sl-on-accent: #ffffff;
+  --sl-topic-1: #2456d6;
+  --sl-topic-2: #d1361f;
+  --sl-topic-3: #7a4fd0;
+  --sl-topic-4: #0e8058;
+  --sl-topic-5: #0e7fa8;
+  --sl-topic-6: #b5179e;
+  --sl-topic-7: #587f00;
+  --sl-topic-8: #a66900;
+  --sl-topic-none: #4b5a6f;
+  --sl-deep-share: 50%;
+  --sl-deep-with: #ffffff;
+  --sl-wash-share: 25%;
+  --sl-wash-with: #14171c;
+  --sl-kind-other: #c62828;
+  --sl-kind-other-text: #ffffff;
+  --sl-kind-tech: #1b6e33;
+  --sl-kind-tech-text: #ffffff;
+  --sl-kind-pres: #9be29b;
+  --sl-kind-pres-text: #10361a;
+  --sl-kind-exe: #ffd740;
+  --sl-kind-exe-text: #3a2c00;
+  --sl-open: #6d28d9;
+  --sl-open-text: #ffffff;
+  --sl-mark: #6b5a00;
+  --sl-highlight: rgba(255, 208, 0, 0.3);
+  --sl-highlight-red: rgba(251, 70, 76, 0.35);
+  --sl-highlight-orange: rgba(233, 151, 63, 0.35);
+  --sl-highlight-yellow: rgba(224, 222, 113, 0.3);
+  --sl-highlight-green: rgba(68, 207, 110, 0.3);
+  --sl-highlight-blue: rgba(2, 122, 255, 0.35);
+  --sl-highlight-purple: rgba(168, 130, 255, 0.35);
+  --sl-code-background: #1c2027;
+  --sl-code-foreground: #e6e9ee;
+  --sl-code-token-keyword: #c79bf2;
+  --sl-code-token-constant: #f0a35a;
+  --sl-code-token-string: #7fd6a8;
+  --sl-code-token-string-expression: #7fd6a8;
+  --sl-code-token-comment: #8a93a0;
+  --sl-code-token-function: #8ab4ff;
+  --sl-code-token-parameter: #f0a35a;
+  --sl-code-token-punctuation: #9aa4b2;
+  --sl-code-token-link: #8ab4ff;
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-sl-scheme="system"] {
+    color-scheme: dark;
+    --sl-paper: #14171c;
+    --sl-ink: #e6e9ee;
+    --sl-soft: #9aa4b2;
+    --sl-line: #2c323b;
+    --sl-wash: #1c2027;
+    --sl-edge: #0e1014;
+  --sl-cover: #0e1014;
+    --sl-float: #1f242c;
+    --sl-link: #8ab4ff;
+    --sl-focus: #8ab4ff;
+    --sl-scrim: rgba(0, 0, 0, 0.65);
+    --sl-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);
+    --sl-on-accent: #ffffff;
+    --sl-topic-1: #2456d6;
+    --sl-topic-2: #d1361f;
+    --sl-topic-3: #7a4fd0;
+    --sl-topic-4: #0e8058;
+    --sl-topic-5: #0e7fa8;
+    --sl-topic-6: #b5179e;
+    --sl-topic-7: #587f00;
+    --sl-topic-8: #a66900;
+    --sl-topic-none: #4b5a6f;
+    --sl-deep-share: 50%;
+    --sl-deep-with: #ffffff;
+    --sl-wash-share: 25%;
+    --sl-wash-with: #14171c;
+    --sl-kind-other: #c62828;
+    --sl-kind-other-text: #ffffff;
+    --sl-kind-tech: #1b6e33;
+    --sl-kind-tech-text: #ffffff;
+    --sl-kind-pres: #9be29b;
+    --sl-kind-pres-text: #10361a;
+    --sl-kind-exe: #ffd740;
+    --sl-kind-exe-text: #3a2c00;
+    --sl-open: #6d28d9;
+    --sl-open-text: #ffffff;
+    --sl-mark: #6b5a00;
+    --sl-highlight: rgba(255, 208, 0, 0.3);
+    --sl-highlight-red: rgba(251, 70, 76, 0.35);
+    --sl-highlight-orange: rgba(233, 151, 63, 0.35);
+    --sl-highlight-yellow: rgba(224, 222, 113, 0.3);
+    --sl-highlight-green: rgba(68, 207, 110, 0.3);
+    --sl-highlight-blue: rgba(2, 122, 255, 0.35);
+    --sl-highlight-purple: rgba(168, 130, 255, 0.35);
+    --sl-code-background: #1c2027;
+    --sl-code-foreground: #e6e9ee;
+    --sl-code-token-keyword: #c79bf2;
+    --sl-code-token-constant: #f0a35a;
+    --sl-code-token-string: #7fd6a8;
+    --sl-code-token-string-expression: #7fd6a8;
+    --sl-code-token-comment: #8a93a0;
+    --sl-code-token-function: #8ab4ff;
+    --sl-code-token-parameter: #f0a35a;
+    --sl-code-token-punctuation: #9aa4b2;
+    --sl-code-token-link: #8ab4ff;
+  }
+}
+
+/* The colour of the numbered folder a page lies in, or an entry stands for. */
+[data-sl-topic="1"] {
+  --sl-accent: var(--sl-topic-1);
+}
+
+[data-sl-topic="2"] {
+  --sl-accent: var(--sl-topic-2);
+}
+
+[data-sl-topic="3"] {
+  --sl-accent: var(--sl-topic-3);
+}
+
+[data-sl-topic="4"] {
+  --sl-accent: var(--sl-topic-4);
+}
+
+[data-sl-topic="5"] {
+  --sl-accent: var(--sl-topic-5);
+}
+
+[data-sl-topic="6"] {
+  --sl-accent: var(--sl-topic-6);
+}
+
+[data-sl-topic="7"] {
+  --sl-accent: var(--sl-topic-7);
+}
+
+[data-sl-topic="8"] {
+  --sl-accent: var(--sl-topic-8);
+}
+
+/* The accent as text and as a ground, computed wherever an accent is set. */
+:root,
+[data-sl-topic] {
+  --sl-accent-deep: color-mix(in srgb, var(--sl-accent) var(--sl-deep-share), var(--sl-deep-with));
+  --sl-accent-wash: color-mix(in srgb, var(--sl-accent) var(--sl-wash-share), var(--sl-wash-with));
+}

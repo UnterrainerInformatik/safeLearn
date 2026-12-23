@@ -45,6 +45,7 @@ const modules = [
   "legibility",
   "navigation",
   "navigation-tree",
+  "reader-settings",
   "presentation",
   "search",
   "search-keyboard",

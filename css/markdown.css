@@ -1,17 +1,134 @@
-/* No transition on its width or padding: both follow the sidebar, and a slide
-   would lay the whole page out anew in every frame - on the exam pages' large
-   tables slowly enough to hold up the pointer. */
+/* The rendered material. Its rules leave out the exam module's content, on a
+   page of its own and inside a corpus page: `:where(:not(…))` adds no weight. */
+
+/* The reading column: `--sl-measure` wide with `--sl-pad` on both sides, beside
+   the sidebar. No transition on its width or padding: both follow the sidebar,
+   and a slide would lay the whole page out anew in every frame - on the exam
+   pages' large tables slowly enough to hold up the pointer. */
 #markdown-content {
-  margin: auto;
-  min-width: 830.67px;
-  max-width: 830.67px;
-  padding-left: var(--sl-sidebar-width);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: calc(var(--sl-measure) + 2 * var(--sl-pad) + var(--sl-sidebar-width));
+  margin: 0 auto;
+  padding: 0 var(--sl-pad) 48px calc(var(--sl-sidebar-width) + var(--sl-pad));
+}
+
+/* The document view has no sidebar to stand beside. */
+#wrapper:not(:has(> #sidebar)) > #markdown-content {
+  max-width: calc(var(--sl-measure) + 2 * var(--sl-pad));
+  padding-left: var(--sl-pad);
+}
+
+/* The head of a numbered page: its number, then its kind. */
+.sl-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 28px;
+  color: var(--sl-soft);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+}
+
+#markdown-content :is(h1, h2, h3, h4, h5, h6):where(:not(.sl-exam *, .sl-module-page *)) {
+  line-height: 1.25;
+  font-weight: 700;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+
+#markdown-content h1:where(:not(.sl-exam *, .sl-module-page *)) {
+  margin: 0.55em 0 0.6em;
+  font-size: 2.15em;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+#markdown-content h2:where(:not(.sl-exam *, .sl-module-page *)) {
+  margin: 1.8em 0 0.4em;
+  padding-top: 0.4em;
+  border-top: 4px solid var(--sl-accent);
+  font-size: 1.55em;
+}
+
+#markdown-content h3:where(:not(.sl-exam *, .sl-module-page *)) {
+  margin: 1.6em 0 0.4em;
+  font-size: 1.2em;
+}
+
+#markdown-content h4:where(:not(.sl-exam *, .sl-module-page *)) {
+  margin: 1.3em 0 0.3em;
+  color: var(--sl-accent-deep);
+  font-size: 1em;
+}
+
+#markdown-content h5:where(:not(.sl-exam *, .sl-module-page *)),
+#markdown-content h6:where(:not(.sl-exam *, .sl-module-page *)) {
+  margin: 1.2em 0 0.3em;
+  color: var(--sl-soft);
+  font-size: 0.9em;
+}
+
+#markdown-content p:where(:not(.sl-exam *, .sl-module-page *)) {
+  margin: 0.6em 0;
+  overflow-wrap: break-word;
+}
+
+#markdown-content :is(ul, ol):where(:not(.sl-exam *, .sl-module-page *)) {
+  margin: 0.5em 0;
+  padding-left: 1.5em;
+}
+
+#markdown-content li:where(:not(.sl-exam *, .sl-module-page *)) {
+  margin: 0.25em 0;
+  overflow-wrap: break-word;
+}
+
+#markdown-content li:where(:not(.sl-exam *, .sl-module-page *))::marker {
+  color: var(--sl-accent-deep);
+}
+
+/* A blank line between two items makes the whole list "loose" (CommonMark), so
+   every item's text becomes a paragraph with the browser's 1em margins - a link
+   list grouped by blank lines then reads double-spaced. Inside an item the
+   paragraphs keep only a small gap, close to what Obsidian shows. */
+#markdown-content li > p {
+  margin-top: 0.2em;
+  margin-bottom: 0.2em;
+}
+
+#markdown-content blockquote:where(:not(.sl-exam *, .sl-module-page *)) {
+  margin: 0.9em 0;
+  padding: 2px 0 2px 18px;
+  border-left: 4px solid var(--sl-accent);
+  font-size: 1.05em;
+}
+
+#markdown-content hr:where(:not(.sl-exam *, .sl-module-page *)) {
+  margin: 2em 0;
+  border: 0;
+  border-top: 1px solid var(--sl-line);
 }
 
 #markdown-content img {
   object-fit: contain;
   max-width: 100%;
   height: auto;
+}
+
+#markdown-content video,
+#markdown-content iframe {
+  max-width: 100%;
+}
+
+/* A diagram keeps its size and scrolls where it is wider than the column. */
+#markdown-content pre.mermaid {
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 /* An embedded PDF: the column's width and a readable height, unless the author
@@ -23,67 +140,90 @@
   width: 100%;
   max-width: 100%;
   height: 80vh;
-  border: 1px solid #5f5f5f;
+  border: 1px solid var(--sl-line);
 }
 
-#markdown-content table {
-  border-collapse: collapse;
-  /* No horizontal margin: beside `max-width: 100%` below it is exactly what
-     would put the table one pixel past the edge of a narrow screen. */
-  margin: 1px 0;
-  border: 1px solid #5f5f5f;
-  /* A table is the one thing on a page that is as wide as its content needs and
-     will not reflow, so on a narrow screen it pushed the whole page sideways.
-     It scrolls within its own box instead. `fit-content` is what keeps it
-     sizing to its columns rather than filling the column the way a block does,
-     which is the appearance it has everywhere the column is wide enough. */
+/* A table is the one thing on a page that is as wide as its content needs and
+   will not reflow, so on a narrow screen it pushed the whole page sideways. It
+   scrolls within its own box instead. `fit-content` keeps it sizing to its
+   columns rather than filling the column the way a block does. */
+#markdown-content table:where(:not(.sl-exam *, .sl-module-page *)) {
+  box-sizing: border-box;
   display: block;
   width: fit-content;
   max-width: 100%;
+  margin: 1em 0;
   overflow-x: auto;
+  border-collapse: collapse;
+  border-top: 3px solid var(--sl-accent);
+  border-bottom: 1px solid var(--sl-ink);
+  font-size: 0.9em;
+  line-height: 1.45;
 }
 
-#markdown-content table th {
-  border: 1px solid #5f5f5f;
-  background-color: #d0d0d0;
-  text-align: center;
-  text-transform: capitalize;
-  font-weight: bold;
-  padding: 6px;
-}
-#markdown-content.dark-mode table th {
-  background-color: #505050;
+#markdown-content th:where(:not(.sl-exam *, .sl-module-page *)) {
+  padding: 8px 12px;
+  background-color: var(--sl-accent-wash);
+  font-weight: 700;
+  vertical-align: bottom;
 }
 
-#markdown-content table td {
-  border: 1px solid #5f5f5f;
-  padding: 6px;
+/* The author's alignment is an attribute, which any rule here would beat. */
+#markdown-content th:not([align]):where(:not(.sl-exam *, .sl-module-page *)) {
+  text-align: left;
+}
+
+#markdown-content td:where(:not(.sl-exam *, .sl-module-page *)) {
+  padding: 8px 12px;
+  border-top: 1px solid var(--sl-line);
+  vertical-align: top;
+}
+
+#markdown-content td[align="right"]:where(:not(.sl-exam *, .sl-module-page *)) {
+  font-variant-numeric: tabular-nums;
 }
 
 /* The family name is the one getFontImports() emits for a shipped font -
    "main " plus the file's basename - and the chain behind it ends in a generic,
    so a font that fails to load degrades to a monospace rather than to whatever
    the browser defaults to. See docs-development.md. */
-/* A blank line between two items makes the whole list "loose" (CommonMark), so
-   every item's text becomes a paragraph with the browser's 1em margins - a link
-   list grouped by blank lines then reads double-spaced. Inside an item the
-   paragraphs keep only a small gap, close to what Obsidian shows. */
-#markdown-content li > p {
-  margin-top: 0.2em;
-  margin-bottom: 0.2em;
-}
-
 .shiki {
-  /* A <pre> does not wrap at all by default, which is what kept the two wrapping
-     declarations below from ever doing anything: a block wider than the column
-     pushed the whole page sideways instead. Only visible on a narrow screen,
-     which is to say only since the viewport declaration reached one. */
-  white-space: pre-wrap;
   word-wrap: break-word;
   overflow-wrap: anywhere;
   line-height: 1.3em;
   font-size: 0.9em;
   font-family: "main FiraCode", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* A line of code is not broken: a block too wide scrolls within itself. */
+#markdown-content pre.shiki:where(:not(.sl-exam *, .sl-module-page *)) {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0.9em 0;
+  padding: 0.7em 1em;
+  overflow-x: auto;
+  border: 1px solid var(--sl-line);
+  border-left: 4px solid var(--sl-accent);
+  line-height: 1.5;
+  tab-size: 4;
+  white-space: pre;
+}
+
+/* The language, named by the renderer (app.js); it stays while the code scrolls. */
+#markdown-content pre.shiki[data-language]:where(:not(.sl-exam *, .sl-module-page *))::before {
+  content: attr(data-language);
+  position: sticky;
+  left: 0;
+  display: block;
+  width: fit-content;
+  margin-bottom: 0.5em;
+  color: var(--sl-soft);
+  font-family: system-ui, sans-serif;
+  font-size: 0.7em;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+  text-transform: uppercase;
 }
 
 /* Inline code, in the face and proportion of the block beside it. The child
@@ -97,35 +237,109 @@
   overflow-wrap: anywhere;
 }
 
+/* In a table a name in code keeps its column wide enough; the table scrolls. */
+#markdown-content :is(td, th) code {
+  overflow-wrap: break-word;
+}
+
+#markdown-content :not(pre) > code:where(:not(.sl-exam *, .sl-module-page *)) {
+  padding: 1px 5px;
+  border-radius: var(--sl-radius-s);
+  background-color: var(--sl-wash);
+}
+
+/* Columns the author set side by side; one below the other on a phone. */
+.side-by-side {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+
+.side-by-side-col {
+  min-width: 0;
+}
+
+.side-by-side-col > :first-child {
+  margin-top: 0;
+}
+
+@media screen and (max-width: 640px) {
+  .side-by-side {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  #markdown-content h1:where(:not(.sl-exam *, .sl-module-page *)) {
+    font-size: 1.7em;
+  }
+
+  #markdown-content h2:where(:not(.sl-exam *, .sl-module-page *)) {
+    font-size: 1.4em;
+  }
+
+  /* What scrolls sideways runs to both edges of the screen. */
+  #markdown-content > pre.shiki:where(:not(.sl-module-page *)),
+  #markdown-content > .side-by-side > .side-by-side-col > pre.shiki:where(:not(.sl-module-page *)),
+  #markdown-content > table:where(:not(.sl-module-page *)) {
+    max-width: calc(100% + 2 * var(--sl-pad));
+    margin-left: calc(var(--sl-pad) * -1);
+    margin-right: calc(var(--sl-pad) * -1);
+  }
+
+  #markdown-content > pre.shiki:where(:not(.sl-module-page *)),
+  #markdown-content > .side-by-side > .side-by-side-col > pre.shiki:where(:not(.sl-module-page *)) {
+    padding-left: calc(var(--sl-pad) - 4px);
+    border-right: 0;
+  }
+
+  #markdown-content > table:where(:not(.sl-module-page *)) {
+    padding-left: calc(var(--sl-pad) - 12px);
+  }
+}
+
 /* A file's `header` and `footer` properties (`frontmatter-properties`): a quiet
    line above and below the content, in the reading column's own font. */
 .sl-file-header,
 .sl-file-footer {
+  color: var(--sl-soft);
   font-size: 0.85em;
-  opacity: 0.7;
 }
 
 .sl-file-header {
-  padding-bottom: 0.4em;
+  padding: 0.8em 0 0.4em;
   margin-bottom: 1em;
-  border-bottom: 1px solid rgba(127, 127, 127, 0.35);
+  border-bottom: 1px solid var(--sl-line);
 }
 
 .sl-file-footer {
   padding-top: 0.4em;
   margin-top: 2em;
-  border-top: 1px solid rgba(127, 127, 127, 0.35);
+  border-top: 1px solid var(--sl-line);
 }
 
 /* The properties message of the page view: names over values, a list as its
-   items. Inside #markdown-content, so it follows the dark mode. */
+   items. */
 .sl-properties {
   max-width: min(36em, calc(100vw - 32px));
   box-sizing: border-box;
+  border: 1px solid var(--sl-line);
+  border-radius: var(--sl-radius-l);
+  background-color: var(--sl-float);
+  box-shadow: var(--sl-shadow);
+  color: var(--sl-ink);
 }
 
-.sl-properties h2 {
+.sl-properties::backdrop {
+  background-color: var(--sl-scrim);
+}
+
+#markdown-content .sl-properties h2 {
   margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 
 .sl-properties-list dt {
@@ -148,17 +362,6 @@
   text-align: right;
 }
 
-#markdown-content.dark-mode .sl-properties {
-  color-scheme: dark;
-  background-color: #1e1e1e;
-  color: #e2e2e2;
-  border-color: #545d68;
-}
-
-#markdown-content.dark-mode .sl-properties::backdrop {
-  background: rgba(0, 0, 0, 0.6);
-}
-
 /* Footnotes (`footnote-rendering`): the list after the content, its heading
    for screen readers only, as marked-footnote writes it. */
 .sr-only {
@@ -176,8 +379,15 @@
 section.footnotes {
   margin-top: 2em;
   padding-top: 0.5em;
-  border-top: 1px solid rgba(128, 128, 128, 0.4);
+  border-top: 1px solid var(--sl-line);
   font-size: 0.9em;
+}
+
+/* Written for screen readers only, so it takes no heading's box. */
+#markdown-content section.footnotes h2.sr-only {
+  margin: -1px;
+  padding: 0;
+  border: 0;
 }
 
 a[data-footnote-ref] {

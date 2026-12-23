@@ -2,6 +2,7 @@ import { fetchAccount, keycloakConfig, SessionEndedError } from "./middlewares/k
 import { languageOf, localeOf } from "./i18n/t.js";
 import { authMode, withoutIdentity } from "./auth-mode.js";
 import { accountFromCookies } from "./reader-preferences.js";
+import { schemeOf, themeOf } from "./reader-themes.js";
 
 /**
  * The context one request decides every one of its directives against.
@@ -51,7 +52,7 @@ const namesReservedForRoles = new Set([
  * session, never hand it any. The language and the format (`ui-language`)
  * grant nothing either way; theirs are English and de-AT.
  */
-const defaultPreferences = Object.freeze({ ve: 0, vt: 0, va: 0, lang: languageOf(), loc: localeOf() });
+const defaultPreferences = Object.freeze({ ve: 0, vt: 0, va: 0, lang: languageOf(), loc: localeOf(), dm: schemeOf(), th: themeOf() });
 
 /**
  * How a role name is compared, wherever it comes from: the directive that names
@@ -102,9 +103,17 @@ function parsePreferences(rawConfig) {
     if (parsed === null || typeof parsed !== "object") {
       return { ...defaultPreferences };
     }
-    // A language or format outside the allowed ones reads as not stored. The
-    // page shows what the server settled on here, so the menu marks the same.
-    return { ...defaultPreferences, ...parsed, lang: languageOf(parsed.lang), loc: localeOf(parsed.loc) };
+    // A language, a format, a colour scheme or a theme outside the allowed
+    // ones reads as not stored. The page shows what the server settled on here,
+    // so the menu marks the same.
+    return {
+      ...defaultPreferences,
+      ...parsed,
+      lang: languageOf(parsed.lang),
+      loc: localeOf(parsed.loc),
+      dm: schemeOf(parsed.dm),
+      th: themeOf(parsed.th),
+    };
   } catch (error) {
     console.error(`Error reading the stored view preferences: ${error}`);
     return { ...defaultPreferences };

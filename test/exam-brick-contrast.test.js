@@ -32,9 +32,9 @@ function rule(selector) {
 }
 
 const light = variables(":root {");
-// The kinds' tag colours, the same in both modes (css/sidebar.css, picker-kind-tags).
-const sidebar = fs.readFileSync(new URL("../css/sidebar.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-const palette = Object.fromEntries([...sidebar.matchAll(/(--sl-kind-[\w-]+)\s*:\s*(#[0-9a-f]{3,6})\s*;/gi)].map((match) => [match[1], match[2]]));
+// The kinds' tag colours, the same in both modes (css/tokens.css, picker-kind-tags).
+const tokens = fs.readFileSync(new URL("../css/tokens.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const palette = Object.fromEntries([...tokens.matchAll(/(--sl-kind-[\w-]+)\s*:\s*(#[0-9a-f]{3,6})\s*;/gi)].map((match) => [match[1], match[2]]));
 const dark = { ...light, ...variables(".dark-mode,") };
 
 /** `#rrggbb`, `#rgb` or `rgba(...)` as `[r, g, b, a]`. */

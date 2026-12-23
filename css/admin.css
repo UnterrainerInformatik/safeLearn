@@ -1,26 +1,7 @@
-/* The administration pages for teachers (`teacher-admin-pages`) and their
-   section in the settings menu. Colours are translucent over the inherited
+/* The administration pages for teachers (`teacher-admin-pages`); their section
+   in the settings menu is css/settings-menu.css. Colours are translucent over the inherited
    text colour, as in exam.css, so one rule reads in both themes; dark mode
    only adjusts edges and the error colour. */
-
-/* The menu section: its label, then one button per page, each on its own line. */
-.sl-menu-admin {
-  margin-top: 18px;
-  margin-left: 4px;
-}
-
-.sl-menu-admin-label {
-  display: block;
-  margin-bottom: 4px;
-}
-
-.sl-menu-admin .sl-button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 4px 0 0 0;
-  white-space: nowrap;
-}
 
 /* The pages. */
 

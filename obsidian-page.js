@@ -144,102 +144,72 @@ function holdReadingPlace() {
   };
 }
 
-/**
- * The burger: an overlay the button opens and closes at 1024px and below, a
- * column it folds away above. Decided at click time and kept as two separate
- * states, so a column folded on a wide window does not turn into an open
- * overlay when the window is narrowed. Neither is remembered across page loads.
- */
-function toggleSidebar() {
-  const sidebar = document.querySelector("#sidebar");
-  const wrapper = document.querySelector("#wrapper");
-  if (!window.matchMedia("(max-width: 1024px)").matches) {
-    if (wrapper) {
-      const keepPlace = holdReadingPlace();
-      wrapper.classList.toggle("sl-sidebar-folded");
-      keepPlace();
-    }
-  } else if (sidebar) {
-    if (sidebar.classList.contains("width-reveal")) {
-      sidebar.style.maxWidth = "0px";
-      sidebar.classList.remove("width-reveal");
-    } else {
-      sidebar.style.display = "block !important";
-      sidebar.style.visibility = "hidden";
-      sidebar.style.maxWidth = "none";
-      // Force a reflow to ensure that scrollWidth is calculated correctly
-      void sidebar.offsetWidth;
-      const width = sidebar.scrollWidth;
-      // Set max-height back to 0 and then to the height so it transitions
-      sidebar.style.maxWidth = "0px";
-      window.getComputedStyle(sidebar).width; // Force repaint
-      sidebar.style.maxWidth = width + "px";
-      // Make the content invisible again and let the transition make it visible
-      sidebar.style.display = "";
-      sidebar.style.visibility = "";
-      sidebar.classList.add("width-reveal");
-      revealOpenPage(sidebarTransitionMs);
-    }
-  }
+/** Whether the sidebar is a drawer over the page at this width, not a column beside it (css/media.css). */
+const isDrawer = () => window.matchMedia("(max-width: 1024px)").matches;
 
-  const burger = document.querySelector(".topbar-burger");
-  if (burger) {
-    if (burger.classList.contains("force-rotate-left")) {
-      burger.classList.remove("force-rotate-left");
-    } else {
-      burger.classList.add("force-rotate-left");
-    }
-    const expanded = window.matchMedia("(max-width: 1024px)").matches
-      ? sidebar?.classList.contains("width-reveal")
-      : !wrapper?.classList.contains("sl-sidebar-folded");
-    burger.setAttribute("aria-expanded", String(Boolean(expanded)));
+const drawerOpen = () => document.querySelector("#sidebar")?.classList.contains("width-reveal") === true;
+
+/**
+ * Opens or closes the sidebar as a drawer. While it is open the page behind it
+ * is dimmed, does not scroll and takes no focus; the burger stays in reach.
+ */
+function setDrawer(open) {
+  const sidebar = document.querySelector("#sidebar");
+  if (!sidebar || open === drawerOpen()) return;
+  sidebar.classList.toggle("width-reveal", open);
+  document.documentElement.classList.toggle("sl-drawer-open", open);
+  for (const behind of document.querySelectorAll("#topbar, #markdown-content, .sl-content-pane, #topdown-menu")) behind.inert = open;
+  syncBurger();
+  if (open) {
+    document.getElementById("searchField")?.focus({ preventScroll: true });
+    revealOpenPage();
+  } else {
+    document.querySelector(".topbar-burger")?.focus({ preventScroll: true });
   }
 }
 
-function syncSidebarState() {
-  const burger = document.querySelector(".topbar-burger");
-  const sidebar = document.querySelector("#sidebar");
+/**
+ * The burger: a drawer the button opens and closes at 1024px and below, a
+ * column it folds away above. Decided at click time and kept as two separate
+ * states, so a column folded on a wide window does not turn into an open
+ * drawer when the window is narrowed. Neither is remembered across page loads.
+ */
+function toggleSidebar() {
+  if (isDrawer()) {
+    setDrawer(!drawerOpen());
+    return;
+  }
   const wrapper = document.querySelector("#wrapper");
-  if (!burger) return;
-  const mobile = window.matchMedia("(max-width: 1024px)").matches;
-  if (!mobile) {
-    // Mobile inline sizing must not leak into the desktop layout.
-    sidebar?.classList.remove("width-reveal");
-    sidebar?.style.removeProperty("max-width");
-    sidebar?.style.removeProperty("display");
-    sidebar?.style.removeProperty("visibility");
-  }
-  const expanded = mobile
-    ? Boolean(sidebar?.classList.contains("width-reveal"))
-    : !wrapper?.classList.contains("sl-sidebar-folded");
-  burger.setAttribute("aria-expanded", String(expanded));
-  if (expanded) {
-    burger.classList.remove("force-rotate-left");
-  } else if (!mobile) {
-    burger.classList.add("force-rotate-left");
-  } else {
-    burger.classList.remove("force-rotate-left");
-  }
+  if (!wrapper) return;
+  const keepPlace = holdReadingPlace();
+  wrapper.classList.toggle("sl-sidebar-folded");
+  keepPlace();
+  syncBurger();
+}
+
+/** What the burger says of the sidebar: shown or not. */
+function syncBurger() {
+  const shown = isDrawer() ? drawerOpen() : !document.querySelector("#wrapper")?.classList.contains("sl-sidebar-folded");
+  document.querySelector(".topbar-burger")?.setAttribute("aria-expanded", String(shown));
+}
+
+function syncSidebarState() {
+  // The drawer's state must not leak into the desktop layout.
+  if (!isDrawer()) setDrawer(false);
+  syncBurger();
 }
 syncSidebarState();
 window.addEventListener("resize", syncSidebarState);
 
 document.addEventListener("click", (event) => {
-  if (!window.matchMedia("(max-width: 1024px)").matches) return;
-  const sidebar = document.querySelector("#sidebar");
-  if (!sidebar?.classList.contains("width-reveal")) return;
-  if (sidebar.contains(event.target) || event.target.closest(".topbar-burger")) return;
-  toggleSidebar();
+  if (!drawerOpen()) return;
+  if (event.target.closest(".sl-scrim") || event.target.closest("#sidebar a[href]")) setDrawer(false);
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || event.defaultPrevented) return;
-  if (!window.matchMedia("(max-width: 1024px)").matches) return;
-  const sidebar = document.querySelector("#sidebar");
-  if (!sidebar?.classList.contains("width-reveal")) return;
+  if (event.key !== "Escape" || event.defaultPrevented || !drawerOpen()) return;
   event.preventDefault();
-  toggleSidebar();
-  document.querySelector(".topbar-burger")?.focus();
+  setDrawer(false);
 });
 
 // The length of the max-height transition of a folder, with some slack.
@@ -308,29 +278,19 @@ function openNavTree(names) {
   revealOpenPage();
 }
 
-// The length of the overlay's max-width transition, with some slack.
-const sidebarTransitionMs = 350;
-
 /**
  * Scrolls the tree to the row of the page that is open, unless the row is in
- * view already. The sidebar as an overlay has no room while it is closed and
- * wraps its names anew while it slides open, so opening it asks for the place
- * to be held for `duration` ms.
+ * view already.
  */
-function revealOpenPage(duration = 0) {
+function revealOpenPage() {
   const scroller = document.querySelector(".sl-tree-scroll");
   const row = scroller?.querySelector('[aria-current="page"]')?.closest(".sl-nav-row");
   if (!row) return;
-  const start = performance.now();
-  const reveal = () => {
-    const pane = scroller.getBoundingClientRect();
-    const box = row.getBoundingClientRect();
-    if (box.height > 0 && (box.top < pane.top || box.bottom > pane.bottom)) {
-      scroller.scrollTop += box.top - pane.top - (pane.height - box.height) / 2;
-    }
-    if (performance.now() - start < duration) requestAnimationFrame(reveal);
-  };
-  reveal();
+  const pane = scroller.getBoundingClientRect();
+  const box = row.getBoundingClientRect();
+  if (box.height > 0 && (box.top < pane.top || box.bottom > pane.bottom)) {
+    scroller.scrollTop += box.top - pane.top - (pane.height - box.height) / 2;
+  }
 }
 
 /**
@@ -426,19 +386,17 @@ function initContentPane() {
 initContentPane();
 
 /**
- * Shows a folder in the navigation tree, for the top bar's path: brings the
- * sidebar in, opens the tree and the folders down to `path`, and puts the
+ * Shows a folder in the navigation tree, for the top bar's path and the thumb
+ * index: brings the sidebar in, gives up a search standing before the tree, opens the tree and the folders down to `path`, and puts the
  * folder's row at the top of the tree with the focus on it.
  */
 function showFolderInTree(path) {
   const scroller = document.querySelector(".sl-tree-scroll");
   const folder = scroller?.querySelector(`.folder[data-path="${CSS.escape(path)}"]`);
   if (!folder) return;
-  const overlay = window.matchMedia("(max-width: 1024px)").matches;
-  const shown = overlay
-    ? document.querySelector("#sidebar").classList.contains("width-reveal")
-    : !document.querySelector("#wrapper").classList.contains("sl-sidebar-folded");
+  const shown = isDrawer() ? drawerOpen() : !document.querySelector("#wrapper").classList.contains("sl-sidebar-folded");
   if (!shown) toggleSidebar();
+  clearSearch();
   const closed = [];
   for (let list = folder.querySelector(":scope > .folder-files"); list; list = list.parentElement.closest(".folder-files, .sidebar-dirlist")) {
     if (!list.classList.contains("normal-reveal")) closed.unshift(list);
@@ -448,32 +406,63 @@ function showFolderInTree(path) {
     list.style.maxHeight = "none";
   }
   const row = folder.querySelector(":scope > .folder-name");
-  const start = performance.now();
-  // The sidebar as an overlay has no room until it has slid in.
-  const reveal = () => {
-    const box = row.getBoundingClientRect();
-    scroller.scrollTop += box.top - scroller.getBoundingClientRect().top;
-    if (performance.now() - start < (shown ? 0 : sidebarTransitionMs)) requestAnimationFrame(reveal);
-    else row.focus({ preventScroll: true });
-  };
-  reveal();
+  scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  row.focus({ preventScroll: true });
 }
 
-// The slide itself is css/movement.css; only the state is set here.
-function toggleTopdownMenu() {
+/**
+ * Opens or closes the settings menu (`reader-settings-menu`). The focus goes
+ * into it and comes back to its button; the look is css/settings-menu.css.
+ */
+function toggleTopdownMenu(open = !menuOpen()) {
   const menu = document.querySelector("#topdown-menu");
-  if (!menu) return;
-  const open = menu.classList.toggle("width-reveal");
-  document.querySelector(".topdown-menu-chevron")?.classList.toggle("menu-open", open);
+  const button = document.querySelector(".topdown-menu-chevron");
+  if (!menu || open === menuOpen()) return;
+  menu.classList.toggle("width-reveal", open);
+  button?.classList.toggle("menu-open", open);
+  button?.setAttribute("aria-expanded", String(open));
+  if (open) {
+    menu.scrollTop = 0;
+    // Shown at once, not at the end of the transition, so this can take it.
+    menu.querySelector(".sl-menu-close").focus({ preventScroll: true });
+  } else {
+    button?.focus({ preventScroll: true });
+  }
 }
 
-// Any click outside the open settings menu closes it. The chevron is left
-// out, as its own onclick already toggles the menu.
-document.addEventListener("click", (event) => {
-  const menu = document.querySelector("#topdown-menu");
-  if (!menu || !menu.classList.contains("width-reveal")) return;
-  if (menu.contains(event.target) || event.target.closest(".topdown-menu-chevron")) return;
-  toggleTopdownMenu();
+const menuOpen = () => document.querySelector("#topdown-menu")?.classList.contains("width-reveal") === true;
+
+// A click outside the open menu closes it and does nothing else: it is caught
+// before the link or the button it fell on. The menu's own button toggles.
+document.addEventListener(
+  "click",
+  (event) => {
+    if (!menuOpen() || event.target.closest("#topdown-menu, .topdown-menu-chevron")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    toggleTopdownMenu(false);
+  },
+  true
+);
+
+document.addEventListener("keydown", (event) => {
+  if (!menuOpen() || event.defaultPrevented) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    toggleTopdownMenu(false);
+    return;
+  }
+  if (event.key !== "Tab") return;
+  // The focus stays within the menu and its button, which a phone's menu covers.
+  const covered = window.matchMedia("(max-width: 640px)").matches;
+  const stops = [
+    ...(covered ? [] : [document.querySelector(".topdown-menu-chevron")]),
+    ...document.querySelectorAll("#topdown-menu :is(button, select, input)"),
+  ].filter((control) => control.checkVisibility());
+  const at = stops.indexOf(document.activeElement);
+  const next = event.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at + 1) % stops.length;
+  event.preventDefault();
+  stops[next].focus();
 });
 
 function openAsPresentation(print, sameWindow = false) {
@@ -555,6 +544,9 @@ function onSearchInput() {
   const query = field.value.trim();
   const minimum = Number(field.dataset.minimumLength || 3);
 
+  // The results take the tree's place for as long as a query stands there.
+  document.querySelector("#sidebar").classList.toggle("sl-searching", query.length >= minimum);
+
   if (query.length < minimum) {
     // Below the minimum nothing is asked and nothing is shown. The field says
     // what it wants in its placeholder; the empty list says nothing about the
@@ -566,6 +558,14 @@ function onSearchInput() {
 
   const wait = Number(field.dataset.debounceMs || 250);
   searchTimer = setTimeout(() => runSearch(query), wait);
+}
+
+/** Empties the field, and with it the list, so the tree shows again. */
+function clearSearch() {
+  const field = document.getElementById("searchField");
+  if (!field || field.value === "") return;
+  field.value = "";
+  onSearchInput();
 }
 
 /**
@@ -589,11 +589,28 @@ async function runSearch(query) {
     }
     const answer = await response.json();
     if (generation !== searchGeneration) return;
-    showSearchResults(Array.isArray(answer.results) ? answer.results : []);
+    showSearchResults(Array.isArray(answer.results) ? answer.results : [], query);
   } catch (error) {
     console.warn("[search] The query could not be answered:", error);
     if (generation === searchGeneration) showSearchResults([]);
   }
+}
+
+/**
+ * `text` as nodes, every occurrence of `query` in a mark, without regard to
+ * case. By a regular expression, as the server matches: a lowercased copy may
+ * have another length.
+ */
+function withMarks(text, query) {
+  if (query === "") return [document.createTextNode(text)];
+  const parts = text.split(new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi"));
+  return parts.map((part, index) => {
+    if (index % 2 === 0) return document.createTextNode(part);
+    const mark = document.createElement("mark");
+    mark.className = "sl-search-mark";
+    mark.textContent = part;
+    return mark;
+  });
 }
 
 /**
@@ -604,7 +621,7 @@ async function runSearch(query) {
  * brackets; assembling this list as markup would make every document that
  * contains a `<script>` in a code fence a hazard on the way to the reader.
  */
-function showSearchResults(results) {
+function showSearchResults(results, query = "") {
   const list = document.getElementById("searchResults");
   if (!list) return;
   // A position in the previous list names nothing in this one, so the selection
@@ -652,14 +669,28 @@ function showSearchResults(results) {
     link.id = `sl-search-node-${++nodeIndex}`;
     link.setAttribute("role", "option");
     link.href = result.path;
-    link.textContent = result.name;
+    // A unit by its number, its name and its kind, as the tree shows it.
+    if (result.number) {
+      const number = document.createElement("span");
+      number.className = "sl-search-number";
+      number.textContent = result.number;
+      row.appendChild(number);
+    }
+    link.append(...withMarks(result.title, query));
     row.appendChild(link);
+    if (result.kind) {
+      const kind = document.createElement("span");
+      kind.className = "sl-kind sl-search-row-kind";
+      kind.dataset.kind = result.kind;
+      kind.textContent = result.kind;
+      row.appendChild(kind);
+    }
     entry.appendChild(row);
 
     if (result.snippet) {
       const snippet = document.createElement("span");
       snippet.className = "sl-search-snippet";
-      snippet.textContent = result.snippet;
+      snippet.append(...withMarks(result.snippet, query));
       entry.appendChild(snippet);
     }
 
@@ -675,19 +706,12 @@ function showSearchResults(results) {
       anchor.href =
         `${result.path}?heading=${encodeURIComponent(heading.text)}` +
         `&occurrence=${encodeURIComponent(heading.occurrence)}`;
-      anchor.textContent = heading.text || list.dataset.textUntitled;
+      anchor.append(...withMarks(heading.text || list.dataset.textUntitled, heading.text ? query : ""));
       expanded.appendChild(anchor);
     }
     if (headings.length > 0) entry.appendChild(expanded);
 
     list.appendChild(entry);
-  }
-
-  // The preferences were applied to the page at init(), before any of this
-  // existed, so a result list built afterwards has to be told about dark mode.
-  if (attributes.dm === 1) {
-    for (const element of list.querySelectorAll("a")) element.classList.add("dark-mode");
-    list.classList.add("dark-mode");
   }
 
   // What the field says it controls: a list with something in it, or none.
@@ -769,9 +793,8 @@ function searchWalkOrder() {
  * Moves the mark to `anchor`, or gives it up when there is none.
  *
  * The mark is `.highlight`, the same one the content list uses to say *this is
- * where you are*; it lands on an `<a>`, which is what `a.dark-mode.highlight`
- * needs to reach it in dark mode. `aria-activedescendant` is written from here
- * too, so what is seen and what is announced cannot disagree.
+ * where you are*. `aria-activedescendant` is written from here too, so what is
+ * seen and what is announced cannot disagree.
  */
 function selectSearchNode(anchor) {
   const field = document.getElementById("searchField");
@@ -785,7 +808,7 @@ function selectSearchNode(anchor) {
   searchSelection.classList.add("highlight");
   field?.setAttribute("aria-activedescendant", searchSelection.id);
   // `nearest` is the smallest movement that brings the node into view, which for
-  // a node inside the list's own 40vh scroller is that scroller and not the page
+  // a node inside the list's own scroller is that scroller and not the page
   // behind the sidebar.
   searchSelection.scrollIntoView({ block: "nearest" });
 }
@@ -1288,7 +1311,10 @@ function init() {
       t: a.t,
       nt: a.nt,
       s: a.s || 1.6,
-      dm: a.dm || 0,
+      // The colour scheme: 0 light, 1 dark, 2 the device's. The theme is
+      // carried as stored, as the language below is.
+      dm: Number(a.dm) || 0,
+      th: a.th,
       sl: a.sl || 1,
       vt: a.vt || 0,
       va: a.va || 0,
@@ -1315,17 +1341,29 @@ const darkModeAffectedElements = [
   ".sl-content-pane",
 ];
 
-function applyAttributes() {
-  for (const qs of darkModeAffectedElements) {
-    const darkModeElements = document.querySelectorAll(qs);
-    darkModeElements.forEach((element) => {
-      if (attributes.dm === 1) {
-        element.classList.add("dark-mode");
-      } else {
-        element.classList.remove("dark-mode");
-      }
-    });
+/** What a device's setting says, for a reader who follows it. */
+const deviceIsDark = window.matchMedia("(prefers-color-scheme: dark)");
+
+/**
+ * Shows the colour scheme in effect. The reader's stylesheets hang on the
+ * attribute of `<html>`, which the server wrote for the first paint; the exam
+ * module's and the administration's still ask for `.dark-mode`.
+ */
+function applyScheme() {
+  const scheme = ["light", "dark", "system"][attributes.dm] ?? "light";
+  document.documentElement.dataset.slScheme = scheme;
+  const dark = scheme === "dark" || (scheme === "system" && deviceIsDark.matches);
+  for (const element of document.querySelectorAll(darkModeAffectedElements.join(", "))) {
+    element.classList.toggle("dark-mode", dark);
   }
+  for (const button of document.querySelectorAll("#schemeChoice button")) {
+    button.setAttribute("aria-pressed", String(Number(button.dataset.value) === attributes.dm));
+  }
+}
+deviceIsDark.addEventListener("change", applyScheme);
+
+function applyAttributes() {
+  applyScheme();
   const mainTypeface = chosenMainTypeface();
   const navTypeface = chosenNavTypeface();
 
@@ -1350,11 +1388,11 @@ function applyAttributes() {
   // `#variant-public` switch.
   let tscb = document.getElementById("optionalFs");
   if (tscb) {
-    tscb.checked = attributes.va === 0;
+    tscb.checked = attributes.va === 1;
   }
   tscb = document.getElementById("variantFs");
   if (tscb) {
-    tscb.checked = attributes.ve === 0;
+    tscb.checked = attributes.ve === 1;
   }
 
   const navChain = fontFamilyChain("nav", navTypeface);
@@ -1406,13 +1444,15 @@ function navFontChange(typeface) {
   setParam("ntf", typeface);
 }
 
-function toggleLightDark() {
-  let v = attributes.dm === 0 ? 1 : 0;
-  setParam("dm", v).then(() => {
-    setTimeout(() => {
-      location.reload();
-    }, 1000);
-  });
+/** The colour scheme and the theme show at once, and are stored behind that. */
+function setScheme(value) {
+  attributes.dm = Number(value);
+  applyScheme();
+  setParam("dm", attributes.dm);
+}
+function setTheme(name) {
+  document.documentElement.dataset.slTheme = name;
+  setParam("th", name);
 }
 
 function toggleStartWithLastPage() {
@@ -1447,7 +1487,7 @@ function toggleViewVariant() {
 
 /**
  * The language and the format of the interface. Both are rendered by the
- * server, so the page reloads to show them, as light/dark does.
+ * server, so the page reloads to show them.
  */
 function setLanguage(lang) {
   setParam("lang", lang).then(() => {

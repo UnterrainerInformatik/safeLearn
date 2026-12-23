@@ -1,32 +1,14 @@
+/* Where the reader is: an entry of a list. */
 .highlight {
-  background-color: #dfeffc;
-}
-
-/* Chosen as a pair rather than one half at a time: 12.87:1, still nearly double
-   the WCAG AAA threshold for body text, and out of the range where light glyphs
-   bloom into the dark over a long reading session. The !important is on the
-   background alone - on the colour it would beat the link rules in
-   css/movement.css and turn every link on the page into body text. */
-.dark-mode{
-  background-color: #1e1e1e !important;
-  color: #e2e2e2;
-}
-#sidebar.dark-mode.width-reveal,
-.dark-mode.width-reveal,
-.dark-mode.width-reveal .sidebar-menu a.dark-mode {
-  background-color: #2d2d2d !important;
-}
-a.dark-mode.highlight {
-  background-color: #004b88 !important;
+  background-color: var(--sl-accent-wash);
 }
 
 /* Fix autoscroller. */
 #markdown-content::before {
   content: "";
   display: block;
-  height: 50px;
-  /* Equivalent to your header's height */
-  margin-top: -50px;
-  /* Negative equivalent to your header's height */
+  /* The top bar's height */
+  height: var(--sl-topbar-height);
+  margin-top: calc(var(--sl-topbar-height) * -1);
   visibility: hidden;
 }

@@ -224,7 +224,7 @@ describe("a lookup that fails", () => {
       assert.equal(context.lookupFailed, true);
       assert.deepEqual(
         context.preferences,
-        { ve: 0, vt: 0, va: 0, lang: "en", loc: "de-AT" },
+        { ve: 0, vt: 0, va: 0, lang: "en", loc: "de-AT", dm: 0, th: "tabellenbuch" },
         "the defaults are the narrowest values the preferences can take, so a failure only takes content away"
       );
 

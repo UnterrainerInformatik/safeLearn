@@ -1,176 +1,99 @@
-.sl-button {
+/* One look for every button of the reader's frame, in both schemes. */
+.sl-button,
+.sl-button-accent {
   appearance: none;
-  background-color: #FAFBFC;
-  border: 1px solid rgba(27, 31, 35, 0.15);
-  border-radius: 6px;
-  box-shadow: rgba(27, 31, 35, 0.04) 0 1px 0, rgba(255, 255, 255, 0.25) 0 1px 0 inset;
+  background-color: var(--sl-paper);
+  border: 1px solid var(--sl-line);
+  border-radius: var(--sl-radius-m);
   box-sizing: border-box;
-  color: #24292E;
+  color: var(--sl-ink);
   cursor: pointer;
   display: inline-block;
-  font-family: -apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  font: inherit;
   font-size: 14px;
   font-weight: 500;
   line-height: 20px;
   list-style: none;
   padding: 6px;
   position: relative;
-  transition: background-color 0.2s cubic-bezier(0.3, 0, 0.5, 1);
+  transition: background-color 0.15s ease;
   user-select: none;
   -webkit-user-select: none;
   touch-action: manipulation;
   vertical-align: middle;
   white-space: nowrap;
   word-wrap: break-word;
-}
-
-.sl-button:hover {
-  background-color: #F3F4F6;
-  text-decoration: none;
-  transition-duration: 0.1s;
-}
-
-.sl-button:disabled {
-  background-color: #FAFBFC;
-  border-color: rgba(27, 31, 35, 0.15);
-  color: #959DA5;
-  cursor: default;
-}
-
-.sl-button:active {
-  background-color: #EDEFF2;
-  box-shadow: rgba(225, 228, 232, 0.2) 0 1px 0 inset;
-  transition: none 0s;
-}
-
-.sl-button:focus {
-  outline: 1px transparent;
-}
-
-.sl-button:before {
-  display: none;
-}
-
-.sl-button:-webkit-details-marker {
-  display: none;
 }
 
 .sl-button-accent {
-  appearance: none;
-  background-color: #e7f0f9;
-  border: 1px solid rgba(27, 31, 35, 0.15);
-  border-radius: 6px;
-  box-shadow: rgba(27, 31, 35, 0.04) 0 1px 0, rgba(255, 255, 255, 0.25) 0 1px 0 inset;
-  box-sizing: border-box;
-  color: #24292E;
-  cursor: pointer;
-  display: inline-block;
-  font-family: -apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 20px;
-  list-style: none;
-  padding: 6px;
-  position: relative;
-  transition: background-color 0.2s cubic-bezier(0.3, 0, 0.5, 1);
-  user-select: none;
-  -webkit-user-select: none;
-  touch-action: manipulation;
-  vertical-align: middle;
-  white-space: nowrap;
-  word-wrap: break-word;
+  background-color: var(--sl-wash);
 }
 
+.sl-button:hover,
 .sl-button-accent:hover {
-  background-color: #e0e6f3;
+  background-color: var(--sl-wash);
+  border-color: var(--sl-soft);
   text-decoration: none;
-  transition-duration: 0.1s;
 }
 
+.sl-button:active,
+.sl-button-accent:active {
+  background-color: var(--sl-edge);
+}
+
+.sl-button:disabled,
 .sl-button-accent:disabled {
-  background-color: #e6f0f9;
-  border-color: rgba(27, 31, 35, 0.15);
-  color: #959DA5;
+  background-color: var(--sl-wash);
+  border-color: var(--sl-line);
+  color: var(--sl-soft);
   cursor: default;
 }
 
-.sl-button-accent:active {
-  background-color: #d6dfeb;
-  box-shadow: rgba(225, 228, 232, 0.2) 0 1px 0 inset;
-  transition: none 0s;
+.sl-button:focus-visible,
+.sl-button-accent:focus-visible {
+  outline: 2px solid var(--sl-focus);
+  outline-offset: 1px;
 }
 
-.sl-button-accent:focus {
-  outline: 1px transparent;
+/* A choice of two or three, the value in effect pressed. */
+.sl-segments {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  overflow: hidden;
+  border: 1px solid var(--sl-line);
+  border-radius: var(--sl-radius-m);
 }
 
-.sl-button-accent:before {
-  display: none;
-}
-
-.sl-button-accent:-webkit-details-marker {
-  display: none;
-}
-
-.button-group-right {
+.sl-segments button {
+  min-width: 0;
   height: 32px;
-  margin: 0px;
-  padding-top: 6px;
-  margin-left: -4px;
-  border-top-left-radius: 0px;
-  border-bottom-left-radius: 0px;
+  padding: 0 8px;
+  border: 0;
+  border-left: 1px solid var(--sl-line);
+  background-color: var(--sl-paper);
+  color: var(--sl-ink);
+  font: inherit;
+  font-size: 13.5px;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.button-group-middle {
-  height: 32px;
-  margin: 0px;
-  padding-top: 6px;
-  margin-right: -4px;
-  margin-left: -4px;
-  border-top-right-radius: 0px;
-  border-bottom-right-radius: 0px;
-  border-top-left-radius: 0px;
-  border-bottom-left-radius: 0px;
+.sl-segments button:first-child {
+  border-left: 0;
 }
 
-.button-group-left {
-  height: 32px;
-  margin: 0px;
-  padding-top: 6px;
-  margin-right: -4px;
-  border-top-right-radius: 0px;
-  border-bottom-right-radius: 0px;
+.sl-segments button:hover {
+  background-color: var(--sl-wash);
 }
 
-/* A choice of the settings menu (language, format): its name, then the group. */
-.sl-menu-choice {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  margin-left: 4px;
+.sl-segments button[aria-pressed="true"] {
+  background-color: var(--sl-ink);
+  color: var(--sl-paper);
+  font-weight: 700;
 }
 
-/* The switches above sit 16px below their place (top: 16px), so the first choice keeps clear of them. */
-.flipswitch.menu + .sl-menu-choice {
-  margin-top: 26px;
-}
-
-.sl-menu-choice-label {
-  min-width: 70px;
-}
-
-/* The buttons of a group stay on one line, their text centred both ways. */
-.sl-menu-choice-buttons {
-  display: inline-flex;
-  flex-wrap: nowrap;
-}
-
-.sl-menu-choice .button-group-left,
-.sl-menu-choice .button-group-middle,
-.sl-menu-choice .button-group-right {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0px 8px;
+.sl-segments button:focus-visible {
+  outline: 2px solid var(--sl-focus);
+  outline-offset: -3px;
 }

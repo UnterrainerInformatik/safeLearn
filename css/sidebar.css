@@ -1,46 +1,56 @@
 /* The navigation column's width, shared by everything that has to line up with
-   it. 360px wherever the 830px reading column still fits beside it; a narrower
+   it. 360px wherever the reading column still fits beside it; a narrower
    window takes it back to 250px rather than pushing the page sideways. */
 :root {
   --sl-sidebar-width: clamp(250px, calc(100vw - 850px), 360px);
 }
 
-/* Below the bar rather than over it, at every width: the burger is the way
-   back to a folded column, and at top: 0 the column's first link sits exactly
-   where the burger is - a reader clicking to fold or close the navigation
-   navigated Home instead. */
+/* A column over the whole height: at its outer edge the thumb index, where the
+   page has one (css/theme-tabellenbuch.css), beside it the search and below
+   that the tree, which scrolls on its own (page-navigation). The results of a
+   search lie in the tree's place. */
 #sidebar {
-  width: var(--sl-sidebar-width);
-  height: calc(100vh - 50px);
-  padding-left: 10px;
-  top: 50px;
-  z-index: 99999;
+  box-sizing: border-box;
   position: fixed;
-  border-top-right-radius: 10px;
-  font-size: 12px;
-  /* A column of a fixed part, the search, and the tree, which scrolls on its
-     own (page-navigation). */
-  display: flex;
-  flex-direction: column;
+  z-index: 101;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--sl-sidebar-width);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   overflow: hidden;
-  transition: background-color 0.3s ease-in-out, padding 0.3s ease, max-width 0.3s ease, opacity 0.3s ease-in-out, visibility 0.3s step-end;
+  border-right: 1px solid var(--sl-line);
+  background-color: var(--sl-paper);
+  color: var(--sl-ink);
+  font-size: 13.5px;
+}
+
+#sidebar > :not(.sl-thumb, .sl-sidebar-resize) {
+  grid-column: 2;
 }
 
 /* The handle the column is resized by, over its full height. It is a real
    separator control so keyboard users can resize it too. */
 .sl-sidebar-resize {
-  background-color: #ccc;
   position: absolute;
   z-index: 2;
   top: 0;
   bottom: 0;
   right: 0;
-  width: 4px;
+  width: 5px;
+  background-color: transparent;
   cursor: ew-resize;
 }
 
+.sl-sidebar-resize:hover,
+html.sl-sidebar-resizing .sl-sidebar-resize {
+  background-color: var(--sl-accent);
+}
+
 .sl-sidebar-resize:focus-visible {
-  outline: 2px solid #4b7bec;
+  outline: 2px solid var(--sl-focus);
   outline-offset: -1px;
 }
 
@@ -50,35 +60,19 @@ html.sl-sidebar-resizing * {
   cursor: ew-resize !important;
 }
 
-#sidebar.dark-mode .sl-sidebar-resize {
-  background-color: #777;
-}
-
-/* The overlay's `.width-reveal` shows an element as a block. */
-#sidebar.width-reveal {
-  display: flex !important;
-  background-color: #f4f4f4;
-}
-
-#sidebar > * {
-  flex: 0 0 auto;
-}
-
 /* Beside the handle, so a pane's scrollbar can be grabbed. */
 .sl-tree-pane {
-  margin-right: 5px;
-}
-
-#sidebar > .sl-tree-pane {
   position: relative;
-  flex: 1 1 0;
+  grid-row: 3;
   min-height: 0;
+  margin-right: 5px;
 }
 
 .sl-tree-scroll {
   height: 100%;
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 /* The Content list (page-navigation): the page's headings, in a column of its
@@ -93,7 +87,7 @@ html.sl-sidebar-resizing * {
 .sl-content-pane {
   position: fixed;
   z-index: 90;
-  top: 54px;
+  top: calc(var(--sl-topbar-height) + 4px);
   right: 8px;
   box-sizing: border-box;
   display: none;
@@ -101,10 +95,10 @@ html.sl-sidebar-resizing * {
   width: min(320px, calc(100vw - 16px));
   max-height: min(70vh, calc(100vh - 70px));
   padding: 14px 12px 14px 4px;
-  border: 1px solid rgba(127, 127, 127, 0.4);
-  border-radius: 10px;
-  background-color: #ffffff;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  border: 1px solid var(--sl-line);
+  border-radius: var(--sl-radius-l);
+  background-color: var(--sl-float);
+  box-shadow: var(--sl-shadow);
   font-size: 13px;
 }
 
@@ -114,20 +108,22 @@ html.sl-sidebar-resizing * {
 
 @media screen and (min-width: 1400px) {
   #markdown-content:not(.sl-wide) ~ .sl-content-pane {
-    top: 50px;
+    top: var(--sl-topbar-height);
     right: 0;
     display: flex;
     width: var(--sl-content-width);
-    max-height: calc(100vh - 50px);
+    max-height: calc(100vh - var(--sl-topbar-height));
     padding-left: 0;
     border: 0;
     border-radius: 0;
+    background-color: var(--sl-paper);
     box-shadow: none;
   }
 
   /* The reading column makes room for it, and the button is not needed. */
   #wrapper:has(> .sl-content-pane) > #markdown-content:not(.sl-wide) {
-    padding-right: var(--sl-content-width);
+    max-width: calc(var(--sl-measure) + 2 * var(--sl-pad) + var(--sl-sidebar-width) + var(--sl-content-width));
+    padding-right: calc(var(--sl-content-width) + var(--sl-pad));
   }
 
   #topbar:has(+ #wrapper > #markdown-content:not(.sl-wide)) .sl-content-button {
@@ -136,8 +132,12 @@ html.sl-sidebar-resizing * {
 }
 
 .sl-content-pane .sidebar-title-content {
-  margin: 0 0 6px;
-  padding-left: 13px;
+  margin: 12px 0 8px;
+  padding-left: 14px;
+  color: var(--sl-soft);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .sl-content-pane .sidebar-anchors {
@@ -149,43 +149,29 @@ html.sl-sidebar-resizing * {
 
 .sl-content-pane .sidebar-anchors a {
   display: block;
-  padding: 4px 6px 4px calc(12px + var(--sl-indent, 0) * 10px);
-  border-left: 1px solid rgba(127, 127, 127, 0.35);
-  color: #57606a;
+  padding: 5px 6px 5px calc(13px + var(--sl-indent, 0) * 10px);
+  border-left: 1px solid var(--sl-line);
+  color: var(--sl-soft);
   line-height: 1.35;
   overflow-wrap: anywhere;
   text-decoration: none;
-  transition: color 0.12s ease;
 }
 
 .sl-content-pane .sidebar-anchors a:is(:hover, :focus-visible) {
-  color: #1f2328;
+  color: var(--sl-ink);
 }
 
 .sl-content-pane .sidebar-anchors a:focus-visible {
-  outline: 2px solid #4b7bec;
+  outline: 2px solid var(--sl-focus);
   outline-offset: -2px;
 }
 
 .sl-content-pane .sidebar-anchors a.highlight {
-  padding-left: calc(11px + var(--sl-indent, 0) * 10px);
-  border-left: 2px solid #0969da;
+  padding-left: calc(10px + var(--sl-indent, 0) * 10px);
+  border-left: 4px solid var(--sl-accent);
   background: none;
-  color: #0969da;
-  font-weight: 600;
-}
-
-.sl-content-pane.dark-mode .sidebar-anchors a {
-  color: #a2a9b1;
-}
-
-.sl-content-pane.dark-mode .sidebar-anchors a:is(:hover, :focus-visible) {
-  color: #e6edf3;
-}
-
-.sl-content-pane.dark-mode .sidebar-anchors a.highlight {
-  border-left-color: #58a6ff;
-  color: #58a6ff;
+  color: var(--sl-accent-deep);
+  font-weight: 700;
 }
 
 @media (pointer: coarse) {
@@ -209,14 +195,14 @@ html.sl-sidebar-resizing * {
   z-index: 1;
   top: 0;
   left: 0;
-  right: 14px;
-  padding: 3px 7px;
+  right: 10px;
+  padding: 5px 10px;
   border: 0;
-  border-bottom: 1px solid rgba(127, 127, 127, 0.4);
-  background-color: #f4f4f4;
+  border-bottom: 2px solid var(--sl-accent);
+  background-color: var(--sl-paper);
   color: inherit;
   font: inherit;
-  font-weight: bold;
+  font-weight: 700;
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
@@ -226,8 +212,48 @@ html.sl-sidebar-resizing * {
   display: none;
 }
 
-#sidebar.dark-mode .sl-folder-line {
-  background-color: #2d2d2d;
+/* The tree's own row, and the tree below it. */
+.sidebar-title-dirlist {
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 34px;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--sl-soft);
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.sidebar-dirlist-chevron,
+.sidebar-dirlist-chevron span {
+  display: inline-flex;
+}
+
+.sidebar-dirlist-chevron {
+  flex: none;
+  transition: transform 0.3s ease;
+}
+
+.sidebar-dirlist {
+  opacity: 0;
+  max-height: 0;
+  padding: 0 0 16px 10px;
+  overflow: hidden;
+  transition: max-height 0.3s ease, opacity 0.3s ease-in-out;
+}
+
+.sidebar-dirlist.normal-reveal {
+  opacity: 1;
 }
 
 /* The rows of the tree: folders and units. The name is a box of its own, so a
@@ -237,8 +263,9 @@ html.sl-sidebar-resizing * {
 .sl-nav-row {
   display: flex;
   align-items: baseline;
-  gap: 5px;
-  padding: 1px 6px 1px calc(var(--sl-depth, 0) * 9px);
+  gap: 7px;
+  padding: 3px 8px 3px calc(var(--sl-depth, 0) * 9px + 4px);
+  line-height: 1.4;
 }
 
 .folder-name {
@@ -249,27 +276,20 @@ html.sl-sidebar-resizing * {
   background: transparent;
   color: inherit;
   font: inherit;
+  font-weight: 600;
+  line-height: 1.4;
   text-align: left;
+}
+
+.folder-name:hover {
+  background-color: var(--sl-wash);
 }
 
 .folder-name:focus-visible,
+.sl-nav-row a:focus-visible,
 .sidebar-title-dirlist:focus-visible {
-  outline: 2px solid #4b7bec;
+  outline: 2px solid var(--sl-focus);
   outline-offset: -2px;
-  border-radius: 3px;
-}
-
-.sidebar-title-dirlist {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  justify-content: space-between;
-  align-items: center;
 }
 
 .sl-nav-name {
@@ -280,9 +300,9 @@ html.sl-sidebar-resizing * {
 .sl-nav-position {
   flex: 0 0 auto;
   min-width: 1.35em;
+  color: var(--sl-soft);
   text-align: right;
   font-variant-numeric: tabular-nums;
-  opacity: 0.6;
 }
 
 .sl-nav-chevron {
@@ -300,68 +320,73 @@ html.sl-sidebar-resizing * {
 }
 
 .sl-nav-count {
+  color: var(--sl-soft);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
-  opacity: 0.6;
 }
 
 .sl-nav-kinds {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 2px 6px;
+  gap: 3px 5px;
   max-width: 60%;
-  font-size: 0.85em;
 }
 
-/* The kinds' colours (`material-names`), one palette for the navigation's
-   chips and the module's kind tags and bricks (css/exam.css, picker-kind-tags
-   D2): red unless named, each pair at 4.5:1 or better and the same on a light
-   page and on a dark one. css/main.css imports this file before exam.css. */
-:root {
-  --sl-kind-other: #c62828;
-  --sl-kind-other-text: #ffffff;
-  --sl-kind-tech: #1b6e33;
-  --sl-kind-tech-text: #ffffff;
-  --sl-kind-pres: #9be29b;
-  --sl-kind-pres-text: #10361a;
-  /* What a student works through: an exercise, a learning route. */
-  --sl-kind-exe: #ffd740;
-  --sl-kind-exe-text: #3a2c00;
+/* The row of the open page. */
+.sl-nav-row:has([aria-current="page"]) {
+  background-color: var(--sl-accent-wash);
+  box-shadow: inset 4px 0 0 var(--sl-accent);
 }
 
-/* A kind is a chip in the colour of what it is for.
-   The !important beats the one css/fixes.css marks the open page with. */
-.sl-nav-row .sl-nav-kinds a.sl-nav-kind {
+.sl-nav-row:has([aria-current="page"]) .sl-nav-name {
+  background: none;
+  font-weight: 700;
+}
+
+/* A kind is a chip in the colour of what it is for (`material-names`): in the
+   tree, in a search result and at the head of a page. */
+.sl-kind {
   --sl-kind: var(--sl-kind-other);
   --sl-kind-text: var(--sl-kind-other-text);
-  padding: 0 4px;
-  border-radius: 4px;
-  background-color: var(--sl-kind) !important;
+  padding: 0 5px;
+  border-radius: var(--sl-radius-s);
+  background-color: var(--sl-kind);
   background-clip: padding-box;
   color: var(--sl-kind-text);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.55;
   text-decoration: none;
 }
 
-.sl-nav-row .sl-nav-kinds a.sl-nav-kind[data-kind="TECH"] {
+.sl-kind[data-kind="TECH"] {
   --sl-kind: var(--sl-kind-tech);
   --sl-kind-text: var(--sl-kind-tech-text);
 }
 
-.sl-nav-row .sl-nav-kinds a.sl-nav-kind[data-kind="PRES"] {
+.sl-kind[data-kind="PRES"] {
   --sl-kind: var(--sl-kind-pres);
   --sl-kind-text: var(--sl-kind-pres-text);
 }
 
-.sl-nav-row .sl-nav-kinds a.sl-nav-kind:is([data-kind="EXE"], [data-kind="ROUT"]) {
+.sl-kind:is([data-kind="EXE"], [data-kind="ROUT"]) {
   --sl-kind: var(--sl-kind-exe);
   --sl-kind-text: var(--sl-kind-exe-text);
 }
 
+/* The links' own colours (css/movement.css) stay out of the chips. */
+.sidebar-menu a.sl-kind:is(:link, :visited) {
+  color: var(--sl-kind-text);
+}
+
 /* The open page, and what the pointer is on: a ring in the chip's own text
    colour, so the colour of the kind stays. */
-.sl-nav-row .sl-nav-kinds a.sl-nav-kind.highlight {
+.sl-nav-row .sl-nav-kind.highlight {
+  background-color: var(--sl-kind);
   box-shadow: inset 0 0 0 1.5px var(--sl-kind-text);
-  font-weight: bold;
+  font-weight: 700;
 }
 
 /* The name and the kind of its main page are one link in two places: pointing at
@@ -369,8 +394,7 @@ html.sl-sidebar-resizing * {
 .sl-nav-row > a.sl-nav-name:is(:hover, :focus-visible),
 .sl-nav-row:has(.sl-nav-main:is(:hover, :focus-visible)) > a.sl-nav-name {
   text-decoration: underline;
-  border-radius: 3px;
-  background-color: rgba(127, 127, 127, 0.25);
+  text-underline-offset: 3px;
 }
 
 .sl-nav-row .sl-nav-kinds a.sl-nav-kind:is(:hover, :focus-visible),
@@ -390,7 +414,8 @@ html.sl-sidebar-resizing * {
   .folder-name,
   .sl-nav-row {
     align-items: center;
-    min-height: 32px;
+    min-height: 40px;
+    box-sizing: border-box;
   }
 
   .sl-nav-chevron {
@@ -405,7 +430,7 @@ html.sl-sidebar-resizing * {
   .sl-nav-row .sl-nav-kinds a.sl-nav-kind {
     border: solid transparent;
     border-width: 6px 2px;
-    border-radius: 8px;
+    border-radius: var(--sl-radius-l);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -415,36 +440,31 @@ html.sl-sidebar-resizing * {
   }
 
   .sl-folder-line {
-    min-height: 32px;
+    min-height: 40px;
   }
 }
 
-/* The column folded away by the burger above 1024px (`toggleSidebar`). Folded
-   like the overlay in media.css: without the padding and the overflow the
-   fixed column would stay 10px wide over the text, resize handle included. The
-   content takes the freed width - the reading column centres itself, the wide
-   module pages run to the left margin. */
+/* The column folded away by the burger above 1024px (`toggleSidebar`), at once,
+   as the content beside it is. The content takes the freed width - the reading
+   column centres itself, the wide module pages run to the left margin. */
 @media screen and (min-width: 1025px) {
-  /* Folded and unfolded at once, as the content beside it is. */
-  #sidebar {
-    transition: background-color 0.3s ease-in-out;
-  }
-
   #wrapper.sl-sidebar-folded #sidebar {
-    max-width: 0;
-    padding: 0;
+    width: 0;
+    border: 0;
     opacity: 0;
-    overflow: hidden;
+    visibility: hidden;
   }
 
-  #wrapper.sl-sidebar-folded #markdown-content {
-    padding-left: 0;
+  #wrapper.sl-sidebar-folded #markdown-content:not(.sl-wide) {
+    max-width: calc(var(--sl-measure) + 2 * var(--sl-pad));
+    padding-left: var(--sl-pad);
   }
 
   /* Beside a Content list the text stays in the middle of the window. */
   @media (min-width: 1400px) {
     #wrapper.sl-sidebar-folded:has(> .sl-content-pane) > #markdown-content:not(.sl-wide) {
-      padding-left: var(--sl-content-width);
+      max-width: calc(var(--sl-measure) + 2 * var(--sl-pad) + 2 * var(--sl-content-width));
+      padding-left: calc(var(--sl-content-width) + var(--sl-pad));
     }
   }
 

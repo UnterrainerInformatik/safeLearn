@@ -155,6 +155,19 @@ Everything lives in `i18n/`:
 
 **Dates are entered with `<sl-date-input>`** (`exam/client/date-input.js`), never with a native `date` or `datetime-local` input, whose format follows the operating system. It shows and reads the reader's format, opens a month grid by keyboard, and is form-associated with an ISO `value` (`YYYY-MM-DD`, or `YYYY-MM-DDTHH:MM` Vienna time with `time`).
 
+## Colours, schemes and themes
+
+The reader's stylesheets name no colour. They use the `--sl-*` variables of `css/tokens.css`, which holds every colour, the reading width, the margins and the radii, first for the light scheme and then for the dark one. `<html>` carries the reader's choice from the server, so nothing flashes: `data-sl-theme` (preference `th`), `data-sl-scheme` (preference `dm`: 0 light, 1 dark, 2 as the device) and, inside a numbered folder, `data-sl-topic` (1 to 8, the folder's colour). Switching either in the settings menu changes the attribute and stores the preference; no page is loaded.
+
+The dark values stand twice in `css/tokens.css`, for the scheme chosen and for the device's, because CSS cannot join a selector with a media query. The class `.dark-mode` is still set on the elements that carry it, for `css/exam.css` and `css/admin.css` alone; a reader stylesheet must not use it. `test/reader-css.test.js` holds all of this without a browser.
+
+**Adding a theme:**
+
+1. Add `["name", "Label"]` to `themes` in `reader-themes.js`. The first entry is what a reader without a choice, or with a stored name this instance does not know, sees.
+2. Write `css/theme-name.css` with the values under `html[data-sl-theme="name"]`, and the dark ones under `html[data-sl-theme="name"][data-sl-scheme="dark"]` and once more in `@media (prefers-color-scheme: dark)` for `[data-sl-scheme="system"]`. Rules for a different look of a part go below, under the same attribute, and use the variables.
+3. Import it in `css/main.css` after the other reader stylesheets.
+4. Run `node --test test/reader-css.test.js`, then look at a module page as well: a theme dresses the frame around it, and `css/module-base.css` keeps its content as it is.
+
 ## Naming a font in a stylesheet
 
 A font this deployment ships is **not** called what its file is called. `getFontImports()` in `obsidian.js` walks `assets/main-fonts/` and `assets/nav-fonts/` and emits `@font-face` rules naming each family after the directory it came from and the typeface's own name:

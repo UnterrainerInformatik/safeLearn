@@ -98,7 +98,7 @@
       ]
     },
     "test/checks/legibility.js": {
-      "what": "What a rendered page presents to the person reading it, read off the page rather than out of a stylesheet: that nothing casts a shadow behind the prose or overrides the platform's rasterisation, that the page and document views declare a viewport laying the page out at the device's width without pinning the scale while the presentation view keeps its pinning, and that a 390px viewport really gets the narrow layout - the navigation folded away, the burger shown, and nothing pushing the page sideways. That every font family css/ names resolves to one this deployment declares, a generic, or a named system face, with the shipped names read from the @font-face block the renderer emitted rather than from a list kept in step by hand, and that a chain reaching for a shipped face ends in a generic. That the bar above the page, the navigation column and the menu render in one font. That inline code and a code block share one face at one size, both in fixed proportion to the reader's chosen size and following it when it changes, and that neither breaks a long token mid-word. That both themes clear WCAG AAA for body text as a measured ratio, and that the dark one is neither pure white nor at the maximum its background could reach. That a link in the text looks the same before and after it is followed, in both themes, and is underlined - the visited state computed from the page's own CSSOM, because Chrome answers getComputedStyle for a visited link with its unvisited style, and that computation held against the browser on the state the browser will report. That bold and italic on a rendered page are cuts this deployment ships rather than the browser's smear and shear: every file in the two font directories is read out of its own OS/2 table and held against the cut its name claims - the weight and the italic bit, through the sfnt, woff and woff2 containers the scanner accepts - and every family the renderer declares has a 700 face and an italic face, except the typefaces obsidian.js records as having none upstream. That the two chains applyAttributes() writes onto the page as inline styles begin at the family getFontImports() declared and end in the generic that typeface belongs to - a serif behind a serif, a monospace behind a monospace - which no stylesheet can supply, because an inline style outranks them all. That the deployment nominates the two typefaces a reader who has chosen none reads in, by name rather than by position: that each nomination is one the picker it belongs to actually offers - a nomination nobody offers is fallen past in silence onto whichever font sorts first - and that an attribute block carrying no font choice, which is what a reset account hands the page, resolves through the page's own chosenTypeface to those two rather than to a numeric default or to the alphabet. And that a position stored as a string rather than a number, as 20 of the accounts carrying preferences in the production realm did, falls to the nomination instead of being guessed at, because the page cannot tell a stringified position from the name of a font no longer shipped.",
+      "what": "What a rendered page presents to the person reading it, read off the page rather than out of a stylesheet: that nothing casts a shadow behind the prose or overrides the platform's rasterisation, that the page and document views declare a viewport laying the page out at the device's width without pinning the scale while the presentation view keeps its pinning, and that a 390px viewport really gets the narrow layout - the navigation folded away, the burger shown, and nothing pushing the page sideways. That every font family css/ names resolves to one this deployment declares, a generic, or a named system face, with the shipped names read from the @font-face block the renderer emitted rather than from a list kept in step by hand, and that a chain reaching for a shipped face ends in a generic. That the bar above the page, the navigation column and the menu render in one font. That inline code and a code block share one face at one size, both in fixed proportion to the reader's chosen size and following it when it changes, and that neither breaks a long token mid-word. That both themes clear WCAG AAA for body text as a measured ratio, and that the dark one is neither pure white nor at the maximum its background could reach. That a link in the text looks the same before and after it is followed, in both themes, and is underlined - the visited state computed from the page's own CSSOM, because Chrome answers getComputedStyle for a visited link with its unvisited style, and that computation held against the browser on the state the browser will report. That bold and italic on a rendered page are cuts this deployment ships rather than the browser's smear and shear: every file in the two font directories is read out of its own OS/2 table and held against the cut its name claims - the weight and the italic bit, through the sfnt, woff and woff2 containers the scanner accepts - and every family the renderer declares has a 700 face and an italic face, except the typefaces obsidian.js records as having none upstream. That the two chains applyAttributes() writes onto the page as inline styles begin at the family getFontImports() declared and end in the generic that typeface belongs to - a serif behind a serif, a monospace behind a monospace - which no stylesheet can supply, because an inline style outranks them all. That the deployment nominates the two typefaces a reader who has chosen none reads in, by name rather than by position: that each nomination is one the picker it belongs to actually offers - a nomination nobody offers is fallen past in silence onto whichever font sorts first - and that an attribute block carrying no font choice, which is what a reset account hands the page, resolves through the page's own chosenTypeface to those two rather than to a numeric default or to the alphabet. And that a position stored as a string rather than a number, as 20 of the accounts carrying preferences in the production realm did, falls to the nomination instead of being guessed at, because the page cannot tell a stringified position from the name of a font no longer shipped. The text's margins at five widths, at most 90 characters a line in a centred column at 1920px, a table, code and side-by-side blocks that never widen the page, and a single line break of the source shown as one.",
       "guards": [
         "css/body.css",
         "css/markdown.css",
@@ -111,10 +111,12 @@
         "obsidian-page.js",
         "assets/main-fonts",
         "assets/nav-fonts",
-        "css/reveal-theme-moon.css"
+        "css/reveal-theme-moon.css",
+        "css/tokens.css"
       ],
       "corpus": [
-        "md/test-md-file.md"
+        "md/test-md-file.md",
+        "md/reader-tests/(03) Layout/(02) Wide things (PRES).md"
       ]
     },
     "test/checks/navigation.js": {
@@ -290,7 +292,7 @@
       ]
     },
     "test/checks/search.js": {
-      "what": "What a search may return and what it may never reveal: that a term occurring only in a file whose first line restricts it, only in a restricted block, only in a block addressed to another person by name, or only across the seam a removed block leaves behind, comes back as nothing - and as the same nothing a term that is in no file at all comes back as. That the joined document really does contain the seam term, so the seam check is about a seam. That the same session running the same query before and after the teacher/student toggle sees its results change exactly as the rendered page does. That a file restricted after the last scan is not returned and one relaxed after it is, driven by editing the corpus while the application runs. That an answer carries the results and nothing else - no total, no mark for what was left out - and that every occurrence it reports is an occurrence the session can count on the page it is served. That following a result lands on its heading, that a repeated heading lands on the occurrence the search found, and that a hand-written target naming a heading the session may not see leaves the page at its top. That a query below the minimum length is refused, that a request carrying no session is refused, that matching is substring and case-insensitive, that a name or heading match outranks a body match, and that a whole query costs the identity provider at most one account lookup. That neither switch a reader may set for themselves opens the exam variant to them: a student that turns the exam view on, and a teacher that turns it on while in the student view, are told nothing about the `@@@ #variant-private` block, and every session is offered exactly one of the exam and practice variants across both roles and both settings. That `#optional` is a view and not a restriction - `va` alone decides it, for a student exactly as for a teacher - stated here so it is not mistaken for one. And that a block whose window has closed is found by nobody, the teacher session included, since a closed window is the one directive `admin` does not short-circuit, in both the block form the segment filter decides and the whole-file form `resolveFileVisibility` decides.",
+      "what": "What a search may return and what it may never reveal: that a term occurring only in a file whose first line restricts it, only in a restricted block, only in a block addressed to another person by name, or only across the seam a removed block leaves behind, comes back as nothing - and as the same nothing a term that is in no file at all comes back as. That the joined document really does contain the seam term, so the seam check is about a seam. That the same session running the same query before and after the teacher/student toggle sees its results change exactly as the rendered page does. That a file restricted after the last scan is not returned and one relaxed after it is, driven by editing the corpus while the application runs. That an answer carries the results and nothing else - no total, no mark for what was left out - and that every occurrence it reports is an occurrence the session can count on the page it is served. That following a result lands on its heading, that a repeated heading lands on the occurrence the search found, and that a hand-written target naming a heading the session may not see leaves the page at its top. That a query below the minimum length is refused, that a request carrying no session is refused, that matching is substring and case-insensitive, that a name or heading match outranks a body match, and that a whole query costs the identity provider at most one account lookup. That neither switch a reader may set for themselves opens the exam variant to them: a student that turns the exam view on, and a teacher that turns it on while in the student view, are told nothing about the `@@@ #variant-private` block, and every session is offered exactly one of the exam and practice variants across both roles and both settings. That `#optional` is a view and not a restriction - `va` alone decides it, for a student exactly as for a teacher - stated here so it is not mistaken for one. And that a block whose window has closed is found by nobody, the teacher session included, since a closed window is the one directive `admin` does not short-circuit, in both the block form the segment filter decides and the whole-file form `resolveFileVisibility` decides. That a passage is quoted without markup, the query marked, and the results shown in the tree's place, which comes back as it was.",
       "guards": [
         "obsidian.js",
         "app.js",
@@ -298,7 +300,8 @@
         "css/search.css",
         "utils.js",
         "permission-context.js",
-        "test/harness.js"
+        "test/harness.js",
+        "search-text.js"
       ],
       "corpus": [
         "md/test-search-blocks.md",
@@ -307,7 +310,8 @@
         "md/test-search-staleness-open.md",
         "md/test-search-staleness-restricted.md",
         "md/test-search-views.md",
-        "md/test-fileperms-window-closed.md"
+        "md/test-fileperms-window-closed.md",
+        "md/reader-tests/(03) Layout/(02) Wide things (PRES).md"
       ]
     },
     "test/checks/search-keyboard.js": {
@@ -949,7 +953,7 @@
       "corpus": []
     },
     "test/anonymous.test.js": {
-      "what": "An instance without an identity provider (AUTH=none), started from the working tree, no Keycloak needed: without reader roles every restricted block and file of the test corpus is absent (tree and direct path), unrestricted pages are reachable without a login, the login paths and the directory endpoints answer like an unserved path with or without a bearer token, no logout control is rendered and no session cookie is set, a forged exam-view cookie still gets the practice variant, and an attachment referenced only inside a teacher block is refused. With READER_ROLES=teacher: a fresh reader starts in the student view, the teacher view shows teacher content but not other classes' or a person's by name, the page's own teacher switch hides and restores it, the exam switch moves between exam and practice, a second browser keeps its own preferences, start with the last page redirects, a malformed preference cookie renders with the defaults, the teacher attachment follows the teacher view, every presentation (page, reveal, document, print) carries the same content, and a bookmarked presentation opens in a fresh browser. Refused starts: AUTH=off, AUTH=none with EXAM_MODULE=on, and no AUTH without keycloak.json. With READER_ROLES=teacher the menu draws no Administration section and the four administration routes answer like an unserved path.",
+      "what": "An instance without an identity provider (AUTH=none), started from the working tree, no Keycloak needed: without reader roles every restricted block and file of the test corpus is absent (tree and direct path), unrestricted pages are reachable without a login, the login paths and the directory endpoints answer like an unserved path with or without a bearer token, no logout control is rendered and no session cookie is set, a forged exam-view cookie still gets the practice variant, and an attachment referenced only inside a teacher block is refused. With READER_ROLES=teacher: a fresh reader starts in the student view, the teacher view shows teacher content but not other classes' or a person's by name, the page's own teacher switch hides and restores it, the exam switch moves between exam and practice, a second browser keeps its own preferences, start with the last page redirects, a malformed preference cookie renders with the defaults, the teacher attachment follows the teacher view, every presentation (page, reveal, document, print) carries the same content, and a bookmarked presentation opens in a fresh browser. Refused starts: AUTH=off, AUTH=none with EXAM_MODULE=on, and no AUTH without keycloak.json. With READER_ROLES=teacher the menu draws no Administration section and the four administration routes answer like an unserved path. The colour scheme and the theme are kept in the browser.",
       "guards": [
         "test/harness.js",
         "app.js",
@@ -960,7 +964,8 @@
         "obsidian.js",
         "obsidian-page.js",
         "utils.js",
-        "admin/index.js"
+        "admin/index.js",
+        "reader-themes.js"
       ],
       "corpus": [
         "md/test-perms.md",
@@ -1288,19 +1293,26 @@
       "corpus": []
     },
     "test/checks/navigation-tree.js": {
-      "what": "The rows of the navigation tree: pages of one position and name share a row with one link per kind in the fixed order, the folder's name without its position and the number of pages the reader may see - teacher and student differ -, long names wrapping under themselves at 250 and 360 px and on a phone, hit areas under a coarse pointer, the line naming the folder being read, and the Content list scrolling on its own beside the tree. The tree scrolled to the open page on load and when the overlay opens, a name and the kind it opens marked together under the pointer, the colours of the kinds with their contrast on a light and a dark page, and the top bar on one line with a long path, the teacher switch in the settings menu on a phone.",
+      "what": "The rows of the navigation tree: pages of one position and name share a row with one link per kind in the fixed order, the folder's name without its position and the number of pages the reader may see - teacher and student differ -, long names wrapping under themselves at 250 and 360 px and on a phone, hit areas under a coarse pointer, the line naming the folder being read, and the Content list scrolling on its own beside the tree. The tree scrolled to the open page on load and when the overlay opens, a name and the kind it opens marked together under the pointer, the colours of the kinds with their contrast on a light and a dark page, and the top bar on one line with a long path, the teacher switch in the settings menu on a phone. The thumb index of the numbered folders, for teacher and student, the page's number, the names and the one look of the top bar's buttons, and the sidebar as a drawer that dims and holds the page.",
       "guards": [
         "obsidian.js",
         "material-names.js",
         "obsidian-page.js",
         "css/sidebar.css",
         "css/movement.css",
-        "css/topbar.css"
+        "css/topbar.css",
+        "css/tokens.css",
+        "css/theme-tabellenbuch.css",
+        "css/media.css"
       ],
       "corpus": [
         "md/navigation-tests/(02) Second/Notes.md",
         "md/navigation-tests/(02) Second/(04) Graded (MTST).md",
-        "md/navigation-tests/(10) Tenth/(01) Basics (PRES).md"
+        "md/navigation-tests/(10) Tenth/(01) Basics (PRES).md",
+        "md/reader-tests/(03) Layout/(02) Wide things (PRES).md",
+        "md/reader-tests/(03) Layout/(03) Exercise (EXE).md",
+        "md/reader-tests/(04) Teachers/(01) Notes.md",
+        "md/reader-tests/(05) Other/(01) Other.md"
       ]
     },
     "test/exam-references.test.js": {
@@ -1347,7 +1359,7 @@
       "what": "The planning pages' bricks without a browser (planning-bricks): every kind's fill composed over every ground a brick lies on - a tray, the current week, a chosen, held and past lesson, a block, with the wash and the gloss - keeps 4.5:1 for the text in light and dark mode, and the past and now marks read on their trays; and on every brick the quiet text and a link keep 4.5:1, the grip at rest 3:1, a placeholder 4.5:1 in its field and a field's border 3:1 on the block and every lesson (planning-ui-foundations).",
       "guards": [
         "css/exam.css",
-        "css/sidebar.css"
+        "css/tokens.css"
       ],
       "corpus": []
     },
@@ -1419,6 +1431,54 @@
         "exam/routes-plan.js"
       ],
       "corpus": []
+    },
+    "test/reader-css.test.js": {
+      "what": "The reader's stylesheets without a browser (reader-themes): a colour is written only in css/tokens.css or a theme's file, every colour variable has a dark value and the device's dark scheme is the same one, no reader stylesheet has a rule for the dark scheme, every variable a theme has to give is given and every one used is defined, and white text on a folder's colour keeps 4.5:1.",
+      "guards": [
+        "css/tokens.css",
+        "css/theme-tabellenbuch.css",
+        "css/main.css",
+        "css/body.css",
+        "css/topbar.css",
+        "css/sidebar.css",
+        "css/search.css",
+        "css/markdown.css",
+        "css/callouts.css",
+        "css/highlights.css",
+        "css/movement.css",
+        "css/reveals-rotates.css",
+        "css/flipswitch.css",
+        "css/buttons.css",
+        "css/settings-menu.css",
+        "css/fixes.css",
+        "css/media.css"
+      ],
+      "corpus": []
+    },
+    "test/search-text.test.js": {
+      "what": "The passage a search result quotes, as text: headings, emphasis, code, links, embeds, comments, callouts and directives lose their marks, also where the cut fell inside one; a tag and the content of a code block stay as written. No browser, no login, no server.",
+      "guards": [
+        "search-text.js"
+      ],
+      "corpus": []
+    },
+    "test/checks/reader-settings.js": {
+      "what": "The colour scheme and the theme: no choice and an unknown theme show Tabellenbuch, dark shows at once without a page load and without moving the reading place, the device's scheme is followed as it changes. The settings menu: every control labelled, the groups in their order, no administration for a student, the reader's name and Log out last, opaque over the Content list, closed by its button, Escape, a click beside it and Close with the focus returning, the focus held within it, the whole screen on a phone, and within a low window.",
+      "guards": [
+        "reader-themes.js",
+        "permission-context.js",
+        "obsidian.js",
+        "obsidian-page.js",
+        "css/tokens.css",
+        "css/settings-menu.css",
+        "css/buttons.css",
+        "css/flipswitch.css",
+        "i18n/en.json",
+        "i18n/de.json"
+      ],
+      "corpus": [
+        "md/reader-tests/(03) Layout/(02) Wide things (PRES).md"
+      ]
     }
   }
 }

@@ -149,7 +149,9 @@ export const preferenceBaseline = Object.freeze({
   t: 2,
   nt: 1,
   s: 1.6,
+  // The colour scheme: 0 light, 1 dark, 2 the device's; and the theme's name.
   dm: 0,
+  th: "tabellenbuch",
   sl: 0,
   vt: 1,
   va: 0,

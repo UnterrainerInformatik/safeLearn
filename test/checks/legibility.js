@@ -647,7 +647,7 @@ describe("legibility", () => {
         return {
           layoutWidth: document.documentElement.clientWidth,
           contentWidth: content.getBoundingClientRect().width,
-          sidebarWidth: sidebar.getBoundingClientRect().width,
+          sidebarWidth: getComputedStyle(sidebar).visibility === "hidden" ? Math.max(0, sidebar.getBoundingClientRect().right) : sidebar.getBoundingClientRect().width,
           burgerShown: getComputedStyle(document.querySelector(".topbar-burger")).opacity,
           documentScroll: document.documentElement.scrollWidth,
           widest,
@@ -702,7 +702,7 @@ describe("legibility", () => {
 
       await click(session.page, ".topbar-burger");
       await session.page.waitForFunction(
-        () => document.querySelector("#sidebar").getBoundingClientRect().width > 0,
+        () => document.querySelector("#sidebar").getBoundingClientRect().left === 0,
         { timeout: 10000 }
       );
       const opened = await onTheBurger();
@@ -714,6 +714,107 @@ describe("legibility", () => {
     } finally {
       await session.page.setViewport({ width: 1280, height: 900 });
     }
+  });
+
+  // ---- Margins, the column, and what is wider than it ----
+
+  const widePage = "/md/reader-tests/(03) Layout/(02) Wide things (PRES).md";
+
+  test("the text keeps its margin to both edges and to the sidebar", async () => {
+    await setPreferences(session, { fs: readerSize });
+    try {
+      for (const [width, height, least] of [[390, 844, 16], [640, 900, 16], [820, 900, 24], [1025, 900, 24], [1440, 900, 24]]) {
+        await session.page.setViewport({ width, height });
+        for (const page of [widePage, corpusPath]) {
+          await render(session, page);
+          const { left, right, edge } = await session.page.evaluate(() => {
+            const boxes = [...document.querySelectorAll("#markdown-content > :is(h1, h2, h3, p, ul, ol)")].map((element) => element.getBoundingClientRect()).filter((box) => box.width > 0);
+            const sidebar = document.querySelector("#sidebar");
+            return {
+              left: Math.min(...boxes.map((box) => box.left)),
+              right: document.documentElement.clientWidth - Math.max(...boxes.map((box) => box.right)),
+              edge: getComputedStyle(sidebar).visibility === "hidden" ? 0 : sidebar.getBoundingClientRect().right,
+            };
+          });
+          assert.ok(left - edge >= least, `at ${width}px the text of ${page} starts ${left - edge}px from the edge`);
+          assert.ok(right >= least, `at ${width}px the text of ${page} ends ${right}px from the edge`);
+        }
+      }
+    } finally {
+      await session.page.setViewport({ width: 1280, height: 900 });
+    }
+  });
+
+  test("at 1920px with the sidebar folded a line holds at most 90 characters, in a centred column", async () => {
+    await session.page.setViewport({ width: 1920, height: 1000 });
+    try {
+      // In the typeface the deployment nominates, which is what most read.
+      await setPreferences(session, { fs: readerSize, tf: defaultTypefaces.main });
+      await render(session, widePage);
+      await click(session.page, ".topbar-burger");
+      const { longest, gaps } = await session.page.evaluate(() => {
+        const paragraph = document.querySelector("#markdown-content > p");
+        const text = paragraph.firstChild;
+        const range = document.createRange();
+        const lines = new Map();
+        for (let i = 0; i < text.length; i++) {
+          range.setStart(text, i);
+          range.setEnd(text, i + 1);
+          const top = Math.round(range.getBoundingClientRect().top);
+          lines.set(top, (lines.get(top) ?? 0) + 1);
+        }
+        const box = paragraph.getBoundingClientRect();
+        return { longest: Math.max(...lines.values()), gaps: [box.left, document.documentElement.clientWidth - box.right] };
+      });
+      assert.ok(longest > 40 && longest <= 90, `the longest line holds ${longest} characters`);
+      assert.ok(Math.abs(gaps[0] - gaps[1]) <= 2, `the column stands between ${gaps.join(" and ")}px`);
+    } finally {
+      await session.page.setViewport({ width: 1280, height: 900 });
+    }
+  });
+
+  test("nothing in the material widens the page: the table and the code scroll, side-by-side blocks stack on a phone", async () => {
+    await setPreferences(session, { fs: readerSize });
+    try {
+      for (const [width, phone] of [[390, true], [820, true], [1440, false]]) {
+        await session.page.setViewport({ width, height: 900, isMobile: phone, hasTouch: phone });
+        await render(session, widePage);
+        const shown = await session.page.evaluate(() => {
+          const end = (element) => {
+            element.scrollLeft = 99999;
+            return element.scrollLeft;
+          };
+          const table = document.querySelector("#markdown-content table");
+          const last = table.querySelector("tr").lastElementChild;
+          const tableScroll = end(table);
+          const [one, two] = [...document.querySelectorAll(".side-by-side-col")].map((column) => column.getBoundingClientRect());
+          return {
+            sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            tableScroll,
+            lastInView: last.getBoundingClientRect().right <= innerWidth + 1,
+            code: [...document.querySelectorAll("#markdown-content pre.shiki")].every((block) => block.getBoundingClientRect().right <= innerWidth + 1),
+            codeScrolls: end(document.querySelector("#markdown-content pre.shiki")) > 0,
+            stacked: two.top >= one.bottom,
+            languages: [...document.querySelectorAll("#markdown-content pre.shiki")].map((block) => block.dataset.language),
+          };
+        });
+        assert.equal(shown.sideways, 0, `the page scrolls sideways at ${width}px`);
+        assert.ok(shown.lastInView && shown.code, `at ${width}px something is cut off: ${JSON.stringify(shown)}`);
+        assert.equal(shown.stacked, width <= 640, `at ${width}px the blocks ${shown.stacked ? "stack" : "stand side by side"}`);
+        if (width === 390) assert.ok(shown.tableScroll > 0 && shown.codeScrolls, "on a phone the table and the code scroll within themselves");
+        if (width === 1440) assert.equal(shown.tableScroll, 0, "on a desktop the table shows all its columns");
+        assert.deepEqual(shown.languages, ["java", "sql"]);
+      }
+    } finally {
+      await session.page.setViewport({ width: 1280, height: 900 });
+    }
+  });
+
+  test("a single line break in the source breaks the line", async () => {
+    await render(session, widePage);
+    const lines = await session.page.$$eval("#markdown-content > p", (all) => all.find((p) => p.textContent.includes("✅")).innerText.split("\n"));
+    assert.equal(lines.length, 4);
+    assert.ok(lines.every((line) => line.startsWith("✅")), lines.join(" | "));
   });
 
   // ---- Bold and italic are cuts this deployment ships ----

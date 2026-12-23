@@ -446,7 +446,207 @@
         "name": "phone",
         "value": "700px"
       }
-    ]
+    ],
+    "reader": {
+      "title": "The Reader: Tabellenbuch",
+      "source": "css/tokens.css",
+      "colors": {
+        "paper": {
+          "light": "#ffffff",
+          "dark": "#14171c"
+        },
+        "ink": {
+          "light": "#14181f",
+          "dark": "#e6e9ee"
+        },
+        "soft": {
+          "light": "#56606e",
+          "dark": "#9aa4b2"
+        },
+        "line": {
+          "light": "#d9dee5",
+          "dark": "#2c323b"
+        },
+        "wash": {
+          "light": "#f3f5f8",
+          "dark": "#1c2027"
+        },
+        "edge": {
+          "light": "#eceff3",
+          "dark": "#0e1014"
+        },
+        "cover": {
+          "light": "#14181f",
+          "dark": "#0e1014"
+        },
+        "float": {
+          "light": "#ffffff",
+          "dark": "#1f242c"
+        },
+        "link": {
+          "light": "#1850b8",
+          "dark": "#8ab4ff"
+        },
+        "focus": {
+          "light": "#1850b8",
+          "dark": "#8ab4ff"
+        },
+        "on-accent": {
+          "light": "#ffffff",
+          "dark": "#ffffff"
+        },
+        "topic-1": {
+          "light": "#2456d6",
+          "dark": "#2456d6"
+        },
+        "topic-2": {
+          "light": "#d1361f",
+          "dark": "#d1361f"
+        },
+        "topic-3": {
+          "light": "#7a4fd0",
+          "dark": "#7a4fd0"
+        },
+        "topic-4": {
+          "light": "#0e8058",
+          "dark": "#0e8058"
+        },
+        "topic-5": {
+          "light": "#0e7fa8",
+          "dark": "#0e7fa8"
+        },
+        "topic-6": {
+          "light": "#b5179e",
+          "dark": "#b5179e"
+        },
+        "topic-7": {
+          "light": "#587f00",
+          "dark": "#587f00"
+        },
+        "topic-8": {
+          "light": "#a66900",
+          "dark": "#a66900"
+        },
+        "topic-none": {
+          "light": "#4b5a6f",
+          "dark": "#4b5a6f"
+        },
+        "deep-with": {
+          "light": "#000000",
+          "dark": "#ffffff"
+        },
+        "wash-with": {
+          "light": "#ffffff",
+          "dark": "#14171c"
+        },
+        "kind-other": {
+          "light": "#c62828",
+          "dark": "#c62828"
+        },
+        "kind-other-text": {
+          "light": "#ffffff",
+          "dark": "#ffffff"
+        },
+        "kind-tech": {
+          "light": "#1b6e33",
+          "dark": "#1b6e33"
+        },
+        "kind-tech-text": {
+          "light": "#ffffff",
+          "dark": "#ffffff"
+        },
+        "kind-pres": {
+          "light": "#9be29b",
+          "dark": "#9be29b"
+        },
+        "kind-pres-text": {
+          "light": "#10361a",
+          "dark": "#10361a"
+        },
+        "kind-exe": {
+          "light": "#ffd740",
+          "dark": "#ffd740"
+        },
+        "kind-exe-text": {
+          "light": "#3a2c00",
+          "dark": "#3a2c00"
+        },
+        "open": {
+          "light": "#6d28d9",
+          "dark": "#6d28d9"
+        },
+        "open-text": {
+          "light": "#ffffff",
+          "dark": "#ffffff"
+        },
+        "mark": {
+          "light": "#ffe36b",
+          "dark": "#6b5a00"
+        },
+        "code-background": {
+          "light": "#f3f5f8",
+          "dark": "#1c2027"
+        },
+        "code-foreground": {
+          "light": "#14181f",
+          "dark": "#e6e9ee"
+        },
+        "code-token-keyword": {
+          "light": "#8b2fc9",
+          "dark": "#c79bf2"
+        },
+        "code-token-constant": {
+          "light": "#a84b08",
+          "dark": "#f0a35a"
+        },
+        "code-token-string": {
+          "light": "#0a6243",
+          "dark": "#7fd6a8"
+        },
+        "code-token-string-expression": {
+          "light": "#0a6243",
+          "dark": "#7fd6a8"
+        },
+        "code-token-comment": {
+          "light": "#5d6673",
+          "dark": "#8a93a0"
+        },
+        "code-token-function": {
+          "light": "#1850b8",
+          "dark": "#8ab4ff"
+        },
+        "code-token-parameter": {
+          "light": "#a84b08",
+          "dark": "#f0a35a"
+        },
+        "code-token-punctuation": {
+          "light": "#56606e",
+          "dark": "#9aa4b2"
+        },
+        "code-token-link": {
+          "light": "#1850b8",
+          "dark": "#8ab4ff"
+        }
+      },
+      "dimensions": {
+        "measure": "720px",
+        "pad": "20px",
+        "topbar-height": "50px",
+        "thumb-width": "52px",
+        "radius-s": "3px",
+        "radius-m": "6px",
+        "radius-l": "8px"
+      },
+      "breakpoints": [
+        "1024px",
+        "640px"
+      ],
+      "rules": [
+        "One accent per page, by its numbered folder",
+        "Every top bar button has one look; filled means on",
+        "Nothing in the material widens the page"
+      ]
+    }
   },
   "components": [
     {
@@ -496,6 +696,14 @@
       "description": "A native dialog: a question or a small form.",
       "html": "<div class=\"ds-d\">Move Quarkus REST Basics to Mon, 08.03.2027, 08:05?</div>",
       "css": ".ds-d{max-width:24em;padding:16px 24px;font:16px system-ui,sans-serif;color:#24292e;background:#fff;border:1px solid #d0d7de;border-radius:8px;box-shadow:0 8px 24px rgba(27,31,35,.15)}"
+    },
+    {
+      "name": "Reader Table",
+      "kind": "custom",
+      "refersTo": "table",
+      "description": "A table of the material, its head on the accent wash.",
+      "html": "<table class=\"ds-rt\"><tr><th>Annotation</th><th>What it says</th></tr><tr><td>@Entity</td><td>stored in a table</td></tr></table>",
+      "css": ".ds-rt{border-collapse:collapse;font:16px/1.4 system-ui,sans-serif;color:#14181f}.ds-rt th{padding:8px 12px;text-align:left;background:#f0ebfa;border-top:3px solid #7a4fd0}.ds-rt td{padding:8px 12px;border-bottom:1px solid #d9dee5}"
     }
   ],
   "narrative": {

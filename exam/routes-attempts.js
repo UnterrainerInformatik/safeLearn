@@ -262,7 +262,7 @@ export function registerAttemptRoutes(router, { db, handle, startPage, periods =
           <h2>${escapeHtml(t("exam.my.results"))}</h2>
           ${embedPlaceholder("results", { page: "1" }, loading)}
         </section>`;
-      res.send(await wrapInPage(body, startPage(), req, { title, wide: true, writing }));
+      res.send(await wrapInPage(body, startPage(), req, { title, wide: true, margins: true, writing }));
     })
   );
 
@@ -376,7 +376,7 @@ export function registerAttemptRoutes(router, { db, handle, startPage, periods =
       const body = `
         <h1>${escapeHtml(title)}</h1>
         ${embedPlaceholder("attempt-review", { attempt: String(idParam(req.params.id)) }, t("app.embed.loading"))}`;
-      res.send(await wrapInPage(body, startPage(), req, { title, wide: true, crumbs: myCrumbs(t) }));
+      res.send(await wrapInPage(body, startPage(), req, { title, wide: true, margins: true, crumbs: myCrumbs(t) }));
     })
   );
 

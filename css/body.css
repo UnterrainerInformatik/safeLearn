@@ -1,6 +1,16 @@
+/* The ground of every page, on the root as well, so nothing flashes while the
+   page is still hidden. */
+html {
+  background-color: var(--sl-paper);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
   padding: 0;
+  background-color: var(--sl-paper);
+  color: var(--sl-ink);
   /* The floor under everything that is neither the content nor a .nav-font
      element: a shipped family here would pin those to one font and ignore the
      reader's choice. Ends in a generic so a miss degrades to a sans. */
@@ -12,5 +22,10 @@ body {
 #wrapper {
   display: flex;
   flex-direction: row;
-  padding-top: 50px;
+  padding-top: var(--sl-topbar-height);
+}
+
+/* The document view has no top bar to leave room for. */
+body:not(:has(> #topbar)) > #wrapper {
+  padding-top: 0;
 }

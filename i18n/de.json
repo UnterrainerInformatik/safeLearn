@@ -81,11 +81,36 @@
       "heading": "Fußnoten"
     },
     "menu": {
+      "appearance": "Erscheinungsbild",
+      "close": "Schließen",
+      "content": "Inhalt",
+      "font": "Schrift",
+      "fontNavigation": "Navigation",
+      "fontText": "Text",
       "format": "Format",
       "language": "Sprache",
-      "lightDark": "hell/dunkel",
-      "logout": "abmelden",
-      "rememberLastPage": "zuletzt besuchte Seite merken"
+      "languageAndFormat": "Sprache und Format",
+      "logout": "Abmelden",
+      "optional": "Optionale Blöcke zeigen",
+      "print": "Drucken",
+      "printDocument": "Als Dokument",
+      "printPresentation": "Als Präsentation",
+      "rememberLastPage": "Zuletzt besuchte Seite merken",
+      "scheme": "Farben",
+      "schemeDark": "Dunkel",
+      "schemeDevice": "Gerät",
+      "schemeLight": "Hell",
+      "size": "Textgröße",
+      "sizeLarger": "Größer",
+      "sizeSmaller": "Kleiner",
+      "spacing": "Zeilenabstand",
+      "spacingTighter": "Enger",
+      "spacingWider": "Weiter",
+      "standard": "Standard",
+      "theme": "Design",
+      "title": "Einstellungen",
+      "variantPrivate": "Private Variante zeigen",
+      "view": "Ansicht als"
     },
     "page": {
       "properties": {
@@ -101,18 +126,16 @@
       "resize": "Seitenleiste Größe ändern",
       "search": "Suche",
       "searchHint": "mindestens {count} Zeichen",
+      "searchPlaceholder": "Seiten durchsuchen",
       "searchResults": "Suchergebnisse",
       "showHeadings": "Die Überschriften der Treffer zeigen",
       "site": "Seiten",
+      "topics": "Themen",
       "untitled": "(ohne Titel)"
     },
     "switch": {
-      "optionalHidden": "keine optionalen",
-      "optionalShown": "optionale Blöcke",
       "student": "Schüler",
-      "teacher": "Lehrer",
-      "variantPrivate": "private Variante",
-      "variantPublic": "öffentliche Variante"
+      "teacher": "Lehrer"
     },
     "topbar": {
       "examModule": "Prüfungsmodul",
@@ -120,6 +143,7 @@
       "exams": "Tests",
       "examsTitle": "Meine Tests und Ergebnisse",
       "path": "Pfad zu dieser Seite",
+      "presentation": "Als Präsentation öffnen",
       "showFolder": "Diesen Ordner in der Seitenleiste zeigen"
     }
   },

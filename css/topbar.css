@@ -1,17 +1,87 @@
+/* The bar over the text, beside the sidebar where that has a column. */
 #topbar {
-  width: 100%;
-  height: 50px;
-  background-color: #ffffff;
+  box-sizing: border-box;
+  height: var(--sl-topbar-height);
   position: fixed;
-  top: 0px;
+  top: 0;
+  left: var(--sl-sidebar-width);
+  right: 0;
   /* Above everything of the page's content, its sticky headers and popups
-     included (layers in exam.css at .sl-exam-bar); below the open topdown
-     menu and the sidebar. */
+     included (layers in exam.css at .sl-exam-bar); below the sidebar as a
+     drawer and the open settings menu. */
   z-index: 100;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 0 10px;
+  /* Room for the burger at the left, which stands on its own. */
+  padding: 0 12px 0 54px;
+  border-bottom: 2px solid var(--sl-ink);
+  background-color: var(--sl-paper);
+  color: var(--sl-ink);
+}
+
+body:has(> #wrapper.sl-sidebar-folded) > #topbar,
+html.sl-writing #topbar,
+html.sl-previewing #topbar {
+  left: 0;
+}
+
+/* The way to the sidebar and back. Not inside the bar: as a drawer the sidebar
+   covers the bar's left end, and the button has to stay where it is, on top. */
+body > .topbar-burger {
+  position: fixed;
+  z-index: 102;
+  top: 6px;
+  left: calc(var(--sl-sidebar-width) + 10px);
+}
+
+body:has(> #wrapper.sl-sidebar-folded) > .topbar-burger {
+  left: 10px;
+}
+
+/* One look for every button of the bar. */
+.topbar-burger.sl-button,
+.topbar-menu > .sl-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-width: 36px;
+  height: 36px;
+  margin: 0;
+  padding: 0 8px;
+  color: var(--sl-ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.topbar-burger.sl-button span,
+.topbar-menu > .sl-button span:has(> svg) {
+  display: flex;
+}
+
+.topbar-menu > .sl-button[aria-expanded="true"] {
+  border-color: var(--sl-ink);
+  background-color: var(--sl-ink);
+  color: var(--sl-paper);
+}
+
+/* A student's tests button while a test is open for them, so it is seen from
+   any page without being looked for. */
+.topbar-menu > a.sl-button.sl-exam-open {
+  border-color: var(--sl-open);
+  background-color: var(--sl-open);
+  color: var(--sl-open-text);
+}
+
+.topbar-menu {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  white-space: nowrap;
 }
 
 /* The way to the page shown (`page-navigation`): Home, the folders or pages
@@ -21,8 +91,8 @@
 .topbar-title {
   flex: 1 1 0;
   min-width: 0;
-  margin: 0 6px;
-  font-size: 15px;
+  margin: 0 6px 0 0;
+  font-size: 14px;
 }
 
 .topbar-crumbs {
@@ -39,13 +109,13 @@
   align-items: center;
   min-width: 0;
   overflow: hidden;
+  color: var(--sl-soft);
 }
 
 .topbar-crumb + .topbar-crumb::before {
-  content: "›";
+  content: "/";
   flex: none;
-  margin: 0 2px;
-  opacity: 0.55;
+  margin: 0 1px;
 }
 
 .topbar-crumb :is(a, button) {
@@ -53,10 +123,10 @@
   min-width: 0;
   height: 32px;
   margin: 0;
-  padding: 0 8px;
+  padding: 0 7px;
   overflow: hidden;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--sl-radius-m);
   background: none;
   color: inherit;
   font: inherit;
@@ -64,24 +134,17 @@
   text-decoration: none;
   text-overflow: ellipsis;
   white-space: pre;
-  opacity: 0.75;
   cursor: pointer;
-  transition: background-color 0.12s ease, opacity 0.12s ease;
 }
 
 .topbar-crumb :is(a, button):is(:hover, :focus-visible) {
-  background-color: rgba(127, 127, 127, 0.16);
-  opacity: 1;
+  background-color: var(--sl-wash);
+  color: var(--sl-ink);
 }
 
 .topbar-crumb :is(a, button):focus-visible {
-  outline: 2px solid currentColor;
+  outline: 2px solid var(--sl-focus);
   outline-offset: -2px;
-}
-
-/* The theme's link colours stay out of the path. */
-#topbar .topbar-crumb a {
-  color: inherit;
 }
 
 .topbar-crumb-home {
@@ -102,48 +165,32 @@
   display: block;
   flex: 0 1 auto;
   padding-right: 8px;
+  color: var(--sl-accent-deep);
   font-weight: 700;
   line-height: 32px;
   text-overflow: ellipsis;
   white-space: pre;
 }
 
-.topbar-title-name::before {
-  margin-right: 8px !important;
+.topbar-crumb.topbar-title-name::before {
+  margin-right: 8px;
+  color: var(--sl-soft);
   font-weight: 400;
 }
 
-.topbar-menu {
-  flex: 0 0 auto;
-  white-space: nowrap;
-  text-align: right;
-  padding-right: 14px;
-  font-size: 14px;
-}
-
-.topbar-burger {
-  opacity: 1;
-  cursor: pointer;
-  padding-left: 10px;
-  padding-right: 10px;
-  transition: transform 0.3s ease, opacity 0.3s ease-in-out;
-}
-
-.sl-teacher-switch-bar {
-  display: inline-block;
-  top: 8px;
-}
-
-.sl-teacher-switch-menu {
+#topdown-menu .sl-teacher-switch-menu {
   display: none;
 }
 
 /* A phone: the buttons stand closer, and the student/teacher switch moves to
    the settings menu, so the name keeps some room. */
 @media screen and (max-width: 700px) {
-  .topbar-menu > .sl-button,
-  .topbar-menu > .sl-button-accent {
-    margin: 6px 1px !important;
+  #topbar {
+    padding-right: 6px;
+  }
+
+  .topbar-menu {
+    gap: 4px;
   }
 
   /* Of the way there, the last link stays, as a way back, or else Home; the folders are in the sidebar. */
@@ -152,7 +199,7 @@
     display: none;
   }
 
-  .topbar-crumb::before {
+  .topbar-crumb.topbar-crumb::before {
     display: none;
   }
 
@@ -179,12 +226,15 @@
     clip-path: inset(50%);
   }
 
+  .topbar-menu > .sl-exam-button .sl-exam-button-label {
+    display: none;
+  }
+
   .sl-teacher-switch-bar {
     display: none;
   }
 
-  .sl-teacher-switch-menu {
-    display: block;
-    margin-bottom: 14px;
+  #topdown-menu .sl-teacher-switch-menu {
+    display: grid;
   }
 }

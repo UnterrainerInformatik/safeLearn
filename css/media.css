@@ -1,35 +1,80 @@
+/* At 1024px and below the sidebar is a drawer over the page, from the left edge
+   and over the whole height, with the rest of the page dimmed behind it. */
+.sl-scrim {
+  display: none;
+}
+
 @media screen and (max-width: 1024px) {
   #sidebar {
-    opacity: 0;
-    max-width: 0;
-    /* max-width bounds the content box, so the padding would keep a folded
-       column 10px wide - and it is fixed and above everything, so those 10px
-       would stand over the left of the text with the resize handle in them. */
-    padding: 0;
+    width: min(368px, 88vw);
+    z-index: 1101;
+    border-right: 0;
+    transform: translateX(-102%);
+    /* Closed, it can be neither seen nor reached by keyboard. */
+    visibility: hidden;
+    /* Sliding shut, it takes no more taps: ☰ is already back below it. */
+    pointer-events: none;
+    transition: transform 0.2s ease-in, visibility 0s linear 0.2s;
+  }
+
+  #sidebar.width-reveal {
+    transform: none;
+    visibility: visible;
+    pointer-events: auto;
+    box-shadow: var(--sl-shadow);
+    transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s;
+  }
+
+  html.sl-drawer-open {
     overflow: hidden;
-    transition: background-color 0.3s ease-in-out, padding 0.3s ease, max-width 0.3s ease, opacity 0.3s ease-in-out, visibility 0.3s step-start;
+  }
+
+  html.sl-drawer-open .sl-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1100;
+    background-color: var(--sl-scrim);
+    touch-action: none;
+  }
+
+  #topbar {
+    left: 0;
+  }
+
+  body > .topbar-burger,
+  body:has(> #wrapper.sl-sidebar-folded) > .topbar-burger {
+    left: 8px;
+  }
+
+  html.sl-drawer-open .topbar-burger {
+    z-index: 1102;
+  }
+
+  /* The burger stands over the drawer's upper left corner: over the thumb
+     index's first cell, or beside the search field where there is no index. */
+  #sidebar:not(:has(> .sl-thumb)) .sidebar-search {
+    padding-left: 54px;
   }
 
   #markdown-content {
-    margin: 0px;
-    padding-left: 10px;
-    padding-right: 10px;
-    max-width: none;
-    width: 100%;
-    min-width: 280px;
+    max-width: calc(var(--sl-measure) + 2 * var(--sl-pad));
+    padding-left: var(--sl-pad);
   }
 }
 
-@media screen and (max-width: 700px) {
-  #markdown-content {
-    padding-left: 0px;
-    padding-right: 0px;
+@media screen and (max-width: 1024px) and (prefers-reduced-motion: reduce) {
+  #sidebar,
+  #sidebar.width-reveal {
+    transition: none;
   }
 }
 
 @media print {
   #sidebar,
   #topbar,
+  .topbar-burger,
+  .sl-scrim,
   #topdown-menu {
     display: none !important;
   }
@@ -40,6 +85,7 @@
     padding: 0 !important;
   }
   #markdown-content {
+    max-width: none !important;
     width: 100% !important;
     margin: 30px !important;
     margin-bottom: 40px !important;
@@ -47,5 +93,9 @@
     font-size: 11pt !important;
     line-height: 1.1 !important;
     padding: 0 !important;
+  }
+  /* Paper does not scroll. */
+  #markdown-content pre.shiki {
+    white-space: pre-wrap;
   }
 }

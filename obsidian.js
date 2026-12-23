@@ -11,8 +11,10 @@ import { actsAsTeacherWithIdentity } from "./admin/gate.js";
 import { i18nOf } from "./i18n/server.js";
 import { compareCorpusFiles, groupUnits, parseFolderName, parsePageName } from "./material-names.js";
 import { createPageSuggester } from "./page-suggestions.js";
+import { insideFence, readableText } from "./search-text.js";
 import { createFormat } from "./i18n/format.js";
 import { languageNames, languages, locales } from "./i18n/t.js";
+import { schemes, themes, topicOf } from "./reader-themes.js";
 import * as lucideIcons from "lucide-static";
 import { isMap, isNode, isScalar, parseDocument } from "yaml";
 
@@ -1913,11 +1915,13 @@ function headingAt(headings, index, offset) {
  * Clipped to that segment's own bounds, so a snippet cannot be assembled out of
  * two passages a hidden block used to separate. That is the same rule the
  * matching itself obeys, restated where the text is quoted rather than assumed.
+ * Its marks are taken off after the cut, so they are never looked for in what
+ * the session may not see.
  */
 function snippetAround(segment, offset, length) {
   const from = Math.max(0, offset - snippetContext);
   const to = Math.min(segment.text.length, offset + length + snippetContext);
-  const quoted = segment.text.slice(from, to).replace(/\s+/g, " ").trim();
+  const quoted = readableText(segment.text.slice(from, to), insideFence(segment.text, from));
   return `${from > 0 ? "…" : ""}${quoted}${to < segment.text.length ? "…" : ""}`;
 }
 
@@ -2007,8 +2011,14 @@ async function answerFromFile(req, file, query) {
   }
 
   const first = found[0];
+  // The unit the file name spells out (`material-names`): the page's number, or
+  // its position alone in a folder without one, its name and its kind.
+  const unit = parsePageName(file.fileName);
   return {
     name: file.fileNameWithoutExtension,
+    title: unit.name,
+    number: pagePlace(file.path).number ?? unit.positionText,
+    kind: unit.kind,
     path: `/${encodePathPreservingSlashes(file.fullPath)}`,
     snippet: first ? snippetAround(first.segment, first.offset, query.length) : null,
     headings: underHeadings,
@@ -4004,28 +4014,17 @@ function replacePreMarkCallouts(html) {
       t = t.slice(1).trim();
       collapsable = true;
     }
+    // The kind's colour is handed to the stylesheets, which decide what of the
+    // callout has it (css/callouts.css, css/reveal.css).
     return `<div class="obsidian-callout${
       collapsable ? " obsidian-collapsable" : ""
-    }" style="
-      background-color: ${callout.color + "1a"};
-      ">
+    }" style="--sl-callout: ${callout.color}">
         <div class="row obsidian-collapsable-trigger"
         style="cursor: ${collapsable ? "pointer" : "default"}"
         >
-          <div class="col obsidian-callout-icon">${lucideIcon(
-            callout.icon,
-            callout.color
-          )}</div>
-          <div class="col obsidian-callout-title" style="color: ${
-            callout.color
-          };">${t}</div>
-          ${
-            collapsable
-              ? `<div class="col obsidian-callout-chevron" style="color: ${
-                  callout.color
-                };">${lucideIcon("ChevronRight", callout.color)}</div>`
-              : ""
-          }
+          <div class="col obsidian-callout-icon">${lucideIcon(callout.icon, "inherit")}</div>
+          <div class="col obsidian-callout-title">${t}</div>
+          ${collapsable ? `<div class="col obsidian-callout-chevron">${lucideIcon("ChevronRight", "inherit")}</div>` : ""}
         </div>
         <div class="${
           collapsable ? "collapsable " : ""
@@ -4076,7 +4075,78 @@ async function getDirectoryListing(req) {
   }
   req.openNavTreeScript = `<script lang="javascript">\nopenNavTree(${JSON.stringify(opened)});
 </script>`;
-  return folderContents(root, selected);
+  const topic = topicFolder(root, segments);
+  return { tree: folderContents(root, selected, topic?.folder.path ?? null), index: topic === null ? "" : await thumbIndex(req, topic) };
+}
+
+/**
+ * The numbered folder the open page lies in - the nearest one above it with a
+ * position (`reader-themes`) - and the folder holding it, or null.
+ */
+function topicFolder(root, segments) {
+  let topic = null;
+  let parent = root;
+  for (const name of segments) {
+    const folder = parent.folders.get(name);
+    if (!folder) break;
+    if (parseFolderName(name).position !== null) topic = { folder, parent };
+    parent = folder;
+  }
+  return topic;
+}
+
+/**
+ * The thumb index (`page-navigation`): the numbered folders beside the open
+ * one, each by its position and the first letters of its name on its colour.
+ * From the filtered tree, so a folder without a page for this reader has none.
+ */
+async function thumbIndex(req, { folder: open, parent }) {
+  const { t } = await i18nOf(req);
+  const entries = [...parent.folders].flatMap(([folderName, folder]) => {
+    const { position, positionText, name } = parseFolderName(folderName);
+    if (position === null) return [];
+    const whole = escapeHtmlAttribute(`${positionText} ${name}`);
+    const short = [...name].slice(0, 5).join("").trim().toLocaleUpperCase();
+    return `<button type="button" class="sl-thumb-entry" data-sl-topic="${topicOf(position)}" data-path="${escapeHtmlAttribute(folder.path)}"${
+      folder === open ? ' aria-current="true"' : ""
+    } aria-label="${whole}" title="${whole}" onclick="showFolderInTree(this.dataset.path)"><b>${positionText}</b><span>${escapeHtmlAttribute(short)}</span></button>`;
+  });
+  return `<nav class="sl-thumb" aria-label="${escapeHtmlAttribute(t("app.sidebar.topics"))}">${entries.join("")}</nav>`;
+}
+
+/**
+ * What the corpus path `fullPath` (relative to `md/`) says about its page's
+ * place: `topic`, the colour of the nearest numbered folder above it, and
+ * `number`, the page's folder and unit positions as one number - each null
+ * where the names give none - and the page's `kind`.
+ */
+export function pagePlace(fullPath) {
+  const segments = fullPath.split("/");
+  const page = parsePageName(segments.pop());
+  const positions = segments.map((name) => parseFolderName(name).position);
+  const topic = positions.findLast((position) => position !== null);
+  const folder = positions.at(-1) ?? null;
+  return {
+    topic: topic === undefined ? null : topicOf(topic),
+    number: folder === null || page.position === null ? null : `${folder}.${String(page.position).padStart(2, "0")}`,
+    name: page.name,
+    kind: page.kind,
+  };
+}
+
+/** A kind as the chip that has its colour (css/sidebar.css). */
+const kindChip = (kind) => `<span class="sl-kind" data-kind="${kind}">${kind}</span>`;
+
+/** The line over a numbered page: its number and its kind. */
+function pageHead({ number, kind }) {
+  if (number === null) return "";
+  return `<div class="sl-page-head"><span class="sl-page-number">${number}</span>${kind === null ? "" : kindChip(kind)}</div>`;
+}
+
+/** The attributes of `<html>` a page's look hangs on: the theme, the scheme, the topic's colour. */
+async function lookAttributes(req, topic) {
+  const { th, dm } = (await getPermissionContext(req)).preferences;
+  return `data-sl-theme="${th}" data-sl-scheme="${schemes[dm]}"${topic === null ? "" : ` data-sl-topic="${topic}"`}`;
 }
 
 /** The page shown, relative to `md/` as the index names it. */
@@ -4085,8 +4155,8 @@ function selectedPath(req) {
 }
 
 /** What a folder of the tree holds: its subfolders, then its pages as unit rows. */
-function folderContents(folder, selected) {
-  const subfolders = [...folder.folders].map(([name, child]) => folderRow(name, child, selected));
+function folderContents(folder, selected, topic) {
+  const subfolders = [...folder.folders].map(([name, child]) => folderRow(name, child, selected, topic));
   const units = groupUnits(folder.pages);
   // Names line up where the folder numbers any of its pages.
   const numbered = units.some((unit) => unit.positionText !== null);
@@ -4112,15 +4182,19 @@ function getCssHashKey(folderPath) {
 /**
  * A folder of the tree: its row - the name without its position, and the
  * number of pages inside it, at any depth, that this reader may see - and what
- * it holds. `data-path` is the folder's path from the corpus root.
+ * it holds. `data-path` is the folder's path from the corpus root. `topic` is
+ * the path of the open page's numbered folder, whose row is a block in its
+ * colour and shows the position the colour stands for.
  */
-function folderRow(name, folder, selected) {
+function folderRow(name, folder, selected, topic) {
   const key = getCssHashKey(folder.path);
-  return `<div class="folder" data-path="${escapeHtmlAttribute(folder.path)}">
-      <button type="button" class="folder-name" aria-expanded="false" aria-controls="${key}-contents" onclick="toggleDirList('${key}')" style="--sl-depth: ${folder.depth - 1}"><span class="sl-nav-name">${escapeHtmlAttribute(
-        parseFolderName(name).name
+  const { position, positionText, name: shown } = parseFolderName(name);
+  const isTopic = folder.path === topic;
+  return `<div class="folder" data-path="${escapeHtmlAttribute(folder.path)}"${isTopic ? ` data-sl-topic="${topicOf(position)}"` : ""}>
+      <button type="button" class="folder-name" aria-expanded="false" aria-controls="${key}-contents" onclick="toggleDirList('${key}')" style="--sl-depth: ${folder.depth - 1}">${isTopic ? `<span class="sl-nav-topic">${positionText}</span>` : ""}<span class="sl-nav-name">${escapeHtmlAttribute(
+        shown
       )}</span><span class="sl-nav-chevron ${key}-chevron">${lucideIcon("ChevronRight", null, "12px")}</span><span class="sl-nav-count">${folder.count}</span></button>
-      <div id="${key}-contents" class="folder-files ${key}" inert>${folderContents(folder, selected)}</div>
+      <div id="${key}-contents" class="folder-files ${key}" inert>${folderContents(folder, selected, topic)}</div>
     </div>`;
 }
 
@@ -4144,7 +4218,7 @@ function unitRow(unit, depth, numbered, selected) {
   }${link(unit.pages[0].page, "sl-nav-name", unit.name)}${
     kinds.length === 0
       ? ""
-      : `<span class="sl-nav-kinds">${kinds.map(({ page, kind }) => link(page, page === unit.pages[0].page ? "sl-nav-kind sl-nav-main" : "sl-nav-kind", kind, `${unit.name} (${kind})`, kind)).join("")}</span>`
+      : `<span class="sl-nav-kinds">${kinds.map(({ page, kind }) => link(page, page === unit.pages[0].page ? "sl-kind sl-nav-kind sl-nav-main" : "sl-kind sl-nav-kind", kind, `${unit.name} (${kind})`, kind)).join("")}</span>`
   }</div>`;
 }
 
@@ -4227,20 +4301,24 @@ function getMainFontsSelection() {
   return getFontsSelection(mainFontsArray);
 }
 
+/** A row of buttons, one of them pressed: `[value, label]` each, a click calling `setter` with the value. */
+function segments(setter, choices, chosen) {
+  return choices
+    .map(
+      ([value, text]) =>
+        `<button type="button" aria-pressed="${value === chosen}" data-value="${escapeHtmlAttribute(String(value))}" onclick="${setter}(this.dataset.value)">${escapeHtmlAttribute(text)}</button>`
+    )
+    .join("");
+}
+
 /**
- * One choice of the settings menu as a group of buttons, the value in effect
- * pressed (design.md, D6). `choices` are `[value, label]`; a click calls
- * `setter` with the value, which writes it and reloads.
+ * One choice of the settings menu that the server renders: a click on one of
+ * its buttons writes the value and reloads (`ui-language`, design D6).
  */
 function choiceGroup(label, setter, choices, chosen) {
-  const buttons = choices.map(([value, text], index) => {
-    const position = index === 0 ? "left" : index === choices.length - 1 ? "right" : "middle";
-    const pressed = value === chosen;
-    return `<button type="button" class="${pressed ? "sl-button-accent" : "sl-button"} button-group-${position}" aria-pressed="${pressed}" data-value="${escapeHtmlAttribute(value)}" onclick="${setter}('${escapeHtmlAttribute(value)}')">${escapeHtmlAttribute(text)}</button>`;
-  });
   return `<div class="sl-menu-choice" role="group" aria-label="${escapeHtmlAttribute(label)}">
       <span class="sl-menu-choice-label">${escapeHtmlAttribute(label)}</span>
-      <span class="sl-menu-choice-buttons">${buttons.join("")}</span>
+      <span class="sl-menu-choice-buttons sl-segments">${segments(setter, choices, chosen)}</span>
     </div>`;
 }
 
@@ -4256,118 +4334,131 @@ async function getAdminMenuSection(req, t) {
     `<button type="button" class="sl-button" data-admin-page="${escapeHtmlAttribute(href)}" onclick="window.location.href='${escapeHtmlAttribute(href)}'">${lucideIcon(
       icon
     )}<span>${escapeHtmlAttribute(text)}</span></button>`;
-  return `<div class="sl-menu-admin" role="group" aria-label="${escapeHtmlAttribute(t("app.admin.section"))}">
-      <span class="sl-menu-admin-label">${escapeHtmlAttribute(t("app.admin.section"))}</span>
+  return `<div class="sl-menu-group sl-menu-admin" role="group" aria-label="${escapeHtmlAttribute(t("app.admin.section"))}">
+      <span class="sl-menu-heading sl-menu-admin-label">${escapeHtmlAttribute(t("app.admin.section"))}</span>
+      <div class="sl-menu-actions">
       ${button("/admin/attachments", "Paperclip", t("app.admin.attachments.title"))}
       ${button("/admin/directory", "Users", t("app.admin.directory.title"))}
       ${button("/admin/references", "Unlink", t("app.admin.references.title"))}
+      </div>
     </div>`;
 }
 
+/**
+ * The settings menu (`reader-settings-menu`): every setting with its label, in
+ * groups, and who is signed in with the way out as the last line. The page
+ * script marks the reader's values; the server marks those it renders by.
+ */
 async function getTopdownMenu(req) {
   const { t, lang, loc } = await i18nOf(req);
+  const { dm, th } = (await getPermissionContext(req)).preferences;
+  const text = (key) => escapeHtmlAttribute(key);
+  const group = (heading, content) => `<div class="sl-menu-group" role="group" aria-label="${text(heading)}">
+      <span class="sl-menu-heading">${text(heading)}</span>
+      ${content}
+    </div>`;
+  const row = (label, id, control) => `<div class="sl-menu-row"><label for="${id}">${text(label)}</label>${control}</div>`;
+  const buttons = (label, content, id = "") => `<div class="sl-menu-row" role="group" aria-label="${text(label)}">
+        <span>${text(label)}</span>
+        <span class="sl-segments"${id === "" ? "" : ` id="${id}"`}>${content}</span>
+      </div>`;
+  const step = (handler, label) => `<button type="button" onclick="${handler}()">${text(label)}</button>`;
+  const select = (id, handler, options) => `<select class="sl-select" id="${id}" onchange="${handler}(this.value)">${options}</select>`;
+  const toggle = (id, handler, label) =>
+    `<label class="sl-switch" for="${id}"><span>${text(label)}</span><input type="checkbox" role="switch" id="${id}" onchange="${handler}()"></label>`;
+  const print = (handler, icon, label) =>
+    `<button type="button" class="sl-button" onclick="${handler}">${lucideIcon(icon)}<span>${text(label)}</span></button>`;
+
+  const ofTeachers = await hasSomeRoles(req, ["teacher"]);
+  const asTeacher = await hasSomeRoles(req, ["teacher"], true);
   // Without an identity provider nobody is signed in, so there is nothing to
   // sign out of, and /logout is not served.
-  const logout = withoutIdentity()
+  const account = withoutIdentity()
     ? ""
-    : `<button class="sl-button-accent" style="margin-left: 0px;" onclick="window.location.href='/logout'">${lucideIcon(
-        "LogOut"
-      )}<span style="margin-left: 6px; margin-right: 6px; position: relative; top: -2px;">${t("app.menu.logout")}</span></button>`;
-  return `
-  <div style="padding: 0px; margin: 0px;">
-    ${(await hasSomeRoles(req, ["teacher"])) ? teacherSwitch(t, "studentTeacherMenuFs", "sl-teacher-switch-menu") : ""}
-    ${logout}
-    <button class="sl-button" onclick="toggleLightDark()">${lucideIcon(
-      "SunMoon"
-    )}<span style="margin-left: 6px; margin-right: 6px; position: relative; top: -2px;">${t("app.menu.lightDark")}</span></button>
+    : `<div class="sl-menu-account">
+      <span class="sl-menu-account-name">${text(req.user?.name ?? req.user?.preferred_username ?? "")}</span>
+      <button type="button" class="sl-button" onclick="window.location.href='/logout'">${text(t("app.menu.logout"))}</button>
+    </div>`;
 
-    <div style="padding: 0px; margin: 0px; margin-top: 10px; width: 95%; text-align: left; display: flex;">
-      <span style="top: 1px; position: relative; cursor: pointer;" onclick="navFontChange('${
-        defaultTypefaces.nav
-      }')">${lucideIcon("PanelsTopLeft")}</span>
-      <select class="sl-select" style="width: auto; flex-grow: 1;" id="navFontSelect" onchange="navFontChange(this.value)">
-        ${getNavFontsSelection()}
-      </select>
+  return `
+    <div class="sl-menu-head">
+      <span class="sl-menu-title" id="sl-menu-title">${text(t("app.menu.title"))}</span>
+      <button type="button" class="sl-button sl-menu-close" onclick="toggleTopdownMenu(false)">${text(t("app.menu.close"))}</button>
     </div>
-    <div style="padding: 0px; margin: 0px; margin-top: 2px; width: 95%; padding-right: 100px; text-align: left; display: flex;">
-      <span style="top: 1px; position: relative; cursor: pointer;" onclick="mainFontChange('${
-        defaultTypefaces.main
-      }')">${lucideIcon("SquareMenu")}</span>
-      <select class="sl-select" style="width: auto; flex-grow: 1;" id="mainFontSelect" onchange="mainFontChange(this.value)">
-        ${getMainFontsSelection()}
-      </select>
-    </div>
-  </div>
-  <div style="padding: 0px; margin: 0px; margin-left: 0px; margin-top: 10px; margin-bottom: 20px;">
-    <div style="padding: 0px; margin: 0px; margin-bottom: 1px; margin-top: 10px; margin-left: 4px;">
-      <button class="sl-button button-group-left" onclick="fontSmaller()">${lucideIcon(
-        "AArrowDown"
-      )}</button>  
-      <button class="sl-button-accent button-group-middle" onclick="fontStandard()">${lucideIcon(
-        "ALargeSmall"
-      )}</button>
-      <button class="sl-button button-group-right" onclick="fontBigger()">${lucideIcon(
-        "AArrowUp"
-      )}</button>
-    </div>
-    <div style="padding: 0px; margin: 0px; margin-top: 10px; margin-left: 4px;">
-      <button class="sl-button button-group-left" onclick="spacingSmaller()">${lucideIcon(
-        "Rows4"
-      )}</button>
-      <button class="sl-button-accent button-group-middle" onclick="spacingStandard()">${lucideIcon(
-        "Rows3"
-      )}</button>
-      <button class="sl-button button-group-right" onclick="spacingBigger()">${lucideIcon(
-        "Rows2"
-      )}</button>
-    </div>
-    <div style="padding: 0px; margin: 0px; margin-top: 10px; cursor: pointer;" onclick="toggleStartWithLastPage()">
-      <input type="checkbox" id="startWithLastPageCheckbox">${t("app.menu.rememberLastPage")}</input>
-    </div>
-    <div class="flipswitch menu" style="display: inline-block; top: 16px; margin-left: 3px;">
-      <input checked="" onchange="toggleViewOptional()" id="optionalFs" class="flipswitch-cb" name="flipswitch" type="checkbox">
-      <label for="optionalFs" class="flipswitch-label">
-          <div class="flipswitch-inner optional menu" data-off="${escapeHtmlAttribute(t("app.switch.optionalHidden"))}" data-on="${escapeHtmlAttribute(t("app.switch.optionalShown"))}"></div>
-          <div class="flipswitch-switch optional menu"></div>
-      </label>
-    </div>
-    ${
-      (await hasSomeRoles(req, ["teacher"], true))
-        ? `<div class="flipswitch menu" style="display: inline-block; top: 16px; margin-top: 12px; margin-left: 3px;">
-        <input checked="" onchange="toggleViewVariant()" id="variantFs" class="flipswitch-cb" name="flipswitch" type="checkbox">
-        <label for="variantFs" class="flipswitch-label">
-            <div class="flipswitch-inner variant menu" data-off="${escapeHtmlAttribute(t("app.switch.variantPublic"))}" data-on="${escapeHtmlAttribute(t("app.switch.variantPrivate"))}"></div>
-            <div class="flipswitch-switch variant menu"></div>
-        </label>
-    </div>`
-        : ""
-    }
-    ${choiceGroup(
-      t("app.menu.language"),
-      "setLanguage",
-      languages.map((value) => [value, languageNames[value]]),
-      lang
+    ${group(
+      t("app.menu.appearance"),
+      row(
+        t("app.menu.theme"),
+        "themeSelect",
+        select(
+          "themeSelect",
+          "setTheme",
+          themes.map(([name, label]) => `<option value="${name}"${name === th ? " selected" : ""}>${text(label)}</option>`).join("")
+        )
+      ) +
+        buttons(
+          t("app.menu.scheme"),
+          segments(
+            "setScheme",
+            [
+              [0, t("app.menu.schemeLight")],
+              [1, t("app.menu.schemeDark")],
+              [2, t("app.menu.schemeDevice")],
+            ],
+            dm
+          ),
+          "schemeChoice"
+        )
     )}
-    ${choiceGroup(
-      t("app.menu.format"),
-      "setLocale",
-      locales.map((value) => [value, createFormat(value).date("2026-10-20")]),
-      loc
+    ${group(
+      t("app.menu.font"),
+      row(t("app.menu.fontNavigation"), "navFontSelect", select("navFontSelect", "navFontChange", getNavFontsSelection())) +
+        row(t("app.menu.fontText"), "mainFontSelect", select("mainFontSelect", "mainFontChange", getMainFontsSelection())) +
+        buttons(
+          t("app.menu.size"),
+          step("fontSmaller", t("app.menu.sizeSmaller")) + step("fontStandard", t("app.menu.standard")) + step("fontBigger", t("app.menu.sizeLarger"))
+        ) +
+        buttons(
+          t("app.menu.spacing"),
+          step("spacingSmaller", t("app.menu.spacingTighter")) +
+            step("spacingStandard", t("app.menu.standard")) +
+            step("spacingBigger", t("app.menu.spacingWider"))
+        )
+    )}
+    ${group(
+      t("app.menu.content"),
+      (ofTeachers
+        ? `<div class="sl-menu-row sl-teacher-switch-menu"><span>${text(t("app.menu.view"))}</span>${teacherSwitch(t, "studentTeacherMenuFs", "")}</div>`
+        : "") +
+        toggle("optionalFs", "toggleViewOptional", t("app.menu.optional")) +
+        (asTeacher ? toggle("variantFs", "toggleViewVariant", t("app.menu.variantPrivate")) : "") +
+        toggle("startWithLastPageCheckbox", "toggleStartWithLastPage", t("app.menu.rememberLastPage"))
+    )}
+    ${group(
+      t("app.menu.languageAndFormat"),
+      choiceGroup(
+        t("app.menu.language"),
+        "setLanguage",
+        languages.map((value) => [value, languageNames[value]]),
+        lang
+      ) +
+        choiceGroup(
+          t("app.menu.format"),
+          "setLocale",
+          locales.map((value) => [value, createFormat(value).date("2026-10-20")]),
+          loc
+        )
     )}
     ${await getAdminMenuSection(req, t)}
-    <div style="padding: 0px; margin: 0px; margin-left: 0px; margin-top: 25px; margin-bottom: -10px; text-align: left; display: flex;">
-      <button class="sl-button" style="height: 32px; margin: 0px;" onclick="openAsPresentation(true, false)">${lucideIcon(
-        "Printer"
-      )}
-      ${lucideIcon("Presentation")}
-      </button>
-      <button class="sl-button" style="height: 32px; margin: 0px; margin-left: 6px" onclick="openAsDocument(false)">${lucideIcon(
-        "Printer"
-      )}
-      ${lucideIcon("ReceiptText")}
-      </button>
-    </div>
-  </div>
+    ${group(
+      t("app.menu.print"),
+      `<div class="sl-menu-actions">${print("openAsPresentation(true, false)", "Presentation", t("app.menu.printPresentation"))}${print(
+        "openAsDocument(false)",
+        "ReceiptText",
+        t("app.menu.printDocument")
+      )}</div>`
+    )}
+    ${account}
   `;
 }
 
@@ -4480,21 +4571,32 @@ function topBarTitle(t, startPage, req, title, crumbs) {
  * room for it, in the settings menu; css/topbar.css shows one of the two.
  */
 function teacherSwitch(t, id, place) {
-  return `<div class="flipswitch ${place}">
+  const label = escapeHtmlAttribute(t("app.menu.view"));
+  return `<div class="flipswitch ${place}" title="${label}">
         <input checked="" onchange="toggleViewTeacher()" id="${id}" class="flipswitch-cb" name="flipswitch" type="checkbox">
-        <label for="${id}" class="flipswitch-label">
-            <div class="flipswitch-inner" data-off="${escapeHtmlAttribute(t("app.switch.student"))}" data-on="${escapeHtmlAttribute(t("app.switch.teacher"))}"></div>
-            <div class="flipswitch-switch"></div>
-        </label>
+        <label for="${id}" class="flipswitch-label"><span>${escapeHtmlAttribute(t("app.switch.student"))}</span><span>${escapeHtmlAttribute(t("app.switch.teacher"))}</span></label>
       </div>`;
 }
 
-async function getTopBar(startPage, req, title = null, properties = null, crumbs = []) {
+/**
+ * The button that shows and hides the sidebar. It stands beside the top bar's
+ * element and not in it: over the open drawer it has to stay in reach, while
+ * the bar behind the drawer is not.
+ */
+async function getBurger(req) {
   const { t } = await i18nOf(req);
+  const name = escapeHtmlAttribute(t("app.sidebar.navigation"));
+  return `<button type="button" class="sl-button topbar-burger" aria-controls="sidebar" aria-expanded="true" aria-label="${name}" title="${name}" onclick="toggleSidebar()">${lucideIcon(
+    "Menu"
+  )}</button>`;
+}
+
+async function getTopBar(startPage, req, title = null, properties = null, crumbs = [], number = null) {
+  const { t } = await i18nOf(req);
+  // What every button of the bar carries: a name and a tooltip.
+  const named = (name, tooltip = name) => `title="${escapeHtmlAttribute(tooltip)}" aria-label="${escapeHtmlAttribute(name)}"`;
   return `
-    <button type="button" class="sl-button topbar-burger" aria-controls="sidebar" aria-expanded="true" aria-label="${escapeHtmlAttribute(t("app.sidebar.navigation"))}" style="height: 32px; margin: 6px; margin-left: 0px;" onclick="toggleSidebar()">${lucideIcon(
-      "Menu"
-    )}</button>
+    ${number === null ? "" : `<span class="topbar-number">${number}</span>`}
     ${topBarTitle(t, startPage, req, title, crumbs)}
     <div class="topbar-menu">
       ${
@@ -4503,7 +4605,7 @@ async function getTopBar(startPage, req, title = null, properties = null, crumbs
         // so a teacher in student view gets no button to a page they would not
         // be shown.
         embedClientScript !== null && (await hasSomeRoles(req, ["teacher"], true))
-          ? `<a class="sl-button sl-exam-button" href="/exam/" title="${escapeHtmlAttribute(t("app.topbar.examModuleTitle"))}" aria-label="${escapeHtmlAttribute(t("app.topbar.examModule"))}" style="height: 32px; margin: 6px;">${lucideIcon(
+          ? `<a class="sl-button sl-exam-button" href="/exam/" ${named(t("app.topbar.examModule"), t("app.topbar.examModuleTitle"))}>${lucideIcon(
               "GraduationCap"
             )}</a>`
           : ""
@@ -4518,7 +4620,7 @@ async function getTopBar(startPage, req, title = null, properties = null, crumbs
         embedClientScript !== null && !(await hasSomeRoles(req, ["teacher"], true))
           ? `<a id="slExamsButton" class="sl-button sl-exam-button sl-exam-student-button${
               openTestsCheck?.(req) ? " sl-exam-open" : ""
-            }" href="/exam/my" title="${escapeHtmlAttribute(t("app.topbar.examsTitle"))}" aria-label="${escapeHtmlAttribute(t("app.topbar.exams"))}" style="height: 32px; margin: 6px;">${lucideIcon(
+            }" href="/exam/my" ${named(t("app.topbar.exams"), t("app.topbar.examsTitle"))}>${lucideIcon(
               "Award"
             )}<span class="sl-exam-button-label">${t("app.topbar.exams")}</span></a>`
           : ""
@@ -4529,7 +4631,7 @@ async function getTopBar(startPage, req, title = null, properties = null, crumbs
       ${
         // The file's properties, shown on request; only a file that has any.
         properties && properties.length > 0
-          ? `<button id="slPropertiesButton" class="sl-button sl-properties-button" style="height: 32px; margin: 6px;" title="${escapeHtmlAttribute(t("app.page.properties.button"))}" aria-label="${escapeHtmlAttribute(t("app.page.properties.button"))}" aria-haspopup="dialog" onclick="document.getElementById('slProperties').showModal()">${lucideIcon(
+          ? `<button type="button" id="slPropertiesButton" class="sl-button sl-properties-button" ${named(t("app.page.properties.button"))} aria-haspopup="dialog" onclick="document.getElementById('slProperties').showModal()">${lucideIcon(
               "Info"
             )}</button>`
           : ""
@@ -4537,24 +4639,26 @@ async function getTopBar(startPage, req, title = null, properties = null, crumbs
       ${
         // Where the Content list has no column of its own, the way to it.
         req.contentListing
-          ? `<button type="button" class="sl-button sl-content-button" style="height: 32px; margin: 6px;" title="${escapeHtmlAttribute(t("app.sidebar.content"))}" aria-label="${escapeHtmlAttribute(t("app.sidebar.content"))}" aria-expanded="false" aria-controls="sl-content-pane" onclick="toggleContentPane()">${lucideIcon(
+          ? `<button type="button" class="sl-button sl-content-button" ${named(t("app.sidebar.content"))} aria-expanded="false" aria-controls="sl-content-pane" onclick="toggleContentPane()">${lucideIcon(
               "List"
             )}</button>`
           : ""
       }
-      <button class="sl-button" style="height: 32px; margin: 6px;" onclick="openAsPresentation(false)">${lucideIcon(
+      <button type="button" class="sl-button" ${named(t("app.topbar.presentation"))} onclick="openAsPresentation(false)">${lucideIcon(
         "Presentation"
       )}</button>
-      <button class="sl-button-accent topdown-menu-chevron" style="height: 32px; margin: 6px;" onclick="toggleTopdownMenu()">${lucideIcon(
+      <button type="button" class="sl-button topdown-menu-chevron" ${named(t("app.menu.title"))} aria-expanded="false" aria-haspopup="dialog" aria-controls="topdown-menu" onclick="toggleTopdownMenu()">${lucideIcon(
         "Settings"
       )}</button>
     </div>
   `;
 }
 
-async function getSideBar(startPage, req) {
+async function getSideBar(req) {
   const { t } = await i18nOf(req);
+  const { tree, index } = await getDirectoryListing(req);
   return `
+    ${index}
     <div class="sl-sidebar-resize" role="separator" tabindex="0" aria-label="${escapeHtmlAttribute(t("app.sidebar.resize"))}" aria-orientation="vertical" aria-valuemin="250" aria-valuemax="360" aria-valuenow="360"></div>
     <!-- The search field, beside the tree rather than above the content,
          because it answers the same question the tree does: where is this.
@@ -4574,13 +4678,14 @@ async function getSideBar(startPage, req) {
          field has held before, and on a machine several readers share that list
          is other readers' queries. Arrow-down has to enter the result list and
          nothing else. -->
-    <div class="sidebar-title sidebar-title-search"><b>${t("app.sidebar.search")}</b></div>
+    <label for="searchField" class="sidebar-title sidebar-title-search"><b>${t("app.sidebar.search")}</b></label>
     <div class="sidebar-search">
       <input
         id="searchField"
         class="sl-search-input nav-font"
         type="search"
-        placeholder="${escapeHtmlAttribute(t("app.sidebar.searchHint", { count: minimumQueryLength }))}"
+        placeholder="${escapeHtmlAttribute(t("app.sidebar.searchPlaceholder"))}"
+        title="${escapeHtmlAttribute(t("app.sidebar.searchHint", { count: minimumQueryLength }))}"
         autocomplete="off"
         autocapitalize="off"
         spellcheck="false"
@@ -4591,11 +4696,13 @@ async function getSideBar(startPage, req) {
         data-minimum-length="${minimumQueryLength}"
         data-debounce-ms="${searchDebounceMs}"
         oninput="onSearchInput()">
-      <div id="searchResults" class="sidebar-menu sl-search-results" role="listbox" aria-label="${escapeHtmlAttribute(t("app.sidebar.searchResults"))}"
+    </div>
+    <!-- In the tree's place while a query stands in the field; the tree keeps
+         its box, and with it what is open and how far it is scrolled. -->
+    <div id="searchResults" class="sidebar-menu sl-search-results" role="listbox" aria-label="${escapeHtmlAttribute(t("app.sidebar.searchResults"))}"
         data-text-show-headings="${escapeHtmlAttribute(t("app.sidebar.showHeadings"))}"
         data-text-untitled="${escapeHtmlAttribute(t("app.sidebar.untitled"))}"></div>
-    </div>
-    <button type="button" class="sidebar-title sidebar-title-dirlist row" aria-expanded="false" aria-controls="sidebar-dirlist" onclick="toggleDirList('sidebar-dirlist')"><b>${t("app.sidebar.site")}</b><span class="sidebar-dirlist-chevron">${lucideIcon(
+    <button type="button" class="sidebar-title sidebar-title-dirlist" aria-expanded="false" aria-controls="sidebar-dirlist" onclick="toggleDirList('sidebar-dirlist')"><b>${t("app.sidebar.site")}</b><span class="sidebar-dirlist-chevron">${lucideIcon(
       "ChevronRight",
       null,
       "18px"
@@ -4606,7 +4713,7 @@ async function getSideBar(startPage, req) {
       <button type="button" class="sl-folder-line" hidden></button>
       <div class="sl-tree-scroll">
         <div id="sidebar-dirlist" class="sidebar-menu sidebar-dirlist" inert>
-          ${await getDirectoryListing(req)}
+          ${tree}
         </div>
       </div>
     </div>
@@ -4987,6 +5094,10 @@ export async function wrapInPage(html, startPage, req, options = {}) {
   const properties = options.properties ?? null;
   const { lang, loc, t } = await i18nOf(req);
   const { header, footer } = fileHeaderAndFooter(properties);
+  // A page with a title of its own is no corpus file: it has no place in the
+  // corpus, and its content is not the reader's to dress (css/module-base.css).
+  const place = title === null ? pagePlace(selectedPath(req)) : { topic: null, number: null };
+  const look = await lookAttributes(req, place.topic);
   // The properties message sits inside #markdown-content, as the module's
   // dialogs do, so it follows the dark mode as that is switched. It is on the
   // footer's line, so the page view's text has the document view's lines.
@@ -4995,7 +5106,7 @@ export async function wrapInPage(html, startPage, req, options = {}) {
   // draws anything.
   const pre = `
       <!DOCTYPE html>
-      <html lang="${lang}" data-sl-locale="${loc}"${options.writing ? ' class="sl-writing"' : options.previewing ? ' class="sl-previewing"' : ""}>
+      <html lang="${lang}" data-sl-locale="${loc}" ${look}${options.writing ? ' class="sl-writing"' : options.previewing ? ' class="sl-previewing"' : ""}>
       <head>
         <meta charset="UTF-8">
         <!-- Lay the page out at the device's own width rather than at an assumed
@@ -5020,21 +5131,20 @@ export async function wrapInPage(html, startPage, req, options = {}) {
            the page would be showing the defaults. init() ends the period, and it
            is the only thing that does; wrapAsDocument below serves the body the
            same way for the same reason. -->
-      <body style="display: none;">
-        <div id="topbar" class="nav-font">${await getTopBar(startPage, req, title, properties, options.crumbs)}</div>
+      <body style="display: none;"${title === null ? "" : ' class="sl-module-page"'}>
+        ${await getBurger(req)}
+        <div id="topbar" class="nav-font">${await getTopBar(startPage, req, title, properties, options.crumbs, place.number)}</div>
         <div id="wrapper"${options.sidebarFolded ? ' class="sl-sidebar-folded"' : ""}>
-          <div id="sidebar" class="nav-font" role="complementary" aria-label="${escapeHtmlAttribute(await i18nOf(req).then(({ t }) => t("app.sidebar.navigation")))}">${await getSideBar(
-            startPage,
-            req
-          )}</div>
-          <div id="markdown-content"${options.wide ? ' class="sl-wide"' : ""}>
-          ${header}
+          <div id="sidebar" class="nav-font" role="complementary" aria-label="${escapeHtmlAttribute(t("app.sidebar.navigation"))}">${await getSideBar(req)}</div>
+          <div class="sl-scrim"></div>
+          <div id="markdown-content"${options.wide ? ` class="sl-wide${options.margins ? " sl-margins" : ""}"` : ""}>
+          ${header}${pageHead(place)}
     `;
   const post = `
           ${footer}${propertiesDialog(properties, t)}
           </div>
           ${await getContentPane(req)}
-          <div id="topdown-menu" class="nav-font">
+          <div id="topdown-menu" class="nav-font" role="dialog" aria-labelledby="sl-menu-title">
             ${await getTopdownMenu(req)}
           </div>
         </div>
@@ -5070,9 +5180,11 @@ export async function wrapAsDocument(html, req, options = {}) {
   const { lang, loc } = await i18nOf(req);
   const title = options.title !== undefined ? escapeHtmlAttribute(options.title) : req.file.name;
   const { header, footer } = fileHeaderAndFooter(options.properties ?? null);
+  const ofModule = options.title !== undefined;
+  const look = await lookAttributes(req, ofModule ? null : pagePlace(selectedPath(req)).topic);
   const pre = `
       <!DOCTYPE html>
-      <html lang="${lang}" data-sl-locale="${loc}">
+      <html lang="${lang}" data-sl-locale="${loc}" ${look}>
       <head>
         <meta charset="UTF-8">
         <!-- The same declaration, for the reason wrapInPage states. -->
@@ -5085,7 +5197,7 @@ export async function wrapAsDocument(html, req, options = {}) {
         <link rel="shortcut icon" href="/assets/favicon.ico" type="image/x-icon" />
         <title>${title}</title>
       </head>
-      <body style="display: none;">
+      <body style="display: none;"${ofModule ? ' class="sl-module-page"' : ""}>
         <div id="wrapper">
           <div id="markdown-content">
           ${header}

@@ -1,0 +1,193 @@
+/* The settings menu (`reader-settings-menu`): opaque, below its button at the
+   right edge, no taller than the window; on a phone the whole screen. */
+#topdown-menu {
+  box-sizing: border-box;
+  position: fixed;
+  z-index: 1000;
+  top: calc(var(--sl-topbar-height) + 6px);
+  right: 10px;
+  width: min(360px, calc(100vw - 20px));
+  max-height: calc(100vh - var(--sl-topbar-height) - 16px);
+  max-height: calc(100dvh - var(--sl-topbar-height) - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--sl-line);
+  border-radius: var(--sl-radius-l);
+  background-color: var(--sl-float);
+  box-shadow: var(--sl-shadow);
+  color: var(--sl-ink);
+  font-size: 14px;
+  opacity: 0;
+  transform: translateY(-6px);
+  /* Closed, it can be neither seen, hit nor reached by keyboard. */
+  visibility: hidden;
+  transition: transform 0.15s ease-in, opacity 0.15s ease-in, visibility 0s linear 0.15s;
+}
+
+#topdown-menu.width-reveal {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.1s ease-out, visibility 0s;
+}
+
+/* The gear turns inside its button; the button itself stays upright. */
+.topdown-menu-chevron svg {
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.topdown-menu-chevron.menu-open svg {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #topdown-menu,
+  #topdown-menu.width-reveal {
+    transform: none;
+  }
+
+  .topdown-menu-chevron.menu-open svg {
+    transform: none;
+  }
+}
+
+.sl-menu-head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px 8px 16px;
+  border-bottom: 2px solid var(--sl-ink);
+  background-color: var(--sl-float);
+}
+
+.sl-menu-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.sl-menu-group {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--sl-line);
+}
+
+.sl-menu-heading {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--sl-soft);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* A label at the left, its control at the right. */
+.sl-menu-row,
+.sl-menu-choice {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+}
+
+.sl-select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--sl-line);
+  border-radius: var(--sl-radius-m);
+  background-color: var(--sl-paper);
+  color: var(--sl-ink);
+  font: inherit;
+}
+
+.sl-select:focus-visible {
+  outline: 2px solid var(--sl-focus);
+  outline-offset: 1px;
+}
+
+/* Buttons that lead somewhere, side by side or below each other. */
+.sl-menu-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sl-menu-actions .sl-button {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 4px 10px;
+}
+
+.sl-menu-admin .sl-button {
+  flex-basis: 100%;
+  justify-content: flex-start;
+}
+
+.sl-menu-actions .sl-button span:has(> svg) {
+  display: flex;
+}
+
+/* Who is signed in, and the way out: the last line, apart from the settings. */
+.sl-menu-account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--sl-ink);
+  background-color: var(--sl-wash);
+}
+
+.sl-menu-account-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sl-menu-group:has(+ .sl-menu-account),
+.sl-menu-group:last-child {
+  border-bottom: 0;
+}
+
+@media screen and (max-width: 640px) {
+  #topdown-menu {
+    inset: 0;
+    width: 100%;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    transform: none;
+  }
+
+  html:has(#topdown-menu.width-reveal) {
+    overflow: hidden;
+  }
+
+  .sl-menu-head {
+    padding-right: 8px;
+  }
+
+  .sl-menu-row,
+  .sl-menu-choice,
+  #topdown-menu .sl-switch {
+    min-height: 48px;
+  }
+
+  #topdown-menu :is(.sl-button, .sl-select, .sl-segments button, .flipswitch-label) {
+    height: auto;
+    min-height: 44px;
+  }
+
+  #topdown-menu .flipswitch-label {
+    line-height: 42px;
+  }
+}

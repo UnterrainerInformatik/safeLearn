@@ -1,0 +1,53 @@
+/* The ground a page of the exam module or of the administration stands on, and
+   what its content took from the reader's stylesheets before the reader had
+   themes (`reader-themes`: a theme dresses the frame and the material, the
+   content of a module page keeps the module's own values). `sl-module-page`
+   stands on the body of such a page; an element of the module inside a corpus
+   page is an `.sl-exam`. The reader's rules for the material leave both out
+   (css/markdown.css), so this is the only sheet that dresses their tables. */
+body.sl-module-page {
+  background-color: var(--sl-exam-surface);
+  color: var(--sl-exam-page-ink);
+}
+
+.sl-module-page #markdown-content,
+.sl-exam {
+  --sl-link: var(--sl-exam-page-link);
+}
+
+/* A page of the module measures its own height (a sheet's frame ends above the
+   window's lower edge), so no room is left below it. */
+.sl-module-page #markdown-content {
+  padding-bottom: 0;
+}
+
+#markdown-content table:where(.sl-exam *, .sl-module-page *) {
+  border-collapse: collapse;
+  /* No horizontal margin: beside `max-width: 100%` it would put the table one
+     pixel past the edge of a narrow screen. */
+  margin: 1px 0;
+  border: 1px solid var(--sl-exam-border-rule);
+  /* It scrolls within its own box instead of widening the page. */
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+#markdown-content table th:where(.sl-exam *, .sl-module-page *) {
+  border: 1px solid var(--sl-exam-border-rule);
+  background-color: var(--sl-exam-surface-head);
+  text-align: center;
+  text-transform: capitalize;
+  font-weight: bold;
+  padding: 6px;
+}
+
+#markdown-content table td:where(.sl-exam *, .sl-module-page *) {
+  border: 1px solid var(--sl-exam-border-rule);
+  padding: 6px;
+}
+
+.shiki:where(.sl-exam *, .sl-module-page *) {
+  white-space: pre-wrap;
+}

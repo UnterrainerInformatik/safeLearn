@@ -207,7 +207,7 @@ describe("the rows of the navigation tree", () => {
 
   for (const [what, viewport] of [
     ["a low window", { width: 1440, height: 300 }],
-    ["a phone", { width: 390, height: 600, isMobile: true, hasTouch: true }],
+    ["a phone", { width: 390, height: 440, isMobile: true, hasTouch: true }],
   ]) {
     test(`in ${what} the tree is scrolled to the open page`, async () => {
       await teacher.page.setViewport(viewport);
@@ -253,7 +253,7 @@ describe("the rows of the navigation tree", () => {
           const name = document.querySelector(".topbar-title-name");
           return {
             bar: document.querySelector("#topbar").getBoundingClientRect().toJSON(),
-            buttons: [...document.querySelectorAll("#topbar .sl-button, #topbar .sl-button-accent")].filter((button) => button.checkVisibility()).map((button) => {
+            buttons: [...document.querySelectorAll(".topbar-burger, #topbar .sl-button")].filter((button) => button.checkVisibility()).map((button) => {
               const box = button.getBoundingClientRect();
               const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
               return { ...box.toJSON(), reached: button.contains(hit) };
@@ -297,7 +297,7 @@ describe("the rows of the navigation tree", () => {
       }
       await click(teacher.page, ".topdown-menu-chevron");
       await teacher.page.waitForFunction(() => document.querySelector("#topdown-menu").getBoundingClientRect().right <= innerWidth);
-      await click(teacher.page, ".topdown-menu-chevron");
+      await click(teacher.page, ".sl-menu-close");
       await teacher.page.waitForFunction(() => getComputedStyle(document.querySelector("#topdown-menu")).visibility === "hidden");
       assert.deepEqual(await leftAtTheEdge(), [], "closed again");
       await teacher.page.$eval("#studentTeacherMenuFs", (box) => (box.checked = true));
@@ -473,7 +473,7 @@ describe("the rows of the navigation tree", () => {
 
     await teacher.page.evaluate(() => toggleSidebar());
     await new Promise((resolve) => setTimeout(resolve, 500));
-    assert.equal(await teacher.page.$eval("#sidebar", (sidebar) => getComputedStyle(sidebar).backgroundColor), "rgb(244, 244, 244)");
+    assert.match(await teacher.page.$eval("#sidebar", (sidebar) => getComputedStyle(sidebar).backgroundColor), /^rgb\(/, "the drawer is opaque");
     await teacher.page.setViewport(desktop);
     await new Promise((resolve) => setTimeout(resolve, 500));
     const desktopAfterSwitch = await teacher.page.evaluate(() => {
@@ -543,6 +543,130 @@ describe("the rows of the navigation tree", () => {
       await click(teacher.page, ".sl-content-button");
       await click(teacher.page, ".topbar-title-name");
       assert.deepEqual(await shown(), [false, "false"], "a click elsewhere closes it");
+    } finally {
+      await teacher.page.setViewport(desktop);
+    }
+  });
+
+  // ---- The thumb index and the page's number ----
+
+  const layout = "/md/reader-tests/(03) Layout/(02) Wide things (PRES).md";
+
+  /** The thumb index as shown, or null: each entry's number, name, and whether it is the open one. */
+  const thumbIndex = (session) =>
+    session.page.evaluate(() => {
+      const index = document.querySelector(".sl-thumb");
+      if (!index) return null;
+      return [...index.querySelectorAll("button")].map((entry) => ({
+        number: entry.querySelector("b").textContent,
+        short: entry.querySelector("span").textContent,
+        name: entry.getAttribute("aria-label"),
+        open: entry.getAttribute("aria-current") === "true",
+        height: entry.getBoundingClientRect().height,
+        colour: getComputedStyle(entry).backgroundColor,
+      }));
+    });
+
+  test("the thumb index shows the numbered folders beside the open one, the open one set apart", async () => {
+    await open(teacher, deck);
+    const entries = await thumbIndex(teacher);
+    assert.deepEqual(entries.map(({ number, short, name, open }) => [number, short, name, open]), [["02", "SECON", "02 Second", true], ["10", "TENTH", "10 Tenth", false]], "Android has no number and no entry");
+    assert.ok(entries[0].height > entries[1].height, "the open one is larger");
+    assert.equal(entries[0].colour, entries[1].colour, "the colours repeat after eight");
+    const accent = await teacher.page.$eval("#markdown-content .sl-page-number", (number) => getComputedStyle(number).backgroundColor);
+    assert.equal(accent, entries[0].colour, "the page's accents have the folder's colour");
+
+    await open(teacher, manyHeadings);
+    assert.equal(await thumbIndex(teacher), null, "a page in no numbered folder has no index");
+  });
+
+  test("a folder all of whose pages are hidden has no entry in the thumb index", async () => {
+    await open(teacher, layout);
+    assert.deepEqual((await thumbIndex(teacher)).map((entry) => entry.number), ["03", "04", "05"]);
+    await open(student, layout);
+    assert.deepEqual((await thumbIndex(student)).map((entry) => entry.number), ["03", "05"]);
+  });
+
+  test("an entry of the thumb index opens its folder in the tree and leaves the page", async () => {
+    await open(teacher, layout);
+    const address = teacher.page.url();
+    await click(teacher.page, '.sl-thumb-entry[data-path$="(05) Other"]');
+    const { opened, inView } = await teacher.page.evaluate(() => {
+      const head = document.querySelector('.folder[data-path$="(05) Other"] > .folder-name');
+      const pane = document.querySelector(".sl-tree-scroll").getBoundingClientRect();
+      const box = head.getBoundingClientRect();
+      return { opened: head.getAttribute("aria-expanded"), inView: box.top >= pane.top - 1 && box.bottom <= pane.bottom + 1 };
+    });
+    assert.deepEqual([opened, inView, teacher.page.url()], ["true", true, address]);
+  });
+
+  test("a page of a numbered unit in a numbered folder carries its number, another none", async () => {
+    const numbers = () =>
+      teacher.page.evaluate(() => ({
+        bar: document.querySelector("#topbar .topbar-number")?.textContent ?? null,
+        head: document.querySelector("#markdown-content .sl-page-number")?.textContent ?? null,
+        kind: document.querySelector("#markdown-content .sl-page-head .sl-kind")?.textContent ?? null,
+      }));
+    await open(teacher, exercise);
+    assert.deepEqual(await numbers(), { bar: "2.02", head: "2.02", kind: "EXE" });
+    for (const page of [`/md/${second}/Notes.md`, `/md/${root}/Android/Overview.md`, manyHeadings]) {
+      await open(teacher, page);
+      assert.deepEqual(await numbers(), { bar: null, head: null, kind: null }, page);
+    }
+  });
+
+  test("every button of the top bar has a name and a tooltip, and all have one look", async () => {
+    for (const session of [teacher, student]) {
+      await session.page.setViewport({ width: 1100, height: 850 });
+      await open(session, deck);
+      const buttons = await session.page.$$eval(".topbar-burger, .topbar-menu > .sl-button", (all) =>
+        all.map((button) => ({ name: button.getAttribute("aria-label"), title: button.title, look: [getComputedStyle(button).backgroundColor, getComputedStyle(button).color, getComputedStyle(button).borderTopColor].join(" ") }))
+      );
+      assert.ok(buttons.length >= 4);
+      assert.deepEqual(buttons.filter(({ name, title }) => !name || !title), []);
+      assert.equal(new Set(buttons.map(({ look }) => look)).size, 1, JSON.stringify(buttons));
+      await session.page.setViewport(desktop);
+    }
+  });
+
+  // ---- The sidebar as a drawer ----
+
+  test("at 820px the drawer dims the page and holds it, and a tap beside it closes it and follows no link", async () => {
+    await teacher.page.setViewport({ width: 820, height: 900, isMobile: true, hasTouch: true });
+    try {
+      await open(teacher, layout);
+      const address = teacher.page.url();
+      const state = () =>
+        teacher.page.evaluate(() => ({
+          open: document.querySelector("#sidebar").classList.contains("width-reveal"),
+          dimmed: getComputedStyle(document.querySelector(".sl-scrim")).display !== "none",
+          inert: ["#markdown-content", "#topbar"].map((selector) => document.querySelector(selector).inert),
+          focus: document.activeElement.id || document.activeElement.className,
+        }));
+      await click(teacher.page, ".topbar-burger");
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      assert.deepEqual(await state(), { open: true, dimmed: true, inert: [true, true], focus: "searchField" });
+      const box = await teacher.page.$eval("#sidebar", (sidebar) => sidebar.getBoundingClientRect().toJSON());
+      assert.deepEqual([box.left, box.top, box.bottom], [0, 0, 900], "from the left edge over the whole height");
+
+      await teacher.page.mouse.move(700, 500);
+      await teacher.page.mouse.wheel({ deltaY: 400 });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal(await teacher.page.evaluate(() => scrollY), 0, "the page behind does not scroll");
+
+      // On the page's first link, wherever the page has one beside the drawer.
+      await teacher.page.touchscreen.tap(700, 25);
+      const closed = await eventually(state, (now) => !now.open);
+      assert.deepEqual([closed.open, closed.dimmed, closed.inert], [false, false, [false, false]]);
+      assert.match(closed.focus, /topbar-burger/);
+      assert.equal(teacher.page.url(), address);
+      assert.equal(await teacher.page.$eval("#topdown-menu", (menu) => menu.classList.contains("width-reveal")), false, "the tap reached no button");
+
+      await click(teacher.page, ".topbar-burger");
+      const navigated = teacher.page.waitForNavigation({ waitUntil: "domcontentloaded" });
+      await click(teacher.page, '.sl-nav-kind[aria-label="Exercise (EXE)"]');
+      await navigated;
+      assert.equal(await teacher.page.$eval("#sidebar", (sidebar) => sidebar.classList.contains("width-reveal")), false, "following a link leaves no drawer");
     } finally {
       await teacher.page.setViewport(desktop);
     }

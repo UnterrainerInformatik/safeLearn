@@ -1,3 +1,15 @@
+/* The deck's own values for what it shares with the reader (css/highlights.css,
+   the callouts): it always has the dark ground of its theme. */
+:root {
+  --sl-highlight: rgba(255, 208, 0, 0.3);
+  --sl-highlight-red: rgba(251, 70, 76, 0.35);
+  --sl-highlight-orange: rgba(233, 151, 63, 0.35);
+  --sl-highlight-yellow: rgba(224, 222, 113, 0.3);
+  --sl-highlight-green: rgba(68, 207, 110, 0.3);
+  --sl-highlight-blue: rgba(2, 122, 255, 0.35);
+  --sl-highlight-purple: rgba(168, 130, 255, 0.35);
+}
+
 /* An image on a slide. Its width stays capped at half the slide, which the
    decks are laid out for. Its height has no cap of its own: a percentage
    height inside a block of no fixed height caps nothing, and a slide that a
@@ -65,6 +77,7 @@ pre.mermaid svg {
 }
 
 .reveal .obsidian-callout {
+  background-color: color-mix(in srgb, var(--sl-callout) 10%, transparent);
   margin-top: 0.25em;
   margin-bottom: 0;
   padding-top: 0.3em;
@@ -73,6 +86,7 @@ pre.mermaid svg {
 }
 
 .reveal .obsidian-callout .obsidian-collapsable-trigger {
+  color: var(--sl-callout);
   display: flex;
   flex-wrap: nowrap;
   align-items: flex-start;
