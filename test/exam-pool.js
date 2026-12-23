@@ -1,8 +1,9 @@
 /**
  * The question pool's list and preview as the exam module's browser checks
  * read and drive them (`question-pool`): a row's name, marks and second line,
- * the switch between all and only the chosen questions, and opening and
- * closing a question's preview. Not a check itself: its name does not end in
+ * each category's head with its path and its "Add all", the type switch, the
+ * switch between all and only the chosen questions, the line of the test being
+ * assembled, and opening and closing a question's preview. Not a check itself: its name does not end in
  * `.test.js`, so the runner loads it only through an import. Every check that
  * reads a row's marks or uses the switch goes through here, so a change of
  * their markup is followed in one place.
@@ -16,8 +17,9 @@ const rows = ".sl-exam-pool-questions tbody tr[data-question]";
 /**
  * Every listed question, in the list's order: its id, its name, its type mark
  * and its other marks - each `{ text, title }`, or null where the row has
- * none - and its second line with the category path (null where the row
- * shows none) and the excerpt.
+ * none; `uses` is in how many tests it is - and its second line with the
+ * excerpt. `path` is a category path in the row itself, null as it stands in
+ * the head (`poolHeads`).
  */
 export function poolRows(page) {
   return page.$$eval(rows, (trs) =>
@@ -31,8 +33,8 @@ export function poolRows(page) {
         id: Number(tr.dataset.question),
         name: tr.querySelector(".sl-exam-pool-name").textContent,
         type: mark("type"),
-        marks: { unreviewed: mark("unreviewed"), retired: mark("retired"), classHad: mark("class-had"), paperOnly: mark("paper-only") },
-        path: line2?.querySelector(".sl-exam-pool-path")?.textContent ?? null,
+        marks: { unreviewed: mark("unreviewed"), retired: mark("retired"), classHad: mark("class-had"), paperOnly: mark("paper-only"), uses: mark("uses") },
+        path: tr.querySelector(".sl-exam-pool-path")?.textContent ?? null,
         excerpt: line2?.querySelector(".sl-exam-pool-excerpt")?.textContent ?? null,
         line2: line2?.textContent ?? null,
       };
@@ -43,6 +45,81 @@ export function poolRows(page) {
 /** One listed question's row as `poolRows` reads it, or null when it is not listed. */
 export async function poolRow(page, id) {
   return (await poolRows(page)).find((row) => row.id === id) ?? null;
+}
+
+/**
+ * Every category's head in the list, in its order: the category's id, its
+ * path, how many questions it says it shows, the ids of the questions below
+ * it, and its button - `{ text, disabled }`, or null where it offers none.
+ */
+export function poolHeads(page) {
+  return page.$$eval(".sl-exam-pool-questions tbody[data-category]", (bodies) =>
+    bodies.map((body) => {
+      const button = body.querySelector(".sl-exam-pool-group .sl-exam-pool-bulk");
+      return {
+        category: Number(body.dataset.category),
+        path: body.querySelector(".sl-exam-pool-group .sl-exam-pool-path").textContent,
+        count: Number.parseInt(body.querySelector(".sl-exam-pool-group-count").textContent, 10),
+        ids: [...body.querySelectorAll("tr[data-question]")].map((tr) => Number(tr.dataset.question)),
+        button: button && { text: button.textContent, disabled: button.disabled },
+      };
+    })
+  );
+}
+
+/** Presses "Add all" - or "Remove all" - at the head of category `id`. */
+export function pressHead(page, id) {
+  return click(page, `.sl-exam-pool-questions tbody[data-category="${id}"] .sl-exam-pool-bulk`);
+}
+
+/** Switches the list to the questions of `type` ("" is all types), and waits until the switch stands there. */
+export async function poolType(page, type) {
+  const button = `.sl-exam-pool-type button[data-type="${type}"]`;
+  await click(page, button);
+  await page.waitForSelector(`${button}[aria-pressed="true"]`, { timeout: 5000 });
+}
+
+/** The type switch's buttons in their order: mark, full type and whether pressed. */
+export function poolTypes(page) {
+  return page.$$eval(".sl-exam-pool-type button", (buttons) =>
+    buttons.map((button) => ({ text: button.textContent, title: button.title, name: button.getAttribute("aria-label"), pressed: button.getAttribute("aria-pressed") === "true" }))
+  );
+}
+
+/**
+ * The line of the test being assembled at the sheet's foot, or null without a
+ * course: what it is for, what it says about the choice, its message, whether
+ * it is wholly in the window, and which of its controls are shown.
+ */
+export function poolLine(page) {
+  return page.evaluate(() => {
+    const line = document.querySelector(".sl-exam-pool-assembly");
+    if (!line) return null;
+    const shown = (selector) => line.querySelector(selector)?.checkVisibility() === true;
+    const box = line.getBoundingClientRect();
+    return {
+      heading: line.querySelector("h2").textContent,
+      status: line.querySelector(".sl-exam-pool-count").textContent,
+      message: line.querySelector(".sl-exam-message").textContent,
+      inView: box.top >= 0 && box.bottom <= innerHeight + 1,
+      offers: {
+        name: shown(".sl-exam-pool-create input[name=name]"),
+        mode: shown(".sl-exam-pool-create select[name=mode]"),
+        minutes: shown(".sl-exam-pool-create input[name=durationMinutes]"),
+        create: shown(".sl-exam-pool-create button[type=submit]"),
+        add: shown(".sl-exam-pool-add button[type=submit]"),
+        save: shown(".sl-exam-pool-target button[type=submit]"),
+        cancel: shown(".sl-exam-pool-target-cancel"),
+      },
+    };
+  });
+}
+
+/** The tree's categories in their order: name, number of questions (null for "All categories"). */
+export function poolCategories(page) {
+  return page.$$eval(".sl-exam-pool-tree .sl-exam-pool-category", (buttons) =>
+    buttons.map((button) => ({ name: button.querySelector(".sl-exam-tree-name").textContent, count: button.querySelector(".sl-exam-tree-count")?.textContent ?? null }))
+  );
 }
 
 /** The switch's buttons, by view. */

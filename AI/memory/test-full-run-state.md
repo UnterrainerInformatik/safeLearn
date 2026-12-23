@@ -15,6 +15,6 @@ Keep this file current at all times, because after a `/clear` nothing else knows
 
 **Last full run:** 2026-12-22, full `npm test` after work-name-opens-dialog and planning-page-insights: all green - exam module in the browser 354/354, shared browser lane 330/330, without identity provider 22/22, unit 1748/1748.
 
-**Changes since (no full run yet):** none
+**Changes since (no full run yet):** question-pool-one-sheet (2026-12-23; unit 1748/1748, the pool's, editor's, import's and actions' groups and `exam-ui.test.js` green)
 
 Used for the question before a full run in [[test-runs-targeted-first]].

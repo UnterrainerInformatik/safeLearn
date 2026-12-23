@@ -819,7 +819,8 @@ export function helpSection({ id, title, content, level = "h2", class: className
 export function markRows(table) {
   const mark = (event) => {
     const row = event.target.closest("tbody tr");
-    if (!row || row.closest("table") !== table) return;
+    // A row that is a group's head holds no record to mark (`data-unmarked`).
+    if (!row || row.closest("table") !== table || "unmarked" in row.dataset) return;
     for (const marked of table.querySelectorAll("tr.is-marked")) {
       if (marked !== row) marked.classList.remove("is-marked");
     }

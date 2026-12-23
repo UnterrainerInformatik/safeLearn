@@ -80,7 +80,7 @@ import {
   testMenuItem,
   testMenuOffers,
 } from "./exam-live.js";
-import { closePreview, openPreview, poolPreview, poolRow, poolRows, poolView, poolViewLabel } from "./exam-pool.js";
+import { closePreview, openPreview, poolCategories, poolHeads, poolLine, poolPreview, poolRow, poolRows, poolType, poolTypes, poolView, poolViewLabel, pressHead } from "./exam-pool.js";
 import { closeGradeCell, gradeButton, gradePanel, markRow, noteField, noteMark, noticeLine, openCellNote, openGradeCell, openReleaseList, readGradeCell, releaseFromNotice, releaseSummaryText, setOverride, studentRow } from "./exam-sheet.js";
 import { createClass, createCourse } from "../exam/classes.js";
 import { createColumn, setResult, setSemesterGrade } from "../exam/gradebook.js";
@@ -2838,7 +2838,7 @@ describe("the question pool", () => {
   });
 
   test("the browser page draws the tree, the list and a preview with the answers marked", async () => {
-    await openPage(teacher.page, `/exam/pool`, ".sl-exam-pool-questions tbody tr");
+    await openPage(teacher.page, `/exam/pool`, ".sl-exam-pool-questions tbody tr[data-question]");
     await click(teacher.page, `.sl-exam-pool-questions tr[data-question="${questionId}"] button`);
     await teacher.page.waitForSelector(".sl-exam-pool-question", { timeout: 10000 });
     await teacher.page.waitForFunction(() => [...document.querySelectorAll(".sl-exam-pool-text img")].every((img) => img.complete), {
@@ -2847,28 +2847,27 @@ describe("the question pool", () => {
     const seen = await teacher.page.evaluate(() => ({
       heading: document.querySelector("#markdown-content h1")?.textContent,
       bar: Boolean(document.querySelector(".sl-exam-bar")),
-      categories: [...document.querySelectorAll(".sl-exam-pool-category")].map((b) => b.textContent),
-      rows: document.querySelectorAll(".sl-exam-pool-questions tbody tr").length,
+      rows: document.querySelectorAll(".sl-exam-pool-questions tbody tr[data-question]").length,
       correct: [...document.querySelectorAll(".sl-exam-pool-answers li.is-correct")].map((li) => li.textContent.trim()),
       imageLoaded: [...document.querySelectorAll(".sl-exam-pool-text img")].every((img) => img.complete && img.naturalWidth === 1),
     }));
     assert.deepEqual(seen, {
       heading: "Questions",
       bar: true,
-      categories: ["All categories", "HTTP (2)", "Grundlagen (2)"],
       rows: 2,
       correct: ["✓yes de"],
       imageLoaded: true,
     });
+    assert.deepEqual(await poolCategories(teacher.page), [{ name: "All categories", count: null }, { name: "HTTP", count: "2" }, { name: "Grundlagen", count: "2" }]);
     await click(teacher.page, ".sl-exam-pool-languages button:last-child");
     assert.match(await teacher.page.$eval(".sl-exam-pool-text", (el) => el.textContent), /en picture/);
   });
 
-  test("a long category tree keeps the buttons above it reachable at the bottom of the page", async () => {
+  test("a long category tree keeps New question and Import questions reachable at the bottom of the page", async () => {
     const viewport = teacher.page.viewport();
     await teacher.page.setViewport({ width: 1280, height: 600 });
     try {
-      await openPage(teacher.page, `/exam/pool`, ".sl-exam-pool-questions tbody tr");
+      await openPage(teacher.page, `/exam/pool`, ".sl-exam-pool-questions tbody tr[data-question]");
       const reachable = await teacher.page.evaluate(async () => {
         const list = document.querySelector(".sl-exam-pool-tree ul");
         for (let i = 0; i < 80; i++) {
@@ -2876,7 +2875,7 @@ describe("the question pool", () => {
         }
         window.scrollTo(0, document.documentElement.scrollHeight);
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        return [".sl-exam-pool-import-link"].map((selector) => {
+        return [".sl-exam-pool-new", ".sl-exam-pool-import-link"].map((selector) => {
           const link = document.querySelector(selector);
           // A link wrapped over two lines has a gap in its bounding box; hit its first line.
           const line = link.getClientRects()[0];
@@ -2884,7 +2883,7 @@ describe("the question pool", () => {
           return link.getBoundingClientRect().bottom <= window.innerHeight && hit === link;
         });
       });
-      assert.deepEqual(reachable, [true], "Import questions stays visible and clickable");
+      assert.deepEqual(reachable, [true, true], "both stay visible and clickable");
     } finally {
       await teacher.page.setViewport(viewport);
     }
@@ -2941,31 +2940,32 @@ describe("online tests: assembly", () => {
   });
 
   test("without a course in the bar the browser offers no way to create a test", async () => {
-    await openPage(teacher.page, `/exam/pool`, ".sl-exam-pool-questions tbody tr");
-    await click(teacher.page, ".sl-exam-pool-questions tbody tr:first-child");
+    await openPage(teacher.page, `/exam/pool`, ".sl-exam-pool-questions tbody tr[data-question]");
+    await click(teacher.page, ".sl-exam-pool-questions tbody tr[data-question]");
     await teacher.page.waitForSelector(".sl-exam-pool-question", { timeout: 10000 });
     const seen = await teacher.page.evaluate(() => ({
       chosen: document.querySelectorAll(".sl-exam-pool-questions tr.is-chosen, .sl-exam-pool-questions tr[aria-selected]").length,
       assembly: Boolean(document.querySelector(".sl-exam-pool-assembly")),
     }));
     assert.deepEqual(seen, { chosen: 0, assembly: false }, "a click shows the preview and chooses nothing");
+    assert.equal(await poolLine(teacher.page), null, "no line at the foot");
   });
 
   test("with a course in the bar, ticked questions become a test with their usage shown in the browser", async () => {
-    await openPage(teacher.page, `/exam/pool?course=${course.id}`, ".sl-exam-pool-questions tbody tr");
+    await openPage(teacher.page, `/exam/pool?course=${course.id}`, ".sl-exam-pool-questions tbody tr[data-question]");
     assert.match(await teacher.page.$eval(".sl-exam-pool-assembly h2", (el) => el.textContent), /9XGB GB/);
     assert.equal(await teacher.page.$$eval(".sl-exam-pool-questions tbody input[type=checkbox]", (inputs) => inputs.length), questions.length, "one box per row");
     const chosen = () => teacher.page.$$eval(".sl-exam-pool-questions tr.is-chosen", (rows) => rows.map((row) => Number(row.dataset.question)));
     // A click anywhere on a row chooses it, a second one unchooses it; the
     // first column is the row's box.
-    await click(teacher.page, `tr[data-question="${questions[0].id}"] td:nth-child(3)`);
+    await click(teacher.page, `tr[data-question="${questions[0].id}"] .sl-exam-pool-line2`);
     assert.deepEqual(await chosen(), [questions[0].id]);
-    await click(teacher.page, `tr[data-question="${questions[0].id}"] td:nth-child(4)`);
+    await click(teacher.page, `tr[data-question="${questions[0].id}"] .sl-exam-pool-line1`);
     assert.deepEqual(await chosen(), [], "unchosen again");
     await teacher.page.waitForSelector(".sl-exam-pool-question", { timeout: 10000 });
     for (const question of questions) await click(teacher.page, `tr[data-question="${question.id}"] td:nth-child(2)`);
     assert.deepEqual((await chosen()).sort(), questions.map((q) => q.id).sort());
-    assert.match(await teacher.page.$eval(".sl-exam-pool-count", (el) => el.textContent), /2 questions chosen/);
+    assert.equal(await poolViewLabel(teacher.page), "Chosen (2)");
     await teacher.page.type(".sl-exam-pool-create input[name=name]", "HTTP basics");
     await Promise.all([teacher.page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(teacher.page, ".sl-exam-pool-create button[type=submit]")]);
     const testId = Number(new URL(teacher.page.url()).pathname.split("/").pop());
@@ -2988,7 +2988,9 @@ describe("online tests: assembly", () => {
     const shown = (await fetchAs(teacher, `/exam/api/pool/questions/${questions[0].id}`)).json;
     assert.deepEqual(shown.usage.map((u) => [u.testId, u.subject, u.className]), [[testId, "GB", "9xgb"]]);
     await openPage(teacher.page, `/exam/pool?course=${course.id}`, `tr[data-question="${questions[0].id}"]`);
-    assert.equal(await teacher.page.$eval(`tr[data-question="${questions[0].id}"] td:nth-child(3)`, (td) => td.textContent), "1×", "the browser shows the usage");
+    const { uses } = (await poolRow(teacher.page, questions[0].id)).marks;
+    assert.equal(uses.text, "1×", "the browser shows the usage");
+    assert.match(uses.title, /^In 1 test, on \d{2}\.\d{2}\.\d{4}$/, "and the day when pointed at");
 
     const listed = (await fetchAs(teacher, `/exam/api/tests?course=${course.id}`)).json.groups[0].tests;
     assert.deepEqual(listed.map((t) => [t.id, t.name, t.questions]), [[testId, "HTTP basics", 2]]);
@@ -7809,29 +7811,26 @@ describe("choosing the pool's questions by teaching unit", () => {
 
   const rowOf = (id) => `.sl-exam-pool-questions tr[data-question="${id}"]`;
 
-  /** What the browser shows of the choice: the listed and the chosen rows, the button and the count. */
-  const state = () =>
-    teacher.page.evaluate(() => {
+  /** What the browser shows of the choice: the listed and the chosen rows, each head's button by its category, and the count. */
+  const state = async () => {
+    const seen = await teacher.page.evaluate(() => {
       const idsOf = (selector) => [...document.querySelectorAll(selector)].map((row) => Number(row.dataset.question));
-      const bulk = document.querySelector(".sl-exam-pool-bulk");
-      return {
-        listed: idsOf(".sl-exam-pool-questions tbody tr"),
-        chosen: idsOf(".sl-exam-pool-questions tbody tr.is-chosen"),
-        bulk: bulk && { text: bulk.textContent, disabled: bulk.disabled },
-        count: Number(/^\d+/.exec(document.querySelector(".sl-exam-pool-count")?.textContent ?? "")?.[0] ?? 0),
-      };
-    }).then(async (seen) => ({ ...seen, view: await poolView(teacher.page) }));
+      return { listed: idsOf(".sl-exam-pool-questions tbody tr[data-question]"), chosen: idsOf(".sl-exam-pool-questions tbody tr[data-question].is-chosen") };
+    });
+    const heads = Object.fromEntries((await poolHeads(teacher.page)).map((head) => [head.category, head.button]));
+    return { ...seen, heads, count: Number(/\d+/.exec((await poolViewLabel(teacher.page)) ?? "")?.[0] ?? 0), view: await poolView(teacher.page) };
+  };
 
   /** Waits until the list shows exactly the questions `expected`, in that order. */
   const listed = (expected) =>
     teacher.page.waitForFunction(
-      (wanted) => JSON.stringify([...document.querySelectorAll(".sl-exam-pool-questions tbody tr")].map((row) => Number(row.dataset.question))) === wanted,
+      (wanted) => JSON.stringify([...document.querySelectorAll(".sl-exam-pool-questions tbody tr[data-question]")].map((row) => Number(row.dataset.question))) === wanted,
       { timeout: 10000 },
       JSON.stringify(expected)
     );
 
   const chooseCategory = (id) => click(teacher.page, `.sl-exam-pool-category[data-category="${id}"]`);
-  const bulk = () => click(teacher.page, ".sl-exam-pool-bulk");
+  const addAll = (unit) => pressHead(teacher.page, units[unit]);
   const onlyChosen = () => poolView(teacher.page, "chosen");
 
   /** Replaces the search's text; the list follows after its short delay. */
@@ -7905,48 +7904,48 @@ describe("choosing the pool's questions by teaching unit", () => {
   test("without a course nothing is offered for choosing", async () => {
     await open();
     const seen = await state();
-    assert.deepEqual([seen.bulk, seen.view], [null, null]);
+    assert.deepEqual([seen.heads, seen.view], [{ [units.a]: null, [units.b]: null }, null], "the heads name their categories and offer no adding");
   });
 
-  test("all displayed questions are added and removed: a category, a second one, a search, a type, with retired ones shown", async () => {
+  test("a head adds and removes the displayed questions of its category: one, a second one, a search, a type, with retired ones shown", async () => {
     await open(`&course=${course.id}`);
     await listed([ids.a1, ids.a2, ids.free, ids.b1, ids.b2]);
     await chooseCategory(units.b);
     await listed([ids.b1, ids.b2]);
-    assert.deepEqual((await state()).bulk, { text: "Add all displayed (2)", disabled: false });
-    await bulk();
+    assert.deepEqual((await state()).heads, { [units.b]: { text: "Add all (2)", disabled: false } });
+    await addAll("b");
     let seen = await state();
-    assert.deepEqual([seen.chosen, seen.count, seen.bulk.text], [[ids.b1, ids.b2], 2, "Remove all displayed (2)"]);
+    assert.deepEqual([seen.chosen, seen.count, seen.heads[units.b].text], [[ids.b1, ids.b2], 2, "Remove all (2)"]);
 
     // The first unit: the free-text and the retired question are not counted and not chosen.
     await chooseCategory(units.a);
     await listed([ids.a1, ids.a2, ids.free]);
     await click(teacher.page, ".sl-exam-pool-retired-box");
     await listed([ids.a1, ids.a2, ids.free, ids.retired]);
-    assert.equal((await state()).bulk.text, "Add all displayed (2)");
-    await bulk();
+    assert.equal((await state()).heads[units.a].text, "Add all (2)");
+    await addAll("a");
     seen = await state();
     assert.deepEqual([seen.chosen, seen.count], [[ids.a1, ids.a2], 4]);
 
-    // One taken out: the button adds just that one again. Then all of the unit go, the other unit's stay.
+    // One taken out: the head adds just that one again. Then all of the unit go, the other unit's stay.
     await click(teacher.page, `${rowOf(ids.a1)} .sl-exam-pool-box`);
-    assert.equal((await state()).bulk.text, "Add all displayed (1)");
-    await bulk();
-    await bulk();
+    assert.equal((await state()).heads[units.a].text, "Add all (1)");
+    await addAll("a");
+    await addAll("a");
     seen = await state();
-    assert.deepEqual([seen.chosen, seen.count, seen.bulk.text], [[], 2, "Add all displayed (2)"]);
+    assert.deepEqual([seen.chosen, seen.count, seen.heads[units.a].text], [[], 2, "Add all (2)"]);
 
     // Narrowed by type, then by a search.
-    await teacher.page.select(".sl-exam-pool-type", "multichoiceset");
+    await poolType(teacher.page, "multichoiceset");
     await listed([ids.a2]);
-    assert.equal((await state()).bulk.text, "Add all displayed (1)");
-    await teacher.page.select(".sl-exam-pool-type", "freetext");
+    assert.equal((await state()).heads[units.a].text, "Add all (1)");
+    await poolType(teacher.page, "freetext");
     await listed([ids.free]);
-    assert.deepEqual((await state()).bulk, { text: "Add all displayed (0)", disabled: true });
-    await teacher.page.select(".sl-exam-pool-type", "");
+    assert.deepEqual((await state()).heads, { [units.a]: { text: "Add all (0)", disabled: true } });
+    await poolType(teacher.page, "");
     await search("unit a1");
     await listed([ids.a1]);
-    await bulk();
+    await addAll("a");
     assert.equal((await state()).count, 3);
 
     // The test holds them in the order they were added.
@@ -7957,19 +7956,19 @@ describe("choosing the pool's questions by teaching unit", () => {
     assert.deepEqual(stored.questions.map((question) => question.questionId), [ids.b1, ids.b2, ids.a1]);
   });
 
-  test("on paper free-text questions are added too, and for a group the button works the same", async () => {
+  test("on paper free-text questions are added too, and for a group the heads work the same", async () => {
     await open(`&course=${course.id}`);
     await chooseCategory(units.a);
     await listed([ids.a1, ids.a2, ids.free]);
     await teacher.page.select(".sl-exam-pool-create select[name=mode]", "paper");
     await teacher.page.waitForSelector(`${rowOf(ids.free)} .sl-exam-pool-box`, { timeout: 10000 });
-    assert.equal((await state()).bulk.text, "Add all displayed (3)");
-    await bulk();
+    assert.equal((await state()).heads[units.a].text, "Add all (3)");
+    await addAll("a");
     assert.deepEqual((await state()).chosen, [ids.a1, ids.a2, ids.free]);
     await teacher.page.select(".sl-exam-pool-create select[name=mode]", "online");
     await teacher.page.waitForFunction((selector) => !document.querySelector(selector), { timeout: 10000 }, `${rowOf(ids.free)} .sl-exam-pool-box`);
     const seen = await state();
-    assert.deepEqual([seen.count, seen.bulk.text], [2, "Remove all displayed (2)"], "back online the free-text question is out");
+    assert.deepEqual([seen.count, seen.heads[units.a].text], [2, "Remove all (2)"], "back online the free-text question is out");
 
     const paper = await fetchAs(teacher, `/exam/api/courses/${course.id}/offline-tests`, {
       method: "POST",
@@ -7979,11 +7978,109 @@ describe("choosing the pool's questions by teaching unit", () => {
     await open(`&course=${course.id}&test=${paper.json.id}&group=A`);
     await chooseCategory(units.a);
     await listed([ids.a1, ids.a2, ids.free]);
-    assert.equal((await state()).bulk.text, "Add all displayed (2)", "the one the group holds is not counted");
-    await bulk();
+    assert.equal((await state()).heads[units.a].text, "Add all (2)", "the one the group holds is not counted");
+    await addAll("a");
     await Promise.all([teacher.page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(teacher.page, ".sl-exam-pool-target button[type=submit]")]);
     const stored = (await fetchAs(teacher, `/exam/api/tests/${paper.json.id}`)).json;
     assert.deepEqual(stored.questions.map((question) => question.questionId), [ids.a1, ids.a2, ids.free]);
+  });
+
+  test("a range over two units: the first unit's head, then the second's, with all categories listed, and nothing else", async () => {
+    await open(`&course=${course.id}`);
+    await listed([ids.a1, ids.a2, ids.free, ids.b1, ids.b2]);
+    const heads = await poolHeads(teacher.page);
+    assert.deepEqual(
+      heads.map((head) => [head.path, head.count, head.ids]),
+      [
+        ["Unit checks / (01) First", 3, [ids.a1, ids.a2, ids.free]],
+        ["Unit checks / (02) Second", 2, [ids.b1, ids.b2]],
+      ]
+    );
+    await addAll("a");
+    assert.deepEqual((await state()).chosen, [ids.a1, ids.a2]);
+    await addAll("b");
+    const seen = await state();
+    assert.deepEqual([seen.chosen, seen.heads[units.a].text, seen.heads[units.b].text], [[ids.a1, ids.a2, ids.b1, ids.b2], "Remove all (2)", "Remove all (2)"]);
+    // Taken out at one head, the other unit's stay.
+    await addAll("a");
+    assert.deepEqual((await state()).chosen, [ids.b1, ids.b2]);
+  });
+
+  test("the line at the foot: how to choose while nothing is chosen, the test from the first question, a refusal in it", async () => {
+    const page = teacher.page;
+    await open(`&course=${course.id}`);
+    let line = await poolLine(page);
+    assert.match(line.heading, /9XPU WMC/);
+    assert.equal(line.status, "No question chosen - click a question to choose it.");
+    // Online or on paper stands there from the start: it decides whether a free-text question can be chosen.
+    assert.deepEqual(line.offers, { name: false, mode: true, minutes: false, create: false, add: false, save: false, cancel: false });
+
+    await click(page, `${rowOf(ids.a1)} .sl-exam-pool-box`);
+    line = await poolLine(page);
+    assert.deepEqual([line.status, line.offers], ["", { name: true, mode: true, minutes: false, create: true, add: true, save: false, cancel: false }]);
+    await page.select(".sl-exam-pool-create select[name=mode]", "paper");
+    line = await poolLine(page);
+    assert.equal(line.offers.minutes, true, "on paper asks for the minutes");
+    await page.select(".sl-exam-pool-create select[name=mode]", "online");
+
+    // The question is deleted behind the page's back: the refusal stands in the line.
+    const gone = await fetchAs(teacher, "/exam/api/pool/questions", {
+      method: "POST",
+      body: {
+        categoryId: units.b,
+        type: "multichoice",
+        nameDe: "Unit gone",
+        nameEn: "Unit gone",
+        textDe: "<p>Weg?</p>",
+        textEn: "<p>Gone?</p>",
+        answers: [
+          { textDe: "<p>ja</p>", textEn: "<p>yes</p>", correct: true },
+          { textDe: "<p>nein</p>", textEn: "<p>no</p>", correct: false },
+        ],
+      },
+    });
+    const goneId = gone.json.question.id;
+    await open(`&course=${course.id}`);
+    await click(page, `${rowOf(goneId)} .sl-exam-pool-box`);
+    assert.equal((await fetchAs(teacher, `/exam/api/pool/questions/${goneId}`, { method: "DELETE" })).status, 200);
+    await page.type(".sl-exam-pool-create input[name=name]", "Refused");
+    await click(page, ".sl-exam-pool-create button[type=submit]");
+    await page.waitForFunction(() => document.querySelector(".sl-exam-pool-assembly .sl-exam-message")?.textContent, { timeout: 10000 });
+    assert.match((await poolLine(page)).message, new RegExp(`question ${goneId}`));
+  });
+
+  test("the line adds the choice to an unwritten test, and for a group it saves and cancels at all times, an emptied group too", async () => {
+    const page = teacher.page;
+    const planned = await fetchAs(teacher, `/exam/api/courses/${course.id}/tests`, { method: "POST", body: { name: "Add to me", questionIds: [ids.b1] } });
+    await open(`&course=${course.id}`);
+    await click(page, `${rowOf(ids.a2)} .sl-exam-pool-box`);
+    await page.select(".sl-exam-pool-add select[name=test]", String(planned.json.id));
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, ".sl-exam-pool-add button[type=submit]")]);
+    assert.deepEqual((await fetchAs(teacher, `/exam/api/tests/${planned.json.id}`)).json.questions.map((question) => question.questionId), [ids.b1, ids.a2]);
+
+    const paper = await fetchAs(teacher, `/exam/api/courses/${course.id}/offline-tests`, { method: "POST", body: { name: "Line on paper", durationMinutes: 15, gradebookKind: "shorttest", questionIds: [ids.a1] } });
+    const address = `&course=${course.id}&test=${paper.json.id}&group=`;
+    await open(`${address}B`);
+    let line = await poolLine(page);
+    assert.match(line.heading, /B.*Line on paper/, "the line names the group and the test");
+    assert.deepEqual([line.status !== "", line.offers.save, line.offers.cancel, line.offers.create, line.offers.add], [true, true, true, false, false]);
+    await click(page, `${rowOf(ids.b1)} .sl-exam-pool-box`);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, ".sl-exam-pool-target button[type=submit]")]);
+    const groupB = async () => (await fetchAs(teacher, `/exam/api/tests/${paper.json.id}`)).json.questions.filter((question) => question.group === "B").map((question) => question.questionId);
+    assert.deepEqual(await groupB(), [ids.b1]);
+
+    // Cancel leaves the group as it is; emptied and saved, it holds nothing.
+    await open(`${address}B`);
+    await click(page, `${rowOf(ids.b1)} .sl-exam-pool-box`);
+    line = await poolLine(page);
+    assert.deepEqual([line.offers.save, line.offers.cancel], [true, true], "also with nothing chosen");
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, ".sl-exam-pool-target-cancel")]);
+    assert.equal(new URL(page.url()).pathname, `/exam/tests/${paper.json.id}`);
+    assert.deepEqual(await groupB(), [ids.b1]);
+    await open(`${address}B`);
+    await click(page, `${rowOf(ids.b1)} .sl-exam-pool-box`);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, ".sl-exam-pool-target button[type=submit]")]);
+    assert.deepEqual(await groupB(), []);
   });
 
   test("only the chosen questions are shown across categories, until a category or a search leaves the view", async () => {
@@ -8162,7 +8259,7 @@ describe("the pool in two lines, its switch and its preview, and the editor's on
     for (const id of [categories.caching, categories.rest, categories.many, categories.short, categories.web]) await fetchAs(teacher, `/exam/api/pool/categories/${id}`, { method: "DELETE" });
   });
 
-  test("each question takes two lines: its name with a type mark and its marks, then its text; the path only without a chosen category", async () => {
+  test("each question takes two lines: its name with a type mark and its marks, then its text; the path stands in the head, in how many tests it is at the line's end", async () => {
     const page = teacher.page;
     await openPage(page, `/exam/pool?category=${categories.caching}&course=${course.id}`, rowOf(ids.cache));
     await click(page, ".sl-exam-pool-retired-box");
@@ -8179,7 +8276,10 @@ describe("the pool in two lines, its switch and its preview, and the editor's on
     assert.deepEqual(by[ids.unreviewed].marks.unreviewed, { text: "not reviewed", title: "Imported from a file and not reviewed yet" });
     assert.deepEqual(by[ids.retired].marks.retired, { text: "retired", title: "Retired: no new test takes it" });
     assert.equal(by[ids.cache].marks.retired, null);
-    for (const row of Object.values(by)) assert.equal(row.path, null, `${row.name}: no path while a category is chosen`);
+    for (const row of Object.values(by)) assert.equal(row.path, null, `${row.name}: no path in the row`);
+    assert.equal(by[ids.cache].marks.uses.text, "1×");
+    assert.match(by[ids.cache].marks.uses.title, /^In 1 test, on 09\.11\.2026$/);
+    assert.equal(by[ids.etag].marks.uses, null, "a question in no test says nothing about it");
     assert.match(by[ids.cache].excerpt, /^Was gilt für Cache-Control\?/);
     // A mark whose tooltip adds a fact takes the focus; the type says its full name to a screen reader.
     assert.deepEqual(
@@ -8201,16 +8301,52 @@ describe("the pool in two lines, its switch and its preview, and the editor's on
     }
     assert.ok(lines.some((row) => row.cut), "the long text is cut at the line's end");
 
-    // Searching the whole pool, each row names its category before its text.
+    // One category: one head, its path from the top.
+    assert.deepEqual((await poolHeads(page)).map((head) => [head.path, head.count]), [["Web / HTTP und REST / Caching", 6]]);
+
+    // With subcategories: the category's own questions first, under its own head.
+    await openPage(page, `/exam/pool?category=${categories.rest}`, rowOf(ids.put));
+    assert.deepEqual((await poolHeads(page)).map((head) => [head.path, head.count, head.button]), [
+      ["Web / HTTP und REST", 1, null],
+      ["Web / HTTP und REST / Caching", 5, null],
+    ]);
+
+    // Searching the whole pool: a head per category with its matches, and no row shows a path.
     await openPage(page, "/exam/pool", rows);
-    await search("Cache-Control");
-    await listed([ids.cache]);
-    const found = await poolRow(page, ids.cache);
-    assert.equal(found.path, "Web / HTTP und REST / Caching");
-    assert.ok(found.line2.startsWith("Web / HTTP und REST / Caching · Was gilt für Cache-Control?"), found.line2);
+    await search("allgemein");
+    await listed([ids.web]);
+    await search("Was gilt für");
+    await page.waitForSelector(rowOf(ids.put), { timeout: 10000 });
+    const heads = (await poolHeads(page)).filter((head) => head.path.startsWith("Web"));
+    assert.deepEqual(heads.map((head) => [head.path, head.count]), [["Web", 1], ["Web / HTTP und REST", 1], ["Web / HTTP und REST / Caching", 5], ["Web / Viele", 22]]);
+    assert.ok((await poolRows(page)).every((row) => row.path === null));
   });
 
-  test("the list's table spans the whole list, also with one short question on a wide screen, and the heads of the counts break rather than widen them", async () => {
+  test("a category's head stays at the top of the list while its questions scroll, and the clicked row scrolls away", async () => {
+    const page = teacher.page;
+    await openPage(page, `/exam/pool?category=${categories.web}`, rowOf(many[0]));
+    await click(page, `${rowOf(ids.web)} .sl-exam-pool-line2`);
+    const seen = await page.evaluate(
+      (category, clicked, last) => {
+        const list = document.querySelector(".sl-exam-pool-scroll");
+        document.querySelector(`tr[data-question="${last}"]`).scrollIntoView({ block: "end" });
+        const top = list.getBoundingClientRect().top;
+        const head = document.querySelector(`tbody[data-category="${category}"] .sl-exam-pool-group > th`).getBoundingClientRect();
+        return {
+          scrolled: list.scrollTop > 0,
+          head: Math.round(head.top - top),
+          covers: document.elementFromPoint(head.left + 20, head.top + 10).closest("tbody").dataset.category,
+          clicked: document.querySelector(`tr[data-question="${clicked}"]`).getBoundingClientRect().bottom < top,
+        };
+      },
+      categories.many,
+      ids.web,
+      many.at(-1)
+    );
+    assert.deepEqual(seen, { scrolled: true, head: 0, covers: String(categories.many), clicked: true });
+  });
+
+  test("the list's table spans the whole list, also with one short question on a wide screen", async () => {
     await at({ width: 1920, height: 1000 }, async (page) => {
       for (const route of [`/exam/pool?category=${categories.short}&course=${course.id}`, `/exam/pool?category=${categories.short}`, `/exam/pool?course=${course.id}`]) {
         await openPage(page, route, rows);
@@ -8218,20 +8354,10 @@ describe("the pool in two lines, its switch and its preview, and the editor's on
           const list = document.querySelector(".sl-exam-pool-scroll");
           const table = document.querySelector(".sl-exam-pool-questions");
           const cell = table.querySelector("tbody .sl-exam-pool-cell");
-          const uses = [...table.querySelectorAll("thead th.sl-exam-pool-use")].map((th) => Math.round(th.getBoundingClientRect().width));
-          return { list: list.clientWidth, table: Math.round(table.getBoundingClientRect().width), cell: Math.round(cell.getBoundingClientRect().width), uses };
+          return { list: list.clientWidth, table: Math.round(table.getBoundingClientRect().width), cell: Math.round(cell.getBoundingClientRect().width) };
         });
         assert.ok(Math.abs(measured.table - measured.list) <= 2, `${route}: the table is as wide as the list: ${JSON.stringify(measured)}`);
         assert.ok(measured.cell >= measured.table / 2, `${route}: the question takes most of the row: ${JSON.stringify(measured)}`);
-      }
-      // In German "Zuletzt verwendet" breaks onto two lines; the column is no wider than its date.
-      await setPreferences(teacher, { lang: "de" });
-      try {
-        await openPage(page, `/exam/pool?category=${categories.short}`, rows);
-        const widths = await page.evaluate(() => [...document.querySelectorAll(".sl-exam-pool-questions thead th.sl-exam-pool-use")].map((th) => Math.round(th.getBoundingClientRect().width)));
-        assert.ok(widths.every((width) => width <= 120), `the count and date columns stay narrow: ${JSON.stringify(widths)}`);
-      } finally {
-        await setPreferences(teacher, {});
       }
     });
   });
@@ -8249,7 +8375,7 @@ describe("the pool in two lines, its switch and its preview, and the editor's on
     await page.waitForSelector(rowOf(ids.web), { timeout: 10000 });
     await click(page, `${rowOf(ids.web)} .sl-exam-pool-box`);
     assert.equal(await poolViewLabel(page), "Chosen (4)", "the switch counts four");
-    // A switch of pressed buttons at the list, the filters a group of boxes of their own.
+    // A switch of pressed buttons in the test's line, the filters a group of boxes of their own.
     assert.deepEqual(
       await page.evaluate(() => [
         document.querySelector(".sl-exam-pool-view").getAttribute("role"),
@@ -8261,6 +8387,7 @@ describe("the pool in two lines, its switch and its preview, and the editor's on
 
     await poolView(page, "chosen");
     await listed([ids.cache, ids.etag, ids.put, ids.web]);
+    assert.deepEqual((await poolHeads(page)).map((head) => head.path), ["Web", "Web / HTTP und REST", "Web / HTTP und REST / Caching"], "under the heads of those three categories");
 
     await chooseCategory(categories.caching);
     await page.waitForSelector(rowOf(ids.four), { timeout: 10000 });
@@ -8289,7 +8416,7 @@ describe("the pool in two lines, its switch and its preview, and the editor's on
       assert.deepEqual(await box(".sl-exam-pool-list"), list, "the list keeps its width");
       const preview = await box(poolPreview);
       assert.ok(preview.left < list.right, `the preview lies over the list: ${JSON.stringify({ preview, list })}`);
-      assert.equal(await page.$eval(poolPreview, (element) => getComputedStyle(element).position), "fixed");
+      assert.equal(await page.$eval(poolPreview, (element) => getComputedStyle(element).position), "absolute", "inside the sheet");
       const close = await page.$eval(".sl-exam-pool-preview-close", (button) => { const b = button.getBoundingClientRect(); return [Math.round(b.width) >= 24 && Math.round(b.height) >= 24, document.activeElement === button]; });
       assert.deepEqual(close, [true, true], "a close button of at least 24 px takes the focus");
       await closePreview(page);
@@ -8333,7 +8460,7 @@ describe("the pool in two lines, its switch and its preview, and the editor's on
           close: getComputedStyle(document.querySelector(".sl-exam-pool-preview-close")).display,
         };
       });
-      assert.deepEqual(placed, { beside: true, position: "sticky", close: "none" });
+      assert.deepEqual(placed, { beside: true, position: "static", close: "none" });
     });
   });
 
@@ -8393,30 +8520,58 @@ describe("the pool in two lines, its switch and its preview, and the editor's on
     });
   });
 
-  test("at 1440×900 with the sidebar folded the pool shows at least ten questions of a category of 22, without paths, and at least eight with a course", async () => {
-    await at({ width: 1440, height: 900 }, async (page) => {
-      const visible = () =>
-        page.evaluate((selector) => {
-          const table = document.querySelector(".sl-exam-pool-questions");
-          const frame = document.querySelector(".sl-exam-pool-scroll").getBoundingClientRect();
-          const top = Math.max(table.tHead.getBoundingClientRect().bottom, frame.top);
-          const bottom = Math.min(frame.bottom, innerHeight);
-          const trs = [...document.querySelectorAll(selector)];
-          return {
-            folded: document.querySelector("#wrapper")?.classList.contains("sl-sidebar-folded") === true,
-            listed: trs.length,
-            visible: trs.filter((tr) => { const b = tr.getBoundingClientRect(); return b.top >= top - 1 && b.bottom <= bottom + 1; }).length,
-            paths: trs.filter((tr) => tr.querySelector(".sl-exam-pool-path")).length,
-          };
-        }, rows);
-      await openPage(page, `/exam/pool?category=${categories.many}`, rowOf(many[0]));
-      const alone = await visible();
-      assert.deepEqual([alone.folded, alone.listed, alone.paths], [true, 22, 0]);
-      assert.ok(alone.visible >= 10, `${alone.visible} questions without scrolling`);
+  test("at 1440×900 the sheet ends with the window, the page does not scroll, and at least ten questions of a category of 22 are in view, with and without a course", async () => {
+    const measure = (page) =>
+      page.evaluate((selector) => {
+        const box = (target) => document.querySelector(target).getBoundingClientRect();
+        const frame = box(".sl-exam-pool-scroll");
+        const head = box(".sl-exam-pool-group > th");
+        const trs = [...document.querySelectorAll(selector)];
+        const root = document.documentElement;
+        return {
+          folded: document.querySelector("#wrapper")?.classList.contains("sl-sidebar-folded") === true,
+          listed: trs.length,
+          visible: trs.filter((tr) => { const b = tr.getBoundingClientRect(); return b.top >= head.bottom - 1 && b.bottom <= Math.min(frame.bottom, innerHeight) + 1; }).length,
+          first: Math.round(trs[0].getBoundingClientRect().top),
+          sheetEnd: Math.abs(innerHeight - box(".sl-exam-pool").bottom) <= 1,
+          scrolls: [root.scrollWidth > innerWidth, root.scrollHeight > innerHeight],
+        };
+      }, rows);
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 1920, height: 1080 }]) {
+      await at(viewport, async (page) => {
+        await openPage(page, `/exam/pool?category=${categories.many}`, rowOf(many[0]));
+        const alone = await measure(page);
+        assert.deepEqual([alone.folded, alone.listed, alone.sheetEnd, alone.scrolls], [true, 22, true, [false, false]], JSON.stringify(alone));
+        await openPage(page, `/exam/pool?category=${categories.many}&course=${course.id}`, rowOf(many[0]));
+        const assembling = await measure(page);
+        assert.deepEqual([assembling.sheetEnd, assembling.scrolls, assembling.first], [true, [false, false], alone.first], "the first question stands as high as without a course");
+        await click(page, `${rowOf(many[0])} .sl-exam-pool-box`);
+        const chosen = await measure(page);
+        assert.equal((await poolHeads(page)).length, 1, "under one head");
+        console.log(`[pool] at ${viewport.width}×${viewport.height}: ${alone.visible} questions visible without a course, ${assembling.visible} with one, ${chosen.visible} with one chosen`);
+        for (const seen of [alone, assembling, chosen]) assert.ok(seen.visible >= 10, `${seen.visible} questions without scrolling`);
+
+        // All categories listed: Create test is in view however long the list is.
+        await openPage(page, `/exam/pool?course=${course.id}`, rowOf(ids.web));
+        await click(page, `${rowOf(ids.web)} .sl-exam-pool-box`);
+        const line = await poolLine(page);
+        assert.deepEqual([line.offers.create, line.inView, await page.evaluate(() => scrollY)], [true, true, 0]);
+      });
+    }
+  });
+
+  test("at 900 px the tree and the list stack, the test's line keeps to the window's lower edge, and the preview covers the whole width", async () => {
+    await at({ width: 900, height: 800 }, async (page) => {
       await openPage(page, `/exam/pool?category=${categories.many}&course=${course.id}`, rowOf(many[0]));
-      const assembling = await visible();
-      console.log(`[pool] at 1440×900: ${alone.visible} questions visible without a course, ${assembling.visible} with one`);
-      assert.ok(assembling.visible >= 8, `${assembling.visible} questions without scrolling while a test is assembled`);
+      const seen = await page.evaluate(() => {
+        const box = (target) => document.querySelector(target).getBoundingClientRect();
+        return { stacked: box(".sl-exam-pool-list").top >= box(".sl-exam-pool-tree").bottom - 1, foot: Math.round(innerHeight - box(".sl-exam-pool-assembly").bottom), scrolls: document.documentElement.scrollHeight > innerHeight, wide: document.documentElement.scrollWidth > innerWidth };
+      });
+      assert.deepEqual(seen, { stacked: true, foot: 0, scrolls: true, wide: false });
+      await openPreview(page, "Viele 01");
+      const preview = await page.$eval(poolPreview, (element) => { const b = element.getBoundingClientRect(); return [Math.round(b.left), Math.round(innerWidth - b.right), getComputedStyle(element).position]; });
+      assert.deepEqual(preview, [0, 0, "fixed"]);
+      await closePreview(page);
     });
   });
 });
@@ -8975,16 +9130,22 @@ describe("the question editor", () => {
     const stored = (await fetchAs(teacher, `/exam/api/pool/questions/${created.id}`)).json;
     assert.deepEqual([stored.type, stored.answers, stored.solutionDe, stored.solutionEn], ["freetext", [], "PUT ersetzt die Ressource.", "PUT replaces the resource."]);
 
-    // The browser, with the course in the bar: the type selector narrows the list.
+    // The browser, with the course in the bar: the type switch narrows the list.
     const row = `.sl-exam-pool-questions tr[data-question="${created.id}"]`;
     await openPage(teacher.page, `/exam/pool?category=${categoryId}&course=${course.id}`, row);
-    assert.ok((await teacher.page.$$(".sl-exam-pool-questions tbody tr")).length > 1, "all types at first");
+    assert.ok((await teacher.page.$$(".sl-exam-pool-questions tbody tr[data-question]")).length > 1, "all types at first");
     assert.deepEqual(
-      await teacher.page.$$eval(".sl-exam-pool-type option", (options) => options.map((option) => option.textContent)),
-      ["All types", "Several correct answers", "One correct answer", "True / false", "Free text"]
+      (await poolTypes(teacher.page)).map((type) => [type.text, type.title, type.name, type.pressed]),
+      [
+        ["All", "All types", "All types", true],
+        ["SC", "One correct answer", "One correct answer", false],
+        ["MC", "Several correct answers", "Several correct answers", false],
+        ["T/F", "True / false", "True / false", false],
+        ["Text", "Free text", "Free text", false],
+      ]
     );
-    await teacher.page.select(".sl-exam-pool-type", "freetext");
-    const boxes = await teacher.page.$$eval(".sl-exam-pool-questions tbody tr", (rows) => rows.map((tr) => tr.querySelector(".sl-exam-pool-box") !== null));
+    await poolType(teacher.page, "freetext");
+    const boxes = await teacher.page.$$eval(".sl-exam-pool-questions tbody tr[data-question]", (rows) => rows.map((tr) => tr.querySelector(".sl-exam-pool-box") !== null));
     const listed = (await poolRows(teacher.page)).map((row, index) => ({ id: row.id, box: boxes[index], paperOnly: row.marks.paperOnly, type: row.type }));
     assert.deepEqual(listed, [{ id: created.id, box: false, paperOnly: { text: "paper only", title: "Online tests cannot hold free-text questions." }, type: { text: "Text", title: "Free text" } }]);
     await click(teacher.page, `${row} .sl-exam-pool-name`);
@@ -8999,7 +9160,7 @@ describe("the question editor", () => {
       answers: document.querySelectorAll(".sl-exam-pool-answers li").length,
     }));
     assert.deepEqual(preview, { text: "Explain PUT.", heading: "Model solution", solution: "PUT replaces the resource.", answers: 0 });
-    await teacher.page.select(".sl-exam-pool-type", "");
+    await poolType(teacher.page, "");
     assert.ok((await teacher.page.$$(".sl-exam-pool-questions tbody .sl-exam-pool-box")).length > 0, "choice questions keep their box");
 
     // The server refuses it for an online test whatever the page sends.
@@ -9540,11 +9701,49 @@ describe("the question editor", () => {
       const nav = element.closest(".sl-exam-pool-tree");
       const panel = nav.getBoundingClientRect();
       const box = element.getBoundingClientRect();
-      return { inside: box.left >= panel.left && box.right <= panel.left + nav.clientWidth && box.width > 0, label: element.getAttribute("aria-label") };
+      const row = element.closest(".sl-exam-tree-row");
+      const name = row.querySelector(".sl-exam-tree-name");
+      const count = row.querySelector(".sl-exam-tree-count").getBoundingClientRect();
+      const short = nav.querySelector('li[data-category=""] > .sl-exam-tree-row').getBoundingClientRect();
+      return {
+        inside: box.left >= panel.left && box.right <= panel.left + nav.clientWidth && box.width > 0,
+        label: element.getAttribute("aria-label"),
+        line: Math.abs(row.getBoundingClientRect().height - short.height) <= 1,
+        cut: name.scrollWidth > name.clientWidth,
+        title: name.title,
+        order: count.width > 0 && name.getBoundingClientRect().right <= count.left && count.right <= box.left,
+      };
     });
     assert.ok(placed.inside, "the button is fully inside the 280 px panel");
+    assert.deepEqual([placed.line, placed.cut, placed.title, placed.order], [true, true, deepest.nameDe, true], "one line: the name cut and whole in its tooltip, then the number, then the button");
     assert.equal(placed.label, `Actions for ${deepest.nameDe}`);
+    // Shown at all times without a pointer; with one - the rule for the rest taken out, as headless has none - at its row only.
+    const visible = () => page.$eval(button, (element) => getComputedStyle(element).opacity);
+    if (await page.evaluate(() => matchMedia("(hover: none)").matches)) assert.equal(await visible(), "1", "without a pointer it is shown untouched");
+    await page.evaluate(() => {
+      // The rule stands in the page's own styles, inline or in a sheet of this origin.
+      const strip = (sheet) => {
+        for (let index = sheet.cssRules.length - 1; index >= 0; index--) {
+          const rule = sheet.cssRules[index];
+          if (rule.styleSheet) strip(rule.styleSheet);
+          else if (rule.conditionText?.includes("hover: none")) sheet.deleteRule(index);
+        }
+      };
+      for (const sheet of document.styleSheets) {
+        if (!sheet.href || new URL(sheet.href).origin === location.origin) strip(sheet);
+      }
+    });
+    await page.mouse.move(700, 5);
+    await page.evaluate(() => document.activeElement?.blur());
+    assert.equal(await visible(), "0", "quiet until its row is pointed at");
+    await page.hover(nameOf(deepest.id));
+    assert.equal(await visible(), "1", "pointed at");
+    await page.mouse.move(700, 5);
+    await page.$eval(`.sl-exam-pool-tree li[data-category="${deepest.id}"]`, (li) => li.focus());
+    assert.equal(await visible(), "1", "focused");
     await openMenu(deepest.id);
+    await page.mouse.move(700, 5);
+    assert.equal(await visible(), "1", "with its menu open");
     assert.equal(await page.$eval(button, (element) => element.getAttribute("aria-expanded")), "true");
     await page.keyboard.press("Escape");
 
@@ -9884,7 +10083,7 @@ ${answers("en")}
     await teacher.page.waitForSelector(".sl-exam-pool-questions tr.is-unreviewed", { visible: true, timeout: 20000 });
     const browser = await teacher.page.evaluate(() => ({
       filter: document.querySelector(".sl-exam-pool-unreviewed-filter input").checked,
-      rows: [...document.querySelectorAll(".sl-exam-pool-questions tbody tr")].map((tr) => [
+      rows: [...document.querySelectorAll(".sl-exam-pool-questions tbody tr[data-question]")].map((tr) => [
         tr.querySelector("button").textContent,
         tr.classList.contains("is-unreviewed"),
         tr.querySelector(".sl-exam-pool-badge")?.textContent ?? null,
@@ -9942,13 +10141,13 @@ ${answers("en")}
     }, first.id);
     assert.equal(state.chosen && state.unreviewed, true, "chosen and not reviewed at once");
     assert.match(state.banner, /^Imported on \d{2}\.\d{2}\.\d{4} by .+ from statuscodes\.md, not reviewed yet\.$/);
-    assert.equal(state.count, "1 question chosen. 1 of 1 chosen question is not reviewed yet.");
+    assert.equal(state.count, "1 of 1 chosen question is not reviewed yet.");
 
     await click(teacher.page, ".sl-exam-pool-review button");
     await teacher.page.waitForFunction((id) => document.querySelector(".sl-exam-pool-question h2")?.textContent === id, { timeout: 10000 }, "Import zwei");
     assert.equal((await fetchAs(teacher, `/exam/api/pool/questions/${first.id}`)).json.unreviewed, false);
     assert.equal(await teacher.page.$eval(`.sl-exam-pool-questions tr[data-question="${first.id}"]`, (tr) => tr.classList.contains("is-unreviewed")), false);
-    assert.equal(await teacher.page.$eval(".sl-exam-pool-count", (el) => el.textContent), "1 question chosen.");
+    assert.equal(await teacher.page.$eval(".sl-exam-pool-count", (el) => el.textContent), "", "nothing left to remind of");
 
     const q = (await fetchAs(teacher, `/exam/api/pool/questions/${second.id}`)).json;
     const saved = await fetchAs(teacher, `/exam/api/pool/questions/${second.id}`, {
@@ -11897,7 +12096,7 @@ describe("the module's actions", () => {
       })
     ).json;
     const pages = [
-      [`/exam/pool?course=${course.id}`, ".sl-exam-pool-questions tbody tr"],
+      [`/exam/pool?course=${course.id}`, ".sl-exam-pool-questions tbody tr[data-question]"],
       [`/exam/pool/questions/${questions[0].id}`, ".sl-exam-editor-back"],
       ["/exam/pool/import", ".sl-exam-import-format"],
       [`/exam/tests?course=${course.id}`, ".sl-exam-tests-new"],
@@ -11913,14 +12112,14 @@ describe("the module's actions", () => {
         for (const [reference, drawn] of pages) {
           await openPage(teacher.page, `${reference}`, drawn);
           if (reference.startsWith("/exam/pool?")) {
-            await click(teacher.page, ".sl-exam-pool-questions tbody tr");
+            await click(teacher.page, ".sl-exam-pool-questions tbody tr[data-question]");
             await teacher.page.waitForSelector(".sl-exam-pool-edit", { timeout: 10000 });
           }
           assert.deepEqual(await actionLinks(lang), [], `${reference} (${lang}) draws its actions as buttons`);
         }
       }
       await setPreferences(teacher, {});
-      await openPage(teacher.page, `/exam/pool`, ".sl-exam-pool-questions tbody tr");
+      await openPage(teacher.page, `/exam/pool`, ".sl-exam-pool-questions tbody tr[data-question]");
       assert.equal(await teacher.page.$$eval(".sl-exam-pool-questions tbody a", (links) => links.length), 0, "a question's name in the list is no link");
     } finally {
       await setPreferences(teacher, {});
@@ -11940,7 +12139,7 @@ describe("the module's actions", () => {
       ["/exam/", ".sl-exam-home-courses"],
       // A teacher's class page has no rename or delete (an admin's); its roster's buttons are measured.
       [`/exam/classes/${gbClass.id}`, ".sl-exam-course-add"],
-      [`/exam/pool?course=${course.id}`, ".sl-exam-pool-questions tbody tr"],
+      [`/exam/pool?course=${course.id}`, ".sl-exam-pool-questions tbody tr[data-question]"],
       [`/exam/pool/questions/${questions[0].id}`, ".sl-exam-editor-back"],
       ["/exam/pool/import", ".sl-exam-import-format"],
       [`/exam/tests?course=${course.id}`, ".sl-exam-tests-new"],
@@ -11955,7 +12154,7 @@ describe("the module's actions", () => {
       for (const [reference, drawn] of pages) {
         await openPage(teacher.page, `${reference}`, drawn);
         if (reference.startsWith("/exam/pool?")) {
-          await click(teacher.page, ".sl-exam-pool-questions tbody tr");
+          await click(teacher.page, ".sl-exam-pool-questions tbody tr[data-question]");
           await teacher.page.waitForSelector(".sl-exam-pool-edit", { timeout: 10000 });
         }
         // The tree's ⋯ buttons are compact on purpose; the Delete in their menu is a menu entry, not a button.
@@ -12098,10 +12297,10 @@ describe("the module's actions", () => {
 
   test("with a course in the bar, every pool row's box follows the row's choice", async () => {
     const page = teacher.page;
-    await openPage(page, `/exam/pool?course=${course.id}`, ".sl-exam-pool-questions tbody tr .sl-exam-pool-box");
+    await openPage(page, `/exam/pool?course=${course.id}`, ".sl-exam-pool-questions tbody tr[data-question] .sl-exam-pool-box");
     // A free-text question of the shared pool has no box for an online test (`offline-test-questions`): only rows with one.
     const state = () =>
-      page.$$eval(".sl-exam-pool-questions tbody tr", (rows) =>
+      page.$$eval(".sl-exam-pool-questions tbody tr[data-question]", (rows) =>
         rows.filter((row) => row.querySelector(".sl-exam-pool-box")).map((row) => [row.getAttribute("aria-selected"), row.querySelector(".sl-exam-pool-box").checked])
       );
     assert.ok((await state()).every(([selected, checked]) => selected === "false" && checked === false));
@@ -12110,7 +12309,7 @@ describe("the module's actions", () => {
     assert.deepEqual((await state())[0], ["true", true], "a click on the row ticks its box");
     await click(page, `.sl-exam-pool-questions tr[data-question="${first}"] .sl-exam-pool-box`);
     assert.deepEqual((await state())[0], ["false", false], "a click on the box unchooses the row");
-    await openPage(page, `/exam/pool`, ".sl-exam-pool-questions tbody tr");
+    await openPage(page, `/exam/pool`, ".sl-exam-pool-questions tbody tr[data-question]");
     assert.equal(await page.$$eval(".sl-exam-pool-box", (boxes) => boxes.length), 0, "without a course, no boxes");
   });
 

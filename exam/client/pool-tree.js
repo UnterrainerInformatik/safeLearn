@@ -3,8 +3,9 @@
  * (`question-editor`, exam-ui-consistency design D3-D7):
  *
  * - a click on a category chooses it for the list, and its fold folds;
- * - each category has one menu button at the start of its row, before its name,
- *   so a long name or a deep path never pushes it out of the panel; it opens
+ * - each category takes one line: its name, cut where it is too long and whole
+ *   in its tooltip, the number of its questions, and one menu button at the end,
+ *   which the name gives way to (question-pool-one-sheet D6); it opens
  *   the tree's one menu with New question, New subcategory and Rename (both by
  *   a small name popup; Rename also by a double click on the name) and, only
  *   while the category holds nothing, Delete confirmed by a second click; the
@@ -111,8 +112,8 @@ export class CategoryTree {
         onClick: () => this.choose(root ? null : node.id),
         onDblclick: root ? null : (event) => this.openPopup(event.currentTarget.closest(".sl-exam-tree-row"), null, node),
       },
-      node.nameDe,
-      root ? null : h("span", { class: "sl-exam-quiet" }, ` (${node.total})`)
+      h("span", { class: "sl-exam-tree-name", title: node.nameDe }, node.nameDe),
+      root ? null : h("span", { class: "sl-exam-quiet sl-exam-tree-count" }, String(node.total))
     );
     const fold = h(
       "span",
@@ -151,7 +152,7 @@ export class CategoryTree {
           if (event.target === event.currentTarget) this.focusedId = root ? "" : node.id;
         },
       },
-      h("div", { class: "sl-exam-tree-row", "data-drop": root ? "top" : String(node.id) }, fold, menuButton, name),
+      h("div", { class: "sl-exam-tree-row", "data-drop": root ? "top" : String(node.id) }, fold, name, menuButton),
       notice,
       hasChildren && open ? h("ul", { role: "group" }, node.children.map((child) => this.item(child, level + 1))) : null
     );

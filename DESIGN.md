@@ -211,6 +211,11 @@ One look for every action (`button()`, `linkButton()`, `confirmButton()` in `exa
 ### Tables
 
 - A quiet head on Paper Subtle with a 2px rule below; rows coloured by what they mean, through a tone bar at the left edge.
+- A list over several groups (the question pool) has a head row per group on Paper Subtle, which sticks while its rows scroll and carries the group's own action; the column names are then for a screen reader only. A value that is empty for most rows is a mark on the rows that have it, not a column.
+
+### Sheet
+
+The question pool is one sheet: an 8px radius, one Border Strong edge, its parts divided by hairlines instead of frames of their own. Tools stand in its first line, the action that finishes the work in its last, on Paper Subtle, and it ends at the window's lower edge so both stay in view while the parts between them scroll.
 
 ### Bricks and Trays (signature)
 
