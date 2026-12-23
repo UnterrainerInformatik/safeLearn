@@ -37,3 +37,34 @@ Every corpus page SHALL offer, at its end, the page before and the page after it
 
 - **WHEN** a reader opens the last page of a folder
 - **THEN** the end of the page offers a page before and none after
+
+## MODIFIED Requirements
+
+### Requirement: The sidebar shows the numbered folders beside the open one as a thumb index
+
+When the open page lies in a folder that carries a position, the sidebar SHALL show, at its outer edge, one entry for each folder with a position in that folder's parent, in the order of the positions: its position and a short form of its name, on the folder's colour (`reader-themes`). The entry of the open page's folder SHALL be set apart by more than its colour. An entry SHALL open its folder in the tree and bring its head into view. That head SHALL then look like the open page's folder's, with its position on its colour, until another entry is chosen; the open page's folder SHALL keep its own. Only folders that hold a page the reader may see SHALL have an entry, and the full name SHALL be the entry's name for assistive technology. When the open page lies in no folder with a position, the sidebar SHALL show no thumb index.
+
+#### Scenario: A page of a topic
+
+- **WHEN** a reader opens a page in `TOPICS/WMC 4/(04) JPA` and `WMC 4` holds the folders `(01) Web` to `(08) Compose` and `LLMs`
+- **THEN** the thumb index shows `01` to `08`, the entry `04` is the larger one, and `LLMs` has no entry
+
+#### Scenario: Going to another topic
+
+- **WHEN** the reader clicks the entry `06`
+- **THEN** the tree shows the folder `k8s` opened with its head in view, and the open page has not changed
+
+#### Scenario: A folder the reader may not see into
+
+- **WHEN** every page of `(03) Diagrams` is hidden from the reader
+- **THEN** the thumb index has no entry `03`
+
+#### Scenario: A page at the root
+
+- **WHEN** a reader opens `index.md`
+- **THEN** the sidebar shows no thumb index
+
+#### Scenario: A chosen folder looks like the open one
+
+- **WHEN** a page in `(01) Web` is open and the reader chooses the entry `02` of `(02) Quarkus`
+- **THEN** the tree shows `Quarkus` open, its head a block in its colour with `02`, and `Web` keeps its block

@@ -390,6 +390,29 @@ function initContentPane() {
 initContentPane();
 
 /**
+ * Draws the head of `folder` as the open topic's is drawn, in its colour with
+ * its position, once it is chosen from the thumb index: number and colour are
+ * those of its entry. The folder chosen before is a plain row again; the open
+ * page's keeps its own.
+ */
+function markChosenTopic(folder) {
+  for (const before of document.querySelectorAll(".folder.sl-topic-chosen")) {
+    if (before === folder) return;
+    before.classList.remove("sl-topic-chosen");
+    delete before.dataset.slTopic;
+    before.querySelector(":scope > .folder-name > .sl-nav-topic").remove();
+  }
+  const entry = document.querySelector(`.sl-thumb-entry[data-path="${CSS.escape(folder.dataset.path)}"]`);
+  if (!entry || folder.dataset.slTopic) return;
+  folder.classList.add("sl-topic-chosen");
+  folder.dataset.slTopic = entry.dataset.slTopic;
+  const number = document.createElement("span");
+  number.className = "sl-nav-topic";
+  number.textContent = entry.querySelector("b").textContent;
+  folder.querySelector(":scope > .folder-name").prepend(number);
+}
+
+/**
  * Shows a folder in the navigation tree, for the top bar's path and the thumb
  * index: brings the sidebar in, gives up a search standing before the tree, opens the tree and the folders down to `path`, and puts the
  * folder's row at the top of the tree with the focus on it.
@@ -402,6 +425,7 @@ function showFolderInTree(path) {
   clearSearch();
   // For this page only: the view the reader chose stays the one remembered.
   setSidebarView("tree");
+  markChosenTopic(folder);
   const closed = [];
   for (let list = folder.querySelector(":scope > .folder-files"); list; list = list.parentElement.closest(".folder-files, .sidebar-dirlist")) {
     if (!list.classList.contains("normal-reveal")) closed.unshift(list);

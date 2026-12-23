@@ -598,6 +598,21 @@ describe("the rows of the navigation tree", () => {
       return { opened: head.getAttribute("aria-expanded"), inView: box.top >= pane.top - 1 && box.bottom <= pane.bottom + 1 };
     });
     assert.deepEqual([opened, inView, teacher.page.url()], ["true", true, address]);
+
+    // The chosen folder's head looks like the open topic's, in its own colour; one chosen after it takes its place.
+    const heads = () =>
+      teacher.page.evaluate(() =>
+        [...document.querySelectorAll(".sidebar-dirlist .folder[data-sl-topic]")].map((folder) => {
+          const head = folder.querySelector(":scope > .folder-name");
+          const entry = document.querySelector(`.sl-thumb-entry[data-path="${CSS.escape(folder.dataset.path)}"]`);
+          return [head.querySelector(".sl-nav-topic").textContent, head.getBoundingClientRect().height >= 60, getComputedStyle(head).backgroundColor === getComputedStyle(entry).backgroundColor];
+        })
+      );
+    assert.deepEqual(await heads(), [["03", true, true], ["05", true, true]]);
+    await click(teacher.page, '.sl-thumb-entry[data-path$="(04) Teachers"]');
+    assert.deepEqual(await heads(), [["03", true, true], ["04", true, true]]);
+    await click(teacher.page, '.sl-thumb-entry[data-path$="(03) Layout"]');
+    assert.deepEqual(await heads(), [["03", true, true]], "back at the open topic, which keeps its head");
   });
 
   test("a page of a numbered unit in a numbered folder carries its number, another none", async () => {

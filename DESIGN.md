@@ -268,7 +268,7 @@ What the planning pages hold is a brick: a flat tile with a 6px radius, a quiet 
 
 ### Parts
 
-- **Thumb index:** 52px at the left edge, one tab per numbered folder beside the open one, number over a short name; the open one is larger. It is the index of a book, not a menu: it opens the folder in the tree and stays on the page.
+- **Thumb index:** 52px at the left edge, one tab per numbered folder beside the open one, number over a short name; the open one is larger. It is the index of a book, not a menu: it opens the folder in the tree, its head drawn as the open topic's block, and stays on the page.
 - **Page number:** folder and position, `3.02`, in the top bar and with the kind above the first heading. No number, no head.
 - **Table:** the head on the accent wash under a 3px accent rule, rows parted by lines, no vertical ones.
 - **Code:** on the wash behind an accent edge, its language named in small capitals.

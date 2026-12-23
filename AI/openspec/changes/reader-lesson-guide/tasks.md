@@ -37,3 +37,4 @@
 - [x] 5.2 `tools/exam-load-check.mjs` before and after for a page render with the hook (that tool renders no reader page, so the hook was timed on its own on 48 courses: 5.6 ms median for a student with four courses, 0.2 ms after the next lesson is remembered for a minute; 0.2 ms for a reader without a course)
 - [x] 5.3 Run the unit group and the affected browser groups; ask Gerald before a full `npm test`
 - [x] 5.4 Update `docs-exam-module.md`, `AI/architecture.md` and the reader's section of `DESIGN.md`
+- [x] 5.5 A folder chosen from the thumb index gets the open topic's head in the tree (reported by Gerald on 2026-12-23)

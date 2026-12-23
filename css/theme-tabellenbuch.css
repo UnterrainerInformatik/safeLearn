@@ -79,7 +79,7 @@
   outline-offset: -5px;
 }
 
-/* The head of the open page's topic in the tree. */
+/* The head of the open page's topic in the tree, and of one chosen from the index. */
 .folder[data-sl-topic] > .folder-name {
   align-items: center;
   gap: 10px;
