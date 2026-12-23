@@ -31,7 +31,7 @@ Every element of the module that triggers an action or opens a tool SHALL be a b
 
 ### Requirement: Actions stand at the structure they act on
 
-An action SHALL be placed at the structure it acts on: a record's actions in that record's head, a list's "new" action at the list, and a page's main action above the content it applies to. No action SHALL be reachable only through a line at the end of a page. A message about an action's outcome SHALL be shown next to that action; on the planning pages, whose grids and lists are longer than a window, it SHALL be shown in the notice layer instead (`A refusal on a planning page is shown in the notice layer`).
+An action SHALL be placed at the structure it acts on: a record's actions in that record's head, a list's "new" action at the list, and a page's main action above the content it applies to. No action SHALL be reachable only through a line at the end of a page. An action that finishes a choice made in a list MAY stand in a line at the foot of that list instead, provided the line is in view without scrolling however long the list is. A message about an action's outcome SHALL be shown next to that action; on the planning pages, whose grids and lists are longer than a window, it SHALL be shown in the notice layer instead (`A refusal on a planning page is shown in the notice layer`).
 
 #### Scenario: Deleting a test
 
@@ -62,6 +62,11 @@ An action SHALL be placed at the structure it acts on: a record's actions in tha
 
 - **WHEN** a course is chosen in the bar and a teacher looks at the pool's list
 - **THEN** every row shows a checkbox that is ticked exactly while the question is chosen for the test
+
+#### Scenario: Finishing a choice at the foot of its list
+
+- **WHEN** a teacher has chosen questions in the pool for a test of a course
+- **THEN** Create test stands in the line at the foot of the list, in view without scrolling, and a refusal of it is shown in that line
 
 ### Requirement: Empty states lead to the next step
 
