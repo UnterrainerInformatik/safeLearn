@@ -3156,8 +3156,9 @@ sl-period-input,
   font-weight: 600;
 }
 
-/* Writing a test: the countdown stays in view, a question per box, the
-   answers as large targets. */
+/* Writing a test (exam-one-question-forward D5/D6): the countdown, the counts
+   and the progress display stay in view above the one question, the answers are
+   large targets, and the way on stands at the right, far from "Later". */
 
 .sl-exam-attempt-head {
   position: sticky;
@@ -3173,11 +3174,122 @@ sl-period-input,
   font-weight: 600;
 }
 
+.sl-exam-attempt-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px var(--sl-exam-space-4);
+}
+
+.sl-exam-attempt-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sl-exam-space-3);
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.sl-exam-attempt-later {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* One mark per question. Each state has a shape of its own beside its colour:
+   closed is filled, the question shown is wider and framed, one that waits
+   carries two bars, one not yet shown is empty. No mark is a control. */
+.sl-exam-attempt-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 6px 0 2px;
+  padding: 0;
+  list-style: none;
+}
+
+.sl-exam-attempt-mark {
+  --sl-exam-mark: 16px;
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  width: var(--sl-exam-mark);
+  height: var(--sl-exam-mark);
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--sl-exam-border-field);
+  border-radius: var(--sl-exam-radius-s);
+}
+
+.sl-exam-attempt-progress.is-many .sl-exam-attempt-mark {
+  --sl-exam-mark: 12px;
+}
+
+.sl-exam-attempt-mark[data-state="closed"] {
+  background-color: var(--sl-exam-border-field);
+}
+
+.sl-exam-attempt-mark[data-state="current"] {
+  width: calc(var(--sl-exam-mark) * 2);
+  border: 2.5px solid var(--sl-exam-text);
+}
+
+.sl-exam-attempt-mark[data-state="waiting"] {
+  border-color: var(--sl-exam-warning);
+}
+
+.sl-exam-attempt-mark[data-state="waiting"]::before,
+.sl-exam-attempt-mark[data-state="waiting"]::after {
+  content: "";
+  position: absolute;
+  top: 20%;
+  bottom: 20%;
+  width: 18%;
+  background-color: var(--sl-exam-warning);
+}
+
+.sl-exam-attempt-mark[data-state="waiting"]::before {
+  left: 22%;
+}
+
+.sl-exam-attempt-mark[data-state="waiting"]::after {
+  right: 22%;
+}
+
 .sl-exam-attempt-question {
-  margin: 1em 0;
+  margin: var(--sl-exam-space-4) 0 0;
   padding: 6px 14px;
   border: 1px solid var(--sl-exam-border);
   border-radius: var(--sl-exam-radius-m);
+}
+
+/* The page puts the focus on each new question, for assistive technology; it is no control. */
+.sl-exam-attempt-question:focus {
+  outline: none;
+}
+
+.sl-exam-attempt-again {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--sl-exam-warning);
+  font-size: var(--sl-exam-text-secondary);
+  font-weight: 600;
+}
+
+.sl-exam-attempt-reopened {
+  margin: var(--sl-exam-space-3) 0 0;
+  padding: 6px 12px;
+  border-radius: var(--sl-exam-radius-m);
+  background-color: var(--sl-exam-surface-notice);
+}
+
+.sl-exam-attempt-reopened:empty {
+  margin: 0;
+  padding: 0;
 }
 
 .sl-exam-attempt-answers {
@@ -3190,8 +3302,17 @@ sl-period-input,
   display: flex;
   gap: var(--sl-exam-space-2);
   align-items: baseline;
-  padding: var(--sl-exam-space-1) 0;
+  padding: var(--sl-exam-space-2);
+  border-radius: var(--sl-exam-radius-s);
   cursor: pointer;
+}
+
+.sl-exam-attempt-answers label:hover {
+  background-color: var(--sl-exam-surface-hover);
+}
+
+.sl-exam-attempt-answers input {
+  flex: none;
 }
 
 .sl-exam-attempt-answers .sl-exam-pool-answer > :first-child {
@@ -3213,8 +3334,29 @@ sl-period-input,
   color: var(--sl-exam-error);
 }
 
-.sl-exam-attempt-submit[data-armed="1"] {
-  font-weight: 600;
+.sl-exam-attempt-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sl-exam-space-2) var(--sl-exam-space-3);
+  margin: var(--sl-exam-space-3) 0;
+}
+
+.sl-exam-attempt-steps .sl-exam-attempt-defer {
+  margin-inline-end: auto;
+}
+
+.sl-exam-attempt-steps > button {
+  min-width: 7em;
+  padding-block: 8px;
+}
+
+/* Between the two presses that go on without an answer. */
+.sl-exam-attempt-next[data-armed="1"],
+.sl-exam-attempt-next[data-armed="1"]:hover {
+  border-color: var(--sl-exam-warning);
+  background-color: var(--sl-exam-surface-notice);
 }
 
 /* The review of a submitted attempt (`exam-attempt-review`, design D6). Coded
@@ -3337,8 +3479,40 @@ sl-period-input,
   font-weight: 600;
 }
 
-.sl-exam-live-left {
+.sl-exam-live-left,
+.sl-exam-live-progress {
   font-variant-numeric: tabular-nums;
+}
+
+/* The closed questions a teacher can open again (exam-one-question-forward D8). */
+.sl-exam-live-reopen-list {
+  max-height: 50vh;
+  margin: var(--sl-exam-space-3) 0 0;
+  padding: 0 4px 0 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.sl-exam-live-reopen-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--sl-exam-space-4);
+  margin: 0;
+  padding: var(--sl-exam-space-2) 0;
+  border-top: 1px solid var(--sl-exam-border);
+}
+
+.sl-exam-live-reopen-question {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sl-exam-live-reopen-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 /* The teacher's note: in the attendance table at the end of a row, narrow,
@@ -6356,13 +6530,21 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   padding: 1px 0;
 }
 
+.sl-exam-live-detail[hidden] {
+  display: none;
+}
+
+.sl-exam-live-reopened-entry {
+  flex: 1 1 100%;
+}
+
 .sl-exam-live-detail-label {
   min-width: 16ch;
   color: var(--sl-exam-text-quiet);
 }
 
 /* Up to 700 px one card per participant (D10): the same rows, laid out by
-   grid - name and time left on top, sign and clean share below, the note
+   grid - name, how far a writing one is and time left on top, sign and clean share below, the note
    mark and the menu at the top right. */
 @media screen and (max-width: 700px) {
   #markdown-content .sl-exam-live .sl-exam-live-table,
@@ -6377,10 +6559,10 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 
   #markdown-content .sl-exam-live .sl-exam-live-table tbody > tr:not(.sl-exam-live-details) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-columns: minmax(0, 1fr) auto auto auto auto;
     grid-template-areas:
-      "name left note menu"
-      "sign clean clean clean";
+      "name status left note menu"
+      "sign clean clean clean clean";
     align-items: center;
     padding: var(--sl-exam-space-1) 0;
     border-bottom: 1px solid var(--sl-exam-border);
@@ -6470,6 +6652,17 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   #markdown-content .sl-exam-live-table td.sl-exam-live-status,
   #markdown-content .sl-exam-live-table td.sl-exam-live-grade,
   #markdown-content .sl-exam-live-table td.sl-exam-live-bound {
+    display: none;
+  }
+
+  /* Of a writing participant's status only how far they are. */
+  #markdown-content .sl-exam-live-table tr[data-status="writing"] > td.sl-exam-live-status {
+    display: block;
+    grid-area: status;
+    font-weight: normal;
+  }
+
+  .sl-exam-live-status-word {
     display: none;
   }
 

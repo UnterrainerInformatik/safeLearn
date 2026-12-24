@@ -459,6 +459,36 @@ describe("a teacher of another class", () => {
   });
 });
 
+describe("the routes of an attempt written question by question", () => {
+  test("the steps are the student's own, opening again is for a teacher of the class, and no student submits by hand", async () => {
+    const dbPath = temporaryPath();
+    const { db } = openDatabase(dbPath);
+    openDatabases.push(db);
+    const { own, foreign } = twoClasses(db);
+    const app = await serveModule(dbPath);
+    try {
+      const post = (url, as, role, body) => app.ask(url, as, role, { method: "POST", body });
+      const closed = (sitting, student) => `/api/sittings/${sitting.id}/participants/${student}/closed`;
+      const reopen = `/api/sittings/${own.sitting.id}/participants/anna/reopen`;
+      const question = { question: own.testQuestion };
+      assert.deepEqual((await app.ask(closed(own.sitting, "anna"), "tdent", "teacher")).json, { questions: [] });
+      assert.equal((await post(reopen, "tdent", "teacher", question)).status, 409, "the question is still open");
+      assert.equal((await post(`/api/attempts/${own.attempt}/submit`, "anna", "student", {})).status, 404, "no route submits by hand");
+      assert.equal((await post(`/api/attempts/${own.attempt}/next`, "foreignkid", "student", { n: 1, tokens: [], later: false })).status, 404, "somebody else's attempt");
+      for (const [as, role, status, sitting, student] of [
+        ["anna", "student", 403, own.sitting, "anna"],
+        ["tdent", "teacher", 404, foreign.sitting, "foreignkid"],
+      ]) {
+        assert.equal((await app.ask(closed(sitting, student), as, role)).status, status, `${as}: the list`);
+        assert.equal((await post(`/api/sittings/${sitting.id}/participants/${student}/reopen`, as, role, question)).status, status, `${as}: opening again`);
+      }
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM attempt_reopen").get().n, 0, "nothing was opened");
+    } finally {
+      await app.close();
+    }
+  });
+});
+
 describe("a course's lessons", () => {
   test("are set per lesson with their teachers by anyone who sees the class, shown with the class's in a test, and neither a stranger's nor a student's", async () => {
     const dbPath = temporaryPath();

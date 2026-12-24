@@ -2,14 +2,16 @@
  * A test's page and the live view of its sittings as the exam module's
  * browser checks drive them (`online-test`, `offline-test`,
  * `exam-record-maintenance`): the test's menu and renaming, a sitting's row,
- * a participant's row with its menu, details and note, the extensions, and
- * the order of the rows. Not a check itself: its name does not end in
+ * a participant's row with its menu, details and note, the extensions, the
+ * order of the rows, and writing an attempt question by question. Not a check itself: its name does not end in
  * `.test.js`, so the runner loads it only through an import. Every check that
  * drives these parts goes through here, so a change of their markup is
  * followed in one place.
  */
 
-import { click } from "./harness.js";
+import { applicationUrl, click, confirmPauseMs } from "./harness.js";
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ------------------------------------------------------------- test page
 
@@ -137,11 +139,11 @@ export const liveRow = (student) => `sl-exam-live tbody tr[data-username="${stud
 const liveMenuButton = (student) => `${liveRow(student)} .sl-exam-live-menu`;
 
 /** The classes of a participant's menu items in the live view, by the item's name. */
-const liveItems = { details: "sl-exam-live-details-item", release: "sl-exam-live-release", note: "sl-exam-live-note-item", delete: "sl-exam-live-delete" };
+const liveItems = { details: "sl-exam-live-details-item", reopen: "sl-exam-live-reopen", release: "sl-exam-live-release", note: "sl-exam-live-note-item", delete: "sl-exam-live-delete" };
 
 /**
  * The selector of one of the items of a participant's menu in the live view:
- * `details`, `release` (Unbind browser), `note` or `delete` (Delete attempt,
+ * `details`, `reopen` (Open a question again), `release` (Unbind browser), `note` or `delete` (Delete attempt,
  * an admin's). With `open` the row's menu is opened first.
  */
 export async function liveMenuItem(page, student, item, { open = true } = {}) {
@@ -296,4 +298,104 @@ export function liveFilters(page) {
 export async function chooseLiveFilter(page, filter) {
   await click(page, `sl-exam-live .sl-exam-live-filter[data-filter="${filter}"]`);
   await page.waitForSelector(`sl-exam-live .sl-exam-live-filter[data-filter="${filter}"][aria-pressed="true"]`, { timeout: 5000 });
+}
+
+// --------------------------------------------------- writing an attempt
+
+/**
+ * A request from inside the page, carrying the session's cookies. `body`, if
+ * given, is sent as JSON.
+ */
+export async function fetchAs(session, reference, { method = "GET", body } = {}) {
+  return session.page.evaluate(async (address, method, body) => {
+    const headers = { Accept: "application/json" };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const response = await fetch(address, {
+      method,
+      credentials: "include",
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await response.text();
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      // Not JSON - a page.
+    }
+    return { status: response.status, servedFrom: new URL(response.url).pathname, redirected: response.redirected, json };
+  }, `${applicationUrl}${reference}`, method, body);
+}
+
+/**
+ * Writes the session's attempt `attempt` to its end through the API, one
+ * question at a time as the page does (`online-test`): `pick(question)`
+ * answers the tokens to send for the question it stands at, by default those
+ * already saved. Answers the last response: the result.
+ */
+export async function writeThrough(session, attempt, pick = (question) => question.chosen) {
+  let answer = await fetchAs(session, `/exam/api/attempts/${attempt}`);
+  while (answer.status === 200 && !answer.json.submitted) {
+    const { question } = answer.json;
+    answer = await fetchAs(session, `/exam/api/attempts/${attempt}/next`, { method: "POST", body: { n: question.n, tokens: pick(question), later: false } });
+  }
+  return answer;
+}
+
+/** The writing page's button that goes on: "Next", or "Submit" at the last open question. */
+export const nextButton = ".sl-exam-attempt-next";
+
+/** What the writing page shows: the question's number, its answers' texts, those chosen, and the standing around it. */
+export const shownQuestion = (page) =>
+  page.evaluate(() => {
+    const field = document.querySelector(".sl-exam-attempt-question");
+    const labels = [...field.querySelectorAll(".sl-exam-attempt-answers label")];
+    const later = document.querySelector(".sl-exam-attempt-defer");
+    return {
+      n: Number(field.dataset.n),
+      answers: labels.map((label) => label.textContent.trim()),
+      chosen: labels.filter((label) => label.querySelector("input").checked).map((label) => label.textContent.trim()),
+      where: document.querySelector(".sl-exam-attempt-where strong").textContent,
+      forLater: document.querySelector(".sl-exam-attempt-later").textContent,
+      marks: [...document.querySelectorAll(".sl-exam-attempt-progress > li")].map((mark) => mark.dataset.state),
+      cameAgain: field.dataset.cameAgain ?? null,
+      later: later.hidden ? null : later.textContent,
+      next: document.querySelector(".sl-exam-attempt-next").textContent,
+    };
+  });
+
+/** Chooses those of `texts` that are answers of the question shown, waits until they are saved, and answers them. */
+export async function answerShown(page, texts) {
+  const { answers, chosen } = await shownQuestion(page);
+  const wanted = answers.filter((text) => texts.includes(text) && !chosen.includes(text));
+  for (const text of wanted) {
+    await page.evaluate((wantedText) => [...document.querySelectorAll(".sl-exam-attempt-answers label")].find((label) => label.textContent.trim() === wantedText).querySelector("input").click(), text);
+    await page.waitForFunction(() => ["saved", "preview"].includes(document.querySelector(".sl-exam-attempt-state").dataset.state), { timeout: 10000 });
+  }
+  return wanted;
+}
+
+/** Presses `button` of the writing page once and waits for what follows: another question, or the end of the attempt or the try. */
+export async function stepOn(page, button = nextButton) {
+  await pause(confirmPauseMs);
+  const field = await page.$(".sl-exam-attempt-question");
+  await click(page, button);
+  await page.waitForFunction((before) => !before.isConnected, { timeout: 10000 }, field);
+}
+
+/** Goes on from the question shown without an answer: the first press only asks. */
+export async function stepUnanswered(page) {
+  await pause(confirmPauseMs);
+  await click(page, nextButton);
+  await page.waitForSelector(`${nextButton}[data-armed="1"]`, { timeout: 5000 });
+  await stepOn(page);
+}
+
+/** Writes the page's attempt from the question shown to its end, choosing `texts` wherever they are answers. */
+export async function writeOn(page, texts) {
+  while (await page.$(".sl-exam-attempt-question")) {
+    await answerShown(page, texts);
+    if ((await shownQuestion(page)).chosen.length > 0) await stepOn(page);
+    else await stepUnanswered(page);
+  }
 }

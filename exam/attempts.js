@@ -1,8 +1,13 @@
 /**
  * Attempts at online tests (`online-test`, exam-online-tests design D5, D6):
  * what a student has open, starting and resuming an attempt, the writing
- * page's payload, saving answers, submitting, finalizing at the deadline,
- * binding an attempt to one browser, and the focus log.
+ * page's payload, saving answers, the steps from question to question,
+ * submitting, finalizing at the deadline, binding an attempt to one browser,
+ * and the focus log.
+ *
+ * An attempt is written one question at a time and only forward (exam-one-
+ * question-forward D1): of its open questions the one with the smallest
+ * `queue` is the current one, and only that one is sent out or accepted.
  *
  * The server owns everything that decides a grade. The order of questions and
  * answers is shuffled per attempt here, an answer reaches the browser only as
@@ -22,6 +27,8 @@ import { readTestScale } from "./gradebook.js";
 import { gradeFor } from "./grading.js";
 import { notify } from "./live.js";
 import { refreshMakeups } from "./makeups.js";
+// A cycle with `pool.js`; both are only called at run time.
+import { plainText } from "./pool.js";
 import { currentCondition, sittingOverSql, startedCondition } from "./tests.js";
 
 /** A request for an attempt from another browser than the one it is bound to. Answered with 409. */
@@ -485,11 +492,11 @@ export function startAttempt(db, username, testId, at = now(), { userAgent = nul
       .run(testId, sitting.id, username, at, deadline, totalWeight, hashSecret(secret), keptUserAgent(userAgent));
     const id = Number(lastInsertRowid);
     if (!fullscreen) db.prepare("UPDATE attempt SET fullscreen_unavailable = 1 WHERE id = ?").run(id);
-    const placeQuestion = db.prepare("INSERT INTO attempt_question (attempt_id, position, test_question_id) VALUES (?, ?, ?)");
+    const placeQuestion = db.prepare("INSERT INTO attempt_question (attempt_id, position, queue, test_question_id) VALUES (?, ?, ?, ?)");
     const placeAnswer = db.prepare("INSERT INTO attempt_token (attempt_id, token, test_answer_id, position) VALUES (?, ?, ?, ?)");
     const answersOf = db.prepare("SELECT id FROM test_answer WHERE test_question_id = ? ORDER BY position");
     shuffle(questions).forEach((question, position) => {
-      placeQuestion.run(id, position, question.id);
+      placeQuestion.run(id, position, position, question.id);
       shuffle(answersOf.all(question.id)).forEach((answer, place) => placeAnswer.run(id, randomToken(), answer.id, place));
     });
     // Having started, the student has written for the make-ups still ahead (makeup-for-everyone-not-written D1).
@@ -511,13 +518,15 @@ function flagFullscreenUnavailable(db, row) {
 // ------------------------------------------------------ one's own attempt
 
 /**
- * `username`'s attempt `id`, finalized first if its deadline has passed. An
- * attempt of somebody else is answered exactly like one that does not exist.
+ * `username`'s attempt `id`, finalized first if its deadline has passed, or if
+ * no question of it is open any more: an admin may have taken the one it stood
+ * at out of the written test. An attempt of somebody else is answered exactly
+ * like one that does not exist.
  */
 export function ownAttempt(db, id, username, at = now()) {
   const row = db.prepare("SELECT * FROM attempt WHERE id = ? AND username = ?").get(id, username);
   if (!row) throw new NotFoundError("exam.errors.attempts.noAttempt");
-  if (row.submitted_at === null && row.deadline <= at) {
+  if (row.submitted_at === null && (row.deadline <= at || writtenThrough(db, id))) {
     finalize(db, row, at);
     return db.prepare("SELECT * FROM attempt WHERE id = ?").get(id);
   }
@@ -683,65 +692,103 @@ export function courseAttempt(db, courseId, username, attemptId) {
   return row;
 }
 
+/** Whether the attempt has questions and every one of them is closed. */
+function writtenThrough(db, attemptId) {
+  const { held, closed } = db.prepare("SELECT COUNT(*) AS held, COUNT(closed_at) AS closed FROM attempt_question WHERE attempt_id = ?").get(attemptId);
+  return held > 0 && closed === held;
+}
+
+/** The current question of an attempt: the open one with the smallest `queue`; undefined when none is open. */
+function currentQuestion(db, attemptId) {
+  return db.prepare("SELECT * FROM attempt_question WHERE attempt_id = ? AND closed_at IS NULL ORDER BY queue, position LIMIT 1").get(attemptId);
+}
+
 /**
- * The writing page's payload: the questions in the attempt's order, in the
- * course's language, each answer as its text and its token, the tokens chosen
- * so far, and the time left. Nothing else - no correct flag, no original
- * position, no id of the snapshot.
+ * Where an open attempt stands (exam-one-question-forward D2), as its writing
+ * page shows it: how many questions it has (`count`) and has `closed`, how many
+ * wait behind the current one because they were put off or opened again
+ * (`later`), the state of each question in the attempt's order (`progress`:
+ * `closed`, `current`, `waiting` or `open`), whether the current question is
+ * the `last` open one, and whether it can be put off (`canDefer`).
+ */
+export function standingOf(db, attemptId) {
+  const rows = db.prepare("SELECT * FROM attempt_question WHERE attempt_id = ? ORDER BY position").all(attemptId);
+  const current = currentQuestion(db, attemptId);
+  const progress = rows.map((row) => {
+    if (row.closed_at !== null) return "closed";
+    if (row.position === current.position) return "current";
+    return row.deferred === 1 ? "waiting" : "open";
+  });
+  const closed = progress.filter((state) => state === "closed").length;
+  const last = rows.length - closed === 1;
+  return {
+    count: rows.length,
+    closed,
+    later: progress.filter((state) => state === "waiting").length,
+    progress,
+    last,
+    canDefer: !last && current?.deferred === 0,
+  };
+}
+
+/**
+ * The writing page's payload (exam-one-question-forward D2): where the attempt
+ * stands, the time left, and the current question alone, in the course's
+ * language - each answer as its text and its token, the tokens chosen so far,
+ * and why it came again (`deferred`, `reopened` or null). Nothing of any other
+ * question, no correct flag, no original position, no id of the snapshot.
  */
 export function writingView(db, row, at = now()) {
   requireOpen(row, at);
   const test = db.prepare("SELECT name, course_id FROM test WHERE id = ?").get(row.test_id);
   const language = getCourse(db, test.course_id).language;
   const text = language === "en" ? "text_en" : "text_de";
-  const questions = db
+  const current = currentQuestion(db, row.id);
+  const question = db.prepare(`SELECT id, type, ${text} AS text FROM test_question WHERE id = ?`).get(current.test_question_id);
+  const answers = db
     .prepare(
-      `SELECT aq.position, q.id, q.type, q.${text} AS text
-       FROM attempt_question aq JOIN test_question q ON q.id = aq.test_question_id
-       WHERE aq.attempt_id = ? ORDER BY aq.position`
+      `SELECT t.token, a.${text} AS text, EXISTS (SELECT 1 FROM response r WHERE r.attempt_id = t.attempt_id AND r.test_answer_id = a.id) AS chosen
+       FROM attempt_token t JOIN test_answer a ON a.id = t.test_answer_id
+       WHERE t.attempt_id = ? AND a.test_question_id = ? ORDER BY t.position`
     )
-    .all(row.id);
-  const answersOf = db.prepare(
-    `SELECT t.token, a.${text} AS text, EXISTS (SELECT 1 FROM response r WHERE r.attempt_id = t.attempt_id AND r.test_answer_id = a.id) AS chosen
-     FROM attempt_token t JOIN test_answer a ON a.id = t.test_answer_id
-     WHERE t.attempt_id = ? AND a.test_question_id = ? ORDER BY t.position`
-  );
+    .all(row.id, question.id);
+  const reopened = db.prepare("SELECT 1 FROM attempt_reopen WHERE attempt_id = ? AND test_question_id = ?").get(row.id, question.id) !== undefined;
+  const { canDefer, ...standing } = standingOf(db, row.id);
   return {
     attempt: row.id,
     name: test.name,
     language,
     remainingMs: msBetween(at, row.deadline),
-    questions: questions.map((question) => {
-      const answers = answersOf.all(row.id, question.id);
-      return {
-        n: question.position + 1,
-        type: question.type,
-        text: question.text,
-        answers: answers.map((answer) => ({ token: answer.token, text: answer.text })),
-        chosen: answers.filter((answer) => answer.chosen === 1).map((answer) => answer.token),
-      };
-    }),
+    ...standing,
+    question: {
+      n: current.position + 1,
+      type: question.type,
+      text: question.text,
+      answers: answers.map((answer) => ({ token: answer.token, text: answer.text })),
+      chosen: answers.filter((answer) => answer.chosen === 1).map((answer) => answer.token),
+      cameAgain: reopened ? "reopened" : current.deferred === 1 ? "deferred" : null,
+      canDefer,
+    },
   };
 }
 
-/**
- * Saves the answers chosen for question `n` (counted from 1 in the attempt's
- * order) as the set of `tokens`, replacing what was saved for it. A question
- * with one correct answer accepts at most one. Refused once the attempt is
- * submitted or its deadline has passed.
- */
-export function saveAnswer(db, row, n, tokens, at = now()) {
-  requireOpen(row, at);
-  if (!Array.isArray(tokens) || !tokens.every((token) => typeof token === "string") || new Set(tokens).size !== tokens.length) {
-    throw new InvalidInputError("exam.errors.attempts.answerShape");
-  }
+/** Question `n` of an attempt (counted from 1 in its order) with its state, or a NotFoundError. */
+function placedQuestion(db, row, n) {
   const question = db
     .prepare(
-      `SELECT q.id, q.type FROM attempt_question aq JOIN test_question q ON q.id = aq.test_question_id
+      `SELECT aq.position, aq.closed_at, aq.deferred, q.id, q.type FROM attempt_question aq JOIN test_question q ON q.id = aq.test_question_id
        WHERE aq.attempt_id = ? AND aq.position = ?`
     )
     .get(row.id, Number(n) - 1);
   if (!question) throw new NotFoundError("exam.errors.attempts.noQuestion");
+  return question;
+}
+
+/** Replaces the answers chosen for `question` by the set of `tokens`; a question with one correct answer accepts at most one. */
+function replaceAnswer(db, row, question, tokens) {
+  if (!Array.isArray(tokens) || !tokens.every((token) => typeof token === "string") || new Set(tokens).size !== tokens.length) {
+    throw new InvalidInputError("exam.errors.attempts.answerShape");
+  }
   if (question.type !== "multichoiceset" && tokens.length > 1) {
     throw new InvalidInputError("exam.errors.attempts.oneAnswer");
   }
@@ -761,16 +808,146 @@ export function saveAnswer(db, row, n, tokens, at = now()) {
     const choose = db.prepare("INSERT INTO response (attempt_id, test_answer_id) VALUES (?, ?)");
     for (const id of answerIds) choose.run(row.id, id);
   });
+}
+
+/**
+ * Saves the answers chosen for question `n` as the set of `tokens`, replacing
+ * what was saved for it. Refused for any question but the current one
+ * (exam-one-question-forward D4), and once the attempt is submitted or its
+ * deadline has passed.
+ */
+export function saveAnswer(db, row, n, tokens, at = now()) {
+  requireOpen(row, at);
+  const question = placedQuestion(db, row, n);
+  if (question.position !== currentQuestion(db, row.id)?.position) throw new ConflictError("exam.errors.attempts.notCurrent");
+  replaceAnswer(db, row, question, tokens);
   const remainingMs = msBetween(at, row.deadline);
   notify(row.sitting_id, "saved", row.username, { remainingMs });
   return { saved: true, remainingMs };
 }
 
-/** Submits an open attempt now, at the student's request. Answers the result. */
+/** Moves question `position` of an attempt behind every other one, not to be put off (again). */
+function moveToEnd(db, attemptId, position) {
+  db.prepare(
+    `UPDATE attempt_question SET closed_at = NULL, deferred = 1, queue = (SELECT MAX(queue) + 1 FROM attempt_question WHERE attempt_id = ?)
+     WHERE attempt_id = ? AND position = ?`
+  ).run(attemptId, attemptId, position);
+}
+
+/**
+ * The student goes on from question `n` (exam-one-question-forward D3): saves
+ * `tokens` as its answer, then closes it, or with `later` puts it off behind
+ * the others. Answers the writing page of the question that follows, or the
+ * result when the step closed the last open question and so submitted the
+ * attempt.
+ *
+ * A step that arrives again - its question is closed or waits, or the attempt
+ * is submitted - moves nothing and answers how things stand. One from a
+ * question not yet shown is refused, and so is putting off a question that was
+ * put off or opened again, or the only open one.
+ */
+export function takeStep(db, row, { n, tokens, later = false } = {}, at = now()) {
+  if (row.submitted_at !== null) return resultView(db, row);
+  requireOpen(row, at);
+  if (!Number.isSafeInteger(n) || typeof later !== "boolean") throw new InvalidInputError("exam.errors.attempts.stepShape");
+  const submits = inTransaction(db, () => {
+    const question = placedQuestion(db, row, n);
+    if (question.position !== currentQuestion(db, row.id)?.position) {
+      if (question.closed_at !== null || question.deferred === 1) return null;
+      throw new ConflictError("exam.errors.attempts.notCurrent");
+    }
+    if (later && !standingOf(db, row.id).canDefer) throw new ConflictError("exam.errors.attempts.cannotDefer");
+    replaceAnswer(db, row, question, tokens);
+    if (later) moveToEnd(db, row.id, question.position);
+    else db.prepare("UPDATE attempt_question SET closed_at = ? WHERE attempt_id = ? AND position = ?").run(at, row.id, question.position);
+    if (!writtenThrough(db, row.id)) return false;
+    finalize(db, row, at);
+    return true;
+  });
+  if (submits) return resultView(db, db.prepare("SELECT * FROM attempt WHERE id = ?").get(row.id));
+  if (submits === false) notify(row.sitting_id, "step", row.username);
+  return writingView(db, row, at);
+}
+
+/** Submits an open attempt now, whatever is still open in it. Answers the result. */
 export function submitAttempt(db, row, at = now()) {
   requireOpen(row, at);
   finalize(db, row, at);
   return resultView(db, db.prepare("SELECT * FROM attempt WHERE id = ?").get(row.id));
+}
+
+// ------------------------------------------------ opening a question again
+
+/** How much of a question's text names it to a teacher. */
+const excerptLength = 160;
+
+/** The beginning of a snapshot question's text without markup, or its name when the text is only an image. */
+function questionExcerpt(question, language) {
+  const [text, name] = language === "en" ? [question.text_en, question.name_en] : [question.text_de, question.name_de];
+  return (plainText(text) || name).slice(0, excerptLength);
+}
+
+/** The attempt at the sitting's test of `username`, who takes part in the sitting; refused unless it is being written at `at`. */
+function writingAttempt(db, sittingId, username, at) {
+  const row = db
+    .prepare(
+      `SELECT a.* FROM sitting s
+       JOIN sitting_participant p ON p.sitting_id = s.id
+       JOIN attempt a ON a.test_id = s.test_id AND a.username = p.username
+       WHERE s.id = ? AND p.username = ?`
+    )
+    .get(sittingId, String(username ?? "").trim().toLowerCase());
+  if (!row) throw new NotFoundError("exam.errors.attempts.noAttempt");
+  if (row.submitted_at !== null || row.deadline <= at) throw new ConflictError("exam.errors.attempts.notWriting");
+  return row;
+}
+
+/**
+ * The questions a writing participant has closed, last closed first, for the
+ * teacher to choose the one to open again (exam-one-question-forward D8): its
+ * id in the test's snapshot, the beginning of its text in the course's
+ * language, and whether an answer is saved.
+ */
+export function closedQuestions(db, sittingId, username, at = now()) {
+  const row = writingAttempt(db, sittingId, username, at);
+  const { language } = getCourse(db, db.prepare("SELECT course_id FROM test WHERE id = ?").get(row.test_id).course_id);
+  const questions = db
+    .prepare(
+      `SELECT q.*, EXISTS (SELECT 1 FROM response r JOIN test_answer a ON a.id = r.test_answer_id
+         WHERE r.attempt_id = aq.attempt_id AND a.test_question_id = q.id) AS answered
+       FROM attempt_question aq JOIN test_question q ON q.id = aq.test_question_id
+       WHERE aq.attempt_id = ? AND aq.closed_at IS NOT NULL ORDER BY aq.closed_at DESC, aq.queue DESC`
+    )
+    .all(row.id);
+  return { questions: questions.map((question) => ({ question: question.id, text: questionExcerpt(question, language), answered: question.answered === 1 })) };
+}
+
+/**
+ * Opens the closed question `questionId` again for one writing participant, at
+ * the request of the teacher `by` (exam-one-question-forward D8): it comes
+ * after the participant's other open questions with the answer it had, and
+ * the attempt's deadline stays. Who did it and when is kept.
+ */
+export function reopenQuestion(db, sittingId, username, questionId, by, at = now()) {
+  const row = inTransaction(db, () => {
+    const attempt = writingAttempt(db, sittingId, username, at);
+    const placed = db.prepare("SELECT * FROM attempt_question WHERE attempt_id = ? AND test_question_id = ?").get(attempt.id, Number.isSafeInteger(questionId) ? questionId : -1);
+    if (!placed) throw new NotFoundError("exam.errors.attempts.noQuestion");
+    if (placed.closed_at === null) throw new ConflictError("exam.errors.attempts.notClosed");
+    moveToEnd(db, attempt.id, placed.position);
+    db.prepare("INSERT INTO attempt_reopen (attempt_id, test_question_id, by, at) VALUES (?, ?, ?, ?)").run(attempt.id, questionId, by, at);
+    return attempt;
+  });
+  notify(row.sitting_id, "reopened", row.username);
+  return { reopened: questionId };
+}
+
+/** What was opened again in an attempt, in the order it happened: the beginning of the question's text, when, and by which user. */
+export function reopenedIn(db, attemptId, language) {
+  return db
+    .prepare("SELECT q.*, r.by AS openedBy, r.at AS openedAt FROM attempt_reopen r JOIN test_question q ON q.id = r.test_question_id WHERE r.attempt_id = ? ORDER BY r.id")
+    .all(attemptId)
+    .map((row) => ({ text: questionExcerpt(row, language), at: row.openedAt, by: row.openedBy }));
 }
 
 /**

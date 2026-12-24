@@ -1,7 +1,7 @@
 /**
  * The routes a student writes an online test through (`online-test`): the
  * tests open for them, starting or resuming an attempt, saving an answer,
- * submitting, the focus log and the heartbeat - and, once the sitting is
+ * going on to the next question - which submits after the last -, the focus log and the heartbeat - and, once the sitting is
  * over, the student's review of what they wrote (`exam-attempt-review`).
  *
  * Every write is the asker's own: the routes take no username, and an attempt
@@ -15,7 +15,7 @@
  */
 
 import { myCrumbs } from "./bar.js";
-import { checkDevice, keptUserAgent, nextOpenTestsChange, openTestsOf, ownAttempt, recordBeat, recordFocus, resultView, saveAnswer, startAttempt, studentReview, submitAttempt, writingView } from "./attempts.js";
+import { checkDevice, keptUserAgent, nextOpenTestsChange, openTestsOf, ownAttempt, recordBeat, recordFocus, resultView, saveAnswer, standingOf, startAttempt, studentReview, takeStep, writingView } from "./attempts.js";
 import { NotFoundError, viennaToday } from "./classes.js";
 import { runningProjectsOf } from "./projects.js";
 import { homeworkOf } from "./homework.js";
@@ -198,11 +198,14 @@ export function registerAttemptRoutes(router, { db, handle, startPage, periods =
     })
   );
 
+  // One step forward: closes the current question or puts it off, and submits
+  // after the last open one (exam-one-question-forward D3). There is no other
+  // way for a student to submit.
   router.post(
-    "/api/attempts/:id/submit",
+    "/api/attempts/:id/next",
     requireStudent,
     handle(async (req, res) => {
-      res.json(submitAttempt(db, attemptOf(req, res)));
+      res.json(takeStep(db, attemptOf(req, res), req.body ?? {}));
     })
   );
 
@@ -228,12 +231,16 @@ export function registerAttemptRoutes(router, { db, handle, startPage, periods =
 
   // The writing page's heartbeat: frames drawn, timer ticks, visibility, full
   // screen and replaced properties (exam-hidden-page-signals design D5,
-  // exam-fullscreen-tick-rate D2/D3). Guarded like the focus log.
+  // exam-fullscreen-tick-rate D2/D3). Guarded like the focus log. Its answer
+  // says where the attempt stands, so the page learns of a question a teacher
+  // opened again (exam-one-question-forward D9), or that it is submitted.
   router.post(
     "/api/attempts/:id/beat",
     requireStudent,
     handle(async (req, res) => {
-      res.json(recordBeat(db, attemptOf(req, res), req.body));
+      const row = attemptOf(req, res);
+      const { recorded } = recordBeat(db, row, req.body);
+      res.json(row.submitted_at === null ? { recorded, ...standingOf(db, row.id) } : { recorded, submitted: true });
     })
   );
 

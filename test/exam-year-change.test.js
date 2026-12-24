@@ -46,6 +46,7 @@ import { finalizeDue, startAttempt } from "../exam/attempts.js";
 import { parseRetentionYears, purgeLeavers, retentionReport } from "../exam/retention.js";
 import { setTeacherNote, teacherNoteOf } from "../exam/teacher-notes.js";
 import { init } from "../exam/index.js";
+import { withQuestionState } from "./exam-fixtures.js";
 import { createSeatingPlan, placeInSitting, placeStudent } from "../exam/seating.js";
 
 const temporaryDirs = [];
@@ -125,9 +126,13 @@ function filledYear(db) {
   const quiz = createTest(db, course.id, { name: "Quiz", questionIds: listQuestions(db).map((question) => question.id) });
   const sitting = createSitting(db, quiz.id, { opensAt: inMinutes(60), closesAt: inMinutes(120), durationMinutes: 15 });
   const startedAt = inMinutes(61);
-  const { attemptId } = startAttempt(db, "anna", quiz.id, startedAt);
+  const { attemptId } = withQuestionState(db, () => startAttempt(db, "anna", quiz.id, startedAt));
   db.prepare("INSERT INTO response (attempt_id, test_answer_id) SELECT attempt_id, test_answer_id FROM attempt_token WHERE attempt_id = ? LIMIT 1").run(attemptId);
   db.prepare("INSERT INTO refused_device (attempt_id, at) VALUES (?, ?)").run(attemptId, startedAt);
+  // A question opened again once the schema has that (059).
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'attempt_reopen'").get()) {
+    db.prepare("INSERT INTO attempt_reopen (attempt_id, test_question_id, by, at) SELECT attempt_id, test_question_id, 'tdent', ? FROM attempt_question WHERE attempt_id = ? LIMIT 1").run(startedAt, attemptId);
+  }
   // Notes once the schema has them (016): beside a result, alone in a column, and on an online test.
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'result_note'").get()) {
     setNote(db, course.id, column.id, "anna", "Well argued");

@@ -31,7 +31,7 @@ import {
 import { openDatabase } from "../exam/db.js";
 import { enterTeacher } from "./exam-fixtures.js";
 import { createInBar } from "./exam-bar.js";
-import { sittingRow } from "./exam-live.js";
+import { sittingRow, writeThrough } from "./exam-live.js";
 
 const run = useExamModule();
 keepEvidenceOnFailure(import.meta.filename, { beforeEach, afterEach });
@@ -312,7 +312,7 @@ describe("the module's shared interface", () => {
       assert.ok(said.length > 0 && !/removed$/.test(said), `the reason is told: ${said}`);
       assert.equal((await api(teacher, `/tests/${id}`)).questions.length, 2, "the test stays as it is");
     } finally {
-      await api(student, `/attempts/${attempt}/submit`, { method: "POST" });
+      await writeThrough(student, attempt);
     }
   });
 

@@ -31,11 +31,11 @@ import { listImports } from "../exam/question-import.js";
 import { listQuestions } from "../exam/pool.js";
 import { createTest, getTest, listTests } from "../exam/tests.js";
 import { courseOverview, deleteColumn, getColumn, readScale, resultsOf } from "../exam/gradebook.js";
-import { saveAnswer, startAttempt, submitAttempt, writingView } from "../exam/attempts.js";
+import { startAttempt, submitAttempt } from "../exam/attempts.js";
 import { listen } from "../exam/live.js";
 import { examTools } from "../exam/mcp-tools/index.js";
 import { formatVersion } from "../exam/question-import.js";
-import { enterTeacher } from "./exam-fixtures.js";
+import { enterTeacher, saveAt, wholeView } from "./exam-fixtures.js";
 import { addQuestions, mondays, openPlanned, pages as gradedPages, periods as gradedPeriods, plannedSchool, pool } from "./planned-fixtures.js";
 import { setPlatform } from "../exam/submission-platform/index.js";
 import { setProjectPlannedStart } from "../exam/projects.js";
@@ -281,8 +281,10 @@ describe("the exam tools", () => {
     const sitting = await call("create_sitting", { testId: online.id, opensAt: inMinutes(-1), closesAt: inMinutes(30), durationMinutes: 10 });
     const { attemptId } = startAttempt(db, "anna", online.id);
     const row = () => db.prepare("SELECT * FROM attempt WHERE id = ?").get(attemptId);
-    const view = writingView(db, row());
-    saveAnswer(db, row(), 1, [view.questions[0].answers[0].token]);
+    const view = wholeView(db, row());
+    saveAt(db, row(), 1, [view.questions[0].answers[0].token]);
+    const writingState = (await call("get_sitting_state", { sittingId: sitting.id })).participants.find((participant) => participant.username === "anna");
+    assert.deepEqual([writingState.count, writingState.closed, writingState.later], [view.count, 0, 0], "how far a writing participant is");
     submitAttempt(db, row());
 
     const state = await call("get_sitting_state", { sittingId: sitting.id });

@@ -3,6 +3,8 @@
  * not end in `.test.js`, so the runner loads it only through an import.
  */
 
+import { saveAnswer, writingView } from "../exam/attempts.js";
+
 /**
  * Enters `username` - by default `tdent`, the teacher the route checks ask as
  * - in the class `classId` (`class-teachers`), straight in the database: a
@@ -41,5 +43,58 @@ export function enterLessons(db, courseId, username, lessons, periods) {
     db.prepare("INSERT OR IGNORE INTO course_lesson (course_id, weekday, period, label) VALUES (?, ?, ?, ?)").run(courseId, weekday, period, label || null);
     if (label) db.prepare("UPDATE course_lesson SET label = ? WHERE course_id = ? AND weekday = ? AND period = ?").run(label, courseId, weekday, period);
     db.prepare("INSERT OR IGNORE INTO course_lesson_teacher (course_id, weekday, period, username) VALUES (?, ?, ?, ?)").run(courseId, weekday, period, key);
+  }
+}
+
+/**
+ * Runs `read` while question `n` of the attempt `attemptId` is its current one,
+ * whatever is open or closed, and puts the attempt's questions back as they
+ * were. An attempt is written one question at a time (`online-test`); the
+ * checks that use this are about something else, such as the grade, and want
+ * a given question answered.
+ */
+function atQuestion(db, attemptId, n, read) {
+  const before = db.prepare("SELECT position, queue, closed_at FROM attempt_question WHERE attempt_id = ? AND position = ?").get(attemptId, n - 1);
+  const place = db.prepare("UPDATE attempt_question SET queue = ?, closed_at = ? WHERE attempt_id = ? AND position = ?");
+  if (before) place.run(-1, null, attemptId, before.position);
+  try {
+    return read();
+  } finally {
+    if (before) place.run(before.queue, before.closed_at, attemptId, before.position);
+  }
+}
+
+/** `saveAnswer` for any question `n` of the attempt, not only the current one. */
+export function saveAt(db, row, n, tokens, at = undefined) {
+  return atQuestion(db, row.id, n, () => saveAnswer(db, row, n, tokens, at));
+}
+
+/** Every question of an open attempt, as the writing page would show each while it is the current one: `writingView` with `questions` in place of `question`. */
+export function wholeView(db, row, at = undefined) {
+  const { question, ...view } = writingView(db, row, at);
+  const { n: count } = db.prepare("SELECT COUNT(*) AS n FROM attempt_question WHERE attempt_id = ?").get(row.id);
+  return { ...view, questions: Array.from({ length: count }, (_, index) => atQuestion(db, row.id, index + 1, () => writingView(db, row, at).question)) };
+}
+
+/**
+ * Runs `read` on a database at a schema before the state of an attempt's
+ * questions (059-attempt-question-state.sql): the module's code starts and
+ * reads an attempt with it, so it is there meanwhile and gone again after, and
+ * the migration under test finds the schema it is about.
+ */
+export function withQuestionState(db, read) {
+  if (db.prepare("SELECT 1 FROM pragma_table_info('attempt_question') WHERE name = 'queue'").get()) return read();
+  db.exec(`ALTER TABLE attempt_question ADD COLUMN closed_at TEXT;
+    ALTER TABLE attempt_question ADD COLUMN deferred INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE attempt_question ADD COLUMN queue INTEGER NOT NULL DEFAULT 0;
+    UPDATE attempt_question SET queue = position;
+    CREATE TABLE attempt_reopen (id INTEGER PRIMARY KEY, attempt_id INTEGER, test_question_id INTEGER, by TEXT, at TEXT);`);
+  try {
+    return read();
+  } finally {
+    db.exec(`DROP TABLE attempt_reopen;
+      ALTER TABLE attempt_question DROP COLUMN queue;
+      ALTER TABLE attempt_question DROP COLUMN deferred;
+      ALTER TABLE attempt_question DROP COLUMN closed_at;`);
   }
 }

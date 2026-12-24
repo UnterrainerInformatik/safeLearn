@@ -6,6 +6,12 @@
  *   writing page of the attempt; and after submission the points and the
  *   grade, nothing more
  *
+ * An attempt is written one question at a time and only forward
+ * (exam-one-question-forward D5/D6): the server sends the current question
+ * alone, "Next" closes it and brings the following one, "Later" puts it off
+ * once, and "Next" on the last open question reads "Submit" and submits. The
+ * page keeps no earlier question and writes no history entry.
+ *
  * Every change of an answer is saved at once. The countdown runs from the
  * time the server says is left, refreshed by every save, so the reader's
  * clock never matters; at zero the page asks the server, which has submitted
@@ -24,7 +30,7 @@
  * page was out of full screen. Once the attempt is submitted - by the student
  * or by the server at the deadline - the page leaves full screen by itself
  * and shows the result (exam-fullscreen-chrome D4). A teacher's try ends the
- * same way at its confirmed Submit or its deadline, with a closing page in
+ * same way at its last question's Submit or its deadline, with a closing page in
  * place of the result (exam-preview-chrome D4).
  *
  * While the attempt is open the page around it offers no way off it: the
@@ -53,7 +59,8 @@
  * With `preview: 1` a teacher tries the test as a student would see it, on
  * the test's own preview page: shuffled, in the course's language, with the
  * first sitting's countdown - but nothing is saved, the focus is not
- * reported, and nothing is submitted: Submit and the deadline only end the
+ * reported, and nothing is submitted: the page walks through the questions by
+ * itself in the same order of steps (`tryOf`), and Submit and the deadline only end the
  * preview, with a button to start it again (exam-preview-chrome D4/D5).
  *
  * Answers are identified by the tokens the server gave this attempt; the page
@@ -61,7 +68,7 @@
  * stored markup, sanitized when the pool was imported.
  */
 
-import { defineExamElement, ExamApiError, ExamElement, examApi, h, t } from "./frame.js";
+import { announce, CALM_MS, defineExamElement, ExamApiError, ExamElement, examApi, h, t } from "./frame.js";
 import { displayClass } from "./classes.js";
 
 /** How often a project's handout asks whether it still runs for the reader (project-handouts design D5). */
@@ -210,6 +217,59 @@ function storedMarkup(html, className) {
 /** Why the server refused, in a sentence for the student. */
 function refusal(error) {
   return error instanceof ExamApiError && error.status < 500 ? error.message : t("exam.frame.saveFailed");
+}
+
+/** What each mark of the progress display is called (exam-one-question-forward D5). */
+const stateNames = {
+  closed: () => t("exam.attempt.stateClosed"),
+  current: () => t("exam.attempt.stateCurrent"),
+  waiting: () => t("exam.attempt.stateWaiting"),
+  open: () => t("exam.attempt.stateOpen"),
+};
+
+/** How long the page waits before it asks again how the attempt stands, when the server was not reached. */
+const retryMs = 3000;
+
+/** From this many questions on the marks are drawn smaller. */
+const manyMarks = 25;
+
+/** One mark of the progress display; without a name it is decoration beside a text that says the same. */
+function progressMark(state, { tag = "li", named = true } = {}) {
+  const name = named ? stateNames[state]() : null;
+  return h(tag, { class: "sl-exam-attempt-mark", "data-state": state, title: name, "aria-hidden": named ? null : "true" }, named ? h("span", { class: "sl-exam-visually-hidden" }, name) : null);
+}
+
+/**
+ * A teacher's try over the questions of `previewView`, kept in memory
+ * (exam-one-question-forward D10): the queue the server runs for an attempt.
+ * `view()` answers what the server's writing page would, `step()` the view
+ * after a step, or null once the last question is closed.
+ */
+function tryOf(questions) {
+  const rows = questions.map((question, index) => ({ question, queue: index, closed: false, deferred: false, chosen: [] }));
+  const open = () => rows.filter((row) => !row.closed).sort((a, b) => a.queue - b.queue);
+  const view = () => {
+    const [current, ...others] = open();
+    const progress = rows.map((row) => (row === current ? "current" : row.closed ? "closed" : row.deferred ? "waiting" : "open"));
+    return {
+      count: rows.length,
+      closed: progress.filter((state) => state === "closed").length,
+      later: progress.filter((state) => state === "waiting").length,
+      progress,
+      last: others.length === 0,
+      question: { ...current.question, chosen: current.chosen, cameAgain: current.deferred ? "deferred" : null, canDefer: others.length > 0 && !current.deferred },
+    };
+  };
+  return {
+    view,
+    step({ tokens, later }) {
+      const [current] = open();
+      current.chosen = tokens;
+      if (later) Object.assign(current, { deferred: true, queue: Math.max(...rows.map((row) => row.queue)) + 1 });
+      else current.closed = true;
+      return open().length === 0 ? null : view();
+    },
+  };
 }
 
 /** What makes a list of open tests another list: its tests, their windows, and an offline sitting's handout. */
@@ -361,6 +421,7 @@ class WriteTest extends ExamElement {
             t("exam.attempt.openDetails", { subject: test.subject, className: displayClass(test.className), count: Math.round(test.durationS / 60) })
           ),
           h("p", { class: "sl-exam-attempt-fullscreen-notice", role: "note" }, t("exam.attempt.fullscreenNotice")),
+          h("p", { class: "sl-exam-attempt-fullscreen-notice sl-exam-attempt-one-by-one", role: "note" }, t("exam.attempt.oneByOne")),
           h("button", { type: "button", class: "sl-exam-primary sl-exam-attempt-start", onClick: () => this.start(test.testId) }, t("exam.attempt.startFullscreen"))
         )
       ),
@@ -410,7 +471,7 @@ class WriteTest extends ExamElement {
 
   /**
    * The writing page. `gate` puts "Continue in full screen" in front of the
-   * questions, as after a reload; the countdown runs above it meanwhile. The
+   * question, as after a reload; the countdown runs above it meanwhile. The
    * teacher's try always starts behind the gate, with the student's start
    * button. `refused` says full screen was refused at the start.
    */
@@ -418,7 +479,10 @@ class WriteTest extends ExamElement {
     this.listing = false;
     if (writing.submitted) return this.resultPage(writing);
     this.stop?.();
+    this.finishing = false;
     this.preview = writing.preview === true;
+    this.trial = this.preview ? tryOf(writing.questions) : null;
+    this.language = writing.language;
     this.attempt = writing.attempt;
     // A real attempt listens to the stream of open tests, also when resumed by a reload.
     this.writingAttempt = this.preview ? null : writing.attempt;
@@ -426,21 +490,26 @@ class WriteTest extends ExamElement {
     this.announce(true);
     this.status = h("p", { class: "sl-exam-message", role: "status" });
     this.countdown = h("span", { class: "sl-exam-countdown", "aria-live": "off" });
-    const questions = writing.questions.map((question) => this.questionField(question, writing.questions.length, writing.language));
-    const submit = h("button", { type: "button", class: "sl-exam-primary sl-exam-attempt-submit" }, t("exam.attempt.submit"));
-    submit.addEventListener("click", () => {
-      if (submit.dataset.armed !== "1") {
-        submit.dataset.armed = "1";
-        submit.textContent = t("exam.attempt.confirmSubmit");
-        return;
-      }
-      if (this.preview) this.endPreview("submitted");
-      else this.submit();
-    });
+    this.where = h("strong", {});
+    this.forLater = h("span", { class: "sl-exam-attempt-later" });
+    this.progress = h("ol", { class: "sl-exam-attempt-progress", "aria-label": t("exam.attempt.progress") });
+    this.reopenedNotice = h("p", { class: "sl-exam-attempt-reopened", role: "status" });
+    this.questionPlace = h("div", {});
+    this.saveState = h("span", { class: "sl-exam-attempt-state", role: "status" });
+    this.laterButton = h("button", { type: "button", class: "sl-exam-action sl-exam-attempt-defer", onClick: () => this.step({ later: true }) }, t("exam.attempt.later"));
+    this.nextButton = h("button", { type: "button", class: "sl-exam-primary sl-exam-attempt-next", "aria-live": "polite", onClick: () => this.next() });
+    this.drawView(this.trial ? this.trial.view() : writing);
     // The way back to full screen, above the questions and never over them (exam-fullscreen-tick-rate D2).
     const back = h("button", { type: "button", class: "sl-exam-primary sl-exam-attempt-back", onClick: () => this.backToFullscreen() }, t("exam.attempt.backToFullscreen"));
     this.fullscreenBar = h("div", { class: "sl-exam-attempt-fullscreen-bar", hidden: true }, back);
-    const body = h("div", { class: "sl-exam-attempt-body", hidden: gate }, questions, h("p", {}, submit), this.status);
+    const body = h(
+      "div",
+      { class: "sl-exam-attempt-body", hidden: gate },
+      this.reopenedNotice,
+      this.questionPlace,
+      h("div", { class: "sl-exam-attempt-steps" }, this.laterButton, this.saveState, this.nextButton),
+      this.status
+    );
     this.gated = gate;
     const gateView = gate ? this.fullscreenGate(body) : null;
     this.showFullscreenBar();
@@ -461,9 +530,14 @@ class WriteTest extends ExamElement {
       h(
         "div",
         { class: "sl-exam-attempt-head" },
-        h("strong", {}, writing.name),
-        " · ",
-        writing.remainingMs === null ? t("exam.attempt.noTimeLimit") : [t("exam.attempt.timeLeft"), " ", this.countdown]
+        h(
+          "div",
+          { class: "sl-exam-attempt-line" },
+          h("strong", {}, writing.name),
+          h("span", {}, writing.remainingMs === null ? t("exam.attempt.noTimeLimit") : [t("exam.attempt.timeLeft"), " ", this.countdown])
+        ),
+        h("p", { class: "sl-exam-attempt-where" }, this.where, this.forLater),
+        this.progress
       ),
       gateView,
       this.fullscreenBar,
@@ -483,6 +557,7 @@ class WriteTest extends ExamElement {
       "div",
       { class: "sl-exam-attempt-gate" },
       h("p", { class: "sl-exam-attempt-fullscreen-notice", role: "note" }, t("exam.attempt.fullscreenNotice")),
+      this.preview ? h("p", { class: "sl-exam-attempt-fullscreen-notice sl-exam-attempt-one-by-one", role: "note" }, t("exam.attempt.oneByOne")) : null,
       h(
         "button",
         {
@@ -526,11 +601,38 @@ class WriteTest extends ExamElement {
     };
   }
 
-  /** One question: its number in the reader's language, its text and answers in the course's (`language`). */
-  questionField(question, count, language) {
+  // ------------------------------------------------- one question at a time
+
+  /**
+   * Shows where the attempt stands and its current question, as the server
+   * (or the try) answered them, in place of the question before.
+   */
+  drawView(view) {
+    this.view = view;
+    this.drawStanding();
+    this.reopenedNotice.textContent = "";
+    this.saveState.textContent = "";
+    delete this.saveState.dataset.state;
+    this.questionPlace.replaceChildren(this.questionField(view.question));
+    this.laterButton.hidden = !view.question.canDefer;
+    this.disarm();
+    // The second half of a double click lands on the new question's buttons and presses nothing.
+    this.shownAt = performance.now();
+  }
+
+  /** The counts and the progress display of `this.view`. */
+  drawStanding() {
+    const { count, closed, later, progress } = this.view;
+    this.where.textContent = t("exam.attempt.questionOf", { n: closed + 1, count });
+    this.forLater.replaceChildren(...(later > 0 ? [progressMark("waiting", { tag: "span", named: false }), t("exam.attempt.forLater", { k: later })] : []));
+    this.progress.classList.toggle("is-many", progress.length >= manyMarks);
+    this.progress.replaceChildren(...progress.map((state) => progressMark(state)));
+  }
+
+  /** One question: its number in the reader's language, its text and answers in the course's. */
+  questionField(question) {
     const multiple = question.type === "multichoiceset";
-    const state = h("span", { class: "sl-exam-attempt-state", role: "status" });
-    const inputs = question.answers.map((answer) =>
+    this.inputs = question.answers.map((answer) =>
       h("input", {
         type: multiple ? "checkbox" : "radio",
         name: `q-${this.attempt}-${question.n}`,
@@ -538,13 +640,16 @@ class WriteTest extends ExamElement {
         checked: question.chosen.includes(answer.token),
       })
     );
+    const inputs = this.inputs;
+    const again = { deferred: () => t("exam.attempt.cameDeferred"), reopened: () => t("exam.attempt.cameReopened") }[question.cameAgain];
     const field = h(
       "fieldset",
-      { class: "sl-exam-attempt-question", "data-n": String(question.n) },
-      h("legend", {}, t("exam.attempt.questionOf", { n: question.n, count }), " ", state),
+      { class: "sl-exam-attempt-question", "data-n": String(question.n), "data-came-again": question.cameAgain, tabindex: "-1" },
+      h("legend", { class: "sl-exam-visually-hidden" }, this.where.textContent),
+      again ? h("p", { class: "sl-exam-attempt-again" }, progressMark("waiting", { tag: "span", named: false }), again()) : null,
       h(
         "div",
-        { class: "sl-exam-attempt-content", lang: language },
+        { class: "sl-exam-attempt-content", lang: this.language },
         storedMarkup(question.text, "sl-exam-pool-text"),
         h(
           "ul",
@@ -553,48 +658,173 @@ class WriteTest extends ExamElement {
         )
       )
     );
-    const save = this.saver(question.n, state);
-    field.addEventListener("change", () => save(inputs.filter((input) => input.checked).map((input) => input.value)));
+    const save = this.saver(question.n, field);
+    field.addEventListener("change", () => {
+      this.disarm();
+      save(this.chosen());
+    });
     return field;
+  }
+
+  /** The tokens of the answers chosen for the question shown. */
+  chosen() {
+    return this.inputs.filter((input) => input.checked).map((input) => input.value);
+  }
+
+  /** The button's plain word: "Submit" on the last open question, else "Next". */
+  disarm() {
+    delete this.nextButton.dataset.armed;
+    this.nextButton.textContent = this.view.last ? t("exam.attempt.submit") : t("exam.attempt.next");
+  }
+
+  /**
+   * "Next" or "Submit" (exam-one-question-forward D6): goes on at once with an
+   * answer chosen; without one the first press asks in the button.
+   */
+  next() {
+    if (this.chosen().length === 0) {
+      if (this.nextButton.dataset.armed !== "1") {
+        if (performance.now() - this.shownAt < CALM_MS) return;
+        this.nextButton.dataset.armed = "1";
+        this.armedAt = performance.now();
+        this.nextButton.textContent = this.view.last ? t("exam.attempt.submitUnanswered") : t("exam.attempt.nextUnanswered");
+        return;
+      }
+      // A double click only asks; the answer to the question is a press of its own.
+      if (performance.now() - this.armedAt < CALM_MS) return;
+    }
+    this.step({ later: false });
+  }
+
+  /** Locks or frees the question and its buttons. */
+  lock(locked) {
+    for (const control of this.querySelectorAll(".sl-exam-writing input, .sl-exam-writing button")) control.disabled = locked;
+  }
+
+  /**
+   * One step forward (exam-one-question-forward D3): sends the answer of the
+   * question shown with it, and shows what the server answers - the question
+   * it stands at now, or the result. A step the server refuses leads to the
+   * question the attempt is at.
+   */
+  async step({ later }) {
+    if (this.stepping || this.finishing || performance.now() - this.shownAt < CALM_MS) return;
+    const tokens = this.chosen();
+    if (this.trial) {
+      const view = this.trial.step({ tokens, later });
+      if (view === null) this.endPreview("submitted");
+      else this.showNext(view);
+      return;
+    }
+    const pressed = later ? this.laterButton : this.nextButton;
+    const { count, closed } = this.view;
+    this.stepping = true;
+    this.lock(true);
+    try {
+      const answer = await examApi(`/attempts/${this.attempt}/next`, { method: "POST", body: { n: this.view.question.n, tokens, later } });
+      if (this.writingAttempt === null) return;
+      if (answer.submitted) {
+        this.showResult(answer);
+        return;
+      }
+      this.track(answer.remainingMs);
+      this.showNext(answer);
+      // Fewer closed than this step leaves: a teacher opened one again since the last heartbeat.
+      if (answer.count === count && answer.closed < closed + (later ? 0 : 1) && answer.question.cameAgain !== "reopened") this.tellReopened();
+      this.lock(false);
+    } catch (error) {
+      if (this.writingAttempt === null) return;
+      this.lock(false);
+      pressed.focus();
+      this.status.textContent = refusal(error);
+      if (error instanceof ExamApiError && error.status < 500) this.finish();
+    } finally {
+      this.stepping = false;
+    }
+  }
+
+  /** Shows the question after a step from its top, with the focus on it, and says where the student stands. */
+  showNext(view) {
+    this.status.textContent = "";
+    this.drawView(view);
+    window.scrollTo({ top: 0 });
+    this.questionPlace.firstElementChild.focus({ preventScroll: true });
+    announce([this.where.textContent, view.later > 0 ? t("exam.attempt.forLater", { k: view.later }) : null].filter(Boolean).join(", "));
+  }
+
+  tellReopened() {
+    this.reopenedNotice.textContent = t("exam.attempt.reopened");
+  }
+
+  /**
+   * A heartbeat's answer (exam-one-question-forward D9): the counts, the
+   * progress display and the buttons follow, and the page says once that a
+   * question was opened again. An answer to a beat from before a step is old.
+   */
+  followBeat(answer, shown) {
+    if (this.writingAttempt === null || this.finishing) return;
+    if (answer.submitted) {
+      this.finish();
+      return;
+    }
+    if (this.stepping || this.view !== shown || answer.progress === undefined) return;
+    const reopened = answer.count === shown.count && answer.closed < shown.closed;
+    const { count, closed, later, progress, last, canDefer } = answer;
+    this.follow({ count, closed, later, progress, last, question: { ...shown.question, canDefer } });
+    if (reopened) this.tellReopened();
+  }
+
+  /** Takes over how the attempt stands; the question shown stays while it is still the current one. */
+  follow(view) {
+    const identity = ({ question }) => JSON.stringify([question.n, question.answers.map((answer) => answer.token)]);
+    if (identity(view) !== identity(this.view)) {
+      this.showNext(view);
+      return;
+    }
+    const changed = view.last !== this.view.last;
+    this.view = view;
+    this.drawStanding();
+    this.laterButton.hidden = !view.question.canDefer;
+    if (changed) this.disarm();
   }
 
   /**
    * Saves a question's answers as they change: one request at a time, and
    * only the latest choice waits behind it, so a slow answer never overwrites
-   * a newer one.
+   * a newer one. Once another question is shown nothing more is sent: the step
+   * carried the last choice.
    */
-  saver(n, state) {
+  saver(n, field) {
     let inFlight = false;
     let queued = null;
+    const shown = () => field.isConnected && !this.stepping;
+    const tell = (text, state) => {
+      if (!shown()) return;
+      this.saveState.textContent = text;
+      this.saveState.dataset.state = state;
+    };
     const send = async (tokens) => {
       if (this.preview) {
-        state.textContent = t("exam.attempt.notSavedPreview");
-        state.dataset.state = "preview";
+        tell(t("exam.attempt.notSavedPreview"), "preview");
         return;
       }
       inFlight = true;
-      state.textContent = t("exam.attempt.saving");
-      state.dataset.state = "saving";
+      tell(t("exam.attempt.saving"), "saving");
       try {
         const saved = await examApi(`/attempts/${this.attempt}/questions/${n}`, { method: "PUT", body: { tokens } });
-        this.track(saved.remainingMs);
-        if (queued === null) {
-          state.textContent = t("exam.attempt.saved");
-          state.dataset.state = "saved";
-        }
+        if (shown()) this.track(saved.remainingMs);
+        if (queued === null) tell(t("exam.attempt.saved"), "saved");
       } catch (error) {
-        state.textContent = refusal(error);
-        state.dataset.state = "refused";
+        if (!shown()) return;
+        tell(refusal(error), "refused");
         if (error instanceof ExamApiError && error.status === 409) this.finish();
         // A save refused because the attempt is gone: its test was discarded.
         if (error instanceof ExamApiError && error.status === 404) this.checkAttempt();
       } finally {
         inFlight = false;
-        if (queued !== null) {
-          const next = queued;
-          queued = null;
-          send(next);
-        }
+        const next = queued;
+        queued = null;
+        if (next !== null && shown()) send(next);
       }
     };
     return (tokens) => {
@@ -684,7 +914,10 @@ class WriteTest extends ExamElement {
       reportedAway = away;
       out = !inFullscreen();
       lastBeat = performance.now();
-      examApi(`/attempts/${this.attempt}/beat`, { method: "POST", body }).catch(() => {});
+      const shown = this.view;
+      examApi(`/attempts/${this.attempt}/beat`, { method: "POST", body })
+        .then((answer) => this.followBeat(answer, shown))
+        .catch(() => {});
       heartbeat = setTimeout(beat, beatMs);
     };
     heartbeat = setTimeout(beat, beatMs);
@@ -713,49 +946,56 @@ class WriteTest extends ExamElement {
     };
   }
 
-  async submit() {
-    try {
-      this.stop?.();
-      this.show(this.resultPage(await examApi(`/attempts/${this.attempt}/submit`, { method: "POST" })));
-      leaveFullscreen();
-    } catch (error) {
-      this.status.textContent = refusal(error);
-      if (error instanceof ExamApiError && error.status === 409) this.finish();
-    }
+  /** The attempt is submitted: every report stops, the points and the grade are shown, and full screen is left. */
+  showResult(result) {
+    this.stop?.();
+    this.show(this.resultPage(result));
+    leaveFullscreen();
   }
 
   /**
-   * The time is up, or the server refused a write: the answers are locked,
-   * and the server - which submits at the deadline - is asked for the result.
+   * The time is up, or the server refused a write: the question is locked, and
+   * the server - which submits at the deadline - is asked how things stand:
+   * the result, or the question the attempt is at.
    */
   async finish() {
     if (this.finishing) return;
     this.finishing = true;
-    for (const input of this.querySelectorAll(".sl-exam-writing input, .sl-exam-writing button")) input.disabled = true;
+    this.lock(true);
     if (this.preview) {
       this.endPreview("timeUp");
       return;
     }
     try {
       const answer = await examApi(`/attempts/${this.attempt}`);
+      if (this.writingAttempt === null) return;
       if (answer.submitted) {
-        this.stop?.();
-        this.show(this.resultPage(answer));
-        leaveFullscreen();
+        this.showResult(answer);
         return;
       }
       // The server's clock is a little behind: it says how long is left.
       this.finishing = false;
-      for (const input of this.querySelectorAll(".sl-exam-writing input, .sl-exam-writing button")) input.disabled = false;
+      this.lock(false);
       this.endsAt = performance.now() + answer.remainingMs;
+      this.follow(answer);
     } catch (error) {
-      if (error instanceof ExamApiError && error.status === 404) this.discarded();
-      else this.status.textContent = refusal(error);
+      if (this.writingAttempt === null) return;
+      if (error instanceof ExamApiError && error.status === 404) {
+        this.discarded();
+        return;
+      }
+      this.status.textContent = refusal(error);
+      // Not reached: asked again shortly, so the page is not left locked.
+      setTimeout(() => {
+        if (this.writingAttempt === null) return;
+        this.finishing = false;
+        this.finish();
+      }, retryMs);
     }
   }
 
   /**
-   * Ends a teacher's try at its confirmed Submit (`submitted`) or its deadline
+   * Ends a teacher's try at its last question's Submit (`submitted`) or its deadline
    * (`timeUp`), as a submission ends an attempt (exam-preview-chrome D4):
    * stop, show the closing page, show the chrome again, leave full screen.
    * Nothing is sent to the server.

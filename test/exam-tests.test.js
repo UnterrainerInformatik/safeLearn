@@ -70,14 +70,17 @@ import {
   scoreAttempt,
   startAttempt,
   submitAttempt,
+  takeStep,
   writingView,
+  closedQuestions,
+  reopenQuestion,
 } from "../exam/attempts.js";
 import { studentMaySeeImage } from "../exam/pool.js";
 import { deleteQuestion, saveQuestion } from "../exam/pool-edit.js";
 import { listen, liveParticipant, liveSnapshot } from "../exam/live.js";
 import { setTeacherNote, teacherNoteOf } from "../exam/teacher-notes.js";
 import { browserLabel, parseUserAgent } from "../exam/user-agent.js";
-import { enterTeacher } from "./exam-fixtures.js";
+import { enterTeacher, saveAt, wholeView, withQuestionState } from "./exam-fixtures.js";
 
 const temporaryDirs = [];
 const openDatabases = [];
@@ -253,7 +256,7 @@ describe("the migration to hidden-page signals", () => {
     );
     const sitting = db.prepare("SELECT sitting_id FROM attempt").get().sitting_id;
     db.prepare("INSERT INTO sitting_participant (sitting_id, username) VALUES (?, 'anna')").run(sitting);
-    const anna = liveSnapshot(db, sitting).participants.find((p) => p.username === "anna");
+    const anna = withQuestionState(db, () => liveSnapshot(db, sitting)).participants.find((p) => p.username === "anna");
     assert.deepEqual([anna.tampered, anna.hiddenCount, anna.hiddenMs], [[], 0, 0], "an existing attempt reads as clean");
   });
 });
@@ -294,7 +297,7 @@ describe("the migration to full screen and the tick rate", () => {
     );
     const sitting = db.prepare("SELECT sitting_id FROM attempt").get().sitting_id;
     db.prepare("INSERT INTO sitting_participant (sitting_id, username) VALUES (?, 'anna')").run(sitting);
-    const anna = liveSnapshot(db, sitting).participants.find((p) => p.username === "anna");
+    const anna = withQuestionState(db, () => liveSnapshot(db, sitting)).participants.find((p) => p.username === "anna");
     assert.deepEqual(
       [anna.fullscreenUnavailable, anna.outCount, anna.outMs, anna.slowCount, anna.slowMs, anna.tickShare],
       [false, 0, 0, 0, 0, null],
@@ -320,11 +323,13 @@ describe("the migration to tests that follow the pool", () => {
     const written = createTest(db, course.id, { name: "Written", questionIds: ids });
     const sitting = createSitting(db, written.id, { opensAt: inMinutes(60), closesAt: inMinutes(120), durationMinutes: 15 });
     db.prepare("UPDATE sitting SET opens_at = ? WHERE id = ?").run(inMinutes(-1), sitting.id);
-    const { attemptId } = startAttempt(db, "anna", written.id);
-    const view = writingView(db, attemptRow(db, attemptId));
-    saveAnswer(db, attemptRow(db, attemptId), 1, [view.questions[0].answers[0].token]);
-    submitAttempt(db, attemptRow(db, attemptId));
-    startAttempt(db, "ben", written.id);
+    withQuestionState(db, () => {
+      const { attemptId } = startAttempt(db, "anna", written.id);
+      const view = wholeView(db, attemptRow(db, attemptId));
+      saveAt(db, attemptRow(db, attemptId), 1, [view.questions[0].answers[0].token]);
+      submitAttempt(db, attemptRow(db, attemptId));
+      startAttempt(db, "ben", written.id);
+    });
 
     const tables = ["image", "test_question", "question_usage", "test_image", "test_answer", "attempt_question", "attempt_token", "response"];
     const rows = (table) => db.prepare(`SELECT * FROM ${table} ORDER BY 1, 2`).all().map((row) => ({ ...row }));
@@ -712,17 +717,17 @@ describe("attempts", () => {
   test("the writing payload holds texts and tokens in the course's language, and nothing that tells what is correct", () => {
     const { db, test } = running();
     const { attemptId } = startAttempt(db, "anna", test.id);
-    const view = writingView(db, attemptRow(db, attemptId));
-    assert.deepEqual(Object.keys(view).sort(), ["attempt", "language", "name", "questions", "remainingMs"]);
+    const view = wholeView(db, attemptRow(db, attemptId));
+    assert.deepEqual(Object.keys(view).sort(), ["attempt", "closed", "count", "language", "last", "later", "name", "progress", "questions", "remainingMs"]);
     assert.equal(view.language, "en");
     for (const question of view.questions) {
-      assert.deepEqual(Object.keys(question).sort(), ["answers", "chosen", "n", "text", "type"]);
+      assert.deepEqual(Object.keys(question).sort(), ["answers", "cameAgain", "canDefer", "chosen", "n", "text", "type"]);
       for (const answer of question.answers) assert.deepEqual(Object.keys(answer).sort(), ["text", "token"]);
     }
     assert.ok(view.questions.some((q) => q.text.includes("(2 correct answers)")), "the hint how many are correct stays");
     const serialized = JSON.stringify(view);
     assert.doesNotMatch(serialized, /correct"|"position"|"id"|questionId|"de picture/);
-    const other = writingView(db, attemptRow(db, startAttempt(db, "ben", test.id).attemptId));
+    const other = wholeView(db, attemptRow(db, startAttempt(db, "ben", test.id).attemptId));
     const tokens = (v) => v.questions.flatMap((q) => q.answers.map((a) => a.token));
     assert.equal(tokens(view).filter((token) => tokens(other).includes(token)).length, 0, "every attempt has its own tokens");
   });
@@ -730,31 +735,31 @@ describe("attempts", () => {
   test("answers are saved per question, one for a single-choice question, and refused after the deadline", () => {
     const { db, test } = running();
     const { attemptId } = startAttempt(db, "anna", test.id);
-    const view = writingView(db, attemptRow(db, attemptId));
+    const view = wholeView(db, attemptRow(db, attemptId));
     const multi = view.questions.find((q) => q.type === "multichoiceset");
     const single = view.questions.find((q) => q.type === "multichoice");
-    const saved = saveAnswer(db, attemptRow(db, attemptId), multi.n, [multi.answers[0].token, multi.answers[1].token]);
+    const saved = saveAt(db, attemptRow(db, attemptId), multi.n, [multi.answers[0].token, multi.answers[1].token]);
     assert.ok(saved.remainingMs > 0);
-    assert.throws(() => saveAnswer(db, attemptRow(db, attemptId), single.n, single.answers.map((a) => a.token)), /one answer/);
-    assert.throws(() => saveAnswer(db, attemptRow(db, attemptId), single.n, [multi.answers[0].token]), /not an answer of this question/);
-    assert.deepEqual(writingView(db, attemptRow(db, attemptId)).questions.find((q) => q.n === multi.n).chosen.sort(), [multi.answers[0].token, multi.answers[1].token].sort(), "a reload shows what was saved");
+    assert.throws(() => saveAt(db, attemptRow(db, attemptId), single.n, single.answers.map((a) => a.token)), /one answer/);
+    assert.throws(() => saveAt(db, attemptRow(db, attemptId), single.n, [multi.answers[0].token]), /not an answer of this question/);
+    assert.deepEqual(wholeView(db, attemptRow(db, attemptId)).questions.find((q) => q.n === multi.n).chosen.sort(), [multi.answers[0].token, multi.answers[1].token].sort(), "a reload shows what was saved");
     const afterDeadline = new Date(Date.parse(attemptRow(db, attemptId).deadline) + 1000).toISOString();
-    assert.throws(() => saveAnswer(db, attemptRow(db, attemptId), multi.n, [], afterDeadline), ConflictError);
+    assert.throws(() => saveAt(db, attemptRow(db, attemptId), multi.n, [], afterDeadline), ConflictError);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM response").get().n, 2, "the late write changed nothing");
   });
 
   test("grading is all or nothing per question: one correct answer missed scores 0", () => {
     const { db, test } = running();
     const { attemptId } = startAttempt(db, "anna", test.id);
-    const view = writingView(db, attemptRow(db, attemptId));
+    const view = wholeView(db, attemptRow(db, attemptId));
     const correct = correctTokens(db, attemptId);
     for (const question of view.questions) {
       const tokens = question.type === "multichoiceset" ? correct[question.n].slice(0, 1) : correct[question.n];
-      saveAnswer(db, attemptRow(db, attemptId), question.n, tokens);
+      saveAt(db, attemptRow(db, attemptId), question.n, tokens);
     }
     const result = submitAttempt(db, attemptRow(db, attemptId));
     assert.deepEqual(result, { submitted: true, score: 2, questionCount: 3, grade: 3 });
-    assert.throws(() => writingView(db, attemptRow(db, attemptId)), ConflictError, "the questions are gone after submission");
+    assert.throws(() => wholeView(db, attemptRow(db, attemptId)), ConflictError, "the questions are gone after submission");
   });
 
   test("the board solution's share per question counts submitted attempts only, by the same rule as the grade", () => {
@@ -767,11 +772,11 @@ describe("attempts", () => {
     // of the multiple-answer question and leaves the rest open.
     const anna = startAttempt(db, "anna", test.id).attemptId;
     const correct = correctTokens(db, anna);
-    for (const question of writingView(db, attemptRow(db, anna)).questions) saveAnswer(db, attemptRow(db, anna), question.n, correct[question.n]);
+    for (const question of wholeView(db, attemptRow(db, anna)).questions) saveAt(db, attemptRow(db, anna), question.n, correct[question.n]);
     submitAttempt(db, attemptRow(db, anna));
     const ben = startAttempt(db, "ben", test.id).attemptId;
-    const multi = writingView(db, attemptRow(db, ben)).questions.find((q) => q.type === "multichoiceset");
-    saveAnswer(db, attemptRow(db, ben), multi.n, correctTokens(db, ben)[multi.n].slice(0, 1));
+    const multi = wholeView(db, attemptRow(db, ben)).questions.find((q) => q.type === "multichoiceset");
+    saveAt(db, attemptRow(db, ben), multi.n, correctTokens(db, ben)[multi.n].slice(0, 1));
     assert.equal(correctShares(db, test.id).submitted, 1, "an open attempt does not count yet");
     const whileOpen = correctShares(db, test.id);
     assert.ok(questionIds.every((q) => whileOpen.wrong.get(q.id) === 0 && whileOpen.blank.get(q.id) === 0), "nor in the wrong or blank counts");
@@ -818,9 +823,9 @@ describe("attempts", () => {
     const { db, test } = running();
     const anna = startAttempt(db, "anna", test.id).attemptId;
     const ben = startAttempt(db, "ben", test.id).attemptId;
-    const view = writingView(db, attemptRow(db, anna));
+    const view = wholeView(db, attemptRow(db, anna));
     const question = view.questions[0];
-    saveAnswer(db, attemptRow(db, anna), question.n, correctTokens(db, anna)[question.n]);
+    saveAt(db, attemptRow(db, anna), question.n, correctTokens(db, anna)[question.n]);
     const later = inMinutes(20);
     assert.equal(ownAttempt(db, anna, "anna", later).score, 1, "finalized lazily, with the answer saved before");
     assert.equal(attemptRow(db, anna).submitted_at, attemptRow(db, anna).deadline, "submitted at the deadline, not at the access");
@@ -957,7 +962,7 @@ describe("attempts", () => {
       const anna = liveParticipant(db, sitting.id, "anna");
       assert.deepEqual([anna.tampered, anna.hiddenCount, anna.hiddenMs], [["visibilityState"], 1, 5000]);
       assert.equal(typeof anna.silentMs, "number");
-      const seen = [openTestsOf(db, "anna"), writingView(db, attemptRow(db, attemptId)), submitAttempt(db, attemptRow(db, attemptId))];
+      const seen = [openTestsOf(db, "anna"), wholeView(db, attemptRow(db, attemptId)), submitAttempt(db, attemptRow(db, attemptId))];
       assert.doesNotMatch(JSON.stringify(seen), /tamper|hidden_?(count|ms)|hiddenCount|hiddenMs|beat|silent|visibilityState/i);
       assert.equal(liveParticipant(db, sitting.id, "anna").silentMs, null, "no heartbeat warning once submitted");
       stop();
@@ -1112,7 +1117,7 @@ describe("attempts", () => {
           [anna.fullscreenUnavailable, anna.outCount, anna.outMs, anna.slowCount, anna.slowMs, anna.tickShare],
           [true, 1, 5000, 1, 5000, 0.2]
         );
-        const seen = [openTestsOf(db, "anna"), writingView(db, attemptRow(db, attemptId)), submitAttempt(db, attemptRow(db, attemptId))];
+        const seen = [openTestsOf(db, "anna"), wholeView(db, attemptRow(db, attemptId)), submitAttempt(db, attemptRow(db, attemptId))];
         assert.doesNotMatch(JSON.stringify(seen), /full_?screen|out_?(count|ms)|outCount|outMs|slow|tick|baseline|rate_samples/i);
         stop();
       });
@@ -1176,7 +1181,7 @@ describe("attempts", () => {
     assert.throws(() => checkDevice(db, attemptRow(db, attemptId), "stranger", undefined, { userAgent: marker }), DeviceRefusedError);
     const seen = [
       openTestsOf(db, "anna"),
-      writingView(db, attemptRow(db, attemptId)),
+      wholeView(db, attemptRow(db, attemptId)),
       submitAttempt(db, attemptRow(db, attemptId)),
       ownAttempt(db, attemptId, "anna").submitted_at ? "submitted" : "open",
     ];
@@ -1196,6 +1201,241 @@ describe("attempts", () => {
 });
 
 // ------------------------------------------------------- admin corrections
+
+describe("an attempt is written one question at a time, forward", () => {
+  const view = (db, id) => writingView(db, attemptRow(db, id));
+  const step = (db, id, n, tokens = [], later = false, at = undefined) => takeStep(db, attemptRow(db, id), { n, tokens, later }, at);
+  const states = (db, id) => db.prepare("SELECT position, queue, deferred, closed_at FROM attempt_question WHERE attempt_id = ? ORDER BY position").all(id).map((row) => ({ ...row }));
+  const answersOf = (db, id) => db.prepare("SELECT test_answer_id FROM response WHERE attempt_id = ? ORDER BY 1").all(id).map((row) => row.test_answer_id);
+  const begun = (options) => {
+    const seed = running(options);
+    return { ...seed, id: startAttempt(seed.db, "anna", seed.test.id).attemptId };
+  };
+
+  test("the view holds the current question alone, with no token and no text of another", () => {
+    const { db, id } = begun();
+    const first = view(db, id);
+    assert.deepEqual([first.count, first.closed, first.later, first.progress, first.last], [3, 0, 0, ["current", "open", "open"], false]);
+    assert.deepEqual([first.question.n, first.question.cameAgain, first.question.canDefer], [1, null, true]);
+    const own = db
+      .prepare("SELECT t.token FROM attempt_token t JOIN test_answer a ON a.id = t.test_answer_id JOIN attempt_question q ON q.attempt_id = t.attempt_id AND q.test_question_id = a.test_question_id WHERE t.attempt_id = ? AND q.position = 0")
+      .all(id)
+      .map((row) => row.token)
+      .sort();
+    assert.deepEqual(first.question.answers.map((answer) => answer.token).sort(), own);
+    const serialized = JSON.stringify(first);
+    for (const { token } of db.prepare("SELECT token FROM attempt_token WHERE attempt_id = ?").all(id)) assert.equal(serialized.includes(token), own.includes(token));
+  });
+
+  test("a step saves and moves on, sent twice it moves once, and an empty answer is accepted", () => {
+    const { db, id } = begun();
+    const right = correctTokens(db, id);
+    const second = step(db, id, 1, right[1]);
+    assert.deepEqual([second.question.n, second.closed, second.progress], [2, 1, ["closed", "current", "open"]]);
+    const saved = answersOf(db, id);
+    assert.equal(saved.length, right[1].length, "the step carried the answer");
+    const before = states(db, id);
+    assert.deepEqual(step(db, id, 1, []).question.n, 2, "the doubled step answers the current question");
+    assert.deepEqual([states(db, id), answersOf(db, id)], [before, saved], "and changes nothing");
+    assert.deepEqual([step(db, id, 2, []).question.n, answersOf(db, id)], [3, saved], "without an answer");
+  });
+
+  test("a save or a step for any question but the current one is refused and changes nothing", () => {
+    const { db, id } = begun();
+    const right = correctTokens(db, id);
+    step(db, id, 1, right[1]);
+    const before = [states(db, id), answersOf(db, id)];
+    const row = attemptRow(db, id);
+    const refusedAs = (key) => (error) => error instanceof ConflictError && error.key === key;
+    assert.throws(() => saveAnswer(db, row, 1, []), refusedAs("exam.errors.attempts.notCurrent"), "a closed question");
+    assert.throws(() => saveAnswer(db, row, 3, right[3]), refusedAs("exam.errors.attempts.notCurrent"), "one not yet shown");
+    assert.throws(() => step(db, id, 3, right[3]), refusedAs("exam.errors.attempts.notCurrent"));
+    assert.throws(() => step(db, id, 9, []), NotFoundError);
+    assert.throws(() => step(db, id, "2", []), InvalidInputError);
+    assert.throws(() => step(db, id, 2, right[1]), InvalidInputError, "another question's tokens do not close this one");
+    assert.deepEqual([states(db, id), answersOf(db, id)], before);
+  });
+
+  test("the last step submits and grades as before, and a step after it answers the result", () => {
+    const { db, id } = begun();
+    const right = correctTokens(db, id);
+    step(db, id, 1, right[1]);
+    step(db, id, 2, right[2]);
+    assert.equal(view(db, id).last, true);
+    const result = step(db, id, 3, right[3]);
+    assert.deepEqual(result, { submitted: true, score: 3, questionCount: 3, grade: 1 });
+    assert.ok(attemptRow(db, id).submitted_at);
+    assert.deepEqual(step(db, id, 3, []), result);
+  });
+
+  test("the deadline in the middle submits what is saved, and a step after it is refused", () => {
+    const { db, id } = begun();
+    const right = correctTokens(db, id);
+    step(db, id, 1, right[1]);
+    saveAnswer(db, attemptRow(db, id), 2, right[2]);
+    const late = shift(attemptRow(db, id).deadline, 1);
+    assert.throws(() => step(db, id, 2, [], false, late), ConflictError);
+    const row = ownAttempt(db, id, "anna", late);
+    assert.deepEqual([row.submitted_at, row.score], [row.deadline, 2], "the closed question and the saved one count");
+  });
+
+  test("a question put off comes after those not yet shown, two in the order they were put off, each with its answer and once only", () => {
+    const { db, id } = begun();
+    const right = correctTokens(db, id);
+    assert.equal(step(db, id, 1, right[1], true).question.n, 2);
+    const third = step(db, id, 2, right[2], true);
+    assert.deepEqual([third.question.n, third.later, third.progress, third.last], [3, 2, ["waiting", "waiting", "current"], false]);
+    const again = step(db, id, 3, right[3]);
+    assert.deepEqual([again.question.n, again.question.cameAgain, again.question.canDefer], [1, "deferred", false]);
+    assert.deepEqual(again.question.chosen.sort(), [...right[1]].sort(), "the answer is kept");
+    assert.deepEqual([again.later, again.progress, attemptRow(db, id).submitted_at], [1, ["current", "waiting", "closed"], null], "nothing is submitted while one waits");
+    const before = states(db, id);
+    assert.throws(() => step(db, id, 1, [], true), (error) => error.key === "exam.errors.attempts.cannotDefer", "no second time");
+    assert.deepEqual(states(db, id), before);
+    assert.equal(step(db, id, 1, right[1]).question.n, 2);
+    assert.equal(step(db, id, 2, right[2]).score, 3);
+  });
+
+  test("the only open question cannot be put off", () => {
+    const { db, id } = begun();
+    step(db, id, 1);
+    step(db, id, 2);
+    assert.equal(view(db, id).question.canDefer, false);
+    assert.throws(() => step(db, id, 3, [], true), (error) => error.key === "exam.errors.attempts.cannotDefer");
+    assert.equal(attemptRow(db, id).submitted_at, null);
+  });
+
+  test("an attempt from before the migration goes on at its first question with its answers, and a retake starts at the first", () => {
+    const dbPath = temporaryPath();
+    const db = new DatabaseSync(dbPath);
+    openDatabases.push(db);
+    db.exec("PRAGMA foreign_keys = ON");
+    const all = readMigrations();
+    const at = all.findIndex((migration) => migration.name.startsWith("059-"));
+    migrate(db, dbPath, all.slice(0, at));
+    const seed = seeded(db);
+    const test = createTest(db, seed.course.id, { name: "T", questionIds: seed.ids });
+    const sitting = createSitting(db, test.id, { opensAt: inMinutes(60), closesAt: inMinutes(110), durationMinutes: 15 });
+    db.prepare("UPDATE sitting SET opens_at = ? WHERE id = ?").run(inMinutes(-1), sitting.id);
+    const id = withQuestionState(db, () => {
+      const { attemptId } = startAttempt(db, "anna", test.id);
+      for (const [n, tokens] of Object.entries(correctTokens(db, attemptId))) saveAt(db, attemptRow(db, attemptId), Number(n), tokens);
+      return attemptId;
+    });
+    migrate(db, dbPath, all);
+    assert.deepEqual(states(db, id), [0, 1, 2].map((position) => ({ position, queue: position, deferred: 0, closed_at: null })));
+    const first = view(db, id);
+    assert.deepEqual([first.question.n, first.closed, first.question.chosen.length > 0], [1, 0, true]);
+    step(db, id, 1, first.question.chosen);
+
+    assert.equal(submitAttempt(db, attemptRow(db, id)).score, 3);
+    endSitting(db, sitting.id);
+    const makeup = createSitting(db, test.id, { opensAt: inMinutes(120), closesAt: inMinutes(170), durationMinutes: 15, retakes: ["anna"] });
+    db.prepare("UPDATE sitting SET opens_at = ? WHERE id = ?").run(inMinutes(-1), makeup.id);
+    const again = startAttempt(db, "anna", test.id).attemptId;
+    assert.deepEqual([view(db, again).question.n, view(db, again).closed, view(db, again).question.chosen], [1, 0, []]);
+  });
+});
+
+describe("a teacher opens a closed question again", () => {
+  const step = (db, id, n, tokens = [], later = false) => takeStep(db, attemptRow(db, id), { n, tokens, later });
+  const begun = () => {
+    const seed = running();
+    const [id, ben] = ["anna", "ben"].map((username) => startAttempt(seed.db, username, seed.test.id).attemptId);
+    return { ...seed, id, ben };
+  };
+  const placed = (db, id) => db.prepare("SELECT position, queue, deferred, closed_at, test_question_id FROM attempt_question WHERE attempt_id = ? ORDER BY position").all(id).map((row) => ({ ...row }));
+  const keyOf = (fn) => {
+    try {
+      fn();
+    } catch (error) {
+      return error.key;
+    }
+    return null;
+  };
+
+  test("the closed questions are listed, the last closed first, with their text and whether they are answered", () => {
+    const { db, id, sitting } = begun();
+    assert.deepEqual(closedQuestions(db, sitting.id, "anna"), { questions: [] });
+    const right = correctTokens(db, id);
+    const at = (seconds) => new Date(Date.now() + seconds * 1000).toISOString();
+    takeStep(db, attemptRow(db, id), { n: 1, tokens: right[1], later: false }, at(1));
+    takeStep(db, attemptRow(db, id), { n: 2, tokens: [], later: false }, at(2));
+    const [first, second] = placed(db, id).map((row) => row.test_question_id);
+    const { questions } = closedQuestions(db, sitting.id, "anna");
+    assert.deepEqual(questions.map((q) => [q.question, q.answered]), [[second, false], [first, true]]);
+    for (const { text } of questions) assert.match(text, /^en |^[^<>]+$/, "plain text in the course's language");
+  });
+
+  test("it comes at the end with its answer, not to be put off, in this attempt alone, and the record names time and teacher", () => {
+    const { db, id, ben, sitting } = begun();
+    const right = correctTokens(db, id);
+    step(db, id, 1, right[1]);
+    step(db, ben, 1);
+    const [question] = placed(db, id).map((row) => row.test_question_id);
+    const other = placed(db, ben);
+    const { deadline } = attemptRow(db, id);
+    const heard = [];
+    const stop = listen(sitting.id, (event) => heard.push(event));
+    try {
+      reopenQuestion(db, sitting.id, "anna", question, "tdent");
+      step(db, id, 2);
+    } finally {
+      stop();
+    }
+    assert.deepEqual(heard, [{ type: "reopened", username: "anna" }, { type: "step", username: "anna" }]);
+    assert.deepEqual(placed(db, ben), other, "nobody else's attempt");
+    assert.equal(attemptRow(db, id).deadline, deadline);
+    const last = step(db, id, 3);
+    assert.deepEqual([last.question.n, last.question.cameAgain, last.question.canDefer, last.last], [1, "reopened", false, true]);
+    assert.deepEqual(last.question.chosen.sort(), [...right[1]].sort());
+    const record = db.prepare("SELECT attempt_id, test_question_id, by, at FROM attempt_reopen").all().map((row) => ({ ...row }));
+    assert.deepEqual(record.map(({ at, ...row }) => row), [{ attempt_id: id, test_question_id: question, by: "tdent" }]);
+    assert.ok(Math.abs(Date.parse(record[0].at) - Date.now()) < 60000);
+    assert.equal(step(db, id, 1, right[1]).score, 1);
+    assert.equal(liveSnapshot(db, sitting.id).participants.find((p) => p.username === "anna").reopened.length, 1, "kept after the submission");
+  });
+
+  test("opened while the student is at the last question, the step shows it instead of submitting", () => {
+    const { db, id, sitting } = begun();
+    step(db, id, 1);
+    step(db, id, 2);
+    reopenQuestion(db, sitting.id, "anna", placed(db, id)[1].test_question_id, "tdent");
+    const next = step(db, id, 3);
+    assert.deepEqual([next.submitted, next.question.n], [undefined, 2]);
+  });
+
+  test("an open question, one of another test, a submitted attempt, one past its deadline and one not started are refused", () => {
+    const { db, id, sitting } = begun();
+    step(db, id, 1);
+    const [first, second] = placed(db, id).map((row) => row.test_question_id);
+    const reopen = (question, at) => keyOf(() => reopenQuestion(db, sitting.id, "anna", question, "tdent", at));
+    assert.equal(reopen(second), "exam.errors.attempts.notClosed");
+    assert.equal(reopen(first), null);
+    assert.equal(reopen(first), "exam.errors.attempts.notClosed", "twice in a row");
+    assert.equal(reopen(987654), "exam.errors.attempts.noQuestion");
+    assert.equal(reopen(first, shift(attemptRow(db, id).deadline, 1)), "exam.errors.attempts.notWriting", "past the deadline");
+    submitAttempt(db, attemptRow(db, id));
+    assert.equal(reopen(first), "exam.errors.attempts.notWriting");
+    assert.equal(keyOf(() => closedQuestions(db, sitting.id, "anna")), "exam.errors.attempts.notWriting");
+    assert.equal(keyOf(() => closedQuestions(db, sitting.id, "nobody")), "exam.errors.attempts.noAttempt");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM attempt_reopen").get().n, 1, "one opening on record");
+  });
+
+  test("the live view carries the counts of a writing participant and what was opened again, the class screen neither", () => {
+    const { db, id, sitting } = begun();
+    step(db, id, 1);
+    step(db, id, 2, [], true);
+    const of = (username, options) => liveSnapshot(db, sitting.id, undefined, options).participants.find((p) => p.username === username);
+    assert.deepEqual([of("anna").count, of("anna").closed, of("anna").later, of("anna").reopened], [3, 1, 1, []]);
+    reopenQuestion(db, sitting.id, "anna", placed(db, id)[0].test_question_id, "tdent");
+    const [entry] = of("anna").reopened;
+    assert.deepEqual([of("anna").closed, of("anna").later, typeof entry.text, typeof entry.by], [0, 2, "string", "string"]);
+    for (const key of ["count", "closed", "later", "reopened"]) assert.equal(of("anna", { screen: true })[key], undefined, `${key} on the class screen`);
+    submitAttempt(db, attemptRow(db, id));
+    assert.deepEqual([of("anna").closed, of("anna").later], [null, null], "no figure once submitted");
+  });
+});
 
 describe("a teacher's note on a participant", () => {
   test("one note per student and test, the same in every sitting of the test, and on no class view", () => {
@@ -1250,7 +1490,7 @@ describe("ending and extending an open sitting", () => {
     const anna = startAttempt(db, "anna", test.id).attemptId;
     const ben = startAttempt(db, "ben", test.id).attemptId;
     const tokens = correctTokens(db, anna);
-    saveAnswer(db, attemptRow(db, anna), 1, tokens[1]);
+    saveAt(db, attemptRow(db, anna), 1, tokens[1]);
     submitAttempt(db, attemptRow(db, ben));
     const at = new Date().toISOString();
     const ended = endSitting(db, sitting.id, at);
@@ -1453,7 +1693,7 @@ describe("an admin's corrections of a written test", () => {
   function written() {
     const seed = running();
     const anna = startAttempt(seed.db, "anna", seed.test.id).attemptId;
-    for (const [n, tokens] of Object.entries(correctTokens(seed.db, anna))) saveAnswer(seed.db, attemptRow(seed.db, anna), Number(n), tokens);
+    for (const [n, tokens] of Object.entries(correctTokens(seed.db, anna))) saveAt(seed.db, attemptRow(seed.db, anna), Number(n), tokens);
     submitAttempt(seed.db, attemptRow(seed.db, anna));
     const ben = startAttempt(seed.db, "ben", seed.test.id).attemptId;
     return { ...seed, anna, ben };
@@ -1510,7 +1750,7 @@ describe("an admin's corrections of a written test", () => {
       const positions = db.prepare("SELECT position FROM attempt_question WHERE attempt_id = ? ORDER BY position").all(attempt).map((row) => row.position);
       assert.deepEqual(positions, [0, 1], "no gap in the attempt's order");
     }
-    assert.deepEqual(writingView(db, attemptRow(db, ben)).questions.map((q) => q.n), [1, 2], "Ben writes on with two questions");
+    assert.deepEqual(wholeView(db, attemptRow(db, ben)).questions.map((q) => q.n), [1, 2], "Ben writes on with two questions");
     assert.equal(count(db, "SELECT COUNT(*) AS n FROM question_usage WHERE test_id = ? AND question_id = ?", test.id, multi.question_id), 0);
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
     assert.ok(ids.includes(multi.question_id), "the pool question itself stays");
@@ -1654,7 +1894,7 @@ describe("discarding a test while its first sitting is open", () => {
     const { db, course, test, sitting, ids } = open();
     submitAttempt(db, attemptRow(db, startAttempt(db, "anna", test.id).attemptId));
     const ben = startAttempt(db, "ben", test.id).attemptId;
-    saveAnswer(db, attemptRow(db, ben), 1, correctTokens(db, ben)[1]);
+    saveAt(db, attemptRow(db, ben), 1, correctTokens(db, ben)[1]);
     startAttempt(db, "carla", test.id);
     createSitting(db, test.id, { opensAt: inMinutes(200), closesAt: inMinutes(260) });
     setTeacherNote(db, test.id, "ben", "Looked at the neighbour's screen");
@@ -1833,7 +2073,7 @@ describe("a test follows the pool until it begins", () => {
     assert.ok(previewView(db, test.id).questions.some((q) => q.text === "<p>corrected</p>"));
     db.prepare("UPDATE sitting SET opens_at = ? WHERE id = ?").run(inMinutes(-1), sitting.id);
     const { attemptId } = startAttempt(db, "anna", test.id);
-    assert.ok(writingView(db, attemptRow(db, attemptId)).questions.some((q) => q.text === "<p>corrected</p>"), "Anna writes the corrected version");
+    assert.ok(wholeView(db, attemptRow(db, attemptId)).questions.some((q) => q.text === "<p>corrected</p>"), "Anna writes the corrected version");
   });
 
   test("an edit after the first attempt reaches neither the test nor a make-up", () => {
@@ -1845,7 +2085,7 @@ describe("a test follows the pool until it begins", () => {
     const makeup = createSitting(db, test.id, { opensAt: inMinutes(5), closesAt: inMinutes(60) });
     db.prepare("UPDATE sitting SET opens_at = ? WHERE id = ?").run(inMinutes(-1), makeup.id);
     const ben = startAttempt(db, "ben", test.id).attemptId;
-    assert.ok(!writingView(db, attemptRow(db, ben)).questions.some((q) => q.text === "<p>too late</p>"), "the make-up writes the snapshot");
+    assert.ok(!wholeView(db, attemptRow(db, ben)).questions.some((q) => q.text === "<p>too late</p>"), "the make-up writes the snapshot");
   });
 
   test("a sitting set again with all its attempts deleted lets the test follow the pool again", () => {
@@ -1916,7 +2156,7 @@ describe("deleting a question from the pool", () => {
   function written() {
     const seed = running();
     const anna = startAttempt(seed.db, "anna", seed.test.id).attemptId;
-    for (const [n, tokens] of Object.entries(correctTokens(seed.db, anna))) saveAnswer(seed.db, attemptRow(seed.db, anna), Number(n), tokens);
+    for (const [n, tokens] of Object.entries(correctTokens(seed.db, anna))) saveAt(seed.db, attemptRow(seed.db, anna), Number(n), tokens);
     submitAttempt(seed.db, attemptRow(seed.db, anna));
     const ben = startAttempt(seed.db, "ben", seed.test.id).attemptId;
     return { ...seed, anna, ben };
@@ -2006,7 +2246,7 @@ describe("deleting a question from the pool", () => {
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM attempt").get().n, 0, "no attempt was written");
     updateTest(db, test.id, { questionIds: [ids[1], ids[2]] });
     const { attemptId } = startAttempt(db, "anna", test.id);
-    assert.equal(writingView(db, attemptRow(db, attemptId)).questions.length, 2);
+    assert.equal(wholeView(db, attemptRow(db, attemptId)).questions.length, 2);
   });
 
   test("an admin removes a copy whose pool question has been deleted", () => {
@@ -2058,7 +2298,7 @@ describe("online tests in the gradebook", () => {
     const { attemptId } = startAttempt(db, username, testId, at);
     const row = () => db.prepare("SELECT * FROM attempt WHERE id = ?").get(attemptId);
     const correct = correctTokens(db, attemptId);
-    for (let n = 1; n <= right; n += 1) saveAnswer(db, row(), n, correct[n], at);
+    for (let n = 1; n <= right; n += 1) saveAt(db, row(), n, correct[n], at);
     return submitAttempt(db, row(), at);
   }
 
@@ -2140,7 +2380,7 @@ describe("the review of an attempt", () => {
   function reviewed(options) {
     const seed = running(options);
     const anna = startAttempt(seed.db, "anna", seed.test.id).attemptId;
-    for (const [n, tokens] of Object.entries(correctTokens(seed.db, anna))) saveAnswer(seed.db, attemptRow(seed.db, anna), Number(n), tokens);
+    for (const [n, tokens] of Object.entries(correctTokens(seed.db, anna))) saveAt(seed.db, attemptRow(seed.db, anna), Number(n), tokens);
     submitAttempt(seed.db, attemptRow(seed.db, anna));
     return { ...seed, anna };
   }
@@ -2190,12 +2430,12 @@ describe("the review of an attempt", () => {
   test("the review shows every question and answer in the attempt's order, chosen and correct, and nothing to send back", () => {
     const { db, test } = running();
     const id = startAttempt(db, "anna", test.id).attemptId;
-    const writing = writingView(db, attemptRow(db, id));
+    const writing = wholeView(db, attemptRow(db, id));
     const multi = writing.questions.find((q) => q.type === "multichoiceset");
     const correct = correctTokens(db, id)[multi.n];
     assert.equal(correct.length, 2);
     // Only the first of the two correct answers.
-    saveAnswer(db, attemptRow(db, id), multi.n, [correct[0]]);
+    saveAt(db, attemptRow(db, id), multi.n, [correct[0]]);
     submitAttempt(db, attemptRow(db, id));
 
     const review = reviewView(db, attemptRow(db, id));
@@ -2411,7 +2651,7 @@ describe("taking over a pool correction into a written test", () => {
       )
       .all(attemptId, row.position, ...texts)
       .map((r) => r.token);
-    saveAnswer(db, attemptRow(db, attemptId), row.position + 1, tokens);
+    saveAt(db, attemptRow(db, attemptId), row.position + 1, tokens);
   }
 
   /**
@@ -2425,10 +2665,10 @@ describe("taking over a pool correction into a written test", () => {
     const multi = () => db.prepare("SELECT * FROM test_question WHERE test_id = ? AND name_de = 'Methoden de' AND superseded = 0").get(test.id);
     if (weight !== 1) setQuestionSettings(db, test.id, multi().id, { weight });
     const anna = startAttempt(db, "anna", test.id).attemptId;
-    for (const [n, tokens] of Object.entries(correctTokens(db, anna))) saveAnswer(db, attemptRow(db, anna), Number(n), tokens);
+    for (const [n, tokens] of Object.entries(correctTokens(db, anna))) saveAt(db, attemptRow(db, anna), Number(n), tokens);
     submitAttempt(db, attemptRow(db, anna));
     const ben = startAttempt(db, "ben", test.id).attemptId;
-    for (const [n, tokens] of Object.entries(correctTokens(db, ben))) saveAnswer(db, attemptRow(db, ben), Number(n), tokens);
+    for (const [n, tokens] of Object.entries(correctTokens(db, ben))) saveAt(db, attemptRow(db, ben), Number(n), tokens);
     choose(db, ben, "Methoden de", ["<p>GET</p>", "<p>PUT</p>", "<p>POST</p>"]);
     if (submitBen) submitAttempt(db, attemptRow(db, ben));
     addToRoster(db, seed.klass.id, { username: "cara" });
@@ -2493,7 +2733,7 @@ describe("taking over a pool correction into a written test", () => {
     saveQuestion(db, methoden, withAnswers(db, methoden, postCorrect));
     takeOverCorrection(db, test.id, earlier, { treatment: "corrected" }, scoreAttempt);
     assert.equal(attemptRow(db, ben).score, null, "still writing");
-    assert.ok(writingView(db, attemptRow(db, ben)).questions.some((q) => q.answers.length === 3));
+    assert.ok(wholeView(db, attemptRow(db, ben)).questions.some((q) => q.answers.length === 3));
     submitAttempt(db, attemptRow(db, ben));
     assert.deepEqual(result(db, ben), [3, 3], "GET, PUT and POST count by the corrected solution");
   });
@@ -2750,10 +2990,12 @@ describe("the migration to versions of a written test's question", () => {
     setQuestionSettings(db, test.id, test.questions[1].id, { weight: 3 });
     const sitting = createSitting(db, test.id, { opensAt: inMinutes(60), closesAt: inMinutes(110), durationMinutes: 15 });
     db.prepare("UPDATE sitting SET opens_at = ? WHERE id = ?").run(inMinutes(-1), sitting.id);
-    const anna = startAttempt(db, "anna", test.id).attemptId;
-    for (const [n, tokens] of Object.entries(correctTokens(db, anna))) saveAnswer(db, attemptRow(db, anna), Number(n), tokens);
-    submitAttempt(db, attemptRow(db, anna));
-    startAttempt(db, "ben", test.id);
+    withQuestionState(db, () => {
+      const anna = startAttempt(db, "anna", test.id).attemptId;
+      for (const [n, tokens] of Object.entries(correctTokens(db, anna))) saveAt(db, attemptRow(db, anna), Number(n), tokens);
+      submitAttempt(db, attemptRow(db, anna));
+      startAttempt(db, "ben", test.id);
+    });
     const state = () => ({
       questions: db.prepare("SELECT id, test_id, question_id, position, type, name_de, text_en, weight, handout_group, answer_lines FROM test_question ORDER BY id").all(),
       answers: db.prepare("SELECT * FROM test_answer ORDER BY id").all(),

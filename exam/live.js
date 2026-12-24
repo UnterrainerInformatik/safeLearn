@@ -5,7 +5,8 @@
  * for changes; a listener hears of every change as it is written.
  *
  * An event names the participant and what happened - started, saved (with the
- * remaining time only), submitted, away, back, suspicious (a new stretch
+ * remaining time only), step (went on to another question), reopened (a
+ * teacher opened a closed question again), submitted, away, back, suspicious (a new stretch
  * hidden by timing, out of full screen or with the tick rate down, a replaced
  * property, or full screen not available), refused device, released,
  * bound to the next browser after a release -
@@ -15,7 +16,8 @@
 
 import { EventEmitter } from "node:events";
 
-import { getCourse, NotFoundError, now } from "./classes.js";
+import { heldDirectoryPeople } from "../middlewares/directory-service.js";
+import { getCourse, lessonTeacherName, NotFoundError, now } from "./classes.js";
 import { hasTwoGroups, isPaper, sittingTiming, testVariables } from "./tests.js";
 import { handoutsOf } from "./handout.js";
 import { browserLabel } from "./user-agent.js";
@@ -23,7 +25,7 @@ import { sittingsOfTest, teacherNoteOf, teacherNotesOf } from "./teacher-notes.j
 import { columnEntries, readScale, readTestScale } from "./gradebook.js";
 import { gradeFor } from "./grading.js";
 // A cycle with `attempts.js` (which calls `notify`); both are only called at run time.
-import { scoreAttempt } from "./attempts.js";
+import { reopenedIn, scoreAttempt, standingOf } from "./attempts.js";
 
 const emitter = new EventEmitter();
 // One listener per open live view; a class's teachers are a handful.
@@ -123,7 +125,12 @@ export function listen(sittingId, listener) {
  * the grade they give on `scale` (live-view-running-grade D2), with
  * `questionCount` filled already; both null otherwise. And
  * while writing, `nowHidden`, `nowOut` and `nowSlow`: whether the latest
- * heartbeat counted its span in that category (D6). Never an answer.
+ * heartbeat counted its span in that category (D6). While writing also
+ * `count`, `closed` and `later`: how many questions the attempt has, how many
+ * are closed, and how many wait because they were put off or opened again
+ * (exam-one-question-forward D11), null otherwise; and `reopened`, every
+ * question a teacher opened again with its time and the teacher. Never an
+ * answer.
  */
 function participantFrom(db, row, attempt, { count: refused, userAgent: refusedAgent }, at, offline = false, teacherNote = null, scale = null, entry = undefined) {
   // An offline sitting's participant is a row of the attendance table (exam-offline-sittings design D8),
@@ -176,6 +183,9 @@ function participantFrom(db, row, attempt, { count: refused, userAgent: refusedA
     ...gradeOf(status === "submitted" ? attempt : null, scale),
     // The grade so far while writing (live-view-running-grade D2): as teacher-only as the grade.
     ...runningGradeOf(db, status === "writing" ? attempt : null, scale),
+    // How far they are (exam-one-question-forward D11): teachers only, stripped from the view for the class.
+    ...progressOf(db, status === "writing" ? attempt : null),
+    reopened: attempt ? reopenedBy(db, attempt) : [],
     refused,
     bound: attempt ? attempt.device_hash !== null : null,
     boundBrowser: attempt && attempt.device_hash !== null ? browserLabel(attempt.device_user_agent) : null,
@@ -229,6 +239,19 @@ function runningGradeOf(db, attempt, scale) {
   const runningScore = scoreAttempt(db, attempt.id);
   const fraction = attempt.question_count === 0 ? 0 : runningScore / attempt.question_count;
   return { runningScore, questionCount: attempt.question_count, runningGrade: gradeFor(fraction, scale) };
+}
+
+/** `count`, `closed` and `later` of a writing attempt; all null for none. */
+function progressOf(db, attempt) {
+  if (!attempt) return { count: null, closed: null, later: null };
+  const { count, closed, later } = standingOf(db, attempt.id);
+  return { count, closed, later };
+}
+
+/** What was opened again in an attempt, each with the teacher by name where the directory knows them. */
+function reopenedBy(db, attempt) {
+  const { language } = getCourse(db, db.prepare("SELECT course_id FROM test WHERE id = ?").get(attempt.test_id).course_id);
+  return reopenedIn(db, attempt.id, language).map((entry) => ({ ...entry, by: lessonTeacherName(heldDirectoryPeople(), entry.by) }));
 }
 
 function testKind(db, sitting) {
@@ -378,10 +401,10 @@ export function liveSnapshot(db, sittingId, at = now(), { screen = false, partic
 /**
  * A participant for the view for the class: without the teacher note's and the
  * grade's keys (the grade so far's too, and an offline result's -
- * offline-live-view-grade D3), not just empty.
+ * offline-live-view-grade D3), and without how far they are, not just empty.
  */
 function withoutNoteOnScreen(participant, screen) {
   if (!screen) return participant;
-  const { teacherNote, score, questionCount, grade, runningScore, runningGrade, value, points, maxPoints, factor, enteredValue, resultGroup, ...rest } = participant;
+  const { teacherNote, score, questionCount, grade, runningScore, runningGrade, value, points, maxPoints, factor, enteredValue, resultGroup, count, closed, later, reopened, ...rest } = participant;
   return rest;
 }

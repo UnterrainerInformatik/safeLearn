@@ -118,7 +118,7 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `create_sitting`, `start_sitting`, `extend_sitting`, `update_sitting` | yes | `POST /exam/api/tests/:id/sittings`, `…/sittings/:id/start`, `…/extend`, `…/extend-start`, `…/extend-writing`, `PUT …/sittings/:id` |
 | `end_sitting`, `delete_sitting` | yes, destructive | `POST /exam/api/sittings/:id/end`, `DELETE …/sittings/:id` |
 | `reschedule_sitting` | yes, destructive | `POST /exam/api/sittings/:id/reschedule` - deletes the attempts, an admin's once there are any |
-| `get_sitting_state` | no | `GET /exam/api/sittings/:id/live` |
+| `get_sitting_state` | no | `GET /exam/api/sittings/:id/live` - a writing participant with `count`, `closed` and `later` (questions of the test, closed, waiting for later), and `reopened`, what a teacher opened again; opening a question again is done in the live view only |
 | `get_results`, `get_gradebook` | no | the test's sittings and board-solution shares, the column evaluation; `GET /exam/api/courses/:id/gradebook` - a homework column carries its `handout` (path, `resolves`, `visibleFrom`, `served`, `variables` with `auto`/`missing`, `missing`, `classReadable`) |
 | `set_grade_scale` | yes | `PUT /exam/api/courses/:id/scale` - the course's own scale; every column's grades follow |
 | `create_column` | yes | `POST /exam/api/courses/:id/assessments` - any hand-entered kind (test, short test, presentation, project, a project's `+`/`-` column, participation, homework); tests come from `create_test`; a homework also takes `handout` (corpus path), `visibleFrom` and `variables`, set with the column so a refused one creates nothing |

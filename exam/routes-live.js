@@ -25,6 +25,7 @@
  */
 
 import { getSitting } from "./tests.js";
+import { closedQuestions, reopenQuestion } from "./attempts.js";
 import { listen, liveParticipant, liveSilence, liveSnapshot, notifyNote } from "./live.js";
 import { markedSnapshot } from "./actions.js";
 import { setTeacherNote, sittingsOfTest } from "./teacher-notes.js";
@@ -75,6 +76,25 @@ export function registerLiveRoutes(router, { db, handle, startPage }) {
       const stored = setTeacherNote(db, testId, req.params.username, req.body?.text ?? null);
       notifyNote(sittingsOfTest(db, testId), stored.username);
       res.json(stored);
+    })
+  );
+
+  // The questions a writing participant has closed, and opening one of them
+  // again for them alone (exam-one-question-forward D8): `{ question }` as the
+  // list names it. Refused once the attempt is submitted or its time is up.
+  router.get(
+    "/api/sittings/:id/participants/:username/closed",
+    requireTeacher,
+    handle(async (req, res) => {
+      res.json(closedQuestions(db, await seen(req, "sitting", req.params.id), req.params.username));
+    })
+  );
+
+  router.post(
+    "/api/sittings/:id/participants/:username/reopen",
+    requireTeacher,
+    handle(async (req, res) => {
+      res.json(reopenQuestion(db, await seen(req, "sitting", req.params.id), req.params.username, req.body?.question, identityOf(req)));
     })
   );
 

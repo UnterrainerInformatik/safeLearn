@@ -11,8 +11,9 @@
  *   suspicious signal, the tick rate down, refused browsers) with all of
  *   them on mouse-over; their grade; the browser the attempt is bound to;
  *   the mark of the teacher's note on them (exam-live-teacher-notes D3); and
- *   a menu with Details - every figure in place below the row -, Unbind
- *   browser, Note and an admin's Delete attempt. Flagged participants stand
+ *   a menu with Details - every figure in place below the row -, Open a
+ *   question again (exam-one-question-forward D8), Unbind browser, Note and
+ *   an admin's Delete attempt. Flagged participants stand
  *   on top, and filter chips with the counts show one group alone (D9).
  *   Every header, legend entry and figure explains itself on mouse-over, and
  *   a writing row is tinted red while a sign is current (live-view-and-
@@ -62,7 +63,7 @@
  * teacher - the student view switched on - is told so, and the view stops.
  */
 
-import { button, confirmButton, countedAsSaving, dangerButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, format, formField, h, helpToggle, linkButton, menu, popover, refusal, saveOnChange, saveStatus, t } from "./frame.js";
+import { button, confirmButton, countedAsSaving, dangerButton, defineExamElement, ExamApiError, ExamElement, examApi, examMe, format, formField, h, helpToggle, linkButton, menu, openDialog, popover, refusal, saveOnChange, saveStatus, t } from "./frame.js";
 import { icon } from "./icons.js";
 import { candidateMark, candidateNote, displayClass, displayPerson, personLabel } from "./classes.js";
 import { displayOfflineWindow, displayStartWindow, handoutPrintControls, sheetPrintControls } from "./tests.js";
@@ -216,6 +217,8 @@ const explanations = {
   legendSubmitted: () => t("exam.live.explain.legendSubmitted"),
   legendSuspicious: () => t("exam.live.explain.legendSuspicious"),
   legendNow: () => t("exam.live.explain.legendNow"),
+  later: () => t("exam.live.explain.later"),
+  reopened: () => t("exam.live.explain.reopened"),
   seat: () => t("exam.live.explain.seat"),
 };
 
@@ -1306,7 +1309,7 @@ class LiveView extends ExamElement {
       { "data-username": username, "data-status": participant.status },
       // A Matura candidate of the course stands out (`exam-participant-role`); the class's screen shows no names at all.
       this.nameCell(participant),
-      explained(h("td", { class: "sl-exam-live-status" }, statusLabels[participant.status]()), explain("status")),
+      this.statusCell(participant),
       explained(h("td", { class: "sl-exam-live-left" }, participant.remainingMs === null ? "" : clock(participant.remainingMs)), explain("timeLeft")),
       this.focusCell(participant),
       this.signCell(participant),
@@ -1322,6 +1325,21 @@ class LiveView extends ExamElement {
     tr.hidden = !this.passesFilter(participant);
     this.rows.set(username, tr);
     return tr;
+  }
+
+  /**
+   * The status, and while writing how many of the test's questions they have
+   * closed: "writing 4/12" (exam-one-question-forward D11); a card shows the
+   * figure alone.
+   */
+  statusCell(participant) {
+    const label = statusLabels[participant.status]();
+    if (participant.closed === null || participant.closed === undefined) return explained(h("td", { class: "sl-exam-live-status" }, label), explain("status"));
+    const figures = { closed: participant.closed, count: participant.count };
+    return explained(
+      h("td", { class: "sl-exam-live-status" }, h("span", { class: "sl-exam-live-status-word" }, `${label} `), h("span", { class: "sl-exam-live-progress" }, t("exam.live.progress", figures))),
+      `${t("exam.live.progressTitle", figures)}\n${explain("status")}`
+    );
   }
 
   /**
@@ -1495,6 +1513,13 @@ class LiveView extends ExamElement {
         label: this.detailsFor === username ? t("exam.live.hideDetails") : t("exam.live.details"),
         class: "sl-exam-live-details-item",
         action: () => this.toggleDetails(username),
+      },
+      {
+        key: "reopen",
+        label: t("exam.live.reopen"),
+        class: "sl-exam-live-reopen",
+        hidden: !(participant.status === "writing" && open),
+        action: () => this.openReopen(participant),
       },
       {
         key: "release",
@@ -1804,6 +1829,8 @@ class LiveView extends ExamElement {
     if (!row) return;
     this.detailsFor = username;
     this.detailsParts = {
+      later: explained(h("span", { class: "sl-exam-live-detail-later" }), explain("later")),
+      reopened: explained(h("span", { class: "sl-exam-live-detail-reopened" }), explain("reopened")),
       focus: explained(h("span", { class: "sl-exam-live-left-page" }), explain("focusLog")),
       suspicious: h("span", { class: "sl-exam-live-suspicious" }),
       tick: h("span", { class: "sl-exam-live-tick" }),
@@ -1818,6 +1845,8 @@ class LiveView extends ExamElement {
       h(
         "td",
         { colspan: String(row.children.length), tabindex: "-1" },
+        (parts.laterItem = item(t("exam.live.detailLater"), parts.later)),
+        (parts.reopenedItem = item(t("exam.live.detailReopened"), parts.reopened)),
         item(t("exam.live.detailFocus"), parts.focus),
         item(t("exam.live.columnSuspicious"), parts.suspicious),
         item(t("exam.live.columnTickRate"), parts.tick),
@@ -1848,6 +1877,14 @@ class LiveView extends ExamElement {
   fillDetails(participant) {
     const parts = this.detailsParts;
     if (!parts || !participant || participant.username !== this.detailsFor) return;
+    // How many wait while writing; what was opened again stays after the submission (exam-one-question-forward D11).
+    parts.laterItem.hidden = participant.later === null || participant.later === undefined;
+    parts.later.textContent = parts.laterItem.hidden ? "" : t("exam.live.laterCount", { count: participant.later });
+    const reopened = participant.reopened ?? [];
+    parts.reopenedItem.hidden = reopened.length === 0;
+    parts.reopened.replaceChildren(
+      ...reopened.map((entry) => h("span", { class: "sl-exam-live-reopened-entry" }, t("exam.live.reopenedEntry", { question: entry.text, time: format.time(entry.at), teacher: entry.by })))
+    );
     this.fillFocusLog(parts.focus, participant);
     this.fillSuspicious(parts.suspicious, participant);
     this.fillTick(parts.tick, participant);
@@ -2014,6 +2051,54 @@ class LiveView extends ExamElement {
       this.summarize();
     }
     this.drawPlan();
+  }
+
+  /**
+   * The dialog that opens a closed question again for one writing participant
+   * (exam-one-question-forward D8): their closed questions, the last closed
+   * first, each with its own button. The row follows by the stream.
+   */
+  async openReopen(participant) {
+    const path = `/sittings/${this.params.sitting}/participants/${encodeURIComponent(participant.username)}`;
+    const name = displayPerson(participant);
+    let questions;
+    try {
+      ({ questions } = await examApi(`${path}/closed`));
+    } catch (error) {
+      this.message.textContent = refusal(error);
+      return;
+    }
+    const message = h("p", { class: "sl-exam-message", role: "status" });
+    const openAgain = async (question, pressed) => {
+      pressed.disabled = true;
+      try {
+        await examApi(`${path}/reopen`, { method: "POST", body: { question: question.question } });
+        dialog.close();
+        this.message.textContent = t("exam.live.reopenDone", { name });
+      } catch (error) {
+        pressed.disabled = false;
+        message.textContent = refusal(error);
+      }
+    };
+    const entry = (question, index) => {
+      const facts = [index === 0 ? t("exam.live.reopenLast") : null, question.answered ? t("exam.live.reopenAnswered") : t("exam.live.reopenUnanswered")];
+      const opener = button({ label: t("exam.live.reopenOpen"), class: "sl-exam-live-reopen-open", "aria-label": t("exam.live.reopenOpenFor", { question: question.text }), action: () => openAgain(question, opener) });
+      return h(
+        "li",
+        { "data-question": String(question.question) },
+        h("div", { class: "sl-exam-live-reopen-question" }, h("span", { class: "sl-exam-live-reopen-text" }, question.text), h("small", { class: "sl-exam-quiet" }, facts.filter(Boolean).join(" · "))),
+        opener
+      );
+    };
+    const dialog = openDialog({
+      title: t("exam.live.reopenTitle", { name }),
+      class: "sl-exam-live-reopen-dialog",
+      body:
+        questions.length === 0
+          ? h("p", {}, t("exam.live.reopenNone"))
+          : [h("p", { class: "sl-exam-live-reopen-hint" }, t("exam.live.reopenHint")), h("ul", { class: "sl-exam-live-reopen-list" }, questions.map(entry))],
+      actions: [message, button({ label: t("exam.common.cancel"), class: "sl-exam-dialog-cancel", action: () => dialog.close() })],
+    });
   }
 
   async release(participant) {

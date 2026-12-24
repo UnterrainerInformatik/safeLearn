@@ -571,7 +571,7 @@ export function poolTools(db, { tool, seen }) {
     tool({
       name: "get_sitting_state",
       title: "Live state of a sitting",
-      description: "Returns a sitting as its live view shows it: window, state, time left, and every participant with their state.",
+      description: "Returns a sitting as its live view shows it: window, state, time left, and every participant with their state - while writing also how many questions they have closed and put off for later.",
       inputSchema: { sittingId: id("sitting") },
       annotations: reads,
       handler: async ({ sittingId }, req) => markedSnapshot(db, await seen(req, "sitting", sittingId)),

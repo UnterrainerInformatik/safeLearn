@@ -37,7 +37,7 @@ import express from "express";
 import { addToRoster, closeYear, createClass, createCourse, createYear, removeFromRoster, setCurrentYear } from "../exam/classes.js";
 import { openDatabase } from "../exam/db.js";
 import { countingGroups, createOfflineTest, createSitting, createTest, endSitting, setAttendance, startSitting, suggestGroups } from "../exam/tests.js";
-import { saveAnswer, startAttempt, submitAttempt } from "../exam/attempts.js";
+import { startAttempt, submitAttempt } from "../exam/attempts.js";
 import { readTestScale } from "../exam/gradebook.js";
 import { gradeFor } from "../exam/grading.js";
 import { listen, liveParticipant, liveSilence, liveSnapshot } from "../exam/live.js";
@@ -60,7 +60,7 @@ import {
 import { servableHandout } from "../exam/handout.js";
 import { scanFiles } from "../obsidian.js";
 import { init } from "../exam/index.js";
-import { enterTeacher } from "./exam-fixtures.js";
+import { enterTeacher, saveAt } from "./exam-fixtures.js";
 
 const temporaryDirs = [];
 const openDatabases = [];
@@ -436,11 +436,11 @@ describe("the live view's grade so far", () => {
     assert.deepEqual([anna.runningScore, anna.questionCount, anna.runningGrade], [0, 6, lowest], "nothing answered: 0 of 6, the lowest grade");
     assert.deepEqual([anna.score, anna.grade], [null, null], "no final grade while writing");
     const weight = weightOf(db, "anna", 1);
-    saveAnswer(db, attemptOf(db, "anna"), 1, [tokenOf(db, "anna", 1)]);
+    saveAt(db, attemptOf(db, "anna"), 1, [tokenOf(db, "anna", 1)]);
     anna = liveParticipant(db, created.id, "anna");
     assert.equal(anna.runningScore, weight, "a correct answer adds its weight");
     assert.equal(anna.runningGrade, gradeFor(weight / 6, scale));
-    saveAnswer(db, attemptOf(db, "anna"), 1, [tokenOf(db, "anna", 1, false)]);
+    saveAt(db, attemptOf(db, "anna"), 1, [tokenOf(db, "anna", 1, false)]);
     assert.equal(liveParticipant(db, created.id, "anna").runningScore, 0, "a wrong answer replacing it takes the points away");
     const ben = liveParticipant(db, created.id, "ben");
     assert.deepEqual([ben.runningScore, ben.runningGrade, ben.questionCount], [null, null, null], "not started: none");
@@ -451,7 +451,7 @@ describe("the live view's grade so far", () => {
     const { db, test, sitting: created } = onlineSitting({ weights: [1, 1] });
     startAttempt(db, "anna", test.id);
     startAttempt(db, "ben", test.id);
-    saveAnswer(db, attemptOf(db, "anna"), 1, [tokenOf(db, "anna", 1)]);
+    saveAt(db, attemptOf(db, "anna"), 1, [tokenOf(db, "anna", 1)]);
     submitAttempt(db, attemptOf(db, "ben"));
     const screen = liveSnapshot(db, created.id, undefined, { screen: true });
     assert.equal(screen.participants.length, 3);
@@ -470,9 +470,9 @@ describe("the live view's grade so far", () => {
   test("the last grade so far is the final grade", () => {
     const { db, test, sitting: created } = onlineSitting({ weights: [2, 1, 3, 1] });
     startAttempt(db, "anna", test.id);
-    saveAnswer(db, attemptOf(db, "anna"), 1, [tokenOf(db, "anna", 1)]);
-    saveAnswer(db, attemptOf(db, "anna"), 2, [tokenOf(db, "anna", 2, false)]);
-    saveAnswer(db, attemptOf(db, "anna"), 3, [tokenOf(db, "anna", 3)]);
+    saveAt(db, attemptOf(db, "anna"), 1, [tokenOf(db, "anna", 1)]);
+    saveAt(db, attemptOf(db, "anna"), 2, [tokenOf(db, "anna", 2, false)]);
+    saveAt(db, attemptOf(db, "anna"), 3, [tokenOf(db, "anna", 3)]);
     const before = liveParticipant(db, created.id, "anna");
     submitAttempt(db, attemptOf(db, "anna"));
     const after = liveParticipant(db, created.id, "anna");
@@ -487,7 +487,7 @@ describe("the live view's grade so far", () => {
     assert.equal(writers.length, 30);
     for (const username of writers) {
       startAttempt(db, username, test.id);
-      for (let n = 1; n <= 10; n++) saveAnswer(db, attemptOf(db, username), n, [tokenOf(db, username, n, n % 2 === 0)]);
+      for (let n = 1; n <= 10; n++) saveAt(db, attemptOf(db, username), n, [tokenOf(db, username, n, n % 2 === 0)]);
     }
     const timed = (run, times) => {
       const started = process.hrtime.bigint();

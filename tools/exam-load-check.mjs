@@ -107,21 +107,28 @@ async function writeAsStudent(username, until) {
   const student = { username, cookie: null };
   // Everyone opens the test within the first 30 seconds.
   await sleep(Math.random() * 30000);
-  const writing = await request("start", student, "POST", `/tests/${test.id}/attempt`);
+  let writing = await request("start", student, "POST", `/tests/${test.id}/attempt`);
   let lastResume = Date.now();
+  let saves = 0;
   while (Date.now() < until) {
     await sleep(secondsBetweenSaves * 1000 * (0.5 + Math.random()));
-    const question = writing.questions[Math.floor(Math.random() * writing.questions.length)];
+    const { question } = writing;
     const shuffled = [...question.answers].sort(() => Math.random() - 0.5);
     const tokens = question.type === "multichoiceset" ? shuffled.slice(0, 1 + Math.floor(Math.random() * 2)).map((a) => a.token) : [shuffled[0].token];
     await request("save", student, "PUT", `/attempts/${writing.attempt}/questions/${question.n}`, { tokens });
+    saves += 1;
+    // On to the next question after a few changes, spread over the run; the last open one stays until its end.
+    if (!writing.last && saves % 3 === 0) writing = await request("next", student, "POST", `/attempts/${writing.attempt}/next`, { n: question.n, tokens, later: question.canDefer && Math.random() < 0.2 });
     // Now and then a reload, which resumes the attempt.
     if (Date.now() - lastResume > 60000 * (0.5 + Math.random())) {
       await request("resume", student, "GET", `/attempts/${writing.attempt}`);
       lastResume = Date.now();
     }
   }
-  await request("submit", student, "POST", `/attempts/${writing.attempt}/submit`);
+  // What is still open is closed without another change; the last step submits.
+  while (writing && !writing.submitted) {
+    writing = await request(writing.last ? "submit" : "next", student, "POST", `/attempts/${writing.attempt}/next`, { n: writing.question.n, tokens: writing.question.chosen, later: false });
+  }
 }
 
 const until = Date.now() + minutes * 60000;
