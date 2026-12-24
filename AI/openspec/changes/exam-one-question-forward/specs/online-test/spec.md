@@ -6,12 +6,17 @@ The writing page SHALL show exactly one question of the attempt at a time, in th
 
 On the last question that is still open the button SHALL read "Submit" and SHALL submit the attempt at once, without a second confirmation. "Next" and "Submit" on a question with no answer chosen SHALL ask once, in the button itself, whether to go on without an answer, and SHALL go on at the second press.
 
-The page SHALL say how far the student is in relation to the questions of this test: how many of its questions are closed, of how many, and how many are put off for later. Before the test starts the student SHALL read that the questions come one at a time and that there is no way back. When the page shows another question it SHALL put the focus on it and tell assistive technology where the student stands.
+The page SHALL say how far the student is in relation to the questions of this test: how many of its questions are closed, of how many, and how many are put off for later. Beside the figures a progress display SHALL show one mark for each question of the test, in the attempt's order, and SHALL tell apart by more than colour the closed questions, the question shown, the questions put off or opened again that still wait, and the questions not yet shown. A mark SHALL be no control: it SHALL NOT lead to its question. Each state SHALL have a name for assistive technology. Before the test starts the student SHALL read that the questions come one at a time and that there is no way back. When the page shows another question it SHALL put the focus on it and tell assistive technology where the student stands.
 
 #### Scenario: The fourth of twelve
 
 - **WHEN** a student who has closed three questions of a test of twelve looks at the writing page
 - **THEN** it shows one question, reads "Question 4 of 12", and offers nothing that leads to a closed question
+
+#### Scenario: The progress display
+
+- **WHEN** a student of a test of six questions has closed the first two, put off the third and is at the fourth
+- **THEN** the display shows six marks: two as closed, the third as put off, the fourth as the one shown and two as not yet shown, and a click on a mark does nothing
 
 #### Scenario: No way back
 
@@ -40,7 +45,7 @@ Beside "Next" the page SHALL offer "Later" while another question of the attempt
 #### Scenario: A hard question
 
 - **WHEN** a student puts off the third of five questions and closes the fourth and the fifth
-- **THEN** the third comes again, the page says it was put off, and its button reads "Submit" with no "Later" beside it
+- **THEN** the third comes again, the page says it was put off, the progress display shows its mark as the one shown with the others closed, and its button reads "Submit" with no "Later" beside it
 
 #### Scenario: Two put off
 
@@ -130,7 +135,7 @@ In the live view of an online sitting, the status of a participant who is writin
 
 ### Requirement: A teacher opens a closed question again for one participant
 
-In the live view of an online sitting, the menu of a participant who is writing SHALL offer to open a question again. It SHALL list the questions that participant has closed, last closed first, each by the beginning of its text and whether an answer was saved, and the teacher SHALL choose one. That question SHALL then be open again for that participant only: it SHALL come after the questions not yet shown, like one put off, with the answer saved for it, which the participant can change; it SHALL NOT be put off. The participant's page SHALL say, without a reload, that a question was opened again, and its counts SHALL follow. The attempt's deadline SHALL NOT change. A question SHALL be opened again as often as a teacher chooses. The participant's details SHALL list every question opened again, with the time and the teacher.
+In the live view of an online sitting, the menu of a participant who is writing SHALL offer to open a question again. It SHALL list the questions that participant has closed, last closed first, each by the beginning of its text and whether an answer was saved, and the teacher SHALL choose one. That question SHALL then be open again for that participant only: it SHALL come after the questions not yet shown, like one put off, with the answer saved for it, which the participant can change; it SHALL NOT be put off. The participant's page SHALL say, without a reload, that a question was opened again, and its counts and its progress display SHALL follow, the question's mark turning from closed to waiting. The attempt's deadline SHALL NOT change. A question SHALL be opened again as often as a teacher chooses. The participant's details SHALL list every question opened again, with the time and the teacher.
 
 Only a teacher who may see the sitting's live view SHALL open a question again; a student's request SHALL be refused. A question SHALL NOT be opened again for a participant who has submitted or whose deadline has passed, and the menu SHALL NOT offer it then.
 
