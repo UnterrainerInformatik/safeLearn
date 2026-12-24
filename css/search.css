@@ -61,7 +61,7 @@
   display: block;
 }
 
-#sidebar.sl-searching > :is(.sidebar-title-dirlist, .sl-tree-pane, .sl-guide-head, .sl-guide-place, .sl-material) {
+#sidebar.sl-searching > :is(.sidebar-title-dirlist, .sl-tree-pane, .sl-guide-head, .sl-guide-courses, .sl-guide-place, .sl-material) {
   visibility: hidden;
 }
 

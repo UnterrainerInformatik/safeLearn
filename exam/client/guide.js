@@ -62,6 +62,8 @@ export async function startGuide({ sidebar, line, pager, page, choose, setView, 
   const rail = sidebar.querySelector(".sl-tabs");
   const folders = sidebar.querySelector(".sl-thumb:not(.sl-tabs)");
   const head = sidebar.querySelector(".sl-guide-head");
+  /** The list under the row of a reader with several courses, else null; the page script works it. */
+  const courses = sidebar.querySelector(".sl-guide-courses");
   const place = sidebar.querySelector(".sl-guide-place");
   const view = sidebar.querySelector(".sl-material");
   // What the server rendered: the folder's pages, for a page the chosen course does not name.
@@ -336,8 +338,10 @@ export async function startGuide({ sidebar, line, pager, page, choose, setView, 
     head.dataset.course = String(next.course.id);
     head.querySelector(".sl-guide-subject").textContent = next.course.subject;
     head.querySelector(".sl-guide-class").textContent = next.course.className.toUpperCase();
-    const choice = head.querySelector("select");
-    if (choice) choice.value = String(next.course.id);
+    if (courses) {
+      head.setAttribute("aria-label", t("app.guide.course", { course: courseName(next.course) }));
+      for (const option of courses.children) option.setAttribute("aria-selected", String(option.dataset.course === head.dataset.course));
+    }
     const tab = next.tabs[next.page?.tab ?? -1];
     setColours({ family: next.course.family, material: next.tabs.length > 0, tone: tab ? toneOf(tab) : null });
     drawLine();
@@ -371,8 +375,6 @@ export async function startGuide({ sidebar, line, pager, page, choose, setView, 
         return true;
       } catch (error) {
         console.warn("[guide] The course's lesson log could not be loaded:", error);
-        const choice = head.querySelector("select");
-        if (choice && own === generation) choice.value = String(answer.course.id);
         return false;
       }
     },

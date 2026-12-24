@@ -1588,6 +1588,16 @@ export async function click(target, selector, { timeout = clickTimeoutMs, stable
 }
 
 /**
+ * Chooses the course `id` in the sidebar the way a reader with several does
+ * (`reader-course-switch`): opens the list under the row that names the course
+ * and clicks its entry. Does not wait for the course's material.
+ */
+export async function chooseCourse(target, id) {
+  await click(target, "button.sl-guide-head");
+  await click(target, `#slGuideCourses [data-course="${id}"]`);
+}
+
+/**
  * Adds item `id` of the curriculum's panel beside a lesson log or a lesson
  * plan to the chosen lesson: its list unfolded, then "Add to the chosen
  * lesson" (assessments-from-planning D9).

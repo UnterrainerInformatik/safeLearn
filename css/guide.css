@@ -33,44 +33,96 @@
   font-weight: 700;
 }
 
-/* A native list under a short word: the course in effect stands beside it. */
-.sl-guide-choice {
-  position: relative;
-  flex: none;
-  align-self: center;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  box-sizing: border-box;
-  height: 32px;
-  margin-left: auto;
-  padding: 0 8px;
-  border: 1px solid currentColor;
-  border-radius: var(--sl-radius-m);
-  font-size: 13px;
-}
-
-.sl-guide-choice > span {
-  display: inline-flex;
-}
-
-.sl-guide-choice select {
-  position: absolute;
-  inset: 0;
+/* With several courses the row is the button of their list (`reader-course-switch`). */
+button.sl-guide-head {
   width: 100%;
-  height: 100%;
-  opacity: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
 }
 
-.sl-guide-choice select option {
-  background-color: var(--sl-paper);
-  color: var(--sl-ink);
+.sl-guide-head > span:has(> svg) {
+  flex: none;
+  align-self: center;
+  display: flex;
+  margin-left: auto;
 }
 
-.sl-guide-choice:focus-within {
+.sl-guide-head[aria-expanded="true"] > span:has(> svg) {
+  transform: rotate(180deg);
+}
+
+/* Over the tree or the material, which do not move: placed in their rows of the
+   sidebar's grid, at most as high as they are. */
+.sl-guide-courses {
+  grid-row: 3 / 6;
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
+  max-height: 100%;
+  margin: 0;
+  padding: 2px 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  background-color: var(--sl-paper);
+  box-shadow: var(--sl-shadow);
+  list-style: none;
+}
+
+.sl-guide-courses[hidden] {
+  display: none;
+}
+
+.sl-guide-courses > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 40px;
+  margin: 0;
+  padding: 6px 12px 6px 14px;
+  background-color: var(--sl-course);
+  color: var(--sl-on-dark);
+  cursor: pointer;
+}
+
+.sl-guide-courses > li + li {
+  margin-top: 2px;
+}
+
+.sl-guide-courses .sl-guide-subject {
+  font-size: 16px;
+}
+
+/* The mark keeps its place in every entry, so the names stand in one line. */
+.sl-guide-courses > li > span:has(> svg) {
+  flex: none;
+  display: flex;
+}
+
+.sl-guide-courses > li[aria-selected="false"] > span:has(> svg) {
+  visibility: hidden;
+}
+
+:is(button.sl-guide-head, .sl-guide-courses > li):hover .sl-guide-subject {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sl-guide-courses:focus-visible {
+  outline: none;
+}
+
+:is(button.sl-guide-head, .sl-guide-courses > li):focus-visible {
   outline: 2px solid var(--sl-on-dark);
-  outline-offset: 2px;
+  outline-offset: -4px;
 }
 
 /* One line above the tree: the way into the material, or the course that has the
@@ -434,7 +486,6 @@ a.sl-material-page:is(:hover, :focus-visible) .sl-material-name {
 
 /* A finger needs more room than a mouse pointer. */
 @media (pointer: coarse) {
-  .sl-guide-choice,
   .sl-guide-into {
     min-height: 40px;
   }

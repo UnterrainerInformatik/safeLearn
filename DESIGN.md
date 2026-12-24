@@ -275,7 +275,7 @@ What the planning pages hold is a brick: a flat tile with a 6px radius, a quiet 
 - **Code:** on the wash behind an accent edge, its language named in small capitals.
 - **Drawer:** at 1024px and below the sidebar covers the page's left part over the full height, the rest dimmed and held still.
 - **Settings menu:** groups with a small-caps heading, a label left and its control right; the whole screen on a phone. Never an icon without a word.
-- **Course row** (readers with a course): on the dark cover above the tree, subject large, class beside it, the choice of course at the right.
+- **Course row** (readers with a course): on the colour of its subject above the tree, subject large, class beside it. With several courses the whole row is the switch, a chevron at its right the sign of it: it opens a list directly below, over the tree or the material without moving them, each course by subject and class on its own family's colour, 40px high, the one in effect with a check mark. With one course it is a label.
 - **Tabs of the material** (a course with a curriculum) stand in the thumb index's place and look like it, coloured by their number; the one without a number has the neutral accent. The open one is larger, a white dot marks the current lesson's.
 - **Material view:** over the tree, the tab's number and title on its colour, the pages on its wash. Weeks under small-caps headings; a page as number, name, kind, and at the right its date. Today is the word on ink, planned a word in italics; the open page stands on paper with the accent's bar.
 - **Material in the tree:** an ink bar at the row's start on the wash and a ring around the kind that is meant, the same for taught and planned.

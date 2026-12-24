@@ -100,7 +100,7 @@ export default async function (ctx) {
     await tab.waitForFunction(() => !document.querySelector(".sl-guide-place:not(.is-filled)"), { timeout: 15000 });
     await sleep(200);
   };
-  const measure = () => ({ window: innerWidth, page: document.documentElement.scrollWidth, line: document.querySelector("#slGuideLine")?.getBoundingClientRect().height, wide: [...document.querySelectorAll(".sl-tabs, .sl-guide-head *, .sl-guide-place *, .sl-material, .sl-material *, #slGuideLine *, .sl-pager *")].filter((el) => el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 1 && getComputedStyle(el).display !== "inline" && !el.matches(".sl-guide-line > *, .sl-guide-choice")).map((el) => el.className) });
+  const measure = () => ({ window: innerWidth, page: document.documentElement.scrollWidth, line: document.querySelector("#slGuideLine")?.getBoundingClientRect().height, wide: [...document.querySelectorAll(".sl-tabs, .sl-guide-head *, .sl-guide-place *, .sl-material, .sl-material *, #slGuideLine *, .sl-pager *")].filter((el) => el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 1 && getComputedStyle(el).display !== "inline" && !el.matches(".sl-guide-line > *")).map((el) => el.className) });
   /** Keeps the page as it stands as a file of its own, for Firefox. */
   const files = [];
   const keep = async (name) => {

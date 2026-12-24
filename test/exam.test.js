@@ -21,6 +21,7 @@ import {
   addFromPanel,
   applicationOutput,
   applicationUrl,
+  chooseCourse,
   click,
   confirmByClick,
   confirmInDialog,
@@ -18408,7 +18409,7 @@ describe("graded work from planning (assessments-from-planning)", () => {
   });
 });
 
-describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topic-tabs, reader-course-colours)", () => {
+describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topic-tabs, reader-course-colours, reader-course-switch)", () => {
   const periodList = "1=08:00-08:50,2=08:55-09:45,3=10:00-10:50,4=10:55-11:45";
   const folder = "navigation-tests/(02) Second";
   const pages = {
@@ -18722,12 +18723,284 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
     await page.waitForFunction(() => document.querySelector(".sl-material [aria-current]"), { timeout: 10000 });
     const back = await shown(student);
     assert.deepEqual([back.course, back.view, back.folders, openTab(back), back.rows.find((row) => row.open)?.to], ["WMC 8XLG", "material", false, "2", href(pages.queries)]);
-    await page.select(".sl-guide-choice select", String(pos.id));
+    await chooseCourse(page, pos.id);
     await page.waitForFunction(() => document.querySelector(".sl-guide-subject").textContent === "POS", { timeout: 10000 });
     assert.equal((await shown(student)).view, "tree");
-    await page.select(".sl-guide-choice select", String(wmc.id));
+    await chooseCourse(page, wmc.id);
     await page.waitForFunction(() => document.querySelector(".sl-guide-subject").textContent === "WMC", { timeout: 10000 });
     assert.equal((await shown(student)).view, "material");
+  });
+
+  // ---- The row as the switch of the course (`reader-course-switch`) ----
+
+  /** The row and its list as assistive technology is told of them, and where the focus is: an entry's name, "row" or null. */
+  const courseList = (session) =>
+    session.page.evaluate(() => {
+      const row = document.querySelector(".sl-guide-head");
+      const list = document.querySelector("#slGuideCourses");
+      const text = (element) => element.textContent.replace(/\s+/g, " ").trim();
+      const active = document.activeElement;
+      return {
+        row: { tag: row.tagName, name: row.getAttribute("aria-label"), text: text(row), popup: row.getAttribute("aria-haspopup"), expanded: row.getAttribute("aria-expanded"), controls: row.getAttribute("aria-controls") },
+        open: list?.checkVisibility() ?? false,
+        list: list ? { role: list.getAttribute("role"), name: list.getAttribute("aria-label") } : null,
+        options: [...(list?.children ?? [])].map((option) => ({ id: Number(option.dataset.course), role: option.getAttribute("role"), name: text(option), selected: option.getAttribute("aria-selected"), marked: option.querySelector("svg").checkVisibility({ visibilityProperty: true }) })),
+        focus: active === row ? "row" : active?.closest("#slGuideCourses li") ? text(active) : null,
+      };
+    });
+  const chosenIn = (state) => state.options.filter((option) => option.selected === "true").map((option) => option.name);
+  const led = (session, name) =>
+    session.page.waitForFunction((expected) => [".sl-guide-subject", ".sl-guide-class"].map((part) => document.querySelector(`.sl-guide-head ${part}`).textContent).join(" ") === expected, { timeout: 10000 }, name);
+  /** Runs `work` while POS has no lesson log, so the student has the one course WMC. */
+  async function withoutPos(work) {
+    const kept = database((db) => {
+      const rows = db.prepare("SELECT * FROM plan_entry WHERE course_id = ?").all(pos.id);
+      db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(pos.id);
+      return rows;
+    });
+    try {
+      await work();
+    } finally {
+      database((db) => {
+        for (const row of kept) db.prepare(`INSERT INTO plan_entry (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`).run(...Object.values(row));
+      });
+    }
+  }
+  /** Clicks a folder of the tree the open list does not cover. */
+  async function clickIntoTree(page) {
+    const point = await page.evaluate(() => {
+      const box = [...document.querySelectorAll(".sl-tree-scroll .folder-name")]
+        .map((row) => ({ row, box: row.getBoundingClientRect() }))
+        .find(({ row, box: { left, top, height } }) => row.contains(document.elementFromPoint(left + 20, top + height / 2)))?.box;
+      return box ? { x: box.left + 20, y: box.top + box.height / 2 } : null;
+    });
+    assert.ok(point, "a folder stands below the list");
+    await page.mouse.click(point.x, point.y);
+  }
+
+  test("a click on the row opens the list over what is below it, and an entry changes the course without a reload", async () => {
+    const { page } = student;
+    await setPreferences(student, { sv: "l", gc: wmc.id });
+    await open(student, pages.queries);
+    const closed = await courseList(student);
+    assert.deepEqual(closed.row, { tag: "BUTTON", name: "Course: WMC 8XLG", text: "WMC 8XLG", popup: "listbox", expanded: "false", controls: "slGuideCourses" });
+    assert.deepEqual([closed.open, closed.list], [false, { role: "listbox", name: "Courses" }]);
+    assert.equal(await page.$(".sl-guide-head select, .sl-guide-choice"), null, "no field at the right");
+    const boxes = () => page.evaluate(() => [".sl-guide-head", ".sl-material", "#slGuideCourses"].map((selector) => document.querySelector(selector).getBoundingClientRect()).map(({ left, right, top, bottom }) => ({ left, right, top, bottom })));
+    const before = await boxes();
+    await page.evaluate(() => (window.__same = true));
+    await click(page, "button.sl-guide-head");
+    const opened = await courseList(student);
+    assert.deepEqual([opened.open, opened.row.expanded, opened.focus], [true, "true", "WMC 8XLG"]);
+    assert.deepEqual(opened.options.map(({ role, name, selected, marked }) => [role, name, selected, marked]).sort(), [["option", "POS 8XLG", "false", false], ["option", "WMC 8XLG", "true", true]]);
+    const [row, view, list] = await boxes();
+    assert.deepEqual([row, view], before.slice(0, 2), "nothing below it moves");
+    assert.deepEqual([list.left, list.right, list.top], [row.left, row.right, row.bottom], "directly below the row, as wide");
+    await click(page, "button.sl-guide-head");
+    assert.equal((await courseList(student)).open, false, "a second click closes it");
+
+    await chooseCourse(page, pos.id);
+    assert.equal((await courseList(student)).open, false);
+    await led(student, "POS 8XLG");
+    const pos8 = await courseList(student);
+    assert.deepEqual([pos8.row.name, pos8.row.expanded, pos8.focus, chosenIn(pos8)], ["Course: POS 8XLG", "false", "row", ["POS 8XLG"]]);
+    const without = await shown(student);
+    assert.deepEqual([without.view, without.tabs, without.line], ["tree", [], null]);
+    assert.match(without.before.text, /in the folder Second/);
+    await remembered(student, "gc", pos.id);
+    assert.equal((await logButton(student)).current, "POS · 8XLG", "the top bar's list follows");
+
+    await chooseCourse(page, wmc.id);
+    await led(student, "WMC 8XLG");
+    const back = await shown(student);
+    assert.deepEqual([back.view, back.tabs.length, back.after.to], ["material", 3, href(pages.panache)]);
+    assert.match(back.line, /WMC · 8XLG/);
+    assert.equal(await page.evaluate(() => window.__same), true, "no reload");
+    await remembered(student, "gc", wmc.id);
+    await chooseCourse(page, pos.id);
+    await remembered(student, "gc", pos.id);
+    await open(student, pages.queries);
+    const next = await courseList(student);
+    assert.deepEqual([next.row.name, chosenIn(next)], ["Course: POS 8XLG", ["POS 8XLG"]], "on the next page");
+    // The offer above the tree is the other way to change it.
+    await click(page, ".sl-guide-other button");
+    await led(student, "WMC 8XLG");
+    assert.deepEqual([(await courseList(student)).row.name, chosenIn(await courseList(student))], ["Course: WMC 8XLG", ["WMC 8XLG"]]);
+  });
+
+  test("the list is worked by the keyboard like a native one, and closes without a change on Escape, Tab and a click beside it", async () => {
+    const { page } = student;
+    const press = async (...keys) => {
+      for (const key of keys) await page.keyboard.press(key);
+      return courseList(student);
+    };
+    await withDbi(["Introduction"], async () => {
+      await setPreferences(student, { sv: "t", gc: wmc.id });
+      await open(student, pages.queries);
+      const names = (await courseList(student)).options.map((option) => option.name);
+      assert.equal(names.length, 3);
+      const ids = (await courseList(student)).options.map((option) => option.id);
+      // Led by the first, whatever time of the day the check runs at.
+      await setPreferences(student, { sv: "t", gc: ids[0] });
+      await open(student, pages.queries);
+      await page.focus(".sl-guide-head");
+      let state = await press("ArrowDown");
+      assert.deepEqual([state.open, state.focus], [true, names[0]], "the first press opens it on the course in effect");
+      assert.equal((await press("ArrowUp")).focus, names[0], "no way past the first");
+      assert.equal((await press("End")).focus, names[2]);
+      assert.equal((await press("ArrowDown")).focus, names[2], "nor past the last");
+      assert.equal((await press("Home")).focus, names[0]);
+      for (const name of [...names.slice(1), names[0]]) assert.equal((await press(name[0].toLowerCase())).focus, name, `the letter of ${name}`);
+      assert.equal((await press("x")).focus, names[0], "a letter of no course");
+      state = await press("ArrowDown", "Escape");
+      assert.deepEqual([state.open, state.focus, state.row.expanded, chosenIn(state)], [false, "row", "false", [names[0]]]);
+
+      for (const key of ["Enter", "Space", "ArrowUp"]) {
+        assert.deepEqual((({ open: isOpen, focus }) => [isOpen, focus])(await press(key)), [true, names[0]], key);
+        await press("Escape");
+      }
+      await press("ArrowDown", "Tab");
+      state = await courseList(student);
+      assert.deepEqual([state.open, state.focus], [false, null], "Tab goes on from the row");
+
+      await click(page, "button.sl-guide-head");
+      await clickIntoTree(page);
+      state = await courseList(student);
+      assert.deepEqual([state.open, state.row.expanded, chosenIn(state)], [false, "false", [names[0]]], "a click into the tree");
+      assert.equal((await effectivePreferences(student)).gc, ids[0], "nothing was chosen");
+
+      await page.focus(".sl-guide-head");
+      state = await press("ArrowDown", "ArrowDown", "Enter");
+      assert.deepEqual([state.open, state.focus], [false, "row"]);
+      await led(student, names[1]);
+      assert.deepEqual(chosenIn(await courseList(student)), [names[1]]);
+      await remembered(student, "gc", ids[1]);
+      await press("ArrowDown", "End", "Space");
+      await led(student, names[2]);
+      await remembered(student, "gc", ids[2]);
+    });
+  });
+
+  test("a course whose material does not come leaves row, list and memory at the one in effect", async () => {
+    const { page } = student;
+    await setPreferences(student, { sv: "l", gc: wmc.id });
+    await open(student, pages.queries);
+    await page.evaluate(() => {
+      const real = window.fetch;
+      window.fetch = (...args) => {
+        if (!String(args[0]).includes("/exam/api/my/guide")) return real(...args);
+        window.__refused = true;
+        return Promise.resolve(new Response("{}", { status: 500 }));
+      };
+    });
+    await chooseCourse(page, pos.id);
+    await page.waitForFunction(() => window.__refused, { timeout: 10000 });
+    const state = await courseList(student);
+    assert.deepEqual([state.row.name, chosenIn(state), state.open], ["Course: WMC 8XLG", ["WMC 8XLG"], false]);
+    assert.equal((await shown(student)).view, "material");
+    assert.equal((await effectivePreferences(student)).gc, wmc.id);
+  });
+
+  test("with one course the row is a label: no button, no list, passed by the Tab key", async () => {
+    const { page } = student;
+    /** Whether Tab from the last tab of the material stops at the row. */
+    const stops = async () => {
+      await page.focus(".sl-tab:last-child");
+      await page.keyboard.press("Tab");
+      return page.evaluate(() => Boolean(document.activeElement.closest(".sl-guide-head")));
+    };
+    await setPreferences(student, { sv: "l", gc: wmc.id });
+    await open(student, pages.queries);
+    assert.equal(await stops(), true, "with two courses it does");
+    await withoutPos(async () => {
+      await open(student, pages.queries);
+      const state = await courseList(student);
+      assert.deepEqual(state.row, { tag: "DIV", name: null, text: "WMC 8XLG", popup: null, expanded: null, controls: null });
+      assert.deepEqual([state.list, await page.$(".sl-guide-head :is(svg, button, select, [tabindex])")], [null, null]);
+      assert.equal(await stops(), false);
+      await click(page, ".sl-guide-head");
+      assert.equal((await shown(student)).course, "WMC 8XLG");
+    });
+  });
+
+  test("every entry stands on its family's colour, readable in both schemes, and two classes of one subject name their class", async () => {
+    const { year } = await examFixture(teacher);
+    const made = await createClassFor(teacher, year.id, { name: "7XLG", students: [] });
+    assert.equal(made.status, 200, JSON.stringify(made.json));
+    let second;
+    try {
+      second = (await fetchAs(teacher, `/exam/api/classes/${made.json.id}/courses`, { method: "POST", body: { subject: "WMC", language: "en" } })).json;
+      database((db) => {
+        enterLessons(db, second.id, teacher.username, [{ weekday: 1, period: 1 }], parsePeriods(periodList));
+        db.prepare("INSERT INTO plan_entry (course_id, date, period, position, text) VALUES (?, ?, 1, 0, 'Introduction')").run(second.id, day(7));
+      });
+      for (const dm of [0, 1]) {
+        await setPreferences(teacher, { dm, sv: "l", gc: wmc.id });
+        await open(teacher, pages.queries);
+        await click(teacher.page, "button.sl-guide-head");
+        const { options } = await courseList(teacher);
+        assert.deepEqual(options.filter((option) => option.name.startsWith("WMC")).map(({ name, marked }) => [name, marked]).sort(), [["WMC 7XLG", false], ["WMC 8XLG", true]]);
+        assert.deepEqual(options.filter((option) => option.marked).map((option) => option.name), ["WMC 8XLG"]);
+        const looks = await teacher.page.$$eval("#slGuideCourses li", (all) =>
+          all.map((option) => {
+            const { color, backgroundColor } = getComputedStyle(option);
+            const [text, ground] = [color, backgroundColor].map((value) => {
+              const [r, g, b] = value.match(/[\d.]+/g).map((part) => part / 255).map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4));
+              return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            });
+            return { id: Number(option.dataset.course), look: `${color} on ${backgroundColor}`, contrast: (Math.max(text, ground) + 0.05) / (Math.min(text, ground) + 0.05) };
+          })
+        );
+        for (const course of [wmc, second, pos]) assert.equal(looks.find((option) => option.id === course.id).look, await strongOf(teacher, familyOf(course)), `${course.subject}, dm ${dm}`);
+        assert.deepEqual(looks.filter((option) => option.contrast < 4.5), [], `dm ${dm}`);
+      }
+    } finally {
+      await setPreferences(teacher, {});
+      if (second) {
+        database((db) => db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(second.id));
+        await fetchAs(teacher, `/exam/api/courses/${second.id}`, { method: "DELETE" });
+      }
+      await deleteClassAsAdmin(made.json.id);
+    }
+  });
+
+  test("on a phone the entries are high enough for a finger and a long list scrolls inside the drawer", async () => {
+    const { page } = student;
+    await setPreferences(student, { sv: "l", gc: wmc.id });
+    await page.setViewport({ width: 390, height: 844 });
+    try {
+      await open(student, pages.queries);
+      await page.evaluate(() => toggleSidebar());
+      await page.waitForFunction(() => document.querySelector("#sidebar").getBoundingClientRect().left === 0, { timeout: 5000 });
+      await click(page, "button.sl-guide-head");
+      const measure = () =>
+        page.evaluate(() => {
+          const list = document.querySelector("#slGuideCourses");
+          const { left, right, bottom } = list.getBoundingClientRect();
+          const drawer = document.querySelector("#sidebar").getBoundingClientRect();
+          const heights = [document.querySelector(".sl-guide-head"), ...list.children].map((element) => element.getBoundingClientRect().height);
+          return { least: Math.min(...heights), inside: left >= drawer.left && right <= drawer.right && bottom <= drawer.bottom, scrolls: list.scrollHeight > list.clientHeight, wide: list.scrollWidth > list.clientWidth };
+        });
+      const short = await measure();
+      assert.ok(short.least >= 40, `${short.least} px`);
+      assert.deepEqual([short.inside, short.scrolls, short.wide], [true, false, false]);
+      // More courses than any reader of the suite has: the same entries again and again.
+      await page.evaluate(() => {
+        const list = document.querySelector("#slGuideCourses");
+        const entries = [...list.children];
+        for (let i = 0; i < 20; i += 1) list.append(...entries.map((entry) => entry.cloneNode(true)));
+      });
+      const long = await measure();
+      assert.ok(long.least >= 40, `${long.least} px`);
+      assert.deepEqual([long.inside, long.scrolls, long.wide], [true, true, false]);
+      // Escape closes the list and not the drawer.
+      await page.keyboard.press("Escape");
+      assert.equal((await courseList(student)).open, false);
+      assert.equal(await page.evaluate(() => document.documentElement.classList.contains("sl-drawer-open")), true);
+    } finally {
+      await page.evaluate(() => setDrawer(false));
+      await page.setViewport({ width: 1440, height: 900 });
+    }
   });
 
   // ---- The colours of the course (`reader-course-colours`) ----
@@ -18787,7 +19060,7 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
       await open(student, pages.queries);
       await page.evaluate(() => (window.__same = true));
       for (const course of [wmc, dbi, pos, wmc]) {
-        await page.select(".sl-guide-choice select", String(course.id));
+        await chooseCourse(page, course.id);
         await page.waitForFunction((subject) => document.querySelector(".sl-guide-subject").textContent === subject, { timeout: 10000 }, course.subject);
         const { row, sign } = await colours(student);
         assert.equal(row, await strongOf(student, familyOf(course)), course.subject);
@@ -18859,7 +19132,7 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
     await open(student, pages.queries);
     const topic = await valueOf(student, "--sl-topic-2");
     assert.equal((await colours(student)).folderHead, await valueOf(student, "--sl-topic-none"));
-    await page.select(".sl-guide-choice select", String(pos.id));
+    await chooseCourse(page, pos.id);
     await page.waitForFunction(() => document.querySelector(".sl-guide-subject").textContent === "POS", { timeout: 10000 });
     const changed = await colours(student);
     assert.deepEqual([changed.html, changed.folderHead, changed.number, changed.row], [{ course: "blue", topic: "2", folderTopic: "2" }, topic, topic, await strongOf(student, "blue")]);
@@ -18951,7 +19224,7 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
     await open(teacher, pages.queries);
     const state = await shown(teacher);
     assert.equal(state.course, "WMC 8XLG");
-    assert.ok((await teacher.page.$$eval(".sl-guide-choice option", (options) => options.map((option) => option.textContent))).includes("POS 8XLG"));
+    assert.ok((await courseList(teacher)).options.some((option) => option.name === "POS 8XLG"));
     assert.deepEqual(state.tabs.map((tab) => tab.number), ["1", "2", null]);
     assert.equal(rowOn(state, day(2)).to, href(pages.teachers));
     assert.equal(state.after.to, href(pages.teachers));
@@ -18972,6 +19245,7 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
         const state = await shown(session);
         assert.deepEqual([state.view, state.course, state.tabs, state.material, state.tree, state.folders, state.line], [null, null, [], false, true, true, null], session.role);
         assert.deepEqual(asked, [], session.role);
+        assert.equal(await session.page.$(".sl-guide-head, .sl-guide-courses"), null, `${session.role}: no row and no list`);
         const { html, folderHead } = await colours(session);
         assert.deepEqual([html, folderHead], [{ topic: "2" }, await valueOf(session, "--sl-topic-2")], `${session.role}: the folders' colours, none of a course`);
         assert.match(state.after.text, /in the folder Second/);
@@ -19036,7 +19310,7 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
     assert.equal((await effectivePreferences(student)).gc, pos.id, "remembered before the page opens");
     await open(student, pages.queries);
     assert.equal((await shown(student)).course, "POS 8XLG", "the sidebar follows");
-    await page.select(".sl-guide-choice select", String(wmc.id));
+    await chooseCourse(page, wmc.id);
     await remembered(student, "gc", wmc.id);
     assert.equal((await logButton(student)).current, "WMC · 8XLG", "the list follows the sidebar on the same page");
     await reads(student, pages.queries);
@@ -19063,23 +19337,14 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
   });
 
   test("with one course the button is a link; a teacher, in student view too, and a student without a course have none", async () => {
-    const kept = database((db) => {
-      const rows = db.prepare("SELECT * FROM plan_entry WHERE course_id = ?").all(pos.id);
-      db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(pos.id);
-      return rows;
-    });
-    try {
+    await withoutPos(async () => {
       await setPreferences(student, { gc: pos.id });
       await reads(student, pages.queries);
       const { to, listed, courses } = await logButton(student);
       assert.deepEqual([to, listed, courses], [logPage(wmc), false, []]);
       await setPreferences(student, { st: "l", gc: pos.id });
       assert.equal(await rootOf(student), logPage(wmc), "the root passes over the remembered course that is gone");
-    } finally {
-      database((db) => {
-        for (const row of kept) db.prepare(`INSERT INTO plan_entry (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`).run(...Object.values(row));
-      });
-    }
+    });
     try {
       for (const vt of [1, 0]) {
         await setPreferences(teacher, { vt });

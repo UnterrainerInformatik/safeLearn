@@ -4833,18 +4833,21 @@ async function getGuideFrame(req, ofCorpus) {
   if (guide === null) return "";
   const { t } = await i18nOf(req);
   const { courses, course } = guide;
-  const nameOf = ({ subject, className }) => `${subject} ${className.toUpperCase()}`;
   const hidden = course.curriculum ? "" : " hidden";
   const material = escapeHtmlAttribute(t("app.guide.material"));
+  const parts = ({ subject, className }) => `<b class="sl-guide-subject">${escapeHtmlAttribute(subject)}</b> <span class="sl-guide-class">${escapeHtmlAttribute(className.toUpperCase())}</span>`;
+  const about = `class="sl-guide-head" data-course="${course.id}" data-script="${escapeHtmlAttribute(lessonGuide.script)}"`;
+  // One course is a label. With several the row is the button of a listbox (`reader-course-switch`), which the page script works.
+  const option = (each) =>
+    `<li role="option" tabindex="-1" aria-selected="${each === course}" data-course="${each.id}"${each.family ? ` data-sl-course="${each.family}"` : ""}>${lucideIcon("Check", "inherit")}${parts(each)}</li>`;
+  const row =
+    courses.length < 2
+      ? `<div ${about}>${parts(course)}</div>`
+      : `<button type="button" ${about} aria-haspopup="listbox" aria-expanded="false" aria-controls="slGuideCourses" aria-label="${escapeHtmlAttribute(t("app.guide.course", { course: `${course.subject} ${course.className.toUpperCase()}` }))}">${parts(course)}${lucideIcon("ChevronDown", "inherit")}</button>
+    <ul id="slGuideCourses" class="sl-guide-courses" role="listbox" tabindex="-1" aria-label="${escapeHtmlAttribute(t("app.guide.courses"))}" hidden>${courses.map(option).join("")}</ul>`;
   return `
     <nav class="sl-thumb sl-tabs" aria-label="${material}"${hidden}></nav>
-    <div class="sl-guide-head" data-course="${course.id}" data-script="${escapeHtmlAttribute(lessonGuide.script)}"><b class="sl-guide-subject">${escapeHtmlAttribute(course.subject)}</b><span class="sl-guide-class">${escapeHtmlAttribute(course.className.toUpperCase())}</span>${
-      courses.length < 2
-        ? ""
-        : `<span class="sl-guide-choice"><span aria-hidden="true">${escapeHtmlAttribute(t("app.guide.course"))}</span>${lucideIcon("ChevronDown", null, "14px")}<select aria-label="${escapeHtmlAttribute(t("app.guide.course"))}" onchange="chooseGuideCourse(this.value)">${courses
-            .map((each) => `<option value="${each.id}"${each === course ? " selected" : ""}>${escapeHtmlAttribute(nameOf(each))}</option>`)
-            .join("")}</select></span>`
-    }</div>
+    ${row}
     <div class="sl-guide-place"${ofCorpus ? "" : " hidden"}></div>
     <section id="slMaterial" class="sl-material" aria-label="${material}" aria-busy="true"></section>`;
 }

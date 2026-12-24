@@ -535,9 +535,15 @@ function rememberMaterial(open) {
   setParam("sv", open ? "l" : "t");
 }
 
+/** The course whose material is on its way, null when none is. */
+let courseAsked = null;
+
 /** The course chosen to be led by, remembered once its material is there. */
 async function chooseGuideCourse(id) {
-  if ((await (await guide)?.choose(Number(id))) !== true) return;
+  courseAsked = String(id);
+  const shown = await (await guide)?.choose(Number(id));
+  if (courseAsked === String(id)) courseAsked = null;
+  if (shown !== true) return;
   markLogCourse(id);
   setParam("gc", Number(id));
 }
@@ -614,6 +620,89 @@ function initLogCourses() {
 document.addEventListener("DOMContentLoaded", initLogCourses);
 
 /**
+ * The list of courses under the row that names the course, for a reader with
+ * several (`reader-course-switch`, design D2, D5): a listbox worked like a native
+ * one, the focus moving through its entries. `chooseGuideCourse` changes the course.
+ */
+function initGuideCourses() {
+  const row = guideHead();
+  const list = document.getElementById("slGuideCourses");
+  if (!row || !list) return;
+  const options = [...list.children];
+  const show = (open) => {
+    list.hidden = !open;
+    row.setAttribute("aria-expanded", String(open));
+  };
+  const close = () => {
+    // Before the list goes, so the focus is never lost with it.
+    row.focus({ preventScroll: true });
+    show(false);
+  };
+  const open = () => {
+    show(true);
+    const chosen = options.find((option) => option.getAttribute("aria-selected") === "true") ?? options[0];
+    chosen.focus({ preventScroll: true });
+    chosen.scrollIntoView({ block: "nearest" });
+  };
+  const choose = (option) => {
+    close();
+    const { course } = option.dataset;
+    if (course !== (courseAsked ?? row.dataset.course)) chooseGuideCourse(course);
+  };
+  /** The next course after the entry at `at` whose subject begins with `letter`, round the end. */
+  const beginningWith = (letter, at) =>
+    [...options.slice(at + 1), ...options.slice(0, at + 1)].find((option) => option.querySelector(".sl-guide-subject").textContent.toLocaleLowerCase().startsWith(letter.toLocaleLowerCase()));
+
+  row.addEventListener("click", () => (list.hidden ? open() : close()));
+  list.addEventListener("click", (event) => {
+    const option = event.target.closest("[role=option]");
+    if (option) choose(option);
+  });
+  // Caught on its way down, so nothing that keeps a click to itself leaves the list open.
+  document.addEventListener("click", (event) => {
+    if (!list.hidden && !row.contains(event.target) && !list.contains(event.target)) show(false);
+  }, true);
+  const onKey = (event) => {
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    if (list.hidden) {
+      // Enter and Space are the button's own click.
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      event.preventDefault();
+      open();
+      return;
+    }
+    const at = options.indexOf(document.activeElement);
+    if (event.key === "Tab") {
+      // The list is no stop of its own: Tab goes on from the row.
+      close();
+      return;
+    }
+    if (event.key === "Escape") close();
+    else if ((event.key === "Enter" || event.key === " ") && at >= 0) choose(options[at]);
+    else {
+      const to = {
+        ArrowDown: options[Math.min(at + 1, options.length - 1)],
+        ArrowUp: options[Math.max(at - 1, 0)],
+        Home: options[0],
+        End: options.at(-1),
+      }[event.key] ?? (event.key.length === 1 && event.key !== " " ? beginningWith(event.key, at) : null);
+      if (!to) return;
+      to.focus();
+    }
+    event.preventDefault();
+  };
+  const onFocusOut = ({ relatedTarget }) => {
+    if (!list.hidden && relatedTarget && relatedTarget !== row && !list.contains(relatedTarget)) show(false);
+  };
+  for (const part of [row, list]) {
+    part.addEventListener("keydown", onKey);
+    part.addEventListener("focusout", onFocusOut);
+  }
+}
+
+document.addEventListener("DOMContentLoaded", initGuideCourses);
+
+/**
  * Loads the guide, once: on a page of the corpus always, since the page itself
  * says where it stands; elsewhere when the sidebar is there to be seen, and
  * never while the page around a test hides it.
@@ -663,7 +752,7 @@ function setCourseColours({ family, material, tone = null }) {
 function dropGuide() {
   setSidebarView("tree");
   setCourseColours({ family: null, material: false });
-  for (const part of document.querySelectorAll("#sidebar :is(.sl-tabs, .sl-guide-head, .sl-guide-place, .sl-material), #slGuideLine")) part.remove();
+  for (const part of document.querySelectorAll("#sidebar :is(.sl-tabs, .sl-guide-head, .sl-guide-courses, .sl-guide-place, .sl-material), #slGuideLine")) part.remove();
   document.querySelector("#sidebar .sl-thumb")?.removeAttribute("hidden");
 }
 

@@ -692,7 +692,7 @@ describe("the rows of the navigation tree", () => {
       await open(teacher, page);
       return teacher.page.evaluate(() => ({
         links: ["before", "after"].map((side) => document.querySelector(`.sl-pager .sl-pager-${side}`)).map((a) => (a ? [decodeURIComponent(a.getAttribute("href")), a.querySelector("small").textContent] : null)),
-        guide: document.querySelectorAll(".sl-tabs, .sl-guide-head, .sl-material, #slGuideLine, html[data-sl-course], html[data-sl-material], html[data-sl-folder-topic]").length,
+        guide: document.querySelectorAll(".sl-tabs, .sl-guide-head, .sl-guide-courses, .sl-material, #slGuideLine, html[data-sl-course], html[data-sl-material], html[data-sl-folder-topic]").length,
       }));
     };
     const folder = await (async () => {
