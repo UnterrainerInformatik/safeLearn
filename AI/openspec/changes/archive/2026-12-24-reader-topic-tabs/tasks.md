@@ -51,4 +51,4 @@
 - [x] 6.2 Time the guide request before and after on the 48-course seed of `reader-lesson-guide` task 5.2 (48 courses, one curriculum of 90 pages with a lesson plan: median 10.5 to 10.9 ms before, 11.0 to 11.2 ms after)
 - [x] 6.3 Run the unit group and the affected browser groups; ask Gerald before a full `npm test` and note the change in `AI/memory/test-full-run-state.md`
 - [x] 6.4 Update `docs-exam-module.md`, `AI/architecture.md` and the reader's section of `DESIGN.md`
-- [ ] 6.5 At archive: reword the Purpose of `openspec/specs/reader-lesson-guide/spec.md`, which still speaks of the sidebar showing the course's lessons
+- [x] 6.5 At archive: reword the Purpose of `openspec/specs/reader-lesson-guide/spec.md`, which still speaks of the sidebar showing the course's lessons
