@@ -21,25 +21,6 @@ Dazu am 2026-09-13 beobachtet: **manuell ausgelöste Syncs setzen `lastSync` nic
 
 # Exam
 
-## Testseite der Schüler: immer nur eine Frage, nur vorwärts
-Die Seite, auf der Schüler einen Online-Test schreiben (`exam/client/attempt.js`). Vorgehen: zuerst ein Explore mit `impeccable`, dann der Change. (Gerald, 2026-12-23)
-
-**Fix entschieden:**
-- Es ist immer nur **eine** Frage sichtbar. Die Reihenfolge ist wie bisher pro Schüler gemischt.
-- Mit „Weiter“ geht es zur nächsten Frage, **zurück geht es nicht mehr**.
-- Das letzte „Weiter“ gibt den Test ab.
-- Der Fortschritt wird im Verhältnis zur Anzahl der Fragen des aktuellen Tests angezeigt (z. B. „Frage 4 von 12“).
-
-**Warum:** Schüler sollen eine Frage nicht stumm stehen lassen können, damit der Nachbar sie abschreibt.
-
-**Im Explore zu klären:**
-- Durchsetzung am Server: Er darf nur die aktuelle Frage ausliefern und für verlassene Fragen keine Antwort mehr annehmen. Sonst reichen Neuladen oder die Entwicklerwerkzeuge, um zurückzukommen.
-- Neuladen, Absturz oder zweites Gerät: Der Schüler landet wieder bei der aktuellen Frage.
-- „Weiter“ ohne Antwort: erlaubt, mit Rückfrage oder gesperrt? Und braucht das letzte „Weiter“ eine Bestätigung wie heute die Abgabe?
-- Eine lange offen gelassene Frage bleibt weiter abschreibbar: reicht die Gesamtzeit, oder braucht es eine Zeit pro Frage?
-- Gilt es für jeden Test oder ist es pro Test einstellbar? Was gilt für laufende Tests beim Ausrollen, für die Vorschau der Lehrkraft und für Freitextfragen?
-- Live-Ansicht der Lehrkraft: zeigen, bei welcher Frage jeder steht?
-
 
 # MCP
 
