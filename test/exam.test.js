@@ -18856,8 +18856,9 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
     const excursion = await fetchAs(teacher, `/exam/api/calendar?class=${klass.id}`, { method: "PUT", body: { from: day(4), to: day(4), off: true, label: "Excursion" } });
     assert.equal(excursion.status, 200, JSON.stringify(excursion.json));
     database((db) => {
-      schoolDaysOff = db.prepare("SELECT * FROM time_off WHERE class_id IS NULL AND course_id IS NULL").all();
-      db.prepare("DELETE FROM time_off WHERE class_id IS NULL AND course_id IS NULL").run();
+      // Of the current year alone: a year closed by an earlier group refuses every change to its days off.
+      schoolDaysOff = db.prepare("SELECT * FROM time_off WHERE school_year_id = ? AND class_id IS NULL AND course_id IS NULL").all(year.id);
+      db.prepare("DELETE FROM time_off WHERE school_year_id = ? AND class_id IS NULL AND course_id IS NULL").run(year.id);
       const periods = parsePeriods(periodList);
       const every = (period) => [1, 2, 3, 4, 5].map((weekday) => ({ weekday, period }));
       // POS is taught later the same day, so WMC's next lesson comes first except between the two.

@@ -170,6 +170,11 @@ const restrictedFiles = [
     content: "Graded: test for teachers only",
   },
   {
+    path: "/md/reader-tests/(04) Teachers/(01) Notes.md",
+    directive: ["teacher"],
+    content: "Every page of this folder is hidden from students",
+  },
+  {
     path: "/md/test-fileperms-teachers.md",
     directive: ["teacher"],
     content: "Only visible to teachers",
