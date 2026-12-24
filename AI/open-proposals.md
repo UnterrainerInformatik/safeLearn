@@ -5,6 +5,32 @@
 
 # Reader
 
+## Kursfarben: jedes Fach eine Farbfamilie, Kursleiste als Schalter
+Auf den ersten Blick sehen, in welchem Kurs man ist. Baut auf `reader-topic-tabs` auf und ändert dessen Specs, also erst nach dessen Archivierung anlegen. (Gerald, 2026-12-24, nach Probebildern mit WMC in Orange und POS in Blau)
+
+**Fix entschieden:**
+- Die Farbe hängt am **Fach**, nicht am einzelnen Kurs: WMC ist in jeder Klasse und jedem Jahr orange.
+- Die Kursleiste und das Kursschild in der Zeile unter der Topbar tragen die kräftige Kursfarbe. Die Reiter und die Stoffansicht tragen Töne aus der Familie des Fachs.
+- Eine Seite aus dem Stoff übernimmt die Farbe ihres Reiters statt der ihres Ordners.
+- **Acht** Töne pro Familie (vier waren Gerald zu wenig), abwechselnd dunkel mit weißer und hell mit dunkler Schrift. Ab dem neunten Block von vorne.
+- Kein natives `select` in der Kursleiste mehr: Ein Klick auf die **ganze Leiste** klappt nach unten eine selbst gebaute Liste auf. Jeder Kurs steht dort mit seiner Bezeichnung auf dem Grund seiner Kursfarbe, die Auswahl wechselt den Kurs.
+
+**Vorgeschlagen, von Gerald noch nicht ausdrücklich bestätigt:**
+- Sechs Familien (Orange, Blau, Grün, Violett, Pink, Türkis), automatisch vergeben und von der Lehrkraft änderbar. Bei mehr Fächern wiederholt sich eine, der Name steht immer dabei.
+- Ordner im Baum neutral grau, sobald ein Kurs mit Stoff gewählt ist; heute fällt ein violetter Ordner neben Orange heraus. Ohne Kurs oder ohne Lehrplan bleiben die Ordnerfarben.
+- Liste: Klasse neben dem Fach (zwei Klassen im selben Fach haben dieselbe Farbe), der gewählte Kurs nicht nur durch Farbe markiert, Pfeiltasten, Enter, Escape, Klick daneben schließt. Bei nur einem Kurs ist die Leiste kein Schalter.
+
+**Probetöne (Reiter 1 bis 8):**
+- WMC, Leiste `#c2410c`: `#a8330f #ffb224 #7a3b12 #ff8a3d #b45309 #e3bb8c #861f1f #f5a68a`
+- POS, Leiste `#1d4ed8`: `#0a5f96 #7cc4f5 #3f35b8 #5fd0e0 #1e3f8f #a9b4ff #155e75 #b3c4de`
+- Schrift auf den hellen (geraden) Tönen `#14181f`, sonst weiß; Kontrast überall mindestens 5,0.
+
+**An den Probebildern zu richten:**
+- Farbiger Text auf Weiß (Seitennummer, offene Seite in der Topbar) ist bei hellen Tönen zu blass und braucht einen dunkleren Ton.
+- Im dunklen Schema wird der Grund der Stoffansicht bei hellen Tönen zu hell, graue Schrift verliert Kontrast.
+- Ähnliche Paare auseinanderziehen: WMC 6 und 8, POS 1 und 7. Alle Familien mit HW/MTST (rot) und EXE (gelb) prüfen.
+- Zu klären: wo die Farbe pro Fach gespeichert wird und wer sie ändern darf, wenn mehrere Lehrkräfte dasselbe Fach unterrichten.
+
 # Directory-Search
 
 ## Offen: Aufbewahrungsregel läuft nirgends
