@@ -16,6 +16,7 @@ import { createFormat } from "./i18n/format.js";
 import { languageNames, languages, locales } from "./i18n/t.js";
 import { schemes, themes, topicOf } from "./reader-themes.js";
 import * as lucideIcons from "lucide-static";
+import { lessonLogPage, rememberedCourse, startChoice } from "./start-page.js";
 import { isMap, isNode, isScalar, parseDocument } from "yaml";
 
 const internalTags = {
@@ -1647,7 +1648,8 @@ let lessonGuide = null;
  * What leads a reader along their courses' lesson logs (`reader-lesson-guide`,
  * design D1), set by the module at start-up: `courses(req)` answers the
  * reader's courses (`[{ id, subject, className }]`) at once, the one whose next
- * lesson comes first at the front; `script` is the module script that fills
+ * lesson comes first at the front; `studentCourses(req)` those of them the
+ * session is a student of (`reader-lesson-log-entry`); `script` is the module script that fills
  * the lesson log view. Null takes it away again.
  */
 export function registerLessonGuide(guide) {
@@ -1673,10 +1675,55 @@ async function guideOf(req) {
       req.lessonGuide = null;
     } else {
       const { sv, gc } = (await getPermissionContext(req)).preferences;
-      req.lessonGuide = { courses, course: courses.find((course) => course.id === Number(gc)) ?? courses[0], view: sv === "t" ? "tree" : "log" };
+      req.lessonGuide = { courses, course: rememberedCourse(courses, gc), view: sv === "t" ? "tree" : "log" };
     }
   }
   return req.lessonGuide;
+}
+
+/**
+ * The courses with a lesson log this request reaches as a student, for the top
+ * bar's button, the choice "Start with" and the root (`reader-lesson-log-entry`):
+ * none for a session acting as a teacher, without the module, and when the
+ * module fails. Read once per request.
+ */
+export function studentCoursesOf(req) {
+  req.studentLogCourses ??= (async () => {
+    if (lessonGuide === null || (await hasSomeRoles(req, ["teacher"], true))) return [];
+    try {
+      return lessonGuide.studentCourses(req);
+    } catch (error) {
+      console.error("The student's courses could not be read; the page offers no lesson log:", error);
+      return [];
+    }
+  })();
+  return req.studentLogCourses;
+}
+
+/** A course as its students know it: subject and class. */
+const logCourseName = ({ subject, className }) => `${subject} · ${className.toUpperCase()}`;
+
+/**
+ * The top bar's way to the lesson log (`reader-lesson-log-entry`, design D2):
+ * a link with one course, a button with the list of them with several, the
+ * remembered one marked. The page script opens and closes the list.
+ */
+async function lessonLogButton(req, t) {
+  const courses = await studentCoursesOf(req);
+  if (courses.length === 0) return "";
+  const name = escapeHtmlAttribute(t("app.topbar.lessonLog"));
+  const look = `id="slLogButton" class="sl-button sl-exam-button" title="${name}" aria-label="${name}"`;
+  const content = `${lucideIcon("CalendarDays")}<span class="sl-exam-button-label">${name}</span>`;
+  if (courses.length === 1) return `<a ${look} href="${lessonLogPage(courses[0])}">${content}</a>`;
+  const current = rememberedCourse(courses, (await getPermissionContext(req)).preferences.gc);
+  const items = courses.map(
+    (course) =>
+      `<a role="menuitem" tabindex="-1" href="${lessonLogPage(course)}" data-course="${course.id}"${course === current ? ' aria-current="true"' : ""}>${escapeHtmlAttribute(logCourseName(course))}</a>`
+  );
+  return `<div class="sl-log-choice">
+        <button type="button" ${look} aria-haspopup="menu" aria-expanded="false" aria-controls="slLogCourses">${content}</button>
+        <div id="slLogCourses" class="sl-log-courses" role="menu" aria-label="${name}" hidden>${items.join("")}</div>
+      </div>`;
 }
 
 function escapeHtmlAttribute(value) {
@@ -4400,8 +4447,8 @@ function segments(setter, choices, chosen) {
  * One choice of the settings menu that the server renders: a click on one of
  * its buttons writes the value and reloads (`ui-language`, design D6).
  */
-function choiceGroup(label, setter, choices, chosen) {
-  return `<div class="sl-menu-choice" role="group" aria-label="${escapeHtmlAttribute(label)}">
+function choiceGroup(label, setter, choices, chosen, id = "") {
+  return `<div class="sl-menu-choice" role="group" aria-label="${escapeHtmlAttribute(label)}"${id === "" ? "" : ` id="${id}"`}>
       <span class="sl-menu-choice-label">${escapeHtmlAttribute(label)}</span>
       <span class="sl-menu-choice-buttons sl-segments">${segments(setter, choices, chosen)}</span>
     </div>`;
@@ -4436,7 +4483,8 @@ async function getAdminMenuSection(req, t) {
  */
 async function getTopdownMenu(req) {
   const { t, lang, loc } = await i18nOf(req);
-  const { dm, th } = (await getPermissionContext(req)).preferences;
+  const { dm, th, st, sl } = (await getPermissionContext(req)).preferences;
+  const studentCourses = await studentCoursesOf(req);
   const text = (key) => escapeHtmlAttribute(key);
   const group = (heading, content) => `<div class="sl-menu-group" role="group" aria-label="${text(heading)}">
       <span class="sl-menu-heading">${text(heading)}</span>
@@ -4517,7 +4565,17 @@ async function getTopdownMenu(req) {
         : "") +
         toggle("optionalFs", "toggleViewOptional", t("app.menu.optional")) +
         (asTeacher ? toggle("variantFs", "toggleViewVariant", t("app.menu.variantPrivate")) : "") +
-        toggle("startWithLastPageCheckbox", "toggleStartWithLastPage", t("app.menu.rememberLastPage"))
+        choiceGroup(
+          t("app.menu.start"),
+          "setStart",
+          [
+            ["h", t("app.menu.startHome")],
+            ...(studentCourses.length > 0 ? [["l", t("app.menu.startLessonLog")]] : []),
+            ["v", t("app.menu.startLastPage")],
+          ],
+          startChoice({ st, sl, studentCourses }),
+          "startChoice"
+        )
     )}
     ${group(
       t("app.menu.languageAndFormat"),
@@ -4710,6 +4768,7 @@ async function getTopBar(startPage, req, title = null, properties = null, crumbs
             )}<span class="sl-exam-button-label">${t("app.topbar.exams")}</span></a>`
           : ""
       }
+      ${await lessonLogButton(req, t)}
       ${
         (await hasSomeRoles(req, ["teacher"])) ? teacherSwitch(t, "studentTeacherFs", "sl-teacher-switch-bar") : ""
       }

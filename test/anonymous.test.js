@@ -21,7 +21,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, afterEach, before, beforeEach, describe, test } from "node:test";
 
-import { click, expectRefusedStart, keepEvidenceOnFailure, openPage, render, setPreferences, shutdown, startAnonymous } from "./harness.js";
+import { click, effectivePreferences, eventually, expectRefusedStart, keepEvidenceOnFailure, openPage, render, setPreferences, shutdown, startAnonymous } from "./harness.js";
 
 keepEvidenceOnFailure(import.meta.filename, { beforeEach, afterEach });
 
@@ -76,6 +76,7 @@ function requestFromPage(reader, reference) {
     return {
       status: response.status,
       redirected: response.redirected,
+      url: response.url,
       bytes: buffer.byteLength,
       text: new TextDecoder().decode(buffer),
     };
@@ -304,10 +305,31 @@ describe("without an identity provider, with teacher as the reader role", () => 
   });
 
   test("with start with the last page on, the root sends the reader to the page it read last", async () => {
-    await setPreferences(reader, { vt: 1, sl: 1 });
+    for (const chosen of [{ st: undefined, sl: 1 }, { st: "v" }]) {
+      await setPreferences(reader, { vt: 1, ...chosen });
+      await render(reader, examPage);
+      await openPage(reader, "/", "#markdown-content");
+      assert.equal(new URL(reader.page.url()).pathname, examPage, JSON.stringify(chosen));
+    }
+  });
+
+  test("without the exam module there is no lesson log button, and the choice of what to start with is between two pages and lasts", async () => {
+    await setPreferences(reader, { vt: 0, st: "v" });
     await render(reader, examPage);
-    await openPage(reader, "/", "#markdown-content");
-    assert.equal(new URL(reader.page.url()).pathname, examPage);
+    const shown = () =>
+      reader.page.evaluate(() => ({
+        button: document.querySelectorAll("#slLogButton").length,
+        choices: [...document.querySelectorAll("#startChoice button")].map((button) => [button.dataset.value, button.getAttribute("aria-pressed")]),
+      }));
+    assert.deepEqual(await shown(), { button: 0, choices: [["h", "false"], ["v", "true"]] });
+    await click(reader.page, ".topdown-menu-chevron");
+    await click(reader.page, '#startChoice button[data-value="h"]');
+    const stored = await eventually(async () => (await effectivePreferences(reader))?.st, "h");
+    assert.equal(stored, "h");
+    await render(reader, examPage);
+    assert.deepEqual((await shown()).choices, [["h", "true"], ["v", "false"]]);
+    const root = await requestFromPage(reader, "/");
+    assert.ok(root.redirected && !root.url.endsWith(examPage), `the root opens the start page, not ${root.url}`);
   });
 
   test("a preference block that does not parse renders with the defaults", async () => {

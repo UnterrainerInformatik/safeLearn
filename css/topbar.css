@@ -41,7 +41,8 @@ body:has(> #wrapper.sl-sidebar-folded) > .topbar-burger {
 
 /* One look for every button of the bar. */
 .topbar-burger.sl-button,
-.topbar-menu > .sl-button {
+.topbar-menu > .sl-button,
+.sl-log-choice > .sl-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -57,11 +58,13 @@ body:has(> #wrapper.sl-sidebar-folded) > .topbar-burger {
 }
 
 .topbar-burger.sl-button span,
-.topbar-menu > .sl-button span:has(> svg) {
+.topbar-menu > .sl-button span:has(> svg),
+.sl-log-choice > .sl-button span:has(> svg) {
   display: flex;
 }
 
-.topbar-menu > .sl-button[aria-expanded="true"] {
+.topbar-menu > .sl-button[aria-expanded="true"],
+.sl-log-choice > .sl-button[aria-expanded="true"] {
   border-color: var(--sl-ink);
   background-color: var(--sl-ink);
   color: var(--sl-paper);
@@ -82,6 +85,56 @@ body:has(> #wrapper.sl-sidebar-folded) > .topbar-burger {
   gap: 8px;
   font-size: 14px;
   white-space: nowrap;
+}
+
+/* The courses under the "Lesson log" button of a student with several
+   (`reader-lesson-log-entry`). */
+.sl-log-choice {
+  position: relative;
+}
+
+.sl-log-courses:not([hidden]) {
+  box-sizing: border-box;
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  /* As wide as the longest name, not as its button; from there to the left edge of a phone. */
+  width: max-content;
+  min-width: 180px;
+  max-width: 280px;
+  max-height: calc(100vh - var(--sl-topbar-height) - 16px);
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--sl-line);
+  border-radius: var(--sl-radius-l);
+  background-color: var(--sl-float);
+  box-shadow: var(--sl-shadow);
+}
+
+.sl-log-courses a {
+  padding: 8px 12px;
+  overflow: hidden;
+  border-radius: var(--sl-radius-m);
+  color: var(--sl-ink);
+  line-height: 20px;
+  text-decoration: none;
+  text-overflow: ellipsis;
+}
+
+.sl-log-courses a:hover {
+  background-color: var(--sl-wash);
+}
+
+.sl-log-courses a[aria-current] {
+  background-color: var(--sl-ink);
+  color: var(--sl-paper);
+  font-weight: 700;
+}
+
+.sl-log-courses a:focus-visible {
+  outline: 2px solid var(--sl-focus);
+  outline-offset: 1px;
 }
 
 /* The way to the page shown (`page-navigation`): Home, the folders or pages
@@ -226,8 +279,12 @@ body:has(> #wrapper.sl-sidebar-folded) > .topbar-burger {
     clip-path: inset(50%);
   }
 
-  .topbar-menu > .sl-exam-button .sl-exam-button-label {
+  .topbar-menu .sl-exam-button-label {
     display: none;
+  }
+
+  .sl-log-courses a {
+    padding-block: 12px;
   }
 
   .sl-teacher-switch-bar {

@@ -111,6 +111,27 @@
   outline-offset: 1px;
 }
 
+/* Names too long to stand side by side: the choices below each other. */
+#startChoice {
+  align-items: start;
+}
+
+#startChoice .sl-menu-choice-label {
+  padding-top: 6px;
+}
+
+#startChoice .sl-segments {
+  grid-auto-flow: row;
+}
+
+#startChoice .sl-segments button {
+  border-left: 0;
+}
+
+#startChoice .sl-segments button + button {
+  border-top: 1px solid var(--sl-line);
+}
+
 /* Buttons that lead somewhere, side by side or below each other. */
 .sl-menu-actions {
   display: flex;

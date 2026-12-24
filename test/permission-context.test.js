@@ -665,3 +665,12 @@ describe("a directive only narrows", () => {
     assert.equal(await shows(teacherSession(), "@@@ teacher, #optional[to 2026-09-30T18:00:00]"), true, "while open, the plain marker");
   });
 });
+
+describe("the choice of what to start with", () => {
+  test("is read with the preferences, and a missing or unknown value as never chosen", async () => {
+    for (const [stored, read] of [["h", "h"], ["l", "l"], ["v", "v"], ["x", undefined], [1, undefined], [undefined, undefined]]) {
+      stubAccount({ st: stored });
+      assert.equal((await getPermissionContext(session())).preferences.st, read, String(stored));
+    }
+  });
+});

@@ -67,26 +67,29 @@ function nextLessonKey(db, courseId, periods, local) {
  * front. A student's are those of the classes whose roster holds them, a
  * teacher's those they teach a lesson of; both only in school years that are
  * not closed, and only courses with a plan: lessons in configured periods, and
- * an entry in one of them or a chosen lesson plan. Synchronous, since the
- * reader asks while it renders.
+ * an entry in one of them or a chosen lesson plan. `asStudent` leaves out the
+ * courses taught, whose students' pages would refuse a teacher
+ * (`reader-lesson-log-entry`, design D1). Synchronous, since the reader asks
+ * while it renders.
  */
-export function lessonGuideCourses(db, username, periods, at = now()) {
+export function lessonGuideCourses(db, username, periods, at = now(), { asStudent = false } = {}) {
   if (!username || periods.length === 0 || !hasPlans(db)) return [];
   const key = username.toLowerCase();
   const configured = periods.map((period) => period.n);
   const inPeriods = `period IN (${configured.map(() => "?").join(", ")})`;
+  const taught = asStudent ? "" : `UNION SELECT course_id FROM course_lesson_teacher WHERE username = ? AND ${inPeriods}`;
   const courses = db
     .prepare(
       `SELECT k.id, k.subject, c.name AS className FROM course k JOIN class c ON c.id = k.class_id JOIN school_year y ON y.id = c.school_year_id
        WHERE y.closed_at IS NULL
          AND k.id IN (
            SELECT o.id FROM roster_entry r JOIN course o ON o.class_id = r.class_id WHERE r.username = ? AND r.left_at IS NULL
-           UNION SELECT course_id FROM course_lesson_teacher WHERE username = ? AND ${inPeriods})
+           ${taught})
          AND EXISTS (SELECT 1 FROM course_lesson l WHERE l.course_id = k.id AND l.${inPeriods})
          AND (k.forecast_id IS NOT NULL OR EXISTS (SELECT 1 FROM plan_entry e WHERE e.course_id = k.id AND e.${inPeriods}))
        ORDER BY c.name COLLATE NOCASE, k.subject COLLATE NOCASE, k.id`
     )
-    .all(key, key, ...configured, ...configured, ...configured)
+    .all(key, ...(asStudent ? [] : [key, ...configured]), ...configured, ...configured)
     .map((row) => ({ ...row }));
   if (courses.length < 2) return courses;
   const next = new Map(courses.map((course) => [course.id, rememberedNextLesson(db, course.id, periods, at)]));

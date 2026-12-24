@@ -18713,6 +18713,173 @@ describe("the lesson log as the reader's guide (reader-lesson-guide)", () => {
     }
   });
 
+  /** The top bar's way to the lesson log, or null without one. */
+  const logButton = (session) =>
+    session.page.evaluate(() => {
+      const button = document.querySelector("#slLogButton");
+      if (!button) return null;
+      const list = document.querySelector("#slLogCourses");
+      return {
+        name: button.getAttribute("aria-label"),
+        beside: (button.closest(".sl-log-choice") ?? button).previousElementSibling?.id,
+        label: button.querySelector(".sl-exam-button-label").checkVisibility(),
+        to: button.getAttribute("href"),
+        expanded: button.getAttribute("aria-expanded"),
+        listed: list?.checkVisibility() ?? false,
+        courses: [...(list?.querySelectorAll("a") ?? [])].map((a) => a.textContent),
+        current: list?.querySelector("[aria-current]")?.textContent ?? null,
+      };
+    });
+  const logPage = (course) => `/exam/my/courses/${course.id}/plan`;
+  /** Where the instance's root leads the session. */
+  const rootOf = async (session) => new URL((await session.page.evaluate(async () => (await fetch("/")).url))).pathname;
+  const reads = (session, file) => openPage(session.page, href(file), "#markdown-content");
+
+  test("the top bar leads a student of several courses to each one's lesson log, and the sidebar and the list follow each other", async () => {
+    const { page } = student;
+    await setPreferences(student, { sv: "l", gc: wmc.id });
+    await open(student, pages.queries);
+    const closed = await logButton(student);
+    assert.deepEqual([...closed.courses].sort(), ["POS · 8XLG", "WMC · 8XLG"]);
+    assert.deepEqual({ ...closed, courses: null }, { name: "Lesson log", beside: "slExamsButton", label: true, to: null, expanded: "false", listed: false, courses: null, current: "WMC · 8XLG" });
+    await click(page, "#slLogButton");
+    let state = await logButton(student);
+    assert.deepEqual([state.expanded, state.listed], ["true", true]);
+
+    const focused = () => page.evaluate(() => document.activeElement.textContent.trim());
+    assert.equal(await focused(), "WMC · 8XLG", "the focus is on the remembered course");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await focused(), "POS · 8XLG");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await focused(), "WMC · 8XLG", "and round");
+    await page.keyboard.press("Escape");
+    state = await logButton(student);
+    assert.deepEqual([state.expanded, state.listed], ["false", false]);
+    assert.equal(await page.evaluate(() => document.activeElement.id), "slLogButton");
+    assert.equal(new URL(page.url()).pathname, encodeURI(href(pages.queries)), "no page was opened");
+    await click(page, "#slLogButton");
+    await click(page, "#markdown-content h1, #markdown-content");
+    assert.equal((await logButton(student)).listed, false, "a click beside it closes it");
+
+    await click(page, "#slLogButton");
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, `#slLogCourses a[data-course="${pos.id}"]`)]);
+    assert.equal(new URL(page.url()).pathname, logPage(pos));
+    assert.equal((await effectivePreferences(student)).gc, pos.id, "remembered before the page opens");
+    await open(student, pages.queries);
+    assert.equal((await shown(student)).course, "POS 8XLG", "the sidebar follows");
+    await page.select(".sl-guide-choice select", String(wmc.id));
+    await remembered(student, "gc", wmc.id);
+    assert.equal((await logButton(student)).current, "WMC · 8XLG", "the list follows the sidebar on the same page");
+    await reads(student, pages.queries);
+    assert.equal((await logButton(student)).current, "WMC · 8XLG", "and on the next");
+  });
+
+  test("on a phone the lesson log button is its icon, the list and the bar stay within the screen", async () => {
+    const { page } = student;
+    await setPreferences(student, { gc: wmc.id });
+    await page.setViewport({ width: 390, height: 844 });
+    try {
+      await reads(student, pages.queries);
+      const state = await logButton(student);
+      assert.deepEqual([state.name, state.label], ["Lesson log", false]);
+      await click(page, "#slLogButton");
+      const boxes = await page.evaluate(() =>
+        ["#slLogCourses", ".topbar-menu"].map((selector) => document.querySelector(selector).getBoundingClientRect()).map(({ left, right }) => left >= 0 && right <= innerWidth)
+      );
+      assert.deepEqual(boxes, [true, true]);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    } finally {
+      await page.setViewport({ width: 1440, height: 900 });
+    }
+  });
+
+  test("with one course the button is a link; a teacher, in student view too, and a student without a course have none", async () => {
+    const kept = database((db) => {
+      const rows = db.prepare("SELECT * FROM plan_entry WHERE course_id = ?").all(pos.id);
+      db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(pos.id);
+      return rows;
+    });
+    try {
+      await setPreferences(student, { gc: pos.id });
+      await reads(student, pages.queries);
+      const { to, listed, courses } = await logButton(student);
+      assert.deepEqual([to, listed, courses], [logPage(wmc), false, []]);
+      await setPreferences(student, { st: "l", gc: pos.id });
+      assert.equal(await rootOf(student), logPage(wmc), "the root passes over the remembered course that is gone");
+    } finally {
+      database((db) => {
+        for (const row of kept) db.prepare(`INSERT INTO plan_entry (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`).run(...Object.values(row));
+      });
+    }
+    try {
+      for (const vt of [1, 0]) {
+        await setPreferences(teacher, { vt });
+        await reads(teacher, pages.queries);
+        assert.equal(await logButton(teacher), null, `vt ${vt}`);
+      }
+    } finally {
+      await setPreferences(teacher, {});
+    }
+    database((db) => db.prepare("UPDATE roster_entry SET left_at = ? WHERE class_id = ?").run(new Date().toISOString(), klass.id));
+    try {
+      await setPreferences(student, { st: "l", gc: wmc.id });
+      await reads(student, pages.queries);
+      assert.equal(await logButton(student), null);
+      assert.ok(await student.page.$("#slExamsButton"));
+      assert.equal(await student.page.$('#startChoice button[data-value="l"]'), null, "nor the choice of it");
+      assert.ok(!(await rootOf(student)).startsWith("/exam/my"), "the root opens the start page");
+    } finally {
+      database((db) => db.prepare("UPDATE roster_entry SET left_at = NULL WHERE class_id = ?").run(klass.id));
+    }
+  });
+
+  test("a student who never chose starts with the lesson log; a choice in the settings lasts, and links and Home are not affected", async () => {
+    const { page } = student;
+    const choices = (session) => session.page.$$eval("#startChoice button", (all) => all.map((button) => [button.textContent, button.getAttribute("aria-pressed")]));
+    const heading = (session) => session.page.$eval("#startChoice .sl-menu-choice-label", (label) => label.textContent);
+    // `sl: 1` is what the page script stored for everybody, so it is no choice of theirs.
+    await setPreferences(student, { st: undefined, sl: 1, gc: pos.id, lang: "de" });
+    await openPage(page, "/", "#markdown-content");
+    assert.equal(new URL(page.url()).pathname, logPage(pos));
+    await reads(student, pages.queries);
+    assert.equal(new URL(page.url()).pathname, encodeURI(href(pages.queries)), "a link to a page opens that page");
+    assert.equal(await heading(student), "Starten mit");
+    assert.deepEqual(await choices(student), [["Startseite", "false"], ["Lehrstoff", "true"], ["Zuletzt besuchte Seite", "false"]]);
+    const home = await page.$eval(".topbar-crumb-home a", (a) => decodeURIComponent(new URL(a.href).pathname));
+    assert.ok(!home.startsWith("/exam/"), home);
+
+    await click(page, ".topdown-menu-chevron");
+    await click(page, '#startChoice button[data-value="h"]');
+    assert.deepEqual((await choices(student)).map(([, pressed]) => pressed), ["true", "false", "false"], "shown at once");
+    await remembered(student, "st", "h");
+    assert.equal((await effectivePreferences(student)).sl, 0);
+    await reads(student, pages.queries);
+    assert.deepEqual((await choices(student)).map(([, pressed]) => pressed), ["true", "false", "false"], "and after a reload");
+    assert.equal(decodeURIComponent(await rootOf(student)), home, "the root opens the start page");
+    // Another setting stored from this page keeps the choice.
+    await page.evaluate(() => fontBigger());
+    await remembered(student, "fs", 19);
+    assert.deepEqual((({ st, sl }) => [st, sl])(await effectivePreferences(student)), ["h", 0]);
+
+    await click(page, ".topdown-menu-chevron");
+    await click(page, '#startChoice button[data-value="v"]');
+    await remembered(student, "st", "v");
+    assert.equal((await effectivePreferences(student)).sl, 1);
+    await reads(student, pages.basics);
+    // The page read last is stored behind its answer.
+    const last = await eventually(async () => decodeURIComponent(await rootOf(student)), href(pages.basics));
+    assert.equal(last, href(pages.basics));
+
+    await setPreferences(teacher, { st: undefined, sl: 1 });
+    try {
+      await reads(teacher, pages.queries);
+      assert.deepEqual(await choices(teacher), [["Start page", "false"], ["Last visited page", "true"]]);
+      assert.equal(await eventually(async () => decodeURIComponent(await rootOf(teacher)), href(pages.queries)), href(pages.queries));
+    } finally {
+      await setPreferences(teacher, {});
+    }
+  });
+
   test("a guide that does not answer leaves a readable page, one that fails leaves the tree, and nothing is remembered", async () => {
     const { page } = student;
     await setPreferences(student, { sv: "l", gc: wmc.id });

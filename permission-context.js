@@ -3,6 +3,7 @@ import { languageOf, localeOf } from "./i18n/t.js";
 import { authMode, withoutIdentity } from "./auth-mode.js";
 import { accountFromCookies } from "./reader-preferences.js";
 import { schemeOf, themeOf } from "./reader-themes.js";
+import { startOf } from "./start-page.js";
 
 /**
  * The context one request decides every one of its directives against.
@@ -103,8 +104,8 @@ function parsePreferences(rawConfig) {
     if (parsed === null || typeof parsed !== "object") {
       return { ...defaultPreferences };
     }
-    // A language, a format, a colour scheme or a theme outside the allowed
-    // ones reads as not stored. The page shows what the server settled on here,
+    // A language, a format, a colour scheme, a theme or a choice of what to
+    // start with outside the allowed ones reads as not stored. The page shows what the server settled on here,
     // so the menu marks the same.
     return {
       ...defaultPreferences,
@@ -113,6 +114,7 @@ function parsePreferences(rawConfig) {
       loc: localeOf(parsed.loc),
       dm: schemeOf(parsed.dm),
       th: themeOf(parsed.th),
+      st: startOf(parsed.st),
     };
   } catch (error) {
     console.error(`Error reading the stored view preferences: ${error}`);

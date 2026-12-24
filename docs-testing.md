@@ -246,7 +246,7 @@ The demo accounts are public, and SafeLearn keeps per-user preferences (`config`
 
 Two rules follow, and they apply to every check built on this harness:
 
-* **Address content by path.** Never rely on where the login flow lands on its own — `/` resolves to the account's `lastVisitedUrl` when its `config.sl` says so. Navigate to the page you mean.
+* **Address content by path.** Never rely on where the login flow lands on its own — `/` resolves to what the account's `config` starts with (`st`, or `sl` without it): the start page, a student's lesson log or `lastVisitedUrl`. Navigate to the page you mean.
 * **Set every preference your check depends on, and assert only on values you just wrote.** Dark mode, start-page behavior and font settings all come out of that shared attribute. Never assume a starting state.
 
 ### Clicks and late state — write your checks accordingly

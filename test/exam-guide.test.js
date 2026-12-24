@@ -120,6 +120,24 @@ describe("the courses that lead a reader", () => {
     assert.deepEqual(lessonGuideCourses(db, "anna", []), [], "without the school's periods");
   });
 
+  test("as a student, only the courses of the rosters that hold them", () => {
+    const { year, klass, wmc, pos, other } = school();
+    put(other, "2026-12-21", 1, "x");
+    const asStudent = (username) => lessonGuideCourses(db, username, periods, undefined, { asStudent: true });
+    assert.deepEqual(names(asStudent("Anna")), ["WMC 4ahif"], "POS has neither an entry nor a lesson plan");
+    put(pos, "2026-12-18", 2, "x");
+    assert.deepEqual(names(asStudent("anna")), ["WMC 4ahif", "POS 4ahif"], "the nearest lesson first");
+    assert.deepEqual(asStudent("tdent"), [], "a teacher on no roster");
+    db.prepare("INSERT OR IGNORE INTO student (username) VALUES ('tdent')").run();
+    db.prepare("INSERT INTO roster_entry (class_id, username, joined_at) VALUES (?, 'tdent', '2026-09-14')").run(klass.id);
+    assert.deepEqual(names(asStudent("tdent")), ["WMC 4ahif", "POS 4ahif"], "a teacher on a roster, without the other class they teach");
+    assert.equal(lessonGuideCourses(db, "tdent", periods).length, 3);
+    db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(wmc.id);
+    assert.deepEqual(names(asStudent("anna")), ["POS 4ahif"]);
+    db.prepare("UPDATE school_year SET closed_at = '2027-07-12' WHERE id = ?").run(year.id);
+    assert.deepEqual(asStudent("anna"), [], "a closed year");
+  });
+
   test("a student who left the class and a closed year give none", async () => {
     const { year, klass, wmc } = school();
     db.prepare("UPDATE roster_entry SET left_at = '2026-12-01' WHERE class_id = ?").run(klass.id);

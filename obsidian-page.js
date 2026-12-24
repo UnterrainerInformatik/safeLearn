@@ -470,8 +470,81 @@ function showSidebarView(view) {
 
 /** The course chosen for the lesson log view, remembered once its lessons are there. */
 async function chooseGuideCourse(id) {
-  if ((await (await guide)?.choose(Number(id))) === true) setParam("gc", Number(id));
+  if ((await (await guide)?.choose(Number(id))) !== true) return;
+  markLogCourse(id);
+  setParam("gc", Number(id));
 }
+
+/** Marks the course remembered in the list of the "Lesson log" button, when it is one of them. */
+function markLogCourse(id) {
+  const courses = [...document.querySelectorAll("#slLogCourses a")];
+  if (!courses.some((course) => course.dataset.course === String(id))) return;
+  for (const course of courses) {
+    if (course.dataset.course === String(id)) course.setAttribute("aria-current", "true");
+    else course.removeAttribute("aria-current");
+  }
+}
+
+/**
+ * The list of courses under the "Lesson log" button of a student with several
+ * (`reader-lesson-log-entry`, design D2, D3): a menu, opened by its button. A
+ * course chosen is remembered as the sidebar's before its page opens, so that
+ * page and the next already know it; a new tab does not wait for that.
+ */
+function initLogCourses() {
+  const button = document.getElementById("slLogButton");
+  const list = document.getElementById("slLogCourses");
+  if (!button || !list) return;
+  const courses = [...list.querySelectorAll("a")];
+  const show = (open) => {
+    list.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+  };
+  const open = (course) => {
+    show(true);
+    course.focus({ preventScroll: true });
+  };
+  const current = () => courses.find((course) => course.hasAttribute("aria-current")) ?? courses[0];
+
+  button.addEventListener("click", () => (list.hidden ? open(current()) : show(false)));
+  document.addEventListener("click", (event) => {
+    if (!list.hidden && !event.target.closest(".sl-log-choice")) show(false);
+  });
+  button.parentElement.addEventListener("keydown", (event) => {
+    const at = courses.indexOf(document.activeElement);
+    const to = {
+      ArrowDown: courses[(at + 1) % courses.length],
+      ArrowUp: courses.at(at <= 0 ? -1 : at - 1),
+      Home: courses[0],
+      End: courses.at(-1),
+    }[event.key];
+    if (to && (!list.hidden || event.key.startsWith("Arrow"))) {
+      event.preventDefault();
+      open(to);
+    } else if (event.key === "Escape" && !list.hidden) {
+      event.preventDefault();
+      button.focus();
+      show(false);
+    } else if (event.key === "Tab" && !list.hidden) {
+      // The list is no stop of its own: Tab goes on from its button.
+      button.focus();
+      show(false);
+    }
+  });
+  list.addEventListener("click", async (event) => {
+    const course = event.target.closest("a");
+    if (!course) return;
+    show(false);
+    markLogCourse(course.dataset.course);
+    const stored = setParam("gc", Number(course.dataset.course));
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    await stored;
+    location.href = course.href;
+  });
+}
+
+document.addEventListener("DOMContentLoaded", initLogCourses);
 
 /**
  * Loads the guide, once: on a page of the corpus always, since the page itself
@@ -1408,7 +1481,10 @@ function init() {
       // carried as stored, as the language below is.
       dm: Number(a.dm) || 0,
       th: a.th,
-      sl: a.sl || 1,
+      // What the root opens, as stored: the server reads a missing one
+      // (`reader-lesson-log-entry`). `sl` is what stood in its place before.
+      sl: a.sl,
+      st: a.st,
       vt: a.vt || 0,
       va: a.va || 0,
       ve: a.ve || 0,
@@ -1469,11 +1545,6 @@ function applyAttributes() {
     mainContent.style.fontSize = attributes.fs + "px";
     mainContent.style.fontFamily = fontFamilyChain("main", mainTypeface);
     mainContent.style.lineHeight = attributes.s;
-  }
-
-  const slcb = document.getElementById("startWithLastPageCheckbox");
-  if (slcb) {
-    slcb.checked = attributes.sl === 1;
   }
 
   // In the top bar, and in the settings menu where that has no room for it.
@@ -1552,9 +1623,13 @@ function setTheme(name) {
   setParam("th", name);
 }
 
-function toggleStartWithLastPage() {
-  let v = attributes.sl === 0 ? 1 : 0;
-  setParam("sl", v);
+/** What the root opens: `h`, `l` or `v`. `sl` goes along for an older page still open, and for a rollback. */
+function setStart(value) {
+  for (const button of document.querySelectorAll("#startChoice button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.value === value));
+  }
+  attributes.sl = value === "v" ? 1 : 0;
+  setParam("st", value);
 }
 
 function toggleViewTeacher() {

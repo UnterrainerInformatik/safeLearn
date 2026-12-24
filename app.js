@@ -116,7 +116,8 @@ const { mode: authMode } = establishAuthMode();
 const app = express();
 app.set("trust proxy", true);
 
-import { registerEmbedHandler, registerEmbedClientScript, registerOpenTestsCheck, registerLessonGuide, obsidianMarkedExtensions, scanFiles, scanFonts, preParse, manipulateHtml, anchorHeadings, wrapInPage, wrapInReveal, splitForReveal, parseFirstLineForPermissions, splitFrontmatter, stripComments, fillVariables, wrapAsDocument, resolveFileVisibility, registerVisibilityChangeCallback, searchCorpus, minimumQueryLength, recordAttachmentGrants, hasAttachmentGrant, dropAttachmentGrants, mayServeAttachment, normalizeCorpusPath, registerHandoutAttachmentCheck, mayServeHandoutAttachment } from "./obsidian.js";
+import { startTarget } from "./start-page.js";
+import { registerEmbedHandler, registerEmbedClientScript, registerOpenTestsCheck, registerLessonGuide, studentCoursesOf, obsidianMarkedExtensions, scanFiles, scanFonts, preParse, manipulateHtml, anchorHeadings, wrapInPage, wrapInReveal, splitForReveal, parseFirstLineForPermissions, splitFrontmatter, stripComments, fillVariables, wrapAsDocument, resolveFileVisibility, registerVisibilityChangeCallback, searchCorpus, minimumQueryLength, recordAttachmentGrants, hasAttachmentGrant, dropAttachmentGrants, mayServeAttachment, normalizeCorpusPath, registerHandoutAttachmentCheck, mayServeHandoutAttachment } from "./obsidian.js";
 
 import { watchCorpus } from "./corpus-watcher.js";
 import { openEventStream } from "./event-stream.js";
@@ -450,7 +451,7 @@ async function loadExamModule() {
     }
     registerEmbedClientScript(started.clientScript);
     registerOpenTestsCheck(started.hasOpenTests);
-    registerLessonGuide({ courses: started.lessonGuideCourses, script: started.guideScript });
+    registerLessonGuide({ courses: started.lessonGuideCourses, studentCourses: started.studentCourses, script: started.guideScript });
     registerHandoutAttachmentCheck(started.handoutAttachmentCheck);
     console.log(`Exam module: active, database ${started.dbPath}`);
     return started;
@@ -574,18 +575,14 @@ async function registerRoutes(app, identity) {
 
   app.use(checkAuthenticated, (req, res, next) => {
     if (req.url === "/" || req.url === "") {
-      let startPage = getStartPage();
       // Read from the request's one context, and through the shape the account
       // endpoint actually answers with: every stored attribute lives under
-      // `attributes`, so the `attributes.config` this route read before was
-      // always undefined and "remember last visited page" never took effect.
-      getPermissionContext(req)
-        .then((context) => {
+      // `attributes`.
+      Promise.all([getPermissionContext(req), studentCoursesOf(req)])
+        .then(([context, studentCourses]) => {
+          const { st, sl, gc } = context.preferences;
           const lastVisitedUrl = context.account?.attributes?.lastVisitedUrl;
-          if (context.preferences.sl == 1 && lastVisitedUrl) {
-            startPage = lastVisitedUrl;
-          }
-          res.redirect(startPage);
+          res.redirect(startTarget({ st, sl, gc, lastVisitedUrl, studentCourses, startPage: getStartPage() }));
         })
         .catch(next);
     } else {

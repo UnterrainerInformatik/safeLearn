@@ -71,7 +71,7 @@ Without a login there is nobody to take roles from, so every reader of a tier-1 
 A block addressed to a single person by name is never shown without a login. The details are in [Permissions](docs-permissions.md) and [WYSIWYG](docs-wysiwyg.md#what-reader_roles-does).
 
 ### What a reader keeps
-Light/dark mode, fonts, font size, line spacing, the view switches and the last visited page are kept in the reader's own browser, as the cookies `safelearn_config` and `safelearn_last`. Another browser or device starts with the defaults.
+Light/dark mode, fonts, font size, line spacing, the view switches, what the site starts with and the last visited page are kept in the reader's own browser, as the cookies `safelearn_config` and `safelearn_last`. Another browser or device starts with the defaults.
 
 ## Tier 2 — Roles
 ![The Keycloak login a tier-2 instance sends every reader to](docs-images/tier2-login.png)

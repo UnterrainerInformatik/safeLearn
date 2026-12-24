@@ -307,6 +307,8 @@ export async function init({ startPage, renderHandout, renderPage = async () => 
     },
     // The courses whose lesson log the reader's sidebar offers this session (`reader-lesson-guide`).
     lessonGuideCourses: (req) => lessonGuideCourses(db, identityOf(req), periods),
+    // Those of them the session is a student of, for the top bar's button and the root (`reader-lesson-log-entry`).
+    studentCourses: (req) => lessonGuideCourses(db, identityOf(req), periods, undefined, { asStudent: true }),
     // The stored handout paths that name no page, of the classes the request
     // sees (`corpus-references`), for the administration page and its MCP tool.
     unresolvedHandouts: async (req) => unresolvedHandouts(db, await classScope(db, req)),

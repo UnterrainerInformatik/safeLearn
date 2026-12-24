@@ -312,7 +312,7 @@ describe("views", () => {
 
   test("a teacher session ignores a forged preference cookie and keeps its stored preferences", async () => {
     const session = sessions.get("teacher");
-    await setPreferences(session, { ve: 0, sl: 1 });
+    await setPreferences(session, { ve: 0, sl: 1, st: undefined });
     const before = await effectivePreferences(session);
     const forgedLast = "/md/forged-last-visited-page-3b7e.md";
     await withForgedCookies(

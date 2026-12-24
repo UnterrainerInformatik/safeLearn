@@ -125,7 +125,9 @@ function hostKind(host) {
  * request body into one Keycloak attribute: a partial write erases the keys it
  * omits.
  *
- * `sl: 0` keeps `/` from resolving to the shared account's `lastVisitedUrl`.
+ * `st: "h"` keeps `/` on the start page: a student with a course would land on
+ * its lesson log. A check of a reader who never chose passes `st: undefined`,
+ * and then `sl` decides about the shared account's `lastVisitedUrl`.
  * `vt: 1` is the teacher view; `vt == 0` is what downgrades a teacher to a
  * student.
  *
@@ -153,6 +155,7 @@ export const preferenceBaseline = Object.freeze({
   dm: 0,
   th: "tabellenbuch",
   sl: 0,
+  st: "h",
   vt: 1,
   va: 0,
   ve: 0,
