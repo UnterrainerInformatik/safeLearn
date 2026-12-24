@@ -23,6 +23,6 @@
 
 ## 4. Verification and records
 
-- [ ] 4.1 Shots of the closed row, the open list with three courses and the drawer at 390 px, light and dark, in Chromium and Firefox; show them to Gerald with the points under "Assumptions"
-- [ ] 4.2 Run the unit group and the affected browser groups; ask Gerald before a full `npm test` and note the change in `AI/memory/test-full-run-state.md`
+- [x] 4.1 Shots of the closed row, the open list with three courses and the drawer at 390 px, light and dark, in Chromium and Firefox; show them to Gerald with the points under "Assumptions"
+- [x] 4.2 Run the unit group and the affected browser groups; ask Gerald before a full `npm test` and note the change in `AI/memory/test-full-run-state.md`
 - [x] 4.3 Update `DESIGN.md`, `docs-exam-module.md` and `AI/architecture.md`

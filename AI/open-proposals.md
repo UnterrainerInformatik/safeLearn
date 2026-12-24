@@ -5,20 +5,6 @@
 
 # Reader
 
-## Kursleiste als Schalter: eigene Liste statt select
-Die Kursleiste über dem Baum wird selbst zum Kurswechsel. Ändert Specs von `reader-topic-tabs`, also erst nach dessen Archivierung anlegen. Der farbige Grund kommt aus dem Eintrag „Kursfarben“; am besten danach oder zusammen damit. (Gerald, 2026-12-24)
-
-**Fix entschieden:**
-- Kein natives `select` mehr in der Kursleiste, das Feld „Kurs“ rechts fällt weg.
-- Ein Klick auf die **ganze Leiste** klappt nach unten eine selbst gebaute Liste auf.
-- Jeder Kurs steht dort mit seiner Bezeichnung auf dem Grund seiner Kursfarbe; die Auswahl wechselt den Kurs.
-
-**Vorgeschlagen, von Gerald noch nicht ausdrücklich bestätigt:**
-- Klasse neben dem Fach, denn zwei Klassen im selben Fach haben dieselbe Farbe.
-- Der aktuelle Kurs trägt ein Häkchen, nicht nur Farbe.
-- Pfeiltasten und Enter wie beim normalen Auswahlfeld, Escape oder ein Klick daneben schließt.
-- Bei nur einem Kurs ist die Leiste nur Beschriftung und nicht anklickbar.
-
 # Directory-Search
 
 ## Offen: Aufbewahrungsregel läuft nirgends

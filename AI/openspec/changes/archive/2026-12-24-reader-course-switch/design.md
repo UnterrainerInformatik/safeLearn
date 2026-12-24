@@ -36,7 +36,7 @@ The top bar's lesson log menu (`#slLogButton`, `#slLogCourses`) is a button with
 
 ## Assumptions
 
-Proposed by Claude on 2026-12-24 and not confirmed one by one by Gerald:
+Proposed by Claude on 2026-12-24, confirmed by Gerald with the shots on 2026-12-24:
 
 - The class stands beside the subject in every entry.
 - The course in effect carries a check mark.
