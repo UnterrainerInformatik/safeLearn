@@ -164,8 +164,8 @@ export const preferenceBaseline = Object.freeze({
   // the rest of the block, and every other check finds the defaults.
   lang: "en",
   loc: "de-AT",
-  // The sidebar's view, the tree, and the course of its lesson log, none
-  // chosen (`reader-lesson-guide`): what a reader without a course has.
+  // The material view closed (`reader-topic-tabs`) and no course chosen
+  // (`reader-lesson-guide`): the tree, as a reader without a course has it.
   sv: "t",
   gc: 0,
 });

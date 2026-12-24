@@ -7,9 +7,9 @@
 
 /* A column over the whole height: at its outer edge the thumb index, where the
    page has one (css/theme-tabellenbuch.css), beside it the search, below that
-   the switch between the two views for a reader who has them (css/guide.css),
-   and the tree or the lesson log, which scrolls on its own (page-navigation).
-   The results of a search lie in their place. */
+   for a reader with a course its name and a line about the open page
+   (css/guide.css), and the tree or the course's material, which scrolls on its
+   own (page-navigation). The results of a search lie in their place. */
 #sidebar {
   box-sizing: border-box;
   position: fixed;
@@ -20,7 +20,7 @@
   width: var(--sl-sidebar-width);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: auto auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto minmax(0, 1fr);
   overflow: hidden;
   border-right: 1px solid var(--sl-line);
   background-color: var(--sl-paper);
@@ -64,7 +64,7 @@ html.sl-sidebar-resizing * {
 /* Beside the handle, so a pane's scrollbar can be grabbed. */
 .sl-tree-pane {
   position: relative;
-  grid-row: 4;
+  grid-row: 5;
   min-height: 0;
   margin-right: 5px;
 }
@@ -215,7 +215,7 @@ html.sl-sidebar-resizing * {
 
 /* The tree's own row, and the tree below it. */
 .sidebar-title-dirlist {
-  grid-row: 3;
+  grid-row: 4;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -343,6 +343,37 @@ html.sl-sidebar-resizing * {
 .sl-nav-row:has([aria-current="page"]) .sl-nav-name {
   background: none;
   font-weight: 700;
+}
+
+/* A page of the course's material (`reader-topic-tabs`): a bar of its own at the
+   row's start, and a line below the kind that is meant. */
+.sl-nav-row.is-material {
+  position: relative;
+  background-color: var(--sl-wash);
+}
+
+.sl-nav-row.is-material::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  width: 3px;
+  border-radius: var(--sl-radius-s);
+  background-color: var(--sl-ink);
+}
+
+.sl-nav-row.is-material:has([aria-current="page"]) {
+  background-color: var(--sl-accent-wash);
+}
+
+.sl-nav-row.is-material:has([aria-current="page"])::before {
+  left: 6px;
+}
+
+.sl-nav-kind.is-material {
+  outline: 2px solid var(--sl-ink);
+  outline-offset: 1px;
 }
 
 /* A kind is a chip in the colour of what it is for (`material-names`): in the

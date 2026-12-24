@@ -260,6 +260,11 @@ html[data-sl-scheme="dark"] {
   --sl-accent: var(--sl-topic-8);
 }
 
+/* The tab of a course's material that belongs to no block (`reader-topic-tabs`). */
+[data-sl-topic="none"] {
+  --sl-accent: var(--sl-topic-none);
+}
+
 /* The accent as text and as a ground, computed wherever an accent is set. */
 :root,
 [data-sl-topic] {

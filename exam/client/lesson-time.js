@@ -59,6 +59,13 @@ export function mondayOf(date) {
   return day.toISOString().slice(0, 10);
 }
 
+/** The ISO week number of `date`: that of the year its Thursday lies in. */
+export function isoWeek(date) {
+  const thursday = new Date(`${mondayOf(date)}T00:00:00Z`);
+  thursday.setUTCDate(thursday.getUTCDate() + 3);
+  return Math.floor((thursday.getTime() - Date.UTC(thursday.getUTCFullYear(), 0, 1)) / (7 * 86400000)) + 1;
+}
+
 /**
  * The school's clock from the server's answer `now`, received at `received`
  * (milliseconds of the browser's clock): `current()` is that wall time moved

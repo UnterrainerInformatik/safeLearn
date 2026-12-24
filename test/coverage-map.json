@@ -127,7 +127,7 @@
       ]
     },
     "test/checks/navigation.js": {
-      "what": "Wiki-link resolution including the duplicated basename — with a digit in the name and without one — and the name with spaces, the folder-name edge cases, the table of contents and the navigation tree. That the Content list holds the headings of the page it is drawn on and no other: none on a module page after a corpus page, each page's own when two are rendered at once, a heading naming a tag as text, and no heading of a section the reader may not see. That at 1600px the burger is visible, folds the column away so the content takes its width, brings it back, and that the next page opens unfolded. That of two folders carrying the same name at the same depth - md/folder-tests/namesake-a/shared and namesake-b/shared - a click opens and closes only the one clicked, the other staying closed, and that a page inside the second opens its own folders on load, highlighted, and not its namesake's. That a folder longer than any fixed bound can be scrolled to its last entry, the resize handle staying in place, and closes again.",
+      "what": "Wiki-link resolution including the duplicated basename — with a digit in the name and without one — and the name with spaces, the folder-name edge cases, the table of contents and the navigation tree. That an entry of the Content list scrolls to its heading with a slow start and end, gives way to the wheel and jumps with reduced motion. That the Content list holds the headings of the page it is drawn on and no other: none on a module page after a corpus page, each page's own when two are rendered at once, a heading naming a tag as text, and no heading of a section the reader may not see. That at 1600px the burger is visible, folds the column away so the content takes its width, brings it back, and that the next page opens unfolded. That of two folders carrying the same name at the same depth - md/folder-tests/namesake-a/shared and namesake-b/shared - a click opens and closes only the one clicked, the other staying closed, and that a page inside the second opens its own folders on load, highlighted, and not its namesake's. That a folder longer than any fixed bound can be scrolled to its last entry, the resize handle staying in place, and closes again.",
       "guards": [
         "obsidian.js",
         "app.js",
@@ -145,6 +145,7 @@
         "md/presentations/test - name - with - spaces.md",
         "md/test-content-list.md",
         "md/test-search-jump.md",
+        "md/reader-tests/(03) Layout/(02) Wide things (PRES).md",
         "md/folder-tests/folder with spaces/Untitled.md",
         "md/folder-tests/special chars $'&`´!/Untitled.md",
         "md/folder-tests/a very long folder with spaces oh my god i cannot believe how long it is/Untitled.md"
@@ -835,10 +836,9 @@
       "corpus": []
     },
     "test/exam-guide.test.js": {
-      "what": "The lesson log as the reader's guide without a browser (reader-lesson-guide): the courses that lead a student by the roster and a teacher by the lessons they teach, only with a plan and in an open year, the nearest lesson first, and those a user is a student of alone (reader-lesson-log-entry); the span the sidebar shows against the same weeks of the students' plan, a day off, homework handed out and due, a page the class cannot read without a link, nothing of held; another class's course and a request without a session; where a page stands with the nearest readable pages before and after, among several lessons, and the reader's other course that names it; and the rows of the view: a break cut by a public holiday as one, a day off once, an empty lesson joined to its neighbour.",
+      "what": "The lesson log as the reader's guide without a browser (reader-lesson-guide, reader-topic-tabs): the courses that lead a student by the roster and a teacher by the lessons they teach, only with a plan and in an open year, the nearest lesson first, whether each has a curriculum, and those a user is a student of alone (reader-lesson-log-entry); the material by the blocks of the curriculum: tabs numbered without gaps, a block of two folders, a page in two blocks by its item and by hand, an item of another curriculum, a page of two lessons, a cancelled lesson, what only the lesson plan names, a course without a curriculum, the current lesson's tab; what a student is told against the students' plan itself, nothing of held, of other blocks or items; another class's course and a request without a session; and where a page stands with the nearest readable pages before and after, among several lessons, and the reader's other course that names it.",
       "guards": [
         "exam/guide.js",
-        "exam/client/guide-rows.js",
         "exam/routes-plan.js",
         "exam/plan.js"
       ],

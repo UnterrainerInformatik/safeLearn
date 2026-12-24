@@ -940,12 +940,15 @@ function withoutContained(off) {
  * own permission check), the link of each task's handout by the task's id -
  * a homework's while it is served, a project's group handout while it runs
  * (lesson-log-tasks D4) -, and the ids of the make-ups they are entered in.
- * A due brick is never a link.
+ * A due brick is never a link. With `sources` a page also carries `source`, its
+ * `{ path, itemId }`: for what the module derives from this plan, never for an
+ * answer (`reader-topic-tabs`, design D2).
  */
 export function studentPlan(plan, viewer) {
   const readable = viewer.readable ?? new Set();
   const makeups = viewer.makeups ?? new Set();
   const links = viewer.handoutLinks ?? new Map();
+  const sourceOf = (item) => (viewer.sources && item.kind === "page" ? { source: { path: item.path, itemId: item.itemId ?? null } } : {});
   const sittingView = (sitting) => ({ name: sitting.name, opensAt: sitting.opensAt, closesAt: sitting.closesAt });
   const visibleSittings = (list) => list.filter((sitting) => !sitting.makeup || makeups.has(sitting.id)).map(sittingView);
   // The handout's title only while the student is served the handout (handout-named-bricks D4).
@@ -981,6 +984,7 @@ export function studentPlan(plan, viewer) {
     continued: item.continued,
     reachedTo: item.reachedTo ?? null,
     continuedFrom: item.continuedFrom ?? null,
+    ...sourceOf(item),
   });
   // A due element is drawn as the planned due brick (homework-due-element-and-matching D2): its title and date only.
   const ghost = (item) => item.kind === "due" ? { kind: "due", title: item.title, dueDate: item.dueDate } : ({
@@ -994,10 +998,10 @@ export function studentPlan(plan, viewer) {
     href: item.kind === "page" && !item.dead && !item.planned && !item.plannedHomework && readable.has(item.path) ? item.href : null,
     ...(item.planned ? { planned: plannedView(item.planned) } : {}),
     ...(item.plannedHomework ? { plannedHomework: { title: item.plannedHomework.title, dueDate: item.plannedHomework.dueDate } } : {}),
+    ...sourceOf(item),
   });
   const plannedDue = (item) => ({ title: item.title, dueDate: item.dueDate });
-  // With its days: the reader's sidebar shows school holidays as one row (`reader-lesson-guide`).
-  const cancelledBy = (by) => (by ? { level: by.level, kind: by.kind, code: by.code, label: by.label, fromDate: by.fromDate, toDate: by.toDate } : null);
+  const cancelledBy = (by) => (by ? { level: by.level, kind: by.kind, code: by.code, label: by.label } : null);
   return {
     readOnly: true,
     course: { id: plan.course.id, subject: plan.course.subject, className: plan.course.className },

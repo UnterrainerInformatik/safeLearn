@@ -83,7 +83,7 @@ import {
 import { actsAsTeacher, classScope, identityOf, requireTeacher, teacherPage } from "./gate.js";
 import { contextFromQuery, moduleCrumbs, myCrumbs, teacherShell } from "./bar.js";
 import { corpusFiles, readableByClassAt } from "./handout.js";
-import { guidePage, guideSpan, lessonGuideCourses, onRoster } from "./guide.js";
+import { guidePage, guideTabs, lessonGuideCourses, onRoster } from "./guide.js";
 import { getHomeworkHandout, servableHomeworkHandout } from "./homework.js";
 import { updateSittingAnnounced } from "./actions.js";
 import { servableProjectHandout } from "./projects.js";
@@ -167,7 +167,7 @@ async function readablePages(req, plan) {
  * may read, and a served homework's handout linked to the teachers' preview.
  */
 async function guidePlanFor(db, req, course, periods, people) {
-  if (onRoster(db, identityOf(req), course.classId)) return studentPlanFor(db, req, course, periods, people);
+  if (onRoster(db, identityOf(req), course.classId)) return studentPlanFor(db, req, course, periods, people, { sources: true });
   const plan = planOf(db, course, periods, { people });
   const handoutLinks = new Map();
   if (await actsAsTeacher(req)) {
@@ -175,16 +175,16 @@ async function guidePlanFor(db, req, course, periods, people) {
       if (taskKind === "homework" && getHomeworkHandout(db, taskId).served) handoutLinks.set(taskId, `/exam/homework/${taskId}/handout/preview`);
     }
   }
-  return studentPlan(plan, { readable: await readablePages(req, plan), handoutLinks, makeups: new Set() });
+  return studentPlan(plan, { readable: await readablePages(req, plan), handoutLinks, makeups: new Set(), sources: true });
 }
 
 /**
  * The plan of `course` as the student of `req` sees it (design D3): each
  * page linked only when the corpus's own permission check lets this request
  * read it, the homework's handout while it is served to them, their own
- * make-ups.
+ * make-ups. With `sources` for use inside the module only (`studentPlan`).
  */
-export async function studentPlanFor(db, req, course, periods, people = null) {
+export async function studentPlanFor(db, req, course, periods, people = null, { sources = false } = {}) {
   const username = identityOf(req);
   const plan = planOf(db, course, periods, { people });
   const readable = await readablePages(req, plan);
@@ -199,7 +199,7 @@ export async function studentPlanFor(db, req, course, periods, people = null) {
       .all(username)
       .map((row) => row.sitting_id)
   );
-  return studentPlan(plan, { readable, handoutLinks, makeups });
+  return studentPlan(plan, { readable, handoutLinks, makeups, sources });
 }
 
 /**
@@ -536,8 +536,8 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     })
   );
 
-  // A span of one course's lesson log for the reader's sidebar, and where the open page stands in it
-  // (`reader-lesson-guide`, design D2): the user's own courses only, any other answered as one that does not exist.
+  // One course's material by the blocks of its curriculum for the reader's sidebar (`reader-topic-tabs`, design D1),
+  // and where the open page stands in the lesson log (`reader-lesson-guide`, design D2): the user's own courses only, any other answered as one that does not exist.
   router.get(
     "/api/my/guide",
     (req, res, next) => (identityOf(req) ? next() : res.status(403).json({ error: "Forbidden" })),
@@ -547,10 +547,11 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
       if (!courses.some((course) => course.id === id)) throw new NotFoundError("exam.errors.classes.noCourse", { id });
       const planFor = (courseId) => guidePlanFor(db, req, getCourse(db, courseId), periods, people());
       const plan = await planFor(id);
-      const answer = { course: courses.find((course) => course.id === id), courses, now: plan.now, ...guideSpan(plan, { from: dateQuery(req.query.from), to: dateQuery(req.query.to) }) };
-      // Of a page the reader may not read nothing is told, not even that a plan names it.
       const page = typeof req.query.page === "string" ? req.query.page : null;
-      if (page !== null) answer.page = (await mayRead(req, page)) ? await guidePage(db, { plan, courses, courseId: id, page, planFor }) : null;
+      const { tabs, current, place } = guideTabs(db, getCourse(db, id), plan, page);
+      const answer = { course: courses.find((course) => course.id === id), courses, now: plan.now, tabs, current };
+      // Of a page the reader may not read nothing is told, not even that a plan names it.
+      if (page !== null) answer.page = (await mayRead(req, page)) ? { ...(await guidePage(db, { plan, courses, courseId: id, page, planFor })), tab: place?.tab ?? null, position: place?.position ?? null } : null;
       res.json(answer);
     })
   );

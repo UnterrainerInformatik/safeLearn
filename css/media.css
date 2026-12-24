@@ -53,7 +53,7 @@
 
   /* The burger stands over the drawer's upper left corner: over the thumb
      index's first cell, or beside the search field where there is no index. */
-  #sidebar:not(:has(> .sl-thumb)) .sidebar-search {
+  #sidebar:not(:has(> .sl-thumb:not([hidden]))) .sidebar-search {
     padding-left: 54px;
   }
 

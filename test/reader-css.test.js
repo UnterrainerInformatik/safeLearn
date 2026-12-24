@@ -97,19 +97,46 @@ test("every variable a theme has to give is given, and every one a reader styles
   assert.deepEqual(used.filter(([name]) => !defined.has(name)), []);
 });
 
-test("white text on a folder's colour has a contrast of at least 4.5:1", () => {
-  const luminance = (hex) => {
-    const [r, g, b] = hex.match(/[0-9a-f]{2}/gi).map((part) => {
-      const value = parseInt(part, 16) / 255;
-      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-    });
+/** A hex colour as its three channels, 0 to 255. */
+const channels = (hex) => hex.match(/[0-9a-f]{2}/gi).map((part) => parseInt(part, 16));
+
+/** The contrast of two colours given by their channels (WCAG 2). */
+function contrast(one, other) {
+  const luminance = (colour) => {
+    const [r, g, b] = colour.map((channel) => channel / 255).map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
+  const [dark, light] = [luminance(one), luminance(other)].sort((a, b) => a - b);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+test("white text on a folder's colour has a contrast of at least 4.5:1", () => {
   for (const values of [light, dark]) {
     for (const [name, value] of values) {
       if (!/^--sl-topic-/.test(name)) continue;
-      const ratio = (luminance(values.get("--sl-on-accent")) + 0.05) / (luminance(value) + 0.05);
+      const ratio = contrast(channels(values.get("--sl-on-accent")), channels(value));
       assert.ok(ratio >= 4.5, `${name} ${value}: ${ratio.toFixed(2)}`);
+    }
+  }
+});
+
+test("text and the kinds have a contrast of at least 4.5:1 on the ground of every tab of the material (reader-topic-tabs)", () => {
+  for (const values of [light, dark]) {
+    const colour = (name) => channels(values.get(name));
+    const share = parseFloat(values.get("--sl-wash-share")) / 100;
+    const tints = [...values.keys()].filter((name) => /^--sl-topic-/.test(name));
+    assert.equal(tints.length, 9, "eight numbers and the tab without one");
+    for (const topic of tints) {
+      const ground = colour(topic).map((channel, index) => channel * share + colour("--sl-wash-with")[index] * (1 - share));
+      for (const text of ["--sl-ink", "--sl-soft"]) {
+        const ratio = contrast(colour(text), ground);
+        assert.ok(ratio >= 4.5, `${text} on the ground of ${topic}: ${ratio.toFixed(2)}`);
+      }
+    }
+    // A chip has a ground of its own on every tint.
+    for (const kind of ["other", "tech", "pres", "exe"]) {
+      const ratio = contrast(colour(`--sl-kind-${kind}-text`), colour(`--sl-kind-${kind}`));
+      assert.ok(ratio >= 4.5, `the chip ${kind}: ${ratio.toFixed(2)}`);
     }
   }
 });

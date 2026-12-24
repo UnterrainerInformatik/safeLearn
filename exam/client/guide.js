@@ -1,21 +1,17 @@
 /**
- * The lesson log view of the reader's sidebar (`reader-lesson-guide`): the
- * lessons of one course by their weeks, the line below the top bar that says
- * where the open page stands in them, and the lesson log's pages before and
- * after at the page's end. The page script loads it after the page is shown;
- * a rejection of `startGuide` leaves the reader with the tree.
+ * What leads a reader through one of their courses: the tabs of its material at
+ * the sidebar's edge, the material view over the tree and the marks in the tree
+ * (`reader-topic-tabs`), the line below the top bar that says where the open
+ * page stands in the lesson log, and the lesson log's pages before and after at
+ * the page's end (`reader-lesson-guide`). The page script loads it after the
+ * page is shown; a rejection of `startGuide` leaves the reader with the tree.
  *
  * It stands on every page of the reader, so it brings nothing of the module's
  * frame along. Built with `textContent` throughout: names are written by people.
  */
 
-import { entryName } from "./calendar-names.js";
-import { guideRows } from "./guide-rows.js";
 import { loadI18n } from "./i18n.js";
-import { followClock, hasEnded, lessonState, mondayOf, nextLesson, schoolClock } from "./lesson-time.js";
-
-/** How far back "Earlier weeks" goes at a time. */
-const earlierDays = 28;
+import { followClock, hasEnded, isoWeek, lessonState, mondayOf, nextLesson, schoolClock } from "./lesson-time.js";
 
 function h(tag, props = {}, ...children) {
   const element = document.createElement(tag);
@@ -44,154 +40,236 @@ const courseName = ({ subject, className }) => `${subject} ${className.toUpperCa
 
 const chip = (kind) => (kind ? h("span", { class: "sl-kind", "data-kind": kind }, kind) : null);
 
+/** The colour of a tab: its number's among the theme's eight (`topicOf`, reader-themes.js), the neutral one without a number. */
+const topicOf = ({ number }) => (number === null ? "none" : String(((number - 1) % 8) + 1));
+
+const sameLesson = (a, b) => a.date === b.date && a.period === b.period;
+
 /**
- * Fills `pane`, `line` and `pager` for `page`, the corpus path of the open
- * page or null. `choose` is the page script's change of course. Resolves to
- * `{ choose }`, which shows another course and answers whether it did.
+ * Fills the frame the server rendered in `sidebar`, `line` and `pager` for
+ * `page`, the corpus path of the open page or null. From the page script:
+ * `choose(course)`, its change of course; `setView(view)`, which shows
+ * `material` or `tree`; `remember(open)`, which stores whether the material
+ * view is kept open. Resolves to `{ choose, reveal }`: the first shows another
+ * course and answers whether it did, the second brings the open page or the
+ * current week into view.
  */
-export async function startGuide({ pane, line, pager, page, choose }) {
-  const holder = pane.querySelector(".sl-guide-weeks");
-  const scroller = pane.querySelector(".sl-guide-scroll");
+export async function startGuide({ sidebar, line, pager, page, choose, setView, remember }) {
+  const rail = sidebar.querySelector(".sl-tabs");
+  const folders = sidebar.querySelector(".sl-thumb:not(.sl-tabs)");
+  const head = sidebar.querySelector(".sl-guide-head");
+  const place = sidebar.querySelector(".sl-guide-place");
+  const view = sidebar.querySelector(".sl-material");
   // What the server rendered: the folder's pages, for a page the chosen course does not name.
   const folderPager = pager ? { children: [...pager.children], hidden: pager.hidden } : null;
   const asked = (course) => ask({ course, ...(page === null ? {} : { page }) });
-  const [{ t, format }, first] = await Promise.all([loadI18n(), asked(pane.dataset.course)]);
+  const [{ t, format }, first] = await Promise.all([loadI18n(), asked(head.dataset.course)]);
 
   let answer;
-  let weeks;
   let clock;
-  /** The rows shown that are lessons, each with its element. */
-  let marked = [];
+  /** Every lesson that names a page of the material, in order. */
+  let lessons = [];
+  /** The rows of the open tab: each page with its element and its marks. */
+  let shown = [];
   let stop = () => {};
 
-  // ------------------------------------------------------------- the view
+  // ------------------------------------------------------------- the tabs
 
-  const periodText = ([from, to]) => (from === to ? t("exam.plan.periodN", { period: from }) : t("exam.calendar.periodRange", { from, to }));
+  const tabName = (tab) => (tab.number === null ? t("app.guide.further") : `${tab.number} ${tab.title}`);
+  const buttons = () => [...rail.children];
+  /** The index of the open tab, or -1: the buttons say it, since the page script closes the view too. */
+  const openTab = () => buttons().findIndex((button) => button.getAttribute("aria-expanded") === "true");
 
-  function taskText({ role, kind, name }) {
-    if (role === "sitting") return t("app.guide.test", { name });
-    if (role === "running") return t("app.guide.projectRunning", { name });
-    if (kind === "project") return role === "due" ? t("app.guide.projectDue", { name }) : t("app.guide.projectHandout", { name });
-    return role === "due" ? t("app.guide.homeworkDue", { name }) : t("app.guide.homeworkHandout", { name });
-  }
-
-  const quiet = (text, href = null) => h("div", { class: "sl-guide-quiet" }, href ? h("a", { href }, text) : text);
-
-  function entryRow(entry) {
-    const name = entry.kind === "planned" ? t("app.guide.planned", { name: entry.name }) : entry.name;
-    const open = entry.href !== null && entry.href !== undefined && page !== null && decodeURIComponent(entry.href) === `/md/${page}`;
-    const parts = [entry.number ? h("span", { class: "sl-guide-number" }, entry.number) : null, h("span", { class: "sl-guide-name" }, name), chip(entry.pageKind)];
-    const className = `sl-guide-entry${entry.expected ? " is-expected" : ""}`;
-    return [
-      entry.href ? h("a", { class: className, href: entry.href, "aria-current": open ? "page" : null }, parts) : h("span", { class: className }, parts),
-      entry.continuedFrom ? quiet(t("exam.plan.continuedFrom", { text: entry.continuedFrom })) : null,
-      entry.reachedTo ? quiet(t("exam.plan.upTo", { text: entry.reachedTo })) : null,
-      entry.note ? quiet(entry.note) : null,
-    ];
-  }
-
-  function lessonRow(row) {
-    const state = h("div", { class: "sl-guide-state", hidden: true }, h("span", { class: "sl-guide-today" }, t("app.guide.today")), ` ${periodText(row.periods)}`);
-    const over = h("span", { class: "sl-guide-read-out", hidden: true }, ` ${t("exam.plan.over")}`);
-    const element = h(
-      "li",
-      { class: "sl-guide-lesson", "data-date": row.date, "data-period": String(row.period) },
-      h("span", { class: "sl-guide-date" }, format.weekdayDay(row.date), over),
-      h(
-        "div",
-        { class: "sl-guide-body" },
-        state,
-        row.entries.length === 0 && row.tasks.length === 0 ? quiet(t("exam.plan.nothingPlanned")) : row.entries.map(entryRow),
-        row.tasks.map((task) => quiet(taskText(task), task.href))
-      )
+  function drawTabs() {
+    rail.replaceChildren(
+      ...answer.tabs.map((tab, index) => {
+        const name = tabName(tab);
+        const current = index === answer.current;
+        return h(
+          "button",
+          {
+            type: "button",
+            class: `sl-thumb-entry sl-tab${current ? " is-current" : ""}`,
+            "data-sl-topic": topicOf(tab),
+            "aria-expanded": "false",
+            "aria-controls": "slMaterial",
+            "aria-label": current ? t("app.guide.currentTab", { tab: name }) : name,
+            title: name,
+            onClick: () => (openTab() === index ? close() : open(index, { keep: true })),
+          },
+          tab.number === null ? null : h("b", {}, String(tab.number)),
+          h("span", {}, [...(tab.title ?? name)].slice(0, 5).join("").trim().toLocaleUpperCase())
+        );
+      })
     );
-    marked.push({ row, element, state, over });
-    return element;
+    rail.hidden = answer.tabs.length === 0;
+    if (folders) folders.hidden = !rail.hidden;
   }
 
-  function offRow(row) {
-    const dates = row.from === row.to ? format.weekdayDay(row.from) : `${format.dayMonth(row.from)} – ${format.dayMonth(row.to)}`;
-    return h("li", { class: "sl-guide-lesson is-off", "data-date": row.from }, h("span", { class: "sl-guide-date" }, dates), h("div", { class: "sl-guide-body" }, row.reason ? entryName(row.reason, t) : t("exam.plan.cancelled")));
+  /** Shows the tab at `index` over the tree; `keep` when the reader asked for the view, which is then remembered. */
+  function open(index, { keep = false } = {}) {
+    drawMaterial(index);
+    for (const [at, button] of buttons().entries()) button.setAttribute("aria-expanded", String(at === index));
+    setView("material");
+    reveal();
+    if (keep) remember(true);
   }
 
-  function weekName({ start, number }, today) {
+  function close() {
+    setView("tree");
+    remember(false);
+  }
+
+  // ----------------------------------------------------- the material view
+
+  function weekName(start, today) {
     const monday = mondayOf(today);
     if (start === monday) return t("exam.plan.thisWeek");
     if (start === addDays(monday, -7)) return t("app.guide.lastWeek");
     if (start === addDays(monday, 7)) return t("app.guide.nextWeek");
-    return t("exam.plan.weekNumber", { number });
+    return t("exam.plan.weekNumber", { number: isoWeek(start) });
   }
 
-  function otherCourse() {
-    const other = answer.page?.other;
-    if (!other) return null;
-    const course = courseName(other);
-    return h("div", { class: "sl-guide-other" }, h("span", {}, t("app.guide.otherCourse", { course })), h("button", { type: "button", class: "sl-button", onClick: () => choose(other.id) }, t("app.guide.changeTo", { course })));
+  function pageRow(entry, position) {
+    const isOpen = entry.href !== null && page !== null && decodeURIComponent(entry.href) === `/md/${page}`;
+    const parts = [h("span", { class: "sl-material-name" }, entry.name), chip(entry.pageKind)];
+    const today = h("span", { class: "sl-guide-today", hidden: true }, t("app.guide.today"));
+    const over = h("span", { class: "sl-guide-read-out", hidden: true }, t("exam.plan.over"));
+    const element = h(
+      "li",
+      { class: "sl-material-row", "data-date": entry.lessons[0].date },
+      h("span", { class: "sl-material-position" }, String(position)),
+      entry.href ? h("a", { class: "sl-material-page", href: entry.href, "aria-current": isOpen ? "page" : null }, parts) : h("span", { class: "sl-material-page" }, parts),
+      h("span", { class: "sl-material-when" }, today, entry.expected ? h("span", { class: "sl-material-expected" }, t("exam.planned.mark")) : null, h("span", {}, format.weekdayDay(entry.lessons[0].date)), over)
+    );
+    shown.push({ entry, element, today, over });
+    return element;
   }
 
-  function draw() {
+  let drawnOn = null;
+  function drawMaterial(index) {
     const { date } = clock.current();
-    marked = [];
-    const drawn = guideRows(weeks).map((week) =>
-      h("section", { class: "sl-guide-week", "data-week": week.start }, h("h3", { class: "sl-guide-week-name", tabindex: "-1" }, weekName(week, date)), h("ol", {}, week.rows.map((row) => (row.kind === "off" ? offRow(row) : lessonRow(row)))))
+    const tab = answer.tabs[index];
+    shown = [];
+    drawnOn = date;
+    const weeks = [];
+    for (const [at, entry] of tab.pages.entries()) {
+      const start = mondayOf(entry.lessons[0].date);
+      if (weeks.at(-1)?.start !== start) weeks.push({ start, rows: [] });
+      weeks.at(-1).rows.push(pageRow(entry, at + 1));
+    }
+    view.dataset.slTopic = topicOf(tab);
+    view.setAttribute("aria-label", `${t("app.guide.material")}: ${tabName(tab)}`);
+    view.replaceChildren(
+      h("h2", { class: "sl-material-title" }, tab.number === null ? null : h("b", {}, String(tab.number)), h("span", {}, tab.title ?? tabName(tab))),
+      h("div", { class: "sl-material-scroll" }, weeks.map(({ start, rows }) => h("section", { "data-week": start }, h("h3", { class: "sl-material-week" }, weekName(start, date)), h("ol", {}, rows))))
     );
-    holder.replaceChildren(
-      ...[
-        otherCourse(),
-        answer.earlier ? h("button", { type: "button", class: "sl-guide-earlier", onClick: showEarlier }, t("app.guide.earlier")) : null,
-        ...(drawn.length > 0 ? drawn : [quiet(t("app.guide.noLessons"))]),
-      ].filter(Boolean)
-    );
-    holder.removeAttribute("aria-busy");
     mark(clock.current());
   }
 
-  /** What is over and what is today's, by the school's clock; a new day names the weeks anew. */
-  let drawnOn = null;
-  function mark(now) {
-    if (drawnOn !== now.date) {
-      const first = drawnOn === null;
-      drawnOn = now.date;
-      if (!first) return draw();
+  /** Brings the open page into view, else the current week or the first after it, else the last one. */
+  function reveal() {
+    const scroller = view.querySelector(".sl-material-scroll");
+    if (!scroller || sidebar.dataset.view !== "material") return;
+    const frame = scroller.getBoundingClientRect();
+    const row = scroller.querySelector('[aria-current="page"]')?.closest("li");
+    if (row) {
+      const box = row.getBoundingClientRect();
+      if (box.top < frame.top || box.bottom > frame.bottom) scroller.scrollTop += box.top - frame.top - (frame.height - box.height) / 2;
+      return;
     }
-    const lessons = marked.map(({ row }) => row);
-    const current = lessons.find((row) => lessonState(row, now) === "now") ?? nextLesson(lessons, now);
-    for (const { row, element, state, over } of marked) {
-      const today = row === current && row.date === now.date;
-      const ended = hasEnded(row, now);
-      element.classList.toggle("is-today", today);
+    const monday = mondayOf(clock.current().date);
+    const weeks = [...scroller.querySelectorAll("section")];
+    const week = weeks.find((each) => each.dataset.week >= monday) ?? weeks.at(-1);
+    if (week) scroller.scrollTop += week.getBoundingClientRect().top - frame.top;
+  }
+
+  /** What is over and what is today's, by the school's clock; a new day names the weeks anew. */
+  function mark(now) {
+    const index = openTab();
+    if (index >= 0 && drawnOn !== now.date) {
+      const at = view.querySelector(".sl-material-scroll").scrollTop;
+      drawMaterial(index);
+      view.querySelector(".sl-material-scroll").scrollTop = at;
+      return;
+    }
+    const current = lessons.find((lesson) => lessonState(lesson, now) === "now") ?? nextLesson(lessons, now);
+    const isToday = current?.date === now.date;
+    for (const { entry, element, today, over } of shown) {
+      const here = isToday && entry.lessons.some((lesson) => sameLesson(lesson, current));
+      const ended = entry.lessons.every((lesson) => hasEnded(lesson, now));
+      element.classList.toggle("is-today", here);
       element.classList.toggle("is-over", ended);
-      state.hidden = !today;
+      today.hidden = !here;
       over.hidden = !ended;
     }
     const word = line?.querySelector(".sl-guide-line-today");
     if (word) word.hidden = answer.page.lesson.date !== now.date;
-    return undefined;
   }
 
-  async function showEarlier(event) {
-    const button = event.currentTarget;
-    const shown = answer;
-    button.disabled = true;
-    try {
-      let { from } = shown;
-      let more;
-      // A month without a lesson, as in summer, is passed over.
-      do {
-        const to = addDays(from, -1);
-        from = addDays(from, -earlierDays);
-        more = await ask({ course: shown.course.id, from, to });
-      } while (more.weeks.length === 0 && more.earlier);
-      if (answer !== shown) return;
-      const below = scroller.scrollHeight - scroller.scrollTop;
-      weeks = [...more.weeks, ...weeks];
-      answer = { ...shown, from, earlier: more.earlier };
-      draw();
-      scroller.scrollTop = scroller.scrollHeight - below;
-      (holder.querySelector(".sl-guide-earlier") ?? holder.querySelector(".sl-guide-week-name"))?.focus({ preventScroll: true });
-    } catch (error) {
-      console.warn("[guide] The earlier weeks could not be loaded:", error);
-      button.disabled = false;
+  view.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    event.preventDefault();
+    const tab = buttons()[openTab()];
+    close();
+    tab?.focus({ preventScroll: true });
+  });
+
+  // -------------------------------------------- the line above the tree
+
+  /** Leads the focus to the open page in the view, where the control pressed is gone. */
+  const focusPage = () => (view.querySelector('[aria-current="page"]') ?? head.querySelector("select"))?.focus({ preventScroll: true });
+
+  function offer(other) {
+    const course = courseName(other);
+    const change = async () => {
+      await choose(other.id);
+      if (answer.course.id !== other.id) return;
+      if (typeof answer.page?.tab === "number") open(answer.page.tab);
+      focusPage();
+    };
+    return h("div", { class: "sl-guide-other" }, h("span", {}, t("app.guide.otherCourse", { course })), h("button", { type: "button", class: "sl-button", onClick: change }, t("app.guide.changeTo", { course })));
+  }
+
+  function wayIn({ tab: index, position }) {
+    const tab = answer.tabs[index];
+    const text = t("app.guide.inMaterial", { tab: tabName(tab), position, date: format.dayMonth(tab.pages[position - 1].lessons[0].date) });
+    const enter = () => {
+      open(index, { keep: true });
+      focusPage();
+    };
+    return h("button", { type: "button", class: "sl-guide-into", "data-sl-topic": topicOf(tab), onClick: enter }, text);
+  }
+
+  function drawPlace() {
+    const here = answer.page;
+    const content = here?.other ? offer(here.other) : typeof here?.tab === "number" ? wayIn(here) : null;
+    place.replaceChildren(...(content ? [content] : []));
+    place.hidden = content === null;
+    place.classList.add("is-filled");
+  }
+
+  // ------------------------------------------------------------ the tree
+
+  /** The links of the tree set apart, each with the name it had. */
+  const setApart = new Map();
+  function markTree() {
+    for (const [link, name] of setApart) {
+      link.classList.remove("is-material");
+      link.closest(".sl-nav-row").classList.remove("is-material");
+      if (name === null) link.removeAttribute("aria-label");
+      else link.setAttribute("aria-label", name);
+    }
+    setApart.clear();
+    const material = new Set(answer.tabs.flatMap((tab) => tab.pages).flatMap(({ href }) => (href ? [decodeURIComponent(href)] : [])));
+    if (material.size === 0) return;
+    for (const link of sidebar.querySelectorAll(".sidebar-dirlist .sl-nav-row a[href]")) {
+      if (!material.has(decodeURIComponent(link.getAttribute("href")))) continue;
+      const name = link.getAttribute("aria-label");
+      setApart.set(link, name);
+      link.classList.add("is-material");
+      link.closest(".sl-nav-row").classList.add("is-material");
+      link.setAttribute("aria-label", `${name ?? link.textContent}, ${t("app.guide.inTree")}`);
     }
   }
 
@@ -208,7 +286,7 @@ export async function startGuide({ pane, line, pager, page, choose }) {
     const beside = (link, text) => (link ? h("a", { href: link.href }, text) : null);
     line.replaceChildren(
       h("span", { class: "sl-guide-line-course" }, `${answer.course.subject} · ${answer.course.className.toUpperCase()}`),
-      h("span", { class: "sl-guide-line-lesson" }, h("b", { class: "sl-guide-line-today" }, `${t("app.guide.today")}, `), `${format.weekdayDay(lesson.date)}, ${periodText([lesson.period, lesson.period])}`),
+      h("span", { class: "sl-guide-line-lesson" }, h("b", { class: "sl-guide-line-today" }, `${t("app.guide.today")}, `), `${format.weekdayDay(lesson.date)}, ${t("exam.plan.periodN", { period: lesson.period })}`),
       ...[
         beside(before, before && t("app.guide.before", { name: nameOf(before) })),
         beside(after, after && t("app.guide.after", { name: nameOf(after) })),
@@ -240,46 +318,53 @@ export async function startGuide({ pane, line, pager, page, choose }) {
 
   // ------------------------------------------------------------ the course
 
-  function show(next) {
+  /** Shows the course of `next`; with `opened` in the tab of the open page, else of the current lesson, else the first. */
+  function show(next, opened) {
     stop();
     answer = next;
-    ({ weeks } = next);
     clock = schoolClock(next.now);
-    drawnOn = null;
-    pane.dataset.course = String(next.course.id);
-    pane.querySelector(".sl-guide-subject").textContent = next.course.subject;
-    pane.querySelector(".sl-guide-class").textContent = next.course.className.toUpperCase();
-    const choice = pane.querySelector("select");
+    lessons = [];
+    for (const lesson of next.tabs.flatMap((tab) => tab.pages).flatMap((each) => each.lessons)) if (!lessons.some((each) => sameLesson(each, lesson))) lessons.push(lesson);
+    lessons.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+    shown = [];
+    view.removeAttribute("aria-busy");
+    head.dataset.course = String(next.course.id);
+    head.querySelector(".sl-guide-subject").textContent = next.course.subject;
+    head.querySelector(".sl-guide-class").textContent = next.course.className.toUpperCase();
+    const choice = head.querySelector("select");
     if (choice) choice.value = String(next.course.id);
     drawLine();
     drawPager();
-    draw();
-    // The open page's lesson, or today's, where the weeks are longer than the pane.
-    const row = holder.querySelector('[aria-current="page"]')?.closest(".sl-guide-lesson") ?? holder.querySelector(".is-today");
-    const box = row?.getBoundingClientRect();
-    const frame = scroller.getBoundingClientRect();
-    if (box && (box.top < frame.top || box.bottom > frame.bottom)) scroller.scrollTop += box.top - frame.top - (frame.height - box.height) / 2;
-    stop = followClock(clock, () => marked.map(({ row: lesson }) => lesson), mark);
+    drawTabs();
+    drawPlace();
+    markTree();
+    if (opened && next.tabs.length > 0) open(next.page?.tab ?? next.current ?? 0);
+    else setView("tree");
+    mark(clock.current());
+    // The line below the top bar follows the day also where the course has no material.
+    stop = followClock(clock, () => lessons, mark);
   }
 
   let generation = 0;
-  show(first);
+  // The reader may have gone to the tree while the answer was on its way.
+  show(first, sidebar.dataset.view === "material");
   // A tab that slept shows the time it wakes up in.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") mark(clock.current());
   });
 
   return {
+    reveal,
     async choose(course) {
       const own = ++generation;
       try {
         const next = await asked(course);
         if (own !== generation) return false;
-        show(next);
+        show(next, sidebar.dataset.material === "open");
         return true;
       } catch (error) {
         console.warn("[guide] The course's lesson log could not be loaded:", error);
-        const choice = pane.querySelector("select");
+        const choice = head.querySelector("select");
         if (choice && own === generation) choice.value = String(answer.course.id);
         return false;
       }

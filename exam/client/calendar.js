@@ -32,6 +32,7 @@ import {
   undoNotice,
 } from "./frame.js";
 import { entryName, eventKindName, eventKinds, eventMark, eventName, kindName, regionName } from "./calendar-names.js";
+import { isoWeek } from "./lesson-time.js";
 import { offAt, weekdayOf } from "./periods.js";
 
 const rank = { school: 1, class: 2, course: 3 };
@@ -45,13 +46,6 @@ function addDays(date, days) {
 /** The Monday of the week `date` lies in. */
 function mondayOf(date) {
   return addDays(date, 1 - weekdayOf(date));
-}
-
-/** The ISO week number of `date`. */
-export function isoWeek(date) {
-  const thursday = addDays(date, 4 - weekdayOf(date));
-  const firstOfYear = `${thursday.slice(0, 4)}-01-01`;
-  return Math.floor((Date.parse(`${thursday}T00:00:00Z`) - Date.parse(`${firstOfYear}T00:00:00Z`)) / (7 * 86400000)) + 1;
 }
 
 /** The last day of the month `date` lies in. */

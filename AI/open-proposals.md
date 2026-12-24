@@ -5,44 +5,6 @@
 
 # Reader
 
-<!-- Am 2026-12-24 mit Gerald durchgesprochen; "entschieden" kommt von Gerald, "Vorschlag" von Claude und ist noch
-     nicht ausdrücklich bestätigt. Der erste der beiden Reader-Changes ist `reader-lesson-log-entry`. -->
-
-## Stoff-Navigation: Reiter aus dem Lehrplan über dem Dateibaum
-Die Navigation soll durch den Stoff des gewählten Kurses führen: „Schön, dass es 21 JPA-Seiten gibt, gemacht haben wir diese 2, und nächste Woche kommen die beiden anderen.“ Ersetzt die frühere Idee, die Nummern im Dateibaum aus dem Lehrplan zu nehmen. Baut die Seitenleiste aus `reader-lesson-guide` um. (Gerald, 2026-12-23, neu gefasst am 2026-12-24)
-
-**Drei Stufen:** Lehrplan (curriculum) = geplant für das Fach, mit Alternativen; Stoffplanung (lesson plan, im Code `forecast`) = geplant für die Klasse (im System gehört sie zum Lehrplan, der Kurs wählt eine); Lehrstoff (lesson log, im Code `plan`) = nächste Zukunft und erledigte Vergangenheit.
-
-**Jede Ansicht hat eine Aufgabe:** Lehrstoff-Seite = was ist wann, was ist abzugeben, wann ist Test; Stoff-Ansicht = welche Seiten gehören zum Thema, in welcher Reihenfolge; Dateibaum = was gibt es sonst noch.
-
-**Entschieden:**
-- Die Reiter am linken Rand sind die Blöcke des Lehrplans (Block = Abschnitt mit Überschrift), in dessen Reihenfolge.
-- Einen Reiter bekommt nur ein Block, aus dem Seiten in Lehrstoff oder Stoffplanung vorkommen. Die Reiter sind lückenlos durchgezählt: Kommen Seiten aus dem 1. und dem 3. Block vor, sind es die Reiter 1 und 2.
-- Ein Klick auf einen Reiter öffnet die Seiten dieses Blocks, durchnummeriert nach dem Vorkommen im Lehrstoff und, was dort nicht steht, nach dem Vorkommen in der Stoffplanung.
-- Ein offener Reiter ist die Stoff-Ansicht. Sie stülpt sich über den Dateibaum und ist leicht in der Farbe des Reiters eingefärbt, damit man sofort sieht, dass sie offen ist. Ein zweiter Klick auf den Reiter schließt sie.
-- Die Wochen erscheinen in der Stoff-Ansicht, nicht im Dateibaum; einen eigenen Reiter für die Woche gibt es nicht.
-- Der Dateibaum bleibt und zeigt alle sichtbaren Seiten. Die aus Lehrstoff und Stoffplanung sind farblich hervorgehoben, beide gleich: Schüler sollen vorlernen dürfen.
-- Eventuell: Ist im Dateibaum eine Seite offen, die im Stoff vorkommt, führt ein Sprung in die Stoff-Ansicht.
-
-**Vorschlag:**
-- Den Sprung fix einbauen, als Zeile über dem Baum: „Im Stoff: 2 JPA · 22.12.“; er öffnet den Reiter und hebt die Seite hervor.
-- Die Wochen sind Zwischenüberschriften in der Liste (Letzte Woche, Diese Woche, Nächste Woche, KW …), „Heute“ ist markiert, neben jeder Seite steht das Datum. Der Umschalter „Lehrstoff / Alle Seiten“ entfällt.
-- Der Reiter mit der heutigen oder nächsten Stunde trägt eine Markierung und ist beim ersten Besuch offen.
-- Die Stoff-Ansicht zeigt nur Seiten und Wochen; Texte, Abgaben, Tests und freie Tage stehen auf der Lehrstoff-Seite (Change `reader-lesson-log-entry`).
-- Im Reiter einfache Nummern (1, 2, 3), im Dateibaum und auf der Seite weiter die Nummer aus dem Dateinamen (4.05). Die Nummern im Reiter sind je Klasse verschieden und verschieben sich mit der Planung.
-- Seiten aus Lehrstoff oder Stoffplanung ohne Block kommen in einen letzten Reiter ohne Nummer.
-- „Gemacht“ heißt für Schüler „Datum vorbei“; das Abhaken bleibt ihnen wie bisher verborgen.
-- Vorher/Nachher am Seitenende folgt weiter dem Lehrstoff des gewählten Kurses.
-- Ohne Kurs, ohne Lehrplan oder ohne Exam-Modul bleiben Baum und Reiter wie heute.
-- Schrift und Kürzel (PRES, EXE) müssen auf der getönten Fläche hell und dunkel lesbar bleiben.
-
-**Zu beachten:** Lehrpläne sind für Schüler gesperrt. Neu sehen sie die Blocktitel und die Zuordnung der Seiten; der übrige Lehrplan bleibt verborgen.
-
-**Befund (htl.dev, 2026-12-23):**
-- 94 von 189 Seiten unter `TOPICS/` stehen in einem Lehrplan, 95 in keinem.
-- Blöcke sind keine Ordner: `(01) Web` kommt in WMC 4 im ersten und im sechsten Block vor, und der erste Block enthält Seiten aus `POSE 3`.
-- `plan_entry.item_id` verbindet einen Eintrag im Lehrstoff mit seinem Lehrplan-Punkt; von Hand eingetragene Seiten gehen über den Pfad.
-
 # Directory-Search
 
 ## Offen: Aufbewahrungsregel läuft nirgends

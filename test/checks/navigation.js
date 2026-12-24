@@ -5,7 +5,8 @@
  * `md/presentations/test-presentation.md`, `md/test-chapter-10.md`,
  * `md/presentations/test-chapter-10.md`,
  * `md/presentations/test - name - with - spaces.md`, `md/test-content-list.md`,
- * `md/test-search-jump.md` and the folders under `md/folder-tests/`.
+ * `md/test-search-jump.md`, the page `Wide things` under `md/reader-tests/` and
+ * the folders under `md/folder-tests/`.
  *
  * These are the cases that broke before: a basename that exists in two folders —
  * with a digit in the name and without one, because the path that disambiguates
@@ -418,6 +419,57 @@ describe("navigation", () => {
       );
       assert.equal(decodeURIComponent(shown.hash), href);
       assert.ok(shown.top >= 40 && shown.top < shown.height, `${href}: the heading stands at ${shown.top}px after the jump`);
+    }
+  });
+
+  test("an entry of the Content list scrolls there with a slow start and a slow end, gives way to the wheel, and jumps for a reader who wants less motion", async () => {
+    const { page } = session;
+    await page.setViewport({ width: 1440, height: 500 });
+    /** Clicks the last entry, notes the page's place at every frame until it rests, and answers `{ places, goal, hash, focused }`. */
+    const ride = (disturb = false) =>
+      page.evaluate(async (interrupted) => {
+        window.scrollTo({ top: 0, behavior: "instant" });
+        const entry = [...document.querySelectorAll(".sidebar-anchors a")].at(-1);
+        const heading = document.getElementById(decodeURIComponent(entry.hash.slice(1)));
+        const goal = Math.min(heading.getBoundingClientRect().top + scrollY - 50, document.documentElement.scrollHeight - innerHeight);
+        const begun = performance.now();
+        const places = [];
+        entry.click();
+        places.push([0, scrollY]);
+        while (performance.now() - begun < 1300) {
+          await new Promise(requestAnimationFrame);
+          places.push([performance.now() - begun, scrollY]);
+          if (interrupted && scrollY > goal / 4) {
+            window.dispatchEvent(new WheelEvent("wheel"));
+            interrupted = false;
+          }
+        }
+        return { places, goal, hash: location.hash === entry.hash, focused: document.activeElement === heading };
+      }, disturb);
+    try {
+      await render(session, "/md/reader-tests/(03) Layout/(02) Wide things (PRES).md");
+      const { places, goal, hash, focused } = await ride();
+      assert.ok(goal > 300, `the page is long enough: ${goal}`);
+      assert.deepEqual([places[0][1], hash, focused], [0, true, true]);
+      assert.ok(Math.abs(places.at(-1)[1] - goal) <= 2, `it ends at the heading: ${places.at(-1)[1]} of ${goal}`);
+      assert.ok(places.every(([, top], index) => index === 0 || top >= places[index - 1][1] - 1), "and never goes back");
+      // Of the way's time the middle third covers most of the way, the first and the last little.
+      const end = places.find(([, top]) => Math.abs(top - goal) <= 1)[0];
+      const covered = (from, to) => {
+        const at = (time) => places.findLast(([when]) => when <= time)[1];
+        return (at(to) - at(from)) / goal;
+      };
+      const thirds = [covered(0, end / 3), covered(end / 3, (2 * end) / 3), covered((2 * end) / 3, end)];
+      assert.ok(thirds[1] > thirds[0] && thirds[1] > thirds[2], `slow, fast, slow: ${thirds}`);
+
+      assert.ok((await ride(true)).places.at(-1)[1] < goal - 50, "the wheel stops it on the way");
+
+      await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+      const still = await ride();
+      assert.ok(Math.abs(still.places[0][1] - goal) <= 2, "there at once with less motion");
+    } finally {
+      await page.emulateMediaFeatures([]);
+      await page.setViewport({ width: 1440, height: 900 });
     }
   });
 

@@ -1647,18 +1647,20 @@ let lessonGuide = null;
 /**
  * What leads a reader along their courses' lesson logs (`reader-lesson-guide`,
  * design D1), set by the module at start-up: `courses(req)` answers the
- * reader's courses (`[{ id, subject, className }]`) at once, the one whose next
- * lesson comes first at the front; `studentCourses(req)` those of them the
+ * reader's courses (`[{ id, subject, className, curriculum }]`) at once, the one
+ * whose next lesson comes first at the front; `studentCourses(req)` those of them the
  * session is a student of (`reader-lesson-log-entry`); `script` is the module script that fills
- * the lesson log view. Null takes it away again.
+ * the tabs and the material view (`reader-topic-tabs`). Null takes it away again.
  */
 export function registerLessonGuide(guide) {
   lessonGuide = guide;
 }
 
 /**
- * The lesson log view of this request: `{ courses, course, view }` with the
- * course chosen and the view shown first, `log` or `tree`. Null for a reader
+ * What leads the reader of this request: `{ courses, course, open, view }` with
+ * the course chosen, whether the reader keeps the material view open, and what
+ * the sidebar shows first, `material` or `tree` - always the tree for a course
+ * without a curriculum (`reader-topic-tabs`, design D5, D6). Null for a reader
  * without a course, without the module, and when the module fails: they have
  * the tree alone.
  */
@@ -1675,7 +1677,9 @@ async function guideOf(req) {
       req.lessonGuide = null;
     } else {
       const { sv, gc } = (await getPermissionContext(req)).preferences;
-      req.lessonGuide = { courses, course: rememberedCourse(courses, gc), view: sv === "t" ? "tree" : "log" };
+      const course = rememberedCourse(courses, gc);
+      const open = sv !== "t";
+      req.lessonGuide = { courses, course, open, view: open && course.curriculum ? "material" : "tree" };
     }
   }
   return req.lessonGuide;
@@ -4197,6 +4201,8 @@ function topicFolder(root, segments) {
  */
 async function thumbIndex(req, { folder: open, parent }) {
   const { t } = await i18nOf(req);
+  // Kept beside the tabs of the material, which stand in its place (`reader-topic-tabs`).
+  const hidden = (await guideOf(req))?.course.curriculum ? " hidden" : "";
   const entries = [...parent.folders].flatMap(([folderName, folder]) => {
     const { position, positionText, name } = parseFolderName(folderName);
     if (position === null) return [];
@@ -4206,7 +4212,7 @@ async function thumbIndex(req, { folder: open, parent }) {
       folder === open ? ' aria-current="true"' : ""
     } aria-label="${whole}" title="${whole}" onclick="showFolderInTree(this.dataset.path)"><b>${positionText}</b><span>${escapeHtmlAttribute(short)}</span></button>`;
   });
-  return `<nav class="sl-thumb" aria-label="${escapeHtmlAttribute(t("app.sidebar.topics"))}">${entries.join("")}</nav>`;
+  return `<nav class="sl-thumb" aria-label="${escapeHtmlAttribute(t("app.sidebar.topics"))}"${hidden}>${entries.join("")}</nav>`;
 }
 
 /**
@@ -4799,31 +4805,35 @@ async function getTopBar(startPage, req, title = null, properties = null, crumbs
 }
 
 /**
- * The lesson log view of the sidebar and the switch between it and the tree
- * (`reader-lesson-guide`): the frame the page script fills after the page is
- * shown. Empty for a reader without a course.
+ * The sidebar's frame around a course (`reader-topic-tabs`, design D5, D9), for
+ * a reader with one: the tabs' place at the edge, the row that names the course,
+ * the place of the one line above the tree, and the material view over it. The
+ * page script fills them after the page is shown; what has nothing to show
+ * first is hidden from the start. `ofCorpus` tells a page of the corpus, the
+ * only one such a line can speak of.
  */
-async function getGuidePane(req) {
+async function getGuideFrame(req, ofCorpus) {
   const guide = await guideOf(req);
   if (guide === null) return "";
   const { t } = await i18nOf(req);
-  const { courses, course, view } = guide;
+  const { courses, course } = guide;
   const nameOf = ({ subject, className }) => `${subject} ${className.toUpperCase()}`;
+  const hidden = course.curriculum ? "" : " hidden";
+  const material = escapeHtmlAttribute(t("app.guide.material"));
   return `
-    <div class="sl-view-switch sl-segments" role="group" aria-label="${escapeHtmlAttribute(t("app.guide.views"))}">${segments("showSidebarView", [["log", t("exam.plan.title")], ["tree", t("app.guide.allPages")]], view)}</div>
-    <div class="sl-guide" data-course="${course.id}" data-script="${escapeHtmlAttribute(lessonGuide.script)}">
-      <div class="sl-guide-head"><b class="sl-guide-subject">${escapeHtmlAttribute(course.subject)}</b><span class="sl-guide-class">${escapeHtmlAttribute(course.className.toUpperCase())}</span>${
-        courses.length < 2
-          ? ""
-          : `<span class="sl-guide-choice"><span aria-hidden="true">${escapeHtmlAttribute(t("app.guide.course"))}</span>${lucideIcon("ChevronDown", null, "14px")}<select aria-label="${escapeHtmlAttribute(t("app.guide.course"))}" onchange="chooseGuideCourse(this.value)">${courses
-              .map((each) => `<option value="${each.id}"${each === course ? " selected" : ""}>${escapeHtmlAttribute(nameOf(each))}</option>`)
-              .join("")}</select></span>`
-      }</div>
-      <div class="sl-guide-scroll"><div class="sl-guide-weeks" aria-busy="true"></div></div>
-    </div>`;
+    <nav class="sl-thumb sl-tabs" aria-label="${material}"${hidden}></nav>
+    <div class="sl-guide-head" data-course="${course.id}" data-script="${escapeHtmlAttribute(lessonGuide.script)}"><b class="sl-guide-subject">${escapeHtmlAttribute(course.subject)}</b><span class="sl-guide-class">${escapeHtmlAttribute(course.className.toUpperCase())}</span>${
+      courses.length < 2
+        ? ""
+        : `<span class="sl-guide-choice"><span aria-hidden="true">${escapeHtmlAttribute(t("app.guide.course"))}</span>${lucideIcon("ChevronDown", null, "14px")}<select aria-label="${escapeHtmlAttribute(t("app.guide.course"))}" onchange="chooseGuideCourse(this.value)">${courses
+            .map((each) => `<option value="${each.id}"${each === course ? " selected" : ""}>${escapeHtmlAttribute(nameOf(each))}</option>`)
+            .join("")}</select></span>`
+    }</div>
+    <div class="sl-guide-place"${ofCorpus ? "" : " hidden"}></div>
+    <section id="slMaterial" class="sl-material" aria-label="${material}" aria-busy="true"></section>`;
 }
 
-async function getSideBar(req) {
+async function getSideBar(req, ofCorpus) {
   const { t } = await i18nOf(req);
   const { tree, index } = await getDirectoryListing(req);
   return `
@@ -4871,7 +4881,7 @@ async function getSideBar(req) {
     <div id="searchResults" class="sidebar-menu sl-search-results" role="listbox" aria-label="${escapeHtmlAttribute(t("app.sidebar.searchResults"))}"
         data-text-show-headings="${escapeHtmlAttribute(t("app.sidebar.showHeadings"))}"
         data-text-untitled="${escapeHtmlAttribute(t("app.sidebar.untitled"))}"></div>
-    ${await getGuidePane(req)}
+    ${await getGuideFrame(req, ofCorpus)}
     <button type="button" class="sidebar-title sidebar-title-dirlist" aria-expanded="false" aria-controls="sidebar-dirlist" onclick="toggleDirList('sidebar-dirlist')"><b>${t("app.sidebar.site")}</b><span class="sidebar-dirlist-chevron">${lucideIcon(
       "ChevronRight",
       null,
@@ -5306,7 +5316,7 @@ export async function wrapInPage(html, startPage, req, options = {}) {
         ${await getBurger(req)}
         <div id="topbar" class="nav-font">${await getTopBar(startPage, req, title, properties, options.crumbs, place.number)}</div>
         <div id="wrapper"${options.sidebarFolded ? ' class="sl-sidebar-folded"' : ""}>
-          <div id="sidebar" class="nav-font"${guide === null ? "" : ` data-view="${guide.view}"`} role="complementary" aria-label="${escapeHtmlAttribute(t("app.sidebar.navigation"))}">${await getSideBar(req)}</div>
+          <div id="sidebar" class="nav-font"${guide === null ? "" : ` data-view="${guide.view}" data-material="${guide.open ? "open" : "closed"}"`} role="complementary" aria-label="${escapeHtmlAttribute(t("app.sidebar.navigation"))}">${await getSideBar(req, title === null)}</div>
           <div class="sl-scrim"></div>
           <div id="markdown-content"${options.wide ? ` class="sl-wide${options.margins ? " sl-margins" : ""}"` : ""}>
           ${title === null && guide !== null ? guideLine : ""}${header}${pageHead(place)}

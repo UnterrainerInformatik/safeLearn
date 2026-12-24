@@ -1,8 +1,8 @@
 /**
- * The lesson log as the reader's guide (`reader-lesson-guide`, design D1, D2,
- * D5), unit by unit: whose courses lead whom, the span the sidebar shows
- * against the students' plan it is cut from, where a page stands in it, what a
- * request may be told, and the rows of the view.
+ * The lesson log as the reader's guide (`reader-lesson-guide`,
+ * `reader-topic-tabs`), unit by unit: whose courses lead whom, the material by
+ * the blocks of the curriculum against the students' plan it is cut from,
+ * where a page stands in it, and what a request may be told.
  *
  * No browser, no login, no server: the database and the corpus are fixtures in
  * temporary directories, the route runs in this process (`plan-routes.js`).
@@ -15,12 +15,13 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, mock, test } from "node:test";
 
 import { setTimeOff, resolveTarget } from "../exam/calendar.js";
-import { closeYear, createClass, createCourse, createYear, getCourse, setCurrentYear } from "../exam/classes.js";
-import { guideRows } from "../exam/client/guide-rows.js";
+import { closeYear, createClass, createCourse, createYear, getCourse, setCurrentYear, updateCourse } from "../exam/classes.js";
 import { parsePeriods, viennaInstant } from "../exam/client/periods.js";
+import { setCurriculum } from "../exam/curriculum.js";
 import { openDatabase } from "../exam/db.js";
+import { setForecast } from "../exam/forecast.js";
 import { createColumn } from "../exam/gradebook.js";
-import { guideLessons, lessonGuideCourses } from "../exam/guide.js";
+import { lessonGuideCourses } from "../exam/guide.js";
 import { addEntry, markLessonHeld } from "../exam/plan.js";
 import { scanFiles } from "../obsidian.js";
 import { enterLessons, enterTeacher } from "./exam-fixtures.js";
@@ -34,6 +35,8 @@ const pages = {
   exercise: "WMC/(04) JPA/(05) Panache (EXE).md",
   rest: "WMC/(05) REST/(01) Garden (EXE).md",
   tools: "contacts/Tools.md",
+  http: "POSE/(07) HTTP/(01) Basics (PRES).md",
+  kube: "WMC/(06) k8s/(01) Kubernetes (PRES).md",
 };
 const at = (date, time) => new Date(viennaInstant(date, time));
 let corpus;
@@ -101,13 +104,27 @@ function school() {
   return { year, klass, wmc, pos, other };
 }
 
+/** Gives `course` a curriculum of `blocks` (`[title, semester, items]`), an item a path or a text, and with `lessons` a lesson plan of it (paths per lesson). */
+function teachFrom(course, blocks, lessons = null) {
+  const item = (value) => (value.endsWith(".md") ? { kind: "page", path: value, note: "Secret note" } : { kind: "text", text: value });
+  const curriculum = setCurriculum(db, { name: `Curriculum of ${course.id}`, blocks: blocks.map(([title, semester, items]) => ({ title, semester, items: items.map(item) })) });
+  updateCourse(db, course.id, { curriculumId: curriculum.id });
+  if (lessons) {
+    const plan = setForecast(db, { curriculumId: curriculum.id, name: "Plan" }, { lessonsPerWeek: 2, firstSemester: lessons.map((paths) => ({ entries: paths.map((path) => ({ path })) })), secondSemester: [] });
+    updateCourse(db, course.id, { forecastId: plan.id });
+  }
+  return curriculum;
+}
+const itemIn = (curriculum, title, path) => curriculum.blocks.find((block) => block.title === title).items.find((item) => item.path === path).id;
+const putItem = (course, date, period, itemId) => addEntry(db, course, periods, { date, period, itemId });
+
 const guide = (course, query = {}, options = { who: people.student }) => call("get", `/my/guide?${new URLSearchParams({ course: String(course.id), ...query })}`, undefined, options);
 const names = (list) => list.map((course) => `${course.subject} ${course.className}`);
 
 describe("the courses that lead a reader", () => {
   test("a student's by the roster and a teacher's by the lessons they teach, only with a plan, the nearest lesson first", () => {
     const { wmc, pos, other } = school();
-    assert.deepEqual(lessonGuideCourses(db, "anna", periods), [{ id: wmc.id, subject: "WMC", className: "4ahif" }], "POS has no plan yet");
+    assert.deepEqual(lessonGuideCourses(db, "anna", periods), [{ id: wmc.id, subject: "WMC", className: "4ahif", curriculum: false }], "POS has no plan yet");
     put(pos, "2026-12-18", 2, "x");
     put(other, "2026-12-21", 1, "x");
     assert.deepEqual(names(lessonGuideCourses(db, "Anna", periods)), ["WMC 4ahif", "POS 4ahif"], "Tuesday's before Friday's");
@@ -118,6 +135,15 @@ describe("the courses that lead a reader", () => {
     assert.deepEqual(names(lessonGuideCourses(db, "anna", periods, at("2026-12-23", "09:00").toISOString())), ["WMC 4ahif", "POS 4ahif"], "7 January before the 8th");
     for (const username of ["nobody", "tother", "", null]) assert.deepEqual(lessonGuideCourses(db, username, periods), []);
     assert.deepEqual(lessonGuideCourses(db, "anna", []), [], "without the school's periods");
+  });
+
+  test("each course says whether it teaches from a curriculum", () => {
+    const { wmc, pos } = school();
+    put(pos, "2026-12-18", 2, "x");
+    teachFrom(wmc, [["Web", 1, [pages.queries]]]);
+    assert.deepEqual(lessonGuideCourses(db, "anna", periods).map((course) => [course.subject, course.curriculum]), [["WMC", true], ["POS", false]]);
+    db.prepare("DELETE FROM curriculum").run();
+    assert.deepEqual(lessonGuideCourses(db, "anna", periods).map((course) => course.curriculum), [false, false], "one deleted since is none");
   });
 
   test("as a student, only the courses of the rosters that hold them", () => {
@@ -154,53 +180,122 @@ describe("the courses that lead a reader", () => {
   });
 });
 
-describe("the span the sidebar shows", () => {
-  test("last week, this week and up to the fourth lesson with an entry, cut from the students' plan", async () => {
+describe("the material by the blocks of the curriculum", () => {
+  /** The tabs as `[number, title, [name kind first date, ...]]`, a planned page with a `?`. */
+  const outline = ({ tabs }) => tabs.map((tab) => [tab.number, tab.title, tab.pages.map((page) => `${page.name} ${page.pageKind} ${page.lessons[0].date.slice(5)}${page.expected ? "?" : ""}`)]);
+
+  test("blocks 1 and 3 are tabs 1 and 2; a block of two folders; what is in no block stands last without a number", async () => {
+    const { wmc } = school();
+    put(wmc, "2026-12-03", 1, pages.http);
+    put(wmc, "2026-12-03", 1, pages.tools);
+    teachFrom(wmc, [
+      ["Web", 1, [pages.queries, pages.http]],
+      ["Containers", 1, [pages.kube]],
+      ["JPA", 1, [pages.panache, pages.exercise, pages.hidden]],
+      ["Repetition", 2, []],
+    ]);
+    const { json } = await guide(wmc);
+    assert.deepEqual(outline(json), [
+      [1, "Web", ["Basics PRES 12-03", "Queries PRES 12-10"]],
+      [2, "JPA", ["Panache PRES 12-15", "Solutions TECH 12-17", "Panache EXE 12-17"]],
+      [null, null, ["Tools null 12-03", "Garden EXE 01-12"]],
+    ]);
+    assert.equal(json.current, 1, "today's third period names a page of JPA");
+    assert.deepEqual(json.tabs[1].pages.map(({ href, number, expected }) => [href, number, expected]), [
+      ["/md/WMC/(04)%20JPA/(05)%20Panache%20(PRES).md", "4.05", false],
+      [null, null, false],
+      ["/md/WMC/(04)%20JPA/(05)%20Panache%20(EXE).md", "4.05", false],
+    ]);
+    mock.timers.setTime(at("2026-12-15", "10:50").getTime());
+    assert.equal((await guide(wmc)).json.current, 1, "Thursday's pages are of JPA too");
+    mock.timers.setTime(at("2026-12-18", "10:00").getTime());
+    assert.equal((await guide(wmc)).json.current, 2, "the next lesson with a page, past those with texts alone");
+    mock.timers.setTime(at("2027-02-10", "10:00").getTime());
+    assert.equal((await guide(wmc)).json.current, null);
+  });
+
+  test("the first semester's blocks come before the second's, and a block without a number is last", async () => {
+    const { wmc } = school();
+    teachFrom(wmc, [["Later", 2, [pages.queries]], ["Sooner", 1, [pages.panache]]]);
+    assert.deepEqual(outline((await guide(wmc)).json).map(([number, title]) => [number, title]), [[1, "Sooner"], [2, "Later"], [null, null]]);
+  });
+
+  test("a page in two blocks follows its item; by hand, or from another curriculum's item, the first block that holds it", async () => {
+    const { wmc, pos } = school();
+    const blocks = [["Web", 1, [pages.http, pages.kube]], ["Repetition", 1, [pages.http, pages.kube]]];
+    const own = teachFrom(wmc, blocks);
+    const foreign = teachFrom(pos, blocks);
+    db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(wmc.id);
+    putItem(wmc, "2026-12-10", 1, itemIn(own, "Repetition", pages.http));
+    putItem(wmc, "2026-12-15", 3, itemIn(foreign, "Repetition", pages.kube));
+    assert.deepEqual(outline((await guide(wmc)).json), [[1, "Web", ["Kubernetes PRES 12-15"]], [2, "Repetition", ["Basics PRES 12-10"]]]);
+    db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(wmc.id);
+    put(wmc, "2026-12-10", 1, pages.http);
+    assert.deepEqual(outline((await guide(wmc)).json), [[1, "Web", ["Basics PRES 12-10"]]]);
+  });
+
+  test("a page of two lessons stands once, at the first, and names both; a cancelled lesson names nothing", async () => {
+    const { year, wmc } = school();
+    put(wmc, "2026-12-17", 1, pages.queries);
+    teachFrom(wmc, [["JPA", 1, [pages.queries, pages.panache]]]);
+    const jpa = (await guide(wmc)).json.tabs[0];
+    assert.deepEqual(jpa.pages.map((page) => [page.name, page.lessons.map((lesson) => lesson.date)]), [["Queries", ["2026-12-10", "2026-12-17"]], ["Panache", ["2026-12-15"]]]);
+    assert.deepEqual(jpa.pages[1].lessons, [{ date: "2026-12-15", period: 3, start: "10:00", end: "10:50" }]);
+    setTimeOff(db, resolveTarget(db, { yearId: year.id }), { from: "2026-12-15", to: "2026-12-15", off: true, kind: "free", label: "Trip" }, { scope: { all: true }, admin: true });
+    assert.deepEqual((await guide(wmc)).json.tabs[0].pages.map((page) => page.name), ["Queries"]);
+  });
+
+  test("what only the lesson plan names comes after the lesson log's, in its order, and gives a block its tab", async () => {
+    const { wmc } = school();
+    teachFrom(wmc, [["JPA", 1, [pages.queries, pages.panache, pages.http]], ["Kubernetes", 1, [pages.kube]]], [[pages.queries], [pages.http], [pages.kube]]);
+    const { json } = await guide(wmc);
+    const [jpa, kubernetes] = json.tabs;
+    assert.deepEqual(jpa.pages.map((page) => [page.name, page.expected]), [["Queries", false], ["Panache", false], ["Basics", true]]);
+    assert.deepEqual([kubernetes.number, kubernetes.title, kubernetes.pages.map((page) => page.expected)], [2, "Kubernetes", [true]]);
+    assert.ok(kubernetes.pages[0].lessons[0].date > jpa.pages[2].lessons[0].date);
+    assert.ok(jpa.pages[2].lessons[0].date > "2026-12-15", "an open lesson ahead");
+  });
+
+  test("a course without a curriculum has no tab and still knows the page's place; with one the page names its tab and its number there", async () => {
+    const { wmc } = school();
+    const before = (await guide(wmc, { page: pages.exercise })).json;
+    assert.deepEqual([before.tabs, before.current, before.page.tab, before.page.position], [[], null, null, null]);
+    assert.equal(before.page.lesson.date, "2026-12-17");
+    teachFrom(wmc, [["Web", 1, [pages.queries]], ["JPA", 1, [pages.panache, pages.exercise]]]);
+    const after = (await guide(wmc, { page: pages.exercise })).json;
+    assert.deepEqual([after.page.tab, after.page.position, after.page.lesson.date], [1, 2, "2026-12-17"]);
+    assert.deepEqual((({ tab, position }) => [tab, position])((await guide(wmc, { page: pages.tools })).json.page), [null, null]);
+  });
+
+  test("a student is told the titles of the blocks with a shown page, and beyond them nothing the students' plan does not show", async () => {
     const { wmc } = school();
     const homework = createColumn(db, wmc.id, { kind: "homework", name: "HW 2", date: "2027-01-12" });
     db.prepare("INSERT INTO homework_handout (assessment_id, path, visible_from) VALUES (?, ?, '2026-12-15')").run(homework.id, pages.exercise);
     markLessonHeld(db, wmc, periods, { date: "2026-12-10", period: 1 }, { username: "tdent" });
-    const { json } = await guide(wmc);
-    const shown = json.weeks.flatMap((week) => week.lessons);
-    assert.deepEqual([shown[0].date, shown.at(-1).date], ["2026-12-08", "2027-01-28"], "B is the third, C the fourth lesson after this week with an entry");
-    assert.equal(json.earlier, true);
-    assert.deepEqual(json.weeks.slice(0, 2).map((week) => week.start), ["2026-12-07", "2026-12-14"]);
+    teachFrom(wmc, [["JPA", 1, [pages.queries, pages.tools, "Quiz on JPA"]], ["Secret block", 1, [pages.kube]], ["Late block", 2, ["Only a text"]]], [[pages.queries], [pages.http]]);
+    const { json } = await guide(wmc, { page: pages.queries });
+    const text = JSON.stringify(json);
+    for (const hidden of ["Secret", "Late block", "Kubernetes", "Tools", "Quiz", "Only a text", "Curriculum of", "semester", "itemId", "source", "path", "held", "HW 2", "Repetition"]) {
+      assert.ok(!text.includes(hidden), `the answer holds ${hidden}`);
+    }
+    assert.deepEqual([...new Set(json.tabs.flatMap((tab) => tab.pages).flatMap((page) => Object.keys(page)))].sort(), ["expected", "href", "lessons", "name", "number", "pageKind"]);
 
+    // Against the plan's own fields: every page, link and date is one of the students' plan.
     const plan = (await call("get", `/my/courses/${wmc.id}/plan`, undefined, { who: people.student })).json;
-    const same = guideLessons(plan).filter((lesson) => lesson.date >= "2026-12-08" && lesson.date <= "2027-01-28");
-    assert.deepEqual(shown, JSON.parse(JSON.stringify(same)));
-    // And against the plan's own fields, not only through the same function.
-    const raw = plan.weeks.flatMap((week) => week.lessons).filter((lesson) => lesson && lesson.date >= "2026-12-08" && lesson.date <= "2027-01-28");
-    assert.deepEqual(shown.map((lesson) => [lesson.date, lesson.takesPlace]), raw.map((lesson) => [lesson.date, !lesson.cancelled]));
-    const entries = (lessons, name) => lessons.flatMap((lesson) => lesson.entries.filter((entry) => entry.kind !== "task").map((entry) => [entry.kind, name(entry), entry.href ?? null]));
-    assert.deepEqual(entries(shown, (entry) => entry.name), entries(raw, (entry) => entry.name ?? entry.text));
-    assert.ok(!/held/i.test(JSON.stringify(json)), "nothing says what was held");
-
-    const lesson = (date) => shown.find((each) => each.date === date);
-    assert.deepEqual([lesson("2026-12-08").takesPlace, lesson("2026-12-08").reason.label], [false, "Conception"]);
-    assert.deepEqual(lesson("2026-12-15").tasks.map(({ role, name, href }) => [role, name, href]), [["handout", "HW 2", `/exam/my/homework/${homework.id}/handout`]]);
-    assert.deepEqual(lesson("2027-01-12").tasks.map(({ role, name, href }) => [role, name, href]), [["due", "HW 2", null]]);
-    assert.deepEqual(lesson("2026-12-17").entries.map(({ kind, name, number, pageKind, href }) => [kind, name, number, pageKind, href]), [
-      ["text", "Repetition", undefined, undefined, undefined],
-      ["page", "Solutions", null, "TECH", null],
-      ["page", "Panache", "4.05", "EXE", "/md/WMC/(04)%20JPA/(05)%20Panache%20(EXE).md"],
-    ]);
-  });
-
-  test("a span asked for by its dates, and none before the first lesson", async () => {
-    const { wmc } = school();
-    const { json } = await guide(wmc, { from: "2026-11-09", to: "2026-12-06" });
-    assert.deepEqual(json.weeks.map((week) => week.start), ["2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30"]);
-    assert.equal(json.earlier, true);
-    assert.equal((await guide(wmc, { from: "2026-09-14", to: "2026-09-20" })).json.earlier, false);
+    assert.ok(!/itemId|source/.test(JSON.stringify(plan)), "nor does the plan's own answer carry where a page comes from");
+    const seen = new Set(
+      plan.weeks.flatMap((week) => week.lessons).filter((lesson) => lesson && !lesson.cancelled).flatMap((lesson) => [...lesson.entries, ...lesson.forecast].filter((entry) => entry.kind === "page").map((entry) => [entry.name, entry.materialKind, entry.href, lesson.date, lesson.period].join("|")))
+    );
+    const told = new Set(json.tabs.flatMap((tab) => tab.pages).flatMap((page) => page.lessons.map((lesson) => [page.name, page.pageKind, page.href, lesson.date, lesson.period].join("|"))));
+    assert.deepEqual([...told].sort(), [...seen].sort());
   });
 
   test("a teacher's links follow their own right to read, and are not told held either", async () => {
     const { wmc } = school();
     markLessonHeld(db, wmc, periods, { date: "2026-12-10", period: 1 }, { username: "tdent" });
+    teachFrom(wmc, [["JPA", 1, [pages.hidden]]]);
     const { json } = await guide(wmc, {}, { who: people.teacher });
-    const hidden = json.weeks.flatMap((week) => week.lessons).flatMap((lesson) => lesson.entries).find((entry) => entry.name === "Solutions");
-    assert.equal(hidden.href, "/md/WMC/(04)%20JPA/(02)%20Solutions%20(TECH).md");
+    assert.equal(json.tabs[0].pages[0].href, "/md/WMC/(04)%20JPA/(02)%20Solutions%20(TECH).md");
     assert.ok(!/held/i.test(JSON.stringify(json)));
   });
 
@@ -245,42 +340,10 @@ describe("where a page stands", () => {
   test("a page of another course names that course, one of none says so, and a hidden one tells nothing", async () => {
     const { wmc, pos } = school();
     put(pos, "2026-12-18", 2, pages.tools);
-    assert.deepEqual(await placeOf(wmc, pages.tools), { lesson: null, before: null, after: null, other: { id: pos.id, subject: "POS", className: "4ahif" } });
+    assert.deepEqual(await placeOf(wmc, pages.tools), { lesson: null, before: null, after: null, other: { id: pos.id, subject: "POS", className: "4ahif", curriculum: false }, tab: null, position: null });
     db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(pos.id);
     assert.equal((await placeOf(wmc, pages.tools)).other, null);
     assert.equal(await placeOf(wmc, pages.hidden), null);
     assert.equal(await placeOf(wmc, "constructor"), null);
-  });
-});
-
-describe("the rows of the view", () => {
-  const lesson = (date, period, over = {}) => ({ date, period, start: `0${7 + period}:00`, end: `0${7 + period}:50`, takesPlace: true, reason: null, entries: [], tasks: [], ...over });
-  const off = (date, period, reason) => lesson(date, period, { takesPlace: false, reason });
-  const part = (fromDate, toDate) => ({ kind: "vacation", code: "christmas-break", label: null, fromDate, toDate });
-  const feast = { kind: "holiday", code: "christmas-day", label: null, fromDate: "2026-12-25", toDate: "2026-12-25" };
-  const named = [{ name: "x" }];
-
-  test("a break cut by a public holiday is one row in the week it begins, and its other weeks are gone", () => {
-    const weeks = [
-      { start: "2026-12-21", number: 52, lessons: [lesson("2026-12-22", 1, { entries: named }), off("2026-12-24", 1, part("2026-12-24", "2026-12-24")), off("2026-12-25", 1, feast)] },
-      { start: "2026-12-28", number: 53, lessons: [off("2026-12-29", 1, part("2026-12-26", "2027-01-06")), off("2026-12-31", 1, part("2026-12-26", "2027-01-06"))] },
-      { start: "2027-01-11", number: 2, lessons: [lesson("2027-01-12", 1)] },
-    ];
-    const rows = guideRows(weeks);
-    assert.deepEqual(rows.map((week) => week.start), ["2026-12-21", "2027-01-11"]);
-    assert.deepEqual(rows[0].rows.map((row) => [row.kind, row.from ?? row.date, row.to ?? null]).at(1), ["off", "2026-12-24", "2027-01-06"]);
-    assert.ok(rows[0].rows.length <= 3);
-  });
-
-  test("a day off is one row for its lessons, and an empty lesson joins the one beside it", () => {
-    const free = { kind: "free", code: null, label: "Trip", fromDate: "2026-12-14", toDate: "2026-12-14" };
-    const [week] = guideRows([
-      { start: "2026-12-14", number: 51, lessons: [off("2026-12-14", 1, free), off("2026-12-14", 2, free), lesson("2026-12-15", 1, { entries: named }), lesson("2026-12-15", 2), lesson("2026-12-17", 1), lesson("2026-12-17", 2)] },
-    ]);
-    assert.deepEqual(week.rows.map((row) => [row.kind, row.from ?? row.date, row.periods ?? null, row.end ?? null]), [
-      ["off", "2026-12-14", null, null],
-      ["lesson", "2026-12-15", [1, 2], "09:50"],
-      ["lesson", "2026-12-17", [1, 1], "08:50"],
-    ]);
   });
 });

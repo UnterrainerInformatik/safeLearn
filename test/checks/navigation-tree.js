@@ -687,12 +687,12 @@ describe("the rows of the navigation tree", () => {
     }
   });
 
-  test("a page's end names the pages before and after it in the tree's order, and without the exam module the sidebar has no second view", async () => {
+  test("a page's end names the pages before and after it in the tree's order, and without the exam module the sidebar has no tabs of a course", async () => {
     const pager = async (page) => {
       await open(teacher, page);
       return teacher.page.evaluate(() => ({
         links: ["before", "after"].map((side) => document.querySelector(`.sl-pager .sl-pager-${side}`)).map((a) => (a ? [decodeURIComponent(a.getAttribute("href")), a.querySelector("small").textContent] : null)),
-        guide: document.querySelectorAll(".sl-view-switch, .sl-guide, #slGuideLine").length,
+        guide: document.querySelectorAll(".sl-tabs, .sl-guide-head, .sl-material, #slGuideLine").length,
       }));
     };
     const folder = await (async () => {

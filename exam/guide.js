@@ -1,22 +1,19 @@
 /**
- * The lesson log as the reader's sidebar shows it (`reader-lesson-guide`,
- * design D1, D2, D5): which courses a user is led by, a span of one course's
- * lessons, and where an open page stands in it.
+ * The lesson log as the reader's guide (`reader-lesson-guide`,
+ * `reader-topic-tabs`): which courses a user is led by, the material of one
+ * course by the blocks of its curriculum, and where an open page stands in it.
  *
- * Spans and places are cut from the students' plan (`studentPlan`), whose
- * fields are all a student may see; nothing is read beside it, so the sidebar
- * cannot tell more than the students' page of the plan does.
+ * Material and places are cut from the students' plan (`studentPlan`), whose
+ * fields are all a student may see. Read beside it are only the titles of the
+ * blocks that hold one of its pages.
  */
 
 import { datedLessons, resolveTarget } from "./calendar.js";
 import { now } from "./classes.js";
 import { viennaLocal } from "./client/periods.js";
 import { addDays } from "./holidays.js";
-import { hasPlans, mondayOf } from "./plan.js";
+import { hasPlans } from "./plan.js";
 import { pagePlace } from "../obsidian.js";
-
-/** How many lessons with an entry after the current week the view shows. */
-const lessonsAhead = 4;
 
 /** Whether `username` is a student of the class `classId` now. */
 export function onRoster(db, username, classId) {
@@ -63,8 +60,8 @@ function nextLessonKey(db, courseId, periods, local) {
 
 /**
  * The courses whose lesson log leads `username` through the material:
- * `[{ id, subject, className }]`, the one whose next lesson comes first at the
- * front. A student's are those of the classes whose roster holds them, a
+ * `[{ id, subject, className, curriculum }]`, the one whose next lesson comes
+ * first at the front, `curriculum` whether the course teaches from one. A student's are those of the classes whose roster holds them, a
  * teacher's those they teach a lesson of; both only in school years that are
  * not closed, and only courses with a plan: lessons in configured periods, and
  * an entry in one of them or a chosen lesson plan. `asStudent` leaves out the
@@ -80,7 +77,8 @@ export function lessonGuideCourses(db, username, periods, at = now(), { asStuden
   const taught = asStudent ? "" : `UNION SELECT course_id FROM course_lesson_teacher WHERE username = ? AND ${inPeriods}`;
   const courses = db
     .prepare(
-      `SELECT k.id, k.subject, c.name AS className FROM course k JOIN class c ON c.id = k.class_id JOIN school_year y ON y.id = c.school_year_id
+      `SELECT k.id, k.subject, c.name AS className, EXISTS (SELECT 1 FROM curriculum u WHERE u.id = k.curriculum_id) AS curriculum
+       FROM course k JOIN class c ON c.id = k.class_id JOIN school_year y ON y.id = c.school_year_id
        WHERE y.closed_at IS NULL
          AND k.id IN (
            SELECT o.id FROM roster_entry r JOIN course o ON o.class_id = r.class_id WHERE r.username = ? AND r.left_at IS NULL
@@ -90,7 +88,7 @@ export function lessonGuideCourses(db, username, periods, at = now(), { asStuden
        ORDER BY c.name COLLATE NOCASE, k.subject COLLATE NOCASE, k.id`
     )
     .all(key, ...(asStudent ? [] : [key, ...configured]), ...configured, ...configured)
-    .map((row) => ({ ...row }));
+    .map((row) => ({ ...row, curriculum: row.curriculum === 1 }));
   if (courses.length < 2) return courses;
   const next = new Map(courses.map((course) => [course.id, rememberedNextLesson(db, course.id, periods, at)]));
   return courses.sort((a, b) => next.get(a.id).localeCompare(next.get(b.id)));
@@ -101,81 +99,95 @@ export function lessonGuideCourses(db, username, periods, at = now(), { asStuden
 /** The corpus path of a link to a page, or null for a link to something else. */
 const corpusPathOf = (href) => (href?.startsWith("/md/") ? decodeURIComponent(href.slice("/md/".length)) : null);
 
-/** A page of the plan as a link: its address, number, name and kind. */
-const pageLink = (item) => ({ href: item.href, number: pagePlace(corpusPathOf(item.href)).number, name: item.name, pageKind: item.materialKind });
+/**
+ * A page an entry names, as the sidebar shows it. `expected` marks what comes
+ * from the lesson plan and is no entry yet; `source` is what its block is found
+ * by (`reader-topic-tabs`, design D2) and never leaves the module.
+ */
+function pageOf(item, expected) {
+  return { href: item.href, number: item.href ? pagePlace(corpusPathOf(item.href)).number : null, name: item.name, pageKind: item.materialKind, expected, source: item.source };
+}
+
+/** Whether an entry of a students' plan is a page to read: planned graded work is none yet. */
+const isPage = (item) => item.kind === "page" && !item.planned && !item.plannedHomework;
 
 /**
- * One entry of a lesson. `expected` marks what comes from the lesson plan and
- * is no entry yet, as the students' page shows it paler.
+ * The lessons of a students' plan that take place, in order, each with the
+ * pages it names: its entries, then what its lesson plan shows through.
  */
-function entryView(item, expected = false) {
-  const base = { note: item.note ?? null, reachedTo: item.reachedTo ?? null, continuedFrom: item.continuedFrom ?? null, ...(expected ? { expected } : {}) };
-  if (item.kind === "page" && !item.planned && !item.plannedHomework) {
-    return { kind: "page", ...(item.href ? pageLink(item) : { href: null, number: null, name: item.name, pageKind: item.materialKind }), ...base };
-  }
-  if (item.kind === "text") return { kind: "text", name: item.text, ...base };
-  const planned = item.planned ?? (item.plannedHomework ? { kind: "homework", title: item.plannedHomework.title } : null);
-  return planned ? { kind: "planned", name: planned.title, plannedKind: planned.kind, ...base } : null;
-}
-
-/** What is handed out, due, written or running in a lesson. */
-function tasksOf(lesson) {
-  return [
-    ...lesson.entries.filter((item) => item.kind === "task").map((item) => ({ role: item.role, kind: item.taskKind, name: item.name, dueDate: item.dueDate, href: item.href })),
-    ...lesson.sittings.map((sitting) => ({ role: "sitting", kind: "test", name: sitting.name, dueDate: null, href: null })),
-    ...[...lesson.plannedDue, ...lesson.forecast.filter((item) => item.kind === "due")].map((item) => ({ role: "due", kind: "homework", name: item.title, dueDate: item.dueDate, href: null, expected: true })),
-    ...lesson.running.map((item) => ({ role: "running", kind: "project", name: item.name, dueDate: item.dueDate, href: item.href })),
-  ];
-}
-
-function lessonView(lesson) {
-  return {
-    date: lesson.date,
-    period: lesson.period,
-    start: lesson.start,
-    end: lesson.end,
-    takesPlace: !lesson.cancelled,
-    reason: lesson.cancelledBy,
-    entries: lesson.cancelled ? [] : [...lesson.entries.filter((item) => item.kind !== "task").map((item) => entryView(item)), ...lesson.forecast.map((item) => entryView(item, true))].filter(Boolean),
-    tasks: lesson.cancelled ? [] : tasksOf(lesson),
-  };
-}
-
-/** Every lesson of a students' plan as the sidebar shows it, in order. */
 export function guideLessons(plan) {
   return plan.weeks
-    .flatMap((week) => week.lessons.filter(Boolean))
-    .map(lessonView)
+    .flatMap((week) => week.lessons.filter((lesson) => lesson && !lesson.cancelled))
+    .map((lesson) => ({
+      date: lesson.date,
+      period: lesson.period,
+      start: lesson.start,
+      end: lesson.end,
+      pages: [...lesson.entries.filter(isPage).map((item) => pageOf(item, false)), ...lesson.forecast.filter(isPage).map((item) => pageOf(item, true))],
+    }))
     .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
 }
 
+/** Whether `lesson` is not over at `now`, the school's clock. */
+const isAhead = (lesson, now) => lesson.date > now.date || (lesson.date === now.date && lesson.end > now.time);
+
+// ------------------------------------------------------------------ the tabs
+
 /**
- * The weeks of `plan` (a students' plan) from `from` to `to`; without them the
- * week before the current one, the current one, and what follows up to the
- * fourth lesson that holds an entry, graded work among them: `{ from, earlier, weeks: [{ start, number,
- * lessons }] }`. `earlier` says whether lessons lie before `from`.
+ * How the pages of a course find their block of the curriculum `curriculumId`:
+ * `{ blocks: [{ id, title }], blockOf(source) }`, the blocks in the
+ * curriculum's order. An item leads to its block; an entry written by hand, or
+ * from an item this curriculum does not hold, to the first block with its page.
  */
-export function guideSpan(plan, { from = null, to = null } = {}) {
+function blocksOf(db, curriculumId) {
+  const blocks = db.prepare("SELECT id, title FROM curriculum_block WHERE curriculum_id = ? ORDER BY semester, position, id").all(curriculumId);
+  const byItem = new Map();
+  const byPath = new Map();
+  const items = db.prepare("SELECT i.id, i.path, i.block_id FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE b.curriculum_id = ? ORDER BY b.semester, b.position, b.id, i.position, i.id");
+  for (const { id, path, block_id: block } of items.all(curriculumId)) {
+    byItem.set(id, block);
+    if (path !== null && !byPath.has(path)) byPath.set(path, block);
+  }
+  return { blocks, blockOf: ({ itemId, path }) => byItem.get(itemId) ?? byPath.get(path) ?? null };
+}
+
+/**
+ * The material of `course` by the blocks of its curriculum
+ * (`reader-topic-tabs`, design D1 to D4), cut from its students' plan `plan`:
+ * `{ tabs, current, place }`. A tab is `{ number, title, pages }`, numbered
+ * without gaps in the curriculum's order; the last, with neither, holds the
+ * pages of no block. A page stands once, at the first lesson that names it,
+ * those of the lesson log before those only the lesson plan names. `current`
+ * is the index of the tab with the first page of the lesson that runs or comes
+ * next, `place` where the corpus path `page` stands, `{ tab, position }`; each
+ * null without one. No tab for a course without a curriculum.
+ */
+export function guideTabs(db, course, plan, page = null) {
+  if (!course.curriculum) return { tabs: [], current: null, place: null };
   const lessons = guideLessons(plan);
-  const monday = mondayOf(plan.today);
-  const first = from ?? addDays(monday, -7);
-  let shown;
-  if (to !== null) {
-    shown = lessons.filter((lesson) => lesson.date >= first && lesson.date <= to);
-  } else {
-    const nextMonday = addDays(monday, 7);
-    const ahead = lessons.filter((lesson) => lesson.date >= nextMonday);
-    const filled = ahead.filter((lesson) => lesson.entries.length > 0 || lesson.tasks.length > 0).slice(0, lessonsAhead);
-    shown = [...lessons.filter((lesson) => lesson.date >= first && lesson.date < nextMonday), ...(filled.length > 0 ? ahead.slice(0, ahead.indexOf(filled.at(-1)) + 1) : [])];
+  const { blocks, blockOf } = blocksOf(db, course.curriculum.id);
+  const material = new Map();
+  for (const expected of [false, true]) {
+    for (const { pages, ...lesson } of lessons) {
+      for (const { source, ...shown } of pages.filter((each) => each.expected === expected)) {
+        if (!material.has(source.path)) material.set(source.path, { block: blockOf(source), page: { ...shown, lessons: [] } });
+        const named = material.get(source.path).page.lessons;
+        if (!named.some((each) => each.date === lesson.date && each.period === lesson.period)) named.push(lesson);
+      }
+    }
   }
-  const numbers = new Map(plan.weeks.map((week) => [week.monday, week.number]));
-  const weeks = [];
-  for (const lesson of shown) {
-    const start = mondayOf(lesson.date);
-    if (weeks.at(-1)?.start !== start) weeks.push({ start, number: numbers.get(start), lessons: [] });
-    weeks.at(-1).lessons.push(lesson);
-  }
-  return { from: first, earlier: lessons.some((lesson) => lesson.date < first), weeks };
+  const held = [...material].map(([path, { block, page: shown }]) => ({ path, block, page: shown }));
+  const numbered = blocks.filter((block) => held.some((each) => each.block === block.id)).map((block, index) => ({ id: block.id, number: index + 1, title: block.title }));
+  const all = [...numbered, ...(held.some((each) => each.block === null) ? [{ id: null, number: null, title: null }] : [])];
+  const tabOf = (path) => all.findIndex((tab) => tab.id === material.get(path)?.block);
+  const inTab = (tab) => held.filter((each) => each.block === tab.id);
+  const next = lessons.find((lesson) => lesson.pages.length > 0 && isAhead(lesson, plan.now));
+  const at = page !== null && material.has(page) ? tabOf(page) : null;
+  return {
+    tabs: all.map((tab) => ({ number: tab.number, title: tab.title, pages: inTab(tab).map((each) => each.page) })),
+    current: next ? tabOf(next.pages[0].source.path) : null,
+    place: at === null ? null : { tab: at, position: inTab(all[at]).findIndex((each) => each.path === page) + 1 },
+  };
 }
 
 // ------------------------------------------------------------------ the page
@@ -187,11 +199,10 @@ export function guideSpan(plan, { from = null, to = null } = {}) {
  * pages around it that the reader may read, each with its lesson's date.
  */
 export function placeInPlan(plan, page) {
-  const pages = guideLessons(plan).flatMap((lesson) => lesson.entries.filter((entry) => entry.kind === "page" && entry.href).map((entry) => ({ lesson, entry, path: corpusPathOf(entry.href) })));
+  const pages = guideLessons(plan).flatMap((lesson) => lesson.pages.filter((entry) => entry.href).map((entry) => ({ lesson, entry, path: corpusPathOf(entry.href) })));
   const naming = pages.filter((each) => each.path === page);
   if (naming.length === 0) return null;
-  const { date, time } = plan.now;
-  const here = naming.find(({ lesson }) => lesson.date > date || (lesson.date === date && lesson.end > time)) ?? naming.at(-1);
+  const here = naming.find(({ lesson }) => isAhead(lesson, plan.now)) ?? naming.at(-1);
   const at = pages.indexOf(here);
   const link = (each) => {
     if (!each) return null;

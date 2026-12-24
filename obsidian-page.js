@@ -164,6 +164,7 @@ function setDrawer(open) {
     document.getElementById("searchField")?.focus({ preventScroll: true });
     revealOpenPage();
     loadGuide();
+    guide?.then((running) => running?.reveal());
   } else {
     document.querySelector(".topbar-burger")?.focus({ preventScroll: true });
   }
@@ -372,6 +373,68 @@ function toggleContentPane(open = !document.querySelector(".sl-content-pane").cl
   if (open) markTopAnchor();
 }
 
+/** How long the page takes to a heading: longer for a longer way, within bounds that never keep a reader waiting. */
+const headingScrollMs = (distance) => Math.min(900, 300 + Math.abs(distance) * 0.25);
+
+/** Gives up the scroll under way, if there is one. */
+let stopHeadingScroll = () => {};
+
+/**
+ * Scrolls the page to `target`, below the top bar, starting and ending slowly
+ * (`page-navigation`). The wheel, a finger, a press and a key give the page
+ * back to the reader at once; one who asked for less motion is there at once.
+ * The way is measured anew at every step, so an image that loads meanwhile does
+ * not move the goal.
+ */
+function scrollToHeading(target) {
+  stopHeadingScroll();
+  const goal = () => {
+    const top = target.id === "ROOT" ? 0 : target.getBoundingClientRect().top + window.scrollY - 50;
+    return Math.max(0, Math.min(top, document.documentElement.scrollHeight - window.innerHeight));
+  };
+  const from = window.scrollY;
+  const jump = () => window.scrollTo({ top: goal(), behavior: "instant" });
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return jump();
+  const duration = headingScrollMs(goal() - from);
+  const begun = performance.now();
+  const interrupts = ["wheel", "touchstart", "pointerdown", "keydown"];
+  let frame = 0;
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    for (const name of interrupts) window.removeEventListener(name, stop, true);
+    stopHeadingScroll = () => {};
+  };
+  const step = (now) => {
+    const done = Math.min(1, Math.max(0, (now - begun) / duration));
+    if (done === 1) {
+      stop();
+      return jump();
+    }
+    const eased = done < 0.5 ? 4 * done ** 3 : 1 - (2 - 2 * done) ** 3 / 2;
+    window.scrollTo({ top: from + (goal() - from) * eased, behavior: "instant" });
+    frame = requestAnimationFrame(step);
+    return undefined;
+  };
+  for (const name of interrupts) window.addEventListener(name, stop, { capture: true, passive: true });
+  stopHeadingScroll = stop;
+  frame = requestAnimationFrame(step);
+  return undefined;
+}
+
+// An entry of the Content list. The address gets the heading's anchor without the browser's own jump to it.
+document.addEventListener("click", (event) => {
+  const entry = event.target.closest?.('.sidebar-anchors a[href^="#"]');
+  if (!entry || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const target = document.getElementById(decodeURIComponent(entry.hash.slice(1)));
+  if (!target) return;
+  event.preventDefault();
+  if (location.hash !== entry.hash) history.pushState(null, "", entry.hash);
+  // As after the browser's jump, the keyboard goes on from the heading.
+  if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+  target.focus({ preventScroll: true });
+  scrollToHeading(target);
+});
+
 function initContentPane() {
   const pane = document.querySelector(".sl-content-pane");
   const button = document.querySelector(".sl-content-button");
@@ -423,7 +486,7 @@ function showFolderInTree(path) {
   if (!folder) return;
   if (!sidebarShown()) toggleSidebar();
   clearSearch();
-  // For this page only: the view the reader chose stays the one remembered.
+  // For this page only: whether the material view is kept open stays as remembered.
   setSidebarView("tree");
   markChosenTopic(folder);
   const closed = [];
@@ -440,35 +503,39 @@ function showFolderInTree(path) {
 }
 
 /**
- * The lesson log view (`reader-lesson-guide`). The server has rendered the
- * switch, the view shown first and the course's name for a reader with a
- * course; the lessons, the line below the top bar and the lesson log's pages
- * before and after are asked for once the page is shown, by the exam module's
- * script (`exam/client/guide.js`). Without that answer the tree is what the
- * reader has, and the page is as readable as before.
+ * The tabs of a course's material and the material view over the tree
+ * (`reader-topic-tabs`), the line below the top bar and the lesson log's pages
+ * before and after (`reader-lesson-guide`). The server has rendered the frame
+ * and which of view and tree stands first for a reader with a course; what they
+ * hold is asked for once the page is shown, by the exam module's script
+ * (`exam/client/guide.js`). Without that answer the tree with its numbered
+ * folders is what the reader has, and the page is as readable as before.
  */
-const guidePane = () => document.querySelector("#sidebar .sl-guide");
+const guideHead = () => document.querySelector("#sidebar .sl-guide-head");
 
 /** The guide's own functions once its script runs, `undefined` before it is asked for. */
 let guide;
 
-/** Shows the view `view`, `log` or `tree`, without remembering it. */
+/** Shows the view `view`, `material` or `tree`, without remembering it. No tab is open while the tree shows. */
 function setSidebarView(view) {
   const sidebar = document.querySelector("#sidebar");
   if (!sidebar?.dataset.view || sidebar.dataset.view === view) return;
   sidebar.dataset.view = view;
-  for (const button of sidebar.querySelectorAll(".sl-view-switch button")) button.setAttribute("aria-pressed", String(button.dataset.value === view));
-  if (view === "tree") revealOpenPage();
-  else loadGuide();
+  if (view !== "tree") return;
+  for (const tab of sidebar.querySelectorAll(".sl-tab")) tab.setAttribute("aria-expanded", "false");
+  revealOpenPage();
 }
 
-/** The switch between the lesson log and all pages; the choice is remembered. */
-function showSidebarView(view) {
-  setSidebarView(view);
-  setParam("sv", view === "tree" ? "t" : "l");
+/** Remembers whether the reader keeps the material view open. */
+function rememberMaterial(open) {
+  const { dataset } = document.querySelector("#sidebar");
+  const kept = open ? "open" : "closed";
+  if (dataset.material === kept) return;
+  dataset.material = kept;
+  setParam("sv", open ? "l" : "t");
 }
 
-/** The course chosen for the lesson log view, remembered once its lessons are there. */
+/** The course chosen to be led by, remembered once its material is there. */
 async function chooseGuideCourse(id) {
   if ((await (await guide)?.choose(Number(id))) !== true) return;
   markLogCourse(id);
@@ -548,31 +615,39 @@ document.addEventListener("DOMContentLoaded", initLogCourses);
 
 /**
  * Loads the guide, once: on a page of the corpus always, since the page itself
- * says where it stands; elsewhere when the view is there to be seen, and never
- * while the page around a test hides the sidebar.
+ * says where it stands; elsewhere when the sidebar is there to be seen, and
+ * never while the page around a test hides it.
  */
 function loadGuide() {
-  const pane = guidePane();
-  if (!pane || !pageRevealed || guide !== undefined) return;
+  const head = guideHead();
+  if (!head || !pageRevealed || guide !== undefined) return;
   const ofCorpus = !document.body.classList.contains("sl-module-page");
-  const hidden = document.documentElement.matches(".sl-writing, .sl-previewing");
-  if (!ofCorpus && (hidden || !sidebarShown() || document.querySelector("#sidebar").dataset.view !== "log")) return;
+  if (!ofCorpus && (document.documentElement.matches(".sl-writing, .sl-previewing") || !sidebarShown())) return;
   const page = ofCorpus ? decodeURIComponent(location.pathname).replace(/^\/md\//, "").replace(/^\/+/, "") : null;
-  guide = import(pane.dataset.script)
-    .then(({ startGuide }) => startGuide({ pane, line: document.getElementById("slGuideLine"), pager: document.querySelector(".sl-pager"), page, choose: chooseGuideCourse }))
+  guide = import(head.dataset.script)
+    .then(({ startGuide }) =>
+      startGuide({
+        sidebar: document.querySelector("#sidebar"),
+        line: document.getElementById("slGuideLine"),
+        pager: document.querySelector(".sl-pager"),
+        page,
+        choose: chooseGuideCourse,
+        setView: setSidebarView,
+        remember: rememberMaterial,
+      })
+    )
     .catch((error) => {
-      console.warn("[guide] The lesson log could not be loaded, the sidebar shows the tree:", error);
+      console.warn("[guide] The course's material could not be loaded, the sidebar shows the tree:", error);
       dropGuide();
       return null;
     });
 }
 
-/** Leaves the reader with the tree alone, as on an instance without the module. */
+/** Leaves the reader with the tree and its numbered folders, as on an instance without the module. */
 function dropGuide() {
   setSidebarView("tree");
-  guidePane()?.remove();
-  document.querySelector(".sl-view-switch")?.remove();
-  document.getElementById("slGuideLine")?.remove();
+  for (const part of document.querySelectorAll("#sidebar :is(.sl-tabs, .sl-guide-head, .sl-guide-place, .sl-material), #slGuideLine")) part.remove();
+  document.querySelector("#sidebar .sl-thumb")?.removeAttribute("hidden");
 }
 
 /**
@@ -1493,7 +1568,7 @@ function init() {
       // here would be dropped by the next save of any other preference.
       lang: a.lang,
       loc: a.loc,
-      // The sidebar's view and the course of its lesson log (`reader-lesson-guide`),
+      // Whether the material view is closed (`t`), and the course that leads (`reader-topic-tabs`),
       // as stored too: the server reads a missing or outdated one.
       sv: a.sv,
       gc: a.gc,

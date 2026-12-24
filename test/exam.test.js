@@ -18408,7 +18408,7 @@ describe("graded work from planning (assessments-from-planning)", () => {
   });
 });
 
-describe("the lesson log as the reader's guide (reader-lesson-guide)", () => {
+describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topic-tabs)", () => {
   const periodList = "1=08:00-08:50,2=08:55-09:45,3=10:00-10:50,4=10:55-11:45";
   const folder = "navigation-tests/(02) Second";
   const pages = {
@@ -18417,6 +18417,8 @@ describe("the lesson log as the reader's guide (reader-lesson-guide)", () => {
     teachers: "test-fileperms-teachers.md",
     panache: `${folder}/(03) Panache (EXE).md`,
     homework: `${folder}/(03) Panache (HW).md`,
+    planned: `${folder}/(04) Graded (PRES).md`,
+    byHand: "navigation-tests/References.md",
     tenth: "navigation-tests/(10) Tenth/(01) Basics (PRES).md",
     unplanned: `${folder}/(06) Podman - Containers, Compose and Podman Desktop (PRES).md`,
   };
@@ -18430,6 +18432,7 @@ describe("the lesson log as the reader's guide (reader-lesson-guide)", () => {
   let klass;
   let wmc;
   let pos;
+  let curriculum;
   /** The school's own days off, put away for this suite: the weeks it looks at are the real ones, holidays included. */
   let schoolDaysOff = [];
 
@@ -18445,7 +18448,7 @@ describe("the lesson log as the reader's guide (reader-lesson-guide)", () => {
   /** Opens a page of the corpus and waits until the guide has answered or is not there. */
   async function open(session, file) {
     await openPage(session.page, href(file), "#markdown-content");
-    await session.page.waitForFunction(() => !document.querySelector(".sl-guide-weeks[aria-busy]"), { timeout: 20000 });
+    await session.page.waitForFunction(() => !document.querySelector(".sl-guide-place:not(.is-filled)"), { timeout: 20000 });
   }
   /** What the sidebar, the line and the page's end say. */
   const shown = (session) =>
@@ -18456,34 +18459,44 @@ describe("the lesson log as the reader's guide (reader-lesson-guide)", () => {
       };
       const link = (a) => (a ? { to: decodeURIComponent(a.getAttribute("href")), text: a.textContent } : null);
       const line = document.querySelector("#slGuideLine");
-      const state = (li) => ["is-off", "is-over", "is-today"].filter((name) => li.classList.contains(name)).join(" ");
+      const state = (li) => ["is-over", "is-today"].filter((name) => li.classList.contains(name)).join(" ");
+      const place = document.querySelector(".sl-guide-place");
+      const head = document.querySelector(".sl-guide-head");
       return {
         view: document.querySelector("#sidebar").dataset.view ?? null,
-        switch: seen(".sl-view-switch"),
         tree: seen(".sl-tree-pane"),
-        guide: seen(".sl-guide"),
-        course: [document.querySelector(".sl-guide-subject")?.textContent, document.querySelector(".sl-guide-class")?.textContent].join(" "),
-        weeks: [...document.querySelectorAll(".sl-guide-week")].map((week) => ({
-          name: week.querySelector("h3").textContent,
-          rows: [...week.querySelectorAll(".sl-guide-lesson")].map((li) => ({
+        folders: seen(".sl-thumb:not(.sl-tabs)"),
+        material: seen(".sl-material"),
+        course: head ? [head.querySelector(".sl-guide-subject").textContent, head.querySelector(".sl-guide-class").textContent].join(" ") : null,
+        tabs: [...document.querySelectorAll(".sl-tabs:not([hidden]) .sl-tab")].map((tab) => ({ number: tab.querySelector("b")?.textContent ?? null, name: tab.getAttribute("aria-label"), title: tab.title, open: tab.getAttribute("aria-expanded") === "true" })),
+        title: document.querySelector(".sl-material-title")?.innerText.replace(/\s+/g, " ") ?? null,
+        weeks: [...document.querySelectorAll(".sl-material section")].map((week) => week.querySelector("h3").textContent),
+        rows: [...document.querySelectorAll(".sl-material-row")].map((li) => {
+          const entry = li.querySelector(".sl-material-page");
+          return {
+            position: li.querySelector(".sl-material-position").textContent,
+            text: [...entry.children].map((part) => part.textContent).join(" "),
             date: li.dataset.date,
+            to: entry.href ? decodeURIComponent(entry.getAttribute("href")) : null,
+            open: entry.getAttribute("aria-current") === "page",
             state: state(li),
-            entries: [...li.querySelectorAll(".sl-guide-entry")].map((entry) => ({ text: [...entry.children].map((part) => part.textContent).join(" "), to: entry.href ? decodeURIComponent(entry.getAttribute("href")) : null, open: entry.getAttribute("aria-current") === "page" })),
-            quiet: [...li.querySelectorAll(".sl-guide-quiet")].map((each) => each.textContent),
-            body: li.querySelector(".sl-guide-body").textContent,
-          })),
-        })),
+            says: li.querySelector(".sl-material-when").innerText.replace(/\s+/g, " "),
+          };
+        }),
+        into: seen(".sl-guide-into") ? document.querySelector(".sl-guide-into").textContent : null,
+        setApart: [...new Set([...document.querySelectorAll(".sidebar-dirlist a.is-material")].map((a) => decodeURIComponent(a.getAttribute("href"))))].sort(),
         line: line && line.getClientRects().length > 0 ? line.innerText.replace(/\s+/g, " ") : null,
         lineLinks: line ? [...line.querySelectorAll("a")].map((a) => decodeURIComponent(a.getAttribute("href"))) : [],
         before: link(document.querySelector(".sl-pager:not([hidden]) .sl-pager-before")),
         after: link(document.querySelector(".sl-pager:not([hidden]) .sl-pager-after")),
-        other: document.querySelector(".sl-guide-other")?.textContent ?? null,
+        other: place?.querySelector(".sl-guide-other")?.textContent ?? null,
       };
     });
   /** Waits until the account holds `value` under `key`: the page stores a choice without waiting for it. */
   const remembered = async (session, key, value) => assert.equal(await eventually(async () => (await effectivePreferences(session))?.[key], value), value, `${key} is remembered`);
-  const rowsOf = (state) => state.weeks.flatMap((week) => week.rows);
-  const rowOn = (state, date) => rowsOf(state).find((row) => row.date === date);
+  const rowOn = (state, date) => state.rows.find((row) => row.date === date);
+  const openTab = (state) => state.tabs.find((tab) => tab.open)?.number;
+  const pressTab = (session, number) => click(session.page, `.sl-tab:nth-child(${number})`);
   /** Runs `work` with the requests of the session's page to the guide collected. */
   async function guideRequests(session, work) {
     const seen = [];
@@ -18526,12 +18539,28 @@ describe("the lesson log as the reader's guide (reader-lesson-guide)", () => {
       enterLessons(db, pos.id, teacher.username, every(4), periods);
       const insert = db.prepare("INSERT INTO plan_entry (course_id, date, period, position, path, text) VALUES (?, ?, ?, 0, ?, ?)");
       const put = (course, date, period, what) => insert.run(course.id, date, period, what.endsWith(".md") ? what : null, what.endsWith(".md") ? null : what);
+      put(wmc, day(-7), 3, pages.byHand);
       put(wmc, day(-4), 3, pages.basics);
+      put(wmc, day(-3), 3, pages.basics);
+      put(wmc, day(0), 3, "Introduction");
       put(wmc, day(1), 3, pages.queries);
       put(wmc, day(2), 3, pages.teachers);
       put(wmc, day(3), 3, pages.panache);
       put(wmc, day(7), 3, "Repetition");
       put(pos, day(1), 4, pages.tenth);
+      // Three blocks, of which the course reaches the first and the third; the lesson plan's page shows through
+      // from the next open lesson on, the day after "Repetition".
+      curriculum = db.prepare("INSERT INTO curriculum (name) VALUES ('Reader tabs') RETURNING id").get().id;
+      for (const [position, [title, paths]] of [["Web", [pages.basics]], ["Secret containers", [pages.unplanned]], ["Persistence with JPA", [pages.queries, pages.teachers, pages.panache, pages.planned]]].entries()) {
+        const block = db.prepare("INSERT INTO curriculum_block (curriculum_id, semester, position, title) VALUES (?, 1, ?, ?) RETURNING id").get(curriculum, position, title).id;
+        for (const [at, path] of paths.entries()) db.prepare("INSERT INTO curriculum_item (block_id, position, kind, path) VALUES (?, ?, 'page', ?)").run(block, at, path);
+      }
+      const forecast = db.prepare("INSERT INTO forecast (curriculum_id, name, per_week) VALUES (?, 'Reader tabs', 5) RETURNING id").get(curriculum).id;
+      for (const semester of [1, 2]) {
+        const lesson = db.prepare("INSERT INTO forecast_lesson (forecast_id, semester, position) VALUES (?, ?, 0) RETURNING id").get(forecast, semester).id;
+        db.prepare("INSERT INTO forecast_entry (lesson_id, position, path) VALUES (?, 0, ?)").run(lesson, pages.planned);
+      }
+      db.prepare("UPDATE course SET curriculum_id = ?, forecast_id = ? WHERE id = ?").run(curriculum, forecast, wmc.id);
       const homework = createColumn(db, wmc.id, { kind: "homework", name: "Panache HW", date: day(9) });
       db.prepare("INSERT INTO homework_handout (assessment_id, path, visible_from) VALUES (?, ?, ?)").run(homework.id, pages.homework, day(1));
     });
@@ -18549,62 +18578,109 @@ describe("the lesson log as the reader's guide (reader-lesson-guide)", () => {
       }
     });
     for (const course of [wmc, pos].filter(Boolean)) await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "DELETE" });
+    if (curriculum) database((db) => db.prepare("DELETE FROM curriculum WHERE id = ?").run(curriculum));
     await deleteClassAsAdmin(klass.id);
   });
 
-  test("a student starts in the lesson log, the tree is one press away, and the choice is remembered; the search covers the corpus from both", async () => {
+  test("a student starts in the material on the current lesson's tab, with neither tree nor folders before it; closing is remembered", async () => {
     const { page } = student;
     await setPreferences(student, { sv: undefined, gc: wmc.id });
-    const html = await page.evaluate(async (url) => (await fetch(url)).text(), href(pages.queries));
-    assert.match(html, /<div id="sidebar"[^>]* data-view="log"/, "decided on the server, so no tree flashes up");
-    await open(student, pages.queries);
+    await whileUnanswered(student, "/exam/api/my/guide", async () => {
+      await openPage(page, href("test-md-file.md"), "#markdown-content");
+      const waiting = await shown(student);
+      assert.deepEqual([waiting.view, waiting.material, waiting.tree, waiting.folders], ["material", true, false, false], "decided on the server");
+      assert.ok((await page.$eval(".sl-tabs", (rail) => rail.getBoundingClientRect().width)) > 40, "the tabs' place is kept");
+    });
+    await open(student, "test-md-file.md");
     const first = await shown(student);
-    assert.deepEqual([first.view, first.switch, first.guide, first.tree, first.course], ["log", true, true, false, "WMC 8XLG"]);
-    assert.deepEqual(await page.$$eval(".sl-view-switch button", (buttons) => buttons.map((button) => [button.textContent.trim(), button.getAttribute("aria-pressed")])), [["Lesson log", "true"], ["All pages", "false"]]);
+    assert.deepEqual([first.view, first.material, first.tree, first.folders, first.course], ["material", true, false, false, "WMC 8XLG"]);
+    assert.deepEqual(first.tabs, [
+      { number: "1", name: "1 Web", title: "1 Web", open: false },
+      { number: "2", name: "2 Persistence with JPA (current lesson)", title: "2 Persistence with JPA", open: true },
+      { number: null, name: "Further material", title: "Further material", open: false },
+    ]);
+    assert.ok(!(await page.content()).includes("Secret containers"), "a block the course has not reached is not told");
+    assert.equal(first.into, null);
 
+    await open(student, pages.queries);
+    assert.equal((await shown(student)).folders, false, "on a page in a numbered folder too");
+    await pressTab(student, 1);
+    assert.deepEqual((({ title, tabs }) => [title, tabs.map((tab) => tab.open)])(await shown(student)), ["1 Web", [true, false, false]]);
+    await pressTab(student, 1);
+    const closed = await shown(student);
+    assert.deepEqual([closed.view, closed.material, closed.tree, closed.folders, openTab(closed)], ["tree", false, true, false, undefined]);
+    await remembered(student, "sv", "t");
+    await open(student, pages.basics);
+    const next = await shown(student);
+    assert.deepEqual([next.view, next.tabs.length, openTab(next)], ["tree", 3, undefined], "remembered on the next page, the tabs stay");
+    await pressTab(student, 2);
+    await remembered(student, "sv", "l");
+    await open(student, pages.basics);
+    assert.equal(openTab(await shown(student)), "1", "the tab of the open page, not the one opened last");
+  });
+
+  test("a tab lists its pages in the order of teaching: numbers, dates, weeks, what is planned; no text, no homework, nothing of held", async () => {
+    await setPreferences(student, { sv: "l", gc: wmc.id });
+    await open(student, pages.queries);
+    const state = await shown(student);
+    assert.deepEqual(state.rows.map(({ position, text, date, to, open: isOpen }) => [position, text, date, to, isOpen]), [
+      ["1", "Queries PRES", day(1), href(pages.queries), true],
+      ["2", "test-fileperms-teachers", day(2), null, false],
+      ["3", "Panache EXE", day(3), href(pages.panache), false],
+      ["4", "Graded PRES", state.rows[3].date, href(pages.planned), false],
+    ]);
+    assert.ok(state.rows[3].date > day(7), "what the lesson plan shows through comes in an open lesson");
+    assert.deepEqual(state.rows.map(({ says }) => /planned/.test(says)), [false, false, false, true]);
+    assert.deepEqual(state.weeks.slice(0, 2), ["This week", "Next week"]);
+    const text = await student.page.$eval(".sl-material", (view) => view.outerHTML);
+    assert.doesNotMatch(text, /held|Repetition|Introduction|Panache HW|Excursion/i);
+    await pressTab(student, 1);
+    const web = await shown(student);
+    assert.deepEqual([web.weeks, web.rows.map(({ text: name, date }) => [name, date])], [["Last week"], [["Basics PRES", day(-4)]]], "held in two lessons, listed once");
+    await pressTab(student, 3);
+    assert.deepEqual((await shown(student)).rows.map(({ position, text: name }) => [position, name]), [["1", "References"]]);
+  });
+
+  test("the search stands before the view and gives it back; Escape in the view closes it and leads to its tab", async () => {
+    const { page } = student;
+    await setPreferences(student, { sv: "l", gc: wmc.id });
+    await open(student, pages.queries);
     await page.focus("#searchField");
     await page.keyboard.type("Podman");
     await page.waitForFunction(() => /Podman/.test(document.querySelector(".sl-search-results")?.textContent ?? ""), { timeout: 10000 });
     const searching = await shown(student);
-    assert.deepEqual([searching.guide, searching.switch, searching.tree], [false, false, false]);
+    assert.deepEqual([searching.material, searching.tree], [false, false]);
     await page.evaluate(() => clearSearch());
-    assert.equal((await shown(student)).guide, true, "the view comes back after the search");
-
-    await click(page, '.sl-view-switch button[data-value="tree"]');
-    const switched = await shown(student);
-    assert.deepEqual([switched.view, switched.guide, switched.tree], ["tree", false, true]);
+    assert.equal((await shown(student)).material, true, "the view comes back after the search");
+    await page.focus('.sl-material [aria-current="page"]');
+    await page.keyboard.press("Escape");
+    assert.equal((await shown(student)).view, "tree");
+    assert.equal(await page.evaluate(() => document.activeElement.title), "2 Persistence with JPA");
     await remembered(student, "sv", "t");
-    await open(student, pages.basics);
-    assert.equal((await shown(student)).view, "tree", "remembered on the next page");
-    await click(page, '.sl-view-switch button[data-value="log"]');
-    await remembered(student, "sv", "l");
-    await open(student, pages.queries);
-    assert.equal((await shown(student)).view, "log");
   });
 
-  test("the lessons by their weeks: numbers, names and kinds, a page without a link, a day off, homework; nothing of held", async () => {
-    await setPreferences(student, { sv: "l", gc: wmc.id });
-    await open(student, pages.queries);
+  test("with the view closed a line leads from a page of the material into its tab, and the tree sets the material apart", async () => {
+    const { page } = student;
+    await setPreferences(student, { sv: "t", gc: wmc.id });
+    await open(student, pages.panache);
     const state = await shown(student);
-    assert.deepEqual(state.weeks.slice(0, 3).map((week) => week.name), ["Last week", "This week", "Next week"]);
-    const queries = rowOn(state, day(1));
-    assert.deepEqual(queries.entries, [{ text: "2.02 Queries PRES", to: href(pages.queries), open: true }]);
-    assert.ok(queries.quiet.some((text) => text.includes("Panache HW")), `the homework is handed out: ${queries.quiet}`);
-    assert.deepEqual(rowOn(state, day(2)).entries.map(({ to }) => to), [null], "a page for teachers is a name");
-    const off = rowOn(state, day(4));
-    assert.deepEqual([off.state.includes("is-off"), off.body], [true, "Excursion"]);
-    assert.ok(rowOn(state, day(9)).quiet.some((text) => /due/i.test(text) && text.includes("Panache HW")));
-    assert.deepEqual(rowOn(state, day(7)).entries.map(({ text }) => text), ["Repetition"]);
-    assert.doesNotMatch(await student.page.$eval(".sl-guide", (guide) => guide.outerHTML), /held/i);
-
-    const before = state.weeks.length;
-    if (await student.page.$(".sl-guide-earlier")) {
-      const place = () => student.page.$eval('[aria-current="page"].sl-guide-entry', (entry) => entry.getBoundingClientRect().top);
-      const was = await place();
-      await click(student.page, ".sl-guide-earlier");
-      await student.page.waitForFunction((count) => document.querySelectorAll(".sl-guide-week").length > count, { timeout: 10000 }, before);
-      assert.ok(Math.abs((await place()) - was) < 60, "what was read stays where it was");
-    }
+    const [, month, date] = day(3).split("-");
+    assert.equal(state.into, `In the material: 2 Persistence with JPA · No. 3 · ${date}.${month}.`);
+    assert.deepEqual(state.setApart, [pages.basics, pages.byHand, pages.panache, pages.planned, pages.queries].map(href).sort(), "taught and planned alike, nothing else, and no page the reader may not read");
+    const looks = await page.evaluate(
+      (paths) => paths.map((path) => [...document.querySelectorAll(".sidebar-dirlist a.sl-kind")].find((a) => decodeURIComponent(a.getAttribute("href")) === path)).map((a) => [getComputedStyle(a.closest(".sl-nav-row")).backgroundColor, getComputedStyle(a.closest(".sl-nav-row"), "::before").width, /in the course's material/.test(a.getAttribute("aria-label"))]),
+      [pages.queries, pages.planned].map(href)
+    );
+    assert.deepEqual(looks[0], looks[1]);
+    assert.equal(looks[0][2], true);
+    await click(page, ".sl-guide-into");
+    const opened = await shown(student);
+    assert.deepEqual([opened.view, openTab(opened), opened.rows.find((row) => row.open)?.to, opened.into], ["material", "2", href(pages.panache), null]);
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-current")), "page", "the focus follows");
+    await remembered(student, "sv", "l");
+    await setPreferences(student, { sv: "t", gc: wmc.id });
+    await open(student, pages.unplanned);
+    assert.equal((await shown(student)).into, null, "no line on a page outside the material");
   });
 
   test("a second course is chosen without a reload and remembered; a page of the other course offers the change and does not switch", async () => {
@@ -18612,7 +18688,7 @@ describe("the lesson log as the reader's guide (reader-lesson-guide)", () => {
     await setPreferences(student, { sv: "l", gc: wmc.id });
     await open(student, pages.tenth);
     const offered = await shown(student);
-    assert.equal(offered.course, "WMC 8XLG");
+    assert.deepEqual([offered.course, offered.view], ["WMC 8XLG", "material"]);
     assert.match(offered.other, /POS 8XLG/);
     assert.equal(offered.line, null, "the chosen course does not name the page");
     await page.evaluate(() => (window.__same = true));
@@ -18621,12 +18697,43 @@ describe("the lesson log as the reader's guide (reader-lesson-guide)", () => {
     const changed = await shown(student);
     assert.equal(changed.other, null);
     assert.match(changed.line, /POS · 8XLG/);
+    // POS has a lesson log and no curriculum: the tree with the numbered folders, and the page's part of the guide.
+    assert.deepEqual([changed.view, changed.tree, changed.folders, changed.tabs, changed.into, changed.setApart], ["tree", true, true, [], null, []]);
     assert.equal(await page.evaluate(() => window.__same), true, "no reload");
     await remembered(student, "gc", pos.id);
     await open(student, pages.queries);
-    assert.equal((await shown(student)).course, "POS 8XLG", "remembered on the next page");
+    const without = await shown(student);
+    assert.deepEqual([without.course, without.view, without.folders], ["POS 8XLG", "tree", true], "remembered on the next page");
+    assert.match(without.other, /WMC 8XLG/);
+    await click(page, ".sl-guide-other button");
+    await page.waitForFunction(() => document.querySelector(".sl-material [aria-current]"), { timeout: 10000 });
+    const back = await shown(student);
+    assert.deepEqual([back.course, back.view, back.folders, openTab(back), back.rows.find((row) => row.open)?.to], ["WMC 8XLG", "material", false, "2", href(pages.queries)]);
+    await page.select(".sl-guide-choice select", String(pos.id));
+    await page.waitForFunction(() => document.querySelector(".sl-guide-subject").textContent === "POS", { timeout: 10000 });
+    assert.equal((await shown(student)).view, "tree");
     await page.select(".sl-guide-choice select", String(wmc.id));
     await page.waitForFunction(() => document.querySelector(".sl-guide-subject").textContent === "WMC", { timeout: 10000 });
+    assert.equal((await shown(student)).view, "material");
+  });
+
+  test("on a phone the tabs and the view stand in the drawer, within its width", async () => {
+    const { page } = student;
+    await setPreferences(student, { sv: "l", gc: wmc.id });
+    await page.setViewport({ width: 390, height: 844 });
+    try {
+      await open(student, pages.queries);
+      assert.equal((await shown(student)).material, false);
+      await page.evaluate(() => toggleSidebar());
+      await page.waitForFunction(() => document.querySelector("#sidebar").getBoundingClientRect().left === 0, { timeout: 5000 });
+      const state = await shown(student);
+      assert.deepEqual([state.material, state.tabs.length, openTab(state)], [true, 3, "2"]);
+      const wide = await page.evaluate(() => [...document.querySelectorAll(".sl-material-scroll, .sl-material-row, .sl-guide-head, .sl-tabs")].filter((element) => element.scrollWidth > element.clientWidth + 1).map((element) => element.className));
+      assert.deepEqual(wide, []);
+    } finally {
+      await page.evaluate(() => setDrawer(false));
+      await page.setViewport({ width: 1440, height: 900 });
+    }
   });
 
   test("the line and before and after come from the plan on a planned page, from the folder on another; an unreadable page is passed over", async () => {
@@ -18667,7 +18774,7 @@ describe("the lesson log as the reader's guide (reader-lesson-guide)", () => {
       await open(student, pages.queries);
       const running = rowOn(await shown(student), day(2));
       assert.equal(running.state, "is-today");
-      assert.match(running.body, /Today/);
+      assert.match(running.says, /Today/);
       assert.equal(rowOn(await shown(student), day(1)).state, "is-over");
       await page.evaluate(() => {
         window.__skipped = 2 * 60000;
@@ -18675,6 +18782,7 @@ describe("the lesson log as the reader's guide (reader-lesson-guide)", () => {
       });
       const over = rowOn(await shown(student), day(2));
       assert.equal(over.state, "is-over");
+      assert.doesNotMatch(over.says, /Today/);
     } finally {
       await page.removeScriptToEvaluateOnNewDocument(identifier);
     }
@@ -18686,7 +18794,8 @@ describe("the lesson log as the reader's guide (reader-lesson-guide)", () => {
     const state = await shown(teacher);
     assert.equal(state.course, "WMC 8XLG");
     assert.ok((await teacher.page.$$eval(".sl-guide-choice option", (options) => options.map((option) => option.textContent))).includes("POS 8XLG"));
-    assert.deepEqual(rowOn(state, day(2)).entries.map(({ to }) => to), [href(pages.teachers)]);
+    assert.deepEqual(state.tabs.map((tab) => tab.number), ["1", "2", null]);
+    assert.equal(rowOn(state, day(2)).to, href(pages.teachers));
     assert.equal(state.after.to, href(pages.teachers));
   });
 
@@ -18703,7 +18812,7 @@ describe("the lesson log as the reader's guide (reader-lesson-guide)", () => {
           await new Promise((resolve) => setTimeout(resolve, 1000));
         });
         const state = await shown(session);
-        assert.deepEqual([state.view, state.switch, state.guide, state.tree, state.line], [null, false, false, true, null], session.role);
+        assert.deepEqual([state.view, state.course, state.tabs, state.material, state.tree, state.folders, state.line], [null, null, [], false, true, true, null], session.role);
         assert.deepEqual(asked, [], session.role);
         assert.match(state.after.text, /in the folder Second/);
       }
@@ -18894,14 +19003,14 @@ describe("the lesson log as the reader's guide (reader-lesson-guide)", () => {
     });
     try {
       await openPage(page, href(pages.queries), "#markdown-content");
-      await page.waitForFunction(() => !document.querySelector(".sl-guide"), { timeout: 10000 });
+      await page.waitForFunction(() => !document.querySelector(".sl-guide-head"), { timeout: 10000 });
       const state = await shown(student);
-      assert.deepEqual([state.view, state.switch, state.tree, state.line], ["tree", false, true, null]);
+      assert.deepEqual([state.view, state.tabs, state.material, state.tree, state.folders, state.line], ["tree", [], false, true, true, null]);
       assert.match(state.after.text, /in the folder Second/);
     } finally {
       await page.removeScriptToEvaluateOnNewDocument(identifier);
     }
     await open(student, pages.queries);
-    assert.equal((await shown(student)).view, "log");
+    assert.equal((await shown(student)).view, "material");
   });
 });
