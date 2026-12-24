@@ -5,7 +5,7 @@
 
 # Reader
 
-## Kursfarben: jedes Fach eine Farbfamilie, Kursleiste als Schalter
+## Kursfarben: jedes Fach eine Farbfamilie
 Auf den ersten Blick sehen, in welchem Kurs man ist. Baut auf `reader-topic-tabs` auf und ändert dessen Specs, also erst nach dessen Archivierung anlegen. (Gerald, 2026-12-24, nach Probebildern mit WMC in Orange und POS in Blau)
 
 **Fix entschieden:**
@@ -13,12 +13,11 @@ Auf den ersten Blick sehen, in welchem Kurs man ist. Baut auf `reader-topic-tabs
 - Die Kursleiste und das Kursschild in der Zeile unter der Topbar tragen die kräftige Kursfarbe. Die Reiter und die Stoffansicht tragen Töne aus der Familie des Fachs.
 - Eine Seite aus dem Stoff übernimmt die Farbe ihres Reiters statt der ihres Ordners.
 - **Acht** Töne pro Familie (vier waren Gerald zu wenig), abwechselnd dunkel mit weißer und hell mit dunkler Schrift. Ab dem neunten Block von vorne.
-- Kein natives `select` in der Kursleiste mehr: Ein Klick auf die **ganze Leiste** klappt nach unten eine selbst gebaute Liste auf. Jeder Kurs steht dort mit seiner Bezeichnung auf dem Grund seiner Kursfarbe, die Auswahl wechselt den Kurs.
+- Die Farben werden automatisch vergeben und sind **nicht änderbar**; es gibt dafür keine Einstellung.
 
 **Vorgeschlagen, von Gerald noch nicht ausdrücklich bestätigt:**
-- Sechs Familien (Orange, Blau, Grün, Violett, Pink, Türkis), automatisch vergeben und von der Lehrkraft änderbar. Bei mehr Fächern wiederholt sich eine, der Name steht immer dabei.
+- Sechs Familien (Orange, Blau, Grün, Violett, Pink, Türkis). Bei mehr Fächern wiederholt sich eine, der Name steht immer dabei.
 - Ordner im Baum neutral grau, sobald ein Kurs mit Stoff gewählt ist; heute fällt ein violetter Ordner neben Orange heraus. Ohne Kurs oder ohne Lehrplan bleiben die Ordnerfarben.
-- Liste: Klasse neben dem Fach (zwei Klassen im selben Fach haben dieselbe Farbe), der gewählte Kurs nicht nur durch Farbe markiert, Pfeiltasten, Enter, Escape, Klick daneben schließt. Bei nur einem Kurs ist die Leiste kein Schalter.
 
 **Probetöne (Reiter 1 bis 8):**
 - WMC, Leiste `#c2410c`: `#a8330f #ffb224 #7a3b12 #ff8a3d #b45309 #e3bb8c #861f1f #f5a68a`
@@ -29,7 +28,21 @@ Auf den ersten Blick sehen, in welchem Kurs man ist. Baut auf `reader-topic-tabs
 - Farbiger Text auf Weiß (Seitennummer, offene Seite in der Topbar) ist bei hellen Tönen zu blass und braucht einen dunkleren Ton.
 - Im dunklen Schema wird der Grund der Stoffansicht bei hellen Tönen zu hell, graue Schrift verliert Kontrast.
 - Ähnliche Paare auseinanderziehen: WMC 6 und 8, POS 1 und 7. Alle Familien mit HW/MTST (rot) und EXE (gelb) prüfen.
-- Zu klären: wo die Farbe pro Fach gespeichert wird und wer sie ändern darf, wenn mehrere Lehrkräfte dasselbe Fach unterrichten.
+- Zu klären: wie ein Fach zu seiner Familie kommt, sodass sie in jeder Klasse und jedem Jahr gleich bleibt, WMC orange ist und möglichst wenige Fächer sich eine teilen.
+
+## Kursleiste als Schalter: eigene Liste statt select
+Die Kursleiste über dem Baum wird selbst zum Kurswechsel. Ändert Specs von `reader-topic-tabs`, also erst nach dessen Archivierung anlegen. Der farbige Grund kommt aus dem Eintrag „Kursfarben“; am besten danach oder zusammen damit. (Gerald, 2026-12-24)
+
+**Fix entschieden:**
+- Kein natives `select` mehr in der Kursleiste, das Feld „Kurs“ rechts fällt weg.
+- Ein Klick auf die **ganze Leiste** klappt nach unten eine selbst gebaute Liste auf.
+- Jeder Kurs steht dort mit seiner Bezeichnung auf dem Grund seiner Kursfarbe; die Auswahl wechselt den Kurs.
+
+**Vorgeschlagen, von Gerald noch nicht ausdrücklich bestätigt:**
+- Klasse neben dem Fach, denn zwei Klassen im selben Fach haben dieselbe Farbe.
+- Der aktuelle Kurs trägt ein Häkchen, nicht nur Farbe.
+- Pfeiltasten und Enter wie beim normalen Auswahlfeld, Escape oder ein Klick daneben schließt.
+- Bei nur einem Kurs ist die Leiste nur Beschriftung und nicht anklickbar.
 
 # Directory-Search
 
