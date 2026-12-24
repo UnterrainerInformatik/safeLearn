@@ -33,6 +33,6 @@
 
 ## 5. Verification and records
 
-- [ ] 5.1 Extend the step file of `AI/ui-review/shots/`: each family with eight tabs, an open view on a dark and on a light tone, a page of each, the tree with neutral folders, at 1440, 820 and 390 px, light and dark, in Chromium and Firefox; show them to Gerald with the points under "Assumptions"
-- [ ] 5.2 Run the unit group and the affected browser groups; ask Gerald before a full `npm test` and note the change in `AI/memory/test-full-run-state.md`
+- [x] 5.1 Extend the step file of `AI/ui-review/shots/`: each family with eight tabs, an open view on a dark and on a light tone, a page of each, the tree with neutral folders, at 1440, 820 and 390 px, light and dark, in Chromium and Firefox; show them to Gerald with the points under "Assumptions"
+- [x] 5.2 Run the unit group and the affected browser groups; ask Gerald before a full `npm test` and note the change in `AI/memory/test-full-run-state.md`
 - [x] 5.3 Update `DESIGN.md`, `docs-exam-module.md` and `AI/architecture.md`

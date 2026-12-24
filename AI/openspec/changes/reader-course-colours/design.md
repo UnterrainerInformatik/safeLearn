@@ -47,7 +47,7 @@ Gerald's decisions of 2026-12-24 are in the source entry: the colour hangs on th
 
 ## Assumptions
 
-Proposed by Claude on 2026-12-24 and not confirmed one by one by Gerald:
+Proposed by Claude and confirmed by Gerald on 2026-12-24, after the shots:
 
 - Six families: orange, blue, green, violet, pink, teal. With more subjects one repeats; the name always stands with the colour.
 - Folders in the tree are neutral grey while a course with material is chosen.
