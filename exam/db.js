@@ -13,6 +13,7 @@ import path from "node:path";
 
 import { backupBeforeMigration } from "./backup.js";
 import { refreshAllMakeups } from "./makeups.js";
+import { giveSubjectColours } from "./subject-colours.js";
 
 const migrationsDir = path.join(import.meta.dirname, "migrations");
 
@@ -183,6 +184,8 @@ export function openDatabase(dbPath = databasePath()) {
     const migrated = migrate(db, dbPath);
     // A make-up still ahead follows the rule from the start (makeup-for-everyone-not-written D2).
     refreshAllMakeups(db);
+    // The courses from before the families of the subjects (reader-course-colours D1).
+    giveSubjectColours(db);
     return { db, migrated };
   } catch (error) {
     db.close();

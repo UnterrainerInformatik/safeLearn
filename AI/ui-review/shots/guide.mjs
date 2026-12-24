@@ -17,13 +17,13 @@ import { schoolPeriods } from "./seed.mjs";
 import { sleep } from "./lib.mjs";
 
 const folder = "reader-tests/(03) Layout";
-const page = `${folder}/(02) Wide things (PRES).md`;
+export const page = `${folder}/(02) Wide things (PRES).md`;
 const second = "navigation-tests/(02) Second";
 const others = [`${second}/(01) Basics (PRES).md`, `${second}/(02) Queries (PRES).md`, `${second}/(03) Panache (TECH).md`, `${second}/(04) Graded (PRES).md`, `${second}/Notes (EXE).md`, `${second}/Notes.md`];
 const planned = ["navigation-tests/(10) Tenth/(01) Basics (PRES).md", "test-presentation.md"];
-const sizes = { d: { width: 1440, height: 900 }, t: { width: 820, height: 1000 }, m: { width: 390, height: 844, isMobile: true, hasTouch: true } };
+export const sizes = { d: { width: 1440, height: 900 }, t: { width: 820, height: 1000 }, m: { width: 390, height: 844, isMobile: true, hasTouch: true } };
 
-function seed({ run, ids, teacher }) {
+export function seedGuide({ run, ids, teacher }) {
   const { db } = openDatabase(run.databasePath);
   try {
     const today = viennaLocal(new Date().toISOString()).date;
@@ -72,11 +72,28 @@ function seed({ run, ids, teacher }) {
   }
 }
 
+/** Writes the page in `tab` as it stands into `file`, a page of its own for Firefox; answers the file. */
+export async function frozenPage(tab, file) {
+  const html = await tab.evaluate(() => {
+    const css = (sheet) => [...sheet.cssRules].map((rule) => (rule.styleSheet ? css(rule.styleSheet) : rule.cssText)).join("\n");
+    const text = [...document.styleSheets].map((sheet) => { try { return css(sheet); } catch { return ""; } }).join("\n");
+    const copy = document.documentElement.cloneNode(true);
+    for (const gone of copy.querySelectorAll("script, link, style, base")) gone.remove();
+    copy.querySelector("head").innerHTML = `<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><base href="${location.origin}/">`;
+    const style = document.createElement("style");
+    style.textContent = text;
+    copy.querySelector("head").append(style);
+    return `<!DOCTYPE html>${copy.outerHTML}`;
+  });
+  fs.writeFileSync(file, html);
+  return file;
+}
+
 export default async function (ctx) {
   const { student, harness, log } = ctx;
   const out = path.join(ctx.out, "guide-built");
   fs.mkdirSync(out, { recursive: true });
-  seed({ ...ctx, teacher: ctx.teacher.username.toLowerCase() });
+  seedGuide({ ...ctx, teacher: ctx.teacher.username.toLowerCase() });
   const tab = student.page;
   const open = async (route) => {
     await harness.openPage(tab, `/md/${route}`, "#markdown-content");
@@ -87,20 +104,7 @@ export default async function (ctx) {
   /** Keeps the page as it stands as a file of its own, for Firefox. */
   const files = [];
   const keep = async (name) => {
-    const html = await tab.evaluate(() => {
-      const css = (sheet) => [...sheet.cssRules].map((rule) => (rule.styleSheet ? css(rule.styleSheet) : rule.cssText)).join("\n");
-      const text = [...document.styleSheets].map((sheet) => { try { return css(sheet); } catch { return ""; } }).join("\n");
-      const copy = document.documentElement.cloneNode(true);
-      for (const gone of copy.querySelectorAll("script, link, style, base")) gone.remove();
-      copy.querySelector("head").innerHTML = `<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><base href="${location.origin}/">`;
-      const style = document.createElement("style");
-      style.textContent = text;
-      copy.querySelector("head").append(style);
-      return `<!DOCTYPE html>${copy.outerHTML}`;
-    });
-    const file = path.join(out, `${name}.html`);
-    fs.writeFileSync(file, html);
-    files.push([name, file]);
+    files.push([name, await frozenPage(tab, path.join(out, `${name}.html`))]);
   };
   const messages = [];
   for (const [scheme, dm] of [["light", 0], ["dark", 1]]) {

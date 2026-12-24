@@ -633,6 +633,7 @@ function loadGuide() {
         page,
         choose: chooseGuideCourse,
         setView: setSidebarView,
+        setColours: setCourseColours,
         remember: rememberMaterial,
       })
     )
@@ -643,9 +644,25 @@ function loadGuide() {
     });
 }
 
+/**
+ * Gives the page the colours of the chosen course (`reader-course-colours`,
+ * design D5, D6): `family` is its subject's, or null for none. With `material`
+ * the page has the tone of its tab, or without one the course's colour, and the
+ * folders are neutral; else the page has the colour of its folder.
+ */
+function setCourseColours({ family, material, tone = null }) {
+  const { dataset } = document.documentElement;
+  const put = (name, value) => (value === null || value === undefined ? delete dataset[name] : (dataset[name] = value));
+  put("slCourse", family);
+  put("slMaterial", material ? "" : null);
+  put("slTone", material ? tone : null);
+  put("slTopic", material ? null : dataset.slFolderTopic);
+}
+
 /** Leaves the reader with the tree and its numbered folders, as on an instance without the module. */
 function dropGuide() {
   setSidebarView("tree");
+  setCourseColours({ family: null, material: false });
   for (const part of document.querySelectorAll("#sidebar :is(.sl-tabs, .sl-guide-head, .sl-guide-place, .sl-material), #slGuideLine")) part.remove();
   document.querySelector("#sidebar .sl-thumb")?.removeAttribute("hidden");
 }

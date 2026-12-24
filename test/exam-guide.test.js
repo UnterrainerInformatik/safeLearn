@@ -124,7 +124,7 @@ const names = (list) => list.map((course) => `${course.subject} ${course.classNa
 describe("the courses that lead a reader", () => {
   test("a student's by the roster and a teacher's by the lessons they teach, only with a plan, the nearest lesson first", () => {
     const { wmc, pos, other } = school();
-    assert.deepEqual(lessonGuideCourses(db, "anna", periods), [{ id: wmc.id, subject: "WMC", className: "4ahif", curriculum: false }], "POS has no plan yet");
+    assert.deepEqual(lessonGuideCourses(db, "anna", periods), [{ id: wmc.id, subject: "WMC", className: "4ahif", curriculum: false, family: "orange" }], "POS has no plan yet");
     put(pos, "2026-12-18", 2, "x");
     put(other, "2026-12-21", 1, "x");
     assert.deepEqual(names(lessonGuideCourses(db, "Anna", periods)), ["WMC 4ahif", "POS 4ahif"], "Tuesday's before Friday's");
@@ -340,7 +340,7 @@ describe("where a page stands", () => {
   test("a page of another course names that course, one of none says so, and a hidden one tells nothing", async () => {
     const { wmc, pos } = school();
     put(pos, "2026-12-18", 2, pages.tools);
-    assert.deepEqual(await placeOf(wmc, pages.tools), { lesson: null, before: null, after: null, other: { id: pos.id, subject: "POS", className: "4ahif", curriculum: false }, tab: null, position: null });
+    assert.deepEqual(await placeOf(wmc, pages.tools), { lesson: null, before: null, after: null, other: { id: pos.id, subject: "POS", className: "4ahif", curriculum: false, family: "blue" }, tab: null, position: null });
     db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(pos.id);
     assert.equal((await placeOf(wmc, pages.tools)).other, null);
     assert.equal(await placeOf(wmc, pages.hidden), null);

@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
+import { colourFamilies } from "../exam/subject-colours.js";
+
 // The reader's design values (`reader-themes`, reader-theme-foundation D5): a
 // colour is written in the token file or in a theme's file and nowhere else,
 // light and dark are two sets of values, and no reader stylesheet writes a rule
@@ -82,8 +84,9 @@ test("no reader stylesheet has a rule for the dark scheme", () => {
 
 test("every variable a theme has to give is given, and every one a reader stylesheet uses is defined", () => {
   const required = [
-    ..."paper ink soft line wash edge cover float link focus scrim shadow on-accent accent accent-deep accent-wash topic-none mark open open-text measure pad radius-s radius-m radius-l".split(" "),
+    ..."paper ink soft line wash edge cover float link focus scrim shadow on-dark on-light on-accent accent course accent-deep accent-wash topic-none mark open open-text measure pad radius-s radius-m radius-l".split(" "),
     ...Array.from({ length: 8 }, (_, index) => `topic-${index + 1}`),
+    ...Array.from({ length: 8 }, (_, index) => `tone-${index + 1}`),
     ...["other", "tech", "pres", "exe"].flatMap((kind) => [`kind-${kind}`, `kind-${kind}-text`]),
     ...["", "-red", "-orange", "-yellow", "-green", "-blue", "-purple"].map((name) => `highlight${name}`),
     ..."background foreground token-keyword token-constant token-string token-string-expression token-comment token-function token-parameter token-punctuation token-link".split(" ").map((name) => `code-${name}`),
@@ -114,7 +117,7 @@ test("white text on a folder's colour has a contrast of at least 4.5:1", () => {
   for (const values of [light, dark]) {
     for (const [name, value] of values) {
       if (!/^--sl-topic-/.test(name)) continue;
-      const ratio = contrast(channels(values.get("--sl-on-accent")), channels(value));
+      const ratio = contrast(channels(values.get("--sl-on-dark")), channels(value));
       assert.ok(ratio >= 4.5, `${name} ${value}: ${ratio.toFixed(2)}`);
     }
   }
@@ -139,4 +142,80 @@ test("text and the kinds have a contrast of at least 4.5:1 on the ground of ever
       assert.ok(ratio >= 4.5, `the chip ${kind}: ${ratio.toFixed(2)}`);
     }
   }
+});
+
+// The families of the subjects (`reader-course-colours`): what a theme gives,
+// and that all of it can be read and told apart.
+
+const kinds = ["other", "tech", "pres", "exe"];
+const tones = Array.from({ length: 8 }, (_, index) => index + 1);
+
+/** The colours of the families `values` gives less than its strong colour and eight tones, by name. */
+export function incompleteFamilies(values) {
+  const missing = (family) => ["", ...tones.map((tone) => `-${tone}`)].filter((part) => !/^#[0-9a-f]{6}$/i.test(values.get(`--sl-course-${family}${part}`) ?? ""));
+  return colourFamilies.filter((family) => missing(family).length > 0);
+}
+
+/** A colour in OKLab, where a distance is about as large as it looks. */
+function oklab(colour) {
+  const [r, g, b] = colour.map((channel) => channel / 255).map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+const distance = (one, other) => Math.hypot(...oklab(one).map((value, index) => value - oklab(other)[index]));
+
+test("every family of the subjects has its strong colour and eight tones in both schemes, and a rule that brings them to a page", () => {
+  for (const values of [light, dark]) assert.deepEqual(incompleteFamilies(values), []);
+  const seven = new Map(light);
+  seven.delete("--sl-course-teal-8");
+  assert.deepEqual(incompleteFamilies(seven), ["teal"], "a family with seven tones is named");
+  for (const family of colourFamilies) {
+    const rule = variablesAt(tokens, `[data-sl-course="${family}"]`);
+    assert.deepEqual([...rule], [["--sl-course", `var(--sl-course-${family})`], ...tones.map((tone) => [`--sl-tone-${tone}`, `var(--sl-course-${family}-${tone})`])]);
+  }
+});
+
+test("text on every colour of a family, its shade as text and the text on its tint have a contrast of at least 4.5:1", () => {
+  const low = [];
+  for (const [scheme, values] of [["light", light], ["dark", dark]]) {
+    const colour = (name) => channels(values.get(name));
+    const mixed = (one, share, other) => one.map((channel, index) => (channel * parseFloat(values.get(share))) / 100 + colour(other)[index] * (1 - parseFloat(values.get(share)) / 100));
+    const check = (what, text, ground) => {
+      const ratio = contrast(text, ground);
+      if (ratio < 4.5) low.push(`${scheme}: ${what}: ${ratio.toFixed(2)}`);
+    };
+    for (const family of colourFamilies) {
+      for (const tone of ["", ...tones]) {
+        const name = `--sl-course-${family}${tone && `-${tone}`}`;
+        // As css/tokens.css computes them: every second tone is a light one with shares of its own.
+        const share = tone !== "" && tone % 2 === 0 ? "--sl-light" : "--sl";
+        const deep = mixed(colour(name), `${share}-deep-share`, "--sl-deep-with");
+        const wash = mixed(colour(name), `${share}-wash-share`, "--sl-wash-with");
+        check(`the text on ${name}`, colour(share === "--sl" ? "--sl-on-dark" : "--sl-on-light"), colour(name));
+        // The top bar stands on the paper, a page's number at its end on the tint.
+        check(`${name} as text on the paper`, deep, colour("--sl-paper"));
+        check(`${name} as text on its tint`, deep, wash);
+        for (const text of ["--sl-ink", "--sl-soft"]) check(`${text} on the tint of ${name}`, colour(text), wash);
+      }
+    }
+    for (const kind of kinds) check(`the chip ${kind}`, colour(`--sl-kind-${kind}-text`), colour(`--sl-kind-${kind}`));
+  }
+  assert.deepEqual(low, []);
+});
+
+test("no two tones of a family look alike, and none looks like the chip of a kind", () => {
+  const close = [];
+  for (const values of [light, dark]) {
+    for (const family of colourFamilies) {
+      const names = tones.map((tone) => `--sl-course-${family}-${tone}`);
+      const pairs = names.flatMap((name, index) => [...names.slice(index + 1), ...kinds.map((kind) => `--sl-kind-${kind}`)].map((other) => [name, other]));
+      for (const [one, other] of pairs) {
+        const apart = distance(channels(values.get(one)), channels(values.get(other)));
+        if (apart < 0.07) close.push(`${one} and ${other}: ${apart.toFixed(3)}`);
+      }
+    }
+  }
+  assert.deepEqual(close, []);
 });

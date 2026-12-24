@@ -586,7 +586,8 @@
         "exam/guide.js",
         "css/guide.css",
         "start-page.js",
-        "css/topbar.css"
+        "css/topbar.css",
+        "exam/subject-colours.js"
       ],
       "corpus": [
         "md/test-exam-embedding.md",
@@ -836,7 +837,7 @@
       "corpus": []
     },
     "test/exam-guide.test.js": {
-      "what": "The lesson log as the reader's guide without a browser (reader-lesson-guide, reader-topic-tabs): the courses that lead a student by the roster and a teacher by the lessons they teach, only with a plan and in an open year, the nearest lesson first, whether each has a curriculum, and those a user is a student of alone (reader-lesson-log-entry); the material by the blocks of the curriculum: tabs numbered without gaps, a block of two folders, a page in two blocks by its item and by hand, an item of another curriculum, a page of two lessons, a cancelled lesson, what only the lesson plan names, a course without a curriculum, the current lesson's tab; what a student is told against the students' plan itself, nothing of held, of other blocks or items; another class's course and a request without a session; and where a page stands with the nearest readable pages before and after, among several lessons, and the reader's other course that names it.",
+      "what": "The lesson log as the reader's guide without a browser (reader-lesson-guide, reader-topic-tabs): the courses that lead a student by the roster and a teacher by the lessons they teach, only with a plan and in an open year, the nearest lesson first, whether each has a curriculum and the colour family of its subject, and those a user is a student of alone (reader-lesson-log-entry); the material by the blocks of the curriculum: tabs numbered without gaps, a block of two folders, a page in two blocks by its item and by hand, an item of another curriculum, a page of two lessons, a cancelled lesson, what only the lesson plan names, a course without a curriculum, the current lesson's tab; what a student is told against the students' plan itself, nothing of held, of other blocks or items; another class's course and a request without a session; and where a page stands with the nearest readable pages before and after, among several lessons, and the reader's other course that names it.",
       "guards": [
         "exam/guide.js",
         "exam/routes-plan.js",
@@ -924,6 +925,15 @@
       "what": "The module's shared row colours unit by unit, without a browser, on the very file the browser loads: grades 1 and 2 are good, 5 bad, 3 and 4 neutral, as numbers and as strings; null, undefined and an empty string are neutral; every state of a test in the list has its tone (open bad, soon warn, later info, done good); and setTone sets data-tone and removes it for neutral.",
       "guards": [
         "exam/client/row-tone.js"
+      ],
+      "corpus": []
+    },
+    "test/exam-subject-colours.test.js": {
+      "what": "The colour family of a subject against a database of its own (reader-course-colours): one for a name in every class and year, however it is written; WMC orange, POS and POSE blue; the least used family in order for every other, the seventh subject the first again; a family stays when its last course is deleted or renamed and when it is given again; and the courses from before the migration get theirs, preferences first, then the most taught, then by name.",
+      "guards": [
+        "exam/subject-colours.js",
+        "exam/classes.js",
+        "exam/db.js"
       ],
       "corpus": []
     },
@@ -1456,7 +1466,7 @@
       "corpus": []
     },
     "test/reader-css.test.js": {
-      "what": "The reader's stylesheets without a browser (reader-themes): a colour is written only in css/tokens.css or a theme's file, every colour variable has a dark value and the device's dark scheme is the same one, no reader stylesheet has a rule for the dark scheme, every variable a theme has to give is given and every one used is defined, and white text on a folder's colour keeps 4.5:1.",
+      "what": "The reader's stylesheets without a browser (reader-themes): a colour is written only in css/tokens.css or a theme's file, every colour variable has a dark value and the device's dark scheme is the same one, no reader stylesheet has a rule for the dark scheme, every variable a theme has to give is given and every one used is defined, and white text on a folder's colour keeps 4.5:1; every colour family of the subjects has its strong colour and eight tones in both schemes and a rule that brings them to a page, the text on each, each as text and the text on its tint keep 4.5:1, and no two tones of a family look alike nor like the chip of a kind (reader-course-colours).",
       "guards": [
         "css/tokens.css",
         "css/theme-tabellenbuch.css",
@@ -1475,7 +1485,8 @@
         "css/settings-menu.css",
         "css/fixes.css",
         "css/media.css",
-        "css/guide.css"
+        "css/guide.css",
+        "exam/subject-colours.js"
       ],
       "corpus": []
     },

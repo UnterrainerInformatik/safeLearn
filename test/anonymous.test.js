@@ -123,7 +123,7 @@ describe("without an identity provider and without reader roles", () => {
       await render(reader, file);
       return reader.page.evaluate(() => ({
         links: ["before", "after"].map((side) => document.querySelector(`.sl-pager .sl-pager-${side}`)).map((a) => (a ? decodeURIComponent(a.getAttribute("href")) : null)),
-        guide: document.querySelectorAll(".sl-tabs, .sl-guide-head, .sl-material, #slGuideLine").length,
+        guide: document.querySelectorAll(".sl-tabs, .sl-guide-head, .sl-material, #slGuideLine, html[data-sl-course], html[data-sl-material], html[data-sl-folder-topic]").length,
       }));
     };
     await render(reader, permissionsPage);

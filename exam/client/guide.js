@@ -40,8 +40,11 @@ const courseName = ({ subject, className }) => `${subject} ${className.toUpperCa
 
 const chip = (kind) => (kind ? h("span", { class: "sl-kind", "data-kind": kind }, kind) : null);
 
-/** The colour of a tab: its number's among the theme's eight (`topicOf`, reader-themes.js), the neutral one without a number. */
-const topicOf = ({ number }) => (number === null ? "none" : String(((number - 1) % 8) + 1));
+/** The tone of a tab: its number's among the eight of the course's family (`reader-course-colours`), null without a number. */
+const toneOf = ({ number }) => (number === null ? null : String(((number - 1) % 8) + 1));
+
+/** The attribute that gives an element the colour of `tab`: its tone, or the theme's neutral accent. */
+const colourOf = (tab) => (toneOf(tab) === null ? { "data-sl-topic": "none" } : { "data-sl-tone": toneOf(tab) });
 
 const sameLesson = (a, b) => a.date === b.date && a.period === b.period;
 
@@ -49,12 +52,13 @@ const sameLesson = (a, b) => a.date === b.date && a.period === b.period;
  * Fills the frame the server rendered in `sidebar`, `line` and `pager` for
  * `page`, the corpus path of the open page or null. From the page script:
  * `choose(course)`, its change of course; `setView(view)`, which shows
- * `material` or `tree`; `remember(open)`, which stores whether the material
+ * `material` or `tree`; `setColours({ family, material, tone })`, which gives the
+ * page the course's colours (`reader-course-colours`); `remember(open)`, which stores whether the material
  * view is kept open. Resolves to `{ choose, reveal }`: the first shows another
  * course and answers whether it did, the second brings the open page or the
  * current week into view.
  */
-export async function startGuide({ sidebar, line, pager, page, choose, setView, remember }) {
+export async function startGuide({ sidebar, line, pager, page, choose, setView, setColours, remember }) {
   const rail = sidebar.querySelector(".sl-tabs");
   const folders = sidebar.querySelector(".sl-thumb:not(.sl-tabs)");
   const head = sidebar.querySelector(".sl-guide-head");
@@ -90,7 +94,7 @@ export async function startGuide({ sidebar, line, pager, page, choose, setView, 
           {
             type: "button",
             class: `sl-thumb-entry sl-tab${current ? " is-current" : ""}`,
-            "data-sl-topic": topicOf(tab),
+            ...colourOf(tab),
             "aria-expanded": "false",
             "aria-controls": "slMaterial",
             "aria-label": current ? t("app.guide.currentTab", { tab: name }) : name,
@@ -158,7 +162,8 @@ export async function startGuide({ sidebar, line, pager, page, choose, setView, 
       if (weeks.at(-1)?.start !== start) weeks.push({ start, rows: [] });
       weeks.at(-1).rows.push(pageRow(entry, at + 1));
     }
-    view.dataset.slTopic = topicOf(tab);
+    for (const name of ["data-sl-topic", "data-sl-tone"]) view.removeAttribute(name);
+    for (const [name, value] of Object.entries(colourOf(tab))) view.setAttribute(name, value);
     view.setAttribute("aria-label", `${t("app.guide.material")}: ${tabName(tab)}`);
     view.replaceChildren(
       h("h2", { class: "sl-material-title" }, tab.number === null ? null : h("b", {}, String(tab.number)), h("span", {}, tab.title ?? tabName(tab))),
@@ -238,7 +243,7 @@ export async function startGuide({ sidebar, line, pager, page, choose, setView, 
       open(index, { keep: true });
       focusPage();
     };
-    return h("button", { type: "button", class: "sl-guide-into", "data-sl-topic": topicOf(tab), onClick: enter }, text);
+    return h("button", { type: "button", class: "sl-guide-into", ...colourOf(tab), onClick: enter }, text);
   }
 
   function drawPlace() {
@@ -333,6 +338,8 @@ export async function startGuide({ sidebar, line, pager, page, choose, setView, 
     head.querySelector(".sl-guide-class").textContent = next.course.className.toUpperCase();
     const choice = head.querySelector("select");
     if (choice) choice.value = String(next.course.id);
+    const tab = next.tabs[next.page?.tab ?? -1];
+    setColours({ family: next.course.family, material: next.tabs.length > 0, tone: tab ? toneOf(tab) : null });
     drawLine();
     drawPager();
     drawTabs();

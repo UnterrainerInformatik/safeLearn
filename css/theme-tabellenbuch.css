@@ -100,6 +100,12 @@
   outline-offset: -5px;
 }
 
+/* While a course with material is chosen the folders have no colour of their own
+   (`reader-course-colours`); the tabs carry the course's. */
+html[data-sl-course][data-sl-material] :is(.folder, .sl-thumb-entry)[data-sl-topic] {
+  --sl-accent: var(--sl-topic-none);
+}
+
 /* The head of the open page's topic in the tree, and of one chosen from the index. */
 .folder[data-sl-topic] > .folder-name {
   align-items: center;

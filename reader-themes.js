@@ -2,7 +2,9 @@
  * The themes and colour schemes of the reader (`reader-themes`): their names,
  * and how a stored choice is read. A theme is a set of values under
  * `html[data-sl-theme="<name>"]` plus a stylesheet of its own; how one is added
- * is written in docs-development.md.
+ * is written in docs-development.md. It also gives the colour families of the
+ * courses' subjects (`reader-course-colours`), whose names are in
+ * exam/subject-colours.js.
  */
 
 /** The themes this instance ships, the default first: `[name, label]`. */

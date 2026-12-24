@@ -15,6 +15,7 @@ import { viennaLocal } from "./client/periods.js";
 import { classCandidates, findPerson, isKnownTeacher, isTeacher } from "./roster-source.js";
 import { refreshClassMakeups } from "./makeups.js";
 import { defaultScale, storedScale, writeScale } from "./scale.js";
+import { giveSubjectColours } from "./subject-colours.js";
 // A cycle (calendar.js imports this module): harmless, as both only call each other inside functions.
 import { fillYearHolidays } from "./calendar.js";
 import { curriculumOfCourse, pageHref } from "./curriculum.js";
@@ -1289,6 +1290,7 @@ export function createCourse(db, classId, { subject, language = "de", weights = 
         .prepare("INSERT INTO course (class_id, subject, language, weights, winter_share) VALUES (?, ?, ?, ?, ?)")
         .run(classId, values.subject, values.language, JSON.stringify(values.weights), values.winterShare);
       writeScale(db, Number(lastInsertRowid), scale);
+      giveSubjectColours(db);
       return Number(lastInsertRowid);
     });
     return getCourse(db, id);
@@ -1338,6 +1340,7 @@ export function updateCourse(db, id, { subject, language, weights, winterShare, 
       ...plan.map(([, value]) => value),
       id
     );
+    if (next.subject !== course.subject) giveSubjectColours(db);
   } catch (error) {
     if (isUniqueViolation(error)) throw new ConflictError("exam.errors.classes.courseExists", { subject: next.subject });
     throw error;

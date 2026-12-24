@@ -9,15 +9,15 @@
   display: none;
 }
 
-/* The course, on the ground of a book's cover. */
+/* The course, on the colour of its subject (`reader-course-colours`). */
 .sl-guide-head {
   grid-row: 2;
   display: flex;
   align-items: baseline;
   gap: 8px;
   padding: 8px 12px 8px 14px;
-  background-color: var(--sl-cover);
-  color: var(--sl-on-accent);
+  background-color: var(--sl-course);
+  color: var(--sl-on-dark);
 }
 
 .sl-guide-subject {
@@ -69,7 +69,7 @@
 }
 
 .sl-guide-choice:focus-within {
-  outline: 2px solid var(--sl-on-accent);
+  outline: 2px solid var(--sl-on-dark);
   outline-offset: 2px;
 }
 
@@ -303,8 +303,8 @@ a.sl-material-page:is(:hover, :focus-visible) .sl-material-name {
 .sl-guide-line-course {
   padding: 2px 7px;
   border-radius: var(--sl-radius-s);
-  background-color: var(--sl-ink);
-  color: var(--sl-paper);
+  background-color: var(--sl-course);
+  color: var(--sl-on-dark);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.04em;

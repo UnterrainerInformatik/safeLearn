@@ -18408,7 +18408,7 @@ describe("graded work from planning (assessments-from-planning)", () => {
   });
 });
 
-describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topic-tabs)", () => {
+describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topic-tabs, reader-course-colours)", () => {
   const periodList = "1=08:00-08:50,2=08:55-09:45,3=10:00-10:50,4=10:55-11:45";
   const folder = "navigation-tests/(02) Second";
   const pages = {
@@ -18422,6 +18422,8 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
     tenth: "navigation-tests/(10) Tenth/(01) Basics (PRES).md",
     unplanned: `${folder}/(06) Podman - Containers, Compose and Podman Desktop (PRES).md`,
   };
+  /** A page for each of ten blocks. */
+  const tenPages = [pages.basics, `${folder}/(02) Queries (EXE).md`, pages.queries, pages.panache, `${folder}/Notes (EXE).md`, `${folder}/Notes.md`, pages.unplanned, pages.tenth, "reader-tests/(03) Layout/(02) Wide things (PRES).md", "reader-tests/(03) Layout/(03) Exercise (EXE).md"];
   const addDays = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
   const today = viennaLocal(new Date().toISOString()).date;
   const monday = addDays(today, 1 - weekdayOf(today));
@@ -18432,7 +18434,10 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
   let klass;
   let wmc;
   let pos;
+  /** A second subject with a curriculum of ten blocks, led by nobody until a check gives it entries (`giveDbi`). */
+  let dbi;
   let curriculum;
+  let dbiCurriculum;
   /** The school's own days off, put away for this suite: the weeks it looks at are the real ones, holidays included. */
   let schoolDaysOff = [];
 
@@ -18527,6 +18532,7 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
     const courseOf = async (subject) => (await fetchAs(teacher, `/exam/api/classes/${klass.id}/courses`, { method: "POST", body: { subject, language: "en" } })).json;
     wmc = await courseOf("WMC");
     pos = await courseOf("POS");
+    dbi = await courseOf("DBI");
     const excursion = await fetchAs(teacher, `/exam/api/calendar?class=${klass.id}`, { method: "PUT", body: { from: day(4), to: day(4), off: true, label: "Excursion" } });
     assert.equal(excursion.status, 200, JSON.stringify(excursion.json));
     database((db) => {
@@ -18537,6 +18543,7 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
       // POS is taught later the same day, so WMC's next lesson comes first except between the two.
       enterLessons(db, wmc.id, teacher.username, every(3), periods);
       enterLessons(db, pos.id, teacher.username, every(4), periods);
+      enterLessons(db, dbi.id, teacher.username, every(2), periods);
       const insert = db.prepare("INSERT INTO plan_entry (course_id, date, period, position, path, text) VALUES (?, ?, ?, 0, ?, ?)");
       const put = (course, date, period, what) => insert.run(course.id, date, period, what.endsWith(".md") ? what : null, what.endsWith(".md") ? null : what);
       put(wmc, day(-7), 3, pages.byHand);
@@ -18561,6 +18568,12 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
         db.prepare("INSERT INTO forecast_entry (lesson_id, position, path) VALUES (?, 0, ?)").run(lesson, pages.planned);
       }
       db.prepare("UPDATE course SET curriculum_id = ?, forecast_id = ? WHERE id = ?").run(curriculum, forecast, wmc.id);
+      dbiCurriculum = db.prepare("INSERT INTO curriculum (name) VALUES ('Reader colours') RETURNING id").get().id;
+      for (const [position, path] of tenPages.entries()) {
+        const block = db.prepare("INSERT INTO curriculum_block (curriculum_id, semester, position, title) VALUES (?, 1, ?, ?) RETURNING id").get(dbiCurriculum, position, `Block ${position + 1}`).id;
+        db.prepare("INSERT INTO curriculum_item (block_id, position, kind, path) VALUES (?, 0, 'page', ?)").run(block, path);
+      }
+      db.prepare("UPDATE course SET curriculum_id = ? WHERE id = ?").run(dbiCurriculum, dbi.id);
       const homework = createColumn(db, wmc.id, { kind: "homework", name: "Panache HW", date: day(9) });
       db.prepare("INSERT INTO homework_handout (assessment_id, path, visible_from) VALUES (?, ?, ?)").run(homework.id, pages.homework, day(1));
     });
@@ -18577,8 +18590,8 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
         db.prepare("DELETE FROM assessment WHERE course_id = ?").run(course.id);
       }
     });
-    for (const course of [wmc, pos].filter(Boolean)) await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "DELETE" });
-    if (curriculum) database((db) => db.prepare("DELETE FROM curriculum WHERE id = ?").run(curriculum));
+    for (const course of [wmc, pos, dbi].filter(Boolean)) await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "DELETE" });
+    for (const id of [curriculum, dbiCurriculum].filter(Boolean)) database((db) => db.prepare("DELETE FROM curriculum WHERE id = ?").run(id));
     await deleteClassAsAdmin(klass.id);
   });
 
@@ -18717,6 +18730,151 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
     assert.equal((await shown(student)).view, "material");
   });
 
+  // ---- The colours of the course (`reader-course-colours`) ----
+
+  /** What the page's look hangs on, and the colours it comes to: grounds as computed, "text on ground" for a tab. */
+  const colours = (session) =>
+    session.page.evaluate(() => {
+      const styleOf = (selector) => (document.querySelector(selector) ? getComputedStyle(document.querySelector(selector)) : null);
+      const both = (style) => (style ? `${style.color} on ${style.backgroundColor}` : null);
+      return {
+        html: Object.fromEntries(["course", "material", "tone", "topic", "folderTopic"].map((name) => [name, document.documentElement.dataset[`sl${name[0].toUpperCase()}${name.slice(1)}`]]).filter(([, value]) => value !== undefined)),
+        row: both(styleOf(".sl-guide-head")),
+        sign: both(styleOf(".sl-guide-line-course")),
+        tabs: [...document.querySelectorAll(".sl-tab")].map((tab) => both(getComputedStyle(tab))),
+        title: both(styleOf(".sl-material-title")),
+        number: styleOf("#markdown-content .sl-page-number")?.backgroundColor ?? null,
+        folderHead: styleOf(".sidebar-dirlist .folder[data-sl-topic] > .folder-name")?.backgroundColor ?? null,
+      };
+    });
+  /** A variable of the theme as the browser computes a colour of it. */
+  const valueOf = (session, name) =>
+    session.page.evaluate((variable) => {
+      const probe = document.body.appendChild(document.createElement("i"));
+      probe.style.color = `var(${variable})`;
+      const { color } = getComputedStyle(probe);
+      probe.remove();
+      return color;
+    }, name);
+  const familyOf = (course) => database((db) => db.prepare("SELECT family FROM subject_colour WHERE subject = ?").get(course.subject.toLowerCase()).family);
+  /** The colours a tab with the number `n` has under `family`: a dark tone with light text and a light one with dark text in turn. */
+  const toneOf = async (session, family, n) => `${await valueOf(session, n % 2 === 1 ? "--sl-on-dark" : "--sl-on-light")} on ${await valueOf(session, `--sl-course-${family}-${((n - 1) % 8) + 1}`)}`;
+  const strongOf = async (session, family) => `${await valueOf(session, "--sl-on-dark")} on ${await valueOf(session, `--sl-course-${family}`)}`;
+  /** Runs `work` with entries in DBI's lesson log, one a page or a text; without them it leads nobody. */
+  async function withDbi(entries, work) {
+    database((db) => {
+      const insert = db.prepare("INSERT INTO plan_entry (course_id, date, period, position, path, text) VALUES (?, ?, 2, ?, ?, ?)");
+      entries.forEach((what, position) => insert.run(dbi.id, day(1), position, what.endsWith(".md") ? what : null, what.endsWith(".md") ? null : what));
+    });
+    try {
+      await work();
+    } finally {
+      database((db) => db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(dbi.id));
+    }
+  }
+
+  test("the course's row and sign have its subject's colour from the first paint and follow a change of course without a reload", async () => {
+    const { page } = student;
+    assert.deepEqual([familyOf(wmc), familyOf(pos)], ["orange", "blue"]);
+    await setPreferences(student, { sv: "l", gc: wmc.id });
+    await whileUnanswered(student, "/exam/api/my/guide", async () => {
+      await openPage(page, href(pages.queries), "#markdown-content");
+      const waiting = await colours(student);
+      assert.deepEqual(waiting.html, { course: "orange", material: "", folderTopic: "2" }, "decided on the server");
+      assert.deepEqual([waiting.row, waiting.number], [await strongOf(student, "orange"), await valueOf(student, "--sl-course-orange")]);
+    });
+    await withDbi(tenPages, async () => {
+      await open(student, pages.queries);
+      await page.evaluate(() => (window.__same = true));
+      for (const course of [wmc, dbi, pos, wmc]) {
+        await page.select(".sl-guide-choice select", String(course.id));
+        await page.waitForFunction((subject) => document.querySelector(".sl-guide-subject").textContent === subject, { timeout: 10000 }, course.subject);
+        const { row, sign } = await colours(student);
+        assert.equal(row, await strongOf(student, familyOf(course)), course.subject);
+        // POS does not name the page and has no line on it.
+        assert.equal(sign, course === pos ? null : row, `the sign of ${course.subject}`);
+      }
+      assert.notEqual(familyOf(dbi), "orange");
+      assert.equal(await page.evaluate(() => window.__same), true, "no reload");
+    });
+  });
+
+  test("the tabs carry the tones of the family in turn dark and light, the ninth the first again, the one without a number is neutral", async () => {
+    await setPreferences(student, { sv: "l", gc: wmc.id });
+    await open(student, pages.queries);
+    const own = await colours(student);
+    const neutral = `${await valueOf(student, "--sl-on-dark")} on ${await valueOf(student, "--sl-topic-none")}`;
+    assert.deepEqual(own.tabs, [await toneOf(student, "orange", 1), await toneOf(student, "orange", 2), neutral]);
+    assert.equal(own.title, own.tabs[1], "the view is in the colour of its tab");
+    await withDbi(tenPages, async () => {
+      await setPreferences(student, { sv: "l", gc: dbi.id });
+      await open(student, pages.queries);
+      const { tabs, title } = await colours(student);
+      const family = familyOf(dbi);
+      assert.deepEqual(tabs, await Promise.all(tenPages.map((_, index) => toneOf(student, family, index + 1))));
+      assert.equal(new Set(tabs.slice(0, 8)).size, 8);
+      assert.deepEqual([tabs[8], tabs[9]], [tabs[0], tabs[1]]);
+      assert.equal(title, tabs[2]);
+    });
+  });
+
+  test("a page has the tone of the tab that lists it, else the course's colour, and never its folder's while it loads", async () => {
+    const { page } = student;
+    await setPreferences(student, { sv: "l", gc: wmc.id });
+    // Every accent the page has from its first moment on, as each frame would paint it.
+    const { identifier } = await page.evaluateOnNewDocument(() => {
+      window.__accents = [];
+      const note = () => {
+        const number = document.querySelector("#markdown-content .sl-page-number");
+        const colour = number && getComputedStyle(number).backgroundColor;
+        if (colour && colour !== "rgba(0, 0, 0, 0)" && window.__accents.at(-1) !== colour) window.__accents.push(colour);
+        requestAnimationFrame(note);
+      };
+      requestAnimationFrame(note);
+    });
+    try {
+      const accents = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.__accents)))));
+      await open(student, pages.queries);
+      const orange = await valueOf(student, "--sl-course-orange");
+      const listed = await colours(student);
+      assert.deepEqual(listed.html, { course: "orange", material: "", tone: "2", folderTopic: "2" });
+      assert.equal(listed.number, await valueOf(student, "--sl-course-orange-2"));
+      const seen = await accents();
+      assert.equal(seen.at(-1), listed.number);
+      assert.deepEqual(seen.slice(0, -1).filter((colour) => colour !== orange), [], "at most the course's colour before the tab's tone");
+      assert.equal(await page.$eval("#markdown-content .sl-page-number", (number) => number.textContent), "2.02", "the number is the file's");
+
+      await open(student, pages.unplanned);
+      const other = await colours(student);
+      assert.deepEqual(other.html, { course: "orange", material: "", folderTopic: "2" });
+      assert.deepEqual([other.number, await accents()], [orange, [orange]]);
+    } finally {
+      await page.removeScriptToEvaluateOnNewDocument(identifier);
+    }
+  });
+
+  test("the folders are neutral while the course has material and coloured again for one without, without a reload", async () => {
+    const { page } = student;
+    await setPreferences(student, { sv: "t", gc: wmc.id });
+    await open(student, pages.queries);
+    const topic = await valueOf(student, "--sl-topic-2");
+    assert.equal((await colours(student)).folderHead, await valueOf(student, "--sl-topic-none"));
+    await page.select(".sl-guide-choice select", String(pos.id));
+    await page.waitForFunction(() => document.querySelector(".sl-guide-subject").textContent === "POS", { timeout: 10000 });
+    const changed = await colours(student);
+    assert.deepEqual([changed.html, changed.folderHead, changed.number, changed.row], [{ course: "blue", topic: "2", folderTopic: "2" }, topic, topic, await strongOf(student, "blue")]);
+    await open(student, pages.queries);
+    const loaded = await colours(student);
+    assert.deepEqual([loaded.html, loaded.folderHead, loaded.number], [changed.html, topic, topic], "from the server too");
+    // A curriculum none of whose pages is taught or planned gives no material.
+    await withDbi(["Introduction"], async () => {
+      await setPreferences(student, { sv: "l", gc: dbi.id });
+      await open(student, pages.queries);
+      const without = await colours(student);
+      assert.deepEqual([without.html, without.folderHead, without.number, without.row], [{ course: familyOf(dbi), topic: "2", folderTopic: "2" }, topic, topic, await strongOf(student, familyOf(dbi))]);
+    });
+  });
+
   test("on a phone the tabs and the view stand in the drawer, within its width", async () => {
     const { page } = student;
     await setPreferences(student, { sv: "l", gc: wmc.id });
@@ -18814,6 +18972,8 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
         const state = await shown(session);
         assert.deepEqual([state.view, state.course, state.tabs, state.material, state.tree, state.folders, state.line], [null, null, [], false, true, true, null], session.role);
         assert.deepEqual(asked, [], session.role);
+        const { html, folderHead } = await colours(session);
+        assert.deepEqual([html, folderHead], [{ topic: "2" }, await valueOf(session, "--sl-topic-2")], `${session.role}: the folders' colours, none of a course`);
         assert.match(state.after.text, /in the folder Second/);
       }
     } finally {
@@ -19007,6 +19167,8 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
       const state = await shown(student);
       assert.deepEqual([state.view, state.tabs, state.material, state.tree, state.folders, state.line], ["tree", [], false, true, true, null]);
       assert.match(state.after.text, /in the folder Second/);
+      const { html, number, folderHead } = await colours(student);
+      assert.deepEqual([html, number, folderHead], [{ topic: "2", folderTopic: "2" }, await valueOf(student, "--sl-topic-2"), await valueOf(student, "--sl-topic-2")], "the folders' colours are back");
     } finally {
       await page.removeScriptToEvaluateOnNewDocument(identifier);
     }

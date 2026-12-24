@@ -13,6 +13,7 @@ import { now } from "./classes.js";
 import { viennaLocal } from "./client/periods.js";
 import { addDays } from "./holidays.js";
 import { hasPlans } from "./plan.js";
+import { subjectFamilies } from "./subject-colours.js";
 import { pagePlace } from "../obsidian.js";
 
 /** Whether `username` is a student of the class `classId` now. */
@@ -60,8 +61,9 @@ function nextLessonKey(db, courseId, periods, local) {
 
 /**
  * The courses whose lesson log leads `username` through the material:
- * `[{ id, subject, className, curriculum }]`, the one whose next lesson comes
- * first at the front, `curriculum` whether the course teaches from one. A student's are those of the classes whose roster holds them, a
+ * `[{ id, subject, className, curriculum, family }]`, the one whose next lesson
+ * comes first at the front, `curriculum` whether the course teaches from one,
+ * `family` the colours of its subject (`reader-course-colours`). A student's are those of the classes whose roster holds them, a
  * teacher's those they teach a lesson of; both only in school years that are
  * not closed, and only courses with a plan: lessons in configured periods, and
  * an entry in one of them or a chosen lesson plan. `asStudent` leaves out the
@@ -75,6 +77,7 @@ export function lessonGuideCourses(db, username, periods, at = now(), { asStuden
   const configured = periods.map((period) => period.n);
   const inPeriods = `period IN (${configured.map(() => "?").join(", ")})`;
   const taught = asStudent ? "" : `UNION SELECT course_id FROM course_lesson_teacher WHERE username = ? AND ${inPeriods}`;
+  const familyOf = subjectFamilies(db);
   const courses = db
     .prepare(
       `SELECT k.id, k.subject, c.name AS className, EXISTS (SELECT 1 FROM curriculum u WHERE u.id = k.curriculum_id) AS curriculum
@@ -88,7 +91,7 @@ export function lessonGuideCourses(db, username, periods, at = now(), { asStuden
        ORDER BY c.name COLLATE NOCASE, k.subject COLLATE NOCASE, k.id`
     )
     .all(key, ...(asStudent ? [] : [key, ...configured]), ...configured, ...configured)
-    .map((row) => ({ ...row, curriculum: row.curriculum === 1 }));
+    .map((row) => ({ ...row, curriculum: row.curriculum === 1, family: familyOf(row.subject) }));
   if (courses.length < 2) return courses;
   const next = new Map(courses.map((course) => [course.id, rememberedNextLesson(db, course.id, periods, at)]));
   return courses.sort((a, b) => next.get(a.id).localeCompare(next.get(b.id)));

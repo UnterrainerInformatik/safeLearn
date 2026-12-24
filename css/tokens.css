@@ -3,8 +3,10 @@
    dark one below. A reader stylesheet names a variable and never a colour of
    its own (`test/reader-css.test.js`).
 
-   `<html>` carries `data-sl-theme` and `data-sl-scheme` from the server, and
-   `data-sl-topic` on a page inside a numbered folder. A further theme is a file
+   `<html>` carries `data-sl-theme` and `data-sl-scheme` from the server,
+   `data-sl-topic` on a page inside a numbered folder, and for a reader led by a
+   course `data-sl-course`, with `data-sl-material` and `data-sl-tone` in the
+   topic's place where the course has material. A further theme is a file
    `css/theme-<name>.css` that gives these variables other values under
    `html[data-sl-theme="<name>"]`; see docs-development.md.
 
@@ -14,6 +16,7 @@
   /* Without it Firefox draws light bars into the dark scheme. */
   scrollbar-color: var(--sl-soft) transparent;
   --sl-accent: var(--sl-topic-none);
+  --sl-course: var(--sl-topic-none);
   /* Ground, text and lines. */
   --sl-paper: #ffffff;
   --sl-ink: #14181f;
@@ -27,9 +30,11 @@
   --sl-focus: #1850b8;
   --sl-scrim: rgba(10, 14, 20, 0.55);
   --sl-shadow: 0 8px 28px rgba(15, 20, 30, 0.18);
+  /* The text on an accent: on a dark one, and on a light tone of a course. */
+  --sl-on-dark: #ffffff;
+  --sl-on-light: #14181f;
   /* The colour a numbered folder has by its position (mod 8), with white text
      on it; a page in no such folder has the neutral accent. */
-  --sl-on-accent: #ffffff;
   --sl-topic-1: #2456d6;
   --sl-topic-2: #d1361f;
   --sl-topic-3: #7a4fd0;
@@ -39,11 +44,72 @@
   --sl-topic-7: #587f00;
   --sl-topic-8: #a66900;
   --sl-topic-none: #4b5a6f;
-  /* What an accent is mixed with to be read as text, and to be a ground. */
+  /* What an accent is mixed with to be read as text, and to be a ground; a
+     light tone has shares of its own. */
   --sl-deep-share: 72%;
   --sl-deep-with: #000000;
   --sl-wash-share: 11%;
   --sl-wash-with: #ffffff;
+  --sl-light-deep-share: 45%;
+  --sl-light-wash-share: 16%;
+  /* The colour families of the subjects (`reader-course-colours`): the strong
+     colour with white text, then the eight tones of the tabs, in turn a dark one
+     with white text and a light one with dark text. No two of a family alike,
+     and none like a kind below. */
+  --sl-course-orange: #c2410c;
+  --sl-course-orange-1: #9e3a10;
+  --sl-course-orange-2: #ffb224;
+  --sl-course-orange-3: #663c10;
+  --sl-course-orange-4: #ff8a3d;
+  --sl-course-orange-5: #b95a00;
+  --sl-course-orange-6: #d6c7a4;
+  --sl-course-orange-7: #7c1730;
+  --sl-course-orange-8: #f9a898;
+  --sl-course-blue: #1d4ed8;
+  --sl-course-blue-1: #0b6cbd;
+  --sl-course-blue-2: #7cc4f5;
+  --sl-course-blue-3: #4038bf;
+  --sl-course-blue-4: #55d8da;
+  --sl-course-blue-5: #1e3a80;
+  --sl-course-blue-6: #a9a8ff;
+  --sl-course-blue-7: #38596b;
+  --sl-course-blue-8: #cbd9ea;
+  --sl-course-green: #3f7d0e;
+  --sl-course-green-1: #4a7d12;
+  --sl-course-green-2: #c8e34a;
+  --sl-course-green-3: #123f2a;
+  --sl-course-green-4: #74cc3f;
+  --sl-course-green-5: #5c5a14;
+  --sl-course-green-6: #cfdcbc;
+  --sl-course-green-7: #0a7068;
+  --sl-course-green-8: #58d3a4;
+  --sl-course-violet: #7c3aed;
+  --sl-course-violet-1: #6426c4;
+  --sl-course-violet-2: #b79bff;
+  --sl-course-violet-3: #38206b;
+  --sl-course-violet-4: #dcd8fc;
+  --sl-course-violet-5: #8f3dab;
+  --sl-course-violet-6: #eba6f7;
+  --sl-course-violet-7: #5b5891;
+  --sl-course-violet-8: #c6b4cc;
+  --sl-course-pink: #be185d;
+  --sl-course-pink-1: #b8155f;
+  --sl-course-pink-2: #ff9fd0;
+  --sl-course-pink-3: #5f1438;
+  --sl-course-pink-4: #ff8093;
+  --sl-course-pink-5: #a02c96;
+  --sl-course-pink-6: #f8d5e2;
+  --sl-course-pink-7: #84495f;
+  --sl-course-pink-8: #e088e8;
+  --sl-course-teal: #0f766e;
+  --sl-course-teal-1: #00786a;
+  --sl-course-teal-2: #4fe0cc;
+  --sl-course-teal-3: #0d3f45;
+  --sl-course-teal-4: #3fbcd6;
+  --sl-course-teal-5: #1d6491;
+  --sl-course-teal-6: #c8e8e2;
+  --sl-course-teal-7: #5a6660;
+  --sl-course-teal-8: #86bdac;
   /* The kinds (`material-names`), one palette for the navigation's chips and
      the module's kind tags and bricks (css/exam.css): each pair at 4.5:1 or
      better, the same in both schemes. */
@@ -121,7 +187,8 @@ html[data-sl-scheme="dark"] {
   --sl-focus: #8ab4ff;
   --sl-scrim: rgba(0, 0, 0, 0.65);
   --sl-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);
-  --sl-on-accent: #ffffff;
+  --sl-on-dark: #ffffff;
+  --sl-on-light: #14181f;
   --sl-topic-1: #2456d6;
   --sl-topic-2: #d1361f;
   --sl-topic-3: #7a4fd0;
@@ -135,6 +202,62 @@ html[data-sl-scheme="dark"] {
   --sl-deep-with: #ffffff;
   --sl-wash-share: 25%;
   --sl-wash-with: #14171c;
+  --sl-light-deep-share: 80%;
+  --sl-light-wash-share: 12%;
+  --sl-course-orange: #c2410c;
+  --sl-course-orange-1: #9e3a10;
+  --sl-course-orange-2: #ffb224;
+  --sl-course-orange-3: #663c10;
+  --sl-course-orange-4: #ff8a3d;
+  --sl-course-orange-5: #b95a00;
+  --sl-course-orange-6: #d6c7a4;
+  --sl-course-orange-7: #7c1730;
+  --sl-course-orange-8: #f9a898;
+  --sl-course-blue: #1d4ed8;
+  --sl-course-blue-1: #0b6cbd;
+  --sl-course-blue-2: #7cc4f5;
+  --sl-course-blue-3: #4038bf;
+  --sl-course-blue-4: #55d8da;
+  --sl-course-blue-5: #1e3a80;
+  --sl-course-blue-6: #a9a8ff;
+  --sl-course-blue-7: #38596b;
+  --sl-course-blue-8: #cbd9ea;
+  --sl-course-green: #3f7d0e;
+  --sl-course-green-1: #4a7d12;
+  --sl-course-green-2: #c8e34a;
+  --sl-course-green-3: #123f2a;
+  --sl-course-green-4: #74cc3f;
+  --sl-course-green-5: #5c5a14;
+  --sl-course-green-6: #cfdcbc;
+  --sl-course-green-7: #0a7068;
+  --sl-course-green-8: #58d3a4;
+  --sl-course-violet: #7c3aed;
+  --sl-course-violet-1: #6426c4;
+  --sl-course-violet-2: #b79bff;
+  --sl-course-violet-3: #38206b;
+  --sl-course-violet-4: #dcd8fc;
+  --sl-course-violet-5: #8f3dab;
+  --sl-course-violet-6: #eba6f7;
+  --sl-course-violet-7: #5b5891;
+  --sl-course-violet-8: #c6b4cc;
+  --sl-course-pink: #be185d;
+  --sl-course-pink-1: #b8155f;
+  --sl-course-pink-2: #ff9fd0;
+  --sl-course-pink-3: #5f1438;
+  --sl-course-pink-4: #ff8093;
+  --sl-course-pink-5: #a02c96;
+  --sl-course-pink-6: #f8d5e2;
+  --sl-course-pink-7: #84495f;
+  --sl-course-pink-8: #e088e8;
+  --sl-course-teal: #0f766e;
+  --sl-course-teal-1: #00786a;
+  --sl-course-teal-2: #4fe0cc;
+  --sl-course-teal-3: #0d3f45;
+  --sl-course-teal-4: #3fbcd6;
+  --sl-course-teal-5: #1d6491;
+  --sl-course-teal-6: #c8e8e2;
+  --sl-course-teal-7: #5a6660;
+  --sl-course-teal-8: #86bdac;
   --sl-kind-other: #c62828;
   --sl-kind-other-text: #ffffff;
   --sl-kind-tech: #1b6e33;
@@ -181,7 +304,8 @@ html[data-sl-scheme="dark"] {
     --sl-focus: #8ab4ff;
     --sl-scrim: rgba(0, 0, 0, 0.65);
     --sl-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);
-    --sl-on-accent: #ffffff;
+    --sl-on-dark: #ffffff;
+    --sl-on-light: #14181f;
     --sl-topic-1: #2456d6;
     --sl-topic-2: #d1361f;
     --sl-topic-3: #7a4fd0;
@@ -195,6 +319,62 @@ html[data-sl-scheme="dark"] {
     --sl-deep-with: #ffffff;
     --sl-wash-share: 25%;
     --sl-wash-with: #14171c;
+    --sl-light-deep-share: 80%;
+    --sl-light-wash-share: 12%;
+    --sl-course-orange: #c2410c;
+    --sl-course-orange-1: #9e3a10;
+    --sl-course-orange-2: #ffb224;
+    --sl-course-orange-3: #663c10;
+    --sl-course-orange-4: #ff8a3d;
+    --sl-course-orange-5: #b95a00;
+    --sl-course-orange-6: #d6c7a4;
+    --sl-course-orange-7: #7c1730;
+    --sl-course-orange-8: #f9a898;
+    --sl-course-blue: #1d4ed8;
+    --sl-course-blue-1: #0b6cbd;
+    --sl-course-blue-2: #7cc4f5;
+    --sl-course-blue-3: #4038bf;
+    --sl-course-blue-4: #55d8da;
+    --sl-course-blue-5: #1e3a80;
+    --sl-course-blue-6: #a9a8ff;
+    --sl-course-blue-7: #38596b;
+    --sl-course-blue-8: #cbd9ea;
+    --sl-course-green: #3f7d0e;
+    --sl-course-green-1: #4a7d12;
+    --sl-course-green-2: #c8e34a;
+    --sl-course-green-3: #123f2a;
+    --sl-course-green-4: #74cc3f;
+    --sl-course-green-5: #5c5a14;
+    --sl-course-green-6: #cfdcbc;
+    --sl-course-green-7: #0a7068;
+    --sl-course-green-8: #58d3a4;
+    --sl-course-violet: #7c3aed;
+    --sl-course-violet-1: #6426c4;
+    --sl-course-violet-2: #b79bff;
+    --sl-course-violet-3: #38206b;
+    --sl-course-violet-4: #dcd8fc;
+    --sl-course-violet-5: #8f3dab;
+    --sl-course-violet-6: #eba6f7;
+    --sl-course-violet-7: #5b5891;
+    --sl-course-violet-8: #c6b4cc;
+    --sl-course-pink: #be185d;
+    --sl-course-pink-1: #b8155f;
+    --sl-course-pink-2: #ff9fd0;
+    --sl-course-pink-3: #5f1438;
+    --sl-course-pink-4: #ff8093;
+    --sl-course-pink-5: #a02c96;
+    --sl-course-pink-6: #f8d5e2;
+    --sl-course-pink-7: #84495f;
+    --sl-course-pink-8: #e088e8;
+    --sl-course-teal: #0f766e;
+    --sl-course-teal-1: #00786a;
+    --sl-course-teal-2: #4fe0cc;
+    --sl-course-teal-3: #0d3f45;
+    --sl-course-teal-4: #3fbcd6;
+    --sl-course-teal-5: #1d6491;
+    --sl-course-teal-6: #c8e8e2;
+    --sl-course-teal-7: #5a6660;
+    --sl-course-teal-8: #86bdac;
     --sl-kind-other: #c62828;
     --sl-kind-other-text: #ffffff;
     --sl-kind-tech: #1b6e33;
@@ -265,9 +445,131 @@ html[data-sl-scheme="dark"] {
   --sl-accent: var(--sl-topic-none);
 }
 
-/* The accent as text and as a ground, computed wherever an accent is set. */
+/* The family of the chosen course's subject, on `<html>`: its colour and tones. */
+[data-sl-course="orange"] {
+  --sl-course: var(--sl-course-orange);
+  --sl-tone-1: var(--sl-course-orange-1);
+  --sl-tone-2: var(--sl-course-orange-2);
+  --sl-tone-3: var(--sl-course-orange-3);
+  --sl-tone-4: var(--sl-course-orange-4);
+  --sl-tone-5: var(--sl-course-orange-5);
+  --sl-tone-6: var(--sl-course-orange-6);
+  --sl-tone-7: var(--sl-course-orange-7);
+  --sl-tone-8: var(--sl-course-orange-8);
+}
+
+[data-sl-course="blue"] {
+  --sl-course: var(--sl-course-blue);
+  --sl-tone-1: var(--sl-course-blue-1);
+  --sl-tone-2: var(--sl-course-blue-2);
+  --sl-tone-3: var(--sl-course-blue-3);
+  --sl-tone-4: var(--sl-course-blue-4);
+  --sl-tone-5: var(--sl-course-blue-5);
+  --sl-tone-6: var(--sl-course-blue-6);
+  --sl-tone-7: var(--sl-course-blue-7);
+  --sl-tone-8: var(--sl-course-blue-8);
+}
+
+[data-sl-course="green"] {
+  --sl-course: var(--sl-course-green);
+  --sl-tone-1: var(--sl-course-green-1);
+  --sl-tone-2: var(--sl-course-green-2);
+  --sl-tone-3: var(--sl-course-green-3);
+  --sl-tone-4: var(--sl-course-green-4);
+  --sl-tone-5: var(--sl-course-green-5);
+  --sl-tone-6: var(--sl-course-green-6);
+  --sl-tone-7: var(--sl-course-green-7);
+  --sl-tone-8: var(--sl-course-green-8);
+}
+
+[data-sl-course="violet"] {
+  --sl-course: var(--sl-course-violet);
+  --sl-tone-1: var(--sl-course-violet-1);
+  --sl-tone-2: var(--sl-course-violet-2);
+  --sl-tone-3: var(--sl-course-violet-3);
+  --sl-tone-4: var(--sl-course-violet-4);
+  --sl-tone-5: var(--sl-course-violet-5);
+  --sl-tone-6: var(--sl-course-violet-6);
+  --sl-tone-7: var(--sl-course-violet-7);
+  --sl-tone-8: var(--sl-course-violet-8);
+}
+
+[data-sl-course="pink"] {
+  --sl-course: var(--sl-course-pink);
+  --sl-tone-1: var(--sl-course-pink-1);
+  --sl-tone-2: var(--sl-course-pink-2);
+  --sl-tone-3: var(--sl-course-pink-3);
+  --sl-tone-4: var(--sl-course-pink-4);
+  --sl-tone-5: var(--sl-course-pink-5);
+  --sl-tone-6: var(--sl-course-pink-6);
+  --sl-tone-7: var(--sl-course-pink-7);
+  --sl-tone-8: var(--sl-course-pink-8);
+}
+
+[data-sl-course="teal"] {
+  --sl-course: var(--sl-course-teal);
+  --sl-tone-1: var(--sl-course-teal-1);
+  --sl-tone-2: var(--sl-course-teal-2);
+  --sl-tone-3: var(--sl-course-teal-3);
+  --sl-tone-4: var(--sl-course-teal-4);
+  --sl-tone-5: var(--sl-course-teal-5);
+  --sl-tone-6: var(--sl-course-teal-6);
+  --sl-tone-7: var(--sl-course-teal-7);
+  --sl-tone-8: var(--sl-course-teal-8);
+}
+
+/* A page while a course with material is chosen: the course's colour, until its
+   tab's tone is known. */
+[data-sl-material] {
+  --sl-accent: var(--sl-course);
+}
+
+/* The tone of a tab, and of what belongs to it. */
+[data-sl-tone="1"] {
+  --sl-accent: var(--sl-tone-1);
+}
+
+[data-sl-tone="2"] {
+  --sl-accent: var(--sl-tone-2);
+}
+
+[data-sl-tone="3"] {
+  --sl-accent: var(--sl-tone-3);
+}
+
+[data-sl-tone="4"] {
+  --sl-accent: var(--sl-tone-4);
+}
+
+[data-sl-tone="5"] {
+  --sl-accent: var(--sl-tone-5);
+}
+
+[data-sl-tone="6"] {
+  --sl-accent: var(--sl-tone-6);
+}
+
+[data-sl-tone="7"] {
+  --sl-accent: var(--sl-tone-7);
+}
+
+[data-sl-tone="8"] {
+  --sl-accent: var(--sl-tone-8);
+}
+
+/* The text on an accent, and the accent as text and as a ground, computed
+   wherever an accent is set. */
 :root,
-[data-sl-topic] {
+[data-sl-topic],
+[data-sl-tone] {
+  --sl-on-accent: var(--sl-on-dark);
   --sl-accent-deep: color-mix(in srgb, var(--sl-accent) var(--sl-deep-share), var(--sl-deep-with));
   --sl-accent-wash: color-mix(in srgb, var(--sl-accent) var(--sl-wash-share), var(--sl-wash-with));
+}
+
+/* Every second tone is a light one. */
+[data-sl-tone]:is([data-sl-tone="2"], [data-sl-tone="4"], [data-sl-tone="6"], [data-sl-tone="8"]) {
+  --sl-on-accent: var(--sl-on-light);
+  --sl-accent-deep: color-mix(in srgb, var(--sl-accent) var(--sl-light-deep-share), var(--sl-deep-with));
+  --sl-accent-wash: color-mix(in srgb, var(--sl-accent) var(--sl-light-wash-share), var(--sl-wash-with));
 }

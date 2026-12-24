@@ -1647,7 +1647,7 @@ let lessonGuide = null;
 /**
  * What leads a reader along their courses' lesson logs (`reader-lesson-guide`,
  * design D1), set by the module at start-up: `courses(req)` answers the
- * reader's courses (`[{ id, subject, className, curriculum }]`) at once, the one
+ * reader's courses (`[{ id, subject, className, curriculum, family }]`) at once, the one
  * whose next lesson comes first at the front; `studentCourses(req)` those of them the
  * session is a student of (`reader-lesson-log-entry`); `script` is the module script that fills
  * the tabs and the material view (`reader-topic-tabs`). Null takes it away again.
@@ -4281,10 +4281,26 @@ function pageHead({ number, kind }) {
   return `<div class="sl-page-head"><span class="sl-page-number">${number}</span>${kind === null ? "" : kindChip(kind)}</div>`;
 }
 
-/** The attributes of `<html>` a page's look hangs on: the theme, the scheme, the topic's colour. */
+/**
+ * The attributes of `<html>` a page's look hangs on: the theme, the scheme, and
+ * the colour of the topic. For a reader led by a course also the family of its
+ * subject (`reader-course-colours`, design D3, D5): with a curriculum it stands
+ * in the topic's place from the first paint, and the page script gives the page
+ * its tab's tone, or the topic back where the course has no material.
+ */
 async function lookAttributes(req, topic) {
   const { th, dm } = (await getPermissionContext(req)).preferences;
-  return `data-sl-theme="${th}" data-sl-scheme="${schemes[dm]}"${topic === null ? "" : ` data-sl-topic="${topic}"`}`;
+  const course = (await guideOf(req))?.course ?? null;
+  const material = course?.curriculum === true;
+  const attributes = [
+    ["theme", th],
+    ["scheme", schemes[dm]],
+    ["topic", material ? null : topic],
+    ["folder-topic", course === null ? null : topic],
+    ["course", course?.family ?? null],
+    ["material", material ? "" : null],
+  ];
+  return attributes.flatMap(([name, value]) => (value === null ? [] : [`data-sl-${name}="${value}"`])).join(" ");
 }
 
 /** The page shown, relative to `md/` as the index names it. */

@@ -13,7 +13,7 @@
 
 .obsidian-collapsable-trigger {
   align-items: center;
-  color: color-mix(in srgb, var(--sl-callout, var(--sl-accent)) 55%, var(--sl-ink));
+  color: color-mix(in srgb, var(--sl-callout, var(--sl-accent-deep)) 55%, var(--sl-ink));
 }
 
 .obsidian-callout-icon {
