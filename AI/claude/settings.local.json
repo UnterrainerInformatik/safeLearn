@@ -6,7 +6,10 @@
       "Bash(git -C /mnt/data/source/HTL/secureLectures merge --no-edit public/master*)",
       "Bash(git -C /mnt/data/source/HTL/secureLectures merge --no-edit origin/master*)",
       "Bash(git -C /mnt/data/source/HTL/secureLectures push*)",
-      "Bash(gh run list -R guFalcon/secureLectures*)"
+      "Bash(gh run list -R guFalcon/secureLectures*)",
+      "Bash(git -C /mnt/data/source/HTL/secureLectures fetch *)",
+      "Bash(git -C /mnt/data/source/HTL/secureLectures merge *)",
+      "Bash(git -C /mnt/data/source/HTL/secureLectures push origin master)"
     ]
   },
   "autoMode": {
