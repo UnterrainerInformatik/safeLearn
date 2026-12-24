@@ -9,9 +9,11 @@ Depends on: `exam-one-question-forward` (one question at a time, the state of an
 ## What Changes
 
 - In the live view a teacher opens a closed question again also for a participant who has submitted, or whose deadline has passed, as long as the sitting is open.
-- The attempt then runs again: its saved answers stay, only the questions opened again are open, and it gets at least two minutes per open question. The participant's result is withdrawn until they submit again; the earlier points stay on record.
+- The attempt then runs again: its saved answers stay, only the questions opened again are open, and it gets at least 1.5 minutes per open question, the time the module gives a question everywhere. The participant's result is withdrawn until they submit again; the earlier points stay on record.
 - The participant's Exams page shows the test again without a reload and leads into it through "Continue in full screen"; the writing page shows only the questions opened again.
 - A participant who does not come back ends, at the new deadline, with the answers and points they had.
+- The dialog names each question by its title and shows how it stands: how many of the participant's choices are right and wrong, on a light green, red or yellow (nothing chosen) ground.
+- After a submission every question can be opened again, also one the deadline cut off before the participant finished it.
 - Once the sitting is over nothing is opened again: from then on the reviews show the correct answers. The menu shows the entry as not available and says why.
 
 ## Capabilities

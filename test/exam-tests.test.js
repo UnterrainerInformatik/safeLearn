@@ -77,7 +77,7 @@ import {
 } from "../exam/attempts.js";
 import { studentMaySeeImage } from "../exam/pool.js";
 import { deleteQuestion, saveQuestion } from "../exam/pool-edit.js";
-import { listen, liveParticipant, liveSnapshot } from "../exam/live.js";
+import { listen, liveParticipant, liveSilence, liveSnapshot } from "../exam/live.js";
 import { setTeacherNote, teacherNoteOf } from "../exam/teacher-notes.js";
 import { browserLabel, parseUserAgent } from "../exam/user-agent.js";
 import { enterTeacher, saveAt, wholeView, withQuestionState } from "./exam-fixtures.js";
@@ -1356,14 +1356,15 @@ describe("a teacher opens a closed question again", () => {
 
   test("the closed questions are listed, the last closed first, with their text and whether they are answered", () => {
     const { db, id, sitting } = begun();
-    assert.deepEqual(closedQuestions(db, sitting.id, "anna"), { questions: [] });
+    assert.deepEqual(closedQuestions(db, sitting.id, "anna"), { submitted: false, questions: [] });
     const right = correctTokens(db, id);
     const at = (seconds) => new Date(Date.now() + seconds * 1000).toISOString();
     takeStep(db, attemptRow(db, id), { n: 1, tokens: right[1], later: false }, at(1));
     takeStep(db, attemptRow(db, id), { n: 2, tokens: [], later: false }, at(2));
     const [first, second] = placed(db, id).map((row) => row.test_question_id);
     const { questions } = closedQuestions(db, sitting.id, "anna");
-    assert.deepEqual(questions.map((q) => [q.question, q.answered]), [[second, false], [first, true]]);
+    assert.deepEqual(questions.map((q) => [q.question, q.state, q.finished]), [[second, "blank", true], [first, "right", true]]);
+    for (const { name } of questions) assert.ok(name.length > 0, "named by its title");
     for (const { text } of questions) assert.match(text, /^en |^[^<>]+$/, "plain text in the course's language");
   });
 
@@ -1405,7 +1406,7 @@ describe("a teacher opens a closed question again", () => {
     assert.deepEqual([next.submitted, next.question.n], [undefined, 2]);
   });
 
-  test("an open question, one of another test, a submitted attempt, one past its deadline and one not started are refused", () => {
+  test("an open question, one of another test and an attempt not started are refused", () => {
     const { db, id, sitting } = begun();
     step(db, id, 1);
     const [first, second] = placed(db, id).map((row) => row.test_question_id);
@@ -1414,10 +1415,6 @@ describe("a teacher opens a closed question again", () => {
     assert.equal(reopen(first), null);
     assert.equal(reopen(first), "exam.errors.attempts.notClosed", "twice in a row");
     assert.equal(reopen(987654), "exam.errors.attempts.noQuestion");
-    assert.equal(reopen(first, shift(attemptRow(db, id).deadline, 1)), "exam.errors.attempts.notWriting", "past the deadline");
-    submitAttempt(db, attemptRow(db, id));
-    assert.equal(reopen(first), "exam.errors.attempts.notWriting");
-    assert.equal(keyOf(() => closedQuestions(db, sitting.id, "anna")), "exam.errors.attempts.notWriting");
     assert.equal(keyOf(() => closedQuestions(db, sitting.id, "nobody")), "exam.errors.attempts.noAttempt");
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM attempt_reopen").get().n, 1, "one opening on record");
   });
@@ -1434,6 +1431,170 @@ describe("a teacher opens a closed question again", () => {
     for (const key of ["count", "closed", "later", "reopened"]) assert.equal(of("anna", { screen: true })[key], undefined, `${key} on the class screen`);
     submitAttempt(db, attemptRow(db, id));
     assert.deepEqual([of("anna").closed, of("anna").later], [null, null], "no figure once submitted");
+  });
+});
+
+describe("a question opened again after the submission", () => {
+  const seconds = (iso, n) => new Date(Date.parse(iso) + n * 1000).toISOString();
+  const participant = (db, sitting, username, at) => liveSnapshot(db, sitting.id, at).participants.find((p) => p.username === username);
+  const rows = (db, id) => db.prepare("SELECT * FROM attempt_question WHERE attempt_id = ? ORDER BY position").all(id);
+  const entryOf = (db, course, username) => resultsOf(db, username).courses.find((own) => own.id === course.id || own.courseId === course.id)?.entries.find((entry) => entry.kind === "online");
+  const keyOf = (fn) => {
+    try {
+      fn();
+    } catch (error) {
+      return error.key;
+    }
+    return null;
+  };
+
+  /** Anna and Ben write; Anna answers questions 1 and 2 right and 3 not, and submits a minute after her start. */
+  function submitted(options) {
+    const seed = running(options);
+    const { db, test, sitting } = seed;
+    const start = new Date().toISOString();
+    const [id, ben] = ["anna", "ben"].map((username) => startAttempt(db, username, test.id, start).attemptId);
+    const right = correctTokens(db, id);
+    takeStep(db, attemptRow(db, id), { n: 1, tokens: right[1], later: false }, seconds(start, 20));
+    takeStep(db, attemptRow(db, id), { n: 2, tokens: right[2], later: false }, seconds(start, 40));
+    const at = seconds(start, 60);
+    assert.equal(takeStep(db, attemptRow(db, id), { n: 3, tokens: [], later: false }, at).score, 2);
+    const ids = rows(db, id).map((row) => row.test_question_id);
+    return { ...seed, id, ben, right, start, at, ids, open: (n, when, by = "tdent") => reopenQuestion(db, sitting.id, "anna", ids[n - 1], by, when) };
+  }
+
+  /** The sitting's start window closes at `at`, whatever still runs. */
+  const closeWindow = (db, sitting, at) => db.prepare("UPDATE sitting SET closes_at = ? WHERE id = ?").run(at, sitting.id);
+
+  test("the attempt runs again with that question alone, every answer kept, without a result, and is graded anew", () => {
+    const { db, course, sitting, id, right, at, open } = submitted();
+    const answers = () => db.prepare("SELECT test_answer_id FROM response WHERE attempt_id = ? ORDER BY 1").all(id).map((row) => row.test_answer_id);
+    const before = answers();
+    assert.equal(entryOf(db, course, "anna").points, 2);
+    const { deadline } = attemptRow(db, id);
+    const later = seconds(at, 120);
+    assert.deepEqual(openTestsOf(db, "anna", { at: later }), []);
+    open(3, later);
+    const row = attemptRow(db, id);
+    assert.deepEqual([row.submitted_at, row.score, row.deadline], [null, null, deadline], "more time left than 1.5 minutes stays");
+    assert.deepEqual(answers(), before);
+    assert.deepEqual(rows(db, id).map((q) => q.closed_at === null), [false, false, true]);
+    const view = writingView(db, row, later);
+    assert.deepEqual([view.question.n, view.question.cameAgain, view.last, view.progress], [3, "reopened", true, ["closed", "closed", "current"]]);
+    const [listed] = openTestsOf(db, "anna", { at: later });
+    assert.deepEqual([listed.attempt.attemptId, listed.attempt.reopened], [id, true]);
+    assert.equal(entryOf(db, course, "anna"), undefined, "no result in the column");
+    const live = participant(db, sitting, "anna", later);
+    assert.deepEqual([live.status, live.closed, live.grade, live.reopenable], ["writing", 2, null, true]);
+    assert.deepEqual([live.reopened[0].submittedAt, live.reopened[0].score, live.reopened[0].at], [at, 2, later]);
+    assert.equal(takeStep(db, row, { n: 3, tokens: right[3], later: false }, seconds(later, 30)).score, 3);
+    assert.equal(entryOf(db, course, "anna").points, 3);
+    assert.deepEqual(openTestsOf(db, "anna", { at: seconds(later, 31) }), []);
+    assert.equal(participant(db, sitting, "anna", seconds(later, 31)).reopened[0].score, 2, "the first points stay on record");
+  });
+
+  test("the deadline is at least 1.5 minutes for each open question, and without the student it ends with the same points", () => {
+    const { db, id, open } = submitted();
+    const late = seconds(attemptRow(db, id).deadline, -30);
+    open(3, late);
+    assert.equal(attemptRow(db, id).deadline, seconds(late, 90));
+    open(1, seconds(late, 10));
+    assert.equal(attemptRow(db, id).deadline, seconds(late, 190), "three minutes after the second opening");
+    const view = writingView(db, attemptRow(db, id), seconds(late, 11));
+    assert.deepEqual([view.question.n, view.last], [3, false]);
+    finalizeDue(db, seconds(late, 191));
+    const row = attemptRow(db, id);
+    assert.deepEqual([row.submitted_at, row.score], [seconds(late, 190), 2]);
+  });
+
+  test("an attempt the deadline submitted offers every question, and only the chosen one is open", () => {
+    const { db, sitting, ben, test: written, start } = submitted();
+    const stepAt = seconds(start, 30);
+    takeStep(db, attemptRow(db, ben), { n: 1, tokens: [], later: false }, stepAt);
+    const after = seconds(attemptRow(db, ben).deadline, 60);
+    const { submitted: isOver, questions } = closedQuestions(db, sitting.id, "ben", after);
+    assert.equal(isOver, true);
+    assert.deepEqual(questions.map((q) => q.finished), [true, false, false], "those never finished last");
+    reopenQuestion(db, sitting.id, "ben", questions[2].question, "tdent", after);
+    assert.equal(rows(db, ben).filter((q) => q.closed_at === null).length, 1);
+    assert.equal(attemptRow(db, ben).deadline, seconds(after, 90));
+    assert.equal(startAttempt(db, "ben", written.id, seconds(after, 1)).attemptId, ben, "resumed, not started anew");
+    submitAttempt(db, attemptRow(db, ben), seconds(after, 5));
+    assert.deepEqual(closedQuestions(db, sitting.id, "ben", seconds(after, 6)).questions.map((q) => q.finished).filter((f) => !f).length, 2);
+  });
+
+  test("an attempt never submitted keeps its deadline, however little is left", () => {
+    const { db, sitting, ben, start } = submitted();
+    takeStep(db, attemptRow(db, ben), { n: 1, tokens: [], later: false }, seconds(start, 30));
+    const { deadline } = attemptRow(db, ben);
+    reopenQuestion(db, sitting.id, "ben", rows(db, ben)[0].test_question_id, "tdent", seconds(deadline, -20));
+    assert.equal(attemptRow(db, ben).deadline, deadline);
+  });
+
+  test("once the sitting is over nothing opens again, also in the moment of the last submission", () => {
+    const { db, sitting, id, ben, at, open } = submitted();
+    const closes = seconds(at, 5);
+    closeWindow(db, sitting, closes);
+    const moment = seconds(at, 10);
+    assert.equal(participant(db, sitting, "anna", moment).reopenable, true, "Ben still writes");
+    submitAttempt(db, attemptRow(db, ben), moment);
+    assert.equal(keyOf(() => open(3, moment)), "exam.errors.attempts.reviewsOpen");
+    assert.equal(keyOf(() => closedQuestions(db, sitting.id, "anna", moment)), "exam.errors.attempts.reviewsOpen");
+    assert.equal(participant(db, sitting, "anna", moment).reopenable, false);
+    assert.deepEqual([attemptRow(db, id).score, db.prepare("SELECT COUNT(*) AS n FROM attempt_reopen").get().n], [2, 0]);
+  });
+
+  test("an attempt that runs again keeps the sitting open and every review closed until it is over", () => {
+    const { db, sitting, id, ben, at, open } = submitted();
+    closeWindow(db, sitting, seconds(at, 5));
+    open(3, seconds(at, 10));
+    submitAttempt(db, attemptRow(db, ben), seconds(at, 20));
+    const { deadline } = attemptRow(db, id);
+    assert.equal(liveSnapshot(db, sitting.id, seconds(at, 30)).sitting.state, "open");
+    assert.equal(keyOf(() => studentReview(db, ben, "ben", seconds(at, 30))), "exam.errors.attempts.reviewNotYet");
+    assert.equal(keyOf(() => studentReview(db, id, "anna", seconds(at, 30))), "exam.errors.attempts.reviewNotYet");
+    finalizeDue(db, seconds(deadline, 1));
+    assert.equal(liveSnapshot(db, sitting.id, seconds(deadline, 1)).sitting.state, "over");
+    assert.equal(studentReview(db, ben, "ben", seconds(deadline, 1)).attempt, ben);
+  });
+
+  test("a withdrawn result counts in no evaluation, and a correction of the test gives it no points", () => {
+    const { db, test: written, at, id, open } = submitted();
+    assert.equal(correctShares(db, written.id).submitted, 1);
+    open(3, seconds(at, 60));
+    const shares = correctShares(db, written.id);
+    assert.deepEqual([shares.submitted, [...shares.chosen.values()].every((n) => n === 0)], [0, true]);
+    assert.equal(keyOf(() => reviewView(db, attemptRow(db, id))), "exam.errors.attempts.noAttempt");
+  });
+
+  test("the time between the submission and the opening is no silence and no hidden time", () => {
+    const { db, sitting, id, at, open } = submitted();
+    db.prepare("UPDATE attempt SET beat_at = ?, beat_hidden = 1 WHERE id = ?").run(at, id);
+    const opened = seconds(at, 300);
+    open(3, opened);
+    const live = participant(db, sitting, "anna", seconds(opened, 4));
+    assert.deepEqual([live.silentMs, live.nowHidden], [4000, false]);
+    assert.equal(liveSilence(db, sitting.id, seconds(opened, 4)).silent.anna, 4000);
+    const { hidden_ms: hidden } = attemptRow(db, id);
+    recordBeat(db, attemptRow(db, id), { frames: 1, ticks: 1, hidden: false, reportedAway: false, tampered: [] }, seconds(opened, 60));
+    assert.equal(attemptRow(db, id).hidden_ms, hidden);
+  });
+
+  test("the list says how each answer stands: right, wrong, or nothing chosen", () => {
+    const { db, sitting, id, at, ids } = submitted();
+    // One wrong choice beside what is chosen for the second question.
+    db.prepare("INSERT INTO response (attempt_id, test_answer_id) SELECT ?, id FROM test_answer WHERE test_question_id = ? AND correct = 0 LIMIT 1").run(id, ids[1]);
+    const { questions } = closedQuestions(db, sitting.id, "anna", seconds(at, 1));
+    assert.deepEqual(questions.map((q) => q.question), [ids[2], ids[1], ids[0]]);
+    const count = (question) => db.prepare("SELECT COUNT(*) AS n FROM test_answer WHERE test_question_id = ? AND correct = 1").get(question).n;
+    assert.deepEqual(
+      questions.map(({ state, right, wrong, missing }) => ({ state, right, wrong, missing })),
+      [
+        { state: "blank", right: 0, wrong: 0, missing: count(ids[2]) },
+        { state: "wrong", right: count(ids[1]), wrong: 1, missing: 0 },
+        { state: "right", right: count(ids[0]), wrong: 0, missing: 0 },
+      ]
+    );
   });
 });
 

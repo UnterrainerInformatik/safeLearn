@@ -88,7 +88,7 @@ export function withQuestionState(db, read) {
     ALTER TABLE attempt_question ADD COLUMN deferred INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE attempt_question ADD COLUMN queue INTEGER NOT NULL DEFAULT 0;
     UPDATE attempt_question SET queue = position;
-    CREATE TABLE attempt_reopen (id INTEGER PRIMARY KEY, attempt_id INTEGER, test_question_id INTEGER, by TEXT, at TEXT);`);
+    CREATE TABLE attempt_reopen (id INTEGER PRIMARY KEY, attempt_id INTEGER, test_question_id INTEGER, by TEXT, at TEXT, submitted_before TEXT, score_before INTEGER);`);
   try {
     return read();
   } finally {

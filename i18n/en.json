@@ -217,7 +217,8 @@
       "submitted": "Submitted.",
       "teacherHint": "Students write their open online tests here.",
       "timeIsUpPreview": "Time is up. In a real attempt the server would submit now.",
-      "timeLeft": "time left"
+      "timeLeft": "time left",
+      "openReopened": "A question was opened again for you."
     },
     "bar": {
       "class": "Class",
@@ -429,11 +430,11 @@
         "notAnAnswer": "That is not an answer of this question.",
         "notClosed": "This question is open already.",
         "notCurrent": "This question is not the one the attempt is at. Your saved answers are unchanged.",
-        "notWriting": "The test is not being written any more, so no question can be opened again.",
         "offlineTest": "An offline test is not written here.",
         "oneAnswer": "This question takes one answer.",
         "otherBrowser": "This test is open in another browser. Ask your teacher to release it to this one.",
         "reviewNotYet": "The review of your test opens once its sitting is over.",
+        "reviewsOpen": "The sitting is over and the answers can be reviewed, so no question can be opened again.",
         "startShape": "Whether full screen was granted is a yes/no value.",
         "stepShape": "A step names the question by its number, its answer, and whether it is put off as yes or no.",
         "submittedAlready": "This attempt is submitted already.",
@@ -1347,7 +1348,6 @@
       "releaseFailed": "The browser could not be unbound.",
       "released": "{name} can go on in another browser now.",
       "reopen": "Open a question again",
-      "reopenAnswered": "answer saved",
       "reopenDone": "The question is open again for {name}.",
       "reopenHint": "The question comes once more at the end, with the answer saved for it. The time left stays the same.",
       "reopenLast": "finished last",
@@ -1355,7 +1355,7 @@
       "reopenOpen": "Open",
       "reopenOpenFor": "Open again: {question}",
       "reopenTitle": "Open a question again: {name}",
-      "reopenUnanswered": "no answer",
+      "reopenUnanswered": "nothing chosen",
       "reopenedEntry": "“{question}” at {time} by {teacher}",
       "serverTime": "Server time",
       "startClosed": "start window closed",
@@ -1415,7 +1415,17 @@
       "hideDetails": "Hide details",
       "noteItem": "Note",
       "detailFocus": "Left the page",
-      "refusedNone": "none"
+      "refusedNone": "none",
+      "reopenHintSubmitted": "The test runs again with this question alone, with the answer saved for it, for at least 1.5 minutes. The result is withdrawn until the test is submitted again.",
+      "reopenMissing_one": "{count} right answer missing",
+      "reopenMissing_other": "{count} right answers missing",
+      "reopenOver": "The sitting is over: the answers can be reviewed.",
+      "reopenRight_one": "{count} right",
+      "reopenRight_other": "{count} right",
+      "reopenWrong_one": "{count} wrong",
+      "reopenWrong_other": "{count} wrong",
+      "reopenUnfinished": "not finished before the time ran out",
+      "reopenedAfter": "submitted before at {time} with {score} of {count}"
     },
     "my": {
       "openTests": "Open tests",

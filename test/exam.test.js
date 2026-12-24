@@ -4789,7 +4789,91 @@ describe("online tests: the live view", () => {
     await teacher.page.bringToFront();
     await teacher.page.waitForFunction((r) => document.querySelector(r)?.dataset.status === "submitted", { timeout: 15000, polling: 250 }, row);
     assert.equal(await teacher.page.$(`${row} .sl-exam-live-progress`), null, "no figure once submitted");
-    assert.equal(await liveMenuOffers(teacher.page, username, "reopen"), false, "and nothing to open again");
+    assert.equal(await liveMenuOffers(teacher.page, username, "reopen"), true, "still offered while the sitting is open");
+  });
+
+  test("a question opened again after the submission: the test comes back to the student's page, alone and without a result, and is graded anew", async () => {
+    await openLive("Live, opened after submitting");
+    const username = student.username.toLowerCase();
+    const row = `sl-exam-live tr[data-username="${username}"]`;
+    const status = (wanted) => teacher.page.waitForFunction((r, s) => document.querySelector(r)?.dataset.status === s, { timeout: 15000, polling: 250 }, row, wanted);
+    const entry = async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}/students/${username}`)).json.entries.find((e) => e.columnId === `test-${written.id}`);
+    const page = student.page;
+    await page.bringToFront();
+    await openPage(page, `/exam/my`, `.sl-exam-attempt-open[data-test="${written.id}"] button`);
+    await click(page, `.sl-exam-attempt-open[data-test="${written.id}"] button`);
+    await page.waitForSelector(".sl-exam-attempt-question", { visible: true, timeout: 20000 });
+    const { attempt } = (await fetchAs(student, "/exam/api/my/tests")).json.tests.find((t) => t.testId === written.id);
+    const chosen = await answerShown(page, (await shownQuestion(page)).answers.slice(0, 1));
+    await stepOn(page);
+    await stepUnanswered(page);
+    await page.waitForSelector(".sl-exam-attempt-result", { timeout: 10000 });
+    const first = await entry();
+    assert.ok(first, "a result in the column");
+
+    await teacher.page.bringToFront();
+    await status("submitted");
+    await liveMenu(teacher.page, username, "reopen");
+    await teacher.page.waitForSelector(".sl-exam-live-reopen-list > li", { timeout: 10000 });
+    const listed = await teacher.page.$$eval(".sl-exam-live-reopen-list > li", (items) =>
+      items.map((item) => ({ tone: item.dataset.tone, name: item.querySelector(".sl-exam-live-reopen-name").textContent, facts: item.querySelector("small").textContent, ground: getComputedStyle(item).backgroundColor }))
+    );
+    assert.equal(listed.length, 2);
+    assert.equal(listed[0].tone, "warn", "nothing chosen in the last one");
+    assert.match(listed[0].facts, /nothing chosen/);
+    assert.ok(["good", "bad"].includes(listed[1].tone));
+    assert.match(listed[1].facts, /\d (right|wrong)/);
+    assert.ok(listed.every(({ name, ground }) => name.length > 0 && ground !== "rgba(0, 0, 0, 0)"), JSON.stringify(listed));
+    assert.notEqual(listed[0].ground, listed[1].ground);
+    await click(teacher.page, ".sl-exam-live-reopen-list > li:nth-child(2) .sl-exam-live-reopen-open");
+    await status("writing");
+    assert.equal(await entry(), undefined, "the result is withdrawn");
+
+    // No reload: the stream brings the test back to the page that showed the result.
+    await page.bringToFront();
+    const back = `.sl-exam-attempt-open[data-test="${written.id}"]`;
+    await page.waitForSelector(`${back} .sl-exam-attempt-reopened`, { timeout: 20000 });
+    assert.equal(await page.$eval(`${back} button`, (el) => el.textContent), "Continue in full screen");
+    assert.equal(await page.$(".sl-exam-attempt-result"), null);
+    await page.waitForFunction((name) => ![...document.querySelectorAll("sl-exam-results")].some((el) => el.textContent.includes(name)), { timeout: 10000, polling: 250 }, "Live, opened after submitting");
+    assert.equal((await fetchAs(student, `/exam/api/attempts/${attempt.attemptId}/review`)).status, 409, "no review meanwhile");
+    await click(page, `${back} button`);
+    await page.waitForSelector(".sl-exam-attempt-question", { visible: true, timeout: 20000 });
+    const again = await shownQuestion(page);
+    assert.deepEqual([again.n, again.cameAgain, again.chosen, again.later, again.next, again.marks], [1, "reopened", chosen, null, "Submit", ["current", "closed"]]);
+    await stepOn(page);
+    await page.waitForSelector(".sl-exam-attempt-result", { timeout: 10000 });
+    assert.equal((await entry()).points, first.points, "the same answers, the same points");
+
+    await teacher.page.bringToFront();
+    await status("submitted");
+    const details = await liveDetails(teacher.page, username);
+    assert.match(await teacher.page.$eval(`${details} .sl-exam-live-detail-reopened`, (el) => el.textContent), /submitted before at \d{1,2}:\d\d.* with \d of \d/);
+
+    // The student does not come back: the deadline brings the result again.
+    await liveMenu(teacher.page, username, "reopen");
+    await click(teacher.page, ".sl-exam-live-reopen-list > li:nth-child(1) .sl-exam-live-reopen-open");
+    await page.bringToFront();
+    await page.waitForSelector(`${back} .sl-exam-attempt-reopened`, { timeout: 20000 });
+    const { db } = openDatabase(run.databasePath);
+    try {
+      db.prepare("UPDATE attempt SET deadline = ? WHERE id = ?").run(new Date(Date.now() - 1000).toISOString(), attempt.attemptId);
+      db.prepare("UPDATE sitting SET closes_at = ? WHERE id = ?").run(new Date(Date.now() - 1000).toISOString(), sitting.id);
+    } finally {
+      db.close();
+    }
+    await fetchAs(student, "/exam/api/my/tests");
+    assert.equal((await entry()).points, first.points);
+
+    // The sitting is over: the entry stands disabled with its reason, and a request by hand is refused.
+    await teacher.page.bringToFront();
+    await openPage(teacher.page, `/exam/sittings/${sitting.id}/live`, "#markdown-content");
+    await teacher.page.waitForFunction(() => document.querySelector("sl-exam-live")?.dataset.sitting === "over", { timeout: 20000 });
+    const item = await liveMenuItem(teacher.page, username, "reopen");
+    assert.deepEqual(await teacher.page.$eval(item, (el) => [el.getAttribute("aria-disabled"), el.querySelector(".sl-exam-menu-reason").textContent]), ["true", "The sitting is over: the answers can be reviewed."]);
+    await teacher.page.keyboard.press("Escape");
+    const refused = await fetchAs(teacher, `/exam/api/sittings/${sitting.id}/participants/${username}/reopen`, { method: "POST", body: { question: 1 } });
+    assert.equal(refused.status, 409);
   });
 
   test("a start, a focus loss and a submission reach the teacher at once, and the hot-reload channel carries none of it", async () => {

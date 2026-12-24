@@ -217,7 +217,8 @@
       "submitted": "Abgegeben.",
       "teacherHint": "Hier schreiben Schüler ihre offenen Online-Tests.",
       "timeIsUpPreview": "Die Zeit ist um. In einem echten Versuch würde der Server jetzt abgeben.",
-      "timeLeft": "Restzeit"
+      "timeLeft": "Restzeit",
+      "openReopened": "Eine Frage wurde für dich wieder geöffnet."
     },
     "bar": {
       "class": "Klasse",
@@ -429,11 +430,11 @@
         "notAnAnswer": "Das ist keine Antwort dieser Frage.",
         "notClosed": "Diese Frage ist bereits offen.",
         "notCurrent": "Der Versuch steht nicht bei dieser Frage. Deine gespeicherten Antworten bleiben unverändert.",
-        "notWriting": "Der Test wird nicht mehr geschrieben, daher kann keine Frage wieder geöffnet werden.",
         "offlineTest": "Ein Offline-Test wird nicht hier geschrieben.",
         "oneAnswer": "Bei dieser Frage ist nur eine Antwort möglich.",
         "otherBrowser": "Dieser Test ist in einem anderen Browser geöffnet. Bitte die Lehrkraft, ihn für diesen Browser freizugeben.",
         "reviewNotYet": "Die Ansicht deines Tests ist erst offen, wenn der Durchgang vorbei ist.",
+        "reviewsOpen": "Der Durchgang ist vorbei und die Antworten sind einsehbar, daher kann keine Frage wieder geöffnet werden.",
         "startShape": "Ob das Vollbild gewährt wurde, ist ein Ja/Nein-Wert.",
         "stepShape": "Ein Schritt nennt die Frage mit ihrer Nummer, ihre Antwort und als Ja/Nein, ob sie zurückgestellt wird.",
         "submittedAlready": "Dieser Versuch ist bereits abgegeben.",
@@ -1347,7 +1348,6 @@
       "releaseFailed": "Die Browser-Bindung konnte nicht gelöst werden.",
       "released": "{name} kann jetzt in einem anderen Browser weitermachen.",
       "reopen": "Frage wieder öffnen",
-      "reopenAnswered": "Antwort gespeichert",
       "reopenDone": "Die Frage ist für {name} wieder offen.",
       "reopenHint": "Die Frage kommt am Ende noch einmal, mit der gespeicherten Antwort. Die Restzeit bleibt gleich.",
       "reopenLast": "zuletzt abgeschlossen",
@@ -1355,7 +1355,7 @@
       "reopenOpen": "Öffnen",
       "reopenOpenFor": "Wieder öffnen: {question}",
       "reopenTitle": "Frage wieder öffnen: {name}",
-      "reopenUnanswered": "ohne Antwort",
+      "reopenUnanswered": "nichts angekreuzt",
       "reopenedEntry": "„{question}“ um {time} von {teacher}",
       "serverTime": "Serverzeit",
       "startClosed": "Startfenster geschlossen",
@@ -1415,7 +1415,17 @@
       "hideDetails": "Details ausblenden",
       "noteItem": "Notiz",
       "detailFocus": "Seite verlassen",
-      "refusedNone": "keine"
+      "refusedNone": "keine",
+      "reopenHintSubmitted": "Der Test läuft wieder, nur mit dieser Frage und der gespeicherten Antwort, für mindestens 1,5 Minuten. Das Ergebnis ist bis zur neuen Abgabe zurückgezogen.",
+      "reopenMissing_one": "{count} richtige Antwort fehlt",
+      "reopenMissing_other": "{count} richtige Antworten fehlen",
+      "reopenOver": "Der Durchgang ist vorbei: Die Antworten sind einsehbar.",
+      "reopenRight_one": "{count} richtig",
+      "reopenRight_other": "{count} richtig",
+      "reopenWrong_one": "{count} falsch",
+      "reopenWrong_other": "{count} falsch",
+      "reopenUnfinished": "bis zum Ablauf der Zeit nicht abgeschlossen",
+      "reopenedAfter": "davor um {time} mit {score} von {count} abgegeben"
     },
     "my": {
       "openTests": "Offene Tests",

@@ -23,6 +23,7 @@
 import crypto from "node:crypto";
 
 import { ConflictError, getCourse, inTransaction, InvalidInputError, isClosedYearError, NotFoundError, now } from "./classes.js";
+import { minutesPerQuestion } from "./client/question-time.js";
 import { readTestScale } from "./gradebook.js";
 import { gradeFor } from "./grading.js";
 import { notify } from "./live.js";
@@ -315,7 +316,8 @@ export function scheduleSweep(db, intervalMs = 30000) {
  * has closed (sitting-start-window design D3). Each with its course, how long
  * an attempt takes, when it goes from the list - the attempt's deadline once
  * started, the start window's end before -, and the attempt if one is
- * running. `testId` narrows it to one test.
+ * running, with whether a question opened again by a teacher waits in it
+ * (`reopened`). `testId` narrows it to one test.
  *
  * After them, the offline sittings open for `username` (exam-offline-sittings
  * design D3): started, inside their window, and the participant marked
@@ -362,7 +364,7 @@ export function openTestsOf(db, username, { at = now(), testId = null } = {}) {
       // A started attempt goes from the list at its deadline, which may lie after the start window.
       closesAt: attempt ? attempt.deadline : row.closesAt,
       durationS: row.durationS,
-      attempt: attempt ? { attemptId: attempt.id, remainingMs: Math.max(0, msBetween(at, attempt.deadline)) } : null,
+      attempt: attempt ? { attemptId: attempt.id, remainingMs: Math.max(0, msBetween(at, attempt.deadline)), reopened: hasReopened(db, attempt.id) } : null,
     };
   });
   const offline = db
@@ -887,8 +889,12 @@ function questionExcerpt(question, language) {
   return (plainText(text) || name).slice(0, excerptLength);
 }
 
-/** The attempt at the sitting's test of `username`, who takes part in the sitting; refused unless it is being written at `at`. */
-function writingAttempt(db, sittingId, username, at) {
+/**
+ * The attempt at the sitting's test of `username`, who takes part in the
+ * sitting. One submitted is refused once its own sitting is over, the moment
+ * its review opens (exam-reopen-after-submission D3).
+ */
+function reopenableAttempt(db, sittingId, username, at) {
   const row = db
     .prepare(
       `SELECT a.* FROM sitting s
@@ -896,58 +902,147 @@ function writingAttempt(db, sittingId, username, at) {
        JOIN attempt a ON a.test_id = s.test_id AND a.username = p.username
        WHERE s.id = ? AND p.username = ?`
     )
-    .get(sittingId, String(username ?? "").trim().toLowerCase());
+    .get(sittingId, username);
   if (!row) throw new NotFoundError("exam.errors.attempts.noAttempt");
-  if (row.submitted_at !== null || row.deadline <= at) throw new ConflictError("exam.errors.attempts.notWriting");
+  if (reviewOpen(db, row, at)) throw new ConflictError("exam.errors.attempts.reviewsOpen");
   return row;
 }
 
 /**
- * The questions a writing participant has closed, last closed first, for the
- * teacher to choose the one to open again (exam-one-question-forward D8): its
- * id in the test's snapshot, the beginning of its text in the course's
- * language, and whether an answer is saved.
+ * How the answer saved for each question of attempt `attemptId` stands, for a
+ * teacher (exam-reopen-after-submission D7), by the snapshot's question id: how
+ * many choices are `right` and `wrong`, how many right answers are `missing`,
+ * and `state` - `right` when the question scores, `blank` when nothing is
+ * chosen, else `wrong`.
  */
-export function closedQuestions(db, sittingId, username, at = now()) {
-  const row = writingAttempt(db, sittingId, username, at);
-  const { language } = getCourse(db, db.prepare("SELECT course_id FROM test WHERE id = ?").get(row.test_id).course_id);
-  const questions = db
-    .prepare(
-      `SELECT q.*, EXISTS (SELECT 1 FROM response r JOIN test_answer a ON a.id = r.test_answer_id
-         WHERE r.attempt_id = aq.attempt_id AND a.test_question_id = q.id) AS answered
-       FROM attempt_question aq JOIN test_question q ON q.id = aq.test_question_id
-       WHERE aq.attempt_id = ? AND aq.closed_at IS NOT NULL ORDER BY aq.closed_at DESC, aq.queue DESC`
-    )
-    .all(row.id);
-  return { questions: questions.map((question) => ({ question: question.id, text: questionExcerpt(question, language), answered: question.answered === 1 })) };
+function answerStates(db, attemptId, questions) {
+  const scores = questionScores(db, attemptId);
+  const chosenOf = db.prepare("SELECT a.id FROM response r JOIN test_answer a ON a.id = r.test_answer_id WHERE r.attempt_id = ? AND a.test_question_id = ?");
+  return new Map(
+    questions.map((question) => {
+      const chosen = chosenOf.all(attemptId, question.id).map((row) => row.id);
+      // A question credited to everybody has no counted answers; its own correct ones say what was chosen.
+      const correct = countedCorrect(db, question) ?? countedCorrect(db, question, "graded");
+      const right = chosen.filter((id) => correct.includes(id)).length;
+      const state = scores.get(question.id) === 1 ? "right" : chosen.length === 0 ? "blank" : "wrong";
+      return [question.id, { right, wrong: chosen.length - right, missing: correct.length - right, state }];
+    })
+  );
 }
 
 /**
- * Opens the closed question `questionId` again for one writing participant, at
- * the request of the teacher `by` (exam-one-question-forward D8): it comes
- * after the participant's other open questions with the answer it had, and
- * the attempt's deadline stays. Who did it and when is kept.
+ * The questions of a participant a teacher can open again, last closed first
+ * (exam-one-question-forward D8): each by its id in the test's snapshot, its
+ * name and the beginning of its text in the course's language, and how its
+ * answer stands (`answerStates`). While the attempt is written those the
+ * participant has closed; once `submitted` all of them, one they did not
+ * finish before the deadline last and not `finished`
+ * (exam-reopen-after-submission D8).
+ */
+export function closedQuestions(db, sittingId, username, at = now()) {
+  const student = String(username ?? "").trim().toLowerCase();
+  finalizeDue(db, at, student);
+  const row = reopenableAttempt(db, sittingId, student, at);
+  const submitted = row.submitted_at !== null;
+  const { language } = getCourse(db, db.prepare("SELECT course_id FROM test WHERE id = ?").get(row.test_id).course_id);
+  const questions = db
+    .prepare(
+      `SELECT q.*, aq.closed_at AS closedAt FROM attempt_question aq JOIN test_question q ON q.id = aq.test_question_id
+       WHERE aq.attempt_id = ?${submitted ? "" : " AND aq.closed_at IS NOT NULL"} ORDER BY aq.closed_at DESC, aq.queue DESC`
+    )
+    .all(row.id);
+  const states = answerStates(db, row.id, questions);
+  return {
+    submitted,
+    questions: questions.map((question) => ({
+      question: question.id,
+      name: language === "en" ? question.name_en : question.name_de,
+      text: questionExcerpt(question, language),
+      finished: question.closedAt !== null && question.closedAt !== row.started_at,
+      ...states.get(question.id),
+    })),
+  };
+}
+
+/**
+ * Opens the closed question `questionId` again for one participant, at the
+ * request of the teacher `by` (exam-one-question-forward D8): it comes after
+ * the participant's other open questions with the answer it had. Who did it
+ * and when is kept.
+ *
+ * While the attempt is written its deadline stays. A submitted one, while its
+ * sitting is open, runs again (exam-reopen-after-submission D1, D2): it is no
+ * longer submitted and has no score, only the questions opened again are open,
+ * and its deadline is at least `minutesPerQuestion` from now for each of them.
+ * The record keeps when it had been submitted and with which points. The check
+ * and the opening are one transaction, so no review can open in between.
  */
 export function reopenQuestion(db, sittingId, username, questionId, by, at = now()) {
+  const student = String(username ?? "").trim().toLowerCase();
+  finalizeDue(db, at, student);
   const row = inTransaction(db, () => {
-    const attempt = writingAttempt(db, sittingId, username, at);
+    const attempt = reopenableAttempt(db, sittingId, student, at);
+    const submitted = attempt.submitted_at !== null;
     const placed = db.prepare("SELECT * FROM attempt_question WHERE attempt_id = ? AND test_question_id = ?").get(attempt.id, Number.isSafeInteger(questionId) ? questionId : -1);
     if (!placed) throw new NotFoundError("exam.errors.attempts.noQuestion");
-    if (placed.closed_at === null) throw new ConflictError("exam.errors.attempts.notClosed");
+    if (!submitted && placed.closed_at === null) throw new ConflictError("exam.errors.attempts.notClosed");
+    if (submitted) {
+      // What the deadline cut off is closed too, at the attempt's start: a time no step has, which tells it apart (D8).
+      db.prepare("UPDATE attempt_question SET closed_at = ? WHERE attempt_id = ? AND closed_at IS NULL").run(attempt.started_at, attempt.id);
+      // No heartbeat came since the submission; that gap is neither silence nor hidden time (D9).
+      db.prepare("UPDATE attempt SET submitted_at = NULL, score = NULL, beat_at = NULL, beat_hidden = 0, beat_out = 0, beat_slow = 0 WHERE id = ?").run(attempt.id);
+    }
     moveToEnd(db, attempt.id, placed.position);
-    db.prepare("INSERT INTO attempt_reopen (attempt_id, test_question_id, by, at) VALUES (?, ?, ?, ?)").run(attempt.id, questionId, by, at);
+    db.prepare("INSERT INTO attempt_reopen (attempt_id, test_question_id, by, at, submitted_before, score_before) VALUES (?, ?, ?, ?, ?, ?)").run(
+      attempt.id,
+      questionId,
+      by,
+      at,
+      attempt.submitted_at,
+      attempt.score
+    );
+    if (resumedAt(db, attempt.id) !== null) {
+      const { open } = db.prepare("SELECT COUNT(*) AS open FROM attempt_question WHERE attempt_id = ? AND closed_at IS NULL").get(attempt.id);
+      const least = new Date(Date.parse(at) + open * minutesPerQuestion * 60000).toISOString();
+      if (least > attempt.deadline) db.prepare("UPDATE attempt SET deadline = ? WHERE id = ?").run(least, attempt.id);
+    }
     return attempt;
   });
   notify(row.sitting_id, "reopened", row.username);
   return { reopened: questionId };
 }
 
-/** What was opened again in an attempt, in the order it happened: the beginning of the question's text, when, and by which user. */
+/** When attempt `attemptId` last began to run again after a submission; null when it never did. */
+export function resumedAt(db, attemptId) {
+  return db.prepare("SELECT MAX(at) AS at FROM attempt_reopen WHERE attempt_id = ? AND submitted_before IS NOT NULL").get(attemptId).at;
+}
+
+/** Whether a question a teacher opened again in attempt `attemptId` is still open. */
+function hasReopened(db, attemptId) {
+  return (
+    db
+      .prepare(
+        `SELECT 1 FROM attempt_reopen r JOIN attempt_question aq ON aq.attempt_id = r.attempt_id AND aq.test_question_id = r.test_question_id
+         WHERE r.attempt_id = ? AND aq.closed_at IS NULL LIMIT 1`
+      )
+      .get(attemptId) !== undefined
+  );
+}
+
+/**
+ * What was opened again in an attempt, in the order it happened: the beginning
+ * of the question's text, when, and by which user; and for an attempt that had
+ * been submitted, when that was and with which points (`submittedAt`, `score`),
+ * null otherwise.
+ */
 export function reopenedIn(db, attemptId, language) {
   return db
-    .prepare("SELECT q.*, r.by AS openedBy, r.at AS openedAt FROM attempt_reopen r JOIN test_question q ON q.id = r.test_question_id WHERE r.attempt_id = ? ORDER BY r.id")
+    .prepare(
+      `SELECT q.*, r.by AS openedBy, r.at AS openedAt, r.submitted_before AS submittedBefore, r.score_before AS scoreBefore
+       FROM attempt_reopen r JOIN test_question q ON q.id = r.test_question_id WHERE r.attempt_id = ? ORDER BY r.id`
+    )
     .all(attemptId)
-    .map((row) => ({ text: questionExcerpt(row, language), at: row.openedAt, by: row.openedBy }));
+    .map((row) => ({ text: questionExcerpt(row, language), at: row.openedAt, by: row.openedBy, submittedAt: row.submittedBefore, score: row.scoreBefore }));
 }
 
 /**

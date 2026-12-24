@@ -471,7 +471,7 @@ describe("the routes of an attempt written question by question", () => {
       const closed = (sitting, student) => `/api/sittings/${sitting.id}/participants/${student}/closed`;
       const reopen = `/api/sittings/${own.sitting.id}/participants/anna/reopen`;
       const question = { question: own.testQuestion };
-      assert.deepEqual((await app.ask(closed(own.sitting, "anna"), "tdent", "teacher")).json, { questions: [] });
+      assert.deepEqual((await app.ask(closed(own.sitting, "anna"), "tdent", "teacher")).json, { submitted: false, questions: [] });
       assert.equal((await post(reopen, "tdent", "teacher", question)).status, 409, "the question is still open");
       assert.equal((await post(`/api/attempts/${own.attempt}/submit`, "anna", "student", {})).status, 404, "no route submits by hand");
       assert.equal((await post(`/api/attempts/${own.attempt}/next`, "foreignkid", "student", { n: 1, tokens: [], later: false })).status, 404, "somebody else's attempt");

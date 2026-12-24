@@ -25,7 +25,7 @@ import { sittingsOfTest, teacherNoteOf, teacherNotesOf } from "./teacher-notes.j
 import { columnEntries, readScale, readTestScale } from "./gradebook.js";
 import { gradeFor } from "./grading.js";
 // A cycle with `attempts.js` (which calls `notify`); both are only called at run time.
-import { reopenedIn, scoreAttempt, standingOf } from "./attempts.js";
+import { reopenedIn, resumedAt, reviewOpen, scoreAttempt, standingOf } from "./attempts.js";
 
 const emitter = new EventEmitter();
 // One listener per open live view; a class's teachers are a handful.
@@ -129,7 +129,10 @@ export function listen(sittingId, listener) {
  * `count`, `closed` and `later`: how many questions the attempt has, how many
  * are closed, and how many wait because they were put off or opened again
  * (exam-one-question-forward D11), null otherwise; and `reopened`, every
- * question a teacher opened again with its time and the teacher. Never an
+ * question a teacher opened again with its time and the teacher, and when the
+ * attempt had been submitted before it with which points. `reopenable`: whether
+ * a teacher can open a question again - while writing, and once submitted until
+ * the attempt's sitting is over (exam-reopen-after-submission D3). Never an
  * answer.
  */
 function participantFrom(db, row, attempt, { count: refused, userAgent: refusedAgent }, at, offline = false, teacherNote = null, scale = null, entry = undefined) {
@@ -167,7 +170,7 @@ function participantFrom(db, row, attempt, { count: refused, userAgent: refusedA
     tampered: attempt?.tamper_detail ? attempt.tamper_detail.split(",") : [],
     hiddenCount: attempt?.hidden_count ?? 0,
     hiddenMs: attempt?.hidden_ms ?? 0,
-    silentMs: status === "writing" ? Math.max(0, Date.parse(at) - Date.parse(attempt.beat_at ?? attempt.started_at)) : null,
+    silentMs: status === "writing" ? Math.max(0, Date.parse(at) - Date.parse(attempt.beat_at ?? resumedAt(db, attempt.id) ?? attempt.started_at)) : null,
     // Full screen and the tick rate (exam-fullscreen-tick-rate design D7), as teacher-only as the rest.
     fullscreenUnavailable: attempt?.fullscreen_unavailable === 1,
     outCount: attempt?.out_count ?? 0,
@@ -186,6 +189,7 @@ function participantFrom(db, row, attempt, { count: refused, userAgent: refusedA
     // How far they are (exam-one-question-forward D11): teachers only, stripped from the view for the class.
     ...progressOf(db, status === "writing" ? attempt : null),
     reopened: attempt ? reopenedBy(db, attempt) : [],
+    reopenable: attempt !== undefined && !reviewOpen(db, attempt, at),
     refused,
     bound: attempt ? attempt.device_hash !== null : null,
     boundBrowser: attempt && attempt.device_hash !== null ? browserLabel(attempt.device_user_agent) : null,
@@ -318,10 +322,10 @@ export function liveParticipant(db, sittingId, username, at = now()) {
  */
 export function liveSilence(db, sittingId, at = now()) {
   const rows = db
-    .prepare("SELECT username, beat_at, started_at, tick_share, beat_hidden, beat_out, beat_slow, hidden_ms, out_ms, slow_ms FROM attempt WHERE sitting_id = ? AND submitted_at IS NULL")
+    .prepare("SELECT id, username, beat_at, started_at, tick_share, beat_hidden, beat_out, beat_slow, hidden_ms, out_ms, slow_ms FROM attempt WHERE sitting_id = ? AND submitted_at IS NULL")
     .all(sittingId);
   return {
-    silent: Object.fromEntries(rows.map((row) => [row.username, Math.max(0, Date.parse(at) - Date.parse(row.beat_at ?? row.started_at))])),
+    silent: Object.fromEntries(rows.map((row) => [row.username, Math.max(0, Date.parse(at) - Date.parse(row.beat_at ?? resumedAt(db, row.id) ?? row.started_at))])),
     // The tick rate changes with every beat without an event of its own (exam-fullscreen-tick-rate D7).
     share: Object.fromEntries(rows.map((row) => [row.username, row.tick_share === null ? null : row.tick_share / 1000])),
     now: Object.fromEntries(rows.map((row) => [row.username, {
@@ -405,6 +409,6 @@ export function liveSnapshot(db, sittingId, at = now(), { screen = false, partic
  */
 function withoutNoteOnScreen(participant, screen) {
   if (!screen) return participant;
-  const { teacherNote, score, questionCount, grade, runningScore, runningGrade, value, points, maxPoints, factor, enteredValue, resultGroup, count, closed, later, reopened, ...rest } = participant;
+  const { teacherNote, score, questionCount, grade, runningScore, runningGrade, value, points, maxPoints, factor, enteredValue, resultGroup, count, closed, later, reopened, reopenable, ...rest } = participant;
   return rest;
 }

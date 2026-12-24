@@ -3287,6 +3287,10 @@ sl-period-input,
   background-color: var(--sl-exam-surface-notice);
 }
 
+.sl-exam-attempt-open .sl-exam-attempt-reopened {
+  margin-bottom: var(--sl-exam-space-3);
+}
+
 .sl-exam-attempt-reopened:empty {
   margin: 0;
   padding: 0;
@@ -3500,6 +3504,18 @@ sl-period-input,
   margin: 0;
   padding: var(--sl-exam-space-2) 0;
   border-top: 1px solid var(--sl-exam-border);
+}
+
+/* How the answer stands: the module's row colours, light under the text (exam-reopen-after-submission D7). */
+#markdown-content .sl-exam-live-reopen-list li[data-tone] {
+  padding: var(--sl-exam-space-2) var(--sl-exam-space-3);
+  background-color: var(--sl-exam-tone-bg);
+  box-shadow: inset 5px 0 0 var(--sl-exam-tone);
+}
+
+.sl-exam-live-reopen-name {
+  display: block;
+  overflow-wrap: anywhere;
 }
 
 .sl-exam-live-reopen-question {

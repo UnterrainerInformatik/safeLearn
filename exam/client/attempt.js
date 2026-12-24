@@ -274,7 +274,12 @@ function tryOf(questions) {
 
 /** What makes a list of open tests another list: its tests, their windows, and an offline sitting's handout. */
 function openKey(tests) {
-  return JSON.stringify(tests.map((test) => [test.testId, test.closesAt, test.sittingId ?? null, test.handout ?? null]));
+  return JSON.stringify(tests.map((test) => [test.testId, test.closesAt, test.sittingId ?? null, test.handout ?? null, ...runningKey(test)]));
+}
+
+/** The attempt running at a test of the list, and whether a question opened again waits in it. */
+function runningKey(test) {
+  return [test.attempt?.attemptId ?? null, test.attempt?.reopened ?? null];
 }
 
 /** How long a stream the browser gave up on waits before it is tried again. */
@@ -292,10 +297,10 @@ class WriteTest extends ExamElement {
    * Tells the page whether a test is being written (`sl-exam-writing`), and
    * whether it is a teacher's preview: the module's client hides the chrome
    * for both, but only a real attempt holds back hot reload and hides the
-   * student's results meanwhile.
+   * student's results meanwhile. `results` says that they changed.
    */
-  announce(writing) {
-    window.dispatchEvent(new CustomEvent("sl-exam-writing", { detail: { writing, preview: this.preview === true } }));
+  announce(writing, { results = false } = {}) {
+    window.dispatchEvent(new CustomEvent("sl-exam-writing", { detail: { writing, preview: this.preview === true, results } }));
   }
 
   /**
@@ -312,9 +317,15 @@ class WriteTest extends ExamElement {
       const { tests } = JSON.parse(event.data);
       window.dispatchEvent(new CustomEvent("sl-exam-open-tests", { detail: { count: tests.length } }));
       if (this.writingAttempt) this.checkAttempt();
+      if (this.resultOf && tests.some((test) => test.attempt?.attemptId === this.resultOf)) this.checkResult(tests);
       if (!this.listing) return;
       const shown = this.params.test === undefined ? tests : tests.filter((test) => String(test.testId) === this.params.test);
-      if (openKey(shown) !== this.shownKey) this.show(this.openTests(shown));
+      if (openKey(shown) === this.shownKey) return;
+      // An attempt that runs again took its result away, one that ended brought it (exam-reopen-after-submission D1).
+      const running = JSON.stringify(shown.map(runningKey));
+      const changed = running !== this.shownRunning;
+      this.show(this.openTests(shown));
+      if (changed) this.announce(false, { results: true });
     });
     source.addEventListener("renew", () => {
       this.closeStream();
@@ -345,6 +356,24 @@ class WriteTest extends ExamElement {
       await examApi(`/attempts/${attempt}`);
     } catch (error) {
       if (error instanceof ExamApiError && error.status === 404 && this.writingAttempt === attempt) this.discarded();
+    }
+  }
+
+  /**
+   * The stream names the attempt whose result is shown among the open tests:
+   * a teacher opened a question of it again, or the event is from before the
+   * submission. The server knows; the list takes the result's place only when
+   * the attempt runs again (exam-reopen-after-submission D5).
+   */
+  async checkResult(tests) {
+    const attempt = this.resultOf;
+    try {
+      const answer = await examApi(`/attempts/${attempt}`);
+      if (answer.submitted || this.resultOf !== attempt) return;
+      this.show(this.openTests(this.params.test === undefined ? tests : tests.filter((test) => String(test.testId) === this.params.test)));
+      this.announce(false, { results: true });
+    } catch (error) {
+      if (this.resultOf === attempt && this.isConnected) this.message.textContent = refusal(error);
     }
   }
 
@@ -387,8 +416,10 @@ class WriteTest extends ExamElement {
 
   openTests(tests) {
     this.listing = true;
+    this.resultOf = null;
     this.announce(false);
     this.shownKey = openKey(tests);
+    this.shownRunning = JSON.stringify(tests.map(runningKey));
     this.watch();
     clearInterval(this.offlineTicker);
     if (tests.length === 0) {
@@ -418,11 +449,19 @@ class WriteTest extends ExamElement {
           h(
             "p",
             { class: "sl-exam-quiet" },
-            t("exam.attempt.openDetails", { subject: test.subject, className: displayClass(test.className), count: Math.round(test.durationS / 60) })
+            // The minutes from the start say nothing about an attempt that runs already.
+            test.attempt
+              ? `${test.subject} – ${displayClass(test.className)}`
+              : t("exam.attempt.openDetails", { subject: test.subject, className: displayClass(test.className), count: Math.round(test.durationS / 60) })
           ),
           h("p", { class: "sl-exam-attempt-fullscreen-notice", role: "note" }, t("exam.attempt.fullscreenNotice")),
           h("p", { class: "sl-exam-attempt-fullscreen-notice sl-exam-attempt-one-by-one", role: "note" }, t("exam.attempt.oneByOne")),
-          h("button", { type: "button", class: "sl-exam-primary sl-exam-attempt-start", onClick: () => this.start(test.testId) }, t("exam.attempt.startFullscreen"))
+          test.attempt?.reopened ? h("p", { class: "sl-exam-attempt-reopened", role: "status" }, t("exam.attempt.openReopened")) : null,
+          h(
+            "button",
+            { type: "button", class: "sl-exam-primary sl-exam-attempt-start", onClick: () => this.start(test.testId) },
+            test.attempt ? t("exam.attempt.continueFullscreen") : t("exam.attempt.startFullscreen")
+          )
         )
       ),
       this.message
@@ -477,6 +516,7 @@ class WriteTest extends ExamElement {
    */
   writingPage(writing, { gate = !document.fullscreenElement, refused = false } = {}) {
     this.listing = false;
+    this.resultOf = null;
     if (writing.submitted) return this.resultPage(writing);
     this.stop?.();
     this.finishing = false;
@@ -511,7 +551,7 @@ class WriteTest extends ExamElement {
       this.status
     );
     this.gated = gate;
-    const gateView = gate ? this.fullscreenGate(body) : null;
+    const gateView = gate ? this.fullscreenGate(body, { reopened: this.view.question.cameAgain === "reopened" }) : null;
     this.showFullscreenBar();
     if (writing.remainingMs !== null) this.track(writing.remainingMs);
     if (!this.preview) this.watchFocus({ refused });
@@ -551,11 +591,12 @@ class WriteTest extends ExamElement {
    * in full screen if the browser grants it and anyway if it does not. The
    * teacher's try reads like the student's start.
    */
-  fullscreenGate(body) {
+  fullscreenGate(body, { reopened = false } = {}) {
     const label = this.preview ? t("exam.attempt.startFullscreen") : t("exam.attempt.continueFullscreen");
     const gate = h(
       "div",
       { class: "sl-exam-attempt-gate" },
+      reopened ? h("p", { class: "sl-exam-attempt-reopened", role: "note" }, t("exam.attempt.openReopened")) : null,
       h("p", { class: "sl-exam-attempt-fullscreen-notice", role: "note" }, t("exam.attempt.fullscreenNotice")),
       this.preview ? h("p", { class: "sl-exam-attempt-fullscreen-notice sl-exam-attempt-one-by-one", role: "note" }, t("exam.attempt.oneByOne")) : null,
       h(
@@ -1037,14 +1078,19 @@ class WriteTest extends ExamElement {
     );
   }
 
+  /** The result, with the stream of open tests kept: a teacher may open a question again (exam-reopen-after-submission D5). */
   resultPage(result) {
+    this.resultOf = this.attempt ?? null;
     this.writingAttempt = null;
+    this.watch();
     this.announce(false);
+    this.message = h("p", { class: "sl-exam-message", role: "status" });
     return h(
       "div",
       { class: "sl-exam sl-exam-attempt sl-exam-attempt-result" },
       h("p", {}, h("strong", {}, t("exam.attempt.submitted"), " ")),
-      h("p", {}, t("exam.attempt.result", { score: result.score, count: result.questionCount, grade: result.grade }))
+      h("p", {}, t("exam.attempt.result", { score: result.score, count: result.questionCount, grade: result.grade })),
+      this.message
     );
   }
 }

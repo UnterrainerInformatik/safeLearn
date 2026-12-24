@@ -132,6 +132,9 @@ function duration(ms) {
 /** A writing attempt without a heartbeat for longer than this is shown as such (exam-hidden-page-signals design D3). */
 const silentWarnMs = 20000;
 
+/** The row colour of a question in the dialog that opens one again, by how its answer stands. */
+const reopenTones = { right: "good", wrong: "bad", blank: "warn" };
+
 /**
  * Flags a participant's row with the amber stripe while a suspicious sign
  * was recorded or its tick rate was down (exam-fullscreen-tick-rate D7), as
@@ -1518,7 +1521,9 @@ class LiveView extends ExamElement {
         key: "reopen",
         label: t("exam.live.reopen"),
         class: "sl-exam-live-reopen",
-        hidden: !(participant.status === "writing" && open),
+        hidden: !open,
+        // Once the sitting is over the reviews show the right answers (exam-reopen-after-submission D3).
+        reason: participant.status === "submitted" && (!participant.reopenable || this.dataset.sitting === "over") ? t("exam.live.reopenOver") : null,
         action: () => this.openReopen(participant),
       },
       {
@@ -1883,7 +1888,15 @@ class LiveView extends ExamElement {
     const reopened = participant.reopened ?? [];
     parts.reopenedItem.hidden = reopened.length === 0;
     parts.reopened.replaceChildren(
-      ...reopened.map((entry) => h("span", { class: "sl-exam-live-reopened-entry" }, t("exam.live.reopenedEntry", { question: entry.text, time: format.time(entry.at), teacher: entry.by })))
+      ...reopened.map((entry) =>
+        h(
+          "span",
+          { class: "sl-exam-live-reopened-entry" },
+          t("exam.live.reopenedEntry", { question: entry.text, time: format.time(entry.at), teacher: entry.by }),
+          // What the attempt had before it ran again (exam-reopen-after-submission D4).
+          entry.submittedAt ? [" · ", t("exam.live.reopenedAfter", { time: format.time(entry.submittedAt), score: entry.score, count: participant.questionCount })] : null
+        )
+      )
     );
     this.fillFocusLog(parts.focus, participant);
     this.fillSuspicious(parts.suspicious, participant);
@@ -2054,16 +2067,19 @@ class LiveView extends ExamElement {
   }
 
   /**
-   * The dialog that opens a closed question again for one writing participant
+   * The dialog that opens a closed question again for one participant
    * (exam-one-question-forward D8): their closed questions, the last closed
-   * first, each with its own button. The row follows by the stream.
+   * first - all of them once submitted -, each with its title, how its answer
+   * stands on a ground of the same meaning (exam-reopen-after-submission D7),
+   * and its own button. The row follows by the stream.
    */
   async openReopen(participant) {
     const path = `/sittings/${this.params.sitting}/participants/${encodeURIComponent(participant.username)}`;
     const name = displayPerson(participant);
     let questions;
+    let submitted;
     try {
-      ({ questions } = await examApi(`${path}/closed`));
+      ({ questions, submitted } = await examApi(`${path}/closed`));
     } catch (error) {
       this.message.textContent = refusal(error);
       return;
@@ -2081,12 +2097,17 @@ class LiveView extends ExamElement {
       }
     };
     const entry = (question, index) => {
-      const facts = [index === 0 ? t("exam.live.reopenLast") : null, question.answered ? t("exam.live.reopenAnswered") : t("exam.live.reopenUnanswered")];
-      const opener = button({ label: t("exam.live.reopenOpen"), class: "sl-exam-live-reopen-open", "aria-label": t("exam.live.reopenOpenFor", { question: question.text }), action: () => openAgain(question, opener) });
+      const { right, wrong, missing } = question;
+      const stand =
+        right + wrong === 0
+          ? [t("exam.live.reopenUnanswered")]
+          : [right > 0 ? t("exam.live.reopenRight", { count: right }) : null, wrong > 0 ? t("exam.live.reopenWrong", { count: wrong }) : null, missing > 0 ? t("exam.live.reopenMissing", { count: missing }) : null];
+      const facts = [...stand, !question.finished ? t("exam.live.reopenUnfinished") : index === 0 ? t("exam.live.reopenLast") : null];
+      const opener = button({ label: t("exam.live.reopenOpen"), class: "sl-exam-live-reopen-open", "aria-label": t("exam.live.reopenOpenFor", { question: question.name }), action: () => openAgain(question, opener) });
       return h(
         "li",
-        { "data-question": String(question.question) },
-        h("div", { class: "sl-exam-live-reopen-question" }, h("span", { class: "sl-exam-live-reopen-text" }, question.text), h("small", { class: "sl-exam-quiet" }, facts.filter(Boolean).join(" · "))),
+        { "data-question": String(question.question), "data-tone": reopenTones[question.state] },
+        h("div", { class: "sl-exam-live-reopen-question" }, h("strong", { class: "sl-exam-live-reopen-name" }, question.name), question.text === question.name ? null : h("span", { class: "sl-exam-live-reopen-text" }, question.text), h("small", { class: "sl-exam-quiet" }, facts.filter(Boolean).join(" · "))),
         opener
       );
     };
@@ -2096,7 +2117,7 @@ class LiveView extends ExamElement {
       body:
         questions.length === 0
           ? h("p", {}, t("exam.live.reopenNone"))
-          : [h("p", { class: "sl-exam-live-reopen-hint" }, t("exam.live.reopenHint")), h("ul", { class: "sl-exam-live-reopen-list" }, questions.map(entry))],
+          : [h("p", { class: "sl-exam-live-reopen-hint" }, submitted ? t("exam.live.reopenHintSubmitted") : t("exam.live.reopenHint")), h("ul", { class: "sl-exam-live-reopen-list" }, questions.map(entry))],
       actions: [message, button({ label: t("exam.common.cancel"), class: "sl-exam-dialog-cancel", action: () => dialog.close() })],
     });
   }

@@ -81,7 +81,8 @@ export function registerLiveRoutes(router, { db, handle, startPage }) {
 
   // The questions a writing participant has closed, and opening one of them
   // again for them alone (exam-one-question-forward D8): `{ question }` as the
-  // list names it. Refused once the attempt is submitted or its time is up.
+  // list names it. A submitted attempt runs again by it, until its sitting is
+  // over (exam-reopen-after-submission D3).
   router.get(
     "/api/sittings/:id/participants/:username/closed",
     requireTeacher,

@@ -62,7 +62,8 @@ function mountAll() {
 }
 
 // The student's Exams page hides its results while a test is written there,
-// and draws them anew once it is submitted, so they hold the new result. Only
+// and draws them anew once it is submitted, or when the page says that they
+// changed (a question opened again took one away), so they hold what counts. Only
 // that page carries the section, so a content page's results stay as placed.
 // A section the server rendered hidden belongs to an attempt already running.
 // The same events hide the page's chrome (css/exam.css): `sl-writing` on
@@ -86,7 +87,7 @@ window.addEventListener("sl-exam-writing", (event) => {
   for (const section of document.querySelectorAll(".sl-exam-my-projects, .sl-exam-my-homework, .sl-exam-my-plans")) section.hidden = now;
   for (const section of document.querySelectorAll(".sl-exam-my-results")) {
     section.hidden = now;
-    if (ended) for (const results of section.querySelectorAll("sl-exam-results")) results.reload();
+    if (ended || event.detail?.results === true) for (const results of section.querySelectorAll("sl-exam-results")) results.reload();
   }
 });
 

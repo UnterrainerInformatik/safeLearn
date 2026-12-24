@@ -124,7 +124,7 @@ export function registerAttemptRoutes(router, { db, handle, startPage, periods =
       let sent = null;
       const push = () => {
         const tests = openTestsOf(db, username);
-        const key = JSON.stringify(tests.map((test) => [test.testId, test.closesAt, test.attempt?.attemptId ?? null, test.sittingId ?? null, test.handout ?? null]));
+        const key = JSON.stringify(tests.map((test) => [test.testId, test.closesAt, test.attempt?.attemptId ?? null, test.attempt?.reopened ?? null, test.sittingId ?? null, test.handout ?? null]));
         if (key !== sent) {
           sent = key;
           stream.send("tests", { tests });
