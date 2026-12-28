@@ -19203,6 +19203,8 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
     const excursion = await fetchAs(teacher, `/exam/api/calendar?class=${klass.id}`, { method: "PUT", body: { from: day(4), to: day(4), off: true, label: "Excursion" } });
     assert.equal(excursion.status, 200, JSON.stringify(excursion.json));
     database((db) => {
+      // DBI has no family of preference: which one it is given depends on the subjects of the groups before.
+      db.prepare("UPDATE subject_colour SET family = 'green' WHERE subject = 'dbi'").run();
       // Of the current year alone: a year closed by an earlier group refuses every change to its days off.
       schoolDaysOff = db.prepare("SELECT * FROM time_off WHERE school_year_id = ? AND class_id IS NULL AND course_id IS NULL").all(year.id);
       db.prepare("DELETE FROM time_off WHERE school_year_id = ? AND class_id IS NULL AND course_id IS NULL").run(year.id);
