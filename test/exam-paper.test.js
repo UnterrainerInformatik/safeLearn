@@ -6,7 +6,7 @@
  * paper composed from choice and free-text questions per group, its weights
  * and answer lines, its snapshot from the first started sitting, the start
  * refused without a question; the correction table, its grades and the
- * result as the weighted mean of band midpoints with the factor A:B on top;
+ * result as the weighted mean grade on the grade curve with the factor A:B on top;
  * the computed, read-only column; discarding, deleting and the leavers'
  * purge; and the print routes, a teacher's only, through a local express app.
  *
@@ -359,12 +359,15 @@ describe("the correction table and the result", () => {
     const partial = setQuestionGrade(db, test.id, q2.id, "anna", 2, scale);
     assert.equal(partial.value, null, "Not yet complete");
     const full = setQuestionGrade(db, test.id, q3.id, "anna", 5, scale);
-    near(full.value, (0.94 + 2 * 0.815 + 0.25) / 4, "A weighted result: 70.5 %");
+    near(full.value, 0.75, "A weighted result: the mean grade (1 + 2 x 2 + 5) / 4 = 2.5 is 75 %");
+    assert.equal(gradeFor(full.value, scale), 2, "which the scale grades 2");
     for (const grade of [0, 6, 2.5]) assert.equal(keyOf(() => setQuestionGrade(db, test.id, q1.id, "anna", grade, scale)), "exam.errors.paper.gradeRange", "A grade out of range");
     assert.equal(correctionTable(db, test.id, scale).rows.find((row) => row.username === "anna").grades[q1.id], 1, "the stored grade stays");
     assert.equal(keyOf(() => setQuestionGrade(db, test.id, q1.id, "cara", 2, scale)), "exam.errors.paper.notPresent");
     for (const question of table.questions.A) setQuestionGrade(db, test.id, question.id, "ben", 4, scale);
     near(correctionTable(db, test.id, scale).rows.find((row) => row.username === "ben").value, 0.565, "All fours");
+    for (const question of table.questions.A) setQuestionGrade(db, test.id, question.id, "ben", 1, scale);
+    assert.equal(correctionTable(db, test.id, scale).rows.find((row) => row.username === "ben").value, 1, "All ones: 100 %");
     assert.equal(setQuestionGrade(db, test.id, q1.id, "ben", null, scale).value, null, "a grade removed");
   });
 
@@ -378,7 +381,8 @@ describe("the correction table and the result", () => {
     setQuestionGrade(db, test.id, q2.id, "anna", 2, scale);
     assert.deepEqual([anna().grade, anna().value], [null, null], "two of three graded: no grade yet");
     setQuestionGrade(db, test.id, q3.id, "anna", 5, scale);
-    const value = (0.94 + 0.815 + 0.25) / 3;
+    // The mean grade 8 / 3 = 2.667, on the line from 0.75 at 2.5 to 0.63 at 3.5.
+    const value = 0.75 - 0.12 / 6;
     near(anna().value, value, "the computed result");
     assert.equal(anna().grade, gradeFor(value, scale), "and its grade, as the sheet counts it");
     assert.deepEqual([anna().points, anna().maxPoints], [null, null], "a test on paper has a percentage, no points");
@@ -398,19 +402,19 @@ describe("the correction table and the result", () => {
     const column = sheet().columns.find((candidate) => candidate.id === test.assessmentId);
     assert.deepEqual([column.paper, column.readOnly, column.results], [true, true, 1], "A computed field");
     const field = () => sheet().students.find((student) => student.username === "anna").results[column.id];
-    near(field().value, 0.705);
+    near(field().value, 0.75);
     assert.equal(sheet().students.find((student) => student.username === "ben").results[column.id], undefined, "an incomplete row has no result");
-    assert.equal(studentRecord(db, course.id, "anna").semesters.ws.categories.shortTests.grade, 3, "the scale grades 70.5 % a 3");
+    assert.equal(studentRecord(db, course.id, "anna").semesters.ws.categories.shortTests.grade, 2, "the scale grades 75 % a 2");
     assert.equal(keyOf(() => setResult(db, column.id, "anna", { percent: 50 })), "exam.errors.gradebook.columnComputed");
     assert.equal(keyOf(() => deleteResult(db, column.id, "anna")), "exam.errors.gradebook.columnComputed");
     assert.equal(keyOf(() => updateColumn(db, column.id, { maxPoints: 20 })), "exam.errors.gradebook.columnComputed");
     assert.equal(updateColumn(db, column.id, { name: "Quickie REST (B)" }).name, "Quickie REST (B)", "its name still changes");
     const evaluation = evaluateColumn(db, course.id, String(column.id));
-    assert.deepEqual([evaluation.results, evaluation.distribution[3]], [1, 1], "the evaluation shows the same values");
+    assert.deepEqual([evaluation.results, evaluation.distribution[2]], [1, 1], "the evaluation shows the same values");
     updateScale(db, course.id, { 1: 88, 2: 77, 3: 63, 4: 50 });
-    near(field().value, (0.94 + 2 * 0.825 + 0.25) / 4, "The scale moves: grade 2 counts 82.5 %");
+    near(field().value, 0.77, "The scale moves: the mean grade 2.5 is the new threshold of the 2");
     setQuestionSettings(db, test.id, q2.id, { weight: 1 });
-    near(field().value, (0.94 + 0.825 + 0.25) / 3, "a weight changes every result at once");
+    near(field().value, 0.77 - 0.14 / 6, "a weight changes every result at once: the mean grade 2.667");
     assert.equal(keyOf(() => deleteTest(db, test.id)), "exam.errors.tests.offlineHasResults", "deleting is refused while a grade exists");
   });
 
@@ -442,7 +446,7 @@ describe("the correction table and the result", () => {
     const table = correctionTable(db, test.id, scale);
     assert.equal(table.twoGroups, true);
     assert.deepEqual(table.rows.map((row) => [row.username, row.group]).sort(), [["anna", "A"], ["ben", "B"], ["cara", "A"]]);
-    // ben: 1, 5 → (0.94 + 0.25) / 2 = 59.5 %, raised by 1.20 to 71.4 %.
+    // ben: 1, 5 → the mean grade 3.0 is 69 %, raised by 1.20 to 82.8 %.
     const [b1, b2] = table.questions.B;
     setQuestionGrade(db, test.id, b1.id, "ben", 1, scale);
     setQuestionGrade(db, test.id, b2.id, "ben", 5, scale);
@@ -451,18 +455,18 @@ describe("the correction table and the result", () => {
     assert.equal(column.twoHandouts, true, "the dialog offers the factor");
     updateColumn(db, column.id, { groupFactor: { a: 1, b: 1.2 } });
     const row = correctionTable(db, test.id, scale).rows.find((candidate) => candidate.username === "ben");
-    near(row.value, 0.595);
-    near(row.counted, 0.714, "Two question groups: the correction table shows both");
+    near(row.value, 0.69);
+    near(row.counted, 0.828, "Two question groups: the correction table shows both");
     const field = courseOverview(db, course.id, "ws").students.find((student) => student.username === "ben").results[column.id];
-    near(field.value, 0.714);
-    near(field.enteredValue, 0.595);
+    near(field.value, 0.828);
+    near(field.enteredValue, 0.69);
     // Moved to group A: their B grades are kept and their A fields are empty.
     for (const question of table.questions.A) setQuestionGrade(db, test.id, question.id, "anna", 3, scale);
     setAttendance(db, sitting.id, "ben", { group: "A" });
     const moved = correctionTable(db, test.id, scale).rows.find((candidate) => candidate.username === "ben");
     assert.deepEqual([moved.group, moved.grades, moved.value], ["A", {}, null], "Moved to the other group");
     setAttendance(db, sitting.id, "ben", { group: "B" });
-    near(correctionTable(db, test.id, scale).rows.find((candidate) => candidate.username === "ben").value, 0.595, "back in B, the grades count again");
+    near(correctionTable(db, test.id, scale).rows.find((candidate) => candidate.username === "ben").value, 0.69, "back in B, the grades count again");
   });
 
   test("a retake writes over the earlier grades; discarding deletes the grades it counted; the purge removes a leaver's", () => {
@@ -478,7 +482,7 @@ describe("the correction table and the result", () => {
     setQuestionGrade(db, test.id, q2.id, "anna", 2, scale);
     const row = correctionTable(db, test.id, scale).rows.find((candidate) => candidate.username === "anna");
     assert.deepEqual(row.grades, { [q1.id]: 1, [q2.id]: 2, [q3.id]: 4 }, "A retake of a test with questions");
-    near(row.value, (0.94 + 0.815 + 0.565) / 3);
+    near(row.value, 0.88 - (0.13 * 5) / 6, "the mean grade 7 / 3 = 2.333");
     endSitting(db, makeup.id);
     const shown = getTest(db, test.id);
     assert.deepEqual(shown.discard, { allowed: true, results: 1 }, "the discard count is the students graded");

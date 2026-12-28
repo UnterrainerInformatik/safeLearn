@@ -91,7 +91,7 @@ import {
   writeThrough,
 } from "./exam-live.js";
 import { closePreview, openPreview, poolCategories, poolHeads, poolLine, poolPreview, poolRow, poolRows, poolType, poolTypes, poolView, poolViewLabel, pressHead } from "./exam-pool.js";
-import { closeGradeCell, gradeButton, gradePanel, markRow, noteField, noteMark, noticeLine, openCellNote, openGradeCell, openReleaseList, readGradeCell, releaseFromNotice, releaseSummaryText, setOverride, studentRow } from "./exam-sheet.js";
+import { closeGradeCell, gradeButton, gradePanel, markRow, noteField, noteMark, noticeLine, openCellNote, openGradeCell, openReleaseList, readGradeCell, releaseFromNotice, releaseSummaryText, resultCell, resultField, setOverride, studentRow } from "./exam-sheet.js";
 import { createClass, createCourse } from "../exam/classes.js";
 import { createColumn, setResult, setSemesterGrade } from "../exam/gradebook.js";
 import { createOfflineTest, createSitting, createTest, deleteTest, setAttendance, startSitting } from "../exam/tests.js";
@@ -969,11 +969,11 @@ describe("the gradebook", () => {
     assert.deepEqual(row.results[test1.id], { value: 0.75, points: 18 }, "17/24-style points are kept");
     assert.equal(row.results[round.id].grade, 1, "a participation + is the grade 1");
     assert.equal(row.categories.manualTests.fraction, 0.75);
-    assert.ok(Math.abs(row.categories.participation.fraction - 0.94) < 1e-9, "at the middle of grade 1's band");
+    assert.equal(row.categories.participation.fraction, 1, "a 1 in participation is 100 %, the grade curve at 1.0");
     assert.equal(row.categories.homework.fraction, 0.9);
     assert.equal(row.categories.onlineTests, undefined, "no online test yet, so the category is left out");
-    // (30 × 0.75 + 15 × 0.94 + 15 × 0.9) / 60
-    assert.ok(Math.abs(row.proposal.fraction - 0.835) < 1e-9, `the proposal is ${row.proposal.fraction}`);
+    // (30 × 0.75 + 15 × 1.00 + 15 × 0.9) / 60
+    assert.ok(Math.abs(row.proposal.fraction - 0.85) < 1e-9, `the proposal is ${row.proposal.fraction}`);
     assert.equal(row.proposal.grade, 2);
     assert.equal(row.effective, 2);
     assert.equal((await overviewRow(other)).effective, 5);
@@ -997,7 +997,7 @@ describe("the gradebook", () => {
     let { gb } = await ownResults();
     assert.ok(gb, "the student's results list the course");
     assert.deepEqual([gb.semesters.ws.grade, gb.semesters.ws.overridden], [2, false]);
-    assert.ok(Math.abs(gb.semesters.ws.fraction - 0.835) < 1e-9);
+    assert.ok(Math.abs(gb.semesters.ws.fraction - 0.85) < 1e-9);
     assert.ok(gb.entries.some((e) => e.name === "1st test" && e.date === year.startsOn), "a result carries its column's name and date");
 
     const grade = (body) =>
@@ -1130,8 +1130,8 @@ describe("the gradebook", () => {
     assert.equal((await heading()).span, 1, "one manual test so far");
     assert.equal(
       await teacher.page.evaluate(() => document.querySelectorAll(".sl-exam-sheet .sl-exam-category button.sl-exam-add").length),
-      3,
-      "a + for manual tests, participation and homework, none for online tests, nothing of short tests, presentations and projects at 0 %"
+      4,
+      "a + for manual tests, participation, homework and the exams, none for online tests, nothing of short tests, presentations and projects at 0 %"
     );
     assert.deepEqual(
       await teacher.page.evaluate(() => {
@@ -1532,6 +1532,8 @@ describe("the gradebook", () => {
     const page = teacher.page;
     const quiz = await addColumn({ kind: "test", name: "Graded points", date: year.startsOn, maxPoints: 24 });
     const inPercent = await addColumn({ kind: "test", name: "Graded percent", date: year.startsOn });
+    const inPoints = await addColumn({ kind: "homework", name: "Graded homework", date: year.startsOn, maxPoints: 10 });
+    const round = await addColumn({ kind: "plusminus", name: "Graded round", date: year.startsOn });
     const { students } = (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json;
     const [first, second] = students.map((row) => row.username);
     const cellOf = (column, who) => `td[data-column="${column.id}"]:has(${field(column, who)})`;
@@ -1551,6 +1553,8 @@ describe("the gradebook", () => {
     try {
       assert.equal((await putResult(quiz, first, { points: 17 })).status, 200);
       assert.equal((await putResult(inPercent, first, { percent: 75 })).status, 200);
+      assert.equal((await putResult(inPoints, first, { points: 9 })).status, 200);
+      assert.equal((await putResult(round, first, { grade: 2 })).status, 200);
       await openSheet();
 
       // Unmarked: the grade alone, the points and percentage on hover. Scale 88/75/63/50: 17/24 = 70.8 % is a 3.
@@ -1558,8 +1562,15 @@ describe("the gradebook", () => {
       assert.deepEqual([read.grade, read.field, read.marked], ["3", null, false], "an unmarked row shows the grade alone");
       assert.match(read.title, /^17\/24 · 70[.,]8\s?%$/, "hovering it shows the points and the percentage");
       assert.equal((await shown(quiz, second)).grade, "", "a cell without a result shows no grade");
+      // A column in percent and a homework in points show the grade too (grade-mean-categories D7): 75 % is a 2, 9/10 a 1.
       const percentCell = await shown(inPercent, first);
-      assert.deepEqual([percentCell.grade, percentCell.field], [null, "75"], "a column in percent shows its result as before");
+      assert.deepEqual([percentCell.grade, percentCell.field, percentCell.marked], ["2", null, false], "a column in percent shows its grade alone");
+      assert.match(percentCell.title, /^75\s?%$/, "hovering it shows the percentage alone");
+      const homeworkCell = await shown(inPoints, first);
+      assert.deepEqual([homeworkCell.grade, homeworkCell.field], ["1", null], "a homework in points shows its grade alone");
+      assert.match(homeworkCell.title, /^9\/10 · 90\s?%$/, "hovering it shows the points and the percentage");
+      assert.equal((await shown(inPoints, second)).grade, "", "a homework not handed in shows no grade");
+      assert.equal(await page.$eval(field(round, first), (input) => input.getBoundingClientRect().width > 4), true, "a participation column shows its field in every row, as before");
 
       // A click on the grade marks the row: the points field and the grade beside it.
       await click(page, `${cellOf(quiz, first)} .sl-exam-points-grade`);
@@ -1578,9 +1589,27 @@ describe("the gradebook", () => {
       assert.deepEqual([left.grade, left.field, left.marked], ["2", null, false], "the row left shows the new grade alone, without a reload");
       const next = await shown(quiz, second);
       assert.deepEqual([next.field, next.marked], ["", true], "the next row shows its points field");
+
+      // The marked row of the other typed columns: the field with the typed value, the grade beside it.
+      await click(page, `${cellOf(inPercent, first)} .sl-exam-points-grade`);
+      assert.deepEqual(await focused(), { student: first, column: inPercent.id, value: "75" }, "the click went into the percent field");
+      const markedPercent = await shown(inPercent, first);
+      assert.deepEqual([markedPercent.grade, markedPercent.field, markedPercent.marked], ["2", "75", true], "the marked row shows the percentage typed and the grade");
+      const markedHomework = await shown(inPoints, first);
+      assert.deepEqual([markedHomework.grade, markedHomework.field], ["1", "9"], "and the homework's points with its grade");
+      // The arrow keys still reach every field: down this column, and along the row through the typed columns.
+      await page.keyboard.press("ArrowDown");
+      assert.deepEqual(await focused(), { student: second, column: inPercent.id, value: "" }, "down into a cell without a result");
+      await page.keyboard.press("ArrowUp");
+      assert.deepEqual(await focused(), { student: first, column: inPercent.id, value: "75" });
+      await page.keyboard.type("88");
+      await page.keyboard.press("ArrowDown");
+      await settled(field(inPercent, first));
+      const regraded = await eventually(() => shown(inPercent, first), (cell) => cell.grade === "1");
+      assert.deepEqual([regraded.grade, regraded.field], ["1", null], "88 % is a 1, shown without a reload once the row is left");
+      assert.match(regraded.title, /^88\s?%$/);
     } finally {
-      await fetchAs(teacher, `/exam/api/assessments/${quiz.id}`, { method: "DELETE" });
-      await fetchAs(teacher, `/exam/api/assessments/${inPercent.id}`, { method: "DELETE" });
+      for (const column of [quiz, inPercent, inPoints, round]) await fetchAs(teacher, `/exam/api/assessments/${column.id}`, { method: "DELETE" });
     }
   });
 
@@ -1978,7 +2007,7 @@ describe("the gradebook", () => {
       await enter(field(project, other), "1");
       const row = await overviewRow(other);
       assert.deepEqual(row.results[marks[0].id], { value: 0, points: null });
-      assert.ok(Math.abs(row.categories.projects.fraction - 0.94) < 1e-9, "the end grade counts, the − does not");
+      assert.equal(row.categories.projects.fraction, 1, "the end grade 1 counts as 100 %, the − does not count");
 
       // The counts in the dialog are the sheet's as it was loaded, as for any column.
       await openSheet();
@@ -2040,6 +2069,324 @@ describe("the gradebook", () => {
     } finally {
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { weights: gbWeights } });
     }
+  });
+});
+
+describe("grades as a mean, the typed columns and exams (grade-mean-categories)", () => {
+  // Three categories in use, so an exam's boxes and a replaced category are easy to read.
+  const weights = { onlineTests: 0, manualTests: 40, shortTests: 0, presentations: 0, projects: 0, participation: 30, homework: 30 };
+  const allCategories = ["onlineTests", "manualTests", "shortTests", "presentations", "projects", "participation", "homework"];
+  /** Of a list of covered categories, those this course uses, in the sheet's order. */
+  const usedOf = (covered) => ["manualTests", "participation", "homework"].filter((category) => covered.includes(category));
+  const second = "gm-second-student";
+  const third = "gm-third-student";
+  let teacher;
+  let page;
+  let year;
+  let course;
+  let first;
+  const made = [];
+
+  const sheetAnswer = async (semester = "ws") => (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=${semester}`)).json;
+  const overviewRow = async (username) => (await sheetAnswer()).students.find((row) => row.username === username);
+  const openSheet = () => openPage(page, `/exam/courses/${course.id}/gradebook?semester=ws`, ".sl-exam-sheet");
+  const putResult = (column, username, body) => fetchAs(teacher, `/exam/api/assessments/${column.id}/results/${username}`, { method: "PUT", body });
+  const settled = (selector) => page.waitForFunction((s) => !document.querySelector(s)?.classList.contains("is-saving"), { timeout: 10000 }, selector);
+
+  /** A column of the course through the API, released where it has a release, and deleted after the group. */
+  async function addColumn(body) {
+    const created = await fetchAs(teacher, `/exam/api/courses/${course.id}/assessments`, { method: "POST", body });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    made.push(created.json.id);
+    if (created.json.released !== false) return created.json;
+    const answer = await fetchAs(teacher, `/exam/api/assessments/${created.json.id}/release`, { method: "PUT" });
+    assert.equal(answer.status, 200, JSON.stringify(answer.json));
+    return answer.json;
+  }
+
+  /** What a typed column's cell shows: the grade, and the field's value while the field is visible. */
+  const shown = (column, who) =>
+    page.$eval(resultCell(column, who), (cell) => {
+      const input = cell.querySelector("input.sl-exam-cell");
+      return { grade: cell.querySelector(".sl-exam-points-grade")?.textContent ?? null, field: input.getBoundingClientRect().width > 4 ? input.value : null };
+    });
+
+  /** Opens a column's dialog by its header. */
+  async function openColumnDialog(column) {
+    await click(page, `th[data-column="${column.id}"] button.sl-exam-column-edit`);
+    await page.waitForSelector("dialog[open] input[name=name]", { timeout: 5000 });
+  }
+
+  /** Closes the open dialog of an existing column and waits for the sheet behind it. */
+  async function closeColumnDialog() {
+    await click(page, "dialog[open] .sl-exam-column-close");
+    await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 10000 });
+    await page.waitForSelector(".sl-exam-sheet", { timeout: 10000 });
+  }
+
+  /** Puts the focus into an exam's cell, which opens its popover while the cell holds a result; answers the popover's selector. */
+  async function openReach(column, who) {
+    const panel = `${resultCell(column, who)} .sl-exam-note-popover .sl-exam-reach`;
+    await page.focus(resultField(column, who));
+    await page.waitForSelector(`${panel}:not([hidden])`, { timeout: 10000 });
+    return panel;
+  }
+
+  /** An exam cell's mark: null while hidden, else its hover. */
+  const reachMark = (column, who) => page.$eval(`${resultCell(column, who)} > .sl-exam-reach-mark`, (mark) => (mark.hidden ? null : mark.title));
+
+  before(async () => {
+    teacher = await sharedSession("teacher");
+    page = teacher.page;
+    await setPreferences(teacher, {});
+    first = (await sharedSession("student")).username.toLowerCase();
+    ({ year } = await examFixture(teacher));
+    let klass = (await fetchAs(teacher, `/exam/api/years/${year.id}/classes`)).json.find((c) => c.name === "9xgm");
+    if (!klass) {
+      const created = await createClassFor(teacher, year.id, { name: "9XGM", students: [first, second, third] });
+      assert.equal(created.status, 200, JSON.stringify(created.json));
+      klass = created.json;
+    }
+    course = (await fetchAs(teacher, `/exam/api/classes/${klass.id}`)).json.courses.find((c) => c.subject === "GM");
+    if (!course) {
+      const created = await fetchAs(teacher, `/exam/api/classes/${klass.id}/courses`, { method: "POST", body: { subject: "GM", language: "de", weights } });
+      assert.equal(created.status, 200, JSON.stringify(created.json));
+      course = created.json;
+    }
+  });
+
+  after(async () => {
+    for (const id of made) await fetchAs(teacher, `/exam/api/assessments/${id}`, { method: "DELETE" });
+  });
+
+  test("only ones in participation and 100 % everywhere else are a proposal of 100 %", async () => {
+    const date = year.startsOn;
+    const quiz = await addColumn({ kind: "test", name: "Full marks", date, maxPoints: 20 });
+    const essay = await addColumn({ kind: "homework", name: "Full essay", date });
+    const rounds = [await addColumn({ kind: "plusminus", name: "Round 1", date }), await addColumn({ kind: "plusminus", name: "Round 2", date })];
+    assert.equal((await putResult(quiz, first, { points: 20 })).status, 200);
+    assert.equal((await putResult(essay, first, { percent: 100 })).status, 200);
+    for (const round of rounds) assert.equal((await putResult(round, first, { grade: 1 })).status, 200);
+    const row = await overviewRow(first);
+    assert.equal(row.categories.participation.fraction, 1, "a mean grade of 1.0 is 100 %");
+    assert.deepEqual([row.proposal.fraction, row.proposal.grade], [1, 1]);
+    await openSheet();
+    const cell = await readGradeCell(page, first);
+    assert.equal(cell.grade, "1");
+    assert.match(cell.percent, /^100\s?%$/, `the sheet shows 100 %: ${cell.percent}`);
+
+    // A 1 and a 2 in participation: the mean 1.5 is the threshold of the 1, 88 % on this course's scale.
+    assert.equal((await putResult(rounds[1], first, { grade: 2 })).status, 200);
+    const mixed = await overviewRow(first);
+    assert.ok(Math.abs(mixed.categories.participation.fraction - 0.88) < 1e-9, `1 and 2 are 88 %: ${mixed.categories.participation.fraction}`);
+    assert.equal(mixed.categories.participation.grade, 1, "and still a 1");
+    assert.equal((await putResult(rounds[1], first, { grade: 1 })).status, 200);
+  });
+
+  test("the switch of a typed column shows every row's typed value and marks the header, until the page is loaded anew", async () => {
+    const date = year.startsOn;
+    const quiz = await addColumn({ kind: "test", name: "Switched", date, maxPoints: 20 });
+    const essay = await addColumn({ kind: "homework", name: "Not switched", date });
+    const round = await addColumn({ kind: "plusminus", name: "No switch", date });
+    for (const [who, points, percent] of [[first, 18, 90], [second, 11, 55]]) {
+      assert.equal((await putResult(quiz, who, { points })).status, 200);
+      assert.equal((await putResult(essay, who, { percent })).status, 200);
+    }
+    const all = async (column) => [await shown(column, first), await shown(column, second), await shown(column, third)];
+    const headMark = (column) => page.$eval(`th[data-column="${column.id}"]`, (th) => th.querySelector(".sl-exam-typed-mark")?.getAttribute("aria-label") ?? null);
+    const gradesOnly = [{ grade: "1", field: null }, { grade: "4", field: null }, { grade: "", field: null }];
+    await openSheet();
+    assert.deepEqual(await all(quiz), gradesOnly, "the grades, until the switch is on");
+    assert.equal(await headMark(quiz), null);
+
+    await openColumnDialog(round);
+    assert.equal(await page.$("dialog[open] .sl-exam-show-typed"), null, "a participation column has no switch: its fields show in every row");
+    await closeColumnDialog();
+
+    await openColumnDialog(quiz);
+    assert.equal(await page.$eval("dialog[open] .sl-exam-show-typed", (box) => box.checked), false);
+    await click(page, "dialog[open] .sl-exam-show-typed");
+    await closeColumnDialog();
+    assert.deepEqual(await all(quiz), [{ grade: "1", field: "18" }, { grade: "4", field: "11" }, { grade: "", field: "" }], "every row shows the points and the grade beside them");
+    assert.equal(await headMark(quiz), "Shows the typed values, not the grades", "the header says so, by name and not by colour alone");
+    assert.deepEqual(await all(essay), gradesOnly, "the other columns stay as they are");
+    assert.equal(await headMark(essay), null);
+    assert.equal((await overviewRow(first)).results[quiz.id].points, 18, "nothing stored changed");
+
+    // A result typed in the switched column redraws nothing else, and the dialog still knows the switch.
+    await openColumnDialog(quiz);
+    assert.equal(await page.$eval("dialog[open] .sl-exam-show-typed", (box) => box.checked), true, "the dialog shows the switch as on");
+    await click(page, "dialog[open] .sl-exam-show-typed");
+    await closeColumnDialog();
+    assert.deepEqual(await all(quiz), gradesOnly, "off: the grades again");
+    assert.equal(await headMark(quiz), null, "and no mark");
+
+    await openColumnDialog(quiz);
+    await click(page, "dialog[open] .sl-exam-show-typed");
+    await closeColumnDialog();
+    assert.equal(await headMark(quiz), "Shows the typed values, not the grades");
+    await openSheet();
+    assert.deepEqual(await all(quiz), gradesOnly, "a page loaded anew shows the grades");
+    assert.equal(await headMark(quiz), null, "the switch is not stored");
+  });
+
+  test("the exams' group stands after the last category, without a weight, and its dialog refuses an exam that covers no category", async () => {
+    await openSheet();
+    const groups = await page.$$eval(".sl-exam-sheet thead .sl-exam-category", (cells) => cells.map((th) => ({ text: th.textContent.trim(), exams: th.classList.contains("sl-exam-exams"), add: th.querySelector("button.sl-exam-add")?.getAttribute("aria-label") ?? null })));
+    assert.deepEqual(groups.at(-1), { text: "Exams", exams: true, add: "Add a column to Exams" }, "the last group, with a + and no weight");
+    assert.deepEqual(groups.slice(0, -1).map((group) => group.exams), groups.slice(0, -1).map(() => false));
+    assert.ok(groups.slice(0, -1).every((group) => /\(\d+\s?%\)/.test(group.text)), `the categories carry their weight: ${JSON.stringify(groups)}`);
+    assert.equal((await sheetAnswer()).columns.filter((column) => column.category === null).length, 0, "no exam yet");
+
+    await click(page, 'button.sl-exam-add[aria-label="Add a column to Exams"]');
+    await page.waitForSelector("dialog[open] select[name=kind]", { timeout: 5000 });
+    assert.equal(await page.$eval("dialog[open] h3", (h3) => h3.textContent), "New exam");
+    assert.deepEqual(await page.$$eval("dialog[open] select[name=kind] option", (options) => options.map((o) => [o.value, o.textContent])), [["determinationexam", "Determination exam"], ["requestexam", "Exam on request"]]);
+    assert.equal(await page.$eval("dialog[open] select[name=mode]", (select) => select.value), "counts", "a new exam counts with");
+    assert.deepEqual(
+      await page.$$eval("dialog[open] input[name=categories]", (boxes) => boxes.map((box) => [box.value, box.checked])),
+      [["manualTests", true], ["participation", true], ["homework", true]],
+      "one box per category the course uses, all ticked"
+    );
+    assert.equal(await page.$("dialog[open] input[name=maxPoints]"), null, "an exam takes a grade, not points");
+
+    await page.type("dialog[open] input[name=name]", "Feststellung");
+    for (const category of ["manualTests", "participation", "homework"]) await click(page, `dialog[open] input[name=categories][value=${category}]`);
+    await click(page, "dialog[open] button[type=submit]");
+    await page.waitForFunction(() => /at least one category/.test(document.querySelector("dialog[open]")?.textContent ?? ""), { timeout: 5000 });
+    assert.equal((await sheetAnswer()).columns.filter((column) => column.category === null).length, 0, "nothing was created");
+
+    for (const category of ["manualTests", "participation", "homework"]) await click(page, `dialog[open] input[name=categories][value=${category}]`);
+    await page.select("dialog[open] select[name=mode]", "replaces");
+    await click(page, "dialog[open] button[type=submit]");
+    await page.waitForFunction(() => [...document.querySelectorAll("th.sl-exam-column-head")].some((th) => th.title.split("\n")[0] === "Feststellung"), { timeout: 10000 });
+    const exam = (await sheetAnswer()).columns.find((column) => column.name === "Feststellung");
+    made.push(exam.id);
+    // The list is stored in full: a category the course does not use stays covered, for the day it gets a weight.
+    assert.deepEqual([exam.kind, exam.category, exam.mode, exam.categories], ["determinationexam", null, "replaces", allCategories]);
+    const head = await page.$eval(`th[data-column="${exam.id}"]`, (th) => ({ title: th.title, under: th.closest("table").querySelector("th.sl-exam-exams").colSpan }));
+    assert.match(head.title, /\nDetermination exam\nReplaces: Manual tests, Participation, Homework/, "the header's hover says what the exam does");
+    assert.equal(head.under, 1, "under the exams' heading");
+    assert.equal(await page.$eval(`tfoot input.sl-exam-weight[data-assessment="${exam.id}"], tfoot [data-column="${exam.id}"] input.sl-exam-weight`, (input) => input.value), "100", "with a weight like every column");
+
+    // Its dialog afterwards: the kind is fixed, the mode and the boxes save as they change, never down to none.
+    await openColumnDialog(exam);
+    assert.equal(await page.$("dialog[open] select[name=kind]"), null, "the kind cannot be changed");
+    assert.equal(await page.$eval("dialog[open] .sl-exam-exam-kind-line", (line) => line.textContent), "Determination exam");
+    await click(page, "dialog[open] input[name=categories][value=homework]");
+    await settled("dialog[open] .sl-exam-exam-categories");
+    await eventually(async () => (await sheetAnswer()).columns.find((column) => column.id === exam.id).categories, (covered) => !covered.includes("homework"));
+    await click(page, "dialog[open] input[name=categories][value=manualTests]");
+    await settled("dialog[open] .sl-exam-exam-categories");
+    await click(page, "dialog[open] input[name=categories][value=participation]");
+    await page.waitForSelector("dialog[open] .sl-exam-exam-categories.is-refused", { timeout: 5000 });
+    assert.deepEqual(usedOf((await sheetAnswer()).columns.find((column) => column.id === exam.id).categories), ["participation"], "the last category stays stored");
+    for (const category of ["participation", "manualTests", "homework"]) {
+      await click(page, `dialog[open] input[name=categories][value=${category}]`);
+      await settled("dialog[open] .sl-exam-exam-categories");
+    }
+    await eventually(async () => (await sheetAnswer()).columns.find((column) => column.id === exam.id).categories, (covered) => usedOf(covered).length === 3);
+    await closeColumnDialog();
+  });
+
+  test("a determination exam is the proposal of a student without other results and colours only that row; the record names it at each replaced category", async () => {
+    const exam = (await sheetAnswer()).columns.find((column) => column.name === "Feststellung");
+    await openSheet();
+    const tones = () => page.$$eval(".sl-exam-sheet tbody tr[data-student]", (rows) => Object.fromEntries(rows.map((tr) => [tr.dataset.student, tr.dataset.tone ?? null])));
+    const before = await tones();
+    assert.equal(before[third], null, "without results the row is uncoloured");
+
+    await page.focus(resultField(exam, third));
+    await page.keyboard.type("3");
+    await page.keyboard.press("ArrowUp");
+    await settled(resultField(exam, third));
+    assert.equal((await page.evaluate(() => document.activeElement?.dataset.student)), second, "the arrow keys move through an exam's cells");
+    const row = await eventually(() => overviewRow(third), (found) => found.proposal !== null);
+    assert.deepEqual([row.results[exam.id].grade, row.proposal.grade, row.effective], [3, 3, 3], "the exam's grade is the proposal");
+    assert.deepEqual(Object.keys(row.categories).sort(), ["homework", "manualTests", "participation"], "each covered category is that grade");
+    assert.ok(Object.values(row.categories).every((category) => category.grade === 3 && category.replacedBy.includes(exam.id)));
+    await eventually(tones, (now) => now[third] === "grade-3");
+    assert.deepEqual({ ...(await tones()), [third]: null }, before, "only that row changed its colour");
+    assert.equal((await readGradeCell(page, third)).grade, "3");
+
+    // The record: every replaced category names the exam, and the exam is listed by its kind.
+    await openPage(page, `/exam/courses/${course.id}/students/${third}?semester=ws`, ".sl-exam-table");
+    const record = await page.evaluate(() => ({
+      replaced: [...document.querySelectorAll(".sl-exam-replaced-by")].map((span) => span.textContent),
+      text: document.body.textContent,
+    }));
+    assert.deepEqual(record.replaced, ["replaced by Feststellung", "replaced by Feststellung", "replaced by Feststellung"]);
+    assert.match(record.text, /Determination exam/, "the results list the exam by its kind");
+  });
+
+  test("an exam on request that counts with the manual tests moves that student's proposal", async () => {
+    const date = year.startsOn;
+    // The second student so far: 11/20 in a test and 55 % in a homework, from the switch's check.
+    const before = await overviewRow(second);
+    const firstBefore = (await overviewRow(first)).proposal.fraction;
+    assert.ok(before.categories.manualTests, "the student has a manual test");
+    const wish = await addColumn({ kind: "requestexam", name: "Wunschprüfung", date, mode: "counts", categories: ["manualTests"] });
+    await openSheet();
+    assert.match(await page.$eval(`th[data-column="${wish.id}"]`, (th) => th.title), /\nExam on request\nCounts with: Manual tests(\n|$)/);
+    await page.focus(resultField(wish, second));
+    await page.keyboard.type("1");
+    await page.keyboard.press("Tab");
+    await settled(resultField(wish, second));
+    const after = await eventually(() => overviewRow(second), (row) => row.results[wish.id]);
+    // One more result among the manual tests: (55 % + 100 %) / 2.
+    assert.ok(Math.abs(after.categories.manualTests.fraction - (before.categories.manualTests.fraction + 1) / 2) < 1e-9, `the 1 counts as 100 % beside the test: ${after.categories.manualTests.fraction}`);
+    assert.equal(after.categories.manualTests.replacedBy, undefined, "nothing is replaced");
+    assert.equal(after.categories.homework.fraction, before.categories.homework.fraction, "a category it does not cover stays");
+    assert.ok(after.proposal.fraction > before.proposal.fraction, "the proposal moved");
+    const cell = await readGradeCell(page, second);
+    assert.equal(cell.grade, String(after.proposal.grade), "and the sheet follows without a reload");
+    assert.equal((await overviewRow(first)).proposal.fraction, firstBefore, "the other students' proposals stay");
+  });
+
+  test("one exam covers different categories for two students, chosen in their cells' popovers, marked in the cell, and goes back to the column's", async () => {
+    const exam = (await sheetAnswer()).columns.find((column) => column.name === "Feststellung");
+    assert.equal((await putResult(exam, second, { grade: 2 })).status, 200);
+    await openSheet();
+    assert.equal(await reachMark(exam, third), null, "a result that follows its column carries no mark");
+    assert.equal(await page.$(`${resultCell(exam, first)} .sl-exam-reach:not([hidden])`), null);
+    await page.focus(resultField(exam, first));
+    assert.equal(await page.$(`${resultCell(exam, first)} .sl-exam-note-popover`), null, "a cell without a result opens no popover");
+
+    // The third student: the exam replaces the manual tests only.
+    let panel = await openReach(exam, third);
+    assert.equal(await page.$eval(`${panel} select.sl-exam-reach-mode`, (select) => select.value), "replaces", "the popover shows what applies: the column's mode");
+    assert.deepEqual(await page.$$eval(`${panel} input[type=checkbox]`, (boxes) => boxes.map((box) => [box.value, box.checked])), [["manualTests", true], ["participation", true], ["homework", true]]);
+    assert.equal(await page.$eval(`${panel} .sl-exam-reach-back`, (back) => back.hidden), true, "nothing to go back from yet");
+    for (const category of ["participation", "homework"]) {
+      await click(page, `${panel} input[type=checkbox][value=${category}]`);
+      await settled(`${panel} .sl-exam-reach-categories`);
+    }
+    let row = await eventually(() => overviewRow(third), (found) => usedOf(found.results[exam.id].categories).length === 1);
+    assert.deepEqual([row.results[exam.id].mode, usedOf(row.results[exam.id].categories), row.results[exam.id].own], ["replaces", ["manualTests"], true]);
+    assert.deepEqual(Object.keys(row.categories), ["manualTests"], "only the manual tests are the exam's grade now");
+    assert.match(await reachMark(exam, third), /differing from the column – Replaces: Manual tests$/, "the mark names the mode and the categories");
+    // The last box cannot go: refused at the list, nothing sent.
+    await click(page, `${panel} input[type=checkbox][value=manualTests]`);
+    await page.waitForSelector(`${panel} .sl-exam-reach-categories.is-refused`, { timeout: 5000 });
+    assert.deepEqual(usedOf((await overviewRow(third)).results[exam.id].categories), ["manualTests"]);
+    await click(page, `${panel} input[type=checkbox][value=manualTests]`);
+
+    // The second student: the same exam counts with, in every category.
+    panel = await openReach(exam, second);
+    await page.select(`${panel} select.sl-exam-reach-mode`, "counts");
+    await settled(`${panel} select.sl-exam-reach-mode`);
+    row = await eventually(() => overviewRow(second), (found) => found.results[exam.id].mode === "counts");
+    assert.deepEqual([row.results[exam.id].categories, row.results[exam.id].own, row.results[exam.id].grade], [allCategories, true, 2]);
+    assert.match(await reachMark(exam, second), /Counts with: Manual tests, Participation, Homework$/);
+    assert.equal((await sheetAnswer()).columns.find((column) => column.id === exam.id).mode, "replaces", "the column keeps its own");
+
+    // Back to the column's: the result follows it again, and the mark goes.
+    panel = await openReach(exam, third);
+    await click(page, `${panel} .sl-exam-reach-back`);
+    row = await eventually(() => overviewRow(third), (found) => found.results[exam.id].own === false);
+    assert.deepEqual([row.results[exam.id].mode, row.results[exam.id].categories, row.results[exam.id].grade], ["replaces", allCategories, 3]);
+    await eventually(() => reachMark(exam, third), (mark) => mark === null);
+    assert.deepEqual(await page.$$eval(`${panel} input[type=checkbox]`, (boxes) => boxes.map((box) => box.checked)), [true, true, true], "the popover shows the column's again");
   });
 });
 
@@ -8095,9 +8442,9 @@ describe("weights and a test on paper from the pool", () => {
     await grade(username, freeCol, "1");
     await grade(username, 1 - freeCol, "5");
     await grade(other, 0, "2");
-    // (2 × 94 % + 25 %) / 3 = 71 %; group B: 81.5 %.
+    // The mean grade (2 × 1 + 5) / 3 = 2.33 is 77.2 % on the curve of 88/75/63/50; group B: a 2, 81.5 %.
     await page.waitForFunction(
-      (user) => /71/.test(document.querySelector(`.sl-exam-correction-table tr[data-username="${user}"] .sl-exam-correction-result`).textContent),
+      (user) => /77/.test(document.querySelector(`.sl-exam-correction-table tr[data-username="${user}"] .sl-exam-correction-result`).textContent),
       { timeout: 10000 },
       username
     );
@@ -8108,13 +8455,13 @@ describe("weights and a test on paper from the pool", () => {
     const column = sheetView.columns.find((candidate) => candidate.testId === testId);
     assert.deepEqual([column.paper, column.readOnly], [true, true]);
     const own = sheetView.students.find((row) => row.username === username).results[column.id];
-    assert.ok(Math.abs(own.value - 0.71) < 1e-9, `the field holds 71 %, not ${own.value}`);
+    assert.ok(Math.abs(own.value - (0.88 - (5 / 6) * 0.13)) < 1e-4, `the field holds 77.2 %, not ${own.value}`);
     assert.equal((await fetchAs(teacher, `/exam/api/assessments/${column.id}/results/${username}`, { method: "PUT", body: { percent: 10 } })).status, 409, "the field takes no typed result");
     await openPage(page, `/exam/courses/${course.id}/gradebook`, `.sl-exam-sheet td[data-column="${column.id}"][data-student="${username}"]`);
     assert.equal(await page.$(`.sl-exam-sheet input.sl-exam-cell[data-assessment="${column.id}"]`), null, "no field to type into");
     const paperCell = await page.$eval(`.sl-exam-sheet td[data-column="${column.id}"][data-student="${username}"]`, (td) => ({ text: td.textContent, title: td.querySelector(".sl-exam-online-text")?.title ?? td.title }));
     assert.match(paperCell.text, /^[1-5]$/, `the cell shows the grade, not ${paperCell.text}`);
-    assert.match(paperCell.title, /71/, "the percentage on hover");
+    assert.match(paperCell.title, /77/, "the percentage on hover");
 
     // The student's result, once the test is released (offline-test-grade-release).
     assert.equal(JSON.stringify((await fetchAs(student, "/exam/api/my/results")).json).includes("Quickie REST"), false, "not before the release");

@@ -540,6 +540,95 @@ describe("the column tools", () => {
     assert.equal(count(), before + 1, "nothing was created but the other teacher's project");
   });
 
+  test("an exam column: created by default, narrowed, changed and read; no category, an unknown one and a mode elsewhere are refused", async () => {
+    const all = ["onlineTests", "manualTests", "shortTests", "presentations", "projects", "participation", "homework"];
+    const count = () => db.prepare("SELECT COUNT(*) AS n FROM assessment").get().n;
+    // A determination exam by default, in a course whose presentations weigh 0 %.
+    const determination = await call("create_column", { courseId: unweighted.id, kind: "determinationexam", date: "2026-10-20", name: "Feststellungsprüfung Huber" });
+    assert.deepEqual([determination.kind, determination.category, determination.mode, determination.categories], ["determinationexam", null, "counts", all]);
+    // An oral exam that counts with the tests.
+    const oral = await call("create_column", { courseId: unweighted.id, kind: "requestexam", date: "2026-10-21", name: "Mündliche Prüfung", categories: ["manualTests"] });
+    const sheet = async () => (await call("get_gradebook", { courseId: unweighted.id, semester: "ws" })).columns;
+    assert.deepEqual((await sheet()).map((column) => [column.kind, column.mode, column.categories]), [
+      ["determinationexam", "counts", all],
+      ["requestexam", "counts", ["manualTests"]],
+    ], "the gradebook answers kind, mode and covered categories, the exams after the last category");
+    assert.deepEqual((await call("get_gradebook", { courseId: unweighted.id, semester: "ws", students: false })).columns.map((column) => column.categories.length), [7, 1]);
+
+    const before = count();
+    const empty = await refusal(call("create_column", { courseId: unweighted.id, kind: "requestexam", date: "2026-10-22", categories: [] }));
+    assert.equal(empty.status, 400);
+    assert.match(empty.message, /categories/, "No category: the refusal names the field");
+    const unknown = await refusal(call("create_column", { courseId: unweighted.id, kind: "requestexam", date: "2026-10-22", categories: ["oral"] }));
+    assert.deepEqual([unknown.status, /categories/.test(unknown.message)], [400, true]);
+    const mode = await refusal(call("create_column", { courseId: unweighted.id, kind: "requestexam", date: "2026-10-22", mode: "instead" }));
+    assert.deepEqual([mode.status, /mode/.test(mode.message)], [400, true]);
+    assert.equal((await refusal(call("create_column", { courseId: unweighted.id, kind: "determinationexam", date: "2026-10-22", maxPoints: 10 }))).status, 400, "an exam refuses a maximum");
+    assert.equal(count(), before, "nothing was created");
+
+    const changed = await call("update_column", { columnId: oral.id, mode: "replaces", categories: ["manualTests", "homework"] });
+    assert.deepEqual([changed.mode, changed.categories], ["replaces", ["manualTests", "homework"]]);
+    assert.equal((await refusal(call("update_column", { columnId: oral.id, categories: [] }))).status, 400);
+    // A mode for a homework.
+    const homework = await call("create_column", { courseId: unweighted.id, kind: "homework", name: "No exam", date: "2026-10-23" });
+    const elsewhere = await refusal(call("update_column", { columnId: homework.id, name: "renamed", mode: "replaces" }));
+    assert.deepEqual([elsewhere.status, /mode/.test(elsewhere.message)], [400, true]);
+    assert.equal(getColumn(db, homework.id).name, "No exam", "and the column stays as it was");
+    assert.equal((await refusal(call("create_column", { courseId: unweighted.id, kind: "homework", date: "2026-10-23", categories: ["homework"] }))).status, 400);
+    assert.equal((await refusal(call("release_column", { columnId: oral.id }))).status, 409, "an exam has no release");
+    await call("delete_column", { columnId: homework.id, results: 0, notes: 0 });
+    await call("delete_column", { columnId: oral.id, results: 0, notes: 0 });
+    await call("delete_column", { columnId: determination.id, results: 0, notes: 0 });
+  });
+
+  test("an exam's grades are checked and entered like a presentation's, each student with categories of their own, and the proposal follows", async () => {
+    const exam = await call("create_column", { courseId: unweighted.id, kind: "determinationexam", date: "2026-10-20", mode: "replaces" });
+    const row = async (username) => (await call("get_gradebook", { courseId: unweighted.id, semester: "ws" })).students.find((student) => student.username === username);
+    // Entering an exam's grade.
+    const single = [{ username: "anna", grade: 3 }];
+    const checked = await call("check_results", { columnId: exam.id, results: single });
+    assert.deepEqual([checked.written, checked.plan[0].before, checked.plan[0].after], [false, null, { percent: 69, grade: 3 }], "the plan shows the result before and after");
+    assert.equal((await row("anna")).proposal, null, "a check enters nothing");
+    await call("set_results", { columnId: exam.id, results: single });
+    assert.deepEqual([(await row("anna")).proposal.grade, (await row("ben")).proposal], [3, null], "the student's proposal follows the exam, the classmate's does not");
+    assert.deepEqual(resultsOf(db, "anna").courses.find((entry) => entry.id === unweighted.id).entries.map((entry) => [entry.kind, entry.grade]), [["determinationexam", 3]], "the result reaches its student at once");
+
+    // Different categories per student.
+    const batch = [
+      { username: "anna", grade: 3, categories: ["manualTests", "shortTests"] },
+      { username: "ben", grade: 4, categories: ["shortTests", "participation", "homework"] },
+    ];
+    const plan = (await call("check_results", { columnId: exam.id, results: batch })).plan;
+    assert.deepEqual(plan.map((entry) => [entry.username, entry.before?.categories, entry.after.mode, entry.after.categories]), [
+      ["anna", undefined, "replaces", ["manualTests", "shortTests"]],
+      ["ben", undefined, "replaces", ["shortTests", "participation", "homework"]],
+    ], "the plan shows both with their categories");
+    await call("set_results", { columnId: exam.id, results: batch });
+    const anna = await row("anna");
+    const ben = await row("ben");
+    assert.deepEqual([Object.keys(anna.categories), Object.keys(ben.categories).sort()], [["manualTests", "shortTests"], ["homework", "participation", "shortTests"]], "each proposal follows the exam in its own used categories alone");
+    assert.deepEqual([anna.results[exam.id].own, anna.results[exam.id].categories, anna.categories.manualTests.replacedBy], [true, ["manualTests", "shortTests"], [exam.id]]);
+
+    const back = await call("set_results", { columnId: exam.id, results: [{ username: "anna", grade: 3, followColumn: true }] });
+    assert.deepEqual(back.plan[0].after, { percent: 69, grade: 3 }, "the way back to the column's");
+    assert.equal((await row("anna")).results[exam.id].own, false);
+    const refused = await refusal(call("check_results", { columnId: exam.id, results: [{ username: "anna", grade: 3, categories: [] }, { username: "ben", grade: 9 }] }));
+    assert.deepEqual(refused.problems.map((problem) => problem.field), ["results[0].categories", "results[1].grade"]);
+    const homework = await call("create_column", { courseId: unweighted.id, kind: "homework", date: "2026-10-23" });
+    const elsewhere = await refusal(call("set_results", { columnId: homework.id, results: [{ username: "anna", percent: 80, categories: ["homework"] }] }));
+    assert.deepEqual(elsewhere.problems.map((problem) => problem.field), ["results[0].categories"]);
+
+    // A grade result answers the curve: a 1 is 100 %.
+    const participation = await call("create_column", { courseId: course.id, kind: "plusminus", date: "2026-10-24" });
+    const one = await call("set_results", { columnId: participation.id, results: [{ username: "anna", grade: 1 }] });
+    assert.deepEqual(one.plan[0].after, { percent: 100, grade: 1 });
+    const typed = (await call("get_gradebook", { courseId: course.id, semester: "ws" })).students.find((student) => student.username === "anna").results[participation.id];
+    assert.deepEqual(typed, { value: 1, points: null, grade: 1 }, "the shape of a grade result is unchanged");
+    await call("delete_column", { columnId: participation.id, results: 1, notes: 0 });
+    await call("delete_column", { columnId: homework.id, results: 0, notes: 0 });
+    await call("delete_column", { columnId: exam.id, results: 2, notes: 0 });
+  });
+
   test("delete an empty column; wrong counts are refused and nothing goes", async () => {
     const empty = await call("create_column", { courseId: course.id, kind: "homework", name: "Empty", date: "2026-10-12" });
     const gone = await call("delete_column", { columnId: empty.id, results: 0, notes: 0 });

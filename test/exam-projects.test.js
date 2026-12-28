@@ -176,7 +176,7 @@ describe("the migration to project handouts", () => {
     assert.deepEqual(read.handouts, []);
     assert.deepEqual(read.variables, []);
     assert.deepEqual(read.groups, []);
-    assert.deepEqual(db.prepare("SELECT * FROM manual_entry ORDER BY id").all().map((row) => ({ ...row })), before, "every result unchanged");
+    assert.deepEqual(db.prepare("SELECT * FROM manual_entry ORDER BY id").all().map((row) => ({ ...row })), before.map((row) => ({ ...row, exam_mode: null })), "every result unchanged, with the later column of an exam's result empty");
     assert.deepEqual(courseProjects(db, course.id), [{ id: project.id, name: "Webshop", date: "2027-01-20", state: "notStarted", handouts: 0 }]);
 
     const next = createYear(db, { name: "2027/28", startsOn: "2027-09-06", summerStartsOn: "2028-02-14", endsOn: "2028-06-30" });

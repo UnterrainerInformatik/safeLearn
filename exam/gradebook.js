@@ -26,7 +26,7 @@ import {
   validDate,
   weightCategories,
 } from "./classes.js";
-import { bandMidpoint, entryCategory, gradeFor, proposal, semesterOf, semesters, yearProposal } from "./grading.js";
+import { bandMidpoint, entryCategory, examKinds, examModes, gradeFor, gradeFraction, proposal, semesterOf, semesters, yearProposal } from "./grading.js";
 import { reviewOpenCondition } from "./attempts.js";
 import { countingGroups, hasTwoGroups, isPaper, viennaDate } from "./tests.js";
 import { paperResults } from "./paper-grades.js";
@@ -44,10 +44,14 @@ const handoutNamedKinds = Object.freeze(["homework", "project"]);
 export { defaultScale };
 
 /**
- * The kinds of manual column: those of the categories, and a project's `+`/`-`
- * column (`projectmark`), which counts towards nothing (design D1).
+ * The kinds of manual column: those of the categories, a project's `+`/`-`
+ * column (`projectmark`), which counts towards nothing (design D1), and the
+ * two kinds of exam, which belong to no category and count in the ones they
+ * cover (grade-mean-categories D9).
  */
-export const entryKinds = Object.freeze([...Object.keys(entryCategory), "projectmark"]);
+export const entryKinds = Object.freeze([...Object.keys(entryCategory), "projectmark", ...examKinds]);
+
+export { examKinds, examModes };
 
 /**
  * The kinds of column that reach students only once released, an offline
@@ -60,9 +64,15 @@ export const releaseKinds = Object.freeze(["test", "shorttest", "homework"]);
 /**
  * The kinds whose result is a grade from 1 to 5 the teacher types (design D3).
  * Participation (`plusminus`) is one too, and also takes the shortcuts of
- * `participationShortcuts`.
+ * `participationShortcuts`. An exam's result is typed, checked and shown like
+ * a presentation's (grade-mean-categories D9).
  */
-const gradeKinds = Object.freeze(["presentation", "project", "plusminus"]);
+const gradeKinds = Object.freeze(["presentation", "project", "plusminus", ...examKinds]);
+
+/** Whether `kind` is one of the two kinds of exam. */
+function isExam(kind) {
+  return examKinds.includes(kind);
+}
 
 /** A participation field's shortcuts and the grade each one stands for. */
 const participationShortcuts = Object.freeze({ "+": 1, o: 3, O: 3, "-": 5, "−": 5 });
@@ -75,15 +85,148 @@ function participationGrade(input) {
 
 /**
  * The category a column of `kind` is shown in: the one it counts towards, and
- * for a project's mark column its project's, `projects`.
+ * for a project's mark column its project's, `projects`. Null for an exam,
+ * which stands in a group of its own (grade-mean-categories D12).
  */
 function shownCategory(kind) {
+  if (isExam(kind)) return null;
   return kind === "projectmark" ? "projects" : entryCategory[kind];
 }
 
-/** Whether `course` uses the category a column or entry of `kind` is shown in. */
+/**
+ * Whether `course` uses the category a column or entry of `kind` is shown in.
+ * An exam belongs to none and is in use on every course.
+ */
 function kindInUse(course, kind) {
+  if (isExam(kind)) return true;
   return course.categoriesInUse.includes(kind === "online" ? "onlineTests" : shownCategory(kind));
+}
+
+// ------------------------------------------------- what an exam covers
+
+/** Whether the database holds exams yet (migration 061). One before it answers every read without them. */
+function hasExams(db) {
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'assessment_cover'").get());
+}
+
+/** Categories in the config sheet's order, each once. */
+function inSheetOrder(categories) {
+  return weightCategories.filter((category) => categories.includes(category));
+}
+
+/** A refusal that names the field of the request it is about, for a batch's list of problems. */
+function refusedField(field, key, params = {}) {
+  const error = new InvalidInputError(key, params);
+  error.field = field;
+  return error;
+}
+
+/** An exam's mode as given: `counts` or `replaces`. */
+function examMode(value) {
+  if (!examModes.includes(value)) throw refusedField("mode", "exam.errors.gradebook.examMode", { modes: examModes.join(", ") });
+  return value;
+}
+
+/** The categories an exam covers as given: at least one, each one of the config sheet's. Stored in full (D10). */
+function examCategories(value) {
+  if (!Array.isArray(value) || value.length === 0) throw refusedField("categories", "exam.errors.gradebook.examCategoriesEmpty");
+  const unknown = value.find((category) => !weightCategories.includes(category));
+  if (unknown !== undefined) throw refusedField("categories", "exam.errors.gradebook.examCategoryUnknown", { category: String(unknown), categories: weightCategories.join(", ") });
+  return inSheetOrder(value);
+}
+
+/** Refuses a mode, covered categories or the way back to the column's for anything but an exam. */
+function refuseReach(input) {
+  for (const field of ["mode", "categories", "followColumn"]) {
+    if (input?.[field] !== undefined) throw refusedField(field, "exam.errors.gradebook.examOnly", { field });
+  }
+}
+
+/** The categories the exam column `id` covers, in the config sheet's order. */
+function columnCover(db, id) {
+  if (!hasExams(db)) return [];
+  return inSheetOrder(db.prepare("SELECT category FROM assessment_cover WHERE assessment_id = ?").all(id).map((row) => row.category));
+}
+
+/** The covered categories of every exam column of a course, by column id. */
+function columnCovers(db, courseId) {
+  const covers = new Map();
+  if (!hasExams(db)) return covers;
+  const rows = db.prepare("SELECT c.assessment_id AS id, c.category FROM assessment_cover c JOIN assessment a ON a.id = c.assessment_id WHERE a.course_id = ?").all(courseId);
+  for (const row of rows) covers.set(row.id, [...(covers.get(row.id) ?? []), row.category]);
+  for (const [id, categories] of covers) covers.set(id, inSheetOrder(categories));
+  return covers;
+}
+
+/** The categories the results of a course cover on their own, by result id; a result without its own is absent. */
+function resultCovers(db, courseId) {
+  const covers = new Map();
+  if (!hasExams(db)) return covers;
+  const rows = db
+    .prepare(
+      `SELECT c.result_id AS id, c.category FROM result_cover c JOIN manual_entry e ON e.id = c.result_id
+       JOIN assessment a ON a.id = e.assessment_id WHERE a.course_id = ?`
+    )
+    .all(courseId);
+  for (const row of rows) covers.set(row.id, [...(covers.get(row.id) ?? []), row.category]);
+  for (const [id, categories] of covers) covers.set(id, inSheetOrder(categories));
+  return covers;
+}
+
+/** Writes the list of categories the exam column `id` covers, replacing the one there was. */
+function writeColumnCover(db, id, categories) {
+  db.prepare("DELETE FROM assessment_cover WHERE assessment_id = ?").run(id);
+  const insert = db.prepare("INSERT INTO assessment_cover (assessment_id, category) VALUES (?, ?)");
+  for (const category of categories) insert.run(id, category);
+}
+
+/**
+ * What applies to one student's result in the exam column `column` (a row
+ * with its `cover`): the result's own mode and categories where it has them,
+ * else its column's (D10). `own` says which. Null without a result.
+ */
+function resultReach(db, column, username) {
+  const entry = db.prepare("SELECT id, exam_mode FROM manual_entry WHERE assessment_id = ? AND username = ?").get(column.id, username);
+  if (!entry) return null;
+  if (entry.exam_mode === null) return { mode: column.exam_mode, categories: column.cover, own: false };
+  const categories = db.prepare("SELECT category FROM result_cover WHERE result_id = ?").all(entry.id).map((row) => row.category);
+  return { mode: entry.exam_mode, categories: inSheetOrder(categories), own: true };
+}
+
+/**
+ * What a write to a result says about its reach, checked: `undefined` leaves
+ * it as it is, `null` takes the result's own away so that it follows its
+ * column, and `{ mode, categories }` gives it its own - a field left out
+ * taking what applies to the student now. Refused for anything but an exam.
+ */
+function reachInput(input, column) {
+  if (!isExam(column.kind)) {
+    refuseReach(input);
+    return undefined;
+  }
+  const { mode, categories, followColumn } = input ?? {};
+  if (followColumn !== undefined && typeof followColumn !== "boolean") throw refusedField("followColumn", "exam.errors.gradebook.examFollowColumn");
+  if (followColumn === true) {
+    if (mode !== undefined || categories !== undefined) throw refusedField("followColumn", "exam.errors.gradebook.examFollowColumn");
+    return null;
+  }
+  if (mode === undefined && categories === undefined) return undefined;
+  return { mode: mode === undefined ? null : examMode(mode), categories: categories === undefined ? null : examCategories(categories) };
+}
+
+/** Applies a checked reach (`reachInput`) to one student's result in the exam column `column`. */
+function writeReach(db, column, username, reach) {
+  if (reach === undefined) return;
+  const entry = db.prepare("SELECT id FROM manual_entry WHERE assessment_id = ? AND username = ?").get(column.id, username);
+  const applies = resultReach(db, column, username);
+  db.prepare("DELETE FROM result_cover WHERE result_id = ?").run(entry.id);
+  if (reach === null) {
+    db.prepare("UPDATE manual_entry SET exam_mode = NULL WHERE id = ?").run(entry.id);
+    return;
+  }
+  db.prepare("UPDATE manual_entry SET exam_mode = ? WHERE id = ?").run(reach.mode ?? applies.mode, entry.id);
+  const insert = db.prepare("INSERT INTO result_cover (result_id, category) VALUES (?, ?)");
+  for (const category of reach.categories ?? applies.categories) insert.run(entry.id, category);
 }
 
 // ----------------------------------------------------------------- the scale
@@ -231,6 +374,8 @@ function columnFromRow(row, results = 0, notes = 0) {
     ...(handoutNamedKinds.includes(row.kind) || followingTestColumn(row) ? { nameFromHandout: row.name_from_handout === 1 } : {}),
     // Whether a homework's due date follows its hand-out day (homework-from-lesson-plan D5); 0 before migration 053.
     ...(row.kind === "homework" ? { dueFollows: row.due_follows === 1 } : {}),
+    // An exam's mode and the categories it covers, what each of its results starts with (grade-mean-categories D10).
+    ...(isExam(row.kind) ? { mode: row.exam_mode, categories: row.cover ?? [] } : {}),
   };
 }
 
@@ -277,7 +422,9 @@ function testFields(test) {
 /** A column's row with the offline test it belongs to, if any, as `test_id`. */
 function getColumnRow(db, id) {
   const found = db.prepare("SELECT * FROM assessment WHERE id = ?").get(id);
-  const row = found ? { ...found, ...testFields(testsByColumn(db, found.course_id).get(found.id)) } : undefined;
+  const row = found
+    ? { ...found, ...testFields(testsByColumn(db, found.course_id).get(found.id)), ...(isExam(found.kind) ? { cover: columnCover(db, found.id) } : {}) }
+    : undefined;
   if (!row) throw new NotFoundError("exam.errors.gradebook.noColumn", { id });
   return row;
 }
@@ -361,8 +508,9 @@ function semesterDate(db, row) {
  * config sheet's order, then by date, then by when they were added. Within
  * projects, each project's mark columns stand right before it (design D5).
  * Columns of a category the course does not use are left out (design D4).
- * With `semester`, only the columns dated in it; a mark column goes by its
- * project's date.
+ * The exams, which have no category, stand after the last one
+ * (grade-mean-categories D12). With `semester`, only the columns dated in it;
+ * a mark column goes by its project's date.
  */
 export function courseColumns(db, courseId, semester = null) {
   const course = getCourse(db, courseId);
@@ -375,8 +523,9 @@ export function courseColumns(db, courseId, semester = null) {
       .all(courseId)
       .map((row) => [row.id, row.n])
   );
-  const order = (column) => weightCategories.indexOf(column.category);
+  const order = (column) => (column.category === null ? weightCategories.length : weightCategories.indexOf(column.category));
   const tests = testsByColumn(db, courseId);
+  const covers = columnCovers(db, courseId);
   const rows = db.prepare("SELECT * FROM assessment WHERE course_id = ? ORDER BY held_on, created_at, id").all(courseId);
   const notes = columnNoteCounts(db, courseId, rows);
   for (const [id, n] of paperCounts(db, courseId)) counts.set(id, n);
@@ -389,7 +538,7 @@ export function courseColumns(db, courseId, semester = null) {
     return assignment === undefined ? {} : { assignment };
   };
   const manual = rows.map((row) => ({
-    ...columnFromRow({ ...row, ...testFields(tests.get(row.id)) }, counts.get(row.id) ?? 0, notes.get(row.id) ?? 0),
+    ...columnFromRow({ ...row, ...testFields(tests.get(row.id)), cover: covers.get(row.id) }, counts.get(row.id) ?? 0, notes.get(row.id) ?? 0),
     ...(projects.get(row.id) ?? {}),
     ...homeworkFields(db, row),
     ...assignmentOf(row),
@@ -450,6 +599,8 @@ function columnProject(db, courseId, projectId) {
 export function columnCounts(db, courseId) {
   const counts = { onlineTests: onlineColumns(db, courseId).length };
   for (const { kind } of db.prepare("SELECT kind FROM assessment WHERE course_id = ?").all(courseId)) {
+    // An exam belongs to no category, so no category's weight hides it.
+    if (isExam(kind)) continue;
     const category = shownCategory(kind);
     counts[category] = (counts[category] ?? 0) + 1;
   }
@@ -464,7 +615,9 @@ export function columnCounts(db, courseId) {
  * column (`projectmark`) names its project as `projectId`. Only a category
  * the course uses takes a new column (design D4). A test, short test or
  * homework starts not released (column-grade-release D5): `released_at` stays
- * NULL.
+ * NULL. An exam (`determinationexam`, `requestexam`) is added whatever the
+ * course's weights, with a `mode` and the `categories` it covers: left out,
+ * it counts with every category (grade-mean-categories D9, D10).
  */
 export function createColumn(db, courseId, input) {
   const course = getCourse(db, courseId);
@@ -473,6 +626,10 @@ export function createColumn(db, courseId, input) {
     throw new InvalidInputError("exam.errors.gradebook.columnKind", { kinds: entryKinds.join(", ") });
   }
   if (!kindInUse(course, kind)) throw new InvalidInputError("exam.errors.gradebook.categoryNotInUse", { category: shownCategory(kind) });
+  const exam = isExam(kind);
+  if (!exam) refuseReach(input);
+  const mode = !exam ? null : input.mode === undefined || input.mode === null ? "counts" : examMode(input.mode);
+  const cover = !exam ? null : input.categories === undefined || input.categories === null ? [...weightCategories] : examCategories(input.categories);
   const projectId = kind === "projectmark" ? columnProject(db, courseId, input.projectId) : null;
   if (kind !== "projectmark" && input.projectId !== undefined && input.projectId !== null) {
     throw new InvalidInputError("exam.errors.gradebook.projectIdNotMark");
@@ -486,8 +643,11 @@ export function createColumn(db, courseId, input) {
   // `project_id` only where there is one, so a database before 014 still takes a column;
   // `weight` only where one is given, so a database before 033 still does (column-weight D1).
   const id = inTransaction(db, () => {
-    const { lastInsertRowid } =
-      projectId === null
+    const { lastInsertRowid } = exam
+      ? db
+          .prepare("INSERT INTO assessment (course_id, kind, name, held_on, max_points, created_at, exam_mode) VALUES (?, ?, ?, ?, ?, ?, ?)")
+          .run(courseId, kind, name, date, maxPoints, now(), mode)
+      : projectId === null
         ? db
             .prepare("INSERT INTO assessment (course_id, kind, name, held_on, max_points, created_at) VALUES (?, ?, ?, ?, ?, ?)")
             .run(courseId, kind, name, date, maxPoints, now())
@@ -495,6 +655,7 @@ export function createColumn(db, courseId, input) {
             .prepare("INSERT INTO assessment (course_id, kind, name, held_on, max_points, created_at, project_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
             .run(courseId, kind, name, date, maxPoints, now(), projectId);
     if (weight !== null && weight !== 100) db.prepare("UPDATE assessment SET weight = ? WHERE id = ?").run(weight, lastInsertRowid);
+    if (exam) writeColumnCover(db, lastInsertRowid, cover);
     // A homework or project without a name follows its handout; until it has one it is named by its date (handout-named-bricks D1).
     if (handoutNamedKinds.includes(kind) && (input.name === undefined || emptyName(input.name)) && hasFlag(db)) {
       db.prepare("UPDATE assessment SET name_from_handout = 1 WHERE id = ?").run(lastInsertRowid);
@@ -557,11 +718,17 @@ function groupFactor(input, row) {
  * the two would change what every typed result means. An offline test's
  * column with two handouts also takes the test's `groupFactor` `{ a, b }`.
  * Every column but a project's `+`/`-` one takes a `weight`, the computed
- * column of a test on paper included (column-weight D5).
+ * column of a test on paper included (column-weight D5). An exam also takes
+ * its `mode` and the `categories` it covers; its results without their own
+ * follow at once, and any other kind refuses both (grade-mean-categories D10).
  */
 export function updateColumn(db, id, input = {}) {
   const row = getColumnRow(db, id);
   const course = getCourse(db, row.course_id);
+  const exam = isExam(row.kind);
+  if (!exam) refuseReach(input);
+  const mode = !exam || input.mode === undefined ? null : examMode(input.mode);
+  const cover = !exam || input.categories === undefined ? null : examCategories(input.categories);
   const weight = input.weight === undefined ? null : columnWeight(input.weight, row.kind);
   // A homework's empty date makes it follow its hand-out day again, a date given stops it (homework-from-lesson-plan D5).
   const dueFollows = row.kind !== "homework" || input.date === undefined || !hasDueFollows(db) ? null : emptyDate(input.date) ? 1 : 0;
@@ -588,6 +755,8 @@ export function updateColumn(db, id, input = {}) {
   const typedForTest = followingTestColumn(row) && input.name !== undefined && name !== row.name && hasFlag(db);
   inTransaction(db, () => {
     db.prepare("UPDATE assessment SET name = ?, held_on = ?, max_points = ? WHERE id = ?").run(name, date, maxPoints, id);
+    if (mode !== null) db.prepare("UPDATE assessment SET exam_mode = ? WHERE id = ?").run(mode, id);
+    if (cover !== null) writeColumnCover(db, id, cover);
     if (follows !== null) {
       db.prepare("UPDATE assessment SET name_from_handout = ? WHERE id = ?").run(follows, id);
       if (follows === 1) followHandout(db, id);
@@ -670,7 +839,8 @@ export function setColumnRelease(db, columnId, released) {
  * mark columns and their results and notes (design D5); `columns` counts the
  * mark columns. With `expected` (`{ results, notes }`, mcp-column-tools D2)
  * the delete happens only if the column holds exactly that many, checked in
- * the same transaction; otherwise a conflict names the actual counts.
+ * the same transaction; otherwise a conflict names the actual counts. What an
+ * exam column and its results cover goes with them, by the cascade of 061.
  */
 export function deleteColumn(db, id, expected = null) {
   const row = getColumnRow(db, id);
@@ -710,8 +880,8 @@ export function deleteColumn(db, id, expected = null) {
  * presentation or a project, `points` (0 to the maximum) for a column with a
  * maximum, `percent` (0 to 100) for one without. Participation also takes the
  * shortcuts `+`, `o` and `-` as `mark`, which become the grades 1, 3 and 5. A
- * grade's `value` is its band midpoint now; it is recomputed on every read
- * (design D3).
+ * grade's `value` is the grade curve at it now (`gradeFraction`); it is
+ * recomputed on every read (design D3, grade-mean-categories D4).
  */
 function normalizeResult(input, column, scale) {
   if (column.kind === "projectmark") {
@@ -725,7 +895,7 @@ function normalizeResult(input, column, scale) {
     if (!Number.isInteger(grade) || grade < 1 || grade > 5) {
       throw new InvalidInputError(participation ? "exam.errors.gradebook.participationGrade" : "exam.errors.gradebook.gradeRange");
     }
-    return { value: bandMidpoint(grade, scale), points: null, grade };
+    return { value: gradeFraction(grade, scale), points: null, grade };
   }
   if (column.max_points !== null) {
     const points = input?.points;
@@ -745,6 +915,12 @@ function normalizeResult(input, column, scale) {
  * Sets one student's result in one column, replacing the one there was: a
  * student has at most one result per column. Answers the student's row of the
  * sheet for the column's semester, recomputed.
+ *
+ * A result in an exam column can carry a reach of its own beside its grade
+ * (grade-mean-categories D10, D13): `mode` and `categories` give it one, a
+ * field left out taking what applies to the student now, and
+ * `followColumn: true` takes it away again. A new grade alone leaves the
+ * reach as it is. Any other column refuses the three.
  */
 export function setResult(db, columnId, username, input) {
   const column = getColumnRow(db, columnId);
@@ -752,24 +928,32 @@ export function setResult(db, columnId, username, input) {
   const course = getCourse(db, column.course_id);
   const student = requireRosterEntry(db, course, username);
   const { value, points, grade } = normalizeResult(input, column, readScale(db, course.id));
+  const reach = reachInput(input, column);
   const stamp = now();
-  // `grade` only for a grade result, so a database before 014 still takes the others.
-  if (grade === null && !db.prepare("SELECT 1 FROM pragma_table_info('manual_entry') WHERE name = 'grade'").get()) {
-    db.prepare(
-      `INSERT INTO manual_entry (assessment_id, username, value, points, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT (assessment_id, username) DO UPDATE SET value = excluded.value, points = excluded.points, updated_at = excluded.updated_at`
-    ).run(columnId, student.username, value, points, stamp, stamp);
-  } else {
-    db.prepare(
-      `INSERT INTO manual_entry (assessment_id, username, value, points, grade, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (assessment_id, username) DO UPDATE SET
-         value = excluded.value, points = excluded.points, grade = excluded.grade, updated_at = excluded.updated_at`
-    ).run(columnId, student.username, value, points, grade, stamp, stamp);
-  }
+  inTransaction(db, () => {
+    // `grade` only for a grade result, so a database before 014 still takes the others.
+    if (grade === null && !db.prepare("SELECT 1 FROM pragma_table_info('manual_entry') WHERE name = 'grade'").get()) {
+      db.prepare(
+        `INSERT INTO manual_entry (assessment_id, username, value, points, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (assessment_id, username) DO UPDATE SET value = excluded.value, points = excluded.points, updated_at = excluded.updated_at`
+      ).run(columnId, student.username, value, points, stamp, stamp);
+    } else {
+      db.prepare(
+        `INSERT INTO manual_entry (assessment_id, username, value, points, grade, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (assessment_id, username) DO UPDATE SET
+           value = excluded.value, points = excluded.points, grade = excluded.grade, updated_at = excluded.updated_at`
+      ).run(columnId, student.username, value, points, grade, stamp, stamp);
+    }
+    writeReach(db, column, student.username, reach);
+  });
   return sheetRow(db, course, student.username, semesterOf(semesterDate(db, column), course.year));
 }
 
-/** Removes one student's result in one column, if there is one. Answers the row as `setResult` does. */
+/**
+ * Removes one student's result in one column, if there is one - with an
+ * exam's result, what it covered on its own (the cascade of 061). Answers the
+ * row as `setResult` does.
+ */
 export function deleteResult(db, columnId, username) {
   const column = getColumnRow(db, columnId);
   requireTyped(column);
@@ -797,17 +981,24 @@ class DryRun extends Error {
 
 /**
  * One student's result in a manual column as a plan shows it, or null:
- * points or percent, the grade on `scale`, and a project's `+`/`-` mark.
+ * points or percent, the grade on `scale`, and a project's `+`/`-` mark. A
+ * typed grade's percent is the grade curve at it on the scale as it is now,
+ * like everywhere else. An exam's result with a reach of its own also shows
+ * its `mode` and `categories`.
  */
 function plannedResult(db, row, username, scale) {
   const entry = db.prepare("SELECT value, points, grade FROM manual_entry WHERE assessment_id = ? AND username = ?").get(row.id, username);
   if (!entry) return null;
   if (row.kind === "projectmark") return { mark: entry.value >= 1 ? "+" : "-" };
-  const percent = Math.round(entry.value * 1000) / 10;
+  const typed = entry.grade ?? null;
+  const value = typed === null ? entry.value : gradeFraction(typed, scale);
+  const percent = Math.round(value * 1000) / 10;
+  const reach = isExam(row.kind) ? resultReach(db, row, username) : null;
   return {
     ...(entry.points !== null ? { points: entry.points } : {}),
     percent,
-    grade: entry.grade ?? gradeFor(entry.value, scale),
+    grade: typed ?? gradeFor(value, scale),
+    ...(reach?.own ? { mode: reach.mode, categories: reach.categories } : {}),
   };
 }
 
@@ -857,6 +1048,14 @@ function checkedEntry(db, row, course, scale, entry, index, problems, taken) {
       refused(given[0], error);
     }
   }
+  // An exam result's own reach, checked like the sheet checks it; refused for any other column (D10).
+  const reach = Object.fromEntries(["mode", "categories", "followColumn"].filter((field) => item[field] !== undefined).map((field) => [field, item[field]]));
+  try {
+    reachInput(reach, row);
+    if (input) Object.assign(input, reach);
+  } catch (error) {
+    refused(error.field ?? "categories", error);
+  }
   const note = item.note;
   if (note !== undefined && note !== null && typeof note !== "string") {
     problems.push(problemAt(at("note"), "exam.errors.gradebook.noteText"));
@@ -871,7 +1070,9 @@ function checkedEntry(db, row, course, scale, entry, index, problems, taken) {
  * or nothing (mcp-write-tools D6, D7): each entry names a student of the
  * course's roster and exactly one of `points`, `percent`, `grade` or `mark` -
  * `null` deletes the result - and optionally a `note`, empty text deleting
- * it. Every entry is checked first; any problem refuses the whole batch with
+ * it. An entry of an exam column can also carry that student's own `mode`
+ * and `categories`, or `followColumn: true` for the way back to the
+ * column's (grade-mean-categories D10). Every entry is checked first; any problem refuses the whole batch with
  * one `results[i].field` problem each, and nothing is written. Otherwise the
  * entries are written through the sheet's own `setResult`, `deleteResult`,
  * `setNote` and `deleteNote` in one transaction, and the plan is built from
@@ -1062,10 +1263,14 @@ function withNotes(entries, notes) {
 }
 
 /**
- * A manual result as an entry. A grade result's fraction is its band midpoint
- * on the scale as it is now, and its grade the one typed (design D3). A
- * project's mark has no category, so it counts nowhere; `semesterDate` is its
- * project's date, which decides where it shows.
+ * A manual result as an entry. A grade result's fraction is the grade curve
+ * at its grade on the scale as it is now - 100 % for a 1, the middle of its
+ * band for every other grade - and its grade the one typed, also carried as
+ * `typed`, since `grade` is filled for results in points too
+ * (grade-mean-categories D3, D4). A project's mark has no category, so it
+ * counts nowhere; `semesterDate` is its project's date, which decides where
+ * it shows. An exam's entry has no category either: it reaches the ones it
+ * covers through `exam`, set by `courseEntries` (D11).
  */
 function entryFromRow(row, scale) {
   const typed = row.grade ?? null;
@@ -1076,11 +1281,13 @@ function entryFromRow(row, scale) {
     username: row.username,
     kind: row.kind,
     category: entryCategory[row.kind] ?? null,
-    value: typed === null ? row.value : bandMidpoint(typed, scale),
+    value: typed === null ? row.value : gradeFraction(typed, scale),
     points: row.points,
     maxPoints: row.max_points,
     // A project's mark is + or -, not a grade.
     grade: mark ? null : (typed ?? gradeFor(row.value, scale)),
+    // The grade as typed, for a result that is a grade; null for points, percent and a mark.
+    typed,
     date: row.held_on,
     semesterDate: row.project_held_on ?? row.held_on,
     projectId: row.project_id ?? null,
@@ -1210,7 +1417,8 @@ function groupRaise(db, courseId, scale) {
  * the manual columns' results and the submitted attempts of the course's
  * online tests, under the category `onlineTests`. A category the course does
  * not use is left out with its results (design D4); it would weigh nothing in
- * a proposal anyway.
+ * a proposal anyway. An exam's result has no category and is always part of
+ * the answer, with what it covers as `exam`.
  */
 function courseEntries(db, course, scale, username = null) {
   // Whole rows, so a database before 014 (no `grade`, no `project_id`) still answers.
@@ -1222,6 +1430,15 @@ function courseEntries(db, course, scale, username = null) {
       ? db.prepare(`${select} ORDER BY a.held_on, a.created_at, a.id`).all(course.id)
       : db.prepare(`${select} AND e.username = ? ORDER BY a.held_on, a.created_at, a.id`).all(course.id, username);
   const raise = groupRaise(db, course.id, scale);
+  // What each exam's result covers: its own mode and list where it has them, else its column's, so that
+  // `grading.js` sees one reach per entry (grade-mean-categories D11).
+  const covers = columnCovers(db, course.id);
+  const ownCovers = resultCovers(db, course.id);
+  const reachOf = (row, column) => {
+    if (!isExam(column.kind)) return {};
+    const own = (row.exam_mode ?? null) !== null;
+    return { exam: { mode: own ? row.exam_mode : column.exam_mode, covers: (own ? ownCovers.get(row.id) : covers.get(column.id)) ?? [], own } };
+  };
   // A test on paper's column takes no typed result: its entries are computed from its grades (pool-quickie D5).
   const paper = paperResults(db, course.id, scale);
   const computed = new Set([...paper.values()].map(({ test }) => test.assessment_id));
@@ -1233,7 +1450,7 @@ function courseEntries(db, course, scale, username = null) {
       const project = columns.get(projectId);
       const entry = entryFromRow({ ...row, project_id: projectId, project_held_on: project?.held_on, project_name: project?.name }, scale);
       // The column's weight, read from the whole row so a database before 033 counts 100 (column-weight D3).
-      return raise({ ...entry, weight: column.weight ?? 100 });
+      return raise({ ...entry, weight: column.weight ?? 100, ...reachOf(row, column) });
     });
   for (const { test, rows: results } of paper.values()) {
     const column = columns.get(test.assessment_id);
@@ -1429,7 +1646,9 @@ function teacherSemester(entries, grades, username, semester, course, scale) {
 
 /**
  * A student's results by column id, for the columns of `semester`:
- * `{ id: { value, points } }`, and the typed `grade` for a grade result.
+ * `{ id: { value, points } }`, and the typed `grade` for a grade result. An
+ * exam's result also says what applies to its student: `mode`, `categories`
+ * and whether they are its `own` or its column's (grade-mean-categories D13).
  */
 function resultsByColumn(entries, semester, year) {
   return Object.fromEntries(
@@ -1438,7 +1657,7 @@ function resultsByColumn(entries, semester, year) {
       .map((entry) => [
         entry.columnId,
         gradeKinds.includes(entry.kind)
-          ? { value: entry.value, points: entry.points, grade: entry.grade }
+          ? { value: entry.value, points: entry.points, grade: entry.grade, ...(entry.exam ? { mode: entry.exam.mode, categories: entry.exam.covers, own: entry.exam.own } : {}) }
           : { value: entry.value, points: entry.points, ...raisedFields(entry) },
       ])
   );

@@ -14,6 +14,7 @@ import {
   deleteColumn,
   entryKinds,
   evaluateColumn,
+  examModes,
   getColumn,
   releaseKinds,
   resultBatchLimit,
@@ -25,7 +26,7 @@ import {
 import { gradebookView, markedSnapshot, setResultsAnnounced } from "../actions.js";
 import { getForecast, hasForecasts, plannedHomeworkPaths } from "../forecast.js";
 import { homeworkHandoutTitle, titleMatches } from "../handout-title.js";
-import { ConflictError, inTransaction } from "../classes.js";
+import { ConflictError, inTransaction, weightCategories } from "../classes.js";
 import { assignmentArgs, destroys, groupArgs, id, reads, teamsSchema, writes } from "./shared.js";
 import { platform } from "../submission-platform/index.js";
 import { createColumnWithAssignment, slugLeftBehind } from "../submissions.js";
@@ -39,6 +40,22 @@ const weight = z
   .max(200)
   .optional()
   .describe("How much the column counts within its category, in whole percent from 0 to 200; 100 if omitted. A project's `projectmark` column takes none.");
+
+/**
+ * An exam's mode and covered categories (grade-mean-categories D10), for its
+ * column and for a single result. Plain strings: the server's check refuses
+ * an unknown one with 400 naming the field, like every other argument.
+ */
+const examArgs = (whose) => ({
+  mode: z
+    .string()
+    .optional()
+    .describe(`An exam only (\`determinationexam\`, \`requestexam\`): how ${whose} counts in the categories it covers - one of ${examModes.join(", ")}.`),
+  categories: z
+    .array(z.string())
+    .optional()
+    .describe(`An exam only: the categories ${whose} covers, at least one of ${weightCategories.join(", ")}.`),
+});
 
 /** A homework's handout arguments (`mcp-gradebook-tools`, homework-handout design D8); refused for any other kind. */
 /** A homework column's answer with its `warnings` when there are any (homework-from-lesson-plan D7). */
@@ -96,9 +113,11 @@ const resultEntry = z
     username: z.string().describe("The student's username, as the roster lists it."),
     points: z.number().nullable().optional().describe("For a column with a maximum: 0 to the maximum. `null` deletes the result."),
     percent: z.number().nullable().optional().describe("For a column without a maximum: 0 to 100. `null` deletes the result."),
-    grade: z.number().int().nullable().optional().describe("For participation, a presentation or a project: 1 to 5. `null` deletes the result."),
+    grade: z.number().int().nullable().optional().describe("For participation, a presentation, a project or an exam: 1 to 5. `null` deletes the result."),
     mark: z.string().nullable().optional().describe("A project's `+` or `-`, or participation's `+`, `o`, `-`. `null` deletes the result."),
     note: z.string().optional().describe("The note in this column; empty text deletes it. Leave it out to keep the note as it is."),
+    ...examArgs("this student's result"),
+    followColumn: z.boolean().optional().describe("An exam only: `true` takes this student's own mode and categories away, so the result follows its column again."),
   })
   .describe("Exactly one of points, percent, grade or mark.");
 
@@ -171,6 +190,11 @@ export function gradebookTools(db, { tool, seen }) {
         "online and offline tests come from create_test, which brings their column. A test, short test or homework column, " +
         "an offline test's included, carries `released` (whether its students see its results and notes) and `releasedAt` " +
         "(since when, or null); release an open one with release_column. Other columns have no release. " +
+        "An exam column (`determinationexam`, `requestexam`) has no category (`category`: null) and stands after the last one; it " +
+        "carries `mode` (`counts`: its grade is one more entry of each covered category; `replaces`: each covered category is " +
+        "the exam's grade for a student graded in it) and `categories`, the ones it covers. Each result in it carries the `mode` " +
+        "and `categories` that apply to its student and `own`: whether they are that result's own or its column's. A category " +
+        "an exam replaces for a student names the exam columns in `replacedBy`. " +
         "Each student's semester carries two texts: `privateNote` is for teachers only - never quote it to a student or put it " +
         "into anything a student reads; `feedback` is addressed to the student, who sees it under the semester's grade." +
         (adapter
@@ -223,6 +247,12 @@ export function gradebookTools(db, { tool, seen }) {
         "`(01) CDI 1 (EXE).md`), a project by what its group handouts' names have in common, else group 1's; the name changes " +
         "whenever the handout does and is the date until there is one. `nameFromHandout` in the answer says so. `maxPoints` only for a test, a short " +
         "test or a homework; without it their results are in percent. A category weighing 0 % in the course is refused. " +
+        "`determinationexam` (Feststellungsprüfung) and `requestexam` (Wunschprüfung, such as an oral exam) are exams: they " +
+        "belong to no category, so a course of any weights takes one, each student's result is a grade from 1 to 5, and they " +
+        "take no maximum. An exam takes `mode` and `categories`; without them it counts with every category (`counts`, all " +
+        "seven), so the year's results stay part of the grade - `replaces` is the teacher's choice, ask before setting it. " +
+        "An empty list, an unknown category or an unknown mode is refused with 400, and so are `mode` and `categories` for any " +
+        "other kind. An exam only touches the students graded in it and needs no release. " +
         "Returns the column; its id goes straight into check_results and set_results. A test, short test or homework column " +
         "starts not released: its students see nothing of it until release_column. Check get_gradebook first: the sheet " +
         "allows two columns of the same name, so a retry creates a second one. Online and offline tests come from create_test. " +
@@ -241,6 +271,7 @@ export function gradebookTools(db, { tool, seen }) {
         maxPoints: z.number().optional().describe("For a test, a short test or a homework: the maximum in points. Percent if omitted."),
         projectId: z.number().int().positive().optional().describe("For `projectmark` only: the project column's id."),
         weight,
+        ...examArgs("the column"),
         ...handoutArgs,
         ...assignmentArgs(adapter),
         ...groupArgs(adapter, { templates: false }),
@@ -288,7 +319,9 @@ export function gradebookTools(db, { tool, seen }) {
         "and `variables`, applied with the rest in one step; other kinds refuse them with 400. A homework's `date` is its due date: " +
         "a date given stops it from following its hand-out day, an empty `date` makes it 7 days after the hand-out day and follow " +
         "it again (`dueFollows`); a homework without a handout needs a date. When the course is bound to a classroom and the " +
-        "handout does not use the variable REPO_LINK, the answer carries `warnings`." +
+        "handout does not use the variable REPO_LINK, the answer carries `warnings`. An exam column also takes `mode` and " +
+        "`categories`, with create_column's rules; its results without their own follow at once, and every proposal with " +
+        "them. Any other kind refuses both with 400." +
         handoutNote,
       inputSchema: {
         columnId: z
@@ -299,6 +332,7 @@ export function gradebookTools(db, { tool, seen }) {
         maxPoints: z.number().nullable().optional(),
         groupFactor: z.object({ a: z.number(), b: z.number() }).optional().describe("Each 1.00 to 2.00; only one above 1."),
         weight,
+        ...examArgs("the column"),
         ...handoutArgs,
       },
       annotations: writes,
@@ -331,7 +365,8 @@ export function gradebookTools(db, { tool, seen }) {
         "Checks a batch for set_results without entering anything. Refused, like set_results, with one `results[i].field` line " +
         "per problem; otherwise returns the plan - per entry the student, the result before and after with its grade on the " +
         "course's scale, and whether the note is new, changed, deleted or unchanged - and `notInBatch`, the students of the " +
-        "roster the batch leaves out. Show the plan to the teacher before set_results.",
+        "roster the batch leaves out. A result in an exam column with a mode and categories of its own shows them before and " +
+        "after. Show the plan to the teacher before set_results.",
       inputSchema: batchInput,
       annotations: reads,
       handler: async ({ columnId, results }, req) => applyResults(db, await seen(req, "assessment", columnId), results, { dryRun: true }),
@@ -344,7 +379,11 @@ export function gradebookTools(db, { tool, seen }) {
         "`points`, `percent`, `grade` or `mark` (null deletes the result), optionally a `note` (empty text deletes it). Any " +
         "invalid entry refuses the whole batch and nothing is written. Students not in the batch stay untouched; the same batch " +
         "twice gives the same state. Open live views of the test see each new result. Run check_results first. In a test, " +
-        "short test or homework column that is not released, students see the results only after release_column.",
+        "short test or homework column that is not released, students see the results only after release_column. An entry of " +
+        "an exam column can carry that student's own `mode` and `categories` beside its grade - one exam can replace manual " +
+        "tests for one student and homework for another; a field left out keeps what applies to the student, and " +
+        "`followColumn: true` takes the student's own away again. Without them a result follows its column. Any other " +
+        "column refuses the three. An exam's result reaches its student as soon as it is entered.",
       inputSchema: batchInput,
       annotations: { ...writes, idempotentHint: true },
       handler: async ({ columnId, results }, req) => {

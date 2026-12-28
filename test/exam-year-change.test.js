@@ -240,6 +240,9 @@ function refusedAsClosed(fn, message) {
 function closedYear() {
   const db = freshDatabase();
   const filled = filledYear(db);
+  // An exam with a result that covers a list of its own (grade-mean-categories): the two tables of what an exam covers.
+  const exam = createColumn(db, filled.course.id, { kind: "requestexam", name: "Exam", date: "2026-12-01" });
+  setResult(db, exam.id, "anna", { grade: 2, mode: "replaces", categories: ["manualTests"] });
   const next = createYear(db, year2027);
   setCurrentYear(db, next.id);
   closeYear(db, filled.year.id, summer2027);

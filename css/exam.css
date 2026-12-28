@@ -1629,11 +1629,14 @@ html.sl-previewing:fullscreen body::after {
   font-weight: bold;
 }
 
-/* A test in points (gradebook-points-column-grade D2, D3): outside the marked
-   row its result reads as the grade, the points field collapsed in front of
-   it but still focusable, so the arrows reach it and focusing it marks the
-   row; inside the marked row the field shows, the grade small after it. */
-.sl-exam-sheet tr:not(.is-marked) .sl-exam-points-cell .sl-exam-cell:not(:focus) {
+/* A column typed in points or percent (gradebook-points-column-grade D2, D3;
+   grade-mean-categories D7): outside the marked row its result reads as the
+   grade, the typed value's field collapsed in front of it but still
+   focusable, so the arrows reach it and focusing it marks the row; inside
+   the marked row the field shows, the grade small after it. A column
+   switched to its typed values (`sl-exam-typed-shown`, D8) shows every row
+   as the marked one. */
+.sl-exam-sheet tr:not(.is-marked) .sl-exam-points-cell:not(.sl-exam-typed-shown) .sl-exam-cell:not(:focus) {
   width: 0;
   min-width: 0;
   padding: 0;
@@ -1642,7 +1645,7 @@ html.sl-previewing:fullscreen body::after {
   opacity: 0;
 }
 
-.sl-exam-sheet tr:not(.is-marked) .sl-exam-points-cell:not(:focus-within) .sl-exam-counted {
+.sl-exam-sheet tr:not(.is-marked) .sl-exam-points-cell:not(.sl-exam-typed-shown):not(:focus-within) .sl-exam-counted {
   display: none;
 }
 
@@ -1661,6 +1664,7 @@ html.sl-previewing:fullscreen body::after {
 }
 
 .sl-exam-sheet tr.is-marked .sl-exam-points-grade,
+.sl-exam-sheet .sl-exam-points-cell.sl-exam-typed-shown .sl-exam-points-grade,
 .sl-exam-sheet .sl-exam-points-cell:focus-within .sl-exam-points-grade {
   min-width: 0;
   min-height: 0;
@@ -1671,8 +1675,71 @@ html.sl-previewing:fullscreen body::after {
 }
 
 .sl-exam-sheet tr.is-marked .sl-exam-points-grade:not(:empty)::before,
+.sl-exam-sheet .sl-exam-points-cell.sl-exam-typed-shown .sl-exam-points-grade:not(:empty)::before,
 .sl-exam-sheet .sl-exam-points-cell:focus-within .sl-exam-points-grade:not(:empty)::before {
   content: "→ ";
+}
+
+/* The header's mark of a column switched to its typed values: an eye below
+   the column's lines, so the header's width does not follow it. */
+.sl-exam-typed-mark {
+  display: block;
+  line-height: 1;
+  color: var(--sl-exam-factor-mark);
+}
+
+.sl-exam-typed-mark svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* An exam's cell whose result covers something else than its column
+   (grade-mean-categories D13): a corner at the bottom, opposite the note's. */
+.sl-exam-sheet .sl-exam-reach-mark {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 0.75em;
+  height: 0.75em;
+  background: var(--sl-exam-factor-mark);
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+.sl-exam-sheet .sl-exam-reach-mark[hidden] {
+  display: none;
+}
+
+/* What an exam covers, in the cell's popover below the note and in the
+   column's dialog: the mode, then one box per category, one per line. */
+.sl-exam-reach {
+  display: grid;
+  gap: var(--sl-exam-space-1);
+  margin-top: var(--sl-exam-space-1);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.sl-exam-reach[hidden] {
+  display: none;
+}
+
+.sl-exam-reach-categories,
+.sl-exam-exam-categories {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  text-align: left;
+}
+
+.sl-exam-exam-categories legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.sl-exam-replaced-by {
+  font-size: var(--sl-exam-text-small);
 }
 
 .sl-exam-group-factor-mark {

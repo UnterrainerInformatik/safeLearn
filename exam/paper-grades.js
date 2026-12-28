@@ -10,8 +10,10 @@
  * question, not to the group: a change of group keeps it, and it counts again
  * once the student is back in that group. A retake writes over the same row.
  *
- * The result is `Σ weight · bandMidpoint(grade) / Σ weight` over the group's
- * questions, only once each has a grade; the factor A:B is applied by the
+ * The result is the grade curve at the mean grade `Σ weight · grade / Σ weight`
+ * over the group's questions (`gradeFraction`, grade-mean-categories D5), the
+ * rule of every category of grades, only once each has a grade - all ones are
+ * 100 %; the factor A:B is applied by the
  * gradebook on top, as for every result of a two-group offline test. Nothing
  * of it is stored, so a change of a grade, a weight or the scale moves it at
  * once.
@@ -20,7 +22,7 @@
  */
 
 import { ConflictError, getCourse, InvalidInputError, NotFoundError, now } from "./classes.js";
-import { bandMidpoint } from "./grading.js";
+import { gradeFraction } from "./grading.js";
 import { countingGroups, hasTwoGroups, isPaper } from "./tests.js";
 
 function paperTest(db, testId) {
@@ -73,8 +75,9 @@ function gradesOf(db, testId) {
 
 /**
  * The fraction a student's `grades` give over `questions` on `scale`: the
- * weighted mean of each grade's band midpoint, or null until every question
- * has a grade, and for a group without a question.
+ * grade curve at the mean of the grades weighted by the questions' weights,
+ * or null until every question has a grade, and for a group without a
+ * question - and for one whose questions all weigh nothing.
  */
 export function weightedResult(questions, grades, scale) {
   if (questions.length === 0) return null;
@@ -84,9 +87,9 @@ export function weightedResult(questions, grades, scale) {
     const grade = grades.get(question.id);
     if (grade === undefined) return null;
     total += question.weight;
-    sum += question.weight * bandMidpoint(grade, scale);
+    sum += question.weight * grade;
   }
-  return sum / total;
+  return total > 0 ? gradeFraction(sum / total, scale) : null;
 }
 
 /**

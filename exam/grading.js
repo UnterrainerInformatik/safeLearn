@@ -5,10 +5,15 @@
  *
  * Every result is a fraction from 0 to 1. A category's fraction is the mean of
  * its entries weighted by their columns' weights (whole percent, 100 unless a
- * teacher changes it; column-weight D3), the proposal is the mean of the category fractions weighted by
- * the course's config sheet, and the grading scale turns a fraction into a
- * grade. A category without entries is left out and the remaining weights are
- * scaled up (design.md, D7).
+ * teacher changes it; column-weight D3). A category whose entries are grades
+ * (`gradeCategories`) averages the grades instead and turns the mean grade
+ * into a fraction on the grade curve (`gradeFraction`), so its grade is the
+ * mean grade rounded, x.5 giving the better grade (grade-mean-categories D1,
+ * D3). An exam counts in the categories it covers, as one more entry or in
+ * their place (D11). The proposal is the mean of the category fractions
+ * weighted by the course's config sheet, and the grading scale turns a
+ * fraction into a grade. A category without entries is left out and the
+ * remaining weights are scaled up (design.md, D7).
  *
  * The year grade is not a semester's proposal over the whole year: it combines
  * the winter semester's result and the summer semester's own by the course's
@@ -30,6 +35,25 @@ export const entryCategory = Object.freeze({
   plusminus: "participation",
   homework: "homework",
 });
+
+/** The kinds whose result is a grade from 1 to 5 the teacher types. */
+const typedGradeKinds = Object.freeze(["presentation", "project", "plusminus"]);
+
+/**
+ * The categories whose entries are grades: such a category averages its
+ * grades, not their fractions (grade-mean-categories D3). Known by name, so
+ * one stray row never switches a category's rule.
+ */
+export const gradeCategories = Object.freeze(typedGradeKinds.map((kind) => entryCategory[kind]));
+
+/**
+ * The two kinds of exam (grade-mean-categories D9): a determination exam and
+ * an exam on request. They belong to no category and reach the ones they cover.
+ */
+export const examKinds = Object.freeze(["determinationexam", "requestexam"]);
+
+/** The two ways an exam counts in a category it covers. */
+export const examModes = Object.freeze(["counts", "replaces"]);
 
 /**
  * A fraction in basis points (0.815 → 8150), rounded to 4 decimal places, so
@@ -68,28 +92,105 @@ export function entriesOfSemester(entries, semester, year) {
 }
 
 /**
+ * The fraction of the grade `grade` on `scale`, for any number from 1 to 5: a
+ * whole grade or a mean of grades. One curve through the scale, linear between
+ * its points (grade-mean-categories D1): 1.0 is 100 %, 1.5 the threshold of
+ * the 1, 2.5 of the 2, 3.5 of the 3, 4.5 of the 4, and 5.0 half the threshold
+ * of the 4, the middle of the 5's band. A whole grade from 2 to 5 is therefore
+ * the middle of its band, and a 1 is 100 %. At a point the answer is the
+ * point's own value, so a mean ending in .5 lies exactly on its threshold and
+ * gets the better grade (D2).
+ */
+export function gradeFraction(grade, scale) {
+  if (typeof grade !== "number" || !(grade >= 1 && grade <= 5)) throw new Error(`No grade from 1 to 5: ${grade}.`);
+  const threshold = (step) => {
+    const own = scale.find((candidate) => candidate.grade === step);
+    if (!own) throw new Error(`The scale has no grade ${step}.`);
+    return own.minPercent;
+  };
+  // In percent, as the scale is stored, so that a point is the threshold itself.
+  const points = [
+    [1, 100],
+    [1.5, threshold(1)],
+    [2.5, threshold(2)],
+    [3.5, threshold(3)],
+    [4.5, threshold(4)],
+    [5, threshold(4) / 2],
+  ];
+  for (let i = 0; i < points.length; i += 1) {
+    const [x, y] = points[i];
+    if (grade === x) return y / 100;
+    if (grade < x) {
+      const [x0, y0] = points[i - 1];
+      return (y0 + ((y - y0) * (grade - x0)) / (x - x0)) / 100;
+    }
+  }
+  return points.at(-1)[1] / 100;
+}
+
+/**
  * One fraction per category that has entries: `{ category: { fraction, count } }`.
  * Each entry is `{ category, value, weight }`, `weight` its column's whole
  * percentage (100 when absent): the fraction is the mean of the values
  * weighted by it (column-weight D3), and `count` the number of entries. A
  * category without entries is absent, not zero, and so is one whose entries
  * all weigh 0 %.
+ *
+ * In a category of grades (`gradeCategories`) each entry also carries its
+ * typed grade as `typed`, and the fraction is the grade curve of `scale` at
+ * the mean of those grades weighted the same way (grade-mean-categories D3).
+ * Should an entry there have no typed grade, or no scale be given, the
+ * category falls back to the mean of the values, so nothing is dropped.
+ *
+ * `exams` are the student's exam entries of the same semester, each
+ * `{ columnId, typed, weight, exam: { mode, covers } }`, and `used` the
+ * categories the course uses. Per used category (D11): with a replacing exam
+ * of a weight above 0 covering it, the category is the curve at the mean of
+ * those exams' grades and names them as `replacedBy`; otherwise each exam
+ * that counts with it is one more entry - its grade in a category of grades,
+ * the curve at its grade elsewhere. An exam weighing 0 % counts nowhere.
  */
-export function categoryFractions(entries) {
+export function categoryFractions(entries, scale = null, exams = [], used = []) {
   const sums = {};
-  for (const { category, value, weight } of entries) {
+  const add = (category, value, typed, weight) => {
+    const sum = (sums[category] ??= { total: 0, weights: 0, count: 0, grades: 0, gradeWeights: 0, typed: true });
     // As a factor, so that columns at 100 % sum exactly like the plain mean did.
-    const w = (weight ?? 100) / 100;
-    const sum = (sums[category] ??= { total: 0, weights: 0, count: 0 });
+    const w = weight / 100;
     sum.total += w * value;
     sum.weights += w;
     sum.count += 1;
+    // In whole percent: a mean of grades that ends in .5 then comes out as exactly that.
+    if (Number.isInteger(typed)) {
+      sum.grades += weight * typed;
+      sum.gradeWeights += weight;
+    } else sum.typed = false;
+  };
+  for (const { category, value, weight, typed } of entries) add(category, value, typed ?? null, weight ?? 100);
+  const counting = exams.filter((entry) => (entry.weight ?? 100) > 0 && Number.isInteger(entry.typed));
+  const replaced = {};
+  for (const category of used) {
+    const covering = counting.filter((entry) => entry.exam.covers.includes(category));
+    const replacing = covering.filter((entry) => entry.exam.mode === "replaces");
+    if (replacing.length > 0) {
+      let grades = 0;
+      let weights = 0;
+      for (const entry of replacing) {
+        grades += (entry.weight ?? 100) * entry.typed;
+        weights += entry.weight ?? 100;
+      }
+      replaced[category] = { fraction: gradeFraction(grades / weights, scale), count: replacing.length, replacedBy: replacing.map((entry) => entry.columnId) };
+      continue;
+    }
+    for (const entry of covering) add(category, gradeFraction(entry.typed, scale), entry.typed, entry.weight ?? 100);
   }
-  return Object.fromEntries(
-    Object.entries(sums)
-      .filter(([, { weights }]) => weights > 0)
-      .map(([category, { total, weights, count }]) => [category, { fraction: total / weights, count }])
-  );
+  const computed = Object.entries(sums)
+    .filter(([category, { weights }]) => weights > 0 && !replaced[category])
+    .map(([category, sum]) => {
+      const byGrades = scale !== null && gradeCategories.includes(category) && sum.typed && sum.gradeWeights > 0;
+      const fraction = byGrades ? gradeFraction(sum.grades / sum.gradeWeights, scale) : sum.total / sum.weights;
+      return [category, { fraction, count: sum.count }];
+    });
+  return { ...Object.fromEntries(computed), ...replaced };
 }
 
 /**
@@ -112,11 +213,15 @@ export function weightedMean(categories, weights) {
  * The proposal for one student's semester: each category's fraction and grade,
  * the weighted mean and its grade. `fraction` and `grade` are null for a
  * student without any entry that counts. An entry without a category (a
- * project's mark) counts nowhere.
+ * project's mark) counts nowhere; an exam's entry, which has none either,
+ * counts in the used categories it covers (`categoryFractions`).
  */
 export function proposal(entries, { semester, year, weights, scale }) {
-  const counted = entriesOfSemester(entries, semester, year).filter((entry) => entry.category);
-  const fractions = categoryFractions(counted);
+  const own = entriesOfSemester(entries, semester, year);
+  const counted = own.filter((entry) => entry.category);
+  const exams = own.filter((entry) => !entry.category && entry.exam);
+  const used = Object.keys(weights).filter((category) => weights[category] > 0);
+  const fractions = categoryFractions(counted, scale, exams, used);
   const categories = Object.fromEntries(
     Object.entries(fractions).map(([category, value]) => [category, { ...value, grade: gradeFor(value.fraction, scale) }])
   );
@@ -128,6 +233,8 @@ export function proposal(entries, { semester, year, weights, scale }) {
  * The fraction that stands for `grade` on `scale`: the middle of its range,
  * from its own threshold up to the next better grade's, or up to 100 % for a 1.
  * Computed from the scale as it is now, so it follows a change of the scale.
+ * Only an overridden winter semester still counts as this (`year-grade`,
+ * grade-mean-categories D6); a typed grade counts as `gradeFraction`.
  */
 export function bandMidpoint(grade, scale) {
   const own = scale.find((step) => step.grade === grade);

@@ -37,7 +37,8 @@ export const noticeLine = (column) => `.sl-exam-release-notice[data-column="${co
 
 /** Marks a student's row by a click into one of its result cells, the last. */
 export async function markRow(page, student) {
-  await click(page, `${studentRow(student)} > td[data-column]:last-child`);
+  // The last cell with a column: an empty group, such as the exams', ends the row with a cell without one.
+  await click(page, `${studentRow(student)} > td:nth-last-child(1 of [data-column])`);
 }
 
 /**

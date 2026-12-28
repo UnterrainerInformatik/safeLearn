@@ -51,23 +51,52 @@ const evaluatedCategories = ["onlineTests", "manualTests", "shortTests"];
 
 const addableKinds = { manualTests: "test", shortTests: "shorttest", presentations: "presentation", projects: "project", participation: "plusminus", homework: "homework" };
 
+/**
+ * The two kinds of exam (grade-mean-categories D9, D12): they belong to no
+ * category and stand in a group of their own, `exams`, after the last one.
+ */
+const examKinds = ["determinationexam", "requestexam"];
+const examKindLabels = { determinationexam: t("exam.gradebook.examKinds.determinationexam"), requestexam: t("exam.gradebook.examKinds.requestexam") };
+
+/** The two ways an exam counts in the categories it covers. */
+const examModes = ["counts", "replaces"];
+const examModeLabels = { counts: t("exam.gradebook.examModes.counts"), replaces: t("exam.gradebook.examModes.replaces") };
+
+/** True for an exam's column or entry. */
+function isExam(column) {
+  return examKinds.includes(column.kind);
+}
+
+/** "Replaces: Manual tests, Short tests": a mode and the categories of `covered` the course uses. */
+function reachText(mode, covered, used) {
+  return t("exam.gradebook.examReach", { mode: examModeLabels[mode], categories: used.filter((category) => covered.includes(category)).map((category) => categoryLabels[category]).join(", ") });
+}
+
+/** The mark of a column switched to its typed values, for its header (grade-mean-categories D8). */
+function typedMark() {
+  const text = t("exam.gradebook.typedMark");
+  return h("span", { class: "sl-exam-typed-mark", title: text, role: "img", "aria-label": text }, icon("eye"));
+}
+
 /** True for a column whose fields take `+` or `−`: a project's marks. */
 function isMark(column) {
   return column.kind === "projectmark";
 }
 
-/** True for a column whose fields take a grade from 1 to 5: participation, a presentation or a project's end grade. */
+/** True for a column whose fields take a grade from 1 to 5: participation, a presentation, a project's end grade or an exam. */
 function isGraded(column) {
-  return column.kind === "plusminus" || column.kind === "presentation" || column.kind === "project";
+  return column.kind === "plusminus" || column.kind === "presentation" || column.kind === "project" || isExam(column);
 }
 
 /**
- * True for a test entered in points - a manual or short test with a maximum,
- * neither on paper nor computed: the sheet shows its result as the grade, the
- * points field only in the marked row (gradebook-points-column-grade D1).
+ * True for a column a teacher types points or percent into - a manual test, a
+ * short test or a homework, with or without a maximum, neither on paper nor
+ * computed: the sheet shows its result as the grade, the typed value's field
+ * only in the marked row (gradebook-points-column-grade D1,
+ * grade-mean-categories D7). The name keeps its `points`.
  */
 function isPointsTest(column) {
-  return (column.kind === "test" || column.kind === "shorttest") && column.maxPoints !== null && !column.paper && !column.readOnly;
+  return (column.kind === "test" || column.kind === "shorttest" || column.kind === "homework") && !column.paper && !column.readOnly;
 }
 
 /** True for a participation column, whose grade fields also take the shortcuts `+`, `o` and `-`. */
@@ -144,10 +173,20 @@ function factorAt(position) {
   return position < 0 ? { a: 1 + raise, b: 1 } : { a: 1, b: 1 + raise };
 }
 
-/** A category's value for a table cell: "81,5 % · 2", or a dash without entries. */
-function categoryCell(category) {
+/**
+ * A category's value for a table cell: "81,5 % · 2", or a dash without
+ * entries. A category an exam replaces for the student names the exam, by
+ * `names` from column id to name (grade-mean-categories D11).
+ */
+function categoryCell(category, names = new Map()) {
   if (!category) return h("td", { class: "sl-exam-quiet" }, "–");
-  return h("td", { title: t("exam.gradebook.entries", { count: category.count }) }, `${percent(category.fraction)} · ${category.grade}`);
+  const exams = (category.replacedBy ?? []).map((id) => names.get(id)).filter(Boolean);
+  return h(
+    "td",
+    { title: t("exam.gradebook.entries", { count: category.count }) },
+    `${percent(category.fraction)} · ${category.grade}`,
+    exams.length ? [" ", h("span", { class: "sl-exam-replaced-by sl-exam-quiet" }, t("exam.gradebook.examReplaced", { exams: exams.join(", ") }))] : null
+  );
 }
 
 /** A proposal for reading: "2 (81.5 %)", or a dash without one. */
@@ -259,7 +298,9 @@ function columnTitle(column) {
   if (column.kind === "project") return [t("exam.gradebook.endGradeTitle", { name: column.name }), displayDate(column.date), weightLine(column)].filter(Boolean).join("\n");
   const factor = hasGroupFactor(column) ? t("exam.gradebook.groupFactorLine", { ratio: ratioText(column.groupFactor) }) : null;
   const release = unreleased(column) ? t("exam.gradebook.releaseMark") : null;
-  return [namedByDate(column) ? null : column.name, displayDate(column.date), scoring, factor, weightLine(column), release].filter(Boolean).join("\n");
+  // An exam says what it does: its kind, its mode and the categories it covers (grade-mean-categories D12).
+  const exam = isExam(column) ? [examKindLabels[column.kind], reachText(column.mode, column.categories, column.used ?? categories)] : [];
+  return [namedByDate(column) ? null : column.name, displayDate(column.date), ...exam, scoring, factor, weightLine(column), release].filter(Boolean).join("\n");
 }
 
 /** Whether a column takes a weight: every one but a project's `+`/`−` column, which counts nowhere (column-weight D6). */
@@ -312,14 +353,14 @@ function gradeOn(fraction, scale) {
 }
 
 /**
- * The hover text of a test's result that the sheet shows as its grade: the
- * points out of the maximum and the percentage for an online test - "18/26 ·
- * 69,2 %" -, the percentage for a test on paper, with its factor A:B where it
- * raised the result.
+ * The hover text of a result that the sheet shows as its grade: the points
+ * out of the maximum and the percentage for a column with a maximum - "18/26
+ * · 69,2 %" -, the percentage alone for a test on paper and for a column in
+ * percent, with its factor A:B where it raised the result.
  */
 function testResultTitle(column, result) {
   if (!result) return null;
-  if (column.paper) return entryResult({ ...result, maxPoints: null });
+  if (column.paper || column.maxPoints === null) return entryResult({ ...result, maxPoints: null });
   return `${format.number(result.points)}/${format.number(column.maxPoints)} · ${percent(result.value)}`;
 }
 
@@ -328,7 +369,7 @@ function cellText(column, result, scale = []) {
   if (!result) return "";
   // An online test's or a test on paper's result: the grade it counts as, the points on hover.
   if (column.paper || column.readOnly) return String(gradeOn(result.value, scale));
-  // A test in points, where the sheet cannot be edited: its grade, the points on hover.
+  // A column typed in points or percent, where the sheet cannot be edited: its grade, the typed value on hover.
   if (isPointsTest(column) && scale.length > 0) return String(gradeOn(result.value, scale));
   if (isMark(column)) return result.value === 1 ? "+" : "−";
   if (isGraded(column)) return String(result.grade);
@@ -528,7 +569,16 @@ class GradebookView extends ExamElement {
     // one at 0 % is not (gradebook-presentations-projects design D4).
     // The scale a test's result is shown as a grade on.
     this.scale = overview.scale ?? [];
-    const groups = course.categoriesInUse.map((category) => ({ category, columns: overview.columns.filter((column) => column.category === category) }));
+    // The columns switched to their typed values: kept while the element lives, across a redraw and a
+    // change of the semester shown, and gone with the page (grade-mean-categories D8).
+    this.typedColumns ??= new Set();
+    // An exam's header and cells name only the categories the course uses.
+    for (const column of overview.columns) if (isExam(column)) column.used = course.categoriesInUse;
+    const groups = [
+      ...course.categoriesInUse.map((category) => ({ category, columns: overview.columns.filter((column) => column.category === category) })),
+      // The exams: a group that is no category, after the last one (grade-mean-categories D12).
+      { category: "exams", exams: true, columns: overview.columns.filter(isExam) },
+    ];
     // A closed year's sheet shows every result as text (exam-year-change D1).
     const open = !course.year.closed;
     this.columns = overview.columns;
@@ -662,8 +712,12 @@ class GradebookView extends ExamElement {
    * instance has no directory to write to or the class is below the fifth
    * year (`exam-participant-role`).
    */
-  sheet(overview, groups, rows, editable, weights = false) {
+  sheet(overview, allGroups, rows, editable, weights = false) {
     const { course, semester } = overview;
+    // The exams' group shows on every editable sheet, on one that cannot be edited only with a column.
+    const groups = allGroups.filter((group) => !group.exams || editable || group.columns.length > 0);
+    const addable = (group) => group.exams || Boolean(addableKinds[group.category]);
+    const groupLabel = (group) => (group.exams ? t("exam.gradebook.exams") : categoryLabels[group.category]);
     const toggle = editable && overview.participants?.state !== undefined && !["unavailable", "notMaturaClass"].includes(overview.participants.state);
     const leading = this.leading(semester, toggle);
     // A project shown adds a heading row between the categories and the
@@ -679,10 +733,11 @@ class GradebookView extends ExamElement {
       groups.map((group) =>
         h(
           "th",
-          { colspan: String(Math.max(1, group.columns.length)), class: "sl-exam-category" },
-          t("exam.gradebook.categoryWeight", { category: categoryLabels[group.category], weight: course.weights[group.category] }),
-          editable && addableKinds[group.category]
-            ? h("button", { type: "button", class: "sl-exam-icon-button sl-exam-add", title: t("exam.gradebook.addColumnTo", { category: categoryLabels[group.category] }), "aria-label": t("exam.gradebook.addColumnTo", { category: categoryLabels[group.category] }), onclick: () => this.columnDialog(course, semester, null, group.category) }, icon("plus"))
+          { colspan: String(Math.max(1, group.columns.length)), class: group.exams ? "sl-exam-category sl-exam-exams" : "sl-exam-category", "data-group": group.category },
+          // The exams' heading carries no weight: an exam belongs to no category.
+          group.exams ? groupLabel(group) : t("exam.gradebook.categoryWeight", { category: groupLabel(group), weight: course.weights[group.category] }),
+          editable && addable(group)
+            ? h("button", { type: "button", class: "sl-exam-icon-button sl-exam-add", title: t("exam.gradebook.addColumnTo", { category: groupLabel(group) }), "aria-label": t("exam.gradebook.addColumnTo", { category: groupLabel(group) }), onclick: () => this.columnDialog(course, semester, null, group.category) }, icon("plus"))
             : null
         )
       )
@@ -692,7 +747,7 @@ class GradebookView extends ExamElement {
       {},
       groups.map((group) => {
         if (!group.columns.length) {
-          return h("th", { rowspan: span, class: "sl-exam-column-head sl-exam-quiet", title: addableKinds[group.category] ? t("exam.gradebook.noColumns") : t("exam.gradebook.noTests") }, "–");
+          return h("th", { rowspan: span, class: "sl-exam-column-head sl-exam-quiet", title: addable(group) ? t("exam.gradebook.noColumns") : t("exam.gradebook.noTests") }, "–");
         }
         if (group.category === "projects") return projects.map((project) => this.projectHead(overview, project, editable));
         return group.columns.map((column) => this.columnHead(course, column, editable, semester, span));
@@ -738,6 +793,8 @@ class GradebookView extends ExamElement {
    */
   columnHead(course, column, editable, semester, rowspan = null) {
     const cell = this.columnHeadCell(course, column, editable, semester, rowspan);
+    // A column switched to its typed values says so in its header (grade-mean-categories D8).
+    if (editable && this.typedColumns?.has(column.id)) cell.append(typedMark());
     // An unreleased offline test's header is tinted, not only marked (offline-test-grade-release D6).
     if (unreleased(column)) cell.classList.add("sl-exam-unreleased");
     // A column after the grade deadline of its semester: a mark with the hint as its tooltip (`calendar-events`, D7).
@@ -777,7 +834,7 @@ class GradebookView extends ExamElement {
           type: "button",
           class: "sl-exam-column-edit",
           "aria-label": t("exam.gradebook.editNamedColumn", { name: column.name }),
-          onclick: () => this.columnDialog(course, semester, column, column.category),
+          onclick: () => this.columnDialog(course, semester, column, isExam(column) ? "exams" : column.category),
         },
         columnLines(column)
       ),
@@ -1157,6 +1214,8 @@ class GradebookView extends ExamElement {
     const graded = isGraded(column);
     const participation = isParticipation(column);
     let stored = result;
+    // An exam's cell also holds what the exam covers for this student (grade-mean-categories D13).
+    let reach = null;
     const field = h("input", {
       type: "text",
       class: mark ? "sl-exam-cell sl-exam-mark" : "sl-exam-cell",
@@ -1199,6 +1258,7 @@ class GradebookView extends ExamElement {
         column.results += Number(stored !== null) - Number(had);
         showCounted(counted, stored);
         showPointsGrade();
+        reach?.draw();
         // A participation shortcut shows as the grade it was saved as, unless
         // something else has been typed meanwhile.
         if (participation && stored && field.value === sentText) {
@@ -1230,13 +1290,30 @@ class GradebookView extends ExamElement {
     }
     const cell = h(
       "td",
-      { class: pointsGrade ? "sl-exam-noted-cell sl-exam-points-cell" : "sl-exam-noted-cell", "data-column": String(column.id), ...at },
+      {
+        // A column switched to its typed values shows every row as the marked one (grade-mean-categories D8).
+        class: pointsGrade ? `sl-exam-noted-cell sl-exam-points-cell${this.typedColumns?.has(column.id) ? " sl-exam-typed-shown" : ""}` : "sl-exam-noted-cell",
+        "data-column": String(column.id),
+        ...at,
+      },
       field,
       counted,
       pointsGrade
     );
-    const note = this.notePopover(course, column, columnIndex, row, rowIndex, noted, cell, field);
+    if (isExam(column)) {
+      reach = this.reachControls(course, column, row, {
+        stored: () => stored,
+        refocus: () => field.focus(),
+        saved: (answer) => {
+          stored = answer.results[column.id] ?? null;
+          reach.draw();
+          show(answer);
+        },
+      });
+    }
+    const note = this.notePopover(course, column, columnIndex, row, rowIndex, noted, cell, field, reach);
     cell.append(note.mark);
+    if (reach) cell.append(reach.mark);
     if (pointsGrade) {
       showPointsGrade();
       // Outside the marked row the field is collapsed: a press anywhere else
@@ -1255,6 +1332,76 @@ class GradebookView extends ExamElement {
   }
 
   /**
+   * What an exam covers for one student, in the popover of their cell
+   * (grade-mean-categories D13): the mode and one box per category the course
+   * uses, showing what applies to the student, each saved as it changes
+   * through the result's own route with its grade - which gives the result a
+   * mode and a list of its own -, and the way back to the column's. Without a
+   * box ticked nothing is sent. The cell's mark shows while the result
+   * differs from its column, and names the mode and the categories. Without
+   * a result there is neither. `refocus()` puts the focus back into the
+   * result field. Answers `{ node, mark, draw, holds }`.
+   */
+  reachControls(course, column, row, { stored, saved, refocus }) {
+    const used = course.categoriesInUse;
+    const label = { person: displayPerson(row), column: column.name };
+    const path = `/assessments/${column.id}/results/${encodeURIComponent(row.username)}`;
+    const put = (body) => examApi(path, { method: "PUT", body: { grade: stored().grade, ...body } });
+    const mark = h("span", { class: "sl-exam-reach-mark", role: "img", hidden: true });
+    const mode = h(
+      "select",
+      { class: "sl-exam-reach-mode", "aria-label": t("exam.gradebook.examModeFor", label) },
+      examModes.map((value) => h("option", { value }, examModeLabels[value]))
+    );
+    const boxes = used.map((category) => h("input", { type: "checkbox", value: category }));
+    const ticked = () => boxes.filter((box) => box.checked).map((box) => box.value);
+    // A category the course does not use stays in the list as it is (D10).
+    const unused = () => (stored()?.categories ?? []).filter((category) => !used.includes(category));
+    const list = h(
+      "fieldset",
+      { class: "sl-exam-reach-categories", "aria-label": t("exam.gradebook.examCategoriesFor", label) },
+      boxes.map((box) => h("label", {}, box, " ", categoryLabels[box.value]))
+    );
+    const back = button({
+      label: t("exam.gradebook.examFollowColumn"),
+      class: "sl-exam-reach-back",
+      // The button goes with the result's own setting: the focus returns to the result field, which keeps the popover open.
+      action: async () => {
+        await act(back, this.line, async () => saved(await put({ followColumn: true })));
+        refocus();
+      },
+    });
+    const node = h("div", { class: "sl-exam-reach", hidden: true }, h("label", { class: "sl-exam-reach-mode-line" }, h("span", {}, t("exam.gradebook.examMode")), " ", mode), list, back);
+    saveOnChange(mode, { save: (value) => put({ mode: value }), onSaved: saved });
+    saveOnChange(list, {
+      value: () => JSON.stringify(ticked()),
+      check: () => (ticked().length > 0 ? null : t("exam.gradebook.examNoCategory")),
+      save: () => put({ categories: [...ticked(), ...unused()] }),
+      onSaved: saved,
+    });
+    const sameUsed = (a, b) => used.every((category) => a.includes(category) === b.includes(category));
+    const draw = () => {
+      const result = stored();
+      node.hidden = result === null;
+      const differs = result !== null && (result.mode !== column.mode || !sameUsed(result.categories, column.categories));
+      mark.hidden = !differs;
+      if (differs) {
+        const text = t("exam.gradebook.examOwnReach", { ...label, reach: reachText(result.mode, result.categories, used) });
+        mark.title = text;
+        mark.setAttribute("aria-label", text);
+      }
+      if (result === null) return;
+      mode.value = result.mode;
+      mode.markSaved(result.mode);
+      for (const box of boxes) box.checked = result.categories.includes(box.value);
+      list.markSaved(JSON.stringify(ticked()));
+      back.hidden = !result.own;
+    };
+    draw();
+    return { node, mark, draw, holds: () => stored() !== null };
+  }
+
+  /**
    * A cell's note (gradebook-dense-sheet D3): its mark, shown while the cell
    * holds a note, with the note as its tooltip, and its field, which opens in
    * a popover beside the cell - one textarea for the cell that asks for it,
@@ -1266,8 +1413,12 @@ class GradebookView extends ExamElement {
    * mark follows. The popover closes as the focus leaves the cell, and Escape
    * in it goes back to the result field (`arrowKey`). Answers `{ mark, open }`,
    * and the cell carries `open` for the arrow keys as `slOpenNote`.
+   *
+   * An exam's cell brings `reach` (`reachControls`): its controls stand below
+   * the note, and while the cell holds a result the popover opens with the
+   * focus, with or without a note (grade-mean-categories D13).
    */
-  notePopover(course, column, columnIndex, row, rowIndex, noted, cell, resultField) {
+  notePopover(course, column, columnIndex, row, rowIndex, noted, cell, resultField, reach = null) {
     const label = { person: displayPerson(row), column: column.name };
     let text = noted;
     let field = null;
@@ -1316,7 +1467,7 @@ class GradebookView extends ExamElement {
         shown = popover({
           anchor: cell,
           host: cell,
-          content: noteField(),
+          content: [noteField(), reach?.node ?? null],
           returnFocus: resultField ?? cell,
           leave: true,
           label: t("exam.gradebook.notePopover", label),
@@ -1336,7 +1487,7 @@ class GradebookView extends ExamElement {
     });
     // While the result field has the focus the popover is open if the cell holds a note, and closed if not.
     resultField?.addEventListener("focus", () => {
-      const holds = field ? field.value.trim() !== "" : text !== null;
+      const holds = (field ? field.value.trim() !== "" : text !== null) || Boolean(reach?.holds());
       if (quiet) quiet = false;
       else if (holds) open();
       else if (shown?.open) shown.close();
@@ -1516,7 +1667,10 @@ class GradebookView extends ExamElement {
    * deleted (design D5).
    */
   columnDialog(course, semester, column, category, { project = null, marks = [] } = {}) {
-    const kind = column ? column.kind : project ? "projectmark" : addableKinds[category];
+    // An exam's dialog (grade-mean-categories D12): a new one chooses its kind, which is fixed from then on.
+    const exam = category === "exams";
+    const kindChoice = exam && !column ? h("select", { name: "kind", class: "sl-exam-exam-kind" }, examKinds.map((value) => h("option", { value }, examKindLabels[value]))) : null;
+    const kind = column ? column.kind : project ? "projectmark" : exam ? examKinds[0] : addableKinds[category];
     const [from, to] = semesterRange(course.year, semester);
     const line = messageLine();
     let dialog = null;
@@ -1560,7 +1714,7 @@ class GradebookView extends ExamElement {
     };
     // Marks and grades have no maximum (design D6), nor has a test on paper's computed column.
     const max =
-      ["plusminus", "projectmark", "presentation", "project"].includes(kind) || column?.paper
+      ["plusminus", "projectmark", "presentation", "project", ...examKinds].includes(kind) || column?.paper
         ? null
         : h("input", {
             type: "text",
@@ -1569,15 +1723,20 @@ class GradebookView extends ExamElement {
             class: "sl-exam-number",
             value: !column || column.maxPoints === null ? "" : numberText(column.maxPoints),
           });
-    const title = column
-      ? kind === "project"
-        ? t("exam.gradebook.editProject", { name: column.name })
-        : t("exam.gradebook.editColumn", { category: categoryLabels[category] })
-      : project
-        ? t("exam.gradebook.newMarkColumn", { project: project.name })
-        : kind === "project"
-          ? t("exam.gradebook.newProject")
-          : t("exam.gradebook.newColumn", { category: categoryLabels[category] });
+    const title = exam
+      ? column
+        ? t("exam.gradebook.editExam", { kind: examKindLabels[kind] })
+        : t("exam.gradebook.newExam")
+      : column
+        ? kind === "project"
+          ? t("exam.gradebook.editProject", { name: column.name })
+          : t("exam.gradebook.editColumn", { category: categoryLabels[category] })
+        : project
+          ? t("exam.gradebook.newMarkColumn", { project: project.name })
+          : kind === "project"
+            ? t("exam.gradebook.newProject")
+            : t("exam.gradebook.newColumn", { category: categoryLabels[category] });
+    const reach = exam ? this.examFields(course, column, put, afterSave) : null;
     // A new homework or project in a bound course offers its assignment (`submission-platform`).
     const option = !column && !project && (kind === "homework" || kind === "project") ? assignmentOption(this.submission, { project: kind === "project" }) : assignmentOption(null);
     const platformLabel = this.submission?.platform?.label;
@@ -1605,6 +1764,7 @@ class GradebookView extends ExamElement {
       }
     }
     const fields = [
+      kindChoice ? formField({ label: t("exam.gradebook.examKind"), field: kindChoice }) : null,
       formField({ label: t("exam.gradebook.name"), hint: followsHandout ? t("exam.gradebook.nameFromHandoutHint") : t("exam.gradebook.nameHint"), field: name }),
       formField({
         label: dateLabel,
@@ -1614,6 +1774,9 @@ class GradebookView extends ExamElement {
         beside: deadlineHint(date, this.events, course.year),
       }),
       max ? formField({ label: t("exam.gradebook.maxPoints"), hint: t("exam.gradebook.maxHint"), field: max }) : null,
+      ...(reach?.nodes ?? []),
+      // A typed column can show its typed values in every row, until the page is loaded anew (grade-mean-categories D8).
+      column && isPointsTest(column) ? this.typedSwitch(column) : null,
       // Only an offline test's column with two handouts has a factor A:B (offline-test-group-factor D5).
       column?.twoHandouts ? this.groupFactorField(column, put, afterSave) : null,
       // The release of a column that has one, below an offline test's factor (column-grade-release D6).
@@ -1729,8 +1892,13 @@ class GradebookView extends ExamElement {
               line.report(t("exam.gradebook.maxIsPoints"), true);
               return;
             }
+            // An exam covers at least one category; the dialog says so before any request.
+            if (reach && !reach.complete()) {
+              line.report(t("exam.gradebook.examNoCategory"), true);
+              return;
+            }
             act(submit, line, async () => {
-              const body = { kind, name: name.value, date: date.value, maxPoints, ...option.body() };
+              const body = { kind: kindChoice?.value ?? kind, name: name.value, date: date.value, maxPoints, ...option.body(), ...(reach?.body() ?? {}) };
               if (project) body.projectId = project.id;
               await examApi(`/courses/${course.id}/assessments`, { method: "POST", body });
               saved = true;
@@ -1744,6 +1912,72 @@ class GradebookView extends ExamElement {
       open(form, [cancel(t("exam.common.cancel"), "sl-exam-column-cancel"), submit]);
     }
     name.focus();
+  }
+
+  /**
+   * An exam's mode and covered categories in its dialog (grade-mean-categories
+   * D12): the mode, and one box per category the course uses - all ticked for
+   * a new exam, which counts with. An existing exam saves each as it changes
+   * and refuses a list without a box; a new one answers them as `body()` for
+   * its creation, with `complete()` saying whether a box is ticked. A
+   * category the course does not use stays in the list as it was.
+   */
+  examFields(course, column, put, afterSave) {
+    const used = course.categoriesInUse;
+    const covered = column ? column.categories : categories;
+    const mode = h("select", { name: "mode", class: "sl-exam-exam-mode" }, examModes.map((value) => h("option", { value, selected: (column?.mode ?? "counts") === value }, examModeLabels[value])));
+    const boxes = used.map((category) => h("input", { type: "checkbox", name: "categories", value: category, checked: covered.includes(category) }));
+    const ticked = () => boxes.filter((box) => box.checked).map((box) => box.value);
+    const unused = covered.filter((category) => !used.includes(category));
+    const list = h(
+      "fieldset",
+      { class: "sl-exam-exam-categories" },
+      h("legend", {}, t("exam.gradebook.examCategories")),
+      boxes.map((box) => h("label", {}, box, " ", categoryLabels[box.value]))
+    );
+    if (column) {
+      saveOnChange(mode, { save: (value) => put({ mode: value }), onSaved: afterSave });
+      saveOnChange(list, {
+        value: () => JSON.stringify(ticked()),
+        check: () => (ticked().length > 0 ? null : t("exam.gradebook.examNoCategory")),
+        save: () => put({ categories: [...ticked(), ...unused] }),
+        onSaved: afterSave,
+      });
+    }
+    return {
+      nodes: [
+        column ? h("p", { class: "sl-exam-exam-kind-line" }, examKindLabels[column.kind]) : null,
+        formField({ label: t("exam.gradebook.examMode"), hint: t("exam.gradebook.examModeHint"), field: mode }),
+        list,
+      ],
+      complete: () => ticked().length > 0,
+      body: () => ({ mode: mode.value, categories: [...ticked(), ...unused] }),
+    };
+  }
+
+  /**
+   * The switch of a typed column in its dialog (grade-mean-categories D8):
+   * on, every row of that column shows its typed value with the grade beside
+   * it, as the marked row does, and the header carries a mark. It changes
+   * nothing stored and is not stored itself: the sheet remembers the column
+   * while the page stays open. Applied in place, without a reload.
+   */
+  typedSwitch(column) {
+    const box = h("input", { type: "checkbox", role: "switch", class: "sl-exam-show-typed", checked: this.typedColumns.has(column.id), "data-sl-reads": "" });
+    box.addEventListener("change", () => this.showTyped(column, box.checked));
+    return h("div", { class: "sl-exam-field sl-exam-show-typed-field" }, h("label", {}, box, " ", t("exam.gradebook.showTyped")), h("p", { class: "sl-exam-field-hint" }, t("exam.gradebook.showTypedHint")));
+  }
+
+  /** Switches `column` to its typed values or back to its grades, in the sheet as it stands. */
+  showTyped(column, on) {
+    if (on) this.typedColumns.add(column.id);
+    else this.typedColumns.delete(column.id);
+    const id = CSS.escape(String(column.id));
+    for (const cell of this.querySelectorAll(`tbody td.sl-exam-points-cell[data-column="${id}"]`)) cell.classList.toggle("sl-exam-typed-shown", on);
+    for (const head of this.querySelectorAll(`thead th[data-column="${id}"]`)) {
+      for (const mark of head.querySelectorAll(".sl-exam-typed-mark")) mark.remove();
+      if (on && head.querySelector(".sl-exam-column-edit")) head.append(typedMark());
+    }
   }
 
   /**
@@ -1988,7 +2222,7 @@ class GradebookStudent extends ExamElement {
                 "tr",
                 { "data-tone": gradeTone(values.categories[category]?.grade) },
                 h("td", { "data-sticky": "0" }, t("exam.gradebook.categoryWeight", { category: categoryLabels[category], weight: course.weights[category] })),
-                categoryCell(values.categories[category])
+                categoryCell(values.categories[category], new Map(entries.map((entry) => [entry.columnId, entry.name])))
               )
             ),
             semester === "ss"
@@ -2034,7 +2268,7 @@ function resultRows(entries) {
       rows.push(...marksOf(entry.projectId).map(markRow));
       continue;
     }
-    rows.push({ name: entry.name, date: entry.date, category: entry.category, result: entryResult(entry), grade: entry.grade === null ? "" : String(entry.grade), cellNote: entry.note ?? null, entry });
+    rows.push({ name: entry.name, date: entry.date, category: entry.category ?? examKindLabels[entry.kind] ?? null, result: entryResult(entry), grade: entry.grade === null ? "" : String(entry.grade), cellNote: entry.note ?? null, entry });
     if (entry.kind === "project") rows.push(...marksOf(entry.columnId).map(markRow));
   }
   return rows;

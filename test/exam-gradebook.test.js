@@ -19,6 +19,7 @@ import { afterEach, describe, test } from "node:test";
 import { addToRoster, asRefusal, closeYear, ConflictError, createClass, createCourse, createYear, InvalidInputError, NotFoundError, removeFromRoster, setCurrentYear, updateCourse } from "../exam/classes.js";
 import { migrate, openDatabase, readMigrations } from "../exam/db.js";
 import {
+  applyResults,
   courseColumns,
   courseOverview,
   createColumn,
@@ -27,6 +28,7 @@ import {
   deleteResult,
   evaluateColumn,
   findCourse,
+  getColumn,
   readScale,
   releaseKinds,
   resultsOf,
@@ -45,7 +47,9 @@ import {
   categoryFractions,
   entryCategory,
   entriesOfSemester,
+  gradeCategories,
   gradeFor,
+  gradeFraction,
   proposal,
   semesterOf,
   weightedMean,
@@ -230,6 +234,81 @@ describe("grading functions", () => {
     const moved = seededScale.map((step) => (step.grade === 1 ? { ...step, minPercent: 90 } : step));
     assert.equal(bandMidpoint(1, moved), 0.95, "a scale change moves the midpoint");
     assert.equal(bandMidpoint(2, moved), 0.825);
+  });
+
+  test("the grade curve: its points, a value between two, and whole grades in the middle of their bands", () => {
+    assert.deepEqual(
+      [1, 1.5, 2.5, 3.5, 4.5, 5].map((grade) => gradeFraction(grade, seededScale)),
+      [1, 0.88, 0.75, 0.63, 0.5, 0.25],
+      "88/75/63/50: the points are the thresholds themselves"
+    );
+    close(gradeFraction(1.25, seededScale), 0.94, "halfway between 1.00 and 0.88");
+    assert.deepEqual(
+      [2, 3, 4, 5].map((grade) => gradeFraction(grade, seededScale)),
+      [2, 3, 4, 5].map((grade) => bandMidpoint(grade, seededScale)),
+      "a whole grade from 2 to 5 is its band's midpoint, as before"
+    );
+    assert.equal(gradeFor(gradeFraction(3.5, seededScale), seededScale), 3, "a half grade lies on the threshold and gets the better grade");
+
+    const other = [90, 80, 65, 50, 0].map((minPercent, index) => ({ grade: index + 1, minPercent }));
+    assert.deepEqual([1, 1.5, 2.5, 3.5, 4.5, 5].map((grade) => gradeFraction(grade, other)), [1, 0.9, 0.8, 0.65, 0.5, 0.25]);
+    close(gradeFraction(2, other), 0.85, "90/80/65/50: halfway between 0.90 and 0.80");
+    close(gradeFraction(1.25, other), 0.95);
+    for (const bad of [0.5, 5.5, "2", null, Number.NaN]) assert.throws(() => gradeFraction(bad, seededScale), /No grade from 1 to 5/, String(bad));
+  });
+
+  test("the categories of grades are participation, presentations and projects", () => {
+    assert.deepEqual([...gradeCategories].sort(), ["participation", "presentations", "projects"]);
+  });
+
+  test("every multiset of up to five grades gives the mean grade, rounded half towards the better grade", () => {
+    const scales = [seededScale, [90, 80, 65, 50, 0].map((minPercent, index) => ({ grade: index + 1, minPercent })), [87.5, 74.5, 62.5, 49.5, 0].map((minPercent, index) => ({ grade: index + 1, minPercent }))];
+    const multisets = (size, from = 1) => (size === 0 ? [[]] : [1, 2, 3, 4, 5].filter((grade) => grade >= from).flatMap((grade) => multisets(size - 1, grade).map((rest) => [grade, ...rest])));
+    let checked = 0;
+    for (const scale of scales) {
+      for (let size = 1; size <= 5; size += 1) {
+        for (const grades of multisets(size)) {
+          const entries = grades.map((grade) => ({ category: "participation", typed: grade, value: gradeFraction(grade, scale) }));
+          const { fraction } = categoryFractions(entries, scale).participation;
+          const sum = grades.reduce((total, grade) => total + grade, 0);
+          // Half towards the better grade: 2.5 is a 2. In whole numbers, so the expectation has no rounding of its own.
+          const expected = Math.ceil((2 * sum - size) / (2 * size));
+          assert.equal(gradeFor(fraction, scale), expected, `${grades.join(", ")} on ${scale.map((step) => step.minPercent).join("/")}`);
+          checked += 1;
+        }
+      }
+    }
+    assert.equal(checked, 3 * (5 + 15 + 35 + 70 + 126));
+  });
+
+  test("a category of grades averages the grades by the columns' weights: 1, 1, 1 is 100 %, 3 and 5 a 4, 4 and 5 a 4", () => {
+    const of = (grades) => categoryFractions(grades.map(([typed, weight]) => ({ category: "participation", typed, weight, value: gradeFraction(typed, seededScale) })), seededScale).participation;
+    assert.deepEqual(of([[1], [1], [1]]), { fraction: 1, count: 3 }, "only ones");
+    assert.equal(of([[1], [2]]).fraction, 0.88, "1 and 2: the mean 1.5 is the threshold of the 1");
+    close(of([[1], [3]]).fraction, 0.815, "1 and 3: the mean 2.0");
+    close(of([[3], [5]]).fraction, 0.565, "3 and 5: the mean 4.0, not a 5");
+    assert.equal(of([[4], [5]]).fraction, 0.5, "4 and 5: the mean 4.5 is the threshold of the 4");
+    // (1 x 100 + 3 x 50) / 150 = 1.667, on the line from 0.88 at 1.5 to 0.75 at 2.5.
+    close(of([[1, 100], [3, 50]]).fraction, 0.88 - 0.13 * (5 / 3 - 1.5), "columns of different weight");
+    assert.equal(gradeFor(of([[1, 100], [3, 50]]).fraction, seededScale), 2);
+    assert.deepEqual(of([[1, 100], [5, 0]]), { fraction: 1, count: 2 }, "a column weighing 0 % counts for nothing");
+    assert.equal(categoryFractions([{ category: "participation", typed: 5, weight: 0, value: 0.25 }], seededScale).participation, undefined, "a category whose grades all weigh 0 % is left out");
+  });
+
+  test("a category of points is unchanged by the curve, and a category of grades without a typed grade falls back to its values", () => {
+    const points = [
+      { category: "manualTests", value: 0.94 },
+      { category: "manualTests", value: 0.69 },
+      { category: "homework", value: 1, weight: 100 },
+      { category: "homework", value: 0.5, weight: 90 },
+    ];
+    assert.deepEqual(categoryFractions(points, seededScale), categoryFractions(points), "with and without a scale");
+    close(categoryFractions(points, seededScale).manualTests.fraction, 0.815);
+    const stray = [
+      { category: "participation", typed: 1, value: 1 },
+      { category: "participation", typed: null, value: 0.6 },
+    ];
+    close(categoryFractions(stray, seededScale).participation.fraction, 0.8, "the mean of the values, so nothing is dropped");
   });
 
   test("the year proposal weighs the winter's fraction by the share and the summer's by the rest", () => {
@@ -509,7 +588,7 @@ describe("columns and their results", () => {
     assert.equal(round.category, "participation");
     const homework = column(db, course, { kind: "homework", name: "Essay", date: "2026-11-05" }, [["anna", { percent: 90 }]]);
     const anna = studentRecord(db, course.id, "anna").entries;
-    assert.deepEqual(anna.map((e) => [e.category, e.value, e.grade]), [["participation", 0.94, 1], ["homework", 0.9, 1]]);
+    assert.deepEqual(anna.map((e) => [e.category, e.value, e.grade]), [["participation", 1, 1], ["homework", 0.9, 1]]);
     assert.equal(studentRecord(db, course.id, "ben").entries[0].value, 0.25);
     assert.throws(() => setResult(db, homework.id, "anna", { points: 9 }), InvalidInputError, "a column in percent takes percent");
   });
@@ -611,8 +690,8 @@ describe("proposals, overrides and the course overview", () => {
     column(db, course, { kind: "test", date: "2026-11-03" }, [["anna", { percent: 70 }]]);
     column(db, course, { kind: "plusminus", date: "2026-11-04" }, [["anna", { mark: "+" }]]);
     const before = studentRecord(db, course.id, "anna").semesters.ws;
-    // 30 % at 0.7 and 15 % at 0.94 (a + is the grade 1), scaled to 45 %.
-    close(before.proposal.fraction, (30 * 0.7 + 15 * 0.94) / 45);
+    // 30 % at 0.7 and 15 % at 1.00 (a + is the grade 1), scaled to 45 %.
+    close(before.proposal.fraction, (30 * 0.7 + 15 * 1) / 45);
     assert.equal(before.proposal.grade, 2);
 
     column(db, course, { kind: "test", date: "2026-12-01" }, [["anna", { percent: 40 }]]);
@@ -738,7 +817,7 @@ describe("the year grade", () => {
     }
   });
 
-  test("an overridden winter counts as its band's midpoint on the current scale, and the year override stays", () => {
+  test("an overridden winter 1 still counts as its band's midpoint, 0.94, on the current scale, and the year override stays", () => {
     const { db, course } = twoSemesters();
     setSemesterGrade(db, course.id, "anna", "ws", { override: 1 });
     let ss = studentRecord(db, course.id, "anna").semesters.ss;
@@ -1063,7 +1142,7 @@ describe("presentations and projects", () => {
     const git = column(db, course, { kind: "presentation", name: "Referat Git", date: "2026-11-10" }, [["anna", { grade: 1 }]]);
     column(db, course, { kind: "presentation", name: "Referat Docker", date: "2026-12-10" }, [["anna", { grade: 3 }]]);
     const ws = studentRecord(db, course.id, "anna").semesters.ws;
-    close(ws.categories.presentations.fraction, (0.94 + 0.69) / 2);
+    close(ws.categories.presentations.fraction, 0.815, "the mean grade 2.0 on the curve, not the mean of 1.00 and 0.69");
     assert.deepEqual(ws.proposal.grade, 2);
     for (const bad of [{ grade: 6 }, { grade: 0 }, { grade: 2.5 }, { grade: "2" }, { percent: 80 }]) {
       assert.equal(keyOf(() => setResult(db, git.id, "anna", bad)), "exam.errors.gradebook.gradeRange", JSON.stringify(bad));
@@ -1419,13 +1498,13 @@ describe("participation as grades", () => {
     return null;
   };
 
-  test("a participation column takes a grade, and + o - as the grades 1, 3 and 5, each worth its band's midpoint", () => {
+  test("a participation column takes a grade, and + o - as the grades 1, 3 and 5, each worth the grade curve at it", () => {
     const { db, course } = gradebookFixture();
     updateCourse(db, course.id, { weights: onlyParticipation });
     const round = createColumn(db, course.id, { kind: "plusminus", date: "2026-11-04" });
     const cases = [
       [{ grade: 2 }, 2, 0.815],
-      [{ mark: "+" }, 1, 0.94],
+      [{ mark: "+" }, 1, 1],
       [{ mark: "o" }, 3, 0.69],
       [{ mark: "O" }, 3, 0.69],
       [{ mark: "-" }, 5, 0.25],
@@ -1436,9 +1515,42 @@ describe("participation as grades", () => {
       assert.equal(row.results[round.id].grade, grade, `${JSON.stringify(input)}: the sheet shows the grade`);
       const [entry] = studentRecord(db, course.id, "anna").entries;
       assert.deepEqual([entry.category, entry.grade], ["participation", grade], JSON.stringify(input));
-      close(entry.value, value, `${JSON.stringify(input)}: the band midpoint on 88/75/63/50`);
+      close(entry.value, value, `${JSON.stringify(input)}: the grade curve on 88/75/63/50`);
     }
     close(studentRecord(db, course.id, "anna").semesters.ws.categories.participation.fraction, 0.25);
+  });
+
+  test("only ones in participation are 100 % and pull no other category down; ben without any is not better off", () => {
+    const { db, course } = gradebookFixture();
+    column(db, course, { kind: "test", date: "2026-11-03" }, [["anna", { percent: 98 }], ["ben", { percent: 98 }]]);
+    for (const date of ["2026-11-04", "2026-11-11", "2026-11-18"]) column(db, course, { kind: "plusminus", date }, [["anna", { grade: 1 }]]);
+    const anna = studentRecord(db, course.id, "anna").semesters.ws;
+    assert.deepEqual(anna.categories.participation, { fraction: 1, count: 3, grade: 1 });
+    // 30 % at 0.98 and 15 % at 1.00, scaled to 45 %: above the tests alone.
+    close(anna.proposal.fraction, (30 * 0.98 + 15 * 1) / 45);
+    const ben = studentRecord(db, course.id, "ben").semesters.ws;
+    close(ben.proposal.fraction, 0.98);
+    assert.ok(anna.proposal.fraction > ben.proposal.fraction, "a Sehr gut in participation lifts, it never lowers");
+  });
+
+  test("the participation grades 3 and 5 make a 4, 4 and 5 a 4, 1 and 2 a 1, by the columns' weights", () => {
+    const { db, course } = gradebookFixture();
+    updateCourse(db, course.id, { weights: onlyParticipation });
+    const first = createColumn(db, course.id, { kind: "plusminus", date: "2026-11-04" });
+    const second = createColumn(db, course.id, { kind: "plusminus", date: "2026-11-11" });
+    const category = (a, b) => {
+      setResult(db, first.id, "anna", { grade: a });
+      return setResult(db, second.id, "anna", { grade: b }).categories.participation;
+    };
+    assert.deepEqual([category(3, 5).grade, category(4, 5).grade, category(1, 2).grade], [4, 4, 1]);
+    close(category(3, 5).fraction, 0.565, "the mean grade 4.0");
+    assert.equal(category(4, 5).fraction, 0.5, "the mean grade 4.5 is the threshold of the 4");
+    assert.equal(category(1, 2).fraction, 0.88, "the mean grade 1.5 is the threshold of the 1");
+    updateColumn(db, second.id, { weight: 50 });
+    // (1 x 100 + 3 x 50) / 150 = 1.667
+    close(category(1, 3).fraction, 0.88 - 0.13 / 6);
+    assert.equal(category(1, 3).grade, 2);
+    assert.equal(resultsOf(db, "anna").courses[0].semesters.ws.categories.participation.grade, 2, "the student's own results follow the same rule");
   });
 
   test("anything but a grade from 1 to 5 or a shortcut is refused, and the result stays", () => {
@@ -1497,15 +1609,15 @@ describe("participation as grades", () => {
     );
     assert.deepEqual(
       rows("SELECT * FROM assessment ORDER BY id"),
-      before.columns.map((c) => ({ ...c, released_at: null, weight: 100, name_from_handout: 0, due_follows: 0, due_entry_id: null })),
-      "every column keeps its name and date; none of these kinds has a release (031), each weighs 100 % (033), each name typed (052), no due date following (053)"
+      before.columns.map((c) => ({ ...c, released_at: null, weight: 100, name_from_handout: 0, due_follows: 0, due_entry_id: null, exam_mode: null })),
+      "every column keeps its name and date; none of these kinds has a release (031), each weighs 100 % (033), each name typed (052), no due date following (053), none is an exam (061)"
     );
     assert.deepEqual(rows("SELECT * FROM result_note ORDER BY id"), before.notes, "every note stays");
 
     const anna = studentRecord(db, 2, "anna");
     const round = anna.entries.find((entry) => entry.columnId === 5);
     assert.deepEqual([round.grade, round.date], [1, "2026-10-02"]);
-    close(anna.semesters.ws.categories.participation.fraction, 0.94);
+    close(anna.semesters.ws.categories.participation.fraction, 1, "a + from before counts as the grade 1, 100 %");
     const mark = anna.entries.find((entry) => entry.columnId === 7);
     assert.deepEqual([mark.grade, mark.value, mark.category], [null, 1, null], "a project's mark counts nowhere, as before");
     assert.equal(studentRecord(db, 1, "ben").entries[0].grade, 5, "the closed year's − is a 5");
@@ -1908,5 +2020,353 @@ describe("a column's weight", () => {
     const { testId } = paperTest(db, course);
     assert.throws(() => setOnlineWeight(db, testId, 50), ConflictError, "an offline test's weight is its column's");
     assert.throws(() => setOnlineWeight(db, 9999, 50), NotFoundError);
+  });
+});
+
+describe("exams", () => {
+  const all = ["onlineTests", "manualTests", "shortTests", "presentations", "projects", "participation", "homework"];
+  const used = ["onlineTests", "manualTests", "participation", "homework"];
+  const weighted = (given) => ({ onlineTests: 0, manualTests: 0, shortTests: 0, presentations: 0, projects: 0, participation: 0, homework: 0, ...given });
+  const keyOf = (fn) => {
+    try {
+      fn();
+    } catch (error) {
+      return error.key;
+    }
+    return null;
+  };
+  const ws = (db, course, username = "anna") => studentRecord(db, course.id, username).semesters.ws;
+  const fractions = (semester) => Object.fromEntries(Object.entries(semester.categories).map(([category, value]) => [category, Math.round(value.fraction * 1e6) / 1e6]));
+
+  test("migrating to 061 keeps every column, result, note and trigger, in a closed year too, and admits the two kinds", () => {
+    const dbPath = temporaryPath();
+    const db = new DatabaseSync(dbPath);
+    openDatabases.push(db);
+    db.exec("PRAGMA foreign_keys = ON");
+    migrate(db, dbPath, readMigrations().slice(0, 60));
+    const allWeights = '{"onlineTests":0,"manualTests":40,"shortTests":0,"presentations":10,"projects":10,"participation":20,"homework":20}';
+    db.exec(`
+      INSERT INTO school_year (id, name, starts_on, summer_starts_on, ends_on, is_current) VALUES
+        (1, '2025/26', '2025-09-08', '2026-02-16', '2026-07-03', 0),
+        (2, '2026/27', '2026-09-07', '2027-02-15', '2027-07-02', 1);
+      INSERT INTO class (id, school_year_id, name) VALUES (1, 1, '3bhif'), (2, 2, '4bhif');
+      INSERT INTO student (username) VALUES ('anna'), ('ben');
+      INSERT INTO roster_entry (class_id, username, joined_at) VALUES (1, 'anna', 'x'), (1, 'ben', 'x'), (2, 'anna', 'x'), (2, 'ben', 'x');
+      INSERT INTO course (id, class_id, subject, weights) VALUES (1, 1, 'WMC', '${allWeights}'), (2, 2, 'WMC', '${allWeights}');
+      INSERT INTO course_scale (course_id, grade, min_percent) SELECT k.id, g.column1, g.column2 FROM course k, (VALUES (1, 88), (2, 75), (3, 63), (4, 50), (5, 0)) g;
+      INSERT INTO assessment (id, course_id, kind, name, held_on, max_points, created_at, project_id, released_at, weight, name_from_handout, due_follows, due_entry_id) VALUES
+        (3, 1, 'test', 'old test', '2026-03-04', 24, 'x', NULL, '2026-03-05T00:00:00Z', 100, 0, 0, NULL),
+        (4, 2, 'test', '1st test', '2026-10-02', 24, 'x', NULL, NULL, 150, 0, 0, NULL),
+        (5, 2, 'plusminus', 'round', '2026-10-03', NULL, 'x', NULL, NULL, 100, 0, 0, NULL),
+        (6, 2, 'project', 'Webshop', '2026-11-20', NULL, 'x', NULL, NULL, 100, 1, 0, NULL),
+        (7, 2, 'projectmark', 'check', '2026-11-10', NULL, 'x', 6, NULL, 100, 0, 0, NULL),
+        (8, 2, 'homework', 'HÜ 1', '2026-11-12', 10, 'x', NULL, '2026-11-13T00:00:00Z', 90, 0, 1, 77),
+        (9, 2, 'presentation', 'Referat', '2026-11-14', NULL, 'x', NULL, NULL, 0, 0, 0, NULL),
+        (10, 2, 'shorttest', 'Quickie', '2026-11-15', NULL, 'x', NULL, NULL, 200, 0, 0, NULL);
+      INSERT INTO manual_entry (id, assessment_id, username, value, points, grade, created_at, updated_at) VALUES
+        (10, 3, 'anna', 0.5, 12, NULL, 'x', 'x'), (11, 4, 'ben', 0.75, 18, NULL, 'x', 'x'),
+        (20, 5, 'anna', 0.94, NULL, 1, 'x', 'x'), (21, 6, 'ben', 0.815, NULL, 2, 'x', 'x'),
+        (30, 7, 'anna', 1, NULL, NULL, 'x', 'x'), (31, 8, 'ben', 0.9, 9, NULL, 'x', 'x');
+      INSERT INTO result_note (assessment_id, username, text, created_at, updated_at) VALUES (5, 'ben', 'was ill', 'x', 'x'), (3, 'anna', 'kept', 'x', 'x');
+      UPDATE school_year SET closed_at = '2026-07-10T00:00:00Z' WHERE id = 1;
+    `);
+    const rows = (sql) => db.prepare(sql).all().map((row) => ({ ...row }));
+    const schema = () => rows("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT IN ('assessment', 'manual_entry') AND tbl_name NOT IN ('assessment_cover', 'result_cover') ORDER BY type, name");
+    const before = {
+      columns: rows("SELECT * FROM assessment ORDER BY id"),
+      results: rows("SELECT * FROM manual_entry ORDER BY id"),
+      notes: rows("SELECT * FROM result_note ORDER BY id"),
+      schema: schema(),
+    };
+
+    assert.deepEqual(migrate(db, dbPath), { from: 60, to: readMigrations().length });
+
+    assert.deepEqual(rows("SELECT * FROM assessment ORDER BY id"), before.columns.map((column) => ({ ...column, exam_mode: null })), "every column as it was, none an exam");
+    assert.deepEqual(rows("SELECT * FROM manual_entry ORDER BY id"), before.results.map((result) => ({ ...result, exam_mode: null })), "every result as it was, none with a reach of its own");
+    assert.deepEqual(rows("SELECT * FROM result_note ORDER BY id"), before.notes, "every note stays");
+    assert.deepEqual(schema(), before.schema, "every other table, index and trigger is word for word what it was");
+    assert.deepEqual(rows("PRAGMA foreign_key_check"), []);
+    assert.deepEqual(rows("PRAGMA integrity_check"), [{ integrity_check: "ok" }]);
+    assert.equal(db.prepare("PRAGMA legacy_alter_table").get().legacy_alter_table, 0, "the legacy rename is switched off again");
+    assert.equal(db.prepare("PRAGMA foreign_keys").get().foreign_keys, 1);
+    assert.deepEqual(
+      rows("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'assessment' ORDER BY name").map((row) => row.name),
+      ["assessment_closed_year_delete", "assessment_closed_year_insert", "assessment_closed_year_update", "course_planned_work_gone", "submission_assignment_follow"],
+      "the triggers on the rebuilt table are back"
+    );
+    assert.throws(() => db.exec("UPDATE assessment SET name = 'x' WHERE id = 3"), /school year closed/, "a closed year still refuses a change of its column");
+    assert.throws(() => db.exec("UPDATE manual_entry SET value = 1 WHERE id = 10"), /school year closed/, "and of its result, whose trigger reads the rebuilt table");
+    assert.throws(() => db.exec("INSERT INTO result_note (assessment_id, username, text, created_at, updated_at) VALUES (3, 'ben', 'x', 'x', 'x')"), /school year closed/);
+
+    const proposals = studentRecord(db, 2, "ben").semesters.ws;
+    assert.equal(proposals.categories.manualTests.fraction, 0.75, "the gradebook reads the migrated course");
+    const exam = createColumn(db, 2, { kind: "determinationexam", date: "2026-12-01" });
+    assert.deepEqual([exam.kind, exam.mode, exam.categories], ["determinationexam", "counts", all], "and takes an exam");
+    assert.throws(() => db.exec("INSERT INTO assessment (course_id, kind, name, held_on, created_at) VALUES (2, 'requestexam', 'x', '2026-12-01', 'x')"), /CHECK/, "an exam needs its mode");
+    assert.throws(() => db.exec("UPDATE assessment SET exam_mode = 'counts' WHERE id = 4"), /CHECK/, "and only an exam has one");
+  });
+
+  test("an exam column: either kind on a course of any weights, counting with every category unless told otherwise, after the last category", () => {
+    const { db, course } = gradebookFixture();
+    column(db, course, { kind: "homework", date: "2026-11-05" });
+    const determination = createColumn(db, course.id, { kind: "determinationexam", name: "Feststellungsprüfung Huber", date: "2026-10-01" });
+    assert.deepEqual(
+      [determination.kind, determination.category, determination.mode, determination.categories, determination.maxPoints, determination.weight, determination.released],
+      ["determinationexam", null, "counts", all, null, 100, undefined],
+      "no category, no maximum, no release; presentations weigh 0 % here and are covered all the same"
+    );
+    const oral = createColumn(db, course.id, { kind: "requestexam", date: "2026-12-01", categories: ["manualTests"] });
+    assert.deepEqual([oral.name, oral.mode, oral.categories], ["2026-12-01", "counts", ["manualTests"]], "named by its date; an exam on request counts with as well");
+    const replacing = createColumn(db, course.id, { kind: "requestexam", name: "Mündliche Prüfung", date: "2026-12-02", mode: "replaces", categories: ["homework", "manualTests", "homework"], weight: 50 });
+    assert.deepEqual([replacing.mode, replacing.categories, replacing.weight], ["replaces", ["manualTests", "homework"], 50], "the list in the config sheet's order, each category once");
+    assert.deepEqual(getColumn(db, oral.id).categories, ["manualTests"]);
+    assert.deepEqual(courseColumns(db, course.id).map((entry) => entry.kind), ["homework", "determinationexam", "requestexam", "requestexam"], "the exams stand after the last category, by date");
+    assert.deepEqual(courseOverview(db, course.id, "ws").columns.find((entry) => entry.id === replacing.id).categories, ["manualTests", "homework"]);
+
+    updateCourse(db, course.id, { weights: weighted({ onlineTests: 100 }) });
+    assert.equal(createColumn(db, course.id, { kind: "determinationexam", date: "2026-10-02" }).kind, "determinationexam", "a course whose manual categories all weigh 0 % takes one");
+    assert.deepEqual(courseColumns(db, course.id).map((entry) => entry.kind), ["determinationexam", "determinationexam", "requestexam", "requestexam"], "and shows its exams");
+  });
+
+  test("an exam refuses no category, an unknown one, an unknown mode and a maximum; every other kind refuses a mode and categories", () => {
+    const { db, course } = gradebookFixture();
+    const exam = { kind: "requestexam", date: "2026-12-01" };
+    assert.equal(keyOf(() => createColumn(db, course.id, { ...exam, categories: [] })), "exam.errors.gradebook.examCategoriesEmpty");
+    assert.equal(keyOf(() => createColumn(db, course.id, { ...exam, categories: "manualTests" })), "exam.errors.gradebook.examCategoriesEmpty");
+    assert.equal(keyOf(() => createColumn(db, course.id, { ...exam, categories: ["manualTests", "oral"] })), "exam.errors.gradebook.examCategoryUnknown");
+    assert.equal(keyOf(() => createColumn(db, course.id, { ...exam, mode: "instead" })), "exam.errors.gradebook.examMode");
+    assert.equal(keyOf(() => createColumn(db, course.id, { ...exam, maxPoints: 10 })), "exam.errors.gradebook.noMaxForKind");
+    assert.equal(keyOf(() => createColumn(db, course.id, { kind: "homework", date: "2026-12-01", mode: "counts" })), "exam.errors.gradebook.examOnly");
+    assert.equal(keyOf(() => createColumn(db, course.id, { kind: "test", date: "2026-12-01", categories: ["manualTests"] })), "exam.errors.gradebook.examOnly");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM assessment").get().n, 0, "nothing was created");
+
+    const created = createColumn(db, course.id, exam);
+    const homework = createColumn(db, course.id, { kind: "homework", date: "2026-12-01" });
+    assert.equal(keyOf(() => updateColumn(db, created.id, { categories: [] })), "exam.errors.gradebook.examCategoriesEmpty");
+    assert.equal(keyOf(() => updateColumn(db, created.id, { name: "renamed", mode: "both" })), "exam.errors.gradebook.examMode");
+    assert.equal(keyOf(() => updateColumn(db, homework.id, { mode: "replaces" })), "exam.errors.gradebook.examOnly");
+    assert.equal(keyOf(() => updateColumn(db, homework.id, { categories: ["homework"] })), "exam.errors.gradebook.examOnly");
+    assert.deepEqual([getColumn(db, created.id).name, getColumn(db, created.id).mode, getColumn(db, created.id).categories], ["2026-12-01", "counts", all], "the column stays as it was");
+    assert.equal(keyOf(() => setColumnRelease(db, created.id, true)), "exam.errors.gradebook.releaseKind", "an exam has no release");
+    for (const bad of [{ grade: 6 }, { grade: 2.5 }, { percent: 80 }, { mark: "+" }]) {
+      assert.equal(keyOf(() => setResult(db, created.id, "anna", bad)), "exam.errors.gradebook.gradeRange", JSON.stringify(bad));
+    }
+    assert.equal(keyOf(() => setResult(db, homework.id, "anna", { percent: 80, mode: "replaces" })), "exam.errors.gradebook.examOnly");
+    assert.equal(keyOf(() => setResult(db, homework.id, "anna", { percent: 80, followColumn: true })), "exam.errors.gradebook.examOnly");
+    assert.equal(keyOf(() => setResult(db, created.id, "anna", { grade: 2, categories: [] })), "exam.errors.gradebook.examCategoriesEmpty");
+    assert.equal(keyOf(() => setResult(db, created.id, "anna", { grade: 2, followColumn: true, mode: "replaces" })), "exam.errors.gradebook.examFollowColumn");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM manual_entry").get().n, 0, "no result was written");
+  });
+
+  test("nothing but a determination exam: its grade is every used category and the proposal, for that student alone", () => {
+    const { db, course } = gradebookFixture();
+    const before = ws(db, course, "ben");
+    const exam = createColumn(db, course.id, { kind: "determinationexam", date: "2026-12-01" });
+    const row = setResult(db, exam.id, "anna", { grade: 3 });
+    assert.deepEqual(row.results[exam.id], { value: 0.69, points: null, grade: 3, mode: "counts", categories: all, own: false });
+    const anna = ws(db, course);
+    assert.deepEqual(fractions(anna), Object.fromEntries(used.map((category) => [category, 0.69])), "the only entry of every category the course uses, none of the others");
+    assert.deepEqual([anna.categories.manualTests.count, anna.categories.manualTests.replacedBy], [1, undefined], "counting with, it replaces nothing");
+    close(anna.proposal.fraction, 0.69);
+    assert.equal(anna.proposal.grade, 3);
+    assert.deepEqual(ws(db, course, "ben"), before, "The classmates: as without that column");
+    assert.equal(ws(db, course, "ben").proposal, null);
+    assert.equal(studentRecord(db, course.id, "anna").semesters.ss.categories.manualTests, undefined, "an exam counts in the semester its date falls in");
+  });
+
+  test("a determination exam replacing every category stands over poor results, which stay listed", () => {
+    const { db, course } = gradebookFixture();
+    column(db, course, { kind: "test", date: "2026-11-03" }, [["anna", { percent: 40 }]]);
+    column(db, course, { kind: "homework", date: "2026-11-04" }, [["anna", { percent: 30 }]]);
+    const exam = createColumn(db, course.id, { kind: "determinationexam", date: "2026-12-01", mode: "replaces" });
+    setResult(db, exam.id, "anna", { grade: 4 });
+    const record = studentRecord(db, course.id, "anna");
+    close(record.semesters.ws.proposal.fraction, 0.565);
+    assert.equal(record.semesters.ws.proposal.grade, 4);
+    assert.deepEqual(record.semesters.ws.categories.homework, { fraction: 0.565, count: 1, replacedBy: [exam.id], grade: 4 });
+    assert.deepEqual(record.entries.map((entry) => [entry.kind, entry.category, entry.value]), [["test", "manualTests", 0.4], ["homework", "homework", 0.3], ["determinationexam", null, 0.565]], "the two earlier results are still shown");
+  });
+
+  test("replacing one category leaves the others to their own entries: 0.6 x 0.815 + 0.4 x 0.90 = 0.849", () => {
+    const { db, course } = gradebookFixture();
+    updateCourse(db, course.id, { weights: weighted({ manualTests: 60, homework: 40 }) });
+    column(db, course, { kind: "test", date: "2026-11-03" }, [["anna", { percent: 40 }]]);
+    column(db, course, { kind: "homework", date: "2026-11-04" }, [["anna", { percent: 90 }]]);
+    const exam = createColumn(db, course.id, { kind: "requestexam", date: "2026-12-01", mode: "replaces", categories: ["manualTests"] });
+    setResult(db, exam.id, "anna", { grade: 2 });
+    const anna = ws(db, course);
+    assert.deepEqual(fractions(anna), { manualTests: 0.815, homework: 0.9 });
+    assert.deepEqual([anna.categories.manualTests.replacedBy, anna.categories.homework.replacedBy], [[exam.id], undefined]);
+    close(anna.proposal.fraction, 0.849);
+    assert.equal(anna.proposal.grade, 2);
+  });
+
+  test("an exam on request counts with the tests as one more entry, and with participation as one more grade", () => {
+    const { db, course } = gradebookFixture();
+    column(db, course, { kind: "test", date: "2026-11-03" }, [["anna", { percent: 60 }]]);
+    const withTests = createColumn(db, course.id, { kind: "requestexam", date: "2026-12-01", categories: ["manualTests"] });
+    setResult(db, withTests.id, "anna", { grade: 2 });
+    assert.deepEqual(fractions(ws(db, course)), { manualTests: 0.7075 }, "(0.60 + 0.815) / 2");
+    assert.equal(ws(db, course).categories.manualTests.count, 2);
+    updateColumn(db, withTests.id, { weight: 200 });
+    close(ws(db, course).categories.manualTests.fraction, (0.6 + 2 * 0.815) / 3, "with its column's weight");
+
+    column(db, course, { kind: "plusminus", date: "2026-11-04" }, [["anna", { grade: 2 }]]);
+    column(db, course, { kind: "plusminus", date: "2026-11-11" }, [["anna", { grade: 3 }]]);
+    const withParticipation = createColumn(db, course.id, { kind: "requestexam", date: "2026-12-02", categories: ["participation"] });
+    setResult(db, withParticipation.id, "anna", { grade: 1 });
+    close(ws(db, course).categories.participation.fraction, 0.815, "the grades 2, 3 and 1: the curve at the mean grade 2.0");
+    assert.equal(ws(db, course).categories.participation.count, 3);
+  });
+
+  test("two replacing exams graded 3 and 5 make every category the curve at 4.0; an exam that counts with does not count beside them", () => {
+    const { db, course } = gradebookFixture();
+    const first = createColumn(db, course.id, { kind: "determinationexam", date: "2026-12-01", mode: "replaces" });
+    const second = createColumn(db, course.id, { kind: "requestexam", date: "2026-12-02", mode: "replaces" });
+    const beside = createColumn(db, course.id, { kind: "requestexam", date: "2026-12-03" });
+    setResult(db, first.id, "anna", { grade: 3 });
+    setResult(db, second.id, "anna", { grade: 5 });
+    setResult(db, beside.id, "anna", { grade: 1 });
+    const anna = ws(db, course);
+    assert.deepEqual(fractions(anna), Object.fromEntries(used.map((category) => [category, 0.565])));
+    assert.deepEqual(anna.categories.manualTests.replacedBy, [first.id, second.id]);
+    assert.equal(anna.proposal.grade, 4);
+    updateColumn(db, second.id, { weight: 50 });
+    // (3 x 100 + 5 x 50) / 150 = 3.667, on the line from 0.63 at 3.5 to 0.50 at 4.5.
+    close(ws(db, course).categories.manualTests.fraction, 0.63 - 0.13 / 6, "weighted by the columns' weights");
+  });
+
+  test("one exam, different categories per student; a result without its own follows its column, and one goes back to it", () => {
+    const { db, course } = gradebookFixture();
+    updateCourse(db, course.id, { weights: weighted({ manualTests: 30, shortTests: 20, participation: 25, homework: 25 }) });
+    column(db, course, { kind: "test", date: "2026-11-03" }, [["anna", { percent: 50 }], ["ben", { percent: 50 }]]);
+    column(db, course, { kind: "plusminus", date: "2026-11-04" }, [["anna", { grade: 2 }], ["ben", { grade: 2 }]]);
+    column(db, course, { kind: "homework", date: "2026-11-05" }, [["anna", { percent: 90 }], ["ben", { percent: 90 }]]);
+    const exam = createColumn(db, course.id, { kind: "determinationexam", date: "2026-12-01", mode: "replaces" });
+    const anna = setResult(db, exam.id, "anna", { grade: 1, categories: ["manualTests", "shortTests"] });
+    assert.deepEqual(anna.results[exam.id], { value: 1, points: null, grade: 1, mode: "replaces", categories: ["manualTests", "shortTests"], own: true }, "the mode it did not name is the column's");
+    setResult(db, exam.id, "ben", { grade: 1, mode: "replaces", categories: ["shortTests", "participation", "homework"] });
+    assert.deepEqual(fractions(ws(db, course, "anna")), { manualTests: 1, shortTests: 1, participation: 0.815, homework: 0.9 }, "A: manual tests and short tests alone");
+    assert.deepEqual(fractions(ws(db, course, "ben")), { manualTests: 0.5, shortTests: 1, participation: 1, homework: 1 }, "B: short tests, participation and homework alone");
+    assert.deepEqual(ws(db, course, "ben").categories.shortTests, { fraction: 1, count: 1, replacedBy: [exam.id], grade: 1 }, "a covered category without another entry counts as one with entries");
+
+    // A new grade alone leaves the reach; the mode alone keeps the list.
+    assert.deepEqual(setResult(db, exam.id, "anna", { grade: 2 }).results[exam.id].categories, ["manualTests", "shortTests"]);
+    const counting = setResult(db, exam.id, "anna", { grade: 2, mode: "counts" }).results[exam.id];
+    assert.deepEqual([counting.mode, counting.categories, counting.own], ["counts", ["manualTests", "shortTests"], true]);
+    close(ws(db, course, "anna").categories.manualTests.fraction, (0.5 + 0.815) / 2);
+
+    // Ben goes back to the column's, which is then narrowed: he follows, Anna's own stays.
+    const back = setResult(db, exam.id, "ben", { grade: 1, followColumn: true }).results[exam.id];
+    assert.deepEqual([back.mode, back.categories, back.own], ["replaces", all, false], "Back to the column's");
+    assert.deepEqual(db.prepare("SELECT COUNT(*) AS n FROM result_cover c JOIN manual_entry e ON e.id = c.result_id WHERE e.username = 'ben'").get().n, 0);
+    updateColumn(db, exam.id, { categories: ["manualTests"] });
+    assert.deepEqual(fractions(ws(db, course, "ben")), { manualTests: 1, participation: 0.815, homework: 0.9 }, "A result follows its column");
+    assert.deepEqual(courseOverview(db, course.id, "ws").students.find((student) => student.username === "anna").results[exam.id].categories, ["manualTests", "shortTests"], "a classmate's result with a list of its own is unchanged");
+  });
+
+  test("a category at 0 % stays out, an exam weighing 0 % counts nowhere, and changing the mode changes no result", () => {
+    const { db, course } = gradebookFixture();
+    column(db, course, { kind: "test", date: "2026-11-03" }, [["anna", { percent: 40 }]]);
+    const exam = createColumn(db, course.id, { kind: "requestexam", date: "2026-12-01" });
+    setResult(db, exam.id, "anna", { grade: 1 });
+    const stored = () => db.prepare("SELECT * FROM manual_entry ORDER BY id").all().map((row) => ({ ...row }));
+    const before = stored();
+    assert.deepEqual(Object.keys(ws(db, course).categories).sort(), [...used].sort(), "presentations, projects and short tests weigh 0 % and stay out");
+    close(ws(db, course).categories.manualTests.fraction, 0.7, "counting with: (0.40 + 1.00) / 2");
+
+    updateColumn(db, exam.id, { mode: "replaces" });
+    assert.deepEqual(fractions(ws(db, course)), Object.fromEntries(used.map((category) => [category, 1])), "Changing the mode: the proposal follows at the next read");
+    assert.deepEqual(stored(), before, "and no result is changed");
+    assert.deepEqual(Object.keys(resultsOf(db, "anna").courses[0].semesters.ws.categories).sort(), [...used].sort(), "the student's own results count the same");
+
+    updateColumn(db, exam.id, { weight: 0 });
+    assert.deepEqual(fractions(ws(db, course)), { manualTests: 0.4 }, "An exam weighing 0 %: as without it");
+    updateColumn(db, exam.id, { mode: "counts" });
+    assert.deepEqual(ws(db, course).categories.manualTests, { fraction: 0.4, count: 1, grade: 5 });
+  });
+
+  test("an exam's result reaches its student at once, with its name, date and grade, and is listed in the record", () => {
+    const { db, course } = gradebookFixture();
+    const exam = createColumn(db, course.id, { kind: "requestexam", name: "Mündliche Prüfung", date: "2026-12-01", mode: "replaces", categories: ["manualTests"] });
+    setResult(db, exam.id, "anna", { grade: 2 });
+    setNote(db, course.id, String(exam.id), "anna", "sehr sicher");
+    const own = resultsOf(db, "anna").courses[0];
+    assert.deepEqual(
+      own.entries.map((entry) => [entry.kind, entry.category, entry.name, entry.date, entry.grade, entry.value, entry.note, entry.semester]),
+      [["requestexam", null, "Mündliche Prüfung", "2026-12-01", 2, 0.815, "sehr sicher", "ws"]],
+      "nothing of an exam needs a release"
+    );
+    assert.deepEqual([own.semesters.ws.grade, own.semesters.ws.categories.manualTests.replacedBy], [2, [exam.id]]);
+    assert.deepEqual(resultsOf(db, "ben").courses[0].entries, [], "and nobody else's");
+    const record = studentRecord(db, course.id, "anna");
+    assert.deepEqual(record.entries.map((entry) => [entry.columnId, entry.name, entry.grade, entry.exam.mode, entry.exam.covers]), [[exam.id, "Mündliche Prüfung", 2, "replaces", ["manualTests"]]]);
+    assert.equal(keyOf(() => evaluateColumn(db, course.id, String(exam.id))), "exam.errors.gradebook.noColumn", "an exam has no evaluation");
+  });
+
+  test("a batch enters an exam with each student's own categories, shows them in the plan, and refuses them elsewhere", () => {
+    const { db, course } = gradebookFixture();
+    updateCourse(db, course.id, { weights: weighted({ manualTests: 30, shortTests: 20, participation: 25, homework: 25 }) });
+    const exam = createColumn(db, course.id, { kind: "determinationexam", date: "2026-12-01", mode: "replaces" });
+    const entries = [
+      { username: "anna", grade: 3, categories: ["manualTests", "shortTests"] },
+      { username: "ben", grade: 4, categories: ["shortTests", "participation", "homework"] },
+    ];
+    const checked = applyResults(db, exam.id, entries, { dryRun: true });
+    assert.deepEqual(
+      checked.plan.map((entry) => [entry.username, entry.before, entry.after]),
+      [
+        ["anna", null, { percent: 69, grade: 3, mode: "replaces", categories: ["manualTests", "shortTests"] }],
+        ["ben", null, { percent: 56.5, grade: 4, mode: "replaces", categories: ["shortTests", "participation", "homework"] }],
+      ]
+    );
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM manual_entry").get().n + db.prepare("SELECT COUNT(*) AS n FROM result_cover").get().n, 0, "a check writes nothing");
+    assert.equal(applyResults(db, exam.id, entries).written, true);
+    assert.deepEqual(fractions(ws(db, course, "anna")), { manualTests: 0.69, shortTests: 0.69 });
+    assert.deepEqual(fractions(ws(db, course, "ben")), { shortTests: 0.565, participation: 0.565, homework: 0.565 });
+    const back = applyResults(db, exam.id, [{ username: "anna", grade: 3, followColumn: true }]);
+    assert.deepEqual([back.plan[0].before.categories, back.plan[0].after], [["manualTests", "shortTests"], { percent: 69, grade: 3 }], "the way back to the column's");
+
+    const homework = createColumn(db, course.id, { kind: "homework", date: "2026-12-02" });
+    const refused = (columnId, batch) => {
+      try {
+        applyResults(db, columnId, batch);
+      } catch (error) {
+        return error.problems.map((problem) => [problem.field, problem.key]);
+      }
+      return null;
+    };
+    assert.deepEqual(refused(homework.id, [{ username: "anna", percent: 80, mode: "replaces" }]), [["results[0].mode", "exam.errors.gradebook.examOnly"]]);
+    assert.deepEqual(refused(exam.id, [{ username: "anna", grade: 2, categories: [] }, { username: "ben", grade: 2, mode: "x" }]), [
+      ["results[0].categories", "exam.errors.gradebook.examCategoriesEmpty"],
+      ["results[1].mode", "exam.errors.gradebook.examMode"],
+    ]);
+    const participation = createColumn(db, course.id, { kind: "plusminus", date: "2026-12-03" });
+    setResult(db, participation.id, "anna", { grade: 1 });
+    assert.equal(applyResults(db, participation.id, [{ username: "anna", grade: 1 }], { dryRun: true }).plan[0].before.percent, 100, "a typed 1 answers 100 %");
+  });
+
+  test("deleting a result or an exam column takes what it covered; a closed year refuses a change of either", () => {
+    const { db, schoolYear, course } = gradebookFixture();
+    const exam = createColumn(db, course.id, { kind: "requestexam", date: "2026-12-01" });
+    setResult(db, exam.id, "anna", { grade: 2, mode: "replaces", categories: ["manualTests"] });
+    setResult(db, exam.id, "ben", { grade: 3, categories: ["homework"] });
+    const count = (table) => db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
+    assert.deepEqual([count("assessment_cover"), count("result_cover")], [7, 2]);
+    deleteResult(db, exam.id, "anna");
+    assert.equal(count("result_cover"), 1, "a deleted result's own list goes with it");
+    assert.equal(setResult(db, exam.id, "anna", { grade: 2 }).results[exam.id].own, false, "a new result starts with its column's");
+
+    const kept = createColumn(db, course.id, { kind: "determinationexam", date: "2027-03-01", mode: "replaces", categories: ["manualTests"] });
+    setResult(db, kept.id, "anna", { grade: 2, categories: ["homework"] });
+    assert.deepEqual(deleteColumn(db, exam.id), { deleted: exam.id, courseId: course.id, results: 2, notes: 0, columns: 0 });
+    assert.deepEqual([count("assessment_cover"), count("result_cover")], [1, 1], "the deleted column's lists are gone, the other's stay");
+
+    setCurrentYear(db, createYear(db, { name: "2027/28", startsOn: "2027-09-06", summerStartsOn: "2028-02-14", endsOn: "2028-07-07" }).id);
+    closeYear(db, schoolYear.id, "2027-07-10");
+    assert.throws(() => updateColumn(db, kept.id, { mode: "counts", categories: ["homework"] }), /closed/);
+    assert.throws(() => setResult(db, kept.id, "anna", { grade: 2, followColumn: true }), /closed/);
+    assert.deepEqual([getColumn(db, kept.id).mode, getColumn(db, kept.id).categories], ["replaces", ["manualTests"]], "the closed year's exam is as it was");
+    assert.equal(count("result_cover"), 1);
   });
 });
