@@ -3143,6 +3143,7 @@
       "deleteLoss_one": "its {count} competence with its ticks, on gradebook columns and results too",
       "deleteLoss_other": "its {count} competences with their ticks, on gradebook columns and results too",
       "ungraded": "No graded work of this curriculum carries it yet.",
+      "untaught": "No page with learning content in this curriculum carries it yet.",
       "inBlock": "Competences in {title}",
       "countOf_one": "{competence}: {count} item",
       "countOf_other": "{competence}: {count} items",

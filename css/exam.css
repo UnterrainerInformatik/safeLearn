@@ -8156,11 +8156,17 @@ button.sl-exam-quiet-text:focus-visible {
 }
 
 .sl-exam-tip-more svg,
-.sl-exam-ticks-ungraded svg {
+.sl-exam-ticks-gap svg {
   width: 12px;
   height: 12px;
   color: var(--sl-exam-warning);
   vertical-align: -1px;
+}
+
+/* No learning content is graver than no graded work: red, and a circle instead of the triangle. */
+.sl-exam-tip-more[data-gap="content"] svg,
+.sl-exam-ticks-gap[data-gap="content"] svg {
+  color: var(--sl-exam-error);
 }
 
 /* The columns: a fixed track at the right of every block, at one place from
@@ -8265,7 +8271,7 @@ button.sl-exam-quiet-text:focus-visible {
   position: relative;
   height: 38px;
   margin: 0;
-  /* The sign of a competence without graded work stands below its number. */
+  /* The sign of a competence without learning content or graded work stands below its number. */
   padding: 0 0 12px;
   border: 0;
   border-radius: 0;
@@ -8301,7 +8307,7 @@ button.sl-exam-quiet-text:focus-visible {
   background-color: var(--sl-exam-surface-hover);
 }
 
-.sl-exam-ticks-ungraded {
+.sl-exam-ticks-gap {
   position: absolute;
   bottom: 3px;
   left: 0;
@@ -8310,7 +8316,7 @@ button.sl-exam-quiet-text:focus-visible {
   line-height: 1;
 }
 
-.sl-exam-ticks-ungraded[hidden] {
+.sl-exam-ticks-gap[hidden] {
   display: none;
 }
 

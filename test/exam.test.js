@@ -20481,11 +20481,34 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     assert.match(await page.$eval(box(quiz, 1), (each) => each.getAttribute("aria-label")), /^1 Explain it, .*Quiz.*from the presentations and tech sheets of its units$/);
     assert.equal(await page.$eval(box(quiz, 3), (each) => each.matches("input:not(:disabled)")), true, "its other boxes can be ticked");
 
-    // Graded work takes the mark from the head of its column.
-    const ungraded = (number) => page.$eval(`.sl-exam-ticks-number[data-competence="${curriculum.competences[number - 1].id}"] .sl-exam-ticks-ungraded`, (sign) => !sign.hidden);
-    assert.deepEqual([await ungraded(2), await ungraded(3)], [false, true], "the quiz is graded work");
+    // The sign at the head of a column: red without learning content, yellow with content alone, none with both.
+    const head = (number) => `.sl-exam-ticks-number[data-competence="${curriculum.competences[number - 1].id}"]`;
+    const gap = (number) =>
+      page.$eval(`${head(number)} .sl-exam-ticks-gap`, (sign) => {
+        if (sign.hidden) return null;
+        const probe = document.createElement("i");
+        sign.append(probe);
+        const colour = (name) => ((probe.style.color = `var(${name})`), getComputedStyle(probe).color);
+        const drawn = getComputedStyle(sign.querySelector("svg")).color;
+        const tone = drawn === colour("--sl-exam-error") ? "red" : drawn === colour("--sl-exam-warning") ? "yellow" : drawn;
+        probe.remove();
+        return `${tone} ${sign.querySelector("svg circle") ? "circle" : "triangle"}`;
+      });
+    const spoken = (number) => page.$eval(head(number), (button) => document.getElementById(button.getAttribute("aria-describedby")).textContent);
+    assert.deepEqual([await gap(2), await gap(3)], [null, "red circle"], "Basics and the quiz carry 2, nothing carries 3");
+    assert.match(await spoken(3), /No page with learning content.*No graded work/, "both gaps in words");
+    await page.hover(head(3));
+    assert.match(await eventually(tip, (text) => text !== null), /No page with learning content[\s\S]*No graded work/);
+    await page.mouse.move(5, 5);
+    await click(page, box(basics, 3));
+    assert.equal(await eventually(() => gap(3), "yellow triangle"), "yellow triangle", "content alone lacks graded work");
+    // The quiz of its unit derives 3 from the presentation, so it is taken off again for the homework.
+    await click(page, box(basics, 3));
+    assert.equal(await eventually(() => gap(3), "red circle"), "red circle");
     await click(page, box(homework, 3));
-    assert.equal(await eventually(() => ungraded(3), false), false);
+    await eventually(() => numbersAt(pages.homework), [3]);
+    assert.equal(await gap(3), "red circle", "graded work is no learning content");
+    assert.doesNotMatch(await spoken(3), /No graded work/);
     assert.deepEqual(await eventually(() => numbersAt(pages.homework), [3]), [3]);
     assert.equal(await page.evaluate(() => window.slSamePage), true, "no reload");
     assert.equal(await page.$$eval(".sl-exam-item-text .sl-exam-ticks, .sl-exam-item-divider .sl-exam-ticks", (rows) => rows.length), 0, "a text and a divider have no boxes");

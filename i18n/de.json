@@ -3143,6 +3143,7 @@
       "deleteLoss_one": "seine {count} Kompetenz samt Haken, auch bei Spalten und Ergebnissen im Notenbuch",
       "deleteLoss_other": "seine {count} Kompetenzen samt Haken, auch bei Spalten und Ergebnissen im Notenbuch",
       "ungraded": "Noch kein Leistungsnachweis dieses Lehrplans trägt sie.",
+      "untaught": "Noch keine Seite mit Lerninhalten in diesem Lehrplan trägt sie.",
       "inBlock": "Kompetenzen in {title}",
       "countOf_one": "{competence}: {count} Element",
       "countOf_other": "{competence}: {count} Elemente",

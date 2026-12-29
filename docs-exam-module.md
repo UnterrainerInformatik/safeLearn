@@ -183,7 +183,7 @@ The curriculum's page lists its lesson plans under **Lesson plans**, each with t
 
 - **Ticks.** With competences, every page and online test of the curriculum has one box per competence at its right end, under a head of numbers that stays in view - with legal competences a head of labels such as `1.2`, a hairline between two groups, and columns as wide as the widest label needs. A tick saves at once and belongs to the page: the same page elsewhere in the curriculum shows it too. Texts and dividers have none. Tab reaches the boxes once, the arrow keys, Home and End move between them, Space ticks. A block's head counts its items per competence, also when it is folded.
 - **Online tests** take the competences of the presentations and technology sheets (`TECH`) of the units they ask about: a dot in a dashed box, not to be unticked there. The other boxes can be ticked for the test itself.
-- **A warning sign under a number** says that no graded work of the curriculum carries that competence yet.
+- **A sign under a number** says what the competence lacks: a red circle with an exclamation mark that no page with learning content (any page that is no graded work) carries it yet, a yellow triangle that content does, but no graded work. While both are missing the red one stands there, and pointing at the number names both.
 - **On a narrow page**, or with many competences, the columns give way to a button at each brick with the number of its competences, which opens the same boxes, under their legal competences where the curriculum has some.
 
 What the ticks do in a course is described under **What a column assesses** in the gradebook. Competences are the curriculum's: a course that changes its curriculum is told by the new one, and no student sees them.

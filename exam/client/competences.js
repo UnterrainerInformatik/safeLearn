@@ -134,15 +134,17 @@ export function withTip(element, content) {
   return element;
 }
 
-/** A competence's description as a tip: its name, its semester, its legal competence, its text and, with `more`, a warning in words. */
-export const competenceTip = (competence, more = () => null) => () => {
-  const words = more();
+/** The sign of what a competence lacks: a circle for learning content, a triangle for graded work, so shape tells them apart beside colour. */
+const gapIcon = (kind) => icon(kind === "content" ? "circle-alert" : "triangle-alert");
+
+/** A competence's description as a tip: its name, its semester, its legal competence, its text and, with `gaps`, each sign of what is missing with its words (`CompetenceTicks.gaps`). */
+export const competenceTip = (competence, gaps = () => []) => () => {
   return [
     h("strong", {}, competenceName(competence)),
     h("span", { class: "sl-exam-tip-quiet" }, semesterName(competence.semester)),
     competence.legal ? h("span", { class: "sl-exam-tip-quiet" }, t("exam.legalCompetences.of", { name: legalName(competence.legal) })) : null,
     competence.description ? h("p", {}, competence.description) : null,
-    words ? h("p", { class: "sl-exam-tip-more" }, icon("triangle-alert"), " ", words) : null,
+    ...gaps().map((gap) => h("p", { class: "sl-exam-tip-more", "data-gap": gap.kind }, gapIcon(gap.kind), " ", gap.words)),
   ];
 };
 
@@ -391,9 +393,32 @@ export class CompetenceTicks {
     return this.items.some((item) => item.graded && hasIt(item, competence.id));
   }
 
-  /** What is told of a competence no graded work carries. */
-  ungradedWords(competence) {
-    return this.graded(competence) ? null : t("exam.competences.ungraded");
+  /** Whether learning content of the curriculum carries the competence: a page that is no graded work. */
+  taught(competence) {
+    return this.items.some((item) => item.kind === "page" && !item.graded && hasIt(item, competence.id));
+  }
+
+  /** What the competence lacks, the graver first, as `{ kind, words }`: learning content (`content`), graded work (`graded`). */
+  gaps(competence) {
+    return [
+      this.taught(competence) ? null : { kind: "content", words: t("exam.competences.untaught") },
+      this.graded(competence) ? null : { kind: "graded", words: t("exam.competences.ungraded") },
+    ].filter(Boolean);
+  }
+
+  /** The gaps in words, for assistive technology; null without any. */
+  gapWords(competence) {
+    return this.gaps(competence).map((gap) => gap.words).join(" ") || null;
+  }
+
+  /** Shows the graver gap's sign under a column's label: one sign, the tip names every gap. */
+  drawGap(sign, competence) {
+    const kind = this.gaps(competence)[0]?.kind ?? null;
+    if (sign.childElementCount > 0 && sign.dataset.gap === (kind ?? "")) return sign;
+    sign.hidden = kind === null;
+    sign.dataset.gap = kind ?? "";
+    sign.replaceChildren(gapIcon(kind));
+    return sign;
   }
 
   /** The one head of the columns, in view while the page scrolls; null without columns. */
@@ -411,8 +436,8 @@ export class CompetenceTicks {
             "button",
             { type: "button", class: `sl-exam-ticks-number${this.rule(index)}`, tabindex: index === 0 ? "0" : "-1", "data-focus": `tick-head-${competence.id}`, "aria-label": spokenName(competence), "data-competence": String(competence.id), "aria-describedby": textId(competence.id) },
             h("span", { class: "sl-exam-ticks-label" }, competence.label),
-            h("span", { class: "sl-exam-ticks-ungraded", hidden: this.graded(competence) }, icon("triangle-alert"))
-          ), competenceTip(competence, () => this.ungradedWords(competence)))
+            this.drawGap(h("span", { class: "sl-exam-ticks-gap" }), competence)
+          ), competenceTip(competence, () => this.gaps(competence)))
         )
       )
     );
@@ -574,13 +599,13 @@ export class CompetenceTicks {
     for (const number of root.querySelectorAll(".sl-exam-ticks-number")) {
       const competence = this.all.find((each) => each.id === Number(number.dataset.competence));
       if (!competence) continue;
-      number.querySelector(".sl-exam-ticks-ungraded").hidden = this.graded(competence);
+      this.drawGap(number.querySelector(".sl-exam-ticks-gap"), competence);
     }
     this.settleTexts();
   }
 
   settleTexts() {
-    this.view.root.querySelector(".sl-exam-competence-texts")?.replaceWith(competenceTexts(this.all, (competence) => this.ungradedWords(competence), this.legal));
+    this.view.root.querySelector(".sl-exam-competence-texts")?.replaceWith(competenceTexts(this.all, (competence) => this.gapWords(competence), this.legal));
   }
 
   // ------------------------------------------------------------- the keys
@@ -894,7 +919,7 @@ export class CompetenceList {
       { class: "sl-exam-competence is-movable", "data-competence-row": String(competence.id) },
       handle,
       h("span", { class: "sl-exam-competence-number", "aria-hidden": "true" }, competence.label),
-      withTip(h("span", { class: "sl-exam-competence-name" }, describedName(title, competence)), competenceTip(competence, () => view.ticks.ungradedWords(competence))),
+      withTip(h("span", { class: "sl-exam-competence-name" }, describedName(title, competence)), competenceTip(competence, () => view.ticks.gaps(competence))),
       semester,
       h("span", { class: "sl-exam-competence-describe-holder" }, describe),
       remove
