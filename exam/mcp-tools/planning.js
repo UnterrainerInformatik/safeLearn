@@ -227,7 +227,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "usable `questions`), and `readiness`: `ready`, and in `open` what is still missing (`key`). Change the settings with set_planned_setup. " +
         "`competences` lists what the students are to be able to do, in order: `id`, `number`, `name`, `description` and `semester` (`first`, " +
         "`second` or `year`). Where there are any, a page and an online test carry `competences`, the ids ticked on it, and an online test also " +
-        "`derivedCompetences`, those of the presentations its units come from. Write them with set_competences and set_competence_ticks.",
+        "`derivedCompetences`, those of the presentations and technology sheets (`TECH`) of its units. Write them with set_competences and set_competence_ticks.",
       inputSchema: { curriculumId: id("curriculum") },
       annotations: reads,
       handler: async ({ curriculumId }, req) => {
@@ -308,7 +308,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "Says which competences of a curriculum its pages and online tests teach or assess. Each entry names a page by its `path` or an online " +
         "test by its `title` and the list of `competences` by id (get_curriculum) that replaces what is ticked on it; an empty list clears it. " +
         "Pages and online tests you do not name stay as they are. A page that is several items carries the same ticks in each. An online test " +
-        "takes the competences of its units' presentations by itself (`derivedCompetences`), which cannot be written; tick only what goes beyond " +
+        "takes the competences of its units' presentations and technology sheets by itself (`derivedCompetences`), which cannot be written; tick only what goes beyond " +
         "them. All or nothing: a path or title that is no item of the curriculum or an id that is none of its competences stores nothing, and the " +
         "refusal names every refused part. The gradebook columns made from these items assess what is ticked, now and later. Show the teacher " +
         "the ticks you propose before you call it. Answers the entries as they stand.",

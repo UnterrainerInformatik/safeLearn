@@ -7,7 +7,7 @@
  *
  * A tick belongs to the curriculum and the page's path, not to an item, so
  * the same page has the same ticks wherever it stands. An online test carries
- * the ticks of its units' presentations besides its own; those are computed
+ * the ticks of its units' presentations and technology sheets besides its own; those are computed
  * at every read, as are the columns' and the missing assessments: nothing of
  * it is stored. Only teachers are told of competences, which the routes and
  * the MCP tools see to; no answer to a student is built from here.
@@ -100,14 +100,17 @@ function pageTicks(db, curriculumId) {
   );
 }
 
-/** The ticked presentations of a curriculum that are a unit of the question pool: `{ categories, units }` of `presentationUnits`. */
-const tickedUnits = (db, curriculumId, pages) => presentationUnits(db, curriculumId, (corpusPath) => pages.has(corpusPath));
+/** What teaches a unit an online test asks about: its presentations and its technology sheets (D3). */
+const teaching = ["PRES", "TECH"];
+
+/** The ticked presentations and technology sheets of a curriculum that are a unit of the question pool: `{ categories, units }` of `presentationUnits`. */
+const tickedUnits = (db, curriculumId, pages) => presentationUnits(db, curriculumId, (corpusPath) => pages.has(corpusPath), teaching);
 
 /**
  * Every tick of a curriculum (D2, D3): `{ pages, setups }`, `pages` from a
  * path to its competences' ids and `setups` from an online test's id to
- * `{ own, derived }`. Derived is every competence ticked on a presentation of
- * the curriculum whose category is one of the test's units or lies below one.
+ * `{ own, derived }`. Derived is every competence ticked on a presentation
+ * or technology sheet of the curriculum whose category is one of the test's units or lies below one.
  */
 export function ticksOf(db, curriculumId, competences = competencesOf(db, curriculumId)) {
   if (competences.length === 0) return { pages: new Map(), setups: new Map() };
@@ -518,7 +521,7 @@ export function resultTicks(db, course) {
  * `assessment` id or `test-<id>`, as text -: `{ inherited, own }`, ids of the
  * competences of the course's curriculum in its order. Inherited are those of
  * the planned item the column was created from, of its handouts, and of the
- * presentations an online test assembled by hand draws its questions from.
+ * presentations and technology sheets an online test assembled by hand draws its questions from.
  * An exam assesses only what is ticked on it; a project's `+`/`−` column
  * assesses nothing and is absent.
  */
@@ -551,7 +554,7 @@ export function assessedBy(db, course, competences = competencesOf(db, course.cu
   for (const row of [...handouts("homework_handout"), ...handouts("project_handout")]) inherit(String(row.id), pages.get(row.path));
   for (const test of tests) for (const corpusPath of [test.handout_a, test.handout_b]) if (test.kind === "offline" && corpusPath) inherit(keyOfTest.get(test.id), pages.get(corpusPath));
 
-  // An online test put together by hand: the presentations its questions come from.
+  // An online test put together by hand: the presentations and technology sheets its questions come from.
   const byHand = tests.filter((test) => test.kind !== "offline" && !planned.has(`test-${test.id}`));
   if (byHand.length > 0) {
     const { categories, units } = tickedUnits(db, course.curriculumId, pages);

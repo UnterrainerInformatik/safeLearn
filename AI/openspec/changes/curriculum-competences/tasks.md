@@ -80,5 +80,5 @@
 
 ## 11. The instance, after the deploy
 
-- [ ] 11.1 Put `reference/anlage-1.10-pose-wmc.txt` and a skill text into the Nextcloud skills folder of secureLectures: source and version of the Lehrplan, which semesters belong to which year, descriptions verbatim, short names proposed and confirmed
+- [x] 11.1 Put `reference/anlage-1.10-pose-wmc.txt` and a skill text into the Nextcloud skills folder of secureLectures: source and version of the Lehrplan, which semesters belong to which year, descriptions verbatim, short names proposed and confirmed
 - [ ] 11.2 Ask Gerald, then enter the competences of the existing WMC and POSE curricula on htl.dev over MCP and propose ticks for their pages for him to check

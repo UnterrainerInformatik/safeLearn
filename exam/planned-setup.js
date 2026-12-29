@@ -138,14 +138,15 @@ function sameUnit(page, names) {
 }
 
 /**
- * The presentations of curriculum `curriculumId` with their category of the
+ * The presentations of curriculum `curriculumId` - or its pages of other
+ * `kinds` - with their category of the
  * question pool: the one whose place matches the page's year, topic folder
  * and unit number (D6). A page without one is left out, and one `wanted`
  * refuses by its path. Answers `{ categories, units }`, `categories` the
  * pool's in order and `units` `[{ blockId, itemId, path, title, category }]`
  * in the curriculum's order.
  */
-export function presentationUnits(db, curriculumId, wanted = () => true) {
+export function presentationUnits(db, curriculumId, wanted = () => true, kinds = ["PRES"]) {
   const pages = db
     .prepare(
       `SELECT i.id, i.block_id, i.path FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id
@@ -154,7 +155,7 @@ export function presentationUnits(db, curriculumId, wanted = () => true) {
     .all(curriculumId)
     .filter((row) => wanted(row.path))
     .map((row) => ({ ...row, page: parsePageName(path.posix.basename(row.path)), folders: row.path.split("/").slice(0, -1) }))
-    .filter((row) => row.page.kind === "PRES" && row.folders.length >= 2);
+    .filter((row) => kinds.includes(row.page.kind) && row.folders.length >= 2);
   if (pages.length === 0) return { categories: [], units: [] };
   const categories = categoriesInOrder(db);
   const byId = new Map(categories.map((category) => [category.id, category]));

@@ -41,7 +41,7 @@ Online tests have no path: `competence_setup (competence_id, setup_id → planne
 
 ### D3 An online test's competences are computed, not stored
 
-`exam/planned-setup.js` already maps a presentation's path to its pool category (year, topic folder, unit number) to propose units. The same function, read the other way: for each `PRES` page of the curriculum with ticks, its category; an online test takes the ticks of every such page whose category equals one of its units or has one as an ancestor. Computed on read for the whole curriculum in one pass (a curriculum has at most a few hundred items). A hand-assembled online test of a course uses the categories of its questions instead of units.
+`exam/planned-setup.js` already maps a presentation's path to its pool category (year, topic folder, unit number) to propose units. The same function, read the other way: for each `PRES` or `TECH` page of the curriculum with ticks (Gerald, 2026-12-29: a unit's folder holds presentations and technology sheets, and both carry competences; the proposal of units stays with the presentations), its category; an online test takes the ticks of every such page whose category equals one of its units or has one as an ancestor. Computed on read for the whole curriculum in one pass (a curriculum has at most a few hundred items). A hand-assembled online test of a course uses the categories of its questions instead of units.
 
 *Alternative:* copy the ticks when the units are chosen. Rejected: Gerald's point is that a tick on the presentation is enough; a copy goes stale with the next tick.
 
@@ -70,7 +70,7 @@ Mode Operate, inside the established world of `DESIGN.md` ("Tabellenbuch": table
 - **Competences section** before the semesters: a ruled list, number · name · semester, foldable, with the quiet add-row of a block's foot. Description edited in a popover at the row (the note popover of the sheet is the pattern), not in a dialog and not on another page.
 - **Tick columns** as a fixed-width grid track at the right edge of the bricks' column, 32 px per competence, a hairline between the semester groups. One head row with the numbers, sticky under the top bar like the planning grid's head. The head is the only place that repeats; blocks do not repeat it.
 - **Hierarchy.** A ticked box is the figure, an empty one recedes to a hairline square, so a column reads as a pattern down the page ("Don't weight every cell the same"). The block head's counts make a folded curriculum a summary matrix: blocks × competences.
-- **Derived ticks** of an online test: the same place, a different shape (a filled dot in a dashed square) and `aria-disabled`, with the words "from the presentations of its units".
+- **Derived ticks** of an online test: the same place, a different shape (a filled dot in a dashed square) and `aria-disabled`, with the words "from the presentations and tech sheets of its units".
 - **Hover and focus** on a number or a name: one popover component with name, semester, description; `aria-describedby`; Escape closes; a tap toggles it on touch. The head's number of a competence without graded work carries the warning mark of a dead item (a sign plus words).
 - **Keyboard.** Bricks stay one stop each; the tick boxes are one further stop for the page with a roving focus, arrows as in the gradebook's sheet (`exam/client/brick-keys.js` and the sheet's arrow handling are the models).
 - **Dragging.** The tick track is excluded from the brick's pick-up area; while a brick is carried its ticks travel with it.

@@ -20300,7 +20300,7 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     // The quiz takes the presentation's competence by itself: another shape, not to be changed.
     await page.waitForSelector(`${box(quiz, 1)}.is-derived[role="checkbox"][aria-disabled="true"]`, { timeout: 10000 });
     assert.deepEqual([await counts(jpa), await counts(docker)], [["2", "2", "", ""], ["1", "2", "", ""]]);
-    assert.match(await page.$eval(box(quiz, 1), (each) => each.getAttribute("aria-label")), /^1 Explain it, .*Quiz.*from the presentations of its units$/);
+    assert.match(await page.$eval(box(quiz, 1), (each) => each.getAttribute("aria-label")), /^1 Explain it, .*Quiz.*from the presentations and tech sheets of its units$/);
     assert.equal(await page.$eval(box(quiz, 3), (each) => each.matches("input:not(:disabled)")), true, "its other boxes can be ticked");
 
     // Graded work takes the mark from the head of its column.

@@ -287,7 +287,7 @@ describe("ticks of a curriculum's pages", () => {
 });
 
 describe("an online test's competences", () => {
-  test("derived from the presentations of its units, a topic's included, beside its own", () => {
+  test("derived from the presentations and technology sheets of its units, a topic's included, beside its own", async () => {
     const units = pool(db);
     const made = school({ items: [page(pages.acid), page(pages.cqrs), { kind: "onlinetest", title: "ACID", categoryIds: [units.acid] }, { kind: "onlinetest", title: "All", categoryIds: [units.topic] }] });
     const { curriculum, c, tick } = made;
@@ -306,6 +306,15 @@ describe("an online test's competences", () => {
     assert.deepEqual(of("ACID"), [[1], []], "it follows the presentation");
     setPlanned(db, curriculum.id, { setupId, categoryIds: [units.cqrs] });
     assert.deepEqual(of("ACID"), [[1, 3], []], "and its units");
+    // A technology sheet of the same unit teaches it too; an exercise does not.
+    const beside = (kind) => pages.cqrs.replace("(PRES)", `(${kind})`);
+    for (const kind of ["TECH", "EXE"]) open.write(beside(kind), "# Page\n");
+    await open.rescan();
+    addItems(db, getCurriculum(db, curriculum.id).blocks[0].id, { items: [page(beside("TECH")), page(beside("EXE"))] });
+    tick(beside("TECH"), c[1]);
+    tick(beside("EXE"), c[3]);
+    assert.deepEqual(of("ACID"), [[1, 2, 3], []], "and the unit's technology sheet");
+    setTick(db, curriculum.id, { path: beside("TECH"), competenceId: c[1], ticked: false });
     // Its own tick goes with the item and comes back with Undo.
     setTick(db, curriculum.id, { setupId, competenceId: c[3], ticked: true });
     const { restore } = withCurriculumChange(db, curriculum.id, () => removeItem(db, made.items()[2].id));

@@ -6,7 +6,7 @@ The federal curriculum (Lehrplan der Höheren Lehranstalt für Informatik, Anlag
 
 - A curriculum holds **competences**: each with a short name, a description (the Lehrplan's wording, shown on mouse-over and on focus), and the semester it belongs to or the whole year. They are listed, added, renamed, reordered and removed on the curriculum's page.
 - The curriculum's page shows the **assignment as a matrix, always beside the bricks**: one narrow tick column per competence beside every page item (PRES, TECH, HAND, EXE, HW, STST, MTST, PROJ, …), several ticks per item allowed. A tick belongs to the curriculum and the page, like a planned item's settings.
-- An **online test** carries the competences of the presentations its units belong to, shown as derived ticks; a teacher can tick more.
+- An **online test** carries the competences of the presentations and technology sheets of its units, shown as derived ticks; a teacher can tick more.
 - A **gradebook column** assesses the competences of the page it was planned from or handed out with; any column can carry ticks of its own in its dialog. An **exam** names the competences it assesses in its dialog, and a single student's result can name its own.
 - The gradebook **warns per student**: a student who has no result in any column that assesses a competence, while classmates have one, is marked in the sheet, and the student's record lists these competences with the columns that assess them. Competences that no column of the course assesses yet are told once for the course, not per student.
 - A **third kind of exam**: oral exam required by the teacher (`Mündliche Prüfung (von der Lehrkraft verlangt)`), beside the determination exam and the exam on request.

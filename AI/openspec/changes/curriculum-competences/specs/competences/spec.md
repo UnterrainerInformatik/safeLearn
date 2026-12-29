@@ -68,9 +68,9 @@ The ticks of a page SHALL stay when its items are moved, removed and added again
 - **WHEN** a teacher removes competence 2, which is ticked on nine pages
 - **THEN** none of the nine pages carries it, and the competences after it are numbered one lower
 
-### Requirement: An online test carries the competences of its presentations
+### Requirement: An online test carries the competences of its units' pages
 
-A planned online test (`planned-assessments`) SHALL carry, without being ticked, every competence ticked on a presentation of its curriculum whose category of the question pool, found as `planned-assessments` proposes the units, is one of the test's units or lies below one. These derived competences SHALL follow every change of the presentations' ticks and of the test's units, SHALL be shown as derived, and SHALL NOT be removable on the test. A teacher SHALL be able to tick further competences on the online test itself; the test SHALL carry both.
+A planned online test (`planned-assessments`) SHALL carry, without being ticked, every competence ticked on a presentation (`PRES`) or a technology sheet (`TECH`) of its curriculum whose category of the question pool, found as `planned-assessments` proposes the units, is one of the test's units or lies below one. These derived competences SHALL follow every change of these pages' ticks and of the test's units, SHALL be shown as derived, and SHALL NOT be removable on the test. A teacher SHALL be able to tick further competences on the online test itself; the test SHALL carry both.
 
 #### Scenario: Derived from one presentation
 
@@ -81,6 +81,11 @@ A planned online test (`planned-assessments`) SHALL carry, without being ticked,
 
 - **WHEN** an online test names the unit `WMC 5 / Architecture`, and the three presentations of that topic carry the competences 1, 1 and 3
 - **THEN** the online test carries 1 and 3
+
+#### Scenario: A technology sheet of the unit
+
+- **WHEN** a technology sheet with the unit's number lies beside that presentation and carries competence 3
+- **THEN** the online test `ACID and BASE` carries 1, 2 and 3 as derived
 
 #### Scenario: One more by hand
 
@@ -98,7 +103,7 @@ A gradebook column of a course that uses a curriculum SHALL assess the competenc
 
 - a column created from a planned item (`planned-assessments`) SHALL take the competences of that item: of its page, or of its online test;
 - a homework, a project, a test or a short test with a handout SHALL take the competences of every handout that is a page of the course's curriculum;
-- an online test assembled by hand SHALL take the competences of the curriculum's presentations whose category of the question pool holds one of its questions or lies above one;
+- an online test assembled by hand SHALL take the competences of the curriculum's presentations and technology sheets whose category of the question pool holds one of its questions or lies above one;
 - every column SHALL be able to carry ticks of its own, which a teacher who may change the column sets and takes away.
 
 What a column takes from the curriculum SHALL follow every change of the curriculum's ticks, also for a column that holds results. A project's `+`/`−` column SHALL assess nothing. An exam column SHALL assess only what is ticked on it. A single student's result in an exam column SHALL be able to carry competences of its own, which SHALL apply to that student in place of the column's; a result without its own SHALL follow the column's. A column of a course without a curriculum SHALL assess nothing, and after the course is given another curriculum only competences of that curriculum SHALL count.
