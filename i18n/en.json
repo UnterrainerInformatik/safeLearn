@@ -501,7 +501,7 @@
         "examCategoryUnknown": "`categories` names {category}, which is no category. The categories are {categories}.",
         "examFollowColumn": "`followColumn` is true or false, and true goes without `mode` and `categories`.",
         "examMode": "An exam's `mode` is one of {modes}.",
-        "examOnly": "Only an exam (a determination exam or an exam on request) takes `{field}`.",
+        "examOnly": "Only an exam (a determination exam, an exam on request or an oral exam required by the teacher) takes `{field}`.",
         "categoryNotInUse": "This category weighs 0 % in this course and is not in use. Give it a weight first.",
         "feedbackLength": "Feedback is at most 2000 characters.",
         "feedbackText": "Feedback is text.",
@@ -544,7 +544,7 @@
         "weightRange": "A column's weight is a whole percentage from 0 to 200.",
         "weightNotCounted": "A project's +/− column counts in no category and takes no weight.",
         "weightOfflineTest": "An offline test's weight is set on its column in the gradebook.",
-        "onlineColumnWeightOnly": "An online test's column takes only a weight; its name, date and results follow the test.",
+        "onlineColumnWeightOnly": "An online test's column takes only a weight and competences; its name, date and results follow the test.",
         "dueNeedsHandout": "A homework without a handout needs a due date."
       },
       "import": {
@@ -1049,6 +1049,25 @@
         "page": "Choose a homework (HW), short test (STST), test (MTST) or project (PROJ).",
         "pageTaken": "This curriculum holds {path} already.",
         "pageDue": "A lesson plan holds this homework's due element. Remove it before you choose a page that is no homework."
+      },
+      "competences": {
+        "name": "A competence's name has 1 to {max} characters.",
+        "nameTaken": "This curriculum has a competence named {name} already.",
+        "description": "A competence's description has at most {max} characters.",
+        "semester": "A competence belongs to the first semester, the second or the whole year.",
+        "limit": "A curriculum holds at most {max} competences.",
+        "none": "This competence does not exist (any more).",
+        "foreign": "{id} is no competence of this curriculum.",
+        "twice": "The competence {id} is named twice.",
+        "list": "Send the competences as a list.",
+        "ids": "`competences` is a list of competence ids, empty for none.",
+        "ticks": "Send at least one page or online test with its competences.",
+        "ticked": "A tick is set or taken away: `ticked` is true or false.",
+        "noItem": "Only a page or an online test of this curriculum takes competences.",
+        "noItemNamed": "{item} is no page and no online test of this curriculum.",
+        "itemTwice": "{item} is named twice.",
+        "pathOrTitle": "Name a page by its path or an online test by its title, not both.",
+        "noMark": "A project's +/− column assesses no competences."
       }
     },
     "frame": {
@@ -1103,7 +1122,8 @@
       "examKind": "Kind",
       "examKinds": {
         "determinationexam": "Determination exam",
-        "requestexam": "Exam on request"
+        "requestexam": "Exam on request",
+        "teacherexam": "Oral exam required by the teacher"
       },
       "examMode": "How it counts",
       "examModeFor": "How {column} counts for {person}",
@@ -3086,6 +3106,52 @@
       "shownTold_other": "Only {count} entries added or changed are shown.",
       "allTold": "Everything is shown again.",
       "seenTold": "All marked as seen."
+    },
+    "competences": {
+      "heading": "Competences",
+      "headingCount": "Competences ({count})",
+      "empty": "Competences say what students are to be able to do at the end; ticked on pages and graded work, they show who has not been assessed in one yet. An assistant connected over MCP can enter them from the official curriculum.",
+      "year": "Whole year",
+      "named": "{number} {name}",
+      "add": "Add a competence",
+      "newName": "Name of a new competence",
+      "nameNamed": "Competence {name}",
+      "nameOf": "Name of the competence {name}",
+      "semesterOf": "Semester of the competence {name}",
+      "description": "Description",
+      "addDescription": "Add a description",
+      "descriptionOf": "Description of the competence {name}",
+      "removed_one": "Competence {name} removed, with {count} tick.",
+      "removed_other": "Competence {name} removed, with {count} ticks.",
+      "movedTo": "{name} is now competence {position} of {count}.",
+      "deleteLoss_one": "its {count} competence with its ticks, on gradebook columns and results too",
+      "deleteLoss_other": "its {count} competences with their ticks, on gradebook columns and results too",
+      "ungraded": "No graded work of this curriculum carries it yet.",
+      "inBlock": "Competences in {title}",
+      "countOf_one": "{competence}: {count} item",
+      "countOf_other": "{competence}: {count} items",
+      "box": "{competence}, {item}",
+      "boxDerived": "{competence}, {item}, from the presentations of its units",
+      "derived": "(from the presentations of its units)",
+      "derivedHint": "Comes from the presentations of the test's units; change it at the presentation.",
+      "of": "Competences of {item}",
+      "chip_one": "{count} competence",
+      "chip_other": "{count} competences",
+      "chipOf": "{text}, {item}",
+      "assesses": "Competences: {names}",
+      "assessesNone": "No competence",
+      "examinedIn": "Competences {person} was examined in, {column}",
+      "fromCurriculum": "(from the curriculum)",
+      "missingSentence": "This person is missing an assessment of the following competences:",
+      "missingNone": "This person is missing no assessment of a competence the course has assessed.",
+      "missingCount_one": "{count} competence without an assessment: {names}",
+      "missingCount_other": "{count} competences without an assessment: {names}",
+      "notAssessed_one": "{count} competence of the curriculum is not assessed yet",
+      "notAssessed_other": "{count} competences of the curriculum are not assessed yet",
+      "stateAssessed": "assessed: {columns}",
+      "stateMissing": "missing",
+      "stateMissingIn": "in {columns}",
+      "stateOpen": "not assessed in the course yet"
     }
   }
 }

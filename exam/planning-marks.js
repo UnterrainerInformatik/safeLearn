@@ -20,26 +20,32 @@ export const VISIT_MS = 30 * 60 * 1000;
 
 const stamps = "added_at, written_at, written_by, written_via";
 
+/** The competences of an item, own ones of an online test included, as one text; empty before migration 062 (curriculum-competences D8). */
+const ticks = `(SELECT GROUP_CONCAT(t.id) FROM
+    (SELECT p.competence_id AS id FROM competence_page p WHERE p.curriculum_id = b.curriculum_id AND p.path = i.path
+     UNION SELECT s.competence_id FROM competence_setup s WHERE s.setup_id = i.setup_id ORDER BY 1) t)`;
+const hasTicks = (db) => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'competence_setup'").get() !== undefined;
+
 /** Each kind's table and its entries that carry a stamp: `content` is what counts as changed; never a divider, never a task brick. */
 const records = {
   curriculum: {
     table: "curriculum_item",
-    content: ["path", "text"],
-    rows: `SELECT i.id, i.path, i.text, ${stamps} FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE b.curriculum_id = ? AND i.kind <> 'divider' ORDER BY i.id`,
+    content: ["path", "text", "ticks"],
+    rows: (db) => `SELECT i.id, i.path, i.text, ${hasTicks(db) ? ticks : "NULL"} AS ticks, ${stamps} FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE b.curriculum_id = ? AND i.kind <> 'divider' ORDER BY i.id`,
   },
   forecast: {
     table: "forecast_entry",
     content: ["path", "text", "role"],
-    rows: `SELECT e.id, e.path, e.text, e.role, ${stamps} FROM forecast_entry e JOIN forecast_lesson l ON l.id = e.lesson_id WHERE l.forecast_id = ? ORDER BY e.id`,
+    rows: () => `SELECT e.id, e.path, e.text, e.role, ${stamps} FROM forecast_entry e JOIN forecast_lesson l ON l.id = e.lesson_id WHERE l.forecast_id = ? ORDER BY e.id`,
   },
   course: {
     table: "plan_entry",
     content: ["path", "text", "reached_to", "continued_from"],
-    rows: `SELECT id, path, text, reached_to, continued_from, ${stamps} FROM plan_entry WHERE course_id = ? AND task_id IS NULL ORDER BY id`,
+    rows: () => `SELECT id, path, text, reached_to, continued_from, ${stamps} FROM plan_entry WHERE course_id = ? AND task_id IS NULL ORDER BY id`,
   },
 };
 
-const rowsOf = (db, { kind, id }) => (id === null || id === undefined ? [] : db.prepare(records[kind].rows).all(id));
+const rowsOf = (db, { kind, id }) => (id === null || id === undefined ? [] : db.prepare(records[kind].rows(db)).all(id));
 const contentOf = (kind, row) => JSON.stringify(records[kind].content.map((column) => row[column] ?? null));
 
 /**

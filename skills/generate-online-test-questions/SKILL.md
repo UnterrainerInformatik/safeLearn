@@ -94,6 +94,8 @@ following, one set of questions per unit:
    projects and tests show what was practised; they are no source of new facts. Spread the
    questions over the files, do not write four about the first deck.
 4. **Type**: `multichoiceset` for all of them.
+5. **Competences**: where a curriculum holds them, its presentation of the unit names those it carries
+   (`get_curriculum`), and every online test of the unit assesses them. Ask at least one question on each, by its description.
 
 Several units go into **one** file, one `#` category after the other.
 

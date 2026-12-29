@@ -16,6 +16,7 @@
  * write of that course, in its class's scope.
  */
 
+import { addCompetence, curriculumOfCompetence, moveCompetence, setTick, updateCompetence } from "./competences.js";
 import { asRefusal, ConflictError, currentYear, getCourse, inTransaction, NotFoundError, updateCourse, visibleRecord } from "./classes.js";
 import {
   addBlock,
@@ -92,7 +93,7 @@ import { notifySittings } from "./live.js";
 import { confirmPlanned } from "./planned.js";
 import { proposedUnits } from "./planned-setup.js";
 import { markSeen, openVisit, recorded, visitOf } from "./planning-marks.js";
-import { createUndoStore, offerUndo, withCurriculumChange, withForecastChange, withPlanChange } from "./undo.js";
+import { createUndoStore, offerUndo, withCurriculumChange, withForecastChange, withoutCompetence, withPlanChange } from "./undo.js";
 import { heldDirectory } from "./routes-classes.js";
 import { embedPlaceholder, mdFilesDirStructure, resolveFileVisibility, wrapInPage } from "../obsidian.js";
 import { i18nOf } from "../i18n/server.js";
@@ -292,6 +293,39 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   });
   // The categories the curriculum's presentations suggest as units of an online test; only proposed, never stored.
   api("get", "/curricula/:id/proposed-units", (req) => ({ units: proposedUnits(db, getCurriculum(db, idOf(req.params.id)).id) }));
+
+  // ----------------------------------------------------------- competences
+
+  // Each write answers the curriculum as it stands, as its page draws it; the removal also how many ticks went.
+  const ofCurriculum = (id, change) => {
+    const curriculumId = curriculumOfCompetence(db, id);
+    change();
+    return getCurriculum(db, curriculumId);
+  };
+  api("post", "/curricula/:id/competences", (req) => {
+    const id = idOf(req.params.id);
+    const added = addCompetence(db, id, req.body ?? {}, onPage(req));
+    return { added, ...getCurriculum(db, id) };
+  });
+  api("patch", "/competences/:id", (req) => {
+    const id = idOf(req.params.id);
+    return ofCurriculum(id, () => updateCompetence(db, id, req.body ?? {}, onPage(req)));
+  });
+  api("put", "/competences/:id/move", (req) => {
+    const id = idOf(req.params.id);
+    return ofCurriculum(id, () => moveCompetence(db, id, req.body ?? {}));
+  });
+  api("delete", "/competences/:id", (req, res) => {
+    const id = idOf(req.params.id);
+    const curriculumId = curriculumOfCompetence(db, id);
+    return { ...offerUndo(undo, req, res, withoutCompetence(db, id), { kind: "curriculum", id: curriculumId }), ...getCurriculum(db, curriculumId) };
+  });
+  // One tick of a page, by its path, or of an online test itself, by its setup (D2).
+  api("put", "/curricula/:id/ticks", (req) => {
+    const id = idOf(req.params.id);
+    inCurriculum(req, id, () => setTick(db, id, req.body ?? {}));
+    return getCurriculum(db, id);
+  });
   // ------------------------------------------------------------- forecasts
 
   /**

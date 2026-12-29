@@ -75,6 +75,11 @@ dropped there too. Then ask **in one block**, only what is not already known:
   obvious out-of-scope features the AI will suggest (lambdas, streams, ...)
   as not allowed, and never require one in a task
 
+Where the course's curriculum holds competences (`get_course` names it, `get_curriculum` answers `competences`
+with their descriptions and the ones each page carries), name those of the pages the
+homework rests on and ask which ones it is to assess; each of them needs a task. Offer to tick them at its page
+with `set_competence_ticks` once it stands in the curriculum.
+
 Do not generate before this is answered.
 
 ## 3. Design before writing

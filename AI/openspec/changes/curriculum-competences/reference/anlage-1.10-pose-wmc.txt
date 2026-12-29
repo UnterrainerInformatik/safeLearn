@@ -1,0 +1,209 @@
+2. PROGRAMMIEREN UND SOFTWARE ENGINEERING
+I. Jahrgang (1. und 2. Semester):
+Bildungs- und Lehraufgabe:
+Die Schülerinnen und Schüler können
+ –
+einfache Problemstellungen metasprachlich beschreiben;
+ –
+Basisalgorithmen in Programmen umsetzen;
+ –
+einfache Programme entwickeln.
+Lehrstoff:
+Pseudocode und graphische Darstellung der Ablauflogik.
+Begriff des Algorithmus, Basisalgorithmen, Suchen, Sortieren.
+Syntax, Anweisungen, Operatoren, Ausdrücke, Datentypen, Kontrollstrukturen, Prozeduren und Funktionen, Zugriffe auf Textdateien, Tests und Fehlersuche, einfache integrierte Entwicklungsumgebungen.
+II. Jahrgang:
+3. Semester – Kompetenzmodul 3:
+Bildungs- und Lehraufgabe:
+Die Schülerinnen und Schüler können
+ –
+die formalen Grundlagen der Aussagenlogik erklären und diese auf adäquate Problemstellungen anwenden;
+ –
+einfache rekursive Algorithmen formulieren und diese in Programmen umsetzen;
+ –
+die grundlegenden dynamischen Datenstrukturen darlegen und diese in Programmen umsetzen;
+ –
+einfache, klassenbasierte Programme in objektorientierten Programmiersprachen umsetzen.
+Lehrstoff:
+Syntax und Semantik der Aussagenlogik, aussagenlogische Formeln, Wahrheitstabellen, Normalformen, Äquivalenzumformungen.
+Umsetzung von Problemstellungen in rekursive Algorithmen, Umwandlung in iterative Lösungen.
+Einfach- und doppeltverkettete Listen, Stack, Queue.
+Grundzüge der Objektorientierung, Verwendung einfacher Container-Datentypen, rekursive Funktionen, einfache Fehlerbehandlung, Verarbeitung von Kommandozeilenparameter.
+4. Semester – Kompetenzmodul 4:
+Bildungs- und Lehraufgabe:
+Die Schülerinnen und Schüler können
+ –
+die Grundzüge der Prädikatenlogik erläutern und geeignete Sachverhalte in prädikatenlogischer Form darstellen;
+ –
+rekursive Algorithmen auf rekursiven Datenstrukturen formulieren und implementieren;
+ –
+einfache, objektorientierte Entwürfe erstellen und diese in geeigneten Programmiersprachen umsetzen;
+ –
+die unterschiedlichen Methoden der Datenspeicherung darstellen und externe Datenzugriffe realisieren.
+Lehrstoff:
+Syntax und Grundlagen der Semantik der Prädikatenlogik, prädikatenlogische Formeln, Äquivalenzen und Schlüsse.
+Bäume, binäre Suchbäume, balancierte Bäume.
+Objektdiagramme, einfache Klassendiagramme, Klassen, Schnittstellen und Vererbung, Fehlerbehandlung mit Exceptions, Verwendung von Klassenbibliotheken, einfache Benutzerschnittstellen.
+Text- und Binärdateien, Zugriffsmöglichkeiten.
+III. Jahrgang:
+5. Semester – Kompetenzmodul 5:
+Bildungs- und Lehraufgabe:
+Die Schülerinnen und Schüler können
+ –
+die Grundlagen der formalen Sprachen verdeutlichen und Grammatiken für gegebene Sprachen erstellen;
+ –
+fortgeschrittene, objektorientierte Programmiertechniken aufzeigen und diese in entsprechenden Programmiersprachen umsetzen;
+ –
+Programme für Anwendungen mit grafischen Userinterfaces erstellen.
+Lehrstoff:
+Begriffe der formalen Sprachen, Grammatik, Darstellungsformen, reguläre Ausdrücke.
+Polymorphie, generische Datentypen und Programmiertechniken, Serialisierung von Objekten, Versionsverwaltung, Teststrategien, Unit-Tests.
+Elemente von graphischen Benutzeroberflächen, Design, Layout, Usability, Eventhandling.
+6. Semester – Kompetenzmodul 6:
+Bildungs- und Lehraufgabe:
+Die Schülerinnen und Schüler können
+ –
+komplexe, objektorientierte Programme unter Einbindung verschiedener fertiger Softwarekomponenten erstellen;
+ –
+grundlegende nebenläufige Programmiertechniken anwende;
+ –
+einfache, standardisierte Strukturen der Software anwenden.
+Lehrstoff:
+Algorithmen für verschiedene Anwendungen.
+Graphische Benutzerschnittstellen mit Validierung der Benutzereingaben und Fehlerbehandlung, Zugriffe auf Datenbanken.
+Threads, Lebenszyklus, Race Conditions.
+Design Patterns.
+IV. Jahrgang:
+7. Semester – Kompetenzmodul 7:
+Bildungs- und Lehraufgabe:
+Die Schülerinnen und Schüler können
+ –
+Zusammenhänge von Problemstellungen erfassen und dafür einen umfassenden Entwurf der Struktur der Software erstellen;
+ –
+Software für unterschiedliche Plattformen erstellen.
+Lehrstoff:
+Entwurfsrichtlinien, Entwurfsdiagramme, komplexe Design Patterns.
+Entwicklungstechniken für unterschiedliche Plattformen, Thread-Synchronisation, Zugriff auf semi-strukturierte Daten, Build-Management, Dokumentationsgenerierung.
+8. Semester – Kompetenzmodul 8:
+Bildungs- und Lehraufgabe:
+Die Schülerinnen und Schüler können
+ –
+Algorithmen nach Kriterien der Komplexität und Effizienz auswählen;
+ –
+Systeme unter Berücksichtigung ihrer Dynamik analysieren und dafür einen umfassenden Entwurf des Verhaltens der Software erstellen;
+ –
+mit Hilfe von fortgeschrittenen Programmiertechniken Software für den Produktivbetrieb erstellen.
+Lehrstoff:
+Komplexität von Algorithmen, Optimierung.
+Erweiterte Entwurfsrichtlinien und –diagramme, vertiefende Design Patterns.
+Entwicklungstechniken für zuverlässige Systeme.
+Nebenläufige Programmierung, Reflection, objektorientierter Zugriff auf Massendaten.
+V. Jahrgang – Kompetenzmodul 9:
+9. Semester:
+Bildungs- und Lehraufgabe:
+Die Schülerinnen und Schüler können
+ –
+verschiedene Softwarearchitekturen beschreiben und für konkrete, in der Praxis auftretende, Problemstellungen entsprechende Architekturen erstellen;
+ –
+plattformübergreifende Softwaresysteme erstellen.
+Lehrstoff:
+Softwarearchitekturen, Architekturmuster.
+Einsatz aktueller Programmiertechniken, Kommunikation zwischen heterogenen Systemen, Internationalisierung, Optimierung, Systemtests, Deployment.
+10. Semester:
+Bildungs- und Lehraufgabe:
+Die Schülerinnen und Schüler können
+ –
+komplexe Anwendungssoftware unter dem Aspekt der Usability entwerfen und implementieren;
+ –
+komplexe, plattformübergreifende Softwaresysteme für den Produktivbetrieb erstellen.
+Lehrstoff:
+Full Stack Development.
+Anwendung aktueller Softwaretechnologien, Erstellung von Frameworks, Softwarequalität, Performance-Tests.
+
+5. WEBPROGRAMMIERUNG UND MOBILE COMPUTING
+II. Jahrgang:
+3. Semester – Kompetenzmodul 3:
+Bildungs- und Lehraufgabe:
+Die Schülerinnen und Schüler können
+ –
+den Aufbau von Webseiten erläutern und die Sprachelemente zu deren Gestaltung anwenden;
+ –
+Webseiten unter Einsatz von Skriptsprachen realisieren, dynamische Elemente in Webseiten einbinden und Gestaltungsvorlagen für Webseiten erstellen.
+Lehrstoff:
+Kommunikation zwischen Browser und Server, Komponenten von Webseiten, Auszeichnungssprachen, Formatierungstechniken.
+Einfache Elemente von Skriptsprachen, dynamische Elemente, Gestaltungsvorlagen.
+4. Semester – Kompetenzmodul 4:
+Bildungs- und Lehraufgabe:
+Die Schülerinnen und Schüler können
+ –
+Webseiten auf Basis konkreter Vorgaben unter Verwendung von Skriptsprachen erstellen;
+ –
+Webapplikationen nach vorgegebenen Spezifikationen entwickeln.
+Lehrstoff:
+Aktuelle Webtechniken, Skriptsprachen.
+Webapplikationen clientseitig entwickeln.
+III. Jahrgang:
+5. Semester – Kompetenzmodul 5:
+Bildungs- und Lehraufgabe:
+Die Schülerinnen und Schüler können
+ –
+einfache Backends implementieren;
+ –
+einfache Webbenutzerschnittstellen entwickeln;
+ –
+den Einsatz von Protokollen für Webapplikationen verstehen.
+Lehrstoff:
+Kommunikation zwischen Frontend und Backend.
+Dynamisch Frontends, Funktionen Backend.
+Komplexe Elemente Auszeichnungssprachen, Formatierungstechniken.
+Komplexe Elemente von Skriptsprachen, dynamische Elemente, Gestaltungsvorlagen.
+HTTP(S)-Protokoll.
+6. Semester – Kompetenzmodul 6:
+Bildungs- und Lehraufgabe:
+Die Schülerinnen und Schüler können
+ –
+Backends mit Anbindung einer Datenbank entwickeln;
+ –
+Webbenutzerschnittstellen entwerfen und mit Hilfe eines Webframeworks entwickeln.
+Lehrstoff:
+Aktuelle Webtechniken, Skriptsprachen, Datenanbindung.
+Webapplikationen clientseitig entwickeln, Usability.
+IV. Jahrgang:
+7. Semester – Kompetenzmodul 7:
+Bildungs- und Lehraufgabe:
+Die Schülerinnen und Schüler können
+ –
+die Architektur verteilter Systeme erklären sowie die Aufgaben und die Funktionsweisen der verschiedenen Komponenten von verteilten Systemen beschreiben;
+ –
+verteilte Systeme entwerfen und implementieren, implementierte Systeme analysieren sowie vorgegebene Algorithmen auf ihre Korrektheit überprüfen und testen.
+Lehrstoff:
+Software-Architektur verteilter Systeme.
+Web Development Stack, Sockets Internet of Things.
+8. Semester – Kompetenzmodul 8:
+Bildungs- und Lehraufgabe:
+Die Schülerinnen und Schüler können
+ –
+sichere Applikationen für mobile Systeme entwerfen, implementieren, analysieren und testen;
+ –
+Synchronisationsmethoden zwischen sicheren Applikationen verwenden.
+Lehrstoff:
+Mobile Applications, Entwicklungsumgebungen, Einbindung in das Anwendungssystem.
+Authentifizierung, Webservices, REST.
+V. Jahrgang – Kompetenzmodul 9:
+9. Semester:
+Bildungs- und Lehraufgabe:
+Die Schülerinnen und Schüler können
+ –
+serviceorientierte Webapplikationen entwickeln;
+ –
+serverbasierte verteilte Systeme entwerfen, implementieren und testen.
+Lehrstoff:
+Serviceorientierte Architektur.
+Enterprise Application Architecture, Server Applications, Middle Ware.
+10. Semester:
+Bildungs- und Lehraufgabe:
+Die Schülerinnen und Schüler können
+ –
+komplexe verteilte Systeme entwerfen, implementieren und strukturiert testen mit aktuellen Technologien entwickeln.
+Lehrstoff:
+Komplexe verteilte Systeme, Multi-Tier-Systeme.

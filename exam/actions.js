@@ -8,7 +8,7 @@
 
 import { createSitting, deleteSitting, deleteTest, discardTest, endSitting, extendSitting, extendStartWindow, extendWritingTime, rescheduleSitting, startSitting, updateSitting } from "./tests.js";
 import { liveSnapshot, notify, notifyColumnResult, notifySittings } from "./live.js";
-import { courseColumns, courseOverview, readScale, semesterToday } from "./gradebook.js";
+import { columnsWithCompetences, courseOverview, readScale, semesterToday } from "./gradebook.js";
 import { ConflictError, ForbiddenError, getCourse, InvalidInputError, NotFoundError } from "./classes.js";
 import { QuestionProblemsError } from "./pool-edit.js";
 import { semesters } from "./grading.js";
@@ -119,13 +119,14 @@ export function semesterParam(value, course) {
  * version only with `photos` (student-photos D2). With `students: false` only
  * the course, the semester, its scale, its columns and the events
  * (homework-due-element-and-matching D7): no row, no result, no note, no
- * feedback.
+ * feedback; of the competences only the curriculum's, the columns' and those
+ * not assessed in the course yet.
  */
 export function gradebookView(db, courseId, semester, { photos = false, students = true } = {}) {
   if (students === false) {
     const course = getCourse(db, courseId);
     const chosen = semesterParam(semester, course);
-    return { course, semester: chosen, scale: readScale(db, courseId), columns: courseColumns(db, courseId, chosen), events: courseEvents(db, courseId) };
+    return { course, semester: chosen, scale: readScale(db, courseId), ...columnsWithCompetences(db, course, chosen), events: courseEvents(db, courseId) };
   }
   const overview = courseOverview(db, courseId, semesterParam(semester, getCourse(db, courseId)));
   const holders = participantHolders(overview.course);

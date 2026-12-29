@@ -223,6 +223,10 @@ describe("every writer", () => {
     "delete /api/curriculum-blocks/:id": "goes",
     "put /api/curriculum-items/:id/move": "moved",
     "delete /api/curriculum-items/:id": "goes",
+    "post /api/curricula/:id/competences": "a competence keeps its own author, no brick changes",
+    "patch /api/competences/:id": "a competence keeps its own author, no brick changes",
+    "put /api/competences/:id/move": "moved",
+    "delete /api/competences/:id": "goes",
     "put /api/forecasts/:id": "its name and lessons a week",
     "delete /api/forecasts/:id": "goes",
     "post /api/forecasts/:id/lessons": "an empty lesson",
@@ -271,6 +275,8 @@ describe("every writer", () => {
     await page("post", "/curriculum-blocks/:id/items", `/curriculum-blocks/${block}/items`, "curriculum", { items: [{ kind: "text", text: "New" }] });
     await page("patch", "/curriculum-items/:id", `/curriculum-items/${items[0].id}`, "curriculum", { path: pages.panache });
     await page("put", "/curricula/:id/planned", `/curricula/${curriculumId}/planned`, "curriculum", { setupId: items[2].setupId, title: "Quiz 1" });
+    const competence = (await ok("post", `/curricula/${curriculumId}/competences`, { name: "Explain" })).json.added;
+    await page("put", "/curricula/:id/ticks", `/curricula/${curriculumId}/ticks`, "curriculum", { path: pages.panache, competenceId: competence, ticked: true });
     const entry = (await page("post", "/forecast-lessons/:id/entries", `/forecast-lessons/${lessons[0]}/entries`, "forecast", { text: "Start" })).json.id;
     await page("patch", "/forecast-entries/:id", `/forecast-entries/${entry}`, "forecast", { text: "Start here" });
     for (const lesson of lessons.slice(1)) await ok("post", `/forecast-lessons/${lesson}/entries`, { text: "Next" });
@@ -286,6 +292,7 @@ describe("every writer", () => {
     await over("set_curriculum", "curriculum", { curriculumId, name: "WMC 4", blocks: [{ semester: 1, title: "All", items: [{ kind: "text", text: "Whole" }, { kind: "onlinetest", title: "Quiz 1" }] }] });
     const setupId = (await ok("get", `/curricula/${curriculumId}`)).json.blocks[0].items[1].setupId;
     await over("set_planned_setup", "curriculum", { curriculumId, setupId, title: "Quiz 2" });
+    await over("set_competence_ticks", "curriculum", { curriculumId, ticks: [{ title: "Quiz 2", competences: [competence] }] });
     await over("edit_lesson_plan", "forecast", { lessonPlanId: forecastId, operations: [{ op: "add", semester: 1, lesson: 1, text: "Added" }] });
     await over("set_lesson_plan", "forecast", { lessonPlanId: forecastId, firstSemester: [{ entries: [{ text: "Only" }] }], secondSemester: [] });
     await over("set_lesson_log", "course", { courseId: course.id, lessons: [{ date: "2027-01-18", period: 1, entries: [{ text: "Written" }] }] });

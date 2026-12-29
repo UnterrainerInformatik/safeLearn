@@ -25,6 +25,7 @@ import { assignmentOption, assignmentPanel, courseSubmission, deleteNote, window
 import { pickHandout } from "./handout-picker.js";
 import { eventMark } from "./calendar-names.js";
 import { withEvents } from "./event-marks.js";
+import { assessedIds, competenceBoxes, missingMark, namesOf, notAssessedLine, recordSection } from "./competences.js";
 import { deadlineHint, deadlineText } from "./deadline-hint.js";
 import { button, confirmButton, dangerButton, defineExamElement, ExamElement, examApi, focusField, formField, format, h, helpSection, helpToggle, linkButton, markRows, openDialog, pageHelp, popover, readOnlyFor, saveOnChange, saveStatus, stickyColumns, t } from "./frame.js";
 import { icon } from "./icons.js";
@@ -52,11 +53,15 @@ const evaluatedCategories = ["onlineTests", "manualTests", "shortTests"];
 const addableKinds = { manualTests: "test", shortTests: "shorttest", presentations: "presentation", projects: "project", participation: "plusminus", homework: "homework" };
 
 /**
- * The two kinds of exam (grade-mean-categories D9, D12): they belong to no
+ * The kinds of exam (grade-mean-categories D9, D12; curriculum-competences D5): they belong to no
  * category and stand in a group of their own, `exams`, after the last one.
  */
-const examKinds = ["determinationexam", "requestexam"];
-const examKindLabels = { determinationexam: t("exam.gradebook.examKinds.determinationexam"), requestexam: t("exam.gradebook.examKinds.requestexam") };
+const examKinds = ["determinationexam", "requestexam", "teacherexam"];
+const examKindLabels = {
+  determinationexam: t("exam.gradebook.examKinds.determinationexam"),
+  requestexam: t("exam.gradebook.examKinds.requestexam"),
+  teacherexam: t("exam.gradebook.examKinds.teacherexam"),
+};
 
 /** The two ways an exam counts in the categories it covers. */
 const examModes = ["counts", "replaces"];
@@ -295,12 +300,18 @@ function releaseMark(labelled = false) {
 function columnTitle(column) {
   const scoring =
     isMark(column) || isGraded(column) ? null : column.maxPoints === null ? t("exam.gradebook.inPercent") : t("exam.gradebook.outOfMax", { max: format.number(column.maxPoints) });
-  if (column.kind === "project") return [t("exam.gradebook.endGradeTitle", { name: column.name }), displayDate(column.date), weightLine(column)].filter(Boolean).join("\n");
+  if (column.kind === "project") return [t("exam.gradebook.endGradeTitle", { name: column.name }), displayDate(column.date), weightLine(column), assessedLine(column)].filter(Boolean).join("\n");
   const factor = hasGroupFactor(column) ? t("exam.gradebook.groupFactorLine", { ratio: ratioText(column.groupFactor) }) : null;
   const release = unreleased(column) ? t("exam.gradebook.releaseMark") : null;
   // An exam says what it does: its kind, its mode and the categories it covers (grade-mean-categories D12).
   const exam = isExam(column) ? [examKindLabels[column.kind], reachText(column.mode, column.categories, column.used ?? categories)] : [];
-  return [namedByDate(column) ? null : column.name, displayDate(column.date), ...exam, scoring, factor, weightLine(column), release].filter(Boolean).join("\n");
+  return [namedByDate(column) ? null : column.name, displayDate(column.date), ...exam, scoring, factor, weightLine(column), assessedLine(column), release].filter(Boolean).join("\n");
+}
+
+/** "Competences: 1 Explain, 2 Design": what a column assesses, or null (curriculum-competences D7). The sheet gives a column its curriculum's `known`. */
+function assessedLine(column) {
+  const ids = assessedIds(column);
+  return ids.length > 0 && column.known ? t("exam.competences.assesses", { names: namesOf(column.known, ids) }) : null;
 }
 
 /** Whether a column takes a weight: every one but a project's `+`/`−` column, which counts nowhere (column-weight D6). */
@@ -574,6 +585,13 @@ class GradebookView extends ExamElement {
     this.typedColumns ??= new Set();
     // An exam's header and cells name only the categories the course uses.
     for (const column of overview.columns) if (isExam(column)) column.used = course.categoriesInUse;
+    // The curriculum's competences, and who is missing an assessment of which: the server's answer (curriculum-competences D7).
+    this.competences = overview.competences ?? [];
+    for (const column of overview.columns) column.known = this.competences;
+    this.missing = overview.missing ?? null;
+    this.missingMarks = new Map();
+    this.notAssessed = this.missing ? notAssessedLine(this.competences) : null;
+    this.notAssessed?.show(this.missing.notAssessed);
     const groups = [
       ...course.categoriesInUse.map((category) => ({ category, columns: overview.columns.filter((column) => column.category === category) })),
       // The exams: a group that is no category, after the last one (grade-mean-categories D12).
@@ -604,12 +622,34 @@ class GradebookView extends ExamElement {
         onPage ? null : linkButton({ label: t("exam.gradebook.gradingScale"), href: `/exam/scale?course=${course.id}`, class: "sl-exam-gradebook-scale" }),
         onPage ? null : linkButton({ label: t("exam.gradebook.openAsPage"), href: `/exam/courses/${course.id}/gradebook?semester=${semester}` })
       ),
+      this.notAssessed,
       overview.students.length
         ? this.sheet(overview, groups, overview.students, open, true)
         : h("p", {}, t("exam.gradebook.emptyRoster"), " ", linkButton({ label: t("exam.gradebook.toRoster"), href: `/exam/classes/${course.classId}`, class: "sl-exam-to-roster" })),
       overview.left.length ? [h("h4", {}, t("exam.gradebook.leftHeading", { count: overview.left.length })), this.sheet(overview, groups, overview.left, false)] : null,
       this.line
     ));
+  }
+
+  /**
+   * Who is missing what, asked of the server anew after a saved result or tick
+   * (curriculum-competences D7): several saves in a row ask once. The marks
+   * and the line follow without a reload.
+   */
+  refreshMissing() {
+    if (!this.missing) return;
+    clearTimeout(this.missingTimer);
+    this.missingTimer = setTimeout(async () => {
+      try {
+        const { missing } = await examApi(`/courses/${this.resolvedId}/missing-competences`);
+        if (!missing) return;
+        this.missing = missing;
+        for (const [username, mark] of this.missingMarks) mark.show(missing.students[username]);
+        this.notAssessed?.show(missing.notAssessed);
+      } catch {
+        // What was saved is saved; the marks follow the next time the sheet loads.
+      }
+    }, 250);
   }
 
   /**
@@ -959,7 +999,12 @@ class GradebookView extends ExamElement {
       h("span", { class: "sl-exam-name-full" }, full),
       h("span", { class: "sl-exam-name-short", "aria-hidden": "true" }, shortName(row))
     );
-    const nameCell = h("td", { class: "sl-exam-name" }, personLabel(row, { name: nameLink }));
+    const missing = this.missing ? missingMark(this.competences) : null;
+    if (missing) {
+      missing.show(this.missing.students[row.username]);
+      this.missingMarks.set(row.username, missing);
+    }
+    const nameCell = h("td", { class: "sl-exam-name" }, personLabel(row, { name: nameLink }), missing);
     const markName = (held) => {
       nameCell.classList.toggle("sl-exam-participant", held);
       if (held) nameCell.title = t("exam.participant.candidate");
@@ -1252,6 +1297,7 @@ class GradebookView extends ExamElement {
       },
       onSaved: (answer, sentText) => {
         if (!answer) return;
+        this.refreshMissing();
         const had = stored !== null;
         stored = answer.results[column.id] ?? null;
         // What the column's delete names stays what it holds.
@@ -1308,6 +1354,7 @@ class GradebookView extends ExamElement {
           stored = answer.results[column.id] ?? null;
           reach.draw();
           show(answer);
+          this.refreshMissing();
         },
       });
     }
@@ -1339,7 +1386,9 @@ class GradebookView extends ExamElement {
    * mode and a list of its own -, and the way back to the column's. Without a
    * box ticked nothing is sent. The cell's mark shows while the result
    * differs from its column, and names the mode and the categories. Without
-   * a result there is neither. `refocus()` puts the focus back into the
+   * a result there is neither. Where the curriculum holds competences, one box
+   * per competence says what this student was examined in, the same way
+   * (curriculum-competences D7). `refocus()` puts the focus back into the
    * result field. Answers `{ node, mark, draw, holds }`.
    */
   reachControls(course, column, row, { stored, saved, refocus }) {
@@ -1371,7 +1420,16 @@ class GradebookView extends ExamElement {
         refocus();
       },
     });
-    const node = h("div", { class: "sl-exam-reach", hidden: true }, h("label", { class: "sl-exam-reach-mode-line" }, h("span", {}, t("exam.gradebook.examMode")), " ", mode), list, back);
+    // What applies to the student: the result's own competences, or the column's.
+    const examined = (result) => result?.competences ?? assessedIds(column);
+    const competenceList = this.competences.length > 0 ? competenceBoxes({ competences: this.competences, legend: t("exam.competences.heading"), state: () => ({ checked: false }) }) : null;
+    const competenceInputs = competenceList ? [...competenceList.querySelectorAll("input")] : [];
+    const examinedNow = () => competenceInputs.filter((box) => box.checked).map((box) => Number(box.value));
+    if (competenceList) {
+      competenceList.setAttribute("aria-label", t("exam.competences.examinedIn", label));
+      saveOnChange(competenceList, { value: () => JSON.stringify(examinedNow()), save: () => put({ competences: examinedNow() }), onSaved: saved });
+    }
+    const node = h("div", { class: "sl-exam-reach", hidden: true }, h("label", { class: "sl-exam-reach-mode-line" }, h("span", {}, t("exam.gradebook.examMode")), " ", mode), list, competenceList, back);
     saveOnChange(mode, { save: (value) => put({ mode: value }), onSaved: saved });
     saveOnChange(list, {
       value: () => JSON.stringify(ticked()),
@@ -1383,10 +1441,13 @@ class GradebookView extends ExamElement {
     const draw = () => {
       const result = stored();
       node.hidden = result === null;
-      const differs = result !== null && (result.mode !== column.mode || !sameUsed(result.categories, column.categories));
+      const inOthers = result !== null && competenceList !== null && result.competences !== undefined && this.competences.some(({ id }) => result.competences.includes(id) !== assessedIds(column).includes(id));
+      const differs = result !== null && (result.mode !== column.mode || !sameUsed(result.categories, column.categories) || inOthers);
       mark.hidden = !differs;
       if (differs) {
-        const text = t("exam.gradebook.examOwnReach", { ...label, reach: reachText(result.mode, result.categories, used) });
+        const reached = t("exam.gradebook.examOwnReach", { ...label, reach: reachText(result.mode, result.categories, used) });
+        const names = namesOf(this.competences, examined(result));
+        const text = inOthers ? `${reached}\n${names ? t("exam.competences.assesses", { names }) : t("exam.competences.assessesNone")}` : reached;
         mark.title = text;
         mark.setAttribute("aria-label", text);
       }
@@ -1395,7 +1456,9 @@ class GradebookView extends ExamElement {
       mode.markSaved(result.mode);
       for (const box of boxes) box.checked = result.categories.includes(box.value);
       list.markSaved(JSON.stringify(ticked()));
-      back.hidden = !result.own;
+      for (const box of competenceInputs) box.checked = examined(result).includes(Number(box.value));
+      competenceList?.markSaved(JSON.stringify(examinedNow()));
+      back.hidden = !result.own && result.competences === undefined;
     };
     draw();
     return { node, mark, draw, holds: () => stored() !== null };
@@ -1737,6 +1800,7 @@ class GradebookView extends ExamElement {
             ? t("exam.gradebook.newProject")
             : t("exam.gradebook.newColumn", { category: categoryLabels[category] });
     const reach = exam ? this.examFields(course, column, put, afterSave) : null;
+    const assesses = kind === "projectmark" || this.competences.length === 0 ? null : this.competenceFields(column, put, afterSave);
     // A new homework or project in a bound course offers its assignment (`submission-platform`).
     const option = !column && !project && (kind === "homework" || kind === "project") ? assignmentOption(this.submission, { project: kind === "project" }) : assignmentOption(null);
     const platformLabel = this.submission?.platform?.label;
@@ -1775,6 +1839,7 @@ class GradebookView extends ExamElement {
       }),
       max ? formField({ label: t("exam.gradebook.maxPoints"), hint: t("exam.gradebook.maxHint"), field: max }) : null,
       ...(reach?.nodes ?? []),
+      assesses?.node ?? null,
       // A typed column can show its typed values in every row, until the page is loaded anew (grade-mean-categories D8).
       column && isPointsTest(column) ? this.typedSwitch(column) : null,
       // Only an offline test's column with two handouts has a factor A:B (offline-test-group-factor D5).
@@ -1898,7 +1963,7 @@ class GradebookView extends ExamElement {
               return;
             }
             act(submit, line, async () => {
-              const body = { kind: kindChoice?.value ?? kind, name: name.value, date: date.value, maxPoints, ...option.body(), ...(reach?.body() ?? {}) };
+              const body = { kind: kindChoice?.value ?? kind, name: name.value, date: date.value, maxPoints, ...option.body(), ...(reach?.body() ?? {}), ...(assesses?.body() ?? {}) };
               if (project) body.projectId = project.id;
               await examApi(`/courses/${course.id}/assessments`, { method: "POST", body });
               saved = true;
@@ -1953,6 +2018,40 @@ class GradebookView extends ExamElement {
       complete: () => ticked().length > 0,
       body: () => ({ mode: mode.value, categories: [...ticked(), ...unused] }),
     };
+  }
+
+  /**
+   * The group Competences of a column's dialog (curriculum-competences D7): a
+   * competence the column takes from the curriculum stands ticked and locked,
+   * with the words that it comes from there; every other box is the column's
+   * own tick, saved as it changes, the header's hover and the students' marks
+   * following in place. A new column answers its boxes as `body()`.
+   */
+  competenceFields(column, put, afterSave) {
+    const inherited = column?.competences?.inherited ?? [];
+    const own = () => column?.competences?.own ?? [];
+    const node = competenceBoxes({
+      competences: this.competences,
+      legend: t("exam.competences.heading"),
+      state: ({ id }) => ({ checked: own().includes(id), locked: inherited.includes(id), words: inherited.includes(id) ? t("exam.competences.fromCurriculum") : null }),
+    });
+    node.classList.add("sl-exam-column-competences");
+    // An own tick on a competence the curriculum brings as well stays as it is.
+    const ticked = () => [...node.querySelectorAll("input")].filter((box) => (box.hasAttribute("data-locked") ? own().includes(Number(box.value)) : box.checked)).map((box) => Number(box.value));
+    if (column) {
+      saveOnChange(node, {
+        value: () => JSON.stringify(ticked()),
+        save: () => put({ competences: ticked() }),
+        onSaved: (answer) => {
+          if (answer?.competences) column.competences = answer.competences;
+          for (const head of this.querySelectorAll(`thead th[data-column="${CSS.escape(String(column.id))}"]`)) head.title = columnTitle(column);
+          this.refreshMissing();
+          // An exam's cells show what follows the column: they are drawn anew once the dialog closes.
+          if (isExam(column)) afterSave();
+        },
+      });
+    }
+    return { node, body: () => ({ competences: ticked() }) };
   }
 
   /**
@@ -2140,6 +2239,8 @@ class GradebookStudent extends ExamElement {
       this.neighbours(record),
       course.year.closed ? null : h("p", {}, saveStatus()),
       student.leftAt ? h("p", { class: "sl-exam-quiet" }, t("exam.gradebook.leftOn", { date: displayDate(student.leftAt) })) : null,
+      // For teachers, in an open year whose curriculum holds competences (curriculum-competences D7).
+      record.competences ? recordSection(record.competences) : null,
       ["ws", "ss"].filter((semester) => semester === "ws" || this.holdsSummer(record)).map((semester) => this.semesterSection(record, semester))
     ));
   }

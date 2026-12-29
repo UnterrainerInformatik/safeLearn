@@ -21,6 +21,7 @@ import { actsAsAdmin, classScope, identityOf, requireTeacher } from "./gate.js";
 import { setTimeOff } from "./calendar.js";
 import { refreshClassMakeups } from "./makeups.js";
 import { removeBench, checkFree } from "./seating.js";
+import { hasCompetences, keptCompetence, pageTickRows, removeCompetence } from "./competences.js";
 import { deleteColumn } from "./gradebook.js";
 import { followDueOfCourse } from "./plan.js";
 import { refuseInUse, removeWork } from "./planned.js";
@@ -496,9 +497,11 @@ export function withPlanChange(db, courseId, change) {
         db.prepare("DELETE FROM plan_entry WHERE course_id = ?").run(courseId);
         for (const { table, row } of deletedWork) {
           if (row.id !== undefined && db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(row.id)) throw changed();
+          // A competence removed since takes its tick with it.
+          if (row.competence_id !== undefined && hasCompetences(db) && !db.prepare("SELECT 1 FROM competence WHERE id = ?").get(row.competence_id)) continue;
           putBack(db, table, row);
         }
-        restoreSetups(db, { setups: settings.setups.filter((row) => waitedFor.has(row.id)), units: settings.units.filter((row) => waitedFor.has(row.setup_id)) });
+        restoreSetups(db, { setups: settings.setups.filter((row) => waitedFor.has(row.id)), units: settings.units.filter((row) => waitedFor.has(row.setup_id)), ticks: settings.ticks.filter((row) => waitedFor.has(row.setup_id)) });
         for (const row of before.entries) putBack(db, "plan_entry", row, { freeId: true });
         if (plannedState(plannedAfter) !== plannedState(plannedBefore)) {
           db.prepare("DELETE FROM course_planned WHERE course_id = ?").run(courseId);
@@ -539,7 +542,10 @@ export function withCurriculumChange(db, curriculumId, change) {
   const before = curriculumRows(db, curriculumId);
   const settings = setupRows(db, curriculumId);
   const names = forecastItemNames(db, curriculumId);
+  const ticks = new Set(pageTickRows(db, curriculumId).map((row) => JSON.stringify(row)));
   const answer = change();
+  // Competences another page took over from the one an item named before (curriculum-competences D2).
+  const copied = pageTickRows(db, curriculumId).filter((row) => !ticks.has(JSON.stringify(row)));
   const after = JSON.stringify(curriculumRows(db, curriculumId));
   if (after === JSON.stringify(before)) return { answer, restore: null };
   return {
@@ -557,8 +563,27 @@ export function withCurriculumChange(db, curriculumId, change) {
         for (const row of before.items) putBack(db, "curriculum_item", row);
         const name = db.prepare("UPDATE forecast_entry SET item_id = ? WHERE id = ? AND item_id IS NULL");
         for (const row of [...current, ...names]) name.run(row.item_id, row.id);
+        for (const row of copied) db.prepare("DELETE FROM competence_page WHERE competence_id = ? AND path = ?").run(row.competence_id, row.path);
         // Settings the change gave a page no item names any more, such as another page's copy (planning-page-insights D10).
         sweepSetups(db, curriculumId);
+      });
+    },
+  };
+}
+
+/**
+ * Removes a competence (`removeCompetence`); undone at its place with every
+ * tick it had, on pages, online tests, columns and results. Refused when its
+ * name is taken since or the list is full.
+ */
+export function withoutCompetence(db, competenceId) {
+  const kept = keptCompetence(db, competenceId);
+  const answer = removeCompetence(db, competenceId);
+  return {
+    answer,
+    restore() {
+      inTransaction(db, () => {
+        if (!kept()) throw changed();
       });
     },
   };

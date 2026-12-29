@@ -21,6 +21,7 @@
 import path from "node:path";
 
 import { parsePageName } from "../material-names.js";
+import { competencesOf, copyTicks, ticksOf } from "./competences.js";
 import { ConflictError, currentYear, inTransaction, InvalidInputError, NotFoundError, problemAt, scopeSql } from "./classes.js";
 import { coursesChoosing, forecastsOfCurriculum, ownCourseChoosing } from "./forecast.js";
 import { handoutPath, handoutResolves } from "./handout.js";
@@ -171,11 +172,21 @@ function refuseTitleTwice(title, seen, inUse = () => false) {
 /**
  * An item as read: a page with its name, kind, note, dead and link; a text;
  * an online test with its title; a divider. Graded work carries `graded`, its
- * type, its `setup` and `readiness` (`plannedFields`).
+ * type, its `setup` and `readiness` (`plannedFields`). With `ticks`
+ * (`ticksOf`, none without competences) a page carries the ids of its
+ * `competences`, an online test its own and the `derivedCompetences` of its
+ * presentations.
  */
-function itemView(db, curriculumId, row) {
-  if (row.kind === "page") return { id: row.id, kind: "page", ...pageView(row.path), note: row.text, ...plannedFields(db, curriculumId, { path: row.path }) };
-  if (row.kind === "text" && row.setup_id) return { id: row.id, kind: "onlinetest", title: row.text, text: row.text, setupId: row.setup_id, ...plannedFields(db, curriculumId, { setupId: row.setup_id }) };
+function itemView(db, curriculumId, row, ticks = null) {
+  if (row.kind === "page") {
+    const competences = ticks ? { competences: ticks.pages.get(row.path) ?? [] } : {};
+    return { id: row.id, kind: "page", ...pageView(row.path), note: row.text, ...plannedFields(db, curriculumId, { path: row.path }), ...competences };
+  }
+  if (row.kind === "text" && row.setup_id) {
+    const { own, derived } = ticks?.setups.get(row.setup_id) ?? { own: [], derived: [] };
+    const competences = ticks ? { competences: own, derivedCompetences: derived } : {};
+    return { id: row.id, kind: "onlinetest", title: row.text, text: row.text, setupId: row.setup_id, ...plannedFields(db, curriculumId, { setupId: row.setup_id }), ...competences };
+  }
   if (row.kind === "text") return { id: row.id, kind: "text", text: row.text };
   return { id: row.id, kind: "divider" };
 }
@@ -199,7 +210,7 @@ export function coursesUsing(db, id, scope = null, { currentOnly = false } = {})
 /**
  * The curricula by name, each with the number of its items (dividers not
  * counted) and the courses of the current school year that use it, as far as
- * `scope` sees their classes. With `insights`, which only the page's route
+ * `scope` sees their classes, and the number of its `competences`. With `insights`, which only the page's route
  * asks for (planning-page-insights D10), also how many `lessonPlans` it has
  * and how many of its items name a page that is `gone`.
  */
@@ -214,6 +225,7 @@ export function listCurricula(db, scope = null, { insights = false } = {}) {
       id: row.id,
       name: row.name,
       items: count.get(row.id).n,
+      competences: competencesOf(db, row.id).length,
       courses: coursesUsing(db, row.id, scope, { currentOnly: true }),
       ...(insights ? { lessonPlans: forecastsOfCurriculum(db, row.id).length, gone: paths.all(row.id).filter((item) => !handoutResolves(item.path)).length } : {}),
     }));
@@ -223,6 +235,8 @@ export function listCurricula(db, scope = null, { insights = false } = {}) {
  * One curriculum: its name and its blocks in order - the first semester's,
  * then the second's - each with its items in order. `usedBy` is the number of
  * courses of open years that use it, for the confirmation of deleting it.
+ * `competences` are its competences in order (`competencesOf`); while there
+ * are any, its pages and online tests carry theirs.
  * `forecasts` lists its forecasts by name (several-lesson-plans D3), each
  * with the courses of the current year that chose it as far as `scope` sees
  * them, `count` the courses of open years that chose it, and `own`, the only one of `username`'s own courses that chose it, or
@@ -231,10 +245,12 @@ export function listCurricula(db, scope = null, { insights = false } = {}) {
 export function getCurriculum(db, id, scope = null, { username = null } = {}) {
   const row = curriculumRow(db, id);
   const items = db.prepare("SELECT * FROM curriculum_item WHERE block_id = ? ORDER BY position, id");
+  const competences = competencesOf(db, id);
+  const ticks = competences.length > 0 ? ticksOf(db, id, competences) : null;
   const blocks = db
     .prepare("SELECT * FROM curriculum_block WHERE curriculum_id = ? ORDER BY semester, position, id")
     .all(id)
-    .map((block) => ({ id: block.id, semester: block.semester, position: block.position, title: block.title, items: items.all(block.id).map((item) => itemView(db, id, item)) }));
+    .map((block) => ({ id: block.id, semester: block.semester, position: block.position, title: block.title, items: items.all(block.id).map((item) => itemView(db, id, item, ticks)) }));
   const forecasts = forecastsOfCurriculum(db, id).map((forecast) => ({
     ...forecast,
     courses: coursesChoosing(db, forecast.id, scope, { currentOnly: true }),
@@ -242,7 +258,7 @@ export function getCurriculum(db, id, scope = null, { username = null } = {}) {
     count: coursesChoosing(db, forecast.id).length,
     own: ownCourseChoosing(db, forecast.id, username),
   }));
-  return { id: row.id, name: row.name, blocks, usedBy: coursesUsing(db, id).length, courses: coursesUsing(db, id, scope, { currentOnly: true }), forecasts };
+  return { id: row.id, name: row.name, competences, blocks, usedBy: coursesUsing(db, id).length, courses: coursesUsing(db, id, scope, { currentOnly: true }), forecasts };
 }
 
 /**
@@ -414,6 +430,7 @@ export function updateItem(db, itemId, { note, text, title, path: newPath } = {}
     const curriculumId = blockRow(db, item.block_id).curriculum_id;
     inTransaction(db, () => {
       copySetup(db, curriculumId, item.path, checked);
+      copyTicks(db, curriculumId, item.path, checked);
       db.prepare("UPDATE curriculum_item SET path = ? WHERE id = ?").run(checked, itemId);
       if (note !== undefined) db.prepare("UPDATE curriculum_item SET text = ? WHERE id = ?").run(checkedNote(note), itemId);
       sweepSetups(db, curriculumId);
@@ -466,7 +483,10 @@ export function removeItem(db, itemId) {
 export function setPlanned(db, id, input = {}) {
   curriculumRow(db, id);
   if (!hasPlanned(db)) throw new NotFoundError("exam.errors.planned.noItem");
-  inTransaction(db, () => changeSetup(db, id, input));
+  inTransaction(db, () => {
+    changeSetup(db, id, input);
+    if (typeof input.path === "string" && typeof input.newPath === "string") copyTicks(db, id, input.path, input.newPath);
+  });
   return plannedFields(db, id, input.setupId ? { setupId: input.setupId } : { path: input.newPath ?? input.path });
 }
 

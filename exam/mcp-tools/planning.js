@@ -17,6 +17,7 @@
 import { z } from "zod";
 
 import { getCourse } from "../classes.js";
+import { competencesOf, setCompetences, setTicks } from "../competences.js";
 import { deleteCurriculum, getCurriculum, listCurricula, setCurriculum, setPlanned } from "../curriculum.js";
 import { classScope, identityOf } from "../gate.js";
 import { followDueOfForecast, homeworkWithoutHandout, planOf, setLessonPlan, shiftPlan } from "../plan.js";
@@ -26,7 +27,7 @@ import { setupView } from "../planned-setup.js";
 import { startPlannedAssignments } from "../submissions.js";
 import { notifySittings } from "../live.js";
 import { titleMatches } from "../handout-title.js";
-import { destroys, id, reads, withLessonPlanNames, writes } from "./shared.js";
+import { competenceSemesters, competenceViews, destroys, id, reads, withLessonPlanNames, writes } from "./shared.js";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
 
@@ -49,6 +50,18 @@ const curriculumItem = z
     setup: z.object(plannedSettings).optional().describe("For a page of graded work (kind HW, STST, MTST or PROJ) or an online test: its settings. What is not sent stays as it is."),
   })
   .describe("A page of the corpus with an optional note, a line of text, a divider, or an online test ({ kind: onlinetest, title, categoryIds }).");
+
+/** One entry of set_competences (curriculum-competences D8). `semester` is a plain string: the server's check names a wrong one with its place. */
+const competenceEntry = z.object({
+  id: z.number().int().positive().optional().describe("The competence's id, from get_curriculum: it is changed and keeps its ticks. Leave it out to add a new one."),
+  name: z.string().describe("A short name, unique within the curriculum, 1 to 80 characters."),
+  description: z.string().optional().describe("What students are to be able to do, at most 1000 characters - an official curriculum's sentence word for word. Left out: stays as it is."),
+  semester: z.string().optional().describe("When it is due: `first`, `second` or `year` for the whole year. Left out: stays as it is, `first` for a new one."),
+});
+
+/** `entries` with their semester as the module keeps it; an unknown one stays what it is and is refused there. */
+const competenceInput = (entries) =>
+  entries.map((entry) => (entry.semester === undefined ? entry : { ...entry, semester: Object.hasOwn(competenceSemesters, entry.semester) ? competenceSemesters[entry.semester] : entry.semester }));
 
 /** Who writes through a tool, as `recorded` keeps it (planning-page-insights D2). */
 const byTool = (req) => ({ username: identityOf(req), via: "mcp" });
@@ -194,7 +207,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       name: "list_curricula",
       title: "List curricula",
       description:
-        "Lists the curricula of the instance by name, each with the number of its items (dividers not counted) and the courses of " +
+        "Lists the curricula of the instance by name, each with the number of its items (dividers not counted), the number of its `competences` and the courses of " +
         "the current school year that use it, as far as you see their classes. A curriculum belongs to no school year; parallel " +
         "classes share one.",
       inputSchema: {},
@@ -211,12 +224,15 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "(`id`, `name`) with the `courses` of the current school year that chose each. An item that is graded work - a page of kind HW, " +
         "STST, MTST or PROJ, or an online test - carries `graded`, its type, `setup`, its settings for every class (`template`, " +
         "`durationMinutes`, `lengthDays`, null when the default holds; an online test's `units`, each a question category with its number of " +
-        "usable `questions`), and `readiness`: `ready`, and in `open` what is still missing (`key`). Change the settings with set_planned_setup.",
+        "usable `questions`), and `readiness`: `ready`, and in `open` what is still missing (`key`). Change the settings with set_planned_setup. " +
+        "`competences` lists what the students are to be able to do, in order: `id`, `number`, `name`, `description` and `semester` (`first`, " +
+        "`second` or `year`). Where there are any, a page and an online test carry `competences`, the ids ticked on it, and an online test also " +
+        "`derivedCompetences`, those of the presentations its units come from. Write them with set_competences and set_competence_ticks.",
       inputSchema: { curriculumId: id("curriculum") },
       annotations: reads,
       handler: async ({ curriculumId }, req) => {
         const { forecasts, ...curriculum } = getCurriculum(db, curriculumId, await classScope(db, req));
-        return { ...curriculum, lessonPlans: forecasts.map(({ id: lessonPlanId, name, courses }) => ({ id: lessonPlanId, name, courses })) };
+        return { ...curriculum, competences: competenceViews(curriculum.competences), lessonPlans: forecasts.map(({ id: lessonPlanId, name, courses }) => ({ id: lessonPlanId, name, courses })) };
       },
     }),
     tool({
@@ -229,6 +245,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "nothing: a taken or empty name, an online test's title used twice, a block without title or semester, a text or note over 200 characters or a path that names " +
         "no page stores nothing, and the refusal names every refused part. Lesson logs keep their entries made from items that go. " +
         "Graded work (a page of kind HW, STST, MTST or PROJ) and online tests keep the settings you do not send, an online test by its title. " +
+        "The curriculum's competences and their ticks stay as they are. " +
         "Show the teacher what you will write before you call it.",
       inputSchema: {
         curriculumId: id("curriculum").optional().describe("The curriculum to replace; leave it out to create one."),
@@ -266,6 +283,52 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       },
       annotations: writes,
       handler: async ({ curriculumId, ...input }, req) => recorded(db, { kind: "curriculum", id: curriculumId }, byTool(req), () => setPlanned(db, curriculumId, input)),
+    }),
+    tool({
+      name: "set_competences",
+      title: "Write a curriculum's competences",
+      description:
+        "Writes the competences of a curriculum as a whole, in the order you send them, at most 24. An entry with the `id` of a competence " +
+        "changes it and keeps its ticks, one without adds a competence, and a competence you leave out is removed with all its ticks, on " +
+        "pages, gradebook columns and results: read get_curriculum first, send every competence that is to stay, and ask the teacher before " +
+        "you call it, naming the ones that go. All or nothing: a taken, empty or long name, a description over 1000 characters, an unknown " +
+        "semester or an id of another curriculum stores nothing, and the refusal names every refused part. Answers the `competences` with " +
+        "their ids and, in `removed`, each one that went with its `name` and the number of its `ticks`.",
+      inputSchema: { curriculumId: id("curriculum"), competences: z.array(competenceEntry).describe("Every competence of the curriculum, in order.") },
+      annotations: destroys,
+      handler: async ({ curriculumId, competences }, req) => {
+        const { removed } = setCompetences(db, curriculumId, competenceInput(competences), byTool(req));
+        return { competences: competenceViews(competencesOf(db, curriculumId)), removed: removed.map(({ removed: gone, name, ticks }) => ({ id: gone, name, ticks })) };
+      },
+    }),
+    tool({
+      name: "set_competence_ticks",
+      title: "Tick the competences of pages",
+      description:
+        "Says which competences of a curriculum its pages and online tests teach or assess. Each entry names a page by its `path` or an online " +
+        "test by its `title` and the list of `competences` by id (get_curriculum) that replaces what is ticked on it; an empty list clears it. " +
+        "Pages and online tests you do not name stay as they are. A page that is several items carries the same ticks in each. An online test " +
+        "takes the competences of its units' presentations by itself (`derivedCompetences`), which cannot be written; tick only what goes beyond " +
+        "them. All or nothing: a path or title that is no item of the curriculum or an id that is none of its competences stores nothing, and the " +
+        "refusal names every refused part. The gradebook columns made from these items assess what is ticked, now and later. Show the teacher " +
+        "the ticks you propose before you call it. Answers the entries as they stand.",
+      inputSchema: {
+        curriculumId: id("curriculum"),
+        ticks: z
+          .array(
+            z.object({
+              path: z.string().optional().describe("A page item by its corpus path."),
+              title: z.string().optional().describe("An online test by its title, instead of `path`."),
+              competences: z.array(z.number().int()).describe("The ids of the competences ticked on it; empty for none."),
+            })
+          )
+          .describe("The pages and online tests to change."),
+      },
+      annotations: { ...writes, idempotentHint: true },
+      handler: async ({ curriculumId, ticks }, req) => {
+        recorded(db, { kind: "curriculum", id: curriculumId }, byTool(req), () => setTicks(db, curriculumId, ticks));
+        return { curriculumId, ticks };
+      },
     }),
     tool({
       name: "delete_curriculum",

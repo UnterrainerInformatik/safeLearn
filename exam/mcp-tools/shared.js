@@ -87,3 +87,10 @@ export function withLessonPlanNames(value) {
   if (value === null || typeof value !== "object" || value instanceof Date) return value;
   return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key.replace(/^forecast/, "lessonPlan").replace(/Forecast/g, "LessonPlan"), withLessonPlanNames(inner)]));
 }
+
+/** The semesters of a competence as the tools name them (curriculum-competences D8); null is the whole year. */
+export const competenceSemesters = Object.freeze({ first: 1, second: 2, year: null });
+
+/** Competences as the tools answer them: with `semester` as `first`, `second` or `year`. */
+export const competenceViews = (competences) =>
+  competences.map((competence) => ({ ...competence, semester: Object.keys(competenceSemesters).find((key) => competenceSemesters[key] === competence.semester) }));

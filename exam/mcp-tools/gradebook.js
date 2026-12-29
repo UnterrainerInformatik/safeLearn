@@ -19,6 +19,7 @@ import {
   releaseKinds,
   resultBatchLimit,
   setColumnRelease,
+  setOnlineCompetences,
   setOnlineWeight,
   updateColumn,
   updateScale,
@@ -27,7 +28,7 @@ import { gradebookView, markedSnapshot, setResultsAnnounced } from "../actions.j
 import { getForecast, hasForecasts, plannedHomeworkPaths } from "../forecast.js";
 import { homeworkHandoutTitle, titleMatches } from "../handout-title.js";
 import { ConflictError, inTransaction, weightCategories } from "../classes.js";
-import { assignmentArgs, destroys, groupArgs, id, reads, teamsSchema, writes } from "./shared.js";
+import { assignmentArgs, competenceViews, destroys, groupArgs, id, reads, teamsSchema, writes } from "./shared.js";
 import { platform } from "../submission-platform/index.js";
 import { createColumnWithAssignment, slugLeftBehind } from "../submissions.js";
 import { getHomeworkHandout, homeworkWarnings, requireHomeworkFor, splitHandoutArgs, updateHomeworkHandout } from "../homework.js";
@@ -50,7 +51,7 @@ const examArgs = (whose) => ({
   mode: z
     .string()
     .optional()
-    .describe(`An exam only (\`determinationexam\`, \`requestexam\`): how ${whose} counts in the categories it covers - one of ${examModes.join(", ")}.`),
+    .describe(`An exam only (\`determinationexam\`, \`requestexam\`, \`teacherexam\`): how ${whose} counts in the categories it covers - one of ${examModes.join(", ")}.`),
   categories: z
     .array(z.string())
     .optional()
@@ -105,6 +106,12 @@ function withHandoutSuggestions(db, view) {
   return { ...view, columns: view.columns.map((column) => (suggestion(column) ? { ...column, handoutSuggestion: suggestion(column) } : column)) };
 }
 
+/** The ids of competences a column or an exam's result is given (curriculum-competences D8); the server's check refuses a wrong one. */
+const competenceIds = (what) => z.array(z.number().int()).optional().describe(what);
+
+/** A gradebook's view with its competences' semesters as the tools name them. */
+const withCompetenceNames = (view) => (view.competences ? { ...view, competences: competenceViews(view.competences) } : view);
+
 const threshold = (grade) => z.number().describe(`Grade ${grade} from this percentage on.`);
 
 /** One entry of a batch: the student, exactly one result field, optionally the note. */
@@ -117,7 +124,8 @@ const resultEntry = z
     mark: z.string().nullable().optional().describe("A project's `+` or `-`, or participation's `+`, `o`, `-`. `null` deletes the result."),
     note: z.string().optional().describe("The note in this column; empty text deletes it. Leave it out to keep the note as it is."),
     ...examArgs("this student's result"),
-    followColumn: z.boolean().optional().describe("An exam only: `true` takes this student's own mode and categories away, so the result follows its column again."),
+    competences: competenceIds("An exam only: the ids of the competences this student was examined in, in place of the column's; an empty list: none."),
+    followColumn: z.boolean().optional().describe("An exam only: `true` takes this student's own mode, categories and competences away, so the result follows its column again."),
   })
   .describe("Exactly one of points, percent, grade or mark.");
 
@@ -190,11 +198,16 @@ export function gradebookTools(db, { tool, seen }) {
         "online and offline tests come from create_test, which brings their column. A test, short test or homework column, " +
         "an offline test's included, carries `released` (whether its students see its results and notes) and `releasedAt` " +
         "(since when, or null); release an open one with release_column. Other columns have no release. " +
-        "An exam column (`determinationexam`, `requestexam`) has no category (`category`: null) and stands after the last one; it " +
+        "An exam column (`determinationexam`, `requestexam`, `teacherexam`) has no category (`category`: null) and stands after the last one; it " +
         "carries `mode` (`counts`: its grade is one more entry of each covered category; `replaces`: each covered category is " +
         "the exam's grade for a student graded in it) and `categories`, the ones it covers. Each result in it carries the `mode` " +
         "and `categories` that apply to its student and `own`: whether they are that result's own or its column's. A category " +
         "an exam replaces for a student names the exam columns in `replacedBy`. " +
+        "Where the course's curriculum holds competences, `competences` lists them (`id`, `number`, `name`, `description`, `semester`), each column " +
+        "that can assess any carries `competences`: `inherited` from the curriculum's ticks and `own`, ticked on the column, and an exam's result " +
+        "its `competences` where it has its own in place of the column's. `missing`, only in an open school year and the same in either semester: " +
+        "`students`, by username the ids of the competences in which this student has no result though the course assessed them in a column that is " +
+        "no exam, and `notAssessed`, the ids the course has not assessed yet. That is for teachers only. " +
         "Each student's semester carries two texts: `privateNote` is for teachers only - never quote it to a student or put it " +
         "into anything a student reads; `feedback` is addressed to the student, who sees it under the semester's grade." +
         (adapter
@@ -206,7 +219,7 @@ export function gradebookTools(db, { tool, seen }) {
           : "") +
         handoutNote +
         " To read only a course's columns - their kind, name, date, handout, `dueFollows` - send `students: false`: the answer " +
-        "then has no rows, no student, result, grade, note or feedback, and is far smaller. A homework column without a " +
+        "then has no `missing.students`, no rows, no student, result, grade, note or feedback, and is far smaller. A homework column without a " +
         "handout carries `handoutSuggestion` when exactly one homework page of the course's lesson plan matches its name: " +
         "after asking the teacher, set it with update_column's `handout`; the lesson plan's planned homework of that page is " +
         "then no longer shown.",
@@ -217,7 +230,7 @@ export function gradebookTools(db, { tool, seen }) {
       },
       annotations: reads,
       handler: async ({ courseId, semester, students }, req) =>
-        withHandoutSuggestions(db, gradebookView(db, await seen(req, "course", courseId), semester ?? null, { students: students !== false })),
+        withCompetenceNames(withHandoutSuggestions(db, gradebookView(db, await seen(req, "course", courseId), semester ?? null, { students: students !== false }))),
     }),
 
     // ------------------------------------------------------------ entering grades
@@ -247,12 +260,15 @@ export function gradebookTools(db, { tool, seen }) {
         "`(01) CDI 1 (EXE).md`), a project by what its group handouts' names have in common, else group 1's; the name changes " +
         "whenever the handout does and is the date until there is one. `nameFromHandout` in the answer says so. `maxPoints` only for a test, a short " +
         "test or a homework; without it their results are in percent. A category weighing 0 % in the course is refused. " +
-        "`determinationexam` (Feststellungsprüfung) and `requestexam` (Wunschprüfung, such as an oral exam) are exams: they " +
+        "`determinationexam` (Feststellungsprüfung), `requestexam` (Wunschprüfung, asked for by the student) and `teacherexam` (an oral " +
+        "exam the teacher requires, such as for a student who missed a test) are exams: they " +
         "belong to no category, so a course of any weights takes one, each student's result is a grade from 1 to 5, and they " +
         "take no maximum. An exam takes `mode` and `categories`; without them it counts with every category (`counts`, all " +
         "seven), so the year's results stay part of the grade - `replaces` is the teacher's choice, ask before setting it. " +
         "An empty list, an unknown category or an unknown mode is refused with 400, and so are `mode` and `categories` for any " +
         "other kind. An exam only touches the students graded in it and needs no release. " +
+        "`competences` ticks competences of the course's curriculum on the column itself, beside those its planned page or handout brings; an " +
+        "exam brings none, so name what it examines. A `projectmark` column refuses it. " +
         "Returns the column; its id goes straight into check_results and set_results. A test, short test or homework column " +
         "starts not released: its students see nothing of it until release_column. Check get_gradebook first: the sheet " +
         "allows two columns of the same name, so a retry creates a second one. Online and offline tests come from create_test. " +
@@ -272,6 +288,7 @@ export function gradebookTools(db, { tool, seen }) {
         projectId: z.number().int().positive().optional().describe("For `projectmark` only: the project column's id."),
         weight,
         ...examArgs("the column"),
+        competences: competenceIds("The ids of the competences ticked on the column itself, from the curriculum of the course (get_curriculum)."),
         ...handoutArgs,
         ...assignmentArgs(adapter),
         ...groupArgs(adapter, { templates: false }),
@@ -313,7 +330,7 @@ export function gradebookTools(db, { tool, seen }) {
         "within its category, 0 to 200) or, for an offline test with two handouts, `groupFactor` ({ a, b }); what is left out " +
         "stays. A new maximum rescales the results in one step and is refused below an existing result; a column with results " +
         "keeps counting in points or in percent; a column computed from a test on paper takes no maximum but a weight. An " +
-        "online test's column, `test-<id>` as get_gradebook lists it, takes only `weight`; anything else is refused with 409. " +
+        "online test's column, `test-<id>` as get_gradebook lists it, takes only `weight` and `competences`; anything else is refused with 409. " +
         "A project's `projectmark` column takes no weight. A homework's or project's `name` given stops it following its handout; an " +
         "empty `name` makes it follow again (`nameFromHandout`). A homework also takes `handout`, `visibleFrom` (its hand-out day) " +
         "and `variables`, applied with the rest in one step; other kinds refuse them with 400. A homework's `date` is its due date: " +
@@ -321,7 +338,8 @@ export function gradebookTools(db, { tool, seen }) {
         "it again (`dueFollows`); a homework without a handout needs a date. When the course is bound to a classroom and the " +
         "handout does not use the variable REPO_LINK, the answer carries `warnings`. An exam column also takes `mode` and " +
         "`categories`, with create_column's rules; its results without their own follow at once, and every proposal with " +
-        "them. Any other kind refuses both with 400." +
+        "them. Any other kind refuses both with 400. `competences` replaces the column's own ticks as a whole, an empty list clears them; " +
+        "what the column takes from the curriculum (`inherited`) is changed with set_competence_ticks. A `projectmark` column refuses it." +
         handoutNote,
       inputSchema: {
         columnId: z
@@ -333,6 +351,7 @@ export function gradebookTools(db, { tool, seen }) {
         groupFactor: z.object({ a: z.number(), b: z.number() }).optional().describe("Each 1.00 to 2.00; only one above 1."),
         weight,
         ...examArgs("the column"),
+        competences: competenceIds("The ids of the competences ticked on the column itself; they replace its own ticks, an empty list clears them."),
         ...handoutArgs,
       },
       annotations: writes,
@@ -351,11 +370,15 @@ export function gradebookTools(db, { tool, seen }) {
         }
         // An online test's column takes no handout.
         requireHomeworkFor("test", given);
-        // An online test's column: its name, date and results follow the test, only its weight is the gradebook's (column-weight D7).
+        // An online test's column: its name, date and results follow the test, only its weight and its own competences are the gradebook's (column-weight D7, curriculum-competences D4).
         const testId = await seen(req, "test", Number(columnId.slice("test-".length)));
-        const others = Object.keys(input).filter((key) => key !== "weight" && input[key] !== undefined);
+        const others = Object.keys(input).filter((key) => key !== "weight" && key !== "competences" && input[key] !== undefined);
         if (others.length > 0) throw new ConflictError("exam.errors.gradebook.onlineColumnWeightOnly");
-        return setOnlineWeight(db, testId, input.weight);
+        if (input.competences === undefined) return setOnlineWeight(db, testId, input.weight);
+        return inTransaction(db, () => {
+          if (input.weight !== undefined) setOnlineWeight(db, testId, input.weight);
+          return setOnlineCompetences(db, testId, input.competences);
+        });
       },
     }),
     tool({
@@ -365,7 +388,7 @@ export function gradebookTools(db, { tool, seen }) {
         "Checks a batch for set_results without entering anything. Refused, like set_results, with one `results[i].field` line " +
         "per problem; otherwise returns the plan - per entry the student, the result before and after with its grade on the " +
         "course's scale, and whether the note is new, changed, deleted or unchanged - and `notInBatch`, the students of the " +
-        "roster the batch leaves out. A result in an exam column with a mode and categories of its own shows them before and " +
+        "roster the batch leaves out. A result in an exam column with a mode, categories or competences of its own shows them before and " +
         "after. Show the plan to the teacher before set_results.",
       inputSchema: batchInput,
       annotations: reads,
@@ -381,9 +404,9 @@ export function gradebookTools(db, { tool, seen }) {
         "twice gives the same state. Open live views of the test see each new result. Run check_results first. In a test, " +
         "short test or homework column that is not released, students see the results only after release_column. An entry of " +
         "an exam column can carry that student's own `mode` and `categories` beside its grade - one exam can replace manual " +
-        "tests for one student and homework for another; a field left out keeps what applies to the student, and " +
+        "tests for one student and homework for another - and own `competences`, the ones this student was examined in; a field left out keeps what applies to the student, and " +
         "`followColumn: true` takes the student's own away again. Without them a result follows its column. Any other " +
-        "column refuses the three. An exam's result reaches its student as soon as it is entered.",
+        "column refuses the four. An exam's result reaches its student as soon as it is entered.",
       inputSchema: batchInput,
       annotations: { ...writes, idempotentHint: true },
       handler: async ({ columnId, results }, req) => {

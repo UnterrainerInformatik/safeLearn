@@ -7903,6 +7903,433 @@ button.sl-exam-quiet-text:focus-visible {
   min-width: 0;
 }
 
+/* A curriculum's competences (curriculum-competences D6): a ruled list before
+   the semesters, and one narrow column per competence beside the bricks. */
+.sl-exam-competences {
+  margin-top: var(--sl-exam-space-5);
+}
+
+.sl-exam-competences-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sl-exam-space-1);
+}
+
+.sl-exam-competences-empty {
+  max-width: 68ch;
+  margin: var(--sl-exam-space-1) 0 0;
+}
+
+.sl-exam-competence-list {
+  list-style: none;
+  margin: var(--sl-exam-space-2) 0 0;
+  padding: 0;
+  border-top: 1px solid var(--sl-exam-border);
+}
+
+.sl-exam-competence {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sl-exam-space-1) var(--sl-exam-space-2);
+  margin: 0;
+  padding: var(--sl-exam-space-1) 0;
+  border-bottom: 1px solid var(--sl-exam-border);
+}
+
+.sl-exam-competence-number {
+  min-width: 2ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-competence-name {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+/* One width for "Description" and "Add a description", so the semesters stand in a line. */
+.sl-exam-competence-describe-holder {
+  position: relative;
+  min-width: 12.5rem;
+}
+
+.sl-exam-competence > :is(.sl-exam-drag-handle, .sl-exam-competence-remove) {
+  opacity: 0;
+}
+
+.sl-exam-competence:is(:hover, :focus-within) > :is(.sl-exam-drag-handle, .sl-exam-competence-remove) {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .sl-exam-competence > :is(.sl-exam-drag-handle, .sl-exam-competence-remove) {
+    opacity: 1;
+  }
+}
+
+.sl-exam-competence-text {
+  width: min(44ch, calc(100vw - 48px));
+  resize: vertical;
+}
+
+/* Its description on mouse-over, focus and tap, above everything the page holds. */
+.sl-exam-tip {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(52ch, calc(100vw - 16px));
+  padding: var(--sl-exam-space-2) var(--sl-exam-space-3);
+  border: 1px solid var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-m);
+  background-color: var(--sl-exam-surface);
+  box-shadow: 0 4px 14px var(--sl-exam-shadow);
+  color: var(--sl-exam-text);
+  overflow-wrap: anywhere;
+}
+
+.sl-exam-tip p {
+  margin: var(--sl-exam-space-1) 0 0;
+  white-space: pre-line;
+}
+
+.sl-exam-tip-quiet {
+  display: block;
+  font-size: var(--sl-exam-text-small);
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-tip-more svg,
+.sl-exam-ticks-ungraded svg {
+  width: 12px;
+  height: 12px;
+  color: var(--sl-exam-warning);
+  vertical-align: -1px;
+}
+
+/* The columns: a fixed track at the right of every block, at one place from
+   the head down. The items leave it free, and each row of boxes hangs off its
+   brick's right edge, so it travels with the brick. */
+.sl-exam-curriculum,
+.sl-exam-drag-ghost {
+  --sl-exam-tick-column: 32px;
+  /* How many columns there are; the page sets it. */
+  --sl-exam-ticks: 0;
+}
+
+.sl-exam-curriculum.has-ticks {
+  --sl-exam-track: calc(var(--sl-exam-ticks) * var(--sl-exam-tick-column) + var(--sl-exam-space-2));
+}
+
+.sl-exam-curriculum.has-ticks :is(.sl-exam-items, .sl-exam-block-head) {
+  padding-right: var(--sl-exam-track);
+}
+
+.sl-exam-curriculum.has-ticks .sl-exam-block-head {
+  position: relative;
+  min-height: var(--sl-exam-control);
+}
+
+.sl-exam-ticks {
+  display: flex;
+  box-sizing: border-box;
+  padding-left: var(--sl-exam-space-2);
+}
+
+.sl-exam-ticks > * {
+  flex: 0 0 var(--sl-exam-tick-column);
+  box-sizing: border-box;
+  width: var(--sl-exam-tick-column);
+}
+
+.sl-exam-ticks > .has-rule {
+  box-shadow: inset 1px 0 0 var(--sl-exam-border-strong);
+}
+
+.sl-exam-item > .sl-exam-ticks {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  left: calc(100% + 1px);
+  cursor: default;
+}
+
+/* The rules run on through the gap between two bricks. */
+.sl-exam-item > .sl-exam-ticks > .has-rule {
+  margin-bottom: calc(-1 * var(--sl-exam-space-1));
+  padding-bottom: var(--sl-exam-space-1);
+}
+
+.sl-exam-ticks-counts {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+.sl-exam-ticks-count {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--sl-exam-control);
+  font-size: var(--sl-exam-text-secondary);
+  font-variant-numeric: tabular-nums;
+  color: var(--sl-exam-text-quiet);
+}
+
+.is-folded .sl-exam-ticks-count {
+  color: var(--sl-exam-text);
+  font-weight: 600;
+}
+
+/* The one head of the columns stays below the module's bar. */
+.sl-exam-ticks-head {
+  position: sticky;
+  top: var(--sl-exam-bar-bottom, 50px);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: var(--sl-exam-space-4);
+  /* A block's edge and padding, so the numbers stand above its boxes. */
+  padding-right: calc(var(--sl-exam-space-3) + 1px);
+  border-bottom: 1px solid var(--sl-exam-border);
+  background-color: var(--sl-exam-surface);
+}
+
+.sl-exam-ticks-head-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--sl-exam-text-small);
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam .sl-exam-ticks-number {
+  position: relative;
+  height: 38px;
+  margin: 0;
+  /* The sign of a competence without graded work stands below its number. */
+  padding: 0 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--sl-exam-text);
+  font: inherit;
+  font-size: var(--sl-exam-text-secondary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: help;
+}
+
+.sl-exam .sl-exam-ticks-number:hover {
+  background-color: var(--sl-exam-surface-hover);
+}
+
+.sl-exam-ticks-ungraded {
+  position: absolute;
+  bottom: 3px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  line-height: 1;
+}
+
+.sl-exam-ticks-ungraded[hidden] {
+  display: none;
+}
+
+.sl-exam .sl-exam-tick-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.sl-exam .sl-exam-tick-cell:hover {
+  background-color: var(--sl-exam-surface-hover);
+}
+
+.sl-exam-tick-cell:has(> .is-derived) {
+  cursor: help;
+}
+
+/* An empty box recedes to a thin square, a ticked one is the figure (D6). */
+.sl-exam .sl-exam-tick {
+  appearance: none;
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid var(--sl-exam-border-field);
+  border-radius: var(--sl-exam-radius-s);
+  background-color: transparent;
+  cursor: inherit;
+}
+
+.sl-exam .sl-exam-tick:checked {
+  border-color: var(--sl-exam-accent-fill);
+  background-color: var(--sl-exam-accent-fill);
+}
+
+.sl-exam .sl-exam-tick:checked::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 0;
+  width: 4px;
+  height: 9px;
+  border: solid var(--sl-exam-text-on-fill);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+/* Derived from the test's presentations: a dot in a dashed square, no check mark. */
+.sl-exam .sl-exam-tick.is-derived {
+  border-style: dashed;
+}
+
+.sl-exam .sl-exam-tick.is-derived::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background-color: var(--sl-exam-text);
+}
+
+@media (forced-colors: active) {
+  .sl-exam .sl-exam-tick {
+    appearance: auto;
+  }
+}
+
+/* Too narrow for the columns: how many the brick carries, opening the same boxes. */
+.sl-exam .sl-exam-tick-chip {
+  min-height: 24px;
+  /* Clear of the brick's grip and remove button, which lie on its right end. */
+  margin-right: 68px;
+  padding: 0 var(--sl-exam-space-2);
+  border: 1px solid var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-m);
+  background-color: var(--sl-exam-surface);
+  color: var(--sl-exam-text);
+  font: inherit;
+  font-size: var(--sl-exam-text-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sl-exam-competence-boxes {
+  display: grid;
+  gap: 2px;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  text-align: left;
+}
+
+.sl-exam-competence-boxes legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.sl-exam-competence-boxes label {
+  white-space: normal;
+}
+
+/* In the sheet (curriculum-competences D7): the sign at a student who misses an
+   assessment, and the quiet line of what the course has not assessed yet. */
+.sl-exam .sl-exam-missing-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 0;
+  margin: 0 0 0 var(--sl-exam-space-1);
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--sl-exam-radius-s);
+  background: none;
+  color: var(--sl-exam-warning);
+  font: inherit;
+  font-size: var(--sl-exam-text-small);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  vertical-align: middle;
+  cursor: help;
+}
+
+.sl-exam .sl-exam-missing-mark[hidden],
+.sl-exam-not-assessed[hidden],
+.sl-exam-not-assessed-list[hidden] {
+  display: none;
+}
+
+.sl-exam-missing-mark svg,
+.sl-exam-competence-missing svg {
+  width: 13px;
+  height: 13px;
+}
+
+.sl-exam-tip ul,
+.sl-exam-not-assessed-list {
+  margin: var(--sl-exam-space-1) 0 0;
+  padding-left: var(--sl-exam-space-4);
+}
+
+.sl-exam-not-assessed {
+  margin: 0 0 var(--sl-exam-space-2);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam .sl-exam-not-assessed-toggle {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sl-exam-text-quiet);
+  font: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* Many competences scroll in their own group, so the popover keeps to the sheet. */
+.sl-exam-reach > .sl-exam-competence-boxes {
+  max-width: 40ch;
+  max-height: 10rem;
+  overflow-y: auto;
+}
+
+/* On a student's record. */
+.sl-exam .sl-exam-record-competences th {
+  font-weight: normal;
+  text-align: left;
+}
+
+.sl-exam-record-competence-text {
+  display: block;
+  max-width: 60ch;
+  font-size: var(--sl-exam-text-small);
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-competence-missing svg {
+  color: var(--sl-exam-warning);
+  vertical-align: -1px;
+}
+
 /* Where a dragged brick lands (planning-bricks D4): a slot of a brick's
    height opens before or after the brick under the pointer, drawn by the
    brick's own ::before; the brick moves aside by the slot's height. An empty

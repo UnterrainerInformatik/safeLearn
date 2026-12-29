@@ -138,33 +138,52 @@ function sameUnit(page, names) {
 }
 
 /**
- * The categories proposed as units of an online test (D6): for each
- * presentation of curriculum `curriculumId` the categories whose place in the
- * pool matches its year, topic folder and unit number. Answers `[{ blockId,
- * itemId, title, categoryId, path, questions }]` in the curriculum's order;
- * nothing is stored.
+ * The presentations of curriculum `curriculumId` with their category of the
+ * question pool: the one whose place matches the page's year, topic folder
+ * and unit number (D6). A page without one is left out, and one `wanted`
+ * refuses by its path. Answers `{ categories, units }`, `categories` the
+ * pool's in order and `units` `[{ blockId, itemId, path, title, category }]`
+ * in the curriculum's order.
  */
-export function proposedUnits(db, curriculumId) {
+export function presentationUnits(db, curriculumId, wanted = () => true) {
   const pages = db
     .prepare(
       `SELECT i.id, i.block_id, i.path FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id
        WHERE b.curriculum_id = ? AND i.kind = 'page' ORDER BY b.semester, b.position, i.position, i.id`
     )
     .all(curriculumId)
+    .filter((row) => wanted(row.path))
     .map((row) => ({ ...row, page: parsePageName(path.posix.basename(row.path)), folders: row.path.split("/").slice(0, -1) }))
     .filter((row) => row.page.kind === "PRES" && row.folders.length >= 2);
-  if (pages.length === 0) return [];
+  if (pages.length === 0) return { categories: [], units: [] };
   const categories = categoriesInOrder(db);
   const byId = new Map(categories.map((category) => [category.id, category]));
-  return pages.flatMap((row) => {
+  const units = pages.flatMap((row) => {
     const [year, topic] = row.folders.slice(-2);
-    const unit = categories.find((category) => {
-      if (category.ancestors.length < 3) return false;
-      const [yearId, topicId] = category.ancestors.slice(-3);
-      return sameFolder(year, byId.get(yearId).names) && sameFolder(topic, byId.get(topicId).names) && sameUnit(row.page, category.names);
+    const category = categories.find((each) => {
+      if (each.ancestors.length < 3) return false;
+      const [yearId, topicId] = each.ancestors.slice(-3);
+      return sameFolder(year, byId.get(yearId).names) && sameFolder(topic, byId.get(topicId).names) && sameUnit(row.page, each.names);
     });
-    return unit ? [{ blockId: row.block_id, itemId: row.id, title: row.page.name, categoryId: unit.id, path: unit.path, questions: usableQuestions(db, [unit.id]).length }] : [];
+    return category ? [{ blockId: row.block_id, itemId: row.id, path: row.path, title: row.page.name, category }] : [];
   });
+  return { categories, units };
+}
+
+/**
+ * The categories proposed as units of an online test (D6), from the
+ * curriculum's presentations: `[{ blockId, itemId, title, categoryId, path,
+ * questions }]` in the curriculum's order; nothing is stored.
+ */
+export function proposedUnits(db, curriculumId) {
+  return presentationUnits(db, curriculumId).units.map(({ blockId, itemId, title, category }) => ({
+    blockId,
+    itemId,
+    title,
+    categoryId: category.id,
+    path: category.path,
+    questions: usableQuestions(db, [category.id]).length,
+  }));
 }
 
 // ------------------------------------------------------------ the settings
@@ -387,10 +406,20 @@ export function sweepSetups(db, curriculumId) {
   ).run(curriculumId);
 }
 
-/** The curriculum's settings with their units, every column, for Undo. */
+/** Whether online tests can carry competences yet (migration 062). */
+const hasTicks = (db) => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'competence_setup'").get() !== undefined;
+
+/** The curriculum's settings with their units and own competences, every column, for Undo. */
 export function setupRows(db, curriculumId) {
-  if (!hasPlanned(db)) return { setups: [], units: [] };
+  if (!hasPlanned(db)) return { setups: [], units: [], ticks: [] };
   return {
+    // The online tests' own competences go with their settings (curriculum-competences D2).
+    ticks: hasTicks(db)
+      ? db
+          .prepare("SELECT t.* FROM competence_setup t JOIN planned_setup s ON s.id = t.setup_id WHERE s.curriculum_id = ? ORDER BY t.setup_id, t.competence_id")
+          .all(curriculumId)
+          .map((row) => ({ ...row }))
+      : [],
     setups: db.prepare("SELECT * FROM planned_setup WHERE curriculum_id = ? ORDER BY id").all(curriculumId).map((row) => ({ ...row })),
     units: db
       .prepare("SELECT c.* FROM planned_setup_category c JOIN planned_setup s ON s.id = c.setup_id WHERE s.curriculum_id = ? ORDER BY c.setup_id, c.category_id")
@@ -414,6 +443,11 @@ export function restoreSetups(db, before) {
   const known = db.prepare("SELECT 1 FROM question_category WHERE id = ?");
   for (const row of before.units) {
     if (back.has(row.setup_id) && known.get(row.category_id)) db.prepare("INSERT INTO planned_setup_category (setup_id, category_id) VALUES (?, ?)").run(row.setup_id, row.category_id);
+  }
+  for (const row of before.ticks ?? []) {
+    if (back.has(row.setup_id) && db.prepare("SELECT 1 FROM competence WHERE id = ?").get(row.competence_id)) {
+      db.prepare("INSERT INTO competence_setup (competence_id, setup_id) VALUES (?, ?)").run(row.competence_id, row.setup_id);
+    }
   }
 }
 

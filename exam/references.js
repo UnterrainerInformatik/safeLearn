@@ -11,6 +11,7 @@ import path from "node:path";
 
 import { mdFilesMap } from "../obsidian.js";
 import { ConflictError, getCourse, inTransaction, InvalidInputError, NotFoundError, scopeSql, visibleRecord } from "./classes.js";
+import { hasCompetences } from "./competences.js";
 import { semesterOf } from "./grading.js";
 import { handoutResolves } from "./handout.js";
 import { followHandout } from "./handout-title.js";
@@ -77,6 +78,8 @@ const groupedPlaces = Object.freeze({
       `UPDATE OR IGNORE course_planned SET path = ? WHERE path = ? AND course_id IN
          (SELECT k.id FROM course k JOIN class c ON c.id = k.class_id JOIN school_year y ON y.id = c.school_year_id WHERE k.curriculum_id = ? AND y.closed_at IS NULL)`,
     ],
+    // Its competences go with it, too (curriculum-competences D2); one the page has already stays once.
+    ticks: "UPDATE OR IGNORE competence_page SET path = ? WHERE path = ? AND curriculum_id = ?",
     href: (row) => `/exam/curricula/${row.id}`,
   },
   plan: {
@@ -219,6 +222,7 @@ function correctGroup(db, scope, { kind, id, from, to }) {
   const changed = inTransaction(db, () => {
     const count = statements.reduce((sum, sql) => sum + db.prepare(sql).run(to, from, id).changes, 0);
     if (hasPlanned(db)) for (const sql of place.follow ?? []) db.prepare(sql).run(to, from, id);
+    if (place.ticks && hasCompetences(db)) db.prepare(place.ticks).run(to, from, id);
     return count;
   });
   console.log(`[exam] ${changed} path(s) of ${kind} ${id} corrected: ${from} -> ${to}`);

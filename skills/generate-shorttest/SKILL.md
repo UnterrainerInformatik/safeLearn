@@ -71,6 +71,11 @@ not already known:
   hinted at something else
 - **Besonderheiten**: what is explicitly not covered
 
+Where the course's curriculum holds competences (`get_course` names it, `get_curriculum` answers `competences`
+with their descriptions and the ones each page carries), name those of the pages in scope
+and ask which one or two the Kurztest is to assess - five questions do not cover more. Offer to tick them at its
+page with `set_competence_ticks` once it stands in the curriculum.
+
 Do not generate before this is answered.
 
 ## 3. Write the two Markdown files

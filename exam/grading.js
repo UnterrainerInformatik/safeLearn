@@ -47,10 +47,11 @@ const typedGradeKinds = Object.freeze(["presentation", "project", "plusminus"]);
 export const gradeCategories = Object.freeze(typedGradeKinds.map((kind) => entryCategory[kind]));
 
 /**
- * The two kinds of exam (grade-mean-categories D9): a determination exam and
- * an exam on request. They belong to no category and reach the ones they cover.
+ * The kinds of exam (grade-mean-categories D9): a determination exam, an exam
+ * on request, and an oral exam the teacher requires, which computes like one
+ * on request (curriculum-competences D5). They belong to no category and reach the ones they cover.
  */
-export const examKinds = Object.freeze(["determinationexam", "requestexam"]);
+export const examKinds = Object.freeze(["determinationexam", "requestexam", "teacherexam"]);
 
 /** The two ways an exam counts in a category it covers. */
 export const examModes = Object.freeze(["counts", "replaces"]);

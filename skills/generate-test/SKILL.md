@@ -108,6 +108,12 @@ Ask in one block:
 - **Which exercises** the class did, so you can reference them as permitted
   look-up material
 
+Where the course's curriculum holds competences (`get_course` names it, `get_curriculum` answers `competences`
+with their descriptions and the ones each page carries), name those of the pages in scope
+and ask which ones the test is to assess. Every one of them needs a task that lets a student show it, and the
+report says which task covers which. Once the page of the test stands in the curriculum, offer to tick them there
+with `set_competence_ticks`.
+
 Then read the Stoff files that are in scope before designing tasks. A task that
 asks for something the material never showed is the single worst failure here,
 and it is invisible until the class is already sitting there.

@@ -243,6 +243,12 @@ function closedYear() {
   // An exam with a result that covers a list of its own (grade-mean-categories): the two tables of what an exam covers.
   const exam = createColumn(db, filled.course.id, { kind: "requestexam", name: "Exam", date: "2026-12-01" });
   setResult(db, exam.id, "anna", { grade: 2, mode: "replaces", categories: ["manualTests"] });
+  // A competence ticked on a column, on an online test and on a result of its own (curriculum-competences D4).
+  const curriculum = Number(db.prepare("INSERT INTO curriculum (name) VALUES ('POSE')").run().lastInsertRowid);
+  const competence = Number(db.prepare("INSERT INTO competence (curriculum_id, position, name) VALUES (?, 0, 'Explain')").run(curriculum).lastInsertRowid);
+  db.prepare("INSERT INTO assessment_competence (assessment_id, competence_id) VALUES (?, ?)").run(exam.id, competence);
+  db.prepare("INSERT INTO test_competence (test_id, competence_id) SELECT MIN(id), ? FROM test WHERE course_id = ?").run(competence, filled.course.id);
+  db.prepare("INSERT INTO result_competence (result_id, competence_id) SELECT id, ? FROM manual_entry WHERE assessment_id = ?").run(competence, exam.id);
   const next = createYear(db, year2027);
   setCurrentYear(db, next.id);
   closeYear(db, filled.year.id, summer2027);

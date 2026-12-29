@@ -209,6 +209,8 @@ function twoClasses(db) {
   const curriculum = db.prepare("INSERT INTO curriculum (name) VALUES ('Shared') RETURNING id").get();
   curriculum.block = db.prepare("INSERT INTO curriculum_block (curriculum_id, semester, position, title) VALUES (?, 1, 0, 'Block') RETURNING id").get(curriculum.id).id;
   curriculum.item = db.prepare("INSERT INTO curriculum_item (block_id, position, kind, text) VALUES (?, 0, 'text', 'Item') RETURNING id").get(curriculum.block).id;
+  // Its competence as well (`competences`).
+  curriculum.competence = db.prepare("INSERT INTO competence (curriculum_id, position, name) VALUES (?, 0, 'Shared') RETURNING id").get(curriculum.id).id;
   // Its forecast belongs to no class either (`lesson-forecast`).
   curriculum.forecast = db.prepare("INSERT INTO forecast (curriculum_id, name) VALUES (?, 'Shared') RETURNING id").get(curriculum.id).id;
   curriculum.forecastLesson = db.prepare("INSERT INTO forecast_lesson (forecast_id, semester, position) VALUES (?, 1, 0) RETURNING id").get(curriculum.forecast).id;
@@ -273,6 +275,7 @@ function filled(routePath, fixture) {
     curricula: () => curriculum.id,
     "curriculum-blocks": () => curriculum.block,
     "curriculum-items": () => curriculum.item,
+    competences: () => curriculum.competence,
     forecasts: () => curriculum.forecast,
     course: () => ((namesForeign = true), foreign.course.id),
     "forecast-lessons": () => curriculum.forecastLesson,

@@ -501,7 +501,7 @@
         "examCategoryUnknown": "`categories` nennt {category}, das ist keine Kategorie. Die Kategorien sind {categories}.",
         "examFollowColumn": "`followColumn` ist true oder false, und true steht ohne `mode` und `categories`.",
         "examMode": "Der `mode` einer Prüfung ist einer von {modes}.",
-        "examOnly": "Nur eine Prüfung (Feststellungsprüfung oder Wunschprüfung) nimmt `{field}`.",
+        "examOnly": "Nur eine Prüfung (Feststellungsprüfung, Wunschprüfung oder mündliche Prüfung, vom Lehrer verlangt) nimmt `{field}` an.",
         "categoryNotInUse": "Diese Kategorie hat in diesem Kurs 0 % und ist nicht in Verwendung. Gib ihr zuerst ein Gewicht.",
         "feedbackLength": "Ein Feedback hat höchstens 2000 Zeichen.",
         "feedbackText": "Ein Feedback ist ein Text.",
@@ -544,7 +544,7 @@
         "weightRange": "Die Gewichtung einer Spalte ist ein ganzer Prozentsatz von 0 bis 200.",
         "weightNotCounted": "Die +/−-Spalte eines Projekts zählt in keiner Kategorie und hat keine Gewichtung.",
         "weightOfflineTest": "Die Gewichtung eines Offline-Tests wird an seiner Spalte im Notenbuch eingestellt.",
-        "onlineColumnWeightOnly": "Die Spalte eines Online-Tests nimmt nur eine Gewichtung; Name, Datum und Ergebnisse folgen dem Test.",
+        "onlineColumnWeightOnly": "Die Spalte eines Online-Tests nimmt nur eine Gewichtung und Kompetenzen; Name, Datum und Ergebnisse folgen dem Test.",
         "dueNeedsHandout": "Eine Hausübung ohne Angabe braucht ein Abgabedatum."
       },
       "import": {
@@ -1049,6 +1049,25 @@
         "page": "Wähle eine Hausübung (HW), einen Kurztest (STST), einen Test (MTST) oder ein Projekt (PROJ).",
         "pageTaken": "Dieser Lehrplan enthält {path} bereits.",
         "pageDue": "Eine Stoffplanung enthält die Abgabe dieser Hausübung. Entferne sie, bevor du eine Seite wählst, die keine Hausübung ist."
+      },
+      "competences": {
+        "name": "Der Name einer Kompetenz hat 1 bis {max} Zeichen.",
+        "nameTaken": "Dieser Lehrplan hat schon eine Kompetenz namens {name}.",
+        "description": "Die Beschreibung einer Kompetenz hat höchstens {max} Zeichen.",
+        "semester": "Eine Kompetenz gehört zum ersten Semester, zum zweiten oder zum ganzen Jahr.",
+        "limit": "Ein Lehrplan hat höchstens {max} Kompetenzen.",
+        "none": "Diese Kompetenz gibt es nicht (mehr).",
+        "foreign": "{id} ist keine Kompetenz dieses Lehrplans.",
+        "twice": "Die Kompetenz {id} ist zweimal genannt.",
+        "list": "Schick die Kompetenzen als Liste.",
+        "ids": "`competences` ist eine Liste von Kompetenz-IDs, leer für keine.",
+        "ticks": "Schick mindestens eine Seite oder einen Onlinetest mit den Kompetenzen.",
+        "ticked": "Ein Haken wird gesetzt oder entfernt: `ticked` ist true oder false.",
+        "noItem": "Nur eine Seite oder ein Onlinetest dieses Lehrplans kann Kompetenzen tragen.",
+        "noItemNamed": "{item} ist keine Seite und kein Onlinetest dieses Lehrplans.",
+        "itemTwice": "{item} ist zweimal genannt.",
+        "pathOrTitle": "Nenn eine Seite mit ihrem Pfad oder einen Onlinetest mit seinem Titel, nicht beides.",
+        "noMark": "Die +/−-Spalte eines Projekts beurteilt keine Kompetenzen."
       }
     },
     "frame": {
@@ -1103,7 +1122,8 @@
       "examKind": "Art",
       "examKinds": {
         "determinationexam": "Feststellungsprüfung",
-        "requestexam": "Wunschprüfung"
+        "requestexam": "Wunschprüfung",
+        "teacherexam": "Mündlich (vom Lehrer verlangt)"
       },
       "examMode": "Zählweise",
       "examModeFor": "Wie {column} für {person} zählt",
@@ -3086,6 +3106,52 @@
       "shownTold_other": "Nur {count} neue oder geänderte Einträge werden gezeigt.",
       "allTold": "Es wird wieder alles gezeigt.",
       "seenTold": "Alle als gesehen markiert."
+    },
+    "competences": {
+      "heading": "Kompetenzen",
+      "headingCount": "Kompetenzen ({count})",
+      "empty": "Kompetenzen sagen, was die Lernenden am Ende können sollen; bei Seiten und Leistungsnachweisen angehakt zeigen sie, wem in einer noch eine Beurteilung fehlt. Ein über MCP verbundener Assistent kann sie aus dem offiziellen Lehrplan eintragen.",
+      "year": "Ganzes Jahr",
+      "named": "{number} {name}",
+      "add": "Kompetenz hinzufügen",
+      "newName": "Name einer neuen Kompetenz",
+      "nameNamed": "Kompetenz {name}",
+      "nameOf": "Name der Kompetenz {name}",
+      "semesterOf": "Semester der Kompetenz {name}",
+      "description": "Beschreibung",
+      "addDescription": "Beschreibung hinzufügen",
+      "descriptionOf": "Beschreibung der Kompetenz {name}",
+      "removed_one": "Kompetenz {name} entfernt, mit {count} Haken.",
+      "removed_other": "Kompetenz {name} entfernt, mit {count} Haken.",
+      "movedTo": "{name} ist jetzt Kompetenz {position} von {count}.",
+      "deleteLoss_one": "seine {count} Kompetenz samt Haken, auch bei Spalten und Ergebnissen im Notenbuch",
+      "deleteLoss_other": "seine {count} Kompetenzen samt Haken, auch bei Spalten und Ergebnissen im Notenbuch",
+      "ungraded": "Noch kein Leistungsnachweis dieses Lehrplans trägt sie.",
+      "inBlock": "Kompetenzen in {title}",
+      "countOf_one": "{competence}: {count} Element",
+      "countOf_other": "{competence}: {count} Elemente",
+      "box": "{competence}, {item}",
+      "boxDerived": "{competence}, {item}, aus den Präsentationen der Einheiten",
+      "derived": "(aus den Präsentationen der Einheiten)",
+      "derivedHint": "Kommt aus den Präsentationen der Einheiten dieses Tests; ändere es bei der Präsentation.",
+      "of": "Kompetenzen von {item}",
+      "chip_one": "{count} Kompetenz",
+      "chip_other": "{count} Kompetenzen",
+      "chipOf": "{text}, {item}",
+      "assesses": "Kompetenzen: {names}",
+      "assessesNone": "Keine Kompetenz",
+      "examinedIn": "Kompetenzen, in denen {person} geprüft wurde, {column}",
+      "fromCurriculum": "(aus dem Lehrplan)",
+      "missingSentence": "Der Person fehlt eine Beurteilung folgender Kompetenzen:",
+      "missingNone": "Der Person fehlt keine Beurteilung einer Kompetenz, die im Kurs schon beurteilt wurde.",
+      "missingCount_one": "{count} Kompetenz ohne Beurteilung: {names}",
+      "missingCount_other": "{count} Kompetenzen ohne Beurteilung: {names}",
+      "notAssessed_one": "{count} Kompetenz des Lehrplans ist noch nicht beurteilt",
+      "notAssessed_other": "{count} Kompetenzen des Lehrplans sind noch nicht beurteilt",
+      "stateAssessed": "beurteilt: {columns}",
+      "stateMissing": "fehlt",
+      "stateMissingIn": "in {columns}",
+      "stateOpen": "im Kurs noch nicht beurteilt"
     }
   }
 }

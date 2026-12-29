@@ -2241,7 +2241,7 @@ describe("grades as a mean, the typed columns and exams (grade-mean-categories)"
     await click(page, 'button.sl-exam-add[aria-label="Add a column to Exams"]');
     await page.waitForSelector("dialog[open] select[name=kind]", { timeout: 5000 });
     assert.equal(await page.$eval("dialog[open] h3", (h3) => h3.textContent), "New exam");
-    assert.deepEqual(await page.$$eval("dialog[open] select[name=kind] option", (options) => options.map((o) => [o.value, o.textContent])), [["determinationexam", "Determination exam"], ["requestexam", "Exam on request"]]);
+    assert.deepEqual(await page.$$eval("dialog[open] select[name=kind] option", (options) => options.map((o) => [o.value, o.textContent])), [["determinationexam", "Determination exam"], ["requestexam", "Exam on request"], ["teacherexam", "Oral exam required by the teacher"]]);
     assert.equal(await page.$eval("dialog[open] select[name=mode]", (select) => select.value), "counts", "a new exam counts with");
     assert.deepEqual(
       await page.$$eval("dialog[open] input[name=categories]", (boxes) => boxes.map((box) => [box.value, box.checked])),
@@ -20108,5 +20108,395 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
     }
     await open(student, pages.queries);
     assert.equal((await shown(student)).view, "material");
+  });
+});
+
+describe("competences in a curriculum and in the gradebook (curriculum-competences)", () => {
+  const folder = "navigation-tests/(02) Second";
+  const pages = { basics: `${folder}/(01) Basics (PRES).md`, queries: `${folder}/(02) Queries (PRES).md`, homework: `${folder}/(03) Panache (HW).md`, test: `${folder}/(04) Graded (MTST).md`, tech: `${folder}/(03) Panache (TECH).md` };
+  const names = ["Explain systems", "Design systems", "Secure services", "Synchronize services"];
+  const described = "Students can design distributed systems and implement them.";
+  const classmate = "co-classmate";
+  let teacher;
+  let student;
+  let page;
+  let klass;
+  let course;
+  let curriculum;
+  let column;
+  let absent;
+  let categories = [];
+
+  const post = async (url, body, method = "POST") => {
+    const answer = await fetchAs(teacher, `/exam/api${url}`, { method, body });
+    assert.equal(answer.status, 200, `${method} ${url}: ${JSON.stringify(answer.json)}`);
+    return answer.json;
+  };
+  const stored = async () => (await fetchAs(teacher, `/exam/api/curricula/${curriculum.id}`)).json;
+  /** The competences ticked on the item with `path` or title, as numbers. */
+  const numbersAt = async (which) => {
+    const now = await stored();
+    const item = now.blocks.flatMap((block) => block.items).find((each) => each.path === which || each.text === which);
+    return item.competences.map((id) => now.competences.find((each) => each.id === id).number);
+  };
+  const openCurriculum = () => openPage(page, `/exam/curricula/${curriculum.id}`, ".sl-exam-competence-list .sl-exam-competence");
+  const itemOf = (which) => curriculum.blocks.flatMap((block) => block.items).find((each) => each.path === which || each.text === which);
+  const box = (item, number) => `[data-tick="${item.id}-${curriculum.competences[number - 1].id}"]`;
+  const counts = (block) => page.$$eval(`[data-counts="${block.id}"] .sl-exam-ticks-count`, (cells) => cells.map((cell) => cell.querySelector("[aria-hidden]")?.textContent ?? ""));
+  const focused = () => page.evaluate(() => document.activeElement?.dataset.tick ?? document.activeElement?.dataset.focus ?? null);
+  const tip = () => page.evaluate(() => document.querySelector(".sl-exam-tip")?.textContent ?? null);
+  const listed = () => page.$$eval(".sl-exam-competence .sl-exam-competence-name", (cells) => cells.map((cell) => cell.textContent.trim()));
+  const sheet = async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json;
+  const openSheet = () => openPage(page, `/exam/courses/${course.id}/gradebook?semester=ws`, ".sl-exam-sheet");
+  /** The marks at the students' names: `{ username: number }`, only those shown. */
+  const marks = () => page.$$eval(".sl-exam-sheet tr[data-student]", (rows) => Object.fromEntries(rows.map((row) => [row.dataset.student, row.querySelector(".sl-exam-missing-mark:not([hidden])")?.textContent ?? null]).filter(([, count]) => count !== null)));
+  const line = () => page.$eval(".sl-exam-not-assessed", (node) => (node.hidden ? null : node.querySelector("button").textContent));
+  const openColumnDialog = async (which) => {
+    await click(page, `th[data-column="${which.id}"] button.sl-exam-column-edit`);
+    await page.waitForSelector("dialog[open] .sl-exam-column-competences", { timeout: 5000 });
+  };
+  const dialogBoxes = () => page.$$eval("dialog[open] .sl-exam-column-competences input", (boxes) => boxes.map((each) => `${each.checked ? "x" : "-"}${each.disabled ? "!" : ""}`).join(" "));
+  const settled = (selector) => page.waitForFunction((s) => !document.querySelector(s)?.classList.contains("is-saving"), { timeout: 10000 }, selector);
+
+  before(async () => {
+    teacher = await sharedSession("teacher");
+    await reauthenticate(teacher);
+    page = teacher.page;
+    student = await sharedSession("student");
+    await reauthenticate(student);
+    await setPreferences(teacher, {});
+    absent = student.username.toLowerCase();
+    const { year } = await examFixture(teacher);
+    const made = await createClassFor(teacher, year.id, { name: "9XCO", students: [absent, classmate] });
+    assert.equal(made.status, 200, JSON.stringify(made.json));
+    klass = made.json;
+    course = await post(`/classes/${klass.id}/courses`, { subject: "WMC", language: "en", weights: { onlineTests: 0, manualTests: 40, shortTests: 0, presentations: 0, projects: 0, participation: 30, homework: 30 } });
+    // The question pool's place of the presentation Basics, so an online test of that unit carries its competences.
+    let parentId = null;
+    for (const name of ["navigation-tests", "Second", "(01) Basics"]) {
+      parentId = (await post("/pool/categories", { parentId, nameDe: name, nameEn: name })).id;
+      categories.unshift(parentId);
+    }
+    const { id } = await post("/curricula", { name: "WMC Competences 9XCO" });
+    for (const title of ["JPA", "Docker"]) await post(`/curricula/${id}/blocks`, { semester: 1, title });
+    const [jpa, docker] = (await fetchAs(teacher, `/exam/api/curricula/${id}`)).json.blocks;
+    await post(`/curriculum-blocks/${jpa.id}/items`, { items: [{ kind: "page", path: pages.basics }, { kind: "text", text: "Break" }, { kind: "page", path: pages.homework }, { kind: "onlinetest", title: "Quiz", categoryIds: [categories[0]] }, { kind: "divider" }] });
+    curriculum = await post(`/curriculum-blocks/${docker.id}/items`, { items: [{ kind: "page", path: pages.tech }, { kind: "page", path: pages.basics }, { kind: "page", path: pages.test }] });
+    await post(`/courses/${course.id}`, { curriculumId: id }, "PUT");
+  });
+
+  after(async () => {
+    if (!klass) return;
+    for (const { id } of (await sheet()).columns) await fetchAs(teacher, `/exam/api/assessments/${id}`, { method: "DELETE" });
+    for (const category of categories) await fetchAs(teacher, `/exam/api/pool/categories/${category}`, { method: "DELETE" });
+    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "DELETE" });
+    if (curriculum) await fetchAs(teacher, `/exam/api/curricula/${curriculum.id}`, { method: "DELETE" });
+    assert.equal((await deleteClassAsAdmin(klass.id)).status, 200, "nothing of the group stays");
+    await page.setViewport({ width: 1280, height: 900 });
+  });
+
+  test("the section: empty with its sentence and no columns; four added in a row, a taken name told at the field, renamed, described, moved, removed with its ticks and back by Undo", async () => {
+    await page.setViewport({ width: 1280, height: 900 });
+    await openPage(page, `/exam/curricula/${curriculum.id}`, ".sl-exam-competences");
+    assert.match(await page.$eval(".sl-exam-competences-empty", (text) => text.textContent), /what students are to be able to do.*over MCP/s);
+    assert.equal(await page.$(".sl-exam-ticks, .sl-exam-ticks-head, .sl-exam-tick-chip"), null, "no tick column anywhere");
+
+    await click(page, '[data-focus="new-competence"]');
+    for (const [index, name] of names.entries()) {
+      await page.waitForFunction(() => document.activeElement?.dataset.focus === "new-competence-field" && document.activeElement.value === "", { timeout: 10000 });
+      await page.keyboard.type(name);
+      await page.keyboard.press("Enter");
+      await page.waitForFunction((count) => document.querySelectorAll(".sl-exam-competence").length === count, { timeout: 10000 }, index + 1);
+    }
+    assert.deepEqual(await listed(), names);
+    await page.waitForFunction(() => document.activeElement?.dataset.focus === "new-competence-field", { timeout: 10000 });
+    await page.keyboard.type("explain SYSTEMS");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".sl-exam-competences .sl-exam-field-message", { timeout: 10000 });
+    assert.match(await page.$eval(".sl-exam-competences .sl-exam-field-message", (text) => text.textContent), /already/);
+    assert.equal(await page.$eval('[data-focus="new-competence-field"]', (field) => field.value), "explain SYSTEMS", "what was typed stays");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector('[data-focus="new-competence"]', { timeout: 10000 });
+    curriculum = await stored();
+    const ids = curriculum.competences.map((each) => each.id);
+    assert.deepEqual(curriculum.competences.map((each) => each.semester), [1, 1, 1, 1]);
+
+    // Two of the second semester, over the page; a description, saved as it changes.
+    for (const id of ids.slice(2)) {
+      await page.select(`[data-focus="competence-semester-${id}"]`, "2");
+      await eventually(async () => (await stored()).competences.find((each) => each.id === id).semester, 2);
+    }
+    await click(page, `[data-focus="competence-text-${ids[1]}"]`);
+    await page.waitForSelector(".sl-exam-competence-text", { timeout: 5000 });
+    await page.keyboard.type(described);
+    await page.keyboard.press("Escape");
+    assert.equal(await eventually(async () => (await stored()).competences[1].description, described), described);
+
+    // Renamed in place.
+    await page.waitForFunction((id) => document.querySelector(`[data-focus="competence-text-${id}"]`)?.textContent === "Description", { timeout: 10000 }, ids[1]);
+    await click(page, `button[data-focus="competence-name-${ids[0]}"]`);
+    await page.waitForSelector(".sl-exam-competence-name-field", { timeout: 5000 });
+    await page.$eval(".sl-exam-competence-name-field", (field) => field.select());
+    await page.keyboard.type("Explain it");
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await eventually(listed, ["Explain it", ...names.slice(1)]), ["Explain it", ...names.slice(1)]);
+
+    // Moved by the keyboard and back, announced.
+    await page.waitForSelector(".sl-exam-ticks-head", { timeout: 5000 });
+    const grip = `[data-focus="competence-${ids[0]}"]`;
+    for (const [key, wanted] of [["ArrowDown", [names[1], "Explain it", names[2], names[3]]], ["ArrowUp", ["Explain it", ...names.slice(1)]]]) {
+      await page.focus(grip);
+      await page.keyboard.down("Alt");
+      await page.keyboard.press(key);
+      await page.keyboard.up("Alt");
+      assert.deepEqual(await eventually(listed, wanted), wanted);
+    }
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus), `competence-${ids[0]}`, "the focus stays on the grip");
+
+    // Removed by mistake: the notice names the ticks, Undo brings all of it back.
+    for (const path of [pages.basics, pages.tech]) await post(`/curricula/${curriculum.id}/ticks`, { path, competenceId: ids[1], ticked: true }, "PUT");
+    await openCurriculum();
+    await page.hover(`[data-competence-row="${ids[1]}"]`);
+    await click(page, `[data-focus="competence-remove-${ids[1]}"]`);
+    await page.waitForFunction(() => document.querySelectorAll(".sl-exam-competence").length === 3, { timeout: 10000 });
+    assert.match(await page.$eval(".sl-exam-undo-notice:last-child", (notice) => notice.textContent), /Design systems removed, with 2 ticks/);
+    await undoAndWait(page, ".sl-exam-undo-notice:last-child .sl-exam-undo");
+    assert.deepEqual(await eventually(listed, (list) => list.length === 4), ["Explain it", ...names.slice(1)]);
+    curriculum = await stored();
+    assert.deepEqual([await numbersAt(pages.basics), await numbersAt(pages.tech)], [[2], [2]]);
+
+    // Folded to its heading, remembered.
+    await click(page, '[data-focus="fold-competences"]');
+    await openPage(page, `/exam/curricula/${curriculum.id}`, ".sl-exam-competences");
+    assert.deepEqual(await page.$eval(".sl-exam-competences", (section) => [section.querySelector("h2").textContent, section.querySelector(".sl-exam-competence-list").getClientRects().length]), ["Competences (4)", 0]);
+    await click(page, '[data-focus="fold-competences"]');
+  });
+
+  test("the description stands at the number and the name, on mouse-over and focus, and Escape closes it while the focus stays", async () => {
+    await openCurriculum();
+    const number = `.sl-exam-ticks-number[data-competence="${curriculum.competences[1].id}"]`;
+    await page.hover(number);
+    assert.match(await eventually(tip, (text) => text !== null), /2 Design systems\s*First semester\s*Students can design/);
+    await page.mouse.move(5, 5);
+    assert.equal(await eventually(tip, null), null, "gone when the pointer leaves");
+    await page.focus(`button[data-focus="competence-name-${curriculum.competences[1].id}"]`);
+    assert.match(await eventually(tip, (text) => text !== null), /Students can design/);
+    await page.keyboard.press("Escape");
+    assert.equal(await eventually(tip, null), null);
+    assert.equal(await focused(), `competence-name-${curriculum.competences[1].id}`, "the focus stays");
+    assert.match(await page.$eval(number, (button) => document.getElementById(button.getAttribute("aria-describedby")).textContent), /^First semester\. Students can design/, "and assistive technology reads it");
+  });
+
+  test("ticks beside the bricks: saved without a reload, the same page following, the blocks' counts, derived ticks, the mark without graded work, the arrow keys and a folded block", async () => {
+    await openCurriculum();
+    const [jpa, docker] = curriculum.blocks;
+    const [basics, , homework, quiz] = jpa.items;
+    const again = docker.items[1];
+    assert.deepEqual(await counts(jpa), ["", "2", "", ""], "Basics carries 2, and so does the quiz of its unit");
+    await page.evaluate(() => (window.slSamePage = true));
+    await click(page, box(basics, 1));
+    await page.waitForFunction((selector) => document.querySelector(selector).checked, { timeout: 5000 }, box(again, 1));
+    assert.deepEqual(await eventually(() => numbersAt(pages.basics), [1, 2]), [1, 2]);
+    // The quiz takes the presentation's competence by itself: another shape, not to be changed.
+    await page.waitForSelector(`${box(quiz, 1)}.is-derived[role="checkbox"][aria-disabled="true"]`, { timeout: 10000 });
+    assert.deepEqual([await counts(jpa), await counts(docker)], [["2", "2", "", ""], ["1", "2", "", ""]]);
+    assert.match(await page.$eval(box(quiz, 1), (each) => each.getAttribute("aria-label")), /^1 Explain it, .*Quiz.*from the presentations of its units$/);
+    assert.equal(await page.$eval(box(quiz, 3), (each) => each.matches("input:not(:disabled)")), true, "its other boxes can be ticked");
+
+    // Graded work takes the mark from the head of its column.
+    const ungraded = (number) => page.$eval(`.sl-exam-ticks-number[data-competence="${curriculum.competences[number - 1].id}"] .sl-exam-ticks-ungraded`, (sign) => !sign.hidden);
+    assert.deepEqual([await ungraded(2), await ungraded(3)], [false, true], "the quiz is graded work");
+    await click(page, box(homework, 3));
+    assert.equal(await eventually(() => ungraded(3), false), false);
+    assert.deepEqual(await eventually(() => numbersAt(pages.homework), [3]), [3]);
+    assert.equal(await page.evaluate(() => window.slSamePage), true, "no reload");
+    assert.equal(await page.$$eval(".sl-exam-item-text .sl-exam-ticks, .sl-exam-item-divider .sl-exam-ticks", (rows) => rows.length), 0, "a text and a divider have no boxes");
+
+    // One stop for Tab, the arrow keys inside: down skips the text between.
+    assert.equal(await page.$$eval('.sl-exam-tick[tabindex="0"]', (stops) => stops.length), 1);
+    await page.focus(box(basics, 2));
+    const steps = [["ArrowDown", homework, 2], ["ArrowRight", homework, 3], ["End", homework, 4], ["Home", homework, 1], ["ArrowDown", quiz, 1], ["ArrowUp", homework, 1], ["ArrowUp", basics, 1]];
+    for (const [key, item, number] of steps) {
+      await page.keyboard.press(key);
+      assert.equal(await focused(), `${item.id}-${curriculum.competences[number - 1].id}`, key);
+    }
+    await page.keyboard.press("Space");
+    assert.deepEqual(await eventually(() => numbersAt(pages.basics), [2]), [2], "Space unticks");
+    await page.keyboard.press("Space");
+    assert.deepEqual(await eventually(() => numbersAt(pages.basics), [1, 2]), [1, 2]);
+    await page.waitForSelector(`${box(quiz, 1)}.is-derived`, { timeout: 10000 });
+
+    // Folded, a block shows its counts alone, at the place of the columns.
+    await click(page, `[data-focus="fold-${jpa.id}"]`);
+    await page.waitForSelector(`.sl-exam-block.is-folded[data-block="${jpa.id}"]`, { timeout: 5000 });
+    assert.deepEqual(await counts(jpa), ["2", "2", "1", ""]);
+    await click(page, `[data-focus="fold-${jpa.id}"]`);
+    await page.waitForSelector(`.sl-exam-block:not(.is-folded)[data-block="${jpa.id}"]`, { timeout: 5000 });
+  });
+
+  test("the columns are no part of what a brick is dragged by; dragged by its body it takes its ticks along", async () => {
+    await openCurriculum();
+    const [jpa, docker] = curriculum.blocks;
+    const tech = docker.items[0];
+    const drag = async (from, to) => {
+      const point = (selector) => page.$eval(selector, (node) => ((box) => [box.x + box.width / 2, box.y + box.height / 2])(node.getBoundingClientRect()));
+      await page.$eval(from, (node) => node.scrollIntoView({ block: "center" }));
+      const [x1, y1] = await point(from);
+      const [x2, y2] = await point(to);
+      await page.mouse.move(x1, y1);
+      await page.mouse.down();
+      await page.mouse.move(x2, y2, { steps: 8 });
+      const carried = await page.evaluate(() => document.querySelectorAll(".sl-exam-drag-ghost .sl-exam-tick").length);
+      await page.mouse.up();
+      return carried;
+    };
+    const target = `.sl-exam-item[data-item="${jpa.items[2].id}"] .sl-exam-item-body`;
+    assert.equal(await drag(`[data-ticks="${tech.id}"] .sl-exam-tick-cell:last-child`, target), 0, "a press in the columns carries nothing");
+    assert.equal(await drag(`.sl-exam-item[data-item="${tech.id}"] .sl-exam-kind`, target), 4, "the boxes travel with the brick");
+    await eventually(async () => (await stored()).blocks[0].items.some((item) => item.path === pages.tech), true);
+    curriculum = await stored();
+    assert.deepEqual(await numbersAt(pages.tech), [2]);
+    assert.deepEqual([await eventually(() => counts(curriculum.blocks[0]), ["2", "3", "1", ""]), await counts(curriculum.blocks[1])], [["2", "3", "1", ""], ["1", "1", "", ""]]);
+  });
+
+  test("too narrow for the columns: the number of a brick's competences, opening their boxes; no sideways scroll", async () => {
+    await page.setViewport({ width: 400, height: 800 });
+    try {
+      await openCurriculum();
+      const basics = itemOf(pages.basics);
+      const chip = `[data-chip="${basics.id}"]`;
+      await page.waitForSelector(chip, { timeout: 10000 });
+      assert.equal(await page.$(".sl-exam-ticks"), null);
+      assert.equal(await page.$eval(chip, (button) => button.textContent), "2 competences");
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the page does not scroll sideways");
+      await click(page, chip);
+      await page.waitForSelector(".sl-exam-popover .sl-exam-competence-boxes", { timeout: 5000 });
+      assert.deepEqual(await page.$$eval(".sl-exam-popover input", (boxes) => boxes.map((each) => each.checked)), [true, true, false, false]);
+      await click(page, `.sl-exam-popover input[value="${curriculum.competences[3].id}"]`);
+      assert.equal(await eventually(() => page.$eval(chip, (button) => button.textContent), "3 competences"), "3 competences");
+      await click(page, `.sl-exam-popover input[value="${curriculum.competences[3].id}"]`);
+      assert.deepEqual(await eventually(() => numbersAt(pages.basics), [1, 2]), [1, 2]);
+      // The first Escape closes the description at the focused box, the second the boxes.
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.querySelector(".sl-exam-popover"), { timeout: 5000 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    } finally {
+      await page.setViewport({ width: 1280, height: 900 });
+    }
+  });
+
+  test("the sheet: an absent student's mark, the line of what is not assessed, the column's locked and own boxes; a result takes the mark away without a reload", async () => {
+    column = await post(`/courses/${course.id}/assessments`, { kind: "test", date: "2026-10-20", name: "1st test", maxPoints: 24, competences: curriculum.competences.slice(0, 2).map((each) => each.id) });
+    await post(`/assessments/${column.id}/results/${classmate}`, { points: 5 }, "PUT");
+    await openSheet();
+    assert.deepEqual(await marks(), { [absent]: "2" });
+    const mark = `tr[data-student="${absent}"] .sl-exam-missing-mark`;
+    await page.focus(mark);
+    assert.match(await eventually(tip, (text) => text !== null), /missing an assessment.*1 Explain it.*2 Design systems/s);
+    assert.match(await page.$eval(mark, (button) => button.getAttribute("aria-label")), /^2 competences without an assessment: 1 Explain it, 2 Design systems$/);
+    await page.keyboard.press("Escape");
+    assert.equal(await line(), "2 competences of the curriculum are not assessed yet");
+    await click(page, ".sl-exam-not-assessed-toggle");
+    assert.deepEqual(await page.$$eval(".sl-exam-not-assessed-list li", (items) => items.map((item) => item.textContent)), ["3 Secure services", "4 Synchronize services"]);
+    const title = () => page.$eval(`th[data-column="${column.id}"]`, (head) => head.title);
+    assert.match(await title(), /\nCompetences: 1 Explain it, 2 Design systems/);
+
+    // An own tick, saved as it changes, the header and the marks following behind the dialog.
+    await page.evaluate(() => (window.slSamePage = true));
+    await openColumnDialog(column);
+    assert.equal(await dialogBoxes(), "x x - -");
+    await click(page, `dialog[open] .sl-exam-column-competences input[value="${curriculum.competences[2].id}"]`);
+    await eventually(line, "1 competence of the curriculum is not assessed yet");
+    assert.match(await title(), /3 Secure services/);
+    assert.deepEqual(await eventually(marks, { [absent]: "3" }), { [absent]: "3" });
+    await click(page, "dialog[open] .sl-exam-column-close");
+    await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 5000 });
+
+    await page.focus(resultField(column, absent));
+    await page.keyboard.type("12");
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await eventually(marks, {}), {}, "the result is entered");
+    assert.equal(await page.evaluate(() => window.slSamePage), true, "no reload");
+    await fetchAs(teacher, `/exam/api/assessments/${column.id}/results/${absent}`, { method: "DELETE" });
+
+    // What a column takes from the curriculum is ticked and locked: a homework by its handout.
+    const homework = await post(`/courses/${course.id}/assessments`, { kind: "homework", date: "2026-11-10", name: "CDI" });
+    const { db } = openDatabase(run.databasePath);
+    try {
+      db.prepare("INSERT INTO homework_handout (assessment_id, path, visible_from) VALUES (?, ?, '2026-10-20')").run(homework.id, pages.homework);
+    } finally {
+      db.close();
+    }
+    await openSheet();
+    await openColumnDialog(homework);
+    assert.equal(await dialogBoxes(), "- - x! -");
+    assert.match(await page.$eval("dialog[open] .sl-exam-column-competences", (group) => group.textContent), /3 Secure services \(from the curriculum\)/);
+    await click(page, "dialog[open] .sl-exam-column-close");
+    await post(`/assessments/${homework.id}/results/${absent}`, { percent: 90 }, "PUT");
+  });
+
+  test("an oral exam required by the teacher closes the gap; a result's own competences, its mark and the way back", async () => {
+    await openSheet();
+    await click(page, 'button.sl-exam-add[aria-label="Add a column to Exams"]');
+    await page.waitForSelector("dialog[open] select[name=kind]", { timeout: 5000 });
+    await page.select("dialog[open] select[name=kind]", "teacherexam");
+    assert.equal(await dialogBoxes(), "- - - -", "none ticked for a new exam");
+    await page.type("dialog[open] input[name=name]", "Oral");
+    for (const competence of curriculum.competences.slice(0, 2)) await click(page, `dialog[open] .sl-exam-column-competences input[value="${competence.id}"]`);
+    await click(page, "dialog[open] button[type=submit]");
+    await page.waitForFunction(() => [...document.querySelectorAll("th.sl-exam-column-head")].some((th) => th.title.startsWith("Oral\n")), { timeout: 10000 });
+    const exam = (await sheet()).columns.find((each) => each.name === "Oral");
+    assert.deepEqual([exam.kind, exam.mode, exam.categories.length, exam.competences.own.length], ["teacherexam", "counts", 7, 2]);
+    assert.match(await page.$eval(`th[data-column="${exam.id}"]`, (head) => head.title), /Oral exam required by the teacher\nCounts with/);
+
+    assert.deepEqual(await marks(), { [absent]: "2" }, "the test is still missing, the homework has closed the third");
+    await page.focus(resultField(exam, absent));
+    await page.keyboard.type("4");
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await eventually(marks, {}), {}, "the exam closes the gap");
+
+    // Another competence for this student alone.
+    const panel = `${resultCell(exam, absent)} .sl-exam-reach`;
+    const reachMark = () => page.$eval(`${resultCell(exam, absent)} > .sl-exam-reach-mark`, (sign) => (sign.hidden ? null : sign.title));
+    // The last row keeps the focus after Enter: the popover opens as the focus comes back.
+    await page.focus(resultField(exam, classmate));
+    await page.focus(resultField(exam, absent));
+    await page.waitForSelector(`${panel}:not([hidden]) .sl-exam-competence-boxes`, { timeout: 5000 });
+    assert.equal(await reachMark(), null);
+    for (const number of [1, 3]) {
+      await click(page, `${panel} .sl-exam-competence-boxes input[value="${curriculum.competences[number - 1].id}"]`);
+      await settled(`${panel} .sl-exam-competence-boxes`);
+    }
+    assert.match(await eventually(reachMark, (text) => /3 Secure/.test(text ?? "")), /Competences: 2 Design systems, 3 Secure services$/);
+    assert.deepEqual(await eventually(marks, { [absent]: "1" }), { [absent]: "1" }, "1 is missing again");
+    await click(page, `${panel} .sl-exam-reach-back`);
+    assert.equal(await eventually(reachMark, null), null);
+    assert.deepEqual(await eventually(marks, {}), {});
+    await fetchAs(teacher, `/exam/api/assessments/${exam.id}/results/${absent}`, { method: "DELETE" });
+  });
+
+  test("the record names each competence's state; the student sees none of it", async () => {
+    await openPage(page, `/exam/courses/${course.id}/students/${absent}`, ".sl-exam-record-competences");
+    const section = await page.$eval(".sl-exam-record-competences", (node) => ({ sentence: node.querySelector("p").textContent, rows: [...node.querySelectorAll("tr")].map((row) => [row.dataset.competenceState, row.querySelector("td").textContent.trim().replace(/\s+/g, " ")]) }));
+    assert.equal(section.sentence, "This person is missing an assessment of the following competences: 1 Explain it, 2 Design systems.");
+    assert.deepEqual(section.rows, [["missing", "missing in 1st test"], ["missing", "missing in 1st test"], ["assessed", "assessed: CDI"], ["open", "not assessed in the course yet"]]);
+    await openPage(page, `/exam/courses/${course.id}/students/${classmate}`, ".sl-exam-record-competences");
+    assert.match(await page.$eval(".sl-exam-record-competences p", (text) => text.textContent), /missing no assessment/);
+
+    await fetchAs(teacher, `/exam/api/assessments/${column.id}/release`, { method: "PUT" });
+    await openPage(student.page, "/exam/results", ".sl-exam");
+    assert.doesNotMatch(await student.page.$eval("#markdown-content", (content) => content.textContent), /ompetence|Design systems/);
+    for (const url of ["/exam/api/my/results", `/exam/api/courses/${course.id}/gradebook`, `/exam/api/courses/${course.id}/missing-competences`, `/exam/api/curricula/${curriculum.id}`]) {
+      const answer = await fetchAs(student, url);
+      assert.doesNotMatch(JSON.stringify(answer.json ?? ""), /Design systems|"competences"/, url);
+    }
+  });
+
+  test("deleting the curriculum names its competences among what is lost", async () => {
+    await openCurriculum();
+    await openDangerDialog(page, ".sl-exam-curriculum-delete");
+    assert.match(await page.$eval("dialog[open]", (dialog) => dialog.textContent), /its 4 competences with their ticks/);
+    await page.keyboard.press("Escape");
   });
 });

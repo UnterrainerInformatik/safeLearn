@@ -31,6 +31,8 @@ a course.
    in order with their kind (`materialKind`: PRES, TECH, EXE, HW, …) and notes, texts, dividers and online tests.
    **Graded work** - a page of kind HW, STST, MTST or PROJ, or an online test - carries `graded`, its settings
    (`setup`) and what is still missing (`readiness`).
+   Where it holds `competences`, each item names those it carries. Keep the pages of one competence ahead of the graded
+   work that assesses it, and tell the teacher of a competence of the semester that no graded work carries.
 3. List the curriculum's lesson plans (`list_lesson_plans` with its `curriculumId`): each with its name, its
    lessons per semester and the courses that chose it. Ask the teacher: **a new lesson plan** - under which name? -
    or **overwrite** one of them - which? Overwriting changes what every course that chose it shows; name those

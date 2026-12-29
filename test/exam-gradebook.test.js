@@ -2079,7 +2079,7 @@ describe("exams", () => {
       schema: schema(),
     };
 
-    assert.deepEqual(migrate(db, dbPath), { from: 60, to: readMigrations().length });
+    assert.deepEqual(migrate(db, dbPath, readMigrations().slice(0, 61)), { from: 60, to: 61 });
 
     assert.deepEqual(rows("SELECT * FROM assessment ORDER BY id"), before.columns.map((column) => ({ ...column, exam_mode: null })), "every column as it was, none an exam");
     assert.deepEqual(rows("SELECT * FROM manual_entry ORDER BY id"), before.results.map((result) => ({ ...result, exam_mode: null })), "every result as it was, none with a reach of its own");

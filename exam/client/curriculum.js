@@ -26,6 +26,9 @@
  * head, remembered in this browser; a curriculum without a block opens with
  * its first step (planning-page-insights D10). What was added or changed since
  * the reader's last visit is marked (`change-marks.js`).
+ *
+ * Its competences are listed before the semesters, and ticked in columns
+ * beside the bricks (`competences.js`, curriculum-competences D6).
  */
 
 import { announce, button, clearRefusals, countedAsSaving, dangerButton, defineExamElement, ExamElement, examApi, focusField, h, keepUnsent, menu, openDialog, pageHelp, refusal, refusalNotice, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
@@ -36,6 +39,7 @@ import { openNewOnlineTest, openPlannedSettings, plannedIcon } from "./planned.j
 import { plannedKindName } from "./planned-words.js";
 import { icon } from "./icons.js";
 import { barQuery } from "./bar.js";
+import { CompetenceList, competenceTexts, CompetenceTicks, hideTip } from "./competences.js";
 import { kindBadge } from "./kind-badge.js";
 import { ChangeMarks } from "./change-marks.js";
 
@@ -88,7 +92,7 @@ export function pageLine(page, mark = null) {
  */
 export function openNoteOnClick(root) {
   root.addEventListener("click", (event) => {
-    if (event.target.closest("a, button, input, textarea, select, label")) return;
+    if (event.target.closest("a, button, input, textarea, select, label, .sl-exam-ticks")) return;
     const brick = event.target.closest(".sl-exam-brick");
     const quiet = brick?.querySelector("[data-quiet]");
     if (quiet?.openQuiet && quiet.closest(".sl-exam-brick") === brick) {
@@ -209,6 +213,8 @@ class CurriculumView extends ExamElement {
     // The texts open as fields and the feet's fields opened, by focus key (planning-quiet-editing D1, D7).
     this.open ??= new Set();
     this.folded ??= this.storedFolds();
+    this.ticks ??= new CompetenceTicks(this);
+    this.competences ??= new CompetenceList(this);
     // A curriculum without a block opens with its first step, once (planning-page-insights D10).
     if (this.leadsOn === undefined) {
       this.leadsOn = data.blocks.length === 0;
@@ -222,6 +228,8 @@ class CurriculumView extends ExamElement {
       this.dragging = true;
       enableGridDrag(this.root, { sourceOf: (element) => this.sourceOf(element), targetAt: (x, y, item) => this.targetAt(x, y, item), drop: (item, element, zone) => this.dropAt(item, element, zone) });
       openNoteOnClick(this.root);
+      // Before the bricks' keys: in a box the arrow keys go from box to box.
+      this.ticks.watch(this.root);
       brickKeys(this.root);
     }
     return this.root;
@@ -252,7 +260,8 @@ class CurriculumView extends ExamElement {
    * notice layer (planning-ui-foundations D3), a success takes it away.
    * `clear`, a field for something new, is emptied before the redraw, so
    * what it sent is not kept as unsent. `focusAfter(answer)` may name where
-   * the focus goes once drawn, `told(answer)` what is announced.
+   * the focus goes once drawn, `told(answer)` what is announced; `undoText`
+   * may be a function of the answer.
    */
   async change(path, method, body, { focusKey, undoText, clear = null, focusAfter = null, told = null } = {}) {
     let token = null;
@@ -266,7 +275,7 @@ class CurriculumView extends ExamElement {
       }
       this.take(answer, focusAfter?.(answer) ?? focusKey);
       if (told) announce(told(answer));
-      if (token) undoNotice({ text: undoText, token, onUndone: () => this.reload() });
+      if (token) undoNotice({ text: typeof undoText === "function" ? undoText(answer) : undoText, token, onUndone: () => this.reload() });
       return answer;
     } catch (error) {
       refusalNotice(refusal(error));
@@ -290,10 +299,14 @@ class CurriculumView extends ExamElement {
     );
     const semesters = [1, 2].map((semester) => this.semester(semester));
     const first = data.blocks.length === 0 ? h("div", { class: "sl-exam-curriculum-first" }, h("p", {}, t("exam.curriculum.firstStep")), h("p", { class: "sl-exam-quiet" }, t("exam.curriculum.firstStepAssistant"))) : null;
-    this.root.replaceChildren(...[this.help, toolbar, this.lessonPlans(), first, this.goneLine(), this.marks.line(), ...semesters].filter(Boolean));
+    hideTip();
+    this.root.classList.toggle("has-ticks", (data.competences ?? []).length > 0 && this.ticks.columns);
+    this.root.style.setProperty("--sl-exam-ticks", String((data.competences ?? []).length));
+    this.root.replaceChildren(...[this.help, toolbar, this.lessonPlans(), this.competences.section(), first, this.goneLine(), this.marks.line(), this.ticks.head(), ...semesters, competenceTexts(data.competences ?? [], (competence) => this.ticks.ungradedWords(competence))].filter(Boolean));
     // Every item one stop of the Tab key; its grip, fields, link and button are reached from it (planning-ui-foundations D7).
     settleBricks(this.root);
     this.settleChanges();
+    this.ticks.settleStop();
   }
 
   // ------------------------------------------------ what changed (planning-page-insights D4)
@@ -391,9 +404,10 @@ class CurriculumView extends ExamElement {
         const named = data.courses.map((course) => `${course.className.toUpperCase()} ${course.subject}`);
         const count = Math.max(data.usedBy ?? 0, named.length);
         const courses = count === 0 ? null : named.length === count ? t("exam.curriculum.deleteCourses", { count, courses: named.join(", ") }) : named.length > 0 ? t("exam.curriculum.deleteCoursesSome", { count, courses: named.join(", "), others: count - named.length }) : t("exam.curriculum.deleteCoursesCount", { count });
+        const competences = (data.competences ?? []).length;
         return {
           title: t("exam.curriculum.deleteTitle", { name: data.name }),
-          losses: [t("exam.curriculum.deleteBlocks", { blocks: data.blocks.length, items }), plans.length > 0 ? t("exam.curriculum.deletePlans", { count: plans.length, names: plans.join(", ") }) : null, courses],
+          losses: [t("exam.curriculum.deleteBlocks", { blocks: data.blocks.length, items }), plans.length > 0 ? t("exam.curriculum.deletePlans", { count: plans.length, names: plans.join(", ") }) : null, competences > 0 ? t("exam.competences.deleteLoss", { count: competences }) : null, courses],
           note: count > 0 ? t("exam.curriculum.deleteNote", { count }) : null,
           confirm: t("exam.curriculum.deleteConfirm"),
         };
@@ -657,7 +671,7 @@ class CurriculumView extends ExamElement {
     return h(
       "section",
       { class: `sl-exam-block${folded ? " is-folded" : ""}`, "data-block": String(block.id), "aria-label": block.title },
-      h("div", { class: "sl-exam-block-head" }, handle, toggle, title, blockCounts(block), actions),
+      h("div", { class: "sl-exam-block-head" }, handle, toggle, title, blockCounts(block), actions, this.ticks.counts(block)),
       items,
       h(
         "div",
@@ -696,7 +710,8 @@ class CurriculumView extends ExamElement {
       const note = h("input", { type: "text", maxlength: "200", value: item.note ?? "", class: "sl-exam-item-note", "data-focus": `note-${item.id}`, placeholder: t("exam.curriculum.notePlaceholder"), "aria-label": t("exam.curriculum.note", { label: name }) });
       saveOnChange(note, { save: (value) => examApi(`/curriculum-items/${item.id}`, { method: "PATCH", body: { note: value } }), onSaved: (answer, value) => ((item.note = value), this.marks.edited(item)) });
       const another = item.dead ? button({ label: t("exam.curriculum.anotherPage"), class: "sl-exam-item-another", "data-focus": `another-page-${item.id}`, "aria-label": t("exam.curriculum.anotherPageFor", { label: name }), "aria-haspopup": "dialog", action: () => this.anotherPage(item, label) }) : null;
-      body = [pageLine(item, mark), another, note];
+      // The number of competences before the note: a note that opens on mouse-over must not push it from under the pointer.
+      body = [pageLine(item, mark), another, this.ticks.chip(item, name), note];
     } else if (item.kind === "text") {
       // A text item reads as text, in full, a field when worked on (planning-quiet-editing D1).
       body = [
@@ -714,7 +729,7 @@ class CurriculumView extends ExamElement {
       ];
     } else if (item.kind === "onlinetest") {
       // Renamed in its settings, for every place it stands (assessments-from-planning D2).
-      body = [h("span", { class: "sl-exam-plan-tag" }, plannedKindName("onlinetest")), mark, h("span", { class: "sl-exam-item-text" }, item.text)];
+      body = [h("span", { class: "sl-exam-plan-tag" }, plannedKindName("onlinetest")), mark, h("span", { class: "sl-exam-item-text" }, item.text), this.ticks.chip(item, name)];
     } else {
       body = [h("hr", { class: "sl-exam-divider", "aria-label": t("exam.curriculum.divider") })];
     }
@@ -740,7 +755,8 @@ class CurriculumView extends ExamElement {
       },
       h("div", { class: "sl-exam-item-body" }, this.settingsIcon(item, block), body),
       // Its grip and remove button in one chip, shown on the brick pointed at or focused (planning-quiet-editing D2).
-      h("span", { class: "sl-exam-brick-tools" }, handle, remove)
+      h("span", { class: "sl-exam-brick-tools" }, handle, remove),
+      this.ticks.row(item, name)
     );
   }
 
@@ -811,6 +827,13 @@ class CurriculumView extends ExamElement {
   // ------------------------------------------------------------- dragging
 
   sourceOf(element) {
+    // The boxes' columns are no part of what a brick is grabbed by (curriculum-competences D6).
+    if (element.closest(".sl-exam-ticks")) return null;
+    const competence = element.closest("[data-competence-handle]");
+    if (competence) {
+      const row = competence.closest("li");
+      return { kind: "competence", id: Number(competence.dataset.competenceHandle), element: row, label: row.querySelector(".sl-exam-competence-name").textContent.trim() };
+    }
     // An item by its grip or anywhere on its brick (planning-bricks D3).
     const itemHandle = element.closest("[data-item-handle]") ?? element.closest(".sl-exam-item")?.querySelector("[data-item-handle]");
     if (itemHandle) {
@@ -828,6 +851,10 @@ class CurriculumView extends ExamElement {
   targetAt(x, y, dragged) {
     const under = document.elementFromPoint(x, y);
     if (!under || !this.root.contains(under)) return null;
+    if (dragged.kind === "competence") {
+      const rows = [...(under.closest(".sl-exam-competence-list")?.querySelectorAll(":scope > li") ?? [])].filter((row) => Number(row.dataset.competenceRow) !== dragged.id);
+      return nearestOf(rows, y) ?? null;
+    }
     if (dragged.kind === "item") {
       const li = under.closest(".sl-exam-item");
       if (li && Number(li.dataset.item) !== dragged.id) return { element: li, zone: halfOf(li, y) };
@@ -850,6 +877,10 @@ class CurriculumView extends ExamElement {
   }
 
   dropAt(dragged, element, zone) {
+    if (dragged.kind === "competence") {
+      const rows = [...element.parentElement.children].filter((row) => Number(row.dataset.competenceRow) !== dragged.id);
+      return this.change(`/competences/${dragged.id}/move`, "PUT", { position: rows.indexOf(element) + (zone === "after" ? 1 : 0) }, { focusKey: `competence-${dragged.id}` });
+    }
     if (dragged.kind === "item") {
       const folded = element.closest(".sl-exam-block")?.classList.contains("is-folded") === true;
       const list = folded ? element.closest(".sl-exam-block").querySelector(".sl-exam-items") : zone === "into" ? element : element.closest(".sl-exam-items");

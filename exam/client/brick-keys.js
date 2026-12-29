@@ -91,9 +91,9 @@ export const BRICKS = "li.sl-exam-brick, li.sl-exam-item";
 
 const CONTROLS = "a[href], button, input, select, textarea, [contenteditable]";
 
-/** The controls of `brick` in their order: none of an open popover, of a brick inside it, or disabled. */
+/** The controls of `brick` in their order: none of an open popover, of its competences' boxes - a stop of their own (curriculum-competences D6) -, of a brick inside it, or disabled. */
 export function brickControls(brick) {
-  return [...brick.querySelectorAll(CONTROLS)].filter((control) => !control.disabled && !control.closest(".sl-exam-popover") && control.closest(BRICKS) === brick);
+  return [...brick.querySelectorAll(CONTROLS)].filter((control) => !control.disabled && !control.closest(".sl-exam-popover, .sl-exam-ticks") && control.closest(BRICKS) === brick);
 }
 
 /**

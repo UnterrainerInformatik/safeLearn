@@ -19,11 +19,13 @@ import {
   evaluateColumn,
   findCourse,
   getColumn,
+  missingIn,
   readScale,
   resultsOf,
   semesterToday,
   setColumnRelease,
   setNote,
+  setOnlineCompetences,
   setOnlineWeight,
   setResult,
   setSemesterGrade,
@@ -167,6 +169,10 @@ export function registerGradebookRoutes(router, { db, handle, startPage }) {
   // An online test's weight within its category, set from the sheet's weight row (column-weight D5b). An
   // offline test's weight is its column's, through `PUT /assessments/:id`. Answers the test's column.
   api("put", "/tests/:id/weight", async (req) => setOnlineWeight(db, await seen(req, "test", req.params.id), req.body?.weight));
+  // An online test's column's own competences; any other column's go through `PUT /assessments/:id` (curriculum-competences D4).
+  api("put", "/tests/:id/competences", async (req) => setOnlineCompetences(db, await seen(req, "test", req.params.id), req.body?.competences));
+  // Who is missing an assessment of which competence, asked again after each saved result or tick (D7); `missing` null when nothing is told.
+  api("get", "/courses/:id/missing-competences", async (req) => ({ missing: missingIn(db, await seen(req, "course", req.params.id)) }));
   // A result of an offline test's column also reaches its open attendance pages (offline-live-view-grade D4).
   api("put", "/assessments/:id/results/:username", async (req) => {
     const columnId = await seen(req, "assessment", req.params.id);

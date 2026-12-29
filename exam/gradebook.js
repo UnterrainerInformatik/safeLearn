@@ -26,6 +26,7 @@ import {
   validDate,
   weightCategories,
 } from "./classes.js";
+import { assessedBy, checkedCompetences, competencesOf, hasCompetences, missingFrom, resultTicks, writeColumnTicks, writeResultTicks, writeTestTicks } from "./competences.js";
 import { bandMidpoint, entryCategory, examKinds, examModes, gradeFor, gradeFraction, proposal, semesterOf, semesters, yearProposal } from "./grading.js";
 import { reviewOpenCondition } from "./attempts.js";
 import { countingGroups, hasTwoGroups, isPaper, viennaDate } from "./tests.js";
@@ -46,7 +47,7 @@ export { defaultScale };
 /**
  * The kinds of manual column: those of the categories, a project's `+`/`-`
  * column (`projectmark`), which counts towards nothing (design D1), and the
- * two kinds of exam, which belong to no category and count in the ones they
+ * kinds of exam, which belong to no category and count in the ones they
  * cover (grade-mean-categories D9).
  */
 export const entryKinds = Object.freeze([...Object.keys(entryCategory), "projectmark", ...examKinds]);
@@ -69,7 +70,7 @@ export const releaseKinds = Object.freeze(["test", "shorttest", "homework"]);
  */
 const gradeKinds = Object.freeze(["presentation", "project", "plusminus", ...examKinds]);
 
-/** Whether `kind` is one of the two kinds of exam. */
+/** Whether `kind` is an exam. */
 function isExam(kind) {
   return examKinds.includes(kind);
 }
@@ -207,7 +208,7 @@ function reachInput(input, column) {
   const { mode, categories, followColumn } = input ?? {};
   if (followColumn !== undefined && typeof followColumn !== "boolean") throw refusedField("followColumn", "exam.errors.gradebook.examFollowColumn");
   if (followColumn === true) {
-    if (mode !== undefined || categories !== undefined) throw refusedField("followColumn", "exam.errors.gradebook.examFollowColumn");
+    if (mode !== undefined || categories !== undefined || input?.competences !== undefined) throw refusedField("followColumn", "exam.errors.gradebook.examFollowColumn");
     return null;
   }
   if (mode === undefined && categories === undefined) return undefined;
@@ -227,6 +228,97 @@ function writeReach(db, column, username, reach) {
   db.prepare("UPDATE manual_entry SET exam_mode = ? WHERE id = ?").run(reach.mode ?? applies.mode, entry.id);
   const insert = db.prepare("INSERT INTO result_cover (result_id, category) VALUES (?, ?)");
   for (const category of reach.categories ?? applies.categories) insert.run(entry.id, category);
+}
+
+// --------------------------------------------- the competences of a column
+
+/**
+ * The checked own competences a write to a column names, or null when it
+ * names none (`competences`). Refused for a project's `+`/`-` column, which
+ * assesses nothing.
+ */
+function columnTicks(db, course, kind, value) {
+  if (value === undefined || value === null) return null;
+  if (kind === "projectmark") throw refusedField("competences", "exam.errors.competences.noMark");
+  return checkedCompetences(db, course, value);
+}
+
+/**
+ * What a write to a result says about the student's own competences, checked:
+ * `undefined` leaves them, `null` - the way back to the column's - takes them
+ * away, a list replaces them. Refused for anything but an exam.
+ */
+function resultTicksInput(db, course, column, input) {
+  if (isExam(column.kind) && input?.followColumn === true) return hasCompetences(db) ? null : undefined;
+  if (input?.competences === undefined) return undefined;
+  if (!isExam(column.kind)) throw refusedField("competences", "exam.errors.gradebook.examOnly", { field: "competences" });
+  return checkedCompetences(db, course, input.competences);
+}
+
+/**
+ * What the course tells about competences (`competences`), or null when there
+ * is nothing to tell: no curriculum, or one without competences. `columns`
+ * is what each column assesses, by its key (`assessedBy`). In an open school
+ * year `notAssessed` and `students` say who is missing what, from the
+ * results the sheet shows (`courseEntries`); a closed year tells only the
+ * columns'. `entries` spares reading them again.
+ */
+function courseCompetences(db, course, entries = null) {
+  const competences = competencesOf(db, course.curriculumId);
+  if (competences.length === 0) return null;
+  const columns = assessedBy(db, course, competences);
+  if (course.year.closed) return { competences, columns, missing: null };
+  const results = (entries ?? courseEntries(db, course, readScale(db, course.id))).map((entry) => ({
+    columnId: entry.columnId,
+    username: entry.username,
+    exam: isExam(entry.kind),
+    own: entry.exam?.competences ?? null,
+  }));
+  return { competences, columns, missing: missingFrom({ competences, columns, results, usernames: rosterOf(db, course.classId).map((student) => student.username) }) };
+}
+
+/** `missing` as the API answers it: `{ notAssessed: [id], students: { username: [id] } }`. */
+const missingView = (missing) => ({ notAssessed: missing.notAssessed, students: Object.fromEntries(missing.students) });
+
+/**
+ * Who is missing an assessment of which competence in the course `courseId`
+ * (`competences`), computed now: `{ notAssessed: [id], students: { username:
+ * [id] } }`, or null for a closed year, a course without a curriculum and a
+ * curriculum without competences. For teachers only.
+ */
+export function missingIn(db, courseId) {
+  const found = courseCompetences(db, getCourse(db, courseId));
+  return found?.missing ? missingView(found.missing) : null;
+}
+
+/** The columns with the competences each assesses, `{ inherited, own }`; a column that assesses nothing by its kind has none. */
+function withAssessed(columns, assessed) {
+  if (!assessed) return columns;
+  return columns.map((column) => (assessed.has(String(column.id)) ? { ...column, competences: assessed.get(String(column.id)) } : column));
+}
+
+/** The columns of a course (`courseColumns`) with their competences, and the curriculum's, for a view without students. */
+export function columnsWithCompetences(db, course, semester) {
+  const told = courseCompetences(db, course);
+  const columns = withAssessed(courseColumns(db, course.id, semester), told?.columns);
+  return { columns, ...(told ? { competences: told.competences } : {}), ...(told?.missing ? { missing: { notAssessed: told.missing.notAssessed } } : {}) };
+}
+
+/**
+ * Sets the own competences of an online test's column (`test-<id>`), which
+ * is the test's; the presentations its questions come from still count.
+ * Answers the column as `setOnlineWeight` does, with its competences.
+ */
+export function setOnlineCompetences(db, testId, value) {
+  const test = db.prepare("SELECT id, course_id, kind FROM test WHERE id = ?").get(testId);
+  if (!test) throw new NotFoundError("exam.errors.tests.noTest");
+  if (test.kind === "offline") throw new ConflictError("exam.errors.gradebook.weightOfflineTest");
+  const course = getCourse(db, test.course_id);
+  const ids = checkedCompetences(db, course, value);
+  if (course.year.closed) throw new ConflictError("exam.errors.years.closed");
+  inTransaction(db, () => writeTestTicks(db, course, test.id, ids));
+  const column = onlineColumns(db, course.id).find((each) => each.testId === test.id) ?? { id: `test-${test.id}`, testId: test.id };
+  return withAssessed([column], assessedBy(db, course))[0];
 }
 
 // ----------------------------------------------------------------- the scale
@@ -467,8 +559,12 @@ export function getColumn(db, id) {
   const row = getColumnRow(db, id);
   const results = row.paper ? paperCounts(db, row.course_id).get(row.id) ?? 0 : resultCount(db, id);
   const assignment = assignmentView(db, row.id);
+  const course = getCourse(db, row.course_id);
+  const assessed = row.kind === "projectmark" ? undefined : assessedBy(db, course).get(String(row.id));
   return {
     ...columnFromRow(row, results, noteCount(db, row)),
+    // What it assesses, while the course's curriculum holds competences (curriculum-competences D4).
+    ...(assessed ? { competences: assessed } : {}),
     ...(row.kind === "project" ? (projectFields(db, row.course_id).get(row.id) ?? {}) : {}),
     ...homeworkFields(db, row),
     // Its assignment on the submission platform, null without one; absent without a platform (submission-platform).
@@ -615,9 +711,10 @@ export function columnCounts(db, courseId) {
  * column (`projectmark`) names its project as `projectId`. Only a category
  * the course uses takes a new column (design D4). A test, short test or
  * homework starts not released (column-grade-release D5): `released_at` stays
- * NULL. An exam (`determinationexam`, `requestexam`) is added whatever the
+ * NULL. An exam (`examKinds`) is added whatever the
  * course's weights, with a `mode` and the `categories` it covers: left out,
- * it counts with every category (grade-mean-categories D9, D10).
+ * it counts with every category (grade-mean-categories D9, D10). Every kind but
+ * a mark column takes `competences`, its own ticks (curriculum-competences D4).
  */
 export function createColumn(db, courseId, input) {
   const course = getCourse(db, courseId);
@@ -640,6 +737,7 @@ export function createColumn(db, courseId, input) {
   const name = columnName(input.name, date);
   const maxPoints = columnMax(input.maxPoints, kind);
   const weight = input.weight === undefined || input.weight === null ? null : columnWeight(input.weight, kind);
+  const ticks = columnTicks(db, course, kind, input.competences);
   // `project_id` only where there is one, so a database before 014 still takes a column;
   // `weight` only where one is given, so a database before 033 still does (column-weight D1).
   const id = inTransaction(db, () => {
@@ -656,6 +754,7 @@ export function createColumn(db, courseId, input) {
             .run(courseId, kind, name, date, maxPoints, now(), projectId);
     if (weight !== null && weight !== 100) db.prepare("UPDATE assessment SET weight = ? WHERE id = ?").run(weight, lastInsertRowid);
     if (exam) writeColumnCover(db, lastInsertRowid, cover);
+    if (ticks !== null && ticks.length > 0) writeColumnTicks(db, course, Number(lastInsertRowid), ticks);
     // A homework or project without a name follows its handout; until it has one it is named by its date (handout-named-bricks D1).
     if (handoutNamedKinds.includes(kind) && (input.name === undefined || emptyName(input.name)) && hasFlag(db)) {
       db.prepare("UPDATE assessment SET name_from_handout = 1 WHERE id = ?").run(lastInsertRowid);
@@ -721,6 +820,8 @@ function groupFactor(input, row) {
  * column of a test on paper included (column-weight D5). An exam also takes
  * its `mode` and the `categories` it covers; its results without their own
  * follow at once, and any other kind refuses both (grade-mean-categories D10).
+ * `competences` replaces the column's own ticks as a whole, an empty list
+ * clearing them; what it takes from the curriculum stays (curriculum-competences D4).
  */
 export function updateColumn(db, id, input = {}) {
   const row = getColumnRow(db, id);
@@ -730,6 +831,7 @@ export function updateColumn(db, id, input = {}) {
   const mode = !exam || input.mode === undefined ? null : examMode(input.mode);
   const cover = !exam || input.categories === undefined ? null : examCategories(input.categories);
   const weight = input.weight === undefined ? null : columnWeight(input.weight, row.kind);
+  const ticks = columnTicks(db, course, row.kind, input.competences);
   // A homework's empty date makes it follow its hand-out day again, a date given stops it (homework-from-lesson-plan D5).
   const dueFollows = row.kind !== "homework" || input.date === undefined || !hasDueFollows(db) ? null : emptyDate(input.date) ? 1 : 0;
   if (dueFollows === 1 && !hasHandoutPath(db, id)) throw new InvalidInputError("exam.errors.gradebook.dueNeedsHandout");
@@ -757,6 +859,7 @@ export function updateColumn(db, id, input = {}) {
     db.prepare("UPDATE assessment SET name = ?, held_on = ?, max_points = ? WHERE id = ?").run(name, date, maxPoints, id);
     if (mode !== null) db.prepare("UPDATE assessment SET exam_mode = ? WHERE id = ?").run(mode, id);
     if (cover !== null) writeColumnCover(db, id, cover);
+    if (ticks !== null) writeColumnTicks(db, course, id, ticks);
     if (follows !== null) {
       db.prepare("UPDATE assessment SET name_from_handout = ? WHERE id = ?").run(follows, id);
       if (follows === 1) followHandout(db, id);
@@ -920,7 +1023,9 @@ function normalizeResult(input, column, scale) {
  * (grade-mean-categories D10, D13): `mode` and `categories` give it one, a
  * field left out taking what applies to the student now, and
  * `followColumn: true` takes it away again. A new grade alone leaves the
- * reach as it is. Any other column refuses the three.
+ * reach as it is. `competences` gives the result competences of its own in
+ * place of the column's, an empty list none at all, and `followColumn` takes
+ * them away too (curriculum-competences D4). Any other column refuses the four.
  */
 export function setResult(db, columnId, username, input) {
   const column = getColumnRow(db, columnId);
@@ -929,6 +1034,7 @@ export function setResult(db, columnId, username, input) {
   const student = requireRosterEntry(db, course, username);
   const { value, points, grade } = normalizeResult(input, column, readScale(db, course.id));
   const reach = reachInput(input, column);
+  const ticks = resultTicksInput(db, course, column, input);
   const stamp = now();
   inTransaction(db, () => {
     // `grade` only for a grade result, so a database before 014 still takes the others.
@@ -945,6 +1051,9 @@ export function setResult(db, columnId, username, input) {
       ).run(columnId, student.username, value, points, grade, stamp, stamp);
     }
     writeReach(db, column, student.username, reach);
+    if (ticks !== undefined) {
+      writeResultTicks(db, course, db.prepare("SELECT id FROM manual_entry WHERE assessment_id = ? AND username = ?").get(columnId, student.username).id, ticks);
+    }
   });
   return sheetRow(db, course, student.username, semesterOf(semesterDate(db, column), course.year));
 }
@@ -984,10 +1093,11 @@ class DryRun extends Error {
  * points or percent, the grade on `scale`, and a project's `+`/`-` mark. A
  * typed grade's percent is the grade curve at it on the scale as it is now,
  * like everywhere else. An exam's result with a reach of its own also shows
- * its `mode` and `categories`.
+ * its `mode` and `categories`, and one with competences of its own its
+ * `competences`.
  */
 function plannedResult(db, row, username, scale) {
-  const entry = db.prepare("SELECT value, points, grade FROM manual_entry WHERE assessment_id = ? AND username = ?").get(row.id, username);
+  const entry = db.prepare("SELECT id, value, points, grade FROM manual_entry WHERE assessment_id = ? AND username = ?").get(row.id, username);
   if (!entry) return null;
   if (row.kind === "projectmark") return { mark: entry.value >= 1 ? "+" : "-" };
   const typed = entry.grade ?? null;
@@ -999,8 +1109,12 @@ function plannedResult(db, row, username, scale) {
     percent,
     grade: typed ?? gradeFor(value, scale),
     ...(reach?.own ? { mode: reach.mode, categories: reach.categories } : {}),
+    ...(isExam(row.kind) ? ownCompetences(resultTicks(db, getCourse(db, row.course_id)).get(entry.id)) : {}),
   };
 }
+
+/** A result's own competences as a field, or nothing where it follows its column. */
+const ownCompetences = (ids) => (ids === undefined || ids === null ? {} : { competences: ids });
 
 /** How a note changed: `new`, `changed`, `deleted` or `unchanged`. */
 function noteChange(before, after) {
@@ -1050,11 +1164,18 @@ function checkedEntry(db, row, course, scale, entry, index, problems, taken) {
   }
   // An exam result's own reach, checked like the sheet checks it; refused for any other column (D10).
   const reach = Object.fromEntries(["mode", "categories", "followColumn"].filter((field) => item[field] !== undefined).map((field) => [field, item[field]]));
+  const own = item.competences === undefined ? {} : { competences: item.competences };
   try {
-    reachInput(reach, row);
+    reachInput({ ...reach, ...own }, row);
     if (input) Object.assign(input, reach);
   } catch (error) {
     refused(error.field ?? "categories", error);
+  }
+  try {
+    resultTicksInput(db, course, row, { ...reach, ...own });
+    if (input) Object.assign(input, own);
+  } catch (error) {
+    refused("competences", error);
   }
   const note = item.note;
   if (note !== undefined && note !== null && typeof note !== "string") {
@@ -1071,8 +1192,8 @@ function checkedEntry(db, row, course, scale, entry, index, problems, taken) {
  * course's roster and exactly one of `points`, `percent`, `grade` or `mark` -
  * `null` deletes the result - and optionally a `note`, empty text deleting
  * it. An entry of an exam column can also carry that student's own `mode`
- * and `categories`, or `followColumn: true` for the way back to the
- * column's (grade-mean-categories D10). Every entry is checked first; any problem refuses the whole batch with
+ * and `categories` and own `competences`, or `followColumn: true` for the way
+ * back to the column's (grade-mean-categories D10). Every entry is checked first; any problem refuses the whole batch with
  * one `results[i].field` problem each, and nothing is written. Otherwise the
  * entries are written through the sheet's own `setResult`, `deleteResult`,
  * `setNote` and `deleteNote` in one transaction, and the plan is built from
@@ -1434,10 +1555,12 @@ function courseEntries(db, course, scale, username = null) {
   // `grading.js` sees one reach per entry (grade-mean-categories D11).
   const covers = columnCovers(db, course.id);
   const ownCovers = resultCovers(db, course.id);
+  // The competences of a result of its own, in place of its column's (curriculum-competences D4).
+  const ownTicks = resultTicks(db, course);
   const reachOf = (row, column) => {
     if (!isExam(column.kind)) return {};
     const own = (row.exam_mode ?? null) !== null;
-    return { exam: { mode: own ? row.exam_mode : column.exam_mode, covers: (own ? ownCovers.get(row.id) : covers.get(column.id)) ?? [], own } };
+    return { exam: { mode: own ? row.exam_mode : column.exam_mode, covers: (own ? ownCovers.get(row.id) : covers.get(column.id)) ?? [], own, competences: ownTicks.get(row.id) ?? null } };
   };
   // A test on paper's column takes no typed result: its entries are computed from its grades (pool-quickie D5).
   const paper = paperResults(db, course.id, scale);
@@ -1648,7 +1771,8 @@ function teacherSemester(entries, grades, username, semester, course, scale) {
  * A student's results by column id, for the columns of `semester`:
  * `{ id: { value, points } }`, and the typed `grade` for a grade result. An
  * exam's result also says what applies to its student: `mode`, `categories`
- * and whether they are its `own` or its column's (grade-mean-categories D13).
+ * and whether they are its `own` or its column's (grade-mean-categories D13),
+ * and its own `competences` where it has them.
  */
 function resultsByColumn(entries, semester, year) {
   return Object.fromEntries(
@@ -1657,7 +1781,7 @@ function resultsByColumn(entries, semester, year) {
       .map((entry) => [
         entry.columnId,
         gradeKinds.includes(entry.kind)
-          ? { value: entry.value, points: entry.points, grade: entry.grade, ...(entry.exam ? { mode: entry.exam.mode, categories: entry.exam.covers, own: entry.exam.own } : {}) }
+          ? { value: entry.value, points: entry.points, grade: entry.grade, ...(entry.exam ? { mode: entry.exam.mode, categories: entry.exam.covers, own: entry.exam.own, ...ownCompetences(entry.exam.competences) } : {}) }
           : { value: entry.value, points: entry.points, ...raisedFields(entry) },
       ])
   );
@@ -1696,7 +1820,9 @@ function sheetRow(db, course, username, semester) {
 /**
  * A course's sheet for teachers, for one semester: its columns in the order
  * the sheet shows them - those dated in that semester only - and a row per
- * student on the class's roster, those who left the roster separately.
+ * student on the class's roster, those who left the roster separately. Where
+ * the course's curriculum holds competences, also those, what each column
+ * assesses, and in an open year who is `missing` an assessment.
  */
 export function courseOverview(db, courseId, semester) {
   const course = getCourse(db, courseId);
@@ -1717,11 +1843,15 @@ export function courseOverview(db, courseId, semester) {
   const rows = rosterOf(db, course.classId).map((student) =>
     overviewRow(student, byStudent.get(student.username) ?? [], grades, semester, course, scale, notesOf.get(student.username) ?? [])
   );
+  const told = courseCompetences(db, course, entries);
   return {
     course,
     semester,
     scale,
-    columns: courseColumns(db, courseId, semester),
+    columns: withAssessed(courseColumns(db, courseId, semester), told?.columns),
+    // The curriculum's competences and who is missing an assessment, the same in either semester (curriculum-competences D4).
+    ...(told ? { competences: told.competences } : {}),
+    ...(told?.missing ? { missing: missingView(told.missing) } : {}),
     students: rows.filter((row) => !row.leftAt),
     left: rows.filter((row) => row.leftAt),
   };
@@ -1785,6 +1915,7 @@ export function studentRecord(db, courseId, username) {
   return {
     course,
     student,
+    ...studentCompetences(db, course, key),
     scale,
     previous: neighbour(order[at - 1]),
     next: neighbour(order[at + 1]),
@@ -1796,6 +1927,35 @@ export function studentRecord(db, courseId, username) {
     semesters: Object.fromEntries(
       semesters.map((semester) => [semester, teacherSemester(entries, grades, key, semester, course, scale)])
     ),
+  };
+}
+
+/**
+ * The competences on a student's record (`gradebook-sheet`,
+ * curriculum-competences D7): each with its `state` - `assessed` in the
+ * `columns` that did so for this student, `missing` though the `columns`
+ * assess it in the course, or `open`, not assessed in the course yet. Nothing
+ * for a closed year or without competences.
+ */
+function studentCompetences(db, course, username) {
+  const entries = courseEntries(db, course, readScale(db, course.id));
+  const told = courseCompetences(db, course, entries);
+  if (!told?.missing) return {};
+  const missing = new Set(told.missing.students.get(username) ?? []);
+  const open = new Set(told.missing.notAssessed);
+  const assesses = (entry, id) => {
+    const column = told.columns.get(String(entry.columnId));
+    return column !== undefined && (entry.exam?.competences ?? [...column.inherited, ...column.own]).includes(id);
+  };
+  // A column's name once, in the order of their dates; a name two columns share stands once per column.
+  const names = (list) => [...new Map(list.map((entry) => [String(entry.columnId), entry.name])).values()];
+  return {
+    competences: told.competences.map((competence) => {
+      const theirs = names(entries.filter((entry) => entry.username === username && assesses(entry, competence.id)));
+      if (theirs.length > 0) return { ...competence, state: "assessed", columns: theirs };
+      if (missing.has(competence.id)) return { ...competence, state: "missing", columns: names(entries.filter((entry) => !isExam(entry.kind) && assesses(entry, competence.id))) };
+      return { ...competence, state: open.has(competence.id) ? "open" : "missing", columns: [] };
+    }),
   };
 }
 
