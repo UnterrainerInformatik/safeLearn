@@ -91,7 +91,7 @@ import {
   writeThrough,
 } from "./exam-live.js";
 import { closePreview, openPreview, poolCategories, poolHeads, poolLine, poolPreview, poolRow, poolRows, poolType, poolTypes, poolView, poolViewLabel, pressHead } from "./exam-pool.js";
-import { closeGradeCell, gradeButton, gradePanel, markRow, noteField, noteMark, noticeLine, openCellNote, openGradeCell, openReleaseList, readGradeCell, releaseFromNotice, releaseSummaryText, resultCell, resultField, setOverride, studentRow } from "./exam-sheet.js";
+import { closeGradeCell, gradeButton, gradePanel, keyHintText, markRow, noteField, noteMark, noteMarkState, noticeLine, openCellNote, openGradeCell, openReleaseList, readGradeCell, releaseFromNotice, releaseSummaryText, resultCell, resultField, setOverride, studentRow } from "./exam-sheet.js";
 import { createClass, createCourse } from "../exam/classes.js";
 import { createColumn, setResult, setSemesterGrade } from "../exam/gradebook.js";
 import { createOfflineTest, createSitting, createTest, deleteTest, setAttendance, startSitting } from "../exam/tests.js";
@@ -2637,6 +2637,181 @@ describe("the dense sheet", () => {
     }
   });
 
+  /** The seeded column named `name`. */
+  async function columnNamed(name) {
+    const { json } = await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`);
+    return json.columns.find((column) => column.name === name);
+  }
+
+  /** The stored note of a student in a column, or null. */
+  async function storedNote(column, username) {
+    const { json } = await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`);
+    return json.students.find((row) => row.username === username).notes?.[column.id] ?? null;
+  }
+
+  const activeField = () => teacher.page.evaluate(() => ({ part: document.activeElement?.dataset.part ?? "result", student: document.activeElement?.dataset.student ?? null }));
+  const openNotes = () => teacher.page.$$eval(".sl-exam-sheet .sl-exam-note-popover", (popovers) => popovers.length);
+
+  test("an empty cell offers its note by an outlined mark while it is pointed at or focused, and nothing moves for it (gradebook-note-hint)", async () => {
+    const page = teacher.page;
+    const [first, second] = ["lukas.aigner", "sophie.bauer"];
+    const restore = await openAt({ width: 1440, height: 900 });
+    const column = await columnNamed("LZK Promises");
+    const state = (who) => noteMarkState(page, column, who);
+    // The cell, its row and column header, and the result shown in it.
+    const boxes = (who) =>
+      page.$eval(resultCell(column, who), (cell) => {
+        const box = (element) => {
+          const { left, top, width, height } = element.getBoundingClientRect();
+          return [left, top, width, height].map((value) => Math.round(value * 10) / 10);
+        };
+        const head = document.querySelector(`.sl-exam-sheet thead th[data-column="${cell.dataset.column}"]`);
+        return { cell: box(cell), row: box(cell.parentElement), head: box(head), result: box(cell.querySelector(".sl-exam-points-grade")), field: box(cell.querySelector("input")) };
+      });
+    try {
+      await page.mouse.move(2, 2);
+      await page.$eval(resultField(column, first), (input) => input.scrollIntoView({ block: "center", inline: "center" }));
+      await whenStill(page, () => document.querySelector(".sl-exam-sheet-frame").scrollLeft);
+      assert.deepEqual([await state(first), await state(second)], ["none", "none"], "at rest a cell without a note shows no mark");
+
+      const rest = await boxes(first);
+      await page.hover(resultCell(column, first));
+      assert.equal(await state(first), "outlined", "the cell pointed at");
+      assert.equal(await state(second), "none", "and only that one");
+      assert.deepEqual(await boxes(first), rest, "hovering moves nothing");
+      const mark = await page.$eval(noteMark(column, first), (button) => {
+        const own = button.getBoundingClientRect();
+        const cell = button.parentElement.getBoundingClientRect();
+        return { width: own.width, height: own.height, corner: Math.abs(own.right - cell.right) <= 3 && Math.abs(own.top - cell.top) <= 3, title: button.title, label: button.getAttribute("aria-label"), tab: button.tabIndex };
+      });
+      assert.deepEqual(mark, { width: 16, height: 16, corner: true, title: "Add note (→)", label: "Add a note for Aigner Lukas in LZK Promises", tab: -1 });
+
+      // The focus: the cell entered shows it, the one left does not; the mark itself takes no room.
+      await click(page, resultCell(column, first));
+      await page.mouse.move(2, 2);
+      assert.deepEqual(await activeField(), { part: "result", student: first }, "a click beside the mark goes into the result");
+      assert.equal(await openNotes(), 0, "and opens no note");
+      assert.equal(await state(first), "outlined", "the focused cell");
+      await whenStill(page, () => document.querySelector(".sl-exam-sheet").getBoundingClientRect().width);
+      const focusedBoxes = await boxes(first);
+      await page.$eval(noteMark(column, first), (button) => (button.style.display = "none"));
+      assert.deepEqual(await boxes(first), focusedBoxes, "focused, the mark moves nothing");
+      await page.$eval(noteMark(column, first), (button) => button.style.removeProperty("display"));
+      await click(page, resultField(column, first));
+      assert.deepEqual([(await activeField()).part, await openNotes()], ["result", 0], "a click on the digits while the mark is shown stays in the result");
+      await page.mouse.move(2, 2);
+      await page.keyboard.press("ArrowDown");
+      assert.deepEqual(await activeField(), { part: "result", student: second });
+      assert.deepEqual([await state(first), await state(second), await openNotes()], ["none", "outlined", 0], "the mark follows the focus, no popover");
+
+      // Opened and left empty: nothing stored, the offer again.
+      await click(page, noteMark(column, second));
+      assert.deepEqual(await activeField(), { part: "note", student: second }, "the mark opens the note field");
+      await page.keyboard.press("Escape");
+      assert.deepEqual([await activeField(), await openNotes()], [{ part: "result", student: second }, 0]);
+      assert.equal(await state(second), "outlined", "left empty, the cell offers its note again");
+      assert.equal(await storedNote(column, second), null);
+
+      // Written: stored, and the mark is filled wherever the pointer and the focus are.
+      await page.hover(resultCell(column, first));
+      await click(page, noteMark(column, first));
+      assert.deepEqual(await activeField(), { part: "note", student: first });
+      await page.keyboard.type("Redo task 2");
+      await page.keyboard.press("Escape");
+      assert.equal(await eventually(() => storedNote(column, first), (note) => note === "Redo task 2"), "Redo task 2");
+      await page.focus(resultField(column, second));
+      await page.mouse.move(2, 2);
+      assert.equal(await eventually(() => state(first), (shown) => shown === "filled"), "filled");
+      assert.deepEqual(
+        await page.$eval(noteMark(column, first), (button) => [button.title, button.getAttribute("aria-label"), button.offsetWidth]),
+        ["Redo task 2", "Show the note of Aigner Lukas in LZK Promises", 24]
+      );
+    } finally {
+      await page.mouse.move(2, 2);
+      await fetchAs(teacher, `/exam/api/courses/${course.id}/notes/${column.id}/${first}`, { method: "PUT", body: { text: "" } });
+      await restore();
+    }
+  });
+
+  test("the sheet's line names the keys for notes at the focused field, and its other parts stay in place (gradebook-note-hint)", async () => {
+    const page = teacher.page;
+    const restore = await openAt({ width: 1440, height: 900 });
+    const homework = await columnNamed("HÜ 1 Fetch-API");
+    const line = () =>
+      page.$eval(".sl-exam-gradebook-actions", (actions) => {
+        const at = (element) => {
+          const { left, top } = element.getBoundingClientRect();
+          return [Math.round(left + window.scrollX), Math.round(top + window.scrollY)];
+        };
+        return { height: actions.offsetHeight, status: at(actions.querySelector(".sl-exam-save-status")), weights: at(actions.querySelector(".sl-exam-gradebook-config")) };
+      });
+    try {
+      assert.equal(await keyHintText(page), "", "no hint before the sheet has the focus");
+      const without = await line();
+      await page.focus(resultField(homework, "lukas.aigner"));
+      assert.equal(await keyHintText(page), "→ Note");
+      assert.deepEqual(await line(), without, "nothing on the line moved");
+      await page.keyboard.press("End");
+      await page.keyboard.press("ArrowRight");
+      assert.equal((await activeField()).part, "note");
+      assert.equal(await keyHintText(page), "Esc back · ↑ ↓ next student");
+      assert.deepEqual(await line(), without, "nor for the longer hint");
+      assert.equal(await page.$eval(".sl-exam-key-hint", (hint) => hint.closest("[aria-live], [role=status], [role=alert]") === null && hint.scrollWidth <= hint.clientWidth + 1), true, "not announced, and within its reserved room");
+      await page.keyboard.press("Escape");
+      assert.equal(await keyHintText(page), "→ Note", "back in the result field");
+      await page.focus("input.sl-exam-weight");
+      assert.equal(await keyHintText(page), "", "a weight's field takes no note");
+      await page.focus(resultField(homework, "lukas.aigner"));
+      await click(page, "#markdown-content h1");
+      assert.equal(await keyHintText(page), "", "outside the sheet");
+    } finally {
+      await restore();
+    }
+  });
+
+  test("a row that left the roster and a closed year offer no note and name no keys (gradebook-note-hint)", async () => {
+    const page = teacher.page;
+    const column = await columnNamed("LZK Promises");
+    const database = (work) => {
+      const { db } = openDatabase(run.databasePath);
+      try {
+        work(db);
+      } finally {
+        db.close();
+      }
+    };
+    const setLeft = (value) => database((db) => db.prepare("UPDATE roster_entry SET left_at = ? WHERE class_id = ? AND username = 'theo.zach'").run(value, course.classId));
+    const setClosed = (value) =>
+      database((db) => {
+        // A closed year is never opened again, by its trigger: put aside in this run's own database.
+        const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'school_year_closed_update'").get();
+        db.exec("DROP TRIGGER school_year_closed_update");
+        db.prepare("UPDATE school_year SET closed_at = ? WHERE id = ?").run(value, year.id);
+        db.exec(sql);
+      });
+    let restore = null;
+    try {
+      setLeft(new Date().toISOString());
+      restore = await openAt({ width: 1440, height: 900 });
+      const gone = `${studentRow("theo.zach")} td[data-column="${column.id}"]`;
+      await page.hover(gone);
+      assert.equal(await page.$$eval(`${studentRow("theo.zach")} .sl-exam-note-mark`, (marks) => marks.length), 0, "a student who left");
+      setLeft(null);
+
+      setClosed(new Date().toISOString());
+      await openAt({ width: 1440, height: 900 });
+      await page.hover(`${studentRow("lukas.aigner")} td[data-column="${column.id}"]`);
+      assert.equal(await page.$$eval(".sl-exam-sheet .sl-exam-note-mark", (marks) => marks.length), 0, "a closed year");
+      assert.equal(await keyHintText(page), null, "nor a key hint");
+    } finally {
+      // The year first: a closed one refuses the roster's change.
+      setClosed(null);
+      setLeft(null);
+      await page.mouse.move(2, 2);
+      await restore?.();
+    }
+  });
+
   test("a student's page shows the whole year only once it holds something", async () => {
     const page = teacher.page;
     const sections = async (username) => {
@@ -4436,7 +4611,10 @@ describe("online tests: writing", () => {
     await teacher.page.evaluate(() => {
       document.querySelector(".sl-exam-scroll").scrollLeft = 0;
     });
+    await teacher.page.hover(otherCell);
+    assert.equal(await noteMarkState(teacher.page, column.id, "gb-other-student"), "outlined", "an online test's cell offers its note too");
     await openCellNote(teacher.page, column.id, "gb-other-student");
+    assert.equal(await keyHintText(teacher.page), "Esc back · ↑ ↓ next student", "the line names the note's keys");
     await teacher.page.keyboard.type("Ill, make-up on 12 Dec");
     await teacher.page.keyboard.press("Tab");
     const notedRow = async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json.students.find((r) => r.username === "gb-other-student");

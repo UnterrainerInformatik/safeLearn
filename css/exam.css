@@ -727,6 +727,13 @@
   color: var(--sl-exam-text-quiet);
 }
 
+/* The keys for notes at the focused cell (gradebook-note-hint D4); the client reserves the longer text's width. */
+.sl-exam-key-hint {
+  font-size: var(--sl-exam-text-secondary);
+  color: var(--sl-exam-text-quiet);
+  white-space: nowrap;
+}
+
 .sl-exam-save-first {
   --sl-exam-ink: var(--sl-exam-danger);
   border-color: var(--sl-exam-danger-border);
@@ -4867,8 +4874,9 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   text-align: center;
 }
 
-/* A cell's note (gradebook-dense-sheet D3): a mark in the cell's corner
-   while it holds one, its text on hover, and one note field in a popover
+/* A cell's note (gradebook-dense-sheet D3): a filled mark in the cell's corner
+   while it holds one, an outlined one that offers it while the cell without
+   one is pointed at or focused (gradebook-note-hint), its text on hover, and one note field in a popover
    beside the cell that asks for it - the sheet gives notes no room of their
    own, so no column widens for them. */
 
@@ -4890,7 +4898,7 @@ sl-date-input .sl-date-input-grid button.is-disabled {
 }
 
 /* Room for the corner, so it covers nothing of the result. */
-#markdown-content .sl-exam-sheet td:has(> button.sl-exam-note-mark:not([hidden])) {
+#markdown-content .sl-exam-sheet td:has(> button.sl-exam-note-mark:not([data-empty])) {
   padding-right: 26px;
 }
 
@@ -4905,8 +4913,26 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   clip-path: polygon(0 0, 100% 0, 100% 100%);
 }
 
-.sl-exam-sheet .sl-exam-note-mark[hidden] {
+/* No note yet: a smaller target that takes no room in the cell. */
+.sl-exam-sheet .sl-exam-note-mark[data-empty] {
   display: none;
+  width: 16px;
+  height: 16px;
+}
+
+.sl-exam-sheet td:is(:hover, :focus-within) > .sl-exam-note-mark[data-empty] {
+  display: block;
+}
+
+/* The same triangle with a hole: a frame 1.5 px wide, the inner corners set in along the slanted side. */
+.sl-exam-sheet .sl-exam-note-mark[data-empty]::after {
+  width: 0.8em;
+  height: 0.8em;
+  clip-path: polygon(
+    evenodd,
+    0 0, 100% 0, 100% 100%, 0 0,
+    3.6px 1.5px, calc(100% - 1.5px) calc(100% - 3.6px), calc(100% - 1.5px) 1.5px, 3.6px 1.5px
+  );
 }
 
 /* The note's field: about 40 characters wide, growing with its text up to

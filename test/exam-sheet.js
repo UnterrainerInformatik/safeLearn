@@ -32,6 +32,20 @@ export const noteField = (column, student) => `${resultCell(column, student)} .s
 /** The selector of a cell's note mark. */
 export const noteMark = (column, student) => `${resultCell(column, student)} > .sl-exam-note-mark`;
 
+/** What a cell's note mark shows: "filled" for a note, "outlined" while it offers one, "none" at rest or without a mark. */
+export function noteMarkState(page, column, student) {
+  return page.evaluate((selector) => {
+    const mark = document.querySelector(selector);
+    if (!mark || getComputedStyle(mark).display === "none") return "none";
+    return mark.hasAttribute("data-empty") ? "outlined" : "filled";
+  }, noteMark(column, student));
+}
+
+/** The key hint on the line above the sheet: its text, empty without one, or null where the sheet has no hint. */
+export function keyHintText(page) {
+  return page.evaluate(() => document.querySelector(".sl-exam-gradebook-actions .sl-exam-key-hint")?.textContent ?? null);
+}
+
 /** The selector of an unreleased column's line in the release notice's list. */
 export const noticeLine = (column) => `.sl-exam-release-notice[data-column="${column.id ?? column}"]`;
 

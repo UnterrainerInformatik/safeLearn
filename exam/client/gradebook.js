@@ -463,6 +463,30 @@ function growNote(field) {
   requestAnimationFrame(() => field.isConnected && fit());
 }
 
+/**
+ * The key hint on the sheet's line (gradebook-note-hint D4): the keys for
+ * notes that apply where the focus is, a result field or a note field, and
+ * nothing elsewhere. It keeps the room of its longer text, so the line's
+ * other items stay in place, and is no live region: it would speak on every
+ * arrow key. `follow(root)` lets it follow the focus inside `root`.
+ */
+function keyHint() {
+  const inResult = t("exam.gradebook.keysResult");
+  const inNote = t("exam.gradebook.keysNote");
+  const hint = h("span", { class: "sl-exam-key-hint" });
+  hint.style.minWidth = `${Math.max(inResult.length, inNote.length)}ch`;
+  const show = (focused) => {
+    const text = focused?.matches?.("textarea.sl-exam-note") ? inNote : focused?.matches?.("input.sl-exam-cell") ? inResult : "";
+    if (hint.textContent !== text) hint.textContent = text;
+  };
+  hint.follow = (root) => {
+    root.addEventListener("focusin", (event) => show(event.target));
+    // Told where the focus goes, so moving between cells does not flicker.
+    root.addEventListener("focusout", (event) => show(root.contains(event.relatedTarget) ? event.relatedTarget : null));
+  };
+  return hint;
+}
+
 /** "Aigner L.": a student's family name and the first letter of the given name, for a narrow screen (gradebook-dense-sheet D9). */
 function shortName(person) {
   const initial = typeof person.givenName === "string" ? [...person.givenName.trim()][0] : null;
@@ -607,7 +631,8 @@ class GradebookView extends ExamElement {
       open ? h("p", {}, t("exam.gradebook.hintNotes")) : null,
     ].filter(Boolean);
     const title = t("exam.gradebook.embedHeading", { course: courseTitle(course) });
-    return readOnlyFor(course.year, h(
+    const hint = open && overview.students.length ? keyHint() : null;
+    const root = h(
       "div",
       { class: "sl-exam" },
       onPage ? pageHelp({ id: "gradebook", content: explanation }) : helpSection({ id: "gradebook", title, content: explanation, level: "h3" }),
@@ -618,6 +643,7 @@ class GradebookView extends ExamElement {
         { class: "sl-exam-actions sl-exam-gradebook-actions" },
         picker,
         open ? saveStatus() : null,
+        hint,
         this.releaseSummary(overview, open),
         linkButton({ label: t("exam.gradebook.configSheet"), href: `/exam/courses/${course.id}`, class: "sl-exam-gradebook-config" }),
         onPage ? null : linkButton({ label: t("exam.gradebook.gradingScale"), href: `/exam/scale?course=${course.id}`, class: "sl-exam-gradebook-scale" }),
@@ -629,7 +655,9 @@ class GradebookView extends ExamElement {
         : h("p", {}, t("exam.gradebook.emptyRoster"), " ", linkButton({ label: t("exam.gradebook.toRoster"), href: `/exam/classes/${course.classId}`, class: "sl-exam-to-roster" })),
       overview.left.length ? [h("h4", {}, t("exam.gradebook.leftHeading", { count: overview.left.length })), this.sheet(overview, groups, overview.left, false)] : null,
       this.line
-    ));
+    );
+    hint?.follow(root);
+    return readOnlyFor(course.year, root);
   }
 
   /**
@@ -1204,8 +1232,8 @@ class GradebookView extends ExamElement {
   }
 
   /**
-   * A student's field in one column, saved as it changes, with the note's mark
-   * while the cell holds one; the note itself opens in a popover beside the
+   * A student's field in one column, saved as it changes, with the note's mark;
+   * the note itself opens in a popover beside the
    * cell (`notePopover`). Read-only text for someone who left. An online
    * test's result is the attempt's, shown as text; its note is the one thing
    * set there, and a click on the cell opens it.
@@ -1466,8 +1494,9 @@ class GradebookView extends ExamElement {
   }
 
   /**
-   * A cell's note (gradebook-dense-sheet D3): its mark, shown while the cell
-   * holds a note, with the note as its tooltip, and its field, which opens in
+   * A cell's note (gradebook-dense-sheet D3): its mark, filled while the cell
+   * holds a note, with the note as its tooltip, and an outline that offers one
+   * otherwise (gradebook-note-hint D1); and its field, which opens in
    * a popover beside the cell - one textarea for the cell that asks for it,
    * made on the first opening, never one per cell. While the result field
    * has the focus the popover shows a note the cell holds, so it is read while
@@ -1493,10 +1522,14 @@ class GradebookView extends ExamElement {
       type: "button",
       class: "sl-exam-note-mark",
       tabindex: "-1",
-      hidden: noted === null,
-      title: noted ?? "",
-      "aria-label": t("exam.gradebook.noteMark", label),
     });
+    // Filled while the cell holds a note; empty it is the outline that offers one, shown by CSS at the cell pointed at or focused.
+    const drawMark = () => {
+      mark.toggleAttribute("data-empty", text === null);
+      mark.title = text ?? t("exam.gradebook.noteAdd");
+      mark.setAttribute("aria-label", text === null ? t("exam.gradebook.noteAddFor", label) : t("exam.gradebook.noteMark", label));
+    };
+    drawMark();
     const path = `/courses/${course.id}/notes/${encodeURIComponent(String(column.id))}/${encodeURIComponent(row.username)}`;
     const noteField = () => {
       if (field) return field;
@@ -1519,8 +1552,7 @@ class GradebookView extends ExamElement {
           const project = isMark(column) ? this.columns.find((candidate) => candidate.id === column.projectId) : null;
           for (const counted of [column, project]) if (counted) counted.notes = (counted.notes ?? 0) + change;
           text = note;
-          mark.hidden = note === null;
-          mark.title = note ?? "";
+          drawMark();
         },
       });
       growNote(field);
