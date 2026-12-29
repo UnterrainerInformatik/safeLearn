@@ -350,7 +350,7 @@ The gradebook SHALL turn a grade from 1 to 5, whole or a mean of grades, into a 
 
 ### Requirement: An exam counts in the categories it covers
 
-A course SHALL be able to hold exam columns of two kinds, a determination exam and an exam on request, whatever its category weights. An exam result SHALL be a whole grade from 1 to 5. An exam column SHALL belong to no category. It SHALL carry the list of categories it covers, at least one, and a mode, **counts with** or **replaces**. A new exam column of either kind SHALL cover all seven categories and SHALL count with. A single student's result in an exam column SHALL be able to carry a list of covered categories and a mode of its own, which SHALL apply to that student in place of the column's; a result without its own SHALL follow the column's, also when the column's change later. A teacher SHALL be able to change the column's list and mode and a result's own at any time, to give a result its own and to take them away again, and every proposal SHALL follow at once. Wherever this requirement speaks of what an exam covers and of its mode, it means the ones that apply to the student in question.
+A course SHALL be able to hold exam columns of three kinds, a determination exam, an exam on request and an oral exam required by the teacher, whatever its category weights. An exam result SHALL be a whole grade from 1 to 5. An exam column SHALL belong to no category. It SHALL carry the list of categories it covers, at least one, and a mode, **counts with** or **replaces**. A new exam column of any kind SHALL cover all seven categories and SHALL count with. A single student's result in an exam column SHALL be able to carry a list of covered categories and a mode of its own, which SHALL apply to that student in place of the column's; a result without its own SHALL follow the column's, also when the column's change later. A teacher SHALL be able to change the column's list and mode and a result's own at any time, to give a result its own and to take them away again, and every proposal SHALL follow at once. Wherever this requirement speaks of what an exam covers and of its mode, it means the ones that apply to the student in question.
 
 An exam SHALL touch only the students who have a result in it, in the semester its date falls in, and only the covered categories the course uses (weighted above 0 %):
 
@@ -418,3 +418,8 @@ A covered category in which the student has no other entry SHALL count as a cate
 
 - **WHEN** a teacher changes an exam on request from counting with to replacing
 - **THEN** the proposals of the students graded in it are recomputed the next time any page shows them, and no result is changed
+
+#### Scenario: An oral exam required by the teacher
+
+- **WHEN** a student has 0.60 in one manual-test column, and an oral exam required by the teacher that counts with manual tests alone is graded 4 for them, both columns weighing 100 %
+- **THEN** their manual-test category is (0.60 + 0.565) / 2 = 0.5825, as it would be with an exam on request
