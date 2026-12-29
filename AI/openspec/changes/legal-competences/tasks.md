@@ -47,11 +47,11 @@
 
 - [x] 6.1 `docs-exam-module.md`, `docs-mcp.md`, `AI/architecture.md`
 - [x] 6.2 Core skills that mention competences (`generate-lesson-plan`, `generate-online-test-questions`, `generate-shorttest`, `generate-homework`, `generate-test`)
-- [ ] 6.3 The Lehrplan skill in the instance's Nextcloud skills folder: the regulation's text word for word into the legal competence, competences proposed and confirmed by the teacher. Staged as `instance-skill/SKILL.md` in this change: the folder is live on htl.dev, so it is copied there only with the deploy, when `set_legal_competences` exists
+- [x] 6.3 The Lehrplan skill in the instance's Nextcloud skills folder: the regulation's text word for word into the legal competence, competences proposed and confirmed by the teacher. Staged as `instance-skill/SKILL.md` in this change: the folder is live on htl.dev, so it is copied there only with the deploy, when `set_legal_competences` exists
 
 ## 7. Finish
 
 - [x] 7.1 Unit tests and the affected browser groups green; note the change in the full-run state
-- [ ] 7.2 Ask Gerald before a full `npm test`, with the number of changes since the last full run
-- [ ] 7.3 Commit locally. Ask Gerald before pushing and before merging into secureLectures, since both deploy
-- [ ] 7.4 After the deploy, tell Gerald so he can split the competences on htl.dev
+- [x] 7.2 Ask Gerald before a full `npm test`, with the number of changes since the last full run
+- [x] 7.3 Commit locally. Ask Gerald before pushing and before merging into secureLectures, since both deploy
+- [x] 7.4 After the deploy, tell Gerald so he can split the competences on htl.dev
