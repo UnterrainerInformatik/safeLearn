@@ -19,28 +19,36 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { closeYear, createYear, currentYear, getCourse, setCurrentYear, updateCourse } from "../exam/classes.js";
 import {
   addCompetence,
+  addLegalCompetence,
   assessedBy,
   competenceLimit,
   competencesOf,
+  coverageOf,
+  legalCompetenceLimit,
+  legalCompetencesOf,
   moveCompetence,
+  moveLegalCompetence,
   removeCompetence,
+  removeLegalCompetence,
   setCompetences,
+  setLegalCompetences,
   setTick,
   setTicks,
   tickCounts,
   ticksOf,
   updateCompetence,
+  updateLegalCompetence,
 } from "../exam/competences.js";
 import { addBlock, addItems, createCurriculum, deleteCurriculum, getCurriculum, listCurricula, moveItem, removeItem, setCurriculum, setPlanned, updateItem } from "../exam/curriculum.js";
 import { migrate, readMigrations } from "../exam/db.js";
-import { applyResults, courseOverview, createColumn, deleteColumn, deleteResult, getColumn, missingIn, resultsOf, setColumnRelease, setOnlineCompetences, setResult, studentRecord, updateColumn } from "../exam/gradebook.js";
+import { applyResults, courseOverview, createColumn, deleteColumn, deleteResult, getColumn, missingAndCoverage, missingIn, resultsOf, setColumnRelease, setOnlineCompetences, setResult, studentRecord, updateColumn } from "../exam/gradebook.js";
 import { gradebookView } from "../exam/actions.js";
 import { lessonGuideCourses } from "../exam/guide.js";
 import { setHomeworkHandout } from "../exam/homework.js";
 import { createFromPanel, studentPlan, usePlanPeriods } from "../exam/plan.js";
 import { openVisit, recorded, visitOf } from "../exam/planning-marks.js";
 import { correctHandout } from "../exam/references.js";
-import { withCurriculumChange, withoutCompetence } from "../exam/undo.js";
+import { withCurriculumChange, withoutCompetence, withoutLegalCompetence } from "../exam/undo.js";
 import { addQuestions, at, mondays, openPlanned, pages, periods, plannedSchool, pool } from "./planned-fixtures.js";
 
 const everyClass = { all: true, classIds: null };
@@ -588,6 +596,396 @@ describe("written as a whole", () => {
       ["ticks[2].competences", "exam.errors.competences.foreign"],
     ]);
     assert.deepEqual(itemOf(made, pages.cqrs).competences, []);
+  });
+});
+
+describe("legal competences", () => {
+  const sentence = "Die Schülerinnen und Schüler können verteilte Systeme entwickeln und testen.";
+  const source = "Anlage 1.10, BGBl. II Nr. 262/2015 idF 383/2021, 7. Semester";
+  /** WMC 4 as the spec tells it: two legal competences, four competences under the first and one under the second. Answers `l`, `c` and `labels()`. */
+  const wmc4 = (options = {}) => {
+    const made = plannedSchool(db, { items: [page(pages.acid), page(pages.cqrs), page(pages.homework), page(pages.test)], weights, ...options });
+    const { id } = made.curriculum;
+    const l = [
+      addLegalCompetence(db, id, { name: "Verteilte Systeme entwickeln und testen", description: sentence, subjectMatter: "REST, JPA, Docker", source }),
+      addLegalCompetence(db, id, { name: "Sichere mobile Applikationen", semester: 2 }),
+    ];
+    const c = ["Backend und REST entwickeln", "Datenanbindung mit JPA", "Deployment mit Docker und Kubernetes", "Testen und Analysieren"].map((name) => addCompetence(db, id, { name, legalId: l[0] }));
+    c.push(addCompetence(db, id, { name: "Authentifizierung mit OIDC", legalId: l[1] }));
+    const labels = () => competencesOf(db, id).map((each) => [each.label, each.name]);
+    const labelOf = (competenceId) => competencesOf(db, id).find((each) => each.id === competenceId).label;
+    const tick = (corpusPath, ...ids) => ids.forEach((competenceId) => setTick(db, id, { path: corpusPath, competenceId, ticked: true }));
+    return { ...made, l, c, labels, labelOf, tick };
+  };
+  /** The stored positions are the shown order, so a query that sorts by position alone agrees (L2). */
+  const positionsAgree = (curriculumId) =>
+    assert.deepEqual(db.prepare("SELECT id FROM competence WHERE curriculum_id = ? ORDER BY position, id").all(curriculumId).map((row) => row.id), competencesOf(db, curriculumId).map((each) => each.id));
+
+  test("the regulation's sentence, Lehrstoff, source and semester; numbered by their place; five competences labelled 1.1 to 2.1", () => {
+    const made = wmc4();
+    assert.deepEqual(legalCompetencesOf(db, made.curriculum.id), [
+      { id: made.l[0], number: 1, name: "Verteilte Systeme entwickeln und testen", description: sentence, subjectMatter: "REST, JPA, Docker", source, semester: 1 },
+      { id: made.l[1], number: 2, name: "Sichere mobile Applikationen", description: "", subjectMatter: "", source: "", semester: 2 },
+    ]);
+    assert.deepEqual(made.labels().map(([label]) => label), ["1.1", "1.2", "1.3", "1.4", "2.1"]);
+    assert.deepEqual(competencesOf(db, made.curriculum.id).map((each) => [each.number, each.legalId]), [[1, made.l[0]], [2, made.l[0]], [3, made.l[0]], [4, made.l[0]], [5, made.l[1]]]);
+    assert.deepEqual(getCurriculum(db, made.curriculum.id).legalCompetences.map((each) => each.number), [1, 2]);
+    const listed = listCurricula(db, everyClass).find((each) => each.id === made.curriculum.id);
+    assert.deepEqual([listed.legalCompetences, listed.competences], [2, 5]);
+    assert.ok(made.l.every((id) => id > 100000), "an id of a legal competence is never one of a competence");
+  });
+
+  test("refused: no name, a long one, one taken in any case, long texts, an unknown semester, a twenty-fifth", () => {
+    const { curriculum } = wmc4();
+    const add = (input) => keyOf(() => addLegalCompetence(db, curriculum.id, input));
+    assert.equal(add({ name: "  " }), "exam.errors.legalCompetences.name");
+    assert.equal(add({ name: "x".repeat(81) }), "exam.errors.legalCompetences.name");
+    assert.equal(add({ name: "sichere MOBILE applikationen" }), "exam.errors.legalCompetences.nameTaken");
+    assert.equal(add({ name: "a", description: "x".repeat(1001) }), "exam.errors.legalCompetences.description");
+    assert.equal(add({ name: "a", subjectMatter: "x".repeat(1001) }), "exam.errors.legalCompetences.subjectMatter");
+    assert.equal(add({ name: "a", source: "x".repeat(301) }), "exam.errors.legalCompetences.source");
+    assert.equal(add({ name: "a", semester: 3 }), "exam.errors.competences.semester");
+    assert.equal(legalCompetencesOf(db, curriculum.id).length, 2, "nothing was added");
+    addLegalCompetence(db, curriculum.id, { name: "Backend und REST entwickeln", source: "x".repeat(300), semester: null });
+    for (let index = 3; index < legalCompetenceLimit; index += 1) addLegalCompetence(db, curriculum.id, { name: `L${index}` });
+    assert.equal(add({ name: "one more" }), "exam.errors.legalCompetences.limit");
+    assert.equal(keyOf(() => updateLegalCompetence(db, 7, { name: "x" })), "exam.errors.legalCompetences.none");
+  });
+
+  test("a legal competence of another curriculum is refused, by the module and by the database; a semester of its own", () => {
+    const made = wmc4();
+    const other = createCurriculum(db, { name: "WMC 5 other" });
+    const foreign = addLegalCompetence(db, other.id, { name: "Verteilte Systeme entwickeln und testen" });
+    assert.equal(keyOf(() => addCompetence(db, made.curriculum.id, { name: "x", legalId: foreign })), "exam.errors.legalCompetences.foreign");
+    assert.equal(keyOf(() => updateCompetence(db, made.c[0], { legalId: foreign })), "exam.errors.legalCompetences.foreign");
+    assert.equal(keyOf(() => moveCompetence(db, made.c[0], { legalId: foreign, position: 0 })), "exam.errors.legalCompetences.foreign");
+    assert.equal(keyOf(() => updateCompetence(db, made.c[0], { legalId: made.c[1] })), "exam.errors.legalCompetences.foreign", "a competence's id is no legal competence");
+    assert.equal(made.labelOf(made.c[0]), "1.1", "it stays where it was");
+    assert.throws(() => db.prepare("UPDATE competence SET legal_id = ? WHERE id = ?").run(foreign, made.c[0]), /another curriculum/);
+    assert.throws(() => db.prepare("INSERT INTO competence (curriculum_id, position, name, legal_id) VALUES (?, 9, 'y', ?)").run(made.curriculum.id, foreign), /another curriculum/);
+    // Legal competence 1 is the first semester's; one of its competences is the second's.
+    updateCompetence(db, made.c[3], { semester: 2 });
+    assert.deepEqual([legalCompetencesOf(db, made.curriculum.id)[0].semester, competencesOf(db, made.curriculum.id)[3].semester], [1, 2]);
+    // A tick names a competence: the id of a legal competence is none.
+    assert.equal(keyOf(() => setTick(db, made.curriculum.id, { path: pages.acid, competenceId: made.l[0], ticked: true })), "exam.errors.competences.foreign");
+    assert.deepEqual(problemsOf(() => setTicks(db, made.curriculum.id, [{ path: pages.acid, competences: [made.l[0]] }])), [["ticks[0].competences", "exam.errors.competences.foreign"]]);
+    assert.equal(keyOf(() => createColumn(db, made.course().id, { kind: "test", date: "2036-10-10", competences: [made.l[1]] })), "exam.errors.competences.foreign");
+  });
+
+  test("labels: a school-autonomous subject counts alone, one without a legal competence beside others stands last as –.1", () => {
+    const plain = createCurriculum(db, { name: "DDP 3" });
+    addCompetence(db, plain.id, { name: "Daten modellieren" });
+    addCompetence(db, plain.id, { name: "Dashboards bauen" });
+    assert.deepEqual(competencesOf(db, plain.id).map((each) => [each.label, each.legalId]), [["1", null], ["2", null]]);
+    assert.deepEqual(getCurriculum(db, plain.id).legalCompetences, []);
+
+    const made = wmc4();
+    const team = addCompetence(db, made.curriculum.id, { name: "Teamarbeit" });
+    assert.deepEqual(made.labels().at(-1), ["–.1", "Teamarbeit"]);
+    addCompetence(db, made.curriculum.id, { name: "Late", legalId: made.l[0] });
+    assert.deepEqual(made.labels().map(([label]) => label), ["1.1", "1.2", "1.3", "1.4", "1.5", "2.1", "–.1"], "added to its group, before the later groups");
+    assert.equal(made.labelOf(team), "–.1");
+    positionsAgree(made.curriculum.id);
+    // The first legal competence of a flat list puts the others last, labelled so.
+    const legal = addLegalCompetence(db, plain.id, { name: "Daten" });
+    assert.deepEqual(competencesOf(db, plain.id).map((each) => each.label), ["–.1", "–.2"]);
+    addCompetence(db, plain.id, { name: "Abfragen", legalId: legal });
+    assert.deepEqual(competencesOf(db, plain.id).map((each) => [each.label, each.name]), [["1.1", "Abfragen"], ["–.1", "Daten modellieren"], ["–.2", "Dashboards bauen"]]);
+    positionsAgree(plain.id);
+  });
+
+  test("moving keeps every tick: into another group, within a group, by a changed legal competence, and a legal competence with its group", () => {
+    const made = wmc4();
+    const { curriculum, c, l, tick } = made;
+    tick(pages.acid, c[3]);
+    tick(pages.homework, c[3], c[0]);
+    const column = createColumn(db, made.course().id, { kind: "plusminus", date: "2036-10-02", competences: [c[3]] });
+    const ticks = () => tickCounts(db, curriculum.id)[c[3]];
+    assert.equal(ticks(), 3);
+
+    updateCompetence(db, c[3], { legalId: l[1] });
+    assert.equal(made.labelOf(c[3]), "2.2", "appended to the new group");
+    moveCompetence(db, c[3], { legalId: l[0], position: 1 });
+    assert.deepEqual(made.labels().map(([label, name]) => `${label} ${name.split(" ")[0]}`), ["1.1 Backend", "1.2 Testen", "1.3 Datenanbindung", "1.4 Deployment", "2.1 Authentifizierung"]);
+    moveCompetence(db, c[3], { position: 3 });
+    assert.equal(made.labelOf(c[3]), "1.4", "within its own group when no group is named");
+    moveCompetence(db, c[3], { legalId: null, position: 0 });
+    assert.deepEqual([made.labelOf(c[3]), competencesOf(db, curriculum.id).at(-1).id], ["–.1", c[3]]);
+    assert.equal(keyOf(() => moveCompetence(db, c[3], { legalId: l[1], position: 2 })), "exam.errors.curriculum.position");
+    moveCompetence(db, c[3], { legalId: l[1], position: 0 });
+    assert.deepEqual([made.labelOf(c[3]), made.labelOf(c[4])], ["2.1", "2.2"]);
+    assert.equal(ticks(), 3);
+    assert.deepEqual(assessedBy(db, made.course()).get(String(column.id)).own, [c[3]]);
+    positionsAgree(curriculum.id);
+
+    moveLegalCompetence(db, l[1], { position: 0 });
+    assert.deepEqual(legalCompetencesOf(db, curriculum.id).map((each) => [each.number, each.id]), [[1, l[1]], [2, l[0]]]);
+    assert.deepEqual(competencesOf(db, curriculum.id).map((each) => [each.label, each.id]), [["1.1", c[3]], ["1.2", c[4]], ["2.1", c[0]], ["2.2", c[1]], ["2.3", c[2]]]);
+    assert.deepEqual(itemOf(made, pages.homework).competences, [c[3], c[0]], "a page's ticks come in the shown order");
+    positionsAgree(curriculum.id);
+    assert.equal(keyOf(() => moveLegalCompetence(db, l[1], { position: 2 })), "exam.errors.curriculum.position");
+    assert.equal(ticks(), 3);
+  });
+
+  test("removing only unlinks: the competences and their ticks stay; Undo links them again, but not one linked elsewhere meanwhile", () => {
+    const made = wmc4();
+    const { curriculum, c, l, tick } = made;
+    for (const id of c.slice(0, 4)) tick(pages.acid, id);
+    tick(pages.homework, c[0], c[1]);
+    const before = tickCounts(db, curriculum.id);
+    const { answer, restore } = withoutLegalCompetence(db, l[0]);
+    assert.deepEqual(answer, { removed: l[0], name: "Verteilte Systeme entwickeln und testen", competences: c.slice(0, 4).map((id, index) => ({ id, name: made.labels()[index + 1][1] })) });
+    assert.deepEqual(made.labels().map(([label]) => label), ["1.1", "–.1", "–.2", "–.3", "–.4"]);
+    assert.deepEqual(legalCompetencesOf(db, curriculum.id).map((each) => [each.number, each.id]), [[1, l[1]]], "the former second is the first");
+    assert.deepEqual(tickCounts(db, curriculum.id), before);
+    positionsAgree(curriculum.id);
+
+    restore();
+    assert.deepEqual(legalCompetencesOf(db, curriculum.id).map((each) => each.id), l);
+    assert.deepEqual(competencesOf(db, curriculum.id).map((each) => [each.label, each.id]), [["1.1", c[0]], ["1.2", c[1]], ["1.3", c[2]], ["1.4", c[3]], ["2.1", c[4]]]);
+    assert.deepEqual(legalCompetencesOf(db, curriculum.id)[0].description, sentence);
+
+    // One of the four is linked elsewhere before the removal is undone, and one is removed.
+    const again = withoutLegalCompetence(db, l[0]);
+    updateCompetence(db, c[1], { legalId: l[1] });
+    removeCompetence(db, c[2]);
+    again.restore();
+    assert.deepEqual(competencesOf(db, curriculum.id).map((each) => [each.label, each.id]), [["1.1", c[0]], ["1.2", c[3]], ["2.1", c[4]], ["2.2", c[1]]]);
+    assert.deepEqual(tickCounts(db, curriculum.id)[c[1]], before[c[1]]);
+
+    // Its name taken meanwhile: refused, like every Undo.
+    const third = withoutLegalCompetence(db, l[0]);
+    addLegalCompetence(db, curriculum.id, { name: "verteilte systeme entwickeln und testen" });
+    assert.equal(keyOf(third.restore), "exam.errors.undo.changed");
+
+    // A removed competence comes back with its legal competence, or without when that one went meanwhile.
+    const gone = withoutCompetence(db, c[4]);
+    gone.restore();
+    assert.deepEqual(made.labelOf(c[4]), "1.1");
+    const lost = withoutCompetence(db, c[4]);
+    removeLegalCompetence(db, l[1]);
+    lost.restore();
+    assert.equal(competencesOf(db, curriculum.id).find((each) => each.id === c[4]).legalId, null);
+    // The curriculum takes both levels with it.
+    deleteCurriculum(db, curriculum.id);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM legal_competence WHERE curriculum_id = ?").get(curriculum.id).n, 0);
+  });
+
+  test("written as a whole: ids keep their competences, a name may be swapped, one left out only unlinks; all or nothing", () => {
+    const made = wmc4();
+    const { curriculum, c, l } = made;
+    const names = legalCompetencesOf(db, curriculum.id).map((each) => each.name);
+    // Completing the texts keeps every link; a text left out stays.
+    assert.deepEqual(setLegalCompetences(db, curriculum.id, [{ id: l[0], name: names[0], subjectMatter: "Lehrstoff 1" }, { id: l[1], name: names[1], source, semester: null }], { username: "t", via: "mcp" }), { removed: [] });
+    assert.deepEqual(legalCompetencesOf(db, curriculum.id).map((each) => [each.description, each.subjectMatter, each.source, each.semester]), [[sentence, "Lehrstoff 1", source, 1], ["", "", source, null]]);
+    assert.deepEqual(made.labels().map(([label]) => label), ["1.1", "1.2", "1.3", "1.4", "2.1"]);
+    assert.equal(db.prepare("SELECT written_via FROM legal_competence WHERE id = ?").get(l[0]).written_via, "mcp");
+    // Swapped names and order, and a new one.
+    setLegalCompetences(db, curriculum.id, [{ id: l[1], name: names[0] }, { id: l[0], name: names[1] }, { name: "Neu" }]);
+    assert.deepEqual(legalCompetencesOf(db, curriculum.id).map((each) => [each.number, each.id, each.name]).slice(0, 2), [[1, l[1], names[0]], [2, l[0], names[1]]]);
+    assert.deepEqual(made.labelOf(c[4]), "1.1");
+    positionsAgree(curriculum.id);
+    // Refused as a whole.
+    const other = addLegalCompetence(db, createCurriculum(db, { name: "other" }).id, { name: "x" });
+    const bad = [{ id: l[0], name: "" }, { id: other, name: "a", semester: 3 }, { name: "A", source: "x".repeat(301) }, { id: l[1], name: "b" }, { id: l[1], name: "B" }];
+    assert.deepEqual(problemsOf(() => setLegalCompetences(db, curriculum.id, bad)), [
+      ["legalCompetences[0].name", "exam.errors.legalCompetences.name"],
+      ["legalCompetences[1].id", "exam.errors.legalCompetences.foreign"],
+      ["legalCompetences[1].semester", "exam.errors.competences.semester"],
+      ["legalCompetences[2].name", "exam.errors.legalCompetences.nameTaken"],
+      ["legalCompetences[2].source", "exam.errors.legalCompetences.source"],
+      ["legalCompetences[4].id", "exam.errors.legalCompetences.twice"],
+      ["legalCompetences[4].name", "exam.errors.legalCompetences.nameTaken"],
+    ]);
+    assert.deepEqual(problemsOf(() => setLegalCompetences(db, curriculum.id, Array.from({ length: 25 }, (_, index) => ({ name: `n${index}` })))), [["legalCompetences", "exam.errors.legalCompetences.limit"]]);
+    assert.equal(legalCompetencesOf(db, curriculum.id).length, 3, "nothing was stored");
+    // One left out: removed, its competences named, none of them gone.
+    const { removed } = setLegalCompetences(db, curriculum.id, [{ id: l[1], name: names[0] }]);
+    assert.deepEqual(removed.map((each) => [each.removed, each.competences.map((competence) => competence.id)]).sort((a, b) => a[0] - b[0])[0], [l[0], c.slice(0, 4)]);
+    assert.deepEqual(made.labels().map(([label]) => label), ["1.1", "–.1", "–.2", "–.3", "–.4"]);
+  });
+
+  test("the competences written as a whole: legalId left out keeps, null unlinks, a foreign one refuses all; an old call does what it did", () => {
+    const made = wmc4();
+    const { curriculum, c, l } = made;
+    const entries = () => competencesOf(db, curriculum.id).map(({ id, name }) => ({ id, name }));
+    // An old call: no legalId anywhere, the order within the groups follows it.
+    const old = entries();
+    setCompetences(db, curriculum.id, [old[4], old[1], old[0], old[2], old[3]]);
+    assert.deepEqual(competencesOf(db, curriculum.id).map((each) => [each.label, each.id]), [["1.1", c[1]], ["1.2", c[0]], ["1.3", c[2]], ["1.4", c[3]], ["2.1", c[4]]]);
+    // Splitting legal competence 2: the existing one keeps its ticks, two are new; one is unlinked; a new one without legalId has none.
+    setTick(db, curriculum.id, { path: pages.acid, competenceId: c[4], ticked: true });
+    const now = entries();
+    setCompetences(db, curriculum.id, [...now.slice(0, 3), { ...now[3], legalId: null }, { ...now[4], legalId: l[1] }, { name: "Token", legalId: l[1] }, { name: "Rollen", legalId: l[1] }, { name: "Frei" }]);
+    assert.deepEqual(made.labels(), [
+      ["1.1", "Datenanbindung mit JPA"],
+      ["1.2", "Backend und REST entwickeln"],
+      ["1.3", "Deployment mit Docker und Kubernetes"],
+      ["2.1", "Authentifizierung mit OIDC"],
+      ["2.2", "Token"],
+      ["2.3", "Rollen"],
+      ["–.1", "Testen und Analysieren"],
+      ["–.2", "Frei"],
+    ]);
+    assert.equal(tickCounts(db, curriculum.id)[c[4]], 1);
+    positionsAgree(curriculum.id);
+    // A legal competence of another curriculum: nothing is stored, the entry is named.
+    const other = addLegalCompetence(db, createCurriculum(db, { name: "other" }).id, { name: "x" });
+    const before = made.labels();
+    assert.deepEqual(problemsOf(() => setCompetences(db, curriculum.id, [{ name: "Erste", legalId: l[0] }, { name: "Zweite", legalId: other }])), [["competences[1].legalId", "exam.errors.legalCompetences.foreign"]]);
+    assert.deepEqual(made.labels(), before);
+  });
+
+  /** A test that assesses 1.1 and 1.2 for nine of ten, and a homework that assesses 1.3 for everybody. */
+  const assessedSchool = () => {
+    const made = wmc4({ roster: ten });
+    const gap = addLegalCompetence(db, made.curriculum.id, { name: "Ohne Kompetenz" });
+    const course = made.course();
+    const column = createColumn(db, course.id, { kind: "test", date: "2036-10-10", name: "1st test", maxPoints: 24, competences: [made.c[0], made.c[1]] });
+    ten.forEach((username, index) => index !== 2 && setResult(db, column.id, username, { points: 3 + index }));
+    const homework = createColumn(db, course.id, { kind: "homework", date: "2036-10-12", name: "CDI", competences: [made.c[2]] });
+    for (const username of ten) setResult(db, homework.id, username, { percent: 80 });
+    return { ...made, gap, column, homework, absent: ten[2], course };
+  };
+  const states = (coverage) => coverage.map((each) => each.state);
+
+  test("coverage: all, some, none and empty, from a set of assessed competences alone", () => {
+    const legalCompetences = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }];
+    const competences = [{ id: 10, legalId: 1 }, { id: 11, legalId: 1 }, { id: 12, legalId: 2 }, { id: 13, legalId: 2 }, { id: 14, legalId: 3 }, { id: 15, legalId: null }];
+    assert.deepEqual(coverageOf({ legalCompetences, competences, assessed: new Set([10, 11, 12, 15]) }), [
+      { id: 1, state: "all", assessed: [10, 11], open: [] },
+      { id: 2, state: "some", assessed: [12], open: [13] },
+      { id: 3, state: "none", assessed: [], open: [14] },
+      { id: 4, state: "empty", assessed: [], open: [] },
+    ]);
+  });
+
+  test("coverage for the course and for each student; the warning stays per competence; the record lists both levels", () => {
+    const made = assessedSchool();
+    const { c, l, gap, course } = made;
+    const overview = courseOverview(db, course.id, "ws");
+    assert.deepEqual(overview.legalCompetences.map((each) => each.id), [l[0], l[1], gap]);
+    assert.deepEqual(overview.legalCoverage.course, [
+      { id: l[0], state: "some", assessed: [c[0], c[1], c[2]], open: [c[3]] },
+      { id: l[1], state: "none", assessed: [], open: [c[4]] },
+      { id: gap, state: "empty", assessed: [], open: [] },
+    ]);
+    assert.deepEqual(Object.keys(overview.legalCoverage.students), ten);
+    assert.deepEqual(overview.legalCoverage.students[made.absent][0], { id: l[0], state: "some", assessed: [c[2]], open: [c[0], c[1], c[3]] });
+    assert.deepEqual(states(overview.legalCoverage.students[ten[0]]), ["some", "none", "empty"]);
+    assert.deepEqual(overview.missing.students, { [made.absent]: [c[0], c[1]] }, "what is missing counts competences, as before");
+    assert.deepEqual(courseOverview(db, course.id, "ss").legalCoverage, overview.legalCoverage, "the same in either semester");
+    assert.deepEqual(missingAndCoverage(db, course.id), { missing: overview.missing, legalCoverage: { course: overview.legalCoverage.course } });
+    const view = gradebookView(db, course.id, "ws", { students: false });
+    assert.deepEqual([view.legalCoverage, view.legalCompetences.length, view.missing], [{ course: overview.legalCoverage.course }, 3, { notAssessed: [c[3], c[4]] }]);
+
+    const record = studentRecord(db, course.id, made.absent);
+    assert.deepEqual(record.legalCompetences.map((each) => [each.number, each.name, each.coverage]), [[1, "Verteilte Systeme entwickeln und testen", "some"], [2, "Sichere mobile Applikationen", "none"], [3, "Ohne Kompetenz", "empty"]]);
+    assert.deepEqual(record.competences.map((each) => [each.label, each.legalId, each.state, each.columns]), [
+      ["1.1", l[0], "missing", ["1st test"]],
+      ["1.2", l[0], "missing", ["1st test"]],
+      ["1.3", l[0], "assessed", ["CDI"]],
+      ["1.4", l[0], "open", []],
+      ["2.1", l[1], "open", []],
+    ]);
+
+    // All four assessed in the course; the absent student has no result in the only column that assesses 1.4.
+    const last = createColumn(db, course.id, { kind: "plusminus", date: "2036-10-14", competences: [c[3]] });
+    ten.forEach((username) => username !== made.absent && setResult(db, last.id, username, { grade: 2 }));
+    setResult(db, made.column.id, made.absent, { points: 5 });
+    const after = courseOverview(db, course.id, "ws");
+    assert.equal(after.legalCoverage.course[0].state, "all");
+    assert.deepEqual([after.legalCoverage.students[made.absent][0].state, after.missing.students], ["some", { [made.absent]: [c[3]] }]);
+    assert.equal(after.legalCoverage.students[ten[0]][0].state, "all");
+    assert.ok(!JSON.stringify(after.legalCoverage).match(/percent|grade|fraction/), "no grade and no percentage");
+  });
+
+  test("no coverage: a closed year and a course without a curriculum; a student is told nothing", () => {
+    const made = assessedSchool();
+    const { course } = made;
+    // The student's own views name neither level.
+    setColumnRelease(db, made.column.id, true);
+    made.tick(pages.acid, made.c[0]);
+    const now = at(mondays[1]);
+    const own = JSON.stringify([resultsOf(db, ten[0], { today: "2036-12-01" }), studentPlan(made.plan(now), { mayRead: () => true }), lessonGuideCourses(db, ten[0], periods, now)]);
+    assert.match(own, /1st test/, "the results are there");
+    assert.doesNotMatch(own, /ompetence|Verteilte Systeme|Datenanbindung|Ohne Kompetenz|overage/);
+
+    updateCourse(db, course.id, { curriculumId: null });
+    assert.deepEqual(missingAndCoverage(db, course.id), { missing: null });
+    updateCourse(db, course.id, { curriculumId: made.curriculum.id });
+    endYear();
+    const closed = courseOverview(db, course.id, "ws");
+    assert.deepEqual([closed.legalCoverage, closed.missing, closed.legalCompetences.length], [undefined, undefined, 3], "a closed year still names what its columns assessed, under their legal competences");
+    assert.deepEqual(missingAndCoverage(db, course.id), { missing: null });
+    assert.deepEqual(studentRecord(db, course.id, made.absent).legalCompetences, undefined);
+  });
+});
+
+describe("a curriculum without legal competences", () => {
+  test("tells no legal level and no coverage, and labels its competences by their place", () => {
+    const plain = school({ roster: ten });
+    const flat = courseOverview(db, plain.course().id, "ws");
+    assert.deepEqual([flat.legalCompetences, flat.legalCoverage, flat.competences.map((each) => each.label)], [undefined, undefined, ["1", "2", "3", "4"]]);
+    assert.equal(studentRecord(db, plain.course().id, ten[0]).legalCompetences, undefined);
+    assert.deepEqual(Object.keys(missingAndCoverage(db, plain.course().id)), ["missing"]);
+  });
+});
+
+describe("the migration to 063", () => {
+  test("every competence keeps its id and every tick, and gets a legal competence of its name, description and semester", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-063-"));
+    const dbPath = path.join(dir, "exam.sqlite");
+    const old = new DatabaseSync(dbPath);
+    try {
+      old.exec("PRAGMA foreign_keys = ON");
+      migrate(old, dbPath, readMigrations().slice(0, 62));
+      old.exec(`
+        INSERT INTO school_year (id, name, starts_on, summer_starts_on, ends_on, is_current) VALUES (2, '2026/27', '2026-09-07', '2027-02-15', '2027-07-02', 1);
+        INSERT INTO class (id, school_year_id, name) VALUES (2, 2, '4bhif');
+        INSERT INTO student (username) VALUES ('anna');
+        INSERT INTO roster_entry (class_id, username, joined_at) VALUES (2, 'anna', 'x');
+        INSERT INTO curriculum (id, name) VALUES (1, 'WMC 4'), (2, 'WMC 5'), (3, 'empty');
+        INSERT INTO course (id, class_id, subject, weights, curriculum_id) VALUES (2, 2, 'WMC', '{"manualTests":100}', 1);
+        INSERT INTO competence (id, curriculum_id, position, name, description, semester, written_at, written_by, written_via) VALUES
+          (3, 1, 1, 'Verteilte Systeme', 'Satz 2', 2, 'w', 'gerald', 'mcp'), (5, 1, 0, 'Sichere Apps', 'Satz 1', 1, NULL, NULL, NULL),
+          (8, 2, 0, 'verteilte systeme', '', NULL, 'w', 'gerald', 'page');
+        INSERT INTO competence_page (competence_id, curriculum_id, path) VALUES (3, 1, 'WMC 4/a (PRES).md'), (5, 1, 'WMC 4/a (PRES).md'), (8, 2, 'WMC 5/b (PRES).md');
+        INSERT INTO planned_setup (id, curriculum_id, kind, title) VALUES (4, 1, 'onlinetest', 'Quiz');
+        INSERT INTO competence_setup (competence_id, setup_id) VALUES (5, 4);
+        INSERT INTO assessment (id, course_id, kind, name, held_on, created_at, exam_mode) VALUES (6, 2, 'plusminus', 'p', '2026-11-20', 'x', NULL), (7, 2, 'requestexam', 'e', '2026-11-21', 'x', 'counts');
+        INSERT INTO assessment_competence (assessment_id, competence_id) VALUES (6, 3), (7, 5);
+        INSERT INTO test (id, course_id, name, created_at, updated_at) VALUES (9, 2, 'Online', 'x', 'x');
+        INSERT INTO test_competence (test_id, competence_id) VALUES (9, 3);
+        INSERT INTO manual_entry (id, assessment_id, username, value, grade, created_at, updated_at, exam_mode, own_competences) VALUES (13, 7, 'anna', 1, 1, 'x', 'x', NULL, 1);
+        INSERT INTO result_competence (result_id, competence_id) VALUES (13, 3);`);
+      const rows = (sql) => old.prepare(sql).all().map((row) => ({ ...row }));
+      const tables = ["competence", "competence_page", "competence_setup", "assessment_competence", "test_competence", "result_competence"];
+      const read = () => Object.fromEntries(tables.map((table) => [table, rows(`SELECT * FROM ${table} ORDER BY 1, 2`)]));
+      const before = read();
+      assert.deepEqual(migrate(old, dbPath), { from: 62, to: readMigrations().length });
+      const after = read();
+      assert.deepEqual({ ...after, competence: after.competence.map(({ legal_id: legalId, ...row }) => (assert.ok(legalId > 100000), row)) }, before, "no row changed but in its legal competence");
+      assert.deepEqual(
+        rows("SELECT c.id, l.curriculum_id, l.position, l.name, l.description, l.subject_matter, l.source, l.semester, l.written_by, l.written_via FROM competence c JOIN legal_competence l ON l.id = c.legal_id ORDER BY c.id"),
+        [
+          { id: 3, curriculum_id: 1, position: 1, name: "Verteilte Systeme", description: "Satz 2", subject_matter: "", source: "", semester: 2, written_by: "gerald", written_via: "mcp" },
+          { id: 5, curriculum_id: 1, position: 0, name: "Sichere Apps", description: "Satz 1", subject_matter: "", source: "", semester: 1, written_by: null, written_via: null },
+          { id: 8, curriculum_id: 2, position: 0, name: "verteilte systeme", description: "", subject_matter: "", source: "", semester: null, written_by: "gerald", written_via: "page" },
+        ]
+      );
+      assert.equal(rows("SELECT * FROM legal_competence").length, 3, "one for each, none for a curriculum without competences");
+      assert.deepEqual(rows("PRAGMA foreign_key_check"), []);
+      assert.deepEqual(competencesOf(old, 1).map((each) => [each.label, each.id, each.name]), [["1.1", 5, "Sichere Apps"], ["2.1", 3, "Verteilte Systeme"]]);
+      assert.deepEqual(legalCompetencesOf(old, 1).map((each) => [each.number, each.name, each.description]), [[1, "Sichere Apps", "Satz 1"], [2, "Verteilte Systeme", "Satz 2"]]);
+      // A legal competence that goes by another path leaves its competence, and the curriculum takes both.
+      old.exec("DELETE FROM legal_competence WHERE curriculum_id = 2");
+      assert.deepEqual(rows("SELECT id, legal_id FROM competence WHERE curriculum_id = 2"), [{ id: 8, legal_id: null }]);
+      assert.deepEqual(read().competence_page, before.competence_page);
+    } finally {
+      old.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

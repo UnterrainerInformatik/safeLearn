@@ -11,6 +11,13 @@
  * at every read, as are the columns' and the missing assessments: nothing of
  * it is stored. Only teachers are told of competences, which the routes and
  * the MCP tools see to; no answer to a student is built from here.
+ *
+ * Above the competences a curriculum holds legal competences
+ * (legal-competences design L1 to L5): the regulation's sentences, a reference
+ * only. A competence belongs to one or to none, is ordered and labelled by it,
+ * and nothing is ticked on a legal competence itself. Removing one leaves its
+ * competences and their ticks in place; how far each is covered by
+ * assessments is computed (`coverageOf`) and stored nowhere.
  */
 
 import { ConflictError, inTransaction, InvalidInputError, NotFoundError, now, problemAt } from "./classes.js";
@@ -21,31 +28,41 @@ import { coursePlanned, presentationUnits } from "./planned-setup.js";
 export const competenceLimit = 24;
 const nameMax = 80;
 const descriptionMax = 1000;
+/** The most legal competences a curriculum holds. */
+export const legalCompetenceLimit = 24;
+const sourceMax = 300;
 
 /** Whether the database holds competences yet (migration 062). */
 export function hasCompetences(db) {
   return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'competence'").get() !== undefined;
 }
 
+/** Whether the database holds legal competences yet (migration 063). */
+function hasLegalCompetences(db) {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'legal_competence'").get() !== undefined;
+}
+
 // ------------------------------------------------------------------ checks
 
-function checkedName(value) {
+function checkedName(value, key = "exam.errors.competences.name") {
   const text = typeof value === "string" ? value.replace(/\p{Cc}+/gu, " ").trim() : "";
-  if (text === "" || [...text].length > nameMax) throw new InvalidInputError("exam.errors.competences.name", { max: nameMax });
+  if (text === "" || [...text].length > nameMax) throw new InvalidInputError(key, { max: nameMax });
   return text;
 }
 
-/** A description: trimmed, line breaks kept, empty for none. */
-function checkedDescription(value) {
+/** A text of several lines: trimmed, line breaks kept, empty for none. */
+function checkedText(value, max, key) {
   if (value === undefined || value === null) return "";
-  if (typeof value !== "string") throw new InvalidInputError("exam.errors.competences.description", { max: descriptionMax });
+  if (typeof value !== "string") throw new InvalidInputError(key, { max });
   const text = value
     .replace(/\r\n?/g, "\n")
     .replace(/[^\P{Cc}\n]+/gu, " ")
     .trim();
-  if ([...text].length > descriptionMax) throw new InvalidInputError("exam.errors.competences.description", { max: descriptionMax });
+  if ([...text].length > max) throw new InvalidInputError(key, { max });
   return text;
 }
+
+const checkedDescription = (value) => checkedText(value, descriptionMax, "exam.errors.competences.description");
 
 /** The semester a competence belongs to: 1, 2, or null for the whole year. */
 function checkedSemester(value) {
@@ -66,19 +83,92 @@ function competenceRow(db, id) {
   return row;
 }
 
+function legalRow(db, id) {
+  const row = Number.isInteger(id) ? db.prepare("SELECT * FROM legal_competence WHERE id = ?").get(id) : null;
+  if (!row) throw new NotFoundError("exam.errors.legalCompetences.none");
+  return row;
+}
+
+/** The legal competence a competence is given: null for none, or the id of one of the same curriculum (L1). */
+function checkedLegalId(db, curriculumId, value) {
+  if (value === null) return null;
+  if (!Number.isInteger(value) || !db.prepare("SELECT 1 FROM legal_competence WHERE id = ? AND curriculum_id = ?").get(value, curriculumId)) {
+    throw new InvalidInputError("exam.errors.legalCompetences.foreign", { id: String(value) });
+  }
+  return value;
+}
+
 // ----------------------------------------------------------------- reading
 
-const rowsOf = (db, curriculumId) => db.prepare("SELECT * FROM competence WHERE curriculum_id = ? ORDER BY position, id").all(curriculumId);
+const legalRowsOf = (db, curriculumId) => (hasLegalCompetences(db) ? db.prepare("SELECT * FROM legal_competence WHERE curriculum_id = ? ORDER BY position, id").all(curriculumId) : []);
 
-/** The competences of a curriculum in order: `[{ id, number, name, description, semester }]`, `semester` 1, 2 or null for the whole year. */
+/**
+ * The competences' rows in the order they are shown (L2): by their legal
+ * competence, in the legal competences' order, those without one last, and
+ * within one by their own position. `writeOrder` keeps the stored positions in
+ * this order, so a query that sorts by position alone answers the same.
+ */
+const rowsOf = (db, curriculumId) =>
+  hasLegalCompetences(db)
+    ? db
+        .prepare(
+          `SELECT c.* FROM competence c LEFT JOIN legal_competence l ON l.id = c.legal_id
+           WHERE c.curriculum_id = ? ORDER BY l.id IS NULL, l.position, l.id, c.position, c.id`
+        )
+        .all(curriculumId)
+    : db.prepare("SELECT *, NULL AS legal_id FROM competence WHERE curriculum_id = ? ORDER BY position, id").all(curriculumId);
+
+/**
+ * The legal competences of a curriculum in order: `[{ id, number, name,
+ * description, subjectMatter, source, semester }]`, `description` the
+ * regulation's sentence, `semester` 1, 2 or null for the whole year.
+ */
+export function legalCompetencesOf(db, curriculumId) {
+  if (curriculumId === null || curriculumId === undefined) return [];
+  return legalRowsOf(db, curriculumId).map((row, index) => ({
+    id: row.id,
+    number: index + 1,
+    name: row.name,
+    description: row.description,
+    subjectMatter: row.subject_matter,
+    source: row.source,
+    semester: row.semester,
+  }));
+}
+
+/** What stands for the number of a legal competence in the label of a competence that has none beside others that do (L3). */
+const noLegalMark = "–";
+
+/**
+ * The competences of a curriculum in order: `[{ id, number, label, legalId,
+ * name, description, semester }]`, `semester` 1, 2 or null for the whole
+ * year. `number` is the place in that order, from 1. `label` is what every
+ * page and tool shows (L3), computed here and nowhere else: the number of its
+ * legal competence and its place among that one's competences, as `1.2`;
+ * without a legal competence its place alone in a curriculum that holds none,
+ * and `–.` with its place in one that holds some.
+ */
 export function competencesOf(db, curriculumId) {
   if (curriculumId === null || curriculumId === undefined || !hasCompetences(db)) return [];
-  return rowsOf(db, curriculumId).map((row, index) => ({ id: row.id, number: index + 1, name: row.name, description: row.description, semester: row.semester }));
+  const legal = legalRowsOf(db, curriculumId);
+  const numberOf = new Map(legal.map((row, index) => [row.id, index + 1]));
+  const places = new Map();
+  return rowsOf(db, curriculumId).map((row, index) => {
+    const place = (places.get(row.legal_id) ?? 0) + 1;
+    places.set(row.legal_id, place);
+    const label = row.legal_id !== null ? `${numberOf.get(row.legal_id)}.${place}` : legal.length === 0 ? String(place) : `${noLegalMark}.${place}`;
+    return { id: row.id, number: index + 1, label, legalId: row.legal_id, name: row.name, description: row.description, semester: row.semester };
+  });
 }
 
 /** The curriculum a competence belongs to, for Undo and the record of who wrote it. */
 export function curriculumOfCompetence(db, id) {
   return competenceRow(db, id).curriculum_id;
+}
+
+/** The curriculum a legal competence belongs to. */
+export function curriculumOfLegalCompetence(db, id) {
+  return legalRow(db, id).curriculum_id;
 }
 
 /** The ids of `ids` in the order of `competences`, each once. */
@@ -149,64 +239,296 @@ function writeOrder(db, ids) {
   ids.forEach((id, index) => update.run(index, id));
 }
 
+/** Rewrites the competences' positions in the order they are shown, after anything that changed a group (L2). */
+const regroup = (db, curriculumId) => writeOrder(db, rowsOf(db, curriculumId).map((row) => row.id));
+
+function writeLegalOrder(db, ids) {
+  const update = db.prepare("UPDATE legal_competence SET position = ? WHERE id = ?");
+  ids.forEach((id, index) => update.run(index, id));
+}
+
 function refuseTaken(db, curriculumId, name, exceptId = null) {
   if (rowsOf(db, curriculumId).some((row) => row.id !== exceptId && nameKey(row.name) === nameKey(name))) {
     throw new ConflictError("exam.errors.competences.nameTaken", { name });
   }
 }
 
-function insertCompetence(db, curriculumId, { position, name, description, semester }, by) {
+function insertCompetence(db, curriculumId, { position, name, description, semester, legalId = null }, by) {
   return Number(
     db
-      .prepare("INSERT INTO competence (curriculum_id, position, name, description, semester, written_at, written_by, written_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(curriculumId, position, name, description, semester, ...stampOf(by)).lastInsertRowid
+      .prepare("INSERT INTO competence (curriculum_id, position, name, description, semester, legal_id, written_at, written_by, written_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(curriculumId, position, name, description, semester, legalId, ...stampOf(by)).lastInsertRowid
   );
 }
 
-/** Adds a competence at the end of a curriculum's list, in the first semester unless `semester` says otherwise. Answers its id. */
-export function addCompetence(db, curriculumId, { name, description, semester = 1 } = {}, by = null) {
+/**
+ * Adds a competence at the end of its group - that of the legal competence
+ * `legalId`, or of those without one -, in the first semester unless
+ * `semester` says otherwise. Answers its id.
+ */
+export function addCompetence(db, curriculumId, { name, description, semester = 1, legalId = null } = {}, by = null) {
   curriculumExists(db, curriculumId);
-  const values = { name: checkedName(name), description: checkedDescription(description), semester: checkedSemester(semester) };
+  const values = { name: checkedName(name), description: checkedDescription(description), semester: checkedSemester(semester), legalId: checkedLegalId(db, curriculumId, legalId) };
   return inTransaction(db, () => {
     refuseTaken(db, curriculumId, values.name);
     const { length } = rowsOf(db, curriculumId);
     if (length >= competenceLimit) throw new ConflictError("exam.errors.competences.limit", { max: competenceLimit });
-    return insertCompetence(db, curriculumId, { ...values, position: length }, by);
+    const id = insertCompetence(db, curriculumId, { ...values, position: length }, by);
+    regroup(db, curriculumId);
+    return id;
   });
 }
 
-/** Changes a competence's name, description or semester, each only when sent. Its ticks stay. */
-export function updateCompetence(db, id, { name, description, semester } = {}, by = null) {
+/**
+ * Changes a competence's name, description, semester or legal competence,
+ * each only when sent. Its ticks stay; given another legal competence, or
+ * none with null, it stands at the end of that group.
+ */
+export function updateCompetence(db, id, { name, description, semester, legalId } = {}, by = null) {
   const row = competenceRow(db, id);
   const values = {
     name: name === undefined ? row.name : checkedName(name),
     description: description === undefined ? row.description : checkedDescription(description),
     semester: semester === undefined ? row.semester : checkedSemester(semester),
+    legalId: legalId === undefined ? row.legal_id : checkedLegalId(db, row.curriculum_id, legalId),
   };
   refuseTaken(db, row.curriculum_id, values.name, id);
-  changeCompetence(db, row, values, by);
+  inTransaction(db, () => {
+    changeCompetence(db, row, values, by);
+    if (values.legalId !== row.legal_id) {
+      db.prepare("UPDATE competence SET position = (SELECT COUNT(*) FROM competence WHERE curriculum_id = ?) WHERE id = ?").run(row.curriculum_id, id);
+      regroup(db, row.curriculum_id);
+    }
+  });
 }
 
 /** Writes `values` into a competence's row, with its author when anything changed. */
 function changeCompetence(db, row, values, by) {
-  if (row.name === values.name && row.description === values.description && row.semester === values.semester) return;
-  db.prepare("UPDATE competence SET name = ?, description = ?, semester = ?, written_at = ?, written_by = ?, written_via = ? WHERE id = ?").run(
+  if (row.name === values.name && row.description === values.description && row.semester === values.semester && row.legal_id === values.legalId) return;
+  db.prepare("UPDATE competence SET name = ?, description = ?, semester = ?, legal_id = ?, written_at = ?, written_by = ?, written_via = ? WHERE id = ?").run(
     values.name,
     values.description,
+    values.semester,
+    values.legalId,
+    ...stampOf(by),
+    row.id
+  );
+}
+
+/**
+ * Moves a competence to `position` of a group, counted without it (L2): the
+ * group of the legal competence `legalId`, of those without one with null, or
+ * its own when `legalId` is left out. Its ticks stay.
+ */
+export function moveCompetence(db, id, { legalId, position } = {}) {
+  const row = competenceRow(db, id);
+  const target = legalId === undefined ? row.legal_id : checkedLegalId(db, row.curriculum_id, legalId);
+  const group = rowsOf(db, row.curriculum_id).filter((each) => each.id !== id && each.legal_id === target).map((each) => each.id);
+  if (!Number.isInteger(position) || position < 0 || position > group.length) throw new InvalidInputError("exam.errors.curriculum.position");
+  group.splice(position, 0, id);
+  inTransaction(db, () => {
+    db.prepare("UPDATE competence SET legal_id = ? WHERE id = ?").run(target, id);
+    // Only the order within the group has to hold here; `regroup` then counts every position anew.
+    writeOrder(db, group);
+    regroup(db, row.curriculum_id);
+  });
+}
+
+// ------------------------------------------------- writing the legal competences
+
+const legalNameKey = "exam.errors.legalCompetences.name";
+
+function refuseLegalTaken(db, curriculumId, name, exceptId = null) {
+  if (legalRowsOf(db, curriculumId).some((row) => row.id !== exceptId && nameKey(row.name) === nameKey(name))) {
+    throw new ConflictError("exam.errors.legalCompetences.nameTaken", { name });
+  }
+}
+
+/** The fields of a legal competence: the column each is stored in and its check. A semester left out is the first. */
+const legalFields = Object.freeze({
+  name: ["name", (value) => checkedName(value, legalNameKey)],
+  description: ["description", (value) => checkedText(value, descriptionMax, "exam.errors.legalCompetences.description")],
+  subjectMatter: ["subject_matter", (value) => checkedText(value, descriptionMax, "exam.errors.legalCompetences.subjectMatter")],
+  source: ["source", (value) => checkedText(value, sourceMax, "exam.errors.legalCompetences.source")],
+  semester: ["semester", (value) => checkedSemester(value === undefined ? 1 : value)],
+});
+
+/** One checked field of a legal competence; left out, it keeps what `row` has. */
+function legalValue(field, input, row = null) {
+  const [column, check] = legalFields[field];
+  return input?.[field] === undefined && row ? row[column] : check(input?.[field]);
+}
+
+/** The checked fields of a legal competence, each only when sent; `row` gives what is kept otherwise. */
+const legalValues = (input, row = null) => Object.fromEntries(Object.keys(legalFields).map((field) => [field, legalValue(field, input, row)]));
+
+function insertLegal(db, curriculumId, position, values, by) {
+  return Number(
+    db
+      .prepare(
+        "INSERT INTO legal_competence (curriculum_id, position, name, description, subject_matter, source, semester, written_at, written_by, written_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      )
+      .run(curriculumId, position, values.name, values.description, values.subjectMatter, values.source, values.semester, ...stampOf(by)).lastInsertRowid
+  );
+}
+
+function changeLegal(db, row, values, by) {
+  if (row.name === values.name && row.description === values.description && row.subject_matter === values.subjectMatter && row.source === values.source && row.semester === values.semester) return;
+  db.prepare("UPDATE legal_competence SET name = ?, description = ?, subject_matter = ?, source = ?, semester = ?, written_at = ?, written_by = ?, written_via = ? WHERE id = ?").run(
+    values.name,
+    values.description,
+    values.subjectMatter,
+    values.source,
     values.semester,
     ...stampOf(by),
     row.id
   );
 }
 
-/** Moves a competence to `position` of its curriculum's list, counted without it. */
-export function moveCompetence(db, id, { position } = {}) {
-  const row = competenceRow(db, id);
-  const ids = rowsOf(db, row.curriculum_id).map((each) => each.id).filter((each) => each !== id);
+/**
+ * Adds a legal competence at the end of a curriculum's, in the first semester
+ * unless `semester` says otherwise: `name`, `description` (the regulation's
+ * sentence), `subjectMatter` and `source`. Answers its id.
+ */
+export function addLegalCompetence(db, curriculumId, input = {}, by = null) {
+  curriculumExists(db, curriculumId);
+  const values = legalValues(input);
+  return inTransaction(db, () => {
+    refuseLegalTaken(db, curriculumId, values.name);
+    const { length } = legalRowsOf(db, curriculumId);
+    if (length >= legalCompetenceLimit) throw new ConflictError("exam.errors.legalCompetences.limit", { max: legalCompetenceLimit });
+    const id = insertLegal(db, curriculumId, length, values, by);
+    // The competences without a legal competence stand last from the first legal competence on.
+    regroup(db, curriculumId);
+    return id;
+  });
+}
+
+/** Changes a legal competence's name, texts or semester, each only when sent. Its competences stay. */
+export function updateLegalCompetence(db, id, input = {}, by = null) {
+  const row = legalRow(db, id);
+  const values = legalValues(input, row);
+  refuseLegalTaken(db, row.curriculum_id, values.name, id);
+  changeLegal(db, row, values, by);
+}
+
+/** Moves a legal competence to `position` of its curriculum's, counted without it; its competences move with it. */
+export function moveLegalCompetence(db, id, { position } = {}) {
+  const row = legalRow(db, id);
+  const ids = legalRowsOf(db, row.curriculum_id).map((each) => each.id).filter((each) => each !== id);
   if (!Number.isInteger(position) || position < 0 || position > ids.length) throw new InvalidInputError("exam.errors.curriculum.position");
   ids.splice(position, 0, id);
-  inTransaction(db, () => writeOrder(db, ids));
+  inTransaction(db, () => {
+    writeLegalOrder(db, ids);
+    regroup(db, row.curriculum_id);
+  });
 }
+
+/**
+ * Removes a legal competence (L4). No competence and no tick goes with it:
+ * its competences stay, without a legal competence. Answers `{ removed, name,
+ * competences: [{ id, name }] }`, the competences that lost it.
+ */
+export function removeLegalCompetence(db, id) {
+  const row = legalRow(db, id);
+  return inTransaction(db, () => {
+    const competences = rowsOf(db, row.curriculum_id).filter((each) => each.legal_id === id).map((each) => ({ id: each.id, name: each.name }));
+    db.prepare("DELETE FROM legal_competence WHERE id = ?").run(id);
+    writeLegalOrder(db, legalRowsOf(db, row.curriculum_id).map((each) => each.id));
+    regroup(db, row.curriculum_id);
+    return { removed: id, name: row.name, competences };
+  });
+}
+
+/**
+ * What Undo needs to bring legal competence `id` back (`undo.js`, L4): read
+ * before the removal, `restore()` puts it at its place under its id and links
+ * again each of its competences that still exists and has no legal
+ * competence. Inside the caller's transaction. Answers false when it can no
+ * longer come back: its curriculum is gone, its name taken or the list full.
+ */
+export function keptLegalCompetence(db, id) {
+  const row = { ...legalRow(db, id) };
+  const competences = rowsOf(db, row.curriculum_id).filter((each) => each.legal_id === id).map((each) => each.id);
+  return () => {
+    if (!db.prepare("SELECT 1 FROM curriculum WHERE id = ?").get(row.curriculum_id)) return false;
+    const others = legalRowsOf(db, row.curriculum_id);
+    if (others.length >= legalCompetenceLimit || db.prepare("SELECT 1 FROM legal_competence WHERE id = ?").get(id) || others.some((each) => nameKey(each.name) === nameKey(row.name))) return false;
+    const columns = Object.keys(row);
+    db.prepare(`INSERT INTO legal_competence (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(...Object.values(row));
+    const ids = others.map((each) => each.id);
+    ids.splice(Math.min(row.position, ids.length), 0, id);
+    writeLegalOrder(db, ids);
+    const link = db.prepare("UPDATE competence SET legal_id = ? WHERE id = ? AND curriculum_id = ? AND legal_id IS NULL");
+    for (const competenceId of competences) link.run(id, competenceId, row.curriculum_id);
+    regroup(db, row.curriculum_id);
+    return true;
+  };
+}
+
+/**
+ * Writes a curriculum's legal competences as a whole, in the order sent
+ * (`set_legal_competences`, L8): an entry with an `id` changes that one and
+ * keeps its competences, one without adds one, and one not sent is removed,
+ * which leaves its competences and their ticks in place. All or nothing:
+ * every refused part is a problem at its field. Answers `{ removed:
+ * [{ removed, name, competences }] }`.
+ */
+export function setLegalCompetences(db, curriculumId, entries, by = null) {
+  curriculumExists(db, curriculumId);
+  const known = new Map(legalRowsOf(db, curriculumId).map((row) => [row.id, row]));
+  const problems = [];
+  if (!Array.isArray(entries)) problems.push(problemAt("legalCompetences", "exam.errors.legalCompetences.list"));
+  else if (entries.length > legalCompetenceLimit) problems.push(problemAt("legalCompetences", "exam.errors.legalCompetences.limit", { max: legalCompetenceLimit }));
+  const names = new Set();
+  const ids = new Set();
+  const checked = (Array.isArray(entries) ? entries : []).map((entry, index) => {
+    const attempt = attemptAt(problems, `legalCompetences[${index}]`);
+    const id = entry?.id ?? null;
+    attempt("id", () => {
+      if (id === null) return;
+      if (!known.has(id)) throw new InvalidInputError("exam.errors.legalCompetences.foreign", { id: String(id) });
+      if (ids.has(id)) throw new InvalidInputError("exam.errors.legalCompetences.twice", { id });
+      ids.add(id);
+    });
+    const row = known.get(id) ?? null;
+    const one = (field) => attempt(field, () => legalValue(field, entry, row));
+    const name = attempt("name", () => {
+      const text = checkedName(entry?.name, legalNameKey);
+      if (names.has(nameKey(text))) throw new ConflictError("exam.errors.legalCompetences.nameTaken", { name: text });
+      names.add(nameKey(text));
+      return text;
+    });
+    // A text or semester left out keeps what a known legal competence has; a new one starts in the first semester.
+    return { id, name, description: one("description"), subjectMatter: one("subjectMatter"), source: one("source"), semester: one("semester") };
+  });
+  refuseProblems(problems);
+  return inTransaction(db, () => {
+    const removed = [...known.keys()].filter((id) => !ids.has(id)).map((id) => removeLegalCompetence(db, id));
+    // Two may swap their names: out of the way first, since the names are unique at every step.
+    const aside = db.prepare("UPDATE legal_competence SET name = ? WHERE id = ?");
+    for (const { id, name } of checked) if (id !== null && known.get(id).name !== name) aside.run(`\u0001${id}`, id);
+    const order = checked.map(({ id, ...values }) => {
+      if (id === null) return insertLegal(db, curriculumId, known.size, values, by);
+      changeLegal(db, known.get(id), values, by);
+      return id;
+    });
+    writeLegalOrder(db, order);
+    regroup(db, curriculumId);
+    return { removed };
+  });
+}
+
+/** Runs a check of one field of one entry of a list written as a whole; a refusal becomes a problem at that field and answers null. */
+const attemptAt = (problems, at) => (field, fn) => {
+  try {
+    return fn();
+  } catch (error) {
+    if (!(error instanceof InvalidInputError || error instanceof ConflictError)) throw error;
+    problems.push(problemAt(`${at}.${field}`, error.key, error.params));
+    return null;
+  }
+};
 
 // ------------------------------------------------------ the ticks of one competence
 
@@ -260,7 +582,7 @@ export function removeCompetence(db, id) {
 
 /**
  * What Undo needs to bring competence `id` back (`undo.js`): read before the
- * removal, `restore()` puts it at its place with every tick whose page, test,
+ * removal, `restore()` puts it at its place, with its legal competence and with every tick whose page, test,
  * column or result is still there. Inside the caller's transaction. Answers
  * false when it can no longer come back: its curriculum is gone, its name
  * taken or the list full.
@@ -272,11 +594,14 @@ export function keptCompetence(db, id) {
     if (!db.prepare("SELECT 1 FROM curriculum WHERE id = ?").get(row.curriculum_id)) return false;
     const others = rowsOf(db, row.curriculum_id);
     if (others.length >= competenceLimit || others.some((each) => each.id === id || nameKey(each.name) === nameKey(row.name))) return false;
-    const columns = Object.keys(row);
-    db.prepare(`INSERT INTO competence (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(...Object.values(row));
+    // Its legal competence, when that one is still there (L4).
+    const back = { ...row, ...(row.legal_id !== undefined ? { legal_id: row.legal_id !== null && db.prepare("SELECT 1 FROM legal_competence WHERE id = ?").get(row.legal_id) ? row.legal_id : null } : {}) };
+    const columns = Object.keys(back);
+    db.prepare(`INSERT INTO competence (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(...Object.values(back));
     const ids = others.map((each) => each.id);
     ids.splice(Math.min(row.position, ids.length), 0, id);
     writeOrder(db, ids);
+    regroup(db, row.curriculum_id);
     for (const { place, row: tick } of ticks) {
       if (db.prepare(`SELECT 1 WHERE ${place.there}`).get(tick[place.key]) === undefined) continue;
       const names = Object.keys(tick);
@@ -290,7 +615,10 @@ export function keptCompetence(db, id) {
  * Writes a curriculum's competences as a whole, in the order sent
  * (`set_competences`, D8): an entry with an `id` changes that competence and
  * keeps its ticks, one without adds a competence, and one not sent goes with
- * its ticks. All or nothing: every refused part is a problem at its field.
+ * its ticks. An entry's `legalId` names its legal competence (L8): left out,
+ * a known competence keeps its own and a new one has none; null takes it
+ * away. The competences then stand in the order sent within each legal
+ * competence. All or nothing: every refused part is a problem at its field.
  * Answers `{ removed: [{ removed, name, ticks }] }`.
  */
 export function setCompetences(db, curriculumId, entries, by = null) {
@@ -302,15 +630,7 @@ export function setCompetences(db, curriculumId, entries, by = null) {
   const names = new Set();
   const ids = new Set();
   const checked = (Array.isArray(entries) ? entries : []).map((entry, index) => {
-    const attempt = (field, fn) => {
-      try {
-        return fn();
-      } catch (error) {
-        if (!(error instanceof InvalidInputError || error instanceof ConflictError)) throw error;
-        problems.push(problemAt(`competences[${index}].${field}`, error.key, error.params));
-        return null;
-      }
-    };
+    const attempt = attemptAt(problems, `competences[${index}]`);
     const id = entry?.id ?? null;
     attempt("id", () => {
       if (id === null) return;
@@ -330,6 +650,7 @@ export function setCompetences(db, curriculumId, entries, by = null) {
       // A description or semester left out keeps what a known competence has; a new one starts in the first semester.
       description: attempt("description", () => (entry?.description === undefined && known.has(id) ? known.get(id).description : checkedDescription(entry?.description))),
       semester: attempt("semester", () => checkedSemester(entry?.semester === undefined ? (known.has(id) ? known.get(id).semester : 1) : entry.semester)),
+      legalId: attempt("legalId", () => (entry?.legalId === undefined ? (known.get(id)?.legal_id ?? null) : checkedLegalId(db, curriculumId, entry.legalId))),
     };
   });
   refuseProblems(problems);
@@ -344,6 +665,7 @@ export function setCompetences(db, curriculumId, entries, by = null) {
       return id;
     });
     writeOrder(db, order);
+    regroup(db, curriculumId);
     return { removed };
   });
 }
@@ -581,8 +903,9 @@ export function assessedBy(db, course, competences = competencesOf(db, course.cu
  * anybody; a student misses it then while no result of theirs assesses it for
  * them, an exam's included. `results` are `[{ columnId, username, exam, own }]`,
  * `own` the ids that apply in place of the column's or null. Answers
- * `{ notAssessed: [id], students: Map(username → [id]) }`, each in the
- * curriculum's order; `students` names those who miss something.
+ * `{ notAssessed: [id], students: Map(username → [id]), held: Map(username →
+ * Set(id)) }`, the lists in the curriculum's order; `students` names those
+ * who miss something, `held` says for everybody what they are assessed in.
  */
 export function missingFrom({ competences, columns, results, usernames }) {
   const opened = new Set();
@@ -600,5 +923,22 @@ export function missingFrom({ competences, columns, results, usernames }) {
     const missing = competences.filter(({ id }) => opened.has(id) && !has.has(id)).map(({ id }) => id);
     if (missing.length > 0) students.set(username, missing);
   }
-  return { notAssessed: competences.filter(({ id }) => !opened.has(id)).map(({ id }) => id), students };
+  return { notAssessed: competences.filter(({ id }) => !opened.has(id)).map(({ id }) => id), students, held };
+}
+
+/**
+ * How far each legal competence is covered (L5): `[{ id, state, assessed:
+ * [id], open: [id] }]` in the legal competences' order, `state` `all`, `some`
+ * or `none` of its competences being in `assessed`, a set of competence ids,
+ * or `empty` for a legal competence without competences. Called with what the
+ * course assessed and with what one student is assessed in. No count becomes
+ * a share, and nothing is stored.
+ */
+export function coverageOf({ legalCompetences, competences, assessed }) {
+  return legalCompetences.map(({ id }) => {
+    const own = competences.filter((competence) => competence.legalId === id).map((competence) => competence.id);
+    const done = own.filter((each) => assessed.has(each));
+    const state = own.length === 0 ? "empty" : done.length === own.length ? "all" : done.length > 0 ? "some" : "none";
+    return { id, state, assessed: done, open: own.filter((each) => !assessed.has(each)) };
+  });
 }

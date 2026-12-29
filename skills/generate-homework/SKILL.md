@@ -77,7 +77,9 @@ dropped there too. Then ask **in one block**, only what is not already known:
 
 Where the course's curriculum holds competences (`get_course` names it, `get_curriculum` answers `competences`
 with their descriptions and the ones each page carries), name those of the pages the
-homework rests on and ask which ones it is to assess; each of them needs a task. Offer to tick them at its page
+homework rests on and ask which ones it is to assess; each of them needs a task. Name a competence by its `label` (`1.2`); where it has a legal competence (`legalId`, see `legalCompetences`), that one's
+`description` is the regulation's sentence and `subjectMatter` its Lehrstoff - the measure of what a task may ask.
+Nothing is ticked on a legal competence. Offer to tick them at its page
 with `set_competence_ticks` once it stands in the curriculum.
 
 Do not generate before this is answered.

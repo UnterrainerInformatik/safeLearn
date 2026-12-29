@@ -1418,10 +1418,11 @@
       "corpus": []
     },
     "test/exam-competences.test.js": {
-      "what": "Competences without a browser (curriculum-competences), over a database of their own: the migration keeps every column, result, note and planned row and lets in the third exam kind only with a mode; a curriculum's competences added, renamed, described, moved and removed with their ticks and brought back, refused by name, length, number and uniqueness; ticks of a page by its path in every item, an online test's own and those derived from its units' presentations; a corrected path carrying its ticks; what a column assesses from its planned item, its handouts, its units and its own ticks, a result's own competences in an exam; who misses an assessment by the spec's examples, nothing for a closed year or a course without a curriculum, quickly for 30 students and 40 columns; no student's answer naming any of it",
+      "what": "Competences without a browser (curriculum-competences), over a database of their own: the migration keeps every column, result, note and planned row and lets in the third exam kind only with a mode; a curriculum's competences added, renamed, described, moved and removed with their ticks and brought back, refused by name, length, number and uniqueness; ticks of a page by its path in every item, an online test's own and those derived from its units' presentations; a corrected path carrying its ticks; what a column assesses from its planned item, its handouts, its units and its own ticks, a result's own competences in an exam; who misses an assessment by the spec's examples, nothing for a closed year or a course without a curriculum, quickly for 30 students and 40 columns; no student's answer naming any of it; legal competences above them (legal-competences): added, moved with their group, removed without removing a competence or a tick and brought back by Undo, written as a whole; a competence's label by its group, in a curriculum without legal competences and beside ones that have some; a competence of another curriculum's legal competence refused; coverage of a legal competence for the course and for a student; the migration to 063 giving every competence a legal twin",
       "guards": [
         "exam/competences.js",
         "exam/migrations/062-competences.sql",
+        "exam/migrations/063-legal-competences.sql",
         "exam/gradebook.js",
         "exam/grading.js",
         "exam/curriculum.js",

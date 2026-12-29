@@ -39,7 +39,7 @@ import { openNewOnlineTest, openPlannedSettings, plannedIcon } from "./planned.j
 import { plannedKindName } from "./planned-words.js";
 import { icon } from "./icons.js";
 import { barQuery } from "./bar.js";
-import { CompetenceList, competenceTexts, CompetenceTicks, hideTip } from "./competences.js";
+import { CompetenceList, competenceTexts, CompetenceTicks, hideTip, withLegal } from "./competences.js";
 import { kindBadge } from "./kind-badge.js";
 import { ChangeMarks } from "./change-marks.js";
 
@@ -206,6 +206,7 @@ class CurriculumView extends ExamElement {
 
   render(data) {
     this.data = data;
+    withLegal(data.competences, data.legalCompetences);
     // The lesson plans as the full reading answers them, with the courses in the reader's scope and their own course.
     this.forecasts = data.forecasts ?? [];
     this.root ??= h("div", { class: "sl-exam sl-exam-curriculum" });
@@ -243,6 +244,8 @@ class CurriculumView extends ExamElement {
    */
   take(curriculum, focusKey = this.focusKey()) {
     this.data = curriculum;
+    // Each competence with its legal competence, for the groups, the tips and the names (legal-competences L7).
+    withLegal(curriculum.competences, curriculum.legalCompetences);
     const led = /^(?:item-brick|item|note|text|planned|another-page)-(\d+)$/.exec(focusKey ?? "");
     const block = led && curriculum.blocks.find((each) => each.items.some((item) => item.id === Number(led[1])));
     if (block) this.fold([block.id], false);
@@ -300,9 +303,12 @@ class CurriculumView extends ExamElement {
     const semesters = [1, 2].map((semester) => this.semester(semester));
     const first = data.blocks.length === 0 ? h("div", { class: "sl-exam-curriculum-first" }, h("p", {}, t("exam.curriculum.firstStep")), h("p", { class: "sl-exam-quiet" }, t("exam.curriculum.firstStepAssistant"))) : null;
     hideTip();
+    this.ticks.fit();
     this.root.classList.toggle("has-ticks", (data.competences ?? []).length > 0 && this.ticks.columns);
     this.root.style.setProperty("--sl-exam-ticks", String((data.competences ?? []).length));
-    this.root.replaceChildren(...[this.help, toolbar, this.lessonPlans(), this.competences.section(), first, this.goneLine(), this.marks.line(), this.ticks.head(), ...semesters, competenceTexts(data.competences ?? [], (competence) => this.ticks.ungradedWords(competence))].filter(Boolean));
+    // A column as wide as its widest label needs.
+    this.root.style.setProperty("--sl-exam-tick-column", `${this.ticks.column}px`);
+    this.root.replaceChildren(...[this.help, toolbar, this.lessonPlans(), this.competences.section(), first, this.goneLine(), this.marks.line(), this.ticks.head(), ...semesters, competenceTexts(data.competences ?? [], (competence) => this.ticks.ungradedWords(competence), data.legalCompetences ?? [])].filter(Boolean));
     // Every item one stop of the Tab key; its grip, fields, link and button are reached from it (planning-ui-foundations D7).
     settleBricks(this.root);
     this.settleChanges();
@@ -405,9 +411,10 @@ class CurriculumView extends ExamElement {
         const count = Math.max(data.usedBy ?? 0, named.length);
         const courses = count === 0 ? null : named.length === count ? t("exam.curriculum.deleteCourses", { count, courses: named.join(", ") }) : named.length > 0 ? t("exam.curriculum.deleteCoursesSome", { count, courses: named.join(", "), others: count - named.length }) : t("exam.curriculum.deleteCoursesCount", { count });
         const competences = (data.competences ?? []).length;
+        const legal = (data.legalCompetences ?? []).length;
         return {
           title: t("exam.curriculum.deleteTitle", { name: data.name }),
-          losses: [t("exam.curriculum.deleteBlocks", { blocks: data.blocks.length, items }), plans.length > 0 ? t("exam.curriculum.deletePlans", { count: plans.length, names: plans.join(", ") }) : null, competences > 0 ? t("exam.competences.deleteLoss", { count: competences }) : null, courses],
+          losses: [t("exam.curriculum.deleteBlocks", { blocks: data.blocks.length, items }), plans.length > 0 ? t("exam.curriculum.deletePlans", { count: plans.length, names: plans.join(", ") }) : null, legal > 0 ? t("exam.legalCompetences.deleteLoss", { count: legal }) : null, competences > 0 ? t("exam.competences.deleteLoss", { count: competences }) : null, courses],
           note: count > 0 ? t("exam.curriculum.deleteNote", { count }) : null,
           confirm: t("exam.curriculum.deleteConfirm"),
         };
@@ -829,6 +836,12 @@ class CurriculumView extends ExamElement {
   sourceOf(element) {
     // The boxes' columns are no part of what a brick is grabbed by (curriculum-competences D6).
     if (element.closest(".sl-exam-ticks")) return null;
+    // A legal competence by its grip: it moves with its competences.
+    const legal = element.closest("[data-legal-handle]");
+    if (legal) {
+      const row = legal.closest("li");
+      return { kind: "legal", id: Number(legal.dataset.legalHandle), element: row, label: row.querySelector(".sl-exam-legal-name").textContent.trim() };
+    }
     const competence = element.closest("[data-competence-handle]");
     if (competence) {
       const row = competence.closest("li");
@@ -851,9 +864,17 @@ class CurriculumView extends ExamElement {
   targetAt(x, y, dragged) {
     const under = document.elementFromPoint(x, y);
     if (!under || !this.root.contains(under)) return null;
-    if (dragged.kind === "competence") {
-      const rows = [...(under.closest(".sl-exam-competence-list")?.querySelectorAll(":scope > li") ?? [])].filter((row) => Number(row.dataset.competenceRow) !== dragged.id);
+    if (dragged.kind === "legal") {
+      const rows = [...(under.closest(".sl-exam-legal-list")?.querySelectorAll(":scope > li[data-legal-row]") ?? [])].filter((row) => Number(row.dataset.legalRow) !== dragged.id);
       return nearestOf(rows, y) ?? null;
+    }
+    if (dragged.kind === "competence") {
+      // Within the group under the pointer, a group without competences takes it as its first, and between two groups the nearer one counts.
+      const groups = [...this.root.querySelectorAll(".sl-exam-competences .sl-exam-competence-list")];
+      const group = under.closest(".sl-exam-legal")?.querySelector(".sl-exam-competence-list") ?? under.closest(".sl-exam-competence-list") ?? (under.closest(".sl-exam-competences") ? nearestOf(groups, y)?.element : null);
+      if (!group) return null;
+      const rows = [...group.querySelectorAll(":scope > li")].filter((row) => Number(row.dataset.competenceRow) !== dragged.id);
+      return nearestOf(rows, y) ?? { element: group.closest(".sl-exam-legal")?.querySelector(".sl-exam-legal-row") ?? group, zone: "into" };
     }
     if (dragged.kind === "item") {
       const li = under.closest(".sl-exam-item");
@@ -877,9 +898,16 @@ class CurriculumView extends ExamElement {
   }
 
   dropAt(dragged, element, zone) {
+    if (dragged.kind === "legal") {
+      const rows = [...element.parentElement.querySelectorAll(":scope > li[data-legal-row]")].filter((row) => Number(row.dataset.legalRow) !== dragged.id);
+      return this.change(`/legal-competences/${dragged.id}/move`, "PUT", { position: rows.indexOf(element) + (zone === "after" ? 1 : 0) }, { focusKey: `legal-${dragged.id}` });
+    }
     if (dragged.kind === "competence") {
-      const rows = [...element.parentElement.children].filter((row) => Number(row.dataset.competenceRow) !== dragged.id);
-      return this.change(`/competences/${dragged.id}/move`, "PUT", { position: rows.indexOf(element) + (zone === "after" ? 1 : 0) }, { focusKey: `competence-${dragged.id}` });
+      // The list it lands in names its legal competence; the flat list and the last group name none.
+      const list = zone === "into" ? element.closest(".sl-exam-legal")?.querySelector(".sl-exam-competence-list") ?? element : element.parentElement;
+      const rows = [...list.children].filter((row) => Number(row.dataset.competenceRow) !== dragged.id);
+      const legalId = list.dataset.legal === "" ? null : Number(list.dataset.legal);
+      return this.change(`/competences/${dragged.id}/move`, "PUT", { legalId, position: zone === "into" ? 0 : rows.indexOf(element) + (zone === "after" ? 1 : 0) }, { focusKey: `competence-${dragged.id}` });
     }
     if (dragged.kind === "item") {
       const folded = element.closest(".sl-exam-block")?.classList.contains("is-folded") === true;

@@ -73,7 +73,9 @@ not already known:
 
 Where the course's curriculum holds competences (`get_course` names it, `get_curriculum` answers `competences`
 with their descriptions and the ones each page carries), name those of the pages in scope
-and ask which one or two the Kurztest is to assess - five questions do not cover more. Offer to tick them at its
+and ask which one or two the Kurztest is to assess - five questions do not cover more. Name a competence by its `label` (`1.2`); where it has a legal competence (`legalId`, see `legalCompetences`), that one's
+`description` is the regulation's sentence and `subjectMatter` its Lehrstoff - the measure of what a task may ask.
+Nothing is ticked on a legal competence. Offer to tick them at its
 page with `set_competence_ticks` once it stands in the curriculum.
 
 Do not generate before this is answered.

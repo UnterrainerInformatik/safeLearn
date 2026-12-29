@@ -28,7 +28,7 @@ import { gradebookView, markedSnapshot, setResultsAnnounced } from "../actions.j
 import { getForecast, hasForecasts, plannedHomeworkPaths } from "../forecast.js";
 import { homeworkHandoutTitle, titleMatches } from "../handout-title.js";
 import { ConflictError, inTransaction, weightCategories } from "../classes.js";
-import { assignmentArgs, competenceViews, destroys, groupArgs, id, reads, teamsSchema, writes } from "./shared.js";
+import { assignmentArgs, destroys, groupArgs, id, reads, teamsSchema, withCompetenceViews, writes } from "./shared.js";
 import { platform } from "../submission-platform/index.js";
 import { createColumnWithAssignment, slugLeftBehind } from "../submissions.js";
 import { getHomeworkHandout, homeworkWarnings, requireHomeworkFor, splitHandoutArgs, updateHomeworkHandout } from "../homework.js";
@@ -109,8 +109,6 @@ function withHandoutSuggestions(db, view) {
 /** The ids of competences a column or an exam's result is given (curriculum-competences D8); the server's check refuses a wrong one. */
 const competenceIds = (what) => z.array(z.number().int()).optional().describe(what);
 
-/** A gradebook's view with its competences' semesters as the tools name them. */
-const withCompetenceNames = (view) => (view.competences ? { ...view, competences: competenceViews(view.competences) } : view);
 
 const threshold = (grade) => z.number().describe(`Grade ${grade} from this percentage on.`);
 
@@ -203,11 +201,16 @@ export function gradebookTools(db, { tool, seen }) {
         "the exam's grade for a student graded in it) and `categories`, the ones it covers. Each result in it carries the `mode` " +
         "and `categories` that apply to its student and `own`: whether they are that result's own or its column's. A category " +
         "an exam replaces for a student names the exam columns in `replacedBy`. " +
-        "Where the course's curriculum holds competences, `competences` lists them (`id`, `number`, `name`, `description`, `semester`), each column " +
+        "Where the course's curriculum holds competences, `competences` lists them (`id`, `number`, `label`, `legalId`, `name`, `description`, `semester`), each column " +
         "that can assess any carries `competences`: `inherited` from the curriculum's ticks and `own`, ticked on the column, and an exam's result " +
         "its `competences` where it has its own in place of the column's. `missing`, only in an open school year and the same in either semester: " +
         "`students`, by username the ids of the competences in which this student has no result though the course assessed them in a column that is " +
-        "no exam, and `notAssessed`, the ids the course has not assessed yet. That is for teachers only. " +
+        "no exam, and `notAssessed`, the ids the course has not assessed yet. Where the curriculum holds legal competences, `legalCompetences` " +
+        "lists them (`id`, `number`, `name`, `description`, `subjectMatter`, `source`, `semester`) and `legalCoverage`, only in an open school " +
+        "year, says how far each is covered: `course`, per legal competence its `state` - `all`, `some` or `none` of its competences assessed " +
+        "in the course, or `empty` when it has none - with the ids `assessed` and `open`, and `students`, by username the same counting the " +
+        "competences that student is assessed in. It is no grade and no percentage; what a student is missing stays `missing`, per competence. " +
+        "That is for teachers only. " +
         "Each student's semester carries two texts: `privateNote` is for teachers only - never quote it to a student or put it " +
         "into anything a student reads; `feedback` is addressed to the student, who sees it under the semester's grade." +
         (adapter
@@ -219,7 +222,7 @@ export function gradebookTools(db, { tool, seen }) {
           : "") +
         handoutNote +
         " To read only a course's columns - their kind, name, date, handout, `dueFollows` - send `students: false`: the answer " +
-        "then has no `missing.students`, no rows, no student, result, grade, note or feedback, and is far smaller. A homework column without a " +
+        "then has no `missing.students`, no `legalCoverage.students`, no rows, no student, result, grade, note or feedback, and is far smaller. A homework column without a " +
         "handout carries `handoutSuggestion` when exactly one homework page of the course's lesson plan matches its name: " +
         "after asking the teacher, set it with update_column's `handout`; the lesson plan's planned homework of that page is " +
         "then no longer shown.",
@@ -230,7 +233,7 @@ export function gradebookTools(db, { tool, seen }) {
       },
       annotations: reads,
       handler: async ({ courseId, semester, students }, req) =>
-        withCompetenceNames(withHandoutSuggestions(db, gradebookView(db, await seen(req, "course", courseId), semester ?? null, { students: students !== false }))),
+        withCompetenceViews(withHandoutSuggestions(db, gradebookView(db, await seen(req, "course", courseId), semester ?? null, { students: students !== false }))),
     }),
 
     // ------------------------------------------------------------ entering grades

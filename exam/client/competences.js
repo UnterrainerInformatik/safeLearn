@@ -12,6 +12,12 @@
  * - `CompetenceList`: the curriculum's section that lists and edits them.
  *
  * Who is missing what is the server's answer everywhere, never computed here.
+ *
+ * Above the competences stand the curriculum's legal competences
+ * (legal-competences design L7): the regulation's sentences, a reference
+ * only. Wherever competences are listed they stand under theirs, and a
+ * competence is shown by the `label` the server computed, never by one built
+ * here. A curriculum without legal competences shows the flat list.
  */
 
 import { announce, clearRefusals, countedAsSaving, examApi, focusField, h, popover, refusal, refusalNotice, saveOnChange, t } from "./frame.js";
@@ -27,21 +33,92 @@ const BRICK = 320;
 const LEAVE_MS = 120;
 
 export const semesterName = (semester) => (semester === 1 ? t("exam.curriculum.semester1") : semester === 2 ? t("exam.curriculum.semester2") : t("exam.competences.year"));
-/** `2 Design`: how a competence is named wherever its number alone would not tell. */
-export const competenceName = (competence) => t("exam.competences.named", { number: competence.number, name: competence.name });
+/** `1.2 Design`: how a competence is named wherever its label alone would not tell. */
+export const competenceName = (competence) => t("exam.competences.named", { number: competence.label ?? competence.number, name: competence.name });
+/** `1 Develop distributed systems`: a legal competence by its number and name. */
+export const legalName = (legal) => t("exam.competences.named", { number: legal.number, name: legal.name });
+
+/**
+ * A competence's name for assistive technology: the label of one without a
+ * legal competence beside others that have one starts with a dash, which is
+ * said in words.
+ */
+export const spokenName = (competence) =>
+  competence.legalId === null && /^\D/.test(competence.label ?? "") ? t("exam.legalCompetences.unlinkedNamed", { place: competence.label.replace(/^\D+/, ""), name: competence.name }) : competenceName(competence);
+
+/** Gives each competence its legal competence as `legal`, or null; answers the competences. */
+export function withLegal(competences = [], legalCompetences = []) {
+  const known = new Map(legalCompetences.map((legal) => [legal.id, legal]));
+  for (const competence of competences) competence.legal = known.get(competence.legalId) ?? null;
+  return competences;
+}
+
+/** What heads the competences of a legal competence, or those without one. */
+const groupName = (legal) => (legal ? legalName(legal) : t("exam.legalCompetences.without"));
+
+/**
+ * `competences`, which come in the curriculum's order, as the runs they form:
+ * `[{ legal, competences }]`, `legal` null for those without a legal
+ * competence. Null when none of them has one: then they are a flat list.
+ */
+export function groupsOf(competences) {
+  if (!competences.some((competence) => competence.legal)) return null;
+  const groups = [];
+  for (const competence of competences) {
+    if (groups.at(-1)?.legal !== competence.legal) groups.push({ legal: competence.legal, competences: [] });
+    groups.at(-1).competences.push(competence);
+  }
+  return groups;
+}
+
+/** The competences of `ids` as a list under their legal competences, or a plain one; `more(group)` may add words to a group's heading. */
+export function groupedList(competences, ids, more = () => null) {
+  const named = competences.filter((competence) => ids.includes(competence.id));
+  const items = (list) => h("ul", {}, list.map((competence) => h("li", {}, competenceName(competence))));
+  const groups = groupsOf(named);
+  if (!groups) return [items(named)];
+  return groups.flatMap((group) => {
+    const words = more(group);
+    return [h("p", { class: "sl-exam-competence-group-name" }, groupName(group.legal), words ? h("span", { class: "sl-exam-quiet" }, ` – ${words}`) : null), items(group.competences)];
+  });
+}
+
+/** How far a legal competence is covered, in words (`competences`): all, some or none of its competences assessed, or it has none. */
+export const coverageWords = (state) =>
+  state === "all"
+    ? t("exam.legalCompetences.coverage.all")
+    : state === "some"
+      ? t("exam.legalCompetences.coverage.some")
+      : state === "none"
+        ? t("exam.legalCompetences.coverage.none")
+        : t("exam.legalCompetences.coverage.empty");
 
 /** The id of the text that describes a competence to assistive technology (`competenceTexts`). */
 const textId = (id) => `sl-exam-competence-text-${id}`;
+const legalTextId = (id) => `sl-exam-legal-text-${id}`;
 
 /** What describes a competence in words alone: its semester, its text, and what more there is to say. */
-const describedWords = (competence, more = null) => [`${semesterName(competence.semester)}.`, competence.description, more].filter(Boolean).join(" ");
+const describedWords = (competence, more = null) =>
+  [`${semesterName(competence.semester)}.`, competence.legal ? `${t("exam.legalCompetences.of", { name: legalName(competence.legal) })}.` : null, competence.description, more].filter(Boolean).join(" ");
+
+/** A legal competence in words alone: its semester, the regulation's sentence, its subject matter and its source. */
+const legalWords = (legal) =>
+  [
+    `${semesterName(legal.semester)}.`,
+    legal.description,
+    legal.subjectMatter ? `${t("exam.legalCompetences.subjectMatter")}: ${legal.subjectMatter}` : null,
+    legal.source ? `${t("exam.legalCompetences.source")}: ${legal.source}` : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
 /** The descriptions as hidden text, for `aria-describedby`; the visible one is drawn on demand. */
-export function competenceTexts(competences, extra = () => null) {
+export function competenceTexts(competences, extra = () => null, legalCompetences = []) {
   return h(
     "div",
     { class: "sl-exam-competence-texts", hidden: true },
-    competences.map((each) => h("p", { id: textId(each.id) }, describedWords(each, extra(each))))
+    competences.map((each) => h("p", { id: textId(each.id) }, describedWords(each, extra(each)))),
+    legalCompetences.map((each) => h("p", { id: legalTextId(each.id) }, legalWords(each)))
   );
 }
 
@@ -57,16 +134,26 @@ export function withTip(element, content) {
   return element;
 }
 
-/** A competence's description as a tip: its name, its semester, its text and, with `more`, a warning in words. */
+/** A competence's description as a tip: its name, its semester, its legal competence, its text and, with `more`, a warning in words. */
 export const competenceTip = (competence, more = () => null) => () => {
   const words = more();
   return [
     h("strong", {}, competenceName(competence)),
     h("span", { class: "sl-exam-tip-quiet" }, semesterName(competence.semester)),
+    competence.legal ? h("span", { class: "sl-exam-tip-quiet" }, t("exam.legalCompetences.of", { name: legalName(competence.legal) })) : null,
     competence.description ? h("p", {}, competence.description) : null,
     words ? h("p", { class: "sl-exam-tip-more" }, icon("triangle-alert"), " ", words) : null,
   ];
 };
+
+/** A legal competence as a tip: its name and semester, the regulation's sentence, its subject matter and its source; an empty text is left out. */
+export const legalTip = (legal) => () => [
+  h("strong", {}, legalName(legal)),
+  h("span", { class: "sl-exam-tip-quiet" }, semesterName(legal.semester)),
+  legal.description ? h("p", {}, legal.description) : null,
+  legal.subjectMatter ? h("p", {}, h("span", { class: "sl-exam-tip-term" }, `${t("exam.legalCompetences.subjectMatter")}: `), legal.subjectMatter) : null,
+  legal.source ? h("p", { class: "sl-exam-tip-source" }, legal.source) : null,
+];
 
 /** The tip that is open, `{ anchor, element }`, and the timer that closes it. */
 let shown = null;
@@ -118,7 +205,8 @@ function showTip(anchor) {
 
 const tipAnchor = (target) => (target instanceof Element ? target.closest("[data-sl-tip]") : null);
 document.addEventListener("pointerover", (event) => {
-  const anchor = event.pointerType === "touch" ? null : tipAnchor(event.target);
+  // Nothing opens under a pressed button: a description would lie on the place a dragged row is carried to.
+  const anchor = event.pointerType === "touch" || event.buttons !== 0 ? null : tipAnchor(event.target);
   if (anchor) showTip(anchor);
 });
 document.addEventListener("pointerout", (event) => {
@@ -164,7 +252,8 @@ window.addEventListener("scroll", () => shown && !shown.anchor.contains(document
 
 /**
  * A group of boxes, one per competence of `competences`, for a column's
- * dialog, an exam cell's popover and a brick's chip. `state(competence)`
+ * dialog, an exam cell's popover and a brick's chip, under the names of their
+ * legal competences where there are any. `state(competence)`
  * answers `{ checked, locked, words }`: a locked one is shown ticked and
  * cannot be changed, `words` say why. `change(competence, checked, box)` is
  * told of a change.
@@ -172,20 +261,23 @@ window.addEventListener("scroll", () => shown && !shown.anchor.contains(document
 export function competenceBoxes({ competences, state, change = () => {}, legend, disabled = false, focusKey = null }) {
   boxGroups += 1;
   const group = `sl-exam-competence-boxes-${boxGroups}`;
+  const groups = groupsOf(competences);
+  const one = (competence) => {
+    const { checked, locked = false, words = null } = state(competence);
+    const id = `${group}-${competence.id}`;
+    const box = h("input", { type: "checkbox", value: String(competence.id), checked: checked || locked, disabled: disabled || locked, "aria-describedby": id, "data-locked": locked ? "" : null, "data-focus": focusKey ? `${focusKey}-${competence.id}` : null });
+    if (!locked) box.addEventListener("change", () => change(competence, box.checked, box));
+    return [
+      withTip(h("label", {}, box, " ", h("span", {}, competenceName(competence), words ? h("span", { class: "sl-exam-quiet" }, ` ${words}`) : null)), competenceTip(competence)),
+      h("span", { id, hidden: true }, describedWords(competence)),
+    ];
+  };
   return h(
     "fieldset",
     { class: "sl-exam-competence-boxes" },
     h("legend", {}, legend),
-    competences.map((competence) => {
-      const { checked, locked = false, words = null } = state(competence);
-      const id = `${group}-${competence.id}`;
-      const box = h("input", { type: "checkbox", value: String(competence.id), checked: checked || locked, disabled: disabled || locked, "aria-describedby": id, "data-locked": locked ? "" : null, "data-focus": focusKey ? `${focusKey}-${competence.id}` : null });
-      if (!locked) box.addEventListener("change", () => change(competence, box.checked, box));
-      return [
-        withTip(h("label", {}, box, " ", h("span", {}, competenceName(competence), words ? h("span", { class: "sl-exam-quiet" }, ` ${words}`) : null)), competenceTip(competence)),
-        h("span", { id, hidden: true }, describedWords(competence)),
-      ];
-    })
+    // Under the names of their legal competences, where the curriculum holds any; a legal competence has no box.
+    groups ? groups.map((each) => h("div", { class: "sl-exam-competence-boxes-group", role: "group", "aria-label": groupName(each.legal) }, h("span", { class: "sl-exam-competence-boxes-heading", "aria-hidden": "true" }, groupName(each.legal)), each.competences.map(one))) : competences.map(one)
   );
 }
 
@@ -195,7 +287,9 @@ let boxGroups = 0;
 // ------------------------------------------------------ the boxes at the bricks
 
 /** Whether the columns fit beside bricks in `width` pixels (D6): computed, so many competences switch to the chips on a wide window too. */
-export const columnsFit = (width, count) => width >= BRICK + GAP + count * COLUMN;
+export const columnsFit = (width, count, column = COLUMN) => width >= BRICK + GAP + count * column;
+/** What a label keeps free on both sides of its column together. */
+const LABEL_ROOM = 6;
 
 /** What an item can carry a tick on: a page by its path, an online test by its setup. */
 const carries = (item) => item.kind === "page" || item.kind === "onlinetest";
@@ -216,10 +310,16 @@ export class CompetenceTicks {
     this.waiting = 0;
     this.queue = Promise.resolve();
     this.columns = true;
+    /** A column's width in pixels: the control's, or what the widest label needs (legal-competences L7). */
+    this.column = COLUMN;
   }
 
   get all() {
     return this.view.data.competences ?? [];
+  }
+
+  get legal() {
+    return this.view.data.legalCompetences ?? [];
   }
 
   get items() {
@@ -229,13 +329,7 @@ export class CompetenceTicks {
   /** Follows the width of the page: the columns beside the bricks, or the chips. */
   watch(root) {
     new ResizeObserver(() => {
-      const width = root.querySelector(".sl-exam-blocks")?.clientWidth ?? 0;
-      if (width === 0 || this.all.length === 0) return;
-      // A block's own edge and padding lie on both sides of its bricks.
-      const columns = columnsFit(width - 26, this.all.length);
-      if (columns === this.columns) return;
-      this.columns = columns;
-      this.view.redraw();
+      if (this.fit()) this.view.redraw();
     }).observe(root);
     root.addEventListener("keydown", (event) => this.keys(event));
     root.addEventListener("focusin", (event) => {
@@ -248,9 +342,48 @@ export class CompetenceTicks {
     });
   }
 
-  /** Whether a rule stands before column `index`: where the semester changes. */
+  /**
+   * Fixes a column's width and whether the columns fit, for the labels and
+   * the width the page has now; answers whether either changed. Before every
+   * drawing too, since a label such as `10.1` arrives without a resize.
+   */
+  fit() {
+    const width = this.view.root.querySelector(".sl-exam-blocks")?.clientWidth ?? 0;
+    if (width === 0 || this.all.length === 0) return false;
+    const column = this.measure();
+    // A block's own edge and padding lie on both sides of its bricks.
+    const columns = columnsFit(width - 26, this.all.length, column);
+    if (columns === this.columns && column === this.column) return false;
+    this.columns = columns;
+    this.column = column;
+    return true;
+  }
+
+  /**
+   * The width every column gets, so the widest label is readable in full: a
+   * label such as `12.2` needs more than the 32 pixels of a number. Measured
+   * in the head's own type on the page, since it differs between browsers and
+   * fonts, and once per set of labels.
+   */
+  measure() {
+    const key = this.all.map((competence) => competence.label).join(" ");
+    if (this.measured?.key === key) return this.measured.width;
+    const labels = h("div", { class: "sl-exam-ticks" }, this.all.map((competence) => h("span", { class: "sl-exam-ticks-number sl-exam-ticks-probe" }, h("span", { class: "sl-exam-ticks-label" }, competence.label))));
+    const probe = h("div", { class: `sl-exam-ticks-head sl-exam-ticks-measure${this.legal.length > 0 ? " has-labels" : ""}`, "aria-hidden": "true" }, labels);
+    this.view.root.append(probe);
+    const widest = Math.max(0, ...[...probe.querySelectorAll(".sl-exam-ticks-label")].map((label) => label.getBoundingClientRect().width));
+    probe.remove();
+    // Not on the page yet: nothing to measure, and nothing to remember.
+    if (widest === 0) return COLUMN;
+    this.measured = { key, width: Math.max(COLUMN, Math.ceil(widest) + LABEL_ROOM) };
+    return this.measured.width;
+  }
+
+  /** Whether a rule stands before column `index`: where the legal competence changes, or the semester in a curriculum without any. */
   rule(index) {
-    return index > 0 && this.all[index].semester !== this.all[index - 1].semester ? " has-rule" : "";
+    if (index === 0) return "";
+    const by = this.legal.length > 0 ? "legalId" : "semester";
+    return this.all[index][by] !== this.all[index - 1][by] ? " has-rule" : "";
   }
 
   /** Whether graded work of the curriculum carries the competence (`planned-assessments`). */
@@ -268,7 +401,7 @@ export class CompetenceTicks {
     if (this.all.length === 0 || !this.columns) return null;
     const head = h(
       "div",
-      { class: "sl-exam-ticks-head", role: "group", "aria-label": t("exam.competences.heading") },
+      { class: `sl-exam-ticks-head${this.legal.length > 0 ? " has-labels" : ""}`, role: "group", "aria-label": t("exam.competences.heading") },
       h("span", { class: "sl-exam-ticks-head-words", "aria-hidden": "true" }, t("exam.competences.heading")),
       h(
         "div",
@@ -276,8 +409,8 @@ export class CompetenceTicks {
         this.all.map((competence, index) =>
           withTip(h(
             "button",
-            { type: "button", class: `sl-exam-ticks-number${this.rule(index)}`, tabindex: index === 0 ? "0" : "-1", "data-focus": `tick-head-${competence.id}`, "aria-label": competenceName(competence), "data-competence": String(competence.id), "aria-describedby": textId(competence.id) },
-            String(competence.number),
+            { type: "button", class: `sl-exam-ticks-number${this.rule(index)}`, tabindex: index === 0 ? "0" : "-1", "data-focus": `tick-head-${competence.id}`, "aria-label": spokenName(competence), "data-competence": String(competence.id), "aria-describedby": textId(competence.id) },
+            h("span", { class: "sl-exam-ticks-label" }, competence.label),
             h("span", { class: "sl-exam-ticks-ungraded", hidden: this.graded(competence) }, icon("triangle-alert"))
           ), competenceTip(competence, () => this.ungradedWords(competence)))
         )
@@ -310,19 +443,20 @@ export class CompetenceTicks {
   count(block, competence) {
     const count = block.items.filter((item) => hasIt(item, competence.id)).length;
     if (count === 0) return [];
-    return [h("span", { "aria-hidden": "true" }, String(count)), h("span", { class: "sl-exam-visually-hidden" }, t("exam.competences.countOf", { competence: competenceName(competence), count }))];
+    return [h("span", { "aria-hidden": "true" }, String(count)), h("span", { class: "sl-exam-visually-hidden" }, t("exam.competences.countOf", { competence: spokenName(competence), count }))];
   }
 
   /** What stands at an item: its row of boxes, or the chip where the columns do not fit; null for a text and a divider. */
   row(item, label) {
     if (this.all.length === 0 || !carries(item) || !this.columns) return null;
-    return h("div", { class: "sl-exam-ticks", "data-ticks": String(item.id) }, this.all.map((competence, index) => this.box(item, competence, label, this.rule(index))));
+    // The width at the row itself: a dragged brick's copy lies outside the page and its variables.
+    return h("div", { class: "sl-exam-ticks", "data-ticks": String(item.id), style: `--sl-exam-tick-column: ${this.column}px` }, this.all.map((competence, index) => this.box(item, competence, label, this.rule(index))));
   }
 
   box(item, competence, label, rule = "") {
     const key = `${item.id}-${competence.id}`;
     const derived = derivedOf(item).includes(competence.id);
-    const name = derived ? t("exam.competences.boxDerived", { competence: competenceName(competence), item: label }) : t("exam.competences.box", { competence: competenceName(competence), item: label });
+    const name = derived ? t("exam.competences.boxDerived", { competence: spokenName(competence), item: label }) : t("exam.competences.box", { competence: spokenName(competence), item: label });
     const shared = { "data-tick": key, "data-label": label, "data-focus": `tick-${key}`, tabindex: "-1", "aria-label": name };
     if (derived) {
       return h("span", { class: `sl-exam-tick-cell${rule}` }, h("span", { ...shared, class: "sl-exam-tick is-derived", role: "checkbox", "aria-checked": "true", "aria-disabled": "true", title: t("exam.competences.derivedHint") }));
@@ -446,7 +580,7 @@ export class CompetenceTicks {
   }
 
   settleTexts() {
-    this.view.root.querySelector(".sl-exam-competence-texts")?.replaceWith(competenceTexts(this.all, (competence) => this.ungradedWords(competence)));
+    this.view.root.querySelector(".sl-exam-competence-texts")?.replaceWith(competenceTexts(this.all, (competence) => this.ungradedWords(competence), this.legal));
   }
 
   // ------------------------------------------------------------- the keys
@@ -495,7 +629,7 @@ export class CompetenceTicks {
 
 // ----------------------------------------------------- the curriculum's section
 
-/** The curriculum's section that lists its competences and changes them, over the page `view`. */
+/** The curriculum's section that lists its legal competences and its competences and changes them, over the page `view`. */
 export class CompetenceList {
   constructor(view) {
     this.view = view;
@@ -523,10 +657,32 @@ export class CompetenceList {
     }
   }
 
+  get all() {
+    return this.view.data.competences ?? [];
+  }
+
+  get legal() {
+    return this.view.data.legalCompetences ?? [];
+  }
+
+  /** The competences of a legal competence, or with null of those without one. */
+  of(legal) {
+    return this.all.filter((competence) => competence.legalId === (legal?.id ?? null));
+  }
+
+  /** The heading: the numbers of both levels, and of the legal competences nothing answers to. */
+  heading() {
+    const { all, legal } = this;
+    if (legal.length === 0) return all.length > 0 ? t("exam.competences.headingCount", { count: all.length }) : t("exam.competences.heading");
+    const gaps = legal.filter((each) => this.of(each).length === 0).length;
+    const counts = [t("exam.legalCompetences.count", { count: legal.length }), t("exam.competences.chip", { count: all.length }), gaps > 0 ? t("exam.legalCompetences.gaps", { count: gaps }) : null];
+    return t("exam.legalCompetences.heading", { counts: counts.filter(Boolean).join(", ") });
+  }
+
   section() {
-    const { view } = this;
-    const all = view.data.competences ?? [];
-    const folded = all.length > 0 && this.folded;
+    const { view, all, legal } = this;
+    const any = all.length + legal.length > 0;
+    const folded = any && this.folded;
     const contents = "sl-exam-competences-contents";
     const toggle = h(
       "button",
@@ -545,34 +701,154 @@ export class CompetenceList {
       },
       icon(folded ? "chevron-right" : "chevron-down")
     );
+    const unlinked = this.of(null);
+    // Two levels where the curriculum holds legal competences; the flat list of competences otherwise.
+    const list =
+      legal.length > 0
+        ? h("ol", { class: "sl-exam-legal-list" }, legal.map((each, index) => this.group(each, index)), unlinked.length > 0 ? this.unlinkedGroup(unlinked) : null)
+        : all.length > 0
+          ? this.rows(null)
+          : h("p", { class: "sl-exam-competences-empty" }, t("exam.competences.empty"));
     return h(
       "section",
       { class: "sl-exam-competences" },
-      h("div", { class: "sl-exam-competences-head" }, all.length > 0 ? toggle : null, h("h2", {}, all.length > 0 ? t("exam.competences.headingCount", { count: all.length }) : t("exam.competences.heading"))),
-      h(
-        "div",
-        { id: contents, hidden: folded },
-        all.length === 0 ? h("p", { class: "sl-exam-competences-empty" }, t("exam.competences.empty")) : h("ol", { class: "sl-exam-competence-list" }, all.map((competence, index) => this.row(competence, index, all))),
-        h("div", { class: "sl-exam-block-add" }, this.addRow())
-      )
+      h("div", { class: "sl-exam-competences-head" }, any ? toggle : null, h("h2", {}, this.heading())),
+      h("div", { id: contents, hidden: folded }, list, h("div", { class: "sl-exam-block-add sl-exam-competences-foot" }, legal.length === 0 ? this.addRow(null) : null, this.addLegalRow()))
     );
   }
 
-  row(competence, index, all) {
+  /** The competences of one group as a list that takes dragged ones; `legal` null for those without a legal competence. */
+  rows(legal) {
+    const members = this.of(legal);
+    return h("ol", { class: "sl-exam-competence-list", "data-legal": String(legal?.id ?? "") }, members.map((competence, index) => this.row(competence, index, members)));
+  }
+
+  /** A legal competence: its row, its competences below it, and the row that adds one to it. */
+  group(legal, index) {
     const { view } = this;
-    const name = competenceName(competence);
-    const url = `/competences/${competence.id}`;
+    const all = this.legal;
+    const members = this.of(legal);
+    const name = legalName(legal);
+    const url = `/legal-competences/${legal.id}`;
     const handle = h(
       "button",
-      { type: "button", class: "sl-exam-icon-button sl-exam-drag-handle", "data-focus": `competence-${competence.id}`, "data-competence-handle": String(competence.id), "aria-label": t("exam.curriculum.itemHandle", { label: name }), title: t("exam.curriculum.handleHint") },
+      { type: "button", class: "sl-exam-icon-button sl-exam-drag-handle", "data-focus": `legal-${legal.id}`, "data-legal-handle": String(legal.id), "aria-label": t("exam.curriculum.itemHandle", { label: name }), title: t("exam.curriculum.handleHint") },
       icon("grip-vertical")
     );
     handle.addEventListener("keydown", (event) => {
       if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
       event.preventDefault();
       const position = index + (event.key === "ArrowUp" ? -1 : 1);
-      if (position < 0 || position >= all.length) return announce(t("exam.curriculum.cannotMove", { label: competence.name }));
-      view.change(`${url}/move`, "PUT", { position }, { focusKey: `competence-${competence.id}`, told: () => t("exam.competences.movedTo", { name: competence.name, position: position + 1, count: all.length }) });
+      if (position < 0 || position >= all.length) return announce(t("exam.curriculum.cannotMove", { label: legal.name }));
+      view.change(`${url}/move`, "PUT", { position }, { focusKey: `legal-${legal.id}`, told: () => t("exam.legalCompetences.movedTo", { name: legal.name, position: position + 1, count: all.length }) });
+    });
+    const title = quietText({
+      value: legal.name,
+      focusKey: `legal-name-${legal.id}`,
+      open: view.open,
+      brick: false,
+      commit: "leave",
+      name: t("exam.legalCompetences.nameNamed", { name: legal.name }),
+      field: () => h("input", { type: "text", maxlength: "80", value: legal.name, class: "sl-exam-competence-name-field", "data-focus": `legal-name-${legal.id}`, "aria-label": t("exam.legalCompetences.nameOf", { name: legal.name }) }),
+      onCommit: async (value) => {
+        try {
+          const answer = await countedAsSaving(examApi(url, { method: "PATCH", body: { name: value } }));
+          setTimeout(() => view.take(answer));
+          return null;
+        } catch (error) {
+          return refusal(error);
+        }
+      },
+    });
+    title.querySelector("button")?.setAttribute("aria-describedby", legalTextId(legal.id));
+    const semester = semesterField(legal.semester, { focusKey: `legal-semester-${legal.id}`, name: t("exam.legalCompetences.semesterOf", { name: legal.name }) }, (value) => view.change(url, "PATCH", { semester: value }, { focusKey: `legal-semester-${legal.id}` }));
+    const texts = h(
+      "button",
+      { type: "button", class: "sl-exam-action sl-exam-quiet-action sl-exam-competence-describe", "data-focus": `legal-text-${legal.id}`, "aria-haspopup": "true", "aria-label": t("exam.legalCompetences.textsOf", { name: legal.name }), onClick: () => this.legalTexts(legal, texts) },
+      legal.description || legal.subjectMatter || legal.source ? t("exam.legalCompetences.texts") : t("exam.legalCompetences.addTexts")
+    );
+    const heir = all[index + 1] ?? all[index - 1] ?? null;
+    const label = t("exam.curriculum.removeItem", { label: name });
+    const remove = h(
+      "button",
+      {
+        type: "button",
+        class: "sl-exam-icon-button sl-exam-competence-remove",
+        "data-focus": `legal-remove-${legal.id}`,
+        "aria-label": label,
+        title: label,
+        onClick: () => view.change(url, "DELETE", undefined, { focusKey: heir ? `legal-${heir.id}` : "new-legal", undoText: (answer) => t("exam.legalCompetences.removed", { name: legal.name, count: answer.unlinked.length }) }),
+      },
+      icon("x")
+    );
+    // A legal competence nothing answers to yet: a sign and words, in place of the number of its competences.
+    const count =
+      members.length > 0
+        ? h("span", { class: "sl-exam-legal-count" }, t("exam.competences.chip", { count: members.length }))
+        : h("span", { class: "sl-exam-legal-count sl-exam-legal-gap" }, icon("triangle-alert"), " ", t("exam.legalCompetences.gap"));
+    return h(
+      "li",
+      { class: `sl-exam-legal is-movable${members.length === 0 ? " is-gap" : ""}`, "data-legal-row": String(legal.id) },
+      h(
+        "div",
+        { class: "sl-exam-legal-row" },
+        handle,
+        h("span", { class: "sl-exam-competence-number", "aria-hidden": "true" }, String(legal.number)),
+        withTip(h("span", { class: "sl-exam-competence-name sl-exam-legal-name" }, title), legalTip(legal)),
+        count,
+        semester,
+        h("span", { class: "sl-exam-competence-describe-holder" }, texts),
+        remove
+      ),
+      this.rows(legal),
+      h("div", { class: "sl-exam-competence-add" }, this.addRow(legal))
+    );
+  }
+
+  /** The last group: the competences without a legal competence, shown only while there are any. */
+  unlinkedGroup(members) {
+    return h(
+      "li",
+      { class: "sl-exam-legal is-unlinked" },
+      h("div", { class: "sl-exam-legal-row" }, h("span", { class: "sl-exam-competence-name sl-exam-legal-name" }, t("exam.legalCompetences.without")), h("span", { class: "sl-exam-legal-count" }, t("exam.competences.chip", { count: members.length }))),
+      this.rows(null),
+      h("div", { class: "sl-exam-competence-add" }, this.addRow(null))
+    );
+  }
+
+  /** What is announced once a competence stands where the server put it: its place in its group, the group named where there are groups. */
+  moved(competence, answer) {
+    const now = answer.competences.find((each) => each.id === competence.id);
+    if (!now) return "";
+    const group = answer.competences.filter((each) => each.legalId === now.legalId);
+    const place = { name: competence.name, position: group.indexOf(now) + 1, count: group.length };
+    if ((answer.legalCompetences ?? []).length === 0) return t("exam.competences.movedTo", place);
+    const legal = answer.legalCompetences.find((each) => each.id === now.legalId);
+    return t("exam.legalCompetences.movedInto", { ...place, group: groupName(legal ?? null) });
+  }
+
+  row(competence, index, members) {
+    const { view } = this;
+    const name = competenceName(competence);
+    const url = `/competences/${competence.id}`;
+    const handle = h(
+      "button",
+      { type: "button", class: "sl-exam-icon-button sl-exam-drag-handle", "data-focus": `competence-${competence.id}`, "data-competence-handle": String(competence.id), "aria-label": t("exam.curriculum.itemHandle", { label: spokenName(competence) }), title: t("exam.curriculum.handleHint") },
+      icon("grip-vertical")
+    );
+    handle.addEventListener("keydown", (event) => {
+      if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+      event.preventDefault();
+      const step = event.key === "ArrowUp" ? -1 : 1;
+      const told = (answer) => this.moved(competence, answer);
+      const position = index + step;
+      if (position >= 0 && position < members.length) return view.change(`${url}/move`, "PUT", { position }, { focusKey: `competence-${competence.id}`, told });
+      // At a group's edge it moves into the neighbouring one; those without a legal competence are the last group.
+      const groups = this.legal.length > 0 ? [...this.legal.map((each) => each.id), null] : [null];
+      const target = groups[groups.indexOf(competence.legalId) + step];
+      if (target === undefined) return announce(t("exam.curriculum.cannotMove", { label: competence.name }));
+      const size = this.all.filter((each) => each.legalId === target).length;
+      view.change(`${url}/move`, "PUT", { legalId: target, position: step < 0 ? size : 0 }, { focusKey: `competence-${competence.id}`, told });
     });
     const title = quietText({
       value: competence.name,
@@ -593,21 +869,13 @@ export class CompetenceList {
         }
       },
     });
-    const semester = h(
-      "select",
-      { class: "sl-exam-competence-semester", "data-focus": `competence-semester-${competence.id}`, "aria-label": t("exam.competences.semesterOf", { name: competence.name }) },
-      [1, 2, null].map((each) => h("option", { value: String(each ?? ""), selected: each === competence.semester }, semesterName(each)))
-    );
-    semester.addEventListener("change", async () => {
-      const answer = await view.change(url, "PATCH", { semester: semester.value === "" ? null : Number(semester.value) }, { focusKey: `competence-semester-${competence.id}` });
-      if (!answer) semester.value = String(competence.semester ?? "");
-    });
+    const semester = semesterField(competence.semester, { focusKey: `competence-semester-${competence.id}`, name: t("exam.competences.semesterOf", { name: competence.name }) }, (value) => view.change(url, "PATCH", { semester: value }, { focusKey: `competence-semester-${competence.id}` }));
     const describe = h(
       "button",
       { type: "button", class: "sl-exam-action sl-exam-quiet-action sl-exam-competence-describe", "data-focus": `competence-text-${competence.id}`, "aria-haspopup": "true", "aria-label": t("exam.competences.descriptionOf", { name: competence.name }), onClick: () => this.describe(competence, describe) },
       competence.description ? t("exam.competences.description") : t("exam.competences.addDescription")
     );
-    const heir = all[index + 1] ?? all[index - 1] ?? null;
+    const heir = members[index + 1] ?? members[index - 1] ?? null;
     const label = t("exam.curriculum.removeItem", { label: name });
     const remove = h(
       "button",
@@ -617,7 +885,7 @@ export class CompetenceList {
         "data-focus": `competence-remove-${competence.id}`,
         "aria-label": label,
         title: label,
-        onClick: () => view.change(url, "DELETE", undefined, { focusKey: heir ? `competence-${heir.id}` : "new-competence", undoText: (answer) => t("exam.competences.removed", { name: competence.name, count: answer.ticks }) }),
+        onClick: () => view.change(url, "DELETE", undefined, { focusKey: heir ? `competence-${heir.id}` : addKeys(competence.legal).buttonKey, undoText: (answer) => t("exam.competences.removed", { name: competence.name, count: answer.ticks }) }),
       },
       icon("x")
     );
@@ -625,7 +893,7 @@ export class CompetenceList {
       "li",
       { class: "sl-exam-competence is-movable", "data-competence-row": String(competence.id) },
       handle,
-      h("span", { class: "sl-exam-competence-number", "aria-hidden": "true" }, String(competence.number)),
+      h("span", { class: "sl-exam-competence-number", "aria-hidden": "true" }, competence.label),
       withTip(h("span", { class: "sl-exam-competence-name" }, describedName(title, competence)), competenceTip(competence, () => view.ticks.ungradedWords(competence))),
       semester,
       h("span", { class: "sl-exam-competence-describe-holder" }, describe),
@@ -633,57 +901,111 @@ export class CompetenceList {
     );
   }
 
-  /** The description in its field at the row, saved as it changes. */
-  describe(competence, anchor) {
+  /** Fields in a popover at a row, each saved as it changes; the page is drawn anew once it has closed. */
+  fieldsAt(anchor, key, label, fields) {
     const { view } = this;
-    if (this.open?.open && this.open.of === competence.id) return this.open.close();
-    const field = h("textarea", { rows: "4", maxlength: "1000", class: "sl-exam-competence-text", "aria-label": t("exam.competences.descriptionOf", { name: competence.name }) }, competence.description);
+    if (this.open?.open && this.open.of === key) return this.open.close();
     let latest = null;
     const drawn = () => {
       if (latest && !this.open?.open) view.take(latest);
     };
-    saveOnChange(field, {
-      save: (value) => examApi(`/competences/${competence.id}`, { method: "PATCH", body: { description: value } }),
-      onSaved: (answer) => {
-        latest = answer;
-        setTimeout(drawn);
-      },
-    });
+    for (const { field, save } of fields) {
+      saveOnChange(field, {
+        save,
+        onSaved: (answer) => {
+          latest = answer;
+          setTimeout(drawn);
+        },
+      });
+    }
+    const content = fields.length === 1 ? fields[0].field : h("div", { class: "sl-exam-legal-texts" }, fields.map(({ field, caption }) => h("label", {}, h("span", {}, caption), field)));
     hideTip();
-    this.open = popover({ anchor, content: field, label: t("exam.competences.descriptionOf", { name: competence.name }), returnFocus: anchor, class: "sl-exam-competence-popover", leave: true, onClose: () => setTimeout(drawn) });
-    this.open.of = competence.id;
-    focusField(field);
+    this.open = popover({ anchor, content, label, returnFocus: anchor, class: "sl-exam-competence-popover", leave: true, onClose: () => setTimeout(drawn) });
+    this.open.of = key;
+    focusField(fields[0].field);
     return null;
   }
 
-  /** The quiet row at the list's foot; a refused name is told beside its field, which keeps it. */
-  addRow() {
+  /** The description in its field at the row, saved as it changes. */
+  describe(competence, anchor) {
+    const label = t("exam.competences.descriptionOf", { name: competence.name });
+    const field = h("textarea", { rows: "4", maxlength: "1000", class: "sl-exam-competence-text", "aria-label": label }, competence.description);
+    return this.fieldsAt(anchor, `competence-${competence.id}`, label, [{ field, save: (value) => examApi(`/competences/${competence.id}`, { method: "PATCH", body: { description: value } }) }]);
+  }
+
+  /** A legal competence's texts at its row: the regulation's sentence, its subject matter and its source, each saved as it changes. */
+  legalTexts(legal, anchor) {
+    const save = (name) => (value) => examApi(`/legal-competences/${legal.id}`, { method: "PATCH", body: { [name]: value } });
+    const area = (name, value) => h("textarea", { rows: "4", maxlength: "1000", class: "sl-exam-competence-text", "data-legal-field": name }, value);
+    return this.fieldsAt(anchor, `legal-${legal.id}`, t("exam.legalCompetences.textsOf", { name: legal.name }), [
+      { caption: t("exam.legalCompetences.sentence"), field: area("description", legal.description), save: save("description") },
+      { caption: t("exam.legalCompetences.subjectMatter"), field: area("subjectMatter", legal.subjectMatter), save: save("subjectMatter") },
+      { caption: t("exam.legalCompetences.source"), field: h("input", { type: "text", maxlength: "300", class: "sl-exam-competence-text", "data-legal-field": "source", value: legal.source }), save: save("source") },
+    ]);
+  }
+
+  /** A quiet row that adds by name; a refused name is told beside its field, which keeps it. */
+  nameRow({ fieldKey, buttonKey, label, buttonLabel, buttonName, path, body }) {
     const { view } = this;
     return view.footField({
-      fieldKey: "new-competence-field",
-      buttonKey: "new-competence",
-      label: t("exam.competences.newName"),
-      buttonLabel: t("exam.competences.add"),
-      buttonName: t("exam.competences.add"),
+      fieldKey,
+      buttonKey,
+      label,
+      buttonLabel,
+      buttonName,
       maxlength: 80,
       store: async (name, focusKey, field) => {
         const form = field.closest("form");
         form.querySelector(".sl-exam-field-message")?.remove();
         field.removeAttribute("aria-invalid");
         try {
-          const answer = await countedAsSaving(examApi(`/curricula/${view.data.id}/competences`, { method: "POST", body: { name } }));
+          const answer = await countedAsSaving(examApi(`/curricula/${view.data.id}/${path}`, { method: "POST", body: { name, ...body } }));
           clearRefusals();
           field.value = "";
           field.countUnsent?.();
           view.take(answer, focusKey ?? undefined);
         } catch (error) {
-          view.open.add("new-competence-field");
+          view.open.add(fieldKey);
           field.setAttribute("aria-invalid", "true");
           form.append(h("span", { class: "sl-exam-field-message", role: "alert" }, refusal(error)));
         }
       },
     });
   }
+
+  /** The quiet row at a group's foot, which adds a competence to that group; with null to those without a legal competence. */
+  addRow(legal) {
+    return this.nameRow({
+      ...addKeys(legal),
+      label: legal ? t("exam.legalCompetences.newNameIn", { name: legalName(legal) }) : t("exam.competences.newName"),
+      buttonLabel: t("exam.competences.add"),
+      buttonName: legal ? t("exam.legalCompetences.addTo", { name: legalName(legal) }) : t("exam.competences.add"),
+      path: "competences",
+      body: { legalId: legal?.id ?? null },
+    });
+  }
+
+  /** The quiet row at the list's foot, which adds a legal competence. */
+  addLegalRow() {
+    return this.nameRow({ fieldKey: "new-legal-field", buttonKey: "new-legal", label: t("exam.legalCompetences.newName"), buttonLabel: t("exam.legalCompetences.add"), buttonName: t("exam.legalCompetences.add"), path: "legal-competences", body: {} });
+  }
+}
+
+/** The focus keys of the row that adds a competence to a group. */
+const addKeys = (legal) => ({ fieldKey: legal ? `new-competence-field-${legal.id}` : "new-competence-field", buttonKey: legal ? `new-competence-${legal.id}` : "new-competence" });
+
+/** A semester's field: the first, the second or the whole year; `change(value)` answers whether it was stored. */
+function semesterField(value, { focusKey, name }, change) {
+  const field = h(
+    "select",
+    { class: "sl-exam-competence-semester", "data-focus": focusKey, "aria-label": name },
+    [1, 2, null].map((each) => h("option", { value: String(each ?? ""), selected: each === value }, semesterName(each)))
+  );
+  field.addEventListener("change", async () => {
+    const answer = await change(field.value === "" ? null : Number(field.value));
+    if (!answer) field.value = String(value ?? "");
+  });
+  return field;
 }
 
 /** The name's holder, its button described by the competence's text. */
@@ -694,7 +1016,7 @@ function describedName(holder, competence) {
 
 // --------------------------------------------------- who is missing what
 
-/** "1 Explain, 2 Design": the competences of `ids` by number and name, in the curriculum's order. */
+/** "1.1 Explain, 1.2 Design": the competences of `ids` by label and name, in the curriculum's order. */
 export const namesOf = (competences, ids) => competences.filter((competence) => ids.includes(competence.id)).map(competenceName).join(", ");
 
 /** What a column assesses, as ids: from the curriculum and its own. */
@@ -703,14 +1025,15 @@ export const assessedIds = (column) => [...new Set([...(column.competences?.inhe
 /**
  * The mark at a student who misses an assessment (`gradebook-sheet`): a sign
  * with the number of competences, which name themselves on mouse-over and
- * focus. `show(ids)` brings it to what the server answers; hidden for none.
+ * focus, each under its legal competence. `show(ids)` brings it to what the
+ * server answers; hidden for none.
  */
 export function missingMark(competences) {
   let missing = [];
   const count = h("span", { "aria-hidden": "true" });
   const mark = withTip(h("button", { type: "button", class: "sl-exam-missing-mark", "data-sl-reads": "", hidden: true }, icon("triangle-alert"), count), () => [
     h("strong", {}, t("exam.competences.missingSentence")),
-    h("ul", {}, competences.filter((competence) => missing.includes(competence.id)).map((competence) => h("li", {}, competenceName(competence)))),
+    ...groupedList(competences, missing),
   ]);
   mark.show = (ids = []) => {
     missing = ids;
@@ -721,10 +1044,15 @@ export function missingMark(competences) {
   return mark;
 }
 
-/** The line that says how many competences the course has not assessed yet and names them on demand; `show(ids)` as above. */
+/**
+ * The line that says how many competences the course has not assessed yet and
+ * names them on demand, under their legal competences, each with the course's
+ * coverage of it in words. `show(ids, coverage)` as above, `coverage` the
+ * server's `[{ id, state }]` or nothing.
+ */
 export function notAssessedLine(competences) {
   const text = h("span", {});
-  const list = h("ul", { class: "sl-exam-not-assessed-list", hidden: true });
+  const list = h("div", { class: "sl-exam-not-assessed-list", hidden: true });
   const toggle = h(
     "button",
     {
@@ -740,16 +1068,23 @@ export function notAssessedLine(competences) {
     text
   );
   const line = h("div", { class: "sl-exam-not-assessed", hidden: true }, toggle, list);
-  line.show = (ids = []) => {
+  line.show = (ids = [], coverage = []) => {
+    const states = new Map(coverage.map((each) => [each.id, each.state]));
     line.hidden = ids.length === 0;
     text.textContent = t("exam.competences.notAssessed", { count: ids.length });
-    list.replaceChildren(...competences.filter((competence) => ids.includes(competence.id)).map((competence) => h("li", {}, competenceName(competence))));
+    list.replaceChildren(...groupedList(competences, ids, (group) => (group.legal && states.has(group.legal.id) ? coverageWords(states.get(group.legal.id)) : null)));
   };
   return line;
 }
 
-/** A student's competences on their record, for teachers: each with its state in words (`gradebook-sheet`). */
-export function recordSection(competences) {
+/**
+ * A student's competences on their record, for teachers: each with its state
+ * in words (`gradebook-sheet`), under its legal competence, which tells the
+ * student's coverage of it in words. `legalCompetences` are the server's, each
+ * with its `coverage`; without any the competences are a plain list.
+ */
+export function recordSection(competences, legalCompetences = []) {
+  withLegal(competences, legalCompetences);
   const missing = competences.filter((competence) => competence.state === "missing").map((competence) => competence.id);
   const state = (competence) =>
     competence.state === "assessed"
@@ -757,21 +1092,23 @@ export function recordSection(competences) {
       : competence.state === "missing"
         ? h("td", { class: "sl-exam-competence-missing" }, icon("triangle-alert"), " ", h("strong", {}, t("exam.competences.stateMissing")), " ", t("exam.competences.stateMissingIn", { columns: competence.columns.join(", ") }))
         : h("td", { class: "sl-exam-quiet" }, t("exam.competences.stateOpen"));
+  const row = (competence) =>
+    h("tr", { "data-competence-state": competence.state }, h("th", { scope: "row" }, competenceName(competence), competence.description ? h("span", { class: "sl-exam-record-competence-text" }, competence.description) : null), state(competence));
+  // A legal competence heads its competences with its coverage; it carries no grade and no percentage.
+  const heading = (name, words, coverage = null) => h("tr", { class: "sl-exam-record-legal", "data-coverage": coverage }, h("th", { scope: "colgroup" }, name), h("td", {}, words));
+  const unlinked = competences.filter((competence) => competence.legalId === null);
+  const rows =
+    legalCompetences.length === 0
+      ? competences.map(row)
+      : [
+          ...legalCompetences.flatMap((legal) => [heading(legalName(legal), coverageWords(legal.coverage), legal.coverage), ...competences.filter((competence) => competence.legalId === legal.id).map(row)]),
+          ...(unlinked.length > 0 ? [heading(t("exam.legalCompetences.without"), ""), ...unlinked.map(row)] : []),
+        ];
   return h(
     "section",
     { class: "sl-exam-record-competences" },
     h("h2", {}, t("exam.competences.heading")),
     h("p", {}, missing.length > 0 ? `${t("exam.competences.missingSentence")} ${namesOf(competences, missing)}.` : t("exam.competences.missingNone")),
-    h(
-      "table",
-      { class: "sl-exam-table" },
-      h(
-        "tbody",
-        {},
-        competences.map((competence) =>
-          h("tr", { "data-competence-state": competence.state }, h("th", { scope: "row" }, competenceName(competence), competence.description ? h("span", { class: "sl-exam-record-competence-text" }, competence.description) : null), state(competence))
-        )
-      )
-    )
+    h("table", { class: "sl-exam-table" }, h("tbody", {}, rows))
   );
 }

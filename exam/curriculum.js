@@ -21,7 +21,7 @@
 import path from "node:path";
 
 import { parsePageName } from "../material-names.js";
-import { competencesOf, copyTicks, ticksOf } from "./competences.js";
+import { competencesOf, copyTicks, legalCompetencesOf, ticksOf } from "./competences.js";
 import { ConflictError, currentYear, inTransaction, InvalidInputError, NotFoundError, problemAt, scopeSql } from "./classes.js";
 import { coursesChoosing, forecastsOfCurriculum, ownCourseChoosing } from "./forecast.js";
 import { handoutPath, handoutResolves } from "./handout.js";
@@ -210,7 +210,7 @@ export function coursesUsing(db, id, scope = null, { currentOnly = false } = {})
 /**
  * The curricula by name, each with the number of its items (dividers not
  * counted) and the courses of the current school year that use it, as far as
- * `scope` sees their classes, and the number of its `competences`. With `insights`, which only the page's route
+ * `scope` sees their classes, and the numbers of its `competences` and `legalCompetences`. With `insights`, which only the page's route
  * asks for (planning-page-insights D10), also how many `lessonPlans` it has
  * and how many of its items name a page that is `gone`.
  */
@@ -226,6 +226,7 @@ export function listCurricula(db, scope = null, { insights = false } = {}) {
       name: row.name,
       items: count.get(row.id).n,
       competences: competencesOf(db, row.id).length,
+      legalCompetences: legalCompetencesOf(db, row.id).length,
       courses: coursesUsing(db, row.id, scope, { currentOnly: true }),
       ...(insights ? { lessonPlans: forecastsOfCurriculum(db, row.id).length, gone: paths.all(row.id).filter((item) => !handoutResolves(item.path)).length } : {}),
     }));
@@ -235,8 +236,10 @@ export function listCurricula(db, scope = null, { insights = false } = {}) {
  * One curriculum: its name and its blocks in order - the first semester's,
  * then the second's - each with its items in order. `usedBy` is the number of
  * courses of open years that use it, for the confirmation of deleting it.
- * `competences` are its competences in order (`competencesOf`); while there
- * are any, its pages and online tests carry theirs.
+ * `competences` are its competences in order (`competencesOf`), each with its
+ * `label` and `legalId`; while there are any, its pages and online tests carry
+ * theirs. `legalCompetences` are the regulation's sentences they belong to, in
+ * order (`legalCompetencesOf`).
  * `forecasts` lists its forecasts by name (several-lesson-plans D3), each
  * with the courses of the current year that chose it as far as `scope` sees
  * them, `count` the courses of open years that chose it, and `own`, the only one of `username`'s own courses that chose it, or
@@ -258,7 +261,7 @@ export function getCurriculum(db, id, scope = null, { username = null } = {}) {
     count: coursesChoosing(db, forecast.id).length,
     own: ownCourseChoosing(db, forecast.id, username),
   }));
-  return { id: row.id, name: row.name, competences, blocks, usedBy: coursesUsing(db, id).length, courses: coursesUsing(db, id, scope, { currentOnly: true }), forecasts };
+  return { id: row.id, name: row.name, legalCompetences: legalCompetencesOf(db, id), competences, blocks, usedBy: coursesUsing(db, id).length, courses: coursesUsing(db, id, scope, { currentOnly: true }), forecasts };
 }
 
 /**

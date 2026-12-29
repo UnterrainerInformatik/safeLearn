@@ -95,7 +95,8 @@ following, one set of questions per unit:
    questions over the files, do not write four about the first deck.
 4. **Type**: `multichoiceset` for all of them.
 5. **Competences**: where a curriculum holds them, its presentations and technology sheets of the unit name those they carry
-   (`get_curriculum`), and every online test of the unit assesses them. Ask at least one question on each, by its description.
+   (`get_curriculum`), and every online test of the unit assesses them. Ask at least one question on each, by its description;
+   where it has a legal competence (`legalId`), that one's `description` and `subjectMatter` say how far the regulation goes.
 
 Several units go into **one** file, one `#` category after the other.
 

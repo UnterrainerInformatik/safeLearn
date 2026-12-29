@@ -434,6 +434,10 @@ describe("the endpoint", () => {
       assert.deepEqual([...undone].sort(), [...destructive].sort());
       for (const name of ["end_sitting", "close_year", "delete_test", "delete_column"]) assert.ok(undone.includes(name), name);
       assert.ok(!undone.includes("set_results") && !undone.includes("get_test"));
+      // Legal competences (legal-competences L8): the tool changes data and destroys no tick, and competences are proposed before they are written.
+      const changing = /Tools that change data in the instance: ([^.]*)\./.exec(instructions)?.[1].split(", ") ?? [];
+      assert.ok(changing.includes("set_legal_competences") && !undone.includes("set_legal_competences"));
+      assert.match(instructions, /propose finer competences for it and write them with set_competences only after the teacher agreed/);
       for (const hint of [/check_results first/, /own grading scale/, /release_column, or release_test for an offline test\) shows its results/, /an admin's/, /Photos never travel in tool arguments/]) {
         assert.match(instructions, hint);
       }

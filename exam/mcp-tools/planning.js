@@ -17,7 +17,7 @@
 import { z } from "zod";
 
 import { getCourse } from "../classes.js";
-import { competencesOf, setCompetences, setTicks } from "../competences.js";
+import { competencesOf, legalCompetencesOf, setCompetences, setLegalCompetences, setTicks } from "../competences.js";
 import { deleteCurriculum, getCurriculum, listCurricula, setCurriculum, setPlanned } from "../curriculum.js";
 import { classScope, identityOf } from "../gate.js";
 import { followDueOfForecast, homeworkWithoutHandout, planOf, setLessonPlan, shiftPlan } from "../plan.js";
@@ -27,7 +27,7 @@ import { setupView } from "../planned-setup.js";
 import { startPlannedAssignments } from "../submissions.js";
 import { notifySittings } from "../live.js";
 import { titleMatches } from "../handout-title.js";
-import { competenceSemesters, competenceViews, destroys, id, reads, withLessonPlanNames, writes } from "./shared.js";
+import { competenceSemesters, competenceViews, destroys, id, reads, withCompetenceViews, withLessonPlanNames, writes } from "./shared.js";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
 
@@ -57,6 +57,22 @@ const competenceEntry = z.object({
   name: z.string().describe("A short name, unique within the curriculum, 1 to 80 characters."),
   description: z.string().optional().describe("What students are to be able to do, at most 1000 characters - an official curriculum's sentence word for word. Left out: stays as it is."),
   semester: z.string().optional().describe("When it is due: `first`, `second` or `year` for the whole year. Left out: stays as it is, `first` for a new one."),
+  legalId: z
+    .number()
+    .int()
+    .nullable()
+    .optional()
+    .describe("The id of the legal competence it belongs to, from get_curriculum's `legalCompetences`. Left out: stays as it is, none for a new one. `null`: none."),
+});
+
+/** One entry of set_legal_competences (legal-competences L8). */
+const legalCompetenceEntry = z.object({
+  id: z.number().int().positive().optional().describe("The legal competence's id, from get_curriculum: it is changed and keeps its competences. Leave it out to add a new one."),
+  name: z.string().describe("A short name, unique among the curriculum's legal competences, 1 to 80 characters."),
+  description: z.string().optional().describe("The regulation's sentence, word for word, at most 1000 characters. Left out: stays as it is."),
+  subjectMatter: z.string().optional().describe("The regulation's subject matter (Lehrstoff) for it, word for word, at most 1000 characters. Left out: stays as it is."),
+  source: z.string().optional().describe("Where it stands, at most 300 characters, e.g. `Anlage 1.10, BGBl. II Nr. 262/2015 idF 383/2021, 7. Semester`. Left out: stays as it is."),
+  semester: z.string().optional().describe("`first`, `second` or `year` for the whole year. Left out: stays as it is, `first` for a new one."),
 });
 
 /** `entries` with their semester as the module keeps it; an unknown one stays what it is and is refused there. */
@@ -207,7 +223,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       name: "list_curricula",
       title: "List curricula",
       description:
-        "Lists the curricula of the instance by name, each with the number of its items (dividers not counted), the number of its `competences` and the courses of " +
+        "Lists the curricula of the instance by name, each with the number of its items (dividers not counted), the numbers of its `competences` and `legalCompetences` and the courses of " +
         "the current school year that use it, as far as you see their classes. A curriculum belongs to no school year; parallel " +
         "classes share one.",
       inputSchema: {},
@@ -225,14 +241,17 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "STST, MTST or PROJ, or an online test - carries `graded`, its type, `setup`, its settings for every class (`template`, " +
         "`durationMinutes`, `lengthDays`, null when the default holds; an online test's `units`, each a question category with its number of " +
         "usable `questions`), and `readiness`: `ready`, and in `open` what is still missing (`key`). Change the settings with set_planned_setup. " +
-        "`competences` lists what the students are to be able to do, in order: `id`, `number`, `name`, `description` and `semester` (`first`, " +
-        "`second` or `year`). Where there are any, a page and an online test carry `competences`, the ids ticked on it, and an online test also " +
-        "`derivedCompetences`, those of the presentations and technology sheets (`TECH`) of its units. Write them with set_competences and set_competence_ticks.",
+        "`legalCompetences` lists the regulation's sentences the curriculum answers to, in order: `id`, `number`, `name`, `description` (the " +
+        "sentence), `subjectMatter`, `source` and `semester`; nothing is ticked on them. " +
+        "`competences` lists what the students are to be able to do, in order: `id`, `number`, `label`, `legalId`, `name`, `description` and `semester` (`first`, " +
+        "`second` or `year`). `legalId` is the legal competence a competence belongs to, or null; they are ordered by it, those without one last, " +
+        "and `label` is what the teacher sees, e.g. `1.2` for the second competence of legal competence 1 - name a competence by its label. Where there are any, a page and an online test carry `competences`, the ids ticked on it, and an online test also " +
+        "`derivedCompetences`, those of the presentations and technology sheets (`TECH`) of its units. Write them with set_legal_competences, set_competences and set_competence_ticks.",
       inputSchema: { curriculumId: id("curriculum") },
       annotations: reads,
       handler: async ({ curriculumId }, req) => {
         const { forecasts, ...curriculum } = getCurriculum(db, curriculumId, await classScope(db, req));
-        return { ...curriculum, competences: competenceViews(curriculum.competences), lessonPlans: forecasts.map(({ id: lessonPlanId, name, courses }) => ({ id: lessonPlanId, name, courses })) };
+        return { ...withCompetenceViews(curriculum), lessonPlans: forecasts.map(({ id: lessonPlanId, name, courses }) => ({ id: lessonPlanId, name, courses })) };
       },
     }),
     tool({
@@ -292,13 +311,39 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "changes it and keeps its ticks, one without adds a competence, and a competence you leave out is removed with all its ticks, on " +
         "pages, gradebook columns and results: read get_curriculum first, send every competence that is to stay, and ask the teacher before " +
         "you call it, naming the ones that go. All or nothing: a taken, empty or long name, a description over 1000 characters, an unknown " +
-        "semester or an id of another curriculum stores nothing, and the refusal names every refused part. Answers the `competences` with " +
-        "their ids and, in `removed`, each one that went with its `name` and the number of its `ticks`.",
+        "semester or an id of another curriculum stores nothing, and the refusal names every refused part. `legalId` puts a competence under a " +
+        "legal competence of the curriculum: left out, a competence keeps the one it has and a new one has none; `null` takes it away. The " +
+        "competences are kept in the order you send within each legal competence, so the answer's order differs from yours when you mix them. " +
+        "To split a legal competence into finer competences, propose them to the teacher first and write them only after they agreed; keep the id " +
+        "of the competence that exists, so it keeps its ticks. Answers the `competences` with their ids, `legalId` and `label`, in their order, " +
+        "and, in `removed`, each one that went with its `name` and the number of its `ticks`.",
       inputSchema: { curriculumId: id("curriculum"), competences: z.array(competenceEntry).describe("Every competence of the curriculum, in order.") },
       annotations: destroys,
       handler: async ({ curriculumId, competences }, req) => {
         const { removed } = setCompetences(db, curriculumId, competenceInput(competences), byTool(req));
         return { competences: competenceViews(competencesOf(db, curriculumId)), removed: removed.map(({ removed: gone, name, ticks }) => ({ id: gone, name, ticks })) };
+      },
+    }),
+    tool({
+      name: "set_legal_competences",
+      title: "Write a curriculum's legal competences",
+      description:
+        "Writes the legal competences of a curriculum as a whole, in the order you send them, at most 24: the sentences of the official " +
+        "curriculum (Lehrplan) that its competences answer to. `description` is the regulation's sentence word for word - do not shorten or " +
+        "rephrase it -, `subjectMatter` its Lehrstoff and `source` where it stands. Nothing is ticked on a legal competence; the competences " +
+        "below it (set_competences, `legalId`) are what pages and columns carry. An entry with the `id` of a legal competence changes it and " +
+        "keeps its competences, one without adds one, and one you leave out is removed. Removing a legal competence removes no competence and " +
+        "no tick: its competences stay, without a legal competence. All or nothing: a taken, empty or long name, a text that is too long, an " +
+        "unknown semester, an id of another curriculum or more than 24 entries stores nothing, and the refusal names every refused part. " +
+        "Answers the `legalCompetences` with their ids and, in `removed`, each one that went with its `name` and the `competences` that lost it.",
+      inputSchema: { curriculumId: id("curriculum"), legalCompetences: z.array(legalCompetenceEntry).describe("Every legal competence of the curriculum, in order.") },
+      annotations: { ...writes, idempotentHint: true },
+      handler: async ({ curriculumId, legalCompetences }, req) => {
+        const { removed } = setLegalCompetences(db, curriculumId, competenceInput(legalCompetences), byTool(req));
+        return {
+          legalCompetences: competenceViews(legalCompetencesOf(db, curriculumId)),
+          removed: removed.map(({ removed: gone, name, competences }) => ({ id: gone, name, competences })),
+        };
       },
     }),
     tool({

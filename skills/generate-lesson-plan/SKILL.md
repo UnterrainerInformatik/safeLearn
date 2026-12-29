@@ -33,6 +33,8 @@ a course.
    (`setup`) and what is still missing (`readiness`).
    Where it holds `competences`, each item names those it carries. Keep the pages of one competence ahead of the graded
    work that assesses it, and tell the teacher of a competence of the semester that no graded work carries.
+   Competences stand under the curriculum's `legalCompetences` (the regulation's own, a reference without ticks): name a
+   competence by its `label` (`1.2`), and tell the teacher of a legal competence of the semester that has no competence yet.
 3. List the curriculum's lesson plans (`list_lesson_plans` with its `curriculumId`): each with its name, its
    lessons per semester and the courses that chose it. Ask the teacher: **a new lesson plan** - under which name? -
    or **overwrite** one of them - which? Overwriting changes what every course that chose it shows; name those

@@ -16,7 +16,17 @@
  * write of that course, in its class's scope.
  */
 
-import { addCompetence, curriculumOfCompetence, moveCompetence, setTick, updateCompetence } from "./competences.js";
+import {
+  addCompetence,
+  addLegalCompetence,
+  curriculumOfCompetence,
+  curriculumOfLegalCompetence,
+  moveCompetence,
+  moveLegalCompetence,
+  setTick,
+  updateCompetence,
+  updateLegalCompetence,
+} from "./competences.js";
 import { asRefusal, ConflictError, currentYear, getCourse, inTransaction, NotFoundError, updateCourse, visibleRecord } from "./classes.js";
 import {
   addBlock,
@@ -93,7 +103,7 @@ import { notifySittings } from "./live.js";
 import { confirmPlanned } from "./planned.js";
 import { proposedUnits } from "./planned-setup.js";
 import { markSeen, openVisit, recorded, visitOf } from "./planning-marks.js";
-import { createUndoStore, offerUndo, withCurriculumChange, withForecastChange, withoutCompetence, withPlanChange } from "./undo.js";
+import { createUndoStore, offerUndo, withCurriculumChange, withForecastChange, withoutCompetence, withoutLegalCompetence, withPlanChange } from "./undo.js";
 import { heldDirectory } from "./routes-classes.js";
 import { embedPlaceholder, mdFilesDirStructure, resolveFileVisibility, wrapInPage } from "../obsidian.js";
 import { i18nOf } from "../i18n/server.js";
@@ -319,6 +329,32 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const id = idOf(req.params.id);
     const curriculumId = curriculumOfCompetence(db, id);
     return { ...offerUndo(undo, req, res, withoutCompetence(db, id), { kind: "curriculum", id: curriculumId }), ...getCurriculum(db, curriculumId) };
+  });
+  // The legal competences (legal-competences L1, L4): the same four, and a removal that takes no competence and no tick with it.
+  const ofLegal = (id, change) => {
+    const curriculumId = curriculumOfLegalCompetence(db, id);
+    change();
+    return getCurriculum(db, curriculumId);
+  };
+  api("post", "/curricula/:id/legal-competences", (req) => {
+    const id = idOf(req.params.id);
+    const added = addLegalCompetence(db, id, req.body ?? {}, onPage(req));
+    return { added, ...getCurriculum(db, id) };
+  });
+  api("patch", "/legal-competences/:id", (req) => {
+    const id = idOf(req.params.id);
+    return ofLegal(id, () => updateLegalCompetence(db, id, req.body ?? {}, onPage(req)));
+  });
+  api("put", "/legal-competences/:id/move", (req) => {
+    const id = idOf(req.params.id);
+    return ofLegal(id, () => moveLegalCompetence(db, id, req.body ?? {}));
+  });
+  api("delete", "/legal-competences/:id", (req, res) => {
+    const id = idOf(req.params.id);
+    const curriculumId = curriculumOfLegalCompetence(db, id);
+    // `unlinked`: the competences that lost it, since `competences` is the curriculum's list.
+    const { competences: unlinked, ...removed } = offerUndo(undo, req, res, withoutLegalCompetence(db, id), { kind: "curriculum", id: curriculumId });
+    return { ...removed, unlinked, ...getCurriculum(db, curriculumId) };
   });
   // One tick of a page, by its path, or of an online test itself, by its setup (D2).
   api("put", "/curricula/:id/ticks", (req) => {

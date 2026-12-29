@@ -25,7 +25,7 @@ import { assignmentOption, assignmentPanel, courseSubmission, deleteNote, window
 import { pickHandout } from "./handout-picker.js";
 import { eventMark } from "./calendar-names.js";
 import { withEvents } from "./event-marks.js";
-import { assessedIds, competenceBoxes, missingMark, namesOf, notAssessedLine, recordSection } from "./competences.js";
+import { assessedIds, competenceBoxes, missingMark, namesOf, notAssessedLine, recordSection, withLegal } from "./competences.js";
 import { deadlineHint, deadlineText } from "./deadline-hint.js";
 import { button, confirmButton, dangerButton, defineExamElement, ExamElement, examApi, focusField, formField, format, h, helpSection, helpToggle, linkButton, markRows, openDialog, pageHelp, popover, readOnlyFor, saveOnChange, saveStatus, stickyColumns, t } from "./frame.js";
 import { icon } from "./icons.js";
@@ -586,12 +586,13 @@ class GradebookView extends ExamElement {
     // An exam's header and cells name only the categories the course uses.
     for (const column of overview.columns) if (isExam(column)) column.used = course.categoriesInUse;
     // The curriculum's competences, and who is missing an assessment of which: the server's answer (curriculum-competences D7).
-    this.competences = overview.competences ?? [];
+    // Each under its legal competence where the curriculum holds any; the course's coverage of those goes with the line (legal-competences L7).
+    this.competences = withLegal(overview.competences ?? [], overview.legalCompetences ?? []);
     for (const column of overview.columns) column.known = this.competences;
     this.missing = overview.missing ?? null;
     this.missingMarks = new Map();
     this.notAssessed = this.missing ? notAssessedLine(this.competences) : null;
-    this.notAssessed?.show(this.missing.notAssessed);
+    this.notAssessed?.show(this.missing.notAssessed, overview.legalCoverage?.course);
     const groups = [
       ...course.categoriesInUse.map((category) => ({ category, columns: overview.columns.filter((column) => column.category === category) })),
       // The exams: a group that is no category, after the last one (grade-mean-categories D12).
@@ -641,11 +642,11 @@ class GradebookView extends ExamElement {
     clearTimeout(this.missingTimer);
     this.missingTimer = setTimeout(async () => {
       try {
-        const { missing } = await examApi(`/courses/${this.resolvedId}/missing-competences`);
+        const { missing, legalCoverage } = await examApi(`/courses/${this.resolvedId}/missing-competences`);
         if (!missing) return;
         this.missing = missing;
         for (const [username, mark] of this.missingMarks) mark.show(missing.students[username]);
-        this.notAssessed?.show(missing.notAssessed);
+        this.notAssessed?.show(missing.notAssessed, legalCoverage?.course);
       } catch {
         // What was saved is saved; the marks follow the next time the sheet loads.
       }
@@ -2240,7 +2241,7 @@ class GradebookStudent extends ExamElement {
       course.year.closed ? null : h("p", {}, saveStatus()),
       student.leftAt ? h("p", { class: "sl-exam-quiet" }, t("exam.gradebook.leftOn", { date: displayDate(student.leftAt) })) : null,
       // For teachers, in an open year whose curriculum holds competences (curriculum-competences D7).
-      record.competences ? recordSection(record.competences) : null,
+      record.competences ? recordSection(record.competences, record.legalCompetences) : null,
       ["ws", "ss"].filter((semester) => semester === "ws" || this.holdsSummer(record)).map((semester) => this.semesterSection(record, semester))
     ));
   }

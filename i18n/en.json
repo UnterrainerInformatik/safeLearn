@@ -1068,6 +1068,18 @@
         "itemTwice": "{item} is named twice.",
         "pathOrTitle": "Name a page by its path or an online test by its title, not both.",
         "noMark": "A project's +/− column assesses no competences."
+      },
+      "legalCompetences": {
+        "name": "A legal competence's name has 1 to {max} characters.",
+        "nameTaken": "This curriculum has a legal competence named {name} already.",
+        "description": "A legal competence's description has at most {max} characters.",
+        "subjectMatter": "A legal competence's subject matter has at most {max} characters.",
+        "source": "A legal competence's source has at most {max} characters.",
+        "limit": "A curriculum holds at most {max} legal competences.",
+        "none": "This legal competence does not exist (any more).",
+        "foreign": "{id} is no legal competence of this curriculum.",
+        "twice": "The legal competence {id} is named twice.",
+        "list": "Send the legal competences as a list."
       }
     },
     "frame": {
@@ -3110,7 +3122,7 @@
     "competences": {
       "heading": "Competences",
       "headingCount": "Competences ({count})",
-      "empty": "Competences say what students are to be able to do at the end; ticked on pages and graded work, they show who has not been assessed in one yet. An assistant connected over MCP can enter them from the official curriculum.",
+      "empty": "Legal competences keep the sentences of the official curriculum word for word. Competences below them say more finely what students are to be able to do at the end; ticked on pages and graded work, they show who has not been assessed in one yet. An assistant connected over MCP can enter both from the official curriculum.",
       "year": "Whole year",
       "named": "{number} {name}",
       "add": "Add a competence",
@@ -3152,6 +3164,42 @@
       "stateMissing": "missing",
       "stateMissingIn": "in {columns}",
       "stateOpen": "not assessed in the course yet"
+    },
+    "legalCompetences": {
+      "heading": "Competences ({counts})",
+      "count_one": "{count} legal competence",
+      "count_other": "{count} legal competences",
+      "gaps_one": "{count} without a competence",
+      "gaps_other": "{count} without a competence",
+      "gap": "no competence yet",
+      "without": "Without legal competence",
+      "unlinkedNamed": "without legal competence, {place}, {name}",
+      "of": "Legal competence {name}",
+      "sentence": "The regulation's sentence, word for word",
+      "subjectMatter": "Subject matter",
+      "source": "Source",
+      "texts": "Regulation text",
+      "addTexts": "Add the regulation text",
+      "textsOf": "Regulation text of the legal competence {name}",
+      "nameNamed": "Legal competence {name}",
+      "nameOf": "Name of the legal competence {name}",
+      "semesterOf": "Semester of the legal competence {name}",
+      "add": "Add a legal competence",
+      "newName": "Name of a new legal competence",
+      "addTo": "Add a competence to {name}",
+      "newNameIn": "Name of a new competence of {name}",
+      "movedTo": "{name} is now legal competence {position} of {count}.",
+      "movedInto": "{name} is now competence {position} of {count} in {group}.",
+      "removed_one": "Legal competence {name} removed. {count} competence is now without a legal competence; no competence and no tick was removed.",
+      "removed_other": "Legal competence {name} removed. {count} competences are now without a legal competence; no competence and no tick was removed.",
+      "deleteLoss_one": "its {count} legal competence",
+      "deleteLoss_other": "its {count} legal competences",
+      "coverage": {
+        "all": "all competences assessed",
+        "some": "some competences assessed",
+        "none": "no competence assessed yet",
+        "empty": "has no competence"
+      }
     }
   }
 }

@@ -26,7 +26,7 @@ import {
   validDate,
   weightCategories,
 } from "./classes.js";
-import { assessedBy, checkedCompetences, competencesOf, hasCompetences, missingFrom, resultTicks, writeColumnTicks, writeResultTicks, writeTestTicks } from "./competences.js";
+import { assessedBy, checkedCompetences, competencesOf, coverageOf, hasCompetences, legalCompetencesOf, missingFrom, resultTicks, writeColumnTicks, writeResultTicks, writeTestTicks } from "./competences.js";
 import { bandMidpoint, entryCategory, examKinds, examModes, gradeFor, gradeFraction, proposal, semesterOf, semesters, yearProposal } from "./grading.js";
 import { reviewOpenCondition } from "./attempts.js";
 import { countingGroups, hasTwoGroups, isPaper, viennaDate } from "./tests.js";
@@ -262,23 +262,52 @@ function resultTicksInput(db, course, column, input) {
  * year `notAssessed` and `students` say who is missing what, from the
  * results the sheet shows (`courseEntries`); a closed year tells only the
  * columns'. `entries` spares reading them again.
+ *
+ * `legalCompetences` are the curriculum's (legal-competences L5), empty when
+ * it holds none. With some, an open year also tells `coverage`: the course's
+ * per legal competence (`coverageOf`), and `coverageFor(username)`, that of
+ * one student.
  */
 function courseCompetences(db, course, entries = null) {
   const competences = competencesOf(db, course.curriculumId);
   if (competences.length === 0) return null;
+  const legalCompetences = legalCompetencesOf(db, course.curriculumId);
   const columns = assessedBy(db, course, competences);
-  if (course.year.closed) return { competences, columns, missing: null };
+  if (course.year.closed) return { competences, legalCompetences, columns, missing: null, coverage: null };
   const results = (entries ?? courseEntries(db, course, readScale(db, course.id))).map((entry) => ({
     columnId: entry.columnId,
     username: entry.username,
     exam: isExam(entry.kind),
     own: entry.exam?.competences ?? null,
   }));
-  return { competences, columns, missing: missingFrom({ competences, columns, results, usernames: rosterOf(db, course.classId).map((student) => student.username) }) };
+  const usernames = rosterOf(db, course.classId).map((student) => student.username);
+  const missing = missingFrom({ competences, columns, results, usernames });
+  if (legalCompetences.length === 0) return { competences, legalCompetences, columns, missing, coverage: null };
+  const covered = (assessed) => coverageOf({ legalCompetences, competences, assessed });
+  const open = new Set(missing.notAssessed);
+  const coverage = {
+    course: covered(new Set(competences.filter(({ id }) => !open.has(id)).map(({ id }) => id))),
+    usernames,
+    coverageFor: (username) => covered(missing.held.get(username) ?? new Set()),
+  };
+  return { competences, legalCompetences, columns, missing, coverage };
 }
 
 /** `missing` as the API answers it: `{ notAssessed: [id], students: { username: [id] } }`. */
 const missingView = (missing) => ({ notAssessed: missing.notAssessed, students: Object.fromEntries(missing.students) });
+
+/**
+ * The coverage as the API answers it: `{ course: [{ id, state, assessed,
+ * open }] }`, with `students` also `{ username: [...] }` for everybody on the
+ * roster.
+ */
+const coverageView = (coverage, { students = false } = {}) => ({
+  course: coverage.course,
+  ...(students ? { students: Object.fromEntries(coverage.usernames.map((username) => [username, coverage.coverageFor(username)])) } : {}),
+});
+
+/** The curriculum's competences as a view tells them: both levels, the legal one only where there is any. */
+const competencesView = (told) => (told ? { competences: told.competences, ...(told.legalCompetences.length > 0 ? { legalCompetences: told.legalCompetences } : {}) } : {});
 
 /**
  * Who is missing an assessment of which competence in the course `courseId`
@@ -287,8 +316,17 @@ const missingView = (missing) => ({ notAssessed: missing.notAssessed, students: 
  * curriculum without competences. For teachers only.
  */
 export function missingIn(db, courseId) {
+  return missingAndCoverage(db, courseId).missing;
+}
+
+/**
+ * `missingIn` as `missing`, and with it `legalCoverage`, the course's
+ * coverage of each legal competence, where its curriculum holds some and its
+ * year is open: what the sheet asks for after each saved result or tick.
+ */
+export function missingAndCoverage(db, courseId) {
   const found = courseCompetences(db, getCourse(db, courseId));
-  return found?.missing ? missingView(found.missing) : null;
+  return { missing: found?.missing ? missingView(found.missing) : null, ...(found?.coverage ? { legalCoverage: coverageView(found.coverage) } : {}) };
 }
 
 /** The columns with the competences each assesses, `{ inherited, own }`; a column that assesses nothing by its kind has none. */
@@ -301,7 +339,12 @@ function withAssessed(columns, assessed) {
 export function columnsWithCompetences(db, course, semester) {
   const told = courseCompetences(db, course);
   const columns = withAssessed(courseColumns(db, course.id, semester), told?.columns);
-  return { columns, ...(told ? { competences: told.competences } : {}), ...(told?.missing ? { missing: { notAssessed: told.missing.notAssessed } } : {}) };
+  return {
+    columns,
+    ...competencesView(told),
+    ...(told?.missing ? { missing: { notAssessed: told.missing.notAssessed } } : {}),
+    ...(told?.coverage ? { legalCoverage: coverageView(told.coverage) } : {}),
+  };
 }
 
 /**
@@ -1850,8 +1893,10 @@ export function courseOverview(db, courseId, semester) {
     scale,
     columns: withAssessed(courseColumns(db, courseId, semester), told?.columns),
     // The curriculum's competences and who is missing an assessment, the same in either semester (curriculum-competences D4).
-    ...(told ? { competences: told.competences } : {}),
+    ...competencesView(told),
     ...(told?.missing ? { missing: missingView(told.missing) } : {}),
+    // How far each legal competence is covered, for the course and for each student (legal-competences L5).
+    ...(told?.coverage ? { legalCoverage: coverageView(told.coverage, { students: true }) } : {}),
     students: rows.filter((row) => !row.leftAt),
     left: rows.filter((row) => row.leftAt),
   };
@@ -1934,8 +1979,10 @@ export function studentRecord(db, courseId, username) {
  * The competences on a student's record (`gradebook-sheet`,
  * curriculum-competences D7): each with its `state` - `assessed` in the
  * `columns` that did so for this student, `missing` though the `columns`
- * assess it in the course, or `open`, not assessed in the course yet. Nothing
- * for a closed year or without competences.
+ * assess it in the course, or `open`, not assessed in the course yet. Where
+ * the curriculum holds legal competences, `legalCompetences` lists them, each
+ * with the student's `coverage` of it: `all`, `some`, `none` or `empty`
+ * (legal-competences L5). Nothing for a closed year or without competences.
  */
 function studentCompetences(db, course, username) {
   const entries = courseEntries(db, course, readScale(db, course.id));
@@ -1949,7 +1996,9 @@ function studentCompetences(db, course, username) {
   };
   // A column's name once, in the order of their dates; a name two columns share stands once per column.
   const names = (list) => [...new Map(list.map((entry) => [String(entry.columnId), entry.name])).values()];
+  const coverage = new Map((told.coverage?.coverageFor(username) ?? []).map((each) => [each.id, each.state]));
   return {
+    ...(told.coverage ? { legalCompetences: told.legalCompetences.map((legal) => ({ ...legal, coverage: coverage.get(legal.id) })) } : {}),
     competences: told.competences.map((competence) => {
       const theirs = names(entries.filter((entry) => entry.username === username && assesses(entry, competence.id)));
       if (theirs.length > 0) return { ...competence, state: "assessed", columns: theirs };

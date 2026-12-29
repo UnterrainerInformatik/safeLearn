@@ -20500,3 +20500,373 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     await page.keyboard.press("Escape");
   });
 });
+
+describe("legal competences in a curriculum and in the gradebook (legal-competences)", () => {
+  const folder = "navigation-tests/(02) Second";
+  const pages = { basics: `${folder}/(01) Basics (PRES).md`, queries: `${folder}/(02) Queries (PRES).md`, homework: `${folder}/(03) Panache (HW).md`, test: `${folder}/(04) Graded (MTST).md` };
+  const sentence = "Die Schülerinnen und Schüler können verteilte Systeme entwickeln und testen.";
+  const source = "Anlage 1.10, BGBl. II Nr. 262/2015 idF 383/2021, 7. Semester";
+  const legalNames = ["Verteilte Systeme entwickeln und testen", "Sichere mobile Applikationen", "Projekte dokumentieren"];
+  const classmate = "lc-classmate";
+  let teacher;
+  let student;
+  let page;
+  let klass;
+  let course;
+  let curriculum;
+  let flat;
+  let wide;
+  let absent;
+
+  const post = async (url, body, method = "POST") => {
+    const answer = await fetchAs(teacher, `/exam/api${url}`, { method, body });
+    assert.equal(answer.status, 200, `${method} ${url}: ${JSON.stringify(answer.json)}`);
+    return answer.json;
+  };
+  const stored = async (id = curriculum.id) => (await fetchAs(teacher, `/exam/api/curricula/${id}`)).json;
+  const labels = async () => (await stored()).competences.map((each) => `${each.label} ${each.name}`);
+  const openCurriculum = (id = curriculum.id) => openPage(page, `/exam/curricula/${id}`, ".sl-exam-competences");
+  /** The section as it is drawn: each group's row and the labels and names below it. */
+  const drawn = () =>
+    page.$$eval(".sl-exam-legal", (groups) =>
+      groups.map((group) => [
+        [...group.querySelectorAll(".sl-exam-legal-row > :is(.sl-exam-competence-number, .sl-exam-legal-name, .sl-exam-legal-count)")].map((part) => part.textContent.trim()).join(" | "),
+        [...group.querySelectorAll(".sl-exam-competence")].map((row) => `${row.querySelector(".sl-exam-competence-number").textContent} ${row.querySelector(".sl-exam-competence-name").textContent.trim()}`),
+      ])
+    );
+  const tip = () => page.evaluate(() => document.querySelector(".sl-exam-tip")?.textContent ?? null);
+  const told = () => page.evaluate(() => document.querySelector(".sl-exam-announcer")?.textContent ?? "");
+  const idOf = (label) => curriculum.competences.find((each) => each.label === label).id;
+  const sheet = async () => (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json;
+  const openSheet = () => openPage(page, `/exam/courses/${course.id}/gradebook?semester=ws`, ".sl-exam-sheet");
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  /** The boxes of a group of boxes under their headings: `[[heading, [label…]]]`. */
+  const grouped = (selector) =>
+    page.$$eval(`${selector} .sl-exam-competence-boxes-group`, (groups) => groups.map((group) => [group.querySelector(".sl-exam-competence-boxes-heading").textContent, [...group.querySelectorAll("label")].map((label) => label.textContent.trim().split(" ")[0])]));
+
+  before(async () => {
+    teacher = await sharedSession("teacher");
+    await reauthenticate(teacher);
+    page = teacher.page;
+    student = await sharedSession("student");
+    await reauthenticate(student);
+    await setPreferences(teacher, {});
+    absent = student.username.toLowerCase();
+    const { year } = await examFixture(teacher);
+    const made = await createClassFor(teacher, year.id, { name: "9XLC", students: [absent, classmate] });
+    assert.equal(made.status, 200, JSON.stringify(made.json));
+    klass = made.json;
+    course = await post(`/classes/${klass.id}/courses`, { subject: "WMC", language: "en", weights: { onlineTests: 0, manualTests: 40, shortTests: 0, presentations: 0, projects: 0, participation: 30, homework: 30 } });
+    const { id } = await post("/curricula", { name: "WMC Legal 9XLC" });
+    await post(`/curricula/${id}/blocks`, { semester: 1, title: "JPA" });
+    const [jpa] = (await stored(id)).blocks;
+    await post(`/curriculum-blocks/${jpa.id}/items`, { items: [{ kind: "page", path: pages.basics }, { kind: "text", text: "Break" }, { kind: "page", path: pages.homework }, { kind: "page", path: pages.test }] });
+    const legal = [];
+    legal.push((await post(`/curricula/${id}/legal-competences`, { name: legalNames[0], description: sentence, subjectMatter: "REST, JPA, Docker", source })).added);
+    legal.push((await post(`/curricula/${id}/legal-competences`, { name: legalNames[1], semester: 2 })).added);
+    for (const [name, legalId] of [["Backend und REST entwickeln", legal[0]], ["Datenanbindung mit JPA", legal[0]], ["Authentifizierung mit OIDC", legal[1]], ["Rollen und Rechte", legal[1]], ["Tokens erneuern", legal[1]]]) {
+      await post(`/curricula/${id}/competences`, { name, legalId });
+    }
+    curriculum = await stored(id);
+    await post(`/courses/${course.id}`, { curriculumId: id }, "PUT");
+  });
+
+  after(async () => {
+    if (!klass) return;
+    for (const { id } of (await sheet()).columns) await fetchAs(teacher, `/exam/api/assessments/${id}`, { method: "DELETE" });
+    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "DELETE" });
+    for (const each of [curriculum, flat, wide]) if (each) await fetchAs(teacher, `/exam/api/curricula/${each.id}`, { method: "DELETE" });
+    assert.equal((await deleteClassAsAdmin(klass.id)).status, 200, "nothing of the group stays");
+    await page.setViewport({ width: 1280, height: 900 });
+  });
+
+  test("two levels: group rows with number, name and count, the competences labelled below; two added to a group in a row", async () => {
+    await page.setViewport({ width: 1280, height: 900 });
+    await openCurriculum();
+    assert.deepEqual(await drawn(), [
+      [`1 | ${legalNames[0]} | 2 competences`, ["1.1 Backend und REST entwickeln", "1.2 Datenanbindung mit JPA"]],
+      [`2 | ${legalNames[1]} | 3 competences`, ["2.1 Authentifizierung mit OIDC", "2.2 Rollen und Rechte", "2.3 Tokens erneuern"]],
+    ]);
+    assert.equal(await page.$eval(".sl-exam-competences h2", (heading) => heading.textContent), "Competences (2 legal competences, 5 competences)");
+    assert.equal(await page.$(".sl-exam-legal input[type=checkbox], .sl-exam-legal-row .sl-exam-tick"), null, "nothing is ticked on a legal competence");
+    assert.deepEqual(await page.$$eval(".sl-exam-ticks-number", (numbers) => numbers.map((number) => [number.textContent, number.classList.contains("has-rule")])), [["1.1", false], ["1.2", false], ["2.1", true], ["2.2", false], ["2.3", false]], "the head carries the labels, with a rule between the groups and no column for a legal competence");
+
+    const [first] = curriculum.legalCompetences;
+    await click(page, `[data-focus="new-competence-${first.id}"]`);
+    for (const [index, name] of ["Deployment mit Docker und Kubernetes", "Testen und Analysieren"].entries()) {
+      await page.waitForFunction((key) => document.activeElement?.dataset.focus === key && document.activeElement.value === "", { timeout: 10000 }, `new-competence-field-${first.id}`);
+      await page.keyboard.type(name);
+      await page.keyboard.press("Enter");
+      await page.waitForFunction((count) => document.querySelectorAll(".sl-exam-legal:first-child .sl-exam-competence").length === count, { timeout: 10000 }, index + 3);
+    }
+    await page.waitForFunction((key) => document.activeElement?.dataset.focus === key && document.activeElement.value === "", { timeout: 10000 }, `new-competence-field-${first.id}`);
+    assert.deepEqual((await drawn())[0][1].slice(2), ["1.3 Deployment mit Docker und Kubernetes", "1.4 Testen und Analysieren"]);
+    await page.keyboard.press("Escape");
+    curriculum = await stored();
+    assert.deepEqual(curriculum.competences.slice(2, 4).map((each) => [each.label, each.semester, each.legalId]), [["1.3", 1, first.id], ["1.4", 1, first.id]]);
+  });
+
+  test("the regulation's sentence, Lehrstoff and source at a legal competence's row: on mouse-over, on focus, gone by Escape; edited at the row", async () => {
+    await openCurriculum();
+    const [first, second] = curriculum.legalCompetences;
+    await page.hover(`[data-legal-row="${first.id}"] .sl-exam-legal-name`);
+    const shown = await eventually(tip, (text) => text !== null);
+    assert.match(shown, /^1 Verteilte Systeme entwickeln und testen\s*First semester/);
+    assert.ok(shown.includes(sentence) && shown.includes("Subject matter: REST, JPA, Docker") && shown.includes(source));
+    await page.mouse.move(5, 5);
+    assert.equal(await eventually(tip, null), null, "gone when the pointer leaves");
+    await page.focus(`button[data-focus="legal-name-${first.id}"]`);
+    assert.ok((await eventually(tip, (text) => text !== null)).includes(sentence));
+    await page.keyboard.press("Escape");
+    assert.equal(await eventually(tip, null), null);
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus), `legal-name-${first.id}`, "the focus stays");
+    assert.ok((await page.$eval(`button[data-focus="legal-name-${first.id}"]`, (button) => document.getElementById(button.getAttribute("aria-describedby")).textContent)).includes(sentence), "and assistive technology reads it");
+    assert.ok(!(await page.$eval(`[data-legal-row="${first.id}"] .sl-exam-legal-row`, (row) => row.textContent)).includes("Schülerinnen"), "the sentence is not shown in the list");
+    // A competence's description names its legal competence. A scroll would take it away again, so the page rests at its top first.
+    await page.$eval(`.sl-exam-ticks-number[data-competence="${idOf("1.2")}"]`, (number) => (document.activeElement?.blur(), number.scrollIntoView({ block: "center" })));
+    await page.mouse.move(5, 5);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await page.hover(`.sl-exam-ticks-number[data-competence="${idOf("1.2")}"]`);
+    assert.match(await eventually(tip, (text) => text !== null), /^1\.2 Datenanbindung mit JPA\s*First semester\s*Legal competence 1 Verteilte Systeme entwickeln und testen/);
+    await page.mouse.move(5, 5);
+
+    // The texts of the second, each saved as it changes.
+    assert.equal(await page.$eval(`[data-focus="legal-text-${second.id}"]`, (button) => button.textContent), "Add the regulation text");
+    await click(page, `[data-focus="legal-text-${second.id}"]`);
+    await page.waitForSelector('.sl-exam-legal-texts [data-legal-field="description"]', { timeout: 5000 });
+    assert.equal(await page.$(".sl-exam-legal-texts button"), null, "no Save button");
+    await page.keyboard.type("Sichere Applikationen entwickeln.");
+    await page.focus('.sl-exam-legal-texts [data-legal-field="source"]');
+    await page.keyboard.type("Anlage 1.10");
+    await page.keyboard.press("Escape");
+    await eventually(async () => (await stored()).legalCompetences[1].source, "Anlage 1.10");
+    assert.deepEqual((({ description, source: from, semester }) => [description, from, semester])((await stored()).legalCompetences[1]), ["Sichere Applikationen entwickeln.", "Anlage 1.10", 2]);
+    await page.waitForFunction((id) => document.querySelector(`[data-focus="legal-text-${id}"]`)?.textContent === "Regulation text", { timeout: 10000 }, second.id);
+  });
+
+  test("moving: by keyboard into the next group, announced; by dragging into another group; a legal competence with its group; every tick stays", async () => {
+    await post(`/curricula/${curriculum.id}/ticks`, { path: pages.basics, competenceId: idOf("1.4"), ticked: true }, "PUT");
+    await openCurriculum();
+    const moved = idOf("1.4");
+    await page.focus(`[data-focus="competence-${moved}"]`);
+    await page.keyboard.down("Alt");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.up("Alt");
+    assert.deepEqual(await eventually(async () => (await labels())[3], "2.1 Testen und Analysieren"), "2.1 Testen und Analysieren");
+    assert.equal(await eventually(told, (text) => text !== ""), "Testen und Analysieren is now competence 1 of 4 in 2 Sichere mobile Applikationen.");
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus), `competence-${moved}`, "the focus stays on the grip");
+    curriculum = await stored();
+    assert.deepEqual(curriculum.blocks[0].items[0].competences, [moved], "its tick is unchanged");
+
+    // Dragged between 1.1 and 1.2: it is 1.2, and the columns stand in the new order.
+    const point = (selector, part = 0.5) => page.$eval(selector, (node, at) => ((box) => [box.x + box.width / 2, box.y + box.height * at])(node.getBoundingClientRect()), part);
+    const drag = async (from, to, part, lower = from) => {
+      // Both ends in view: the lower one near the window's lower edge, above the band where a drag scrolls the page.
+      await page.$eval(lower, (node) => (node.scrollIntoView({ block: "end" }), window.scrollBy(0, 80)));
+      const [x1, y1] = await point(from);
+      await page.mouse.move(x1, y1);
+      await page.mouse.down();
+      await page.mouse.move(x1, y1 + 12, { steps: 3 });
+      // Where the target lies once the drag has begun: the list may have closed up behind what is carried.
+      const [x2, y2] = await point(to, part);
+      await page.mouse.move(x2, y2, { steps: 10 });
+      await page.mouse.up();
+    };
+    const dragged = idOf("2.3");
+    await page.hover(`[data-competence-row="${dragged}"]`);
+    await drag(`[data-competence-handle="${dragged}"]`, `[data-competence-row="${idOf("1.2")}"]`, 0.2);
+    const wanted = ["1.1 Backend und REST entwickeln", "1.2 Rollen und Rechte", "1.3 Datenanbindung mit JPA", "1.4 Deployment mit Docker und Kubernetes", "2.1 Testen und Analysieren", "2.2 Authentifizierung mit OIDC", "2.3 Tokens erneuern"];
+    assert.deepEqual(await eventually(labels, wanted), wanted);
+    assert.deepEqual(await eventually(() => page.$$eval(".sl-exam-ticks-number", (numbers) => numbers.map((number) => number.dataset.competence)), (ids) => ids[1] === String(dragged)), (await stored()).competences.map((each) => String(each.id)));
+
+    // The second legal competence before the first, by keyboard: its competences move with it.
+    const [first, second] = curriculum.legalCompetences;
+    await page.focus(`[data-focus="legal-${second.id}"]`);
+    await page.keyboard.down("Alt");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.up("Alt");
+    assert.deepEqual(await eventually(async () => (await labels()).slice(0, 3), (list) => list[0].startsWith("1.1 Testen")), ["1.1 Testen und Analysieren", "1.2 Authentifizierung mit OIDC", "1.3 Tokens erneuern"]);
+    assert.equal(await eventually(told, (text) => /legal competence 1 of 2/.test(text)), "Sichere mobile Applikationen is now legal competence 1 of 2.");
+    // And back, by dragging its grip below the other.
+    await page.hover(`[data-legal-row="${second.id}"] .sl-exam-legal-row`);
+    await drag(`[data-legal-handle="${second.id}"]`, `[data-legal-row="${first.id}"] .sl-exam-competence-add`, 0.9, `[data-legal-row="${first.id}"] .sl-exam-competence-add`);
+    assert.deepEqual(await eventually(async () => (await stored()).legalCompetences.map((each) => each.id), [first.id, second.id]), [first.id, second.id]);
+    curriculum = await stored();
+    assert.deepEqual(curriculum.blocks[0].items[0].competences, [moved]);
+  });
+
+  test("a gap is told by a sign and by words and counted in the folded heading; removing a legal competence removes no competence, and Undo links them again", async () => {
+    await openCurriculum();
+    await click(page, '[data-focus="new-legal"]');
+    await page.waitForFunction(() => document.activeElement?.dataset.focus === "new-legal-field", { timeout: 10000 });
+    await page.keyboard.type(legalNames[2]);
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelectorAll(".sl-exam-legal").length === 3, { timeout: 10000 });
+    await page.keyboard.press("Escape");
+    const gap = await page.$eval(".sl-exam-legal.is-gap", (group) => ({ row: group.querySelector(".sl-exam-legal-row").textContent, sign: group.querySelector(".sl-exam-legal-gap svg") !== null, add: group.querySelector(".sl-exam-competence-add button")?.getAttribute("aria-label") }));
+    assert.deepEqual([/3\s*Projekte dokumentieren\s*no competence yet/.test(gap.row), gap.sign, gap.add], [true, true, "Add a competence to 3 Projekte dokumentieren"]);
+    assert.equal(await page.$eval(".sl-exam-competences h2", (heading) => heading.textContent), "Competences (3 legal competences, 7 competences, 1 without a competence)");
+    await click(page, '[data-focus="fold-competences"]');
+    await page.waitForFunction(() => document.querySelector(".sl-exam-legal-list").getClientRects().length === 0, { timeout: 5000 });
+    assert.match(await page.$eval(".sl-exam-competences h2", (heading) => heading.textContent), /1 without a competence/);
+    await click(page, '[data-focus="fold-competences"]');
+
+    curriculum = await stored();
+    const second = curriculum.legalCompetences[1];
+    const before = await labels();
+    const ticks = curriculum.blocks[0].items[0].competences;
+    await page.hover(`[data-legal-row="${second.id}"] .sl-exam-legal-row`);
+    await click(page, `[data-focus="legal-remove-${second.id}"]`);
+    await page.waitForFunction(() => document.querySelector(".sl-exam-legal.is-unlinked") !== null, { timeout: 10000 });
+    assert.match(await page.$eval(".sl-exam-undo-notice:last-child", (notice) => notice.textContent), /Legal competence Sichere mobile Applikationen removed\. 3 competences are now without a legal competence; no competence and no tick was removed\./);
+    const after = await drawn();
+    assert.deepEqual([after.length, after[2][0], after[2][1]], [3, "Without legal competence | 3 competences", ["–.1 Testen und Analysieren", "–.2 Authentifizierung mit OIDC", "–.3 Tokens erneuern"]]);
+    assert.deepEqual((await stored()).blocks[0].items[0].competences, ticks);
+    assert.match(await page.$eval(`.sl-exam-ticks-number[data-competence="${ticks[0]}"]`, (number) => number.getAttribute("aria-label")), /^without legal competence, 1, Testen und Analysieren$/);
+    await undoAndWait(page, ".sl-exam-undo-notice:last-child .sl-exam-undo");
+    assert.deepEqual(await eventually(labels, before), before);
+    await page.waitForFunction(() => document.querySelector(".sl-exam-legal.is-unlinked") === null, { timeout: 10000 });
+    curriculum = await stored();
+  });
+
+  test("a curriculum without legal competences lists its competences without a group row, labelled by their place", async () => {
+    flat = await post("/curricula", { name: "DDP Flat 9XLC" });
+    for (const name of ["Daten modellieren", "Dashboards bauen"]) await post(`/curricula/${flat.id}/competences`, { name });
+    await openCurriculum(flat.id);
+    await page.waitForSelector(".sl-exam-competence", { timeout: 10000 });
+    assert.deepEqual(await page.$$eval(".sl-exam-competence", (rows) => rows.map((row) => `${row.querySelector(".sl-exam-competence-number").textContent} ${row.querySelector(".sl-exam-competence-name").textContent.trim()}`)), ["1 Daten modellieren", "2 Dashboards bauen"]);
+    assert.deepEqual([await page.$(".sl-exam-legal"), await page.$eval(".sl-exam-competences h2", (heading) => heading.textContent)], [null, "Competences (2)"]);
+    assert.deepEqual(await page.$$eval(".sl-exam-competences-foot button", (buttons) => buttons.map((button) => button.textContent)), ["Add a competence", "Add a legal competence"]);
+  });
+
+  test("4, 12 and 24 competences at 1280 pixels: every label readable in full or the control that opens the list; never sideways", async () => {
+    wide = await post("/curricula", { name: "WMC Wide 9XLC" });
+    await post(`/curricula/${wide.id}/blocks`, { semester: 1, title: "JPA" });
+    const [block] = (await stored(wide.id)).blocks;
+    await post(`/curriculum-blocks/${block.id}/items`, { items: [{ kind: "page", path: pages.basics }, { kind: "page", path: pages.homework }] });
+    await page.setViewport({ width: 1280, height: 900 });
+    let count = 0;
+    const legal = [];
+    for (const size of [4, 12, 24]) {
+      // Two competences under each legal competence: with 24 the last labels are 12.1 and 12.2.
+      while (count < size) {
+        if (count % 2 === 0) legal.push((await post(`/curricula/${wide.id}/legal-competences`, { name: `Gesetzes-Kompetenz ${legal.length + 1}` })).added);
+        count += 1;
+        await post(`/curricula/${wide.id}/competences`, { name: `Kompetenz ${count}`, legalId: legal.at(-1) });
+      }
+      await openCurriculum(wide.id);
+      await page.waitForSelector(".sl-exam-ticks-head, .sl-exam-tick-chip", { timeout: 10000 });
+      const head = await page.$$eval(".sl-exam-ticks-number", (numbers) => numbers.map((number) => ({ label: number.textContent, fits: number.querySelector(".sl-exam-ticks-label").getBoundingClientRect().width <= number.getBoundingClientRect().width - 2, width: number.getBoundingClientRect().width })));
+      const chips = await page.$$eval(".sl-exam-tick-chip", (all) => all.length);
+      assert.ok(head.length === size || (head.length === 0 && chips === 2), `${size}: the columns or the control`);
+      assert.deepEqual(head.filter((each) => !each.fits || each.width < 32 || each.width !== head[0].width), [], `${size}: every label fits its column, all columns alike and no narrower than a box's 32 px`);
+      if (head.length > 0) assert.equal(head.at(-1).label, `${size / 2}.2`);
+      assert.equal(await sideways(), false, `${size}: no sideways scrolling`);
+    }
+    wide = await stored(wide.id);
+  });
+
+  test("too narrow for the columns: a brick's number of competences opens them under their legal competences", async () => {
+    await page.setViewport({ width: 400, height: 800 });
+    try {
+      await openCurriculum();
+      const basics = curriculum.blocks[0].items[0];
+      const chip = `[data-chip="${basics.id}"]`;
+      await page.waitForSelector(chip, { timeout: 10000 });
+      assert.deepEqual([await page.$(".sl-exam-ticks"), await page.$eval(chip, (button) => button.textContent), await sideways()], [null, "1 competence", false]);
+      await click(page, chip);
+      await page.waitForSelector(".sl-exam-popover .sl-exam-competence-boxes", { timeout: 5000 });
+      assert.deepEqual(await grouped(".sl-exam-popover"), [[`1 ${legalNames[0]}`, ["1.1", "1.2", "1.3", "1.4"]], [`2 ${legalNames[1]}`, ["2.1", "2.2", "2.3"]]]);
+      assert.deepEqual(await page.$$eval(".sl-exam-popover input", (boxes) => boxes.map((each) => each.checked)), [false, false, false, false, true, false, false]);
+      assert.equal(await sideways(), false);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.querySelector(".sl-exam-popover"), { timeout: 5000 });
+    } finally {
+      await page.setViewport({ width: 1280, height: 900 });
+    }
+  });
+
+  test("the sheet: the column's boxes under their legal competences, the mark's hover grouped, the line with the course's coverage; the record with the student's; a student sees none of it", async () => {
+    await post(`/curricula/${curriculum.id}/competences`, { name: "Teamarbeit" });
+    curriculum = await stored();
+    const column = await post(`/courses/${course.id}/assessments`, { kind: "test", date: "2026-10-20", name: "1st test", maxPoints: 24, competences: [idOf("1.1"), idOf("1.2")] });
+    await post(`/assessments/${column.id}/results/${classmate}`, { points: 5 }, "PUT");
+    await openSheet();
+    const mark = `tr[data-student="${absent}"] .sl-exam-missing-mark`;
+    assert.equal(await page.$eval(mark, (button) => button.textContent), "2", "the number counts competences");
+    await page.focus(mark);
+    await eventually(tip, (text) => text !== null);
+    assert.deepEqual(await page.$eval(".sl-exam-tip", (node) => [...node.querySelectorAll(".sl-exam-competence-group-name, li")].map((each) => each.textContent)), [`1 ${legalNames[0]}`, "1.1 Backend und REST entwickeln", "1.2 Rollen und Rechte"]);
+    await page.keyboard.press("Escape");
+
+    assert.equal(await page.$eval(".sl-exam-not-assessed button", (button) => button.textContent), "6 competences of the curriculum are not assessed yet");
+    await click(page, ".sl-exam-not-assessed-toggle");
+    assert.deepEqual(await page.$$eval(".sl-exam-not-assessed-list > *", (parts) => parts.map((part) => (part.matches("p") ? part.textContent : [...part.querySelectorAll("li")].map((item) => item.textContent.split(" ")[0]).join(" ")))), [
+      `1 ${legalNames[0]} – some competences assessed`,
+      "1.3 1.4",
+      `2 ${legalNames[1]} – no competence assessed yet`,
+      "2.1 2.2 2.3",
+      "Without legal competence",
+      "–.1",
+    ]);
+
+    // The dialog: four under the first, three under the second, one under the last heading; no box for a legal competence.
+    await click(page, `th[data-column="${column.id}"] button.sl-exam-column-edit`);
+    await page.waitForSelector("dialog[open] .sl-exam-column-competences", { timeout: 5000 });
+    assert.deepEqual(await grouped("dialog[open] .sl-exam-column-competences"), [[`1 ${legalNames[0]}`, ["1.1", "1.2", "1.3", "1.4"]], [`2 ${legalNames[1]}`, ["2.1", "2.2", "2.3"]], ["Without legal competence", ["–.1"]]]);
+    assert.equal(await page.$$eval("dialog[open] .sl-exam-column-competences input", (boxes) => boxes.length), 8);
+    await page.evaluate(() => (window.slSamePage = true));
+    await click(page, `dialog[open] .sl-exam-column-competences input[value="${idOf("1.3")}"]`);
+    await eventually(() => page.$eval(".sl-exam-not-assessed button", (button) => button.textContent), "5 competences of the curriculum are not assessed yet");
+    assert.equal(await page.evaluate(() => window.slSamePage), true, "the line follows without a reload");
+    await click(page, "dialog[open] .sl-exam-column-close");
+    await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 5000 });
+    assert.match(await page.$eval(`th[data-column="${column.id}"]`, (head) => head.title), /\nCompetences: 1\.1 Backend und REST entwickeln, 1\.2 Rollen und Rechte, 1\.3 Datenanbindung mit JPA/);
+
+    // An exam's cell: the boxes grouped the same way.
+    const exam = await post(`/courses/${course.id}/assessments`, { kind: "teacherexam", date: "2026-11-20", name: "Oral", competences: [idOf("1.1")] });
+    await post(`/assessments/${exam.id}/results/${absent}`, { grade: 3 }, "PUT");
+    await openSheet();
+    await page.focus(resultField(exam, classmate));
+    await page.focus(resultField(exam, absent));
+    const panel = `${resultCell(exam, absent)} .sl-exam-reach`;
+    await page.waitForSelector(`${panel}:not([hidden]) .sl-exam-competence-boxes`, { timeout: 5000 });
+    assert.deepEqual((await grouped(panel)).map(([heading, boxes]) => [heading, boxes.length]), [[`1 ${legalNames[0]}`, 4], [`2 ${legalNames[1]}`, 3], ["Without legal competence", 1]]);
+    await page.keyboard.press("Escape");
+
+    // The record: each legal competence with the student's coverage in words, its competences below; one without competences says so.
+    await openPage(page, `/exam/courses/${course.id}/students/${absent}`, ".sl-exam-record-competences");
+    const rows = await page.$$eval(".sl-exam-record-competences tr", (all) => all.map((row) => [row.dataset.coverage ?? row.dataset.competenceState ?? null, row.querySelector("th").firstChild.textContent, row.querySelector("td").textContent.trim().replace(/\s+/g, " ")]));
+    assert.deepEqual(rows, [
+      ["some", `1 ${legalNames[0]}`, "some competences assessed"],
+      ["assessed", "1.1 Backend und REST entwickeln", "assessed: Oral"],
+      ["missing", "1.2 Rollen und Rechte", "missing in 1st test"],
+      ["missing", "1.3 Datenanbindung mit JPA", "missing in 1st test"],
+      ["open", "1.4 Deployment mit Docker und Kubernetes", "not assessed in the course yet"],
+      ["none", `2 ${legalNames[1]}`, "no competence assessed yet"],
+      ["open", "2.1 Testen und Analysieren", "not assessed in the course yet"],
+      ["open", "2.2 Authentifizierung mit OIDC", "not assessed in the course yet"],
+      ["open", "2.3 Tokens erneuern", "not assessed in the course yet"],
+      ["empty", `3 ${legalNames[2]}`, "has no competence"],
+      [null, "Without legal competence", ""],
+      ["open", "–.1 Teamarbeit", "not assessed in the course yet"],
+    ]);
+    assert.doesNotMatch(await page.$eval(".sl-exam-record-competences", (section) => section.textContent), /%|grade/i, "a legal competence carries no grade and no percentage");
+
+    await fetchAs(teacher, `/exam/api/assessments/${column.id}/release`, { method: "PUT" });
+    await openPage(student.page, "/exam/results", ".sl-exam");
+    assert.doesNotMatch(await student.page.$eval("#markdown-content", (content) => content.textContent), /ompetence|Verteilte Systeme|Backend und REST/);
+    for (const url of ["/exam/api/my/results", `/exam/api/courses/${course.id}/gradebook`, `/exam/api/courses/${course.id}/missing-competences`, `/exam/api/curricula/${curriculum.id}`]) {
+      const answer = await fetchAs(student, url);
+      assert.doesNotMatch(JSON.stringify(answer.json ?? ""), /Verteilte Systeme|Backend und REST|ompetences"|legalCoverage/, url);
+    }
+  });
+
+  test("deleting the curriculum names both levels among what is lost", async () => {
+    await openCurriculum();
+    await openDangerDialog(page, ".sl-exam-curriculum-delete");
+    assert.match(await page.$eval("dialog[open]", (dialog) => dialog.textContent), /its 3 legal competences.*its 8 competences with their ticks/s);
+    await page.keyboard.press("Escape");
+  });
+});

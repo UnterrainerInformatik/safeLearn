@@ -91,6 +91,13 @@ export function withLessonPlanNames(value) {
 /** The semesters of a competence as the tools name them (curriculum-competences D8); null is the whole year. */
 export const competenceSemesters = Object.freeze({ first: 1, second: 2, year: null });
 
-/** Competences as the tools answer them: with `semester` as `first`, `second` or `year`. */
+/** Competences, and legal competences alike, as the tools answer them: with `semester` as `first`, `second` or `year`. */
 export const competenceViews = (competences) =>
   competences.map((competence) => ({ ...competence, semester: Object.keys(competenceSemesters).find((key) => competenceSemesters[key] === competence.semester) }));
+
+/** A view with both levels of competences named so (legal-competences L8); a level the view does not carry stays absent. */
+export const withCompetenceViews = (view) => ({
+  ...view,
+  ...(view.legalCompetences ? { legalCompetences: competenceViews(view.legalCompetences) } : {}),
+  ...(view.competences ? { competences: competenceViews(view.competences) } : {}),
+});

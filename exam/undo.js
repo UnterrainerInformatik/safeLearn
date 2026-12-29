@@ -21,7 +21,7 @@ import { actsAsAdmin, classScope, identityOf, requireTeacher } from "./gate.js";
 import { setTimeOff } from "./calendar.js";
 import { refreshClassMakeups } from "./makeups.js";
 import { removeBench, checkFree } from "./seating.js";
-import { hasCompetences, keptCompetence, pageTickRows, removeCompetence } from "./competences.js";
+import { hasCompetences, keptCompetence, keptLegalCompetence, pageTickRows, removeCompetence, removeLegalCompetence } from "./competences.js";
 import { deleteColumn } from "./gradebook.js";
 import { followDueOfCourse } from "./plan.js";
 import { refuseInUse, removeWork } from "./planned.js";
@@ -572,9 +572,29 @@ export function withCurriculumChange(db, curriculumId, change) {
 }
 
 /**
- * Removes a competence (`removeCompetence`); undone at its place with every
- * tick it had, on pages, online tests, columns and results. Refused when its
- * name is taken since or the list is full.
+ * Removes a legal competence (`removeLegalCompetence`), which leaves its
+ * competences without one; undone at its place, with each of them that still
+ * exists and has no legal competence linked again (legal-competences L4).
+ * Refused when its name is taken since or the list is full.
+ */
+export function withoutLegalCompetence(db, legalId) {
+  const kept = keptLegalCompetence(db, legalId);
+  const answer = removeLegalCompetence(db, legalId);
+  return {
+    answer,
+    restore() {
+      inTransaction(db, () => {
+        if (!kept()) throw changed();
+      });
+    },
+  };
+}
+
+/**
+ * Removes a competence (`removeCompetence`); undone at its place, with its
+ * legal competence and with every tick it had, on pages, online tests,
+ * columns and results. Refused when its name is taken since or the list is
+ * full.
  */
 export function withoutCompetence(db, competenceId) {
   const kept = keptCompetence(db, competenceId);

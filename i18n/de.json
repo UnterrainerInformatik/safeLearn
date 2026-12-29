@@ -1068,6 +1068,18 @@
         "itemTwice": "{item} ist zweimal genannt.",
         "pathOrTitle": "Nenn eine Seite mit ihrem Pfad oder einen Onlinetest mit seinem Titel, nicht beides.",
         "noMark": "Die +/−-Spalte eines Projekts beurteilt keine Kompetenzen."
+      },
+      "legalCompetences": {
+        "name": "Der Name einer Gesetzes-Kompetenz hat 1 bis {max} Zeichen.",
+        "nameTaken": "Dieser Lehrplan hat bereits eine Gesetzes-Kompetenz namens {name}.",
+        "description": "Die Beschreibung einer Gesetzes-Kompetenz hat höchstens {max} Zeichen.",
+        "subjectMatter": "Der Lehrstoff einer Gesetzes-Kompetenz hat höchstens {max} Zeichen.",
+        "source": "Die Quelle einer Gesetzes-Kompetenz hat höchstens {max} Zeichen.",
+        "limit": "Ein Lehrplan hat höchstens {max} Gesetzes-Kompetenzen.",
+        "none": "Diese Gesetzes-Kompetenz gibt es nicht (mehr).",
+        "foreign": "{id} ist keine Gesetzes-Kompetenz dieses Lehrplans.",
+        "twice": "Die Gesetzes-Kompetenz {id} ist doppelt genannt.",
+        "list": "Sende die Gesetzes-Kompetenzen als Liste."
       }
     },
     "frame": {
@@ -3110,7 +3122,7 @@
     "competences": {
       "heading": "Kompetenzen",
       "headingCount": "Kompetenzen ({count})",
-      "empty": "Kompetenzen sagen, was die Lernenden am Ende können sollen; bei Seiten und Leistungsnachweisen angehakt zeigen sie, wem in einer noch eine Beurteilung fehlt. Ein über MCP verbundener Assistent kann sie aus dem offiziellen Lehrplan eintragen.",
+      "empty": "Gesetzes-Kompetenzen halten die Sätze des offiziellen Lehrplans wortwörtlich fest. Kompetenzen darunter sagen feiner, was die Lernenden am Ende können sollen; bei Seiten und Leistungsnachweisen angehakt zeigen sie, wem in einer noch eine Beurteilung fehlt. Ein über MCP verbundener Assistent kann beide aus dem offiziellen Lehrplan eintragen.",
       "year": "Ganzes Jahr",
       "named": "{number} {name}",
       "add": "Kompetenz hinzufügen",
@@ -3152,6 +3164,42 @@
       "stateMissing": "fehlt",
       "stateMissingIn": "in {columns}",
       "stateOpen": "im Kurs noch nicht beurteilt"
+    },
+    "legalCompetences": {
+      "heading": "Kompetenzen ({counts})",
+      "count_one": "{count} Gesetzes-Kompetenz",
+      "count_other": "{count} Gesetzes-Kompetenzen",
+      "gaps_one": "{count} ohne Kompetenz",
+      "gaps_other": "{count} ohne Kompetenz",
+      "gap": "noch keine Kompetenz",
+      "without": "Ohne Gesetzes-Kompetenz",
+      "unlinkedNamed": "ohne Gesetzes-Kompetenz, {place}, {name}",
+      "of": "Gesetzes-Kompetenz {name}",
+      "sentence": "Satz der Verordnung, wortwörtlich",
+      "subjectMatter": "Lehrstoff",
+      "source": "Quelle",
+      "texts": "Verordnungstext",
+      "addTexts": "Verordnungstext hinzufügen",
+      "textsOf": "Verordnungstext der Gesetzes-Kompetenz {name}",
+      "nameNamed": "Gesetzes-Kompetenz {name}",
+      "nameOf": "Name der Gesetzes-Kompetenz {name}",
+      "semesterOf": "Semester der Gesetzes-Kompetenz {name}",
+      "add": "Gesetzes-Kompetenz hinzufügen",
+      "newName": "Name einer neuen Gesetzes-Kompetenz",
+      "addTo": "Kompetenz zu {name} hinzufügen",
+      "newNameIn": "Name einer neuen Kompetenz von {name}",
+      "movedTo": "{name} ist jetzt Gesetzes-Kompetenz {position} von {count}.",
+      "movedInto": "{name} ist jetzt Kompetenz {position} von {count} in {group}.",
+      "removed_one": "Gesetzes-Kompetenz {name} entfernt. {count} Kompetenz ist jetzt ohne Gesetzes-Kompetenz; keine Kompetenz und kein Haken wurde entfernt.",
+      "removed_other": "Gesetzes-Kompetenz {name} entfernt. {count} Kompetenzen sind jetzt ohne Gesetzes-Kompetenz; keine Kompetenz und kein Haken wurde entfernt.",
+      "deleteLoss_one": "seine {count} Gesetzes-Kompetenz",
+      "deleteLoss_other": "seine {count} Gesetzes-Kompetenzen",
+      "coverage": {
+        "all": "alle Kompetenzen beurteilt",
+        "some": "einige Kompetenzen beurteilt",
+        "none": "noch keine Kompetenz beurteilt",
+        "empty": "hat keine Kompetenz"
+      }
     }
   }
 }

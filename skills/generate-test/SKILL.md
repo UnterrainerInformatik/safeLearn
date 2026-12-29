@@ -111,7 +111,9 @@ Ask in one block:
 Where the course's curriculum holds competences (`get_course` names it, `get_curriculum` answers `competences`
 with their descriptions and the ones each page carries), name those of the pages in scope
 and ask which ones the test is to assess. Every one of them needs a task that lets a student show it, and the
-report says which task covers which. Once the page of the test stands in the curriculum, offer to tick them there
+report says which task covers which. Name a competence by its `label` (`1.2`); where it has a legal competence (`legalId`, see `legalCompetences`), that one's
+`description` is the regulation's sentence and `subjectMatter` its Lehrstoff - the measure of what a task may ask.
+Nothing is ticked on a legal competence. Once the page of the test stands in the curriculum, offer to tick them there
 with `set_competence_ticks`.
 
 Then read the Stoff files that are in scope before designing tasks. A task that
