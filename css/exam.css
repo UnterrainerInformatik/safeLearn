@@ -5333,7 +5333,10 @@ sl-date-input .sl-date-input-grid button.is-disabled {
   opacity: 0.8;
 }
 
-.sl-exam-evaluation-bars {
+/* A table as wide as the popup, not the shrunken block of `module-base.css`
+   (outweighed by the ID): the bars' column takes the room that is left. */
+#markdown-content .sl-exam-evaluation-bars {
+  display: table;
   width: 100%;
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;

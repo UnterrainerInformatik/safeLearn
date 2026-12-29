@@ -15,7 +15,7 @@ Keep this file current at all times, because after a `/clear` nothing else knows
 
 **Last full run:** 2026-12-29, after competence-content-mark, with `TMPDIR` on disk: 2691 of 2691, nothing cancelled. Unit 1892/1892, browser 358/358, without identity provider 25/25, exam module 416/416. The unit report of `test/exam-gradebook.test.js` is cut off in some runs (again on 2026-12-29: 1861 instead of 1892, the file alone 110/110; suspected: `--test-force-exit` in `tools/test-run.mjs`), so compare the counts with the last run, not only the exit code.
 
-**Changes since (no full run yet):** none.
+**Changes since (no full run yet):** evaluation-bar-width (CSS fix without an OpenSpec change, 2026-12-29; unit tests and the group "online tests: writing" green).
 
 Used for the question before a full run in [[test-runs-targeted-first]].
 

@@ -4845,8 +4845,23 @@ describe("online tests: writing", () => {
           distinct: new Set([1, 2, 3, 4, 5].map(bar)).size,
         };
       });
+      /** Each bar's length as a share of its column, and that column's share of the popup's width; `scrolls` as in a window too low for the popup. */
+      const lengths = (scrolls) => page.evaluate((on) => {
+        const dialog = document.querySelector("dialog.sl-exam-evaluation[open]");
+        dialog.querySelector(".sl-exam-dialog-body").classList.toggle("is-scrolling", on);
+        const width = (element) => element.getBoundingClientRect().width;
+        const tracks = [...dialog.querySelectorAll(".sl-exam-evaluation-track")];
+        return { track: width(tracks[0]) / width(dialog), bars: tracks.map((track) => width(track.firstElementChild) / width(track)) };
+      }, scrolls);
       await click(page, `th[data-column="${paper.id}"] .sl-exam-column-evaluation`);
       await shown();
+      // The scrolling body first, so the popup is left as it opened.
+      for (const scrolls of [true, false]) {
+        const long = await lengths(scrolls);
+        const about = `scrolling ${scrolls}: ${JSON.stringify(long)}`;
+        assert.ok(long.track > 0.5, `the bars have most of the popup's width, ${about}`);
+        assert.ok(long.bars[0] > 0.9 && long.bars[4] > 0.9 && long.bars.slice(1, 4).every((share) => share < 0.05), `a bar is as long as its grade's count, ${about}`);
+      }
       const light = await looks();
       assert.ok(light.background > 0.8 && light.text >= 4.5, `the light popup is legible: ${JSON.stringify(light)}`);
       assert.ok(light.bars.every((c) => c >= 3) && light.distinct === 5, `the five bars stand out in light mode, each in its own colour: ${JSON.stringify(light)}`);
