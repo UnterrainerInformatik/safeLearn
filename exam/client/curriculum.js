@@ -308,6 +308,7 @@ class CurriculumView extends ExamElement {
     this.root.style.setProperty("--sl-exam-ticks", String((data.competences ?? []).length));
     // A column as wide as its widest label needs.
     this.root.style.setProperty("--sl-exam-tick-column", `${this.ticks.column}px`);
+    this.root.style.setProperty("--sl-exam-lane-ground", this.ticks.ground());
     this.root.replaceChildren(...[this.help, toolbar, this.lessonPlans(), this.competences.section(), first, this.goneLine(), this.marks.line(), this.ticks.head(), ...semesters, competenceTexts(data.competences ?? [], (competence) => this.ticks.gapWords(competence), data.legalCompetences ?? [])].filter(Boolean));
     // Every item one stop of the Tab key; its grip, fields, link and button are reached from it (planning-ui-foundations D7).
     settleBricks(this.root);

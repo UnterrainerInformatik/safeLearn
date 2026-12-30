@@ -29,6 +29,8 @@ const COLUMN = 32;
 const GAP = 8;
 /** What a brick keeps beside the columns, so its title stays readable; below it the chips stand in for them (D6). */
 const BRICK = 320;
+/** How many hues the lanes of the columns take in turn (`--sl-exam-lane-1` to `-6`, competence-lane-colours D1). */
+const LANES = 6;
 /** How long the description stays after the pointer left, so it can be moved onto it. */
 const LEAVE_MS = 120;
 
@@ -51,6 +53,16 @@ export function withLegal(competences = [], legalCompetences = []) {
   const known = new Map(legalCompetences.map((legal) => [legal.id, legal]));
   for (const competence of competences) competence.legal = known.get(competence.legalId) ?? null;
   return competences;
+}
+
+/**
+ * The hue of a competence's lane, 1 to 6, by the place of its legal competence
+ * among `legalCompetences`; 0 without one, which stands on the plain page
+ * (competence-lane-colours D1, D4).
+ */
+export function laneOf(competence, legalCompetences = []) {
+  const place = legalCompetences.findIndex((legal) => legal.id === competence.legalId);
+  return place < 0 ? 0 : (place % LANES) + 1;
 }
 
 /** What heads the competences of a legal competence, or those without one. */
@@ -258,12 +270,14 @@ window.addEventListener("scroll", () => shown && !shown.anchor.contains(document
  * legal competences where there are any. `state(competence)`
  * answers `{ checked, locked, words }`: a locked one is shown ticked and
  * cannot be changed, `words` say why. `change(competence, checked, box)` is
- * told of a change.
+ * told of a change. With `lane(competence)`, the name of each legal competence
+ * carries a swatch of its lane's hue (competence-lane-colours D5).
  */
-export function competenceBoxes({ competences, state, change = () => {}, legend, disabled = false, focusKey = null }) {
+export function competenceBoxes({ competences, state, change = () => {}, legend, disabled = false, focusKey = null, lane = null }) {
   boxGroups += 1;
   const group = `sl-exam-competence-boxes-${boxGroups}`;
   const groups = groupsOf(competences);
+  const swatch = (group) => (lane && group.legal ? h("span", { class: "sl-exam-lane-swatch", "data-lane": String(lane(group.competences[0])) }) : null);
   const one = (competence) => {
     const { checked, locked = false, words = null } = state(competence);
     const id = `${group}-${competence.id}`;
@@ -279,7 +293,7 @@ export function competenceBoxes({ competences, state, change = () => {}, legend,
     { class: "sl-exam-competence-boxes" },
     h("legend", {}, legend),
     // Under the names of their legal competences, where the curriculum holds any; a legal competence has no box.
-    groups ? groups.map((each) => h("div", { class: "sl-exam-competence-boxes-group", role: "group", "aria-label": groupName(each.legal) }, h("span", { class: "sl-exam-competence-boxes-heading", "aria-hidden": "true" }, groupName(each.legal)), each.competences.map(one))) : competences.map(one)
+    groups ? groups.map((each) => h("div", { class: "sl-exam-competence-boxes-group", role: "group", "aria-label": groupName(each.legal) }, h("span", { class: "sl-exam-competence-boxes-heading", "aria-hidden": "true" }, swatch(each), groupName(each.legal)), each.competences.map(one))) : competences.map(one)
   );
 }
 
@@ -386,6 +400,33 @@ export class CompetenceTicks {
     if (index === 0) return "";
     const by = this.legal.length > 0 ? "legalId" : "semester";
     return this.all[index][by] !== this.all[index - 1][by] ? " has-rule" : "";
+  }
+
+  /** The hue of a competence's lane, 1 to 6, or 0 on the plain page (competence-lane-colours D1). */
+  lane(competence) {
+    return laneOf(competence, this.legal);
+  }
+
+  /**
+   * The ground of the columns as one image, a band per run of columns of one
+   * hue, as wide as the columns together: a block and the head lay it under
+   * their columns, so a lane runs through rows without boxes too (D3).
+   * `none` where no competence has a legal competence (D4).
+   */
+  ground() {
+    const lanes = this.all.map((competence) => this.lane(competence));
+    if (!this.columns || lanes.every((lane) => lane === 0)) return "none";
+    const bands = [];
+    lanes.forEach((lane, index) => {
+      if (bands.at(-1)?.lane === lane) bands.at(-1).end = index + 1;
+      else bands.push({ lane, start: index, end: index + 1 });
+    });
+    // Each band from its first column's left edge to its last one's right edge, without a blend between two.
+    const stops = bands.flatMap(({ lane, start, end }) => {
+      const colour = lane === 0 ? "transparent" : `var(--sl-exam-lane-${lane})`;
+      return [`${colour} ${start * this.column}px`, `${colour} ${end * this.column}px`];
+    });
+    return `linear-gradient(to right, ${stops.join(", ")})`;
   }
 
   /** Whether graded work of the curriculum carries the competence (`planned-assessments`). */
@@ -504,6 +545,7 @@ export class CompetenceTicks {
         competences: this.all,
         legend: t("exam.competences.of", { item: label }),
         focusKey: `tick-chip-${item.id}`,
+        lane: (competence) => this.lane(competence),
         state: (competence) => ({ checked: item.competences.includes(competence.id), locked: derivedOf(item).includes(competence.id), words: derivedOf(item).includes(competence.id) ? t("exam.competences.derived") : null }),
         change: (competence, checked) => this.change(item, competence, checked),
       });

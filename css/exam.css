@@ -144,10 +144,23 @@
   --sl-exam-on-mark: #ffffff;
   --sl-exam-open-week-shadow: rgba(27, 31, 35, 0.1);
   --sl-exam-slot-height: 2rem;
+  /* The grounds of the competence columns, one hue per legal competence in turn (competence-lane-colours D1). */
+  --sl-exam-lane-1: #dff0ff;
+  --sl-exam-lane-2: #ffe7e4;
+  --sl-exam-lane-3: #d8f5f4;
+  --sl-exam-lane-4: #f7edd8;
+  --sl-exam-lane-5: #f7e8fb;
+  --sl-exam-lane-6: #e2f4e2;
 }
 
 .dark-mode,
 .sl-exam-drag-ghost.is-dark {
+  --sl-exam-lane-1: #0d2034;
+  --sl-exam-lane-2: #321614;
+  --sl-exam-lane-3: #002626;
+  --sl-exam-lane-4: #291d03;
+  --sl-exam-lane-5: #29182c;
+  --sl-exam-lane-6: #102511;
   --sl-exam-surface: #1e1e1e;
   --sl-exam-page-ink: #e2e2e2;
   --sl-exam-page-link: #b4b4ff;
@@ -8206,6 +8219,48 @@ button.sl-exam-quiet-text:focus-visible {
   box-sizing: border-box;
   width: var(--sl-exam-tick-column);
 }
+
+/* The lanes (competence-lane-colours): the columns of one legal competence
+   stand on a light ground of its hue, from the head down through each block,
+   also beside a text and a divider and in a folded block. The page writes the
+   bands (`CompetenceTicks.ground`); the rule between two groups and the labels
+   stay, so the hue is never the only sign. */
+.sl-exam-curriculum {
+  --sl-exam-lane-ground: none;
+}
+
+.sl-exam-curriculum.has-ticks .sl-exam-block,
+.sl-exam-curriculum.has-ticks .sl-exam-ticks-head > .sl-exam-ticks {
+  background-image: var(--sl-exam-lane-ground);
+  background-repeat: no-repeat;
+  background-size: calc(var(--sl-exam-ticks) * var(--sl-exam-tick-column)) 100%;
+  background-position: right top;
+}
+
+/* A block's padding lies right of its columns. */
+.sl-exam-curriculum.has-ticks .sl-exam-block {
+  background-position: right var(--sl-exam-space-3) top;
+}
+
+/* A lane's hue beside the name of its legal competence, where the columns gave way to the list. */
+.sl-exam-lane-swatch {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  margin-right: var(--sl-exam-space-1);
+  border: 1px solid var(--sl-exam-border-field);
+  /* Round, so it is not taken for one of the boxes below it. */
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+
+.sl-exam-lane-swatch[data-lane="1"] { background-color: var(--sl-exam-lane-1); }
+.sl-exam-lane-swatch[data-lane="2"] { background-color: var(--sl-exam-lane-2); }
+.sl-exam-lane-swatch[data-lane="3"] { background-color: var(--sl-exam-lane-3); }
+.sl-exam-lane-swatch[data-lane="4"] { background-color: var(--sl-exam-lane-4); }
+.sl-exam-lane-swatch[data-lane="5"] { background-color: var(--sl-exam-lane-5); }
+.sl-exam-lane-swatch[data-lane="6"] { background-color: var(--sl-exam-lane-6); }
 
 .sl-exam-ticks > .has-rule {
   box-shadow: inset 1px 0 0 var(--sl-exam-border-strong);

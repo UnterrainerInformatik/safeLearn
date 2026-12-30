@@ -20732,6 +20732,8 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
   let curriculum;
   let flat;
   let wide;
+  let lanes;
+  let plain;
   let absent;
 
   const post = async (url, body, method = "POST") => {
@@ -20791,7 +20793,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     if (!klass) return;
     for (const { id } of (await sheet()).columns) await fetchAs(teacher, `/exam/api/assessments/${id}`, { method: "DELETE" });
     await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "DELETE" });
-    for (const each of [curriculum, flat, wide]) if (each) await fetchAs(teacher, `/exam/api/curricula/${each.id}`, { method: "DELETE" });
+    for (const each of [curriculum, flat, wide, lanes, plain]) if (each) await fetchAs(teacher, `/exam/api/curricula/${each.id}`, { method: "DELETE" });
     assert.equal((await deleteClassAsAdmin(klass.id)).status, 200, "nothing of the group stays");
     await page.setViewport({ width: 1280, height: 900 });
   });
@@ -20980,6 +20982,142 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
       assert.equal(await sideways(), false, `${size}: no sideways scrolling`);
     }
     wide = await stored(wide.id);
+  });
+
+  test("the lanes: the columns of a legal competence on one ground from the head down every block, the group without one and a curriculum without any plain; dark mode, contrast, the narrow list", async () => {
+    lanes = await post("/curricula", { name: "WMC 4 Lanes 9XLC" });
+    await post(`/curricula/${lanes.id}/blocks`, { semester: 1, title: "JPA" });
+    await post(`/curricula/${lanes.id}/blocks`, { semester: 2, title: "Security" });
+    for (const block of (await stored(lanes.id)).blocks) {
+      await post(`/curriculum-blocks/${block.id}/items`, { items: [{ kind: "page", path: pages.basics }, { kind: "text", text: "Break" }, { kind: "divider" }, { kind: "page", path: pages.homework }] });
+    }
+    // 1.1 to 1.4, 2.1, 3.1, 3.2 and one without a legal competence.
+    for (const [name, size] of [["Verteilte Systeme", 4], ["Sichere Applikationen", 1], ["Projekte", 2]]) {
+      const legalId = (await post(`/curricula/${lanes.id}/legal-competences`, { name })).added;
+      for (let place = 1; place <= size; place += 1) await post(`/curricula/${lanes.id}/competences`, { name: `${name} ${place}`, legalId });
+    }
+    await post(`/curricula/${lanes.id}/competences`, { name: "Teamarbeit" });
+    lanes = await stored(lanes.id);
+    const single = lanes.competences.find((each) => each.label === "2.1").id;
+    // A ticked box, a count and the yellow sign under 2.1; the red sign under the others.
+    await post(`/curricula/${lanes.id}/ticks`, { path: pages.basics, competenceId: single, ticked: true }, "PUT");
+    const setDark = (dark) =>
+      page.evaluate((on) => {
+        for (const element of document.querySelectorAll("body, #markdown-content")) element.classList.toggle("dark-mode", on);
+      }, dark);
+    /**
+     * Per column its label and its ground in the head and in each block (null on the plain page), with the
+     * lowest contrast of the texts (labels, counts) and of the signs (boxes, ticked boxes, marks) on a ground.
+     */
+    const look = () =>
+      page.evaluate(() => {
+        const luminance = (colour) => {
+          const [r, g, b] = colour.match(/[\d.]+/g).slice(0, 3).map((v) => {
+            const c = Number(v) / 255;
+            return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const contrast = (a, b) => {
+          const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+          return (hi + 0.05) / (lo + 0.05);
+        };
+        /** The colour an element's ground has at the client position `x`, null where it has none there. */
+        const groundAt = (element, x) => {
+          const style = getComputedStyle(element);
+          const stops = [...style.backgroundImage.matchAll(/(rgba?\([^)]*\)) (-?[\d.]+)px/g)].map((match) => [match[1], Number(match[2])]);
+          const inset = Number(/-\s*([\d.]+)px/.exec(style.backgroundPositionX)?.[1] ?? 0);
+          const at = x - (element.getBoundingClientRect().right - parseFloat(style.borderRightWidth) - inset - parseFloat(style.backgroundSize));
+          for (let index = 0; index + 1 < stops.length; index += 2) {
+            if (at >= stops[index][1] && at < stops[index + 1][1]) return /^rgba\(.*, 0\)$/.test(stops[index][0]) ? null : stops[index][0];
+          }
+          return null;
+        };
+        const colour = (element, property = "color") => getComputedStyle(element)[property];
+        const head = document.querySelector(".sl-exam-ticks-head > .sl-exam-ticks");
+        const blocks = [...document.querySelectorAll(".sl-exam-block")];
+        const texts = [];
+        const signs = [];
+        const columns = [...head.children].map((number, index) => {
+          const box = number.getBoundingClientRect();
+          const middle = box.left + box.width / 2;
+          const ground = groundAt(head, middle);
+          const cells = [...document.querySelectorAll(".sl-exam-ticks[data-ticks]")].map((row) => row.children[index]);
+          if (ground) {
+            texts.push(contrast(colour(number), ground));
+            for (const count of document.querySelectorAll(`.sl-exam-ticks-counts > :nth-child(${index + 1})`)) texts.push(contrast(colour(count), ground));
+            const sign = number.querySelector(".sl-exam-ticks-gap:not([hidden]) svg");
+            if (sign) signs.push(contrast(colour(sign), ground));
+            for (const cell of cells) {
+              const tick = cell.querySelector(".sl-exam-tick");
+              signs.push(contrast(colour(tick, tick.checked ? "backgroundColor" : "borderTopColor"), ground));
+            }
+          }
+          return { label: number.textContent, head: ground, blocks: blocks.map((block) => groundAt(block, middle)), aligned: cells.every((cell) => Math.abs(cell.getBoundingClientRect().left - box.left) < 0.6) };
+        });
+        // The rows without boxes lie within their block's ground.
+        const within = blocks.every((block) => [...block.querySelectorAll(".sl-exam-item-text, .sl-exam-item-divider, .sl-exam-ticks-counts")].every((row) => row.getBoundingClientRect().top >= block.getBoundingClientRect().top && row.getBoundingClientRect().bottom <= block.getBoundingClientRect().bottom));
+        return { columns, within, dark: columns.filter((each) => each.head).every((each) => luminance(each.head) < 0.1), texts: Math.min(...texts), signs: Math.min(...signs), ticked: document.querySelectorAll(".sl-exam-tick:checked").length, marks: [...document.querySelectorAll(".sl-exam-ticks-gap:not([hidden])")].map((sign) => sign.dataset.gap) };
+      });
+
+    await page.setViewport({ width: 1280, height: 900 });
+    await openCurriculum(lanes.id);
+    await page.waitForSelector(".sl-exam-ticks-head", { timeout: 10000 });
+    const light = await look();
+    const [a, b, c] = [light.columns[0].head, light.columns[4].head, light.columns[5].head];
+    assert.deepEqual(light.columns.map((each) => [each.label, each.head]), [["1.1", a], ["1.2", a], ["1.3", a], ["1.4", a], ["2.1", b], ["3.1", c], ["3.2", c], ["–.1", null]], "one ground per legal competence, none for the last group");
+    assert.equal(new Set([a, b, c, null]).size, 4, "each group has a ground of its own");
+    for (const column of light.columns) assert.deepEqual([column.label, column.blocks, column.aligned], [column.label, [column.head, column.head], true], "down the page: both blocks carry the head's ground, the boxes stand on it");
+    assert.equal(light.within, true, "beside a text and a divider and under the counts");
+    assert.deepEqual([light.dark, light.ticked, [...new Set(light.marks)].sort()], [false, 2, ["content", "graded"]]);
+    assert.ok(light.texts >= 4.5 && light.signs >= 3, `light: texts ${light.texts.toFixed(2)}, signs ${light.signs.toFixed(2)}`);
+    assert.deepEqual(await page.$$eval(".sl-exam-ticks-number", (numbers) => numbers.map((number) => number.classList.contains("has-rule"))), [false, false, false, false, true, true, false, true], "the rule between two groups stays");
+
+    // A folded block keeps its ground under its counts.
+    await click(page, `.sl-exam-block[data-block="${lanes.blocks[0].id}"] .sl-exam-block-fold`);
+    await page.waitForSelector(".sl-exam-block.is-folded", { timeout: 10000 });
+    assert.deepEqual((await look()).columns.map((each) => each.blocks[0]), light.columns.map((each) => each.head));
+    await click(page, `.sl-exam-block[data-block="${lanes.blocks[0].id}"] .sl-exam-block-fold`);
+    await page.waitForFunction(() => !document.querySelector(".sl-exam-block.is-folded"), { timeout: 10000 });
+
+    await setDark(true);
+    try {
+      const dark = await look();
+      assert.deepEqual(dark.columns.map((each) => each.head === null), light.columns.map((each) => each.head === null));
+      assert.equal(new Set(dark.columns.map((each) => each.head)).size, 4);
+      assert.equal(dark.dark, true, "dark grounds");
+      for (const column of dark.columns) assert.deepEqual(column.blocks, [column.head, column.head]);
+      assert.ok(dark.texts >= 4.5 && dark.signs >= 3, `dark: texts ${dark.texts.toFixed(2)}, signs ${dark.signs.toFixed(2)}`);
+    } finally {
+      await setDark(false);
+    }
+
+    // Too narrow for the columns: the list names each legal competence with its ground beside it.
+    await page.setViewport({ width: 400, height: 800 });
+    try {
+      await openCurriculum(lanes.id);
+      const chip = `[data-chip="${lanes.blocks[0].items[0].id}"]`;
+      await page.waitForSelector(chip, { timeout: 10000 });
+      await click(page, chip);
+      await page.waitForSelector(".sl-exam-popover .sl-exam-competence-boxes", { timeout: 5000 });
+      const swatches = await page.$$eval(".sl-exam-popover .sl-exam-competence-boxes-group", (all) => all.map((group) => [group.querySelector(".sl-exam-competence-boxes-heading").textContent, ((swatch) => (swatch ? getComputedStyle(swatch).backgroundColor : null))(group.querySelector(".sl-exam-lane-swatch"))]));
+      assert.deepEqual(swatches, [["1 Verteilte Systeme", a], ["2 Sichere Applikationen", b], ["3 Projekte", c], ["Without legal competence", null]]);
+      assert.equal(await sideways(), false);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.querySelector(".sl-exam-popover"), { timeout: 5000 });
+    } finally {
+      await page.setViewport({ width: 1280, height: 900 });
+    }
+
+    // Four competences and no legal competence: no ground anywhere.
+    plain = await post("/curricula", { name: "DDP Plain 9XLC" });
+    await post(`/curricula/${plain.id}/blocks`, { semester: 1, title: "Data" });
+    await post(`/curriculum-blocks/${(await stored(plain.id)).blocks[0].id}/items`, { items: [{ kind: "page", path: pages.basics }] });
+    for (const name of ["Modellieren", "Abfragen", "Auswerten", "Darstellen"]) await post(`/curricula/${plain.id}/competences`, { name });
+    await openCurriculum(plain.id);
+    await page.waitForSelector(".sl-exam-ticks-head", { timeout: 10000 });
+    assert.deepEqual(await page.$$eval(".sl-exam-ticks-head > .sl-exam-ticks, .sl-exam-block", (all) => all.map((each) => getComputedStyle(each).backgroundImage)), ["none", "none"]);
   });
 
   test("too narrow for the columns: a brick's number of competences opens them under their legal competences", async () => {
