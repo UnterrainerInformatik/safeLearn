@@ -39,4 +39,4 @@
 
 - [x] 6.1 `docs-exam-module.md` and `docs-mcp.md`: one curriculum per subject, the two pages, the grades, taking in
 - [x] 6.2 `AI/open-proposals.md`: the entry keeps only what this change leaves out (results of earlier years, several subjects side by side)
-- [ ] 6.3 Deploy to htl.dev after a backup; check the merged curricula; assign the Kubernetes competences and the block to grade 4 and take the block in for the grade 5 courses, with Gerald
+- [x] 6.3 Deploy to htl.dev after a backup; check the merged curricula; assign the Kubernetes competences and the block to grade 4 and take the block in for the grade 5 courses, with Gerald
