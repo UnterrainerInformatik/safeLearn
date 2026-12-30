@@ -22,17 +22,17 @@
  * the entries that are not held move around it.
  */
 
-import { asRefusal, ConflictError, courseLessons, getCourse, inTransaction, InvalidInputError, NotFoundError, now, problemAt, validDate, viennaToday } from "./classes.js";
+import { asRefusal, ConflictError, courseLessons, getCourse, inTransaction, InvalidInputError, NotFoundError, now, problemAt, rosterOf, validDate, viennaToday } from "./classes.js";
 import { calendarEventsOf, datedLessons, resolveTarget } from "./calendar.js";
 import { checkedNote, checkedPage, checkedText, pageView } from "./curriculum.js";
 import { addDays } from "./holidays.js";
-import { semesterOf } from "./grading.js";
+import { entryCategory, semesterOf } from "./grading.js";
 import { viennaInstant, viennaLocal, weekdayOf } from "./client/periods.js";
 import { homeworkHandoutTitle, projectHandoutTitle, testHandoutTitle, titleMatches } from "./handout-title.js";
 import { handoutDayOf, taskDates } from "./handout-day.js";
 import { changedIndices, pull, push, rotate } from "./plan-moves.js";
 import { coursesChoosing, dueElements, getForecast, hasForecasts, layForecast, lineageOf, plannedAssessments } from "./forecast.js";
-import { coursePlanned, coursePlannedOf, forgetPlanned, gradedHandoutPaths, hasPlanned, plannedFields, plannedKindOf, rememberPlanned, setupRow, sweepSetups, testLike } from "./planned-setup.js";
+import { coursePlanned, coursePlannedOf, doneEarlier, doneEarlierView, forgetPlanned, gradedHandoutPaths, hasPlanned, isPresentation, plannedFields, plannedKindOf, rememberPlanned, setupRow, slideFields, slideReader, sweepSetups, testLike } from "./planned-setup.js";
 import { dueAfterDays, hasDueEntry, hasDueFollows, setHomeworkHandout, setHomeworkVisibleFrom } from "./homework.js";
 import { setProjectPlannedStart } from "./projects.js";
 import { windowOnDatesChanged, windowOnRedate } from "./submission-window.js";
@@ -226,7 +226,9 @@ function columnsOf(db, course, periods, people) {
  * The sittings of the course's tests, with the test's name and their window in
  * Vienna time. `itemPath` or `setupId` is the planned item the test is of
  * (assessments-from-planning D9), `busyUntil` when its writing time is over:
- * an online test's window only lets students start.
+ * an online test's window only lets students start. A test created from a
+ * presentation names it as `slidePath`, never as `itemPath`: the slide is no
+ * handout, and the test's lesson does not hold the presentation (slide-tests D4).
  */
 function sittingsOf(db, courseId, at = now()) {
   const created = new Map(coursePlanned(db, courseId).filter((row) => row.test_id !== null).map((row) => [row.test_id, row]));
@@ -253,7 +255,8 @@ function sittingsOf(db, courseId, at = now()) {
         busyUntil: row.kind === "offline" ? row.closes_at : new Date(Date.parse(row.closes_at) + (row.duration_s ?? 0) * 1000).toISOString(),
         date: open.date,
         href: `/exam/tests/${row.test_id}`,
-        itemPath: created.get(row.test_id)?.path ?? row.handout_a ?? null,
+        itemPath: (isPresentation(created.get(row.test_id)?.path) ? null : created.get(row.test_id)?.path) ?? row.handout_a ?? null,
+        ...(isPresentation(created.get(row.test_id)?.path) ? { slidePath: created.get(row.test_id).path } : {}),
         setupId: created.get(row.test_id)?.setup_id ?? null,
         // Whether its brick may be dragged onto another lesson (lesson-log-tasks D5): not opened, not started, no attempt.
         movable: row.attempts === 0 && (row.kind === "offline" ? row.started_at === null : row.opens_at > at),
@@ -544,6 +547,8 @@ function forecastLayout(db, course, model, sittings, today) {
     setups: new Set([...done, ...waiting].map((row) => row.setup_id).filter((id) => id !== null)),
     created: done.filter((row) => row.state === "created" && row.lineage !== null).map((row) => row.lineage),
     followed: new Set(following.keys()),
+    // What the course did earlier is not planned again (course-done-earlier D3).
+    earlier: doneEarlier(db, course.id).is,
   });
   const byKey = new Map(model.lessons.map((lesson) => [lesson.key, lesson]));
   // Where each due element lands and which planned homework are shown, before either is drawn (D2).
@@ -706,6 +711,61 @@ export function questionlessTest(lesson) {
   return planned.find((item) => item?.kind === "onlinetest" && item.readiness?.open.some((point) => point.key === "questions-missing" || point.key === "units-missing"))?.title ?? null;
 }
 
+/** The `course_planned` rows of the tests a course created from presentations (slide-tests D4), by the slide's path. */
+function slideTestRows(db, courseId) {
+  return new Map(coursePlanned(db, courseId).filter((row) => row.state === "created" && row.test_id !== null && isPresentation(row.path)).map((row) => [row.path, row]));
+}
+
+/**
+ * The presentations of the curriculum of `course` as the lesson log reads
+ * them (slide-tests D4 to D7). `read(path)` is the slide as `slideReader`
+ * gives it, null for a page that is no presentation or that the curriculum
+ * does not hold. `of(path, { held })` is what a brick carries, or null:
+ * whether the slide requires a test, the size of its question set and its
+ * category, `error` for a test slide without a question set in a course that
+ * weighs online tests, `test` the test the course created from it, `offer`
+ * the kind of test a held slide offers - `onlinetest`, `shorttest` or `test` -
+ * or null, and `unweighed` for a test slide in a course that weighs none of
+ * the three.
+ */
+function slidesOf(db, course) {
+  const curriculumId = course.curriculum?.id ?? null;
+  const reader = slideReader(db, curriculumId);
+  const held = curriculumId === null ? new Set() : new Set(db.prepare("SELECT i.path FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE b.curriculum_id = ? AND i.kind = 'page'").all(curriculumId).map((row) => row.path));
+  const read = (corpusPath) => (held.has(corpusPath) ? reader(corpusPath) : null);
+  const tests = slideTestRows(db, course.id);
+  const uses = (category) => course.categoriesInUse.includes(category);
+  const online = uses("onlineTests");
+  const offline = uses(entryCategory.shorttest) ? "shorttest" : uses(entryCategory.test) ? "test" : null;
+  const nameOf = db.prepare("SELECT name FROM test WHERE id = ?");
+  const earlier = doneEarlier(db, course.id).paths;
+  const of = (corpusPath, { held: isHeldNow = false } = {}) => {
+    const found = read(corpusPath);
+    if (!found) return null;
+    const row = tests.get(corpusPath) ?? null;
+    // A test slide done earlier asks for no test here (course-done-earlier D3).
+    const slide = earlier.has(corpusPath) && !row ? { ...found, testRequired: false } : found;
+    const test = row ? { id: row.test_id, kind: row.kind, name: nameOf.get(row.test_id)?.name ?? "", href: `/exam/tests/${row.test_id}` } : null;
+    const kind = online ? (slide.questions > 0 ? "onlinetest" : null) : slide.testRequired ? offline : null;
+    return {
+      ...slideFields(slide),
+      error: slide.testRequired && slide.questions === 0 && online,
+      test,
+      offer: isHeldNow && !test && !course.year.closed ? kind : null,
+      unweighed: slide.testRequired && !test && !online && offline === null,
+    };
+  };
+  // For the panel beside the grid, which shows the curriculum's items: whether missing questions count here, and the tests by their slide.
+  const summary = { online, tests: Object.fromEntries([...tests.keys()].map((corpusPath) => [corpusPath, of(corpusPath)?.test]).filter(([, test]) => test)) };
+  return { read, of, tests, summary };
+}
+
+/** A page entry's or a forecast entry's view with what `slides` (`slidesOf`) read of its presentation, as `slide`. */
+function withSlide(view, slides, { offers = true } = {}) {
+  const slide = view?.kind === "page" ? slides.of(view.path, { held: offers && view.held === true }) : null;
+  return slide ? { ...view, slide } : view;
+}
+
 /**
  * What the readers of the lesson log see of the graded work of `course`
  * (assessments-from-planning D5, D9), added to its bricks: which planned item
@@ -761,7 +821,8 @@ function gradedWork(db, course, model, tasks, today, at) {
  * (`calendar-events`, design D8) - with `lessons` one per column, null where that column has no
  * dated lesson that week. A lesson is `{ date, period, start, end, title,
  * teachers, cancelled, cancelledBy, entries, sittings, running }`; an entry tells
- * `held`, `reachedTo` and `continuedFrom` (held-entries D7). `from` and
+ * `held`, `reachedTo` and `continuedFrom` (held-entries D7), and a presentation
+ * of the course's curriculum its `slide` (`slidesOf`, slide-tests). `from` and
  * `to` limit the weeks and lessons answered; `at` is now.
  */
 export function planOf(db, course, periods, { from = null, to = null, people = null, at = now() } = {}) {
@@ -790,6 +851,7 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
   const model = loadPlan(db, course, periods, people);
   const tasks = tasksOfCourse(db, course.id);
   const graded = gradedWork(db, course, model, tasks, today, at);
+  const slides = slidesOf(db, course);
   const sittings = sittingsOf(db, course.id, at).map(graded.sitting);
   const placedTasks = new Set([...model.rows.values()].filter((row) => !isMaterial(row)).map((row) => `${row.task_id}|${row.task_role}`));
   // The tasks without a brick, for the Info of the week of their date: no lesson was left for them.
@@ -828,12 +890,12 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
       teachers: lesson.teachers,
       cancelled: lesson.cancelled,
       cancelledBy: lesson.cancelledBy,
-      entries: lesson.rows.map((row) => graded.entry(withCoveringTask(entryView(row, tasks, course), owners), lesson)).filter(Boolean),
+      entries: lesson.rows.map((row) => withSlide(graded.entry(withCoveringTask(entryView(row, tasks, course), owners), lesson), slides)).filter(Boolean),
       sittings: here,
       // The projects running in this lesson (project-runs-in-lesson-log D1): never among `entries`.
       running: running.get(lesson.key) ?? [],
       // The forecast this open lesson shows (lesson-forecast D3): never among `entries`.
-      ...(ghost ? { forecast: ghost.lesson.entries.map((entry) => ghostView(db, course, entry)), forecastLesson: { semester: ghost.semester, number: ghost.lesson.number } } : {}),
+      ...(ghost ? { forecast: ghost.lesson.entries.map((entry) => withSlide(ghostView(db, course, entry), slides)), forecastLesson: { semester: ghost.semester, number: ghost.lesson.number } } : {}),
       // The planned due bricks this lesson shows (homework-from-lesson-plan D3): never among `entries`.
       ...(plannedDueAt.has(lesson.key) ? { plannedDue: plannedDueAt.get(lesson.key).map(plannedDueView) } : {}),
     };
@@ -866,9 +928,11 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
     ...base,
     columns,
     weeks,
-    orphans: model.orphans.map((row) => ({ row, view: graded.entry(entryView(row, tasks, course)) })).filter(({ view }) => view).map(({ row, view }) => ({ date: row.date, period: row.period, ...view })),
+    orphans: model.orphans.map((row) => ({ row, view: withSlide(graded.entry(entryView(row, tasks, course)), slides, { offers: false }) })).filter(({ view }) => view).map(({ row, view }) => ({ date: row.date, period: row.period, ...view })),
     next: nextLesson ? { date: nextLesson.date, period: nextLesson.period } : null,
     deviation: layout ? deviationOf(layout, model, year, today) : null,
+    slides: slides.summary,
+    doneEarlier: doneEarlierView(db, course),
   };
 }
 
@@ -1658,7 +1722,7 @@ function createPlannedHomework(db, course, lesson, path, position, lineage, due 
 /**
  * What creates the other planned graded work (assessments-from-planning D3),
  * handed over by `planned.js` when it loads, for the same import cycle:
- * `{ reason, create, readiness, inUse, remove }`.
+ * `{ reason, create, readiness, inUse, remove, window, ofSlide }`.
  */
 let plannedWork = null;
 
@@ -1952,10 +2016,20 @@ export function createWaiting(db, course, periods, id, { at = now(), made = [] }
  * taken out of this course. A brick that waits for it goes, work created from
  * it is deleted while nobody worked on it - refused, naming it, once somebody
  * did. Answers `{ skipped, deleted }`, `deleted` the name of the work that
- * went or null.
+ * went or null. For the test a course created from a presentation only the
+ * test goes.
  */
 export function skipPlanned(db, course, periods, { path = null, setupId = null } = {}) {
   checkWritable(course, periods);
+  // The test of a slide is taken away, and the slide offers it again: a presentation is never skipped (slide-tests D8).
+  const ofSlide = setupId === null ? slideTestRows(db, course.id).get(path) ?? null : null;
+  if (ofSlide) {
+    return writing(db, () => {
+      const deleted = plannedWork.remove(db, ofSlide);
+      forgetPlanned(db, course.id, { path });
+      return { skipped: { path, kind: ofSlide.kind }, deleted };
+    });
+  }
   const setup = setupId === null ? null : setupRow(db, setupId);
   const kind = setupId === null ? plannedKindOf(path) : setup && setup.curriculum_id === course.curriculum?.id ? "onlinetest" : null;
   if (!kind || !hasPlanned(db)) throw new NotFoundError("exam.errors.planned.noItem");
@@ -1971,6 +2045,51 @@ export function skipPlanned(db, course, periods, { path = null, setupId = null }
     rememberPlanned(db, course.id, { ...item, state: "skipped", kind });
     reconcileTasks(db, course, periods);
     return { skipped: { ...item, kind }, deleted };
+  });
+}
+
+/** The longest name a test takes (`planned.js`). */
+const maxTestName = 80;
+
+/**
+ * "Test in the next lesson" (slide-tests D4 to D6): creates the test of the
+ * presentation the held entry `id` names, in the first lesson of the course
+ * after the entry's that takes place and in which the test's time is not over
+ * at `at`. A course that weighs online tests gets an online test with every
+ * question of the slide's question set, open 5 minutes after the lesson's
+ * start with 10 minutes to write; any other course, for a test slide only, a
+ * short test - or, weighing none, a test - without a handout, not started.
+ * Named by the slide's title, remembered by the slide's path, so the test
+ * assesses the slide's competences and the slide offers none again while it
+ * exists. Refused, with the reason, for an entry that is not held, a slide
+ * the course has a test of, one that offers none, and without such a lesson.
+ * Answers `{ slideTest: { kind, id, name, date, period, opensAt } }`.
+ */
+export function createSlideTest(db, course, periods, id, { at = now(), made = [] } = {}) {
+  checkWritable(course, periods);
+  if (!plannedWork) throw new Error("exam: planned.js is not loaded");
+  const row = entryRow(db, course, id);
+  const slides = slidesOf(db, course);
+  const page = isMaterial(row) && !isWaiting(row) && row.path !== null && row.period !== null;
+  const slide = page ? slides.of(row.path, { held: true }) : null;
+  if (!slide) throw new InvalidInputError("exam.errors.slideTests.notSlide");
+  if (!isHeld(row)) throw new ConflictError("exam.errors.slideTests.notHeld");
+  if (slide.test) throw new ConflictError("exam.errors.slideTests.exists", { name: slide.test.name });
+  if (slide.unweighed) throw new ConflictError("exam.errors.slideTests.noWeight");
+  if (!slide.offer) throw new ConflictError(slide.questions === 0 && course.categoriesInUse.includes("onlineTests") ? "exam.errors.slideTests.noQuestions" : "exam.errors.slideTests.notRequired", { category: slide.expectedCategory });
+  const kind = slide.offer;
+  const title = [...pageView(row.path).name].slice(0, maxTestName).join("").trim();
+  if (!rosterOf(db, course.classId).some((entry) => entry.leftAt === null)) throw new ConflictError("exam.errors.plan.waitRoster", { title });
+  const model = loadPlan(db, course, periods);
+  const from = model.byKey.get(keyOf(row.date, row.period));
+  if (!from) throw new InvalidInputError("exam.errors.plan.entry");
+  const lesson = model.lessons.find((each) => byLesson(each, from) > 0 && !each.cancelled && plannedWork.window(kind, each, blockOf(model, each), null).closesAt > at);
+  if (!lesson) throw new ConflictError("exam.errors.slideTests.noLesson");
+  return writing(db, () => {
+    const work = plannedWork.ofSlide(db, course, lesson, blockOf(model, lesson), { kind, title, questionIds: slides.read(row.path).questionIds });
+    rememberPlanned(db, course.id, { path: row.path, state: "created", kind, assessmentId: work.columnId, testId: work.testId });
+    made.push({ kind, id: work.testId, columnId: work.columnId, testId: work.testId, name: work.name, date: lesson.date, dueDate: null, template: null, path: row.path });
+    return { slideTest: { kind, id: work.testId, name: work.name, date: lesson.date, period: lesson.period, opensAt: work.opensAt } };
   });
 }
 

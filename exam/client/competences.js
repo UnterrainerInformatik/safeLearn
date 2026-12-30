@@ -95,15 +95,22 @@ export function groupedList(competences, ids, more = () => null) {
   });
 }
 
-/** How far a legal competence is covered, in words (`competences`): all, some or none of its competences assessed, or it has none. */
-export const coverageWords = (state) =>
-  state === "all"
-    ? t("exam.legalCompetences.coverage.all")
-    : state === "some"
-      ? t("exam.legalCompetences.coverage.some")
-      : state === "none"
-        ? t("exam.legalCompetences.coverage.none")
-        : t("exam.legalCompetences.coverage.empty");
+/**
+ * How far a legal competence is covered, in words (`competences`): all, some
+ * or none of its competences assessed, or it has none; with `earlier`, how
+ * many of those count because the course did them earlier (course-done-earlier D6).
+ */
+export const coverageWords = (state, earlier = 0) => {
+  const words =
+    state === "all"
+      ? t("exam.legalCompetences.coverage.all")
+      : state === "some"
+        ? t("exam.legalCompetences.coverage.some")
+        : state === "none"
+          ? t("exam.legalCompetences.coverage.none")
+          : t("exam.legalCompetences.coverage.empty");
+  return earlier > 0 ? `${words}, ${t("exam.legalCompetences.coverage.earlier", { count: earlier })}` : words;
+};
 
 /** The id of the text that describes a competence to assistive technology (`competenceTexts`). */
 const textId = (id) => `sl-exam-competence-text-${id}`;
@@ -429,9 +436,9 @@ export class CompetenceTicks {
     return `linear-gradient(to right, ${stops.join(", ")})`;
   }
 
-  /** Whether graded work of the curriculum carries the competence (`planned-assessments`). */
+  /** Whether graded work of the curriculum carries the competence (`planned-assessments`): a test slide counts as graded work and stays learning content (slide-tests D3). */
   graded(competence) {
-    return this.items.some((item) => item.graded && hasIt(item, competence.id));
+    return this.items.some((item) => (item.graded || item.testRequired === true) && hasIt(item, competence.id));
   }
 
   /** Whether learning content of the curriculum carries the competence: a page that is no graded work. */
@@ -644,6 +651,8 @@ export class CompetenceTicks {
       this.drawGap(number.querySelector(".sl-exam-ticks-gap"), competence);
     }
     this.settleTexts();
+    // What the page says of its test slides follows every tick (slide-tests D10).
+    this.view.settleSlides?.();
   }
 
   settleTexts() {
@@ -1114,8 +1123,10 @@ export function missingMark(competences) {
 /**
  * The line that says how many competences the course has not assessed yet and
  * names them on demand, under their legal competences, each with the course's
- * coverage of it in words. `show(ids, coverage)` as above, `coverage` the
- * server's `[{ id, state }]` or nothing.
+ * coverage of it in words. `show(ids, coverage, earlier)` as above, `coverage`
+ * the server's `[{ id, state, earlier }]` or nothing, `earlier` the ids
+ * covered earlier in the course (course-done-earlier D6): counted in the
+ * line and listed below the others, under their own words.
  */
 export function notAssessedLine(competences) {
   const text = h("span", {});
@@ -1135,11 +1146,16 @@ export function notAssessedLine(competences) {
     text
   );
   const line = h("div", { class: "sl-exam-not-assessed", hidden: true }, toggle, list);
-  line.show = (ids = [], coverage = []) => {
-    const states = new Map(coverage.map((each) => [each.id, each.state]));
-    line.hidden = ids.length === 0;
-    text.textContent = t("exam.competences.notAssessed", { count: ids.length });
-    list.replaceChildren(...groupedList(competences, ids, (group) => (group.legal && states.has(group.legal.id) ? coverageWords(states.get(group.legal.id)) : null)));
+  line.show = (ids = [], coverage = [], earlier = []) => {
+    const states = new Map(coverage.map((each) => [each.id, each]));
+    const words = (group) => (group.legal && states.has(group.legal.id) ? coverageWords(states.get(group.legal.id).state, states.get(group.legal.id).earlier?.length ?? 0) : null);
+    line.hidden = ids.length === 0 && earlier.length === 0;
+    line.dataset.earlier = String(earlier.length);
+    text.textContent = [ids.length > 0 ? t("exam.competences.notAssessed", { count: ids.length }) : null, earlier.length > 0 ? t("exam.competences.coveredEarlier", { count: earlier.length }) : null].filter(Boolean).join(" · ");
+    list.replaceChildren(
+      ...groupedList(competences, ids, words),
+      ...(earlier.length > 0 ? [h("p", { class: "sl-exam-covered-earlier-heading" }, icon("history"), t("exam.competences.coveredEarlierHeading")), h("div", { class: "sl-exam-covered-earlier" }, groupedList(competences, earlier, words))] : [])
+    );
   };
   return line;
 }
@@ -1158,7 +1174,9 @@ export function recordSection(competences, legalCompetences = []) {
       ? h("td", {}, t("exam.competences.stateAssessed", { columns: competence.columns.join(", ") }))
       : competence.state === "missing"
         ? h("td", { class: "sl-exam-competence-missing" }, icon("triangle-alert"), " ", h("strong", {}, t("exam.competences.stateMissing")), " ", t("exam.competences.stateMissingIn", { columns: competence.columns.join(", ") }))
-        : h("td", { class: "sl-exam-quiet" }, t("exam.competences.stateOpen"));
+        : competence.state === "earlier"
+          ? h("td", { class: "sl-exam-competence-earlier" }, icon("history"), " ", t("exam.competences.stateEarlier"))
+          : h("td", { class: "sl-exam-quiet" }, t("exam.competences.stateOpen"));
   const row = (competence) =>
     h("tr", { "data-competence-state": competence.state }, h("th", { scope: "row" }, competenceName(competence), competence.description ? h("span", { class: "sl-exam-record-competence-text" }, competence.description) : null), state(competence));
   // A legal competence heads its competences with its coverage; it carries no grade and no percentage.
@@ -1168,7 +1186,7 @@ export function recordSection(competences, legalCompetences = []) {
     legalCompetences.length === 0
       ? competences.map(row)
       : [
-          ...legalCompetences.flatMap((legal) => [heading(legalName(legal), coverageWords(legal.coverage), legal.coverage), ...competences.filter((competence) => competence.legalId === legal.id).map(row)]),
+          ...legalCompetences.flatMap((legal) => [heading(legalName(legal), coverageWords(legal.coverage, legal.earlier?.length ?? 0), legal.coverage), ...competences.filter((competence) => competence.legalId === legal.id).map(row)]),
           ...(unlinked.length > 0 ? [heading(t("exam.legalCompetences.without"), ""), ...unlinked.map(row)] : []),
         ];
   return h(

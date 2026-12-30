@@ -1080,6 +1080,26 @@
         "foreign": "{id} ist keine Gesetzes-Kompetenz dieses Lehrplans.",
         "twice": "Die Gesetzes-Kompetenz {id} ist doppelt genannt.",
         "list": "Sende die Gesetzes-Kompetenzen als Liste."
+      },
+      "slideTests": {
+        "required": "Gib an, ob die Präsentation einen Test verlangt: ja oder nein.",
+        "notPresentation": "Nur eine Präsentation (Art PRES) kann einen Test verlangen, nicht {path}.",
+        "noItem": "Der Lehrplan enthält die Seite {path} nicht.",
+        "notSlide": "Dieser Eintrag ist keine Präsentation des Lehrplans dieses Kurses.",
+        "notHeld": "Die Präsentation ist noch nicht als gehalten markiert.",
+        "exists": "Der Kurs hat zu dieser Präsentation schon den Test „{name}“.",
+        "noWeight": "Dieser Kurs gewichtet keinen Test, daher wird keiner angelegt.",
+        "noQuestions": "Zu dieser Präsentation gibt es keine Fragen: Der Fragenpool hat in {category} keine verwendbare Frage.",
+        "notRequired": "Dieser Kurs gewichtet keine Online-Tests, und die Präsentation ist nicht als „Test erforderlich“ markiert.",
+        "noLesson": "In diesem Schuljahr ist keine Stunde dieses Kurses mehr übrig, in der der Test geschrieben werden könnte."
+      },
+      "doneEarlier": {
+        "noCurriculum": "Dieser Kurs hat keinen Lehrplan, daher kann nichts davon früher erledigt sein.",
+        "done": "Gib an, ob es früher erledigt ist: done ist true oder false.",
+        "what": "Nenne entweder einen Block (blockId) oder Seiten und Online-Tests (items), nicht beides und nicht keines.",
+        "noBlock": "Der Lehrplan des Kurses hat keinen solchen Block.",
+        "noItem": "{item} ist keine Seite und kein Online-Test des Lehrplans dieses Kurses.",
+        "created": "Der Leistungsnachweis zu „{title}“ existiert in diesem Kurs bereits. Nimm ihn zuerst mit „Nicht in dieser Klasse“ heraus."
       }
     },
     "frame": {
@@ -3168,7 +3188,11 @@
       "stateAssessed": "beurteilt: {columns}",
       "stateMissing": "fehlt",
       "stateMissingIn": "in {columns}",
-      "stateOpen": "im Kurs noch nicht beurteilt"
+      "stateOpen": "im Kurs noch nicht beurteilt",
+      "stateEarlier": "früher abgedeckt",
+      "coveredEarlier_one": "{count} Kompetenz früher abgedeckt",
+      "coveredEarlier_other": "{count} Kompetenzen früher abgedeckt",
+      "coveredEarlierHeading": "Früher abgedeckt, vor diesem Schuljahr:"
     },
     "legalCompetences": {
       "heading": "Kompetenzen ({counts})",
@@ -3203,8 +3227,59 @@
         "all": "alle Kompetenzen beurteilt",
         "some": "einige Kompetenzen beurteilt",
         "none": "noch keine Kompetenz beurteilt",
-        "empty": "hat keine Kompetenz"
+        "empty": "hat keine Kompetenz",
+        "earlier_one": "davon {count} früher abgedeckt",
+        "earlier_other": "davon {count} früher abgedeckt"
       }
+    },
+    "slides": {
+      "required": "Test erforderlich",
+      "tested": "Getestet",
+      "testedBy": "Dieser Kurs hat dazu den Test „{name}“.",
+      "noQuestions": "Test erforderlich, keine Fragen",
+      "categoryEmpty": "Dazu gibt es keine Fragen: Die Kategorie {category} des Fragenpools enthält keine verwendbare Frage.",
+      "categoryMissing": "Dazu gibt es keine Fragen: Der Fragenpool hat keine Kategorie {category}.",
+      "questionsFrom_one": "{count} Frage aus {category}.",
+      "questionsFrom_other": "{count} Fragen aus {category}.",
+      "questionlessLine_one": "{count} Testfolie hat keine Fragen.",
+      "questionlessLine_other": "{count} Testfolien haben keine Fragen.",
+      "marked": "„{title}“ erfordert einen Test.",
+      "unmarked": "„{title}“ erfordert keinen Test mehr.",
+      "hint": "{labels} hier prüfen?",
+      "hintTitle": "Noch nichts beurteilt {labels}. Ein Test zu dieser Präsentation würde es: als „Test erforderlich“ markieren.",
+      "hintOf": "{item}: Ein Test hier würde {labels} beurteilen. Als „Test erforderlich“ markieren",
+      "toggle": "Test erforderlich: {label}",
+      "toggleOn": "Zu dieser Präsentation einen Test verlangen",
+      "toggleOff": "Zu dieser Präsentation keinen Test mehr verlangen",
+      "heading": "Noch zu beurteilen",
+      "allAssessed": "Jede Kompetenz wird beurteilt.",
+      "openCount_one": "{count} Kompetenz offen",
+      "openCount_other": "{count} Kompetenzen offen",
+      "assessHelp": "Diese Präsentationen tragen eine Kompetenz, die kein Leistungsnachweis und keine Testfolie beurteilt. Präsentationen, die eine solche teilen, stehen beisammen: Für sie kann ein Test genügen.",
+      "opens": "offen: {labels}",
+      "questions_one": "{count} Frage",
+      "questions_other": "{count} Fragen",
+      "questionsNone": "keine Fragen",
+      "loose_one": "Keine Präsentation trägt diese offene Kompetenz:",
+      "loose_other": "Keine Präsentation trägt diese offenen Kompetenzen:",
+      "questionlessHeading": "Testfolien ohne Fragen",
+      "offerTest": "Test in der nächsten Stunde",
+      "offerShortTest": "Kurztest in der nächsten Stunde",
+      "offerOf": "{offer}: {title}",
+      "created": "{kind} „{name}“ für {when} angelegt.",
+      "unweighed": "Dieser Kurs gewichtet keinen Test.",
+      "helpCurriculum": "Eine Präsentation kann einen Test verlangen: Wähle das Klemmbrett bei ihren Werkzeugen. Eine solche Testfolie zählt für die bei ihr angehakten Kompetenzen als Leistungsnachweis. „Noch zu beurteilen“ unter den Semestern listet die Präsentationen, deren Kompetenzen noch nichts beurteilt.",
+      "helpPlan": "Ein Klemmbrett neben einer Präsentation sagt, dass sie einen Test verlangt; eines mit Kreuz, dass der Fragenpool dazu keine Frage enthält.",
+      "helpLog": "Ein Klemmbrett neben einer Präsentation sagt, dass sie einen Test verlangt, eines mit Haken, dass dieser Kurs ihn hat. Sobald eine Präsentation als gehalten markiert ist, bietet ihr Eintrag den Test in der nächsten Stunde an; vorher wird nichts angelegt."
+    },
+    "doneEarlier": {
+      "action": "Früher erledigt",
+      "actionOf": "Früher erledigt: {label}",
+      "item": "früher erledigt",
+      "blockSome": "{done} von {count} früher erledigt",
+      "marked": "{label} als früher erledigt markiert.",
+      "unmarked": "{label} ist nicht mehr früher erledigt.",
+      "help": "Was eine Klasse vor diesem Schuljahr gemacht hat - etwa einen Block aus dem Vorjahr -, markierst du im Panel als „Früher erledigt“: am Kopf eines Blocks für alle seine Seiten und Online-Tests oder an einem einzelnen aufgeklappten Eintrag. Nur für diesen Kurs überspringt die Stoffplanung es dann, es zählt nicht mehr als nicht geplant, es entsteht kein Leistungsnachweis daraus, und eine Kompetenz, die nur dadurch beurteilt würde, steht im Notenbuch als früher abgedeckt. Eine solche Seite lässt sich weiterhin in eine Stunde ziehen."
     }
   }
 }

@@ -39,8 +39,10 @@ import { openNewOnlineTest, openPlannedSettings, plannedIcon } from "./planned.j
 import { plannedKindName } from "./planned-words.js";
 import { icon } from "./icons.js";
 import { barQuery } from "./bar.js";
-import { CompetenceList, competenceTexts, CompetenceTicks, hideTip, withLegal } from "./competences.js";
+import { CompetenceList, competenceName, competenceTexts, CompetenceTicks, hideTip, withLegal } from "./competences.js";
 import { kindBadge } from "./kind-badge.js";
+import { openCompetenceIds, stillToAssess, testHintOf } from "./slide-groups.js";
+import { slideMark, slideWords } from "./slides.js";
 import { ChangeMarks } from "./change-marks.js";
 
 export { kindBadge };
@@ -300,6 +302,8 @@ class CurriculumView extends ExamElement {
       dangerButton({ label: t("exam.curriculum.delete"), class: "sl-exam-curriculum-delete", ...this.deleteDanger() }),
       h("span", { class: "sl-exam-toolbar-end sl-exam-curriculum-status" }, this.status)
     );
+    // What nothing assesses yet, once for every brick drawn (slide-tests D3).
+    this.openNow = openCompetenceIds(data.competences ?? [], data.blocks.flatMap((block) => block.items));
     const semesters = [1, 2].map((semester) => this.semester(semester));
     const first = data.blocks.length === 0 ? h("div", { class: "sl-exam-curriculum-first" }, h("p", {}, t("exam.curriculum.firstStep")), h("p", { class: "sl-exam-quiet" }, t("exam.curriculum.firstStepAssistant"))) : null;
     hideTip();
@@ -309,7 +313,7 @@ class CurriculumView extends ExamElement {
     // A column as wide as its widest label needs.
     this.root.style.setProperty("--sl-exam-tick-column", `${this.ticks.column}px`);
     this.root.style.setProperty("--sl-exam-lane-ground", this.ticks.ground());
-    this.root.replaceChildren(...[this.help, toolbar, this.lessonPlans(), this.competences.section(), first, this.goneLine(), this.marks.line(), this.ticks.head(), ...semesters, competenceTexts(data.competences ?? [], (competence) => this.ticks.gapWords(competence), data.legalCompetences ?? [])].filter(Boolean));
+    this.root.replaceChildren(...[this.help, toolbar, this.lessonPlans(), this.competences.section(), first, this.goneLine(), this.marks.line(), this.ticks.head(), ...semesters, this.assessSection(), competenceTexts(data.competences ?? [], (competence) => this.ticks.gapWords(competence), data.legalCompetences ?? [])].filter(Boolean));
     // Every item one stop of the Tab key; its grip, fields, link and button are reached from it (planning-ui-foundations D7).
     settleBricks(this.root);
     this.settleChanges();
@@ -362,7 +366,7 @@ class CurriculumView extends ExamElement {
       },
     });
     // The page's "?" behind the name.
-    this.help = pageHelp({ id: "curriculum", content: [h("p", {}, t("exam.curriculum.help")), h("p", {}, t("exam.curriculum.helpKeys")), ...planningFlow()] });
+    this.help = pageHelp({ id: "curriculum", content: [h("p", {}, t("exam.curriculum.help")), h("p", {}, t("exam.slides.helpCurriculum")), h("p", {}, t("exam.curriculum.helpKeys")), ...planningFlow()] });
   }
 
   /**
@@ -504,17 +508,218 @@ class CurriculumView extends ExamElement {
 
   // --------------------------------------------- gone pages, folded blocks
 
-  /** How many pages are gone, with the way to the first and to the page that repairs a moved one everywhere; null without any. */
+  /**
+   * How many pages are gone, with the way to the first and to the page that
+   * repairs a moved one everywhere, and how many test slides have no question
+   * set, with the way to the first (slide-tests); null without either.
+   */
   goneLine() {
-    const gone = this.data.blocks.flatMap((block) => block.items).filter(isGone);
-    if (gone.length === 0) return null;
+    const items = this.data.blocks.flatMap((block) => block.items);
+    const gone = items.filter(isGone);
+    const empty = items.filter((item, index) => item.testRequired && item.questions === 0 && items.findIndex((each) => each.path === item.path) === index);
+    if (gone.length === 0 && empty.length === 0) return null;
     return h(
       "p",
       { class: "sl-exam-curriculum-gone" },
-      h("strong", {}, t("exam.curriculum.goneLine", { count: gone.length })),
-      button({ label: t("exam.curriculum.goneFirst"), class: "sl-exam-curriculum-gone-first", "data-focus": "gone-first", action: () => this.take(this.data, `item-brick-${gone[0].id}`) }),
-      h("a", { href: "/admin/references" }, t("exam.curriculum.goneReferences"))
+      gone.length > 0
+        ? [
+            h("strong", {}, t("exam.curriculum.goneLine", { count: gone.length })),
+            button({ label: t("exam.curriculum.goneFirst"), class: "sl-exam-curriculum-gone-first", "data-focus": "gone-first", action: () => this.take(this.data, `item-brick-${gone[0].id}`) }),
+            h("a", { href: "/admin/references" }, t("exam.curriculum.goneReferences")),
+          ]
+        : null,
+      empty.length > 0
+        ? [
+            h("strong", { class: "sl-exam-curriculum-questionless" }, t("exam.slides.questionlessLine", { count: empty.length })),
+            button({ label: t("exam.curriculum.goneFirst"), class: "sl-exam-curriculum-questionless-first", "data-focus": "questionless-first", action: () => this.take(this.data, `item-brick-${empty[0].id}`) }),
+          ]
+        : null
     );
+  }
+
+  // ------------------------------------------------------------ test slides
+
+  /** Marks the presentation `item` as a test slide or takes the mark away, wherever its page stands (slide-tests D1). */
+  setTestRequired(item, required, focusKey, focusAfter = null) {
+    return this.change(`/curricula/${this.data.id}/test-slide`, "PUT", { path: item.path, required }, { focusKey, focusAfter, told: () => (required ? t("exam.slides.marked", { title: item.name }) : t("exam.slides.unmarked", { title: item.name })) });
+  }
+
+  /** The labels of the competences `ids`, as the page names them. */
+  labelsOf(ids) {
+    const all = this.data.competences ?? [];
+    return ids.map((id) => all.find((competence) => competence.id === id)?.label).filter(Boolean).join(", ");
+  }
+
+  /**
+   * What a presentation's brick says of its test (D7): the mark of a test
+   * slide, or the hint that a test here would assess what nothing assesses
+   * yet, which makes it one; nothing otherwise.
+   */
+  slideSign(item, name) {
+    if (item.testRequired) return slideMark(item, { words: true });
+    const ids = testHintOf(item, this.openNow ?? new Set());
+    if (ids.length === 0) return null;
+    const labels = this.labelsOf(ids);
+    return h(
+      "button",
+      { type: "button", class: "sl-exam-slide-hint", "data-focus": `slide-hint-${item.id}`, "aria-label": t("exam.slides.hintOf", { labels, item: name }), title: t("exam.slides.hintTitle", { labels }), onClick: () => this.setTestRequired(item, true, `item-brick-${item.id}`) },
+      icon("clipboard-plus"),
+      h("span", {}, t("exam.slides.hint", { labels }))
+    );
+  }
+
+  /** The place of a presentation's mark or hint on its brick, drawn anew as ticks change. */
+  slideSlot(item, name) {
+    if (item.kind !== "page" || item.testRequired === undefined) return null;
+    return h("span", { class: "sl-exam-slide-slot", "data-slide-slot": String(item.id), "data-label": name }, this.slideSign(item, name));
+  }
+
+  /** "Test required" among a presentation's tools: pressed for a test slide. */
+  slideToggle(item, name) {
+    if (item.kind !== "page" || item.testRequired === undefined) return null;
+    const words = item.testRequired ? t("exam.slides.toggleOff") : t("exam.slides.toggleOn");
+    return h(
+      "button",
+      { type: "button", class: "sl-exam-icon-button sl-exam-slide-toggle", "data-focus": `slide-toggle-${item.id}`, "aria-pressed": item.testRequired ? "true" : "false", "aria-label": t("exam.slides.toggle", { label: name }), title: words, onClick: () => this.setTestRequired(item, !item.testRequired, `slide-toggle-${item.id}`) },
+      icon("clipboard-list")
+    );
+  }
+
+  /** Whether the section "Still to assess" is folded in this browser. */
+  get assessFolded() {
+    try {
+      return window.localStorage.getItem(`sl-exam-curriculum-assess-${this.data.id}`) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  foldAssess(on) {
+    this.assessFoldedNow = on;
+    try {
+      if (on) window.localStorage.setItem(`sl-exam-curriculum-assess-${this.data.id}`, "1");
+      else window.localStorage.removeItem(`sl-exam-curriculum-assess-${this.data.id}`);
+    } catch {
+      // Not remembered; it still folds now.
+    }
+    this.settleSlides("assess-toggle");
+  }
+
+  /**
+   * "Still to assess" (D10), below the semesters while the curriculum holds
+   * competences: the presentations that carry a competence nothing assesses,
+   * in groups of those that share one, each with the box that makes it a test
+   * slide; below them the test slides without a question set. Its heading
+   * counts the open competences, folded too.
+   */
+  assessSection() {
+    const competences = this.data.competences ?? [];
+    if (competences.length === 0) return null;
+    const { open, groups, questionless, loose } = stillToAssess(competences, this.data.blocks);
+    const named = (ids) => competences.filter((competence) => ids.includes(competence.id));
+    const lead = (item) => this.take(this.data, `item-brick-${item.id}`);
+    const nameOf = (item) => h("button", { type: "button", class: "sl-exam-assess-name", "data-focus": `assess-name-${item.id}`, onClick: () => lead(item) }, item.name);
+    const done = open.length === 0 && questionless.length === 0;
+    const folded = !done && (this.assessFoldedNow ?? this.assessFolded);
+    const count = open.length > 0 ? t("exam.slides.openCount", { count: open.length }) : done ? t("exam.slides.allAssessed") : t("exam.slides.questionlessLine", { count: questionless.length });
+    const heading = done
+      ? h("h2", { class: "sl-exam-assess-heading" }, t("exam.slides.heading"), h("span", { class: "sl-exam-assess-count is-done" }, icon("circle-check"), count))
+      : h(
+          "h2",
+          { class: "sl-exam-assess-heading" },
+          h(
+            "button",
+            { type: "button", class: "sl-exam-assess-toggle", "data-focus": "assess-toggle", "aria-expanded": folded ? "false" : "true", "aria-controls": "sl-exam-assess-body", onClick: () => this.foldAssess(!folded) },
+            icon(folded ? "chevron-right" : "chevron-down"),
+            t("exam.slides.heading")
+          ),
+          h("span", { class: "sl-exam-assess-count" }, count)
+        );
+    const slideRow = ({ item, block, open: ids }) => {
+      const box = h("input", { type: "checkbox", "data-focus": `assess-box-${item.id}`, "aria-describedby": `sl-exam-assess-about-${item.id}` });
+      box.addEventListener("change", () => this.setTestRequired(item, true, `assess-box-${item.id}`, this.assessFocusAfter(item)));
+      return h(
+        "li",
+        { class: "sl-exam-assess-slide", "data-assess-slide": String(item.id) },
+        h("label", { class: "sl-exam-assess-box" }, box, h("span", {}, t("exam.slides.required"))),
+        nameOf(item),
+        h(
+          "span",
+          { class: "sl-exam-assess-about", id: `sl-exam-assess-about-${item.id}` },
+          h("span", { class: "sl-exam-assess-block" }, block.title),
+          h("span", { class: "sl-exam-assess-open" }, t("exam.slides.opens", { labels: this.labelsOf(ids) })),
+          h("span", { class: `sl-exam-assess-questions${item.questions === 0 ? " is-none" : ""}` }, item.questions === 0 ? [icon("triangle-alert"), t("exam.slides.questionsNone")] : t("exam.slides.questions", { count: item.questions }))
+        )
+      );
+    };
+    const body = done
+      ? null
+      : h(
+          "div",
+          { class: "sl-exam-assess-body", id: "sl-exam-assess-body", hidden: folded },
+          groups.length > 0 ? h("p", { class: "sl-exam-quiet sl-exam-assess-help" }, t("exam.slides.assessHelp")) : null,
+          groups.map((group) =>
+            h(
+              "div",
+              { class: "sl-exam-assess-group", role: "group", "aria-label": named(group.competences).map(competenceName).join(", ") },
+              h("p", { class: "sl-exam-assess-group-name", "aria-hidden": "true" }, named(group.competences).map((competence) => h("span", {}, competenceName(competence)))),
+              h("ul", { class: "sl-exam-assess-slides" }, group.slides.map(slideRow))
+            )
+          ),
+          loose.length > 0 ? h("p", { class: "sl-exam-assess-loose" }, t("exam.slides.loose", { count: loose.length }), " ", named(loose).map(competenceName).join(", ")) : null,
+          questionless.length > 0
+            ? h(
+                "div",
+                { class: "sl-exam-assess-questionless" },
+                h("h3", {}, t("exam.slides.questionlessHeading")),
+                h(
+                  "ul",
+                  { class: "sl-exam-assess-slides" },
+                  questionless.map(({ item, block }) =>
+                    h("li", { class: "sl-exam-assess-slide is-questionless", "data-assess-questionless": String(item.id) }, h("span", { class: "sl-exam-slide-mark", "data-slide": "error", "aria-hidden": "true" }, icon("clipboard-x")), nameOf(item), h("span", { class: "sl-exam-assess-about" }, h("span", { class: "sl-exam-assess-block" }, block.title), h("span", {}, slideWords(item).more)))
+                  )
+                )
+              )
+            : null
+        );
+    return h("section", { class: "sl-exam-assess", "aria-label": t("exam.slides.heading") }, heading, body);
+  }
+
+  /** Where the focus goes once the box of `item` made it a test slide, by the curriculum answered: the box that takes its place in the list, the last one, else the section's heading. */
+  assessFocusAfter(item) {
+    const listed = (curriculum) => stillToAssess(curriculum.competences ?? [], curriculum.blocks).groups.flatMap((group) => group.slides.map((slide) => slide.item.id));
+    const at = listed(this.data).indexOf(item.id);
+    return (answer) => {
+      const left = listed(answer);
+      const next = left[at] ?? left.at(-1);
+      return next === undefined ? "assess-toggle" : `assess-box-${next}`;
+    };
+  }
+
+  /** Brings the marks and hints of the presentations and the section "Still to assess" to the data, without drawing the page anew; `focusKey` takes the focus. */
+  settleSlides(focusKey = null) {
+    const all = this.data.blocks.flatMap((block) => block.items);
+    this.openNow = openCompetenceIds(this.data.competences ?? [], all);
+    const items = new Map(all.map((item) => [String(item.id), item]));
+    for (const slot of this.root.querySelectorAll("[data-slide-slot]")) {
+      const item = items.get(slot.dataset.slideSlot);
+      if (!item) continue;
+      const focused = slot.contains(document.activeElement);
+      slot.replaceChildren(...[this.slideSign(item, slot.dataset.label)].filter(Boolean));
+      if (focused) (slot.querySelector("button") ?? slot.closest("[data-focus]"))?.focus({ preventScroll: true });
+    }
+    const old = this.root.querySelector(".sl-exam-assess");
+    const inside = old?.contains(document.activeElement) ? document.activeElement.dataset.focus ?? null : null;
+    const next = this.assessSection();
+    if (old && next) old.replaceWith(next);
+    else if (old) old.remove();
+    const key = focusKey ?? inside;
+    if (key) (this.root.querySelector(`[data-focus="${CSS.escape(key)}"]`) ?? this.root.querySelector("[data-focus='assess-toggle']"))?.focus({ preventScroll: true });
+    // The line above the semesters counts the test slides without questions.
+    const line = this.root.querySelector(".sl-exam-curriculum-gone");
+    const now = this.goneLine();
+    if (line && now) line.replaceWith(now);
+    else if (line) line.remove();
   }
 
   /** "Choose another page" for a dead item: this item only, with Undo, the focus back on its brick. */
@@ -719,7 +924,7 @@ class CurriculumView extends ExamElement {
       saveOnChange(note, { save: (value) => examApi(`/curriculum-items/${item.id}`, { method: "PATCH", body: { note: value } }), onSaved: (answer, value) => ((item.note = value), this.marks.edited(item)) });
       const another = item.dead ? button({ label: t("exam.curriculum.anotherPage"), class: "sl-exam-item-another", "data-focus": `another-page-${item.id}`, "aria-label": t("exam.curriculum.anotherPageFor", { label: name }), "aria-haspopup": "dialog", action: () => this.anotherPage(item, label) }) : null;
       // The number of competences before the note: a note that opens on mouse-over must not push it from under the pointer.
-      body = [pageLine(item, mark), another, this.ticks.chip(item, name), note];
+      body = [pageLine(item, [mark, this.slideSlot(item, name)]), another, this.ticks.chip(item, name), note];
     } else if (item.kind === "text") {
       // A text item reads as text, in full, a field when worked on (planning-quiet-editing D1).
       body = [
@@ -763,7 +968,7 @@ class CurriculumView extends ExamElement {
       },
       h("div", { class: "sl-exam-item-body" }, this.settingsIcon(item, block), body),
       // Its grip and remove button in one chip, shown on the brick pointed at or focused (planning-quiet-editing D2).
-      h("span", { class: "sl-exam-brick-tools" }, handle, remove),
+      h("span", { class: "sl-exam-brick-tools" }, handle, this.slideToggle(item, name), remove),
       this.ticks.row(item, name)
     );
   }

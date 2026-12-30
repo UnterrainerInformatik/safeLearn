@@ -44,11 +44,13 @@ import {
   renameBlock,
   renameCurriculum,
   setPlanned,
+  setTestRequired,
   updateItem,
 } from "./curriculum.js";
 import {
   addEntry,
   createFromPanel,
+  createSlideTest,
   createWaiting,
   skipPlanned,
   addWeekNote,
@@ -101,7 +103,7 @@ import { servableProjectHandout } from "./projects.js";
 import { startPlannedAssignments } from "./submissions.js";
 import { notifySittings } from "./live.js";
 import { confirmPlanned } from "./planned.js";
-import { proposedUnits } from "./planned-setup.js";
+import { setDoneEarlier, withDoneEarlierChange, proposedUnits } from "./planned-setup.js";
 import { markSeen, openVisit, recorded, visitOf } from "./planning-marks.js";
 import { createUndoStore, offerUndo, withCurriculumChange, withForecastChange, withoutCompetence, withoutLegalCompetence, withPlanChange } from "./undo.js";
 import { heldDirectory } from "./routes-classes.js";
@@ -300,6 +302,11 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   api("put", "/curricula/:id/planned", (req) => {
     const id = idOf(req.params.id);
     return inCurriculum(req, id, () => setPlanned(db, id, req.body ?? {}));
+  });
+  // The mark "test required" of a presentation, by its path, wherever the page stands (slide-tests D1); answers the curriculum.
+  api("put", "/curricula/:id/test-slide", (req) => {
+    const id = idOf(req.params.id);
+    return inCurriculum(req, id, () => setTestRequired(db, id, req.body ?? {}));
   });
   // The categories the curriculum's presentations suggest as units of an online test; only proposed, never stored.
   api("get", "/curricula/:id/proposed-units", (req) => ({ units: proposedUnits(db, getCurriculum(db, idOf(req.params.id)).id) }));
@@ -520,6 +527,18 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const course = await courseOf(req);
     const id = idOf(req.params.entry);
     return creating(req, res, course, (made) => createWaiting(db, course, periods, id, { made }));
+  });
+  // "Test in the next lesson" on a held presentation (slide-tests D4): created on this button only, with Undo.
+  api("post", "/courses/:id/plan/entries/:entry/slide-test", async (req, res) => {
+    const course = await courseOf(req);
+    const id = idOf(req.params.entry);
+    return creating(req, res, course, (made) => createSlideTest(db, course, periods, id, { made }));
+  });
+  // "Done earlier" on the panel's items and blocks (course-done-earlier D1, D2): for this course alone, with Undo.
+  api("put", "/courses/:id/plan/done-earlier", async (req, res) => {
+    const course = await courseOf(req);
+    const change = () => ({ doneEarlier: setDoneEarlier(db, course, req.body ?? {}, { username: identityOf(req) }) });
+    return offerUndo(undo, req, res, write(() => withDoneEarlierChange(db, course.id, change)), { kind: "course", id: course.id });
   });
   api("put", "/courses/:id/plan/planned/skip", async (req, res) => {
     const course = await courseOf(req);

@@ -22,7 +22,7 @@
 
 import { ConflictError, inTransaction, InvalidInputError, NotFoundError, now, problemAt } from "./classes.js";
 import { examKinds } from "./grading.js";
-import { coursePlanned, presentationUnits } from "./planned-setup.js";
+import { coursePlanned, doneEarlier, plannedKindOf, presentationUnits, testSlidePaths } from "./planned-setup.js";
 
 /** The most competences a curriculum holds: as many columns of ticks as its page can show. */
 export const competenceLimit = 24;
@@ -865,8 +865,11 @@ export function assessedBy(db, course, competences = competencesOf(db, course.cu
   for (const row of coursePlanned(db, course.id)) {
     if (row.state !== "created") continue;
     const key = row.assessment_id !== null ? String(row.assessment_id) : keyOfTest.get(row.test_id);
-    if (row.setup_id === null) inherit(key, pages.get(row.path));
-    else if (setups.has(row.setup_id) || isOnlineTest(db, course.curriculumId, row.setup_id)) {
+    if (row.setup_id === null) {
+      inherit(key, pages.get(row.path));
+      // The online test of a presentation assesses that slide's competences, not those of every page its questions touch (slide-tests D4).
+      if (row.kind === "onlinetest") planned.add(key);
+    } else if (setups.has(row.setup_id) || isOnlineTest(db, course.curriculumId, row.setup_id)) {
       const ticks = setups.get(row.setup_id);
       inherit(key, [...(ticks?.own ?? []), ...(ticks?.derived ?? [])]);
       planned.add(key);
@@ -898,6 +901,33 @@ export function assessedBy(db, course, competences = competencesOf(db, course.cu
 }
 
 /**
+ * The competences covered earlier in `course` (course-done-earlier D6), as a
+ * set of ids: those a page or online test done earlier in the course carries
+ * - an online test its own and its derived ones -, and that no planned graded
+ * work, online test or test slide of the curriculum carries that is not done
+ * earlier. Derived from the marks and the ticks; nothing is stored.
+ */
+export function coveredEarlier(db, course, competences = competencesOf(db, course.curriculumId)) {
+  const marked = doneEarlier(db, course.id);
+  if (!marked.any || competences.length === 0) return new Set();
+  const curriculumId = course.curriculumId;
+  const ticks = ticksOf(db, curriculumId, competences);
+  const slides = testSlidePaths(db, curriculumId);
+  const items = db
+    .prepare("SELECT DISTINCT i.path, i.setup_id AS setupId FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE b.curriculum_id = ? AND (i.path IS NOT NULL OR i.setup_id IS NOT NULL)")
+    .all(curriculumId);
+  const earlier = new Set();
+  const now = new Set();
+  for (const item of items) {
+    const setup = item.path === null ? ticks.setups.get(item.setupId) : null;
+    const carried = item.path !== null ? ticks.pages.get(item.path) ?? [] : [...(setup?.own ?? []), ...(setup?.derived ?? [])];
+    if (marked.is(item)) for (const id of carried) earlier.add(id);
+    else if (item.path === null || plannedKindOf(item.path) !== null || slides.has(item.path)) for (const id of carried) now.add(id);
+  }
+  return new Set([...earlier].filter((id) => !now.has(id)));
+}
+
+/**
  * Who is missing an assessment of what (D4): a competence is assessed in the
  * course once a column that is no exam assesses it and holds a result of
  * anybody; a student misses it then while no result of theirs assesses it for
@@ -906,8 +936,12 @@ export function assessedBy(db, course, competences = competencesOf(db, course.cu
  * `{ notAssessed: [id], students: Map(username → [id]), held: Map(username →
  * Set(id)) }`, the lists in the curriculum's order; `students` names those
  * who miss something, `held` says for everybody what they are assessed in.
+ *
+ * `earlier` are the ids covered earlier in the course (`coveredEarlier`):
+ * while no such column assesses one of them it is `coveredEarlier` in place
+ * of `notAssessed`, and nobody misses it (course-done-earlier D6).
  */
-export function missingFrom({ competences, columns, results, usernames }) {
+export function missingFrom({ competences, columns, results, usernames, earlier = new Set() }) {
   const opened = new Set();
   const held = new Map(usernames.map((username) => [username, new Set()]));
   for (const { columnId, username, exam, own } of results) {
@@ -923,7 +957,8 @@ export function missingFrom({ competences, columns, results, usernames }) {
     const missing = competences.filter(({ id }) => opened.has(id) && !has.has(id)).map(({ id }) => id);
     if (missing.length > 0) students.set(username, missing);
   }
-  return { notAssessed: competences.filter(({ id }) => !opened.has(id)).map(({ id }) => id), students, held };
+  const before = (id) => earlier.has(id) && !opened.has(id);
+  return { notAssessed: competences.filter(({ id }) => !opened.has(id) && !before(id)).map(({ id }) => id), coveredEarlier: competences.filter(({ id }) => before(id)).map(({ id }) => id), students, held };
 }
 
 /**
@@ -933,12 +968,18 @@ export function missingFrom({ competences, columns, results, usernames }) {
  * or `empty` for a legal competence without competences. Called with what the
  * course assessed and with what one student is assessed in. No count becomes
  * a share, and nothing is stored.
+ *
+ * `earlier`, the ids covered earlier in the course and assessed by no column
+ * yet, count as assessed where they are not (course-done-earlier D6); a
+ * legal competence that rests on some names them as `earlier`.
  */
-export function coverageOf({ legalCompetences, competences, assessed }) {
+export function coverageOf({ legalCompetences, competences, assessed, earlier = new Set() }) {
   return legalCompetences.map(({ id }) => {
     const own = competences.filter((competence) => competence.legalId === id).map((competence) => competence.id);
-    const done = own.filter((each) => assessed.has(each));
+    const has = (each) => assessed.has(each) || earlier.has(each);
+    const done = own.filter(has);
     const state = own.length === 0 ? "empty" : done.length === own.length ? "all" : done.length > 0 ? "some" : "none";
-    return { id, state, assessed: done, open: own.filter((each) => !assessed.has(each)) };
+    const before = own.filter((each) => earlier.has(each) && !assessed.has(each));
+    return { id, state, assessed: done, open: own.filter((each) => !has(each)), ...(before.length > 0 ? { earlier: before } : {}) };
   });
 }

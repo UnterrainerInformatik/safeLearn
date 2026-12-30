@@ -205,7 +205,8 @@ export function gradebookTools(db, { tool, seen }) {
         "that can assess any carries `competences`: `inherited` from the curriculum's ticks and `own`, ticked on the column, and an exam's result " +
         "its `competences` where it has its own in place of the column's. `missing`, only in an open school year and the same in either semester: " +
         "`students`, by username the ids of the competences in which this student has no result though the course assessed them in a column that is " +
-        "no exam, and `notAssessed`, the ids the course has not assessed yet. Where the curriculum holds legal competences, `legalCompetences` " +
+        "no exam, `notAssessed`, the ids the course has not assessed yet, and `coveredEarlier`, the ids only pages and online tests carry that the course did before this school year " +
+        "(set_done_earlier): told as covered earlier, missed by nobody, and counted as assessed in `legalCoverage`, which names them as `earlier`. Where the curriculum holds legal competences, `legalCompetences` " +
         "lists them (`id`, `number`, `name`, `description`, `subjectMatter`, `source`, `semester`) and `legalCoverage`, only in an open school " +
         "year, says how far each is covered: `course`, per legal competence its `state` - `all`, `some` or `none` of its competences assessed " +
         "in the course, or `empty` when it has none - with the ids `assessed` and `open`, and `students`, by username the same counting the " +

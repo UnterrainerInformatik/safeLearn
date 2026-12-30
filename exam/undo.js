@@ -25,7 +25,7 @@ import { hasCompetences, keptCompetence, keptLegalCompetence, pageTickRows, remo
 import { deleteColumn } from "./gradebook.js";
 import { followDueOfCourse } from "./plan.js";
 import { refuseInUse, removeWork } from "./planned.js";
-import { coursePlanned, restoreSetups, setupRows, sweepSetups } from "./planned-setup.js";
+import { coursePlanned, restoreSetups, setupRows, sweepSetups, testSlideRows } from "./planned-setup.js";
 import { windowOnDatesChanged } from "./submission-window.js";
 import { hasVersions, isPaper, refreshCopy, refreshUsageDate, testBegun, testStarted, updateTest } from "./tests.js";
 
@@ -543,9 +543,12 @@ export function withCurriculumChange(db, curriculumId, change) {
   const settings = setupRows(db, curriculumId);
   const names = forecastItemNames(db, curriculumId);
   const ticks = new Set(pageTickRows(db, curriculumId).map((row) => JSON.stringify(row)));
+  const slides = new Set(testSlideRows(db, curriculumId));
   const answer = change();
   // Competences another page took over from the one an item named before (curriculum-competences D2).
   const copied = pageTickRows(db, curriculumId).filter((row) => !ticks.has(JSON.stringify(row)));
+  // And the mark "test required" it took over with them (slide-tests D1).
+  const marked = testSlideRows(db, curriculumId).filter((path) => !slides.has(path));
   const after = JSON.stringify(curriculumRows(db, curriculumId));
   if (after === JSON.stringify(before)) return { answer, restore: null };
   return {
@@ -564,6 +567,7 @@ export function withCurriculumChange(db, curriculumId, change) {
         const name = db.prepare("UPDATE forecast_entry SET item_id = ? WHERE id = ? AND item_id IS NULL");
         for (const row of [...current, ...names]) name.run(row.item_id, row.id);
         for (const row of copied) db.prepare("DELETE FROM competence_page WHERE competence_id = ? AND path = ?").run(row.competence_id, row.path);
+        for (const path of marked) db.prepare("DELETE FROM curriculum_test_slide WHERE curriculum_id = ? AND path = ?").run(curriculumId, path);
         // Settings the change gave a page no item names any more, such as another page's copy (planning-page-insights D10).
         sweepSetups(db, curriculumId);
       });

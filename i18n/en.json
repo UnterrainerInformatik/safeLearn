@@ -1080,6 +1080,26 @@
         "foreign": "{id} is no legal competence of this curriculum.",
         "twice": "The legal competence {id} is named twice.",
         "list": "Send the legal competences as a list."
+      },
+      "slideTests": {
+        "required": "Say whether the presentation requires a test: yes or no.",
+        "notPresentation": "Only a presentation (kind PRES) can require a test, not {path}.",
+        "noItem": "The curriculum does not hold the page {path}.",
+        "notSlide": "This entry is no presentation of the course's curriculum.",
+        "notHeld": "The presentation is not marked as held yet.",
+        "exists": "The course has the test “{name}” of this presentation already.",
+        "noWeight": "This course weighs no test, so none is created.",
+        "noQuestions": "No questions exist for this presentation: the question pool has no usable question in {category}.",
+        "notRequired": "This course weighs no online tests, and the presentation is not marked as test required.",
+        "noLesson": "No lesson of this course is left in the school year in which the test could be written."
+      },
+      "doneEarlier": {
+        "noCurriculum": "This course has no curriculum, so nothing of it can be done earlier.",
+        "done": "Say whether it is done earlier: done is true or false.",
+        "what": "Name either a block (blockId) or pages and online tests (items), not both and not neither.",
+        "noBlock": "The course's curriculum has no such block.",
+        "noItem": "{item} is no page and no online test of the course's curriculum.",
+        "created": "The graded work of “{title}” exists in this course already. Take it out with “Not in this class” first."
       }
     },
     "frame": {
@@ -3168,7 +3188,11 @@
       "stateAssessed": "assessed: {columns}",
       "stateMissing": "missing",
       "stateMissingIn": "in {columns}",
-      "stateOpen": "not assessed in the course yet"
+      "stateOpen": "not assessed in the course yet",
+      "stateEarlier": "covered earlier",
+      "coveredEarlier_one": "{count} competence covered earlier",
+      "coveredEarlier_other": "{count} competences covered earlier",
+      "coveredEarlierHeading": "Covered earlier, before this school year:"
     },
     "legalCompetences": {
       "heading": "Competences ({counts})",
@@ -3203,8 +3227,59 @@
         "all": "all competences assessed",
         "some": "some competences assessed",
         "none": "no competence assessed yet",
-        "empty": "has no competence"
+        "empty": "has no competence",
+        "earlier_one": "{count} of them covered earlier",
+        "earlier_other": "{count} of them covered earlier"
       }
+    },
+    "slides": {
+      "required": "Test required",
+      "tested": "Tested",
+      "testedBy": "This course has the test “{name}” of it.",
+      "noQuestions": "Test required, no questions",
+      "categoryEmpty": "No questions exist for it: the category {category} of the question pool holds no usable question.",
+      "categoryMissing": "No questions exist for it: the question pool has no category {category}.",
+      "questionsFrom_one": "{count} question from {category}.",
+      "questionsFrom_other": "{count} questions from {category}.",
+      "questionlessLine_one": "{count} test slide has no questions.",
+      "questionlessLine_other": "{count} test slides have no questions.",
+      "marked": "“{title}” requires a test.",
+      "unmarked": "“{title}” requires no test any more.",
+      "hint": "Assess {labels} here?",
+      "hintTitle": "Nothing assesses {labels} yet. A test of this presentation would: mark it as test required.",
+      "hintOf": "{item}: a test here would assess {labels}. Mark as test required",
+      "toggle": "Test required: {label}",
+      "toggleOn": "Require a test of this presentation",
+      "toggleOff": "Require no test of this presentation any more",
+      "heading": "Still to assess",
+      "allAssessed": "Every competence is assessed.",
+      "openCount_one": "{count} competence open",
+      "openCount_other": "{count} competences open",
+      "assessHelp": "These presentations carry a competence that no graded work and no test slide assesses. Presentations that share one stand together: one test may be enough for them.",
+      "opens": "open: {labels}",
+      "questions_one": "{count} question",
+      "questions_other": "{count} questions",
+      "questionsNone": "no questions",
+      "loose_one": "No presentation carries this open competence:",
+      "loose_other": "No presentation carries these open competences:",
+      "questionlessHeading": "Test slides without questions",
+      "offerTest": "Test in the next lesson",
+      "offerShortTest": "Short test in the next lesson",
+      "offerOf": "{offer}: {title}",
+      "created": "{kind} “{name}” created for {when}.",
+      "unweighed": "This course weighs no test.",
+      "helpCurriculum": "A presentation can require a test: choose the clipboard among its tools. Such a test slide counts as graded work for the competences ticked on it. “Still to assess” below the semesters lists the presentations whose competences nothing assesses yet.",
+      "helpPlan": "A clipboard beside a presentation says that it requires a test; one with a cross, that the question pool holds no question for it.",
+      "helpLog": "A clipboard beside a presentation says that it requires a test, one with a check that this course has it. Once a presentation is marked as held, its brick offers the test in the next lesson; nothing is created before."
+    },
+    "doneEarlier": {
+      "action": "Done earlier",
+      "actionOf": "Done earlier: {label}",
+      "item": "done earlier",
+      "blockSome": "{done} of {count} done earlier",
+      "marked": "{label} marked as done earlier.",
+      "unmarked": "{label} is not done earlier any more.",
+      "help": "What a class did before this school year - a block it had last year - is marked Done earlier in the panel: on a block's head for all of its pages and online tests, or on a single item once it is unfolded. For this course only, the lesson plan then passes it over, it no longer counts as not planned, it creates no graded work, and a competence only it would assess is told as covered earlier in the gradebook. Such a page can still be dragged into a lesson."
     }
   }
 }

@@ -19266,6 +19266,405 @@ describe("graded work from planning (assessments-from-planning)", () => {
       await api(`/curriculum-items/${online.id}`, "DELETE");
     }
   });
+
+  // Test slides (`slide-tests`): a presentation marked "test required" stays
+  // learning content, counts as graded work for its competences, and gets its
+  // test on a button of its held brick, in the next lesson.
+  describe("test slides (slide-tests)", () => {
+    const shot = async (name) => {
+      if (process.env.SL_SHOTS) await page.screenshot({ path: path.join(process.env.SL_SHOTS, `${name}.png`), fullPage: true });
+    };
+    const curriculumNow = () => api(`/curricula/${curriculumId}`);
+    const basics = async () => (await curriculumNow()).blocks[0].items.find((item) => item.path === pages.basics);
+    const emptyUnit = () => {
+      const { db } = openDatabase(run.databasePath);
+      try {
+        db.prepare("DELETE FROM question WHERE category_id = ?").run(unit);
+      } finally {
+        db.close();
+      }
+    };
+    const unmark = async () => {
+      const now = await curriculumNow();
+      for (const item of now.blocks.flatMap((block) => block.items)) if (item.testRequired) await api(`/curricula/${curriculumId}/test-slide`, "PUT", { path: item.path, required: false });
+      for (const item of now.blocks.flatMap((block) => block.items)) if (item.kind === "onlinetest") await api(`/curriculum-items/${item.id}`, "DELETE");
+      for (const competence of now.competences) await api(`/competences/${competence.id}`, "DELETE");
+    };
+    const openCurriculum = () => openPage(page, `/exam/curricula/${curriculumId}`, ".sl-exam-item");
+
+    test("the curriculum's page: marked and unmarked among a presentation's tools only, in words; without questions an error counted above the semesters; a hint where a test would assess an open competence; \"Still to assess\" makes the test slide and says when all is assessed", async () => {
+      clean();
+      await unmark();
+      emptyUnit();
+      await page.setViewport({ width: 1280, height: 900 });
+      await openCurriculum();
+      const item = await basics();
+      const brick = `.sl-exam-item[data-item="${item.id}"]`;
+      const toggle = `${brick} .sl-exam-slide-toggle`;
+      // Only a presentation has the toggle; no competences, so no section and no hint.
+      assert.deepEqual(await page.$$eval(".sl-exam-item", (all) => all.map((each) => [each.dataset.kind, Boolean(each.querySelector(".sl-exam-slide-toggle"))])), [["PRES", true], ["HW", false], ["STST", false], ["MTST", false], ["PROJ", false]]);
+      assert.equal(await page.$(".sl-exam-assess, .sl-exam-slide-mark, .sl-exam-slide-hint"), null);
+      assert.equal(await page.$eval(toggle, (button) => `${button.getAttribute("aria-pressed")}|${button.getAttribute("aria-label")}`), "false|Test required: Basics (PRES), Second");
+
+      // Marked: the pool holds no question of its unit, said on the brick in words and counted above the semesters.
+      await click(page, toggle);
+      await page.waitForSelector(`${brick} .sl-exam-slide-mark[data-slide="error"]`, { timeout: 10000 });
+      assert.equal(await page.$eval(`${brick} .sl-exam-slide-mark`, (mark) => mark.textContent), "Test required, no questions");
+      assert.equal(await page.$eval(toggle, (button) => button.getAttribute("aria-pressed")), "true");
+      assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus), `slide-toggle-${item.id}`, "the focus stays on the toggle");
+      assert.match(await page.$eval(".sl-exam-curriculum-gone", (line) => line.textContent), /1 test slide has no questions\./);
+      assert.equal((await basics()).kind, "page", "it stays learning content");
+      assert.equal(await page.$eval(brick, (li) => li.dataset.kind), "PRES");
+      // The error is not told by colour alone: another shape than the plain mark.
+      const errorShape = await page.$eval(`${brick} .sl-exam-slide-mark svg`, (svg) => svg.innerHTML);
+
+      // With questions in its unit it is a plain "Test required".
+      await questions(3);
+      await openCurriculum();
+      assert.equal(await page.$eval(`${brick} .sl-exam-slide-mark`, (mark) => `${mark.dataset.slide}|${mark.textContent}`), "required|Test required");
+      assert.notEqual(await page.$eval(`${brick} .sl-exam-slide-mark svg`, (svg) => svg.innerHTML), errorShape);
+      assert.equal(await page.$(".sl-exam-curriculum-questionless"), null);
+      await shot("curriculum-required");
+
+      // Taken away by the same toggle: it is its own way back.
+      await click(page, toggle);
+      await page.waitForFunction((selector) => !document.querySelector(selector), { timeout: 10000 }, `${brick} .sl-exam-slide-mark`);
+      assert.equal((await basics()).testRequired, false);
+      assert.equal(await page.$eval(toggle, (button) => button.getAttribute("aria-pressed")), "false");
+
+      // Two competences, one ticked on the presentation: nothing assesses it, so the brick hints and the section lists it.
+      const ids = [];
+      for (const name of ["Explain slides", "Loose end"]) ids.push((await api(`/curricula/${curriculumId}/competences`, "POST", { name })).added);
+      await api(`/curricula/${curriculumId}/ticks`, "PUT", { path: pages.basics, competenceId: ids[0], ticked: true });
+      await openCurriculum();
+      await page.waitForSelector(`${brick} .sl-exam-slide-hint`, { timeout: 10000 });
+      const label = (await curriculumNow()).competences[0].label;
+      assert.equal(await page.$eval(`${brick} .sl-exam-slide-hint`, (hint) => hint.textContent), `Assess ${label} here?`);
+      assert.match(await page.$eval(".sl-exam-assess-heading", (heading) => heading.textContent), /Still to assess.*2 competences open/);
+      assert.equal(await page.$$eval(".sl-exam-assess-slide[data-assess-slide]", (rows) => rows.length), 1);
+      assert.match(await page.$eval(".sl-exam-assess-slide", (row) => row.textContent), /Test required.*Basics.*Second.*open: .*3 questions/);
+      assert.match(await page.$eval(".sl-exam-assess-loose", (line) => line.textContent), /No presentation carries this open competence:.*Loose end/);
+      await shot("curriculum-assess");
+
+      // Folded, the heading still counts; remembered over a reload.
+      await click(page, ".sl-exam-assess-toggle");
+      await page.waitForFunction(() => document.querySelector(".sl-exam-assess-body")?.hidden === true, { timeout: 5000 });
+      assert.match(await page.$eval(".sl-exam-assess-heading", (heading) => heading.textContent), /2 competences open/);
+      await openCurriculum();
+      assert.equal(await page.$eval(".sl-exam-assess-body", (body) => body.hidden), true);
+      await click(page, ".sl-exam-assess-toggle");
+      await page.waitForFunction(() => document.querySelector(".sl-exam-assess-body")?.hidden === false, { timeout: 5000 });
+
+      // Unticking the competence takes hint and row away as it is made, ticking brings them back.
+      const tick = `[data-tick="${item.id}-${ids[0]}"]`;
+      await click(page, tick);
+      await page.waitForFunction((selector) => !document.querySelector(selector), { timeout: 10000 }, `${brick} .sl-exam-slide-hint`);
+      assert.equal(await page.$(".sl-exam-assess-slide"), null);
+      await click(page, tick);
+      await page.waitForSelector(`${brick} .sl-exam-slide-hint`, { timeout: 10000 });
+      await page.waitForSelector(".sl-exam-assess-slide", { timeout: 10000 });
+
+      // The box of the section makes it a test slide: the competence is assessed, the row gone, the brick marked, the head's mark follows.
+      await click(page, `[data-focus="assess-box-${item.id}"]`);
+      await page.waitForSelector(`${brick} .sl-exam-slide-mark[data-slide="required"]`, { timeout: 10000 });
+      assert.equal(await page.$(".sl-exam-assess-slide"), null);
+      assert.equal(await page.$(`${brick} .sl-exam-slide-hint`), null);
+      assert.match(await page.$eval(".sl-exam-assess-heading", (heading) => heading.textContent), /1 competence open/);
+      assert.equal((await basics()).testRequired, true);
+      assert.equal((await curriculumNow()).testSlidesWithoutQuestions, 0);
+
+      // Every competence assessed: the section says so and lists nothing.
+      await api(`/competences/${ids[1]}`, "DELETE");
+      await openCurriculum();
+      assert.match(await page.$eval(".sl-exam-assess", (section) => section.textContent), /Every competence is assessed\./);
+      assert.equal(await page.$(".sl-exam-assess-body"), null);
+      await shot("curriculum-done");
+      // A narrow window: nothing of the section runs out of the page.
+      await api(`/curricula/${curriculumId}/test-slide`, "PUT", { path: pages.basics, required: false });
+      await page.setViewport({ width: 390, height: 800 });
+      await openCurriculum();
+      await page.waitForSelector(".sl-exam-assess-slide", { timeout: 10000 });
+      const overflow = await page.$eval(".sl-exam-assess", (section) => [...section.querySelectorAll("*")].filter((node) => node.getBoundingClientRect().right > document.documentElement.clientWidth + 1).length);
+      assert.equal(overflow, 0);
+      await shot("curriculum-narrow");
+      await page.setViewport({ width: 1280, height: 900 });
+    });
+
+    test("the lesson plan and the lesson log: the mark on the presentation; held, its brick offers the test in the next lesson, created with name, date and Undo and linked from then on; the test's lesson does not hold the presentation; taken away, the button is back", async () => {
+      clean();
+      await unmark();
+      await questions(3);
+      await api(`/curricula/${curriculumId}/test-slide`, "PUT", { path: pages.basics, required: true });
+      await page.setViewport({ width: 1280, height: 900 });
+
+      // The lesson plan: the mark beside the kind, in its entry and in the panel, no button.
+      await planLessonsOf([[pages.basics]]);
+      await openPage(page, `/exam/forecasts/${forecastId}`, ".sl-exam-forecast-cell .sl-exam-slide-mark");
+      assert.equal(await page.$eval(".sl-exam-forecast-cell .sl-exam-slide-mark", (mark) => `${mark.dataset.slide}|${mark.getAttribute("aria-label")}`), "required|Test required. 3 questions from navigation-tests / (02) Second / (01) Basics.");
+      assert.ok(await page.$(".sl-exam-plan-panel .sl-exam-slide-mark"), "the panel's item carries it too");
+      assert.equal(await page.$(".sl-exam-slide-create"), null);
+      await shot("forecast");
+      await planLessonsOf([]);
+
+      // The lesson log: the presentation in the last lesson that is over.
+      const { date: today } = viennaLocal(new Date().toISOString());
+      const past = (await planLessons()).filter((lesson) => !lesson.cancelled && lesson.date < today).at(-1);
+      const next = (await planLessons()).find((lesson) => !lesson.cancelled && lesson.date > today);
+      if (!past || !next) return; // The school year has only begun, or is over.
+      const { db } = openDatabase(run.databasePath);
+      let entry;
+      try {
+        entry = db.prepare("INSERT INTO plan_entry (course_id, date, period, position, path) VALUES (?, ?, ?, 0, ?) RETURNING id").get(course.id, past.date, past.period, pages.basics).id;
+      } finally {
+        db.close();
+      }
+      await openLog(past.monday);
+      const brick = `.sl-exam-plan-entry[data-entry="${entry}"]`;
+      await page.waitForSelector(`${brick} .sl-exam-slide-mark[data-slide="required"]`, { timeout: 10000 });
+      assert.equal(await page.$(`${brick} .sl-exam-slide-create`), null, "nothing is offered before the presentation is held");
+      assert.deepEqual((await api(`/tests?course=${course.id}`)).tests ?? [], []);
+
+      await click(page, `${brick} .sl-exam-held-toggle`);
+      await page.waitForSelector(`${brick} .sl-exam-slide-create`, { timeout: 10000 });
+      assert.match(await page.$eval(`${brick} .sl-exam-slide-create`, (button) => `${button.textContent}|${button.getAttribute("aria-label")}`), /^Test in the next lesson\|Test in the next lesson: Basics \(PRES\), /);
+      assert.deepEqual((await api(`/tests?course=${course.id}`)).tests ?? [], [], "holding it creates nothing");
+      await shot("log-offer");
+
+      await click(page, `${brick} .sl-exam-slide-create`);
+      await noticeSays("Online test .*Basics.* created for ");
+      await page.waitForSelector(`${brick} .sl-exam-slide-mark[data-slide="tested"]`, { timeout: 10000 });
+      assert.equal(await page.$(`${brick} .sl-exam-slide-create`), null);
+      const link = await page.$eval(`${brick} .sl-exam-slide-line a`, (a) => [a.textContent, a.getAttribute("href")]);
+      const lessons = await planLessons();
+      const sitting = lessons.flatMap((lesson) => lesson.sittings ?? []).find((each) => each.slidePath === pages.basics);
+      assert.ok(sitting, "the test stands in a lesson of the log");
+      assert.equal(sitting.itemPath, null, "and does not count as holding the presentation");
+      assert.deepEqual(link, [sitting.name, `/exam/tests/${sitting.testId}`]);
+      assert.ok(lessons.find((lesson) => (lesson.sittings ?? []).includes(sitting)).date > today, "in a lesson to come");
+      assert.equal((await api(`/courses/${course.id}/plan/entries/${entry}/slide-test`, "POST").catch((error) => error)) instanceof Error, true, "one test per slide and course");
+      await shot("log-tested");
+
+      // Undo takes the test away; the button stands again.
+      await undoLast();
+      await page.waitForSelector(`${brick} .sl-exam-slide-create`, { timeout: 10000 });
+      assert.equal((await planLessons()).flatMap((lesson) => lesson.sittings ?? []).some((each) => each.slidePath === pages.basics), false);
+
+      // A student's lesson log shows none of it.
+      await click(page, `${brick} .sl-exam-slide-create`);
+      await page.waitForSelector(`${brick} .sl-exam-slide-mark[data-slide="tested"]`, { timeout: 10000 });
+      await openPage(student.page, `/exam/my/courses/${course.id}/plan?week=${past.monday}`, ".sl-exam-plan");
+      assert.equal(await student.page.$(".sl-exam-slide-mark, .sl-exam-slide-create, .sl-exam-slide-line"), null);
+      const mine = await fetchAs(student, `/exam/api/my/courses/${course.id}/plan`);
+      assert.equal(JSON.stringify(mine.json).includes("testRequired"), false, "nor does a student's answer");
+      clean();
+    });
+
+    test("a course that weighs no online tests: the missing questions are no error there, the button creates a written test or short test, and a course that weighs none says so", async () => {
+      clean();
+      await unmark();
+      emptyUnit();
+      await api(`/curricula/${curriculumId}/test-slide`, "PUT", { path: pages.basics, required: true });
+      const { date: today } = viennaLocal(new Date().toISOString());
+      const past = (await planLessons()).filter((lesson) => !lesson.cancelled && lesson.date < today).at(-1);
+      const next = (await planLessons()).find((lesson) => !lesson.cancelled && lesson.date > today);
+      if (!past || !next) return;
+      const weights = (await api(`/courses/${course.id}`)).weights;
+      const { db } = openDatabase(run.databasePath);
+      let entry;
+      try {
+        entry = db.prepare("INSERT INTO plan_entry (course_id, date, period, position, path, held_by, held_at) VALUES (?, ?, ?, 0, ?, ?, ?) RETURNING id").get(course.id, past.date, past.period, pages.basics, teacher.username.toLowerCase(), new Date().toISOString()).id;
+      } finally {
+        db.close();
+      }
+      const brick = `.sl-exam-plan-entry[data-entry="${entry}"]`;
+      try {
+        // Online tests weighed: an error, and no button.
+        await openLog(past.monday);
+        await page.waitForSelector(`${brick} .sl-exam-slide-mark[data-slide="error"]`, { timeout: 10000 });
+        assert.equal(await page.$(`${brick} .sl-exam-slide-create`), null);
+
+        // Short tests but no online tests: plain mark, the button makes a short test.
+        await api(`/courses/${course.id}`, "PUT", { weights: { onlineTests: 0, manualTests: 0, shortTests: 40, presentations: 0, projects: 0, participation: 30, homework: 30 } });
+        await openLog(past.monday);
+        await page.waitForSelector(`${brick} .sl-exam-slide-mark[data-slide="required"]`, { timeout: 10000 });
+        assert.equal(await page.$eval(`${brick} .sl-exam-slide-create`, (button) => button.textContent), "Short test in the next lesson");
+        await click(page, `${brick} .sl-exam-slide-create`);
+        await noticeSays("Short test .*Basics.* created for ");
+        await page.waitForSelector(`${brick} .sl-exam-slide-mark[data-slide="tested"]`, { timeout: 10000 });
+        await undoLast();
+        await page.waitForSelector(`${brick} .sl-exam-slide-create`, { timeout: 10000 });
+
+        // Written tests only: "Test in the next lesson".
+        await api(`/courses/${course.id}`, "PUT", { weights: { onlineTests: 0, manualTests: 40, shortTests: 0, presentations: 0, projects: 0, participation: 30, homework: 30 } });
+        await openLog(past.monday);
+        assert.equal(await page.$eval(`${brick} .sl-exam-slide-create`, (button) => button.textContent), "Test in the next lesson");
+
+        // No test weighed at all: no button, and the brick says why.
+        await api(`/courses/${course.id}`, "PUT", { weights: { onlineTests: 0, manualTests: 0, shortTests: 0, presentations: 0, projects: 0, participation: 50, homework: 50 } });
+        await openLog(past.monday);
+        await page.waitForSelector(`${brick} .sl-exam-slide-line`, { timeout: 10000 });
+        assert.equal(await page.$(`${brick} .sl-exam-slide-create`), null);
+        assert.equal(await page.$eval(`${brick} .sl-exam-slide-line`, (line) => line.textContent), "This course weighs no test.");
+        await shot("log-unweighed");
+      } finally {
+        clean();
+        await api(`/courses/${course.id}`, "PUT", { weights });
+        await unmark();
+      }
+    });
+  });
+
+  // Done earlier (`course-done-earlier`): what a class did before this school
+  // year is marked in the lesson log's panel, for this course alone.
+  describe("done earlier (course-done-earlier)", () => {
+    const queries = `${folder}/(02) Queries (PRES).md`;
+    const tech = `${folder}/(03) Panache (TECH).md`;
+    let earlierBlock;
+    const shot = async (name) => {
+      if (process.env.SL_SHOTS) await page.screenshot({ path: path.join(process.env.SL_SHOTS, `${name}.png`), fullPage: true });
+    };
+    const curriculumNow = () => api(`/curricula/${curriculumId}`);
+    const marked = async () => (await api(`/courses/${course.id}/plan`)).doneEarlier;
+    const unmarkAll = async () => {
+      const now = await marked();
+      const all = [...now.pages.map((each) => ({ path: each })), ...now.onlineTests.map((each) => ({ setupId: each.setupId }))];
+      if (all.length > 0) await api(`/courses/${course.id}/plan/done-earlier`, "PUT", { items: all, done: false });
+    };
+    const openPanel = async () => {
+      await page.waitForSelector(".sl-exam-plan-panel-toggle", { timeout: 10000 });
+      if ((await page.$eval(".sl-exam-plan-panel-toggle", (toggle) => toggle.getAttribute("aria-expanded"))) === "false") await click(page, ".sl-exam-plan-panel-toggle");
+      await page.waitForSelector(".sl-exam-plan-panel-add", { timeout: 10000 });
+    };
+    /** The first lesson ahead that shows something of the lesson plan, from the API. */
+    const firstShown = async () => (await planLessons()).find((lesson) => (lesson.forecast ?? []).length > 0);
+    const shownIn = (key) => page.$eval(cell(key), (td) => td.textContent);
+
+    before(async () => {
+      const now = await curriculumNow();
+      for (const competence of now.competences ?? []) await api(`/competences/${competence.id}`, "DELETE");
+      for (const item of now.blocks.flatMap((block) => block.items)) if (item.testRequired) await api(`/curricula/${curriculumId}/test-slide`, "PUT", { path: item.path, required: false });
+      earlierBlock = (await api(`/curricula/${curriculumId}/blocks`, "POST", { semester: 1, title: "Earlier" })).blocks.find((block) => block.title === "Earlier");
+      await api(`/curriculum-blocks/${earlierBlock.id}/items`, "POST", { items: [{ kind: "page", path: queries }, { kind: "page", path: tech }, { kind: "text", text: "Recap" }] });
+    });
+
+    after(async () => {
+      if (!earlierBlock) return;
+      await unmarkAll();
+      for (const competence of (await curriculumNow()).competences ?? []) await api(`/competences/${competence.id}`, "DELETE");
+      await api(`/curriculum-blocks/${earlierBlock.id}`, "DELETE");
+      clean();
+      await page.setViewport({ width: 1280, height: 900 });
+    });
+
+    test("the panel: a block marked on its head with its notice and Undo, a single item once unfolded, each said in words and no longer counted as not planned; the lesson plan passes it over; another course and a student see nothing of it", async () => {
+      clean();
+      await unmarkAll();
+      await page.setViewport({ width: 1280, height: 900 });
+      await planLessonsOf([[pages.basics], [pages.shorttest], [pages.test]]);
+      const lesson = await firstShown();
+      if (!lesson) return; // Too close to the year's end.
+      await openLog(lesson.monday);
+      await openPanel();
+      assert.match(await shownIn(lesson.key), /Basics/);
+      const blockToggle = `[data-focus="panel-earlier-block-${earlierBlock.id}"]`;
+      const unplanned = () => page.$eval(".sl-exam-plan-unplanned strong", (text) => Number(text.textContent.match(/\d+/)[0]));
+      const before = await unplanned();
+      assert.equal(await page.$(".sl-exam-plan-panel [data-earlier], .sl-exam-plan-panel .sl-exam-plan-earlier"), null);
+      assert.equal(await page.$eval(blockToggle, (box) => `${box.checked}|${box.getAttribute("aria-label")}|${box.closest("label").textContent}`), "false|Done earlier: Earlier|Done earlier");
+
+      // The block: its pages, and its text with them.
+      await click(page, blockToggle);
+      await noticeSays("Earlier marked as done earlier\\.");
+      await page.waitForFunction((selector) => document.querySelector(selector)?.checked === true, { timeout: 10000 }, blockToggle);
+      assert.deepEqual((await marked()).pages, [queries, tech]);
+      const earlierItems = await page.$$eval(".sl-exam-plan-panel-item[data-earlier]", (items) => items.map((item) => [item.querySelector(".sl-exam-plan-panel-label").textContent, item.querySelector(".sl-exam-plan-earlier")?.textContent ?? null, item.querySelector("button").getAttribute("aria-label")]));
+      assert.deepEqual(earlierItems.map(([name, words]) => [name, words]), [["Queries", "done earlier"], ["Panache", "done earlier"], ["Recap", "done earlier"]]);
+      assert.match(earlierItems[0][2], /, done earlier$/);
+      assert.equal(await unplanned(), before - 3, "none of them counts as not planned");
+      assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus), `panel-earlier-block-${earlierBlock.id}`, "the focus stays on the box");
+      // Told apart from what the lesson log holds: no tick, and the words in the quiet ink, with an icon.
+      const drawn = await page.$eval(".sl-exam-plan-panel-item[data-earlier]", (item) => ({ tick: item.querySelector(".sl-exam-plan-tick").textContent, icon: Boolean(item.querySelector(".sl-exam-plan-earlier svg")), ticked: item.classList.contains("is-ticked") }));
+      assert.deepEqual(drawn, { tick: "", icon: true, ticked: false });
+      await shot("earlier-block");
+
+      await undoLast();
+      await page.waitForFunction((selector) => document.querySelector(selector)?.checked === false, { timeout: 10000 }, blockToggle);
+      assert.deepEqual(await marked(), { pages: [], onlineTests: [] });
+      assert.equal(await unplanned(), before);
+
+      // One page, on the item itself once it is unfolded: its block says how many.
+      const basics = (await items()).find((item) => item.path === pages.basics);
+      const markable = (await items()).filter((item) => item.kind === "page" || item.kind === "onlinetest").length;
+      await click(page, `[data-focus="panel-item-${basics.id}"]`);
+      const itemToggle = `[data-focus="panel-earlier-${basics.id}"]`;
+      await page.waitForSelector(itemToggle, { timeout: 10000 });
+      assert.equal(await page.$eval(itemToggle, (box) => box.checked), false);
+      await click(page, itemToggle);
+      await noticeSays("Basics marked as done earlier\\.");
+      await page.waitForFunction((selector) => document.querySelector(selector)?.checked === true, { timeout: 10000 }, itemToggle);
+      assert.equal(await page.$eval(`.sl-exam-plan-panel-item[data-panel-item="${basics.id}"] .sl-exam-plan-earlier`, (words) => words.textContent), "done earlier");
+      assert.equal(await page.$eval(`.sl-exam-plan-panel-block:has([data-panel-item="${basics.id}"]) .sl-exam-plan-earlier-some`, (words) => words.textContent), `1 of ${markable} done earlier`);
+      assert.equal(await page.$eval(`.sl-exam-plan-panel-block:has([data-panel-item="${basics.id}"]) .sl-exam-plan-earlier-head input`, (box) => box.indeterminate), true, "the block's box is half ticked");
+      // The lesson plan passes the lesson over: the open lesson shows what follows.
+      const text = await shownIn(lesson.key);
+      assert.ok(/REST/.test(text) && !/Basics/.test(text), text);
+      await shot("earlier-item");
+
+      // Taught again: the page is still placed into a lesson, an entry like any other, and keeps its mark.
+      await api(`/courses/${course.id}/plan/entries`, "POST", { date: lesson.date, period: lesson.period, path: pages.basics });
+      assert.deepEqual((await marked()).pages, [pages.basics]);
+      clean();
+
+      // Another course of the same curriculum knows nothing of it.
+      const { year } = await examFixture(teacher);
+      const made = await createClassFor(teacher, year.id, { name: "8XGY", students: [] });
+      assert.equal(made.status, 200, JSON.stringify(made.json));
+      try {
+        const second = await api(`/classes/${made.json.id}/courses`, "POST", { subject: "WMC", language: "en" });
+        await api(`/courses/${second.id}`, "PUT", { curriculumId, forecastId });
+        assert.deepEqual((await api(`/courses/${second.id}/plan`)).doneEarlier, { pages: [], onlineTests: [] });
+        await api(`/courses/${second.id}`, "DELETE");
+      } finally {
+        await deleteClassAsAdmin(made.json.id);
+      }
+
+      // A student: the lesson plan without it, and no word of the mark.
+      await openPage(student.page, `/exam/my/courses/${course.id}/plan?week=${lesson.monday}`, ".sl-exam-plan");
+      assert.equal(await student.page.$(".sl-exam-plan-earlier, .sl-exam-earlier-toggle, [data-earlier]"), null);
+      const mine = JSON.stringify((await fetchAs(student, `/exam/api/my/courses/${course.id}/plan`)).json);
+      assert.ok(!mine.includes("doneEarlier") && !mine.includes("Basics"), "nothing of it in a student's answer");
+    });
+
+    test("the gradebook: a competence only pages done earlier carry is told as covered earlier, in the line above the sheet and on a student's record, and no longer as not assessed", async () => {
+      clean();
+      await unmarkAll();
+      for (const competence of (await curriculumNow()).competences ?? []) await api(`/competences/${competence.id}`, "DELETE");
+      const ids = [];
+      for (const name of ["Query data", "Build shops"]) ids.push((await api(`/curricula/${curriculumId}/competences`, "POST", { name })).added);
+      await api(`/curricula/${curriculumId}/ticks`, "PUT", { path: queries, competenceId: ids[0], ticked: true });
+      await api(`/curricula/${curriculumId}/ticks`, "PUT", { path: pages.project, competenceId: ids[1], ticked: true });
+      const line = () => page.$eval(".sl-exam-not-assessed", (node) => (node.hidden ? null : node.querySelector("button").textContent));
+      await openPage(page, `/exam/courses/${course.id}/gradebook?semester=ws`, ".sl-exam-sheet");
+      assert.equal(await line(), "2 competences of the curriculum are not assessed yet");
+
+      await api(`/courses/${course.id}/plan/done-earlier`, "PUT", { blockId: earlierBlock.id, done: true });
+      const missing = (await api(`/courses/${course.id}/missing-competences`)).missing;
+      assert.deepEqual([missing.notAssessed, missing.coveredEarlier, missing.students], [[ids[1]], [ids[0]], {}]);
+      await openPage(page, `/exam/courses/${course.id}/gradebook?semester=ws`, ".sl-exam-sheet");
+      assert.equal(await line(), "1 competence of the curriculum is not assessed yet · 1 competence covered earlier");
+      await click(page, ".sl-exam-not-assessed-toggle");
+      const list = await page.$eval(".sl-exam-not-assessed-list", (node) => node.textContent);
+      assert.match(list, /Build shops.*Covered earlier, before this school year:.*Query data/s);
+      assert.ok(await page.$(".sl-exam-covered-earlier-heading svg"), "not by words in a colour alone: an icon and its own heading");
+      await shot("earlier-gradebook");
+
+      await openPage(page, `/exam/courses/${course.id}/students/${student.username.toLowerCase()}?semester=ws`, ".sl-exam-record-competences");
+      const states = await page.$$eval(".sl-exam-record-competences tr[data-competence-state]", (rows) => rows.map((row) => [row.dataset.competenceState, row.querySelector("td").textContent.trim()]));
+      assert.deepEqual(states, [["earlier", "covered earlier"], ["open", "not assessed in the course yet"]]);
+      assert.match(await page.$eval(".sl-exam-record-competences p", (text) => text.textContent), /missing no assessment/);
+      await shot("earlier-record");
+    });
+  });
 });
 
 describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topic-tabs, reader-course-colours, reader-course-switch)", () => {

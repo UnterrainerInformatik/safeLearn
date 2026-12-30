@@ -271,7 +271,8 @@ Once connected, suggest one of these to the user:
   Markdown file; \`update_course\` chooses it for a course (\`curriculumId\`) and the course's \`infoPage\`.
   \`get_lesson_log\` reads the course's lesson log week by week, \`set_lesson_log\` writes the lessons it names
   (entries, held) and the weeks' notes, all or nothing, and \`shift_lesson_log\` pushes or pulls everything from a
-  lesson on when one fell out. \`get_course\` carries your \`nextLesson\` with what is planned in it.
+  lesson on when one fell out. \`set_done_earlier\` marks what a class did before this school year - a block it had last
+  year - so its lesson log plans it no more. \`get_course\` carries your \`nextLesson\` with what is planned in it.
 - **Kompetenzen** (competences): \`set_legal_competences\` writes the sentences of the official Lehrplan into a curriculum,
   word for word, as its legal competences (Gesetzes-Kompetenzen); \`set_competences\` writes the finer competences a teacher
   assesses below them, and \`set_competence_ticks\` ticks those on the curriculum's pages and online tests.

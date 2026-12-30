@@ -26,10 +26,10 @@
 
 import { inTransaction, InvalidInputError, NotFoundError, problemAt } from "./classes.js";
 import { ConflictError, currentYear, scopeSql } from "./classes.js";
-import { checkedNote, checkedPage, checkedText, pageView } from "./curriculum.js";
+import { checkedNote, checkedPage, checkedText, pageView, testHintsOf } from "./curriculum.js";
 import { homeworkHandoutTitle } from "./handout-title.js";
 import { changedIndices, pull, push, rotate } from "./plan-moves.js";
-import { plannedFields, plannedKindOf, setupRow, sweepSetups } from "./planned-setup.js";
+import { plannedFields, plannedKindOf, setupRow, slideFields, slideReader, sweepSetups } from "./planned-setup.js";
 
 /** Whether the database holds named forecasts yet (migration 048). */
 export function hasForecasts(db) {
@@ -107,7 +107,9 @@ export function forecastEntryView(row, db = null) {
  * semesters: [{ semester, lessons }] }`, both semesters always, each lesson
  * `{ id, number, entries }` numbered from 1 within its semester. With
  * `planned` every entry that is planned graded work carries `graded`, `setup`
- * and `readiness` (`plannedFields`), for a page or a tool to show.
+ * and `readiness` (`plannedFields`), for a page or a tool to show, and every
+ * presentation whether it requires a test, the size of its question set and,
+ * while it requires none, its `testHint` (slide-tests D9).
  */
 export function getForecast(db, id, { planned = false } = {}) {
   const row = forecastRow(db, id);
@@ -126,7 +128,15 @@ export function getForecast(db, id, { planned = false } = {}) {
   };
   if (!planned) return forecast;
   const graded = plannedAssessments(forecast);
-  const fields = (entry) => (graded.has(entry.id) ? { ...entry, ...plannedFields(db, curriculum.id, { path: entry.path ?? null, setupId: entry.setupId ?? null }) } : entry);
+  const slides = slideReader(db, curriculum.id);
+  let hints = null;
+  const slide = (entry) => {
+    const read = entry.kind === "page" ? slides(entry.path) : null;
+    if (!read) return {};
+    hints ??= testHintsOf(db, curriculum.id);
+    return { ...slideFields(read), ...(!read.testRequired && hints.has(entry.path) ? { testHint: hints.get(entry.path) } : {}) };
+  };
+  const fields = (entry) => (graded.has(entry.id) ? { ...entry, ...plannedFields(db, curriculum.id, { path: entry.path ?? null, setupId: entry.setupId ?? null }) } : { ...entry, ...slide(entry) });
   return { ...forecast, semesters: forecast.semesters.map((semester) => ({ ...semester, lessons: semester.lessons.map((lesson) => ({ ...lesson, entries: lesson.entries.map(fields) })) })) };
 }
 
@@ -923,16 +933,24 @@ export function handedOutEntries(forecast, handouts, covered = new Set(), follow
  * A due element takes its lesson's place like any entry, and is left out with
  * its handed-out page unless a homework follows it (`followed`, the lineage
  * keys of the course's homework's `due_entry_id`).
+ *
+ * `earlier(entry)` says whether an entry's page or online test is done
+ * earlier in the course (course-done-earlier D3): such an entry is left out
+ * of what is shown, and a lesson that holds nothing else but texts is passed
+ * over - it takes no open lesson and counts neither as reached nor as
+ * upcoming or unfit, as if the lesson plan did not hold it.
  */
-export function layForecast(forecast, planEntries, open, { handouts = [], followed = new Set(), setups = new Set(), created = [] } = {}) {
+export function layForecast(forecast, planEntries, open, { handouts = [], followed = new Set(), setups = new Set(), created = [], earlier = () => false } = {}) {
   const covered = coveredEntries(forecast, planEntries, created);
   const planned = plannedAssessments(forecast);
   const suppressed = handedOutEntries(forecast, handouts, covered, followed, setups);
   const visible = (lesson) => ({
     ...lesson,
-    entries: lesson.entries.filter((entry) => !suppressed.has(entry.id)).map((entry) => (planned.has(entry.id) ? { ...entry, planned: planned.get(entry.id) } : entry)),
+    entries: lesson.entries.filter((entry) => !suppressed.has(entry.id) && !earlier(entry)).map((entry) => (planned.has(entry.id) ? { ...entry, planned: planned.get(entry.id) } : entry)),
   });
-  return forecast.semesters.map(({ semester, lessons }) => {
+  const passed = (lesson) => lesson.entries.some(earlier) && lesson.entries.every((entry) => earlier(entry) || entry.kind === "text");
+  return forecast.semesters.map(({ semester, lessons: all }) => {
+    const lessons = all.filter((lesson) => !passed(lesson));
     let reached = 0;
     lessons.forEach((lesson, index) => {
       if (lesson.entries.some((entry) => covered.has(entry.id))) reached = index + 1;

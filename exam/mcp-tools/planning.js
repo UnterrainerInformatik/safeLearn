@@ -23,7 +23,7 @@ import { classScope, identityOf } from "../gate.js";
 import { followDueOfForecast, homeworkWithoutHandout, planOf, setLessonPlan, shiftPlan } from "../plan.js";
 import { editForecast, getForecast, listForecasts, setForecast } from "../forecast.js";
 import { recorded } from "../planning-marks.js";
-import { setupView } from "../planned-setup.js";
+import { setDoneEarlier, setupView } from "../planned-setup.js";
 import { startPlannedAssignments } from "../submissions.js";
 import { notifySittings } from "../live.js";
 import { titleMatches } from "../handout-title.js";
@@ -48,6 +48,7 @@ const curriculumItem = z
     title: z.string().optional().describe("For an online test: its title, unique within the curriculum."),
     categoryIds: unitsArg,
     setup: z.object(plannedSettings).optional().describe("For a page of graded work (kind HW, STST, MTST or PROJ) or an online test: its settings. What is not sent stays as it is."),
+    testRequired: z.boolean().optional().describe("For a presentation (kind PRES): whether it requires a test, for every place the page stands in the curriculum. Left out: stays as it is. true on a page of another kind is refused."),
   })
   .describe("A page of the corpus with an optional note, a line of text, a divider, or an online test ({ kind: onlinetest, title, categoryIds }).");
 
@@ -246,7 +247,12 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "`competences` lists what the students are to be able to do, in order: `id`, `number`, `label`, `legalId`, `name`, `description` and `semester` (`first`, " +
         "`second` or `year`). `legalId` is the legal competence a competence belongs to, or null; they are ordered by it, those without one last, " +
         "and `label` is what the teacher sees, e.g. `1.2` for the second competence of legal competence 1 - name a competence by its label. Where there are any, a page and an online test carry `competences`, the ids ticked on it, and an online test also " +
-        "`derivedCompetences`, those of the presentations and technology sheets (`TECH`) of its units. Write them with set_legal_competences, set_competences and set_competence_ticks.",
+        "`derivedCompetences`, those of the presentations and technology sheets (`TECH`) of its units. Write them with set_legal_competences, set_competences and set_competence_ticks. " +
+        "A presentation (kind PRES) also carries `testRequired`, whether the teacher marked it as a test slide, `questions`, the number of usable questions " +
+        "of its question set - those of `category`, the question category that matches its year, topic folder and unit number, null when the pool has none; " +
+        "`expectedCategory` names where it would be - and, while it requires no test and carries competences, `testHint`: the ids of its competences that no graded work, " +
+        "online test or test slide of the curriculum carries, which a test of this slide would assess. `testSlidesWithoutQuestions` counts the test slides without a question set. " +
+        "Mark a slide with set_curriculum's `testRequired`. No tool creates the test of a slide: use create_test and create_sitting.",
       inputSchema: { curriculumId: id("curriculum") },
       annotations: reads,
       handler: async ({ curriculumId }, req) => {
@@ -265,6 +271,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "no page stores nothing, and the refusal names every refused part. Lesson logs keep their entries made from items that go. " +
         "Graded work (a page of kind HW, STST, MTST or PROJ) and online tests keep the settings you do not send, an online test by its title. " +
         "The curriculum's competences and their ticks stay as they are. " +
+        "A presentation (kind PRES) takes `testRequired`, whether it requires a test; one that does not say keeps what is stored, so test slides stay test slides, and true on a page of another kind is refused. " +
         "Show the teacher what you will write before you call it.",
       inputSchema: {
         curriculumId: id("curriculum").optional().describe("The curriculum to replace; leave it out to create one."),
@@ -410,7 +417,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "`originId`, the entry of another lesson plan it was copied from, or null. A lesson without entries is kept free. A due " +
         "element sets the due date of the homework taken over from its planned homework: the date of the lesson it falls on, " +
         "following that lesson until the date is set by hand or the lesson is taken over. The first entry of a graded page and an online " +
-        "test carry `graded`, `setup` and `readiness`, as in get_curriculum. A course's " +
+        "test carry `graded`, `setup` and `readiness`, as in get_curriculum. A presentation carries `testRequired`, `questions`, `category`, `expectedCategory` and `testHint`, as in get_curriculum. A course's " +
         "dated lessons are its lesson log: read them with get_lesson_log.",
       inputSchema: { lessonPlanId: id("lesson plan") },
       annotations: reads,
@@ -529,7 +536,12 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "`lessonPlanEntryId`: the lesson plan entry it came from or, when that was a copy, the original the copy was made from - so it " +
         "counts in every copy of that lesson plan. Lesson plan entries are not entries of the lesson log: write them with " +
         "set_lesson_log, each naming its `lessonPlanEntryId`, to take them over - a lesson written so counts as taken over even " +
-        "when you leave entries out.",
+        "when you leave entries out. A presentation of the course's curriculum carries `slide`: `testRequired`, `questions`, `category` and `expectedCategory` as in get_curriculum, " +
+        "`test` - the test the course created from that slide (`id`, `kind`, `name`), or null -, `error` for a test slide without questions in a course that weighs online tests, " +
+        "`offer`, the kind of test the teacher's page offers on the held entry (`onlinetest`, `shorttest`, `test`) or null, and `unweighed` for a test slide in a course that weighs no test. " +
+        "No tool creates that test: use create_test and create_sitting. " +
+        "`doneEarlier` lists what the course did before this school year (set_done_earlier): `pages`, their paths, and `onlineTests` (`setupId`, `title`). " +
+        "The lesson plan that shows through leaves these out and passes over a lesson that holds nothing else but texts; do not plan them again unless the teacher asks.",
       inputSchema: {
         courseId: id("course"),
         from: isoDate.optional().describe("The first date of the range, YYYY-MM-DD."),
@@ -605,6 +617,31 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         await startPlannedAssignments(db, made, { by: identityOf(req) });
         return answer;
       },
+    }),
+    tool({
+      name: "set_done_earlier",
+      title: "Mark parts of a curriculum as done earlier in a course",
+      description:
+        "Marks pages and online tests of a course's curriculum as done earlier - taught before this school year, e.g. last year -, or takes the mark away, " +
+        "as \"Done earlier\" on the lesson log's panel does. For this course only: the curriculum, its lesson plans and every other course stay as they are. " +
+        "Give either `blockId` (get_curriculum), which takes every page and online test the block holds now, or `items`, each a page by `path` or an online test by `setupId`; " +
+        "`done` true marks, false unmarks. All or nothing. What is done earlier is left out of the lesson plan that shows through in the lesson log, " +
+        "creates no graded work, asks for no test of a test slide, and no longer counts as not planned; a competence only such items would assess is " +
+        "told as covered earlier in the gradebook (`missing.coveredEarlier`) instead of not assessed. Entries the lesson log already holds stay, and a page done earlier can still be planned. " +
+        "Refused in a closed school year, for a course without a curriculum, for what is no page or online test of it, and for graded work the course has created already. " +
+        "Answers `doneEarlier`, what is marked afterwards: `pages` and `onlineTests` (`setupId`, `title`). Ask the teacher before you call it.",
+      inputSchema: {
+        courseId: id("course"),
+        blockId: z.number().int().optional().describe("A block of the course's curriculum: every page and online test it holds."),
+        items: z
+          .array(z.object({ path: z.string().optional().describe("A page's corpus path."), setupId: z.number().int().optional().describe("An online test's setupId.") }))
+          .max(500)
+          .optional()
+          .describe("Pages and online tests of the course's curriculum, instead of blockId."),
+        done: z.boolean().describe("true: done earlier; false: not done earlier any more."),
+      },
+      annotations: writes,
+      handler: async ({ courseId, blockId, items, done }, req) => ({ doneEarlier: setDoneEarlier(db, await courseOf(req, courseId), { blockId, items, done }, { username: identityOf(req) }) }),
     }),
     tool({
       name: "shift_lesson_log",

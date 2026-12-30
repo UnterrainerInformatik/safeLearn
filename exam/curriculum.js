@@ -25,7 +25,7 @@ import { competencesOf, copyTicks, legalCompetencesOf, ticksOf } from "./compete
 import { ConflictError, currentYear, inTransaction, InvalidInputError, NotFoundError, problemAt, scopeSql } from "./classes.js";
 import { coursesChoosing, forecastsOfCurriculum, ownCourseChoosing } from "./forecast.js";
 import { handoutPath, handoutResolves } from "./handout.js";
-import { checkedSettings, checkedTestTitle, changeSetup, copySetup, hasPlanned, onlineTestInUse, onlineTestSetup, plannedFields, plannedKindOf, renameOnlineTest, sweepSetups } from "./planned-setup.js";
+import { checkedSettings, checkedTestTitle, changeSetup, copySetup, copyTestSlide, hasPlanned, isPresentation, onlineTestInUse, onlineTestSetup, plannedFields, plannedKindOf, renameOnlineTest, setTestSlide, slideFields, slideReader, sweepSetups } from "./planned-setup.js";
 
 export const itemKinds = Object.freeze(["page", "text", "divider", "onlinetest"]);
 
@@ -100,7 +100,9 @@ function checkedSemester(semester) {
  * An item as stored: `{ kind, path, text }`, refused as a whole when anything
  * is wrong. An online test - `title` and optionally `categoryIds` - is a
  * `text` with `online`, its settings to write; a page of graded work takes
- * its settings as `setup` when sent (assessments-from-planning D2).
+ * its settings as `setup` when sent (assessments-from-planning D2), a
+ * presentation whether it requires a test as `testRequired` when sent
+ * (slide-tests D9).
  */
 export function checkedItem(db, item) {
   const kind = item?.kind;
@@ -112,6 +114,12 @@ export function checkedItem(db, item) {
   if (kind === "page") {
     const checked = { kind, path: checkedPage(item.path), text: checkedNote(item.note ?? item.text) };
     const type = plannedKindOf(checked.path);
+    if (item.testRequired !== undefined && item.testRequired !== null) {
+      if (typeof item.testRequired !== "boolean") throw new InvalidInputError("exam.errors.slideTests.required");
+      // Saying that another page requires none changes nothing and is taken.
+      if (item.testRequired && !isPresentation(checked.path)) throw new InvalidInputError("exam.errors.slideTests.notPresentation", { path: checked.path });
+      if (isPresentation(checked.path)) checked.testRequired = item.testRequired;
+    }
     if (item.setup === undefined || item.setup === null) return checked;
     if (type === null) throw new InvalidInputError("exam.errors.planned.noItem");
     const { template, durationMinutes, lengthDays } = item.setup;
@@ -158,6 +166,7 @@ function insertItems(db, curriculumId, blockId, position, items) {
     const id = Number(insert.run(blockId, position + index, item.kind, item.path, item.text).lastInsertRowid);
     if (item.online) db.prepare("UPDATE curriculum_item SET setup_id = ? WHERE id = ?").run(onlineTestSetup(db, curriculumId, item.text, item.online), id);
     if (item.setup) changeSetup(db, curriculumId, { path: item.path, ...item.setup });
+    if (item.testRequired !== undefined) setTestSlide(db, curriculumId, { path: item.path, required: item.testRequired });
     return id;
   });
 }
@@ -175,12 +184,14 @@ function refuseTitleTwice(title, seen, inUse = () => false) {
  * type, its `setup` and `readiness` (`plannedFields`). With `ticks`
  * (`ticksOf`, none without competences) a page carries the ids of its
  * `competences`, an online test its own and the `derivedCompetences` of its
- * presentations.
+ * presentations. A presentation carries what `slides` (`slideReader`) reads
+ * of it: `testRequired`, `questions`, `category` and `expectedCategory`
+ * (slide-tests D9).
  */
-function itemView(db, curriculumId, row, ticks = null) {
+function itemView(db, curriculumId, row, ticks = null, slides = () => null) {
   if (row.kind === "page") {
     const competences = ticks ? { competences: ticks.pages.get(row.path) ?? [] } : {};
-    return { id: row.id, kind: "page", ...pageView(row.path), note: row.text, ...plannedFields(db, curriculumId, { path: row.path }), ...competences };
+    return { id: row.id, kind: "page", ...pageView(row.path), note: row.text, ...plannedFields(db, curriculumId, { path: row.path }), ...slideFields(slides(row.path)), ...competences };
   }
   if (row.kind === "text" && row.setup_id) {
     const { own, derived } = ticks?.setups.get(row.setup_id) ?? { own: [], derived: [] };
@@ -233,13 +244,42 @@ export function listCurricula(db, scope = null, { insights = false } = {}) {
 }
 
 /**
+ * The competences of `items` no graded work carries (slide-tests D3): no
+ * planned graded work, no online test - its own and those of its
+ * presentations - and no test slide. Answers their ids as a set.
+ */
+export function openCompetences(competences, items) {
+  const assessed = new Set(items.filter((item) => item.graded || item.testRequired).flatMap((item) => [...(item.competences ?? []), ...(item.derivedCompetences ?? [])]));
+  return new Set(competences.map((competence) => competence.id).filter((id) => !assessed.has(id)));
+}
+
+/**
+ * Gives every presentation of `items` that is no test slide its `testHint`:
+ * the ids of its competences a test here would assess, since nothing else
+ * does (slide-tests D3). Answers `items`.
+ */
+export function withTestHints(competences, items) {
+  const open = openCompetences(competences, items);
+  for (const item of items) if (item.testRequired === false) item.testHint = (item.competences ?? []).filter((id) => open.has(id));
+  return items;
+}
+
+/** The `testHint` of every presentation of curriculum `id` that carries one, by its path, as `getCurriculum` gives it; for a lesson plan's entries. */
+export function testHintsOf(db, id) {
+  return new Map(getCurriculum(db, id).blocks.flatMap((block) => block.items).filter((item) => item.testHint).map((item) => [item.path, item.testHint]));
+}
+
+/**
  * One curriculum: its name and its blocks in order - the first semester's,
  * then the second's - each with its items in order. `usedBy` is the number of
  * courses of open years that use it, for the confirmation of deleting it.
  * `competences` are its competences in order (`competencesOf`), each with its
  * `label` and `legalId`; while there are any, its pages and online tests carry
  * theirs. `legalCompetences` are the regulation's sentences they belong to, in
- * order (`legalCompetencesOf`).
+ * order (`legalCompetencesOf`). A presentation says whether it requires a
+ * test and how many questions its question set holds, and one that requires
+ * none carries `testHint` while it has competences; `testSlidesWithoutQuestions`
+ * counts the test slides without a question set, each page once (slide-tests).
  * `forecasts` lists its forecasts by name (several-lesson-plans D3), each
  * with the courses of the current year that chose it as far as `scope` sees
  * them, `count` the courses of open years that chose it, and `own`, the only one of `username`'s own courses that chose it, or
@@ -250,10 +290,14 @@ export function getCurriculum(db, id, scope = null, { username = null } = {}) {
   const items = db.prepare("SELECT * FROM curriculum_item WHERE block_id = ? ORDER BY position, id");
   const competences = competencesOf(db, id);
   const ticks = competences.length > 0 ? ticksOf(db, id, competences) : null;
+  const slides = slideReader(db, id);
   const blocks = db
     .prepare("SELECT * FROM curriculum_block WHERE curriculum_id = ? ORDER BY semester, position, id")
     .all(id)
-    .map((block) => ({ id: block.id, semester: block.semester, position: block.position, title: block.title, items: items.all(block.id).map((item) => itemView(db, id, item, ticks)) }));
+    .map((block) => ({ id: block.id, semester: block.semester, position: block.position, title: block.title, items: items.all(block.id).map((item) => itemView(db, id, item, ticks, slides)) }));
+  const all = blocks.flatMap((block) => block.items);
+  if (ticks) withTestHints(competences, all);
+  const testSlidesWithoutQuestions = new Set(all.filter((item) => item.testRequired && item.questions === 0).map((item) => item.path)).size;
   const forecasts = forecastsOfCurriculum(db, id).map((forecast) => ({
     ...forecast,
     courses: coursesChoosing(db, forecast.id, scope, { currentOnly: true }),
@@ -261,7 +305,7 @@ export function getCurriculum(db, id, scope = null, { username = null } = {}) {
     count: coursesChoosing(db, forecast.id).length,
     own: ownCourseChoosing(db, forecast.id, username),
   }));
-  return { id: row.id, name: row.name, legalCompetences: legalCompetencesOf(db, id), competences, blocks, usedBy: coursesUsing(db, id).length, courses: coursesUsing(db, id, scope, { currentOnly: true }), forecasts };
+  return { id: row.id, name: row.name, legalCompetences: legalCompetencesOf(db, id), competences, blocks, testSlidesWithoutQuestions, usedBy: coursesUsing(db, id).length, courses: coursesUsing(db, id, scope, { currentOnly: true }), forecasts };
 }
 
 /**
@@ -434,6 +478,7 @@ export function updateItem(db, itemId, { note, text, title, path: newPath } = {}
     inTransaction(db, () => {
       copySetup(db, curriculumId, item.path, checked);
       copyTicks(db, curriculumId, item.path, checked);
+      copyTestSlide(db, curriculumId, item.path, checked);
       db.prepare("UPDATE curriculum_item SET path = ? WHERE id = ?").run(checked, itemId);
       if (note !== undefined) db.prepare("UPDATE curriculum_item SET text = ? WHERE id = ?").run(checkedNote(note), itemId);
       sweepSetups(db, curriculumId);
@@ -493,6 +538,16 @@ export function setPlanned(db, id, input = {}) {
   return plannedFields(db, id, input.setupId ? { setupId: input.setupId } : { path: input.newPath ?? input.path });
 }
 
+/**
+ * Sets or takes away the mark "test required" of the presentation `path` of
+ * curriculum `id` (slide-tests D1). Answers the curriculum.
+ */
+export function setTestRequired(db, id, { path: corpusPath, required } = {}) {
+  curriculumRow(db, id);
+  setTestSlide(db, id, { path: corpusPath, required });
+  return getCurriculum(db, id);
+}
+
 /** The curriculum id a block or an item belongs to, for Undo. */
 export function curriculumOfBlock(db, blockId) {
   return blockRow(db, blockId).curriculum_id;
@@ -508,8 +563,9 @@ export function curriculumOfItem(db, itemId) {
  * as a problem at its field, and nothing is stored while there is one. A
  * plan entry made from an item that goes keeps its path, and with it its
  * tick. The settings of planned graded work not sent stay, a page's by its
- * path and an online test's by its title (assessments-from-planning D2).
- * Answers the curriculum.
+ * path and an online test's by its title (assessments-from-planning D2), and
+ * so does the mark "test required" of a presentation that does not say
+ * (slide-tests D9). Answers the curriculum.
  */
 export function setCurriculum(db, { curriculumId = null, name, blocks } = {}) {
   if (curriculumId !== null && curriculumId !== undefined) curriculumRow(db, curriculumId);

@@ -15,7 +15,7 @@ import { hasCompetences } from "./competences.js";
 import { semesterOf } from "./grading.js";
 import { handoutResolves } from "./handout.js";
 import { followHandout } from "./handout-title.js";
-import { hasPlanned } from "./planned-setup.js";
+import { hasDoneEarlier, hasPlanned, hasTestSlides } from "./planned-setup.js";
 
 /**
  * Every place a handout path is stored, by the kind the page and the route
@@ -78,8 +78,13 @@ const groupedPlaces = Object.freeze({
       `UPDATE OR IGNORE course_planned SET path = ? WHERE path = ? AND course_id IN
          (SELECT k.id FROM course k JOIN class c ON c.id = k.class_id JOIN school_year y ON y.id = c.school_year_id WHERE k.curriculum_id = ? AND y.closed_at IS NULL)`,
     ],
+    // And what its open courses did earlier (course-done-earlier D1).
+    earlier: `UPDATE OR IGNORE course_done_earlier SET path = ? WHERE path = ? AND course_id IN
+         (SELECT k.id FROM course k JOIN class c ON c.id = k.class_id JOIN school_year y ON y.id = c.school_year_id WHERE k.curriculum_id = ? AND y.closed_at IS NULL)`,
     // Its competences go with it, too (curriculum-competences D2); one the page has already stays once.
     ticks: "UPDATE OR IGNORE competence_page SET path = ? WHERE path = ? AND curriculum_id = ?",
+    // And so does the mark "test required" of a presentation (slide-tests D1).
+    slides: "UPDATE OR IGNORE curriculum_test_slide SET path = ? WHERE path = ? AND curriculum_id = ?",
     href: (row) => `/exam/curricula/${row.id}`,
   },
   plan: {
@@ -223,6 +228,8 @@ function correctGroup(db, scope, { kind, id, from, to }) {
     const count = statements.reduce((sum, sql) => sum + db.prepare(sql).run(to, from, id).changes, 0);
     if (hasPlanned(db)) for (const sql of place.follow ?? []) db.prepare(sql).run(to, from, id);
     if (place.ticks && hasCompetences(db)) db.prepare(place.ticks).run(to, from, id);
+    if (place.slides && hasTestSlides(db)) db.prepare(place.slides).run(to, from, id);
+    if (place.earlier && hasDoneEarlier(db)) db.prepare(place.earlier).run(to, from, id);
     return count;
   });
   console.log(`[exam] ${changed} path(s) of ${kind} ${id} corrected: ${from} -> ${to}`);

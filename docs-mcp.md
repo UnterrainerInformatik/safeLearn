@@ -147,8 +147,8 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `set_time_off` | yes | `PUT /exam/api/calendar?…` - marks a range off or clears it on one level (`yearId` an admin's), periods on a single date only, `kind` other than `free` on the school's level only; the same call twice changes nothing; answers the level's entries |
 | `set_event` | yes | `PUT /exam/api/calendar/events?…` - marks a range of whole days with a kind of event (`matura-written`, `matura-oral`, `grade-deadline` on a single date, `other`) or clears that kind in it on one level (`yearId` an admin's); time off and other kinds stay; the same call twice changes nothing; answers the level's events |
 | `fill_holidays` | yes, admin | `POST /exam/api/years/:id/holidays` - sets the federal state (`region`) and fills in the year's public holidays and school holidays |
-| `list_curricula`, `get_curriculum` | no | `GET /exam/api/curricula`, `GET /exam/api/curricula/:id` - with the number of competences and of legal competences, and in `get_curriculum` the `legalCompetences` (name, `description` = the regulation's sentence, `subjectMatter`, `source`, `semester`), the competences each with its `legalId` and `label` (`1.2`), and each item's ticks, an online test's derived ones apart |
-| `set_curriculum` | yes | the curriculum's page as a whole: creates one, or replaces a curriculum's name, blocks and items; all or nothing |
+| `list_curricula`, `get_curriculum` | no | `GET /exam/api/curricula`, `GET /exam/api/curricula/:id` - with the number of competences and of legal competences, and in `get_curriculum` the `legalCompetences` (name, `description` = the regulation's sentence, `subjectMatter`, `source`, `semester`), the competences each with its `legalId` and `label` (`1.2`), and each item's ticks, an online test's derived ones apart; a presentation carries `testRequired`, `questions`, `category`, `expectedCategory` and `testHint`, the curriculum `testSlidesWithoutQuestions` |
+| `set_curriculum` | yes | the curriculum's page as a whole: creates one, or replaces a curriculum's name, blocks and items; all or nothing. A presentation's item takes `testRequired` (left out: the mark stays as it is) |
 | `set_planned_setup` | yes | `PUT /exam/api/curricula/:id/planned` - the settings of one planned piece of graded work for every class: a page by `path` or an online test by `setupId`; only what is sent changes |
 | `set_legal_competences` | yes (idempotent) | the curriculum's legal competences as a whole, in order: `id` keeps one, an entry without `id` adds one, and one that is left out is removed - its competences and their ticks stay, without a legal competence; all or nothing |
 | `set_competences` | yes, destructive | the curriculum's competences as a whole, in order: `id` keeps one, an entry without `id` adds one, and one that is left out is removed with its ticks; `legalId` names a competence's legal competence, `null` none, left out keeps it; the answer carries each `label`; all or nothing |
@@ -156,6 +156,7 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `delete_curriculum` | yes, destructive | `DELETE /exam/api/curricula/:id` - the courses that used it have none afterwards |
 | `get_lesson_log` | no | `GET /exam/api/courses/:id/plan` - a course's lesson log (*Lehrstoff*) for its year or the weeks from `from` to `to` |
 | `set_lesson_log` | yes | the lesson log's page: writes the entries of the lessons named and the notes of the weeks named; all or nothing |
+| `set_done_earlier` | yes | `PUT /exam/api/courses/:id/plan/done-earlier` - marks pages and online tests of the course's curriculum, or all of a block, as done earlier in this course, or unmarks them |
 | `shift_lesson_log` | yes | `PUT /exam/api/courses/:id/plan/shift` - push or pull from a lesson on, in its column or across all |
 | `list_lesson_plans` | no | the lesson plans (*Stoffplanung*) of one curriculum or of all: id, name, curriculum, lessons a week, lessons per semester and the courses of the current year that chose each, in the caller's scope |
 | `get_lesson_plan` | no | `GET /exam/api/forecasts/:id` - one lesson plan by `lessonPlanId`: name, curriculum, lessons a week and both semesters' lessons with their entries |
@@ -233,6 +234,26 @@ or `curriculumId` with `name` (create), and refuses `curriculumId` alone, both i
 `get_course` returns `lessonPlan` (`{ id, name }` or `null`) instead of `showLessonPlan`, and `curriculum.lessonPlans`
 (`[{ id, name }]`) instead of `curriculum.hasLessonPlan`. Copying, renaming and deleting a lesson plan are done on its
 page; over MCP a copy is `get_lesson_plan` followed by `set_lesson_plan` with `curriculumId` and a new `name`.
+
+**Test slides** (`docs-exam-module.md`, Curricula): a presentation (`PRES`) marked `testRequired` stays a page item and
+learning content; `set_curriculum` writes the mark with the item (`true` or `false`; on any other kind `true` is refused at
+its item) and leaves it alone where the field is missing. Reading, a presentation carries `testRequired`, `questions` (the
+usable questions of its pool category), `category` (`{ id, path }` or null) and `expectedCategory` (where the category
+would be), and - while it is no test slide and the curriculum has competences - `testHint`, the ids of the competences a
+test of it would assess that nothing assesses yet. `get_lesson_plan` carries the same on presentation entries. In
+`get_lesson_log` a presentation's entry carries `slide`: these fields with `error` (required, no questions, and the course
+weighs online tests), `test` (`{ id, kind, name, href }` once the course has the slide's test), `offer` (`onlinetest`,
+`shorttest` or `test` on a held entry while the page's button is offered) and `unweighed`; the test's sitting carries
+`slidePath`. No tool creates the test: it is the teacher's button on the held presentation.
+
+**Done earlier** (`docs-exam-module.md`, The Lesson Log): `get_lesson_log` carries `doneEarlier`, what the course did before
+this school year - `pages` (paths) and `onlineTests` (`setupId`, `title`), those of its curriculum in its order.
+`set_done_earlier` takes `courseId`, `done` (true marks, false unmarks) and either `blockId` - every page and online test
+the block holds now - or `items`, each `{ path }` or `{ setupId }`; all or nothing, and it answers `doneEarlier` as it is
+afterwards. It is refused in a closed year, for a course without a curriculum, for what is no page or online test of it,
+and for graded work the course has created already. What is done earlier is left out of the `lessonPlan` entries a lesson
+shows, and `get_gradebook` tells a competence only such items would assess in `missing.coveredEarlier` instead of
+`missing.notAssessed`; a legal competence's coverage names those it rests on as `earlier`.
 
 **Curricula and lesson logs** (`docs-exam-module.md`, Curricula and The Lesson Log): `get_curriculum` returns
 the `blocks` in order, each with `semester`, `title` and `items` - a page (`path`, `name`, `materialKind`, `note`, `dead`),

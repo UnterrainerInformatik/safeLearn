@@ -45,6 +45,7 @@ import { barQuery } from "./bar.js";
 import { askReachedUpTo, heldMark, heldToggle, homeworkNotices, plannedTaskBrick, plannedWorkBrick, reachLines, runningLines, taskWords, workName } from "./held-controls.js";
 import { openPlannedSettings, openPlannedWork, plannedIcon } from "./planned.js";
 import { plannedKindName, waitText } from "./planned-words.js";
+import { slideMark } from "./slides.js";
 import { entryName } from "./calendar-names.js";
 import { eventLine } from "./event-line.js";
 import { viennaInstant } from "./periods.js";
@@ -831,7 +832,7 @@ class PlanView extends ExamElement {
       await this.refresh(typeof focusKey === "function" ? focusKey(answer) : focusKey, scroll);
       // A move by keyboard says where it went (planning-ui-foundations D9).
       if (told) announce(told);
-      if (token) undoNotice({ text: [undoText ?? t("exam.plan.changed"), ...homeworkNotices(answer)].join(" "), token, onUndone: () => this.refresh(null, this.scrollState()) });
+      if (token) undoNotice({ text: [(typeof undoText === "function" ? undoText(answer) : undoText) ?? t("exam.plan.changed"), ...homeworkNotices(answer)].join(" "), token, onUndone: () => this.refresh(null, this.scrollState()) });
       return answer;
     } catch (error) {
       this.tell(refusal(error));
@@ -876,7 +877,7 @@ class PlanView extends ExamElement {
     const { plan } = this;
     const parts = [];
     if (!this.student) {
-      parts.push(pageHelp({ id: "plan", content: [h("p", {}, t("exam.plan.help")), h("p", {}, t("exam.plan.helpKeys")), this.legendHolder(), ...planningFlow()], onShow: () => this.drawLegend() }), this.toolbar());
+      parts.push(pageHelp({ id: "plan", content: [h("p", {}, t("exam.plan.help")), h("p", {}, t("exam.slides.helpLog")), h("p", {}, t("exam.doneEarlier.help")), h("p", {}, t("exam.plan.helpKeys")), this.legendHolder(), ...planningFlow()], onShow: () => this.drawLegend() }), this.toolbar());
     }
     if (!plan.hasPeriods) {
       parts.push(h("p", { class: "sl-exam-empty" }, t("exam.plan.noPeriods")), this.orphansOpen ? this.orphansList() : null);
@@ -1189,7 +1190,7 @@ class PlanView extends ExamElement {
         { class: `sl-exam-plan-entry sl-exam-brick${entry.continued ? " is-continued" : ""}${entry.held ? " is-held" : ""}`, ...brick },
         heldMark(entry),
         continued,
-        entry.kind === "page" ? pageLine(entry) : h("span", { class: "sl-exam-plan-text" }, entry.text),
+        entry.kind === "page" ? pageLine(entry, slideMark(this.slideOf(entry))) : h("span", { class: "sl-exam-plan-text" }, entry.text),
         this.homeworkLine(entry, lesson),
         entry.note ? h("span", { class: "sl-exam-plan-note" }, entry.note) : null,
         reachLines(entry)
@@ -1205,7 +1206,7 @@ class PlanView extends ExamElement {
       const note = h("input", { type: "text", maxlength: "200", value: entry.note ?? "", class: "sl-exam-plan-note-field", "data-focus": `note-${entry.id}`, placeholder: t("exam.curriculum.notePlaceholder"), "aria-label": t("exam.plan.noteOf", { label: name }) });
       saveOnChange(note, { save: (value) => examApi(`${this.base}${this.entryPath(entry)}`, { method: "PATCH", body: { note: value } }), onSaved: (answer, value) => ((entry.note = value), this.marks.edited(entry)) });
       // An empty note offered in words in the chosen lesson (planning-quiet-editing D8), on the line the note's field takes; a click on it is a click on the brick.
-      body = [pageLine(entry, mark), this.homeworkLine(entry, lesson), note, entry.note ? null : h("span", { class: "sl-exam-note-offer", "aria-hidden": "true" }, t("exam.plan.addNote"))];
+      body = [pageLine(entry, [mark, slideMark(this.slideOf(entry))]), this.homeworkLine(entry, lesson), this.slideLine(entry, name), note, entry.note ? null : h("span", { class: "sl-exam-note-offer", "aria-hidden": "true" }, t("exam.plan.addNote"))];
     } else {
       // A text shown as text, a field when worked on (planning-quiet-editing D1).
       const text = quietText({
@@ -1247,6 +1248,42 @@ class PlanView extends ExamElement {
       h("div", { class: "sl-exam-plan-entry-body" }, this.settingsIcon(entry, `planned-${entry.id}`), continued, body, this.reachFields(entry, name)),
       brickTools(this.entryHandle(entry, lesson), menu({ label: t("exam.plan.entryMenu", { label: name }), items, class: "sl-exam-plan-entry-menu", single: true, target: name }))
     );
+  }
+
+  // ------------------------------------------------------------ test slides
+
+  /**
+   * What `entry` - a brick, what shows through of the lesson plan, or an item
+   * of the panel - is as a slide (slide-tests D7), or null: a lesson log's
+   * brick by what the server said of it for this course, anything else by the
+   * curriculum's item of its page, in a lesson log with the course's test of
+   * it and whether missing questions count there. A student's plan knows none.
+   */
+  slideOf(entry) {
+    if (entry.kind !== "page" || this.student) return null;
+    if (entry.slide) return entry.slide;
+    const item = (this.curriculum?.blocks ?? []).flatMap((block) => block.items).find((each) => each.kind === "page" && each.path === entry.path && each.testRequired !== undefined);
+    if (!item) return null;
+    const { online = true, tests = {} } = this.plan?.slides ?? {};
+    return { testRequired: item.testRequired, questions: item.questions, category: item.category, expectedCategory: item.expectedCategory, error: item.testRequired && item.questions === 0 && online, test: tests[item.path] ?? null };
+  }
+
+  /**
+   * What a presentation's brick of a lesson log says below its name (D4, D6):
+   * the course's test of the slide, or on a held one the button that creates
+   * it in the next lesson, or that the course weighs no test.
+   */
+  slideLine(entry, name) {
+    const slide = this.plan ? entry.slide : null;
+    if (!slide) return null;
+    if (slide.test) return h("span", { class: "sl-exam-slide-line", "data-slide-test": String(slide.test.id) }, `${plannedKindName(slide.test.kind)}: `, h("a", { href: slide.test.href }, slide.test.name));
+    if (slide.offer) {
+      const label = slide.offer === "shorttest" ? t("exam.slides.offerShortTest") : t("exam.slides.offerTest");
+      const created = (answer) => t("exam.slides.created", { kind: plannedKindName(answer.slideTest.kind), name: answer.slideTest.name, when: format.dateTime(answer.slideTest.opensAt) });
+      return button({ label, class: "sl-exam-slide-create", "data-focus": `slide-test-${entry.id}`, "aria-label": t("exam.slides.offerOf", { offer: label, title: name }), action: () => this.change(`${this.entryPath(entry)}/slide-test`, "POST", undefined, { focusKey: `brick-${entry.id}`, undoText: created }) });
+    }
+    if (entry.held && slide.unweighed) return h("span", { class: "sl-exam-slide-line sl-exam-planned-why" }, t("exam.slides.unweighed"));
+    return null;
   }
 
   /** Where the homework of `entry`'s page is planned in a lesson plan (`ForecastView`); never in a lesson log. */
@@ -1377,7 +1414,7 @@ class PlanView extends ExamElement {
           },
           h("span", { class: "sl-exam-plan-ghost-mark" }, t("exam.forecast.mark")),
           " ",
-          entry.kind === "page" ? pageLine(entry) : h("span", { class: "sl-exam-plan-text" }, entry.text),
+          entry.kind === "page" ? pageLine(entry, slideMark(this.slideOf(entry))) : h("span", { class: "sl-exam-plan-text" }, entry.text),
           note ? [" ", note] : null
         );
       })
@@ -1467,7 +1504,8 @@ class PlanView extends ExamElement {
     this.openingWork = true;
     const { graded: kind, plannedId = null } = brick;
     const id = brick.taskId ?? brick.testId;
-    const item = { path: brick.itemPath ?? null, setupId: brick.setupId ?? null, title: brick.name };
+    // The test of a slide is taken away by the slide's path (slide-tests D8).
+    const item = { path: brick.itemPath ?? brick.slidePath ?? null, setupId: brick.setupId ?? null, title: brick.name };
     const planned = this.curriculum?.blocks.flatMap((block) => block.items).find((each) => each.setup && (item.setupId ? each.setupId === item.setupId : each.path === item.path));
     let closed = false;
     try {
@@ -1962,9 +2000,60 @@ class PlanView extends ExamElement {
     return uses;
   }
 
-  /** The items of `block` no lesson holds yet: those the panel does not tick, no divider (planning-page-insights D8). */
+  /**
+   * The items of `block` no lesson holds yet: those the panel does not tick,
+   * no divider (planning-page-insights D8), and nothing the course did
+   * earlier - the texts of a block done earlier as a whole included
+   * (course-done-earlier D2).
+   */
   unplannedIn(block) {
-    return block.items.filter((item) => item.kind !== "divider" && !this.uses.has(item.id));
+    const whole = this.earlierIn(block).state === "all";
+    return block.items.filter((item) => item.kind !== "divider" && !this.uses.has(item.id) && !this.isEarlier(item) && !(whole && item.kind === "text"));
+  }
+
+  // ---------------------------------------------------------- done earlier
+
+  /** Whether a lesson log's panel offers "Done earlier": the teacher's page of an open year. */
+  get marksEarlier() {
+    return Boolean(this.plan?.doneEarlier) && this.writable && !this.plan.year?.closed;
+  }
+
+  /** Whether the course did the page or online test of `item` earlier (course-done-earlier D1); never a text or a divider. */
+  isEarlier(item) {
+    const marked = this.plan?.doneEarlier;
+    if (!marked) return false;
+    if (item.kind === "page") return marked.pages.includes(item.path);
+    return item.kind === "onlinetest" && marked.onlineTests.some((each) => each.setupId === item.setupId);
+  }
+
+  /** What of `block` is done earlier (D2): `{ items, done, state }`, its pages and online tests, how many of them are marked, and `all`, `some` or `none`. */
+  earlierIn(block) {
+    const items = block.items.filter((item) => item.kind === "page" || item.kind === "onlinetest");
+    const done = items.filter((item) => this.isEarlier(item)).length;
+    return { items, done, state: done === 0 ? "none" : done === items.length ? "all" : "some" };
+  }
+
+  /** Marks `items` - pages and online tests - or the whole of `block` as done earlier, or takes the mark away; told with Undo. */
+  setEarlier({ items = null, block = null, done, label, focusKey }) {
+    const body = block ? { blockId: block.id, done } : { items: items.map((item) => (item.kind === "page" ? { path: item.path } : { setupId: item.setupId })), done };
+    return this.change("/plan/done-earlier", "PUT", body, { focusKey, undoText: done ? t("exam.doneEarlier.marked", { label }) : t("exam.doneEarlier.unmarked", { label }) });
+  }
+
+  /** "Done earlier" as a box: ticked while it holds, half-ticked for some of a block, its name saying of what. */
+  earlierToggle({ pressed, some = false, name, focus, action }) {
+    const box = h("input", { type: "checkbox", "data-focus": focus, "aria-label": t("exam.doneEarlier.actionOf", { label: name }), checked: pressed, indeterminate: some });
+    box.addEventListener("change", action);
+    return h("label", { class: "sl-exam-earlier-toggle" }, box, h("span", {}, t("exam.doneEarlier.action")));
+  }
+
+  /** What a block's head says of what was done earlier, with the toggle that marks all of it; null where nothing is marked and nothing can be. */
+  earlierHead(block) {
+    const { items, done, state } = this.earlierIn(block);
+    if (items.length === 0 || (state === "none" && !this.marksEarlier)) return null;
+    const some = state === "some" ? h("span", { class: "sl-exam-plan-earlier-some" }, t("exam.doneEarlier.blockSome", { done, count: items.length })) : null;
+    if (!this.marksEarlier) return state === "all" ? h("span", { class: "sl-exam-plan-earlier" }, icon("history"), t("exam.doneEarlier.item")) : some;
+    const focus = `panel-earlier-block-${block.id}`;
+    return h("span", { class: "sl-exam-plan-earlier-head", "data-earlier-state": state }, some, this.earlierToggle({ pressed: state === "all", some: state === "some", name: block.title, focus, action: () => this.setEarlier({ block, done: state !== "all", label: block.title, focusKey: focus }) }));
   }
 
   /**
@@ -1989,7 +2078,7 @@ class PlanView extends ExamElement {
           h(
             "div",
             { class: "sl-exam-plan-panel-block" },
-            h("div", { class: "sl-exam-plan-panel-block-head" }, h("h4", {}, block.title), this.unplannedIn(block).length > 0 ? h("span", { class: "sl-exam-plan-unplanned-in" }, t("exam.plan.unplannedIn", { count: this.unplannedIn(block).length })) : null),
+            h("div", { class: "sl-exam-plan-panel-block-head" }, h("h4", {}, block.title), this.unplannedIn(block).length > 0 ? h("span", { class: "sl-exam-plan-unplanned-in" }, t("exam.plan.unplannedIn", { count: this.unplannedIn(block).length })) : null, this.earlierHead(block)),
             h("ul", { class: "sl-exam-plan-panel-items" }, (narrowed ? this.unplannedIn(block) : block.items).map((item) => (item.kind === "divider" ? h("li", { class: "sl-exam-plan-panel-divider" }, h("hr", { "aria-label": t("exam.curriculum.divider") })) : this.panelItem(item, block))))
           )
         )
@@ -2044,9 +2133,11 @@ class PlanView extends ExamElement {
     const open = this.unfolded === item.id;
     const list = `sl-exam-plan-uses-${item.id}`;
     const mark = this.settingsIcon(item, `panel-planned-${item.id}`);
+    // Done earlier (course-done-earlier D2): said in words beside the name; a text follows its block.
+    const earlier = this.isEarlier(item) || (item.kind === "text" && this.earlierIn(block).state === "all");
     const li = h(
       "li",
-      { class: `sl-exam-plan-panel-item${mark ? " has-planned-icon" : ""}${count > 0 ? " is-ticked" : ""}${item.dead ? " is-dead" : ""}`, "data-panel-item": String(item.id), "data-shows": String(item.id) },
+      { class: `sl-exam-plan-panel-item${mark ? " has-planned-icon" : ""}${count > 0 ? " is-ticked" : ""}${earlier ? " is-earlier" : ""}${item.dead ? " is-dead" : ""}`, "data-panel-item": String(item.id), "data-shows": String(item.id), "data-earlier": earlier ? "true" : null },
       h(
         "button",
         {
@@ -2058,19 +2149,20 @@ class PlanView extends ExamElement {
           "data-focus": `panel-item-${item.id}`,
           // A dead page is not planned anew; where it stands is still told.
           "data-draggable": item.dead ? null : "true",
-          "aria-label": t("exam.plan.itemUses", { label: name, count }),
+          "aria-label": earlier ? `${t("exam.plan.itemUses", { label: name, count })}, ${t("exam.doneEarlier.item")}` : t("exam.plan.itemUses", { label: name, count }),
           "aria-expanded": open ? "true" : "false",
           "aria-controls": open ? list : null,
           onClick: () => this.unfold(open ? null : item.id),
         },
         h("span", { class: "sl-exam-plan-tick", "aria-hidden": "true" }, count > 0 ? "✓" : ""),
-        item.kind === "page" ? [kindBadge(item.materialKind), " "] : item.kind === "onlinetest" ? [h("span", { class: "sl-exam-plan-tag" }, plannedKindName("onlinetest")), " "] : null,
+        item.kind === "page" ? [kindBadge(item.materialKind), " ", slideMark(this.slideOf(item))] : item.kind === "onlinetest" ? [h("span", { class: "sl-exam-plan-tag" }, plannedKindName("onlinetest")), " "] : null,
         h("span", { class: "sl-exam-plan-panel-label" }, label),
         item.note ? h("span", { class: "sl-exam-plan-panel-note" }, ` – ${item.note}`) : null,
-        count > 0 ? h("span", { class: "sl-exam-plan-count" }, t("exam.plan.plannedIn", { count })) : null
+        count > 0 ? h("span", { class: "sl-exam-plan-count" }, t("exam.plan.plannedIn", { count })) : null,
+        earlier ? h("span", { class: "sl-exam-plan-earlier" }, icon("history"), t("exam.doneEarlier.item")) : null
       ),
       mark,
-      open ? this.usesList(item, name, uses, list) : null
+      open ? this.usesList(item, name, uses, list, label) : null
     );
     li.addEventListener("keydown", (event) => {
       if (event.key !== "Escape" || this.unfolded !== item.id) return;
@@ -2082,11 +2174,14 @@ class PlanView extends ExamElement {
   }
 
   /** What a click on an item unfolds: "Add to the chosen lesson", then the lessons that hold it, each leading there. */
-  usesList(item, name, uses, id) {
+  usesList(item, name, uses, id, label = name) {
+    const markable = this.marksEarlier && (item.kind === "page" || item.kind === "onlinetest");
+    const focus = `panel-earlier-${item.id}`;
     return h(
       "div",
       { class: "sl-exam-plan-uses", id },
       button({ label: t("exam.plan.addToChosen"), class: "sl-exam-plan-uses-add", "data-focus": `panel-add-${item.id}`, "aria-label": t("exam.plan.addToChosenOf", { label: name }), disabled: item.dead, action: () => this.addItem(item) }),
+      markable ? this.earlierToggle({ pressed: this.isEarlier(item), name, focus, action: () => this.setEarlier({ items: [item], done: !this.isEarlier(item), label, focusKey: focus }) }) : null,
       uses.length === 0
         ? h("p", { class: "sl-exam-quiet sl-exam-plan-uses-none" }, t("exam.plan.notUsedYet"))
         : h(
@@ -2779,7 +2874,7 @@ class ForecastView extends PlanView {
     this.drawHeading();
     const empty = forecast.semesters.every((semester) => semester.lessons.length === 0);
     const parts = [
-      pageHelp({ id: "forecast", content: [h("p", {}, t("exam.forecast.help")), h("p", {}, t("exam.forecast.helpDates")), h("p", {}, t("exam.plan.helpKeys")), ...planningFlow()] }),
+      pageHelp({ id: "forecast", content: [h("p", {}, t("exam.forecast.help")), h("p", {}, t("exam.slides.helpPlan")), h("p", {}, t("exam.forecast.helpDates")), h("p", {}, t("exam.plan.helpKeys")), ...planningFlow()] }),
       this.copiedNotice(),
       this.usersLine(),
       this.toolbar(),

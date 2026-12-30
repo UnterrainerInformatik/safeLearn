@@ -596,11 +596,11 @@ describe("the column tools", () => {
     assert.deepEqual(exam.competences, { inherited: [], own: [one, two] });
     await call("set_results", { columnId: exam.id, results: [{ username: "anna", percent: 20 }] });
     const before = await read();
-    assert.deepEqual(before.missing, { notAssessed: [three], students: { ben: [one, two] } }, "Who is missing what");
+    assert.deepEqual(before.missing, { notAssessed: [three], coveredEarlier: [], students: { ben: [one, two] } }, "Who is missing what");
     assert.deepEqual(before.competences.map(({ number, name, semester }) => [number, name, semester]), [[1, "Explain", "first"], [2, "Design", "first"], [3, "Secure", "year"]]);
     assert.deepEqual(before.columns.find((column) => column.id === exam.id).competences, { inherited: [], own: [one, two] });
     const without = await read({ students: false });
-    assert.deepEqual([without.missing, without.competences.length, without.students], [{ notAssessed: [three] }, 3, undefined]);
+    assert.deepEqual([without.missing, without.competences.length, without.students], [{ notAssessed: [three], coveredEarlier: [] }, 3, undefined]);
 
     // An oral exam with competences.
     const oral = await call("create_column", { courseId: own.id, kind: "teacherexam", date: "2026-11-20", competences: [one, two] });
@@ -1577,6 +1577,54 @@ describe("the planning tools (mcp-planning-tools)", () => {
     const read = await call("get_curriculum", { curriculumId: written.id });
     assert.deepEqual(read.blocks.map((block) => `${block.semester} ${block.title}: ${block.items.map((item) => item.kind === "page" ? item.materialKind : item.kind).join(",")}`), ["1 JPA: PRES,divider,PRES", "2 Docker: TECH,text"]);
     assert.equal((await call("list_curricula", {}, student).catch((error) => error)).status, 403);
+  });
+
+  test("test slides (slide-tests): set_curriculum writes the mark of a presentation and refuses it on another kind; get_curriculum and get_lesson_plan carry it with the question set and what a test would assess", async () => {
+    const marked = { name: "WMC 4 slides", blocks: [{ semester: 1, title: "JPA", items: [{ kind: "page", path: pages.queries, testRequired: true }, { kind: "page", path: pages.graphql }, { kind: "page", path: pages.compose }] }] };
+    const bad = structuredClone(marked);
+    bad.blocks[0].items[2].testRequired = true;
+    const refused = await refusal(call("set_curriculum", bad));
+    assert.equal(refused.status, 400);
+    assert.ok(refused.problems.some((problem) => problem.field === "blocks[0].items[2]" && /presentation/.test(problem.message)), JSON.stringify(refused.problems));
+    const written = await call("set_curriculum", marked);
+    try {
+      const read = await call("get_curriculum", { curriculumId: written.id });
+      const [queries, graphql, compose] = read.blocks[0].items;
+      assert.deepEqual([queries.kind, queries.testRequired, queries.questions, queries.category, queries.expectedCategory], ["page", true, 0, null, "WMC 4 / JPA / (04) Queries"]);
+      assert.deepEqual([graphql.testRequired, graphql.questions, "testRequired" in compose], [false, 0, false]);
+      assert.equal(read.testSlidesWithoutQuestions, 1);
+      // Written anew without saying, the mark stays; said false, it goes.
+      await call("set_curriculum", { curriculumId: written.id, ...marked, blocks: [{ ...marked.blocks[0], items: marked.blocks[0].items.map(({ testRequired, ...item }) => item) }] });
+      assert.equal((await call("get_curriculum", { curriculumId: written.id })).blocks[0].items[0].testRequired, true);
+      const plan = await call("set_lesson_plan", { curriculumId: written.id, name: "Slides", lessonsPerWeek: 3, firstSemester: [{ entries: [{ path: pages.queries }] }], secondSemester: [] });
+      const entry = (await call("get_lesson_plan", { lessonPlanId: plan.id })).semesters[0].lessons[0].entries[0];
+      assert.deepEqual([entry.testRequired, entry.questions, entry.expectedCategory], [true, 0, "WMC 4 / JPA / (04) Queries"]);
+      await call("set_curriculum", { curriculumId: written.id, ...marked, blocks: [{ ...marked.blocks[0], items: marked.blocks[0].items.map((item) => ({ ...item, testRequired: false })).slice(0, 2) }] });
+      assert.equal((await call("get_curriculum", { curriculumId: written.id })).testSlidesWithoutQuestions, 0);
+    } finally {
+      await call("delete_curriculum", { curriculumId: written.id });
+    }
+  });
+
+  test("done earlier (course-done-earlier): set_done_earlier marks a block and single pages for one course, answers what is marked, and get_lesson_log lists it; refused for what the curriculum does not hold and for a student", async () => {
+    const written = await call("set_curriculum", { name: "WMC 4 earlier", blocks: [{ semester: 1, title: "JPA", items: [{ kind: "page", path: pages.queries }, { kind: "page", path: pages.graphql }, { kind: "text", text: "Recap" }] }, { semester: 2, title: "Docker", items: [{ kind: "page", path: pages.compose }] }] });
+    const before = (await call("get_course", { courseId: course.id })).curriculumId ?? null;
+    await call("update_course", { courseId: course.id, curriculumId: written.id });
+    try {
+      const [jpa] = (await call("get_curriculum", { curriculumId: written.id })).blocks;
+      assert.deepEqual((await call("get_lesson_log", { courseId: course.id, from: "2026-09-14", to: "2026-09-20" })).doneEarlier, { pages: [], onlineTests: [] });
+      assert.deepEqual((await call("set_done_earlier", { courseId: course.id, blockId: jpa.id, done: true })).doneEarlier, { pages: [pages.queries, pages.graphql], onlineTests: [] });
+      assert.deepEqual((await call("set_done_earlier", { courseId: course.id, items: [{ path: pages.queries }], done: false })).doneEarlier.pages, [pages.graphql]);
+      assert.deepEqual((await call("get_lesson_log", { courseId: course.id, from: "2026-09-14", to: "2026-09-20" })).doneEarlier.pages, [pages.graphql]);
+      for (const args of [{ items: [{ path: "WMC 4/API/(07) Gone (PRES).md" }], done: true }, { done: true }, { blockId: jpa.id, items: [{ path: pages.compose }], done: true }, { blockId: 999999, done: true }]) {
+        assert.ok([400, 404].includes((await refusal(call("set_done_earlier", { courseId: course.id, ...args }))).status), JSON.stringify(args));
+      }
+      assert.equal((await refusal(call("set_done_earlier", { courseId: course.id, blockId: jpa.id, done: true }, student))).status, 403);
+      assert.deepEqual((await call("get_lesson_log", { courseId: course.id, from: "2026-09-14", to: "2026-09-20" })).doneEarlier.pages, [pages.graphql], "nothing of a refused call is stored");
+    } finally {
+      await call("update_course", { courseId: course.id, curriculumId: before });
+      await call("delete_curriculum", { curriculumId: written.id });
+    }
   });
 
   test("choosing the curriculum; get_course carries it, the info page and the next lesson", async () => {

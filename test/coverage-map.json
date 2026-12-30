@@ -1533,6 +1533,36 @@
       "corpus": [
         "md/reader-tests/(03) Layout/(02) Wide things (PRES).md"
       ]
+    },
+    "test/exam-slide-tests.test.js": {
+      "what": "Test slides without a browser (slide-tests), on a temporary database and corpus: the mark of a presentation by curriculum and page, kept through removals, a rewrite, another page and a corrected path, refused on another kind; a slide's question set derived from the pool; the hint's competences; what a held presentation offers by the course's weights; the test in the next lesson, online or written, with its competences, moved, undone and deleted; the readers of planned work keeping a slide a slide; the groups of \"Still to assess\" over plain items.",
+      "guards": [
+        "exam/planned-setup.js",
+        "exam/curriculum.js",
+        "exam/forecast.js",
+        "exam/plan.js",
+        "exam/planned.js",
+        "exam/competences.js",
+        "exam/references.js",
+        "exam/undo.js",
+        "exam/client/slide-groups.js",
+        "exam/migrations/064-slide-tests.sql"
+      ],
+      "corpus": []
+    },
+    "test/exam-done-earlier.test.js": {
+      "what": "What a course did earlier without a browser (course-done-earlier), on a temporary database and corpus: pages and online tests marked by item and by block for one course, Undo and the refusals, graded work created already; the lesson plan passing them over, with reached, upcoming and unfit; no graded work on taking over and no test asked of a slide; competences covered earlier in the missing assessments, the coverage and a student's record; a closed year, another curriculum, a corrected path; the students' plan and the guide without it.",
+      "guards": [
+        "exam/planned-setup.js",
+        "exam/forecast.js",
+        "exam/plan.js",
+        "exam/competences.js",
+        "exam/gradebook.js",
+        "exam/guide.js",
+        "exam/references.js",
+        "exam/migrations/065-course-done-earlier.sql"
+      ],
+      "corpus": []
     }
   }
 }

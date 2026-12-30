@@ -616,7 +616,7 @@ class GradebookView extends ExamElement {
     this.missing = overview.missing ?? null;
     this.missingMarks = new Map();
     this.notAssessed = this.missing ? notAssessedLine(this.competences) : null;
-    this.notAssessed?.show(this.missing.notAssessed, overview.legalCoverage?.course);
+    this.notAssessed?.show(this.missing.notAssessed, overview.legalCoverage?.course, this.missing.coveredEarlier);
     const groups = [
       ...course.categoriesInUse.map((category) => ({ category, columns: overview.columns.filter((column) => column.category === category) })),
       // The exams: a group that is no category, after the last one (grade-mean-categories D12).
@@ -674,7 +674,7 @@ class GradebookView extends ExamElement {
         if (!missing) return;
         this.missing = missing;
         for (const [username, mark] of this.missingMarks) mark.show(missing.students[username]);
-        this.notAssessed?.show(missing.notAssessed, legalCoverage?.course);
+        this.notAssessed?.show(missing.notAssessed, legalCoverage?.course, missing.coveredEarlier);
       } catch {
         // What was saved is saved; the marks follow the next time the sheet loads.
       }

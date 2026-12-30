@@ -26,7 +26,7 @@ import {
   validDate,
   weightCategories,
 } from "./classes.js";
-import { assessedBy, checkedCompetences, competencesOf, coverageOf, hasCompetences, legalCompetencesOf, missingFrom, resultTicks, writeColumnTicks, writeResultTicks, writeTestTicks } from "./competences.js";
+import { assessedBy, checkedCompetences, competencesOf, coverageOf, coveredEarlier, hasCompetences, legalCompetencesOf, missingFrom, resultTicks, writeColumnTicks, writeResultTicks, writeTestTicks } from "./competences.js";
 import { bandMidpoint, entryCategory, examKinds, examModes, gradeFor, gradeFraction, proposal, semesterOf, semesters, yearProposal } from "./grading.js";
 import { reviewOpenCondition } from "./attempts.js";
 import { countingGroups, hasTwoGroups, isPaper, viennaDate } from "./tests.js";
@@ -281,12 +281,14 @@ function courseCompetences(db, course, entries = null) {
     own: entry.exam?.competences ?? null,
   }));
   const usernames = rosterOf(db, course.classId).map((student) => student.username);
-  const missing = missingFrom({ competences, columns, results, usernames });
+  // What the course did earlier covers a competence until a column assesses it (course-done-earlier D6).
+  const missing = missingFrom({ competences, columns, results, usernames, earlier: coveredEarlier(db, course, competences) });
   if (legalCompetences.length === 0) return { competences, legalCompetences, columns, missing, coverage: null };
-  const covered = (assessed) => coverageOf({ legalCompetences, competences, assessed });
+  const before = new Set(missing.coveredEarlier);
+  const covered = (assessed) => coverageOf({ legalCompetences, competences, assessed, earlier: before });
   const open = new Set(missing.notAssessed);
   const coverage = {
-    course: covered(new Set(competences.filter(({ id }) => !open.has(id)).map(({ id }) => id))),
+    course: covered(new Set(competences.filter(({ id }) => !open.has(id) && !before.has(id)).map(({ id }) => id))),
     usernames,
     coverageFor: (username) => covered(missing.held.get(username) ?? new Set()),
   };
@@ -294,7 +296,7 @@ function courseCompetences(db, course, entries = null) {
 }
 
 /** `missing` as the API answers it: `{ notAssessed: [id], students: { username: [id] } }`. */
-const missingView = (missing) => ({ notAssessed: missing.notAssessed, students: Object.fromEntries(missing.students) });
+const missingView = (missing) => ({ notAssessed: missing.notAssessed, coveredEarlier: missing.coveredEarlier, students: Object.fromEntries(missing.students) });
 
 /**
  * The coverage as the API answers it: `{ course: [{ id, state, assessed,
@@ -342,7 +344,7 @@ export function columnsWithCompetences(db, course, semester) {
   return {
     columns,
     ...competencesView(told),
-    ...(told?.missing ? { missing: { notAssessed: told.missing.notAssessed } } : {}),
+    ...(told?.missing ? { missing: { notAssessed: told.missing.notAssessed, coveredEarlier: told.missing.coveredEarlier } } : {}),
     ...(told?.coverage ? { legalCoverage: coverageView(told.coverage) } : {}),
   };
 }
@@ -1990,19 +1992,23 @@ function studentCompetences(db, course, username) {
   if (!told?.missing) return {};
   const missing = new Set(told.missing.students.get(username) ?? []);
   const open = new Set(told.missing.notAssessed);
+  const before = new Set(told.missing.coveredEarlier);
   const assesses = (entry, id) => {
     const column = told.columns.get(String(entry.columnId));
     return column !== undefined && (entry.exam?.competences ?? [...column.inherited, ...column.own]).includes(id);
   };
   // A column's name once, in the order of their dates; a name two columns share stands once per column.
   const names = (list) => [...new Map(list.map((entry) => [String(entry.columnId), entry.name])).values()];
-  const coverage = new Map((told.coverage?.coverageFor(username) ?? []).map((each) => [each.id, each.state]));
+  const coverage = new Map((told.coverage?.coverageFor(username) ?? []).map((each) => [each.id, each]));
   return {
-    ...(told.coverage ? { legalCompetences: told.legalCompetences.map((legal) => ({ ...legal, coverage: coverage.get(legal.id) })) } : {}),
+    // `earlier` where the student's coverage rests on what the course did earlier (course-done-earlier D6).
+    ...(told.coverage ? { legalCompetences: told.legalCompetences.map((legal) => ({ ...legal, coverage: coverage.get(legal.id)?.state, ...(coverage.get(legal.id)?.earlier ? { earlier: coverage.get(legal.id).earlier } : {}) })) } : {}),
     competences: told.competences.map((competence) => {
       const theirs = names(entries.filter((entry) => entry.username === username && assesses(entry, competence.id)));
       if (theirs.length > 0) return { ...competence, state: "assessed", columns: theirs };
       if (missing.has(competence.id)) return { ...competence, state: "missing", columns: names(entries.filter((entry) => !isExam(entry.kind) && assesses(entry, competence.id))) };
+      // Covered earlier (course-done-earlier D6): done before this year, and no column assesses it yet.
+      if (before.has(competence.id)) return { ...competence, state: "earlier", columns: [] };
       return { ...competence, state: open.has(competence.id) ? "open" : "missing", columns: [] };
     }),
   };

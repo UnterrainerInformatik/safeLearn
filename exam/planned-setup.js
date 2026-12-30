@@ -160,15 +160,21 @@ export function presentationUnits(db, curriculumId, wanted = () => true, kinds =
   const categories = categoriesInOrder(db);
   const byId = new Map(categories.map((category) => [category.id, category]));
   const units = pages.flatMap((row) => {
-    const [year, topic] = row.folders.slice(-2);
-    const category = categories.find((each) => {
-      if (each.ancestors.length < 3) return false;
-      const [yearId, topicId] = each.ancestors.slice(-3);
-      return sameFolder(year, byId.get(yearId).names) && sameFolder(topic, byId.get(topicId).names) && sameUnit(row.page, each.names);
-    });
+    const category = unitCategory(categories, byId, row.page, row.folders);
     return category ? [{ blockId: row.block_id, itemId: row.id, path: row.path, title: row.page.name, category }] : [];
   });
   return { categories, units };
+}
+
+/** The category of `categories` (in order, `byId` by id) whose place matches a page's year, topic folder and unit number, or undefined. */
+function unitCategory(categories, byId, page, folders) {
+  if (folders.length < 2) return undefined;
+  const [year, topic] = folders.slice(-2);
+  return categories.find((each) => {
+    if (each.ancestors.length < 3) return false;
+    const [yearId, topicId] = each.ancestors.slice(-3);
+    return sameFolder(year, byId.get(yearId).names) && sameFolder(topic, byId.get(topicId).names) && sameUnit(page, each.names);
+  });
 }
 
 /**
@@ -185,6 +191,94 @@ export function proposedUnits(db, curriculumId) {
     path: category.path,
     questions: usableQuestions(db, [category.id]).length,
   }));
+}
+
+// --------------------------------------------------------- the test slides
+
+/** Whether the database knows test slides yet (migration 064). */
+export function hasTestSlides(db) {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'curriculum_test_slide'").get() !== undefined;
+}
+
+/** Whether the page `corpusPath` is a presentation by its kind (`material-names`): only one can require a test (slide-tests D1). */
+export function isPresentation(corpusPath) {
+  return typeof corpusPath === "string" && corpusPath !== "" && parsePageName(path.posix.basename(corpusPath)).kind === "PRES";
+}
+
+/** The paths of the test slides of curriculum `curriculumId`. */
+export function testSlidePaths(db, curriculumId) {
+  if (curriculumId === null || curriculumId === undefined || !hasTestSlides(db)) return new Set();
+  return new Set(db.prepare("SELECT path FROM curriculum_test_slide WHERE curriculum_id = ? ORDER BY path").all(curriculumId).map((row) => row.path));
+}
+
+/**
+ * Sets or takes away the mark "test required" of the presentation `path` in
+ * curriculum `curriculumId` (slide-tests D1), wherever the page stands in it.
+ * Refused for a page of another kind and for one the curriculum does not hold.
+ */
+export function setTestSlide(db, curriculumId, { path: corpusPath, required } = {}) {
+  if (typeof required !== "boolean") throw new InvalidInputError("exam.errors.slideTests.required");
+  if (!isPresentation(corpusPath)) throw new InvalidInputError("exam.errors.slideTests.notPresentation", { path: String(corpusPath ?? "") });
+  if (!hasTestSlides(db) || !holdsPage(db, curriculumId, corpusPath)) throw new InvalidInputError("exam.errors.slideTests.noItem", { path: corpusPath });
+  if (required) db.prepare("INSERT OR IGNORE INTO curriculum_test_slide (curriculum_id, path) VALUES (?, ?)").run(curriculumId, corpusPath);
+  else db.prepare("DELETE FROM curriculum_test_slide WHERE curriculum_id = ? AND path = ?").run(curriculumId, corpusPath);
+}
+
+/** An item names the page `to` instead of `from`: a presentation in place of a test slide is one, too. Inside the caller's transaction. */
+export function copyTestSlide(db, curriculumId, from, to) {
+  if (from === to || !isPresentation(to) || !testSlidePaths(db, curriculumId).has(from)) return;
+  db.prepare("INSERT OR IGNORE INTO curriculum_test_slide (curriculum_id, path) VALUES (?, ?)").run(curriculumId, to);
+}
+
+/** The mark rows of a curriculum, for Undo of a change that copied one. */
+export function testSlideRows(db, curriculumId) {
+  return [...testSlidePaths(db, curriculumId)];
+}
+
+/**
+ * Reads the presentations of curriculum `curriculumId` as slides (slide-tests
+ * D1, D2): answers a function that gives a page's `{ testRequired, questions,
+ * questionIds, category, expectedCategory }`, or null for a page that is no
+ * presentation and without a curriculum. `category` is the pool's category the
+ * page's year, topic folder and unit number name, `{ id, path: { de, en } }`,
+ * or null; `expectedCategory` its place in words, to say what is missing. The
+ * question set is the usable questions of that category and those below it,
+ * computed here and stored nowhere. The pool is read once, at the first page.
+ */
+export function slideReader(db, curriculumId) {
+  if (curriculumId === null || curriculumId === undefined || !hasTestSlides(db)) return () => null;
+  const marked = testSlidePaths(db, curriculumId);
+  const known = new Map();
+  let pool = null;
+  const questions = db.prepare("SELECT id FROM question WHERE category_id = ? AND retired = 0 AND type <> 'freetext' ORDER BY position, id");
+  return (corpusPath) => {
+    if (!isPresentation(corpusPath)) return null;
+    if (known.has(corpusPath)) return known.get(corpusPath);
+    if (pool === null) {
+      const categories = categoriesInOrder(db);
+      pool = { categories, byId: new Map(categories.map((category) => [category.id, category])) };
+    }
+    const base = path.posix.basename(corpusPath);
+    const folders = corpusPath.split("/").slice(0, -1);
+    const category = unitCategory(pool.categories, pool.byId, parsePageName(base), folders) ?? null;
+    const questionIds = category ? pool.categories.filter((each) => each.ancestors.includes(category.id)).flatMap((each) => questions.all(each.id).map((row) => row.id)) : [];
+    const slide = {
+      testRequired: marked.has(corpusPath),
+      questions: questionIds.length,
+      questionIds,
+      category: category ? { id: category.id, path: category.path } : null,
+      expectedCategory: [...folders.slice(-2), base.replace(/\.md$/, "").replace(/\s*\(PRES\)$/, "")].join(" / "),
+    };
+    known.set(corpusPath, slide);
+    return slide;
+  };
+}
+
+/** What a page item, a lesson plan entry and a brick carry of a slide (`slideReader`): everything but the ids of its questions; nothing for any other page. */
+export function slideFields(slide) {
+  if (!slide) return {};
+  const { questionIds: _ids, ...fields } = slide;
+  return fields;
 }
 
 // ------------------------------------------------------------ the settings
@@ -545,6 +639,145 @@ export function forgetPlanned(db, courseId, { path: corpusPath = null, setupId =
   if (!hasPlanned(db)) return;
   if (setupId !== null) db.prepare("DELETE FROM course_planned WHERE course_id = ? AND setup_id = ?").run(courseId, setupId);
   else db.prepare("DELETE FROM course_planned WHERE course_id = ? AND path = ?").run(courseId, corpusPath);
+}
+
+// ------------------------------------------------- what a course did earlier
+
+/** Whether the database knows what a course did earlier (065). */
+export function hasDoneEarlier(db) {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'course_done_earlier'").get() !== undefined;
+}
+
+/** The rows of `course_done_earlier` of a course, every column, by id. */
+export function doneEarlierRows(db, courseId) {
+  if (!hasDoneEarlier(db)) return [];
+  return db.prepare("SELECT * FROM course_done_earlier WHERE course_id = ? ORDER BY id").all(courseId).map((row) => ({ ...row }));
+}
+
+/**
+ * What course `courseId` did before this school year (course-done-earlier
+ * D1): `{ paths, setups }`, the paths of the pages and the ids of the online
+ * tests marked, as sets. `is(entry)` says whether an item or an entry - by
+ * its `path`, its `setupId` or, for a due element, the page it is due of - is
+ * done earlier.
+ */
+export function doneEarlier(db, courseId) {
+  const rows = doneEarlierRows(db, courseId);
+  const paths = new Set(rows.filter((row) => row.path !== null).map((row) => row.path));
+  const setups = new Set(rows.filter((row) => row.setup_id !== null).map((row) => row.setup_id));
+  // A page by its path, whatever settings it has; an online test, which has no path, by its setup.
+  const is = (entry) => ((entry.path ?? entry.dueOf ?? null) !== null ? paths.has(entry.path ?? entry.dueOf) : setups.has(entry.setupId ?? null));
+  return { paths, setups, is, any: rows.length > 0 };
+}
+
+/** The pages and online tests of a curriculum, each once: `[{ blockId, path, setupId, title }]` in the curriculum's order. */
+function markableItems(db, curriculumId) {
+  const rows = db
+    .prepare(
+      `SELECT i.block_id AS blockId, i.path, i.setup_id AS setupId, s.title FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id
+       LEFT JOIN planned_setup s ON s.id = i.setup_id AND s.kind = 'onlinetest'
+       WHERE b.curriculum_id = ? AND (i.path IS NOT NULL OR s.id IS NOT NULL) ORDER BY b.semester, b.position, i.position`
+    )
+    .all(curriculumId);
+  return rows.map((row) => (row.path !== null ? { blockId: row.blockId, path: row.path, setupId: null, title: null } : { blockId: row.blockId, path: null, setupId: row.setupId, title: row.title }));
+}
+
+/**
+ * What is done earlier in a course as every reader is answered (D9):
+ * `{ pages: [path], onlineTests: [{ setupId, title }] }`, those of the
+ * course's curriculum in its order, each once.
+ */
+export function doneEarlierView(db, course) {
+  const curriculumId = course.curriculumId ?? course.curriculum?.id ?? null;
+  const marked = doneEarlier(db, course.id);
+  if (curriculumId === null || !marked.any) return { pages: [], onlineTests: [] };
+  const items = markableItems(db, curriculumId).filter((item) => marked.is(item));
+  const once = (list, key) => [...new Map(list.map((item) => [item[key], item])).values()];
+  return {
+    pages: once(items.filter((item) => item.path !== null), "path").map((item) => item.path),
+    onlineTests: once(items.filter((item) => item.setupId !== null), "setupId").map((item) => ({ setupId: item.setupId, title: item.title })),
+  };
+}
+
+/**
+ * Marks pages and online tests of the course's curriculum as done earlier, or
+ * takes the mark away (D1, D2, D5): `items` as `[{ path }]` and
+ * `[{ setupId }]`, or `blockId` for every page and online test the block
+ * holds now. All or nothing. Refused in a closed year, for a course without
+ * a curriculum, for what is no page or online test of it, and - marking - for
+ * graded work the course has created already, by its name. Answers
+ * `doneEarlierView`. `by` is who marks, `at` when.
+ */
+export function setDoneEarlier(db, course, { blockId, items, done } = {}, { username = null, at = new Date().toISOString() } = {}) {
+  if (course.year?.closed) throw new ConflictError("exam.errors.years.closed");
+  const curriculumId = course.curriculumId ?? course.curriculum?.id ?? null;
+  if (curriculumId === null || !hasDoneEarlier(db)) throw new InvalidInputError("exam.errors.doneEarlier.noCurriculum");
+  if (typeof done !== "boolean") throw new InvalidInputError("exam.errors.doneEarlier.done");
+  if ((blockId === undefined || blockId === null) === (items === undefined || items === null)) throw new InvalidInputError("exam.errors.doneEarlier.what");
+  const all = markableItems(db, curriculumId);
+  let chosen;
+  if (blockId !== undefined && blockId !== null) {
+    if (!db.prepare("SELECT 1 FROM curriculum_block WHERE id = ? AND curriculum_id = ?").get(blockId, curriculumId)) throw new NotFoundError("exam.errors.doneEarlier.noBlock");
+    chosen = all.filter((item) => item.blockId === blockId);
+  } else {
+    if (!Array.isArray(items) || items.length === 0 || items.length > 500) throw new InvalidInputError("exam.errors.doneEarlier.what");
+    chosen = items.map((wanted) => {
+      const found = Number.isInteger(wanted?.setupId) ? all.find((item) => item.setupId === wanted.setupId) : typeof wanted?.path === "string" ? all.find((item) => item.path === wanted.path) : undefined;
+      if (!found) throw new InvalidInputError("exam.errors.doneEarlier.noItem", { item: String(wanted?.path ?? wanted?.setupId ?? "") });
+      return found;
+    });
+  }
+  if (done) {
+    const created = coursePlanned(db, course.id).filter((row) => row.state === "created");
+    const handouts = gradedHandoutPaths(db, course.id);
+    for (const item of chosen) {
+      const has = item.setupId !== null ? created.some((row) => row.setup_id === item.setupId) : plannedKindOf(item.path) !== null && (handouts.has(item.path) || created.some((row) => row.path === item.path));
+      if (has) throw new ConflictError("exam.errors.doneEarlier.created", { title: item.title ?? parsePageName(path.posix.basename(item.path)).name ?? item.path });
+    }
+  }
+  const insert = db.prepare("INSERT OR IGNORE INTO course_done_earlier (course_id, path, setup_id, by, at) VALUES (?, ?, ?, ?, ?)");
+  db.exec("SAVEPOINT done_earlier");
+  try {
+    for (const item of chosen) {
+      if (done) insert.run(course.id, item.path, item.setupId, username, at);
+      else if (item.setupId !== null) db.prepare("DELETE FROM course_done_earlier WHERE course_id = ? AND setup_id = ?").run(course.id, item.setupId);
+      else db.prepare("DELETE FROM course_done_earlier WHERE course_id = ? AND path = ?").run(course.id, item.path);
+    }
+    db.exec("RELEASE done_earlier");
+  } catch (error) {
+    db.exec("ROLLBACK TO done_earlier");
+    db.exec("RELEASE done_earlier");
+    throw error;
+  }
+  return doneEarlierView(db, course);
+}
+
+/**
+ * Runs a change of what a course did earlier that can be undone: `{ answer,
+ * restore }`, `restore` null when nothing changed. Undo puts the marks back
+ * as they were, and is refused once they were changed again.
+ */
+export function withDoneEarlierChange(db, courseId, change) {
+  const before = doneEarlierRows(db, courseId);
+  const answer = change();
+  const after = JSON.stringify(doneEarlierRows(db, courseId));
+  if (after === JSON.stringify(before)) return { answer, restore: null };
+  return {
+    answer,
+    restore() {
+      if (JSON.stringify(doneEarlierRows(db, courseId)) !== after) throw new ConflictError("exam.errors.undo.changed");
+      db.exec("SAVEPOINT done_earlier_undo");
+      try {
+        db.prepare("DELETE FROM course_done_earlier WHERE course_id = ?").run(courseId);
+        for (const row of before) db.prepare("INSERT INTO course_done_earlier (id, course_id, path, setup_id, by, at) VALUES (?, ?, ?, ?, ?, ?)").run(row.id, row.course_id, row.path, row.setup_id, row.by, row.at);
+        db.exec("RELEASE done_earlier_undo");
+      } catch (error) {
+        db.exec("ROLLBACK TO done_earlier_undo");
+        db.exec("RELEASE done_earlier_undo");
+        throw error;
+      }
+    },
+  };
 }
 
 /** The handout paths of every homework, offline test and project of course `courseId` (D4). */

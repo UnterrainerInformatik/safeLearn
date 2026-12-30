@@ -877,7 +877,7 @@ describe("legal competences", () => {
     assert.deepEqual(courseOverview(db, course.id, "ss").legalCoverage, overview.legalCoverage, "the same in either semester");
     assert.deepEqual(missingAndCoverage(db, course.id), { missing: overview.missing, legalCoverage: { course: overview.legalCoverage.course } });
     const view = gradebookView(db, course.id, "ws", { students: false });
-    assert.deepEqual([view.legalCoverage, view.legalCompetences.length, view.missing], [{ course: overview.legalCoverage.course }, 3, { notAssessed: [c[3], c[4]] }]);
+    assert.deepEqual([view.legalCoverage, view.legalCompetences.length, view.missing], [{ course: overview.legalCoverage.course }, 3, { notAssessed: [c[3], c[4]], coveredEarlier: [] }]);
 
     const record = studentRecord(db, course.id, made.absent);
     assert.deepEqual(record.legalCompetences.map((each) => [each.number, each.name, each.coverage]), [[1, "Verteilte Systeme entwickeln und testen", "some"], [2, "Sichere mobile Applikationen", "none"], [3, "Ohne Kompetenz", "empty"]]);
@@ -1017,7 +1017,7 @@ describe("the migration to 062", () => {
       const rows = (sql) => old.prepare(sql).all().map((row) => ({ ...row }));
       const tables = ["assessment", "manual_entry", "assessment_cover", "result_cover", "result_note", "course_planned"];
       const read = () => Object.fromEntries(tables.map((table) => [table, rows(`SELECT * FROM ${table} ORDER BY 1, 2`)]));
-      const schema = () => rows("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT IN ('assessment', 'manual_entry') AND name NOT LIKE '%competence%' ORDER BY type, name");
+      const schema = () => rows("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT IN ('assessment', 'manual_entry') AND name NOT LIKE '%competence%' AND name NOT LIKE 'curriculum_test_slide%' AND name NOT LIKE 'course_done_earlier%' ORDER BY type, name");
       const before = { ...read(), schema: schema() };
       assert.deepEqual(migrate(old, dbPath), { from: 61, to: readMigrations().length });
       const after = read();

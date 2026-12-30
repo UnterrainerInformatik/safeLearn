@@ -20,7 +20,7 @@ import { handoutResolves } from "./handout.js";
 import { homeworkPrintBlockers } from "./homework.js";
 import { addDays } from "./holidays.js";
 import { usePlannedWork } from "./plan.js";
-import { coursePlanned, pagePoints, plannedDefaults, questionsMany, readinessFrom, setupOfPage, setupRow, testLike, unitIds, usableQuestions } from "./planned-setup.js";
+import { coursePlanned, pagePoints, plannedDefaults, plannedKindOf, questionsMany, readinessFrom, setupOfPage, setupRow, testLike, unitIds, usableQuestions } from "./planned-setup.js";
 import { projectPrintBlockers, setProjectHandouts, setProjectPlannedStart } from "./projects.js";
 import { assignmentView, projectKind, repoLinkVariable } from "./submission-link.js";
 import { courseBinding } from "./submissions.js";
@@ -116,6 +116,26 @@ export function createPlannedWork(db, course, lesson, block, item, position, lin
   return { id: test.id, columnId: test.assessmentId, testId: test.id, rowId: null, name: test.name, dueDate: null, template };
 }
 
+/**
+ * Creates the test of a presentation in `lesson` of `course` (slide-tests D5,
+ * D6): for `kind` `onlinetest` an online test of the questions `questionIds`,
+ * else an offline short test or test without a handout, which nobody starts
+ * here; each named `title`, with the window its kind has in a lesson
+ * (`plannedWindow`). Inside the caller's transaction. Answers `{ testId,
+ * columnId, name, opensAt }`.
+ */
+export function createSlideWork(db, course, lesson, block, { kind, title, questionIds }) {
+  const { opensAt, closesAt, durationMinutes } = plannedWindow(kind, lesson, block, null);
+  if (kind === "onlinetest") {
+    const test = createTest(db, course.id, { name: title, questionIds });
+    createSitting(db, test.id, { opensAt, closesAt, durationMinutes });
+    return { testId: test.id, columnId: null, name: test.name, opensAt };
+  }
+  const test = createOfflineTest(db, course.id, { name: title, durationMinutes, gradebookKind: kind });
+  createSitting(db, test.id, { opensAt });
+  return { testId: test.id, columnId: test.assessmentId, name: test.name, opensAt };
+}
+
 // ------------------------------------------------------------ taking it out
 
 /** The name of the work a `course_planned` row created, for a refusal. */
@@ -126,7 +146,8 @@ function nameOf(db, row) {
 /**
  * Whether somebody worked on what `row` (`course_planned`) created (D8): an
  * attempt, a started sitting or project, a result, a note, or another
- * handout than its page.
+ * handout than its page - any handout for the test of a presentation, which
+ * has none (slide-tests D8).
  */
 export function workInUse(db, row) {
   const any = (sql, ...params) => db.prepare(sql).get(...params) !== undefined;
@@ -135,7 +156,8 @@ export function workInUse(db, row) {
     if (any("SELECT 1 FROM sitting WHERE test_id = ? AND started_at IS NOT NULL", row.test_id)) return true;
     if (any("SELECT 1 FROM result_note WHERE test_id = ?", row.test_id) || any("SELECT 1 FROM teacher_note WHERE test_id = ?", row.test_id)) return true;
     const test = db.prepare("SELECT handout_a, handout_b FROM test WHERE id = ?").get(row.test_id);
-    if (row.kind !== "onlinetest" && (test.handout_a !== row.path || test.handout_b !== null)) return true;
+    const handout = plannedKindOf(row.path) === null ? null : row.path;
+    if (row.kind !== "onlinetest" && (test.handout_a !== handout || test.handout_b !== null)) return true;
   }
   if (row.assessment_id === null) return false;
   const column = row.assessment_id;
@@ -193,7 +215,8 @@ export function workReadiness(db, course, { kind, columnId = null, testId = null
   const repository = repositoryPoints(db, course, row, kind, columnId);
   // A repository that is still missing says so itself; its link is no variable to fill in.
   const own = (names) => (repository.length > 0 ? names.filter((name) => name !== repoLinkVariable) : names);
-  const gone = (paths) => (paths.length === 0 && row?.path ? [{ key: "file-missing", params: { path: row.path } }] : []);
+  // The test of a presentation has no handout to miss (slide-tests D6).
+  const gone = (paths) => (paths.length === 0 && row?.path && plannedKindOf(row.path) !== null ? [{ key: "file-missing", params: { path: row.path } }] : []);
   const open = [];
   if (kind === "homework") {
     const path = db.prepare("SELECT path FROM homework_handout WHERE assessment_id = ?").get(columnId)?.path ?? null;
@@ -235,4 +258,4 @@ export function confirmPlanned(db, course, plannedId, { noRepository } = {}, at 
   return { plannedId: row.id, readiness: workReadiness(db, course, { kind: row.kind, columnId: row.assessment_id, testId: row.test_id }, after) };
 }
 
-usePlannedWork({ reason: waitReason, create: createPlannedWork, readiness: workReadiness, inUse: workInUse, remove: removeWork });
+usePlannedWork({ reason: waitReason, create: createPlannedWork, readiness: workReadiness, inUse: workInUse, remove: removeWork, window: plannedWindow, ofSlide: createSlideWork });
