@@ -437,3 +437,31 @@ Each of these SHALL be open to every teacher and refused to anybody else, and a 
 
 - **WHEN** a student calls the tool that writes legal competences
 - **THEN** the call is refused
+
+### Requirement: Test slides over MCP
+
+`get_curriculum` SHALL give each page item whose kind is `PRES` whether it requires a test and how many questions its question set holds (`slide-tests`). `set_curriculum` SHALL take, for a page item, whether it requires a test; an item that does not say SHALL keep what is stored, and a page of another kind that asks for it SHALL be refused with the reason. `get_lesson_plan` SHALL name the same for its presentation entries, and `get_lesson_log` SHALL name, on a presentation entry, the test the course created from that slide, if any. The tools SHALL create no test from a slide: an assistant uses the tools for tests and sittings.
+
+#### Scenario: Reading
+
+- **WHEN** an assistant reads `WMC 5`, whose presentation `ACID, BASE and Event Sourcing` requires a test and has 6 usable questions
+- **THEN** the item says that it requires a test and holds 6 questions
+
+#### Scenario: Writing without the field
+
+- **WHEN** an assistant writes `WMC 5` anew and its items name no test requirement
+- **THEN** every test slide is still a test slide
+
+### Requirement: Done earlier over MCP
+
+`get_lesson_log` SHALL list the pages and online tests that are done earlier in the course. A tool `set_done_earlier` SHALL mark and unmark pages and online tests of the course's curriculum, or all of a block, with the rights and refusals of the page (`course-done-earlier`), SHALL answer what is marked afterwards, and SHALL be listed among the tools that change data.
+
+#### Scenario: A block
+
+- **WHEN** an assistant calls `set_done_earlier` for the block `Kubernetes` in the course of `5AHIF`
+- **THEN** every page and online test of the block is done earlier in that course, and the answer lists them
+
+#### Scenario: A closed year
+
+- **WHEN** the course's school year is closed
+- **THEN** the call is refused with the reason
