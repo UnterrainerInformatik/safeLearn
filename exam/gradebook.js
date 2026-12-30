@@ -26,7 +26,7 @@ import {
   validDate,
   weightCategories,
 } from "./classes.js";
-import { assessedBy, checkedCompetences, competencesOf, coverageOf, coveredEarlier, hasCompetences, legalCompetencesOf, missingFrom, resultTicks, writeColumnTicks, writeResultTicks, writeTestTicks } from "./competences.js";
+import { assessedBy, checkedCompetences, competencesOf, coverageOf, coveredEarlier, hasCompetences, legalCompetencesOf, missingFrom, owed, resultTicks, writeColumnTicks, writeResultTicks, writeTestTicks } from "./competences.js";
 import { bandMidpoint, entryCategory, examKinds, examModes, gradeFor, gradeFraction, proposal, semesterOf, semesters, yearProposal } from "./grading.js";
 import { reviewOpenCondition } from "./attempts.js";
 import { countingGroups, hasTwoGroups, isPaper, viennaDate } from "./tests.js";
@@ -267,12 +267,25 @@ function resultTicksInput(db, course, column, input) {
  * it holds none. With some, an open year also tells `coverage`: the course's
  * per legal competence (`coverageOf`), and `coverageFor(username)`, that of
  * one student.
+ *
+ * A curriculum covers every grade of its subject, and a course works on one
+ * (`curriculum-grades`): `competences` are those the course owes (`owed`) and
+ * every other one a column of it assesses, so nothing of another grade is
+ * told as not assessed; `legalCompetences` are theirs, and those of the
+ * course's grade that have no competence yet.
  */
 function courseCompetences(db, course, entries = null) {
-  const competences = competencesOf(db, course.curriculumId);
-  if (competences.length === 0) return null;
-  const legalCompetences = legalCompetencesOf(db, course.curriculumId);
-  const columns = assessedBy(db, course, competences);
+  const all = competencesOf(db, course.curriculumId);
+  if (all.length === 0) return null;
+  const columns = assessedBy(db, course, all);
+  const due = owed(db, course, all);
+  const named = new Set([...columns.values()].flatMap((column) => [...column.inherited, ...column.own]));
+  const competences = all.filter(({ id }) => due.has(id) || named.has(id));
+  const linked = new Set(competences.map((competence) => competence.legalId));
+  const divided = new Set(all.map((competence) => competence.legalId));
+  const legalCompetences = legalCompetencesOf(db, course.curriculumId).filter(
+    (legal) => linked.has(legal.id) || (!divided.has(legal.id) && (course.grade === null || course.grade === undefined || (legal.taughtGrade ?? legal.grade) === course.grade))
+  );
   if (course.year.closed) return { competences, legalCompetences, columns, missing: null, coverage: null };
   const results = (entries ?? courseEntries(db, course, readScale(db, course.id))).map((entry) => ({
     columnId: entry.columnId,
@@ -282,13 +295,17 @@ function courseCompetences(db, course, entries = null) {
   }));
   const usernames = rosterOf(db, course.classId).map((student) => student.username);
   // What the course did earlier covers a competence until a column assesses it (course-done-earlier D6).
-  const missing = missingFrom({ competences, columns, results, usernames, earlier: coveredEarlier(db, course, competences) });
+  const found = missingFrom({ competences, columns, results, usernames, earlier: coveredEarlier(db, course, competences) });
+  // A competence the course does not owe is told once a result assesses it, and never as open (`curriculum-grades`).
+  const idle = new Set([...found.notAssessed, ...found.coveredEarlier].filter((id) => !due.has(id)));
+  const missing = { ...found, notAssessed: found.notAssessed.filter((id) => !idle.has(id)), coveredEarlier: found.coveredEarlier.filter((id) => !idle.has(id)) };
   if (legalCompetences.length === 0) return { competences, legalCompetences, columns, missing, coverage: null };
   const before = new Set(missing.coveredEarlier);
-  const covered = (assessed) => coverageOf({ legalCompetences, competences, assessed, earlier: before });
+  const counted = competences.filter(({ id }) => !idle.has(id));
+  const covered = (assessed) => coverageOf({ legalCompetences, competences: counted, assessed, earlier: before });
   const open = new Set(missing.notAssessed);
   const coverage = {
-    course: covered(new Set(competences.filter(({ id }) => !open.has(id) && !before.has(id)).map(({ id }) => id))),
+    course: covered(new Set(counted.filter(({ id }) => !open.has(id) && !before.has(id)).map(({ id }) => id))),
     usernames,
     coverageFor: (username) => covered(missing.held.get(username) ?? new Set()),
   };

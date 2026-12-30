@@ -1986,27 +1986,41 @@ function planSection(course, curricula, put) {
     (curricula ?? []).map((curriculum) => h("option", { value: String(curriculum.id), selected: course.curriculum?.id === curriculum.id }, curriculum.name))
   );
   const forecastLine = h("p", { class: "sl-exam-course-forecast" });
+  // The grade the course works on (`curriculum-grades`): that of its class, with the way to that grade's page; the whole curriculum without one.
+  const gradeLine = h("p", { class: "sl-exam-course-grade" });
+  const drawGrade = (current) => {
+    gradeLine.hidden = !current.curriculum;
+    if (!current.curriculum) return;
+    const grade = current.grade ?? null;
+    gradeLine.replaceChildren(
+      grade === null ? t("exam.grades.courseWhole") : t("exam.grades.courseWorksOn", { grade }),
+      " ",
+      h("a", { class: "sl-exam-course-curriculum-link", href: `/exam/curricula/${current.curriculum.id}${grade === null ? "" : `/grades/${grade}`}${barQuery()}` }, grade === null ? current.curriculum.name : t("exam.grades.ofCurriculum", { name: current.curriculum.name, grade }))
+    );
+  };
   // The forecast behind the plan (`lesson-forecast`, several-lesson-plans D5): a choice among the curriculum's, else what is missing.
   const drawForecast = (current) => {
+    drawGrade(current);
     if (!current.curriculum) {
       forecastLine.replaceChildren(h("span", { class: "sl-exam-quiet" }, t("exam.forecast.noCurriculum")));
       return;
     }
     if (current.curriculum.forecasts.length === 0) {
-      forecastLine.replaceChildren(h("span", { class: "sl-exam-quiet" }, t("exam.forecast.curriculumWithout"), " ", h("a", { href: `/exam/curricula/${current.curriculum.id}${barQuery()}` }, t("exam.forecast.toCurriculum"))));
+      forecastLine.replaceChildren(h("span", { class: "sl-exam-quiet" }, t("exam.forecast.curriculumWithout"), " ", h("a", { href: `/exam/curricula/${current.curriculum.id}${current.grade ? `/grades/${current.grade}` : ""}${barQuery()}` }, t("exam.forecast.toCurriculum"))));
       return;
     }
     const field = h(
       "select",
       { class: "sl-exam-course-forecast-choice", disabled: Boolean(current.year?.closed) },
       h("option", { value: "", selected: current.forecast === null }, t("exam.forecast.none")),
-      current.curriculum.forecasts.map((forecast) => h("option", { value: String(forecast.id), selected: current.forecast?.id === forecast.id }, forecast.name))
+      // A course without a grade chooses among the lesson plans of every grade, each named with its own.
+      current.curriculum.forecasts.map((forecast) => h("option", { value: String(forecast.id), selected: current.forecast?.id === forecast.id }, current.grade || !forecast.grade ? forecast.name : t("exam.grades.planOption", { name: forecast.name, grade: forecast.grade })))
     );
     saveOnChange(field, { save: (value) => put({ forecastId: value === "" ? null : Number(value) }) });
     forecastLine.replaceChildren(h("label", {}, t("exam.forecast.choose"), " ", field));
   };
   saveOnChange(choice, { save: (value) => put({ curriculumId: value === "" ? null : Number(value) }), onSaved: (answer) => drawForecast(answer) });
-  parts.push(h("p", {}, h("label", {}, t("exam.plan.curriculum"), " ", choice)), forecastLine);
+  parts.push(h("p", {}, h("label", {}, t("exam.plan.curriculum"), " ", choice)), gradeLine, forecastLine);
   drawForecast(course);
 
   const info = h("div", { class: "sl-exam-info-page" });

@@ -4,8 +4,10 @@
  * number of named forecasts, each per semester an ordered row of lessons,
  * each lesson with entries as a lesson of a plan has them - a page with a
  * note, or a text - or none, a lesson kept free. No dates, no periods, no
- * teachers. A course chooses one forecast of its curriculum
- * (`course.forecast_id`).
+ * teachers. A forecast belongs to one grade of its curriculum
+ * (`curriculum-grades`), and a course chooses one forecast of its curriculum
+ * and its grade (`course.forecast_id`). An entry may name an item of any
+ * grade.
  *
  * - Reading and writing: every teacher reads and changes every forecast; who
  *   may call is decided by the routes and the MCP tools, as for curricula.
@@ -26,6 +28,7 @@
 
 import { inTransaction, InvalidInputError, NotFoundError, problemAt } from "./classes.js";
 import { ConflictError, currentYear, scopeSql } from "./classes.js";
+import { checkedGrade } from "./competences.js";
 import { checkedNote, checkedPage, checkedText, pageView, testHintsOf } from "./curriculum.js";
 import { homeworkHandoutTitle } from "./handout-title.js";
 import { changedIndices, pull, push, rotate } from "./plan-moves.js";
@@ -103,7 +106,7 @@ export function forecastEntryView(row, db = null) {
 }
 
 /**
- * The forecast `id`: `{ id, name, curriculum: { id, name }, perWeek,
+ * The forecast `id`: `{ id, name, grade, curriculum: { id, name }, perWeek,
  * semesters: [{ semester, lessons }] }`, both semesters always, each lesson
  * `{ id, number, entries }` numbered from 1 within its semester. With
  * `planned` every entry that is planned graded work carries `graded`, `setup`
@@ -119,6 +122,7 @@ export function getForecast(db, id, { planned = false } = {}) {
   const forecast = {
     id: row.id,
     name: row.name,
+    grade: row.grade ?? null,
     curriculum: { id: curriculum.id, name: curriculum.name },
     perWeek: row.per_week,
     semesters: [1, 2].map((semester) => ({
@@ -148,13 +152,13 @@ export function forecastOfEntry(db, entryId) {
   return lessonRow(db, entryRow(db, entryId).lesson_id).forecast_id;
 }
 
-/** The forecasts of a curriculum by name, `{ id, name }`; none before migration 048. */
+/** The forecasts of a curriculum by name, `{ id, name, grade }`; none before migration 048. */
 export function forecastsOfCurriculum(db, curriculumId) {
   if (!hasForecasts(db)) return [];
   return db
-    .prepare("SELECT id, name FROM forecast WHERE curriculum_id = ? ORDER BY name COLLATE NOCASE, id")
+    .prepare("SELECT * FROM forecast WHERE curriculum_id = ? ORDER BY name COLLATE NOCASE, id")
     .all(curriculumId)
-    .map((row) => ({ id: row.id, name: row.name }));
+    .map((row) => ({ id: row.id, name: row.name, grade: row.grade ?? null }));
 }
 
 /**
@@ -194,7 +198,7 @@ export function ownCourseChoosing(db, id, username) {
 
 /**
  * The forecasts by curriculum and name, of curriculum `curriculumId` when
- * given: `{ id, name, curriculum: { id, name }, perWeek, lessons: { first,
+ * given: `{ id, name, grade, curriculum: { id, name }, perWeek, lessons: { first,
  * second }, courses }`, `courses` those of the current year that chose it, as
  * far as `scope` sees their classes.
  */
@@ -214,6 +218,7 @@ export function listForecasts(db, curriculumId = null, scope = null) {
       return {
         id: row.id,
         name: row.name,
+        grade: row.grade ?? null,
         curriculum: { id: row.curriculum_id, name: row.curriculum_name },
         perWeek: row.per_week,
         lessons: { first: counts.get(1) ?? 0, second: counts.get(2) ?? 0 },
@@ -374,16 +379,31 @@ function placeEntries(db, ids, lessonId) {
   ids.forEach((id, position) => update.run(lessonId, position, id));
 }
 
-/** Creates a forecast of curriculum `curriculumId` without lessons, 3 lessons a week. Answers it. */
-export function createForecast(db, curriculumId, { name } = {}) {
+/** The grade of a forecast: 1 to 9; one without is refused (`curriculum-grades`). */
+const checkedForecastGrade = (grade) => checkedGrade(grade, "exam.errors.forecast.grade");
+
+/** Creates a forecast of curriculum `curriculumId` for `grade`, without lessons, 3 lessons a week. Answers it. */
+export function createForecast(db, curriculumId, { name, grade } = {}) {
   curriculumRow(db, curriculumId);
   const checked = checkedName(name);
-  const id = uniqueName(checked, () => Number(db.prepare("INSERT INTO forecast (curriculum_id, name) VALUES (?, ?)").run(curriculumId, checked).lastInsertRowid));
+  const ofGrade = checkedForecastGrade(grade);
+  const id = uniqueName(checked, () => Number(db.prepare("INSERT INTO forecast (curriculum_id, name, grade) VALUES (?, ?, ?)").run(curriculumId, checked, ofGrade).lastInsertRowid));
   return getForecast(db, id);
 }
 
 /**
- * Copies forecast `id` under a new name into the same curriculum: its lessons
+ * Gives forecast `id` another grade, inside the caller's transaction; refused
+ * while a course uses it, of any year: the course chose it for its own grade.
+ */
+function changeGrade(db, row, grade) {
+  if (grade === row.grade) return;
+  if (db.prepare("SELECT 1 FROM course WHERE forecast_id = ?").get(row.id)) throw new ConflictError("exam.errors.forecast.gradeInUse", { name: row.name });
+  db.prepare("UPDATE forecast SET grade = ? WHERE id = ?").run(grade, row.id);
+}
+
+/**
+ * Copies forecast `id` under a new name into the same curriculum and the same
+ * grade: its lessons
  * a week, lessons and entries with their notes. Each entry of the copy names
  * the root of its chain in `origin_id` (D4). Answers the copy.
  */
@@ -392,7 +412,7 @@ export function copyForecast(db, id, { name } = {}) {
   const checked = checkedName(name);
   const copy = inTransaction(db, () => {
     const made = uniqueName(checked, () =>
-      Number(db.prepare("INSERT INTO forecast (curriculum_id, name, per_week) VALUES (?, ?, ?)").run(source.curriculum_id, checked, source.per_week).lastInsertRowid)
+      Number(db.prepare("INSERT INTO forecast (curriculum_id, name, per_week, grade) VALUES (?, ?, ?, ?)").run(source.curriculum_id, checked, source.per_week, source.grade).lastInsertRowid)
     );
     const insertLesson = db.prepare("INSERT INTO forecast_lesson (forecast_id, semester, position) VALUES (?, ?, ?)");
     const insertEntry = db.prepare("INSERT INTO forecast_entry (lesson_id, position, path, text, item_id, origin_id) VALUES (?, ?, ?, ?, ?, ?)");
@@ -448,13 +468,14 @@ export function setForecastPerWeek(db, id, { perWeek } = {}) {
   return getForecast(db, id);
 }
 
-/** Changes a forecast's name and/or its lessons a week, as sent. Answers the forecast. */
-export function updateForecast(db, id, { name, perWeek } = {}) {
-  forecastRow(db, id);
-  const values = { name: name === undefined ? null : checkedName(name), perWeek: perWeek === undefined ? null : checkedPerWeek(perWeek) };
+/** Changes a forecast's name, its lessons a week and/or its grade, as sent; the grade only while no course uses it. Answers the forecast. */
+export function updateForecast(db, id, { name, perWeek, grade } = {}) {
+  const row = forecastRow(db, id);
+  const values = { name: name === undefined ? null : checkedName(name), perWeek: perWeek === undefined ? null : checkedPerWeek(perWeek), grade: grade === undefined ? null : checkedForecastGrade(grade) };
   inTransaction(db, () => {
     if (values.name !== null) uniqueName(values.name, () => db.prepare("UPDATE forecast SET name = ? WHERE id = ?").run(values.name, id));
     if (values.perWeek !== null) db.prepare("UPDATE forecast SET per_week = ? WHERE id = ?").run(values.perWeek, id);
+    if (values.grade !== null) changeGrade(db, row, values.grade);
   });
   return getForecast(db, id);
 }
@@ -629,13 +650,15 @@ export function shiftForecast(db, forecastId, { from, direction } = {}) {
  * D6): the lessons a week and both semesters' lessons, each `{ entries: [{
  * path, note } | { text } | { dueOf }] }`, a misplaced due element refused at
  * its entry (homework-due-element-and-matching D1). With `forecastId` they replace what that
- * forecast held, and `name` renames it when sent; with `curriculumId` and
- * `name` instead a forecast of that curriculum is created. All or nothing:
+ * forecast held, and `name` renames it when sent; with `curriculumId`,
+ * `name` and `grade` instead a forecast of that curriculum and grade is
+ * created. `grade` with `forecastId` gives the forecast another grade, which
+ * is refused while a course uses it. All or nothing:
  * every refused part is a problem at its field. A semester sent without
  * lessons is left without lessons. Plan entries taken over from the old
  * forecast stay as they are. Answers the forecast.
  */
-export function setForecast(db, { forecastId, curriculumId, name } = {}, { lessonsPerWeek, firstSemester, secondSemester } = {}) {
+export function setForecast(db, { forecastId, curriculumId, name, grade } = {}, { lessonsPerWeek, firstSemester, secondSemester } = {}) {
   const given = (value) => value !== undefined && value !== null;
   if (given(forecastId) && given(curriculumId)) throw new InvalidInputError("exam.errors.forecast.target");
   if (!given(forecastId) && !given(curriculumId)) throw new InvalidInputError("exam.errors.forecast.target");
@@ -653,6 +676,11 @@ export function setForecast(db, { forecastId, curriculumId, name } = {}, { lesso
     }
   };
   const checkedTitle = given(name) ? attempt("name", () => checkedName(name)) : null;
+  // A new lesson plan needs its grade; one there keeps its own unless another is sent.
+  const ofGrade = existing && !given(grade) ? existing.grade : attempt("grade", () => checkedForecastGrade(grade));
+  if (existing && ofGrade !== null && ofGrade !== existing.grade && db.prepare("SELECT 1 FROM course WHERE forecast_id = ?").get(existing.id)) {
+    problems.push(problemAt("grade", "exam.errors.forecast.gradeInUse", { name: existing.name }));
+  }
   const perWeek = lessonsPerWeek === undefined ? null : attempt("lessonsPerWeek", () => checkedPerWeek(lessonsPerWeek));
   const semesters = [
     ["firstSemester", 1, firstSemester],
@@ -680,8 +708,9 @@ export function setForecast(db, { forecastId, curriculumId, name } = {}, { lesso
   const id = inTransaction(db, () => {
     const forecastId = existing
       ? existing.id
-      : uniqueName(checkedTitle, () => Number(db.prepare("INSERT INTO forecast (curriculum_id, name) VALUES (?, ?)").run(target, checkedTitle).lastInsertRowid));
+      : uniqueName(checkedTitle, () => Number(db.prepare("INSERT INTO forecast (curriculum_id, name, grade) VALUES (?, ?, ?)").run(target, checkedTitle, ofGrade).lastInsertRowid));
     if (existing && checkedTitle !== null) uniqueName(checkedTitle, () => db.prepare("UPDATE forecast SET name = ? WHERE id = ?").run(checkedTitle, forecastId));
+    if (existing) changeGrade(db, existing, ofGrade);
     if (perWeek !== null) db.prepare("UPDATE forecast SET per_week = ? WHERE id = ?").run(perWeek, forecastId);
     db.prepare("DELETE FROM forecast_lesson WHERE forecast_id = ?").run(forecastId);
     const insertLesson = db.prepare("INSERT INTO forecast_lesson (forecast_id, semester, position) VALUES (?, ?, ?)");
@@ -939,14 +968,25 @@ export function handedOutEntries(forecast, handouts, covered = new Set(), follow
  * of what is shown, and a lesson that holds nothing else but texts is passed
  * over - it takes no open lesson and counts neither as reached nor as
  * upcoming or unfit, as if the lesson plan did not hold it.
+ *
+ * `otherBlock(entry)` names the block of another grade that holds an entry's
+ * page or online test while the course is not shown that block
+ * (`courseScope`, subject-curriculum design, risks): such an entry is shown
+ * as any entry, with that block as `otherBlock` and without `planned`, so no
+ * graded work is created from it until the course takes the block in.
  */
-export function layForecast(forecast, planEntries, open, { handouts = [], followed = new Set(), setups = new Set(), created = [], earlier = () => false } = {}) {
+export function layForecast(forecast, planEntries, open, { handouts = [], followed = new Set(), setups = new Set(), created = [], earlier = () => false, otherBlock = () => null } = {}) {
   const covered = coveredEntries(forecast, planEntries, created);
   const planned = plannedAssessments(forecast);
   const suppressed = handedOutEntries(forecast, handouts, covered, followed, setups);
+  const shownAs = (entry) => {
+    const block = otherBlock(entry);
+    if (block) return { ...entry, otherBlock: block };
+    return planned.has(entry.id) ? { ...entry, planned: planned.get(entry.id) } : entry;
+  };
   const visible = (lesson) => ({
     ...lesson,
-    entries: lesson.entries.filter((entry) => !suppressed.has(entry.id) && !earlier(entry)).map((entry) => (planned.has(entry.id) ? { ...entry, planned: planned.get(entry.id) } : entry)),
+    entries: lesson.entries.filter((entry) => !suppressed.has(entry.id) && !earlier(entry)).map(shownAs),
   });
   const passed = (lesson) => lesson.entries.some(earlier) && lesson.entries.every((entry) => earlier(entry) || entry.kind === "text");
   return forecast.semesters.map(({ semester, lessons: all }) => {

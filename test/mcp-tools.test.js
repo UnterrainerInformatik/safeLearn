@@ -584,8 +584,8 @@ describe("the column tools", () => {
   test("competences: who is missing what, an oral exam the teacher requires that closes the gap, and what is refused", async () => {
     const curriculumOf = (name) => Number(db.prepare("INSERT INTO curriculum (name) VALUES (?)").run(name).lastInsertRowid);
     const wmc = curriculumOf("WMC 4");
-    const [one, two, three] = (await call("set_competences", { curriculumId: wmc, competences: [{ name: "Explain" }, { name: "Design" }, { name: "Secure", semester: "year" }] })).competences.map((each) => each.id);
-    const foreignId = (await call("set_competences", { curriculumId: curriculumOf("WMC 5"), competences: [{ name: "Explain" }] })).competences[0].id;
+    const [one, two, three] = (await call("set_competences", { curriculumId: wmc, competences: [{ name: "Explain", grade: 4 }, { name: "Design", grade: 4 }, { name: "Secure", semester: "year", grade: 4 }] })).competences.map((each) => each.id);
+    const foreignId = (await call("set_competences", { curriculumId: curriculumOf("WMC 5"), competences: [{ name: "Explain", grade: 4 }] })).competences[0].id;
     const klass = createClass(db, course.year.id, { name: "4chif", students: [{ username: "anna" }, { username: "ben" }] });
     enterTeacher(db, klass.id, "tdent");
     const own = createCourse(db, klass.id, { subject: "WMC", language: "en", weights: { onlineTests: 10, manualTests: 15, shortTests: 15, presentations: 15, projects: 15, participation: 15, homework: 15 } });
@@ -1560,8 +1560,8 @@ describe("the planning tools (mcp-planning-tools)", () => {
   const wmc4 = {
     name: "WMC 4",
     blocks: [
-      { semester: 1, title: "JPA", items: [{ kind: "page", path: pages.queries, note: "bis Contexts" }, { kind: "divider" }, { kind: "page", path: pages.graphql }] },
-      { semester: 2, title: "Docker", items: [{ kind: "page", path: pages.compose }, { kind: "text", text: "Outlook" }] },
+      { grade: 4, semester: 1, title: "JPA", items: [{ kind: "page", path: pages.queries, note: "bis Contexts" }, { kind: "divider" }, { kind: "page", path: pages.graphql }] },
+      { grade: 4, semester: 2, title: "Docker", items: [{ kind: "page", path: pages.compose }, { kind: "text", text: "Outlook" }] },
     ],
   };
 
@@ -1580,7 +1580,7 @@ describe("the planning tools (mcp-planning-tools)", () => {
   });
 
   test("test slides (slide-tests): set_curriculum writes the mark of a presentation and refuses it on another kind; get_curriculum and get_lesson_plan carry it with the question set and what a test would assess", async () => {
-    const marked = { name: "WMC 4 slides", blocks: [{ semester: 1, title: "JPA", items: [{ kind: "page", path: pages.queries, testRequired: true }, { kind: "page", path: pages.graphql }, { kind: "page", path: pages.compose }] }] };
+    const marked = { name: "WMC 4 slides", blocks: [{ grade: 4, semester: 1, title: "JPA", items: [{ kind: "page", path: pages.queries, testRequired: true }, { kind: "page", path: pages.graphql }, { kind: "page", path: pages.compose }] }] };
     const bad = structuredClone(marked);
     bad.blocks[0].items[2].testRequired = true;
     const refused = await refusal(call("set_curriculum", bad));
@@ -1596,7 +1596,7 @@ describe("the planning tools (mcp-planning-tools)", () => {
       // Written anew without saying, the mark stays; said false, it goes.
       await call("set_curriculum", { curriculumId: written.id, ...marked, blocks: [{ ...marked.blocks[0], items: marked.blocks[0].items.map(({ testRequired, ...item }) => item) }] });
       assert.equal((await call("get_curriculum", { curriculumId: written.id })).blocks[0].items[0].testRequired, true);
-      const plan = await call("set_lesson_plan", { curriculumId: written.id, name: "Slides", lessonsPerWeek: 3, firstSemester: [{ entries: [{ path: pages.queries }] }], secondSemester: [] });
+      const plan = await call("set_lesson_plan", { curriculumId: written.id, name: "Slides", grade: 4, lessonsPerWeek: 3, firstSemester: [{ entries: [{ path: pages.queries }] }], secondSemester: [] });
       const entry = (await call("get_lesson_plan", { lessonPlanId: plan.id })).semesters[0].lessons[0].entries[0];
       assert.deepEqual([entry.testRequired, entry.questions, entry.expectedCategory], [true, 0, "WMC 4 / JPA / (04) Queries"]);
       await call("set_curriculum", { curriculumId: written.id, ...marked, blocks: [{ ...marked.blocks[0], items: marked.blocks[0].items.map((item) => ({ ...item, testRequired: false })).slice(0, 2) }] });
@@ -1607,7 +1607,7 @@ describe("the planning tools (mcp-planning-tools)", () => {
   });
 
   test("done earlier (course-done-earlier): set_done_earlier marks a block and single pages for one course, answers what is marked, and get_lesson_log lists it; refused for what the curriculum does not hold and for a student", async () => {
-    const written = await call("set_curriculum", { name: "WMC 4 earlier", blocks: [{ semester: 1, title: "JPA", items: [{ kind: "page", path: pages.queries }, { kind: "page", path: pages.graphql }, { kind: "text", text: "Recap" }] }, { semester: 2, title: "Docker", items: [{ kind: "page", path: pages.compose }] }] });
+    const written = await call("set_curriculum", { name: "WMC 4 earlier", blocks: [{ grade: 4, semester: 1, title: "JPA", items: [{ kind: "page", path: pages.queries }, { kind: "page", path: pages.graphql }, { kind: "text", text: "Recap" }] }, { grade: 4, semester: 2, title: "Docker", items: [{ kind: "page", path: pages.compose }] }] });
     const before = (await call("get_course", { courseId: course.id })).curriculumId ?? null;
     await call("update_course", { courseId: course.id, curriculumId: written.id });
     try {
@@ -1706,7 +1706,7 @@ describe("the planning tools (mcp-planning-tools)", () => {
     const [curriculum] = (await call("list_curricula")).curricula;
     const lessons = (count, prefix) => Array.from({ length: count }, (_, index) => ({ entries: index % 10 === 9 ? [] : [{ text: `${prefix}${index + 1}` }] }));
     const gone = "WMC 4/API/(08) Gone (PRES).md";
-    const refused = await refusal(call("set_lesson_plan", { curriculumId: curriculum.id, name: "WMC 4", lessonsPerWeek: 3, firstSemester: [{ entries: [{ path: gone }] }], secondSemester: [] }));
+    const refused = await refusal(call("set_lesson_plan", { curriculumId: curriculum.id, name: "WMC 4", grade: 4, lessonsPerWeek: 3, firstSemester: [{ entries: [{ path: gone }] }], secondSemester: [] }));
     assert.equal(refused.status, 400);
     assert.ok(refused.problems.some((problem) => problem.field === "firstSemester[0].entries[0]" && problem.message.includes("(08) Gone")));
     assert.deepEqual(await call("list_lesson_plans", { curriculumId: curriculum.id }), []);
@@ -1715,7 +1715,7 @@ describe("the planning tools (mcp-planning-tools)", () => {
       assert.equal((await refusal(call("set_lesson_plan", { ...args, firstSemester: lessons(2, "X"), secondSemester: [] }))).status, 400, JSON.stringify(args));
     }
     assert.deepEqual([await call("list_lesson_plans"), db.prepare("SELECT COUNT(*) AS n FROM forecast_lesson").get().n], [[], 0]);
-    const written = await call("set_lesson_plan", { curriculumId: curriculum.id, name: "WMC 4", lessonsPerWeek: 3, firstSemester: lessons(54, "W"), secondSemester: [{ entries: [{ path: pages.compose, note: "Teil 1" }] }, ...lessons(47, "S")] });
+    const written = await call("set_lesson_plan", { curriculumId: curriculum.id, name: "WMC 4", grade: 4, lessonsPerWeek: 3, firstSemester: lessons(54, "W"), secondSemester: [{ entries: [{ path: pages.compose, note: "Teil 1" }] }, ...lessons(47, "S")] });
     assert.ok(Number.isInteger(written.id));
     assert.deepEqual([written.name, written.curriculum, written.perWeek, written.semesters[0].lessons.length, written.semesters[1].lessons.length], ["WMC 4", { id: curriculum.id, name: "WMC 4" }, 3, 54, 48]);
     const read = await call("get_lesson_plan", { lessonPlanId: written.id });
@@ -1725,7 +1725,7 @@ describe("the planning tools (mcp-planning-tools)", () => {
     assert.equal((await refusal(call("set_lesson_plan", { lessonPlanId: written.id, firstSemester: [], secondSemester: [] }, student))).status, 403);
     assert.equal((await refusal(call("list_lesson_plans", {}, student))).status, 403);
     // A second one beside it, then overwritten by its id; the first stays.
-    const maier = await call("set_lesson_plan", { curriculumId: curriculum.id, name: "WMC 4 – Maier", firstSemester: lessons(2, "M"), secondSemester: [] });
+    const maier = await call("set_lesson_plan", { curriculumId: curriculum.id, name: "WMC 4 – Maier", grade: 4, firstSemester: lessons(2, "M"), secondSemester: [] });
     const overwritten = await call("set_lesson_plan", { lessonPlanId: maier.id, lessonsPerWeek: 2, firstSemester: lessons(3, "N"), secondSemester: [] });
     assert.deepEqual([overwritten.id, overwritten.name, overwritten.perWeek, overwritten.semesters[0].lessons.length], [maier.id, "WMC 4 – Maier", 2, 3]);
     assert.deepEqual((await call("list_lesson_plans", { curriculumId: curriculum.id })).map((plan) => [plan.name, plan.lessons.first, plan.lessons.second, plan.courses.length]), [["WMC 4", 54, 48, 0], ["WMC 4 – Maier", 3, 0, 0]]);
@@ -1738,15 +1738,15 @@ describe("the planning tools (mcp-planning-tools)", () => {
     const entries = () => JSON.stringify(db.prepare("SELECT * FROM plan_entry WHERE course_id = ? ORDER BY id").all(course.id));
     const was = entries();
     const switched = await call("update_course", { courseId: course.id, lessonPlanId: wmc.id });
-    assert.deepEqual([switched.lessonPlan, switched.curriculum.lessonPlans, entries()], [{ id: wmc.id, name: "WMC 4" }, [{ id: wmc.id, name: "WMC 4" }, { id: maier.id, name: "WMC 4 – Maier" }], was]);
+    assert.deepEqual([switched.lessonPlan, switched.curriculum.lessonPlans, entries()], [{ id: wmc.id, name: "WMC 4", grade: 4 }, [{ id: wmc.id, name: "WMC 4", grade: 4 }, { id: maier.id, name: "WMC 4 – Maier", grade: 4 }], was]);
     // A lesson plan of another curriculum is refused, and the course keeps its choice.
     const pose = db.prepare("INSERT INTO curriculum (name) VALUES ('POSE 3') RETURNING id").get().id;
-    const foreign = db.prepare("INSERT INTO forecast (curriculum_id, name) VALUES (?, 'POSE 3') RETURNING id").get(pose).id;
+    const foreign = db.prepare("INSERT INTO forecast (curriculum_id, grade, name) VALUES (?, 4, 'POSE 3') RETURNING id").get(pose).id;
     assert.equal((await refusal(call("update_course", { courseId: course.id, lessonPlanId: foreign }))).status, 400);
     assert.equal((await call("get_course", { courseId: course.id })).lessonPlan.id, wmc.id);
     assert.deepEqual((await call("list_lesson_plans", { curriculumId: wmc.curriculum.id }))[0].courses.map((each) => each.id), [course.id]);
     const week = await call("get_lesson_log", { courseId: course.id, from: "2027-06-07", to: "2027-06-13" });
-    assert.deepEqual([week.usesLessonPlan, week.lessonPlan], [true, { id: wmc.id, name: "WMC 4" }]);
+    assert.deepEqual([week.usesLessonPlan, week.lessonPlan], [true, { id: wmc.id, name: "WMC 4", grade: 4 }]);
     const lessons = week.weeks[0].lessons.filter(Boolean);
     assert.ok(lessons.length > 0 && lessons.every((lesson) => lesson.entries.length === 0 && lesson.lessonPlan.length > 0 && lesson.lessonPlanLesson.semester === 2), JSON.stringify(lessons));
     assert.match(lessons[0].lessonPlan[0].text ?? lessons[0].lessonPlan[0].name, /^S\d+$/);
@@ -1837,10 +1837,10 @@ describe("due elements, old homework columns and the gradebook without students 
     enterTeacher(db, klass.id, "tdent");
     call = caller(examTools(db, { periods, directory: () => ({ people, state: "ready" }) }));
     await call("update_course", { courseId: course.id, lessons: [{ weekday: 1, period: 1 }, { weekday: 1, period: 4 }, { weekday: 1, period: 5 }] });
-    const curriculum = await call("set_curriculum", { name: "WMC 4", blocks: [{ semester: 1, title: "Backend", items: Object.values(pages).map((file) => ({ kind: "page", path: file })) }] });
+    const curriculum = await call("set_curriculum", { name: "WMC 4", blocks: [{ grade: 4, semester: 1, title: "Backend", items: Object.values(pages).map((file) => ({ kind: "page", path: file })) }] });
     const written = await call("set_lesson_plan", {
       curriculumId: curriculum.id,
-      name: "WMC 4",
+      name: "WMC 4", grade: 4,
       firstSemester: [
         { entries: [{ text: "A" }] },
         { entries: [{ text: "B" }] },
@@ -1976,10 +1976,10 @@ describe("planned homework and the lesson plan over MCP (homework-from-lesson-pl
     enterTeacher(db, klass.id, "tdent");
     call = caller(examTools(db, { periods, directory: () => ({ people, state: "ready" }) }));
     await call("update_course", { courseId: course.id, lessons: [{ weekday: 1, period: 1 }, { weekday: 1, period: 4 }, { weekday: 1, period: 5 }] });
-    const curriculum = await call("set_curriculum", { name: "WMC 4", blocks: [{ semester: 1, title: "Backend", items: Object.values(pages).map((file) => ({ kind: "page", path: file })) }] });
+    const curriculum = await call("set_curriculum", { name: "WMC 4", blocks: [{ grade: 4, semester: 1, title: "Backend", items: Object.values(pages).map((file) => ({ kind: "page", path: file })) }] });
     const written = await call("set_lesson_plan", {
       curriculumId: curriculum.id,
-      name: "WMC 4",
+      name: "WMC 4", grade: 4,
       firstSemester: [
         { entries: [{ path: pages.queries }] },
         { entries: [{ text: "D" }] },
@@ -2120,7 +2120,7 @@ describe("planned graded work over MCP (assessments-from-planning)", () => {
   let units;
   let world;
   let call;
-  const blocksOf = (items) => [{ semester: 1, title: "Architecture", items }];
+  const blocksOf = (items) => [{ grade: 5, semester: 1, title: "Architecture", items }];
 
   before(async () => {
     world = await openPlanned();
@@ -2177,10 +2177,10 @@ describe("planned graded work over MCP (assessments-from-planning)", () => {
   test("competences are written as a whole and ticked for several items at once; a student's token is refused", async () => {
     const curriculumId = school.curriculum.id;
     const names = ["Explain", "Design", "Secure", "Synchronize"];
-    const wanted = names.map((name, index) => ({ name, description: `Students can ${name.toLowerCase()}.`, semester: index < 2 ? "first" : "second" }));
+    const wanted = names.map((name, index) => ({ name, description: `Students can ${name.toLowerCase()}.`, semester: index < 2 ? "first" : "second", grade: 5 }));
     // Entering the official competences.
     const { competences, removed } = await call("set_competences", { curriculumId, competences: wanted });
-    assert.deepEqual([competences.map(({ number, name, description, semester }) => ({ number, name, description, semester })), removed], [wanted.map((entry, index) => ({ number: index + 1, ...entry })), []]);
+    assert.deepEqual([competences.map(({ number, name, description, semester, grade }) => ({ number, name, description, semester, grade })), removed], [wanted.map((entry, index) => ({ number: index + 1, ...entry })), []]);
     const ids = competences.map((each) => each.id);
     assert.equal((await call("list_curricula")).curricula.find((each) => each.id === curriculumId).competences, 4);
 
@@ -2204,7 +2204,7 @@ describe("planned graded work over MCP (assessments-from-planning)", () => {
     assert.deepEqual((await itemsNow()).map((item) => item.competences), [[ids[1], ids[2]], [], [ids[3]]]);
 
     // Refused as a whole, with every part named; one left out goes with its ticks.
-    const bad = await refusal(call("set_competences", { curriculumId, competences: [{ name: "", semester: "third" }, { id: 9999, name: "x" }] }));
+    const bad = await refusal(call("set_competences", { curriculumId, competences: [{ name: "", semester: "third", grade: 5 }, { id: 9999, name: "x" }] }));
     assert.deepEqual([bad.status, bad.problems.map((problem) => problem.field)], [400, ["competences[0].name", "competences[0].semester", "competences[1].id"]]);
     const shorter = await call("set_competences", { curriculumId, competences: [entries[0], entries[1], entries[3]] });
     assert.deepEqual(shorter.removed, [{ id: ids[2], name: "Secure", ticks: 1 }]);
@@ -2227,8 +2227,8 @@ describe("planned graded work over MCP (assessments-from-planning)", () => {
     const source = "Anlage 1.10, BGBl. II Nr. 262/2015 idF 383/2021, 7. Semester";
     const names = ["Verteilte Systeme entwickeln und testen", "Sichere mobile Applikationen", "Ohne Kompetenz"];
     // The regulation's sentences, then completed with Lehrstoff and source: every id stays.
-    const first = await call("set_legal_competences", { curriculumId, legalCompetences: [{ name: names[0], description: sentence }, { name: names[1], semester: "second" }, { name: names[2], semester: "year" }] });
-    assert.deepEqual([first.legalCompetences.map(({ number, name, description, semester }) => [number, name, description, semester]), first.removed], [[[1, names[0], sentence, "first"], [2, names[1], "", "second"], [3, names[2], "", "year"]], []]);
+    const first = await call("set_legal_competences", { curriculumId, legalCompetences: [{ name: names[0], description: sentence, grade: 5 }, { name: names[1], semester: "second", grade: 5 }, { name: names[2], semester: "year", grade: 5 }] });
+    assert.deepEqual([first.legalCompetences.map(({ number, name, description, semester }) => [number, name, description, semester]), first.removed], [[["5.1", names[0], sentence, "first"], ["5.2", names[1], "", "second"], ["5.3", names[2], "", "year"]], []]);
     const [l1, l2, l3] = first.legalCompetences.map((each) => each.id);
     assert.equal(world.db.prepare("SELECT written_via FROM legal_competence WHERE id = ?").get(l1).written_via, "mcp", "the write is recorded with its author");
     const { competences: one } = await call("set_competences", { curriculumId, competences: [{ name: names[0], legalId: l1 }] });
@@ -2240,36 +2240,36 @@ describe("planned graded work over MCP (assessments-from-planning)", () => {
     // Splitting legal competence 1, after the teacher agreed: the existing competence keeps its tick, three are new.
     const split = await call("set_competences", {
       curriculumId,
-      competences: [{ id: one[0].id, name: "Backend und REST entwickeln", legalId: l1 }, { name: "Datenanbindung mit JPA", legalId: l1 }, { name: "Deployment", legalId: l1 }, { name: "Testen und Analysieren", legalId: l1 }, { name: "Teamarbeit" }, { name: "OIDC", legalId: l2 }],
+      competences: [{ id: one[0].id, name: "Backend und REST entwickeln", legalId: l1 }, { name: "Datenanbindung mit JPA", legalId: l1 }, { name: "Deployment", legalId: l1 }, { name: "Testen und Analysieren", legalId: l1 }, { name: "Teamarbeit", grade: 5 }, { name: "OIDC", legalId: l2 }],
     });
     assert.deepEqual(split.competences.map(({ label, legalId, name, number }) => [label, legalId, name, number]), [
-      ["1.1", l1, "Backend und REST entwickeln", 1],
-      ["1.2", l1, "Datenanbindung mit JPA", 2],
-      ["1.3", l1, "Deployment", 3],
-      ["1.4", l1, "Testen und Analysieren", 4],
-      ["2.1", l2, "OIDC", 5],
-      ["–.1", null, "Teamarbeit", 6],
+      ["5.1.1", l1, "Backend und REST entwickeln", 1],
+      ["5.1.2", l1, "Datenanbindung mit JPA", 2],
+      ["5.1.3", l1, "Deployment", 3],
+      ["5.1.4", l1, "Testen und Analysieren", 4],
+      ["5.2.1", l2, "OIDC", 5],
+      ["5.–.1", null, "Teamarbeit", 6],
     ]);
     const ids = split.competences.map((each) => each.id);
     assert.deepEqual((await itemsNow())[0].competences, [ids[0]], "the one that existed keeps its tick");
     const read = await curriculum();
-    assert.deepEqual(read.legalCompetences.map(({ id, number, name, semester }) => [id, number, name, semester]), [[l1, 1, names[0], "first"], [l2, 2, names[1], "second"], [l3, 3, names[2], "year"]]);
+    assert.deepEqual(read.legalCompetences.map(({ id, number, name, semester }) => [id, number, name, semester]), [[l1, "5.1", names[0], "first"], [l2, "5.2", names[1], "second"], [l3, "5.3", names[2], "year"]]);
     assert.deepEqual(read.competences.map(({ id, label, legalId }) => [id, label, legalId]), split.competences.map(({ id, label, legalId }) => [id, label, legalId]));
 
     // An old call, without any legalId: names and the order within the groups follow it, every link stays.
     const entries = split.competences.map(({ id, name }) => ({ id, name }));
     const old = await call("set_competences", { curriculumId, competences: [entries[1], entries[0], ...entries.slice(2)] });
-    assert.deepEqual(old.competences.map(({ id, label }) => [id, label]).slice(0, 2), [[ids[1], "1.1"], [ids[0], "1.2"]]);
+    assert.deepEqual(old.competences.map(({ id, label }) => [id, label]).slice(0, 2), [[ids[1], "5.1.1"], [ids[0], "5.1.2"]]);
     await call("set_competences", { curriculumId, competences: entries });
     // Unlinking with null; a legal competence of another curriculum refuses the whole call and names the entry.
     const unlinked = await call("set_competences", { curriculumId, competences: entries.map((entry, index) => (index === 3 ? { ...entry, legalId: null } : entry)) });
-    assert.deepEqual(unlinked.competences.map(({ id, label }) => [id, label]).slice(-2), [[ids[3], "–.1"], [ids[5], "–.2"]], "in the order sent within the group");
+    assert.deepEqual(unlinked.competences.map(({ id, label }) => [id, label]).slice(-2), [[ids[3], "5.–.1"], [ids[5], "5.–.2"]], "in the order sent within the group");
     await call("set_competences", { curriculumId, competences: entries.map((entry, index) => (index === 3 ? { ...entry, legalId: l1 } : entry)) });
     const otherId = Number(world.db.prepare("INSERT INTO curriculum (name) VALUES ('WMC 4 other')").run().lastInsertRowid);
-    const foreign = (await call("set_legal_competences", { curriculumId: otherId, legalCompetences: [{ name: "x" }] })).legalCompetences[0].id;
+    const foreign = (await call("set_legal_competences", { curriculumId: otherId, legalCompetences: [{ name: "x", grade: 4 }] })).legalCompetences[0].id;
     const refused = await refusal(call("set_competences", { curriculumId, competences: entries.map((entry, index) => (index === 0 ? { ...entry, legalId: foreign } : entry)) }));
     assert.deepEqual([refused.status, refused.problems.map((problem) => problem.field)], [400, ["competences[0].legalId"]]);
-    const bad = await refusal(call("set_legal_competences", { curriculumId, legalCompetences: [{ id: l1, name: "" }, { id: foreign, name: "y", semester: "third" }, { name: "z", source: "x".repeat(301) }] }));
+    const bad = await refusal(call("set_legal_competences", { curriculumId, legalCompetences: [{ id: l1, name: "" }, { id: foreign, name: "y", semester: "third" }, { name: "z", grade: 5, source: "x".repeat(301) }] }));
     assert.deepEqual([bad.status, bad.problems.map((problem) => problem.field)], [400, ["legalCompetences[0].name", "legalCompetences[1].id", "legalCompetences[1].semester", "legalCompetences[2].source"]]);
     assert.equal((await curriculum()).legalCompetences.length, 3, "nothing is stored");
 
@@ -2279,8 +2279,8 @@ describe("planned graded work over MCP (assessments-from-planning)", () => {
     const column = await direct("create_column", { courseId, kind: "homework", date: "2036-10-06", name: "CDI", competences: [ids[0], ids[1]] });
     await call("set_results", { columnId: column.id, results: [{ username: "if150001", percent: 80 }] });
     const sheet = await call("get_gradebook", { courseId, semester: "ws" });
-    assert.deepEqual(sheet.legalCompetences.map(({ id, number, name, description, subjectMatter, source: from, semester }) => [id, number, name, description, subjectMatter, from, semester])[0], [l1, 1, names[0], sentence, `Lehrstoff ${names[0]}`, source, "first"]);
-    assert.deepEqual(sheet.competences.map(({ label, legalId }) => [label, legalId]), [["1.1", l1], ["1.2", l1], ["1.3", l1], ["1.4", l1], ["2.1", l2], ["–.1", null]]);
+    assert.deepEqual(sheet.legalCompetences.map(({ id, number, name, description, subjectMatter, source: from, semester }) => [id, number, name, description, subjectMatter, from, semester])[0], [l1, "5.1", names[0], sentence, `Lehrstoff ${names[0]}`, source, "first"]);
+    assert.deepEqual(sheet.competences.map(({ label, legalId }) => [label, legalId]), [["5.1.1", l1], ["5.1.2", l1], ["5.1.3", l1], ["5.1.4", l1], ["5.2.1", l2], ["5.–.1", null]]);
     const some = { id: l1, state: "some", assessed: [ids[0], ids[1]], open: [ids[2], ids[3]] };
     assert.deepEqual(sheet.legalCoverage, { course: [some, { id: l2, state: "none", assessed: [], open: [ids[4]] }, { id: l3, state: "empty", assessed: [], open: [] }], students: { if150001: [some, { id: l2, state: "none", assessed: [], open: [ids[4]] }, { id: l3, state: "empty", assessed: [], open: [] }] } });
     assert.doesNotMatch(JSON.stringify(sheet.legalCoverage), /percent|grade|fraction/);
@@ -2293,7 +2293,7 @@ describe("planned graded work over MCP (assessments-from-planning)", () => {
     // One left out: removed, named with its four competences, which keep every tick.
     const shorter = await call("set_legal_competences", { curriculumId, legalCompetences: completed.legalCompetences.filter((each) => each.id !== l1).map(({ id, name }) => ({ id, name })) });
     assert.deepEqual(shorter.removed.map(({ id, name, competences }) => [id, name, competences.map((each) => each.id)]), [[l1, names[0], ids.slice(0, 4)]]);
-    assert.deepEqual((await curriculum()).competences.map(({ label }) => label), ["1.1", "–.1", "–.2", "–.3", "–.4", "–.5"]);
+    assert.deepEqual((await curriculum()).competences.map(({ label }) => label), ["5.1.1", "5.–.1", "5.–.2", "5.–.3", "5.–.4", "5.–.5"]);
     assert.deepEqual((await itemsNow())[0].competences, [ids[0]]);
     assert.deepEqual((await call("get_gradebook", { courseId, semester: "ws", students: false })).columns.find((each) => each.id === column.id).competences.own, [ids[0], ids[1]]);
 
@@ -2350,5 +2350,97 @@ describe("planned graded work over MCP (assessments-from-planning)", () => {
     const [sitting] = (await lessonAt(lesson.date, lesson.period)).sittings;
     assert.deepEqual([sitting.graded, sitting.units.map((unit) => [unit.categoryId, unit.questions])], ["onlinetest", [[units.cqrs, 12]]]);
     assert.equal(entry.planned.kind, "onlinetest");
+  });
+});
+
+describe("grades over MCP (subject-curriculum)", () => {
+  let school;
+  let world;
+  let call;
+  let asOther;
+  const k8s = { pods: "TOPICS/WMC 4/(02) Kubernetes/(01) Pods (PRES).md", homework: "TOPICS/WMC 4/(02) Kubernetes/(02) Deployments (HW).md" };
+
+  before(async () => {
+    world = await openPlanned();
+    for (const file of Object.values(k8s)) world.write(file, "# Page\n\nSome work to do.\n");
+    await world.rescan();
+    school = plannedSchool(world.db);
+    enterTeacher(world.db, school.klass.id, "tdent");
+    const tools = examTools(world.db, { periods: gradedPeriods, directory: () => ({ people: [], state: "ready" }) });
+    const handled = caller(tools);
+    // Through the schema as the endpoint reads it; one that is no plain shape parses itself.
+    const parsed = (name, args) => {
+      const schema = tools.find((tool) => tool.name === name).inputSchema;
+      return typeof schema.parse === "function" ? schema.parse(args) : z.object(schema).parse(args);
+    };
+    call = (name, args = {}) => handled(name, parsed(name, args));
+    asOther = (name, args = {}) => handled(name, parsed(name, args), otherTeacher);
+  });
+
+  after(() => world.close());
+
+  test("set_curriculum takes a grade for each block and refuses a block without one; get_curriculum and list_curricula name the grades", async () => {
+    const curriculumId = school.curriculum.id;
+    const blocks = [
+      { grade: 5, semester: 1, title: "Architecture", items: [{ kind: "page", path: gradedPages.homework }] },
+      { grade: 4, semester: 2, title: "Kubernetes", items: [{ kind: "page", path: k8s.pods }, { kind: "page", path: k8s.homework }] },
+    ];
+    const refused = await refusal(call("set_curriculum", { curriculumId, name: "WMC", blocks: [blocks[0], { semester: 1, title: "No grade", items: [] }] }));
+    assert.deepEqual([refused.status, refused.problems.map((problem) => problem.field)], [400, ["blocks[1].grade"]]);
+    assert.equal((await call("get_curriculum", { curriculumId })).name, "WMC 5", "nothing is written");
+    const written = await call("set_curriculum", { curriculumId, name: "WMC", blocks });
+    assert.deepEqual(written.blocks.map((block) => [block.grade, block.semester, block.title]), [[4, 2, "Kubernetes"], [5, 1, "Architecture"]]);
+    assert.deepEqual((await call("list_curricula")).curricula.find((each) => each.id === curriculumId).grades, [4, 5]);
+  });
+
+  test("the regulation entered in one call over the grades 1 to 5; competences with their grade, taughtGrade and shift; one grade read alone", async () => {
+    const curriculumId = school.curriculum.id;
+    const twelve = [1, 1, 2, 2, 3, 3, 4, 4, 4, 5, 5, 5].map((grade, index) => ({ name: `Legal ${index + 1}`, grade, semester: index % 2 === 0 ? "first" : "second" }));
+    const { legalCompetences } = await call("set_legal_competences", { curriculumId, legalCompetences: twelve });
+    assert.deepEqual(legalCompetences.map((each) => each.number), ["1.1", "1.2", "2.1", "2.2", "3.1", "3.2", "4.1", "4.2", "4.3", "5.1", "5.2", "5.3"]);
+    assert.deepEqual(legalCompetences.map((each) => [each.grade, each.semester, each.taughtGrade, each.taughtSemester]).slice(-1), [[5, "second", null, null]]);
+    const five = legalCompetences.find((each) => each.number === "5.1");
+    const { competences } = await call("set_competences", {
+      curriculumId,
+      competences: [{ name: "Explain", legalId: five.id }, { name: "Design", legalId: five.id }, { name: "Run on Kubernetes", legalId: five.id, grade: 4 }, { name: "Teamwork", grade: 4 }],
+    });
+    assert.deepEqual(competences.map(({ label, grade, taughtGrade, shift }) => [label, grade, taughtGrade, shift]), [["5.1.1", null, 5, null], ["5.1.2", null, 5, null], ["5.1.3", 4, 4, "forward"], ["4.–.1", 4, 4, null]]);
+    const refused = await refusal(call("set_competences", { curriculumId, competences: [...competences.map(({ id, name }) => ({ id, name })), { name: "No grade" }] }));
+    assert.deepEqual(refused.problems.map((problem) => problem.field), ["competences[4].grade"]);
+    // One grade, as its page shows it.
+    await call("set_lesson_plan", { curriculumId, name: "WMC 4", grade: 4, firstSemester: [], secondSemester: [] });
+    const four = await call("get_curriculum", { curriculumId, grade: 4 });
+    assert.deepEqual([four.grade, four.blocks.map((block) => block.title), four.lessonPlans.map((each) => [each.name, each.grade])], [4, ["Kubernetes"], [["WMC 4", 4]]]);
+    assert.deepEqual(four.competences.map(({ label, taughtGrade, shift }) => [label, taughtGrade, shift]), [["5.1.3", 4, "forward"], ["4.–.1", 4, null]]);
+    assert.deepEqual((await call("get_curriculum", { curriculumId })).lessonPlans.map((each) => [each.name, each.grade]), [["WMC 4", 4], ["WMC 5", 5]]);
+    assert.deepEqual((await call("list_lesson_plans", { curriculumId })).map((each) => [each.name, each.grade]), [["WMC 4", 4], ["WMC 5", 5]]);
+    assert.equal((await refusal(call("set_lesson_plan", { curriculumId, name: "No grade", firstSemester: [], secondSemester: [] }))).status, 400);
+    // A legal competence assigned to another grade and semester, and taken back.
+    const assign = (taught) => call("set_legal_competences", { curriculumId, legalCompetences: legalCompetences.map(({ id, name }) => (id === five.id ? { id, name, ...taught } : { id, name })) });
+    const assigned = (await assign({ taughtGrade: 4, taughtSemester: "year" })).legalCompetences.find((each) => each.id === five.id);
+    assert.deepEqual([assigned.number, assigned.grade, assigned.taughtGrade, assigned.taughtSemester], ["5.1", 5, 4, "year"]);
+    assert.deepEqual((await assign({ taughtGrade: null })).legalCompetences.find((each) => each.id === five.id).taughtGrade, null);
+    assert.equal((await refusal(call("set_legal_competences", { curriculumId, legalCompetences: [{ name: "No grade" }] }))).status, 400);
+  });
+
+  test("get_course names the course's grade; set_course_blocks takes a block in and gives it back, and get_lesson_log names it; a course the teacher does not see is not found", async () => {
+    const courseId = school.course().id;
+    const kubernetes = (await call("get_curriculum", { curriculumId: school.curriculum.id })).blocks.find((block) => block.title === "Kubernetes");
+    const course = await call("get_course", { courseId });
+    assert.deepEqual([course.grade, course.curriculum.lessonPlans.map((each) => each.name)], [5, ["WMC 5"]]);
+    assert.deepEqual((await call("get_lesson_log", { courseId, from: mondays[0], to: mondays[0] })).takenIn, []);
+    const taken = await call("set_course_blocks", { courseId, takeIn: [kubernetes.id] });
+    assert.deepEqual(taken.takenIn.map((each) => [each.blockId, each.grade, each.semester, each.title, each.by]), [[kubernetes.id, 4, 2, "Kubernetes", "tdent"]]);
+    const log = await call("get_lesson_log", { courseId, from: mondays[0], to: mondays[0] });
+    assert.deepEqual([log.grade, log.takenIn.map((each) => each.title)], [5, ["Kubernetes"]]);
+    const own = (await call("get_curriculum", { curriculumId: school.curriculum.id })).blocks.find((block) => block.title === "Architecture");
+    assert.equal((await refusal(call("set_course_blocks", { courseId, takeIn: [own.id] }))).status, 400);
+    assert.equal((await refusal(call("set_course_blocks", { courseId }))).status, 400);
+    assert.equal((await refusal(asOther("set_course_blocks", { courseId, takeIn: [kubernetes.id] }))).status, 404);
+    assert.equal((await refusal(caller(examTools(world.db, { periods: gradedPeriods, directory: () => ({ people: [], state: "ready" }) }))("set_course_blocks", { courseId, takeIn: [kubernetes.id] }, student))).status, 403);
+    assert.deepEqual((await call("set_course_blocks", { courseId, giveBack: [kubernetes.id] })).takenIn, []);
+    // A lesson plan of another grade is refused for the course.
+    const four = (await call("list_lesson_plans", { curriculumId: school.curriculum.id })).find((each) => each.grade === 4);
+    assert.equal((await refusal(call("update_course", { courseId, lessonPlanId: four.id }))).status, 400);
   });
 });

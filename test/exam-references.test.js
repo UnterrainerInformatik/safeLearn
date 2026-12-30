@@ -295,7 +295,7 @@ describe("curricula, lesson plans and info pages", () => {
     const third = createCourse(db, createClass(db, ids.year, { name: "4ihif" }).id, { subject: "WMC", language: "de", weights });
     ids.third = third.id;
     const curriculum = db.prepare("INSERT INTO curriculum (name) VALUES ('WMC 4') RETURNING id").get().id;
-    const block = db.prepare("INSERT INTO curriculum_block (curriculum_id, semester, position, title) VALUES (?, 1, 0, 'JPA') RETURNING id").get(curriculum).id;
+    const block = db.prepare("INSERT INTO curriculum_block (curriculum_id, grade, semester, position, title) VALUES (?, 4, 1, 0, 'JPA') RETURNING id").get(curriculum).id;
     db.prepare("INSERT INTO curriculum_item (block_id, position, kind, path, text) VALUES (?, 0, 'page', ?, 'bis Contexts')").run(block, queries);
     for (const course of [ids.course, ids.otherCourse, third.id]) {
       db.prepare("INSERT INTO plan_entry (course_id, date, period, position, path, text) VALUES (?, '2026-11-09', 1, 0, ?, 'Teil 1'), (?, '2026-11-16', 1, 0, ?, 'Teil 2')").run(course, queries, course, queries);
@@ -340,7 +340,7 @@ describe("curricula, lesson plans and info pages", () => {
   test("a moved page in one item and one entry each of two forecasts: listed once for WMC 4 with three places, one correction repairs all three", async () => {
     await planned();
     // One entry in each of two forecasts of the curriculum.
-    const forecast = (name) => db.prepare("INSERT INTO forecast (curriculum_id, name) VALUES (?, ?) RETURNING id").get(ids.curriculum, name).id;
+    const forecast = (name) => db.prepare("INSERT INTO forecast (curriculum_id, grade, name) VALUES (?, 4, ?) RETURNING id").get(ids.curriculum, name).id;
     const lesson = (forecastId) => db.prepare("INSERT INTO forecast_lesson (forecast_id, semester, position) VALUES (?, 1, 0) RETURNING id").get(forecastId).id;
     db.prepare("INSERT INTO forecast_entry (lesson_id, position, path, text) VALUES (?, 0, ?, 'Teil 1'), (?, 0, ?, NULL)").run(lesson(forecast("WMC 4")), queries, lesson(forecast("WMC 4 – Maier")), queries);
     assert.equal(grouped()[0], "curriculum WMC 4 3");

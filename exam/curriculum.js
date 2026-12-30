@@ -1,6 +1,7 @@
 /**
  * Curricula (`curriculum`, curriculum-and-lesson-plan design D1, D6): named
- * records outside any school year, each with blocks of the first or second
+ * records outside any school year, each one subject over all its grades
+ * (`curriculum-grades`), with blocks of a grade and of its first or second
  * semester, each block an ordered list of items - a corpus page with an
  * optional note, a line of text, an online test, or a divider. An online test
  * is stored as a `text` that is its title and names its settings
@@ -21,11 +22,17 @@
 import path from "node:path";
 
 import { parsePageName } from "../material-names.js";
-import { competencesOf, copyTicks, legalCompetencesOf, ticksOf } from "./competences.js";
-import { ConflictError, currentYear, inTransaction, InvalidInputError, NotFoundError, problemAt, scopeSql } from "./classes.js";
+import { checkedGrade, competencesOf, copyTicks, legalCompetencesOf, ticksOf } from "./competences.js";
+import { hasGrades } from "./course-scope.js";
+import { ConflictError, currentYear, gradeOfClass, inTransaction, InvalidInputError, NotFoundError, problemAt, scopeSql } from "./classes.js";
 import { coursesChoosing, forecastsOfCurriculum, ownCourseChoosing } from "./forecast.js";
 import { handoutPath, handoutResolves } from "./handout.js";
 import { checkedSettings, checkedTestTitle, changeSetup, copySetup, copyTestSlide, hasPlanned, isPresentation, onlineTestInUse, onlineTestSetup, plannedFields, plannedKindOf, renameOnlineTest, setTestSlide, slideFields, slideReader, sweepSetups } from "./planned-setup.js";
+
+export { courseScope } from "./course-scope.js";
+
+/** How the blocks of a curriculum are ordered: by grade once the schema has grades (migration 066), then by semester and place. */
+const blockOrder = (db) => `${hasGrades(db) ? "grade, " : ""}semester, position, id`;
 
 export const itemKinds = Object.freeze(["page", "text", "divider", "onlinetest"]);
 
@@ -219,7 +226,28 @@ export function coursesUsing(db, id, scope = null, { currentOnly = false } = {})
 }
 
 /**
- * The curricula by name, each with the number of its items (dividers not
+ * The grades curriculum `id` holds something in, in order: those of its
+ * blocks, of its legal competences - where the regulation names them and
+ * where the school teaches them -, of its competences and of its lesson plans.
+ */
+export function gradesOf(db, id) {
+  if (!hasGrades(db)) return [];
+  return db
+    .prepare(
+      `SELECT grade FROM curriculum_block WHERE curriculum_id = ?1
+       UNION SELECT grade FROM legal_competence WHERE curriculum_id = ?1
+       UNION SELECT taught_grade FROM legal_competence WHERE curriculum_id = ?1 AND taught_grade IS NOT NULL
+       UNION SELECT grade FROM competence WHERE curriculum_id = ?1 AND grade IS NOT NULL
+       UNION SELECT grade FROM forecast WHERE curriculum_id = ?1
+       ORDER BY 1`
+    )
+    .all(id)
+    .map((row) => row.grade);
+}
+
+/**
+ * The curricula by name, each with the `grades` it holds blocks or legal
+ * competences in, the number of its items (dividers not
  * counted) and the courses of the current school year that use it, as far as
  * `scope` sees their classes, and the numbers of its `competences` and `legalCompetences`. With `insights`, which only the page's route
  * asks for (planning-page-insights D10), also how many `lessonPlans` it has
@@ -229,12 +257,14 @@ export function listCurricula(db, scope = null, { insights = false } = {}) {
   if (!hasCurricula(db)) return [];
   const count = db.prepare("SELECT COUNT(*) AS n FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE b.curriculum_id = ? AND i.kind <> 'divider'");
   const paths = db.prepare("SELECT i.path FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE b.curriculum_id = ? AND i.kind = 'page'");
+  const grades = db.prepare("SELECT grade FROM curriculum_block WHERE curriculum_id = ?1 UNION SELECT grade FROM legal_competence WHERE curriculum_id = ?1 ORDER BY 1");
   return db
     .prepare("SELECT * FROM curriculum ORDER BY name COLLATE NOCASE")
     .all()
     .map((row) => ({
       id: row.id,
       name: row.name,
+      grades: grades.all(row.id).map((each) => each.grade),
       items: count.get(row.id).n,
       competences: competencesOf(db, row.id).length,
       legalCompetences: legalCompetencesOf(db, row.id).length,
@@ -270,8 +300,9 @@ export function testHintsOf(db, id) {
 }
 
 /**
- * One curriculum: its name and its blocks in order - the first semester's,
- * then the second's - each with its items in order. `usedBy` is the number of
+ * One curriculum: its name, the `grades` it holds something in (`gradesOf`)
+ * and its blocks in order - by grade, the first semester's, then the
+ * second's - each with its `grade` and its items in order. `usedBy` is the number of
  * courses of open years that use it, for the confirmation of deleting it.
  * `competences` are its competences in order (`competencesOf`), each with its
  * `label` and `legalId`; while there are any, its pages and online tests carry
@@ -281,50 +312,169 @@ export function testHintsOf(db, id) {
  * none carries `testHint` while it has competences; `testSlidesWithoutQuestions`
  * counts the test slides without a question set, each page once (slide-tests).
  * `forecasts` lists its forecasts by name (several-lesson-plans D3), each
- * with the courses of the current year that chose it as far as `scope` sees
+ * with its `grade`, the courses of the current year that chose it as far as `scope` sees
  * them, `count` the courses of open years that chose it, and `own`, the only one of `username`'s own courses that chose it, or
  * null.
+ *
+ * With `grade` it is the curriculum as the page of that grade shows it
+ * (`curriculum-grades`): the blocks and the lesson plans of that grade alone,
+ * and as `competences` those taught in that grade and every other one ticked
+ * on a page or an online test of that grade, each of the latter told by its
+ * `taughtGrade`; `legalCompetences` are those of the competences listed and
+ * those the regulation names for the grade or the school teaches in it.
+ * `grade` then names the grade asked for. The test hints stay the whole
+ * curriculum's: a competence assessed in another grade needs no test here.
  */
-export function getCurriculum(db, id, scope = null, { username = null } = {}) {
+export function getCurriculum(db, id, scope = null, { username = null, grade = null } = {}) {
   const row = curriculumRow(db, id);
+  const only = grade === null || grade === undefined ? null : checkedGrade(grade);
   const items = db.prepare("SELECT * FROM curriculum_item WHERE block_id = ? ORDER BY position, id");
   const competences = competencesOf(db, id);
   const ticks = competences.length > 0 ? ticksOf(db, id, competences) : null;
   const slides = slideReader(db, id);
-  const blocks = db
-    .prepare("SELECT * FROM curriculum_block WHERE curriculum_id = ? ORDER BY semester, position, id")
+  const every = db
+    .prepare(`SELECT * FROM curriculum_block WHERE curriculum_id = ? ORDER BY ${blockOrder(db)}`)
     .all(id)
-    .map((block) => ({ id: block.id, semester: block.semester, position: block.position, title: block.title, items: items.all(block.id).map((item) => itemView(db, id, item, ticks, slides)) }));
+    .map((block) => ({ id: block.id, grade: block.grade ?? null, semester: block.semester, position: block.position, title: block.title, items: items.all(block.id).map((item) => itemView(db, id, item, ticks, slides)) }));
+  if (ticks) withTestHints(competences, every.flatMap((block) => block.items));
+  const blocks = only === null ? every : every.filter((block) => block.grade === only);
   const all = blocks.flatMap((block) => block.items);
-  if (ticks) withTestHints(competences, all);
   const testSlidesWithoutQuestions = new Set(all.filter((item) => item.testRequired && item.questions === 0).map((item) => item.path)).size;
-  const forecasts = forecastsOfCurriculum(db, id).map((forecast) => ({
-    ...forecast,
-    courses: coursesChoosing(db, forecast.id, scope, { currentOnly: true }),
-    // All courses of open years that chose it, for the confirmation of deleting it.
-    count: coursesChoosing(db, forecast.id).length,
-    own: ownCourseChoosing(db, forecast.id, username),
+  const forecasts = forecastsOfCurriculum(db, id)
+    .filter((forecast) => only === null || forecast.grade === only)
+    .map((forecast) => ({
+      ...forecast,
+      courses: coursesChoosing(db, forecast.id, scope, { currentOnly: true }),
+      // All courses of open years that chose it, for the confirmation of deleting it.
+      count: coursesChoosing(db, forecast.id).length,
+      own: ownCourseChoosing(db, forecast.id, username),
+    }));
+  const legalCompetences = legalCompetencesOf(db, id);
+  const shown = only === null ? { competences, legalCompetences } : competencesOfGrade(only, competences, legalCompetences, all);
+  return {
+    id: row.id,
+    name: row.name,
+    grades: gradesOf(db, id),
+    ...(only === null ? {} : { grade: only }),
+    ...shown,
+    blocks,
+    testSlidesWithoutQuestions,
+    usedBy: coursesUsing(db, id).length,
+    // On the page of a grade, the courses that work on it: those of its classes and those without a grade.
+    courses: coursesUsing(db, id, scope, { currentOnly: true }).filter((course) => only === null || [only, null].includes(gradeOfClass(course.className))),
+    forecasts,
+  };
+}
+
+/**
+ * A curriculum as its first page plans it (`curriculum-grades`, "The
+ * curriculum's first page plans the subject over its grades"): `{ id, name,
+ * grades, legalCompetences, competences, blocks, told, usedBy, courses }`.
+ * `blocks` are told by title alone, `{ id, grade, semester, position, title,
+ * items }`, `items` the number of what a block holds, dividers not counted.
+ * `courses` are those of the current year that use it, as far as `scope`
+ * sees them, each with its `grade`.
+ *
+ * `told` says per grade where the school departs from the regulation, derived
+ * here and stored nowhere: `[{ grade, legal, fromOther }]`, a grade for each
+ * of `grades`. `legal` holds one entry for each legal competence the
+ * regulation names for the grade, `{ id, here, forward, back, none,
+ * uncarried, elsewhere }`: the ids of its competences taught in the grade,
+ * those brought forward and those moved back as `{ id, grade }` with the
+ * grade they are taught in, `none` when it has no competence, `uncarried`
+ * the ids of those no page and no online test of any block carries, and
+ * `elsewhere` those carried only by blocks of another grade than the one
+ * they are taught in, `{ id, block: { id, title, grade } }` with the first
+ * such block. `fromOther` lists the competences taught in the grade and
+ * required in another, `{ id, grade }` with the grade the regulation names.
+ */
+export function subjectOf(db, id, scope = null) {
+  const row = curriculumRow(db, id);
+  const competences = competencesOf(db, id);
+  const legalCompetences = legalCompetencesOf(db, id);
+  const grades = gradesOf(db, id);
+  const count = db.prepare("SELECT COUNT(*) AS n FROM curriculum_item WHERE block_id = ? AND kind <> 'divider'");
+  const blocks = db
+    .prepare("SELECT * FROM curriculum_block WHERE curriculum_id = ? ORDER BY grade, semester, position, id")
+    .all(id)
+    .map((block) => ({ id: block.id, grade: block.grade, semester: block.semester, position: block.position, title: block.title, items: count.get(block.id).n }));
+  // The blocks that carry each competence, in the curriculum's order: by a tick of a page or of an online test, its own or derived.
+  const carriers = new Map();
+  if (competences.length > 0) {
+    const ticks = ticksOf(db, id, competences);
+    const items = db.prepare("SELECT path, setup_id FROM curriculum_item WHERE block_id = ? AND (path IS NOT NULL OR setup_id IS NOT NULL) ORDER BY position, id");
+    for (const block of blocks) {
+      for (const item of items.all(block.id)) {
+        const setup = item.path === null ? ticks.setups.get(item.setup_id) : null;
+        for (const competence of item.path !== null ? ticks.pages.get(item.path) ?? [] : [...(setup?.own ?? []), ...(setup?.derived ?? [])]) {
+          if (!carriers.has(competence)) carriers.set(competence, []);
+          if (!carriers.get(competence).includes(block)) carriers.get(competence).push(block);
+        }
+      }
+    }
+  }
+  const told = grades.map((grade) => ({
+    grade,
+    legal: legalCompetences
+      .filter((legal) => legal.grade === grade)
+      .map((legal) => {
+        const own = competences.filter((competence) => competence.legalId === legal.id);
+        const moved = (shift) => own.filter((competence) => competence.shift === shift).map((competence) => ({ id: competence.id, grade: competence.taughtGrade }));
+        return {
+          id: legal.id,
+          here: own.filter((competence) => competence.taughtGrade === grade).map((competence) => competence.id),
+          forward: moved("forward"),
+          back: moved("back"),
+          none: own.length === 0,
+          uncarried: own.filter((competence) => !carriers.has(competence.id)).map((competence) => competence.id),
+          elsewhere: own.flatMap((competence) => {
+            const blocksOf = carriers.get(competence.id) ?? [];
+            if (blocksOf.length === 0 || blocksOf.some((block) => block.grade === competence.taughtGrade)) return [];
+            const [{ id: blockId, title, grade: blockGrade }] = blocksOf;
+            return [{ id: competence.id, block: { id: blockId, title, grade: blockGrade } }];
+          }),
+        };
+      }),
+    fromOther: competences.filter((competence) => competence.taughtGrade === grade && competence.requiredGrade !== null && competence.requiredGrade !== grade).map((competence) => ({ id: competence.id, grade: competence.requiredGrade })),
   }));
-  return { id: row.id, name: row.name, legalCompetences: legalCompetencesOf(db, id), competences, blocks, testSlidesWithoutQuestions, usedBy: coursesUsing(db, id).length, courses: coursesUsing(db, id, scope, { currentOnly: true }), forecasts };
+  const courses = coursesUsing(db, id, scope, { currentOnly: true }).map((course) => ({ ...course, grade: gradeOfClass(course.className) }));
+  // Its lesson plans by name and grade, each with the courses of the current year that chose it, as the grade's page lists them.
+  const forecasts = forecastsOfCurriculum(db, id).map((forecast) => ({ ...forecast, courses: coursesChoosing(db, forecast.id, scope, { currentOnly: true }), count: coursesChoosing(db, forecast.id).length }));
+  return { id: row.id, name: row.name, grades, legalCompetences, competences, blocks, told, forecasts, usedBy: coursesUsing(db, id).length, courses };
+}
+
+/**
+ * The competences the page of `grade` shows as columns (`curriculum-grades`):
+ * those taught in the grade, and every other one ticked on one of `items`,
+ * the grade's own. The legal competences with them: those of the competences
+ * listed, those the regulation names for the grade and those the school
+ * teaches in it, so that a new one can be divided there.
+ */
+function competencesOfGrade(grade, competences, legalCompetences, items) {
+  const ticked = new Set(items.flatMap((item) => [...(item.competences ?? []), ...(item.derivedCompetences ?? [])]));
+  const listed = competences.filter((competence) => competence.taughtGrade === grade || ticked.has(competence.id));
+  const legalIds = new Set(listed.map((competence) => competence.legalId));
+  return { competences: listed, legalCompetences: legalCompetences.filter((legal) => legalIds.has(legal.id) || legal.grade === grade || legal.taughtGrade === grade) };
 }
 
 /**
  * The curriculum a course uses as `{ id, name, forecasts }`, or null - also
  * for one deleted since (a closed year's). `forecasts`: its forecasts by
- * name, `{ id, name }`, the choice a course has (`lesson-forecast`).
+ * name, `{ id, name, grade }`, the choice a course has (`lesson-forecast`):
+ * those of the course's `grade`, all of them for a course without one.
  */
-export function curriculumOfCourse(db, curriculumId) {
+export function curriculumOfCourse(db, curriculumId, grade = null) {
   if (curriculumId === null || curriculumId === undefined || !hasCurricula(db)) return null;
   const row = db.prepare("SELECT id, name FROM curriculum WHERE id = ?").get(curriculumId);
   if (!row) return null;
-  return { id: row.id, name: row.name, forecasts: forecastsOfCurriculum(db, row.id) };
+  return { id: row.id, name: row.name, forecasts: forecastsOfCurriculum(db, row.id).filter((forecast) => grade === null || forecast.grade === null || forecast.grade === grade) };
 }
 
 // ------------------------------------------------------------------ writes
 
-/** Renumbers the blocks of a semester densely, in their current order. */
-function renumberBlocks(db, curriculumId, semester) {
-  const rows = db.prepare("SELECT id FROM curriculum_block WHERE curriculum_id = ? AND semester = ? ORDER BY position, id").all(curriculumId, semester);
+/** Renumbers the blocks of a grade's semester densely, in their current order. */
+function renumberBlocks(db, curriculumId, grade, semester) {
+  const rows = db.prepare("SELECT id FROM curriculum_block WHERE curriculum_id = ? AND grade = ? AND semester = ? ORDER BY position, id").all(curriculumId, grade, semester);
   const update = db.prepare("UPDATE curriculum_block SET position = ? WHERE id = ?");
   rows.forEach((row, index) => update.run(index, row.id));
 }
@@ -391,14 +541,17 @@ export function deleteCurriculum(db, id, scope = null) {
   return { deleted: id, name: row.name, courses };
 }
 
-/** Adds a block to a semester, at `position` (the end without one). Answers the curriculum. */
-export function addBlock(db, curriculumId, { semester, title, position } = {}) {
+/** Adds a block to a semester of a grade, at `position` (the end without one); a block without a grade is refused. Answers the curriculum. */
+export function addBlock(db, curriculumId, { grade, semester, title, position } = {}) {
   curriculumRow(db, curriculumId);
-  const values = { semester: checkedSemester(semester), title: checkedTitle(title) };
+  const values = { grade: checkedGrade(grade), semester: checkedSemester(semester), title: checkedTitle(title) };
   inTransaction(db, () => {
-    const ids = db.prepare("SELECT id FROM curriculum_block WHERE curriculum_id = ? AND semester = ? ORDER BY position, id").all(curriculumId, values.semester).map((row) => row.id);
+    const ids = db
+      .prepare("SELECT id FROM curriculum_block WHERE curriculum_id = ? AND grade = ? AND semester = ? ORDER BY position, id")
+      .all(curriculumId, values.grade, values.semester)
+      .map((row) => row.id);
     const at = checkedPosition(position, ids.length);
-    const { lastInsertRowid } = db.prepare("INSERT INTO curriculum_block (curriculum_id, semester, position, title) VALUES (?, ?, ?, ?)").run(curriculumId, values.semester, at, values.title);
+    const { lastInsertRowid } = db.prepare("INSERT INTO curriculum_block (curriculum_id, grade, semester, position, title) VALUES (?, ?, ?, ?, ?)").run(curriculumId, values.grade, values.semester, at, values.title);
     ids.splice(at, 0, Number(lastInsertRowid));
     writeOrder(db, "curriculum_block", ids);
   });
@@ -412,20 +565,28 @@ export function renameBlock(db, blockId, { title } = {}) {
   return getCurriculum(db, block.curriculum_id);
 }
 
-/** Moves a block to `position` of `semester` (its own without one). Answers the curriculum. */
-export function moveBlock(db, blockId, { semester, position } = {}) {
+/**
+ * Moves a block to `position` of `semester` of `grade` (each its own without
+ * one). In another grade it holds the items, notes and ticks it held, and the
+ * lesson plans and lesson logs that name its items still name them. Answers
+ * the curriculum.
+ */
+export function moveBlock(db, blockId, { grade, semester, position } = {}) {
   const block = blockRow(db, blockId);
-  const target = semester === undefined || semester === null ? block.semester : checkedSemester(semester);
+  const target = {
+    grade: grade === undefined || grade === null ? block.grade : checkedGrade(grade),
+    semester: semester === undefined || semester === null ? block.semester : checkedSemester(semester),
+  };
   inTransaction(db, () => {
     const ids = db
-      .prepare("SELECT id FROM curriculum_block WHERE curriculum_id = ? AND semester = ? AND id <> ? ORDER BY position, id")
-      .all(block.curriculum_id, target, blockId)
+      .prepare("SELECT id FROM curriculum_block WHERE curriculum_id = ? AND grade = ? AND semester = ? AND id <> ? ORDER BY position, id")
+      .all(block.curriculum_id, target.grade, target.semester, blockId)
       .map((row) => row.id);
     const at = checkedPosition(position, ids.length);
-    db.prepare("UPDATE curriculum_block SET semester = ? WHERE id = ?").run(target, blockId);
+    db.prepare("UPDATE curriculum_block SET grade = ?, semester = ? WHERE id = ?").run(target.grade, target.semester, blockId);
     ids.splice(at, 0, blockId);
     writeOrder(db, "curriculum_block", ids);
-    if (target !== block.semester) renumberBlocks(db, block.curriculum_id, block.semester);
+    if (target.grade !== block.grade || target.semester !== block.semester) renumberBlocks(db, block.curriculum_id, block.grade, block.semester);
   });
   return getCurriculum(db, block.curriculum_id);
 }
@@ -435,7 +596,7 @@ export function removeBlock(db, blockId) {
   const block = blockRow(db, blockId);
   inTransaction(db, () => {
     db.prepare("DELETE FROM curriculum_block WHERE id = ?").run(blockId);
-    renumberBlocks(db, block.curriculum_id, block.semester);
+    renumberBlocks(db, block.curriculum_id, block.grade, block.semester);
     sweepSetups(db, block.curriculum_id);
   });
   return getCurriculum(db, block.curriculum_id);
@@ -565,7 +726,10 @@ export function curriculumOfItem(db, itemId) {
  * tick. The settings of planned graded work not sent stay, a page's by its
  * path and an online test's by its title (assessments-from-planning D2), and
  * so does the mark "test required" of a presentation that does not say
- * (slide-tests D9). Answers the curriculum.
+ * (slide-tests D9). Each block names its `grade`, and one without is refused
+ * (`curriculum-grades`). A block sent with the title of one the curriculum
+ * holds keeps that one's id, so the courses that took it in still do; its
+ * items are written anew like every other. Answers the curriculum.
  */
 export function setCurriculum(db, { curriculumId = null, name, blocks } = {}) {
   if (curriculumId !== null && curriculumId !== undefined) curriculumRow(db, curriculumId);
@@ -592,6 +756,7 @@ export function setCurriculum(db, { curriculumId = null, name, blocks } = {}) {
   }
   if (!Array.isArray(blocks)) problems.push(problemAt("blocks", "exam.errors.curriculum.blocks"));
   const checkedBlocks = (Array.isArray(blocks) ? blocks : []).map((block, b) => ({
+    grade: attempt(`blocks[${b}].grade`, () => checkedGrade(block?.grade)),
     semester: attempt(`blocks[${b}].semester`, () => checkedSemester(block?.semester)),
     title: attempt(`blocks[${b}].title`, () => checkedTitle(block?.title)),
     items: Array.isArray(block?.items)
@@ -605,18 +770,38 @@ export function setCurriculum(db, { curriculumId = null, name, blocks } = {}) {
   }
   const id = inTransaction(db, () => {
     let target = curriculumId;
+    // The blocks there are, by title: one sent under the same title keeps its id.
+    const kept = new Map();
     if (target === null || target === undefined) {
       target = Number(db.prepare("INSERT INTO curriculum (name) VALUES (?)").run(checkedNameValue).lastInsertRowid);
     } else {
       db.prepare("UPDATE curriculum SET name = ? WHERE id = ?").run(checkedNameValue, target);
-      db.prepare("DELETE FROM curriculum_block WHERE curriculum_id = ?").run(target);
+      for (const row of db.prepare("SELECT id, title FROM curriculum_block WHERE curriculum_id = ? ORDER BY grade, semester, position, id").all(target)) {
+        const key = row.title.toLowerCase();
+        kept.set(key, [...(kept.get(key) ?? []), row.id]);
+      }
     }
-    const positions = { 1: 0, 2: 0 };
-    const insertBlock = db.prepare("INSERT INTO curriculum_block (curriculum_id, semester, position, title) VALUES (?, ?, ?, ?)");
+    const positions = new Map();
+    const insertBlock = db.prepare("INSERT INTO curriculum_block (curriculum_id, grade, semester, position, title) VALUES (?, ?, ?, ?, ?)");
+    const reuseBlock = db.prepare("UPDATE curriculum_block SET grade = ?, semester = ?, position = ?, title = ? WHERE id = ?");
+    const written = new Set();
     for (const block of checkedBlocks) {
-      const blockId = Number(insertBlock.run(target, block.semester, positions[block.semester]++, block.title).lastInsertRowid);
-      insertItems(db, target, blockId, 0, block.items);
+      const place = `${block.grade} ${block.semester}`;
+      const position = positions.get(place) ?? 0;
+      positions.set(place, position + 1);
+      const known = kept.get(block.title.toLowerCase())?.shift();
+      if (known === undefined) {
+        const blockId = Number(insertBlock.run(target, block.grade, block.semester, position, block.title).lastInsertRowid);
+        written.add(blockId);
+        insertItems(db, target, blockId, 0, block.items);
+        continue;
+      }
+      reuseBlock.run(block.grade, block.semester, position, block.title, known);
+      db.prepare("DELETE FROM curriculum_item WHERE block_id = ?").run(known);
+      written.add(known);
+      insertItems(db, target, known, 0, block.items);
     }
+    for (const ids of kept.values()) for (const id of ids) if (!written.has(id)) db.prepare("DELETE FROM curriculum_block WHERE id = ?").run(id);
     sweepSetups(db, target);
     return target;
   });

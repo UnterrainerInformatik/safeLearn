@@ -207,14 +207,14 @@ function twoClasses(db) {
   };
   // A curriculum belongs to no class (`curriculum`): every teacher reads and changes it; both courses use it.
   const curriculum = db.prepare("INSERT INTO curriculum (name) VALUES ('Shared') RETURNING id").get();
-  curriculum.block = db.prepare("INSERT INTO curriculum_block (curriculum_id, semester, position, title) VALUES (?, 1, 0, 'Block') RETURNING id").get(curriculum.id).id;
+  curriculum.block = db.prepare("INSERT INTO curriculum_block (curriculum_id, grade, semester, position, title) VALUES (?, 4, 1, 0, 'Block') RETURNING id").get(curriculum.id).id;
   curriculum.item = db.prepare("INSERT INTO curriculum_item (block_id, position, kind, text) VALUES (?, 0, 'text', 'Item') RETURNING id").get(curriculum.block).id;
   // Its competence as well (`competences`).
-  curriculum.competence = db.prepare("INSERT INTO competence (curriculum_id, position, name) VALUES (?, 0, 'Shared') RETURNING id").get(curriculum.id).id;
+  curriculum.competence = db.prepare("INSERT INTO competence (curriculum_id, grade, position, name) VALUES (?, 4, 0, 'Shared') RETURNING id").get(curriculum.id).id;
   // And a legal competence above it (`legal-competences`).
-  curriculum.legal = db.prepare("INSERT INTO legal_competence (curriculum_id, position, name) VALUES (?, 0, 'Shared law') RETURNING id").get(curriculum.id).id;
+  curriculum.legal = db.prepare("INSERT INTO legal_competence (curriculum_id, grade, position, name) VALUES (?, 4, 0, 'Shared law') RETURNING id").get(curriculum.id).id;
   // Its forecast belongs to no class either (`lesson-forecast`).
-  curriculum.forecast = db.prepare("INSERT INTO forecast (curriculum_id, name) VALUES (?, 'Shared') RETURNING id").get(curriculum.id).id;
+  curriculum.forecast = db.prepare("INSERT INTO forecast (curriculum_id, grade, name) VALUES (?, 4, 'Shared') RETURNING id").get(curriculum.id).id;
   curriculum.forecastLesson = db.prepare("INSERT INTO forecast_lesson (forecast_id, semester, position) VALUES (?, 1, 0) RETURNING id").get(curriculum.forecast).id;
   curriculum.forecastEntry = db.prepare("INSERT INTO forecast_entry (lesson_id, position, text) VALUES (?, 0, 'Forecast') RETURNING id").get(curriculum.forecastLesson).id;
   const spare = createQuestion(db, {
@@ -292,6 +292,8 @@ function filled(routePath, fixture) {
     testQuestion: () => foreign.testQuestion,
     group: () => "A",
     semester: () => "ws",
+    // The page of one grade of a curriculum (curriculum-grades).
+    grade: () => 4,
     n: () => 1,
     token: () => "x",
     name: () => "9zzz",

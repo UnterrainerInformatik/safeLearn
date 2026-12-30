@@ -66,7 +66,7 @@ const refusal = (fn) => {
 function school({ lessons = [], online = false, more = [] } = {}) {
   const made = plannedSchool(db, { items: [page(pages.acid), page(pages.cqrs), page(pages.homework)] });
   const units = online ? [pool(db, 3).acid] : [];
-  const block = addBlock(db, made.curriculum.id, { semester: 1, title: "Kubernetes" }).blocks.find((each) => each.title === "Kubernetes");
+  const block = addBlock(db, made.curriculum.id, { grade: 5, semester: 1, title: "Kubernetes" }).blocks.find((each) => each.title === "Kubernetes");
   addItems(db, block.id, { items: [page(k8s.pods), page(k8s.deployments), page(k8s.helm), { kind: "text", text: "Recap" }, ...(online ? [{ kind: "onlinetest", title: "Kubernetes quiz", categoryIds: units }] : []), ...more] });
   const entry = (each) => (typeof each === "string" && each.endsWith(".md") ? { path: each } : typeof each === "string" ? { text: each } : each);
   if (lessons.length > 0) setForecast(db, { forecastId: made.lp }, { firstSemester: lessons.map((entries) => ({ entries: entries.map(entry) })), secondSemester: [] });
@@ -115,7 +115,7 @@ describe("a course marks parts of its curriculum as done earlier", () => {
 
   test("refused: what is no page or online test of the curriculum, neither or both of block and items, no yes or no, a foreign block, a course without a curriculum", () => {
     const made = school();
-    const foreign = addBlock(db, createCurriculum(db, { name: "Other" }).id, { semester: 1, title: "X" }).blocks[0];
+    const foreign = addBlock(db, createCurriculum(db, { name: "Other" }).id, { grade: 5, semester: 1, title: "X" }).blocks[0];
     assert.equal(refusal(() => made.mark({ items: [{ path: pages.test }], done: true })), "exam.errors.doneEarlier.noItem");
     assert.equal(refusal(() => made.mark({ items: [{ setupId: 999 }], done: true })), "exam.errors.doneEarlier.noItem");
     assert.equal(refusal(() => made.mark({ items: [{ path: k8s.pods }, { path: "nowhere.md" }], done: true })), "exam.errors.doneEarlier.noItem");
@@ -241,8 +241,8 @@ describe("a competence can be covered earlier in a course", () => {
   /** Three competences under one legal competence: 1.1 on ACID, 1.2 on Pods and Helm, 1.3 on Pods; answers their ids as `c`. */
   function ticked(options = {}) {
     const made = school(options);
-    const legal = addLegalCompetence(db, made.curriculum.id, { name: "Systems", description: "Students can build systems." });
-    for (const name of ["Explain", "Orchestrate", "Deploy"]) addCompetence(db, made.curriculum.id, { name, legalId: legal });
+    const legal = addLegalCompetence(db, made.curriculum.id, { grade: 5, name: "Systems", description: "Students can build systems." });
+    for (const name of ["Explain", "Orchestrate", "Deploy"]) addCompetence(db, made.curriculum.id, { grade: 5, name, legalId: legal });
     const c = competencesOf(db, made.curriculum.id).map((competence) => competence.id);
     const tick = (path, index) => setTick(db, made.curriculum.id, { path, competenceId: c[index], ticked: true });
     tick(pages.acid, 0);

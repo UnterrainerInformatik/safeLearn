@@ -156,6 +156,7 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `delete_curriculum` | yes, destructive | `DELETE /exam/api/curricula/:id` - the courses that used it have none afterwards |
 | `get_lesson_log` | no | `GET /exam/api/courses/:id/plan` - a course's lesson log (*Lehrstoff*) for its year or the weeks from `from` to `to` |
 | `set_lesson_log` | yes | the lesson log's page: writes the entries of the lessons named and the notes of the weeks named; all or nothing |
+| `set_course_blocks` | yes | `PUT /exam/api/courses/:id/plan/blocks` - takes blocks of another grade of the course's curriculum in for this course (`takeIn`) or gives them back (`giveBack`); answers `takenIn` |
 | `set_done_earlier` | yes | `PUT /exam/api/courses/:id/plan/done-earlier` - marks pages and online tests of the course's curriculum, or all of a block, as done earlier in this course, or unmarks them |
 | `shift_lesson_log` | yes | `PUT /exam/api/courses/:id/plan/shift` - push or pull from a lesson on, in its column or across all |
 | `list_lesson_plans` | no | the lesson plans (*Stoffplanung*) of one curriculum or of all: id, name, curriculum, lessons a week, lessons per semester and the courses of the current year that chose each, in the caller's scope |
@@ -255,8 +256,29 @@ and for graded work the course has created already. What is done earlier is left
 shows, and `get_gradebook` tells a competence only such items would assess in `missing.coveredEarlier` instead of
 `missing.notAssessed`; a legal competence's coverage names those it rests on as `earlier`.
 
+**Grades** (`docs-exam-module.md`, Curricula): a curriculum is one subject over all its grades, 1 to 9. Every block of
+`get_curriculum` and `set_curriculum` carries a `grade` beside its `semester`; `set_curriculum` refuses a block without
+one and keeps a block's id under its title, so a course keeps what it took in. A legal competence carries the regulation's
+`grade` (required in `set_legal_competences`) and, where the school teaches it elsewhere, `taughtGrade` and
+`taughtSemester` (null: as the regulation; `taughtGrade: null` takes the assignment back). Its `number` is a string by
+grade, `5.1`. A competence carries its own `grade` (null: it follows its legal competence; required for one without a legal
+competence), the `taughtGrade` that results, the `requiredGrade` of the regulation and `shift` (`forward`, `back` or null);
+its `label` (`5.1.3`, without a legal competence `4.–.1`) never changes with an assignment. At most 24 legal competences
+stand in a grade of the regulation, and at most 24 competences are taught in a grade. `list_curricula` names each
+curriculum's `grades`; `get_curriculum` with `grade` answers one grade as its page shows it - its blocks, its lesson plans,
+the competences taught in it and those ticked on its items. A lesson plan belongs to a grade: `set_lesson_plan` takes
+`grade` when it creates one, `list_lesson_plans` and `get_lesson_plan` name it, and it changes only while no course uses
+the plan. A course works on the grade of its class, the leading digit of the class's name (`get_course` `grade`, null
+without one): `curriculum.lessonPlans` are those of its grade, `update_course` refuses a lesson plan of another grade, and
+the gradebook's `missing.notAssessed` and `legalCoverage` are limited to the competences the course owes.
+`set_course_blocks` takes `courseId` and `takeIn` or `giveBack`, lists of block ids of another grade; all or nothing. It is
+refused for a block of the course's own grade or of another curriculum, for a course without a grade or a curriculum, and
+in a closed year. `get_lesson_log` names the course's `grade` and what it took in as `takenIn` (`blockId`, `grade`,
+`semester`, `title`, `by`, `at`); a lesson plan's entry of a block that is not taken in carries `otherBlock` and no
+`planned`.
+
 **Curricula and lesson logs** (`docs-exam-module.md`, Curricula and The Lesson Log): `get_curriculum` returns
-the `blocks` in order, each with `semester`, `title` and `items` - a page (`path`, `name`, `materialKind`, `note`, `dead`),
+the `blocks` in order, each with `grade`, `semester`, `title` and `items` - a page (`path`, `name`, `materialKind`, `note`, `dead`),
 a `text` or a divider - and `usedBy`. `set_curriculum` sends the whole curriculum; to transfer a Markdown curriculum the
 client reads it, maps every linked page to its corpus path and sends the blocks in order. A refusal names every refused
 part, nothing is stored. `get_lesson_log` returns `columns`, `weeks` (Monday, `notes`, `tasks` - homework and project bricks that found no

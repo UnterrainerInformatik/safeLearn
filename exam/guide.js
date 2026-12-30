@@ -143,10 +143,10 @@ const isAhead = (lesson, now) => lesson.date > now.date || (lesson.date === now.
  * from an item this curriculum does not hold, to the first block with its page.
  */
 function blocksOf(db, curriculumId) {
-  const blocks = db.prepare("SELECT id, title FROM curriculum_block WHERE curriculum_id = ? ORDER BY semester, position, id").all(curriculumId);
+  const blocks = db.prepare("SELECT id, title FROM curriculum_block WHERE curriculum_id = ? ORDER BY grade, semester, position, id").all(curriculumId);
   const byItem = new Map();
   const byPath = new Map();
-  const items = db.prepare("SELECT i.id, i.path, i.block_id FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE b.curriculum_id = ? ORDER BY b.semester, b.position, b.id, i.position, i.id");
+  const items = db.prepare("SELECT i.id, i.path, i.block_id FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE b.curriculum_id = ? ORDER BY b.grade, b.semester, b.position, b.id, i.position, i.id");
   for (const { id, path, block_id: block } of items.all(curriculumId)) {
     byItem.set(id, block);
     if (path !== null && !byPath.has(path)) byPath.set(path, block);

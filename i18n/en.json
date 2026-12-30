@@ -946,7 +946,8 @@
         "text": "A text has 1 to 200 characters.",
         "position": "That place does not exist in this list.",
         "blocks": "Send the blocks as a list.",
-        "refused": "{count} parts were refused; nothing was stored."
+        "refused": "{count} parts were refused; nothing was stored.",
+        "grade": "A grade is a number from 1 to 9."
       },
       "plan": {
         "noPeriods": "This instance has no periods configured, so there are no lesson logs.",
@@ -1031,7 +1032,10 @@
         "dueWithoutHomework": "The lesson plan has no planned homework {name} before this due element.",
         "dueBefore": "The due element of {name} stands in a later lesson of the same semester than its planned homework.",
         "dueTwice": "{name} has a due element in the lesson plan already.",
-        "dueNote": "A due element carries no note."
+        "dueNote": "A due element carries no note.",
+        "grade": "A lesson plan belongs to a grade from 1 to 9.",
+        "gradeInUse": "{name} is used by a course, so its grade stays. Copy it for another grade.",
+        "otherGrade": "This lesson plan belongs to grade {grade}; the course works on grade {own}."
       },
       "planned": {
         "title": "An online test's title has 1 to 200 characters.",
@@ -1055,7 +1059,7 @@
         "nameTaken": "This curriculum has a competence named {name} already.",
         "description": "A competence's description has at most {max} characters.",
         "semester": "A competence belongs to the first semester, the second or the whole year.",
-        "limit": "A curriculum holds at most {max} competences.",
+        "limit": "A curriculum holds at most {max} competences in grade {grade}.",
         "none": "This competence does not exist (any more).",
         "foreign": "{id} is no competence of this curriculum.",
         "twice": "The competence {id} is named twice.",
@@ -1067,7 +1071,8 @@
         "noItemNamed": "{item} is no page and no online test of this curriculum.",
         "itemTwice": "{item} is named twice.",
         "pathOrTitle": "Name a page by its path or an online test by its title, not both.",
-        "noMark": "A project's +/− column assesses no competences."
+        "noMark": "A project's +/− column assesses no competences.",
+        "gradeNeeded": "A competence without a legal competence needs a grade."
       },
       "legalCompetences": {
         "name": "A legal competence's name has 1 to {max} characters.",
@@ -1075,11 +1080,12 @@
         "description": "A legal competence's description has at most {max} characters.",
         "subjectMatter": "A legal competence's subject matter has at most {max} characters.",
         "source": "A legal competence's source has at most {max} characters.",
-        "limit": "A curriculum holds at most {max} legal competences.",
+        "limit": "A curriculum holds at most {max} legal competences in grade {grade}.",
         "none": "This legal competence does not exist (any more).",
         "foreign": "{id} is no legal competence of this curriculum.",
         "twice": "The legal competence {id} is named twice.",
-        "list": "Send the legal competences as a list."
+        "list": "Send the legal competences as a list.",
+        "gradeNeeded": "A legal competence needs the grade the regulation names, from 1 to 9."
       },
       "slideTests": {
         "required": "Say whether the presentation requires a test: yes or no.",
@@ -1100,6 +1106,14 @@
         "noBlock": "The course's curriculum has no such block.",
         "noItem": "{item} is no page and no online test of the course's curriculum.",
         "created": "The graded work of “{title}” exists in this course already. Take it out with “Not in this class” first."
+      },
+      "courseBlocks": {
+        "noCurriculum": "This course has no curriculum, so it can take no block in.",
+        "noGrade": "The name of this course's class starts with no grade, so the course works on the whole curriculum already.",
+        "what": "Name the blocks to take in (takeIn) or to give back (giveBack) by their ids, each block once.",
+        "noBlock": "The course's curriculum has no such block.",
+        "ownGrade": "“{title}” belongs to grade {grade}, the course's own: there is nothing to take in.",
+        "notTaken": "“{title}” belongs to grade {grade}. Take the block in for this course first."
       }
     },
     "frame": {
@@ -3280,6 +3294,84 @@
       "marked": "{label} marked as done earlier.",
       "unmarked": "{label} is not done earlier any more.",
       "help": "What a class did before this school year - a block it had last year - is marked Done earlier in the panel: on a block's head for all of its pages and online tests, or on a single item once it is unfolded. For this course only, the lesson plan then passes it over, it no longer counts as not planned, it creates no graded work, and a competence only it would assess is told as covered earlier in the gradebook. Such a page can still be dragged into a lesson."
+    },
+    "grades": {
+      "heading": "Grades",
+      "none": "none yet",
+      "grade": "Grade {grade}",
+      "short": "Gr. {grade}",
+      "pages": "Grades:",
+      "allGrades": "{name}: all grades",
+      "taught": "taught",
+      "asRegulation": "as the regulation",
+      "asLegal": "as {number}",
+      "forward": "brought forward",
+      "back": "later",
+      "forwardFrom": "brought forward from grade {grade}",
+      "backFrom": "later than grade {grade}, where the regulation names it",
+      "taughtIn": "taught in grade {grade}",
+      "taughtInSemester": "taught in grade {grade}, {semester}",
+      "requiredIn": "grade {grade} by the regulation",
+      "byRegulation": "by the regulation",
+      "regulationOf": "Legal competences of grade {grade}",
+      "regulationGradeOf": "Grade the regulation names for {name}",
+      "taughtGradeOf": "Grade {name} is taught in",
+      "taughtSemesterOf": "Semester {name} is taught in",
+      "newLegalIn": "Name of a new legal competence of grade {grade}",
+      "addLegalTo": "Add a legal competence to grade {grade}",
+      "courseWorksOn": "The course works on grade {grade}:",
+      "courseWhole": "The class's name begins with no grade, so the course works on the whole curriculum:",
+      "ofCurriculum": "{name}, grade {grade}",
+      "planOption": "{name} (grade {grade})"
+    },
+    "subject": {
+      "help": "This page plans a subject over all its grades. First the legal competences, under the grade the regulation names; then the competences each is divided into; then the grade the school teaches each in; then the blocks. A block is filled on the page of its grade. Every change is saved as you make it.",
+      "helpKeys": "Drag a block by its grip, or hold Alt and press the arrow keys on it: up and down within its semester, left and right into the neighbouring semester or grade.",
+      "handleHint": "Drag, or Alt with the arrow keys: left and right change the semester",
+      "empty": "This curriculum holds nothing yet. It begins with the legal competences: choose the first grade of the subject and enter what the regulation names for it.",
+      "firstGrade": "First grade of the subject",
+      "chooseGrade": "Choose a grade …",
+      "addGrade": "Add a grade …",
+      "gradeAdded": "Grade {grade} added. Enter its first legal competence.",
+      "showGrade": "Grade shown",
+      "openGrade": "Open grade {grade} with its blocks and pages",
+      "place": "grade {grade}, {semester}",
+      "planHeading": "Over the grades",
+      "rowRegulation": "Regulation",
+      "rowRegulationHint": "legal competences where the regulation names them",
+      "rowTaught": "Taught",
+      "rowTaughtHint": "competences where the school teaches them",
+      "rowBlocks": "Blocks",
+      "rowBlocksHint": "filled on the grade's page",
+      "newBlock": "Title of a new block in {place}",
+      "addBlockTo": "Add a block to {place}",
+      "blocksOf": "Blocks of {place}",
+      "blockMovedTo": "{title} is now block {position} of {count} in {place}.",
+      "blockItems_one": "{count} entry",
+      "blockItems_other": "{count} entries",
+      "openBlock_one": "Open {title} on the page of grade {grade}, {count} entry",
+      "openBlock_other": "Open {title} on the page of grade {grade}, {count} entries",
+      "toldHeading": "Where the school departs from the regulation",
+      "toldNothing": "Nothing departs, and nothing is missing.",
+      "toldForward": "{name} is brought forward: taught in grade {grade}.",
+      "toldBack": "{name} is taught later: in grade {grade}.",
+      "toldNone": "{name} has no competence yet.",
+      "toldUncarried": "Nothing carries {name} yet: no page and no online test of any block.",
+      "toldElsewhere": "{name} is carried only by the block {block} of grade {grade}.",
+      "toldFromOther": "{name} is taught here; the regulation names it for grade {grade}."
+    },
+    "takeIn": {
+      "taken": "Block {title} of grade {grade} taken in.",
+      "givenBack": "Block {title} given back. Its lessons and gradebook columns stay.",
+      "from": "taken in from grade {grade}",
+      "giveBack": "Give back",
+      "giveBackNamed": "Give back block {title}",
+      "otherGrades_one": "Other grades ({count} block)",
+      "otherGrades_other": "Other grades ({count} blocks)",
+      "hint": "A block taken in counts for this course, this school year, like one of its own: it is planned here, its graded work is created, and its competences are to be assessed. Nothing changes in the curriculum.",
+      "takeIn": "Take in",
+      "takeInNamed": "Take in block {title} of grade {grade} for this course",
+      "entryOf": "of block {title}, grade {grade}, not taken in"
     }
   }
 }

@@ -31,7 +31,7 @@
  * beside the bricks (`competences.js`, curriculum-competences D6).
  */
 
-import { announce, button, clearRefusals, countedAsSaving, dangerButton, defineExamElement, ExamElement, examApi, focusField, h, keepUnsent, menu, openDialog, pageHelp, refusal, refusalNotice, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
+import { announce, button, clearRefusals, countedAsSaving, dangerButton, defineExamElement, ExamElement, examApi, setApiView, focusField, h, keepUnsent, menu, openDialog, pageHelp, refusal, refusalNotice, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
 import { enableGridDrag, halfOf, nearestOf } from "./grid-drag.js";
 import { brickKeys, controlName, nameHeading, quietText, settleBricks, storeOnLeave } from "./brick-keys.js";
 import { pickHandout, pickPages } from "./handout-picker.js";
@@ -39,7 +39,7 @@ import { openNewOnlineTest, openPlannedSettings, plannedIcon } from "./planned.j
 import { plannedKindName } from "./planned-words.js";
 import { icon } from "./icons.js";
 import { barQuery } from "./bar.js";
-import { CompetenceList, competenceName, competenceTexts, CompetenceTicks, hideTip, withLegal } from "./competences.js";
+import { CompetenceList, competenceName, competenceTexts, CompetenceTicks, gradeName, hideTip, withLegal } from "./competences.js";
 import { kindBadge } from "./kind-badge.js";
 import { openCompetenceIds, stillToAssess, testHintOf } from "./slide-groups.js";
 import { slideMark, slideWords } from "./slides.js";
@@ -138,6 +138,22 @@ function blockCounts(block) {
   return h("span", { class: "sl-exam-block-counts", role: "group", "aria-label": t("exam.curriculum.blockCounts") }, parts);
 }
 
+/** The page of one grade of a curriculum (`curriculum-grades`). */
+export const gradeHref = (curriculumId, grade) => `/exam/curricula/${curriculumId}/grades/${grade}${barQuery()}`;
+
+/** A curriculum's grades as links to their pages, "4, 5" spoken as "Grade 4", "Grade 5"; `current` is the one shown, no link. */
+export function gradeLinks(curriculumId, grades, current = null) {
+  return h(
+    "span",
+    { class: "sl-exam-grade-links" },
+    grades.map((grade) =>
+      grade === current
+        ? h("span", { class: "sl-exam-grade-link is-current", "aria-current": "page", "aria-label": gradeName(grade) }, String(grade))
+        : h("a", { class: "sl-exam-grade-link", href: gradeHref(curriculumId, grade), "aria-label": gradeName(grade), title: gradeName(grade) }, String(grade))
+    )
+  );
+}
+
 // ------------------------------------------------------------------ the list
 
 class CurriculaView extends ExamElement {
@@ -176,6 +192,7 @@ class CurriculaView extends ExamElement {
         "tr",
         { "data-curriculum": String(curriculum.id) },
         h("th", { scope: "row" }, h("a", { href: `/exam/curricula/${curriculum.id}${barQuery()}` }, curriculum.name)),
+        h("td", { class: "sl-exam-curricula-grades" }, (curriculum.grades ?? []).length === 0 ? h("span", { class: "sl-exam-quiet" }, t("exam.grades.none")) : gradeLinks(curriculum.id, curriculum.grades)),
         h("td", { class: "sl-exam-number" }, String(curriculum.items), curriculum.gone > 0 ? [" ", h("span", { class: "sl-exam-curricula-gone" }, t("exam.curriculum.gonePages", { count: curriculum.gone }))] : null),
         h("td", { class: "sl-exam-number sl-exam-curricula-plans" }, String(curriculum.lessonPlans)),
         h("td", {}, curriculum.courses.length === 0 ? h("span", { class: "sl-exam-quiet" }, t("exam.curriculum.noCourses")) : curriculum.courses.map((course) => `${course.className.toUpperCase()} ${course.subject}`).join(", "))
@@ -188,7 +205,7 @@ class CurriculaView extends ExamElement {
       h(
         "table",
         { class: "sl-exam-table sl-exam-curricula-table" },
-        h("thead", {}, h("tr", {}, h("th", { scope: "col" }, t("exam.curriculum.name")), h("th", { scope: "col" }, t("exam.curriculum.items")), h("th", { scope: "col" }, t("exam.curriculum.lessonPlans")), h("th", { scope: "col" }, t("exam.curriculum.courses")))),
+        h("thead", {}, h("tr", {}, h("th", { scope: "col" }, t("exam.curriculum.name")), h("th", { scope: "col" }, t("exam.grades.heading")), h("th", { scope: "col" }, t("exam.curriculum.items")), h("th", { scope: "col" }, t("exam.curriculum.lessonPlans")), h("th", { scope: "col" }, t("exam.curriculum.courses")))),
         h("tbody", {}, rows)
       ),
       form
@@ -198,12 +215,20 @@ class CurriculaView extends ExamElement {
 
 // ------------------------------------------------------------- one curriculum
 
-class CurriculumView extends ExamElement {
+/** The page of one grade of a curriculum (`curriculum-grades`): its blocks with their items, its lesson plans, the competences taught in it. */
+export class CurriculumView extends ExamElement {
   async load() {
     this.marks ??= new ChangeMarks({ kind: "curriculum", id: this.params.curriculum, view: this });
     // The marks first: what is written between the two is marked by the next reading.
     await this.marks.read();
-    return examApi(`/curricula/${encodeURIComponent(this.params.curriculum)}`);
+    // Every answer of a write comes back as this page shows the curriculum: one grade of it.
+    setApiView(`grade ${this.params.grade}`);
+    return examApi(`/curricula/${encodeURIComponent(this.params.curriculum)}?grade=${encodeURIComponent(this.params.grade)}`);
+  }
+
+  /** The page of another grade, for the names in the list of competences. */
+  gradeHref(grade) {
+    return gradeHref(this.data.id, grade);
   }
 
   render(data) {
@@ -296,10 +321,10 @@ class CurriculumView extends ExamElement {
     const toolbar = h(
       "div",
       { class: "sl-exam-toolbar sl-exam-curriculum-toolbar" },
-      h("a", { href: `/exam/curricula${barQuery()}`, class: "sl-exam-curriculum-back" }, t("exam.curriculum.allCurricula")),
+      h("a", { href: `/exam/curricula/${data.id}${barQuery()}`, class: "sl-exam-curriculum-back" }, t("exam.grades.allGrades", { name: data.name })),
+      this.gradeNav(),
       h("span", { class: "sl-exam-curriculum-used" }, used),
       button({ label: t("exam.forecast.createDialog"), class: "sl-exam-forecast-new", "data-focus": "new-forecast", "aria-haspopup": "dialog", action: () => this.newLessonPlan() }),
-      dangerButton({ label: t("exam.curriculum.delete"), class: "sl-exam-curriculum-delete", ...this.deleteDanger() }),
       h("span", { class: "sl-exam-toolbar-end sl-exam-curriculum-status" }, this.status)
     );
     // What nothing assesses yet, once for every brick drawn (slide-tests D3).
@@ -321,6 +346,13 @@ class CurriculumView extends ExamElement {
   }
 
   // ------------------------------------------------ what changed (planning-page-insights D4)
+
+  /** The grade shown, named, and the way to the curriculum's other grades. */
+  gradeNav() {
+    const { data } = this;
+    const grades = [...new Set([...(data.grades ?? []), data.grade])].sort((a, b) => a - b);
+    return h("nav", { class: "sl-exam-grade-nav", "aria-label": t("exam.grades.heading") }, h("strong", { class: "sl-exam-grade-nav-name" }, gradeName(data.grade)), grades.length > 1 ? gradeLinks(data.id, grades, data.grade) : null);
+  }
 
   /** Draws the page anew as it is, with what was typed and not sent kept. */
   redraw() {
@@ -365,6 +397,8 @@ class CurriculumView extends ExamElement {
         this.headingName = value;
       },
     });
+    // The grade the page shows, in the heading behind the name.
+    if (data.grade) this.heading?.append(" ", h("span", { class: "sl-exam-heading-grade" }, gradeName(data.grade)));
     // The page's "?" behind the name.
     this.help = pageHelp({ id: "curriculum", content: [h("p", {}, t("exam.curriculum.help")), h("p", {}, t("exam.slides.helpCurriculum")), h("p", {}, t("exam.curriculum.helpKeys")), ...planningFlow()] });
   }
@@ -381,7 +415,7 @@ class CurriculumView extends ExamElement {
       if (name.value.trim() === "") return focusField(name);
       message.hidden = true;
       try {
-        const created = await countedAsSaving(examApi(`/curricula/${data.id}/forecasts`, { method: "POST", body: { name: name.value } }));
+        const created = await countedAsSaving(examApi(`/curricula/${data.id}/forecasts`, { method: "POST", body: { name: name.value, grade: data.grade } }));
         dialog.close();
         window.location.assign(`/exam/forecasts/${created.id}${barQuery()}`);
       } catch (error) {
@@ -410,7 +444,8 @@ class CurriculumView extends ExamElement {
     const data = this.data;
     return {
       describe: () => {
-        const items = data.blocks.reduce((sum, block) => sum + block.items.filter((item) => item.kind !== "divider").length, 0);
+        // A block's items, or their number where the page holds its blocks by title alone.
+        const items = data.blocks.reduce((sum, block) => sum + (Array.isArray(block.items) ? block.items.filter((item) => item.kind !== "divider").length : block.items), 0);
         const plans = (data.forecasts ?? []).map((forecast) => forecast.name);
         const named = data.courses.map((course) => `${course.className.toUpperCase()} ${course.subject}`);
         const count = Math.max(data.usedBy ?? 0, named.length);
@@ -781,7 +816,7 @@ class CurriculumView extends ExamElement {
           this.open.delete(`new-block-field-${semester}`);
           return `add-pages-${answer.blocks[0].id}`;
         };
-        return this.change(`/curricula/${this.data.id}/blocks`, "POST", { semester, title }, { focusKey, clear: field, focusAfter });
+        return this.change(`/curricula/${this.data.id}/blocks`, "POST", { grade: this.data.grade, semester, title }, { focusKey, clear: field, focusAfter });
       },
     });
     const allFolded = blocks.length > 0 && blocks.every((block) => this.isFolded(block));

@@ -1,0 +1,422 @@
+/**
+ * The first page of a curriculum (`curriculum-grades`, "The curriculum's
+ * first page plans the subject over its grades"): one subject over all its
+ * grades. In the order the work goes: the legal competences under the grade
+ * the regulation names, the competences each is divided into, the grade the
+ * school teaches each in, and the blocks by title alone - a table with one
+ * column for each semester of each grade. Below it, each grade tells in
+ * words where the school departs from the regulation.
+ *
+ * A block is a brick without content here: it is added, renamed, moved and
+ * removed, and leads to the page of its grade, where it is filled. It moves
+ * by dragging and with Alt and the arrow keys, up and down within its
+ * semester and left and right to the neighbouring one; every move by
+ * keyboard is announced (`planning-bricks`).
+ *
+ * On a narrow screen the table shows one grade at a time, chosen above it.
+ */
+
+import { announce, dangerButton, defineExamElement, examApi, h, pageHelp, saveOnChange, saveStatus, setApiView, t } from "./frame.js";
+import { enableGridDrag, halfOf, nearestOf } from "./grid-drag.js";
+import { brickKeys, quietText, settleBricks } from "./brick-keys.js";
+import { icon } from "./icons.js";
+import { barQuery } from "./bar.js";
+import { CompetenceList, competenceName, competenceTexts, gradeName, hideTip, legalName, legalTip, competenceTip, semesterName, shiftFrom, withLegal, withTip } from "./competences.js";
+import { CurriculumView, gradeHref, gradeLinks, openNoteOnClick, planningFlow } from "./curriculum.js";
+
+const SEMESTERS = [1, 2];
+
+class SubjectView extends CurriculumView {
+  async load() {
+    // Every answer of a write comes back as this page shows the curriculum.
+    setApiView("subject");
+    // Nothing is marked as changed here; the grades' pages do that.
+    this.marks ??= { count: 0, read: async () => {} };
+    return examApi(`/curricula/${encodeURIComponent(this.params.curriculum)}/subject`);
+  }
+
+  render(data) {
+    this.data = data;
+    withLegal(data.competences, data.legalCompetences);
+    this.root ??= h("div", { class: "sl-exam sl-exam-curriculum sl-exam-subject" });
+    this.status ??= saveStatus();
+    this.open ??= new Set();
+    // Grades added on the page that hold nothing yet.
+    this.added ??= new Set();
+    this.competences ??= new CompetenceList(this);
+    // The tips of the competences name what is missing on the grades' pages only.
+    this.ticks ??= { gaps: () => [] };
+    this.draw();
+    if (!this.dragging) {
+      this.dragging = true;
+      enableGridDrag(this.root, { sourceOf: (element) => this.sourceOf(element), targetAt: (x, y, item) => this.targetAt(x, y, item), drop: (item, element, zone) => this.dropAt(item, element, zone), scroller: () => this.root.querySelector(".sl-exam-subject-frame") });
+      openNoteOnClick(this.root);
+      brickKeys(this.root);
+    }
+    return this.root;
+  }
+
+  /** The grades the page shows: those that hold something and those added here, in order. */
+  shownGrades() {
+    return [...new Set([...(this.data.grades ?? []), ...this.added])].sort((a, b) => a - b);
+  }
+
+  /** The grade a narrow screen shows, and the one a competence without a legal competence is added to in a flat list. */
+  get addGrade() {
+    const grades = this.shownGrades();
+    return grades.includes(this.current) ? this.current : grades[0] ?? null;
+  }
+
+  drawHeading() {
+    super.drawHeading();
+    this.help = pageHelp({ id: "subject", content: [h("p", {}, t("exam.subject.help")), h("p", {}, t("exam.subject.helpKeys")), ...planningFlow()] });
+  }
+
+  draw() {
+    const { data } = this;
+    this.drawHeading();
+    const grades = this.shownGrades();
+    const used = data.courses.length === 0 ? t("exam.curriculum.usedByNone") : t("exam.curriculum.usedBy", { courses: data.courses.map((course) => `${course.className.toUpperCase()} ${course.subject}`).join(", ") });
+    const toolbar = h(
+      "div",
+      { class: "sl-exam-toolbar sl-exam-curriculum-toolbar" },
+      h("a", { href: `/exam/curricula${barQuery()}`, class: "sl-exam-curriculum-back" }, t("exam.curriculum.allCurricula")),
+      grades.length > 0 ? h("nav", { class: "sl-exam-grade-nav", "aria-label": t("exam.grades.heading") }, h("span", { class: "sl-exam-grade-nav-name" }, t("exam.grades.pages")), gradeLinks(data.id, grades)) : null,
+      h("span", { class: "sl-exam-curriculum-used" }, used),
+      dangerButton({ label: t("exam.curriculum.delete"), class: "sl-exam-curriculum-delete", ...this.deleteDanger() }),
+      h("span", { class: "sl-exam-toolbar-end sl-exam-curriculum-status" }, this.status)
+    );
+    // A subject that holds nothing yet says so and leads on to its legal competences (`exam-ui-conventions`).
+    const first =
+      grades.length === 0
+        ? h("div", { class: "sl-exam-curriculum-first sl-exam-subject-first" }, h("p", {}, t("exam.subject.empty")), h("p", {}, this.gradeAdder(true)), h("p", { class: "sl-exam-quiet" }, t("exam.curriculum.firstStepAssistant")))
+        : null;
+    hideTip();
+    this.root.replaceChildren(...[this.help, toolbar, first, grades.length > 0 ? this.competences.section() : null, grades.length > 0 ? this.plan(grades) : null, this.told(), this.lessonPlansByGrade(), competenceTexts(data.competences ?? [], () => null, data.legalCompetences ?? [])].filter(Boolean));
+    settleBricks(this.root);
+  }
+
+  /** Below the list of competences: the way to add a grade. */
+  competencesFoot() {
+    return h("div", { class: "sl-exam-block-add sl-exam-subject-add-grade" }, this.gradeAdder(false));
+  }
+
+  /**
+   * The way to add a grade: a field of the grades the page does not show yet.
+   * The grade appears with the row that adds its first legal competence open,
+   * the focus in it; it stays while the page is open and from then on once it
+   * holds something.
+   */
+  gradeAdder(first) {
+    const shown = new Set(this.shownGrades());
+    const free = [1, 2, 3, 4, 5, 6, 7, 8, 9].filter((grade) => !shown.has(grade));
+    if (free.length === 0) return null;
+    const label = first ? t("exam.subject.firstGrade") : t("exam.subject.addGrade");
+    const field = h(
+      "select",
+      { class: "sl-exam-subject-grade-adder", "data-focus": "add-grade", "aria-label": label },
+      h("option", { value: "", selected: true }, first ? t("exam.subject.chooseGrade") : t("exam.subject.addGrade")),
+      free.map((grade) => h("option", { value: String(grade) }, gradeName(grade)))
+    );
+    field.addEventListener("change", () => {
+      if (field.value === "") return;
+      const grade = Number(field.value);
+      this.added.add(grade);
+      this.current = grade;
+      this.open.add(`new-legal-field-g${grade}`);
+      this.take(this.data, `new-legal-field-g${grade}`);
+      announce(t("exam.subject.gradeAdded", { grade }));
+    });
+    return first ? h("label", { class: "sl-exam-subject-first-grade" }, h("span", {}, label), " ", field) : field;
+  }
+
+  // ------------------------------------------------------------ the table
+
+  /** The columns: one for each semester of each grade shown. */
+  columns(grades = this.shownGrades()) {
+    return grades.flatMap((grade) => SEMESTERS.map((semester) => ({ grade, semester })));
+  }
+
+  /** "Grade 4, second semester". */
+  static placeName({ grade, semester }) {
+    return t("exam.subject.place", { grade, semester: semesterName(semester) });
+  }
+
+  plan(grades) {
+    const { data } = this;
+    const current = this.addGrade;
+    const columns = this.columns(grades);
+    const other = (grade) => (grade === current ? "" : " is-other-grade");
+    // On a narrow screen one grade at a time: its buttons stand above the table and are hidden where all grades fit.
+    const tabs =
+      grades.length > 1
+        ? h(
+            "div",
+            { class: "sl-exam-subject-tabs", role: "group", "aria-label": t("exam.subject.showGrade") },
+            grades.map((grade) =>
+              h(
+                "button",
+                {
+                  type: "button",
+                  class: "sl-exam-action sl-exam-subject-tab",
+                  "data-focus": `show-grade-${grade}`,
+                  "aria-pressed": grade === current ? "true" : "false",
+                  onClick: () => {
+                    this.current = grade;
+                    this.take(this.data, `show-grade-${grade}`);
+                  },
+                },
+                gradeName(grade)
+              )
+            )
+          )
+        : null;
+    const cell = (place, content, kind) => h("td", { class: `sl-exam-subject-cell is-${kind}${other(place.grade)}`, "data-grade": String(place.grade), "data-semester": String(place.semester) }, content);
+    // A legal competence or a competence of the whole year stands in the first semester's column and says so.
+    const semesterOf = (semester) => semester ?? 1;
+    const regulation = (place) => {
+      const members = data.legalCompetences.filter((legal) => legal.grade === place.grade && semesterOf(legal.semester) === place.semester);
+      return members.length === 0 ? null : h("ul", { class: "sl-exam-subject-list" }, members.map((legal) => this.legalLine(legal)));
+    };
+    const taught = (place) => {
+      const members = data.competences.filter((competence) => competence.taughtGrade === place.grade && semesterOf(competence.semester) === place.semester);
+      return members.length === 0 ? null : h("ul", { class: "sl-exam-subject-list" }, members.map((competence) => this.competenceLine(competence)));
+    };
+    const row = (key, name, hint, draw, kind) =>
+      h("tr", { class: `sl-exam-subject-row is-${kind}`, "data-row": key }, h("th", { scope: "row", class: "sl-exam-subject-row-name" }, h("span", {}, name), h("span", { class: "sl-exam-subject-row-hint" }, hint)), columns.map((place) => cell(place, draw(place), kind)));
+    const table = h(
+      "table",
+      { class: "sl-exam-table sl-exam-subject-table" },
+      h(
+        "thead",
+        {},
+        h(
+          "tr",
+          {},
+          h("td", { class: "sl-exam-subject-corner", rowspan: "2" }),
+          grades.map((grade) => h("th", { scope: "colgroup", colspan: "2", class: `sl-exam-subject-grade${other(grade)}`, "data-grade": String(grade) }, h("a", { href: gradeHref(data.id, grade), title: t("exam.subject.openGrade", { grade }) }, gradeName(grade))))
+        ),
+        h("tr", {}, columns.map((place) => h("th", { scope: "col", class: `sl-exam-subject-semester${other(place.grade)}`, "data-grade": String(place.grade), "aria-label": SubjectView.placeName(place) }, semesterName(place.semester))))
+      ),
+      h(
+        "tbody",
+        {},
+        row("regulation", t("exam.subject.rowRegulation"), t("exam.subject.rowRegulationHint"), regulation, "regulation"),
+        row("taught", t("exam.subject.rowTaught"), t("exam.subject.rowTaughtHint"), taught, "taught"),
+        row("blocks", t("exam.subject.rowBlocks"), t("exam.subject.rowBlocksHint"), (place) => this.blocksOf(place), "blocks")
+      )
+    );
+    return h("section", { class: "sl-exam-subject-plan" }, h("h2", {}, t("exam.subject.planHeading")), tabs, h("div", { class: "sl-exam-table-frame sl-exam-subject-frame" }, table));
+  }
+
+  /** A legal competence where the regulation names it: its number and name, that it is of the whole year, where the school teaches it when that is elsewhere, and that it has no competence. */
+  legalLine(legal) {
+    const none = this.data.competences.every((competence) => competence.legalId !== legal.id);
+    return h(
+      "li",
+      { class: `sl-exam-subject-legal${none ? " is-gap" : ""}`, "data-legal": String(legal.id) },
+      withTip(h("span", { class: "sl-exam-subject-name", tabindex: "0" }, h("span", { class: "sl-exam-competence-number" }, String(legal.number)), " ", legal.name), legalTip(legal)),
+      legal.semester === null ? h("span", { class: "sl-exam-subject-more" }, t("exam.competences.year")) : null,
+      legal.taughtGrade ? h("span", { class: "sl-exam-subject-more sl-exam-shift" }, t("exam.grades.taughtInSemester", { grade: legal.taughtGrade, semester: semesterName(legal.taughtSemester) })) : null,
+      none ? h("span", { class: "sl-exam-subject-more sl-exam-legal-gap" }, icon("triangle-alert"), " ", t("exam.legalCompetences.gap")) : null
+    );
+  }
+
+  /** A competence where the school teaches it: its label and name, that it is of the whole year, and that it is brought forward or taught later, with the regulation's grade. */
+  competenceLine(competence) {
+    return h(
+      "li",
+      { class: `sl-exam-subject-competence${competence.shift ? " is-shifted" : ""}`, "data-competence": String(competence.id) },
+      withTip(h("span", { class: "sl-exam-subject-name", tabindex: "0" }, h("span", { class: "sl-exam-competence-number" }, competence.label), " ", competence.name), competenceTip(competence)),
+      competence.semester === null ? h("span", { class: "sl-exam-subject-more" }, t("exam.competences.year")) : null,
+      competence.shift ? h("span", { class: "sl-exam-subject-more sl-exam-shift" }, shiftFrom(competence.shift, competence.requiredGrade)) : null
+    );
+  }
+
+  // ------------------------------------------------------------ the blocks
+
+  blocksIn({ grade, semester }) {
+    return this.data.blocks.filter((block) => block.grade === grade && block.semester === semester);
+  }
+
+  /** The blocks of one semester of a grade as bricks, and the quiet row that adds one. */
+  blocksOf(place) {
+    const blocks = this.blocksIn(place);
+    const key = `${place.grade}-${place.semester}`;
+    const add = this.footField({
+      fieldKey: `new-block-field-${key}`,
+      buttonKey: `new-block-${key}`,
+      label: t("exam.subject.newBlock", { place: SubjectView.placeName(place) }),
+      buttonLabel: t("exam.curriculum.addBlock"),
+      buttonName: t("exam.subject.addBlockTo", { place: SubjectView.placeName(place) }),
+      maxlength: 80,
+      store: (title, focusKey, field) => this.change(`/curricula/${this.data.id}/blocks`, "POST", { ...place, title }, { focusKey, clear: field }),
+    });
+    return [
+      h("ol", { class: "sl-exam-subject-blocks", "data-grade": String(place.grade), "data-semester": String(place.semester), "aria-label": t("exam.subject.blocksOf", { place: SubjectView.placeName(place) }) }, blocks.map((block) => this.brick(block, blocks))),
+      h("div", { class: "sl-exam-block-add sl-exam-subject-block-add" }, add),
+    ];
+  }
+
+  /** What is announced once a block stands where the server put it. */
+  movedWords(block, answer) {
+    const now = answer.blocks.find((each) => each.id === block.id);
+    if (!now) return "";
+    const siblings = answer.blocks.filter((each) => each.grade === now.grade && each.semester === now.semester);
+    return t("exam.subject.blockMovedTo", { title: block.title, place: SubjectView.placeName(now), position: siblings.indexOf(now) + 1, count: siblings.length });
+  }
+
+  brick(block, siblings) {
+    const url = `/curriculum-blocks/${block.id}`;
+    const handle = h(
+      "button",
+      { type: "button", class: "sl-exam-icon-button sl-exam-drag-handle sl-exam-block-handle", "data-focus": `block-${block.id}`, "data-block-handle": String(block.id), "aria-label": t("exam.curriculum.blockHandle", { title: block.title }), title: t("exam.subject.handleHint") },
+      icon("grip-vertical")
+    );
+    handle.addEventListener("keydown", (event) => {
+      if (!event.altKey || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const options = { focusKey: `block-${block.id}`, told: (answer) => this.movedWords(block, answer) };
+      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        const at = siblings.indexOf(block) + (event.key === "ArrowUp" ? -1 : 1);
+        if (at < 0 || at >= siblings.length) return announce(t("exam.curriculum.cannotMove", { label: block.title }));
+        return this.change(`${url}/move`, "PUT", { position: at }, options);
+      }
+      // To the neighbouring column, at its end: the second semester of grade 4 lies left of the first of grade 5.
+      const columns = this.columns();
+      const target = columns[columns.findIndex((place) => place.grade === block.grade && place.semester === block.semester) + (event.key === "ArrowLeft" ? -1 : 1)];
+      if (!target) return announce(t("exam.curriculum.cannotMove", { label: block.title }));
+      this.current = target.grade;
+      return this.change(`${url}/move`, "PUT", { ...target, position: this.blocksIn(target).length }, options);
+    });
+    const title = quietText({
+      value: block.title,
+      focusKey: `block-title-${block.id}`,
+      open: this.open,
+      brick: false,
+      class: "sl-exam-block-title",
+      name: t("exam.curriculum.blockTitleNamed", { title: block.title }),
+      field: () => {
+        const field = h("textarea", { rows: "1", maxlength: "80", class: "sl-exam-block-title-field", "data-focus": `block-title-${block.id}`, "aria-label": t("exam.curriculum.blockTitleOf", { title: block.title }) }, block.title);
+        return saveOnChange(field, { save: (value) => examApi(url, { method: "PATCH", body: { title: value } }), check: (value) => (value.trim() === "" ? t("exam.curriculum.blockTitleMissing") : null), onSaved: (answer, value) => (block.title = value) });
+      },
+    });
+    const heir = siblings[siblings.indexOf(block) + 1] ?? siblings[siblings.indexOf(block) - 1] ?? null;
+    const removeLabel = t("exam.curriculum.removeItem", { label: block.title });
+    const actions = h(
+      "button",
+      {
+        type: "button",
+        class: "sl-exam-icon-button sl-exam-subject-block-remove",
+        "data-focus": `block-remove-${block.id}`,
+        "aria-label": removeLabel,
+        title: removeLabel,
+        onClick: () => this.change(url, "DELETE", undefined, { focusKey: heir ? `block-${heir.id}` : `new-block-${block.grade}-${block.semester}`, undoText: t("exam.curriculum.blockRemoved", { title: block.title }) }),
+      },
+      icon("x")
+    );
+    // The block leads to the page of its grade, where it is filled.
+    const fill = h("a", { class: "sl-exam-subject-block-open", href: `${gradeHref(this.data.id, block.grade)}#block-${block.id}`, "data-focus": `block-open-${block.id}`, "aria-label": t("exam.subject.openBlock", { title: block.title, grade: block.grade, count: block.items }) }, block.items === 0 ? t("exam.curriculum.blockEmpty") : t("exam.subject.blockItems", { count: block.items }));
+    return h("li", { class: "sl-exam-brick sl-exam-subject-block is-movable", "data-block": String(block.id), "data-brick": "block", "aria-label": block.title }, handle, title, fill, actions);
+  }
+
+  // ------------------------------------------------------------- dragging
+
+  sourceOf(element) {
+    const brick = element.closest(".sl-exam-subject-block");
+    if (brick) return { kind: "block", id: Number(brick.dataset.block), element: brick, label: brick.getAttribute("aria-label") };
+    return super.sourceOf(element);
+  }
+
+  targetAt(x, y, dragged) {
+    if (dragged.kind !== "block") return super.targetAt(x, y, dragged);
+    const under = document.elementFromPoint(x, y);
+    if (!under || !this.root.contains(under)) return null;
+    const brick = under.closest(".sl-exam-subject-block");
+    if (brick) return Number(brick.dataset.block) === dragged.id ? null : { element: brick, zone: halfOf(brick, y) };
+    const list = under.closest(".sl-exam-subject-cell.is-blocks")?.querySelector(".sl-exam-subject-blocks");
+    if (!list) return null;
+    const others = [...list.querySelectorAll(":scope > .sl-exam-subject-block")].filter((each) => Number(each.dataset.block) !== dragged.id);
+    return nearestOf(others, y) ?? { element: list, zone: "into" };
+  }
+
+  dropAt(dragged, element, zone) {
+    if (dragged.kind !== "block") return super.dropAt(dragged, element, zone);
+    const list = zone === "into" ? element : element.closest(".sl-exam-subject-blocks");
+    const others = [...list.querySelectorAll(":scope > .sl-exam-subject-block")].filter((each) => Number(each.dataset.block) !== dragged.id);
+    const position = zone === "into" ? others.length : others.indexOf(element) + (zone === "after" ? 1 : 0);
+    this.current = Number(list.dataset.grade);
+    return this.change(`/curriculum-blocks/${dragged.id}/move`, "PUT", { grade: Number(list.dataset.grade), semester: Number(list.dataset.semester), position }, { focusKey: `block-${dragged.id}` });
+  }
+
+  // ------------------------------- where the school departs from the regulation
+
+  /**
+   * What each grade tells (`curriculum-grades`, "The first page tells where
+   * the school departs from the regulation"), in sentences: for each legal
+   * competence the regulation names for the grade which competences are
+   * brought forward and which are taught later, that it has none, which no
+   * page and no online test carries and which only a block of another grade
+   * carries; and the competences taught in the grade that the regulation
+   * names for another. A sign stands before what is missing, the words say it.
+   */
+  told() {
+    const { data } = this;
+    if ((data.told ?? []).length === 0 || data.legalCompetences.length + data.competences.length === 0) return null;
+    const competence = (id) => data.competences.find((each) => each.id === id);
+    const legalOf = (id) => data.legalCompetences.find((each) => each.id === id);
+    const named = (id) => h("strong", {}, competenceName(competence(id)));
+    const line = (kind, gap, ...words) => h("li", { class: `sl-exam-subject-told-line${gap ? " is-gap" : ""}`, "data-told": kind }, gap ? [icon("triangle-alert"), " "] : null, words);
+    /** A sentence of the catalogue, written with `NAME` for its name, with `name` in bold there. */
+    const NAME = "\u0000";
+    const sentence = (text, name) => {
+      const [before, after = ""] = text.split(NAME);
+      return [before, name, after];
+    };
+    const grades = data.told.map((entry) => {
+      const lines = entry.legal.flatMap((each) => [
+        ...each.forward.map(({ id, grade }) => line("forward", false, sentence(t("exam.subject.toldForward", { grade, name: NAME }), named(id)))),
+        ...each.back.map(({ id, grade }) => line("back", false, sentence(t("exam.subject.toldBack", { grade, name: NAME }), named(id)))),
+        ...(each.none ? [line("none", true, sentence(t("exam.subject.toldNone", { name: NAME }), h("strong", {}, legalName(legalOf(each.id)))))] : []),
+        ...each.uncarried.map((id) => line("uncarried", true, sentence(t("exam.subject.toldUncarried", { name: NAME }), named(id)))),
+        ...each.elsewhere.map(({ id, block }) => line("elsewhere", true, sentence(t("exam.subject.toldElsewhere", { block: block.title, grade: block.grade, name: NAME }), named(id)))),
+      ]);
+      const fromOther = entry.fromOther.map(({ id, grade }) => line("from-other", false, sentence(t("exam.subject.toldFromOther", { grade, name: NAME }), named(id))));
+      const all = [...lines, ...fromOther];
+      return h(
+        "section",
+        { class: "sl-exam-subject-told-grade", "data-grade": String(entry.grade) },
+        h("h3", {}, gradeName(entry.grade)),
+        all.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.subject.toldNothing")) : h("ul", { class: "sl-exam-subject-told-list" }, all)
+      );
+    });
+    return h("section", { class: "sl-exam-subject-told" }, h("h2", {}, t("exam.subject.toldHeading")), grades);
+  }
+
+  /** The curriculum's lesson plans, each with its grade; a new one is made on its grade's page. */
+  lessonPlansByGrade() {
+    const forecasts = this.data.forecasts ?? [];
+    if (forecasts.length === 0) return null;
+    return h(
+      "section",
+      { class: "sl-exam-curriculum-forecasts" },
+      h("h2", {}, t("exam.forecast.listHeading")),
+      h(
+        "ul",
+        { class: "sl-exam-forecast-list" },
+        forecasts.map((forecast) =>
+          h(
+            "li",
+            { "data-forecast": String(forecast.id) },
+            h("a", { href: `/exam/forecasts/${forecast.id}${barQuery()}`, class: "sl-exam-forecast-link" }, forecast.name),
+            h("span", { class: "sl-exam-forecast-grade" }, gradeName(forecast.grade)),
+            h("span", { class: "sl-exam-forecast-courses" }, forecast.courses.length === 0 ? h("span", { class: "sl-exam-quiet" }, t("exam.forecast.chosenByNone")) : forecast.courses.map((course) => `${course.className.toUpperCase()} ${course.subject}`).join(", "))
+          )
+        )
+      )
+    );
+  }
+}
+
+defineExamElement("subject", SubjectView);

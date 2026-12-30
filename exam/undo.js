@@ -533,13 +533,29 @@ function forecastItemNames(db, curriculumId) {
     .map((row) => ({ ...row }));
 }
 
+/** What the courses of open years take in of a curriculum's blocks (`curriculum-grades`), every column: a removed block takes these with it. */
+function takenInRows(db, curriculumId) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'course_block'").get()) return [];
+  return db
+    .prepare(
+      `SELECT t.* FROM course_block t JOIN curriculum_block b ON b.id = t.block_id JOIN course k ON k.id = t.course_id JOIN class c ON c.id = k.class_id JOIN school_year y ON y.id = c.school_year_id
+       WHERE b.curriculum_id = ? AND y.closed_at IS NULL ORDER BY t.course_id, t.block_id`
+    )
+    .all(curriculumId)
+    .map((row) => ({ ...row }));
+}
+
 /**
  * Runs `change()`, a removal in curriculum `curriculumId` (design D5); undone
  * by putting back its blocks and items as they were, under their ids, so the
- * plans' ticks by item follow again. Refused when the curriculum changed since.
+ * plans' ticks by item follow again, and with a removed block what the
+ * courses of open years took in of it. A block that is still there is put
+ * right in place, so no course loses what it takes in. Refused when the
+ * curriculum changed since.
  */
 export function withCurriculumChange(db, curriculumId, change) {
   const before = curriculumRows(db, curriculumId);
+  const taken = takenInRows(db, curriculumId);
   const settings = setupRows(db, curriculumId);
   const names = forecastItemNames(db, curriculumId);
   const ticks = new Set(pageTickRows(db, curriculumId).map((row) => JSON.stringify(row)));
@@ -559,8 +575,24 @@ export function withCurriculumChange(db, curriculumId, change) {
         if (JSON.stringify(curriculumRows(db, curriculumId)) !== after) throw changed();
         // Deleting the blocks clears the forecast's names of their items: the names of now and of before go back.
         const current = forecastItemNames(db, curriculumId);
-        db.prepare("DELETE FROM curriculum_block WHERE curriculum_id = ?").run(curriculumId);
-        for (const row of before.blocks) putBack(db, "curriculum_block", row);
+        db.prepare("DELETE FROM curriculum_item WHERE block_id IN (SELECT id FROM curriculum_block WHERE curriculum_id = ?)").run(curriculumId);
+        const former = new Set(before.blocks.map((row) => row.id));
+        const there = new Set();
+        for (const { id } of db.prepare("SELECT id FROM curriculum_block WHERE curriculum_id = ?").all(curriculumId)) {
+          if (former.has(id)) there.add(id);
+          else db.prepare("DELETE FROM curriculum_block WHERE id = ?").run(id);
+        }
+        for (const row of before.blocks) {
+          if (!there.has(row.id)) {
+            putBack(db, "curriculum_block", row);
+            continue;
+          }
+          const columns = Object.keys(row).filter((column) => column !== "id");
+          db.prepare(`UPDATE curriculum_block SET ${columns.map((column) => `${column} = ?`).join(", ")} WHERE id = ?`).run(...columns.map((column) => row[column]), row.id);
+        }
+        // What open courses took in of a block the removal took away; a course that changed its curriculum since took it in no more.
+        const takeIn = db.prepare("INSERT OR IGNORE INTO course_block (course_id, block_id, by, at) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM course WHERE id = ? AND curriculum_id = ?)");
+        for (const row of taken) if (!there.has(row.block_id)) takeIn.run(row.course_id, row.block_id, row.by, row.at, row.course_id, curriculumId);
         // The settings of planned graded work the removal took with it (assessments-from-planning D2).
         restoreSetups(db, settings);
         for (const row of before.items) putBack(db, "curriculum_item", row);

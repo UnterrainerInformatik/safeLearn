@@ -42,6 +42,18 @@ export function apiError(status, message, problems = null) {
   return new ExamApiError(status, message, problems);
 }
 
+let apiView = null;
+
+/**
+ * Says how this page shows a curriculum (`curriculum-grades`): `subject` for
+ * its first page, `grade 4` for the page of a grade, null for the whole. Every
+ * request carries it (header `Exam-View`), and a write that answers the
+ * curriculum answers it as that page shows it.
+ */
+export function setApiView(view) {
+  apiView = view;
+}
+
 /**
  * A request to the module's API with the session cookie. `body`, if given, is
  * sent as JSON. Resolves to the answer's JSON; rejects with an `ExamApiError`
@@ -52,7 +64,7 @@ export async function examApi(path, { method = "GET", body, onUndo = null } = {}
   const init = {
     method,
     credentials: "same-origin",
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", ...(apiView ? { "Exam-View": apiView } : {}) },
   };
   if (body !== undefined) {
     init.headers["Content-Type"] = "application/json";

@@ -459,6 +459,17 @@ export function normalizeClassName(name) {
 }
 
 /**
+ * The grade of a class (`curriculum-grades`, subject-curriculum design 4): the
+ * leading digit of its name, 1 to 9 - `5ahif` is 5 -, or null for a name that
+ * starts with none. Read from the name wherever it is needed and stored
+ * nowhere, so a renamed class is in its new grade at the next reading.
+ */
+export function gradeOfClass(name) {
+  const match = /^[1-9]/.exec(String(name ?? ""));
+  return match ? Number(match[0]) : null;
+}
+
+/**
  * A person as the roster records them: the lowercased directory username and
  * the names known for them, if any.
  */
@@ -1252,14 +1263,17 @@ export function getCourse(db, id, { periods = null, people = null } = {}) {
   if (!row) throw new NotFoundError("exam.errors.classes.noCourse", { id });
   const klass = db.prepare("SELECT * FROM class WHERE id = ?").get(row.class_id);
   const course = courseFromRow(row);
+  const grade = gradeOfClass(klass.name);
   return {
     ...course,
     className: klass.name,
+    // The grade it works on (`curriculum-grades`), or null for a class without one: then the whole curriculum.
+    grade,
     year: getYear(db, klass.school_year_id),
     categoriesInUse: categoriesInUse(course),
-    // The curriculum it uses and its info page (`curriculum`, `lesson-plan`).
-    curriculum: curriculumOfCourse(db, course.curriculumId),
-    // The forecast it chose, `{ id, name }`, or null - also for one gone since or of another curriculum.
+    // The curriculum it uses, with the lesson plans of its grade to choose from, and its info page (`curriculum`, `lesson-plan`).
+    curriculum: curriculumOfCourse(db, course.curriculumId, grade),
+    // The forecast it chose, `{ id, name, grade }`, or null - also for one gone since or of another curriculum.
     forecast: forecastOfCourse(db, course.forecastId, course.curriculumId),
     infoPage: infoPageOf(course.infoPagePath, klass.name),
     ...(periods ? { lessons: courseLessons(db, id, periods, people) } : {}),
@@ -1321,7 +1335,7 @@ export function updateCourse(db, id, { subject, language, weights, winterShare, 
   // The forecast it chooses has to belong to the curriculum it will use; a
   // changed curriculum without one clears it (several-lesson-plans D2).
   const curriculumChanged = curriculumId !== undefined && next.curriculumId !== course.curriculumId;
-  next.forecastId = forecastId !== undefined ? checkedForecastId(db, forecastId, next.curriculumId) : curriculumChanged ? null : course.forecastId;
+  next.forecastId = forecastId !== undefined ? checkedForecastId(db, forecastId, next.curriculumId, course.grade) : curriculumChanged ? null : course.forecastId;
   const forecastWritten = forecastId !== undefined || curriculumChanged;
   // A curriculum, an info page or the forecast in a closed year is refused like any change of it (`school-year-change`).
   if ((curriculumId !== undefined || infoPage !== undefined || forecastId !== undefined) && course.year.closed) throw new ConflictError("exam.errors.years.closed");
@@ -1348,20 +1362,25 @@ export function updateCourse(db, id, { subject, language, weights, winterShare, 
   return getCourse(db, id);
 }
 
-/** A forecast a course may choose: null for none, else one of the curriculum `curriculumId`. */
-function checkedForecastId(db, value, curriculumId) {
+/**
+ * A forecast a course may choose: null for none, else one of the curriculum
+ * `curriculumId` that belongs to the course's `grade` (`curriculum-grades`); a
+ * course without a grade chooses among all of its curriculum.
+ */
+function checkedForecastId(db, value, curriculumId, grade = null) {
   if (value === null) return null;
-  const row = Number.isInteger(value) && hasForecasts(db) ? db.prepare("SELECT curriculum_id FROM forecast WHERE id = ?").get(value) : null;
+  const row = Number.isInteger(value) && hasForecasts(db) ? db.prepare("SELECT * FROM forecast WHERE id = ?").get(value) : null;
   if (!row) throw new NotFoundError("exam.errors.forecast.noForecast");
   if (row.curriculum_id !== curriculumId) throw new InvalidInputError("exam.errors.forecast.otherCurriculum");
+  if (grade !== null && (row.grade ?? grade) !== grade) throw new InvalidInputError("exam.errors.forecast.otherGrade", { grade: row.grade, own: grade });
   return value;
 }
 
-/** The forecast a course chose as `{ id, name }`, or null: none, gone, or not of its curriculum. */
+/** The forecast a course chose as `{ id, name, grade }`, or null: none, gone, or not of its curriculum. */
 function forecastOfCourse(db, forecastId, curriculumId) {
   if (forecastId === null || forecastId === undefined || !hasForecasts(db)) return null;
-  const row = db.prepare("SELECT id, name FROM forecast WHERE id = ? AND curriculum_id = ?").get(forecastId, curriculumId);
-  return row ? { id: row.id, name: row.name } : null;
+  const row = db.prepare("SELECT * FROM forecast WHERE id = ? AND curriculum_id = ?").get(forecastId, curriculumId);
+  return row ? { id: row.id, name: row.name, grade: row.grade ?? null } : null;
 }
 
 /** A curriculum id a course may use: null for none, else one that exists. */

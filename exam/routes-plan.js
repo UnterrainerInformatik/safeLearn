@@ -45,8 +45,10 @@ import {
   renameCurriculum,
   setPlanned,
   setTestRequired,
+  subjectOf,
   updateItem,
 } from "./curriculum.js";
+import { setCourseBlocks, withCourseBlocksChange } from "./course-scope.js";
 import {
   addEntry,
   createFromPanel,
@@ -240,12 +242,30 @@ export function studentPreviewFor(db, course, periods, people = null) {
  * corpus page for a request under its own permissions, or null (`app.js`).
  */
 export function registerPlanRoutes(router, { db, handle, startPage, periods = [], undo = createUndoStore(), directory = heldDirectory, renderPage = async () => null, renderHandout = async () => null }) {
+  /**
+   * How the asking page shows a curriculum (`curriculum-grades`): its first
+   * page (`subject`), the page of one grade (`grade`), or the whole. Told by
+   * the header `Exam-View`, `subject` or `grade 4`, which a page sends with
+   * every request, and for a reading also by the query `grade`.
+   */
+  const viewOf = (req) => {
+    const header = String(req.headers?.["exam-view"] ?? "");
+    const grade = /^grade ([1-9])$/.exec(header)?.[1] ?? (req.method === "GET" && /^[1-9]$/.test(String(req.query?.grade ?? "")) ? req.query.grade : null);
+    return { subject: header === "subject", grade: grade === null ? null : Number(grade) };
+  };
+  /** A write's answer that is a curriculum, as the asking page shows it; every other answer as it is. */
+  const asViewed = (req, answer) => {
+    if (req.method === "GET" || !answer || typeof answer !== "object" || !Array.isArray(answer.blocks) || !Number.isInteger(answer.id)) return answer;
+    const { subject, grade } = viewOf(req);
+    if (subject) return { ...answer, forecasts: undefined, testSlidesWithoutQuestions: undefined, ...subjectOf(db, answer.id) };
+    return grade === null ? answer : { ...answer, ...getCurriculum(db, answer.id, null, { grade }) };
+  };
   const api = (method, path, fn) =>
     router[method](
       `/api${path}`,
       requireTeacher,
       handle(async (req, res) => {
-        res.json(await fn(req, res));
+        res.json(asViewed(req, await fn(req, res)));
       })
     );
   const people = () => directory().people;
@@ -268,7 +288,10 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
 
   api("get", "/curricula", async (req) => ({ curricula: listCurricula(db, await classScope(db, req), { insights: true }) }));
   api("post", "/curricula", (req) => createCurriculum(db, req.body ?? {}));
-  api("get", "/curricula/:id", async (req) => getCurriculum(db, idOf(req.params.id), await classScope(db, req), { username: identityOf(req) }));
+  // The whole curriculum, or with `grade` what the page of that grade shows (`curriculum-grades`).
+  api("get", "/curricula/:id", async (req) => getCurriculum(db, idOf(req.params.id), await classScope(db, req), { username: identityOf(req), grade: viewOf(req).grade }));
+  // The curriculum's first page: the subject over its grades, the blocks by title alone.
+  api("get", "/curricula/:id/subject", async (req) => subjectOf(db, idOf(req.params.id), await classScope(db, req)));
   api("patch", "/curricula/:id", (req) => renameCurriculum(db, idOf(req.params.id), req.body ?? {}));
   // Confirmed on the page with the number of courses that use it; cannot be undone.
   api("delete", "/curricula/:id", async (req) => deleteCurriculum(db, idOf(req.params.id), await classScope(db, req)));
@@ -397,10 +420,10 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   // year, all in one transaction.
   api("post", "/curricula/:id/forecasts", async (req) => {
     const curriculumId = idOf(req.params.id);
-    const { name, from, course } = req.body ?? {};
+    const { name, from, course, grade } = req.body ?? {};
     // Every entry of a copy counts as added now.
     const copied = (change) => inForecast(req, null, change, { idOf: (copy) => copy.id });
-    if (from === undefined || from === null) return createForecast(db, curriculumId, { name });
+    if (from === undefined || from === null) return createForecast(db, curriculumId, { name, grade });
     if (!Number.isInteger(from) || getForecast(db, from).curriculum.id !== curriculumId) throw new NotFoundError("exam.errors.forecast.noForecast");
     if (course === undefined || course === null) return copied(() => copyForecast(db, from, { name }));
     const chosen = getCourse(db, visibleRecord(db, await classScope(db, req), "course", Number.isInteger(course) ? course : -1));
@@ -539,6 +562,12 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const course = await courseOf(req);
     const change = () => ({ doneEarlier: setDoneEarlier(db, course, req.body ?? {}, { username: identityOf(req) }) });
     return offerUndo(undo, req, res, write(() => withDoneEarlierChange(db, course.id, change)), { kind: "course", id: course.id });
+  });
+  // A block of another grade taken in for this course, or given back (`curriculum-grades`): `{ takeIn, giveBack }`, with Undo.
+  api("put", "/courses/:id/plan/blocks", async (req, res) => {
+    const course = await courseOf(req);
+    const change = () => ({ takenIn: setCourseBlocks(db, course, req.body ?? {}, { username: identityOf(req) }) });
+    return offerUndo(undo, req, res, write(() => withCourseBlocksChange(db, course.id, change)), { kind: "course", id: course.id });
   });
   api("put", "/courses/:id/plan/planned/skip", async (req, res) => {
     const course = await courseOf(req);
@@ -719,9 +748,15 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   // A curriculum belongs to no class: its pages keep what the bar had chosen
   // through the query the bar's Planning list adds (planning-names-and-tabs D2).
   page("/curricula", (t) => t("exam.pages.curricula"), async (req) => ({ kind: "curricula", params: {}, context: contextFromQuery(req.query), current: "curriculum" }));
+  // A curriculum opens on the subject over its grades; its blocks are filled grade by grade (`curriculum-grades`).
   page("/curricula/:id", (t) => t("exam.pages.curriculum"), async (req) => {
     const id = getCurriculum(db, idOf(req.params.id)).id;
-    return { kind: "curriculum", params: { curriculum: String(id) }, context: contextFromQuery(req.query), current: "curriculum" };
+    return { kind: "subject", params: { curriculum: String(id) }, context: contextFromQuery(req.query), current: "curriculum" };
+  });
+  page("/curricula/:id/grades/:grade", (t) => t("exam.pages.curriculum"), async (req) => {
+    const id = getCurriculum(db, idOf(req.params.id)).id;
+    if (!/^[1-9]$/.test(req.params.grade)) throw new NotFoundError("exam.errors.curriculum.noCurriculum");
+    return { kind: "curriculum", params: { curriculum: String(id), grade: req.params.grade }, context: contextFromQuery(req.query), current: "curriculum" };
   });
   // A forecast, shown to the reader as a "Lesson plan" of its curriculum.
   page("/forecasts/:id", (t) => t("exam.pages.forecast"), async (req) => {

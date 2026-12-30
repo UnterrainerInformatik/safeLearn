@@ -42,11 +42,11 @@ export const legalName = (legal) => t("exam.competences.named", { number: legal.
 
 /**
  * A competence's name for assistive technology: the label of one without a
- * legal competence beside others that have one starts with a dash, which is
- * said in words.
+ * legal competence carries a dash in place of one (`4.–.1`), which is said in
+ * words; its grade is told with its description.
  */
 export const spokenName = (competence) =>
-  competence.legalId === null && /^\D/.test(competence.label ?? "") ? t("exam.legalCompetences.unlinkedNamed", { place: competence.label.replace(/^\D+/, ""), name: competence.name }) : competenceName(competence);
+  competence.legalId === null && /–/.test(competence.label ?? "") ? t("exam.legalCompetences.unlinkedNamed", { place: competence.label.split("–.").pop(), name: competence.name }) : competenceName(competence);
 
 /** Gives each competence its legal competence as `legal`, or null; answers the competences. */
 export function withLegal(competences = [], legalCompetences = []) {
@@ -112,18 +112,39 @@ export const coverageWords = (state, earlier = 0) => {
   return earlier > 0 ? `${words}, ${t("exam.legalCompetences.coverage.earlier", { count: earlier })}` : words;
 };
 
+/** "Grade 4" (`curriculum-grades`). */
+export const gradeName = (grade) => t("exam.grades.grade", { grade });
+
+/** "brought forward" or "later", for `forward` and `back`. */
+export const shiftWord = (shift) => (shift === "forward" ? t("exam.grades.forward") : t("exam.grades.back"));
+
+/** "brought forward from grade 5", or that it is taught later than in the grade the regulation names. */
+export const shiftFrom = (shift, grade) => (shift === "forward" ? t("exam.grades.forwardFrom", { grade }) : t("exam.grades.backFrom", { grade }));
+
+/** Where a competence is taught, in words: its grade, and that it is brought forward or taught later than the regulation names it; null before grades. */
+export const taughtWords = (competence) => {
+  if (!competence.taughtGrade) return null;
+  const taught = t("exam.grades.taughtIn", { grade: competence.taughtGrade });
+  return competence.shift ? `${taught}, ${shiftFrom(competence.shift, competence.requiredGrade)}` : taught;
+};
+
+/** Where a legal competence stands: the regulation's grade, and the grade the school teaches it in when that is another place. */
+const legalPlace = (legal) =>
+  [legal.grade ? t("exam.grades.requiredIn", { grade: legal.grade }) : null, legal.taughtGrade ? t("exam.grades.taughtInSemester", { grade: legal.taughtGrade, semester: semesterName(legal.taughtSemester) }) : null].filter(Boolean).join(", ");
+
 /** The id of the text that describes a competence to assistive technology (`competenceTexts`). */
 const textId = (id) => `sl-exam-competence-text-${id}`;
 const legalTextId = (id) => `sl-exam-legal-text-${id}`;
 
 /** What describes a competence in words alone: its semester, its text, and what more there is to say. */
 const describedWords = (competence, more = null) =>
-  [`${semesterName(competence.semester)}.`, competence.legal ? `${t("exam.legalCompetences.of", { name: legalName(competence.legal) })}.` : null, competence.description, more].filter(Boolean).join(" ");
+  [`${semesterName(competence.semester)}.`, taughtWords(competence) ? `${taughtWords(competence)}.` : null, competence.legal ? `${t("exam.legalCompetences.of", { name: legalName(competence.legal) })}.` : null, competence.description, more].filter(Boolean).join(" ");
 
 /** A legal competence in words alone: its semester, the regulation's sentence, its subject matter and its source. */
 const legalWords = (legal) =>
   [
     `${semesterName(legal.semester)}.`,
+    legalPlace(legal) ? `${legalPlace(legal)}.` : null,
     legal.description,
     legal.subjectMatter ? `${t("exam.legalCompetences.subjectMatter")}: ${legal.subjectMatter}` : null,
     legal.source ? `${t("exam.legalCompetences.source")}: ${legal.source}` : null,
@@ -161,6 +182,7 @@ export const competenceTip = (competence, gaps = () => []) => () => {
   return [
     h("strong", {}, competenceName(competence)),
     h("span", { class: "sl-exam-tip-quiet" }, semesterName(competence.semester)),
+    taughtWords(competence) ? h("span", { class: "sl-exam-tip-quiet sl-exam-tip-grade" }, taughtWords(competence)) : null,
     competence.legal ? h("span", { class: "sl-exam-tip-quiet" }, t("exam.legalCompetences.of", { name: legalName(competence.legal) })) : null,
     competence.description ? h("p", {}, competence.description) : null,
     ...gaps().map((gap) => h("p", { class: "sl-exam-tip-more", "data-gap": gap.kind }, gapIcon(gap.kind), " ", gap.words)),
@@ -171,6 +193,7 @@ export const competenceTip = (competence, gaps = () => []) => () => {
 export const legalTip = (legal) => () => [
   h("strong", {}, legalName(legal)),
   h("span", { class: "sl-exam-tip-quiet" }, semesterName(legal.semester)),
+  legalPlace(legal) ? h("span", { class: "sl-exam-tip-quiet sl-exam-tip-grade" }, legalPlace(legal)) : null,
   legal.description ? h("p", {}, legal.description) : null,
   legal.subjectMatter ? h("p", {}, h("span", { class: "sl-exam-tip-term" }, `${t("exam.legalCompetences.subjectMatter")}: `), legal.subjectMatter) : null,
   legal.source ? h("p", { class: "sl-exam-tip-source" }, legal.source) : null,
@@ -484,6 +507,7 @@ export class CompetenceTicks {
             "button",
             { type: "button", class: `sl-exam-ticks-number${this.rule(index)}`, tabindex: index === 0 ? "0" : "-1", "data-focus": `tick-head-${competence.id}`, "aria-label": spokenName(competence), "data-competence": String(competence.id), "aria-describedby": textId(competence.id) },
             h("span", { class: "sl-exam-ticks-label" }, competence.label),
+            this.otherGrade(competence),
             this.drawGap(h("span", { class: "sl-exam-ticks-gap" }), competence)
           ), competenceTip(competence, () => this.gaps(competence)))
         )
@@ -501,6 +525,13 @@ export class CompetenceTicks {
       numbers[next].focus();
     });
     return head;
+  }
+
+  /** On the page of one grade, the mark of a column whose competence is taught in another: the grade in short, its words in the tip and the description. */
+  otherGrade(competence) {
+    const here = this.view.data.grade ?? null;
+    if (here === null || !competence.taughtGrade || competence.taughtGrade === here) return null;
+    return h("span", { class: "sl-exam-ticks-grade", title: t("exam.grades.taughtIn", { grade: competence.taughtGrade }) }, t("exam.grades.short", { grade: competence.taughtGrade }));
   }
 
   /** A block's counts, one per column: how many of its items carry the competence, nothing where none does. */
@@ -777,32 +808,82 @@ export class CompetenceList {
       },
       icon(folded ? "chevron-right" : "chevron-down")
     );
-    const unlinked = this.of(null);
-    // Two levels where the curriculum holds legal competences; the flat list of competences otherwise.
-    const list =
-      legal.length > 0
-        ? h("ol", { class: "sl-exam-legal-list" }, legal.map((each, index) => this.group(each, index)), unlinked.length > 0 ? this.unlinkedGroup(unlinked) : null)
-        : all.length > 0
-          ? this.rows(null)
-          : h("p", { class: "sl-exam-competences-empty" }, t("exam.competences.empty"));
+    const grades = this.grades();
+    // Two levels where the curriculum holds legal competences, under the grade the regulation names; the flat list of competences otherwise.
+    const flat = legal.length === 0 && grades.length <= 1 && view.data.grade !== undefined;
+    const list = flat
+      ? all.length > 0
+        ? this.rows(null)
+        : h("p", { class: "sl-exam-competences-empty" }, t("exam.competences.empty"))
+      : grades.map((grade) => this.gradeGroup(grade, grades.length > 1 || view.data.grade === undefined));
+    const foot = flat ? h("div", { class: "sl-exam-block-add sl-exam-competences-foot" }, this.addRow(null, this.newGrade), this.addLegalRow(this.newGrade)) : null;
     return h(
       "section",
       { class: "sl-exam-competences" },
       h("div", { class: "sl-exam-competences-head" }, any ? toggle : null, h("h2", {}, this.heading())),
-      h("div", { id: contents, hidden: folded }, list, h("div", { class: "sl-exam-block-add sl-exam-competences-foot" }, legal.length === 0 ? this.addRow(null) : null, this.addLegalRow()))
+      h("div", { id: contents, hidden: folded }, list, foot, view.competencesFoot?.() ?? null)
     );
   }
 
-  /** The competences of one group as a list that takes dragged ones; `legal` null for those without a legal competence. */
-  rows(legal) {
-    const members = this.of(legal);
+  /** The grade of the page, or the one the first page adds to; without grades (an older answer) none. */
+  get newGrade() {
+    return this.view.data.grade ?? this.view.addGrade ?? null;
+  }
+
+  /** The grades the list is divided into: those the regulation names, those of competences without a legal competence, the page's own and those the page was asked to show. */
+  grades() {
+    const { view } = this;
+    const grades = new Set([...this.legal.map((each) => each.grade), ...this.of(null).map((each) => each.taughtGrade), ...(view.shownGrades?.() ?? []), view.data.grade].filter((grade) => Number.isInteger(grade)));
+    return [...grades].sort((a, b) => a - b);
+  }
+
+  /** One grade of the regulation: its legal competences with their competences, those without a legal competence taught in it, and the row that adds a legal competence to it. */
+  gradeGroup(grade, named) {
+    const { view } = this;
+    const legal = this.legal.filter((each) => each.grade === grade);
+    const unlinked = this.of(null).filter((each) => each.taughtGrade === grade);
+    // On the page of a grade, another grade's legal competences are listed for the competences shown here; they are added on that grade's page or on the first page.
+    const adds = view.data.grade === undefined || view.data.grade === grade;
+    const href = view.gradeHref?.(grade) ?? null;
+    return h(
+      "section",
+      { class: "sl-exam-grade-group", "data-grade": String(grade), "aria-label": t("exam.grades.regulationOf", { grade }) },
+      named ? h("h3", { class: "sl-exam-grade-group-name" }, href && view.data.grade !== grade ? h("a", { href }, gradeName(grade)) : gradeName(grade), " ", h("span", { class: "sl-exam-quiet" }, t("exam.grades.byRegulation"))) : null,
+      h(
+        "ol",
+        { class: "sl-exam-legal-list", "data-grade": String(grade) },
+        legal.map((each, index) => this.group(each, index, legal)),
+        unlinked.length > 0 ? this.unlinkedGroup(unlinked, grade, adds) : null
+      ),
+      // A grade without a legal competence can begin with a competence of its own, as a curriculum without legal competences does.
+      adds ? h("div", { class: "sl-exam-block-add sl-exam-competences-foot" }, legal.length === 0 && unlinked.length === 0 ? this.addRow(null, grade) : null, this.addLegalRow(grade)) : null
+    );
+  }
+
+  /** The competences of one group as a list that takes dragged ones; `legal` null for those without a legal competence, of `grade` where the list is divided by grade. */
+  rows(legal, grade = null) {
+    const members = this.of(legal).filter((each) => legal !== null || grade === null || each.taughtGrade === grade);
     return h("ol", { class: "sl-exam-competence-list", "data-legal": String(legal?.id ?? "") }, members.map((competence, index) => this.row(competence, index, members)));
   }
 
+  /** A field that names a grade from 1 to 9; `first` an entry before them, `{ value: "", label }`; `change(grade)` answers whether it was stored. */
+  gradeField(value, { focusKey, name, first = null }, change) {
+    const field = h(
+      "select",
+      { class: "sl-exam-competence-semester sl-exam-grade-field", "data-focus": focusKey, "aria-label": name },
+      first ? h("option", { value: "", selected: value === null }, first) : null,
+      [1, 2, 3, 4, 5, 6, 7, 8, 9].map((grade) => h("option", { value: String(grade), selected: grade === value }, gradeName(grade)))
+    );
+    field.addEventListener("change", async () => {
+      const answer = await change(field.value === "" ? null : Number(field.value));
+      if (!answer) field.value = String(value ?? "");
+    });
+    return field;
+  }
+
   /** A legal competence: its row, its competences below it, and the row that adds one to it. */
-  group(legal, index) {
+  group(legal, index, all = this.legal) {
     const { view } = this;
-    const all = this.legal;
     const members = this.of(legal);
     const name = legalName(legal);
     const url = `/legal-competences/${legal.id}`;
@@ -843,6 +924,23 @@ export class CompetenceList {
       { type: "button", class: "sl-exam-action sl-exam-quiet-action sl-exam-competence-describe", "data-focus": `legal-text-${legal.id}`, "aria-haspopup": "true", "aria-label": t("exam.legalCompetences.textsOf", { name: legal.name }), onClick: () => this.legalTexts(legal, texts) },
       legal.description || legal.subjectMatter || legal.source ? t("exam.legalCompetences.texts") : t("exam.legalCompetences.addTexts")
     );
+    // Where the regulation names it and where the school teaches it (`curriculum-grades`): the second pair says "as the regulation" until it is assigned.
+    const places = legal.grade
+      ? h(
+          "span",
+          { class: "sl-exam-legal-places" },
+          this.gradeField(legal.grade, { focusKey: `legal-grade-${legal.id}`, name: t("exam.grades.regulationGradeOf", { name: legal.name }) }, (grade) => view.change(url, "PATCH", { grade }, { focusKey: `legal-grade-${legal.id}` })),
+          semester,
+          h("span", { class: "sl-exam-legal-taught" }, t("exam.grades.taught")),
+          this.gradeField(legal.taughtGrade, { focusKey: `legal-taught-${legal.id}`, name: t("exam.grades.taughtGradeOf", { name: legal.name }), first: t("exam.grades.asRegulation") }, (taughtGrade) =>
+            view.change(url, "PATCH", taughtGrade === null ? { taughtGrade: null } : { taughtGrade, taughtSemester: legal.taughtSemester ?? legal.semester }, { focusKey: `legal-taught-${legal.id}` })
+          ),
+          semesterField(legal.taughtGrade ? legal.taughtSemester : legal.semester, { focusKey: `legal-taught-semester-${legal.id}`, name: t("exam.grades.taughtSemesterOf", { name: legal.name }) }, (taughtSemester) =>
+            view.change(url, "PATCH", { taughtGrade: legal.taughtGrade ?? legal.grade, taughtSemester }, { focusKey: `legal-taught-semester-${legal.id}` })
+          ),
+          legal.taughtGrade && legal.taughtGrade !== legal.grade ? h("span", { class: "sl-exam-shift" }, shiftWord(legal.taughtGrade < legal.grade ? "forward" : "back")) : null
+        )
+      : semester;
     const heir = all[index + 1] ?? all[index - 1] ?? null;
     const label = t("exam.curriculum.removeItem", { label: name });
     const remove = h(
@@ -853,7 +951,7 @@ export class CompetenceList {
         "data-focus": `legal-remove-${legal.id}`,
         "aria-label": label,
         title: label,
-        onClick: () => view.change(url, "DELETE", undefined, { focusKey: heir ? `legal-${heir.id}` : "new-legal", undoText: (answer) => t("exam.legalCompetences.removed", { name: legal.name, count: answer.unlinked.length }) }),
+        onClick: () => view.change(url, "DELETE", undefined, { focusKey: heir ? `legal-${heir.id}` : legalKeys(legal.grade, view).buttonKey, undoText: (answer) => t("exam.legalCompetences.removed", { name: legal.name, count: answer.unlinked.length }) }),
       },
       icon("x")
     );
@@ -872,7 +970,7 @@ export class CompetenceList {
         h("span", { class: "sl-exam-competence-number", "aria-hidden": "true" }, String(legal.number)),
         withTip(h("span", { class: "sl-exam-competence-name sl-exam-legal-name" }, title), legalTip(legal)),
         count,
-        semester,
+        places,
         h("span", { class: "sl-exam-competence-describe-holder" }, texts),
         remove
       ),
@@ -882,13 +980,13 @@ export class CompetenceList {
   }
 
   /** The last group: the competences without a legal competence, shown only while there are any. */
-  unlinkedGroup(members) {
+  unlinkedGroup(members, grade = null, adds = true) {
     return h(
       "li",
       { class: "sl-exam-legal is-unlinked" },
       h("div", { class: "sl-exam-legal-row" }, h("span", { class: "sl-exam-competence-name sl-exam-legal-name" }, t("exam.legalCompetences.without")), h("span", { class: "sl-exam-legal-count" }, t("exam.competences.chip", { count: members.length }))),
-      this.rows(null),
-      h("div", { class: "sl-exam-competence-add" }, this.addRow(null))
+      this.rows(null, grade),
+      adds ? h("div", { class: "sl-exam-competence-add" }, this.addRow(null, grade)) : null
     );
   }
 
@@ -923,7 +1021,8 @@ export class CompetenceList {
       const groups = this.legal.length > 0 ? [...this.legal.map((each) => each.id), null] : [null];
       const target = groups[groups.indexOf(competence.legalId) + step];
       if (target === undefined) return announce(t("exam.curriculum.cannotMove", { label: competence.name }));
-      const size = this.all.filter((each) => each.legalId === target).length;
+      // Those without a legal competence are a group of their grade.
+      const size = this.all.filter((each) => each.legalId === target && (target !== null || each.taughtGrade === competence.taughtGrade)).length;
       view.change(`${url}/move`, "PUT", { legalId: target, position: step < 0 ? size : 0 }, { focusKey: `competence-${competence.id}`, told });
     });
     const title = quietText({
@@ -946,6 +1045,13 @@ export class CompetenceList {
       },
     });
     const semester = semesterField(competence.semester, { focusKey: `competence-semester-${competence.id}`, name: t("exam.competences.semesterOf", { name: competence.name }) }, (value) => view.change(url, "PATCH", { semester: value }, { focusKey: `competence-semester-${competence.id}` }));
+    // The grade it is taught in: its legal competence's until it has one of its own; without a legal competence it names one (`curriculum-grades`).
+    const taught = competence.taughtGrade
+      ? this.gradeField(competence.grade, { focusKey: `competence-grade-${competence.id}`, name: t("exam.grades.taughtGradeOf", { name: competence.name }), first: competence.legal ? t("exam.grades.asLegal", { number: competence.legal.number }) : null }, (grade) =>
+          view.change(url, "PATCH", { grade }, { focusKey: `competence-grade-${competence.id}` })
+        )
+      : null;
+    const shift = competence.shift ? h("span", { class: "sl-exam-shift" }, shiftWord(competence.shift)) : null;
     const describe = h(
       "button",
       { type: "button", class: "sl-exam-action sl-exam-quiet-action sl-exam-competence-describe", "data-focus": `competence-text-${competence.id}`, "aria-haspopup": "true", "aria-label": t("exam.competences.descriptionOf", { name: competence.name }), onClick: () => this.describe(competence, describe) },
@@ -961,7 +1067,7 @@ export class CompetenceList {
         "data-focus": `competence-remove-${competence.id}`,
         "aria-label": label,
         title: label,
-        onClick: () => view.change(url, "DELETE", undefined, { focusKey: heir ? `competence-${heir.id}` : addKeys(competence.legal).buttonKey, undoText: (answer) => t("exam.competences.removed", { name: competence.name, count: answer.ticks }) }),
+        onClick: () => view.change(url, "DELETE", undefined, { focusKey: heir ? `competence-${heir.id}` : addKeys(competence.legal, competence.taughtGrade, view).buttonKey, undoText: (answer) => t("exam.competences.removed", { name: competence.name, count: answer.ticks }) }),
       },
       icon("x")
     );
@@ -972,6 +1078,8 @@ export class CompetenceList {
       h("span", { class: "sl-exam-competence-number", "aria-hidden": "true" }, competence.label),
       withTip(h("span", { class: "sl-exam-competence-name" }, describedName(title, competence)), competenceTip(competence, () => view.ticks.gaps(competence))),
       semester,
+      taught,
+      shift,
       h("span", { class: "sl-exam-competence-describe-holder" }, describe),
       remove
     );
@@ -1050,25 +1158,42 @@ export class CompetenceList {
   }
 
   /** The quiet row at a group's foot, which adds a competence to that group; with null to those without a legal competence. */
-  addRow(legal) {
+  addRow(legal, grade = null) {
     return this.nameRow({
-      ...addKeys(legal),
+      ...addKeys(legal, legal ? null : grade, this.view),
       label: legal ? t("exam.legalCompetences.newNameIn", { name: legalName(legal) }) : t("exam.competences.newName"),
       buttonLabel: t("exam.competences.add"),
       buttonName: legal ? t("exam.legalCompetences.addTo", { name: legalName(legal) }) : t("exam.competences.add"),
       path: "competences",
-      body: { legalId: legal?.id ?? null },
+      body: legal || grade === null ? { legalId: legal?.id ?? null } : { legalId: null, grade },
     });
   }
 
-  /** The quiet row at the list's foot, which adds a legal competence. */
-  addLegalRow() {
-    return this.nameRow({ fieldKey: "new-legal-field", buttonKey: "new-legal", label: t("exam.legalCompetences.newName"), buttonLabel: t("exam.legalCompetences.add"), buttonName: t("exam.legalCompetences.add"), path: "legal-competences", body: {} });
+  /** The quiet row at a grade's foot, which adds a legal competence the regulation names for `grade`. */
+  addLegalRow(grade = null) {
+    const named = grade !== null && this.view.data.grade !== grade;
+    return this.nameRow({
+      ...legalKeys(grade, this.view),
+      label: named ? t("exam.grades.newLegalIn", { grade }) : t("exam.legalCompetences.newName"),
+      buttonLabel: t("exam.legalCompetences.add"),
+      buttonName: named ? t("exam.grades.addLegalTo", { grade }) : t("exam.legalCompetences.add"),
+      path: "legal-competences",
+      body: grade === null ? {} : { grade },
+    });
   }
 }
 
-/** The focus keys of the row that adds a competence to a group. */
-const addKeys = (legal) => ({ fieldKey: legal ? `new-competence-field-${legal.id}` : "new-competence-field", buttonKey: legal ? `new-competence-${legal.id}` : "new-competence" });
+/** A focus key's ending for a grade: none on that grade's own page, so its keys stay as they were. */
+const gradeEnd = (grade, view) => (grade === null || grade === undefined || view?.data.grade === grade ? "" : `-g${grade}`);
+
+/** The focus keys of the row that adds a legal competence to a grade. */
+const legalKeys = (grade, view) => ({ fieldKey: `new-legal-field${gradeEnd(grade, view)}`, buttonKey: `new-legal${gradeEnd(grade, view)}` });
+
+/** The focus keys of the row that adds a competence to a group; those without a legal competence by their grade. */
+const addKeys = (legal, grade = null, view = null) => ({
+  fieldKey: legal ? `new-competence-field-${legal.id}` : `new-competence-field${gradeEnd(grade, view)}`,
+  buttonKey: legal ? `new-competence-${legal.id}` : `new-competence${gradeEnd(grade, view)}`,
+});
 
 /** A semester's field: the first, the second or the whole year; `change(value)` answers whether it was stored. */
 function semesterField(value, { focusKey, name }, change) {

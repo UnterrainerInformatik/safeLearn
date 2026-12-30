@@ -18,7 +18,7 @@
  * navigation and opens the creation dialogs.
  */
 
-import { currentYear, getClass, getCourse, getYear, listClasses, listCourses, listYears, visibleRecord } from "./classes.js";
+import { currentYear, getClass, gradeOfClass, getCourse, getYear, listClasses, listCourses, listYears, visibleRecord } from "./classes.js";
 import { semesterToday } from "./gradebook.js";
 import { semesters } from "./grading.js";
 import { embedPlaceholder, wrapInPage } from "../obsidian.js";
@@ -187,11 +187,13 @@ function planningEntries(db, { year, klass, course }, t) {
   const keep = course ? `?course=${course.id}` : klass ? `?class=${klass.id}` : year ? `?year=${year.id}` : "";
   const curriculumId = course?.curriculumId ?? null;
   const forecastId = course?.forecast?.id ?? null;
+  const grade = curriculumId && klass ? gradeOfClass(klass.name) : null;
   return [
     {
       name: "curriculum",
       label: t("exam.bar.curriculum"),
-      href: curriculumId ? `/exam/curricula/${curriculumId}${keep}` : `/exam/curricula${keep}`,
+      // A course works on the grade of its class (`curriculum-grades`): its curriculum opens on that grade's page, on the first page without one.
+      href: curriculumId ? `/exam/curricula/${curriculumId}${grade === null ? "" : `/grades/${grade}`}${keep}` : `/exam/curricula${keep}`,
       pages: ["curriculum"],
     },
     forecastId && { name: "lesson-plan", label: t("exam.bar.lessonPlan"), href: `/exam/forecasts/${forecastId}${keep}`, pages: ["forecast"] },

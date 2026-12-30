@@ -946,7 +946,8 @@
         "text": "Ein Text hat 1 bis 200 Zeichen.",
         "position": "Diese Stelle gibt es in der Liste nicht.",
         "blocks": "Die Blöcke als Liste schicken.",
-        "refused": "{count} Teile wurden abgelehnt; nichts wurde gespeichert."
+        "refused": "{count} Teile wurden abgelehnt; nichts wurde gespeichert.",
+        "grade": "Eine Schulstufe ist eine Zahl von 1 bis 9."
       },
       "plan": {
         "noPeriods": "Auf dieser Instanz sind keine Unterrichtsstunden eingerichtet, daher gibt es keinen Lehrstoff.",
@@ -1031,7 +1032,10 @@
         "dueWithoutHomework": "Die Stoffplanung hat keine geplante HÜ {name} vor dieser Abgabe.",
         "dueBefore": "Die Abgabe von {name} steht in einer späteren Stunde desselben Semesters als ihre geplante HÜ.",
         "dueTwice": "{name} hat schon eine Abgabe in der Stoffplanung.",
-        "dueNote": "Eine Abgabe hat keine Notiz."
+        "dueNote": "Eine Abgabe hat keine Notiz.",
+        "grade": "Eine Stoffplanung gehört zu einer Schulstufe von 1 bis 9.",
+        "gradeInUse": "{name} wird von einem Kurs verwendet, daher bleibt die Schulstufe. Kopiere sie für eine andere Schulstufe.",
+        "otherGrade": "Diese Stoffplanung gehört zur Schulstufe {grade}; der Kurs arbeitet in Schulstufe {own}."
       },
       "planned": {
         "title": "Der Titel eines Online-Tests hat 1 bis 200 Zeichen.",
@@ -1055,7 +1059,7 @@
         "nameTaken": "Dieser Lehrplan hat schon eine Kompetenz namens {name}.",
         "description": "Die Beschreibung einer Kompetenz hat höchstens {max} Zeichen.",
         "semester": "Eine Kompetenz gehört zum ersten Semester, zum zweiten oder zum ganzen Jahr.",
-        "limit": "Ein Lehrplan hat höchstens {max} Kompetenzen.",
+        "limit": "Ein Lehrplan hat in Schulstufe {grade} höchstens {max} Kompetenzen.",
         "none": "Diese Kompetenz gibt es nicht (mehr).",
         "foreign": "{id} ist keine Kompetenz dieses Lehrplans.",
         "twice": "Die Kompetenz {id} ist zweimal genannt.",
@@ -1067,7 +1071,8 @@
         "noItemNamed": "{item} ist keine Seite und kein Onlinetest dieses Lehrplans.",
         "itemTwice": "{item} ist zweimal genannt.",
         "pathOrTitle": "Nenn eine Seite mit ihrem Pfad oder einen Onlinetest mit seinem Titel, nicht beides.",
-        "noMark": "Die +/−-Spalte eines Projekts beurteilt keine Kompetenzen."
+        "noMark": "Die +/−-Spalte eines Projekts beurteilt keine Kompetenzen.",
+        "gradeNeeded": "Eine Kompetenz ohne Gesetzes-Kompetenz braucht eine Schulstufe."
       },
       "legalCompetences": {
         "name": "Der Name einer Gesetzes-Kompetenz hat 1 bis {max} Zeichen.",
@@ -1075,11 +1080,12 @@
         "description": "Die Beschreibung einer Gesetzes-Kompetenz hat höchstens {max} Zeichen.",
         "subjectMatter": "Der Lehrstoff einer Gesetzes-Kompetenz hat höchstens {max} Zeichen.",
         "source": "Die Quelle einer Gesetzes-Kompetenz hat höchstens {max} Zeichen.",
-        "limit": "Ein Lehrplan hat höchstens {max} Gesetzes-Kompetenzen.",
+        "limit": "Ein Lehrplan hat in Schulstufe {grade} höchstens {max} Gesetzes-Kompetenzen.",
         "none": "Diese Gesetzes-Kompetenz gibt es nicht (mehr).",
         "foreign": "{id} ist keine Gesetzes-Kompetenz dieses Lehrplans.",
         "twice": "Die Gesetzes-Kompetenz {id} ist doppelt genannt.",
-        "list": "Sende die Gesetzes-Kompetenzen als Liste."
+        "list": "Sende die Gesetzes-Kompetenzen als Liste.",
+        "gradeNeeded": "Eine Gesetzes-Kompetenz braucht die Schulstufe laut Verordnung, von 1 bis 9."
       },
       "slideTests": {
         "required": "Gib an, ob die Präsentation einen Test verlangt: ja oder nein.",
@@ -1100,6 +1106,14 @@
         "noBlock": "Der Lehrplan des Kurses hat keinen solchen Block.",
         "noItem": "{item} ist keine Seite und kein Online-Test des Lehrplans dieses Kurses.",
         "created": "Der Leistungsnachweis zu „{title}“ existiert in diesem Kurs bereits. Nimm ihn zuerst mit „Nicht in dieser Klasse“ heraus."
+      },
+      "courseBlocks": {
+        "noCurriculum": "Dieser Kurs hat keinen Lehrplan, daher kann er keinen Block übernehmen.",
+        "noGrade": "Der Name der Klasse dieses Kurses beginnt mit keiner Schulstufe, daher arbeitet der Kurs ohnehin mit dem ganzen Lehrplan.",
+        "what": "Nenne die Blöcke zum Übernehmen (takeIn) oder Zurückgeben (giveBack) mit ihren IDs, jeden Block einmal.",
+        "noBlock": "Der Lehrplan des Kurses hat keinen solchen Block.",
+        "ownGrade": "„{title}“ gehört zur Schulstufe {grade}, der des Kurses: Da gibt es nichts zu übernehmen.",
+        "notTaken": "„{title}“ gehört zur Schulstufe {grade}. Übernimm den Block zuerst für diesen Kurs."
       }
     },
     "frame": {
@@ -3280,6 +3294,84 @@
       "marked": "{label} als früher erledigt markiert.",
       "unmarked": "{label} ist nicht mehr früher erledigt.",
       "help": "Was eine Klasse vor diesem Schuljahr gemacht hat - etwa einen Block aus dem Vorjahr -, markierst du im Panel als „Früher erledigt“: am Kopf eines Blocks für alle seine Seiten und Online-Tests oder an einem einzelnen aufgeklappten Eintrag. Nur für diesen Kurs überspringt die Stoffplanung es dann, es zählt nicht mehr als nicht geplant, es entsteht kein Leistungsnachweis daraus, und eine Kompetenz, die nur dadurch beurteilt würde, steht im Notenbuch als früher abgedeckt. Eine solche Seite lässt sich weiterhin in eine Stunde ziehen."
+    },
+    "grades": {
+      "heading": "Schulstufen",
+      "none": "noch keine",
+      "grade": "{grade}. Schulstufe",
+      "short": "{grade}. St.",
+      "pages": "Schulstufen:",
+      "allGrades": "{name}: alle Schulstufen",
+      "taught": "unterrichtet",
+      "asRegulation": "wie Verordnung",
+      "asLegal": "wie {number}",
+      "forward": "vorgezogen",
+      "back": "später",
+      "forwardFrom": "vorgezogen aus der {grade}. Schulstufe",
+      "backFrom": "später als in der {grade}. Schulstufe, für die die Verordnung sie nennt",
+      "taughtIn": "unterrichtet in der {grade}. Schulstufe",
+      "taughtInSemester": "unterrichtet in der {grade}. Schulstufe, {semester}",
+      "requiredIn": "laut Verordnung {grade}. Schulstufe",
+      "byRegulation": "laut Verordnung",
+      "regulationOf": "Gesetzes-Kompetenzen der {grade}. Schulstufe",
+      "regulationGradeOf": "Schulstufe laut Verordnung von {name}",
+      "taughtGradeOf": "Schulstufe, in der {name} unterrichtet wird",
+      "taughtSemesterOf": "Semester, in dem {name} unterrichtet wird",
+      "newLegalIn": "Name einer neuen Gesetzes-Kompetenz der {grade}. Schulstufe",
+      "addLegalTo": "Gesetzes-Kompetenz zur {grade}. Schulstufe hinzufügen",
+      "courseWorksOn": "Der Kurs arbeitet an der {grade}. Schulstufe:",
+      "courseWhole": "Der Name der Klasse beginnt mit keiner Schulstufe, daher arbeitet der Kurs am ganzen Lehrplan:",
+      "ofCurriculum": "{name}, {grade}. Schulstufe",
+      "planOption": "{name} ({grade}. Schulstufe)"
+    },
+    "subject": {
+      "help": "Diese Seite plant ein Fach über alle Schulstufen. Zuerst die Gesetzes-Kompetenzen, unter der Schulstufe, für die die Verordnung sie nennt; dann die Kompetenzen, in die jede geteilt wird; dann die Schulstufe, in der die Schule sie unterrichtet; dann die Blöcke. Ein Block wird auf der Seite seiner Schulstufe gefüllt. Jede Änderung wird sofort gespeichert.",
+      "helpKeys": "Ziehe einen Block an seinem Griff, oder halte Alt und drücke darauf die Pfeiltasten: hinauf und hinunter in seinem Semester, links und rechts ins benachbarte Semester oder in die benachbarte Schulstufe.",
+      "handleHint": "Ziehen, oder Alt mit den Pfeiltasten: links und rechts wechseln das Semester",
+      "empty": "Dieser Lehrplan enthält noch nichts. Er beginnt mit den Gesetzes-Kompetenzen: Wähle die erste Schulstufe des Fachs und trage ein, was die Verordnung für sie nennt.",
+      "firstGrade": "Erste Schulstufe des Fachs",
+      "chooseGrade": "Schulstufe wählen …",
+      "addGrade": "Schulstufe hinzufügen …",
+      "gradeAdded": "{grade}. Schulstufe hinzugefügt. Trage ihre erste Gesetzes-Kompetenz ein.",
+      "showGrade": "Angezeigte Schulstufe",
+      "openGrade": "{grade}. Schulstufe mit ihren Blöcken und Seiten öffnen",
+      "place": "{grade}. Schulstufe, {semester}",
+      "planHeading": "Über die Schulstufen",
+      "rowRegulation": "Verordnung",
+      "rowRegulationHint": "Gesetzes-Kompetenzen, wo die Verordnung sie nennt",
+      "rowTaught": "Unterrichtet",
+      "rowTaughtHint": "Kompetenzen, wo die Schule sie unterrichtet",
+      "rowBlocks": "Blöcke",
+      "rowBlocksHint": "gefüllt auf der Seite der Schulstufe",
+      "newBlock": "Titel eines neuen Blocks in: {place}",
+      "addBlockTo": "Block hinzufügen in: {place}",
+      "blocksOf": "Blöcke in: {place}",
+      "blockMovedTo": "{title} ist jetzt Block {position} von {count} in: {place}.",
+      "blockItems_one": "{count} Eintrag",
+      "blockItems_other": "{count} Einträge",
+      "openBlock_one": "{title} auf der Seite der {grade}. Schulstufe öffnen, {count} Eintrag",
+      "openBlock_other": "{title} auf der Seite der {grade}. Schulstufe öffnen, {count} Einträge",
+      "toldHeading": "Wo die Schule von der Verordnung abweicht",
+      "toldNothing": "Nichts weicht ab, und nichts fehlt.",
+      "toldForward": "{name} ist vorgezogen: unterrichtet in der {grade}. Schulstufe.",
+      "toldBack": "{name} wird später unterrichtet: in der {grade}. Schulstufe.",
+      "toldNone": "{name} hat noch keine Kompetenz.",
+      "toldUncarried": "Noch nichts trägt {name}: keine Seite und kein Online-Test eines Blocks.",
+      "toldElsewhere": "{name} wird nur vom Block {block} der {grade}. Schulstufe getragen.",
+      "toldFromOther": "{name} wird hier unterrichtet; die Verordnung nennt sie für die {grade}. Schulstufe."
+    },
+    "takeIn": {
+      "taken": "Block {title} der {grade}. Schulstufe übernommen.",
+      "givenBack": "Block {title} zurückgegeben. Seine Stunden und Notenbuch-Spalten bleiben.",
+      "from": "übernommen aus der {grade}. Schulstufe",
+      "giveBack": "Zurückgeben",
+      "giveBackNamed": "Block {title} zurückgeben",
+      "otherGrades_one": "Andere Schulstufen ({count} Block)",
+      "otherGrades_other": "Andere Schulstufen ({count} Blöcke)",
+      "hint": "Ein übernommener Block zählt für diesen Kurs in diesem Schuljahr wie ein eigener: Er wird hier geplant, seine Leistungsnachweise entstehen, und seine Kompetenzen sind zu beurteilen. Am Lehrplan ändert sich nichts.",
+      "takeIn": "Übernehmen",
+      "takeInNamed": "Block {title} der {grade}. Schulstufe für diesen Kurs übernehmen",
+      "entryOf": "aus Block {title} der {grade}. Schulstufe, nicht übernommen"
     }
   }
 }

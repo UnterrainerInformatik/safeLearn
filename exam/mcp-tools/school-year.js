@@ -178,8 +178,9 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
         "when it is taught, every week, each lesson once - `weekday` (1 Monday to 5 Friday), `period` with its `start` and " +
         "`end` in Vienna time, its `teachers` (`username`, `name`), `mine` when you are among them, and `title`, the name it goes by " +
         "(`label`, or else the subject) - and `classTeachers`, the teachers of its class a lesson may be given. " +
-        "`curriculum` is the curriculum it uses (`{ id, name, lessonPlans }`, `lessonPlans` its lesson plans' `id` and `name`; read " +
-        "it with get_curriculum and a lesson plan with get_lesson_plan), `lessonPlan` the lesson plan it chose (`{ id, name }`, " +
+        "`grade` is the grade (Schulstufe) the course works on - the leading digit of its class's name, 1 to 9 - or null for a class without one, which works on the whole curriculum. " +
+        "`curriculum` is the curriculum it uses (`{ id, name, lessonPlans }`, `lessonPlans` the lesson plans of the course's grade to choose from, `id`, `name` and `grade`; read " +
+        "it with get_curriculum, with `grade` for what the course works on, and a lesson plan with get_lesson_plan), `lessonPlan` the lesson plan it chose (`{ id, name, grade }`, " +
         "shown behind its lesson log) or null, `infoPage` the corpus " +
         "page its students see below their lesson log (`path`, `dead`, `classReadable`), and `nextLesson` your next lesson in it " +
         "that takes place, with its `entries` from the lesson log, or the `lessonPlan` entries it shows - null when you teach none in it." +
@@ -566,7 +567,7 @@ export function schoolYearTools(db, { tool, seen, directory, periods = [] }) {
         "of a lesson are usernames from `classTeachers` of get_course; without it a lesson keeps its teachers, and a new one gets " +
         "you - refused when you are not entered in the class. `curriculumId` chooses the curriculum the course's lesson " +
         "log is filled from, `infoPage` a corpus page shown to its students below their lesson log; null removes either, and neither " +
-        "changes the lesson log. `lessonPlanId` chooses one of the curriculum's lesson plans (list_lesson_plans), shown behind the lesson " +
+        "changes the lesson log. `lessonPlanId` chooses one of the curriculum's lesson plans of the course's grade (list_lesson_plans; one of another grade is refused), shown behind the lesson " +
         "log in its lessons not yet planned, or none with null; it changes no entry. A lesson plan of another curriculum is refused, and " +
         "a new `curriculumId` clears the choice unless `lessonPlanId` names one of the new curriculum's." +
         (adapter

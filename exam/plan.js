@@ -25,6 +25,7 @@
 import { asRefusal, ConflictError, courseLessons, getCourse, inTransaction, InvalidInputError, NotFoundError, now, problemAt, rosterOf, validDate, viennaToday } from "./classes.js";
 import { calendarEventsOf, datedLessons, resolveTarget } from "./calendar.js";
 import { checkedNote, checkedPage, checkedText, pageView } from "./curriculum.js";
+import { courseScope, takenInOf } from "./course-scope.js";
 import { addDays } from "./holidays.js";
 import { entryCategory, semesterOf } from "./grading.js";
 import { viennaInstant, viennaLocal, weekdayOf } from "./client/periods.js";
@@ -549,6 +550,8 @@ function forecastLayout(db, course, model, sittings, today) {
     followed: new Set(following.keys()),
     // What the course did earlier is not planned again (course-done-earlier D3).
     earlier: doneEarlier(db, course.id).is,
+    // Graded work is created only from what the course is shown (`curriculum-grades`): an entry of another grade's block shows through as any entry.
+    otherBlock: courseScope(db, course).otherBlock,
   });
   const byKey = new Map(model.lessons.map((lesson) => [lesson.key, lesson]));
   // Where each due element lands and which planned homework are shown, before either is drawn (D2).
@@ -719,8 +722,9 @@ function slideTestRows(db, courseId) {
 /**
  * The presentations of the curriculum of `course` as the lesson log reads
  * them (slide-tests D4 to D7). `read(path)` is the slide as `slideReader`
- * gives it, null for a page that is no presentation or that the curriculum
- * does not hold. `of(path, { held })` is what a brick carries, or null:
+ * gives it, null for a page that is no presentation or that the course is
+ * not shown: one the curriculum does not hold, or holds only in a block of
+ * another grade the course does not take in (`courseScope`). `of(path, { held })` is what a brick carries, or null:
  * whether the slide requires a test, the size of its question set and its
  * category, `error` for a test slide without a question set in a course that
  * weighs online tests, `test` the test the course created from it, `offer`
@@ -731,7 +735,7 @@ function slideTestRows(db, courseId) {
 function slidesOf(db, course) {
   const curriculumId = course.curriculum?.id ?? null;
   const reader = slideReader(db, curriculumId);
-  const held = curriculumId === null ? new Set() : new Set(db.prepare("SELECT i.path FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE b.curriculum_id = ? AND i.kind = 'page'").all(curriculumId).map((row) => row.path));
+  const held = courseScope(db, course).paths;
   const read = (corpusPath) => (held.has(corpusPath) ? reader(corpusPath) : null);
   const tests = slideTestRows(db, course.id);
   const uses = (category) => course.categoriesInUse.includes(category);
@@ -932,6 +936,9 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
     next: nextLesson ? { date: nextLesson.date, period: nextLesson.period } : null,
     deviation: layout ? deviationOf(layout, model, year, today) : null,
     slides: slides.summary,
+    // The grade the course works on, or null, and the blocks of another grade it takes in (`curriculum-grades`).
+    grade: course.grade ?? null,
+    takenIn: takenInOf(db, course),
     doneEarlier: doneEarlierView(db, course),
   };
 }
@@ -1956,6 +1963,11 @@ export function createFromPanel(db, course, periods, { date, period, position, i
   const row = Number.isInteger(itemId) ? db.prepare("SELECT i.* FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE i.id = ? AND b.curriculum_id = ?").get(itemId, course.curriculum?.id ?? null) : null;
   const kind = row ? (row.setup_id ? "onlinetest" : plannedKindOf(row.path)) : null;
   if (!kind) throw new NotFoundError("exam.errors.curriculum.noItem");
+  // Graded work is created only from items the course is shown (`curriculum-grades`): a block of another grade is taken in first.
+  if (!courseScope(db, course).itemIds.has(row.id)) {
+    const block = db.prepare("SELECT title, grade FROM curriculum_block WHERE id = ?").get(row.block_id);
+    throw new ConflictError("exam.errors.courseBlocks.notTaken", { title: block.title, grade: block.grade });
+  }
   const item = { kind, path: row.path, setupId: row.setup_id ?? null, title: row.text, itemId: row.id };
   const place = Number.isInteger(position) ? position : lesson.rows.length;
   const has = coursePlannedOf(db, course.id, item)?.state === "created" || (item.path !== null && gradedHandoutPaths(db, course.id).has(item.path));
@@ -2284,6 +2296,7 @@ export function setLessonPlan(db, course, periods, { lessons = [], weeks = [] } 
   const forecast = course.forecast && hasForecasts(db) ? getForecast(db, course.forecast.id) : null;
   const forecastEntries = new Map((forecast?.semesters ?? []).flatMap((semester) => semester.lessons.flatMap((lesson) => lesson.entries)).map((entry) => [entry.id, entry]));
   const planned = forecast ? plannedAssessments(forecast) : new Map();
+  const scope = courseScope(db, course);
   const handedOut = gradedHandoutPaths(db, course.id);
   const doneNow = coursePlanned(db, course.id).filter((row) => row.state === "created");
   const namedSources = new Set();
@@ -2295,7 +2308,8 @@ export function setLessonPlan(db, course, periods, { lessons = [], weeks = [] } 
     namedSources.add(entry.id);
     // A due element is taken over with its homework only (homework-due-element-and-matching D5); checked once every lesson is read.
     if (entry.kind === "due") return { entry, due: true };
-    if (!planned.has(entry.id)) return { entry, planned: false };
+    // Graded work is created only from what the course is shown (`curriculum-grades`).
+    if (!planned.has(entry.id) || scope.otherBlock(entry)) return { entry, planned: false };
     if (input.path !== undefined && input.path !== null && input.path !== entry.path) throw new InvalidInputError("exam.errors.plan.lessonPlanEntryPath", { id: String(entry.id) });
     const done = doneNow.find((row) => (entry.kind === "onlinetest" ? row.setup_id === entry.setupId : row.path === entry.path));
     if (done || (entry.kind === "page" && handedOut.has(entry.path))) {

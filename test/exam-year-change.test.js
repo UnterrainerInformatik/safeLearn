@@ -247,8 +247,11 @@ function closedYear() {
   setResult(db, exam.id, "anna", { grade: 2, mode: "replaces", categories: ["manualTests"] });
   // A competence ticked on a column, on an online test and on a result of its own (curriculum-competences D4).
   const curriculum = Number(db.prepare("INSERT INTO curriculum (name) VALUES ('POSE')").run().lastInsertRowid);
-  const competence = Number(db.prepare("INSERT INTO competence (curriculum_id, position, name) VALUES (?, 0, 'Explain')").run(curriculum).lastInsertRowid);
+  const competence = Number(db.prepare("INSERT INTO competence (curriculum_id, grade, position, name) VALUES (?, 4, 0, 'Explain')").run(curriculum).lastInsertRowid);
   db.prepare("INSERT INTO assessment_competence (assessment_id, competence_id) VALUES (?, ?)").run(exam.id, competence);
+  // A block of another grade the course takes in (curriculum-grades) is fixed with its year, too.
+  const block = Number(db.prepare("INSERT INTO curriculum_block (curriculum_id, grade, semester, position, title) VALUES (?, 4, 1, 0, 'Kubernetes')").run(curriculum).lastInsertRowid);
+  db.prepare("INSERT INTO course_block (course_id, block_id, at) VALUES (?, ?, 'x')").run(filled.course.id, block);
   db.prepare("INSERT INTO test_competence (test_id, competence_id) SELECT MIN(id), ? FROM test WHERE course_id = ?").run(competence, filled.course.id);
   db.prepare("INSERT INTO result_competence (result_id, competence_id) SELECT id, ? FROM manual_entry WHERE assessment_id = ?").run(competence, exam.id);
   const next = createYear(db, year2027);

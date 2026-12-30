@@ -107,10 +107,10 @@ function school() {
 /** Gives `course` a curriculum of `blocks` (`[title, semester, items]`), an item a path or a text, and with `lessons` a lesson plan of it (paths per lesson). */
 function teachFrom(course, blocks, lessons = null) {
   const item = (value) => (value.endsWith(".md") ? { kind: "page", path: value, note: "Secret note" } : { kind: "text", text: value });
-  const curriculum = setCurriculum(db, { name: `Curriculum of ${course.id}`, blocks: blocks.map(([title, semester, items]) => ({ title, semester, items: items.map(item) })) });
+  const curriculum = setCurriculum(db, { name: `Curriculum of ${course.id}`, blocks: blocks.map(([title, semester, items]) => ({ title, grade: 4, semester, items: items.map(item) })) });
   updateCourse(db, course.id, { curriculumId: curriculum.id });
   if (lessons) {
-    const plan = setForecast(db, { curriculumId: curriculum.id, name: "Plan" }, { lessonsPerWeek: 2, firstSemester: lessons.map((paths) => ({ entries: paths.map((path) => ({ path })) })), secondSemester: [] });
+    const plan = setForecast(db, { curriculumId: curriculum.id, name: "Plan", grade: 4 }, { lessonsPerWeek: 2, firstSemester: lessons.map((paths) => ({ entries: paths.map((path) => ({ path })) })), secondSemester: [] });
     updateCourse(db, course.id, { forecastId: plan.id });
   }
   return curriculum;

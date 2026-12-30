@@ -67,10 +67,10 @@ const press = (school, id, options = {}) => createSlideTest(db, school.course(),
 describe("the mark is the curriculum's and the page's", () => {
   test("a marked presentation is a test slide wherever it stands, in no other curriculum, and after the curriculum is read again", () => {
     const { curriculum, block } = plannedSchool(db, { items: [page(pages.acid), page(pages.cqrs)] });
-    const second = addBlock(db, curriculum.id, { semester: 2, title: "Again" }).blocks[1];
+    const second = addBlock(db, curriculum.id, { grade: 5, semester: 2, title: "Again" }).blocks[1];
     addItems(db, second.id, { items: [page(pages.acid)] });
     const other = createCurriculum(db, { name: "WMC 4" });
-    addItems(db, addBlock(db, other.id, { semester: 1, title: "A" }).blocks[0].id, { items: [page(pages.acid)] });
+    addItems(db, addBlock(db, other.id, { grade: 5, semester: 1, title: "A" }).blocks[0].id, { items: [page(pages.acid)] });
     const answer = mark(curriculum, pages.acid);
     const required = (id) => getCurriculum(db, id).blocks.flatMap((each) => each.items.map((item) => item.testRequired));
     assert.deepEqual(answer.blocks.flatMap((each) => each.items.map((item) => item.testRequired)), [true, false, true]);
@@ -97,14 +97,14 @@ describe("the mark is the curriculum's and the page's", () => {
     removeItem(db, items()[0].id);
     addItems(db, block.id, { items: [page(pages.acid)] });
     assert.deepEqual(items().map((item) => [item.name, item.testRequired]), [["CQRS", false], ["ACID, BASE and Event Sourcing", true]]);
-    const written = setCurriculum(db, { curriculumId: curriculum.id, name: "WMC 5", blocks: [{ semester: 1, title: "New", items: [page(pages.cqrs), page(pages.acid)] }] });
+    const written = setCurriculum(db, { curriculumId: curriculum.id, name: "WMC 5", blocks: [{ grade: 5, semester: 1, title: "New", items: [page(pages.cqrs), page(pages.acid)] }] });
     assert.deepEqual(written.blocks[0].items.map((item) => item.testRequired), [false, true]);
   });
 
   test("set_curriculum takes the mark: said it is written, true on another kind is refused at its item", () => {
     const { curriculum, items } = plannedSchool(db, { items: [page(pages.acid), page(pages.cqrs)] });
     mark(curriculum, pages.acid);
-    const write = (list) => setCurriculum(db, { curriculumId: curriculum.id, name: "WMC 5", blocks: [{ semester: 1, title: "A", items: list }] });
+    const write = (list) => setCurriculum(db, { curriculumId: curriculum.id, name: "WMC 5", blocks: [{ grade: 5, semester: 1, title: "A", items: list }] });
     write([{ ...page(pages.acid), testRequired: false }, { ...page(pages.cqrs), testRequired: true }, { ...page(pages.homework), testRequired: false }]);
     assert.deepEqual(items().map((item) => item.testRequired), [false, true, undefined]);
     let problems = [];
@@ -186,7 +186,7 @@ describe("the hint names what a test here would assess", () => {
   /** `WMC 5` with the presentations ACID and CQRS, a homework and three competences; answers their ids. */
   function ticked() {
     const school = plannedSchool(db, { items: [page(pages.acid), page(pages.cqrs), page(pages.homework)] });
-    for (const name of ["Explain", "Design", "Secure"]) addCompetence(db, school.curriculum.id, { name });
+    for (const name of ["Explain", "Design", "Secure"]) addCompetence(db, school.curriculum.id, { grade: 5, name });
     const ids = competencesOf(db, school.curriculum.id).map((competence) => competence.id);
     const tick = (path, index, on = true) => setTick(db, school.curriculum.id, { path, competenceId: ids[index], ticked: on });
     return { ...school, ids, tick };
@@ -351,7 +351,7 @@ describe("the test in the next lesson", () => {
   test("the test assesses the competences of the slide, and of nothing else its questions touch", () => {
     pool(db, 6);
     const school = plannedSchool(db, { items: [page(pages.acid), page(pages.cqrs)] });
-    for (const name of ["Explain", "Design"]) addCompetence(db, school.curriculum.id, { name });
+    for (const name of ["Explain", "Design"]) addCompetence(db, school.curriculum.id, { grade: 5, name });
     const ids = competencesOf(db, school.curriculum.id).map((competence) => competence.id);
     setTick(db, school.curriculum.id, { path: pages.acid, competenceId: ids[0], ticked: true });
     setTick(db, school.curriculum.id, { path: pages.cqrs, competenceId: ids[1], ticked: true });

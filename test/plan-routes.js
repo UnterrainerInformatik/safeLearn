@@ -30,7 +30,8 @@ export function planRoutes(db, periods) {
   const routes = router.stack.flatMap((layer) => (layer.route ? Object.keys(layer.route.methods).map((method) => ({ method, path: layer.route.path })) : []));
 
   /** Answers `{ status, json, undo }`; a refusal that is thrown comes back as its `error` with its status. */
-  const call = (method, path, body = undefined, { who = people.teacher } = {}) =>
+  // `view` is how the asking page shows a curriculum (header `Exam-View`): `subject` or `grade 4`.
+  const call = (method, path, body = undefined, { who = people.teacher, view = null } = {}) =>
     new Promise((resolve) => {
       const url = new URL(`/api${path}`, "http://localhost");
       const headers = {};
@@ -41,6 +42,7 @@ export function planRoutes(db, periods) {
         json: (json) => resolve({ status, json, undo: headers["Exam-Undo"] ?? null }),
       };
       const req = Object.assign(mcpRequestFor(who), { method: method.toUpperCase(), url: `${url.pathname}${url.search}`, originalUrl: `${url.pathname}${url.search}`, query: Object.fromEntries(url.searchParams), body });
+      if (view) req.headers = { ...(req.headers ?? {}), "exam-view": view };
       router(req, res, (error) => resolve({ status: error?.status ?? (error ? 500 : 404), error: error ?? null, json: null, undo: null }));
     });
   return { call, routes };

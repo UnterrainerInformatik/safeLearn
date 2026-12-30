@@ -1415,9 +1415,29 @@ class PlanView extends ExamElement {
           h("span", { class: "sl-exam-plan-ghost-mark" }, t("exam.forecast.mark")),
           " ",
           entry.kind === "page" ? pageLine(entry, slideMark(this.slideOf(entry))) : h("span", { class: "sl-exam-plan-text" }, entry.text),
-          note ? [" ", note] : null
+          note ? [" ", note] : null,
+          this.otherBlockLine(entry)
         );
       })
+    );
+  }
+
+  /**
+   * What an entry of the lesson plan says when its item belongs to a block of
+   * another grade the course has not taken in (`curriculum-grades`): the block
+   * and its grade in words, and for the teacher the button that takes it in.
+   * Until then the entry is a page like any other and creates no graded work.
+   */
+  otherBlockLine(entry) {
+    const block = entry.otherBlock;
+    if (!block || this.student) return null;
+    return h(
+      "span",
+      { class: "sl-exam-plan-other-block" },
+      h("span", { class: "sl-exam-plan-other-block-words" }, t("exam.takeIn.entryOf", { title: block.title, grade: block.grade })),
+      this.takesIn
+        ? button({ label: t("exam.takeIn.takeIn"), class: "sl-exam-quiet-action sl-exam-plan-take-in", "data-focus": `ghost-take-in-${entry.forecastEntryId}`, "aria-label": t("exam.takeIn.takeInNamed", { title: block.title, grade: block.grade }), action: () => this.setTaken(block, true, `ghost-note-${entry.forecastEntryId}`) })
+        : null
     );
   }
 
@@ -1730,7 +1750,7 @@ class PlanView extends ExamElement {
     if (!plan.curriculum) {
       parts.push(h("span", { class: "sl-exam-quiet sl-exam-plan-forecast-missing" }, t("exam.forecast.noCurriculum")));
     } else if (plan.curriculum.forecasts.length === 0) {
-      parts.push(h("span", { class: "sl-exam-quiet sl-exam-plan-forecast-missing" }, t("exam.forecast.curriculumWithout"), " ", h("a", { href: `/exam/curricula/${plan.curriculum.id}${barQuery()}` }, t("exam.forecast.toCurriculum"))));
+      parts.push(h("span", { class: "sl-exam-quiet sl-exam-plan-forecast-missing" }, t("exam.forecast.curriculumWithout"), " ", h("a", { href: `/exam/curricula/${plan.curriculum.id}${plan.grade ? `/grades/${plan.grade}` : ""}${barQuery()}` }, t("exam.forecast.toCurriculum"))));
     } else {
       const field = h(
         "select",
@@ -2056,6 +2076,139 @@ class PlanView extends ExamElement {
     return h("span", { class: "sl-exam-plan-earlier-head", "data-earlier-state": state }, some, this.earlierToggle({ pressed: state === "all", some: state === "some", name: block.title, focus, action: () => this.setEarlier({ block, done: state !== "all", label: block.title, focusKey: focus }) }));
   }
 
+  // ------------------------------------------------- grades (`curriculum-grades`)
+
+  /** The grade whose blocks the panel lists: the course's, or null for the whole curriculum. */
+  get panelGrade() {
+    return this.plan?.grade ?? null;
+  }
+
+  /** The blocks of another grade the course takes in, by id, with who took each in. */
+  get takenIn() {
+    return new Map((this.plan?.takenIn ?? []).map((each) => [each.blockId, each]));
+  }
+
+  /** The blocks the panel lists and counts: those of its grade and those taken in; all of them without a grade. */
+  get shownBlocks() {
+    const grade = this.panelGrade;
+    const blocks = this.curriculum?.blocks ?? [];
+    if (grade === null) return blocks;
+    const taken = this.takenIn;
+    return blocks.filter((block) => block.grade === grade || taken.has(block.id));
+  }
+
+  /** The blocks of the other grades, which the panel shows on demand. */
+  get otherBlocks() {
+    const shown = new Set(this.shownBlocks);
+    return (this.curriculum?.blocks ?? []).filter((block) => !shown.has(block));
+  }
+
+  /** Whether a block of another grade can be taken in or given back here: the teacher's lesson log of an open year, for a course with a grade. */
+  get takesIn() {
+    return this.writable && this.plan?.takenIn !== undefined && this.panelGrade !== null && !this.plan.year?.closed;
+  }
+
+  /** Takes the block in for this course, or gives it back; told with Undo. */
+  setTaken(block, take, focusKey) {
+    return this.change("/plan/blocks", "PUT", take ? { takeIn: [block.id] } : { giveBack: [block.id] }, {
+      focusKey,
+      undoText: take ? t("exam.takeIn.taken", { title: block.title, grade: block.grade }) : t("exam.takeIn.givenBack", { title: block.title }),
+    });
+  }
+
+  /** What a block taken in says in its head: where it comes from, and the button that gives it back. */
+  takenHead(block) {
+    if (!this.takenIn.has(block.id)) return null;
+    const focus = `panel-give-back-${block.id}`;
+    return h(
+      "span",
+      { class: "sl-exam-plan-taken" },
+      h("span", { class: "sl-exam-plan-taken-words" }, t("exam.takeIn.from", { grade: block.grade })),
+      this.takesIn ? button({ label: t("exam.takeIn.giveBack"), class: "sl-exam-quiet-action sl-exam-plan-give-back", "data-focus": focus, "aria-label": t("exam.takeIn.giveBackNamed", { title: block.title }), action: () => this.setTaken(block, false, "panel-other-grades") }) : null
+    );
+  }
+
+  /**
+   * The curriculum's other grades, opened on demand: their blocks by grade
+   * and semester. In a lesson log each can be taken in for this course; beside
+   * a lesson plan their items are bricks to drag, as an entry may name an item
+   * of any grade. Null where the panel shows the whole curriculum.
+   */
+  otherGrades() {
+    const others = this.otherBlocks;
+    if (this.panelGrade === null || others.length === 0) return null;
+    const open = this.othersOpen === true;
+    const id = "sl-exam-plan-other-grades";
+    const toggle = h(
+      "button",
+      {
+        type: "button",
+        class: "sl-exam-plan-other-toggle",
+        "data-focus": "panel-other-grades",
+        "aria-expanded": open ? "true" : "false",
+        "aria-controls": id,
+        onClick: () => {
+          this.othersOpen = !open;
+          const scroll = this.scrollState();
+          this.redraw();
+          this.scrollBack(scroll);
+          this.root.querySelector('[data-focus="panel-other-grades"]')?.focus({ preventScroll: true });
+        },
+      },
+      icon(open ? "chevron-down" : "chevron-right"),
+      " ",
+      t("exam.takeIn.otherGrades", { count: others.length })
+    );
+    const grades = [...new Set(others.map((block) => block.grade))].sort((a, b) => a - b);
+    const body = open
+      ? h(
+          "div",
+          { id, class: "sl-exam-plan-other-body" },
+          this.takesIn ? h("p", { class: "sl-exam-quiet sl-exam-plan-panel-hint" }, t("exam.takeIn.hint")) : null,
+          grades.map((grade) =>
+            h(
+              "section",
+              { class: "sl-exam-plan-other-grade", "data-grade": String(grade) },
+              h("h3", {}, t("exam.grades.grade", { grade })),
+              others.filter((block) => block.grade === grade).map((block) => this.otherBlock(block))
+            )
+          )
+        )
+      : null;
+    return h("section", { class: "sl-exam-plan-other-grades" }, toggle, body);
+  }
+
+  /** A block of another grade in the panel. */
+  otherBlock(block) {
+    const items = block.items.filter((item) => item.kind !== "divider");
+    const where = block.semester === 1 ? t("exam.plan.semester1") : t("exam.plan.semester2");
+    const focus = `panel-take-in-${block.id}`;
+    return h(
+      "div",
+      { class: "sl-exam-plan-panel-block is-other-grade", "data-block": String(block.id) },
+      h(
+        "div",
+        { class: "sl-exam-plan-panel-block-head" },
+        h("h4", {}, block.title),
+        h("span", { class: "sl-exam-plan-unplanned-in" }, `${where}, ${t("exam.subject.blockItems", { count: items.length })}`),
+        this.takesIn ? button({ label: t("exam.takeIn.takeIn"), class: "sl-exam-plan-take-in", "data-focus": focus, "aria-label": t("exam.takeIn.takeInNamed", { title: block.title, grade: block.grade }), action: () => this.setTaken(block, true, `panel-give-back-${block.id}`) }) : null
+      ),
+      // Beside a lesson plan the items are planned from here; in a lesson log they are, once the block is taken in.
+      this.plansOtherGrades ? h("ul", { class: "sl-exam-plan-panel-items" }, block.items.map((item) => (item.kind === "divider" ? h("li", { class: "sl-exam-plan-panel-divider" }, h("hr", { "aria-label": t("exam.curriculum.divider") })) : this.panelItem(item, block)))) : null
+    );
+  }
+
+  /** Whether the items of another grade's block can be planned from the panel: beside a lesson plan, not in a lesson log. */
+  get plansOtherGrades() {
+    return false;
+  }
+
+  /** The page of the curriculum this panel works on: the grade's, or the first page without one. */
+  get curriculumHref() {
+    const grade = this.panelGrade;
+    return `/exam/curricula/${this.curriculum.id}${grade === null ? "" : `/grades/${grade}`}${barQuery()}`;
+  }
+
   /**
    * The curriculum's items under their blocks, with how many are not planned
    * yet in all and per block. Narrowed to those (`this.unplannedOnly`), planned
@@ -2064,11 +2217,12 @@ class PlanView extends ExamElement {
    */
   curriculumList() {
     this.uses = this.usesOf();
-    const missing = this.curriculum.blocks.reduce((sum, block) => sum + this.unplannedIn(block).length, 0);
+    const shown = this.shownBlocks;
+    const missing = shown.reduce((sum, block) => sum + this.unplannedIn(block).length, 0);
     if (missing === 0) this.unplannedOnly = false;
     const narrowed = this.unplannedOnly === true;
     const semesters = [1, 2].map((semester) => {
-      const blocks = this.curriculum.blocks.filter((block) => block.semester === semester && (!narrowed || this.unplannedIn(block).length > 0));
+      const blocks = shown.filter((block) => block.semester === semester && (!narrowed || this.unplannedIn(block).length > 0));
       if (blocks.length === 0) return null;
       return h(
         "section",
@@ -2077,19 +2231,26 @@ class PlanView extends ExamElement {
         blocks.map((block) =>
           h(
             "div",
-            { class: "sl-exam-plan-panel-block" },
-            h("div", { class: "sl-exam-plan-panel-block-head" }, h("h4", {}, block.title), this.unplannedIn(block).length > 0 ? h("span", { class: "sl-exam-plan-unplanned-in" }, t("exam.plan.unplannedIn", { count: this.unplannedIn(block).length })) : null, this.earlierHead(block)),
+            { class: `sl-exam-plan-panel-block${this.takenIn.has(block.id) ? " is-taken-in" : ""}`, "data-block": String(block.id) },
+            h("div", { class: "sl-exam-plan-panel-block-head" }, h("h4", {}, block.title), this.unplannedIn(block).length > 0 ? h("span", { class: "sl-exam-plan-unplanned-in" }, t("exam.plan.unplannedIn", { count: this.unplannedIn(block).length })) : null, this.takenHead(block), this.earlierHead(block)),
             h("ul", { class: "sl-exam-plan-panel-items" }, (narrowed ? this.unplannedIn(block) : block.items).map((item) => (item.kind === "divider" ? h("li", { class: "sl-exam-plan-panel-divider" }, h("hr", { "aria-label": t("exam.curriculum.divider") })) : this.panelItem(item, block))))
           )
         )
       );
     });
-    return [h("p", { class: "sl-exam-plan-panel-name" }, h("a", { href: `/exam/curricula/${this.curriculum.id}${barQuery()}` }, this.curriculum.name)), h("p", { class: "sl-exam-quiet sl-exam-plan-panel-hint" }, t("exam.plan.panelHint")), this.unplannedLine(missing, narrowed), semesters.filter(Boolean)];
+    const grade = this.panelGrade;
+    return [
+      h("p", { class: "sl-exam-plan-panel-name" }, h("a", { href: this.curriculumHref }, this.curriculum.name), grade === null ? null : [" ", h("span", { class: "sl-exam-plan-panel-grade" }, t("exam.grades.grade", { grade }))]),
+      h("p", { class: "sl-exam-quiet sl-exam-plan-panel-hint" }, t("exam.plan.panelHint")),
+      this.unplannedLine(missing, narrowed),
+      semesters.filter(Boolean),
+      this.otherGrades(),
+    ];
   }
 
   /** How many items are not planned yet, with "Show only these"; or that everything is. Null for a curriculum without an item. */
   unplannedLine(missing, narrowed) {
-    if (missing === 0) return this.curriculum.blocks.some((block) => block.items.some((item) => item.kind !== "divider")) ? h("p", { class: "sl-exam-plan-unplanned is-complete" }, t("exam.plan.allPlanned")) : null;
+    if (missing === 0) return this.shownBlocks.some((block) => block.items.some((item) => item.kind !== "divider")) ? h("p", { class: "sl-exam-plan-unplanned is-complete" }, t("exam.plan.allPlanned")) : null;
     const narrow = () => {
       this.unplannedOnly = !narrowed;
       const scroll = this.scrollState();
@@ -2112,7 +2273,7 @@ class PlanView extends ExamElement {
    */
   focusAfterPlanning(item) {
     if (!this.unplannedOnly || !item) return null;
-    const left = this.curriculum.blocks.toSorted((a, b) => a.semester - b.semester).flatMap((block) => this.unplannedIn(block));
+    const left = this.shownBlocks.toSorted((a, b) => a.semester - b.semester).flatMap((block) => this.unplannedIn(block));
     const at = left.findIndex((each) => each.id === item.id);
     if (at < 0) return null;
     // Another item of the same page or online test is planned with it.
@@ -2497,6 +2658,16 @@ class ForecastView extends PlanView {
     return "";
   }
 
+  /** The panel beside a lesson plan lists the blocks of the plan's grade (`lesson-forecast`). */
+  get panelGrade() {
+    return this.forecast?.grade ?? null;
+  }
+
+  /** An entry may name an item of any grade: the other grades' items are bricks to drag. */
+  get plansOtherGrades() {
+    return true;
+  }
+
   entryPath(entry) {
     return `/forecast-entries/${entry.id}`;
   }
@@ -2791,7 +2962,8 @@ class ForecastView extends PlanView {
     return h(
       "div",
       { class: "sl-exam-toolbar sl-exam-forecast-toolbar" },
-      h("a", { href: `/exam/curricula/${forecast.curriculum.id}${barQuery()}`, class: "sl-exam-forecast-curriculum" }, t("exam.forecast.curriculumLink", { name: forecast.curriculum.name })),
+      h("a", { href: this.curriculumHref, class: "sl-exam-forecast-curriculum" }, t("exam.forecast.curriculumLink", { name: forecast.curriculum.name })),
+      forecast.grade ? h("span", { class: "sl-exam-forecast-grade" }, t("exam.grades.grade", { grade: forecast.grade })) : null,
       h("label", { class: "sl-exam-forecast-per-week-label" }, t("exam.forecast.perWeek"), " ", perWeek),
       // The rows are then the course's weeks (planning-page-insights D5).
       this.dates ? h("span", { id: "sl-exam-forecast-per-week-unused", class: "sl-exam-quiet sl-exam-forecast-per-week-unused" }, t("exam.forecast.perWeekUnused")) : null,
@@ -2865,7 +3037,7 @@ class ForecastView extends PlanView {
         };
       },
       action: () => countedAsSaving(examApi(`/forecasts/${forecast.id}`, { method: "DELETE" })),
-      done: () => window.location.assign(`/exam/curricula/${forecast.curriculum.id}${barQuery()}`),
+      done: () => window.location.assign(this.curriculumHref),
     });
   }
 

@@ -115,7 +115,7 @@ function school({ forecast = true } = {}) {
   const created = createCourse(db, klass.id, { subject: "WMC" });
   enterLessons(db, created.id, "amaier", [{ weekday: 1, period: 1 }, { weekday: 1, period: 5 }], periods);
   enterLessons(db, created.id, "mhuber", [{ weekday: 1, period: 4 }], periods);
-  const lp = createForecast(db, curriculum.id, { name: "WMC 4" }).id;
+  const lp = createForecast(db, curriculum.id, { grade: 4, name: "WMC 4" }).id;
   updateCourse(db, created.id, { curriculumId: curriculum.id, forecastId: forecast ? lp : null });
   const course = () => getCourse(db, created.id);
   return { year, klass, curriculum, course, lp };
@@ -179,7 +179,7 @@ describe("a curriculum carries a forecast as a row of lessons per semester", () 
 
   test("lessons and entries one by one: added, changed, reordered, removed; a lesson with entries is not removed", () => {
     const { curriculum, lp } = school();
-    const block = addBlock(db, curriculum.id, { semester: 1, title: "JPA" }).blocks[0];
+    const block = addBlock(db, curriculum.id, { grade: 4, semester: 1, title: "JPA" }).blocks[0];
     const item = addItems(db, block.id, { items: [{ kind: "page", path: pages.queries, note: "from the curriculum" }] }).blocks[0].items[0];
     const { lessonId } = addForecastLesson(db, lp, { semester: 1 });
     const fromItem = addForecastEntry(db, lessonId, { itemId: item.id });
@@ -198,7 +198,7 @@ describe("a curriculum carries a forecast as a row of lessons per semester", () 
     assert.equal(getForecast(db, lp).semesters[0].lessons.length, 0);
     // An item of another curriculum is not taken.
     const other = createCurriculum(db, { name: "WMC 5" });
-    const { lessonId: otherLesson } = addForecastLesson(db, createForecast(db, other.id, { name: "WMC 5" }).id, { semester: 2 });
+    const { lessonId: otherLesson } = addForecastLesson(db, createForecast(db, other.id, { grade: 4, name: "WMC 5" }).id, { semester: 2 });
     assert.equal(keyOf(() => addForecastEntry(db, otherLesson, { itemId: item.id })), "exam.errors.curriculum.noItem");
   });
 
@@ -258,7 +258,7 @@ describe("a curriculum carries a forecast as a row of lessons per semester", () 
 describe("a curriculum holds several named forecasts", () => {
   test("two forecasts of one curriculum stay apart: lessons, lessons a week, Undo", () => {
     const { curriculum, lp } = school();
-    const other = createForecast(db, curriculum.id, { name: "WMC 4 – Docker first" });
+    const other = createForecast(db, curriculum.id, { grade: 4, name: "WMC 4 – Docker first" });
     assert.deepEqual([other.perWeek, other.semesters[0].lessons.length, other.curriculum], [3, 0, { id: curriculum.id, name: "WMC 4" }]);
     setForecast(db, { forecastId: lp }, { lessonsPerWeek: 3, firstSemester: lessonsOf(["A", "B"]), secondSemester: [] });
     setForecast(db, { forecastId: other.id }, { lessonsPerWeek: 2, firstSemester: lessonsOf(["X", "Y"]), secondSemester: [] });
@@ -275,36 +275,36 @@ describe("a curriculum holds several named forecasts", () => {
 
   test("a name used twice, in any case, is refused; another curriculum may carry it; empty or too long is refused", () => {
     const { curriculum, lp } = school();
-    createForecast(db, curriculum.id, { name: "WMC 4 – Maier" });
-    assert.equal(keyOf(() => createForecast(db, curriculum.id, { name: "wmc 4 – maier" })), "exam.errors.forecast.nameTaken");
+    createForecast(db, curriculum.id, { grade: 4, name: "WMC 4 – Maier" });
+    assert.equal(keyOf(() => createForecast(db, curriculum.id, { grade: 4, name: "wmc 4 – maier" })), "exam.errors.forecast.nameTaken");
     assert.equal(keyOf(() => renameForecast(db, lp, { name: "WMC 4 – MAIER" })), "exam.errors.forecast.nameTaken");
     assert.equal(keyOf(() => copyForecast(db, lp, { name: "wmc 4 – Maier" })), "exam.errors.forecast.nameTaken");
-    assert.equal(keyOf(() => createForecast(db, curriculum.id, { name: "  " })), "exam.errors.forecast.name");
-    assert.equal(keyOf(() => createForecast(db, curriculum.id, { name: "x".repeat(81) })), "exam.errors.forecast.name");
+    assert.equal(keyOf(() => createForecast(db, curriculum.id, { grade: 4, name: "  " })), "exam.errors.forecast.name");
+    assert.equal(keyOf(() => createForecast(db, curriculum.id, { grade: 4, name: "x".repeat(81) })), "exam.errors.forecast.name");
     const other = createCurriculum(db, { name: "POSE 3" });
-    assert.equal(createForecast(db, other.id, { name: "WMC 4 – Maier" }).name, "WMC 4 – Maier");
-    assert.equal(keyOf(() => setForecast(db, { curriculumId: curriculum.id, name: "WMC 4" }, { firstSemester: [], secondSemester: [] })), "exam.errors.forecast.nameTaken");
+    assert.equal(createForecast(db, other.id, { grade: 4, name: "WMC 4 – Maier" }).name, "WMC 4 – Maier");
+    assert.equal(keyOf(() => setForecast(db, { curriculumId: curriculum.id, name: "WMC 4", grade: 4 }, { firstSemester: [], secondSemester: [] })), "exam.errors.forecast.nameTaken");
   });
 
   test("written as a whole: by id, or created from a curriculum and a name; a curriculum alone or both ids are refused and change nothing", () => {
     const { curriculum, lp } = school();
-    const made = setForecast(db, { curriculumId: curriculum.id, name: "WMC 4 – Maier" }, { lessonsPerWeek: 2, firstSemester: lessonsOf(["A"]), secondSemester: [] });
+    const made = setForecast(db, { curriculumId: curriculum.id, name: "WMC 4 – Maier", grade: 4 }, { lessonsPerWeek: 2, firstSemester: lessonsOf(["A"]), secondSemester: [] });
     assert.deepEqual([made.name, made.perWeek, row(made)], ["WMC 4 – Maier", 2, "A"]);
     const renamed = setForecast(db, { forecastId: made.id, name: "WMC 4 – Docker first" }, { firstSemester: lessonsOf(["B"]), secondSemester: [] });
     assert.deepEqual([renamed.id, renamed.name, renamed.perWeek, row(renamed)], [made.id, "WMC 4 – Docker first", 2, "B"]);
     const count = () => db.prepare("SELECT COUNT(*) AS n FROM forecast").get().n;
     const before = count();
-    assert.equal(keyOf(() => setForecast(db, { curriculumId: curriculum.id }, { firstSemester: lessonsOf(["C"]), secondSemester: [] })), "exam.errors.forecast.nameNeeded");
-    assert.equal(keyOf(() => setForecast(db, { forecastId: lp, curriculumId: curriculum.id, name: "x" }, { firstSemester: [], secondSemester: [] })), "exam.errors.forecast.target");
+    assert.equal(keyOf(() => setForecast(db, { curriculumId: curriculum.id, grade: 4 }, { firstSemester: lessonsOf(["C"]), secondSemester: [] })), "exam.errors.forecast.nameNeeded");
+    assert.equal(keyOf(() => setForecast(db, { forecastId: lp, curriculumId: curriculum.id, name: "x", grade: 4 }, { firstSemester: [], secondSemester: [] })), "exam.errors.forecast.target");
     assert.equal(keyOf(() => setForecast(db, {}, { firstSemester: [], secondSemester: [] })), "exam.errors.forecast.target");
     // A refused part of a new one stores nothing, not even the forecast.
-    assert.equal(keyOf(() => setForecast(db, { curriculumId: curriculum.id, name: "New" }, { firstSemester: lessonsOf([{ path: "Gone (PRES).md" }]), secondSemester: [] })), "exam.errors.forecast.path");
+    assert.equal(keyOf(() => setForecast(db, { curriculumId: curriculum.id, name: "New", grade: 4 }, { firstSemester: lessonsOf([{ path: "Gone (PRES).md" }]), secondSemester: [] })), "exam.errors.forecast.path");
     assert.equal(count(), before);
   });
 
   test("a copy keeps lessons a week, lessons, entries and notes, and names its originals", () => {
     const { curriculum, lp } = school();
-    const block = addBlock(db, curriculum.id, { semester: 1, title: "JPA" }).blocks[0];
+    const block = addBlock(db, curriculum.id, { grade: 4, semester: 1, title: "JPA" }).blocks[0];
     const item = addItems(db, block.id, { items: [{ kind: "page", path: pages.queries }] }).blocks[0].items[0];
     setForecast(db, { forecastId: lp }, { lessonsPerWeek: 4, firstSemester: [{ entries: [{ path: pages.rest, note: "up to Step 2" }, { text: "Test 1" }] }, { entries: [] }], secondSemester: lessonsOf(["S"]) });
     addForecastEntry(db, getForecast(db, lp).semesters[0].lessons[1].id, { itemId: item.id });
@@ -329,15 +329,15 @@ describe("a course chooses one forecast of its curriculum", () => {
   test("none for a new course and for a copy, refused in a closed year; the choice changes no entry", () => {
     const { course, curriculum, year, lp } = school({ forecast: false });
     assert.equal(course().forecast, null);
-    assert.deepEqual(course().curriculum.forecasts, [{ id: lp, name: "WMC 4" }]);
+    assert.deepEqual(course().curriculum.forecasts, [{ id: lp, name: "WMC 4", grade: 4 }]);
     setForecast(db, { forecastId: lp }, { firstSemester: lessonsOf(["A"]), secondSemester: [] });
-    const maier = createForecast(db, curriculum.id, { name: "WMC 4 – Maier" });
+    const maier = createForecast(db, curriculum.id, { grade: 4, name: "WMC 4 – Maier" });
     setForecast(db, { forecastId: maier.id }, { firstSemester: lessonsOf(["M"]), secondSemester: [] });
     addEntry(db, course(), periods, { date: "2026-12-21", period: 1, text: "Real" });
     const entries = () => JSON.stringify(db.prepare("SELECT * FROM plan_entry ORDER BY id").all());
     const was = entries();
     updateCourse(db, course().id, { forecastId: maier.id });
-    assert.deepEqual(course().forecast, { id: maier.id, name: "WMC 4 – Maier" });
+    assert.deepEqual(course().forecast, { id: maier.id, name: "WMC 4 – Maier", grade: 4 });
     assert.equal(entries(), was);
     assert.equal(ghosts(plan(course), "2026-12-21|4"), "M");
     updateCourse(db, course().id, { forecastId: lp });
@@ -353,15 +353,15 @@ describe("a course chooses one forecast of its curriculum", () => {
     setCurrentYear(db, next.id);
     closeYear(db, year.id, "2027-08-01");
     assert.equal(keyOf(() => updateCourse(db, course().id, { forecastId: null })), "exam.errors.years.closed");
-    assert.deepEqual(course().forecast, { id: lp, name: "WMC 4" }, "shown in the closed year");
+    assert.deepEqual(course().forecast, { id: lp, name: "WMC 4", grade: 4 }, "shown in the closed year");
   });
 
   test("a forecast of another curriculum is refused; a changed curriculum clears the choice unless it names one of the new curriculum's", () => {
     const { course, lp } = school();
     const pose = createCurriculum(db, { name: "POSE 3" });
-    const poseForecast = createForecast(db, pose.id, { name: "POSE 3" });
+    const poseForecast = createForecast(db, pose.id, { grade: 4, name: "POSE 3" });
     assert.equal(keyOf(() => updateCourse(db, course().id, { forecastId: poseForecast.id })), "exam.errors.forecast.otherCurriculum");
-    assert.deepEqual(course().forecast, { id: lp, name: "WMC 4" }, "the course keeps its choice");
+    assert.deepEqual(course().forecast, { id: lp, name: "WMC 4", grade: 4 }, "the course keeps its choice");
     updateCourse(db, course().id, { subject: "WMC" });
     assert.equal(course().forecast.id, lp, "a change of something else keeps it");
     updateCourse(db, course().id, { curriculumId: pose.id });
@@ -376,7 +376,7 @@ describe("a course chooses one forecast of its curriculum", () => {
     updateCourse(db, other.id, { curriculumId: curriculum.id, forecastId: lp });
     // A closed year's course that chose it.
     const old = createYear(db, { name: "2025/26", startsOn: "2025-09-08", summerStartsOn: "2026-02-16", endsOn: "2026-07-03" });
-    const oldCourse = createCourse(db, createClass(db, old.id, { name: "3BHIF" }).id, { subject: "WMC" });
+    const oldCourse = createCourse(db, createClass(db, old.id, { name: "4BHIF" }).id, { subject: "WMC" });
     updateCourse(db, oldCourse.id, { curriculumId: curriculum.id, forecastId: lp });
     closeYear(db, old.id, "2026-08-01");
     setForecast(db, { forecastId: lp }, { firstSemester: lessonsOf(["A"]), secondSemester: [] });
@@ -392,7 +392,7 @@ describe("a course chooses one forecast of its curriculum", () => {
 
   test("a curriculum's reading lists its forecasts with their courses and the reader's own course", () => {
     const { year, klass, curriculum, course, lp } = school();
-    const maier = createForecast(db, curriculum.id, { name: "WMC 4 – Maier" });
+    const maier = createForecast(db, curriculum.id, { grade: 4, name: "WMC 4 – Maier" });
     const aClass = createClass(db, year.id, { name: "4AHIF" });
     const iClass = createClass(db, year.id, { name: "4IHIF" });
     for (const each of [aClass, iClass]) {
@@ -1133,7 +1133,7 @@ describe("migration 048: the curriculum's forecast becomes its first named forec
       assert.deepEqual(old.prepare("SELECT id, lesson_id, origin_id FROM forecast_entry ORDER BY id").all().map((row) => [row.id, row.lesson_id, row.origin_id]), entries.map((id, index) => [id, lessons[index], null]));
       assert.deepEqual(old.prepare("SELECT id, forecast_id FROM course ORDER BY id").all().map((row) => [row.id, row.forecast_id]), [[on.id, forecast.id], [off.id, null], [before.id, forecast.id]]);
       assert.equal(getForecast(old, forecast.id).semesters[0].lessons.length, 2);
-      assert.deepEqual(getCourse(old, on.id).forecast, { id: forecast.id, name: "WMC 4" });
+      assert.deepEqual(getCourse(old, on.id).forecast, { id: forecast.id, name: "WMC 4", grade: 4 });
       assert.equal(getCurriculum(old, empty.id).forecasts.length, 0);
       assert.ok(old.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'forecast_lesson'").get().seq >= gone, "the counter went on");
       assert.equal(old.prepare("PRAGMA table_info(course)").all().some((column) => column.name === "forecast"), false);

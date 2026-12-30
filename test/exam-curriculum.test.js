@@ -91,9 +91,9 @@ const page = (corpusPath, note) => ({ kind: "page", path: corpusPath, ...(note ?
 /** WMC 4 with JPA (first semester) and Docker, Kubernetes (second). */
 function wmc4() {
   let curriculum = createCurriculum(db, { name: "WMC 4" });
-  curriculum = addBlock(db, curriculum.id, { semester: 1, title: "JPA" });
-  curriculum = addBlock(db, curriculum.id, { semester: 2, title: "Docker" });
-  curriculum = addBlock(db, curriculum.id, { semester: 2, title: "Kubernetes" });
+  curriculum = addBlock(db, curriculum.id, { grade: 5, semester: 1, title: "JPA" });
+  curriculum = addBlock(db, curriculum.id, { grade: 5, semester: 2, title: "Docker" });
+  curriculum = addBlock(db, curriculum.id, { grade: 5, semester: 2, title: "Kubernetes" });
   const [jpa, docker] = curriculum.blocks;
   addItems(db, jpa.id, { items: [page(pages.basics), page(pages.queries), { kind: "divider" }, page(pages.firstJpa)] });
   curriculum = addItems(db, docker.id, { items: [page(pages.diagrams), page(pages.compose)] });
@@ -152,8 +152,8 @@ describe("a curriculum is a named record outside the school year", () => {
     const curriculum = wmc4();
     assert.equal(keyOf(() => addItems(db, curriculum.blocks[0].id, { items: [page("WMC 4/Nothing.md")] })), "exam.errors.curriculum.path");
     assert.equal(keyOf(() => addItems(db, curriculum.blocks[0].id, { items: [{ kind: "video" }] })), "exam.errors.curriculum.itemKind");
-    assert.equal(keyOf(() => addBlock(db, curriculum.id, { semester: 3, title: "x" })), "exam.errors.curriculum.semester");
-    assert.equal(keyOf(() => addBlock(db, curriculum.id, { semester: 1, title: "" })), "exam.errors.curriculum.blockTitle");
+    assert.equal(keyOf(() => addBlock(db, curriculum.id, { grade: 5, semester: 3, title: "x" })), "exam.errors.curriculum.semester");
+    assert.equal(keyOf(() => addBlock(db, curriculum.id, { grade: 5, semester: 1, title: "" })), "exam.errors.curriculum.blockTitle");
     assert.equal(getCurriculum(db, curriculum.id).blocks[0].items.length, 4, "nothing of a refused addition is stored");
   });
 
@@ -289,8 +289,8 @@ describe("writing a curriculum as a whole", () => {
   const content = {
     name: "WMC 4",
     blocks: [
-      { semester: 1, title: "JPA", items: [page(pages.basics), page(pages.queries, "Teil 2"), { kind: "divider" }, page(pages.firstJpa)] },
-      { semester: 2, title: "Docker", items: [{ kind: "text", text: "Outlook" }] },
+      { grade: 5, semester: 1, title: "JPA", items: [page(pages.basics), page(pages.queries, "Teil 2"), { kind: "divider" }, page(pages.firstJpa)] },
+      { grade: 5, semester: 2, title: "Docker", items: [{ kind: "text", text: "Outlook" }] },
     ],
   };
 
@@ -316,7 +316,7 @@ describe("writing a curriculum as a whole", () => {
     const written = setCurriculum(db, content);
     const item = written.blocks[0].items[1];
     db.prepare("INSERT INTO plan_entry (course_id, date, period, position, path, item_id) VALUES (?, '2026-09-14', 1, 0, ?, ?)").run(courses[1].id, item.path, item.id);
-    const replaced = setCurriculum(db, { curriculumId: written.id, name: "WMC 4", blocks: [{ semester: 1, title: "JPA", items: [page(pages.basics)] }] });
+    const replaced = setCurriculum(db, { curriculumId: written.id, name: "WMC 4", blocks: [{ grade: 5, semester: 1, title: "JPA", items: [page(pages.basics)] }] });
     assert.deepEqual(outline(replaced), ["S1 JPA: PRES Basics"]);
     assert.equal(db.prepare("SELECT path FROM plan_entry").get().path, pages.queries);
   });

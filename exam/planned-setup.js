@@ -18,6 +18,7 @@ import { mdFilesDirStructure, parseFirstLineForPermissions, splitFrontmatter, st
 import { parseFolderName, parsePageName } from "../material-names.js";
 import { minutesFor } from "./client/question-time.js";
 import { ConflictError, InvalidInputError, NotFoundError } from "./classes.js";
+import { courseScope } from "./course-scope.js";
 import { handoutResolves } from "./handout.js";
 import { titleMatches } from "./handout-title.js";
 
@@ -150,7 +151,7 @@ export function presentationUnits(db, curriculumId, wanted = () => true, kinds =
   const pages = db
     .prepare(
       `SELECT i.id, i.block_id, i.path FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id
-       WHERE b.curriculum_id = ? AND i.kind = 'page' ORDER BY b.semester, b.position, i.position, i.id`
+       WHERE b.curriculum_id = ? AND i.kind = 'page' ORDER BY b.grade, b.semester, b.position, i.position, i.id`
     )
     .all(curriculumId)
     .filter((row) => wanted(row.path))
@@ -676,7 +677,7 @@ function markableItems(db, curriculumId) {
     .prepare(
       `SELECT i.block_id AS blockId, i.path, i.setup_id AS setupId, s.title FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id
        LEFT JOIN planned_setup s ON s.id = i.setup_id AND s.kind = 'onlinetest'
-       WHERE b.curriculum_id = ? AND (i.path IS NOT NULL OR s.id IS NOT NULL) ORDER BY b.semester, b.position, i.position`
+       WHERE b.curriculum_id = ? AND (i.path IS NOT NULL OR s.id IS NOT NULL) ORDER BY b.grade, b.semester, b.position, i.position`
     )
     .all(curriculumId);
   return rows.map((row) => (row.path !== null ? { blockId: row.blockId, path: row.path, setupId: null, title: null } : { blockId: row.blockId, path: null, setupId: row.setupId, title: row.title }));
@@ -704,7 +705,8 @@ export function doneEarlierView(db, course) {
  * takes the mark away (D1, D2, D5): `items` as `[{ path }]` and
  * `[{ setupId }]`, or `blockId` for every page and online test the block
  * holds now. All or nothing. Refused in a closed year, for a course without
- * a curriculum, for what is no page or online test of it, and - marking - for
+ * a curriculum, for what is no page or online test the course is shown
+ * (`courseScope`), and - marking - for
  * graded work the course has created already, by its name. Answers
  * `doneEarlierView`. `by` is who marks, `at` when.
  */
@@ -714,10 +716,12 @@ export function setDoneEarlier(db, course, { blockId, items, done } = {}, { user
   if (curriculumId === null || !hasDoneEarlier(db)) throw new InvalidInputError("exam.errors.doneEarlier.noCurriculum");
   if (typeof done !== "boolean") throw new InvalidInputError("exam.errors.doneEarlier.done");
   if ((blockId === undefined || blockId === null) === (items === undefined || items === null)) throw new InvalidInputError("exam.errors.doneEarlier.what");
-  const all = markableItems(db, curriculumId);
+  // What the course is shown: the blocks of its grade and those it takes in (`curriculum-grades`).
+  const scope = courseScope(db, course);
+  const all = markableItems(db, curriculumId).filter((item) => scope.blockIds.has(item.blockId));
   let chosen;
   if (blockId !== undefined && blockId !== null) {
-    if (!db.prepare("SELECT 1 FROM curriculum_block WHERE id = ? AND curriculum_id = ?").get(blockId, curriculumId)) throw new NotFoundError("exam.errors.doneEarlier.noBlock");
+    if (!scope.blockIds.has(blockId)) throw new NotFoundError("exam.errors.doneEarlier.noBlock");
     chosen = all.filter((item) => item.blockId === blockId);
   } else {
     if (!Array.isArray(items) || items.length === 0 || items.length > 500) throw new InvalidInputError("exam.errors.doneEarlier.what");

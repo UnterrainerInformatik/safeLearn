@@ -101,7 +101,7 @@ describe("settings belong to the curriculum", () => {
     const { acid } = pool(db);
     const { curriculum, items, lp } = plannedSchool(db, { items: [{ kind: "page", path: pages.shorttest }, { kind: "onlinetest", title: "ACID", categoryIds: [acid] }], lessons: [[1]] });
     setPlanned(db, curriculum.id, { path: pages.shorttest, durationMinutes: 25 });
-    const other = addBlock(db, curriculum.id, { semester: 2, title: "Later" }).blocks.find((block) => block.title === "Later");
+    const other = addBlock(db, curriculum.id, { grade: 5, semester: 2, title: "Later" }).blocks.find((block) => block.title === "Later");
     moveItem(db, items()[0].id, { blockId: other.id, position: 0 });
     assert.equal(getCurriculum(db, curriculum.id).blocks.find((block) => block.id === other.id).items[0].setup.durationMinutes, 25);
     const removal = withCurriculumChange(db, curriculum.id, () => removeItem(db, getCurriculum(db, curriculum.id).blocks.find((block) => block.id === other.id).items[0].id));
@@ -123,9 +123,9 @@ describe("settings belong to the curriculum", () => {
     const { curriculum, items, lp } = plannedSchool(db, { items: [{ kind: "page", path: pages.shorttest }, { kind: "onlinetest", title: "ACID", categoryIds: [acid] }], lessons: [[0, 1]] });
     setPlanned(db, curriculum.id, { path: pages.shorttest, template: "org/quickie" });
     const setupId = items()[1].setupId;
-    setCurriculum(db, { curriculumId: curriculum.id, name: "WMC 5", blocks: [{ title: "New", semester: 1, items: [{ kind: "onlinetest", title: "ACID" }, { kind: "page", path: pages.shorttest, setup: { durationMinutes: 15 } }] }] });
+    setCurriculum(db, { curriculumId: curriculum.id, name: "WMC 5", blocks: [{ title: "New", grade: 5, semester: 1, items: [{ kind: "onlinetest", title: "ACID" }, { kind: "page", path: pages.shorttest, setup: { durationMinutes: 15 } }] }] });
     assert.deepEqual([items()[0].setupId, items()[0].setup.units.length, items()[1].setup], [setupId, 1, { template: "org/quickie", durationMinutes: 15, lengthDays: null }]);
-    assert.equal(keyOf(() => setCurriculum(db, { curriculumId: curriculum.id, name: "WMC 5", blocks: [{ title: "New", semester: 1, items: [{ kind: "onlinetest", title: "A" }, { kind: "onlinetest", title: "a" }] }] })), "exam.errors.planned.titleTaken");
+    assert.equal(keyOf(() => setCurriculum(db, { curriculumId: curriculum.id, name: "WMC 5", blocks: [{ title: "New", grade: 5, semester: 1, items: [{ kind: "onlinetest", title: "A" }, { kind: "onlinetest", title: "a" }] }] })), "exam.errors.planned.titleTaken");
     assert.equal(items()[0].title, "ACID", "a refused one stores nothing");
     const copy = copyForecast(db, lp, { name: "Copy" });
     assert.deepEqual(getForecast(db, copy.id).semesters[0].lessons[0].entries.map((entry) => entry.setupId ?? null), [null, setupId]);

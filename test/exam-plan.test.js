@@ -808,7 +808,7 @@ describe("the routes", () => {
       assert.equal(created.status, 200);
       assert.equal((await ask("GET", `/curricula/${created.body.id}`)).status, 200);
       assert.equal((await ask("GET", "/curricula", { as: "schueler1", role: "student" })).status, 403);
-      const block = await ask("POST", `/curricula/${created.body.id}/blocks`, { body: { semester: 1, title: "JPA" } });
+      const block = await ask("POST", `/curricula/${created.body.id}/blocks`, { body: { grade: 4, semester: 1, title: "JPA" } });
       const item = await ask("POST", `/curriculum-blocks/${block.body.blocks[0].id}/items`, { body: { items: [{ kind: "page", path: pages.queries }] } });
       const removal = await ask("DELETE", `/curriculum-items/${item.body.blocks[0].items[0].id}`, { as: "tdent" });
       assert.ok(removal.token, "a removal offers Undo");
@@ -869,10 +869,10 @@ describe("the routes", () => {
       const course = s.course().id;
       const curriculum = (await ask("POST", "/curricula", { as: "tdent", body: { name: "WMC 4" } })).body.id;
       // The forecasts' API and page: every teacher, no student.
-      const created = await ask("POST", `/curricula/${curriculum}/forecasts`, { as: "tdent", body: { name: "WMC 4" } });
+      const created = await ask("POST", `/curricula/${curriculum}/forecasts`, { as: "tdent", body: { name: "WMC 4", grade: 4 } });
       assert.equal(created.status, 200, JSON.stringify(created.body));
       const forecast = created.body.id;
-      assert.equal((await ask("POST", `/curricula/${curriculum}/forecasts`, { body: { name: "wmc 4" } })).status, 409, "a name used twice");
+      assert.equal((await ask("POST", `/curricula/${curriculum}/forecasts`, { body: { name: "wmc 4", grade: 4 } })).status, 409, "a name used twice");
       const first = await ask("POST", `/forecasts/${forecast}/lessons`, { as: "tdent", body: { semester: 1 } });
       assert.equal(first.status, 200, JSON.stringify(first.body));
       const second = await ask("POST", `/forecasts/${forecast}/lessons`, { body: { semester: 1 } });
@@ -897,8 +897,8 @@ describe("the routes", () => {
       const old = await open(`/curricula/${curriculum}/forecast?course=${course}`);
       assert.deepEqual([old.status, new URL(old.url).pathname + new URL(old.url).search], [200, `/exam/forecasts/${forecast}?course=${course}`]);
       // The choice on the course's route; the course then shows it.
-      assert.deepEqual((await ask("PUT", `/courses/${course}`, { body: { curriculumId: curriculum, forecastId: forecast } })).body.forecast, { id: forecast, name: "WMC 4" });
-      assert.deepEqual((await ask("GET", `/courses/${course}`)).body.curriculum.forecasts, [{ id: forecast, name: "WMC 4" }]);
+      assert.deepEqual((await ask("PUT", `/courses/${course}`, { body: { curriculumId: curriculum, forecastId: forecast } })).body.forecast, { id: forecast, name: "WMC 4", grade: 4 });
+      assert.deepEqual((await ask("GET", `/courses/${course}`)).body.curriculum.forecasts, [{ id: forecast, name: "WMC 4", grade: 4 }]);
       // The curriculum's reading: amaier's only own course chose it.
       const listed = (await ask("GET", `/curricula/${curriculum}`)).body.forecasts;
       assert.deepEqual(listed.map((each) => [each.name, each.courses.map((one) => one.id), each.own]), [["WMC 4", [course], course]]);

@@ -15349,6 +15349,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, ".sl-exam-curricula-create button[type=submit]")]);
     await page.waitForSelector("#markdown-content h1 .sl-exam-heading-name", { timeout: 10000 });
     curriculum = { id: Number(new URL(page.url()).pathname.split("/").pop()) };
+    // A new curriculum opens on its first page; its blocks are filled on the page of a grade.
+    await openPage(page, `/exam/curricula/${curriculum.id}/grades/8`, ".sl-exam-curriculum-first");
     for (const title of ["Second", "Third"]) {
       await page.type(await footField(page, '.sl-exam-semester[data-semester="1"] .sl-exam-block-add'), title);
       await page.keyboard.press("Enter");
@@ -15395,7 +15397,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     } finally {
       db.close();
     }
-    await openPage(page, `/exam/curricula/${curriculum.id}`, ".sl-exam-curriculum .sl-exam-item");
+    await openPage(page, `/exam/curricula/${curriculum.id}/grades/8`, ".sl-exam-curriculum .sl-exam-item");
     assert.equal(await page.$eval(".sl-exam-item.is-dead .sl-exam-dead-path", (code) => code.textContent), `${folder}/(09) Gone (PRES).md`);
     assert.equal(await page.$$eval(".sl-exam-item:not(.is-dead) .sl-exam-page-link", (links) => links.length), 3);
 
@@ -15422,8 +15424,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
   test("the picker (corpus-picker): kind tags in the curriculum's colours, TOPICS opened the first time, the folder last added from opened next, a moved folder falling back, cancel remembering nothing", async () => {
     const made = (await fetchAs(teacher, "/exam/api/curricula", { method: "POST", body: { name: "Picker" } })).json;
     try {
-      await fetchAs(teacher, `/exam/api/curricula/${made.id}/blocks`, { method: "POST", body: { semester: 1, title: "Only" } });
-      await openPage(page, `/exam/curricula/${made.id}`, ".sl-exam-block .sl-exam-add-pages");
+      await fetchAs(teacher, `/exam/api/curricula/${made.id}/blocks`, { method: "POST", body: { grade: 8, semester: 1, title: "Only" } });
+      await openPage(page, `/exam/curricula/${made.id}/grades/8`, ".sl-exam-block .sl-exam-add-pages");
       const key = "safelearn.picker.folder";
       await page.evaluate((name) => window.localStorage.removeItem(name), key);
       // A corpus with TOPICS at its top: the demo corpus has none, so the list the picker loads gains one file.
@@ -15680,7 +15682,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await write({});
     const set = await fetchAs(teacher, "/exam/api/curricula", { method: "POST", body: { name: "WMC Fill 8XPL" } });
     curriculum = set.json;
-    const block = (await fetchAs(teacher, `/exam/api/curricula/${curriculum.id}/blocks`, { method: "POST", body: { semester: 2, title: "Second" } })).json.blocks[0];
+    const block = (await fetchAs(teacher, `/exam/api/curricula/${curriculum.id}/blocks`, { method: "POST", body: { grade: 8, semester: 2, title: "Second" } })).json.blocks[0];
     const filled = await fetchAs(teacher, `/exam/api/curriculum-blocks/${block.id}/items`, { method: "POST", body: { items: [pages.basics, pages.queries, pages.panache, pages.tech].map((path) => ({ kind: "page", path })) } });
     const itemIds = filled.json.blocks[0].items.map((item) => item.id);
     await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: curriculum.id } });
@@ -16140,7 +16142,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     curriculum = made;
     const { db } = openDatabase(run.databasePath);
     try {
-      const block = db.prepare("INSERT INTO curriculum_block (curriculum_id, semester, position, title) VALUES (?, 1, 0, 'JPA') RETURNING id").get(made.id).id;
+      const block = db.prepare("INSERT INTO curriculum_block (curriculum_id, grade, semester, position, title) VALUES (?, 8, 1, 0, 'JPA') RETURNING id").get(made.id).id;
       const insert = db.prepare("INSERT INTO curriculum_item (block_id, position, kind, path) VALUES (?, ?, 'page', ?) RETURNING id");
       const ids = [pages.basics, pages.queries, pages.panache, pages.tech].map((path, position) => insert.get(block, position, path).id);
       return { id: made.id, itemIds: ids };
@@ -16158,7 +16160,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     try {
       const forecastId =
         db.prepare("SELECT id FROM forecast WHERE curriculum_id = ? AND name = 'Main'").get(curriculumId)?.id ??
-        db.prepare("INSERT INTO forecast (curriculum_id, name) VALUES (?, 'Main') RETURNING id").get(curriculumId).id;
+        db.prepare("INSERT INTO forecast (curriculum_id, grade, name) VALUES (?, 8, 'Main') RETURNING id").get(curriculumId).id;
       db.prepare("DELETE FROM forecast_lesson WHERE forecast_id = ?").run(forecastId);
       const lesson = db.prepare("INSERT INTO forecast_lesson (forecast_id, semester, position) VALUES (?, ?, ?) RETURNING id");
       const entry = db.prepare("INSERT INTO forecast_entry (lesson_id, position, text) VALUES (?, 0, ?)");
@@ -16202,14 +16204,14 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       // A course that chose no lesson plan: Planning holds Curriculum and Lesson log (several-lesson-plans D5).
       await openPlan(page);
       assert.deepEqual((await readMenus(page)).planning.entries.map((entry) => entry.text), ["Curriculum", "Lesson log"]);
-      const forecast = (await fetchAs(teacher, `/exam/api/curricula/${made.id}/forecasts`, { method: "POST", body: { name: "WMC Planning" } })).json;
+      const forecast = (await fetchAs(teacher, `/exam/api/curricula/${made.id}/forecasts`, { method: "POST", body: { grade: 8, name: "WMC Planning" } })).json;
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { forecastId: forecast.id } });
       await openPlan(page);
       const planning = (await readMenus(page)).planning;
       assert.deepEqual(
         planning.entries.map((entry) => [entry.text, entry.href, entry.selected]),
         [
-          ["Curriculum", `/exam/curricula/${made.id}?course=${course.id}`, false],
+          ["Curriculum", `/exam/curricula/${made.id}/grades/8?course=${course.id}`, false],
           ["Lesson plan", `/exam/forecasts/${forecast.id}?course=${course.id}`, false],
           ["Lesson log", `/exam/courses/${course.id}/plan`, true],
         ]
@@ -16225,9 +16227,9 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
         assert.equal(`${new URL(page.url()).pathname}${new URL(page.url()).search}`, `${path}?course=${course.id}`);
         assert.equal((await readBar(page)).course.chosen, "WMC", `${path} keeps the course`);
       };
-      await follow(".sl-exam-plan-panel-name a", `/exam/curricula/${made.id}`);
+      await follow(".sl-exam-plan-panel-name a", `/exam/curricula/${made.id}/grades/8`);
       await follow(".sl-exam-forecast-link", `/exam/forecasts/${forecast.id}`);
-      await follow(".sl-exam-forecast-curriculum", `/exam/curricula/${made.id}`);
+      await follow(".sl-exam-forecast-curriculum", `/exam/curricula/${made.id}/grades/8`);
       await openPlan(page);
 
       await chooseInMenu(page, "planning", "lesson-plan");
@@ -16242,7 +16244,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
 
       await setPreferences(teacher, { lang: "de" });
       const headings = [];
-      for (const address of [`/exam/curricula/${made.id}?course=${course.id}`, `/exam/forecasts/${forecast.id}?course=${course.id}`, `/exam/courses/${course.id}/plan`]) {
+      for (const address of [`/exam/curricula/${made.id}/grades/8?course=${course.id}`, `/exam/forecasts/${forecast.id}?course=${course.id}`, `/exam/courses/${course.id}/plan`]) {
         await openPage(page, address, ".sl-exam-bar");
         headings.push(await page.title());
       }
@@ -16400,10 +16402,10 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     const gone = () => page.evaluate(() => document.querySelector(".sl-exam-curriculum-gone strong")?.innerText ?? null);
     const expanded = () => page.$$eval(".sl-exam-block-fold", (all) => all.map((button) => button.getAttribute("aria-expanded")));
     const made = (await fetchAs(teacher, "/exam/api/curricula", { method: "POST", body: { name: "WMC Page 8XPL" } })).json;
-    const reopen = () => openPage(page, `/exam/curricula/${made.id}`, ".sl-exam-curriculum .sl-exam-block");
+    const reopen = () => openPage(page, `/exam/curricula/${made.id}/grades/8`, ".sl-exam-curriculum .sl-exam-block");
     try {
       // Just created: the first step in words, the first semester's field open with the focus; its first block leads on to its pages.
-      await openPage(page, `/exam/curricula/${made.id}`, ".sl-exam-curriculum-first");
+      await openPage(page, `/exam/curricula/${made.id}/grades/8`, ".sl-exam-curriculum-first");
       assert.equal(await eventually(focused, "new-block-field-1"), "new-block-field-1");
       assert.match(await page.$eval(".sl-exam-curriculum-first", (box) => box.innerText), /starts with a block[^]*MCP/);
       await page.keyboard.type("Angular");
@@ -16419,7 +16421,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       let items;
       let docker;
       try {
-        docker = db.prepare("INSERT INTO curriculum_block (curriculum_id, semester, position, title) VALUES (?, 1, 1, 'Docker') RETURNING id").get(made.id).id;
+        docker = db.prepare("INSERT INTO curriculum_block (curriculum_id, grade, semester, position, title) VALUES (?, 8, 1, 1, 'Docker') RETURNING id").get(made.id).id;
         const insert = db.prepare("INSERT INTO curriculum_item (block_id, position, kind, path, text) VALUES (?, ?, 'page', ?, ?) RETURNING id");
         const add = (block, position, file, note = null) => insert.get(block, position, file, note).id;
         items = [add(angular, 0, pages.basics), add(angular, 1, `${folder}/(08) Gone (TECH).md`, "Crowfoot ERD"), add(angular, 2, `${folder}/(09) Gone (PRES).md`), add(docker, 0, pages.panache), add(docker, 1, `${folder}/(07) Gone (EXE).md`)];
@@ -16503,10 +16505,10 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     const made = (await fetchAs(teacher, "/exam/api/curricula", { method: "POST", body: { name: "WMC Ticks 8XPL" } })).json;
     const post = (route, body) => fetchAs(teacher, `/exam/api/${route}`, { method: "POST", body });
     try {
-      const jpa = (await post(`curricula/${made.id}/blocks`, { semester: 1, title: "JPA" })).json.blocks[0].id;
-      const repetition = (await post(`curricula/${made.id}/blocks`, { semester: 1, title: "Repetition" })).json.blocks[1].id;
+      const jpa = (await post(`curricula/${made.id}/blocks`, { grade: 8, semester: 1, title: "JPA" })).json.blocks[0].id;
+      const repetition = (await post(`curricula/${made.id}/blocks`, { grade: 8, semester: 1, title: "Repetition" })).json.blocks[1].id;
       await post(`curriculum-blocks/${jpa}/items`, { items: [{ kind: "page", path: pages.queries }] });
-      await openPage(page, `/exam/curricula/${made.id}`, ".sl-exam-block .sl-exam-add-pages");
+      await openPage(page, `/exam/curricula/${made.id}/grades/8`, ".sl-exam-block .sl-exam-add-pages");
       await click(page, `[data-focus="add-pages-${repetition}"]`);
       await page.waitForSelector("dialog[open] input[data-path]", { timeout: 10000 });
       const label = (path) => page.$eval(`dialog[open] input[data-path="${path}"]`, (input) => input.closest("label").textContent);
@@ -16571,7 +16573,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     const focused = () => page.evaluate(() => document.activeElement?.dataset.focus ?? null);
     const count = itemIds.length;
     try {
-      const forecastId = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/forecasts`, { method: "POST", body: { name: "WMC Unplanned" } })).json.id;
+      const forecastId = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/forecasts`, { method: "POST", body: { grade: 8, name: "WMC Unplanned" } })).json.id;
       await fetchAs(teacher, `/exam/api/forecasts/${forecastId}/lessons`, { method: "POST", body: { semester: 1 } });
       await openPage(page, `/exam/forecasts/${forecastId}`, ".sl-exam-forecast-grid .sl-exam-plan-cell[data-key]");
       assert.equal(await line(`${count} not planned yet`), `${count} not planned yet`);
@@ -16628,7 +16630,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
 
   test("what changed since the last visit (planning-page-insights): a lesson log, a lesson plan and a curriculum mark what a colleague and an assistant wrote, count it, narrow to it and mark it as seen for this teacher only", async () => {
     const { id: curriculumId, itemIds } = await curriculumWithPages("WMC Changes 8XPL");
-    const forecastId = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/forecasts`, { method: "POST", body: { name: "WMC Changes" } })).json.id;
+    const forecastId = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/forecasts`, { method: "POST", body: { grade: 8, name: "WMC Changes" } })).json.id;
     /** A tool of `who`'s assistant, on the application's own database. */
     const assistant = async (name, args, who = teacher) => {
       const { db } = openDatabase(run.databasePath);
@@ -16782,8 +16784,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.equal(await line(), null);
 
       // ---------------------------------------------------- the curriculum
-      const open = () => openPage(page, `/exam/curricula/${curriculumId}`, ".sl-exam-curriculum .sl-exam-block");
-      await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/blocks`, { method: "POST", body: { semester: 2, title: "Untouched" } });
+      const open = () => openPage(page, `/exam/curricula/${curriculumId}/grades/8`, ".sl-exam-curriculum .sl-exam-block");
+      await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/blocks`, { method: "POST", body: { grade: 8, semester: 2, title: "Untouched" } });
       await open();
       age();
       await colleagues(`/exam/api/curriculum-items/${itemIds[0]}`, "PATCH", { note: "slides 1-9" });
@@ -16808,7 +16810,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
 
   test("the forecast's page: an empty forecast, three added items fill three lessons, push and Undo, pull, a lesson dragged, the lessons a week", async () => {
     const { id: curriculumId, itemIds } = await curriculumWithPages("WMC Forecast page 8XPL");
-    const id = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/forecasts`, { method: "POST", body: { name: "WMC Forecast page" } })).json.id;
+    const id = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/forecasts`, { method: "POST", body: { grade: 8, name: "WMC Forecast page" } })).json.id;
     await openPage(page, `/exam/forecasts/${id}`, ".sl-exam-forecast-grid");
     assert.match(await page.$eval(".sl-exam-forecast-empty", (box) => box.textContent), /no lessons yet/);
     await click(page, '.sl-exam-forecast-add-lesson[data-semester="1"]');
@@ -17428,7 +17430,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: id, forecastId: main } });
     try {
       // The list: Main with this course; the only own course that chose it goes into the link, the bar keeps nothing else.
-      await openPage(page, `/exam/curricula/${id}`, ".sl-exam-curriculum-forecasts");
+      await openPage(page, `/exam/curricula/${id}/grades/8`, ".sl-exam-curriculum-forecasts");
       const listed = () =>
         page.$$eval(".sl-exam-forecast-list li", (lines) => lines.map((li) => [li.querySelector(".sl-exam-forecast-link").textContent, li.querySelector(".sl-exam-forecast-courses").textContent.trim(), li.querySelector(".sl-exam-forecast-link").getAttribute("href")]));
       assert.deepEqual(await listed(), [["Main", "8XPL WMC", `/exam/forecasts/${main}?course=${course.id}`]]);
@@ -17440,7 +17442,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, "dialog[open] .sl-exam-forecast-create-confirm")]);
       await page.waitForSelector(".sl-exam-forecast-empty", { timeout: 10000 });
       const created = Number(new URL(page.url()).pathname.split("/").pop());
-      await openPage(page, `/exam/curricula/${id}`, ".sl-exam-forecast-list");
+      await openPage(page, `/exam/curricula/${id}/grades/8`, ".sl-exam-forecast-list");
       assert.deepEqual((await listed()).map(([name, courses]) => [name, courses]), [["Main", "8XPL WMC"], ["Projects first", "chosen by no course"]]);
 
       // Two lesson plans: the old link leads to the curriculum's page.
@@ -17518,9 +17520,9 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
           assert.equal(said.focused, "Cancel");
         },
       });
-      await page.waitForFunction((at) => window.location.pathname === at, { timeout: 10000 }, `/exam/curricula/${id}`);
+      await page.waitForFunction((at) => window.location.pathname === at, { timeout: 10000 }, `/exam/curricula/${id}/grades/8`);
       await page.waitForSelector(".sl-exam-curriculum-forecasts", { timeout: 10000 });
-      assert.equal(new URL(page.url()).pathname, `/exam/curricula/${id}`);
+      assert.equal(new URL(page.url()).pathname, `/exam/curricula/${id}/grades/8`);
       assert.deepEqual((await listed()).map(([name]) => name), ["Maier", "Main course"]);
       assert.equal((await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.forecast, null);
       await openPlan(page);
@@ -17599,8 +17601,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
   test("bricks (planning-bricks): items carry their kind, a brick is dragged by its surface into a slot, the block's counts follow, a click shows the note", async () => {
     const { id, itemIds } = await curriculumWithPages("WMC Bricks 8XPL");
     try {
-      await fetchAs(teacher, `/exam/api/curricula/${id}/blocks`, { method: "POST", body: { semester: 1, title: "Empty one" } });
-      await openPage(page, `/exam/curricula/${id}`, ".sl-exam-curriculum .sl-exam-item");
+      await fetchAs(teacher, `/exam/api/curricula/${id}/blocks`, { method: "POST", body: { grade: 8, semester: 1, title: "Empty one" } });
+      await openPage(page, `/exam/curricula/${id}/grades/8`, ".sl-exam-curriculum .sl-exam-item");
       const blocks = await page.$$eval(".sl-exam-block", (sections) => sections.map((section) => Number(section.dataset.block)));
       assert.deepEqual(
         await page.$$eval(".sl-exam-item", (items) => items.map((item) => [item.classList.contains("sl-exam-brick"), item.dataset.brick, item.dataset.kind ?? null])),
@@ -17640,7 +17642,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
   test("a brick dragged slowly down and up over the others opens its slot at each place once, never back and forth and not at its own place, and moves it on only from a brick", async () => {
     const { id, itemIds } = await curriculumWithPages("WMC Bricks 8XPS");
     try {
-      await openPage(page, `/exam/curricula/${id}`, ".sl-exam-curriculum .sl-exam-item");
+      await openPage(page, `/exam/curricula/${id}/grades/8`, ".sl-exam-curriculum .sl-exam-item");
       await page.$eval(`.sl-exam-item[data-item="${itemIds[0]}"]`, (node) => node.scrollIntoView({ block: "center" }));
       const slide = async (fromId, toId) => {
         const { marks, early } = await slideBrick(fromId, toId);
@@ -17675,7 +17677,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       const block = db.prepare("SELECT block_id FROM curriculum_item WHERE id = ?").get(itemIds[0]).block_id;
       db.prepare("UPDATE curriculum_item SET position = position + 1 WHERE block_id = ? AND position >= 2").run(block);
       divider = db.prepare("INSERT INTO curriculum_item (block_id, position, kind) VALUES (?, 2, 'divider') RETURNING id").get(block).id;
-      const next = db.prepare("INSERT INTO curriculum_block (curriculum_id, semester, position, title) VALUES (?, 1, 1, 'Next') RETURNING id").get(id).id;
+      const next = db.prepare("INSERT INTO curriculum_block (curriculum_id, grade, semester, position, title) VALUES (?, 8, 1, 1, 'Next') RETURNING id").get(id).id;
       const text = db.prepare("INSERT INTO curriculum_item (block_id, position, kind, text) VALUES (?, ?, 'text', ?) RETURNING id");
       others = [text.get(next, 0, "One").id, text.get(next, 1, "Two").id];
     } finally {
@@ -17685,7 +17687,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     try {
       // Tall enough for both blocks, so the pointer never leaves the window.
       await page.setViewport({ ...viewport, height: 1400 });
-      await openPage(page, `/exam/curricula/${id}`, ".sl-exam-curriculum .sl-exam-item");
+      await openPage(page, `/exam/curricula/${id}/grades/8`, ".sl-exam-curriculum .sl-exam-item");
       await page.$eval(`.sl-exam-item[data-item="${itemIds[0]}"]`, (node) => node.scrollIntoView({ block: "start" }));
       for (const [from, to, step] of [[itemIds[0], others[1], 1], [others[1], itemIds[0], 1], [itemIds[0], others[1], 6], [others[1], itemIds[0], 6]]) {
         const { marks, early } = await slideBrick(from, to, step);
@@ -18596,7 +18598,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.equal(await page.$eval(".sl-exam-forecast-add-row", (row) => row === row.closest("tbody").lastElementChild), true, "the add row ends its semester's group");
       assert.equal((await headingSkip(page)).skip, null, "no heading level skipped on the lesson plan");
       assert.deepEqual((await targets(page, ".sl-exam-forecast-grid tbody")).overlapping, []);
-      await openPage(page, `/exam/curricula/${curriculumId}`, ".sl-exam-curriculum .sl-exam-item");
+      await openPage(page, `/exam/curricula/${curriculumId}/grades/8`, ".sl-exam-curriculum .sl-exam-item");
       assert.equal((await headingSkip(page)).skip, null, "no heading level skipped on the curriculum");
       const items = await targets(page, ".sl-exam-curriculum .sl-exam-block");
       assert.deepEqual(items.small, []);
@@ -18649,8 +18651,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     // Ctrl+Z after removing a block brings it back; in a note's field it leaves the removal alone.
     const { id: curriculumId } = await curriculumWithPages("WMC Undo key 8XPL");
     try {
-      const second = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/blocks`, { method: "POST", body: { semester: 1, title: "Second" } })).json.blocks.find((block) => block.title === "Second").id;
-      await openPage(page, `/exam/curricula/${curriculumId}`, ".sl-exam-curriculum .sl-exam-item");
+      const second = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/blocks`, { method: "POST", body: { grade: 8, semester: 1, title: "Second" } })).json.blocks.find((block) => block.title === "Second").id;
+      await openPage(page, `/exam/curricula/${curriculumId}/grades/8`, ".sl-exam-curriculum .sl-exam-item");
       const blocksNow = async () => (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`)).json.blocks.map((block) => block.title);
       await runMenu(page, `.sl-exam-block[data-block="${second}"] .sl-exam-menu-holder > button`, "remove");
       await eventually(blocksNow, ["JPA"]);
@@ -18786,9 +18788,9 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await page.waitForFunction(() => document.activeElement?.classList.contains("sl-exam-plan-cell"), { timeout: 10000 });
 
       // The focus after "Remove block": the next block, else the previous, else the semester's field for a new block.
-      const second = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/blocks`, { method: "POST", body: { semester: 1, title: "Second" } })).json.blocks.find((block) => block.title === "Second").id;
+      const second = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/blocks`, { method: "POST", body: { grade: 8, semester: 1, title: "Second" } })).json.blocks.find((block) => block.title === "Second").id;
       const first = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`)).json.blocks.find((block) => block.title === "JPA").id;
-      await openPage(page, `/exam/curricula/${curriculumId}`, ".sl-exam-curriculum .sl-exam-item");
+      await openPage(page, `/exam/curricula/${curriculumId}/grades/8`, ".sl-exam-curriculum .sl-exam-item");
       await runMenu(page, `.sl-exam-block[data-block="${first}"] .sl-exam-menu-holder > button`, "remove");
       await page.waitForFunction((id) => document.activeElement?.dataset.focus === `block-${id}`, { timeout: 10000 }, second);
       await runMenu(page, `.sl-exam-block[data-block="${second}"] .sl-exam-menu-holder > button`, "remove");
@@ -18842,6 +18844,151 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     } finally {
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
       await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
+      curriculum = null;
+      await write({});
+    }
+  });
+  test("one curriculum over the grades of its subject (subject-curriculum): the first page from empty to blocks moved by keyboard and what it tells, the page of a grade, a block taken in and given back in the lesson log", async () => {
+    const focused = () => page.evaluate(() => document.activeElement?.closest("[data-focus]")?.dataset.focus ?? null);
+    const announced = () => page.evaluate(() => [...document.querySelectorAll('[aria-live="polite"], [role="status"]')].map((live) => live.textContent.trim()).filter(Boolean).join(" | "));
+    const shots = process.env.SAFELEARN_TEST_SHOTS;
+    const shot = async (name) => (shots ? page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true }) : null);
+    const api = (address, method, body) => fetchAs(teacher, `/exam/api${address}`, { method, body });
+    const made = (await api("/curricula", "POST", { name: "WMC Subject 8XPL" })).json;
+    const blocksOf = async () => (await api(`/curricula/${made.id}/subject`)).json.blocks.map((block) => `${block.grade}.${block.semester} ${block.title}`);
+    const before = page.viewport();
+    try {
+      // A new subject holds nothing and leads on to its legal competences.
+      await openPage(page, `/exam/curricula/${made.id}`, ".sl-exam-subject-first");
+      assert.match(await page.$eval(".sl-exam-subject-first", (box) => box.innerText), /holds nothing yet[^]*legal competences/);
+      await shot("subject-empty");
+      await page.select(".sl-exam-subject-grade-adder", "8");
+      assert.equal(await eventually(focused, "new-legal-field-g8"), "new-legal-field-g8");
+      await page.keyboard.type("Distributed systems");
+      await page.keyboard.press("Enter");
+      await page.waitForSelector('.sl-exam-grade-group[data-grade="8"] [data-legal-row]', { timeout: 10000 });
+      assert.deepEqual(await page.$$eval(".sl-exam-subject-table th.sl-exam-subject-grade", (heads) => heads.map((head) => head.innerText.trim())), ["Grade 8"]);
+      assert.match(await page.$eval('.sl-exam-subject-row[data-row="regulation"] .sl-exam-subject-cell[data-semester="1"]', (cell) => cell.innerText), /8\.1 Distributed systems[^]*no competence yet/);
+      assert.match(await page.$eval(".sl-exam-subject-told", (told) => told.innerText), /8\.1 Distributed systems has no competence yet/);
+
+      // The rest over the API: a grade 7 with a block, competences of 8.1 of which one is brought forward and ticked on a page of grade 7.
+      const legal = (await api(`/curricula/${made.id}/subject`)).json.legalCompetences[0];
+      for (const name of ["Explain", "Run on Kubernetes"]) await api(`/curricula/${made.id}/competences`, "POST", { name, legalId: legal.id });
+      const competences = (await api(`/curricula/${made.id}/subject`)).json.competences;
+      const kubernetes = (await api(`/curricula/${made.id}/blocks`, "POST", { grade: 7, semester: 2, title: "Kubernetes" })).json.blocks.find((block) => block.title === "Kubernetes");
+      await api(`/curriculum-blocks/${kubernetes.id}/items`, "POST", { items: [{ kind: "page", path: pages.basics }, { kind: "page", path: pages.homework }] });
+      await api(`/curricula/${made.id}/blocks`, "POST", { grade: 8, semester: 1, title: "Architecture" });
+      await api(`/curricula/${made.id}/ticks`, "PUT", { path: pages.basics, competenceId: competences[1].id, ticked: true });
+      await openPage(page, `/exam/curricula/${made.id}`, ".sl-exam-subject-block");
+      assert.deepEqual(await page.$$eval(".sl-exam-subject-table th.sl-exam-subject-grade", (heads) => heads.map((head) => head.innerText.trim())), ["Grade 7", "Grade 8"]);
+      assert.match(await page.$eval(".sl-exam-subject-told", (told) => told.innerText), /8\.1\.2 Run on Kubernetes is carried only by the block Kubernetes of grade 7/);
+      assert.match(await page.$eval(".sl-exam-subject-told", (told) => told.innerText), /Nothing carries 8\.1\.1 Explain yet/);
+
+      // Assigned to grade 7 in its row: brought forward, told by both grades, the label as it was.
+      await page.select(`[data-focus="competence-grade-${competences[1].id}"]`, "7");
+      await page.waitForFunction(() => /is brought forward: taught in grade 7/.test(document.querySelector(".sl-exam-subject-told")?.innerText ?? ""), { timeout: 10000 });
+      const told = await page.$eval(".sl-exam-subject-told", (section) => section.innerText);
+      assert.match(told, /8\.1\.2 Run on Kubernetes is taught here; the regulation names it for grade 8/);
+      assert.doesNotMatch(told, /carried only/);
+      assert.match(await page.$eval('.sl-exam-subject-row[data-row="taught"] .sl-exam-subject-cell[data-grade="7"]', (cell) => cell.innerText), /8\.1\.2 Run on Kubernetes[^]*brought forward from grade 8/);
+      assert.match(await page.$eval(`[data-competence-row="${competences[1].id}"]`, (row) => row.innerText), /8\.1\.2[^]*brought forward/);
+      await shot("subject-filled");
+      // Dark mode: the table's grounds and the bricks follow the scheme, the text stays readable on them.
+      const setDark = (dark) => page.evaluate((on) => document.querySelectorAll("body, #markdown-content").forEach((element) => element.classList.toggle("dark-mode", on)), dark);
+      const tones = () =>
+        page.evaluate(() => {
+          const brightness = (colour) => {
+            const [r, g, b] = colour.match(/[\d.]+/g).map(Number);
+            return (r * 299 + g * 587 + b * 114) / 1000;
+          };
+          return [".sl-exam-subject-table th.sl-exam-subject-grade", ".sl-exam-subject-block", ".sl-exam-shift"].map((selector) => {
+            const style = getComputedStyle(document.querySelector(selector));
+            return [brightness(style.backgroundColor === "rgba(0, 0, 0, 0)" ? getComputedStyle(document.body).backgroundColor : style.backgroundColor) < 128, brightness(style.color) >= 128];
+          });
+        });
+      assert.deepEqual(await tones(), [[false, false], [false, false], [false, false]], "light: dark text on light grounds");
+      await setDark(true);
+      assert.deepEqual(await tones(), [[true, true], [true, true], [true, true]], "dark: light text on dark grounds");
+      await shot("subject-dark");
+      await setDark(false);
+
+      // A block added in a semester of a grade, and moved by keyboard: one column to the right is the first semester of grade 8.
+      await click(page, '[data-focus="new-block-7-2"]');
+      assert.equal(await eventually(focused, "new-block-field-7-2"), "new-block-field-7-2");
+      await page.keyboard.type("OAuth");
+      await page.keyboard.press("Enter");
+      await eventually(blocksOf, ["7.2 Kubernetes", "7.2 OAuth", "8.1 Architecture"]);
+      const oauth = (await api(`/curricula/${made.id}/subject`)).json.blocks.find((block) => block.title === "OAuth");
+      await page.focus(`[data-focus="block-${oauth.id}"]`);
+      await page.keyboard.down("Alt");
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.up("Alt");
+      assert.deepEqual(await eventually(blocksOf, ["7.2 OAuth", "7.2 Kubernetes", "8.1 Architecture"]), ["7.2 OAuth", "7.2 Kubernetes", "8.1 Architecture"]);
+      assert.match(await eventually(announced, (text) => /OAuth is now block 1 of 2 in grade 7, Second semester/.test(text)), /OAuth is now block 1 of 2 in grade 7, Second semester/);
+      assert.equal(await eventually(focused, `block-${oauth.id}`), `block-${oauth.id}`);
+      await page.keyboard.down("Alt");
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.up("Alt");
+      assert.deepEqual(await eventually(blocksOf, ["7.2 Kubernetes", "8.1 Architecture", "8.1 OAuth"]), ["7.2 Kubernetes", "8.1 Architecture", "8.1 OAuth"]);
+      assert.match(await eventually(announced, (text) => /OAuth is now block 2 of 2 in grade 8, First semester/.test(text)), /OAuth is now block 2 of 2 in grade 8, First semester/);
+      // Removed with Undo.
+      await api(`/curriculum-blocks/${oauth.id}`, "DELETE");
+
+      // Narrow: one grade at a time, chosen above the table; nothing wider than the screen.
+      await page.setViewport({ width: 390, height: 844 });
+      await openPage(page, `/exam/curricula/${made.id}`, ".sl-exam-subject-tabs");
+      const visibleGrades = () => page.$$eval(".sl-exam-subject-table th.sl-exam-subject-grade", (heads) => heads.filter((head) => head.offsetParent !== null).map((head) => head.innerText.trim()));
+      assert.deepEqual(await visibleGrades(), ["Grade 7"]);
+      await click(page, '[data-focus="show-grade-8"]');
+      assert.deepEqual(await eventually(visibleGrades, ["Grade 8"]), ["Grade 8"]);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways scrolling of the page");
+      await shot("subject-phone");
+      await page.setViewport(before);
+
+      // The page of grade 7: its heading names the grade, its block with its items, the column of 8.1.2 as taught here; grade 8 shows the column of nothing ticked there.
+      await openPage(page, `/exam/curricula/${made.id}/grades/7`, ".sl-exam-curriculum .sl-exam-item");
+      assert.match(await page.$eval("#markdown-content h1", (heading) => heading.innerText), /WMC Subject 8XPL\s+Grade 7/);
+      assert.deepEqual(await page.$$eval(".sl-exam-block", (blocks) => blocks.map((block) => block.getAttribute("aria-label"))), ["Kubernetes"]);
+      assert.deepEqual(await page.$$eval(".sl-exam-ticks-head .sl-exam-ticks-label", (labels) => labels.map((label) => label.innerText)), ["8.1.2"]);
+      assert.deepEqual(await page.$$eval(".sl-exam-grade-nav .sl-exam-grade-link", (links) => links.map((link) => [link.innerText, link.getAttribute("aria-current")])), [["7", "page"], ["8", null]]);
+      await api(`/competences/${competences[1].id}`, "PATCH", { grade: null });
+      await openPage(page, `/exam/curricula/${made.id}/grades/7`, ".sl-exam-ticks-grade");
+      assert.equal(await page.$eval(".sl-exam-ticks-grade", (mark) => `${mark.innerText}|${mark.title}`), "Gr. 8|taught in grade 8");
+      await shot("grade-page");
+      // The list of curricula names the grades.
+      await openPage(page, "/exam/curricula", `tr[data-curriculum="${made.id}"]`);
+      assert.deepEqual(await page.$$eval(`tr[data-curriculum="${made.id}"] .sl-exam-grade-link`, (links) => links.map((link) => link.getAttribute("href").replace(/\?.*/, ""))), [`/exam/curricula/${made.id}/grades/7`, `/exam/curricula/${made.id}/grades/8`]);
+
+      // The course of 8XPL works on grade 8: its page says so, its lesson log lists Architecture and reaches grade 7 on demand.
+      await api(`/courses/${course.id}`, "PUT", { curriculumId: made.id });
+      await openPage(page, `/exam/courses/${course.id}`, ".sl-exam-course-grade");
+      assert.match(await page.$eval(".sl-exam-course-grade", (line) => line.innerText), /works on grade 8/);
+      assert.equal(await page.$eval(".sl-exam-course-curriculum-link", (link) => link.getAttribute("href").replace(/\?.*/, "")), `/exam/curricula/${made.id}/grades/8`);
+      await write({});
+      await openPage(page, `/exam/courses/${course.id}/plan`, ".sl-exam-plan-panel-block");
+      const panelBlocks = () => page.$$eval(".sl-exam-plan-panel-semester .sl-exam-plan-panel-block h4", (heads) => heads.map((head) => head.innerText));
+      assert.deepEqual(await panelBlocks(), ["Architecture"]);
+      assert.equal(await page.$eval('[data-focus="panel-other-grades"]', (toggle) => `${toggle.innerText.trim()}|${toggle.getAttribute("aria-expanded")}`), "Other grades (1 block)|false");
+      await click(page, '[data-focus="panel-other-grades"]');
+      await page.waitForSelector(`[data-focus="panel-take-in-${kubernetes.id}"]`, { timeout: 10000 });
+      await shot("panel-other-grades");
+      await click(page, `[data-focus="panel-take-in-${kubernetes.id}"]`);
+      assert.deepEqual(await eventually(panelBlocks, ["Architecture", "Kubernetes"]), ["Architecture", "Kubernetes"]);
+      assert.match(await page.$eval(".sl-exam-plan-panel-block.is-taken-in", (block) => block.innerText), /taken in from grade 7[^]*Give back/);
+      assert.equal(await eventually(focused, `panel-give-back-${kubernetes.id}`), `panel-give-back-${kubernetes.id}`);
+      assert.deepEqual((await api(`/courses/${course.id}/plan`)).json.takenIn.map((each) => each.title), ["Kubernetes"]);
+      await shot("panel-taken-in");
+      // Given back, and Undo takes it in again; opened anew, so the only notice is this one's.
+      await openPage(page, `/exam/courses/${course.id}/plan`, `[data-focus="panel-give-back-${kubernetes.id}"]`);
+      await click(page, `[data-focus="panel-give-back-${kubernetes.id}"]`);
+      assert.deepEqual(await eventually(panelBlocks, ["Architecture"]), ["Architecture"]);
+      await page.waitForSelector(".sl-exam-undo-notices .sl-exam-undo", { timeout: 10000 });
+      await click(page, ".sl-exam-undo-notices .sl-exam-undo");
+      assert.deepEqual(await eventually(panelBlocks, ["Architecture", "Kubernetes"]), ["Architecture", "Kubernetes"]);
+    } finally {
+      await page.setViewport(before);
+      await api(`/courses/${course.id}`, "PUT", { curriculumId: null });
+      await api(`/curricula/${made.id}`, "DELETE");
       curriculum = null;
       await write({});
     }
@@ -18997,9 +19144,9 @@ describe("graded work from planning (assessments-from-planning)", () => {
     }
     unit = parentId;
     curriculumId = (await api("/curricula", "POST", { name: "WMC Graded 8XGW" })).id;
-    blockId = (await api(`/curricula/${curriculumId}/blocks`, "POST", { semester: 1, title: "Second" })).blocks[0].id;
+    blockId = (await api(`/curricula/${curriculumId}/blocks`, "POST", { grade: 8, semester: 1, title: "Second" })).blocks[0].id;
     await api(`/curriculum-blocks/${blockId}/items`, "POST", { items: [pages.basics, pages.homework, pages.shorttest, pages.test, pages.project].map((path) => ({ kind: "page", path })) });
-    forecastId = (await api(`/curricula/${curriculumId}/forecasts`, "POST", { name: "Main" })).id;
+    forecastId = (await api(`/curricula/${curriculumId}/forecasts`, "POST", { grade: 8, name: "Main" })).id;
     await api(`/courses/${course.id}`, "PUT", { curriculumId, forecastId });
   });
 
@@ -19019,7 +19166,7 @@ describe("graded work from planning (assessments-from-planning)", () => {
   });
 
   test("the curriculum's page: an icon on graded items only, an online test added with the proposed unit, settings saved as they change and followed by the icon, another file chosen among the item's own kind first", async () => {
-    await openPage(page, `/exam/curricula/${curriculumId}`, ".sl-exam-item .sl-exam-planned-icon");
+    await openPage(page, `/exam/curricula/${curriculumId}/grades/8`, ".sl-exam-item .sl-exam-planned-icon");
     const icons = await page.$$eval(".sl-exam-item", (all) => all.map((item) => [item.dataset.kind, item.querySelector(".sl-exam-planned-icon")?.getAttribute("aria-label") ?? null]));
     assert.deepEqual(icons.map(([kind, name]) => [kind, name !== null]), [["PRES", false], ["HW", true], ["STST", true], ["MTST", true], ["PROJ", true]]);
     assert.equal(icons[4][1], "Shop: ready");
@@ -19290,7 +19437,7 @@ describe("graded work from planning (assessments-from-planning)", () => {
       for (const item of now.blocks.flatMap((block) => block.items)) if (item.kind === "onlinetest") await api(`/curriculum-items/${item.id}`, "DELETE");
       for (const competence of now.competences) await api(`/competences/${competence.id}`, "DELETE");
     };
-    const openCurriculum = () => openPage(page, `/exam/curricula/${curriculumId}`, ".sl-exam-item");
+    const openCurriculum = () => openPage(page, `/exam/curricula/${curriculumId}/grades/8`, ".sl-exam-item");
 
     test("the curriculum's page: marked and unmarked among a presentation's tools only, in words; without questions an error counted above the semesters; a hint where a test would assess an open competence; \"Still to assess\" makes the test slide and says when all is assessed", async () => {
       clean();
@@ -19334,7 +19481,7 @@ describe("graded work from planning (assessments-from-planning)", () => {
 
       // Two competences, one ticked on the presentation: nothing assesses it, so the brick hints and the section lists it.
       const ids = [];
-      for (const name of ["Explain slides", "Loose end"]) ids.push((await api(`/curricula/${curriculumId}/competences`, "POST", { name })).added);
+      for (const name of ["Explain slides", "Loose end"]) ids.push((await api(`/curricula/${curriculumId}/competences`, "POST", { name, grade: 8 })).added);
       await api(`/curricula/${curriculumId}/ticks`, "PUT", { path: pages.basics, competenceId: ids[0], ticked: true });
       await openCurriculum();
       await page.waitForSelector(`${brick} .sl-exam-slide-hint`, { timeout: 10000 });
@@ -19543,7 +19690,7 @@ describe("graded work from planning (assessments-from-planning)", () => {
       const now = await curriculumNow();
       for (const competence of now.competences ?? []) await api(`/competences/${competence.id}`, "DELETE");
       for (const item of now.blocks.flatMap((block) => block.items)) if (item.testRequired) await api(`/curricula/${curriculumId}/test-slide`, "PUT", { path: item.path, required: false });
-      earlierBlock = (await api(`/curricula/${curriculumId}/blocks`, "POST", { semester: 1, title: "Earlier" })).blocks.find((block) => block.title === "Earlier");
+      earlierBlock = (await api(`/curricula/${curriculumId}/blocks`, "POST", { grade: 8, semester: 1, title: "Earlier" })).blocks.find((block) => block.title === "Earlier");
       await api(`/curriculum-blocks/${earlierBlock.id}/items`, "POST", { items: [{ kind: "page", path: queries }, { kind: "page", path: tech }, { kind: "text", text: "Recap" }] });
     });
 
@@ -19640,7 +19787,7 @@ describe("graded work from planning (assessments-from-planning)", () => {
       await unmarkAll();
       for (const competence of (await curriculumNow()).competences ?? []) await api(`/competences/${competence.id}`, "DELETE");
       const ids = [];
-      for (const name of ["Query data", "Build shops"]) ids.push((await api(`/curricula/${curriculumId}/competences`, "POST", { name })).added);
+      for (const name of ["Query data", "Build shops"]) ids.push((await api(`/curricula/${curriculumId}/competences`, "POST", { name, grade: 8 })).added);
       await api(`/curricula/${curriculumId}/ticks`, "PUT", { path: queries, competenceId: ids[0], ticked: true });
       await api(`/curricula/${curriculumId}/ticks`, "PUT", { path: pages.project, competenceId: ids[1], ticked: true });
       const line = () => page.$eval(".sl-exam-not-assessed", (node) => (node.hidden ? null : node.querySelector("button").textContent));
@@ -19821,10 +19968,10 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
       // from the next open lesson on, the day after "Repetition".
       curriculum = db.prepare("INSERT INTO curriculum (name) VALUES ('Reader tabs') RETURNING id").get().id;
       for (const [position, [title, paths]] of [["Web", [pages.basics]], ["Secret containers", [pages.unplanned]], ["Persistence with JPA", [pages.queries, pages.teachers, pages.panache, pages.planned]]].entries()) {
-        const block = db.prepare("INSERT INTO curriculum_block (curriculum_id, semester, position, title) VALUES (?, 1, ?, ?) RETURNING id").get(curriculum, position, title).id;
+        const block = db.prepare("INSERT INTO curriculum_block (curriculum_id, grade, semester, position, title) VALUES (?, 8, 1, ?, ?) RETURNING id").get(curriculum, position, title).id;
         for (const [at, path] of paths.entries()) db.prepare("INSERT INTO curriculum_item (block_id, position, kind, path) VALUES (?, ?, 'page', ?)").run(block, at, path);
       }
-      const forecast = db.prepare("INSERT INTO forecast (curriculum_id, name, per_week) VALUES (?, 'Reader tabs', 5) RETURNING id").get(curriculum).id;
+      const forecast = db.prepare("INSERT INTO forecast (curriculum_id, grade, name, per_week) VALUES (?, 8, 'Reader tabs', 5) RETURNING id").get(curriculum).id;
       for (const semester of [1, 2]) {
         const lesson = db.prepare("INSERT INTO forecast_lesson (forecast_id, semester, position) VALUES (?, ?, 0) RETURNING id").get(forecast, semester).id;
         db.prepare("INSERT INTO forecast_entry (lesson_id, position, path) VALUES (?, 0, ?)").run(lesson, pages.planned);
@@ -19832,7 +19979,7 @@ describe("the lesson log as the reader's guide (reader-lesson-guide, reader-topi
       db.prepare("UPDATE course SET curriculum_id = ?, forecast_id = ? WHERE id = ?").run(curriculum, forecast, wmc.id);
       dbiCurriculum = db.prepare("INSERT INTO curriculum (name) VALUES ('Reader colours') RETURNING id").get().id;
       for (const [position, path] of tenPages.entries()) {
-        const block = db.prepare("INSERT INTO curriculum_block (curriculum_id, semester, position, title) VALUES (?, 1, ?, ?) RETURNING id").get(dbiCurriculum, position, `Block ${position + 1}`).id;
+        const block = db.prepare("INSERT INTO curriculum_block (curriculum_id, grade, semester, position, title) VALUES (?, 8, 1, ?, ?) RETURNING id").get(dbiCurriculum, position, `Block ${position + 1}`).id;
         db.prepare("INSERT INTO curriculum_item (block_id, position, kind, path) VALUES (?, 0, 'page', ?)").run(block, path);
       }
       db.prepare("UPDATE course SET curriculum_id = ? WHERE id = ?").run(dbiCurriculum, dbi.id);
@@ -20731,7 +20878,7 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     const item = now.blocks.flatMap((block) => block.items).find((each) => each.path === which || each.text === which);
     return item.competences.map((id) => now.competences.find((each) => each.id === id).number);
   };
-  const openCurriculum = () => openPage(page, `/exam/curricula/${curriculum.id}`, ".sl-exam-competence-list .sl-exam-competence");
+  const openCurriculum = () => openPage(page, `/exam/curricula/${curriculum.id}/grades/9`, ".sl-exam-competence-list .sl-exam-competence");
   const itemOf = (which) => curriculum.blocks.flatMap((block) => block.items).find((each) => each.path === which || each.text === which);
   const box = (item, number) => `[data-tick="${item.id}-${curriculum.competences[number - 1].id}"]`;
   const counts = (block) => page.$$eval(`[data-counts="${block.id}"] .sl-exam-ticks-count`, (cells) => cells.map((cell) => cell.querySelector("[aria-hidden]")?.textContent ?? ""));
@@ -20770,7 +20917,7 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
       categories.unshift(parentId);
     }
     const { id } = await post("/curricula", { name: "WMC Competences 9XCO" });
-    for (const title of ["JPA", "Docker"]) await post(`/curricula/${id}/blocks`, { semester: 1, title });
+    for (const title of ["JPA", "Docker"]) await post(`/curricula/${id}/blocks`, { grade: 9, semester: 1, title });
     const [jpa, docker] = (await fetchAs(teacher, `/exam/api/curricula/${id}`)).json.blocks;
     await post(`/curriculum-blocks/${jpa.id}/items`, { items: [{ kind: "page", path: pages.basics }, { kind: "text", text: "Break" }, { kind: "page", path: pages.homework }, { kind: "onlinetest", title: "Quiz", categoryIds: [categories[0]] }, { kind: "divider" }] });
     curriculum = await post(`/curriculum-blocks/${docker.id}/items`, { items: [{ kind: "page", path: pages.tech }, { kind: "page", path: pages.basics }, { kind: "page", path: pages.test }] });
@@ -20789,7 +20936,7 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
 
   test("the section: empty with its sentence and no columns; four added in a row, a taken name told at the field, renamed, described, moved, removed with its ticks and back by Undo", async () => {
     await page.setViewport({ width: 1280, height: 900 });
-    await openPage(page, `/exam/curricula/${curriculum.id}`, ".sl-exam-competences");
+    await openPage(page, `/exam/curricula/${curriculum.id}/grades/9`, ".sl-exam-competences");
     assert.match(await page.$eval(".sl-exam-competences-empty", (text) => text.textContent), /what students are to be able to do.*over MCP/s);
     assert.equal(await page.$(".sl-exam-ticks, .sl-exam-ticks-head, .sl-exam-tick-chip"), null, "no tick column anywhere");
 
@@ -20859,7 +21006,7 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
 
     // Folded to its heading, remembered.
     await click(page, '[data-focus="fold-competences"]');
-    await openPage(page, `/exam/curricula/${curriculum.id}`, ".sl-exam-competences");
+    await openPage(page, `/exam/curricula/${curriculum.id}/grades/9`, ".sl-exam-competences");
     assert.deepEqual(await page.$eval(".sl-exam-competences", (section) => [section.querySelector("h2").textContent, section.querySelector(".sl-exam-competence-list").getClientRects().length]), ["Competences (4)", 0]);
     await click(page, '[data-focus="fold-competences"]');
   });
@@ -20868,7 +21015,7 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     await openCurriculum();
     const number = `.sl-exam-ticks-number[data-competence="${curriculum.competences[1].id}"]`;
     await page.hover(number);
-    assert.match(await eventually(tip, (text) => text !== null), /2 Design systems\s*First semester\s*Students can design/);
+    assert.match(await eventually(tip, (text) => text !== null), /9.–.2 Design systems\s*First semester\s*taught in grade 9\s*Students can design/);
     await page.mouse.move(5, 5);
     assert.equal(await eventually(tip, null), null, "gone when the pointer leaves");
     await page.focus(`button[data-focus="competence-name-${curriculum.competences[1].id}"]`);
@@ -20876,7 +21023,7 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     await page.keyboard.press("Escape");
     assert.equal(await eventually(tip, null), null);
     assert.equal(await focused(), `competence-name-${curriculum.competences[1].id}`, "the focus stays");
-    assert.match(await page.$eval(number, (button) => document.getElementById(button.getAttribute("aria-describedby")).textContent), /^First semester\. Students can design/, "and assistive technology reads it");
+    assert.match(await page.$eval(number, (button) => document.getElementById(button.getAttribute("aria-describedby")).textContent), /^First semester\. taught in grade 9\. Students can design/, "and assistive technology reads it");
   });
 
   test("ticks beside the bricks: saved without a reload, the same page following, the blocks' counts, derived ticks, the mark without graded work, the arrow keys and a folded block", async () => {
@@ -20892,7 +21039,7 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     // The quiz takes the presentation's competence by itself: another shape, not to be changed.
     await page.waitForSelector(`${box(quiz, 1)}.is-derived[role="checkbox"][aria-disabled="true"]`, { timeout: 10000 });
     assert.deepEqual([await counts(jpa), await counts(docker)], [["2", "2", "", ""], ["1", "2", "", ""]]);
-    assert.match(await page.$eval(box(quiz, 1), (each) => each.getAttribute("aria-label")), /^1 Explain it, .*Quiz.*from the presentations and tech sheets of its units$/);
+    assert.match(await page.$eval(box(quiz, 1), (each) => each.getAttribute("aria-label")), /^without legal competence, 1, Explain it, .*Quiz.*from the presentations and tech sheets of its units$/);
     assert.equal(await page.$eval(box(quiz, 3), (each) => each.matches("input:not(:disabled)")), true, "its other boxes can be ticked");
 
     // The sign at the head of a column: red without learning content, yellow with content alone, none with both.
@@ -21008,14 +21155,14 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     assert.deepEqual(await marks(), { [absent]: "2" });
     const mark = `tr[data-student="${absent}"] .sl-exam-missing-mark`;
     await page.focus(mark);
-    assert.match(await eventually(tip, (text) => text !== null), /missing an assessment.*1 Explain it.*2 Design systems/s);
-    assert.match(await page.$eval(mark, (button) => button.getAttribute("aria-label")), /^2 competences without an assessment: 1 Explain it, 2 Design systems$/);
+    assert.match(await eventually(tip, (text) => text !== null), /missing an assessment.*9.–.1 Explain it.*9.–.2 Design systems/s);
+    assert.match(await page.$eval(mark, (button) => button.getAttribute("aria-label")), /^2 competences without an assessment: 9.–.1 Explain it, 9.–.2 Design systems$/);
     await page.keyboard.press("Escape");
     assert.equal(await line(), "2 competences of the curriculum are not assessed yet");
     await click(page, ".sl-exam-not-assessed-toggle");
-    assert.deepEqual(await page.$$eval(".sl-exam-not-assessed-list li", (items) => items.map((item) => item.textContent)), ["3 Secure services", "4 Synchronize services"]);
+    assert.deepEqual(await page.$$eval(".sl-exam-not-assessed-list li", (items) => items.map((item) => item.textContent)), ["9.–.3 Secure services", "9.–.4 Synchronize services"]);
     const title = () => page.$eval(`th[data-column="${column.id}"]`, (head) => head.title);
-    assert.match(await title(), /\nCompetences: 1 Explain it, 2 Design systems/);
+    assert.match(await title(), /\nCompetences: 9.–.1 Explain it, 9.–.2 Design systems/);
 
     // An own tick, saved as it changes, the header and the marks following behind the dialog.
     await page.evaluate(() => (window.slSamePage = true));
@@ -21023,7 +21170,7 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     assert.equal(await dialogBoxes(), "x x - -");
     await click(page, `dialog[open] .sl-exam-column-competences input[value="${curriculum.competences[2].id}"]`);
     await eventually(line, "1 competence of the curriculum is not assessed yet");
-    assert.match(await title(), /3 Secure services/);
+    assert.match(await title(), /9.–.3 Secure services/);
     assert.deepEqual(await eventually(marks, { [absent]: "3" }), { [absent]: "3" });
     await click(page, "dialog[open] .sl-exam-column-close");
     await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 5000 });
@@ -21046,7 +21193,7 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     await openSheet();
     await openColumnDialog(homework);
     assert.equal(await dialogBoxes(), "- - x! -");
-    assert.match(await page.$eval("dialog[open] .sl-exam-column-competences", (group) => group.textContent), /3 Secure services \(from the curriculum\)/);
+    assert.match(await page.$eval("dialog[open] .sl-exam-column-competences", (group) => group.textContent), /9.–.3 Secure services \(from the curriculum\)/);
     await click(page, "dialog[open] .sl-exam-column-close");
     await post(`/assessments/${homework.id}/results/${absent}`, { percent: 90 }, "PUT");
   });
@@ -21083,7 +21230,7 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
       await click(page, `${panel} .sl-exam-competence-boxes input[value="${curriculum.competences[number - 1].id}"]`);
       await settled(`${panel} .sl-exam-competence-boxes`);
     }
-    assert.match(await eventually(reachMark, (text) => /3 Secure/.test(text ?? "")), /Competences: 2 Design systems, 3 Secure services$/);
+    assert.match(await eventually(reachMark, (text) => /9.–.3 Secure/.test(text ?? "")), /Competences: 9.–.2 Design systems, 9.–.3 Secure services$/);
     assert.deepEqual(await eventually(marks, { [absent]: "1" }), { [absent]: "1" }, "1 is missing again");
     await click(page, `${panel} .sl-exam-reach-back`);
     assert.equal(await eventually(reachMark, null), null);
@@ -21094,7 +21241,7 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
   test("the record names each competence's state; the student sees none of it", async () => {
     await openPage(page, `/exam/courses/${course.id}/students/${absent}`, ".sl-exam-record-competences");
     const section = await page.$eval(".sl-exam-record-competences", (node) => ({ sentence: node.querySelector("p").textContent, rows: [...node.querySelectorAll("tr")].map((row) => [row.dataset.competenceState, row.querySelector("td").textContent.trim().replace(/\s+/g, " ")]) }));
-    assert.equal(section.sentence, "This person is missing an assessment of the following competences: 1 Explain it, 2 Design systems.");
+    assert.equal(section.sentence, "This person is missing an assessment of the following competences: 9.–.1 Explain it, 9.–.2 Design systems.");
     assert.deepEqual(section.rows, [["missing", "missing in 1st test"], ["missing", "missing in 1st test"], ["assessed", "assessed: CDI"], ["open", "not assessed in the course yet"]]);
     await openPage(page, `/exam/courses/${course.id}/students/${classmate}`, ".sl-exam-record-competences");
     assert.match(await page.$eval(".sl-exam-record-competences p", (text) => text.textContent), /missing no assessment/);
@@ -21109,7 +21256,8 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
   });
 
   test("deleting the curriculum names its competences among what is lost", async () => {
-    await openCurriculum();
+    // Deleting is on the curriculum's first page.
+    await openPage(page, `/exam/curricula/${curriculum.id}`, ".sl-exam-curriculum-toolbar");
     await openDangerDialog(page, ".sl-exam-curriculum-delete");
     assert.match(await page.$eval("dialog[open]", (dialog) => dialog.textContent), /its 4 competences with their ticks/);
     await page.keyboard.press("Escape");
@@ -21142,7 +21290,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
   };
   const stored = async (id = curriculum.id) => (await fetchAs(teacher, `/exam/api/curricula/${id}`)).json;
   const labels = async () => (await stored()).competences.map((each) => `${each.label} ${each.name}`);
-  const openCurriculum = (id = curriculum.id) => openPage(page, `/exam/curricula/${id}`, ".sl-exam-competences");
+  const openCurriculum = (id = curriculum.id) => openPage(page, `/exam/curricula/${id}/grades/9`, ".sl-exam-competences");
   /** The section as it is drawn: each group's row and the labels and names below it. */
   const drawn = () =>
     page.$$eval(".sl-exam-legal", (groups) =>
@@ -21175,12 +21323,12 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     klass = made.json;
     course = await post(`/classes/${klass.id}/courses`, { subject: "WMC", language: "en", weights: { onlineTests: 0, manualTests: 40, shortTests: 0, presentations: 0, projects: 0, participation: 30, homework: 30 } });
     const { id } = await post("/curricula", { name: "WMC Legal 9XLC" });
-    await post(`/curricula/${id}/blocks`, { semester: 1, title: "JPA" });
+    await post(`/curricula/${id}/blocks`, { grade: 9, semester: 1, title: "JPA" });
     const [jpa] = (await stored(id)).blocks;
     await post(`/curriculum-blocks/${jpa.id}/items`, { items: [{ kind: "page", path: pages.basics }, { kind: "text", text: "Break" }, { kind: "page", path: pages.homework }, { kind: "page", path: pages.test }] });
     const legal = [];
-    legal.push((await post(`/curricula/${id}/legal-competences`, { name: legalNames[0], description: sentence, subjectMatter: "REST, JPA, Docker", source })).added);
-    legal.push((await post(`/curricula/${id}/legal-competences`, { name: legalNames[1], semester: 2 })).added);
+    legal.push((await post(`/curricula/${id}/legal-competences`, { grade: 9, name: legalNames[0], description: sentence, subjectMatter: "REST, JPA, Docker", source })).added);
+    legal.push((await post(`/curricula/${id}/legal-competences`, { grade: 9, name: legalNames[1], semester: 2 })).added);
     for (const [name, legalId] of [["Backend und REST entwickeln", legal[0]], ["Datenanbindung mit JPA", legal[0]], ["Authentifizierung mit OIDC", legal[1]], ["Rollen und Rechte", legal[1]], ["Tokens erneuern", legal[1]]]) {
       await post(`/curricula/${id}/competences`, { name, legalId });
     }
@@ -21201,12 +21349,12 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     await page.setViewport({ width: 1280, height: 900 });
     await openCurriculum();
     assert.deepEqual(await drawn(), [
-      [`1 | ${legalNames[0]} | 2 competences`, ["1.1 Backend und REST entwickeln", "1.2 Datenanbindung mit JPA"]],
-      [`2 | ${legalNames[1]} | 3 competences`, ["2.1 Authentifizierung mit OIDC", "2.2 Rollen und Rechte", "2.3 Tokens erneuern"]],
+      [`9.1 | ${legalNames[0]} | 2 competences`, ["9.1.1 Backend und REST entwickeln", "9.1.2 Datenanbindung mit JPA"]],
+      [`9.2 | ${legalNames[1]} | 3 competences`, ["9.2.1 Authentifizierung mit OIDC", "9.2.2 Rollen und Rechte", "9.2.3 Tokens erneuern"]],
     ]);
     assert.equal(await page.$eval(".sl-exam-competences h2", (heading) => heading.textContent), "Competences (2 legal competences, 5 competences)");
     assert.equal(await page.$(".sl-exam-legal input[type=checkbox], .sl-exam-legal-row .sl-exam-tick"), null, "nothing is ticked on a legal competence");
-    assert.deepEqual(await page.$$eval(".sl-exam-ticks-number", (numbers) => numbers.map((number) => [number.textContent, number.classList.contains("has-rule")])), [["1.1", false], ["1.2", false], ["2.1", true], ["2.2", false], ["2.3", false]], "the head carries the labels, with a rule between the groups and no column for a legal competence");
+    assert.deepEqual(await page.$$eval(".sl-exam-ticks-number", (numbers) => numbers.map((number) => [number.textContent, number.classList.contains("has-rule")])), [["9.1.1", false], ["9.1.2", false], ["9.2.1", true], ["9.2.2", false], ["9.2.3", false]], "the head carries the labels, with a rule between the groups and no column for a legal competence");
 
     const [first] = curriculum.legalCompetences;
     await click(page, `[data-focus="new-competence-${first.id}"]`);
@@ -21217,10 +21365,10 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
       await page.waitForFunction((count) => document.querySelectorAll(".sl-exam-legal:first-child .sl-exam-competence").length === count, { timeout: 10000 }, index + 3);
     }
     await page.waitForFunction((key) => document.activeElement?.dataset.focus === key && document.activeElement.value === "", { timeout: 10000 }, `new-competence-field-${first.id}`);
-    assert.deepEqual((await drawn())[0][1].slice(2), ["1.3 Deployment mit Docker und Kubernetes", "1.4 Testen und Analysieren"]);
+    assert.deepEqual((await drawn())[0][1].slice(2), ["9.1.3 Deployment mit Docker und Kubernetes", "9.1.4 Testen und Analysieren"]);
     await page.keyboard.press("Escape");
     curriculum = await stored();
-    assert.deepEqual(curriculum.competences.slice(2, 4).map((each) => [each.label, each.semester, each.legalId]), [["1.3", 1, first.id], ["1.4", 1, first.id]]);
+    assert.deepEqual(curriculum.competences.slice(2, 4).map((each) => [each.label, each.semester, each.legalId]), [["9.1.3", 1, first.id], ["9.1.4", 1, first.id]]);
   });
 
   test("the regulation's sentence, Lehrstoff and source at a legal competence's row: on mouse-over, on focus, gone by Escape; edited at the row", async () => {
@@ -21228,7 +21376,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     const [first, second] = curriculum.legalCompetences;
     await page.hover(`[data-legal-row="${first.id}"] .sl-exam-legal-name`);
     const shown = await eventually(tip, (text) => text !== null);
-    assert.match(shown, /^1 Verteilte Systeme entwickeln und testen\s*First semester/);
+    assert.match(shown, /^9.1 Verteilte Systeme entwickeln und testen\s*First semester/);
     assert.ok(shown.includes(sentence) && shown.includes("Subject matter: REST, JPA, Docker") && shown.includes(source));
     await page.mouse.move(5, 5);
     assert.equal(await eventually(tip, null), null, "gone when the pointer leaves");
@@ -21240,11 +21388,11 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     assert.ok((await page.$eval(`button[data-focus="legal-name-${first.id}"]`, (button) => document.getElementById(button.getAttribute("aria-describedby")).textContent)).includes(sentence), "and assistive technology reads it");
     assert.ok(!(await page.$eval(`[data-legal-row="${first.id}"] .sl-exam-legal-row`, (row) => row.textContent)).includes("Schülerinnen"), "the sentence is not shown in the list");
     // A competence's description names its legal competence. A scroll would take it away again, so the page rests at its top first.
-    await page.$eval(`.sl-exam-ticks-number[data-competence="${idOf("1.2")}"]`, (number) => (document.activeElement?.blur(), number.scrollIntoView({ block: "center" })));
+    await page.$eval(`.sl-exam-ticks-number[data-competence="${idOf("9.1.2")}"]`, (number) => (document.activeElement?.blur(), number.scrollIntoView({ block: "center" })));
     await page.mouse.move(5, 5);
     await new Promise((resolve) => setTimeout(resolve, 200));
-    await page.hover(`.sl-exam-ticks-number[data-competence="${idOf("1.2")}"]`);
-    assert.match(await eventually(tip, (text) => text !== null), /^1\.2 Datenanbindung mit JPA\s*First semester\s*Legal competence 1 Verteilte Systeme entwickeln und testen/);
+    await page.hover(`.sl-exam-ticks-number[data-competence="${idOf("9.1.2")}"]`);
+    assert.match(await eventually(tip, (text) => text !== null), /^9\.1\.2 Datenanbindung mit JPA\s*First semester\s*taught in grade 9\s*Legal competence 9.1 Verteilte Systeme entwickeln und testen/);
     await page.mouse.move(5, 5);
 
     // The texts of the second, each saved as it changes.
@@ -21262,20 +21410,20 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
   });
 
   test("moving: by keyboard into the next group, announced; by dragging into another group; a legal competence with its group; every tick stays", async () => {
-    await post(`/curricula/${curriculum.id}/ticks`, { path: pages.basics, competenceId: idOf("1.4"), ticked: true }, "PUT");
+    await post(`/curricula/${curriculum.id}/ticks`, { path: pages.basics, competenceId: idOf("9.1.4"), ticked: true }, "PUT");
     await openCurriculum();
-    const moved = idOf("1.4");
+    const moved = idOf("9.1.4");
     await page.focus(`[data-focus="competence-${moved}"]`);
     await page.keyboard.down("Alt");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.up("Alt");
-    assert.deepEqual(await eventually(async () => (await labels())[3], "2.1 Testen und Analysieren"), "2.1 Testen und Analysieren");
-    assert.equal(await eventually(told, (text) => text !== ""), "Testen und Analysieren is now competence 1 of 4 in 2 Sichere mobile Applikationen.");
+    assert.deepEqual(await eventually(async () => (await labels())[3], "9.2.1 Testen und Analysieren"), "9.2.1 Testen und Analysieren");
+    assert.equal(await eventually(told, (text) => text !== ""), "Testen und Analysieren is now competence 1 of 4 in 9.2 Sichere mobile Applikationen.");
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus), `competence-${moved}`, "the focus stays on the grip");
     curriculum = await stored();
     assert.deepEqual(curriculum.blocks[0].items[0].competences, [moved], "its tick is unchanged");
 
-    // Dragged between 1.1 and 1.2: it is 1.2, and the columns stand in the new order.
+    // Dragged between 9.1.1 and 1.2: it is 1.2, and the columns stand in the new order.
     const point = (selector, part = 0.5) => page.$eval(selector, (node, at) => ((box) => [box.x + box.width / 2, box.y + box.height * at])(node.getBoundingClientRect()), part);
     const drag = async (from, to, part, lower = from) => {
       // Both ends in view: the lower one near the window's lower edge, above the band where a drag scrolls the page.
@@ -21289,10 +21437,10 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
       await page.mouse.move(x2, y2, { steps: 10 });
       await page.mouse.up();
     };
-    const dragged = idOf("2.3");
+    const dragged = idOf("9.2.3");
     await page.hover(`[data-competence-row="${dragged}"]`);
-    await drag(`[data-competence-handle="${dragged}"]`, `[data-competence-row="${idOf("1.2")}"]`, 0.2);
-    const wanted = ["1.1 Backend und REST entwickeln", "1.2 Rollen und Rechte", "1.3 Datenanbindung mit JPA", "1.4 Deployment mit Docker und Kubernetes", "2.1 Testen und Analysieren", "2.2 Authentifizierung mit OIDC", "2.3 Tokens erneuern"];
+    await drag(`[data-competence-handle="${dragged}"]`, `[data-competence-row="${idOf("9.1.2")}"]`, 0.2);
+    const wanted = ["9.1.1 Backend und REST entwickeln", "9.1.2 Rollen und Rechte", "9.1.3 Datenanbindung mit JPA", "9.1.4 Deployment mit Docker und Kubernetes", "9.2.1 Testen und Analysieren", "9.2.2 Authentifizierung mit OIDC", "9.2.3 Tokens erneuern"];
     assert.deepEqual(await eventually(labels, wanted), wanted);
     assert.deepEqual(await eventually(() => page.$$eval(".sl-exam-ticks-number", (numbers) => numbers.map((number) => number.dataset.competence)), (ids) => ids[1] === String(dragged)), (await stored()).competences.map((each) => String(each.id)));
 
@@ -21302,7 +21450,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     await page.keyboard.down("Alt");
     await page.keyboard.press("ArrowUp");
     await page.keyboard.up("Alt");
-    assert.deepEqual(await eventually(async () => (await labels()).slice(0, 3), (list) => list[0].startsWith("1.1 Testen")), ["1.1 Testen und Analysieren", "1.2 Authentifizierung mit OIDC", "1.3 Tokens erneuern"]);
+    assert.deepEqual(await eventually(async () => (await labels()).slice(0, 3), (list) => list[0].startsWith("9.1.1 Testen")), ["9.1.1 Testen und Analysieren", "9.1.2 Authentifizierung mit OIDC", "9.1.3 Tokens erneuern"]);
     assert.equal(await eventually(told, (text) => /legal competence 1 of 2/.test(text)), "Sichere mobile Applikationen is now legal competence 1 of 2.");
     // And back, by dragging its grip below the other.
     await page.hover(`[data-legal-row="${second.id}"] .sl-exam-legal-row`);
@@ -21321,7 +21469,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     await page.waitForFunction(() => document.querySelectorAll(".sl-exam-legal").length === 3, { timeout: 10000 });
     await page.keyboard.press("Escape");
     const gap = await page.$eval(".sl-exam-legal.is-gap", (group) => ({ row: group.querySelector(".sl-exam-legal-row").textContent, sign: group.querySelector(".sl-exam-legal-gap svg") !== null, add: group.querySelector(".sl-exam-competence-add button")?.getAttribute("aria-label") }));
-    assert.deepEqual([/3\s*Projekte dokumentieren\s*no competence yet/.test(gap.row), gap.sign, gap.add], [true, true, "Add a competence to 3 Projekte dokumentieren"]);
+    assert.deepEqual([/9.3\s*Projekte dokumentieren\s*no competence yet/.test(gap.row), gap.sign, gap.add], [true, true, "Add a competence to 9.3 Projekte dokumentieren"]);
     assert.equal(await page.$eval(".sl-exam-competences h2", (heading) => heading.textContent), "Competences (3 legal competences, 7 competences, 1 without a competence)");
     await click(page, '[data-focus="fold-competences"]');
     await page.waitForFunction(() => document.querySelector(".sl-exam-legal-list").getClientRects().length === 0, { timeout: 5000 });
@@ -21337,7 +21485,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     await page.waitForFunction(() => document.querySelector(".sl-exam-legal.is-unlinked") !== null, { timeout: 10000 });
     assert.match(await page.$eval(".sl-exam-undo-notice:last-child", (notice) => notice.textContent), /Legal competence Sichere mobile Applikationen removed\. 3 competences are now without a legal competence; no competence and no tick was removed\./);
     const after = await drawn();
-    assert.deepEqual([after.length, after[2][0], after[2][1]], [3, "Without legal competence | 3 competences", ["–.1 Testen und Analysieren", "–.2 Authentifizierung mit OIDC", "–.3 Tokens erneuern"]]);
+    assert.deepEqual([after.length, after[2][0], after[2][1]], [3, "Without legal competence | 3 competences", ["9.–.1 Testen und Analysieren", "9.–.2 Authentifizierung mit OIDC", "9.–.3 Tokens erneuern"]]);
     assert.deepEqual((await stored()).blocks[0].items[0].competences, ticks);
     assert.match(await page.$eval(`.sl-exam-ticks-number[data-competence="${ticks[0]}"]`, (number) => number.getAttribute("aria-label")), /^without legal competence, 1, Testen und Analysieren$/);
     await undoAndWait(page, ".sl-exam-undo-notice:last-child .sl-exam-undo");
@@ -21348,17 +21496,17 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
 
   test("a curriculum without legal competences lists its competences without a group row, labelled by their place", async () => {
     flat = await post("/curricula", { name: "DDP Flat 9XLC" });
-    for (const name of ["Daten modellieren", "Dashboards bauen"]) await post(`/curricula/${flat.id}/competences`, { name });
+    for (const name of ["Daten modellieren", "Dashboards bauen"]) await post(`/curricula/${flat.id}/competences`, { name, grade: 9 });
     await openCurriculum(flat.id);
     await page.waitForSelector(".sl-exam-competence", { timeout: 10000 });
-    assert.deepEqual(await page.$$eval(".sl-exam-competence", (rows) => rows.map((row) => `${row.querySelector(".sl-exam-competence-number").textContent} ${row.querySelector(".sl-exam-competence-name").textContent.trim()}`)), ["1 Daten modellieren", "2 Dashboards bauen"]);
+    assert.deepEqual(await page.$$eval(".sl-exam-competence", (rows) => rows.map((row) => `${row.querySelector(".sl-exam-competence-number").textContent} ${row.querySelector(".sl-exam-competence-name").textContent.trim()}`)), ["9.–.1 Daten modellieren", "9.–.2 Dashboards bauen"]);
     assert.deepEqual([await page.$(".sl-exam-legal"), await page.$eval(".sl-exam-competences h2", (heading) => heading.textContent)], [null, "Competences (2)"]);
     assert.deepEqual(await page.$$eval(".sl-exam-competences-foot button", (buttons) => buttons.map((button) => button.textContent)), ["Add a competence", "Add a legal competence"]);
   });
 
   test("4, 12 and 24 competences at 1280 pixels: every label readable in full or the control that opens the list; never sideways", async () => {
     wide = await post("/curricula", { name: "WMC Wide 9XLC" });
-    await post(`/curricula/${wide.id}/blocks`, { semester: 1, title: "JPA" });
+    await post(`/curricula/${wide.id}/blocks`, { grade: 9, semester: 1, title: "JPA" });
     const [block] = (await stored(wide.id)).blocks;
     await post(`/curriculum-blocks/${block.id}/items`, { items: [{ kind: "page", path: pages.basics }, { kind: "page", path: pages.homework }] });
     await page.setViewport({ width: 1280, height: 900 });
@@ -21367,7 +21515,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     for (const size of [4, 12, 24]) {
       // Two competences under each legal competence: with 24 the last labels are 12.1 and 12.2.
       while (count < size) {
-        if (count % 2 === 0) legal.push((await post(`/curricula/${wide.id}/legal-competences`, { name: `Gesetzes-Kompetenz ${legal.length + 1}` })).added);
+        if (count % 2 === 0) legal.push((await post(`/curricula/${wide.id}/legal-competences`, { grade: 9, name: `Gesetzes-Kompetenz ${legal.length + 1}` })).added);
         count += 1;
         await post(`/curricula/${wide.id}/competences`, { name: `Kompetenz ${count}`, legalId: legal.at(-1) });
       }
@@ -21377,7 +21525,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
       const chips = await page.$$eval(".sl-exam-tick-chip", (all) => all.length);
       assert.ok(head.length === size || (head.length === 0 && chips === 2), `${size}: the columns or the control`);
       assert.deepEqual(head.filter((each) => !each.fits || each.width < 32 || each.width !== head[0].width), [], `${size}: every label fits its column, all columns alike and no narrower than a box's 32 px`);
-      if (head.length > 0) assert.equal(head.at(-1).label, `${size / 2}.2`);
+      if (head.length > 0) assert.equal(head.at(-1).label, `9.${size / 2}.2`);
       assert.equal(await sideways(), false, `${size}: no sideways scrolling`);
     }
     wide = await stored(wide.id);
@@ -21385,19 +21533,19 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
 
   test("the lanes: the columns of a legal competence on one ground from the head down every block, the group without one and a curriculum without any plain; dark mode, contrast, the narrow list", async () => {
     lanes = await post("/curricula", { name: "WMC 4 Lanes 9XLC" });
-    await post(`/curricula/${lanes.id}/blocks`, { semester: 1, title: "JPA" });
-    await post(`/curricula/${lanes.id}/blocks`, { semester: 2, title: "Security" });
+    await post(`/curricula/${lanes.id}/blocks`, { grade: 9, semester: 1, title: "JPA" });
+    await post(`/curricula/${lanes.id}/blocks`, { grade: 9, semester: 2, title: "Security" });
     for (const block of (await stored(lanes.id)).blocks) {
       await post(`/curriculum-blocks/${block.id}/items`, { items: [{ kind: "page", path: pages.basics }, { kind: "text", text: "Break" }, { kind: "divider" }, { kind: "page", path: pages.homework }] });
     }
-    // 1.1 to 1.4, 2.1, 3.1, 3.2 and one without a legal competence.
+    // 9.1.1 to 1.4, 2.1, 3.1, 9.3.2 and one without a legal competence.
     for (const [name, size] of [["Verteilte Systeme", 4], ["Sichere Applikationen", 1], ["Projekte", 2]]) {
-      const legalId = (await post(`/curricula/${lanes.id}/legal-competences`, { name })).added;
+      const legalId = (await post(`/curricula/${lanes.id}/legal-competences`, { grade: 9, name })).added;
       for (let place = 1; place <= size; place += 1) await post(`/curricula/${lanes.id}/competences`, { name: `${name} ${place}`, legalId });
     }
-    await post(`/curricula/${lanes.id}/competences`, { name: "Teamarbeit" });
+    await post(`/curricula/${lanes.id}/competences`, { name: "Teamarbeit", grade: 9 });
     lanes = await stored(lanes.id);
-    const single = lanes.competences.find((each) => each.label === "2.1").id;
+    const single = lanes.competences.find((each) => each.label === "9.2.1").id;
     // A ticked box, a count and the yellow sign under 2.1; the red sign under the others.
     await post(`/curricula/${lanes.id}/ticks`, { path: pages.basics, competenceId: single, ticked: true }, "PUT");
     const setDark = (dark) =>
@@ -21464,7 +21612,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     await page.waitForSelector(".sl-exam-ticks-head", { timeout: 10000 });
     const light = await look();
     const [a, b, c] = [light.columns[0].head, light.columns[4].head, light.columns[5].head];
-    assert.deepEqual(light.columns.map((each) => [each.label, each.head]), [["1.1", a], ["1.2", a], ["1.3", a], ["1.4", a], ["2.1", b], ["3.1", c], ["3.2", c], ["–.1", null]], "one ground per legal competence, none for the last group");
+    assert.deepEqual(light.columns.map((each) => [each.label, each.head]), [["9.1.1", a], ["9.1.2", a], ["9.1.3", a], ["9.1.4", a], ["9.2.1", b], ["9.3.1", c], ["9.3.2", c], ["9.–.1", null]], "one ground per legal competence, none for the last group");
     assert.equal(new Set([a, b, c, null]).size, 4, "each group has a ground of its own");
     for (const column of light.columns) assert.deepEqual([column.label, column.blocks, column.aligned], [column.label, [column.head, column.head], true], "down the page: both blocks carry the head's ground, the boxes stand on it");
     assert.equal(light.within, true, "beside a text and a divider and under the counts");
@@ -21500,7 +21648,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
       await click(page, chip);
       await page.waitForSelector(".sl-exam-popover .sl-exam-competence-boxes", { timeout: 5000 });
       const swatches = await page.$$eval(".sl-exam-popover .sl-exam-competence-boxes-group", (all) => all.map((group) => [group.querySelector(".sl-exam-competence-boxes-heading").textContent, ((swatch) => (swatch ? getComputedStyle(swatch).backgroundColor : null))(group.querySelector(".sl-exam-lane-swatch"))]));
-      assert.deepEqual(swatches, [["1 Verteilte Systeme", a], ["2 Sichere Applikationen", b], ["3 Projekte", c], ["Without legal competence", null]]);
+      assert.deepEqual(swatches, [["9.1 Verteilte Systeme", a], ["9.2 Sichere Applikationen", b], ["9.3 Projekte", c], ["Without legal competence", null]]);
       assert.equal(await sideways(), false);
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
@@ -21511,9 +21659,9 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
 
     // Four competences and no legal competence: no ground anywhere.
     plain = await post("/curricula", { name: "DDP Plain 9XLC" });
-    await post(`/curricula/${plain.id}/blocks`, { semester: 1, title: "Data" });
+    await post(`/curricula/${plain.id}/blocks`, { grade: 9, semester: 1, title: "Data" });
     await post(`/curriculum-blocks/${(await stored(plain.id)).blocks[0].id}/items`, { items: [{ kind: "page", path: pages.basics }] });
-    for (const name of ["Modellieren", "Abfragen", "Auswerten", "Darstellen"]) await post(`/curricula/${plain.id}/competences`, { name });
+    for (const name of ["Modellieren", "Abfragen", "Auswerten", "Darstellen"]) await post(`/curricula/${plain.id}/competences`, { name, grade: 9 });
     await openCurriculum(plain.id);
     await page.waitForSelector(".sl-exam-ticks-head", { timeout: 10000 });
     assert.deepEqual(await page.$$eval(".sl-exam-ticks-head > .sl-exam-ticks, .sl-exam-block", (all) => all.map((each) => getComputedStyle(each).backgroundImage)), ["none", "none"]);
@@ -21529,7 +21677,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
       assert.deepEqual([await page.$(".sl-exam-ticks"), await page.$eval(chip, (button) => button.textContent), await sideways()], [null, "1 competence", false]);
       await click(page, chip);
       await page.waitForSelector(".sl-exam-popover .sl-exam-competence-boxes", { timeout: 5000 });
-      assert.deepEqual(await grouped(".sl-exam-popover"), [[`1 ${legalNames[0]}`, ["1.1", "1.2", "1.3", "1.4"]], [`2 ${legalNames[1]}`, ["2.1", "2.2", "2.3"]]]);
+      assert.deepEqual(await grouped(".sl-exam-popover"), [[`9.1 ${legalNames[0]}`, ["9.1.1", "9.1.2", "9.1.3", "9.1.4"]], [`9.2 ${legalNames[1]}`, ["9.2.1", "9.2.2", "9.2.3"]]]);
       assert.deepEqual(await page.$$eval(".sl-exam-popover input", (boxes) => boxes.map((each) => each.checked)), [false, false, false, false, true, false, false]);
       assert.equal(await sideways(), false);
       await page.keyboard.press("Escape");
@@ -21541,69 +21689,69 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
   });
 
   test("the sheet: the column's boxes under their legal competences, the mark's hover grouped, the line with the course's coverage; the record with the student's; a student sees none of it", async () => {
-    await post(`/curricula/${curriculum.id}/competences`, { name: "Teamarbeit" });
+    await post(`/curricula/${curriculum.id}/competences`, { name: "Teamarbeit", grade: 9 });
     curriculum = await stored();
-    const column = await post(`/courses/${course.id}/assessments`, { kind: "test", date: "2026-10-20", name: "1st test", maxPoints: 24, competences: [idOf("1.1"), idOf("1.2")] });
+    const column = await post(`/courses/${course.id}/assessments`, { kind: "test", date: "2026-10-20", name: "1st test", maxPoints: 24, competences: [idOf("9.1.1"), idOf("9.1.2")] });
     await post(`/assessments/${column.id}/results/${classmate}`, { points: 5 }, "PUT");
     await openSheet();
     const mark = `tr[data-student="${absent}"] .sl-exam-missing-mark`;
     assert.equal(await page.$eval(mark, (button) => button.textContent), "2", "the number counts competences");
     await page.focus(mark);
     await eventually(tip, (text) => text !== null);
-    assert.deepEqual(await page.$eval(".sl-exam-tip", (node) => [...node.querySelectorAll(".sl-exam-competence-group-name, li")].map((each) => each.textContent)), [`1 ${legalNames[0]}`, "1.1 Backend und REST entwickeln", "1.2 Rollen und Rechte"]);
+    assert.deepEqual(await page.$eval(".sl-exam-tip", (node) => [...node.querySelectorAll(".sl-exam-competence-group-name, li")].map((each) => each.textContent)), [`9.1 ${legalNames[0]}`, "9.1.1 Backend und REST entwickeln", "9.1.2 Rollen und Rechte"]);
     await page.keyboard.press("Escape");
 
     assert.equal(await page.$eval(".sl-exam-not-assessed button", (button) => button.textContent), "6 competences of the curriculum are not assessed yet");
     await click(page, ".sl-exam-not-assessed-toggle");
     assert.deepEqual(await page.$$eval(".sl-exam-not-assessed-list > *", (parts) => parts.map((part) => (part.matches("p") ? part.textContent : [...part.querySelectorAll("li")].map((item) => item.textContent.split(" ")[0]).join(" ")))), [
-      `1 ${legalNames[0]} – some competences assessed`,
-      "1.3 1.4",
-      `2 ${legalNames[1]} – no competence assessed yet`,
-      "2.1 2.2 2.3",
+      `9.1 ${legalNames[0]} – some competences assessed`,
+      "9.1.3 9.1.4",
+      `9.2 ${legalNames[1]} – no competence assessed yet`,
+      "9.2.1 9.2.2 9.2.3",
       "Without legal competence",
-      "–.1",
+      "9.–.1",
     ]);
 
     // The dialog: four under the first, three under the second, one under the last heading; no box for a legal competence.
     await click(page, `th[data-column="${column.id}"] button.sl-exam-column-edit`);
     await page.waitForSelector("dialog[open] .sl-exam-column-competences", { timeout: 5000 });
-    assert.deepEqual(await grouped("dialog[open] .sl-exam-column-competences"), [[`1 ${legalNames[0]}`, ["1.1", "1.2", "1.3", "1.4"]], [`2 ${legalNames[1]}`, ["2.1", "2.2", "2.3"]], ["Without legal competence", ["–.1"]]]);
+    assert.deepEqual(await grouped("dialog[open] .sl-exam-column-competences"), [[`9.1 ${legalNames[0]}`, ["9.1.1", "9.1.2", "9.1.3", "9.1.4"]], [`9.2 ${legalNames[1]}`, ["9.2.1", "9.2.2", "9.2.3"]], ["Without legal competence", ["9.–.1"]]]);
     assert.equal(await page.$$eval("dialog[open] .sl-exam-column-competences input", (boxes) => boxes.length), 8);
     await page.evaluate(() => (window.slSamePage = true));
-    await click(page, `dialog[open] .sl-exam-column-competences input[value="${idOf("1.3")}"]`);
+    await click(page, `dialog[open] .sl-exam-column-competences input[value="${idOf("9.1.3")}"]`);
     await eventually(() => page.$eval(".sl-exam-not-assessed button", (button) => button.textContent), "5 competences of the curriculum are not assessed yet");
     assert.equal(await page.evaluate(() => window.slSamePage), true, "the line follows without a reload");
     await click(page, "dialog[open] .sl-exam-column-close");
     await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 5000 });
-    assert.match(await page.$eval(`th[data-column="${column.id}"]`, (head) => head.title), /\nCompetences: 1\.1 Backend und REST entwickeln, 1\.2 Rollen und Rechte, 1\.3 Datenanbindung mit JPA/);
+    assert.match(await page.$eval(`th[data-column="${column.id}"]`, (head) => head.title), /\nCompetences: 9\.1\.1 Backend und REST entwickeln, 9\.1\.2 Rollen und Rechte, 9\.1\.3 Datenanbindung mit JPA/);
 
     // An exam's cell: the boxes grouped the same way.
-    const exam = await post(`/courses/${course.id}/assessments`, { kind: "teacherexam", date: "2026-11-20", name: "Oral", competences: [idOf("1.1")] });
+    const exam = await post(`/courses/${course.id}/assessments`, { kind: "teacherexam", date: "2026-11-20", name: "Oral", competences: [idOf("9.1.1")] });
     await post(`/assessments/${exam.id}/results/${absent}`, { grade: 3 }, "PUT");
     await openSheet();
     await page.focus(resultField(exam, classmate));
     await page.focus(resultField(exam, absent));
     const panel = `${resultCell(exam, absent)} .sl-exam-reach`;
     await page.waitForSelector(`${panel}:not([hidden]) .sl-exam-competence-boxes`, { timeout: 5000 });
-    assert.deepEqual((await grouped(panel)).map(([heading, boxes]) => [heading, boxes.length]), [[`1 ${legalNames[0]}`, 4], [`2 ${legalNames[1]}`, 3], ["Without legal competence", 1]]);
+    assert.deepEqual((await grouped(panel)).map(([heading, boxes]) => [heading, boxes.length]), [[`9.1 ${legalNames[0]}`, 4], [`9.2 ${legalNames[1]}`, 3], ["Without legal competence", 1]]);
     await page.keyboard.press("Escape");
 
     // The record: each legal competence with the student's coverage in words, its competences below; one without competences says so.
     await openPage(page, `/exam/courses/${course.id}/students/${absent}`, ".sl-exam-record-competences");
     const rows = await page.$$eval(".sl-exam-record-competences tr", (all) => all.map((row) => [row.dataset.coverage ?? row.dataset.competenceState ?? null, row.querySelector("th").firstChild.textContent, row.querySelector("td").textContent.trim().replace(/\s+/g, " ")]));
     assert.deepEqual(rows, [
-      ["some", `1 ${legalNames[0]}`, "some competences assessed"],
-      ["assessed", "1.1 Backend und REST entwickeln", "assessed: Oral"],
-      ["missing", "1.2 Rollen und Rechte", "missing in 1st test"],
-      ["missing", "1.3 Datenanbindung mit JPA", "missing in 1st test"],
-      ["open", "1.4 Deployment mit Docker und Kubernetes", "not assessed in the course yet"],
-      ["none", `2 ${legalNames[1]}`, "no competence assessed yet"],
-      ["open", "2.1 Testen und Analysieren", "not assessed in the course yet"],
-      ["open", "2.2 Authentifizierung mit OIDC", "not assessed in the course yet"],
-      ["open", "2.3 Tokens erneuern", "not assessed in the course yet"],
-      ["empty", `3 ${legalNames[2]}`, "has no competence"],
+      ["some", `9.1 ${legalNames[0]}`, "some competences assessed"],
+      ["assessed", "9.1.1 Backend und REST entwickeln", "assessed: Oral"],
+      ["missing", "9.1.2 Rollen und Rechte", "missing in 1st test"],
+      ["missing", "9.1.3 Datenanbindung mit JPA", "missing in 1st test"],
+      ["open", "9.1.4 Deployment mit Docker und Kubernetes", "not assessed in the course yet"],
+      ["none", `9.2 ${legalNames[1]}`, "no competence assessed yet"],
+      ["open", "9.2.1 Testen und Analysieren", "not assessed in the course yet"],
+      ["open", "9.2.2 Authentifizierung mit OIDC", "not assessed in the course yet"],
+      ["open", "9.2.3 Tokens erneuern", "not assessed in the course yet"],
+      ["empty", `9.3 ${legalNames[2]}`, "has no competence"],
       [null, "Without legal competence", ""],
-      ["open", "–.1 Teamarbeit", "not assessed in the course yet"],
+      ["open", "9.–.1 Teamarbeit", "not assessed in the course yet"],
     ]);
     assert.doesNotMatch(await page.$eval(".sl-exam-record-competences", (section) => section.textContent), /%|grade/i, "a legal competence carries no grade and no percentage");
 
@@ -21617,7 +21765,8 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
   });
 
   test("deleting the curriculum names both levels among what is lost", async () => {
-    await openCurriculum();
+    // Deleting is on the curriculum's first page.
+    await openPage(page, `/exam/curricula/${curriculum.id}`, ".sl-exam-curriculum-toolbar");
     await openDangerDialog(page, ".sl-exam-curriculum-delete");
     assert.match(await page.$eval("dialog[open]", (dialog) => dialog.textContent), /its 3 legal competences.*its 8 competences with their ticks/s);
     await page.keyboard.press("Escape");

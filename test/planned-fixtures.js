@@ -101,12 +101,12 @@ export function plannedSchool(db, { items = [], lessons = [], roster = ["if15000
   const klass = createClass(db, year.id, { name: "5AHIF" });
   for (const username of roster) addToRoster(db, klass.id, { username, name: "Anna Aigner" });
   const curriculum = createCurriculum(db, { name: "WMC 5" });
-  const block = addBlock(db, curriculum.id, { semester: 1, title: "Architecture" }).blocks[0];
+  const block = addBlock(db, curriculum.id, { grade: 5, semester: 1, title: "Architecture" }).blocks[0];
   if (items.length > 0) addItems(db, block.id, { items });
   const itemsNow = () => getCurriculum(db, curriculum.id).blocks[0].items;
   const created = createCourse(db, klass.id, { subject: "WMC", ...(weights ? { weights } : {}) });
   enterLessons(db, created.id, "amaier", [1, 4, 5].map((period) => ({ weekday: 1, period })), periods);
-  const lp = createForecast(db, curriculum.id, { name: "WMC 5" }).id;
+  const lp = createForecast(db, curriculum.id, { grade: 5, name: "WMC 5" }).id;
   const entryOf = (entry) => (typeof entry === "number" ? { itemId: itemsNow()[entry].id } : typeof entry === "string" ? { text: entry } : entry);
   if (lessons.length > 0) setForecast(db, { forecastId: lp }, { firstSemester: lessons.map((entries) => ({ entries: entries.map(entryOf) })), secondSemester: [] });
   updateCourse(db, created.id, { curriculumId: curriculum.id, forecastId: lp });

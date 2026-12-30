@@ -1563,6 +1563,22 @@
         "exam/migrations/065-course-done-earlier.sql"
       ],
       "corpus": []
+    },
+    "test/exam-curriculum-grades.test.js": {
+      "what": "One curriculum per subject over all its grades without a browser (subject-curriculum), on temporary databases and a temporary corpus: the migration to 066 that gives every block, legal competence, competence and lesson plan its grade and merges curricula named alike but for a trailing digit, under every id; blocks by grade and semester, moved and written as a whole; the grade a competence is taught in, its shift and its label, the limit of 24 per grade; what the first page tells per grade; the page of one grade; the grade of a class, what a course is shown and owes, the gradebook's open competences; blocks taken in and given back with Undo, cleared and fixed with the year; lesson plans by grade and entries of another grade's block.",
+      "guards": [
+        "exam/migrations/066-curriculum-grades.sql",
+        "exam/course-scope.js",
+        "exam/curriculum.js",
+        "exam/competences.js",
+        "exam/classes.js",
+        "exam/forecast.js",
+        "exam/gradebook.js",
+        "exam/plan.js",
+        "exam/planned-setup.js",
+        "exam/undo.js"
+      ],
+      "corpus": []
     }
   }
 }
