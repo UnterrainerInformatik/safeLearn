@@ -27,7 +27,12 @@ Einschätzung von Claude (noch nicht von Gerald bestätigt): die richtige Richtu
 - **Stundenplanung bleibt pro Schulstufe:** Stoffplanung und Kursbuch arbeiten auf den Blöcken, die der Stufe des Kurses zugeteilt sind.
 - **Die Kurs-Marke „Früher erledigt" bleibt** für Ausnahmen (eine abweichende Klasse, Quereinsteiger).
 
-Vorgeschlagene Teilung in zwei Changes:
+**Fächerkoordination** (Gerald, 2026-12-30): Diese Ebene ist auch für die Abstimmung zwischen den Fächern wichtig. Beispiel: Wann macht die POSE-Lehrkraft Java und startet mit JPA Basics, und wann kommen im Datenbank-Fach die Grundlagen, die dafür nötig sind? Die Übersicht sollte deshalb mehrere Fächer nebeneinander auf derselben Zeitachse (Schulstufe, Semester) zeigen können, und ein Block sollte sagen können, was er aus einem anderen Fach voraussetzt. Dann fällt auf, wenn ein Block vor seiner Voraussetzung liegt. Offen: ob das eine eigene Seite über mehrere Lehrpläne ist, ob Voraussetzungen auf Blöcke oder auf Kompetenzen zeigen, und wie genau die Zeitachse sein muss (Semester reicht, oder Wochen aus der Stoffplanung).
+
+Vorgeschlagene Teilung in Changes (Schritt 3 kam mit der Fächerkoordination dazu):
+3. Fächerübersicht: mehrere Lehrpläne nebeneinander und Voraussetzungen zwischen Blöcken, baut auf 1 auf.
+
+Die ersten beiden:
 1. Schulstufe am Block, ein Lehrplan pro Fach, Übersichtsseite; Planungsseiten filtern auf die Stufe des Kurses; bestehende Lehrpläne (WMC 4, WMC 5) werden zusammengeführt, samt Stoffplanungen, Kompetenzen und Häkchen.
 2. Kompetenzen über die Jahre: Was in einer früheren Schulstufe tatsächlich beurteilt wurde, zählt in der späteren (dieselben Schüler:innen). Das ist ehrlicher als „stand in der 4. im Plan".
 
