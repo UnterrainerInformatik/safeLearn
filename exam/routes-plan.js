@@ -48,7 +48,6 @@ import {
   subjectOf,
   updateItem,
 } from "./curriculum.js";
-import { setCourseBlocks, withCourseBlocksChange } from "./course-scope.js";
 import {
   addEntry,
   createFromPanel,
@@ -95,7 +94,7 @@ import {
   updateForecast,
   updateForecastEntry,
 } from "./forecast.js";
-import { actsAsTeacher, classScope, identityOf, requireTeacher, teacherPage } from "./gate.js";
+import { actsAsAdmin, actsAsTeacher, classScope, identityOf, requireAdmin, requireTeacher, teacherPage } from "./gate.js";
 import { contextFromQuery, moduleCrumbs, myCrumbs, teacherShell } from "./bar.js";
 import { corpusFiles, readableByClassAt } from "./handout.js";
 import { guidePage, guideTabs, lessonGuideCourses, onRoster } from "./guide.js";
@@ -107,6 +106,7 @@ import { notifySittings } from "./live.js";
 import { confirmPlanned } from "./planned.js";
 import { setDoneEarlier, withDoneEarlierChange, proposedUnits } from "./planned-setup.js";
 import { markSeen, openVisit, recorded, visitOf } from "./planning-marks.js";
+import { listProgrammes } from "./programmes.js";
 import { createUndoStore, offerUndo, withCurriculumChange, withForecastChange, withoutCompetence, withoutLegalCompetence, withPlanChange } from "./undo.js";
 import { heldDirectory } from "./routes-classes.js";
 import { embedPlaceholder, mdFilesDirStructure, resolveFileVisibility, wrapInPage } from "../obsidian.js";
@@ -253,21 +253,37 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     const grade = /^grade ([1-9])$/.exec(header)?.[1] ?? (req.method === "GET" && /^[1-9]$/.test(String(req.query?.grade ?? "")) ? req.query.grade : null);
     return { subject: header === "subject", grade: grade === null ? null : Number(grade) };
   };
-  /** A write's answer that is a curriculum, as the asking page shows it; every other answer as it is. */
-  const asViewed = (req, answer) => {
+  /**
+   * A write's answer that is a curriculum, as the asking page shows it; every
+   * other answer as it is. Read anew within the asker's classes, as the page's
+   * own read is: the functions behind the writes answer the curriculum with
+   * every course that uses it, and a class the teacher does not see is named
+   * to nobody.
+   */
+  const asViewed = async (req, answer) => {
     if (req.method === "GET" || !answer || typeof answer !== "object" || !Array.isArray(answer.blocks) || !Number.isInteger(answer.id)) return answer;
     const { subject, grade } = viewOf(req);
-    if (subject) return { ...answer, forecasts: undefined, testSlidesWithoutQuestions: undefined, ...subjectOf(db, answer.id) };
-    return grade === null ? answer : { ...answer, ...getCurriculum(db, answer.id, null, { grade }) };
+    const scope = await classScope(db, req);
+    if (subject) return { ...answer, forecasts: undefined, testSlidesWithoutQuestions: undefined, ...subjectOf(db, answer.id, scope) };
+    return { ...answer, ...getCurriculum(db, answer.id, scope, { grade }) };
   };
-  const api = (method, path, fn) =>
+  /** A curriculum's answer with `frame`, whether the session may change its frame (`curriculum`): the pages draw the frame's controls from it. */
+  const withFrame = async (req, answer) => (answer && typeof answer === "object" && !Array.isArray(answer) && (Array.isArray(answer.blocks) || Array.isArray(answer.curricula)) ? { ...answer, frame: await actsAsAdmin(req) } : answer);
+  const api = (method, path, fn, gate = requireTeacher) =>
     router[method](
       `/api${path}`,
-      requireTeacher,
+      gate,
       handle(async (req, res) => {
-        res.json(asViewed(req, await fn(req, res)));
+        res.json(await withFrame(req, await asViewed(req, await fn(req, res))));
       })
     );
+  /**
+   * A write to the frame (`curriculum`, class-curriculum design 6): creating
+   * and deleting a curriculum, its names, its blocks, the school's
+   * competences, the legal competences and their assignment. An admin's
+   * alone; any other session is refused before the handler runs.
+   */
+  const frameApi = (method, path, fn) => api(method, path, fn, requireAdmin);
   const people = () => directory().people;
   /** The course of a plan route, refused as not found outside the request's scope. */
   const courseOf = async (req) => getCourse(db, visibleRecord(db, await classScope(db, req), "course", idOf(req.params.id)));
@@ -286,19 +302,20 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
 
   // ----------------------------------------------------------------- curricula
 
-  api("get", "/curricula", async (req) => ({ curricula: listCurricula(db, await classScope(db, req), { insights: true }) }));
-  api("post", "/curricula", (req) => createCurriculum(db, req.body ?? {}));
+  // With the study programmes, whose pages show the curricula side by side (`class-curriculum`).
+  api("get", "/curricula", async (req) => ({ curricula: listCurricula(db, await classScope(db, req), { insights: true }), programmes: listProgrammes(db).map(({ id, name, code }) => ({ id, name, code })) }));
+  frameApi("post", "/curricula", (req) => createCurriculum(db, req.body ?? {}));
   // The whole curriculum, or with `grade` what the page of that grade shows (`curriculum-grades`).
   api("get", "/curricula/:id", async (req) => getCurriculum(db, idOf(req.params.id), await classScope(db, req), { username: identityOf(req), grade: viewOf(req).grade }));
   // The curriculum's first page: the subject over its grades, the blocks by title alone.
   api("get", "/curricula/:id/subject", async (req) => subjectOf(db, idOf(req.params.id), await classScope(db, req)));
-  api("patch", "/curricula/:id", (req) => renameCurriculum(db, idOf(req.params.id), req.body ?? {}));
+  frameApi("patch", "/curricula/:id", (req) => renameCurriculum(db, idOf(req.params.id), req.body ?? {}));
   // Confirmed on the page with the number of courses that use it; cannot be undone.
-  api("delete", "/curricula/:id", async (req) => deleteCurriculum(db, idOf(req.params.id), await classScope(db, req)));
-  api("post", "/curricula/:id/blocks", (req) => addBlock(db, idOf(req.params.id), req.body ?? {}));
-  api("patch", "/curriculum-blocks/:id", (req) => renameBlock(db, idOf(req.params.id), req.body ?? {}));
-  api("put", "/curriculum-blocks/:id/move", (req) => moveBlock(db, idOf(req.params.id), req.body ?? {}));
-  api("delete", "/curriculum-blocks/:id", (req, res) => {
+  frameApi("delete", "/curricula/:id", async (req) => deleteCurriculum(db, idOf(req.params.id), await classScope(db, req)));
+  frameApi("post", "/curricula/:id/blocks", (req) => addBlock(db, idOf(req.params.id), req.body ?? {}));
+  frameApi("patch", "/curriculum-blocks/:id", (req) => renameBlock(db, idOf(req.params.id), req.body ?? {}));
+  frameApi("put", "/curriculum-blocks/:id/move", (req) => moveBlock(db, idOf(req.params.id), req.body ?? {}));
+  frameApi("delete", "/curriculum-blocks/:id", (req, res) => {
     const id = idOf(req.params.id);
     const curriculumId = curriculumOfBlock(db, id);
     return offerUndo(undo, req, res, withCurriculumChange(db, curriculumId, () => removeBlock(db, id)), { kind: "curriculum", id: curriculumId });
@@ -342,20 +359,20 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     change();
     return getCurriculum(db, curriculumId);
   };
-  api("post", "/curricula/:id/competences", (req) => {
+  frameApi("post", "/curricula/:id/competences", (req) => {
     const id = idOf(req.params.id);
     const added = addCompetence(db, id, req.body ?? {}, onPage(req));
     return { added, ...getCurriculum(db, id) };
   });
-  api("patch", "/competences/:id", (req) => {
+  frameApi("patch", "/competences/:id", (req) => {
     const id = idOf(req.params.id);
     return ofCurriculum(id, () => updateCompetence(db, id, req.body ?? {}, onPage(req)));
   });
-  api("put", "/competences/:id/move", (req) => {
+  frameApi("put", "/competences/:id/move", (req) => {
     const id = idOf(req.params.id);
     return ofCurriculum(id, () => moveCompetence(db, id, req.body ?? {}));
   });
-  api("delete", "/competences/:id", (req, res) => {
+  frameApi("delete", "/competences/:id", (req, res) => {
     const id = idOf(req.params.id);
     const curriculumId = curriculumOfCompetence(db, id);
     return { ...offerUndo(undo, req, res, withoutCompetence(db, id), { kind: "curriculum", id: curriculumId }), ...getCurriculum(db, curriculumId) };
@@ -366,20 +383,20 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     change();
     return getCurriculum(db, curriculumId);
   };
-  api("post", "/curricula/:id/legal-competences", (req) => {
+  frameApi("post", "/curricula/:id/legal-competences", (req) => {
     const id = idOf(req.params.id);
     const added = addLegalCompetence(db, id, req.body ?? {}, onPage(req));
     return { added, ...getCurriculum(db, id) };
   });
-  api("patch", "/legal-competences/:id", (req) => {
+  frameApi("patch", "/legal-competences/:id", (req) => {
     const id = idOf(req.params.id);
     return ofLegal(id, () => updateLegalCompetence(db, id, req.body ?? {}, onPage(req)));
   });
-  api("put", "/legal-competences/:id/move", (req) => {
+  frameApi("put", "/legal-competences/:id/move", (req) => {
     const id = idOf(req.params.id);
     return ofLegal(id, () => moveLegalCompetence(db, id, req.body ?? {}));
   });
-  api("delete", "/legal-competences/:id", (req, res) => {
+  frameApi("delete", "/legal-competences/:id", (req, res) => {
     const id = idOf(req.params.id);
     const curriculumId = curriculumOfLegalCompetence(db, id);
     // `unlinked`: the competences that lost it, since `competences` is the curriculum's list.
@@ -564,11 +581,6 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     return offerUndo(undo, req, res, write(() => withDoneEarlierChange(db, course.id, change)), { kind: "course", id: course.id });
   });
   // A block of another grade taken in for this course, or given back (`curriculum-grades`): `{ takeIn, giveBack }`, with Undo.
-  api("put", "/courses/:id/plan/blocks", async (req, res) => {
-    const course = await courseOf(req);
-    const change = () => ({ takenIn: setCourseBlocks(db, course, req.body ?? {}, { username: identityOf(req) }) });
-    return offerUndo(undo, req, res, write(() => withCourseBlocksChange(db, course.id, change)), { kind: "course", id: course.id });
-  });
   api("put", "/courses/:id/plan/planned/skip", async (req, res) => {
     const course = await courseOf(req);
     return creating(req, res, course, () => skipPlanned(db, course, periods, req.body ?? {}));

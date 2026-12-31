@@ -23,6 +23,37 @@ Der Change `subject-curriculum` (2026-12-30) hat umgesetzt: ein Lehrplan pro Fac
 
 Betrifft voraussichtlich die Specs `curriculum-grades`, `competences`, `gradebook`.
 
+## Lehrplan einer Klasse über alle Fächer, und der echte Kompetenzraster aus dem Gesetz
+Idee von Gerald (2026-12-31), in einer Explore-Session mit einem Mock durchgespielt: `AI/ui-review/klassen-lehrplan-mock.html` (eigenständige HTML-Datei, im Browser öffnen; WMC mit den echten Daten aus htl.dev, alles andere erfunden, auch der Fortschritt und alle Voraussetzungen; Ziehen, Tastatur und Eintragen sind dort geschrieben, aber nie durchgeklickt). Der Eintrag „Lehrplan über alle Schulstufen: was noch offen ist" darüber beschreibt die Fächerkoordination als offenen Teil; dieser Eintrag ist ihre Ausarbeitung und löst jenen Teil ab.
+
+**Die Seite.** Alle Fächer einer Klasse auf einer Seite: Fächer als Zeilen (farbige Kachel mit Kürzel), die zehn Semester der fünf Schulstufen als Spalten, die Blöcke als Bausteine darin. Für eine Klasse ist die Achse der Kalender ihrer Schuljahre; ein Stichtag ist eine Linie durch das Raster, die Füllung der Blöcke zeigt gehalten oder beurteilt. Im Vordergrund steht das Verschieben, nicht das Ansehen.
+
+Von Gerald entschieden (2026-12-31):
+- Nur Fächer als Zeilen; die Variante mit Fächern als Spalten ist verworfen.
+- Drei Schichten: Gesetz, Schule (Standard), Klasse. Die Schule hat einen Standard (Kubernetes in der 4.), eine Klasse weicht davon ab (die 5CHIF verschiebt es in die 5.), und darauf arbeitet der Lehrplan der Klasse weiter.
+- Was eine Klasse verschoben hat, zeigt ein geschwungener Pfeil vom Platz der Schule zum Platz der Klasse, immer sichtbar.
+- Rechte: Der Admin darf alles, den Standard der Schule und jede Klasse. Eine Lehrkraft sieht alles, verschiebt und ändert aber nur ihr Fach in ihrer Klasse, nie den Standard der Schule.
+- Die Kompetenzen unter einer gesetzlichen Kompetenz heißen **Kernkompetenzen** (ein Wort für „Kernkompetenz" und „Unter-Kompetenz"). Sie werden auf dieser Seite eingetragen, geändert und gelöscht: Der Admin legt sie als Standard der Schule an, die Lehrkraft des Fachs kann sie für ihre Klasse ändern.
+- Fach gewählt: Im Blatt an der Seite stehen seine gesetzlichen Kompetenzen mit ihren Kernkompetenzen und je einem Knopf zum Bearbeiten; im Raster klappt unter der Zeile des Fachs eine Zeile mit den Kernkompetenzen auf, und ein Klick macht genau eine davon änderbar. Block gewählt: seine Kernkompetenzen, mit Bearbeiten nur für diese.
+- Steht der Zeiger im Blatt auf einer gesetzlichen Kompetenz oder einer Kernkompetenz, sind die zugehörigen Kästchen im Raster hervorgehoben.
+
+**Teil des Changes: der echte Kompetenzraster.** Die gesetzlichen Kompetenzen der HTL Leonding sind aus den Verordnungen zu lesen und einzutragen, für alle Fächer, nicht nur für WMC (Gerald, 2026-12-31). Anhaltspunkt aus `subject-curriculum`: Die Quelle einer gesetzlichen Kompetenz von WMC lautet dort `Anlage 1.10, BGBl. II Nr. 262/2015 idF 383/2021, 7. Semester`. Zu klären: welche Abteilungen und Anlagen die Schule führt, und woher die Fächer und Stundentafeln kommen.
+
+Was die echten WMC-Daten gezeigt haben:
+- Eine Nummer wie `4.1` ist kein Semester: WMC hat in der 4. vier gesetzliche Kompetenzen, zwei je Semester. Semester deshalb nie als `4.1` schreiben; der Mock schreibt `4 WS` und `4 SS`.
+- Ein Block gehört nicht zu einer gesetzlichen Kompetenz: Kernkompetenzen sind auf Seiten angehakt, und ein Block trägt welche aus mehreren gesetzlichen Kompetenzen (Kubernetes: 4.1.4, 4.2.5, 5.3.4).
+
+Offen, vor oder im Proposal zu klären:
+- Die Abweichung einer Klasse hängt an der Klasse über die Jahre, nicht am Kurs eines Schuljahres. Kennt die Instanz die Kette 4CHIF → 5CHIF schon (`create_next_class`)? Was wird aus „Block übernehmen" je Kurs (`curriculum-grades`): abgelöst oder daraus abgeleitet?
+- Als Abweichung speichern, nicht als Kopie (Vorschlag von Claude, von Gerald nicht widersprochen): Die Klasse folgt der Schule überall, wo sie nichts Eigenes hat.
+- Kernkompetenzen bekommen eine Schicht je Klasse. Streicht eine Klasse eine, darf das Notenbuch sie dort nicht schulden.
+- Heute darf jede Lehrkraft jeden Lehrplan ändern; hier gehört der Standard dem Admin. Das ändert `curriculum` und die MCP-Tools.
+- Woran hängt eine Voraussetzung zwischen Fächern: am Block oder an der Kernkompetenz? htl.dev kennt heute keine.
+- Hat eine Kernkompetenz ein eigenes Semester, das man in ihrer Zeile verschieben kann (`competences` kennt eines), oder erbt sie es vom Block?
+- Sechs Farbfamilien für zwölf und mehr Fächer: Zwei Fächer derselben Farbe stehen nebeneinander; das Kürzel trägt die Unterscheidung.
+
+Betrifft voraussichtlich `curriculum-grades`, `competences`, `curriculum`, `gradebook`, `mcp-planning-tools`, `reader-course-colours`. Die UI-Arbeit mit dem Skill `impeccable`.
+
 # Permissions
 
 ## Foto-Import nur mit `student-images`, ohne `admin`

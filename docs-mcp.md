@@ -148,15 +148,21 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `set_event` | yes | `PUT /exam/api/calendar/events?…` - marks a range of whole days with a kind of event (`matura-written`, `matura-oral`, `grade-deadline` on a single date, `other`) or clears that kind in it on one level (`yearId` an admin's); time off and other kinds stay; the same call twice changes nothing; answers the level's events |
 | `fill_holidays` | yes, admin | `POST /exam/api/years/:id/holidays` - sets the federal state (`region`) and fills in the year's public holidays and school holidays |
 | `list_curricula`, `get_curriculum` | no | `GET /exam/api/curricula`, `GET /exam/api/curricula/:id` - with the number of competences and of legal competences, and in `get_curriculum` the `legalCompetences` (name, `description` = the regulation's sentence, `subjectMatter`, `source`, `semester`), the competences each with its `legalId` and `label` (`1.2`), and each item's ticks, an online test's derived ones apart; a presentation carries `testRequired`, `questions`, `category`, `expectedCategory` and `testHint`, the curriculum `testSlidesWithoutQuestions` |
-| `set_curriculum` | yes | the curriculum's page as a whole: creates one, or replaces a curriculum's name, blocks and items; all or nothing. A presentation's item takes `testRequired` (left out: the mark stays as it is) |
+| `set_curriculum` | yes; the frame an admin's | the curriculum's page as a whole: creates one, or replaces a curriculum's name, `fullName`, blocks and items; all or nothing. A teacher who is no admin changes the items of an existing curriculum alone: a call that changes a name or a block's title, grade, semester, number or order is refused (403) and names each part. A presentation's item takes `testRequired` (left out: the mark stays as it is) |
 | `set_planned_setup` | yes | `PUT /exam/api/curricula/:id/planned` - the settings of one planned piece of graded work for every class: a page by `path` or an online test by `setupId`; only what is sent changes |
-| `set_legal_competences` | yes (idempotent) | the curriculum's legal competences as a whole, in order: `id` keeps one, an entry without `id` adds one, and one that is left out is removed - its competences and their ticks stay, without a legal competence; all or nothing |
-| `set_competences` | yes, destructive | the curriculum's competences as a whole, in order: `id` keeps one, an entry without `id` adds one, and one that is left out is removed with its ticks; `legalId` names a competence's legal competence, `null` none, left out keeps it; the answer carries each `label`; all or nothing |
+| `set_legal_competences` | yes (idempotent), admin | the curriculum's legal competences as a whole, in order: `id` keeps one, an entry without `id` adds one, and one that is left out is removed - its competences and their ticks stay, without a legal competence; all or nothing |
+| `set_competences` | yes, destructive, admin | the curriculum's competences as a whole, in order: `id` keeps one, an entry without `id` adds one, and one that is left out is removed with its ticks; `legalId` names a competence's legal competence, `null` none, left out keeps it; the answer carries each `label`; all or nothing |
 | `set_competence_ticks` | yes (idempotent) | `PUT /exam/api/curricula/:id/ticks` for many items at once: per page (`path`) or online test (`title`) the full list of its own competences; all or nothing |
-| `delete_curriculum` | yes, destructive | `DELETE /exam/api/curricula/:id` - the courses that used it have none afterwards |
+| `delete_curriculum` | yes, destructive, admin | `DELETE /exam/api/curricula/:id` - the courses that used it have none afterwards |
 | `get_lesson_log` | no | `GET /exam/api/courses/:id/plan` - a course's lesson log (*Lehrstoff*) for its year or the weeks from `from` to `to` |
 | `set_lesson_log` | yes | the lesson log's page: writes the entries of the lessons named and the notes of the weeks named; all or nothing |
-| `set_course_blocks` | yes | `PUT /exam/api/courses/:id/plan/blocks` - takes blocks of another grade of the course's curriculum in for this course (`takeIn`) or gives them back (`giveBack`); answers `takenIn` |
+| `list_programmes`, `get_programme` | no | `GET /exam/api/programmes`, `GET /exam/api/programmes/:id` - the study programmes, one with its subjects (each a curriculum with the weekly lessons of the grades 1 to 5) and its classes of the current year in the caller's scope |
+| `set_programme` | yes (idempotent), admin | `POST /exam/api/programmes`, `PUT /exam/api/programmes/:id` - a programme as a whole: name, `code`, `source` and every subject in the order of the table of lessons; all or nothing |
+| `delete_programme` | yes, destructive, admin | `DELETE /exam/api/programmes/:id` - no curriculum is deleted |
+| `get_class_curriculum` | no | `GET /exam/api/programmes/:id/board`, `GET /exam/api/classes/:id/curriculum?date=` - the board of a programme (`programmeId`: the school's standard) or of a class (`classId`): every block with where it stands and where the school has it (`label` as `5 WS`), the needs and which stand before what they need, for a class what is held and assessed by `date`, and what the caller may change; with `curriculumId` also that subject's legal competences and competences as the layer sees them |
+| `set_class_block` | yes (idempotent) | `PUT /exam/api/classes/:id/curriculum/blocks/:block` - places a block for one class in a `grade` and `semester`, or with `school: true` returns it to the school's standard; an admin's, or a teacher's who teaches the subject in that class |
+| `set_class_competences` | yes, destructive | a class's layer over a curriculum's competences as a whole: `changed` (its wording of the school's), `struck` (those it does not teach) and `own` (its own, in order; one left out goes with its ticks); the same right as `set_class_block`; all or nothing |
+| `set_block_needs` | yes (idempotent), admin | `PUT /exam/api/curriculum-blocks/:id/needs` - the blocks a block needs, as a whole; a circle is refused and named |
 | `set_done_earlier` | yes | `PUT /exam/api/courses/:id/plan/done-earlier` - marks pages and online tests of the course's curriculum, or all of a block, as done earlier in this course, or unmarks them |
 | `shift_lesson_log` | yes | `PUT /exam/api/courses/:id/plan/shift` - push or pull from a lesson on, in its column or across all |
 | `list_lesson_plans` | no | the lesson plans (*Stoffplanung*) of one curriculum or of all: id, name, curriculum, lessons a week, lessons per semester and the courses of the current year that chose each, in the caller's scope |
@@ -271,11 +277,12 @@ the competences taught in it and those ticked on its items. A lesson plan belong
 the plan. A course works on the grade of its class, the leading digit of the class's name (`get_course` `grade`, null
 without one): `curriculum.lessonPlans` are those of its grade, `update_course` refuses a lesson plan of another grade, and
 the gradebook's `missing.notAssessed` and `legalCoverage` are limited to the competences the course owes.
-`set_course_blocks` takes `courseId` and `takeIn` or `giveBack`, lists of block ids of another grade; all or nothing. It is
-refused for a block of the course's own grade or of another curriculum, for a course without a grade or a curriculum, and
-in a closed year. `get_lesson_log` names the course's `grade` and what it took in as `takenIn` (`blockId`, `grade`,
-`semester`, `title`, `by`, `at`); a lesson plan's entry of a block that is not taken in carries `otherBlock` and no
-`planned`.
+A block counts for a course once the course's class teaches it in the course's grade, which `set_class_block` sets for
+the class over all its school years; there is no taking in for one course. `get_lesson_log` names the course's `grade`,
+the blocks its class moved into that grade as `movedIn` and those of the grade it teaches elsewhere as `moved` (each with
+`blockId`, `title`, `grade`, `semester` and `school`, the school's place), and `classBoard`, the class's board, or null for
+a class without a study programme; a lesson plan's entry of a block the class has in another grade carries `otherBlock`
+and no `planned`. A semester is told as `4 SS` or `5 WS`, never as `4.1`.
 
 **Curricula and lesson logs** (`docs-exam-module.md`, Curricula and The Lesson Log): `get_curriculum` returns
 the `blocks` in order, each with `grade`, `semester`, `title` and `items` - a page (`path`, `name`, `materialKind`, `note`, `dead`),

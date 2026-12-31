@@ -3,7 +3,9 @@
  * subject-curriculum design), unit by unit: the migration that gives every
  * row its grade and merges the curricula named alike but for a trailing
  * digit, the blocks by grade, the grade a competence is taught in, what a
- * course of a grade is shown and owes, and the blocks it takes in.
+ * course of a grade is shown and owes, and the blocks its class teaches in
+ * another grade than the school does (`class-curriculum`): taking a block in
+ * for one course is gone, a class over its school years places it.
  *
  * No browser, no login, no server: database and corpus are fixtures in
  * temporary directories (`planned-fixtures.js`).
@@ -16,9 +18,10 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
-import { closeYear, createClass, createCourse, createYear, getCourse, gradeOfClass, renameClass, setCurrentYear, updateCourse } from "../exam/classes.js";
+import { setClassBlock, withClassBlockChange } from "../exam/class-curriculum.js";
+import { closeYear, cohortOf, createClass, createCourse, createYear, getCourse, gradeOfClass, renameClass, setCurrentYear, updateCourse } from "../exam/classes.js";
 import { addCompetence, addLegalCompetence, competencesOf, legalCompetencesOf, owed, removeLegalCompetence, setCompetences, setLegalCompetences, setTick, updateCompetence, updateLegalCompetence } from "../exam/competences.js";
-import { courseScope, setCourseBlocks, takenInOf, withCourseBlocksChange } from "../exam/course-scope.js";
+import { courseScope, movedInOf, movedOf } from "../exam/course-scope.js";
 import { addBlock, addItems, createCurriculum, getCurriculum, listCurricula, moveBlock, removeBlock, setCurriculum, subjectOf } from "../exam/curriculum.js";
 import { migrate, readMigrations } from "../exam/db.js";
 import { copyForecast, createForecast, getForecast, listForecasts, setForecast, updateForecast } from "../exam/forecast.js";
@@ -26,6 +29,7 @@ import { createColumn, missingAndCoverage, setResult } from "../exam/gradebook.j
 import { addEntry, createFromPanel, takeOver, usePlanPeriods } from "../exam/plan.js";
 import "../exam/planned.js";
 import { setDoneEarlier } from "../exam/planned-setup.js";
+import { setProgramme } from "../exam/programmes.js";
 import { withCurriculumChange } from "../exam/undo.js";
 import { at, mondays, openPlanned, pages, periods, plannedSchool } from "./planned-fixtures.js";
 
@@ -208,26 +212,43 @@ describe("the migration to 066", () => {
     );
   });
 
-  test("what a course takes in is fixed in a closed year, goes with its block and is cleared with another curriculum", () => {
-    migrated(
-      `${school}
-      INSERT INTO curriculum (id, name) VALUES (1, 'WMC'), (2, 'POSE');
-      INSERT INTO course (id, class_id, subject, weights, curriculum_id) VALUES (1, 1, 'WMC', '{}', 1), (2, 3, 'WMC', '{}', 1);
-      INSERT INTO curriculum_block (id, curriculum_id, semester, position, title) VALUES (1, 1, 1, 0, 'Kubernetes'), (2, 1, 1, 1, 'LLMs');`,
-      {
-        after(rows, _before, db) {
-          db.exec("INSERT INTO course_block (course_id, block_id, by, at) VALUES (1, 1, 'gerald', 'x'), (1, 2, 'gerald', 'x'), (2, 1, 'gerald', 'x'), (2, 2, 'gerald', 'x')");
-          db.exec("UPDATE school_year SET closed_at = '2026-07-10T00:00:00Z' WHERE id = 1");
-          assert.throws(() => db.exec("INSERT INTO course_block (course_id, block_id, at) VALUES (1, 1, 'y')"), /school year closed|UNIQUE/);
-          assert.throws(() => db.exec("DELETE FROM course_block WHERE course_id = 1 AND block_id = 1"), /school year closed/);
-          assert.throws(() => db.exec("UPDATE course_block SET by = 'x' WHERE course_id = 1"), /school year closed/);
-          db.exec("DELETE FROM curriculum_block WHERE id = 2");
-          assert.deepEqual(rows("SELECT course_id, block_id FROM course_block ORDER BY 1, 2"), [{ course_id: 1, block_id: 1 }, { course_id: 2, block_id: 1 }], "a block that goes takes its rows, a closed year's too");
-          db.exec("UPDATE course SET curriculum_id = 2 WHERE id = 2");
-          assert.deepEqual(rows("SELECT course_id, block_id FROM course_block ORDER BY 1, 2"), [{ course_id: 1, block_id: 1 }]);
-        },
-      }
-    );
+  test("what a course had taken in (066) becomes a departure of its class over the years (067): the newest year's stands, a block of the class's grade and a class without a grade give none", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-067-"));
+    const dbPath = path.join(dir, "exam.sqlite");
+    const old = new DatabaseSync(dbPath);
+    try {
+      old.exec("PRAGMA foreign_keys = ON");
+      migrate(old, dbPath, readMigrations().slice(0, 66));
+      // 4ahif of 2025/26 and 5ahif of 2026/27 are one class over its years; 4bhif is another, kolleg-a has no grade.
+      old.exec(`${school}
+        INSERT INTO curriculum (id, name) VALUES (1, 'WMC');
+        INSERT INTO course (id, class_id, subject, weights, curriculum_id) VALUES (1, 1, 'WMC', '{}', 1), (2, 3, 'WMC', '{}', 1), (3, 2, 'WMC', '{}', 1), (4, 5, 'WMC', '{}', 1);
+        INSERT INTO curriculum_block (id, curriculum_id, grade, semester, position, title) VALUES (1, 1, 3, 1, 0, 'Kubernetes'), (2, 1, 3, 2, 0, 'LLMs'), (3, 1, 3, 2, 1, 'Docker');
+        INSERT INTO course_block (course_id, block_id, by, at) VALUES (1, 1, 'gerald', 'a'), (1, 2, 'gerald', 'a'), (2, 1, 'maier', 'b'), (3, 2, 'huber', 'c'), (2, 3, 'maier', 'b'), (4, 1, 'gerald', 'a');
+        UPDATE curriculum_block SET grade = 5, semester = 2 WHERE id = 3;
+        UPDATE school_year SET closed_at = '2026-07-10T00:00:00Z' WHERE id = 1;`);
+      const rows = (sql) => old.prepare(sql).all().map((row) => ({ ...row }));
+      assert.deepEqual(migrate(old, dbPath), { from: 66, to: readMigrations().length });
+      assert.deepEqual(rows("SELECT name FROM sqlite_master WHERE name LIKE 'course_block%'"), [], "the table and its triggers are gone");
+      assert.deepEqual(rows("SELECT letters, entry, block_id, grade, semester, by, at FROM class_block ORDER BY letters, block_id"), [
+        // Taken in by 4ahif in 2025/26 and by 5ahif in 2026/27: the newest year's stands, in the first semester of its grade.
+        { letters: "ahif", entry: 2022, block_id: 1, grade: 5, semester: 1, by: "maier", at: "b" },
+        // Only the closed year had taken it in.
+        { letters: "ahif", entry: 2022, block_id: 2, grade: 4, semester: 1, by: "gerald", at: "a" },
+        { letters: "bhif", entry: 2023, block_id: 2, grade: 4, semester: 1, by: "huber", at: "c" },
+      ]);
+      assert.deepEqual(rows("PRAGMA foreign_key_check"), []);
+      // A departure belongs to no school year, goes with its block, and goes when the school moves the block onto its place.
+      old.exec("UPDATE class_block SET by = 'x' WHERE letters = 'ahif' AND block_id = 2");
+      assert.throws(() => old.exec("INSERT INTO class_block (letters, entry, block_id, grade, semester, at) VALUES ('chif', 2024, 3, 5, 2, 'y')"), /place that is the school's/);
+      old.exec("DELETE FROM curriculum_block WHERE id = 2");
+      assert.deepEqual(rows("SELECT letters, block_id FROM class_block ORDER BY 1, 2"), [{ letters: "ahif", block_id: 1 }]);
+      old.exec("UPDATE curriculum_block SET grade = 5, semester = 1 WHERE id = 1");
+      assert.deepEqual(rows("SELECT letters, block_id FROM class_block"), []);
+    } finally {
+      old.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -273,7 +294,11 @@ describe("one curriculum over the grades of its subject", () => {
    * regulation names `Persistence` for grade 4 and `Distributed systems`,
    * `Security` for grade 5; `c` are the competences `4.1.1`, `5.1.1`, `5.1.2`
    * and `5.1.3`, the last ticked on the pages of `Kubernetes`. `courseOf`
-   * gives another class a course that uses the curriculum.
+   * gives another class a course that uses the curriculum. The programme
+   * `hif`, which the classes `…hif` belong to, teaches WMC in the grades 4 and
+   * 5; `place` places a block for the class of a course over its school years
+   * (`class-curriculum`), with null where the school does, and `layerOf` names
+   * that class.
    */
   function subject({ lessons = [] } = {}) {
     const made = plannedSchool(db, { items: [page(pages.acid), page(pages.cqrs), page(pages.homework)], lessons });
@@ -308,7 +333,10 @@ describe("one curriculum over the grades of its subject", () => {
     };
     const labels = () => Object.fromEntries(competencesOf(db, id).map((each) => [each.id, each]));
     const outline = (curriculum = getCurriculum(db, id)) => curriculum.blocks.map((block) => `${block.grade}.${block.semester} ${block.title}`);
-    return { ...made, id, kubernetes, jpa, l, c, tick, courseOf, labels, outline };
+    const programmeId = setProgramme(db, { name: "Informatik", code: "hif", subjects: [{ curriculumId: id, lessons: [0, 0, 0, 2, 2] }] });
+    const layerOf = (course) => ({ cohort: cohortOf(course.className, course.year), programmeId });
+    const place = (course, blockId, to, by = { username: "amaier", at: morning }) => setClassBlock(db, layerOf(course), blockId, to, by);
+    return { ...made, id, kubernetes, jpa, l, c, tick, courseOf, labels, outline, programmeId, layerOf, place };
   }
 
   describe("blocks by grade", () => {
@@ -346,9 +374,9 @@ describe("one curriculum over the grades of its subject", () => {
       assert.deepEqual(db.prepare("SELECT grade, semester, position FROM curriculum_block WHERE curriculum_id = ? ORDER BY grade, semester, position").all(made.id).map((row) => Object.values(row).join("")), ["410", "411", "510"]);
     });
 
-    test("written as a whole, a block keeps its id under its title, so a course keeps what it took in; one left out goes", () => {
+    test("written as a whole, a block keeps its id under its title, so a class keeps where it teaches it; one left out goes", () => {
       const made = subject();
-      setCourseBlocks(db, made.course(), { takeIn: [made.kubernetes.id] }, { username: "amaier", at: morning });
+      made.place(made.course(), made.kubernetes.id, { grade: 5, semester: 1 });
       const written = setCurriculum(db, {
         curriculumId: made.id,
         name: "WMC",
@@ -360,7 +388,7 @@ describe("one curriculum over the grades of its subject", () => {
       });
       assert.deepEqual(made.outline(written), ["3.2 New", "4.1 kubernetes", "5.1 Architecture"]);
       assert.equal(written.blocks[1].id, made.kubernetes.id);
-      assert.deepEqual(takenInOf(db, made.course()).map((each) => [each.blockId, each.grade, each.title, each.by]), [[made.kubernetes.id, 4, "kubernetes", "amaier"]]);
+      assert.deepEqual(movedInOf(db, made.course()).map((each) => [each.blockId, each.grade, each.school, each.title, each.by]), [[made.kubernetes.id, 5, { grade: 4, semester: 1 }, "kubernetes", "amaier"]]);
       assert.equal(db.prepare("SELECT 1 FROM curriculum_block WHERE id = ?").get(made.jpa.id), undefined);
     });
   });
@@ -547,70 +575,83 @@ describe("one curriculum over the grades of its subject", () => {
     });
   });
 
-  describe("a course takes in blocks of another grade", () => {
-    test("Kubernetes in grade 5 this year: shown with the blocks of grade 5, owed, for this course alone; given back, with Undo", () => {
+  describe("a class teaches a block of another grade", () => {
+    test("Kubernetes in grade 5 for 5AHIF: shown with the blocks of grade 5, owed, for this class alone and over its years; returned to the school's, with Undo", () => {
       const made = subject();
       const other = made.courseOf("5bhif");
-      const taken = setCourseBlocks(db, made.course(), { takeIn: [made.kubernetes.id] }, { username: "amaier", at: morning });
-      assert.deepEqual(taken, [{ blockId: made.kubernetes.id, grade: 4, semester: 2, title: "Kubernetes", by: "amaier", at: morning }]);
-      assert.deepEqual([made.plan().grade, made.plan().takenIn], [5, taken], "the lesson log names it");
+      const placed = made.place(made.course(), made.kubernetes.id, { grade: 5, semester: 1 });
+      assert.deepEqual([placed.grade, placed.semester, placed.school, placed.moved, placed.by, placed.at], [5, 1, { grade: 4, semester: 2 }, true, "amaier", morning]);
+      const movedIn = [{ blockId: made.kubernetes.id, title: "Kubernetes", grade: 5, semester: 1, school: { grade: 4, semester: 2 }, by: "amaier", at: morning }];
+      assert.deepEqual([made.plan().grade, made.plan().movedIn, made.plan().moved, made.plan().takenIn], [5, movedIn, [], undefined], "the lesson log names it");
+      assert.deepEqual(made.plan().classBoard, { classId: made.klass.id, href: `/exam/classes/${made.klass.id}/curriculum` });
       const scope = courseScope(db, made.course());
-      assert.deepEqual([[...scope.blockIds].sort((a, b) => a - b), [...scope.takenIn], [...scope.takenPaths].sort()], [[made.block.id, made.kubernetes.id], [made.kubernetes.id], [k8s.pods, k8s.deployments, k8s.helm].sort()]);
+      assert.deepEqual([[...scope.blockIds].sort((a, b) => a - b), [...scope.movedIn], [...scope.movedOut], [...scope.movedPaths].sort()], [[made.block.id, made.kubernetes.id], [made.kubernetes.id], [], [k8s.pods, k8s.deployments, k8s.helm].sort()]);
       assert.deepEqual([...owed(db, made.course())].sort((a, b) => a - b), [made.c.acid, made.c.cqrs, made.c.k8s]);
-      // Owed by the tick on the block taken in, also once it is taught in grade 4.
+      // Owed by the tick on the block moved in, also once the school teaches the competence in grade 4.
       updateCompetence(db, made.c.k8s, { grade: 4 });
       assert.deepEqual([[...owed(db, made.course())].includes(made.c.k8s), [...owed(db, other())].includes(made.c.k8s)], [true, false]);
-      assert.deepEqual([takenInOf(db, other()), [...courseScope(db, other()).blockIds]], [[], [made.block.id]], "5BHIF takes in nothing");
-      assert.deepEqual(getCurriculum(db, made.id).blocks.map((block) => [block.title, block.grade]), [["JPA", 4], ["Kubernetes", 4], ["Architecture", 5]], "the curriculum is as it was");
-      // Done earlier works for a block taken in as for any block the course is shown, and not before.
+      assert.deepEqual([movedInOf(db, other()), [...courseScope(db, other()).blockIds]], [[], [made.block.id]], "5BHIF follows the school");
+      assert.deepEqual(getCurriculum(db, made.id).blocks.map((block) => [block.title, block.grade, block.semester]), [["JPA", 4, 1], ["Kubernetes", 4, 2], ["Architecture", 5, 1]], "the curriculum is as it was");
+      // The class is one over its school years: its 4AHIF of the year before is not shown the block, 4AHIF of this year - another class - is.
+      const before = createYear(db, { name: "2035/36", startsOn: "2035-09-10", summerStartsOn: "2036-02-18", endsOn: "2036-07-04" });
+      const [sameClass, anotherClass] = [made.courseOf("4ahif", before), made.courseOf("4ahif")];
+      const earlier = courseScope(db, sameClass());
+      assert.deepEqual([[...earlier.blockIds], [...earlier.movedOut]], [[made.jpa.id], [made.kubernetes.id]]);
+      assert.deepEqual(movedOf(db, sameClass()), [{ blockId: made.kubernetes.id, title: "Kubernetes", grade: 5, semester: 1, school: { grade: 4, semester: 2 } }]);
+      assert.deepEqual([[...courseScope(db, anotherClass()).blockIds].sort((a, b) => a - b), movedOf(db, anotherClass())], [[made.kubernetes.id, made.jpa.id], []]);
+      // Done earlier works for a block moved in as for any block the course is shown, and not before.
       assert.equal(keyOf(() => setDoneEarlier(db, other(), { blockId: made.kubernetes.id, done: true }, { username: "amaier" })), "exam.errors.doneEarlier.noBlock");
       assert.deepEqual(setDoneEarlier(db, made.course(), { items: [{ path: k8s.helm }], done: true }, { username: "amaier" }).pages, [k8s.helm]);
-      // Given back: the entries of the lesson log stay; Undo takes it in again.
+      // Returned to the school's: nothing is stored for it, the entries of the lesson log stay; Undo places it again.
       const logged = addEntry(db, made.course(), periods, { date: first, period: 4, path: k8s.pods });
-      const { answer, restore } = withCourseBlocksChange(db, made.course().id, () => setCourseBlocks(db, made.course(), { giveBack: [made.kubernetes.id] }));
-      assert.deepEqual([answer, takenInOf(db, made.course())], [[], []]);
+      const { cohort } = made.layerOf(made.course());
+      const { answer, restore } = withClassBlockChange(db, cohort, made.kubernetes.id, () => made.place(made.course(), made.kubernetes.id, null));
+      assert.deepEqual([answer.moved, answer.grade, answer.semester, movedInOf(db, made.course()), db.prepare("SELECT COUNT(*) AS n FROM class_block").get().n], [false, 4, 2, [], 0]);
       assert.ok(db.prepare("SELECT 1 FROM plan_entry WHERE id = ?").get(logged.id));
       restore();
-      assert.deepEqual(takenInOf(db, made.course()), taken);
-      assert.equal(withCourseBlocksChange(db, made.course().id, () => setCourseBlocks(db, made.course(), { takeIn: [made.kubernetes.id] })).restore, null, "taken in twice changes nothing");
+      assert.deepEqual(movedInOf(db, made.course()), movedIn);
+      assert.equal(withClassBlockChange(db, cohort, made.kubernetes.id, () => made.place(made.course(), made.kubernetes.id, { grade: 5, semester: 1 }, { username: "amaier", at: morning })).restore, null, "placed there twice changes nothing");
     });
 
-    test("refused: a block of the course's own grade, of another curriculum, an unknown one, nothing named, a course without a grade or a curriculum, a closed year", () => {
+    test("the school's own place stores nothing; refused: a block of a curriculum the programme does not teach, an unknown one, no place, a grade the subject has no lessons in, a class without a grade", () => {
       const made = subject();
-      const take = (course, input) => keyOf(() => setCourseBlocks(db, course, input));
+      const placing = (course, blockId, to) => keyOf(() => made.place(course, blockId, to));
+      const departures = () => db.prepare("SELECT COUNT(*) AS n FROM class_block").get().n;
+      assert.equal(made.place(made.course(), made.block.id, { grade: 5, semester: 1 }).moved, false);
+      assert.equal(departures(), 0, "a place that is the school's is no departure");
       const foreign = addBlock(db, createCurriculum(db, { name: "POSE" }).id, { grade: 4, semester: 1, title: "X" }).blocks[0];
-      assert.equal(take(made.course(), { takeIn: [made.block.id] }), "exam.errors.courseBlocks.ownGrade");
-      assert.equal(take(made.course(), { takeIn: [foreign.id] }), "exam.errors.courseBlocks.noBlock");
-      assert.equal(take(made.course(), { takeIn: [made.kubernetes.id, 9999] }), "exam.errors.courseBlocks.noBlock");
-      assert.equal(take(made.course(), {}), "exam.errors.courseBlocks.what");
-      assert.equal(take(made.course(), { takeIn: [made.jpa.id], giveBack: [made.jpa.id] }), "exam.errors.courseBlocks.what");
-      assert.equal(take(made.courseOf("kolleg-a")(), { takeIn: [made.kubernetes.id] }), "exam.errors.courseBlocks.noGrade");
-      const bare = createCourse(db, made.klass.id, { subject: "POSE" });
-      assert.equal(take(getCourse(db, bare.id), { takeIn: [made.kubernetes.id] }), "exam.errors.courseBlocks.noCurriculum");
-      assert.deepEqual(takenInOf(db, made.course()), [], "all or nothing");
+      assert.equal(placing(made.course(), foreign.id, { grade: 5, semester: 1 }), "exam.errors.curriculum.noBlock");
+      assert.equal(placing(made.course(), 9999, { grade: 5, semester: 1 }), "exam.errors.curriculum.noBlock");
+      for (const to of [{}, { grade: 5 }, { grade: 5, semester: 3 }, { grade: 0, semester: 1 }, { grade: 6, semester: 1 }, { grade: "5", semester: 1 }]) assert.equal(placing(made.course(), made.kubernetes.id, to), "exam.errors.classCurriculum.place", JSON.stringify(to));
+      assert.equal(placing(made.course(), made.kubernetes.id, { grade: 3, semester: 1 }), "exam.errors.classCurriculum.notTaught");
+      assert.equal(placing(made.courseOf("kolleg-a")(), made.kubernetes.id, { grade: 5, semester: 1 }), "exam.errors.classCurriculum.noProgramme");
+      assert.equal(departures(), 0, "a refused place stores nothing");
+      assert.deepEqual(movedInOf(db, made.course()), []);
     });
 
-    test("what a course takes in is cleared with another curriculum, fixed in a closed year, and comes back with a block that Undo puts back", () => {
+    test("where a class teaches a block goes with the block and comes back with a block that Undo puts back, goes when the school moves the block there, and belongs to no course and no school year", () => {
       const made = subject();
       const other = made.courseOf("5bhif");
-      for (const course of [made.course(), other()]) setCourseBlocks(db, course, { takeIn: [made.kubernetes.id, made.jpa.id] }, { username: "amaier", at: morning });
-      // Removing a block takes it from the courses; Undo puts both back, and leaves the other block's rows alone.
+      for (const course of [made.course(), other()]) for (const blockId of [made.kubernetes.id, made.jpa.id]) made.place(course, blockId, { grade: 5, semester: 1 });
+      // Removing a block takes it from the classes; Undo puts both back, and leaves the other block's rows alone.
       const { restore } = withCurriculumChange(db, made.id, () => removeBlock(db, made.kubernetes.id));
-      assert.deepEqual(takenInOf(db, made.course()).map((each) => each.title), ["JPA"]);
+      assert.deepEqual(movedInOf(db, made.course()).map((each) => each.title), ["JPA"]);
       restore();
-      assert.deepEqual([takenInOf(db, made.course()), takenInOf(db, other())].map((list) => list.map((each) => [each.title, each.by, each.at])), [[["JPA", "amaier", morning], ["Kubernetes", "amaier", morning]], [["JPA", "amaier", morning], ["Kubernetes", "amaier", morning]]]);
-      // A block moved into the course's own grade is one of its own.
+      assert.deepEqual([movedInOf(db, made.course()), movedInOf(db, other())].map((list) => list.map((each) => [each.title, each.by, each.at])), [[["JPA", "amaier", morning], ["Kubernetes", "amaier", morning]], [["JPA", "amaier", morning], ["Kubernetes", "amaier", morning]]]);
+      // A block the school moves onto the class's place is no departure any more.
       moveBlock(db, made.jpa.id, { grade: 5 });
-      assert.deepEqual(takenInOf(db, made.course()).map((each) => each.title), ["Kubernetes"]);
-      // Another curriculum: what was taken in of the old one says nothing of it.
+      assert.deepEqual(movedInOf(db, made.course()).map((each) => each.title), ["Kubernetes"]);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM class_block WHERE block_id = ?").get(made.jpa.id).n, 0);
+      // Another curriculum for the course: it is shown nothing of the old one; what the class holds is the class's and stays.
       updateCourse(db, other().id, { curriculumId: createCurriculum(db, { name: "POSE" }).id });
-      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM course_block WHERE course_id = ?").get(other().id).n, 0);
-      // A closed year.
+      assert.deepEqual([movedInOf(db, other()), [...courseScope(db, other()).movedIn]], [[], []]);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM class_block WHERE letters = 'bhif'").get().n, 1);
+      // A closed year: its lesson log still names the block, and the class, which goes on in the next year, still places it.
       const next = createYear(db, { name: "2037/38", startsOn: "2037-09-14", summerStartsOn: "2038-02-22", endsOn: "2038-07-09" });
       setCurrentYear(db, next.id);
       closeYear(db, made.year.id, "2037-08-01T08:00:00.000Z");
-      assert.equal(keyOf(() => setCourseBlocks(db, made.course(), { giveBack: [made.kubernetes.id] })), "exam.errors.years.closed");
-      assert.deepEqual(takenInOf(db, made.course()).map((each) => each.title), ["Kubernetes"]);
+      assert.deepEqual(movedInOf(db, made.course()).map((each) => each.title), ["Kubernetes"]);
+      assert.equal(made.place(made.course(), made.kubernetes.id, { grade: 5, semester: 2 }).semester, 2, "no school year holds a class's place");
     });
   });
 
@@ -644,19 +685,19 @@ describe("one curriculum over the grades of its subject", () => {
       assert.equal(updateCourse(db, whole().id, { forecastId: made.lp }).forecast.id, made.lp);
     });
 
-    test("an entry of another grade's block shows through as any entry and creates no graded work until the course takes the block in", () => {
+    test("an entry of another grade's block shows through as any entry and creates no graded work until the class teaches the block in the course's grade", () => {
       const made = subject({ lessons: [[{ path: k8s.deployments }], [{ path: k8s.pods }]] });
       const shown = (period) => made.lesson(first, period).forecast;
       const other = { id: made.kubernetes.id, grade: 4, title: "Kubernetes" };
       assert.deepEqual(shown(1).map((entry) => [entry.path, entry.planned ?? null, entry.otherBlock]), [[k8s.deployments, null, other]]);
       assert.deepEqual(shown(4).map((entry) => [entry.path, entry.otherBlock, entry.slide ?? null]), [[k8s.pods, other, null]], "no test is asked of a slide the course is not shown");
       const item = getCurriculum(db, made.id).blocks.find((block) => block.id === made.kubernetes.id).items[1];
-      assert.equal(keyOf(() => createFromPanel(db, made.course(), periods, { date: first, period: 5, itemId: item.id }, { at: morning })), "exam.errors.courseBlocks.notTaken");
+      assert.equal(keyOf(() => createFromPanel(db, made.course(), periods, { date: first, period: 5, itemId: item.id }, { at: morning })), "exam.errors.classCurriculum.otherGrade");
       const plain = takeOver(db, made.course(), periods, { date: first, period: 1 }, { at: morning });
       assert.deepEqual([plain.entries.length, plain.homework ?? [], plain.created ?? []], [1, [], []], "taken over as a page");
       assert.equal(db.prepare("SELECT COUNT(*) AS n FROM assessment WHERE course_id = ?").get(made.course().id).n, 0);
-      // Taken in, the homework of the block is planned graded work like any other.
-      setCourseBlocks(db, made.course(), { takeIn: [made.kubernetes.id] }, { username: "amaier" });
+      // Moved into grade 5 by the class, the homework of the block is planned graded work like any other.
+      made.place(made.course(), made.kubernetes.id, { grade: 5, semester: 1 });
       assert.equal(shown(4)[0].otherBlock, undefined);
       assert.ok(shown(4)[0].slide, "the slide is read");
       const dropped = createFromPanel(db, made.course(), periods, { date: first, period: 5, itemId: item.id }, { at: morning });

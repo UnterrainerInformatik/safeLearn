@@ -470,6 +470,65 @@ export function gradeOfClass(name) {
 }
 
 /**
+ * The code of the study programme a class's name ends in (`study-programmes`,
+ * class-curriculum design 1): the name without its leading digit and the one
+ * letter after it - `5chif` is `hif` -, or null for a name that is not built
+ * so, such as `kolleg-a`.
+ */
+export function programmeCodeOfClass(name) {
+  return /^[1-9][a-z]([0-9a-z]{2,16})$/.exec(String(name ?? ""))?.[1] ?? null;
+}
+
+/**
+ * The study programme of a class, `{ id, name, code, source }`, or null: the
+ * programme whose code the class's name ends in. Read from the name wherever
+ * it is needed and stored nowhere, so a programme created later takes its
+ * classes at the next reading.
+ */
+export function programmeOfClass(db, name) {
+  const code = programmeCodeOfClass(name);
+  if (code === null || !db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'programme'").get()) return null;
+  const row = db.prepare("SELECT id, name, code, source FROM programme WHERE code = ?").get(code);
+  return row ? { ...row } : null;
+}
+
+/**
+ * The class over its school years a class of one school year is
+ * (`study-programmes`, class-curriculum design 2): `{ letters, entry }`, its
+ * name without the leading digit and the year it started in - the start of
+ * `year` (`{ startsOn }`) less its grade plus one. `4chif` of 2025/26 and
+ * `5chif` of 2026/27 are `{ letters: "chif", entry: 2022 }`. What a class
+ * holds over its years is keyed by the two, so nothing links the classes and
+ * nothing has to be done when the next year's class is created; a renamed
+ * class is the class its new name says. Null for a class without a grade,
+ * which is a class of its own in each school year and holds nothing over them.
+ */
+export function cohortOf(name, year) {
+  const grade = gradeOfClass(name);
+  const start = /^(\d{4})-/.exec(String(year?.startsOn ?? year ?? ""))?.[1] ?? null;
+  const letters = String(name ?? "").slice(1);
+  if (grade === null || start === null || letters === "") return null;
+  return { letters, entry: Number(start) - grade + 1 };
+}
+
+/** Whether two classes over the years are the same one; null is none. */
+export const sameCohort = (a, b) => Boolean(a && b) && a.letters === b.letters && a.entry === b.entry;
+
+/**
+ * The classes of every school year that are the class over the years
+ * `cohort`, oldest first: `[{ id, name, grade, year }]`, `year` as `getYear`
+ * gives it. Empty for none.
+ */
+export function classesOfCohort(db, cohort) {
+  if (!cohort) return [];
+  return db
+    .prepare("SELECT c.id, c.name, c.school_year_id FROM class c JOIN school_year y ON y.id = c.school_year_id WHERE substr(c.name, 2) = ? ORDER BY y.starts_on, c.id")
+    .all(cohort.letters)
+    .map((row) => ({ id: row.id, name: row.name, grade: gradeOfClass(row.name), year: getYear(db, row.school_year_id) }))
+    .filter((each) => sameCohort(cohortOf(each.name, each.year), cohort));
+}
+
+/**
  * A person as the roster records them: the lowercased directory username and
  * the names known for them, if any.
  */
@@ -562,7 +621,9 @@ export function getClass(db, id) {
   const row = db.prepare("SELECT * FROM class WHERE id = ?").get(id);
   if (!row) throw new NotFoundError("exam.errors.classes.noClass", { id });
   const year = getYear(db, row.school_year_id);
-  return { ...classFromRow(row), year, roster: rosterOf(db, id), courses: listCourses(db, id), teachers: listClassTeachers(db, id) };
+  // The page of the class's curriculum over all its subjects (`class-curriculum`), for a class whose name belongs to a study programme.
+  const curriculumBoard = programmeOfClass(db, row.name) ? `/exam/classes/${id}/curriculum` : null;
+  return { ...classFromRow(row), year, roster: rosterOf(db, id), courses: listCourses(db, id), teachers: listClassTeachers(db, id), curriculumBoard };
 }
 
 /**
@@ -1264,12 +1325,15 @@ export function getCourse(db, id, { periods = null, people = null } = {}) {
   const klass = db.prepare("SELECT * FROM class WHERE id = ?").get(row.class_id);
   const course = courseFromRow(row);
   const grade = gradeOfClass(klass.name);
+  const year = getYear(db, klass.school_year_id);
   return {
     ...course,
     className: klass.name,
     // The grade it works on (`curriculum-grades`), or null for a class without one: then the whole curriculum.
     grade,
-    year: getYear(db, klass.school_year_id),
+    // The class over its school years its class is (`study-programmes`), or null: whose layer of the curriculum it works on.
+    cohort: cohortOf(klass.name, year),
+    year,
     categoriesInUse: categoriesInUse(course),
     // The curriculum it uses, with the lesson plans of its grade to choose from, and its info page (`curriculum`, `lesson-plan`).
     curriculum: curriculumOfCourse(db, course.curriculumId, grade),

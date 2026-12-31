@@ -32,6 +32,7 @@ import { createPhotoImports, photoUploadHandler } from "./photo-imports.js";
 import { heldDirectory } from "./routes-classes.js";
 import { registerClassRoutes } from "./routes-classes.js";
 import { registerCalendarRoutes } from "./routes-calendar.js";
+import { registerBoardRoutes } from "./routes-board.js";
 import { registerPlanRoutes } from "./routes-plan.js";
 import { registerGradebookRoutes } from "./routes-gradebook.js";
 import { registerPoolRoutes } from "./routes-pool.js";
@@ -152,6 +153,7 @@ function buildRouter(db, startPage, periods, retentionYears, renderHandout, rend
   registerClassRoutes(router, { db, handle, startPage, retentionYears, periods, undo, ...held });
   registerCalendarRoutes(router, { db, handle, startPage, periods, undo, ...held });
   registerPlanRoutes(router, { db, handle, startPage, periods, undo, renderPage, renderHandout, ...held });
+  registerBoardRoutes(router, { db, handle, startPage, undo });
   registerGradebookRoutes(router, { db, handle, startPage });
   registerPoolRoutes(router, { db, handle, startPage });
   registerPoolEditRoutes(router, { db, handle, startPage });

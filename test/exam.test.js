@@ -183,6 +183,26 @@ async function deleteClassAsAdmin(classId) {
   return fetchAs(await sharedSession("admin"), `/exam/api/classes/${classId}`, { method: "DELETE" });
 }
 
+/**
+ * Whether a request writes the frame of a curriculum - that it exists, its
+ * names, its blocks, its competences and its legal competences - which is an
+ * admin's (class-curriculum); what a block holds, the ticks and the lesson
+ * plans are every teacher's. `route` is the path below `/exam/api`.
+ */
+const writesFrame = (method, route) =>
+  (method ?? "GET") !== "GET" && (/^\/curricula(\/\d+(\/(blocks|competences|legal-competences))?)?$/.test(route) || /^\/(curriculum-blocks|competences|legal-competences)\/\d+(\/move)?$/.test(route));
+
+/**
+ * Waits until the module page of `target` has no write in flight. A page left
+ * while one is asks before it goes, and a test that reads the stored state
+ * with another session's request - the teacher's, while the admin's page
+ * changes a curriculum's frame - does not wait for the page's own answer.
+ */
+const savedOn = (target) => target.waitForFunction(() => document.querySelector(".sl-exam-save-status")?.dataset.state !== "saving", { timeout: 10000 });
+
+/** The session a set-up request is sent as: the admin for a write to a curriculum's frame, `session` for anything else. */
+const frameOr = async (session, method, route) => (writesFrame(method, route) ? sharedSession("admin") : session);
+
 // A 1×1 PNG.
 const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -15343,23 +15363,60 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await deleteClassAsAdmin(klass.id);
   });
 
-  test("a curriculum: created, three pages at once, an item dragged into another block, reordered by keyboard, a block removed and back, a dead item, deleted while in use", async () => {
-    await openPage(page, "/exam/curricula", ".sl-exam-curricula");
-    await page.type(".sl-exam-curricula-name", "WMC Plan 8XPL");
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), click(page, ".sl-exam-curricula-create button[type=submit]")]);
-    await page.waitForSelector("#markdown-content h1 .sl-exam-heading-name", { timeout: 10000 });
-    curriculum = { id: Number(new URL(page.url()).pathname.split("/").pop()) };
+  test("a curriculum: created, three pages at once, an item dragged into another block, reordered by keyboard, a block removed and back, a dead item, deleted while in use; the frame an admin's, what a block holds a teacher's (class-curriculum)", async () => {
+    // That a curriculum exists, its names and its blocks are an admin's: created and given its blocks on the admin's page.
+    const frame = admin.page;
+    await openPage(frame, "/exam/curricula", ".sl-exam-curricula");
+    await frame.type(".sl-exam-curricula-name", "WMC Plan 8XPL");
+    await Promise.all([frame.waitForNavigation({ waitUntil: "domcontentloaded" }), click(frame, ".sl-exam-curricula-create button[type=submit]")]);
+    await frame.waitForSelector("#markdown-content h1 .sl-exam-heading-name", { timeout: 10000 });
+    curriculum = { id: Number(new URL(frame.url()).pathname.split("/").pop()) };
+    assert.equal(await frame.$eval('input.sl-exam-curriculum-full-name-field[data-focus="full-name"]', (field) => field.value), "", "an admin has the full name's field");
     // A new curriculum opens on its first page; its blocks are filled on the page of a grade.
-    await openPage(page, `/exam/curricula/${curriculum.id}/grades/8`, ".sl-exam-curriculum-first");
+    await openPage(frame, `/exam/curricula/${curriculum.id}/grades/8`, ".sl-exam-curriculum-first");
     for (const title of ["Second", "Third"]) {
-      await page.type(await footField(page, '.sl-exam-semester[data-semester="1"] .sl-exam-block-add'), title);
-      await page.keyboard.press("Enter");
-      await page.waitForFunction((wanted) => [...document.querySelectorAll(".sl-exam-block-title .sl-exam-quiet-text")].some((text) => text.textContent === wanted), { timeout: 10000 }, title);
+      await frame.type(await footField(frame, '.sl-exam-semester[data-semester="1"] .sl-exam-block-add'), title);
+      await frame.keyboard.press("Enter");
+      await frame.waitForFunction((wanted) => [...document.querySelectorAll(".sl-exam-block-title .sl-exam-quiet-text")].some((text) => text.textContent === wanted), { timeout: 10000 }, title);
     }
-    const blocks = await page.$$eval(".sl-exam-block", (sections) => sections.map((section) => Number(section.dataset.block)));
+    const blocks = await frame.$$eval(".sl-exam-block", (sections) => sections.map((section) => Number(section.dataset.block)));
     assert.equal(blocks.length, 2);
+    const competence = (await fetchAs(admin, `/exam/api/curricula/${curriculum.id}/competences`, { method: "POST", body: { name: "Query data", grade: 8 } })).json.added;
 
-    // Three pages at once, ticked in another order than the tree's: they come in the tree's.
+    // A teacher reads the frame and is told who changes it: no form on the list, and on the first page and the page
+    // of a grade the name as text, no full name's field, no way to add, move, rename or remove a block, no Delete.
+    const frameControls = '.sl-exam-curricula-create, #markdown-content h1 .sl-exam-quiet-text, #markdown-content h1 .sl-exam-quiet-field, .sl-exam-curriculum-full-name-field, .sl-exam-curriculum-delete, .sl-exam-block-add, .sl-exam-block-handle, .sl-exam-block-title .sl-exam-quiet-text, .sl-exam-block-head .sl-exam-menu-holder, [data-focus="new-competence"], [data-focus="new-legal"], [data-focus^="competence-remove-"]';
+    await openPage(page, "/exam/curricula", `tr[data-curriculum="${curriculum.id}"]`);
+    assert.deepEqual([await page.$(frameControls), await page.$eval(".sl-exam-frame-note", (note) => note.textContent)], [null, "The administration creates a curriculum."]);
+    for (const [address, ready] of [[`/exam/curricula/${curriculum.id}`, ".sl-exam-subject-block"], [`/exam/curricula/${curriculum.id}/grades/8`, ".sl-exam-curriculum .sl-exam-block"]]) {
+      await openPage(page, address, ready);
+      assert.equal(await page.$eval("#markdown-content h1 .sl-exam-heading-name", (name) => name.textContent), "WMC Plan 8XPL", `${address}: the name as text`);
+      assert.equal(await page.$(frameControls), null, `${address}: no control of the frame`);
+      assert.deepEqual(await page.$$eval(".sl-exam-frame-note", (notes) => notes.map((note) => note.textContent)), ["The administration changes the names, blocks and competences of this curriculum. You fill the blocks and tick what a page assesses."], address);
+    }
+    assert.deepEqual(await page.$$eval(".sl-exam-block .sl-exam-block-title", (titles) => titles.map((title) => title.textContent)), ["Second", "Third"], "the blocks' titles as text");
+    // A write to the frame is refused, whichever it is; nothing is changed.
+    for (const [method, route, body] of [
+      ["POST", "/curricula", { name: "A teacher's" }],
+      ["PATCH", `/curricula/${curriculum.id}`, { name: "Renamed" }],
+      ["PATCH", `/curricula/${curriculum.id}`, { fullName: "Web and mobile computing" }],
+      ["DELETE", `/curricula/${curriculum.id}`],
+      ["POST", `/curricula/${curriculum.id}/blocks`, { grade: 8, semester: 1, title: "Fourth" }],
+      ["PATCH", `/curriculum-blocks/${blocks[0]}`, { title: "First" }],
+      ["PUT", `/curriculum-blocks/${blocks[0]}/move`, { grade: 8, semester: 2, position: 0 }],
+      ["DELETE", `/curriculum-blocks/${blocks[1]}`],
+      ["POST", `/curricula/${curriculum.id}/competences`, { name: "A teacher's", grade: 8 }],
+      ["PATCH", `/competences/${competence}`, { name: "Renamed" }],
+      ["PUT", `/competences/${competence}/move`, { position: 0 }],
+      ["DELETE", `/competences/${competence}`],
+      ["POST", `/curricula/${curriculum.id}/legal-competences`, { grade: 8, name: "A teacher's" }],
+    ]) {
+      assert.equal((await fetchAs(teacher, `/exam/api${route}`, { method, body })).status, 403, `${method} ${route}`);
+    }
+    const kept = (await fetchAs(teacher, `/exam/api/curricula/${curriculum.id}`)).json;
+    assert.deepEqual([kept.name, kept.frame, kept.blocks.map((block) => block.title), kept.competences.map((each) => each.name), kept.legalCompetences ?? []], ["WMC Plan 8XPL", false, ["Second", "Third"], ["Query data"], []]);
+
+    // What a block holds stays the teacher's. Three pages at once, ticked in another order than the tree's: they come in the tree's.
     await click(page, `.sl-exam-block[data-block="${blocks[0]}"] .sl-exam-add-pages`);
     await page.waitForSelector("dialog[open].sl-exam-picker-multiple", { timeout: 10000 });
     for (const [query, path] of [["Panache (EXE)", pages.panache], ["Queries (PRES)", pages.queries], ["Basics (PRES)", pages.basics]]) {
@@ -15368,7 +15425,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     }
     assert.match(await page.$eval("dialog[open] .sl-exam-picker-add", (button) => button.textContent), /3 pages/);
     await click(page, "dialog[open] .sl-exam-picker-add");
-    const names = (block) => page.$$eval(`.sl-exam-block[data-block="${block}"] .sl-exam-item`, (items) => items.map((item) => item.querySelector(".sl-exam-page-link, .sl-exam-page-name, .sl-exam-quiet-text")?.textContent ?? "—"));
+    const names = (block, target = page) => target.$$eval(`.sl-exam-block[data-block="${block}"] .sl-exam-item`, (items) => items.map((item) => item.querySelector(".sl-exam-page-link, .sl-exam-page-name, .sl-exam-quiet-text")?.textContent ?? "—"));
     assert.deepEqual(await eventually(() => names(blocks[0]), (list) => list.length === 3), ["Basics", "Queries", "Panache"]);
     assert.deepEqual(await page.$$eval(`.sl-exam-block[data-block="${blocks[0]}"] .sl-exam-item .sl-exam-kind`, (kinds) => kinds.map((kind) => kind.textContent)), ["PRES", "PRES", "EXE"]);
 
@@ -15383,12 +15440,18 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await page.keyboard.up("Alt");
     assert.deepEqual(await eventually(() => names(blocks[0]), ["Queries", "Basics"]), ["Queries", "Basics"]);
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus), `item-${items[1]}`, "the focus stays on the handle");
+    // And so do the ticks: the competence the admin entered, ticked at a page.
+    const tick = `[data-tick="${items[0]}-${competence}"]`;
+    await click(page, tick);
+    assert.deepEqual(await eventually(async () => (await fetchAs(teacher, `/exam/api/curricula/${curriculum.id}`)).json.blocks[0].items.find((item) => item.id === items[0]).competences, [competence]), [competence]);
+    assert.equal(await page.$eval(tick, (box) => box.checked), true);
 
-    // A block removed by mistake comes back with its item.
-    await runMenu(page, `.sl-exam-block[data-block="${blocks[1]}"] .sl-exam-block-head .sl-exam-menu-holder > button`, "remove");
-    await page.waitForFunction((id) => !document.querySelector(`.sl-exam-block[data-block="${id}"]`), { timeout: 10000 }, blocks[1]);
-    await undoLast(page);
-    assert.deepEqual(await eventually(() => page.$(`.sl-exam-block[data-block="${blocks[1]}"]`).then((found) => (found ? names(blocks[1]) : [])), ["Panache"]), ["Panache"]);
+    // A block removed by mistake comes back with its item: on the admin's page, whose the blocks are.
+    await openPage(frame, `/exam/curricula/${curriculum.id}/grades/8`, ".sl-exam-curriculum .sl-exam-item");
+    await runMenu(frame, `.sl-exam-block[data-block="${blocks[1]}"] .sl-exam-block-head .sl-exam-menu-holder > button`, "remove");
+    await frame.waitForFunction((id) => !document.querySelector(`.sl-exam-block[data-block="${id}"]`), { timeout: 10000 }, blocks[1]);
+    await undoLast(frame);
+    assert.deepEqual(await eventually(() => frame.$(`.sl-exam-block[data-block="${blocks[1]}"]`).then((found) => (found ? names(blocks[1], frame) : [])), ["Panache"]), ["Panache"]);
 
     // A page that is gone: marked dead with its stored path, the others linked.
     const { db } = openDatabase(run.databasePath);
@@ -15405,8 +15468,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     // the course, the focus on Cancel; then gone, the course without one.
     const chosen = await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: curriculum.id } });
     assert.equal(chosen.status, 200, JSON.stringify(chosen.json));
-    await openPage(page, `/exam/curricula/${curriculum.id}`, ".sl-exam-curriculum-toolbar");
-    await confirmInDialog(page, ".sl-exam-curriculum-delete", {
+    await openPage(frame, `/exam/curricula/${curriculum.id}`, ".sl-exam-curriculum-toolbar");
+    await confirmInDialog(frame, ".sl-exam-curriculum-delete", {
       between: (said) => {
         assert.match(said.title, /^Delete the curriculum /);
         assert.match(said.losses[0], /^its \d+ blocks with \d+ items$/);
@@ -15415,16 +15478,16 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
         assert.equal(said.focused, "Cancel");
       },
     });
-    await page.waitForFunction(() => window.location.pathname === "/exam/curricula", { timeout: 10000 });
-    assert.equal(new URL(page.url()).pathname, "/exam/curricula");
+    await frame.waitForFunction(() => window.location.pathname === "/exam/curricula", { timeout: 10000 });
+    assert.equal(new URL(frame.url()).pathname, "/exam/curricula");
     assert.equal((await fetchAs(teacher, `/exam/api/courses/${course.id}`)).json.curriculum, null);
     curriculum = null;
   });
 
   test("the picker (corpus-picker): kind tags in the curriculum's colours, TOPICS opened the first time, the folder last added from opened next, a moved folder falling back, cancel remembering nothing", async () => {
-    const made = (await fetchAs(teacher, "/exam/api/curricula", { method: "POST", body: { name: "Picker" } })).json;
+    const made = (await fetchAs(admin, "/exam/api/curricula", { method: "POST", body: { name: "Picker" } })).json;
     try {
-      await fetchAs(teacher, `/exam/api/curricula/${made.id}/blocks`, { method: "POST", body: { grade: 8, semester: 1, title: "Only" } });
+      await fetchAs(admin, `/exam/api/curricula/${made.id}/blocks`, { method: "POST", body: { grade: 8, semester: 1, title: "Only" } });
       await openPage(page, `/exam/curricula/${made.id}/grades/8`, ".sl-exam-block .sl-exam-add-pages");
       const key = "safelearn.picker.folder";
       await page.evaluate((name) => window.localStorage.removeItem(name), key);
@@ -15680,9 +15743,9 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
 
   test("filling: three items added fill three lessons and are ticked, one dragged in makes its lesson the chosen one, the choice crosses the holidays, a note survives a reload, removing with Undo, a week's note", async () => {
     await write({});
-    const set = await fetchAs(teacher, "/exam/api/curricula", { method: "POST", body: { name: "WMC Fill 8XPL" } });
+    const set = await fetchAs(admin, "/exam/api/curricula", { method: "POST", body: { name: "WMC Fill 8XPL" } });
     curriculum = set.json;
-    const block = (await fetchAs(teacher, `/exam/api/curricula/${curriculum.id}/blocks`, { method: "POST", body: { grade: 8, semester: 2, title: "Second" } })).json.blocks[0];
+    const block = (await fetchAs(admin, `/exam/api/curricula/${curriculum.id}/blocks`, { method: "POST", body: { grade: 8, semester: 2, title: "Second" } })).json.blocks[0];
     const filled = await fetchAs(teacher, `/exam/api/curriculum-blocks/${block.id}/items`, { method: "POST", body: { items: [pages.basics, pages.queries, pages.panache, pages.tech].map((path) => ({ kind: "page", path })) } });
     const itemIds = filled.json.blocks[0].items.map((item) => item.id);
     await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: curriculum.id } });
@@ -15738,7 +15801,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await page.waitForSelector('.sl-exam-plan-week[data-monday="2027-02-01"] .sl-exam-plan-week-note-field', { timeout: 10000 });
     assert.equal(await page.$eval('.sl-exam-plan-week[data-monday="2027-02-01"] .sl-exam-plan-week-note-field', (field) => field.value), "End of grade entry: 5 Feb");
     await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
-    await fetchAs(teacher, `/exam/api/curricula/${curriculum.id}`, { method: "DELETE" });
+    await fetchAs(admin, `/exam/api/curricula/${curriculum.id}`, { method: "DELETE" });
     curriculum = null;
   });
 
@@ -16047,7 +16110,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
 
   test("the course page: the curriculum's choice, the info page with the class's readability, the next lesson and nothing planned", async () => {
     await write({});
-    const made = (await fetchAs(teacher, "/exam/api/curricula", { method: "POST", body: { name: "WMC Course 8XPL" } })).json;
+    const made = (await fetchAs(admin, "/exam/api/curricula", { method: "POST", body: { name: "WMC Course 8XPL" } })).json;
     curriculum = made;
     await openPage(page, `/exam/courses/${course.id}`, ".sl-exam-course-plan-section");
     await page.select(".sl-exam-course-curriculum", String(made.id));
@@ -16070,7 +16133,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.equal(await page.$eval(".sl-exam-next-week", (link) => link.getAttribute("href")), `/exam/courses/${course.id}/plan?week=${next.monday}`);
     }
     await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
-    await fetchAs(teacher, `/exam/api/curricula/${made.id}`, { method: "DELETE" });
+    await fetchAs(admin, `/exam/api/curricula/${made.id}`, { method: "DELETE" });
     curriculum = null;
   });
 
@@ -16138,7 +16201,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
   }
 
   async function curriculumWithPages(name) {
-    const made = (await fetchAs(teacher, "/exam/api/curricula", { method: "POST", body: { name } })).json;
+    const made = (await fetchAs(admin, "/exam/api/curricula", { method: "POST", body: { name } })).json;
     curriculum = made;
     const { db } = openDatabase(run.databasePath);
     try {
@@ -16198,7 +16261,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
 
   // planning-names-and-tabs: the bar's Planning list for a course with a curriculum, and the names a reader sees.
   test("Planning leads to the course's curriculum, its lesson plan and the lesson log; the headings carry the new names in both languages", async () => {
-    const made = (await fetchAs(teacher, "/exam/api/curricula", { method: "POST", body: { name: "WMC Planning 8XPL" } })).json;
+    const made = (await fetchAs(admin, "/exam/api/curricula", { method: "POST", body: { name: "WMC Planning 8XPL" } })).json;
     try {
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: made.id } });
       // A course that chose no lesson plan: Planning holds Curriculum and Lesson log (several-lesson-plans D5).
@@ -16256,7 +16319,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     } finally {
       await setPreferences(teacher, {});
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
-      await fetchAs(teacher, `/exam/api/curricula/${made.id}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${made.id}`, { method: "DELETE" });
     }
   });
 
@@ -16321,7 +16384,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     } finally {
       await write({});
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
-      await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
     }
   });
 
@@ -16391,30 +16454,35 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       if (fixed) await page.removeScriptToEvaluateOnNewDocument(fixed.identifier);
       await put(course, { curriculumId: null });
       await fetchAs(teacher, `/exam/api/courses/${other.id}`, { method: "DELETE" });
-      await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${id}`, { method: "DELETE" });
       curriculum = null;
     }
   });
 
   test("the curriculum's page (planning-page-insights): an empty one leads on, pages that are gone counted and one replaced with Undo, blocks folded and remembered, a drop on a folded head, the list's numbers", async () => {
-    const focused = () => page.evaluate(() => document.activeElement?.closest("[data-focus]")?.dataset.focus ?? null);
+    const focused = (target = page) => target.evaluate(() => document.activeElement?.closest("[data-focus]")?.dataset.focus ?? null);
     const counts = (id) => page.$$eval(`.sl-exam-block[data-block="${id}"] .sl-exam-block-count`, (spans) => spans.map((span) => span.innerText.replace(/\s+/g, " ").trim()));
     const gone = () => page.evaluate(() => document.querySelector(".sl-exam-curriculum-gone strong")?.innerText ?? null);
-    const expanded = () => page.$$eval(".sl-exam-block-fold", (all) => all.map((button) => button.getAttribute("aria-expanded")));
-    const made = (await fetchAs(teacher, "/exam/api/curricula", { method: "POST", body: { name: "WMC Page 8XPL" } })).json;
+    const expanded = (target = page) => target.$$eval(".sl-exam-block-fold", (all) => all.map((button) => button.getAttribute("aria-expanded")));
+    const made = (await fetchAs(admin, "/exam/api/curricula", { method: "POST", body: { name: "WMC Page 8XPL" } })).json;
     const reopen = () => openPage(page, `/exam/curricula/${made.id}/grades/8`, ".sl-exam-curriculum .sl-exam-block");
+    // The blocks are an admin's (class-curriculum): the first step and a block's move are on the admin's page.
+    const frame = admin.page;
     try {
-      // Just created: the first step in words, the first semester's field open with the focus; its first block leads on to its pages.
-      await openPage(page, `/exam/curricula/${made.id}/grades/8`, ".sl-exam-curriculum-first");
-      assert.equal(await eventually(focused, "new-block-field-1"), "new-block-field-1");
-      assert.match(await page.$eval(".sl-exam-curriculum-first", (box) => box.innerText), /starts with a block[^]*MCP/);
-      await page.keyboard.type("Angular");
-      await page.keyboard.press("Enter");
-      await page.waitForSelector(".sl-exam-block", { timeout: 10000 });
-      const angular = await page.$eval(".sl-exam-block", (section) => Number(section.dataset.block));
-      assert.equal(await eventually(focused, `add-pages-${angular}`), `add-pages-${angular}`);
-      assert.equal(await page.$(".sl-exam-curriculum-first"), null);
-      assert.equal(await page.$(".sl-exam-foot-field"), null);
+      // Just created, a teacher is led nowhere: no first step and no field, the line that says who changes the frame.
+      await openPage(page, `/exam/curricula/${made.id}/grades/8`, ".sl-exam-frame-note");
+      assert.deepEqual([await page.$(".sl-exam-curriculum-first"), await page.$(".sl-exam-foot-field")], [null, null]);
+      // For an admin: the first step in words, the first semester's field open with the focus; its first block leads on to its pages.
+      await openPage(frame, `/exam/curricula/${made.id}/grades/8`, ".sl-exam-curriculum-first");
+      assert.equal(await eventually(() => focused(frame), "new-block-field-1"), "new-block-field-1");
+      assert.match(await frame.$eval(".sl-exam-curriculum-first", (box) => box.innerText), /starts with a block[^]*MCP/);
+      await frame.keyboard.type("Angular");
+      await frame.keyboard.press("Enter");
+      await frame.waitForSelector(".sl-exam-block", { timeout: 10000 });
+      const angular = await frame.$eval(".sl-exam-block", (section) => Number(section.dataset.block));
+      assert.equal(await eventually(() => focused(frame), `add-pages-${angular}`), `add-pages-${angular}`);
+      assert.equal(await frame.$(".sl-exam-curriculum-first"), null);
+      assert.equal(await frame.$(".sl-exam-foot-field"), null);
 
       // Two pages gone in one block, one in another.
       const { db } = openDatabase(run.databasePath);
@@ -16486,24 +16554,25 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.deepEqual(await eventually(stored, [[items[1]], [items[2], items[3], items[4], items[0]]]), [[items[1]], [items[2], items[3], items[4], items[0]]]);
       assert.deepEqual(await eventually(expanded, ["true", "true"]), ["true", "true"]);
       assert.equal(await eventually(focused, `item-brick-${items[2]}`), `item-brick-${items[2]}`);
-      // Folded, a block is dragged before another and both stay folded.
-      await click(page, '.sl-exam-semester[data-semester="1"] .sl-exam-fold-all');
-      await page.focus(`[data-focus="block-${docker}"]`);
-      await page.keyboard.down("Alt");
-      await page.keyboard.press("ArrowUp");
-      await page.keyboard.up("Alt");
-      const order = () => page.$$eval(".sl-exam-block", (all) => all.map((section) => Number(section.dataset.block)));
+      // Folded, a block is moved before another, by its admin, and both stay folded.
+      await openPage(frame, `/exam/curricula/${made.id}/grades/8`, ".sl-exam-curriculum .sl-exam-block");
+      await click(frame, '.sl-exam-semester[data-semester="1"] .sl-exam-fold-all');
+      await frame.focus(`[data-focus="block-${docker}"]`);
+      await frame.keyboard.down("Alt");
+      await frame.keyboard.press("ArrowUp");
+      await frame.keyboard.up("Alt");
+      const order = () => frame.$$eval(".sl-exam-block", (all) => all.map((section) => Number(section.dataset.block)));
       assert.deepEqual(await eventually(order, [docker, angular]), [docker, angular]);
-      assert.deepEqual(await expanded(), ["false", "false"]);
+      assert.deepEqual(await expanded(frame), ["false", "false"]);
     } finally {
-      await page.evaluate((id) => localStorage.removeItem(`sl-exam-curriculum-folded-${id}`), made.id);
-      await fetchAs(teacher, `/exam/api/curricula/${made.id}`, { method: "DELETE" });
+      for (const each of [page, frame]) await each.evaluate((id) => localStorage.removeItem(`sl-exam-curriculum-folded-${id}`), made.id);
+      await fetchAs(admin, `/exam/api/curricula/${made.id}`, { method: "DELETE" });
     }
   });
 
   test("the picker (planning-page-insights): a page's blocks named, a folder ticked as a whole without what the curriculum holds, all of a search, the ticks kept, added in the tree's order", async () => {
-    const made = (await fetchAs(teacher, "/exam/api/curricula", { method: "POST", body: { name: "WMC Ticks 8XPL" } })).json;
-    const post = (route, body) => fetchAs(teacher, `/exam/api/${route}`, { method: "POST", body });
+    const made = (await fetchAs(admin, "/exam/api/curricula", { method: "POST", body: { name: "WMC Ticks 8XPL" } })).json;
+    const post = async (route, body) => fetchAs(await frameOr(teacher, "POST", `/${route}`), `/exam/api/${route}`, { method: "POST", body });
     try {
       const jpa = (await post(`curricula/${made.id}/blocks`, { grade: 8, semester: 1, title: "JPA" })).json.blocks[0].id;
       const repetition = (await post(`curricula/${made.id}/blocks`, { grade: 8, semester: 1, title: "Repetition" })).json.blocks[1].id;
@@ -16556,7 +16625,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.ok(tree.includes(pages.queries), "a page may stand in two blocks");
     } finally {
       await page.evaluate(() => window.localStorage.removeItem("safelearn.picker.folder"));
-      await fetchAs(teacher, `/exam/api/curricula/${made.id}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${made.id}`, { method: "DELETE" });
     }
   });
 
@@ -16623,7 +16692,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.deepEqual((await panel()).blocks, []);
     } finally {
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
-      await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
       await write({});
     }
   });
@@ -16785,7 +16854,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
 
       // ---------------------------------------------------- the curriculum
       const open = () => openPage(page, `/exam/curricula/${curriculumId}/grades/8`, ".sl-exam-curriculum .sl-exam-block");
-      await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/blocks`, { method: "POST", body: { grade: 8, semester: 2, title: "Untouched" } });
+      await fetchAs(admin, `/exam/api/curricula/${curriculumId}/blocks`, { method: "POST", body: { grade: 8, semester: 2, title: "Untouched" } });
       await open();
       age();
       await colleagues(`/exam/api/curriculum-items/${itemIds[0]}`, "PATCH", { note: "slides 1-9" });
@@ -16803,7 +16872,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.equal(await eventually(line, null), null);
       await page.evaluate((id) => localStorage.removeItem(`sl-exam-curriculum-folded-${id}`), curriculumId);
     } finally {
-      await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
       await write({});
     }
   });
@@ -16850,7 +16919,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await page.waitForFunction(() => document.querySelectorAll('tr.sl-exam-plan-week[data-week^="1-"]').length === 2, { timeout: 10000 });
     assert.equal((await fetchAs(teacher, `/exam/api/forecasts/${id}`)).json.perWeek, 2);
     assert.deepEqual(await forecastLessons(id), ["Panache", "Basics", "Queries"]);
-    await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
+    await fetchAs(admin, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
     curriculum = null;
   });
 
@@ -16928,7 +16997,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await page.waitForFunction(() => !document.querySelector(".sl-exam-plan-ghost"), { timeout: 10000 });
     assert.deepEqual(await contents(first, second), ["-", "Kept"]);
     await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
-    await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+    await fetchAs(admin, `/exam/api/curricula/${id}`, { method: "DELETE" });
     curriculum = null;
   });
 
@@ -17048,7 +17117,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
         db.close();
       }
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
-      await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${id}`, { method: "DELETE" });
       curriculum = null;
       await write({});
     }
@@ -17183,7 +17252,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
         db.close();
       }
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
-      await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${id}`, { method: "DELETE" });
       curriculum = null;
       await write({});
     }
@@ -17267,7 +17336,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await page.waitForSelector("dialog[open] .sl-exam-forecast-due-lesson", { timeout: 10000 });
       await page.keyboard.press("Escape");
     } finally {
-      await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${id}`, { method: "DELETE" });
       curriculum = null;
     }
   });
@@ -17334,7 +17403,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     assert.equal((await fetchAs(student, `/exam/api/forecasts/${forecastId}`)).status, 403);
     assert.deepEqual(await fetchAs(student, `/exam/forecasts/${forecastId}`), await fetchAs(student, absent), "the page is not there");
     await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
-    await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+    await fetchAs(admin, `/exam/api/curricula/${id}`, { method: "DELETE" });
     curriculum = null;
   });
 
@@ -17418,7 +17487,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     } finally {
       await setOwnLessons(teacher, course.id, [{ weekday: 1, period: 1 }, { weekday: 1, period: 4, label: "POSE" }]);
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
-      await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${id}`, { method: "DELETE" });
       curriculum = null;
     }
   });
@@ -17529,7 +17598,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.deepEqual((await readMenus(page)).planning.entries.map((entry) => entry.text), ["Curriculum", "Lesson log"]);
     } finally {
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
-      await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${id}`, { method: "DELETE" });
       curriculum = null;
     }
   });
@@ -17601,7 +17670,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
   test("bricks (planning-bricks): items carry their kind, a brick is dragged by its surface into a slot, the block's counts follow, a click shows the note", async () => {
     const { id, itemIds } = await curriculumWithPages("WMC Bricks 8XPL");
     try {
-      await fetchAs(teacher, `/exam/api/curricula/${id}/blocks`, { method: "POST", body: { grade: 8, semester: 1, title: "Empty one" } });
+      await fetchAs(admin, `/exam/api/curricula/${id}/blocks`, { method: "POST", body: { grade: 8, semester: 1, title: "Empty one" } });
       await openPage(page, `/exam/curricula/${id}/grades/8`, ".sl-exam-curriculum .sl-exam-item");
       const blocks = await page.$$eval(".sl-exam-block", (sections) => sections.map((section) => Number(section.dataset.block)));
       assert.deepEqual(
@@ -17634,7 +17703,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("sl-exam-item-note")), true);
       assert.ok((await page.$eval(`${brick} .sl-exam-item-note`, (field) => field.getBoundingClientRect().width)) > 40, "shown with the focus");
     } finally {
-      await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${id}`, { method: "DELETE" });
       curriculum = null;
     }
   });
@@ -17663,7 +17732,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
         assert.ok(marks.every((mark) => !mark.endsWith(":after") || mark === last), `one place, one mark: ${path}`);
       }
     } finally {
-      await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${id}`, { method: "DELETE" });
       curriculum = null;
     }
   });
@@ -17699,7 +17768,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       }
     } finally {
       await page.setViewport(viewport);
-      await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${id}`, { method: "DELETE" });
       curriculum = null;
     }
   });
@@ -18036,7 +18105,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     } finally {
       await page.removeScriptToEvaluateOnNewDocument(fixed.identifier);
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
-      await fetchAs(teacher, `/exam/api/curricula/${id}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${id}`, { method: "DELETE" });
       curriculum = null;
     }
   });
@@ -18604,7 +18673,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.deepEqual(items.small, []);
       assert.deepEqual(items.overlapping, []);
     } finally {
-      await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
       curriculum = null;
       await write({});
     }
@@ -18651,28 +18720,32 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     // Ctrl+Z after removing a block brings it back; in a note's field it leaves the removal alone.
     const { id: curriculumId } = await curriculumWithPages("WMC Undo key 8XPL");
     try {
-      const second = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/blocks`, { method: "POST", body: { grade: 8, semester: 1, title: "Second" } })).json.blocks.find((block) => block.title === "Second").id;
-      await openPage(page, `/exam/curricula/${curriculumId}/grades/8`, ".sl-exam-curriculum .sl-exam-item");
+      const second = (await fetchAs(admin, `/exam/api/curricula/${curriculumId}/blocks`, { method: "POST", body: { grade: 8, semester: 1, title: "Second" } })).json.blocks.find((block) => block.title === "Second").id;
+      // Removing a block is an admin's (class-curriculum): on the admin's page.
+      const frame = admin.page;
+      await openPage(frame, `/exam/curricula/${curriculumId}/grades/8`, ".sl-exam-curriculum .sl-exam-item");
       const blocksNow = async () => (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`)).json.blocks.map((block) => block.title);
-      await runMenu(page, `.sl-exam-block[data-block="${second}"] .sl-exam-menu-holder > button`, "remove");
+      await runMenu(frame, `.sl-exam-block[data-block="${second}"] .sl-exam-menu-holder > button`, "remove");
       await eventually(blocksNow, ["JPA"]);
-      assert.equal(await page.$eval(".sl-exam-undo-notice:last-child .sl-exam-undo", (undo) => [undo.getAttribute("aria-keyshortcuts"), undo.title].join(" | ")), "Control+Z Meta+Z | Undo (Ctrl+Z)");
-      await page.waitForFunction(() => document.activeElement?.dataset.focus?.startsWith("block-"), { timeout: 10000 });
-      await page.keyboard.down("Control");
-      await page.keyboard.press("z");
-      await page.keyboard.up("Control");
+      await frame.waitForSelector(".sl-exam-undo-notice:last-child .sl-exam-undo", { timeout: 10000 });
+      assert.equal(await frame.$eval(".sl-exam-undo-notice:last-child .sl-exam-undo", (undo) => [undo.getAttribute("aria-keyshortcuts"), undo.title].join(" | ")), "Control+Z Meta+Z | Undo (Ctrl+Z)");
+      await frame.waitForFunction(() => document.activeElement?.dataset.focus?.startsWith("block-"), { timeout: 10000 });
+      await frame.keyboard.down("Control");
+      await frame.keyboard.press("z");
+      await frame.keyboard.up("Control");
       assert.deepEqual(await eventually(blocksNow, ["JPA", "Second"]), ["JPA", "Second"]);
-      await page.waitForSelector(`.sl-exam-block[data-block="${second}"]`, { timeout: 10000 });
-      await runMenu(page, `.sl-exam-block[data-block="${second}"] .sl-exam-menu-holder > button`, "remove");
+      await frame.waitForSelector(`.sl-exam-block[data-block="${second}"]`, { timeout: 10000 });
+      await runMenu(frame, `.sl-exam-block[data-block="${second}"] .sl-exam-menu-holder > button`, "remove");
       await eventually(blocksNow, ["JPA"]);
-      await page.focus(".sl-exam-item .sl-exam-item-note");
-      await page.keyboard.down("Control");
-      await page.keyboard.press("z");
-      await page.keyboard.up("Control");
+      await frame.focus(".sl-exam-item .sl-exam-item-note");
+      await frame.keyboard.down("Control");
+      await frame.keyboard.press("z");
+      await frame.keyboard.up("Control");
       await new Promise((resolve) => setTimeout(resolve, 800));
+      await savedOn(frame);
       assert.deepEqual(await blocksNow(), ["JPA"], "Ctrl+Z in a field is the field's own");
     } finally {
-      await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
       curriculum = null;
       await write({});
     }
@@ -18734,7 +18807,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await click(page, forecastCell(3));
       assert.deepEqual(await eventually(async () => (await forecastLessons(forecastId))[1], "F2+Planned text"), "F2+Planned text");
     } finally {
-      await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
       curriculum = null;
       await write({});
     }
@@ -18788,15 +18861,17 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await page.waitForFunction(() => document.activeElement?.classList.contains("sl-exam-plan-cell"), { timeout: 10000 });
 
       // The focus after "Remove block": the next block, else the previous, else the semester's field for a new block.
-      const second = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}/blocks`, { method: "POST", body: { grade: 8, semester: 1, title: "Second" } })).json.blocks.find((block) => block.title === "Second").id;
+      const second = (await fetchAs(admin, `/exam/api/curricula/${curriculumId}/blocks`, { method: "POST", body: { grade: 8, semester: 1, title: "Second" } })).json.blocks.find((block) => block.title === "Second").id;
       const first = (await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`)).json.blocks.find((block) => block.title === "JPA").id;
-      await openPage(page, `/exam/curricula/${curriculumId}/grades/8`, ".sl-exam-curriculum .sl-exam-item");
-      await runMenu(page, `.sl-exam-block[data-block="${first}"] .sl-exam-menu-holder > button`, "remove");
-      await page.waitForFunction((id) => document.activeElement?.dataset.focus === `block-${id}`, { timeout: 10000 }, second);
-      await runMenu(page, `.sl-exam-block[data-block="${second}"] .sl-exam-menu-holder > button`, "remove");
-      await page.waitForFunction(() => document.activeElement?.dataset.focus === "new-block-1", { timeout: 10000 });
+      // Removing a block is an admin's (class-curriculum): on the admin's page.
+      const frame = admin.page;
+      await openPage(frame, `/exam/curricula/${curriculumId}/grades/8`, ".sl-exam-curriculum .sl-exam-item");
+      await runMenu(frame, `.sl-exam-block[data-block="${first}"] .sl-exam-menu-holder > button`, "remove");
+      await frame.waitForFunction((id) => document.activeElement?.dataset.focus === `block-${id}`, { timeout: 10000 }, second);
+      await runMenu(frame, `.sl-exam-block[data-block="${second}"] .sl-exam-menu-holder > button`, "remove");
+      await frame.waitForFunction(() => document.activeElement?.dataset.focus === "new-block-1", { timeout: 10000 });
     } finally {
-      await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
       curriculum = null;
       await write({});
     }
@@ -18817,9 +18892,13 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await page.waitForFunction(() => !document.querySelector("dialog.sl-exam-danger[open]"), { timeout: 10000 });
       assert.equal((await fetchAs(teacher, `/exam/api/forecasts/${forecastId}`)).status, 200, "Enter at once deletes nothing");
 
-      // The curriculum's dialog: blocks and items, the lesson plan by name, the course; then deleted.
+      // The curriculum's dialog: blocks and items, the lesson plan by name, the course; then deleted. Deleting it is an
+      // admin's (class-curriculum): a teacher's first page has no such button.
       await openPage(page, `/exam/curricula/${curriculumId}`, ".sl-exam-curriculum-toolbar");
-      await confirmInDialog(page, ".sl-exam-curriculum-delete", {
+      assert.equal(await page.$(".sl-exam-curriculum-delete"), null);
+      const frame = admin.page;
+      await openPage(frame, `/exam/curricula/${curriculumId}`, ".sl-exam-curriculum-toolbar");
+      await confirmInDialog(frame, ".sl-exam-curriculum-delete", {
         between: (said) => {
           assert.equal(said.title, "Delete the curriculum WMC Delete 8XPL");
           assert.deepEqual(said.losses, ["its 1 blocks with 4 items", "1 lesson plan: Main", "the curriculum of 1 course: 8XPL WMC"]);
@@ -18827,33 +18906,35 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
           assert.equal(said.focused, "Cancel");
         },
       });
-      await page.waitForFunction(() => window.location.pathname === "/exam/curricula", { timeout: 10000 });
+      await frame.waitForFunction(() => window.location.pathname === "/exam/curricula", { timeout: 10000 });
       assert.equal((await fetchAs(teacher, `/exam/api/forecasts/${forecastId}`)).status, 404, "its lesson plan is gone");
       assert.deepEqual(await contents("2027-03-01|1"), ["Stays"], "the lesson log stays");
       // Without lesson plans and courses the dialog names only the blocks.
-      const bare = (await fetchAs(teacher, "/exam/api/curricula", { method: "POST", body: { name: "Bare" } })).json;
+      const bare = (await fetchAs(admin, "/exam/api/curricula", { method: "POST", body: { name: "Bare" } })).json;
       try {
-        await openPage(page, `/exam/curricula/${bare.id}`, ".sl-exam-curriculum-toolbar");
-        const said = await openDangerDialog(page, ".sl-exam-curriculum-delete");
+        await openPage(frame, `/exam/curricula/${bare.id}`, ".sl-exam-curriculum-toolbar");
+        const said = await openDangerDialog(frame, ".sl-exam-curriculum-delete");
         assert.deepEqual(said.losses, ["its 0 blocks with 0 items"]);
         assert.equal(said.note, "This cannot be undone.");
-        await page.keyboard.press("Escape");
+        await frame.keyboard.press("Escape");
       } finally {
-        await fetchAs(teacher, `/exam/api/curricula/${bare.id}`, { method: "DELETE" });
+        await fetchAs(admin, `/exam/api/curricula/${bare.id}`, { method: "DELETE" });
       }
     } finally {
       await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "PUT", body: { curriculumId: null } });
-      await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
+      await fetchAs(admin, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
       curriculum = null;
       await write({});
     }
   });
-  test("one curriculum over the grades of its subject (subject-curriculum): the first page from empty to blocks moved by keyboard and what it tells, the page of a grade, a block taken in and given back in the lesson log", async () => {
+  test("one curriculum over the grades of its subject (subject-curriculum): the first page from empty to blocks moved by keyboard and what it tells, the page of a grade; the lesson log of a class without a study programme lists the other grades' blocks for reading, with nothing to take in (class-curriculum)", async () => {
+    // The first page changes the frame of the curriculum, which is an admin's (class-curriculum): on the admin's page, until the teacher's lesson log.
+    page = admin.page;
     const focused = () => page.evaluate(() => document.activeElement?.closest("[data-focus]")?.dataset.focus ?? null);
     const announced = () => page.evaluate(() => [...document.querySelectorAll('[aria-live="polite"], [role="status"]')].map((live) => live.textContent.trim()).filter(Boolean).join(" | "));
     const shots = process.env.SAFELEARN_TEST_SHOTS;
     const shot = async (name) => (shots ? page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true }) : null);
-    const api = (address, method, body) => fetchAs(teacher, `/exam/api${address}`, { method, body });
+    const api = async (address, method, body) => fetchAs(await frameOr(teacher, method, address), `/exam/api${address}`, { method, body });
     const made = (await api("/curricula", "POST", { name: "WMC Subject 8XPL" })).json;
     const blocksOf = async () => (await api(`/curricula/${made.id}/subject`)).json.blocks.map((block) => `${block.grade}.${block.semester} ${block.title}`);
     const before = page.viewport();
@@ -18879,6 +18960,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await api(`/curriculum-blocks/${kubernetes.id}/items`, "POST", { items: [{ kind: "page", path: pages.basics }, { kind: "page", path: pages.homework }] });
       await api(`/curricula/${made.id}/blocks`, "POST", { grade: 8, semester: 1, title: "Architecture" });
       await api(`/curricula/${made.id}/ticks`, "PUT", { path: pages.basics, competenceId: competences[1].id, ticked: true });
+      await savedOn(page);
       await openPage(page, `/exam/curricula/${made.id}`, ".sl-exam-subject-block");
       assert.deepEqual(await page.$$eval(".sl-exam-subject-table th.sl-exam-subject-grade", (heads) => heads.map((head) => head.innerText.trim())), ["Grade 7", "Grade 8"]);
       assert.match(await page.$eval(".sl-exam-subject-told", (told) => told.innerText), /8\.1\.2 Run on Kubernetes is carried only by the block Kubernetes of grade 7/);
@@ -18935,6 +19017,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await api(`/curriculum-blocks/${oauth.id}`, "DELETE");
 
       // Narrow: one grade at a time, chosen above the table; nothing wider than the screen.
+      await savedOn(page);
       await page.setViewport({ width: 390, height: 844 });
       await openPage(page, `/exam/curricula/${made.id}`, ".sl-exam-subject-tabs");
       const visibleGrades = () => page.$$eval(".sl-exam-subject-table th.sl-exam-subject-grade", (heads) => heads.filter((head) => head.offsetParent !== null).map((head) => head.innerText.trim()));
@@ -18959,7 +19042,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await openPage(page, "/exam/curricula", `tr[data-curriculum="${made.id}"]`);
       assert.deepEqual(await page.$$eval(`tr[data-curriculum="${made.id}"] .sl-exam-grade-link`, (links) => links.map((link) => link.getAttribute("href").replace(/\?.*/, ""))), [`/exam/curricula/${made.id}/grades/7`, `/exam/curricula/${made.id}/grades/8`]);
 
-      // The course of 8XPL works on grade 8: its page says so, its lesson log lists Architecture and reaches grade 7 on demand.
+      // The course of 8XPL works on grade 8: its page says so, its lesson log lists Architecture and reaches grade 7 on demand. The teacher's again.
+      page = teacher.page;
       await api(`/courses/${course.id}`, "PUT", { curriculumId: made.id });
       await openPage(page, `/exam/courses/${course.id}`, ".sl-exam-course-grade");
       assert.match(await page.$eval(".sl-exam-course-grade", (line) => line.innerText), /works on grade 8/);
@@ -18970,23 +19054,28 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.deepEqual(await panelBlocks(), ["Architecture"]);
       assert.equal(await page.$eval('[data-focus="panel-other-grades"]', (toggle) => `${toggle.innerText.trim()}|${toggle.getAttribute("aria-expanded")}`), "Other grades (1 block)|false");
       await click(page, '[data-focus="panel-other-grades"]');
-      await page.waitForSelector(`[data-focus="panel-take-in-${kubernetes.id}"]`, { timeout: 10000 });
+      // Taking a block in for a course is gone (class-curriculum): a block is moved for a class on the class's board, which
+      // 8XPL - grade 8, of no study programme - has none of. The other grade's block is listed for reading alone.
+      const other = `.sl-exam-plan-other-grades .sl-exam-plan-panel-block.is-other-grade[data-block="${kubernetes.id}"]`;
+      await page.waitForSelector(other, { timeout: 10000 });
+      assert.equal(await eventually(focused, "panel-other-grades"), "panel-other-grades");
+      assert.equal(await page.$eval('[data-focus="panel-other-grades"]', (toggle) => toggle.getAttribute("aria-expanded")), "true");
+      assert.deepEqual(await page.$$eval(".sl-exam-plan-other-grade", (grades) => grades.map((grade) => [grade.dataset.grade, grade.querySelector("h3").innerText, [...grade.querySelectorAll(".sl-exam-plan-panel-block h4")].map((head) => head.innerText)])), [["7", "Grade 7", ["Kubernetes"]]]);
+      assert.match(await page.$eval(`${other} .sl-exam-plan-panel-block-head`, (head) => head.innerText), /Kubernetes[^]*Second semester, 2 entries/, "its title, its place and what it holds");
+      assert.equal(await page.$(`${other} :is(button, a, [draggable="true"], .sl-exam-plan-panel-items)`), null, "nothing to press and nothing to drag in the block");
+      assert.equal(await page.$('[data-focus^="panel-take-in-"], [data-focus^="panel-give-back-"], .is-taken-in, .is-moved-in, .sl-exam-plan-taken, .sl-exam-plan-board-link, .sl-exam-plan-other-body .sl-exam-plan-panel-hint'), null, "no take-in, no give-back and no way to a board the class has none of");
       await shot("panel-other-grades");
-      await click(page, `[data-focus="panel-take-in-${kubernetes.id}"]`);
-      assert.deepEqual(await eventually(panelBlocks, ["Architecture", "Kubernetes"]), ["Architecture", "Kubernetes"]);
-      assert.match(await page.$eval(".sl-exam-plan-panel-block.is-taken-in", (block) => block.innerText), /taken in from grade 7[^]*Give back/);
-      assert.equal(await eventually(focused, `panel-give-back-${kubernetes.id}`), `panel-give-back-${kubernetes.id}`);
-      assert.deepEqual((await api(`/courses/${course.id}/plan`)).json.takenIn.map((each) => each.title), ["Kubernetes"]);
-      await shot("panel-taken-in");
-      // Given back, and Undo takes it in again; opened anew, so the only notice is this one's.
-      await openPage(page, `/exam/courses/${course.id}/plan`, `[data-focus="panel-give-back-${kubernetes.id}"]`);
-      await click(page, `[data-focus="panel-give-back-${kubernetes.id}"]`);
-      assert.deepEqual(await eventually(panelBlocks, ["Architecture"]), ["Architecture"]);
-      await page.waitForSelector(".sl-exam-undo-notices .sl-exam-undo", { timeout: 10000 });
-      await click(page, ".sl-exam-undo-notices .sl-exam-undo");
-      assert.deepEqual(await eventually(panelBlocks, ["Architecture", "Kubernetes"]), ["Architecture", "Kubernetes"]);
+      assert.deepEqual(await panelBlocks(), ["Architecture"], "the course's own blocks are as they were");
+      const plan = (await api(`/courses/${course.id}/plan`)).json;
+      assert.deepEqual(["takenIn" in plan, plan.classBoard ?? null, plan.movedIn ?? []], [false, null, []]);
+      // The route that took a block in is gone: the module answers nothing to it (404 at its router, `exam-plan-routes`), and the lesson log is as it was.
+      const taken = await api(`/courses/${course.id}/plan/blocks`, "PUT", { takeIn: [kubernetes.id] });
+      assert.equal(taken.json ?? null, null, "no answer of the module");
+      await openPage(page, `/exam/courses/${course.id}/plan`, ".sl-exam-plan-panel-block");
+      assert.deepEqual([await panelBlocks(), await page.$(".is-taken-in, .is-moved-in")], [["Architecture"], null]);
     } finally {
-      await page.setViewport(before);
+      page = teacher.page;
+      await admin.page.setViewport(before);
       await api(`/courses/${course.id}`, "PUT", { curriculumId: null });
       await api(`/curricula/${made.id}`, "DELETE");
       curriculum = null;
@@ -19023,7 +19112,7 @@ describe("graded work from planning (assessments-from-planning)", () => {
   const categories = [];
 
   const api = async (path, method = "GET", body = undefined) => {
-    const answer = await fetchAs(teacher, `/exam/api${path}`, body === undefined ? { method } : { method, body });
+    const answer = await fetchAs(await frameOr(teacher, method, path), `/exam/api${path}`, body === undefined ? { method } : { method, body });
     assert.equal(answer.status, 200, `${method} ${path}: ${JSON.stringify(answer.json)}`);
     return answer.json;
   };
@@ -19161,7 +19250,7 @@ describe("graded work from planning (assessments-from-planning)", () => {
       db.close();
     }
     await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "DELETE" });
-    await fetchAs(teacher, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
+    await fetchAs(admin, `/exam/api/curricula/${curriculumId}`, { method: "DELETE" });
     await deleteClassAsAdmin(klass.id);
   });
 
@@ -20857,6 +20946,7 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
   const described = "Students can design distributed systems and implement them.";
   const classmate = "co-classmate";
   let teacher;
+  let admin;
   let student;
   let page;
   let klass;
@@ -20867,7 +20957,7 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
   let categories = [];
 
   const post = async (url, body, method = "POST") => {
-    const answer = await fetchAs(teacher, `/exam/api${url}`, { method, body });
+    const answer = await fetchAs(await frameOr(teacher, method, url), `/exam/api${url}`, { method, body });
     assert.equal(answer.status, 200, `${method} ${url}: ${JSON.stringify(answer.json)}`);
     return answer.json;
   };
@@ -20878,7 +20968,7 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     const item = now.blocks.flatMap((block) => block.items).find((each) => each.path === which || each.text === which);
     return item.competences.map((id) => now.competences.find((each) => each.id === id).number);
   };
-  const openCurriculum = () => openPage(page, `/exam/curricula/${curriculum.id}/grades/9`, ".sl-exam-competence-list .sl-exam-competence");
+  const openCurriculum = async () => (await savedOn(page), openPage(page, `/exam/curricula/${curriculum.id}/grades/9`, ".sl-exam-competence-list .sl-exam-competence"));
   const itemOf = (which) => curriculum.blocks.flatMap((block) => block.items).find((each) => each.path === which || each.text === which);
   const box = (item, number) => `[data-tick="${item.id}-${curriculum.competences[number - 1].id}"]`;
   const counts = (block) => page.$$eval(`[data-counts="${block.id}"] .sl-exam-ticks-count`, (cells) => cells.map((cell) => cell.querySelector("[aria-hidden]")?.textContent ?? ""));
@@ -20903,7 +20993,10 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     page = teacher.page;
     student = await sharedSession("student");
     await reauthenticate(student);
+    admin = await sharedSession("admin");
+    await reauthenticate(admin);
     await setPreferences(teacher, {});
+    await setPreferences(admin, {});
     absent = student.username.toLowerCase();
     const { year } = await examFixture(teacher);
     const made = await createClassFor(teacher, year.id, { name: "9XCO", students: [absent, classmate] });
@@ -20929,12 +21022,20 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     for (const { id } of (await sheet()).columns) await fetchAs(teacher, `/exam/api/assessments/${id}`, { method: "DELETE" });
     for (const category of categories) await fetchAs(teacher, `/exam/api/pool/categories/${category}`, { method: "DELETE" });
     await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "DELETE" });
-    if (curriculum) await fetchAs(teacher, `/exam/api/curricula/${curriculum.id}`, { method: "DELETE" });
+    if (curriculum) await fetchAs(admin, `/exam/api/curricula/${curriculum.id}`, { method: "DELETE" });
     assert.equal((await deleteClassAsAdmin(klass.id)).status, 200, "nothing of the group stays");
-    await page.setViewport({ width: 1280, height: 900 });
+    for (const each of [teacher.page, admin.page]) await each.setViewport({ width: 1280, height: 900 });
+  });
+
+  // The frame of a curriculum - its competences and that it exists - is an admin's (class-curriculum):
+  // a test that changes it runs on the admin's page, every other on the teacher's.
+  beforeEach(async () => {
+    page = teacher.page;
+    await savedOn(admin.page);
   });
 
   test("the section: empty with its sentence and no columns; four added in a row, a taken name told at the field, renamed, described, moved, removed with its ticks and back by Undo", async () => {
+    page = admin.page;
     await page.setViewport({ width: 1280, height: 900 });
     await openPage(page, `/exam/curricula/${curriculum.id}/grades/9`, ".sl-exam-competences");
     assert.match(await page.$eval(".sl-exam-competences-empty", (text) => text.textContent), /what students are to be able to do.*over MCP/s);
@@ -21006,12 +21107,14 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
 
     // Folded to its heading, remembered.
     await click(page, '[data-focus="fold-competences"]');
+    await savedOn(page);
     await openPage(page, `/exam/curricula/${curriculum.id}/grades/9`, ".sl-exam-competences");
     assert.deepEqual(await page.$eval(".sl-exam-competences", (section) => [section.querySelector("h2").textContent, section.querySelector(".sl-exam-competence-list").getClientRects().length]), ["Competences (4)", 0]);
     await click(page, '[data-focus="fold-competences"]');
   });
 
   test("the description stands at the number and the name, on mouse-over and focus, and Escape closes it while the focus stays", async () => {
+    page = admin.page;
     await openCurriculum();
     const number = `.sl-exam-ticks-number[data-competence="${curriculum.competences[1].id}"]`;
     await page.hover(number);
@@ -21024,6 +21127,19 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     assert.equal(await eventually(tip, null), null);
     assert.equal(await focused(), `competence-name-${curriculum.competences[1].id}`, "the focus stays");
     assert.match(await page.$eval(number, (button) => document.getElementById(button.getAttribute("aria-describedby")).textContent), /^First semester\. taught in grade 9\. Students can design/, "and assistive technology reads it");
+
+    // A teacher reads the competences as text: no control that adds, renames, places, moves or removes one, and the description at the name all the same.
+    page = teacher.page;
+    await openCurriculum();
+    assert.deepEqual(await listed(), ["Explain it", ...names.slice(1)]);
+    assert.equal(await page.$('.sl-exam-competences :is(button[data-focus^="competence-name-"], [data-focus^="competence-remove-"], [data-focus^="competence-semester-"], [data-focus^="competence-text-"], [data-competence-handle], [data-focus="new-competence"], [data-focus="new-legal"])'), null, "no control of the frame");
+    assert.match(await page.$eval(".sl-exam-frame-note", (note) => note.textContent), /administration/i);
+    const name = `[data-competence-row="${curriculum.competences[1].id}"] .sl-exam-competence-name`;
+    await page.focus(name);
+    assert.match(await eventually(tip, (text) => text !== null), /Students can design/);
+    await page.keyboard.press("Escape");
+    assert.equal(await eventually(tip, null), null);
+    assert.equal(await page.$eval(name, (text) => text === document.activeElement), true, "the focus stays");
   });
 
   test("ticks beside the bricks: saved without a reload, the same page following, the blocks' counts, derived ticks, the mark without graded work, the arrow keys and a folded block", async () => {
@@ -21256,7 +21372,8 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
   });
 
   test("deleting the curriculum names its competences among what is lost", async () => {
-    // Deleting is on the curriculum's first page.
+    // Deleting is on the curriculum's first page, for an admin.
+    page = admin.page;
     await openPage(page, `/exam/curricula/${curriculum.id}`, ".sl-exam-curriculum-toolbar");
     await openDangerDialog(page, ".sl-exam-curriculum-delete");
     assert.match(await page.$eval("dialog[open]", (dialog) => dialog.textContent), /its 4 competences with their ticks/);
@@ -21272,6 +21389,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
   const legalNames = ["Verteilte Systeme entwickeln und testen", "Sichere mobile Applikationen", "Projekte dokumentieren"];
   const classmate = "lc-classmate";
   let teacher;
+  let admin;
   let student;
   let page;
   let klass;
@@ -21284,13 +21402,13 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
   let absent;
 
   const post = async (url, body, method = "POST") => {
-    const answer = await fetchAs(teacher, `/exam/api${url}`, { method, body });
+    const answer = await fetchAs(await frameOr(teacher, method, url), `/exam/api${url}`, { method, body });
     assert.equal(answer.status, 200, `${method} ${url}: ${JSON.stringify(answer.json)}`);
     return answer.json;
   };
   const stored = async (id = curriculum.id) => (await fetchAs(teacher, `/exam/api/curricula/${id}`)).json;
   const labels = async () => (await stored()).competences.map((each) => `${each.label} ${each.name}`);
-  const openCurriculum = (id = curriculum.id) => openPage(page, `/exam/curricula/${id}/grades/9`, ".sl-exam-competences");
+  const openCurriculum = async (id = curriculum.id) => (await savedOn(page), openPage(page, `/exam/curricula/${id}/grades/9`, ".sl-exam-competences"));
   /** The section as it is drawn: each group's row and the labels and names below it. */
   const drawn = () =>
     page.$$eval(".sl-exam-legal", (groups) =>
@@ -21315,7 +21433,10 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     page = teacher.page;
     student = await sharedSession("student");
     await reauthenticate(student);
+    admin = await sharedSession("admin");
+    await reauthenticate(admin);
     await setPreferences(teacher, {});
+    await setPreferences(admin, {});
     absent = student.username.toLowerCase();
     const { year } = await examFixture(teacher);
     const made = await createClassFor(teacher, year.id, { name: "9XLC", students: [absent, classmate] });
@@ -21340,12 +21461,20 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     if (!klass) return;
     for (const { id } of (await sheet()).columns) await fetchAs(teacher, `/exam/api/assessments/${id}`, { method: "DELETE" });
     await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "DELETE" });
-    for (const each of [curriculum, flat, wide, lanes, plain]) if (each) await fetchAs(teacher, `/exam/api/curricula/${each.id}`, { method: "DELETE" });
+    for (const each of [curriculum, flat, wide, lanes, plain]) if (each) await fetchAs(admin, `/exam/api/curricula/${each.id}`, { method: "DELETE" });
     assert.equal((await deleteClassAsAdmin(klass.id)).status, 200, "nothing of the group stays");
-    await page.setViewport({ width: 1280, height: 900 });
+    for (const each of [teacher.page, admin.page]) await each.setViewport({ width: 1280, height: 900 });
+  });
+
+  // The frame of a curriculum - its competences and that it exists - is an admin's (class-curriculum):
+  // a test that changes it runs on the admin's page, every other on the teacher's.
+  beforeEach(async () => {
+    page = teacher.page;
+    await savedOn(admin.page);
   });
 
   test("two levels: group rows with number, name and count, the competences labelled below; two added to a group in a row", async () => {
+    page = admin.page;
     await page.setViewport({ width: 1280, height: 900 });
     await openCurriculum();
     assert.deepEqual(await drawn(), [
@@ -21372,6 +21501,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
   });
 
   test("the regulation's sentence, Lehrstoff and source at a legal competence's row: on mouse-over, on focus, gone by Escape; edited at the row", async () => {
+    page = admin.page;
     await openCurriculum();
     const [first, second] = curriculum.legalCompetences;
     await page.hover(`[data-legal-row="${first.id}"] .sl-exam-legal-name`);
@@ -21410,6 +21540,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
   });
 
   test("moving: by keyboard into the next group, announced; by dragging into another group; a legal competence with its group; every tick stays", async () => {
+    page = admin.page;
     await post(`/curricula/${curriculum.id}/ticks`, { path: pages.basics, competenceId: idOf("9.1.4"), ticked: true }, "PUT");
     await openCurriculum();
     const moved = idOf("9.1.4");
@@ -21461,6 +21592,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
   });
 
   test("a gap is told by a sign and by words and counted in the folded heading; removing a legal competence removes no competence, and Undo links them again", async () => {
+    page = admin.page;
     await openCurriculum();
     await click(page, '[data-focus="new-legal"]');
     await page.waitForFunction(() => document.activeElement?.dataset.focus === "new-legal-field", { timeout: 10000 });
@@ -21495,6 +21627,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
   });
 
   test("a curriculum without legal competences lists its competences without a group row, labelled by their place", async () => {
+    page = admin.page;
     flat = await post("/curricula", { name: "DDP Flat 9XLC" });
     for (const name of ["Daten modellieren", "Dashboards bauen"]) await post(`/curricula/${flat.id}/competences`, { name, grade: 9 });
     await openCurriculum(flat.id);
@@ -21766,6 +21899,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
 
   test("deleting the curriculum names both levels among what is lost", async () => {
     // Deleting is on the curriculum's first page.
+    page = admin.page;
     await openPage(page, `/exam/curricula/${curriculum.id}`, ".sl-exam-curriculum-toolbar");
     await openDangerDialog(page, ".sl-exam-curriculum-delete");
     assert.match(await page.$eval("dialog[open]", (dialog) => dialog.textContent), /its 3 legal competences.*its 8 competences with their ticks/s);

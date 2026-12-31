@@ -19,11 +19,12 @@ import { addCompetence, addLegalCompetence } from "../exam/competences.js";
 import { addBlock, addItems, createCurriculum } from "../exam/curriculum.js";
 import { openDatabase } from "../exam/db.js";
 import { createForecast } from "../exam/forecast.js";
+import { setProgramme } from "../exam/programmes.js";
 import { parsePeriods } from "../exam/client/periods.js";
 import { examTools } from "../exam/mcp-tools/index.js";
 import { mcpRequestFor } from "../middlewares/mcp/auth.js";
 import { scanFiles } from "../obsidian.js";
-import { enterTeacher } from "./exam-fixtures.js";
+import { enterLessons, enterTeacher } from "./exam-fixtures.js";
 import { people, planRoutes } from "./plan-routes.js";
 
 const periods = parsePeriods("1=08:00-08:50,2=08:55-09:45,3=10:00-10:50,4=10:55-11:45");
@@ -161,31 +162,59 @@ describe("a curriculum over its grades (subject-curriculum)", () => {
     assert.deepEqual([four.grade, four.blocks.map((block) => block.title), four.competences.map((each) => each.label)], [4, ["JPA"], ["4.1.1"]]);
     assert.equal((await call("get", `/curricula/${made.id}`)).json.blocks.length, 2, "the whole curriculum without a grade");
     // A block added on the page of grade 4 answers grade 4; on the first page, the subject.
-    const onGrade = (await call("post", `/curricula/${made.id}/blocks`, { grade: 4, semester: 2, title: "Docker" }, { view: "grade 4" })).json;
+    // The blocks and the competences are the frame, an admin's (class-curriculum): a teacher's write is refused and changes nothing.
+    const admin = { who: people.admin };
+    assert.equal((await call("post", `/curricula/${made.id}/blocks`, { grade: 4, semester: 2, title: "Docker" }, { view: "grade 4" })).status, 403);
+    assert.equal((await call("get", `/curricula/${made.id}`)).json.blocks.length, 2);
+    const onGrade = (await call("post", `/curricula/${made.id}/blocks`, { grade: 4, semester: 2, title: "Docker" }, { ...admin, view: "grade 4" })).json;
     assert.deepEqual([onGrade.grade, onGrade.blocks.map((block) => block.title)], [4, ["JPA", "Docker"]]);
-    const onSubject = (await call("put", `/curriculum-blocks/${made.llms.id}/move`, { grade: 4, semester: 2, position: 0 }, { view: "subject" })).json;
+    const onSubject = (await call("put", `/curriculum-blocks/${made.llms.id}/move`, { grade: 4, semester: 2, position: 0 }, { ...admin, view: "subject" })).json;
     assert.deepEqual([onSubject.blocks.map((block) => [block.grade, block.semester, block.title]), onSubject.told.length, onSubject.blocks.some((block) => Array.isArray(block.items))], [[[4, 1, "JPA"], [4, 2, "LLMs"], [4, 2, "Docker"]], 2, false]);
     // An assignment on the first page: the competence of grade 5 taught in grade 4.
-    const assigned = (await call("patch", `/competences/${made.competences[1]}`, { grade: 4 }, { view: "subject" })).json;
+    const assigned = (await call("patch", `/competences/${made.competences[1]}`, { grade: 4 }, { ...admin, view: "subject" })).json;
     assert.deepEqual(assigned.told.find((each) => each.grade === 5).legal[0].forward, [{ id: made.competences[1], grade: 4 }]);
-    assert.equal((await call("post", `/curricula/${made.id}/blocks`, { semester: 1, title: "No grade" })).error?.key, "exam.errors.curriculum.grade");
+    assert.equal((await call("post", `/curricula/${made.id}/blocks`, { semester: 1, title: "No grade" }, admin)).error?.key, "exam.errors.curriculum.grade");
     for (const path of [`/curricula/${made.id}/subject`, `/curricula/${made.id}?grade=4`]) assert.equal((await call("get", path, undefined, { who: people.student })).status, 403, path);
   });
 
-  test("a lesson plan is created for a grade; a block is taken in for a course and given back with Undo, for who sees the class", async () => {
+  test("a lesson plan is created for a grade; a class places a block of another grade in its own and returns it to the school's, with Undo, for who teaches the subject there", async () => {
     const made = subject();
     assert.equal((await call("post", `/curricula/${made.id}/forecasts`, { name: "WMC 4" })).error?.key, "exam.errors.forecast.grade");
     const plan = (await call("post", `/curricula/${made.id}/forecasts`, { name: "WMC 4", grade: 4 })).json;
     assert.equal(plan.grade, 4);
     assert.equal((await call("put", `/forecasts/${plan.id}`, { grade: 5 })).json.grade, 5);
-    const taken = await call("put", `/courses/${made.course.id}/plan/blocks`, { takeIn: [made.llms.id] });
-    assert.deepEqual(taken.json.takenIn.map((each) => [each.blockId, each.grade, each.title, each.by]), [[made.llms.id, 5, "LLMs", people.teacher.preferred_username]]);
-    assert.ok(taken.undo);
-    assert.equal((await call("put", `/courses/${made.course.id}/plan/blocks`, { takeIn: [made.jpa.id] })).error?.key, "exam.errors.courseBlocks.ownGrade");
-    const back = await call("put", `/courses/${made.course.id}/plan/blocks`, { giveBack: [made.llms.id] });
-    assert.deepEqual(back.json.takenIn, []);
+
+    // Taking a block in for one course is gone (class-curriculum): its route answers nothing, and the lesson log tells what the class moved.
+    assert.equal((await call("put", `/courses/${made.course.id}/plan/blocks`, { takeIn: [made.llms.id] })).status, 404);
+    const log = async (who = people.teacher) => (await call("get", `/courses/${made.course.id}/plan`, undefined, { who })).json;
+    const first = await log();
+    assert.deepEqual([first.takenIn, first.movedIn, first.moved, first.classBoard], [undefined, [], [], null], "a class without a programme has no board");
+
+    // 4ahif belongs to the programme its name ends in; WMC is taught there in the grades 4 and 5, and the teacher in a lesson of the course.
+    const programmeId = setProgramme(db, { name: "Informatik", code: "hif", subjects: [{ curriculumId: made.id, lessons: [0, 0, 0, 2, 2] }] });
+    const classId = db.prepare("SELECT class_id FROM course WHERE id = ?").get(made.course.id).class_id;
+    const place = (blockId, body, options) => call("put", `/classes/${classId}/curriculum/blocks/${blockId}`, body, options);
+    assert.equal((await place(made.llms.id, { grade: 4, semester: 2 })).error?.key, "exam.errors.classCurriculum.notYours", "the timetable does not name the teacher in the subject");
+    enterLessons(db, made.course.id, people.teacher.preferred_username, [{ weekday: 1, period: 1 }], periods);
+    const placed = await place(made.llms.id, { grade: 4, semester: 2 });
+    assert.equal(placed.json.placed, "4 SS");
+    assert.ok(placed.undo);
+    const moved = await log();
+    assert.deepEqual(moved.movedIn.map((each) => [each.blockId, each.grade, each.semester, each.school, each.title, each.by]), [[made.llms.id, 4, 2, { grade: 5, semester: 1 }, "LLMs", people.teacher.preferred_username]]);
+    assert.deepEqual([moved.moved, moved.classBoard], [[], { classId, href: `/exam/classes/${classId}/curriculum` }]);
+    assert.deepEqual(db.prepare("SELECT letters, entry, block_id, grade, semester FROM class_block").all().map((row) => ({ ...row })), [{ letters: "ahif", entry: 2023, block_id: made.llms.id, grade: 4, semester: 2 }], "kept for the class over its years, not for the course");
+    assert.equal(db.prepare("SELECT grade FROM curriculum_block WHERE id = ?").get(made.llms.id).grade, 5, "the school's place stays");
+    // A block of the class's grade moved within it is told as moved, not as moved in; a grade the programme names no lessons for is refused.
+    assert.equal((await place(made.jpa.id, { grade: 4, semester: 2 })).json.placed, "4 SS");
+    assert.deepEqual((await log()).moved.map((each) => [each.blockId, each.grade, each.semester, each.school]), [[made.jpa.id, 4, 2, { grade: 4, semester: 1 }]]);
+    assert.equal((await place(made.jpa.id, { grade: 3, semester: 1 })).error?.key, "exam.errors.classCurriculum.notTaught");
+
+    const back = await place(made.llms.id, { school: true });
+    assert.equal(back.json.placed, "5 WS");
+    assert.deepEqual((await log()).movedIn, []);
     assert.equal((await call("post", `/undo/${back.undo}`)).status, 200);
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM course_block WHERE course_id = ?").get(made.course.id).n, 1);
-    assert.equal((await call("put", `/courses/${made.course.id}/plan/blocks`, { takeIn: [made.llms.id] }, { who: people.otherTeacher })).error?.constructor.name, "NotFoundError", "a class the teacher is not entered in");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM class_block WHERE block_id = ?").get(made.llms.id).n, 1);
+    assert.equal((await place(made.llms.id, { grade: 4, semester: 1 }, { who: people.otherTeacher })).error?.constructor.name, "NotFoundError", "a class the teacher is not entered in");
+    assert.equal((await place(made.llms.id, { grade: 4, semester: 1 }, { who: people.student })).status, 403);
   });
 });

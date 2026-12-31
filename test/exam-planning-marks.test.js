@@ -96,10 +96,13 @@ const stampsOf = (kind) =>
       .map((row) => [row.path ? path.posix.basename(row.path).replace(/^\(\d+\) | \([A-Z]+\)\.md$/g, "") : row.text, row.written_at === null ? null : `${row.added_at.slice(11, 16)}|${row.written_at.slice(11, 16)} ${row.written_by} ${row.written_via}`])
   );
 
-/** A curriculum of one block with these items. */
+/** The frame of a curriculum - the curriculum itself, its blocks, its competences - is an admin's (class-curriculum); a teacher fills the blocks. */
+const asAdmin = { who: people.admin };
+
+/** A curriculum of one block, made by an admin, with these items, added by the teacher. */
 async function curriculumOf(items) {
-  const id = (await ok("post", "/curricula", { name: "WMC 4" })).json.id;
-  const block = (await ok("post", `/curricula/${id}/blocks`, { grade: 4, semester: 1, title: "JPA" })).json.blocks[0].id;
+  const id = (await ok("post", "/curricula", { name: "WMC 4" }, asAdmin)).json.id;
+  const block = (await ok("post", `/curricula/${id}/blocks`, { grade: 4, semester: 1, title: "JPA" }, asAdmin)).json.blocks[0].id;
   const list = (await ok("post", `/curriculum-blocks/${block}/items`, { items })).json.blocks[0].items;
   return { id, block, items: list };
 }
@@ -136,19 +139,34 @@ describe("what a write keeps", () => {
     mock.timers.setTime(second.getTime());
     await ok("patch", `/curriculum-items/${items[0].id}`, { note: "up to JPQL" }, { who: people.otherTeacher });
     await ok("put", `/curriculum-items/${items[1].id}/move`, { position: 3 });
-    const other = (await ok("post", `/curricula/${id}/blocks`, { grade: 4, semester: 2, title: "Docker" })).json.blocks[1].id;
+    const other = (await ok("post", `/curricula/${id}/blocks`, { grade: 4, semester: 2, title: "Docker" }, asAdmin)).json.blocks[1].id;
     await ok("put", `/curriculum-items/${items[3].id}/move`, { blockId: other, position: 0 });
-    await ok("put", `/curriculum-blocks/${block}/move`, { semester: 2, position: 1 });
+    await ok("put", `/curriculum-blocks/${block}/move`, { semester: 2, position: 1 }, asAdmin);
     assert.deepEqual(stampsOf("curriculum"), { Queries: "07:00|09:00 tother page", Break: added, null: null, Panache: added });
 
-    // Written as a whole over MCP: the same ones keep theirs under new ids, the two new ones are the assistant's; of two alike only one is new.
+    // Written as a whole over MCP, by a teacher within the blocks as they are: the same ones keep theirs under new ids, the two new ones are the assistant's; of two alike only one is new.
     minutes(60);
-    await tool("set_curriculum", { curriculumId: id, name: "WMC 4", blocks: [{ grade: 4, semester: 1, title: "All", items: [{ kind: "text", text: "Break" }, { kind: "page", path: pages.queries, note: "up to JPQL" }, { kind: "page", path: pages.panache }, { kind: "page", path: pages.exercise }, { kind: "text", text: "Break" }] }] });
+    const kept = stampsOf("curriculum");
+    await assert.rejects(
+      tool("set_curriculum", { curriculumId: id, name: "WMC 4", blocks: [{ grade: 4, semester: 1, title: "All", items: [{ kind: "text", text: "Break" }] }] }),
+      (error) => error.status === 403 && error.problems.some((problem) => problem.field === "blocks"),
+      "a teacher's write that changes the blocks is refused"
+    );
+    assert.deepEqual(stampsOf("curriculum"), kept);
+    await tool("set_curriculum", {
+      curriculumId: id,
+      name: "WMC 4",
+      blocks: [
+        { grade: 4, semester: 2, title: "Docker", items: [{ kind: "text", text: "Break" }, { kind: "page", path: pages.queries, note: "up to JPQL" }, { kind: "page", path: pages.panache }] },
+        { grade: 4, semester: 2, title: "JPA", items: [{ kind: "page", path: pages.exercise }, { kind: "text", text: "Break" }] },
+      ],
+    });
     const rows = db.prepare("SELECT path, text, written_at, written_via FROM curriculum_item ORDER BY id").all().map((row) => [row.path ?? row.text, row.written_at.slice(11, 16), row.written_via]);
     assert.deepEqual(rows, [["Break", "07:00", "page"], [pages.queries, "09:00", "page"], [pages.panache, "07:00", "page"], [pages.exercise, "10:00", "mcp"], ["Break", "10:00", "mcp"]]);
-    // A new one is all added.
-    await tool("set_curriculum", { name: "POSE 3", blocks: [{ grade: 4, semester: 1, title: "One", items: [{ kind: "text", text: "Pointers" }] }] });
-    assert.equal(stampsOf("curriculum").Pointers, "10:00|10:00 tdent mcp");
+    // A new one, which an admin writes, is all added.
+    await assert.rejects(tool("set_curriculum", { name: "POSE 3", blocks: [{ grade: 4, semester: 1, title: "One", items: [{ kind: "text", text: "Pointers" }] }] }), (error) => error.status === 403, "creating a curriculum is an admin's");
+    await tool("set_curriculum", { name: "POSE 3", blocks: [{ grade: 4, semester: 1, title: "One", items: [{ kind: "text", text: "Pointers" }] }] }, people.admin);
+    assert.equal(stampsOf("curriculum").Pointers, "10:00|10:00 tadmin mcp");
   });
 
   test("a lesson log: ids used again say nothing, a push and a held mark keep it, Undo brings it back, a refused write keeps everything", async () => {
@@ -225,7 +243,6 @@ describe("every writer", () => {
     "put /api/curricula/:id/test-slide": "a mark of the page beside its kind, no brick's content changes",
     "post /api/courses/:id/plan/entries/:entry/slide-test": "creates a test, no entry is written",
     "put /api/courses/:id/plan/done-earlier": "a mark of the course on the panel's items, no entry is written",
-    "put /api/courses/:id/plan/blocks": "what the course takes in of another grade, no entry is written",
     "delete /api/curriculum-items/:id": "goes",
     "post /api/curricula/:id/competences": "a competence keeps its own author, no brick changes",
     "patch /api/competences/:id": "a competence keeps its own author, no brick changes",
@@ -256,6 +273,19 @@ describe("every writer", () => {
     "post /api/planning-visits": "a visit",
     "post /api/planning-visits/:kind/:id/seen": "a visit",
     "post /api/undo/:token": "what was kept comes back",
+    // The study programmes and the board (`class-curriculum`): none of them writes a brick.
+    "post /api/programmes": "a study programme",
+    "put /api/programmes/:id": "a study programme",
+    "delete /api/programmes/:id": "goes",
+    "put /api/programmes/:id/blocks/:block": "moved",
+    "put /api/classes/:id/curriculum/blocks/:block": "where a class teaches a block, no entry is written",
+    "put /api/curriculum-blocks/:id/needs": "what a block needs, no entry is written",
+    "post /api/programmes/:id/subjects/:curriculum/competences": "a competence keeps its own author, no brick changes",
+    "patch /api/programmes/:id/competences/:competence": "a competence keeps its own author, no brick changes",
+    "delete /api/programmes/:id/competences/:competence": "goes",
+    "post /api/classes/:id/curriculum/subjects/:curriculum/competences": "a class's competence keeps its own author, no brick changes",
+    "patch /api/classes/:id/curriculum/competences/:competence": "a class's wording keeps its own author, no brick changes",
+    "delete /api/classes/:id/curriculum/competences/:competence": "goes, or is struck for the class",
   };
 
   test("every planning route and tool that writes content stamps it with its author; a new one has to be listed here", async () => {
@@ -283,7 +313,7 @@ describe("every writer", () => {
     await page("post", "/curriculum-blocks/:id/items", `/curriculum-blocks/${block}/items`, "curriculum", { items: [{ kind: "text", text: "New" }] });
     await page("patch", "/curriculum-items/:id", `/curriculum-items/${items[0].id}`, "curriculum", { path: pages.panache });
     await page("put", "/curricula/:id/planned", `/curricula/${curriculumId}/planned`, "curriculum", { setupId: items[2].setupId, title: "Quiz 1" });
-    const competence = (await ok("post", `/curricula/${curriculumId}/competences`, { name: "Explain", grade: 4 })).json.added;
+    const competence = (await ok("post", `/curricula/${curriculumId}/competences`, { name: "Explain", grade: 4 }, asAdmin)).json.added;
     await page("put", "/curricula/:id/ticks", `/curricula/${curriculumId}/ticks`, "curriculum", { path: pages.panache, competenceId: competence, ticked: true });
     const entry = (await page("post", "/forecast-lessons/:id/entries", `/forecast-lessons/${lessons[0]}/entries`, "forecast", { text: "Start" })).json.id;
     await page("patch", "/forecast-entries/:id", `/forecast-entries/${entry}`, "forecast", { text: "Start here" });
@@ -297,7 +327,8 @@ describe("every writer", () => {
     await page("post", "/courses/:id/plan/planned", `${base}/planned`, "course", { date: "2027-01-13", period: 2, itemId: items[2].id });
 
     const over = (name, kind, args) => expectStamp(name, kind, () => tool(name, args, people.otherTeacher), { via: "mcp" });
-    await over("set_curriculum", "curriculum", { curriculumId, name: "WMC 4", blocks: [{ grade: 4, semester: 1, title: "All", items: [{ kind: "text", text: "Whole" }, { kind: "onlinetest", title: "Quiz 1" }] }] });
+    // A colleague's assistant writes the items of the block as it is: the frame stays.
+    await over("set_curriculum", "curriculum", { curriculumId, name: "WMC 4", blocks: [{ grade: 4, semester: 1, title: "JPA", items: [{ kind: "text", text: "Whole" }, { kind: "onlinetest", title: "Quiz 1" }] }] });
     const setupId = (await ok("get", `/curricula/${curriculumId}`)).json.blocks[0].items[1].setupId;
     await over("set_planned_setup", "curriculum", { curriculumId, setupId, title: "Quiz 2" });
     await over("set_competence_ticks", "curriculum", { curriculumId, ticks: [{ title: "Quiz 2", competences: [competence] }] });
@@ -417,7 +448,8 @@ describe("a teacher's visits", () => {
     assert.equal(visits().length, 3);
 
     await ok("delete", `/forecasts/${forecast}`);
-    await ok("delete", `/curricula/${id}`);
+    assert.equal((await call("delete", `/curricula/${id}`)).status, 403, "deleting a curriculum is an admin's");
+    await ok("delete", `/curricula/${id}`, undefined, asAdmin);
     assert.deepEqual(visits(), ["course"]);
     const other = createCourse(db, db.prepare("SELECT class_id FROM course WHERE id = ?").get(course.id).class_id, { subject: "POSE" });
     await open("course", other.id);

@@ -1423,10 +1423,11 @@ class PlanView extends ExamElement {
   }
 
   /**
-   * What an entry of the lesson plan says when its item belongs to a block of
-   * another grade the course has not taken in (`curriculum-grades`): the block
-   * and its grade in words, and for the teacher the button that takes it in.
-   * Until then the entry is a page like any other and creates no graded work.
+   * What an entry of the lesson plan says when its item belongs to a block
+   * the course's class teaches in another grade (`curriculum-grades`,
+   * `class-curriculum`): the block and that grade in words, and for the
+   * teacher the way to the class's board, where a block is moved. Until then
+   * the entry is a page like any other and creates no graded work.
    */
   otherBlockLine(entry) {
     const block = entry.otherBlock;
@@ -1434,11 +1435,16 @@ class PlanView extends ExamElement {
     return h(
       "span",
       { class: "sl-exam-plan-other-block" },
-      h("span", { class: "sl-exam-plan-other-block-words" }, t("exam.takeIn.entryOf", { title: block.title, grade: block.grade })),
-      this.takesIn
-        ? button({ label: t("exam.takeIn.takeIn"), class: "sl-exam-quiet-action sl-exam-plan-take-in", "data-focus": `ghost-take-in-${entry.forecastEntryId}`, "aria-label": t("exam.takeIn.takeInNamed", { title: block.title, grade: block.grade }), action: () => this.setTaken(block, true, `ghost-note-${entry.forecastEntryId}`) })
-        : null
+      h("span", { class: "sl-exam-plan-other-block-words" }, t("exam.moved.entryOf", { title: block.title, grade: block.grade })),
+      this.boardLink(block.id)
     );
+  }
+
+  /** The link to the board of the course's class, with `blockId` chosen there; null for a class without a study programme and for a student. */
+  boardLink(blockId = null) {
+    const board = this.plan?.classBoard;
+    if (!board || this.student || !this.writable) return null;
+    return h("a", { class: "sl-exam-plan-board-link", href: `${board.href}${blockId === null ? "" : `?block=${blockId}`}` }, t("exam.moved.board"));
   }
 
   /**
@@ -2083,18 +2089,28 @@ class PlanView extends ExamElement {
     return this.plan?.grade ?? null;
   }
 
-  /** The blocks of another grade the course takes in, by id, with who took each in. */
-  get takenIn() {
-    return new Map((this.plan?.takenIn ?? []).map((each) => [each.blockId, each]));
+  /** The blocks of another grade the course's class teaches in this one (`class-curriculum`), by id, each with where the school has it. */
+  get movedIn() {
+    return new Map((this.plan?.movedIn ?? []).map((each) => [each.blockId, each]));
   }
 
-  /** The blocks the panel lists and counts: those of its grade and those taken in; all of them without a grade. */
+  /** The blocks of this grade the class teaches somewhere else, by id, each with the class's place. */
+  get movedAway() {
+    return new Map((this.plan?.moved ?? []).map((each) => [each.blockId, each]));
+  }
+
+  /** Where the course's class teaches `block`: its own place when it departs, else the school's. */
+  placeOf(block) {
+    const own = this.movedIn.get(block.id) ?? this.movedAway.get(block.id);
+    return own ? { grade: own.grade, semester: own.semester } : { grade: block.grade, semester: block.semester };
+  }
+
+  /** The blocks the panel lists and counts: those the class teaches in its grade; all of them without a grade. */
   get shownBlocks() {
     const grade = this.panelGrade;
     const blocks = this.curriculum?.blocks ?? [];
     if (grade === null) return blocks;
-    const taken = this.takenIn;
-    return blocks.filter((block) => block.grade === grade || taken.has(block.id));
+    return blocks.filter((block) => this.placeOf(block).grade === grade);
   }
 
   /** The blocks of the other grades, which the panel shows on demand. */
@@ -2103,36 +2119,20 @@ class PlanView extends ExamElement {
     return (this.curriculum?.blocks ?? []).filter((block) => !shown.has(block));
   }
 
-  /** Whether a block of another grade can be taken in or given back here: the teacher's lesson log of an open year, for a course with a grade. */
-  get takesIn() {
-    return this.writable && this.plan?.takenIn !== undefined && this.panelGrade !== null && !this.plan.year?.closed;
-  }
-
-  /** Takes the block in for this course, or gives it back; told with Undo. */
-  setTaken(block, take, focusKey) {
-    return this.change("/plan/blocks", "PUT", take ? { takeIn: [block.id] } : { giveBack: [block.id] }, {
-      focusKey,
-      undoText: take ? t("exam.takeIn.taken", { title: block.title, grade: block.grade }) : t("exam.takeIn.givenBack", { title: block.title }),
-    });
-  }
-
-  /** What a block taken in says in its head: where it comes from, and the button that gives it back. */
-  takenHead(block) {
-    if (!this.takenIn.has(block.id)) return null;
-    const focus = `panel-give-back-${block.id}`;
-    return h(
-      "span",
-      { class: "sl-exam-plan-taken" },
-      h("span", { class: "sl-exam-plan-taken-words" }, t("exam.takeIn.from", { grade: block.grade })),
-      this.takesIn ? button({ label: t("exam.takeIn.giveBack"), class: "sl-exam-quiet-action sl-exam-plan-give-back", "data-focus": focus, "aria-label": t("exam.takeIn.giveBackNamed", { title: block.title }), action: () => this.setTaken(block, false, "panel-other-grades") }) : null
-    );
+  /** What a block the class moved says in its head: where the school has it, and the way to the class's board. */
+  movedHead(block) {
+    const moved = this.movedIn.get(block.id) ?? this.movedAway.get(block.id);
+    if (!moved) return null;
+    const school = `${moved.school.grade} ${moved.school.semester === 1 ? t("exam.board.ws") : t("exam.board.ss")}`;
+    return h("span", { class: "sl-exam-plan-taken" }, h("span", { class: "sl-exam-plan-taken-words" }, t("exam.moved.schoolAt", { place: school })), this.boardLink(block.id));
   }
 
   /**
-   * The curriculum's other grades, opened on demand: their blocks by grade
-   * and semester. In a lesson log each can be taken in for this course; beside
-   * a lesson plan their items are bricks to drag, as an entry may name an item
-   * of any grade. Null where the panel shows the whole curriculum.
+   * The curriculum's other grades, opened on demand: their blocks by the
+   * grade the class teaches them in. In a lesson log they are for reading -
+   * a block is moved into this grade on the class's board -; beside a lesson
+   * plan their items are bricks to drag, as an entry may name an item of any
+   * grade. Null where the panel shows the whole curriculum.
    */
   otherGrades() {
     const others = this.otherBlocks;
@@ -2157,20 +2157,21 @@ class PlanView extends ExamElement {
       },
       icon(open ? "chevron-down" : "chevron-right"),
       " ",
-      t("exam.takeIn.otherGrades", { count: others.length })
+      t("exam.moved.otherGrades", { count: others.length })
     );
-    const grades = [...new Set(others.map((block) => block.grade))].sort((a, b) => a - b);
+    const grades = [...new Set(others.map((block) => this.placeOf(block).grade))].sort((a, b) => a - b);
+    const board = this.boardLink();
     const body = open
       ? h(
           "div",
           { id, class: "sl-exam-plan-other-body" },
-          this.takesIn ? h("p", { class: "sl-exam-quiet sl-exam-plan-panel-hint" }, t("exam.takeIn.hint")) : null,
+          board ? h("p", { class: "sl-exam-quiet sl-exam-plan-panel-hint" }, t("exam.moved.hint"), " ", board) : null,
           grades.map((grade) =>
             h(
               "section",
               { class: "sl-exam-plan-other-grade", "data-grade": String(grade) },
               h("h3", {}, t("exam.grades.grade", { grade })),
-              others.filter((block) => block.grade === grade).map((block) => this.otherBlock(block))
+              others.filter((block) => this.placeOf(block).grade === grade).map((block) => this.otherBlock(block))
             )
           )
         )
@@ -2181,8 +2182,7 @@ class PlanView extends ExamElement {
   /** A block of another grade in the panel. */
   otherBlock(block) {
     const items = block.items.filter((item) => item.kind !== "divider");
-    const where = block.semester === 1 ? t("exam.plan.semester1") : t("exam.plan.semester2");
-    const focus = `panel-take-in-${block.id}`;
+    const where = this.placeOf(block).semester === 1 ? t("exam.plan.semester1") : t("exam.plan.semester2");
     return h(
       "div",
       { class: "sl-exam-plan-panel-block is-other-grade", "data-block": String(block.id) },
@@ -2191,9 +2191,9 @@ class PlanView extends ExamElement {
         { class: "sl-exam-plan-panel-block-head" },
         h("h4", {}, block.title),
         h("span", { class: "sl-exam-plan-unplanned-in" }, `${where}, ${t("exam.subject.blockItems", { count: items.length })}`),
-        this.takesIn ? button({ label: t("exam.takeIn.takeIn"), class: "sl-exam-plan-take-in", "data-focus": focus, "aria-label": t("exam.takeIn.takeInNamed", { title: block.title, grade: block.grade }), action: () => this.setTaken(block, true, `panel-give-back-${block.id}`) }) : null
+        this.movedHead(block)
       ),
-      // Beside a lesson plan the items are planned from here; in a lesson log they are, once the block is taken in.
+      // Beside a lesson plan the items are planned from here; in a lesson log they are, once the class teaches the block in this grade.
       this.plansOtherGrades ? h("ul", { class: "sl-exam-plan-panel-items" }, block.items.map((item) => (item.kind === "divider" ? h("li", { class: "sl-exam-plan-panel-divider" }, h("hr", { "aria-label": t("exam.curriculum.divider") })) : this.panelItem(item, block)))) : null
     );
   }
@@ -2222,7 +2222,7 @@ class PlanView extends ExamElement {
     if (missing === 0) this.unplannedOnly = false;
     const narrowed = this.unplannedOnly === true;
     const semesters = [1, 2].map((semester) => {
-      const blocks = shown.filter((block) => block.semester === semester && (!narrowed || this.unplannedIn(block).length > 0));
+      const blocks = shown.filter((block) => this.placeOf(block).semester === semester && (!narrowed || this.unplannedIn(block).length > 0));
       if (blocks.length === 0) return null;
       return h(
         "section",
@@ -2231,8 +2231,8 @@ class PlanView extends ExamElement {
         blocks.map((block) =>
           h(
             "div",
-            { class: `sl-exam-plan-panel-block${this.takenIn.has(block.id) ? " is-taken-in" : ""}`, "data-block": String(block.id) },
-            h("div", { class: "sl-exam-plan-panel-block-head" }, h("h4", {}, block.title), this.unplannedIn(block).length > 0 ? h("span", { class: "sl-exam-plan-unplanned-in" }, t("exam.plan.unplannedIn", { count: this.unplannedIn(block).length })) : null, this.takenHead(block), this.earlierHead(block)),
+            { class: `sl-exam-plan-panel-block${this.movedIn.has(block.id) ? " is-moved-in" : ""}`, "data-block": String(block.id) },
+            h("div", { class: "sl-exam-plan-panel-block-head" }, h("h4", {}, block.title), this.unplannedIn(block).length > 0 ? h("span", { class: "sl-exam-plan-unplanned-in" }, t("exam.plan.unplannedIn", { count: this.unplannedIn(block).length })) : null, this.movedHead(block), this.earlierHead(block)),
             h("ul", { class: "sl-exam-plan-panel-items" }, (narrowed ? this.unplannedIn(block) : block.items).map((item) => (item.kind === "divider" ? h("li", { class: "sl-exam-plan-panel-divider" }, h("hr", { "aria-label": t("exam.curriculum.divider") })) : this.panelItem(item, block))))
           )
         )

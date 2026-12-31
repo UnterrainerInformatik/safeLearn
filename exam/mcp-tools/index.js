@@ -30,6 +30,7 @@ import { photoTools } from "./photos.js";
 import { poolTools } from "./pool.js";
 import { projectTools } from "./projects.js";
 import { planningTools } from "./planning.js";
+import { programmeTools } from "./programmes.js";
 import { referenceTools } from "./references.js";
 import { schoolYearTools } from "./school-year.js";
 import { submissionTools } from "./submission.js";
@@ -102,5 +103,5 @@ export function examTools(db, { directory = heldDirectory, photoImports = create
   });
 
   const helpers = { tool, seen, directory, photoImports, periods };
-  return [...poolTools(db, helpers), ...schoolYearTools(db, helpers), ...gradebookTools(db, helpers), ...projectTools(db, helpers), ...photoTools(db, helpers), ...submissionTools(db, helpers), ...referenceTools(db, helpers), ...planningTools(db, helpers)];
+  return [...poolTools(db, helpers), ...schoolYearTools(db, helpers), ...gradebookTools(db, helpers), ...projectTools(db, helpers), ...photoTools(db, helpers), ...submissionTools(db, helpers), ...referenceTools(db, helpers), ...planningTools(db, helpers), ...programmeTools(db, helpers)];
 }

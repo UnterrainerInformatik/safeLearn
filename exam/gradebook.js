@@ -12,6 +12,7 @@
 import { followDueOfCourse, reconcileCourseTasks, usePlannedHomeworkMaker } from "./plan.js";
 import {
   categoriesInUse,
+  cohortOf,
   ConflictError,
   currentYear,
   getCourse,
@@ -256,6 +257,25 @@ function resultTicksInput(db, course, column, input) {
 }
 
 /**
+ * The competences of `competences` that are assessed in `course` by `date`
+ * (`class-curriculum`, "A key date tells what a class has held and
+ * assessed"), as a set of ids: those a column that is no exam assesses
+ * (`assessedBy`) and that holds a result of anybody, the column dated on or
+ * before `date`. Reads a closed school year like an open one.
+ */
+export function assessedUntil(db, course, date, competences) {
+  const ids = new Set();
+  if (competences.length === 0) return ids;
+  const columns = assessedBy(db, course, competences);
+  for (const entry of courseEntries(db, course, readScale(db, course.id))) {
+    if (isExam(entry.kind) || entry.date > date) continue;
+    const column = columns.get(String(entry.columnId));
+    if (column) for (const id of [...column.inherited, ...column.own]) ids.add(id);
+  }
+  return ids;
+}
+
+/**
  * What the course tells about competences (`competences`), or null when there
  * is nothing to tell: no curriculum, or one without competences. `columns`
  * is what each column assesses, by its key (`assessedBy`). In an open school
@@ -275,7 +295,8 @@ function resultTicksInput(db, course, column, input) {
  * course's grade that have no competence yet.
  */
 function courseCompetences(db, course, entries = null) {
-  const all = competencesOf(db, course.curriculumId);
+  // As the course's class sees them (`competences`): its wording, its own, and nothing of what it struck.
+  const all = competencesOf(db, course.curriculumId, course.cohort ?? cohortOf(course.className, course.year)).filter((competence) => !competence.struck);
   if (all.length === 0) return null;
   const columns = assessedBy(db, course, all);
   const due = owed(db, course, all);

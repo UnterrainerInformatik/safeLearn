@@ -30,6 +30,7 @@ import "./seating.js";
 import "./calendar.js";
 import "./curriculum.js";
 import "./subject.js";
+import "./class-curriculum.js";
 import "./plan.js";
 
 export { ExamElement, defineExamElement, examApi } from "./frame.js";

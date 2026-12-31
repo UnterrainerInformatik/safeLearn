@@ -623,6 +623,32 @@
       ],
       "corpus": []
     },
+    "test/exam-board.test.js": {
+      "what": "The board of a study programme and of a class (class-curriculum) in the browser, in a process and database of its own. The school's standard as an admin: ten semesters, the subjects with tile and full name, grades without lessons set apart, no calendar; a block moved by Alt and the arrows with announcement, kept focus and Undo, refused where the subject has no lessons; a need added by searching, drawn as a line, and a block before what it needs marked on the brick and listed. A class's board as its teacher: the own subject dragged with marker, arrow, the school's place on the brick, announcement and Undo, back to the standard by the sheet's button, the lesson log's moved-in block; a colleague's subject and the school's standard for reading, the API's refusals, no board for a student. The key date: its line in the running semester, held and assessed by the day, a block left open, an earlier day in the address and back to today. Competences: the row of a chosen subject edited in place with Escape and Enter, the sheet's wording, the way back, a strike, a competence of the class's own, nothing of it in the school's standard, the bricks that carry a legal competence. Both themes, a phone's width without sideways scrolling of the page, and the links that lead to the board.",
+      "guards": [
+        "exam/client/class-curriculum.js",
+        "exam/client/grid-drag.js",
+        "exam/client/date-input.js",
+        "exam/client/classes.js",
+        "exam/client/curriculum.js",
+        "exam/client/subject.js",
+        "exam/class-board.js",
+        "exam/class-curriculum.js",
+        "exam/programmes.js",
+        "exam/routes-board.js",
+        "exam/migrations/067-class-curriculum.sql",
+        "css/exam.css",
+        "i18n/en.json",
+        "test/harness.js",
+        "test/exam-fixtures.js"
+      ],
+      "corpus": [
+        "md/navigation-tests/(02) Second/(01) Basics (PRES).md",
+        "md/navigation-tests/(02) Second/(02) Queries (PRES).md",
+        "md/navigation-tests/(02) Second/(03) Panache (EXE).md",
+        "md/test-md-file.md"
+      ]
+    },
     "test/exam-foundation.test.js": {
       "what": "The exam module unit by unit, without browser or server: database creation with WAL and foreign keys, migrations one transaction each with rollback on failure, refusal of a newer schema without touching the file, refusal of a read-only directory, a malformed SCHOOL_PERIODS disabling the module before any database is opened, pre-migration and daily VACUUM INTO copies that open on their own and their retention, the teacher/student gates including the student-view downgrade and switching back, the identity key, the embedding hooks (defaults, unknown kinds, nested fences, parameters, escaping, survival through DOMPurify, the presentation/document defaults), start-up failure disabling the module, and a throwing module request failing alone.",
       "guards": [
@@ -1577,6 +1603,38 @@
         "exam/plan.js",
         "exam/planned-setup.js",
         "exam/undo.js"
+      ],
+      "corpus": []
+    },
+    "test/exam-class-curriculum.test.js": {
+      "what": "Study programmes and a class's curriculum without a browser (study-programmes, class-curriculum), on temporary databases and a temporary corpus: the programme a class's name ends in and the class over its school years, also renamed and created later; a programme written as a whole with every refusal, deleted with Undo; where a class teaches a block, stored as the departure alone, refused outside the table of lessons, cleared when the school moves there; what a course is shown and owes after a block moved in or out, and a class without a grade; a class's layer of competences - another wording, struck, its own, written as a whole - with labels, ticks and limits; what a block needs, without circles, and which blocks stand before what they need per layer; what a class has held and assessed by a key date over a closed and an open school year; what a session may change on a board; the colour family of a curriculum by its name.",
+      "guards": [
+        "exam/migrations/067-class-curriculum.sql",
+        "exam/class-curriculum.js",
+        "exam/class-board.js",
+        "exam/programmes.js",
+        "exam/classes.js",
+        "exam/competences.js",
+        "exam/course-scope.js",
+        "exam/gradebook.js",
+        "exam/subject-colours.js",
+        "exam/undo.js"
+      ],
+      "corpus": []
+    },
+    "test/exam-board-routes.test.js": {
+      "what": "The routes and MCP tools of the study programmes and of a class's curriculum in this process, over a database and a corpus of their own (study-programmes, class-curriculum): programmes read by every teacher and written by an admin with Undo; every write to the frame of a curriculum refused to a teacher who is no admin, who still fills blocks and ticks; the school's standard on the board moved and worded by an admin; a class's layer changed by the teacher its timetable names in the subject, refused to a colleague without a lesson there and not found for a class out of scope; a student refused everything; set_curriculum's frame check, the admin tools, semesters told as `5 WS`, and no set_course_blocks.",
+      "guards": [
+        "exam/routes-board.js",
+        "exam/routes-plan.js",
+        "exam/mcp-tools/programmes.js",
+        "exam/mcp-tools/planning.js",
+        "exam/class-board.js",
+        "exam/class-curriculum.js",
+        "exam/programmes.js",
+        "exam/curriculum.js",
+        "exam/gate.js",
+        "test/plan-routes.js"
       ],
       "corpus": []
     }

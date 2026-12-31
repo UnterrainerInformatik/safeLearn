@@ -11721,3 +11721,819 @@ a.sl-exam-grade-link:hover {
 .sl-exam-course-grade {
   max-width: 75ch;
 }
+
+/* ------------------------------------------------------------------------
+   The board of a study programme (`class-curriculum`): subjects as rows, the
+   ten semesters of the grades 1 to 5 as columns, each block a brick. The
+   subject column and the head stay in place while the frame scrolls; the
+   sheet stands beside the board and below it on a narrow screen.
+   ------------------------------------------------------------------------ */
+:root {
+  /* The rule that sets a grade's first semester apart from the grade before. */
+  --sl-exam-board-rule: #828a94;
+  /* A cell of a grade the subject is not taught in. */
+  --sl-exam-board-off: #f4f4f4;
+  /* The chosen subject's head and its row of competences. */
+  --sl-exam-board-open: #eaf2fc;
+  /* What is late: left open, not assessed, outside the table of lessons. */
+  --sl-exam-board-late: #9a4a00;
+  /* A subject without a colour family. */
+  --sl-exam-board-plain: #5f6670;
+}
+
+.dark-mode {
+  --sl-exam-board-rule: #7d8590;
+  --sl-exam-board-off: #262626;
+  --sl-exam-board-open: #14263b;
+  --sl-exam-board-late: #f0a858;
+  --sl-exam-board-plain: #5f6670;
+}
+
+.sl-exam-board-page {
+  --sl-exam-board-family: var(--sl-exam-board-plain);
+}
+
+.sl-exam-board-page [data-family="orange"] {
+  --sl-exam-board-family: var(--sl-course-orange);
+}
+
+.sl-exam-board-page [data-family="blue"] {
+  --sl-exam-board-family: var(--sl-course-blue);
+}
+
+.sl-exam-board-page [data-family="green"] {
+  --sl-exam-board-family: var(--sl-course-green);
+}
+
+.sl-exam-board-page [data-family="violet"] {
+  --sl-exam-board-family: var(--sl-course-violet);
+}
+
+.sl-exam-board-page [data-family="pink"] {
+  --sl-exam-board-family: var(--sl-course-pink);
+}
+
+.sl-exam-board-page [data-family="teal"] {
+  --sl-exam-board-family: var(--sl-course-teal);
+}
+
+.sl-exam-board-tools {
+  gap: var(--sl-exam-space-2) var(--sl-exam-space-5);
+  padding: var(--sl-exam-space-2) var(--sl-exam-space-3);
+  margin: 0;
+  border: 1px solid var(--sl-exam-border-strong);
+  border-bottom-color: var(--sl-exam-border-solid);
+  border-radius: var(--sl-exam-radius-l) var(--sl-exam-radius-l) 0 0;
+  background: var(--sl-exam-surface-subtle);
+}
+
+.sl-exam-board-tool {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sl-exam-space-2);
+  min-width: 0;
+  margin: 0;
+}
+
+.sl-exam-board-tool-name {
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-board-range {
+  width: 12em;
+  accent-color: var(--sl-exam-now);
+}
+
+.sl-exam-board-tools :disabled {
+  cursor: default;
+}
+
+#markdown-content .sl-exam-board-no-calendar {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.sl-exam-board-body {
+  display: flex;
+  align-items: stretch;
+  /* As tall as its rows and its sheet need, and never taller than the window leaves: then the board scrolls under its heads. */
+  min-height: 18em;
+  max-height: clamp(28em, calc(100vh - 15em), 80em);
+  border: 1px solid var(--sl-exam-border-strong);
+  border-top: 0;
+  border-radius: 0 0 var(--sl-exam-radius-l) var(--sl-exam-radius-l);
+  overflow: hidden;
+}
+
+.sl-exam-board-scroll {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+  overflow: auto;
+  scrollbar-color: var(--sl-exam-border-strong) transparent;
+}
+
+.sl-exam-board-scroll:focus-visible {
+  outline: 2px solid var(--sl-exam-accent);
+  outline-offset: -2px;
+}
+
+.sl-exam-board-grid {
+  position: relative;
+  display: grid;
+  /* Ten semesters beside the sheet on a desk's screen: the board is set a size smaller than the page. */
+  grid-template-columns: 7.5em repeat(10, minmax(4.9em, 1fr));
+  /* The columns share the frame's width and never follow their longest title: a title wraps inside its brick. */
+  min-width: 56.5em;
+  width: 100%;
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-board-corner,
+.sl-exam-board-semester,
+#markdown-content .sl-exam-board-subject,
+.sl-exam-board-competences-head {
+  position: sticky;
+  background: var(--sl-exam-surface-subtle);
+}
+
+.sl-exam-board-corner {
+  top: 0;
+  left: 0;
+  z-index: 5;
+  border-right: 1px solid var(--sl-exam-border-solid);
+  border-bottom: 2px solid var(--sl-exam-border-solid);
+}
+
+.sl-exam-board-semester {
+  top: 0;
+  z-index: 4;
+  padding: var(--sl-exam-space-1) var(--sl-exam-space-2);
+  border-left: 1px solid var(--sl-exam-border-solid);
+  border-bottom: 2px solid var(--sl-exam-border-solid);
+  font-variant-numeric: tabular-nums;
+}
+
+.sl-exam-board-semester.is-first,
+.sl-exam-board-cell.is-first {
+  border-left-color: var(--sl-exam-board-rule);
+}
+
+.sl-exam-board-semester strong,
+.sl-exam-board-semester small {
+  display: block;
+}
+
+.sl-exam-board-semester small,
+.sl-exam-board-subject small,
+.sl-exam-board-competences-head small {
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+}
+
+.sl-exam-board-semester.is-running {
+  background: var(--sl-exam-board-open);
+}
+
+.sl-exam-board-semester .sl-exam-board-runs {
+  color: var(--sl-exam-now);
+  font-weight: 600;
+}
+
+#markdown-content .sl-exam-board-subject {
+  left: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sl-exam-space-1);
+  min-width: 0;
+  margin: 0;
+  padding: var(--sl-exam-space-2);
+  border: 0;
+  border-top: 1px solid var(--sl-exam-border-solid);
+  border-right: 1px solid var(--sl-exam-border-solid);
+  border-radius: 0;
+  color: var(--sl-exam-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+#markdown-content .sl-exam-board-subject:hover {
+  background: var(--sl-exam-surface-button-hover);
+}
+
+#markdown-content .sl-exam-board-subject[aria-pressed="true"] {
+  background: var(--sl-exam-board-open);
+}
+
+#markdown-content .sl-exam-board-subject:focus-visible {
+  outline: 2px solid var(--sl-exam-accent);
+  outline-offset: -2px;
+}
+
+.sl-exam-board-subject small {
+  min-width: 0;
+  line-height: 1.25;
+  hyphens: auto;
+  overflow-wrap: break-word;
+}
+
+.sl-exam-board-mine {
+  display: block;
+  color: var(--sl-exam-text);
+  font-weight: 600;
+}
+
+/* The subject's name on its family's strong colour; the name tells two rows of one family apart. */
+.sl-exam-board-tile {
+  flex: none;
+  display: inline-block;
+  min-width: 3.6em;
+  padding: 1px var(--sl-exam-space-1);
+  border-radius: var(--sl-exam-radius-s);
+  background: var(--sl-exam-board-family);
+  color: var(--sl-exam-text-on-fill);
+  font-size: var(--sl-exam-text-small);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+
+.sl-exam-board-cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sl-exam-space-1);
+  min-width: 0;
+  min-height: 3.2em;
+  padding: var(--sl-exam-space-1);
+  border-top: 1px solid var(--sl-exam-border-solid);
+  border-left: 1px solid var(--sl-exam-border-solid);
+}
+
+.sl-exam-board-cell.is-off {
+  background: var(--sl-exam-board-off);
+}
+
+.sl-exam-board-cell.is-drop-into {
+  background: var(--sl-exam-accent-tint);
+  outline: 1px solid var(--sl-exam-accent);
+  outline-offset: -1px;
+}
+
+/* A block: its family's tint, filled from the left as far as it is held or assessed. */
+#markdown-content .sl-exam-board-brick {
+  --sl-exam-board-share: 0%;
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 3px 6px;
+  border: 1px solid color-mix(in srgb, var(--sl-exam-board-family) 55%, transparent);
+  border-radius: var(--sl-exam-radius-m);
+  background:
+    linear-gradient(to right, color-mix(in srgb, var(--sl-exam-board-family) 32%, transparent) var(--sl-exam-board-share), color-mix(in srgb, var(--sl-exam-board-family) 9%, transparent) var(--sl-exam-board-share)),
+    var(--sl-exam-surface);
+  color: var(--sl-exam-text);
+  font: inherit;
+  font-size: var(--sl-exam-text-secondary);
+  line-height: 1.3;
+  text-align: left;
+  /* A word breaks at a syllable where the language is known, and anywhere only when it is longer than the brick. */
+  hyphens: auto;
+  overflow-wrap: break-word;
+  cursor: grab;
+  touch-action: manipulation;
+  transition: opacity 0.2s;
+}
+
+#markdown-content .sl-exam-board-brick.is-fixed {
+  cursor: pointer;
+}
+
+#markdown-content .sl-exam-board-brick:focus-visible {
+  outline: 2px solid var(--sl-exam-accent);
+  outline-offset: 1px;
+}
+
+#markdown-content .sl-exam-board-brick.is-chosen,
+#markdown-content .sl-exam-board-brick.is-highlighted,
+.sl-exam-board-competence.is-highlighted {
+  outline: 2px solid var(--sl-exam-accent);
+  outline-offset: 1px;
+}
+
+/* The other end of a need of the chosen block: a second ring in the ink, so it is told apart from the chosen one by more than its colour. */
+#markdown-content .sl-exam-board-brick.is-related {
+  outline: 2px solid var(--sl-exam-text);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px var(--sl-exam-surface), 0 0 0 5px var(--sl-exam-text);
+}
+
+.sl-exam-board-grid.has-choice .sl-exam-board-brick:not(.is-chosen, .is-related, .is-highlighted),
+.sl-exam-board-grid.has-choice .sl-exam-board-marker {
+  opacity: 0.4;
+}
+
+#markdown-content .sl-exam-board-brick.is-dragged {
+  opacity: 0.4;
+}
+
+.sl-exam-board-brick-title {
+  display: block;
+  font-weight: 500;
+}
+
+.sl-exam-board-done {
+  float: right;
+  margin-left: 2px;
+  color: var(--sl-exam-held-text);
+}
+
+.sl-exam-board-brick-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sl-exam-space-2);
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-board-brick-marks .is-late {
+  color: var(--sl-exam-board-late);
+  font-weight: 600;
+}
+
+.sl-exam-board-brick-marks .is-bad,
+.sl-exam-board-note.is-bad {
+  color: var(--sl-exam-danger);
+  font-weight: 600;
+}
+
+/* Where a class departs: a dashed frame in the colour of a departure, with the words. */
+.sl-exam-board-departs,
+.sl-exam-board-mark {
+  padding: 0 3px;
+  border: 1px dashed var(--sl-exam-open);
+  border-radius: var(--sl-exam-radius-s);
+  color: var(--sl-exam-text);
+}
+
+.sl-exam-board-marker {
+  padding: 3px 6px;
+  border: 1px dashed var(--sl-exam-open);
+  border-radius: var(--sl-exam-radius-m);
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+  font-style: italic;
+  line-height: 1.3;
+}
+
+/* The key date: a line through the board with the date on it. */
+.sl-exam-board-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 2px;
+  background: var(--sl-exam-now);
+  pointer-events: none;
+}
+
+.sl-exam-board-line span {
+  position: sticky;
+  top: 3.6em;
+  display: inline-block;
+  padding: 0 var(--sl-exam-space-1);
+  border-radius: 0 var(--sl-exam-radius-s) var(--sl-exam-radius-s) 0;
+  background: var(--sl-exam-now);
+  color: var(--sl-exam-surface);
+  font-size: var(--sl-exam-text-small);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sl-exam-board-links {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.sl-exam-board-departure {
+  fill: none;
+  stroke: var(--sl-exam-open);
+  stroke-width: 2;
+}
+
+.sl-exam-board-need {
+  stroke: var(--sl-exam-text);
+  stroke-width: 1.5;
+}
+
+/* A need that stands the wrong way round: dashed and heavier, not only red. */
+.sl-exam-board-need.is-bad {
+  stroke: var(--sl-exam-danger);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+}
+
+.sl-exam-board-head.is-departure {
+  fill: var(--sl-exam-open);
+}
+
+.sl-exam-board-head.is-need {
+  fill: var(--sl-exam-text);
+}
+
+.sl-exam-board-head.is-bad {
+  fill: var(--sl-exam-danger);
+}
+
+/* The chosen subject's competences, each in the semester of the block that carries it. */
+.sl-exam-board-competences-head {
+  left: 0;
+  z-index: 3;
+  padding: var(--sl-exam-space-2);
+  border-top: 1px dashed var(--sl-exam-border-solid);
+  border-right: 1px solid var(--sl-exam-border-solid);
+  background: var(--sl-exam-board-open);
+}
+
+.sl-exam-board-competences-head strong {
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-board-competences-head small {
+  display: block;
+}
+
+.sl-exam-board-competence-cell {
+  border-top-style: dashed;
+  background: var(--sl-exam-board-open);
+}
+
+.sl-exam-board-competence-cell.is-off {
+  background: var(--sl-exam-board-off);
+}
+
+#markdown-content .sl-exam-board-competence,
+.sl-exam-board-competence-field {
+  position: relative;
+  z-index: 1;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 2px 5px;
+  border: 1px solid var(--sl-exam-border-solid);
+  border-radius: var(--sl-exam-radius-s);
+  background: var(--sl-exam-surface);
+  color: var(--sl-exam-text);
+  font: inherit;
+  font-size: var(--sl-exam-text-secondary);
+  line-height: 1.3;
+  text-align: left;
+  hyphens: auto;
+  overflow-wrap: break-word;
+}
+
+#markdown-content button.sl-exam-board-competence {
+  cursor: text;
+}
+
+#markdown-content button.sl-exam-board-competence:hover,
+.sl-exam-board-competence-field {
+  border-color: var(--sl-exam-border-field);
+}
+
+#markdown-content button.sl-exam-board-competence:focus-visible,
+.sl-exam-board-competence-field:focus-visible {
+  outline: 2px solid var(--sl-exam-accent);
+  outline-offset: 1px;
+}
+
+.sl-exam-board-competence-field {
+  resize: vertical;
+}
+
+.sl-exam-board-competence .sl-exam-board-mark {
+  display: inline-block;
+  margin-top: 2px;
+}
+
+/* The sheet beside the board. */
+.sl-exam-board-sheet {
+  flex: none;
+  width: 20em;
+  padding: var(--sl-exam-space-3) var(--sl-exam-space-4) var(--sl-exam-space-5);
+  overflow: auto;
+  border-left: 1px solid var(--sl-exam-border-solid);
+  scrollbar-color: var(--sl-exam-border-strong) transparent;
+}
+
+#markdown-content .sl-exam-board-sheet h2 {
+  margin: 0 0 var(--sl-exam-space-2);
+  font-size: 1.1em;
+}
+
+#markdown-content .sl-exam-board-sheet h3 {
+  margin: var(--sl-exam-space-5) 0 var(--sl-exam-space-2);
+  font-size: 1em;
+}
+
+#markdown-content .sl-exam-board-sheet p {
+  max-width: 65ch;
+  margin: 0 0 var(--sl-exam-space-2);
+}
+
+#markdown-content .sl-exam-board-list,
+#markdown-content .sl-exam-board-legal-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#markdown-content .sl-exam-board-list > li,
+#markdown-content .sl-exam-board-legal-list > li {
+  margin: 0;
+  padding: var(--sl-exam-space-2) 0;
+  border-top: 1px solid var(--sl-exam-border-solid);
+}
+
+#markdown-content .sl-exam-board-list > li:last-child,
+#markdown-content .sl-exam-board-legal-list > li:last-child {
+  border-bottom: 1px solid var(--sl-exam-border-solid);
+}
+
+#markdown-content .sl-exam-board-pick,
+#markdown-content .sl-exam-board-legal {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sl-exam-space-2);
+  width: 100%;
+  margin: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--sl-exam-radius-s);
+  background: none;
+  color: var(--sl-exam-text);
+  font: inherit;
+  text-align: left;
+}
+
+#markdown-content button.sl-exam-board-pick,
+#markdown-content button.sl-exam-board-legal {
+  cursor: pointer;
+}
+
+#markdown-content button.sl-exam-board-pick:hover,
+#markdown-content button.sl-exam-board-legal:hover {
+  background: var(--sl-exam-surface-button-hover);
+}
+
+#markdown-content button.sl-exam-board-pick:focus-visible,
+#markdown-content button.sl-exam-board-legal:focus-visible {
+  outline: 2px solid var(--sl-exam-accent);
+  outline-offset: 1px;
+}
+
+#markdown-content .sl-exam-board-legal {
+  display: block;
+}
+
+#markdown-content .sl-exam-board-legal[aria-expanded="true"] {
+  font-weight: 600;
+}
+
+.sl-exam-board-where {
+  margin-left: auto;
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sl-exam-board-note {
+  padding-left: 2px;
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+}
+
+.sl-exam-board-need-entry {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: var(--sl-exam-space-1);
+}
+
+.sl-exam-board-need-entry .sl-exam-board-note {
+  grid-column: 1 / -1;
+}
+
+#markdown-content .sl-exam-board-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--sl-exam-space-1) var(--sl-exam-space-3);
+  margin: 0 0 var(--sl-exam-space-3);
+}
+
+#markdown-content .sl-exam-board-facts dt {
+  margin: 0;
+  color: var(--sl-exam-text-quiet);
+  font-weight: 400;
+}
+
+#markdown-content .sl-exam-board-facts dd {
+  margin: 0;
+}
+
+.sl-exam-board-layers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sl-exam-space-3);
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+}
+
+.sl-exam-board-layers b {
+  color: var(--sl-exam-text);
+  font-weight: 600;
+}
+
+.sl-exam-board-label {
+  margin-right: var(--sl-exam-space-1);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sl-exam-board-state {
+  font-size: var(--sl-exam-text-small);
+  font-weight: 600;
+}
+
+.sl-exam-board-state.is-done {
+  color: var(--sl-exam-held-text);
+}
+
+.sl-exam-board-state.is-late {
+  color: var(--sl-exam-board-late);
+}
+
+.sl-exam-board-state.is-none {
+  color: var(--sl-exam-text-quiet);
+  font-weight: 400;
+}
+
+.sl-exam-board-comps {
+  display: grid;
+  gap: var(--sl-exam-space-1);
+  margin: var(--sl-exam-space-2) 0 var(--sl-exam-space-1);
+}
+
+.sl-exam-board-comps:empty {
+  display: none;
+}
+
+.sl-exam-board-comp {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sl-exam-space-2);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-board-comp .sl-exam-board-label {
+  flex: none;
+  min-width: 2.8em;
+  margin: 0;
+}
+
+.sl-exam-board-comp-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.sl-exam-board-comp.is-struck .sl-exam-board-comp-text {
+  color: var(--sl-exam-text-quiet);
+  text-decoration: line-through;
+}
+
+.sl-exam-board-comp .sl-exam-board-mark {
+  flex: none;
+  font-size: var(--sl-exam-text-small);
+  white-space: nowrap;
+}
+
+.sl-exam-board-comp.is-editing {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+#markdown-content .sl-exam-board-comp input,
+#markdown-content .sl-exam-board-search {
+  flex: 1;
+  box-sizing: border-box;
+  min-width: 11em;
+  height: var(--sl-exam-control);
+  margin: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--sl-exam-border-field);
+  border-radius: var(--sl-exam-radius-m);
+  background: var(--sl-exam-surface-field);
+  color: var(--sl-exam-text);
+  font: inherit;
+}
+
+.sl-exam-board-add-need label {
+  display: grid;
+  gap: var(--sl-exam-space-1);
+  margin-top: var(--sl-exam-space-2);
+}
+
+#markdown-content .sl-exam-board-search {
+  width: 100%;
+}
+
+.sl-exam-board-carriers {
+  margin-top: var(--sl-exam-space-2);
+}
+
+.sl-exam-plan-board-link {
+  font-size: var(--sl-exam-text-small);
+  white-space: nowrap;
+}
+
+/* Who changes the frame of a curriculum, said to a session that does not (`curriculum`). */
+.sl-exam-frame-note {
+  max-width: 75ch;
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+@media (max-width: 1180px) {
+  .sl-exam-board-body {
+    flex-direction: column;
+    max-height: none;
+  }
+
+  .sl-exam-board-scroll {
+    max-height: 75vh;
+  }
+
+  .sl-exam-board-sheet {
+    width: auto;
+    border-top: 1px solid var(--sl-exam-border-solid);
+    border-left: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .sl-exam-board-grid {
+    grid-template-columns: 5.5em repeat(10, minmax(4.9em, 1fr));
+    min-width: 54.5em;
+  }
+
+  .sl-exam-board-range {
+    width: 8em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #markdown-content .sl-exam-board-brick {
+    transition: none;
+  }
+}
+
+/* A curriculum's full name below its name: a field for a session that changes the frame, text for anyone else (`curriculum`). */
+.sl-exam-curriculum-full-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sl-exam-space-1) var(--sl-exam-space-2);
+  margin: 0 0 var(--sl-exam-space-2);
+  color: var(--sl-exam-text-quiet);
+}
+
+.sl-exam-curriculum-full-name-field {
+  flex: 0 1 28rem;
+  min-width: 0;
+}
+
+/* In the list of curricula the full name stands quietly behind the name. */
+.sl-exam-curricula-full-name {
+  font-weight: 400;
+  color: var(--sl-exam-text-quiet);
+}
+
+/* The study programmes a curriculum's pages lead to (`class-curriculum`). */
+.sl-exam-curricula-programmes,
+.sl-exam-subject-programmes {
+  margin: 0 0 var(--sl-exam-space-2);
+  font-size: var(--sl-exam-text-secondary);
+}

@@ -35,6 +35,12 @@ export function subjectFamilies(db) {
  * several. The subjects most courses teach come first, so they share last, and
  * preferences before all, so that no other subject takes theirs for a free one.
  * A family once given stays; calling this again changes nothing.
+ *
+ * A curriculum is the subject of its name (`reader-course-colours`, "A
+ * curriculum has the colour family of the subject of its name"): one whose
+ * name no course carries gets a family as a new subject does, after the
+ * subjects courses teach, and a course of that subject created later has the
+ * same.
  */
 export function giveSubjectColours(db) {
   if (!hasSubjectColours(db)) return;
@@ -42,6 +48,11 @@ export function giveSubjectColours(db) {
   const courses = new Map();
   for (const { subject } of db.prepare("SELECT subject FROM course").all()) {
     if (familyOf(subject) === null) courses.set(subjectKey(subject), (courses.get(subjectKey(subject)) ?? 0) + 1);
+  }
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'curriculum'").get()) {
+    for (const { name } of db.prepare("SELECT name FROM curriculum ORDER BY id").all()) {
+      if (familyOf(name) === null && !courses.has(subjectKey(name))) courses.set(subjectKey(name), 0);
+    }
   }
   if (courses.size === 0) return;
   const missing = [...courses].sort(([a, inA], [b, inB]) => preferred.has(b) - preferred.has(a) || inB - inA || (a < b ? -1 : 1)).map(([subject]) => subject);

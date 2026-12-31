@@ -18,9 +18,8 @@ import { z } from "zod";
 
 import { getCourse } from "../classes.js";
 import { competencesOf, legalCompetencesOf, setCompetences, setLegalCompetences, setTicks } from "../competences.js";
-import { setCourseBlocks } from "../course-scope.js";
 import { deleteCurriculum, getCurriculum, listCurricula, setCurriculum, setPlanned } from "../curriculum.js";
-import { classScope, identityOf } from "../gate.js";
+import { actsAsAdmin, classScope, identityOf } from "../gate.js";
 import { followDueOfForecast, homeworkWithoutHandout, planOf, setLessonPlan, shiftPlan } from "../plan.js";
 import { editForecast, getForecast, listForecasts, setForecast } from "../forecast.js";
 import { recorded } from "../planning-marks.js";
@@ -259,7 +258,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       name: "get_curriculum",
       title: "Get a curriculum",
       description:
-        "Returns a curriculum, one subject over all its grades (Schulstufen): its name, `grades`, the grades it holds something in, and its `blocks` in order, each with its `grade` (1 to 9), its `semester` (1 or 2), its `title` and its `items` in " +
+        "Returns a curriculum, one subject over all its grades (Schulstufen): its name, its `fullName` (e.g. `Web- und Mobile Computing`, may be empty), `grades`, the grades it holds something in, and its `blocks` in order, each with its `grade` (1 to 9), its `semester` (1 or 2), its `title` and its `items` in " +
         "order - a page (`path`, `name`, `materialKind` such as PRES, TECH or EXE, `note`, `dead` when the path names no page any " +
         "more), a text, a divider, or an online test (`kind` onlinetest, `title`, `setupId`) - `usedBy`, the number of courses of open years that use it, and `lessonPlans`, its lesson plans " +
         "(`id`, `name`, `grade`) with the `courses` of the current school year that chose each. An item that is graded work - a page of kind HW, " +
@@ -291,11 +290,13 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       title: "Write a curriculum",
       description:
         "Writes a curriculum as a whole: without `curriculumId` it creates one and answers its id, with it it replaces that " +
-        "curriculum's name, blocks and items by what you send. To transfer a Markdown curriculum, read it with read_file, map each " +
+        "curriculum's name, full name, blocks and items by what you send. The frame of a curriculum is an admin's: creating one, its name and full name, and its blocks - their titles, grades, semesters and order. " +
+        "A teacher who is not an admin may call it for an existing curriculum to change what the blocks hold, their items: send the name, the full name and every block as they are; " +
+        "a call that would change the frame is refused and names each part of the frame it would change. To transfer a Markdown curriculum, read it with read_file, map each " +
         "linked page to its corpus path (search_corpus or list_files) and send every block with its items in order. All or " +
         "nothing: a taken or empty name, an online test's title used twice, a block without title, grade or semester, a text or note over 200 characters or a path that names " +
         "no page stores nothing, and the refusal names every refused part. A curriculum is one subject over all its grades: send the blocks of every grade, each with its `grade`. " +
-        "Lesson logs keep their entries made from items that go, and a block sent under the title it has keeps what courses took in of it. " +
+        "Lesson logs keep their entries made from items that go, and a block sent under the title it has keeps its id, and with it where classes teach it and what it needs. " +
         "Graded work (a page of kind HW, STST, MTST or PROJ) and online tests keep the settings you do not send, an online test by its title. " +
         "The curriculum's competences and their ticks stay as they are. " +
         "A presentation (kind PRES) takes `testRequired`, whether it requires a test; one that does not say keeps what is stored, so test slides stay test slides, and true on a page of another kind is refused. " +
@@ -303,6 +304,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       inputSchema: {
         curriculumId: id("curriculum").optional().describe("The curriculum to replace; leave it out to create one."),
         name: z.string().describe("The curriculum's name, unique, at most 80 characters: the subject, e.g. WMC."),
+        fullName: z.string().optional().describe("The subject's full name, at most 120 characters, e.g. Web- und Mobile Computing; may be empty. Left out: stays as it is."),
         blocks: z
           .array(
             z.object({
@@ -315,7 +317,11 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
           .describe("The blocks of every grade, in the order they are to have within their grade and semester."),
       },
       annotations: writes,
-      handler: async (args, req) => recorded(db, { kind: "curriculum", id: args.curriculumId ?? null }, byTool(req), () => setCurriculum(db, args), { rewritten: true, idOf: (written) => written.id }),
+      handler: async (args, req) => {
+        // The frame is an admin's (`curriculum`): from anybody else the write may change items alone.
+        const frame = await actsAsAdmin(req);
+        return recorded(db, { kind: "curriculum", id: args.curriculumId ?? null }, byTool(req), () => setCurriculum(db, { ...args, frame }), { rewritten: true, idOf: (written) => written.id });
+      },
     }),
     tool({
       name: "set_planned_setup",
@@ -341,8 +347,9 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
     tool({
       name: "set_competences",
       title: "Write a curriculum's competences",
+      gate: "admin",
       description:
-        "Writes the competences of a curriculum as a whole, in the order you send them, at most 24 taught in each grade. An entry with the `id` of a competence " +
+        "An admin's: a teacher's call is refused. Writes the school's competences of a curriculum as a whole - for every class; a class's own wording, strikes and competences are written with set_class_competences and stay as they are -, in the order you send them, at most 24 taught in each grade. An entry with the `id` of a competence " +
         "changes it and keeps its ticks, one without adds a competence, and a competence you leave out is removed with all its ticks, on " +
         "pages, gradebook columns and results: read get_curriculum first, send every competence that is to stay, and ask the teacher before " +
         "you call it, naming the ones that go. All or nothing: a taken, empty or long name, a description over 1000 characters, an unknown " +
@@ -363,8 +370,9 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
     tool({
       name: "set_legal_competences",
       title: "Write a curriculum's legal competences",
+      gate: "admin",
       description:
-        "Writes the legal competences of a curriculum as a whole, in the order you send them within each grade, at most 24 in each grade: the sentences of the official " +
+        "An admin's: a teacher's call is refused. Writes the legal competences of a curriculum as a whole, in the order you send them within each grade, at most 24 in each grade: the sentences of the official " +
         "curriculum (Lehrplan) that its competences answer to. `description` is the regulation's sentence word for word - do not shorten or " +
         "rephrase it -, `subjectMatter` its Lehrstoff, `source` where it stands, and `grade` and `semester` where the regulation names it. " +
         "`taughtGrade` with `taughtSemester` assigns it to where the school teaches it instead; `taughtGrade: null` takes that back. Nothing is ticked on a legal competence; the competences " +
@@ -415,8 +423,9 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
     tool({
       name: "delete_curriculum",
       title: "Delete a curriculum",
+      gate: "admin",
       description:
-        "Deletes a curriculum. This cannot be undone. The courses that used it have none afterwards - the answer names them - and " +
+        "An admin's: a teacher's call is refused. Deletes a curriculum. This cannot be undone. It leaves every study programme it was a subject of, and what classes hold for its blocks and competences goes with it. The courses that used it have none afterwards - the answer names them - and " +
         "their lesson logs stay as they are. Name the curriculum and its courses to the teacher and call it only after they agreed.",
       inputSchema: { curriculumId: id("curriculum") },
       annotations: destroys,
@@ -571,8 +580,11 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "`test` - the test the course created from that slide (`id`, `kind`, `name`), or null -, `error` for a test slide without questions in a course that weighs online tests, " +
         "`offer`, the kind of test the teacher's page offers on the held entry (`onlinetest`, `shorttest`, `test`) or null, and `unweighed` for a test slide in a course that weighs no test. " +
         "No tool creates that test: use create_test and create_sitting. " +
-        "`grade` is the grade (Schulstufe) the course works on, from its class's name, or null: then it works on the whole curriculum. `takenIn` lists the blocks of another grade the course takes in " +
-        "(set_course_blocks): `blockId`, `grade`, `semester`, `title`, `by`, `at`. A lesson plan's entry whose page or online test stands only in a block of another grade the course has not taken in carries `otherBlock` (`id`, `grade`, `title`): it is shown as any entry and creates no graded work. " +
+        "`grade` is the grade (Schulstufe) the course works on, from its class's name, or null: then it works on the whole curriculum. A course works on the blocks its class teaches in that grade. " +
+        "`movedIn` lists the blocks of another grade the class moved into this one: `blockId`, `title`, `grade` and `semester` (the class's place), `school` (`grade`, `semester`, where the school has it), `by`, `at`. " +
+        "`moved` lists the blocks of this grade the class teaches somewhere else, with the same fields; one moved to another grade is not this course's any more. " +
+        "A class moves a block on its board (get_class_curriculum, set_class_block), for all its school years; `classBoard` names that board (`classId`, `href`), or is null for a class without a study programme. " +
+        "A lesson plan's entry whose page or online test stands only in a block the class teaches in another grade carries `otherBlock` (`id`, `grade`, `title`): it is shown as any entry and creates no graded work. " +
         "`doneEarlier` lists what the course did before this school year (set_done_earlier): `pages`, their paths, and `onlineTests` (`setupId`, `title`). " +
         "The lesson plan that shows through leaves these out and passes over a lesson that holds nothing else but texts; do not plan them again unless the teacher asks.",
       inputSchema: {
@@ -650,23 +662,6 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         await startPlannedAssignments(db, made, { by: identityOf(req) });
         return answer;
       },
-    }),
-    tool({
-      name: "set_course_blocks",
-      title: "Take blocks of another grade in for a course",
-      description:
-        "Takes blocks of another grade of a course's curriculum in for that course, or gives them back, as the lesson log's panel does. A course works on the grade of its class; " +
-        "a block taken in is treated for this course as a block of its own grade: listed in the panel, counted in what is not planned yet, creating its graded work, asking for the tests of its slides, " +
-        "and its competences owed in the gradebook. For this course only: the curriculum, its lesson plans and every other course stay as they are. Giving a block back removes no entry of the lesson log and no gradebook column. " +
-        "`takeIn` and `giveBack` are block ids from get_curriculum; all or nothing. Refused in a closed school year, for a course without a curriculum or without a grade (it works on the whole curriculum), " +
-        "for a block of another curriculum and for a block of the course's own grade. Answers `takenIn`, what the course takes in afterwards: `blockId`, `grade`, `semester`, `title`, `by`, `at`. Ask the teacher before you call it.",
-      inputSchema: {
-        courseId: id("course"),
-        takeIn: z.array(z.number().int()).max(200).optional().describe("Blocks of another grade to take in."),
-        giveBack: z.array(z.number().int()).max(200).optional().describe("Blocks taken in to give back."),
-      },
-      annotations: { ...writes, idempotentHint: true },
-      handler: async ({ courseId, takeIn, giveBack }, req) => ({ takenIn: setCourseBlocks(db, await courseOf(req, courseId), { takeIn: takeIn ?? [], giveBack: giveBack ?? [] }, { username: identityOf(req) }) }),
     }),
     tool({
       name: "set_done_earlier",

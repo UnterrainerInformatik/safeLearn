@@ -437,7 +437,7 @@ describe("the endpoint", () => {
       // Legal competences (legal-competences L8): the tool changes data and destroys no tick, and competences are proposed before they are written.
       const changing = /Tools that change data in the instance: ([^.]*)\./.exec(instructions)?.[1].split(", ") ?? [];
       assert.ok(changing.includes("set_legal_competences") && !undone.includes("set_legal_competences"));
-      assert.match(instructions, /propose finer competences for it and write them with set_competences only after the teacher agreed/);
+      assert.match(instructions, /propose finer competences for it and have an admin write them with set_competences only after the teacher agreed; for one class alone, write them as the class's own with set_class_competences/);
       for (const hint of [/check_results first/, /own grading scale/, /release_column, or release_test for an offline test\) shows its results/, /an admin's/, /Photos never travel in tool arguments/]) {
         assert.match(instructions, hint);
       }

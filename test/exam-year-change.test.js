@@ -249,9 +249,9 @@ function closedYear() {
   const curriculum = Number(db.prepare("INSERT INTO curriculum (name) VALUES ('POSE')").run().lastInsertRowid);
   const competence = Number(db.prepare("INSERT INTO competence (curriculum_id, grade, position, name) VALUES (?, 4, 0, 'Explain')").run(curriculum).lastInsertRowid);
   db.prepare("INSERT INTO assessment_competence (assessment_id, competence_id) VALUES (?, ?)").run(exam.id, competence);
-  // A block of another grade the course takes in (curriculum-grades) is fixed with its year, too.
+  // A block the class teaches in another grade (class-curriculum): its departure belongs to the class over its years, 4bhif of 2026/27, and to no school year.
   const block = Number(db.prepare("INSERT INTO curriculum_block (curriculum_id, grade, semester, position, title) VALUES (?, 4, 1, 0, 'Kubernetes')").run(curriculum).lastInsertRowid);
-  db.prepare("INSERT INTO course_block (course_id, block_id, at) VALUES (?, ?, 'x')").run(filled.course.id, block);
+  db.prepare("INSERT INTO class_block (letters, entry, block_id, grade, semester, at) VALUES ('bhif', 2023, ?, 5, 1, 'x')").run(block);
   db.prepare("INSERT INTO test_competence (test_id, competence_id) SELECT MIN(id), ? FROM test WHERE course_id = ?").run(competence, filled.course.id);
   db.prepare("INSERT INTO result_competence (result_id, competence_id) SELECT id, ? FROM manual_entry WHERE assessment_id = ?").run(competence, exam.id);
   const next = createYear(db, year2027);
@@ -426,6 +426,10 @@ describe("the triggers", () => {
       refusedAsClosed(() => db.prepare(`DELETE FROM ${table}`).run(), `a delete from ${table}`);
       assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, rows, `${table} kept its rows`);
     }
+    // What a class holds over its school years is of no year (class-curriculum, migration 067): it is written beside a closed one.
+    for (const table of ["class_block", "class_competence", "block_need", "programme", "programme_subject"]) assert.ok(!tablesOfAYear(db).includes(table), `${table} belongs to no school year`);
+    assert.equal(db.prepare("UPDATE class_block SET semester = 2").run().changes, 1, "the class of the closed year goes on in the next");
+    assert.equal(db.prepare("DELETE FROM class_block").run().changes, 1);
   });
 
   test("an open year is written as before, beside a closed one", () => {

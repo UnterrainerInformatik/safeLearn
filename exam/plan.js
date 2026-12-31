@@ -22,10 +22,10 @@
  * the entries that are not held move around it.
  */
 
-import { asRefusal, ConflictError, courseLessons, getCourse, inTransaction, InvalidInputError, NotFoundError, now, problemAt, rosterOf, validDate, viennaToday } from "./classes.js";
+import { asRefusal, ConflictError, courseLessons, getCourse, inTransaction, InvalidInputError, NotFoundError, now, problemAt, programmeOfClass, rosterOf, validDate, viennaToday } from "./classes.js";
 import { calendarEventsOf, datedLessons, resolveTarget } from "./calendar.js";
 import { checkedNote, checkedPage, checkedText, pageView } from "./curriculum.js";
-import { courseScope, takenInOf } from "./course-scope.js";
+import { courseScope, movedInOf, movedOf } from "./course-scope.js";
 import { addDays } from "./holidays.js";
 import { entryCategory, semesterOf } from "./grading.js";
 import { viennaInstant, viennaLocal, weekdayOf } from "./client/periods.js";
@@ -834,6 +834,14 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
   const today = local.date;
   const year = course.year;
   const base = {
+    // The grade the course works on, or null, and where its class departs from the school in it (`curriculum-grades`,
+    // `class-curriculum`): the blocks of another grade the class teaches in this one, and the blocks of this grade it
+    // teaches in another grade or semester. `classBoard` names the class's board, where blocks are moved, or is null
+    // for a class without a study programme.
+    grade: course.grade ?? null,
+    movedIn: movedInOf(db, course),
+    moved: movedOf(db, course),
+    classBoard: programmeOfClass(db, course.className) ? { classId: course.classId, href: `/exam/classes/${course.classId}/curriculum` } : null,
     course: { id: course.id, subject: course.subject, classId: course.classId, className: course.className },
     year: { id: year.id, name: year.name, startsOn: year.startsOn, summerStartsOn: year.summerStartsOn, endsOn: year.endsOn, closed: year.closed },
     hasPeriods: periods.length > 0,
@@ -936,9 +944,6 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
     next: nextLesson ? { date: nextLesson.date, period: nextLesson.period } : null,
     deviation: layout ? deviationOf(layout, model, year, today) : null,
     slides: slides.summary,
-    // The grade the course works on, or null, and the blocks of another grade it takes in (`curriculum-grades`).
-    grade: course.grade ?? null,
-    takenIn: takenInOf(db, course),
     doneEarlier: doneEarlierView(db, course),
   };
 }
@@ -1963,10 +1968,11 @@ export function createFromPanel(db, course, periods, { date, period, position, i
   const row = Number.isInteger(itemId) ? db.prepare("SELECT i.* FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE i.id = ? AND b.curriculum_id = ?").get(itemId, course.curriculum?.id ?? null) : null;
   const kind = row ? (row.setup_id ? "onlinetest" : plannedKindOf(row.path)) : null;
   if (!kind) throw new NotFoundError("exam.errors.curriculum.noItem");
-  // Graded work is created only from items the course is shown (`curriculum-grades`): a block of another grade is taken in first.
-  if (!courseScope(db, course).itemIds.has(row.id)) {
-    const block = db.prepare("SELECT title, grade FROM curriculum_block WHERE id = ?").get(row.block_id);
-    throw new ConflictError("exam.errors.courseBlocks.notTaken", { title: block.title, grade: block.grade });
+  // Graded work is created only from items the course is shown (`curriculum-grades`): a block its class teaches in another grade is moved on the class's board first.
+  const scope = courseScope(db, course);
+  if (!scope.itemIds.has(row.id)) {
+    const block = scope.places.get(row.block_id);
+    throw new ConflictError("exam.errors.classCurriculum.otherGrade", { title: block.title, grade: block.grade });
   }
   const item = { kind, path: row.path, setupId: row.setup_id ?? null, title: row.text, itemId: row.id };
   const place = Number.isInteger(position) ? position : lesson.rows.length;

@@ -24,7 +24,8 @@ import path from "node:path";
 import { parsePageName } from "../material-names.js";
 import { checkedGrade, competencesOf, copyTicks, legalCompetencesOf, ticksOf } from "./competences.js";
 import { hasGrades } from "./course-scope.js";
-import { ConflictError, currentYear, gradeOfClass, inTransaction, InvalidInputError, NotFoundError, problemAt, scopeSql } from "./classes.js";
+import { giveSubjectColours } from "./subject-colours.js";
+import { ConflictError, currentYear, ForbiddenError, gradeOfClass, inTransaction, InvalidInputError, NotFoundError, problemAt, scopeSql } from "./classes.js";
 import { coursesChoosing, forecastsOfCurriculum, ownCourseChoosing } from "./forecast.js";
 import { handoutPath, handoutResolves } from "./handout.js";
 import { checkedSettings, checkedTestTitle, changeSetup, copySetup, copyTestSlide, hasPlanned, isPresentation, onlineTestInUse, onlineTestSetup, plannedFields, plannedKindOf, renameOnlineTest, setTestSlide, slideFields, slideReader, sweepSetups } from "./planned-setup.js";
@@ -96,6 +97,13 @@ export function checkedPage(value, key = "exam.errors.curriculum.path") {
 }
 
 const checkedName = (name) => checkedLine(name, 80, "exam.errors.curriculum.name");
+/** A curriculum's full name (`curriculum`): one line of at most 120 characters, which may be empty. */
+function checkedFullName(value) {
+  if (value === undefined || value === null) return "";
+  const text = typeof value === "string" ? value.trim() : null;
+  if (text === null || text.length > 120 || /[\r\n]/.test(text)) throw new InvalidInputError("exam.errors.curriculum.fullName");
+  return text;
+}
 const checkedTitle = (title) => checkedLine(title, 80, "exam.errors.curriculum.blockTitle");
 
 function checkedSemester(semester) {
@@ -264,6 +272,7 @@ export function listCurricula(db, scope = null, { insights = false } = {}) {
     .map((row) => ({
       id: row.id,
       name: row.name,
+      fullName: row.full_name ?? "",
       grades: grades.all(row.id).map((each) => each.grade),
       items: count.get(row.id).n,
       competences: competencesOf(db, row.id).length,
@@ -354,6 +363,7 @@ export function getCurriculum(db, id, scope = null, { username = null, grade = n
   return {
     id: row.id,
     name: row.name,
+    fullName: row.full_name ?? "",
     grades: gradesOf(db, id),
     ...(only === null ? {} : { grade: only }),
     ...shown,
@@ -440,7 +450,7 @@ export function subjectOf(db, id, scope = null) {
   const courses = coursesUsing(db, id, scope, { currentOnly: true }).map((course) => ({ ...course, grade: gradeOfClass(course.className) }));
   // Its lesson plans by name and grade, each with the courses of the current year that chose it, as the grade's page lists them.
   const forecasts = forecastsOfCurriculum(db, id).map((forecast) => ({ ...forecast, courses: coursesChoosing(db, forecast.id, scope, { currentOnly: true }), count: coursesChoosing(db, forecast.id).length }));
-  return { id: row.id, name: row.name, grades, legalCompetences, competences, blocks, told, forecasts, usedBy: coursesUsing(db, id).length, courses };
+  return { id: row.id, name: row.name, fullName: row.full_name ?? "", grades, legalCompetences, competences, blocks, told, forecasts, usedBy: coursesUsing(db, id).length, courses, programmes: programmesHolding(db, id) };
 }
 
 /**
@@ -499,10 +509,29 @@ function checkedPosition(position, length) {
   return position;
 }
 
-export function createCurriculum(db, { name } = {}) {
+/** The study programmes that hold curriculum `id` as a subject (`study-programmes`), by name: `[{ id, name, code }]`. */
+function programmesHolding(db, id) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'programme_subject'").get()) return [];
+  return db.prepare("SELECT p.id, p.name, p.code FROM programme p JOIN programme_subject s ON s.programme_id = p.id WHERE s.curriculum_id = ? ORDER BY p.name COLLATE NOCASE").all(id).map((row) => ({ ...row }));
+}
+
+/** Whether the database holds a curriculum's full name yet (migration 067): a migration before it runs on curricula too. */
+const hasFullName = (db) => db.prepare("SELECT 1 FROM pragma_table_info('curriculum') WHERE name = 'full_name'").get() !== undefined;
+
+/** Writes a curriculum's names: a new one without `id`, answering its id. */
+function writeNames(db, id, name, fullName) {
+  const full = hasFullName(db);
+  if (id === null) return Number(db.prepare(`INSERT INTO curriculum (name${full ? ", full_name" : ""}) VALUES (?${full ? ", ?" : ""})`).run(name, ...(full ? [fullName] : [])).lastInsertRowid);
+  db.prepare(`UPDATE curriculum SET name = ?${full ? ", full_name = ?" : ""} WHERE id = ?`).run(name, ...(full ? [fullName] : []), id);
+  return id;
+}
+
+export function createCurriculum(db, { name, fullName } = {}) {
   const checked = checkedName(name);
+  const full = checkedFullName(fullName);
   try {
-    const { lastInsertRowid } = db.prepare("INSERT INTO curriculum (name) VALUES (?)").run(checked);
+    const lastInsertRowid = writeNames(db, null, checked, full);
+    giveSubjectColours(db);
     return getCurriculum(db, Number(lastInsertRowid));
   } catch (error) {
     if (isUniqueViolation(error)) throw new ConflictError("exam.errors.curriculum.nameTaken", { name: checked });
@@ -510,11 +539,14 @@ export function createCurriculum(db, { name } = {}) {
   }
 }
 
-export function renameCurriculum(db, id, { name } = {}) {
-  curriculumRow(db, id);
-  const checked = checkedName(name);
+/** Changes a curriculum's name and its full name, each only when sent. Answers the curriculum. */
+export function renameCurriculum(db, id, { name, fullName } = {}) {
+  const row = curriculumRow(db, id);
+  const checked = name === undefined ? row.name : checkedName(name);
+  const full = fullName === undefined ? (row.full_name ?? "") : checkedFullName(fullName);
   try {
-    db.prepare("UPDATE curriculum SET name = ? WHERE id = ?").run(checked, id);
+    writeNames(db, id, checked, full);
+    giveSubjectColours(db);
   } catch (error) {
     if (isUniqueViolation(error)) throw new ConflictError("exam.errors.curriculum.nameTaken", { name: checked });
     throw error;
@@ -729,11 +761,27 @@ export function curriculumOfItem(db, itemId) {
  * (slide-tests D9). Each block names its `grade`, and one without is refused
  * (`curriculum-grades`). A block sent with the title of one the curriculum
  * holds keeps that one's id, so the courses that took it in still do; its
- * items are written anew like every other. Answers the curriculum.
+ * items are written anew like every other. `fullName` is kept when it is not
+ * sent. Answers the curriculum.
+ *
+ * With `frame: false` the write is one of a session that may not change the
+ * frame (`curriculum`, class-curriculum design 6): refused for a new
+ * curriculum, and refused when it would change the name, the full name or
+ * the blocks - their titles, grades, semesters and order -, with a problem
+ * at each part of the frame it would change; what the blocks hold passes.
  */
-export function setCurriculum(db, { curriculumId = null, name, blocks } = {}) {
-  if (curriculumId !== null && curriculumId !== undefined) curriculumRow(db, curriculumId);
+export function setCurriculum(db, { curriculumId = null, name, fullName, blocks, frame = true } = {}) {
+  const stored = curriculumId !== null && curriculumId !== undefined ? curriculumRow(db, curriculumId) : null;
+  if (!frame && stored === null) throw new ForbiddenError("exam.errors.curriculum.frame");
   const problems = [];
+  const checkedFull = (() => {
+    try {
+      return fullName === undefined ? (stored?.full_name ?? "") : checkedFullName(fullName);
+    } catch (error) {
+      problems.push(problemAt("fullName", error.key, error.params));
+      return "";
+    }
+  })();
   const attempt = (field, fn) => {
     try {
       return fn();
@@ -768,14 +816,35 @@ export function setCurriculum(db, { curriculumId = null, name, blocks } = {}) {
     error.problems = problems;
     throw error;
   }
+  if (!frame) {
+    // What of the frame the write would change, each part at its field.
+    const parts = [];
+    if (checkedNameValue !== stored.name) parts.push(problemAt("name", "exam.errors.curriculum.frameName"));
+    if (checkedFull !== (stored.full_name ?? "")) parts.push(problemAt("fullName", "exam.errors.curriculum.frameFullName"));
+    const there = db.prepare("SELECT title, grade, semester FROM curriculum_block WHERE curriculum_id = ? ORDER BY grade, semester, position, id").all(curriculumId);
+    // In the order they are stored in: by grade and semester, and within these as sent.
+    const sent = checkedBlocks.map((block, index) => ({ ...block, index })).sort((a, b) => a.grade - b.grade || a.semester - b.semester || a.index - b.index);
+    if (sent.length !== there.length) parts.push(problemAt("blocks", "exam.errors.curriculum.frameBlocks", { sent: sent.length, stored: there.length }));
+    else {
+      sent.forEach((block, at) => {
+        const known = there[at];
+        if (block.title !== known.title || block.grade !== known.grade || block.semester !== known.semester) parts.push(problemAt(`blocks[${block.index}]`, "exam.errors.curriculum.frameBlock", { title: block.title, stored: known.title, grade: known.grade, semester: known.semester === 1 ? "WS" : "SS" }));
+      });
+    }
+    if (parts.length > 0) {
+      const error = new ForbiddenError("exam.errors.curriculum.frame");
+      error.problems = parts;
+      throw error;
+    }
+  }
   const id = inTransaction(db, () => {
     let target = curriculumId;
     // The blocks there are, by title: one sent under the same title keeps its id.
     const kept = new Map();
     if (target === null || target === undefined) {
-      target = Number(db.prepare("INSERT INTO curriculum (name) VALUES (?)").run(checkedNameValue).lastInsertRowid);
+      target = writeNames(db, null, checkedNameValue, checkedFull);
     } else {
-      db.prepare("UPDATE curriculum SET name = ? WHERE id = ?").run(checkedNameValue, target);
+      writeNames(db, target, checkedNameValue, checkedFull);
       for (const row of db.prepare("SELECT id, title FROM curriculum_block WHERE curriculum_id = ? ORDER BY grade, semester, position, id").all(target)) {
         const key = row.title.toLowerCase();
         kept.set(key, [...(kept.get(key) ?? []), row.id]);
@@ -805,5 +874,6 @@ export function setCurriculum(db, { curriculumId = null, name, blocks } = {}) {
     sweepSetups(db, target);
     return target;
   });
+  giveSubjectColours(db);
   return getCurriculum(db, id);
 }

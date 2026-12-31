@@ -1,5 +1,6 @@
 /**
- * The planning routes (`exam/routes-plan.js`) without a browser and a server:
+ * The planning routes (`exam/routes-plan.js`), with those of the board
+ * (`exam/routes-board.js`), without a browser and a server:
  * `planRoutes` registers them on a router that only remembers them, and
  * `call` runs one as the holder of `who`, with the request a verified token
  * builds. Shared by the unit checks that ask a route and not its function.
@@ -7,6 +8,7 @@
 
 import express from "express";
 
+import { registerBoardRoutes } from "../exam/routes-board.js";
 import { registerPlanRoutes } from "../exam/routes-plan.js";
 import { createUndoStore, registerUndoRoute } from "../exam/undo.js";
 import { mcpRequestFor } from "../middlewares/mcp/auth.js";
@@ -26,6 +28,8 @@ export function planRoutes(db, periods) {
   const handle = (fn) => (req, res, next) => Promise.resolve().then(() => fn(req, res, next)).catch(next);
   const undo = createUndoStore();
   registerPlanRoutes(router, { db, handle, startPage: () => null, periods, undo, directory: () => ({ people: null }) });
+  // The board of a class (`class-curriculum`), where a block is placed for a class: it shares the module's one Undo store.
+  registerBoardRoutes(router, { db, handle, startPage: () => null, undo });
   registerUndoRoute(router, { db, handle, undo });
   const routes = router.stack.flatMap((layer) => (layer.route ? Object.keys(layer.route.methods).map((method) => ({ method, path: layer.route.path })) : []));
 

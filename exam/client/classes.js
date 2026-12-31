@@ -1328,7 +1328,9 @@ class ClassView extends ExamElement {
       linkButton({ label: t("exam.seating.openPlan"), href: `/exam/classes/${klass.id}/seating`, class: "sl-exam-class-seating" }),
       " ",
       // The class's calendar (`school-calendar`): its own time off and the school's.
-      linkButton({ label: t("exam.calendar.open"), href: `/exam/classes/${klass.id}/calendar`, class: "sl-exam-class-calendar" })
+      linkButton({ label: t("exam.calendar.open"), href: `/exam/classes/${klass.id}/calendar`, class: "sl-exam-class-calendar" }),
+      // The class's curriculum over all its subjects (`class-curriculum`), for a class of a study programme.
+      klass.curriculumBoard ? [" ", linkButton({ label: t("exam.classes.curriculumBoard"), href: klass.curriculumBoard, class: "sl-exam-class-curriculum" })] : null
     );
   }
 

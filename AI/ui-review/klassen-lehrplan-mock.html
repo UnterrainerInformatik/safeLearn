@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock: Lehrplan einer Klasse über alle Fächer</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px;
+    --radius-s: 4px; --radius-m: 6px; --radius-l: 8px;
+    --text-secondary: 0.9em; --text-small: 0.8em; --control: 32px;
+    --surface: light-dark(#ffffff, #1e1e1e);
+    --surface-subtle: light-dark(#f1f1f1, #2a2a2a);
+    --surface-off: light-dark(#f7f7f7, #242424);
+    --surface-button: light-dark(#fafbfc, #2d2d2d);
+    --surface-button-hover: light-dark(#f3f4f6, #363636);
+    --surface-pressed: light-dark(rgba(27, 31, 35, 0.1), rgba(255, 255, 255, 0.14));
+    --surface-open: light-dark(#eaf2fc, #14263b);
+    --surface-notice: light-dark(#fff4e0, #33270f);
+    --border: light-dark(rgba(27, 31, 35, 0.15), rgba(255, 255, 255, 0.16));
+    --border-strong: light-dark(rgba(27, 31, 35, 0.3), rgba(255, 255, 255, 0.32));
+    --border-pressed: light-dark(rgba(27, 31, 35, 0.45), rgba(255, 255, 255, 0.5));
+    --border-field: light-dark(#6e7781, #8b949e);
+    --border-solid: light-dark(#d0d7de, #3d444d);
+    --grade-rule: light-dark(#828a94, #7d8590);
+    --border-dashed: rgba(127, 127, 127, 0.6);
+    --text: light-dark(#24292e, #e6edf3);
+    --text-quiet: light-dark(#54595d, #a2a9b1);
+    --accent: light-dark(#0969da, #58a6ff);
+    --accent-tint: light-dark(rgba(9, 105, 218, 0.15), rgba(88, 166, 255, 0.2));
+    --danger: light-dark(#b42318, #ff8a80);
+    --warning: light-dark(#b35900, #f0a858);
+    --held: light-dark(#116329, #6fdd8b);
+    --now: light-dark(#a63505, #ff9a62);
+    --on-fill: #ffffff;
+    --moved: light-dark(#7c3aed, #b79bff);
+    --shadow: rgba(27, 31, 35, 0.15);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--text); background: var(--surface);
+    display: flex; flex-direction: column;
+  }
+  ::selection { background: var(--accent-tint); }
+  .bar {
+    display: flex; gap: var(--space-3); align-items: center;
+    padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border-solid);
+    font-size: var(--text-secondary);
+  }
+  .bar .crumbs { color: var(--text-quiet); }
+  .bar .mock {
+    margin-left: auto; padding: 2px var(--space-2); border-radius: var(--radius-s);
+    background: var(--surface-notice); color: var(--text); display: flex; gap: var(--space-2); align-items: center;
+  }
+  .bar select { height: 28px; padding: 2px 6px; }
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: var(--space-3) var(--space-4) var(--space-4); }
+  h1 { font-size: 1.4em; margin: 0 0 var(--space-3); font-weight: 600; }
+  h2 { font-size: 1.1em; margin: 0 0 var(--space-2); font-weight: 600; }
+  h3 { font-size: 1em; margin: var(--space-5) 0 var(--space-2); font-weight: 600; }
+
+  .sheet {
+    flex: 1; min-height: 0; display: flex; flex-direction: column;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-l); overflow: hidden;
+  }
+  .tools {
+    display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); align-items: center;
+    padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border-solid);
+    background: var(--surface-subtle);
+  }
+  .tools label, .tools .group { display: flex; align-items: center; gap: var(--space-2); }
+  .tools .name { font-size: var(--text-secondary); color: var(--text-quiet); }
+  .tools .status { margin-left: auto; font-size: var(--text-secondary); display: flex; gap: var(--space-2); align-items: center; min-height: var(--control); }
+
+  button, select, input { font: inherit; color: inherit; }
+  .btn, select, input[type="date"] {
+    height: var(--control); border-radius: var(--radius-m); padding: 5px 12px;
+    border: 1px solid var(--border); background: var(--surface-button); font-weight: 500; line-height: 20px;
+    transition: background 0.2s;
+  }
+  select, input[type="date"] { border-color: var(--border-field); background: var(--surface); font-weight: 400; padding: 5px 8px; }
+  .btn { cursor: pointer; }
+  .btn:hover { background: var(--surface-button-hover); }
+  .btn[aria-pressed="true"] { background: var(--surface-pressed); border-color: var(--border-pressed); }
+  .seg { display: flex; }
+  .seg .btn { border-radius: 0; margin-left: -1px; }
+  .seg .btn:first-child { border-radius: var(--radius-m) 0 0 var(--radius-m); margin-left: 0; }
+  .seg .btn:last-child { border-radius: 0 var(--radius-m) var(--radius-m) 0; }
+  .seg .btn[aria-pressed="true"] { position: relative; z-index: 1; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input[type="range"] { width: 14em; accent-color: var(--now); }
+  [disabled] { opacity: 0.5; cursor: default; }
+
+  .body { flex: 1; min-height: 0; display: flex; }
+  .board { flex: 1; min-width: 0; overflow: auto; }
+  .grid { display: grid; position: relative; min-width: max-content; }
+  .grid.lr { grid-template-columns: 10em repeat(10, minmax(6em, 1fr)); }
+  .grid.td { grid-template-columns: 5.6em repeat(12, minmax(6.6em, 1fr)); }
+  .grid.lr, .grid.td { min-width: 100%; }
+
+  .corner, .semhead, .subhead { background: var(--surface-subtle); position: sticky; }
+  .corner { top: 0; left: 0; z-index: 5; border-bottom: 2px solid var(--border-solid); border-right: 1px solid var(--border-solid); }
+  .semhead { z-index: 4; padding: var(--space-1) var(--space-2); }
+  .semhead strong { display: block; }
+  .semhead small, .subhead small { font-size: var(--text-small); color: var(--text-quiet); display: block; }
+  .semhead.open { background: var(--surface-open); }
+  .semhead .runs { color: var(--now); font-weight: 600; }
+  .lr .semhead { top: 0; border-bottom: 2px solid var(--border-solid); border-left: 1px solid var(--border-solid); }
+  .lr .semhead.first { border-left-color: var(--grade-rule); }
+  .td .semhead { left: 0; border-top: 1px solid var(--border-solid); border-right: 1px solid var(--border-solid); }
+  .td .semhead.first { border-top-color: var(--grade-rule); }
+
+  .subhead {
+    z-index: 4; border: 0; text-align: left; cursor: pointer; padding: var(--space-2);
+    display: flex; gap: var(--space-2); align-items: flex-start; font-weight: 400; min-width: 0; overflow: hidden;
+  }
+  .subhead small { min-width: 0; hyphens: auto; overflow-wrap: anywhere; line-height: 1.25; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .subhead:hover { background: var(--surface-button-hover); }
+  .subhead[aria-pressed="true"] { background: var(--surface-open); }
+  .lr .subhead { left: 0; border-top: 1px solid var(--border-solid); border-right: 1px solid var(--border-solid); }
+  .td .subhead { top: 0; border-bottom: 2px solid var(--border-solid); border-left: 1px solid var(--border-solid); flex-direction: column; gap: var(--space-1); }
+  .tile {
+    flex: none; min-width: 3.6em; text-align: center; padding: 1px var(--space-1);
+    border-radius: var(--radius-s); background: var(--tile); color: var(--on-fill);
+    font-size: var(--text-small); font-weight: 600; letter-spacing: 0.02em;
+  }
+
+  .cell { min-width: 0; padding: var(--space-1); display: flex; flex-direction: column; gap: var(--space-1); min-height: 3.2em; }
+  .lr .cell { border-top: 1px solid var(--border-solid); border-left: 1px solid var(--border-solid); }
+  .lr .cell.first { border-left-color: var(--grade-rule); }
+  .td .cell { border-top: 1px solid var(--border-solid); border-left: 1px solid var(--border-solid); }
+  .td .cell.first { border-top-color: var(--grade-rule); }
+  .cell.off { background: var(--surface-off); }
+  .cell.slot { background: var(--accent-tint); outline: 1px solid var(--accent); outline-offset: -1px; }
+
+  .brick {
+    position: relative; z-index: 2; display: block; width: 100%; text-align: left; cursor: grab;
+    padding: 3px 6px; border-radius: var(--radius-m);
+    border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+    background:
+      linear-gradient(to right, color-mix(in srgb, var(--c) 32%, transparent) var(--p), color-mix(in srgb, var(--c) 9%, transparent) var(--p)),
+      var(--surface);
+    font-size: var(--text-small); line-height: 1.3; hyphens: auto; overflow-wrap: anywhere;
+    transition: opacity 0.2s;
+  }
+  .brick .t { display: block; font-weight: 500; }
+  .brick .t .done { color: var(--held); float: right; margin-left: 2px; }
+  .brick .m { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); color: var(--text-quiet); }
+  .brick .m:empty { display: none; }
+  .m .done { color: var(--held); }
+  .m .late { color: var(--warning); font-weight: 600; }
+  .m .bad { color: var(--danger); font-weight: 600; }
+  .m .dev { border: 1px dashed var(--moved); border-radius: var(--radius-s); padding: 0 3px; color: var(--text); }
+  .brick.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .brick.rel { outline: 2px solid var(--text); outline-offset: 1px; }
+  .grid.focus .brick:not(.sel):not(.rel), .grid.focus .ghost { opacity: 0.35; }
+  .brick.dragging { opacity: 0.4; }
+  .ghost {
+    border: 1px dashed var(--moved); border-radius: var(--radius-m); padding: 3px 6px;
+    font-size: var(--text-small); line-height: 1.3; font-style: italic; color: var(--text-quiet);
+  }
+  svg.i { width: 1em; height: 1em; vertical-align: -0.12em; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+  .cut { position: absolute; z-index: 3; pointer-events: none; background: var(--now); }
+  .lr .cut { top: 0; bottom: 0; width: 2px; }
+  .td .cut { left: 0; right: 0; height: 2px; }
+  .cut span {
+    position: sticky; display: inline-block; white-space: nowrap; background: var(--now); color: light-dark(#ffffff, #1e1e1e);
+    font-size: var(--text-small); font-weight: 600; padding: 0 var(--space-1); border-radius: 0 var(--radius-s) var(--radius-s) 0;
+  }
+  .lr .cut span { top: 3.4em; }
+  .td .cut span { left: 6em; }
+  svg.links { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; overflow: visible; }
+  svg.links line { stroke: var(--text); stroke-width: 1.5; }
+  svg.links line.bad { stroke: var(--danger); stroke-dasharray: 5 4; stroke-width: 2; }
+  svg.links path.moved { fill: none; stroke: var(--moved); stroke-width: 2; }
+  svg.links .head.moved { fill: var(--moved); }
+  svg.links .head { fill: var(--text); }
+  svg.links .head.bad { fill: var(--danger); }
+
+  aside { width: 25em; flex: none; overflow: auto; border-left: 1px solid var(--border-solid); padding: var(--space-3) var(--space-4) var(--space-5); }
+  aside p { margin: 0 0 var(--space-2); max-width: 65ch; }
+  aside .quiet { color: var(--text-quiet); font-size: var(--text-secondary); }
+  aside ul { list-style: none; margin: 0; padding: 0; }
+  aside li { border-top: 1px solid var(--border-solid); padding: var(--space-2) 0; }
+  aside li:last-child { border-bottom: 1px solid var(--border-solid); }
+  .pick {
+    display: flex; gap: var(--space-2); align-items: baseline; width: 100%; text-align: left;
+    border: 0; background: none; padding: 2px; border-radius: var(--radius-s); cursor: pointer;
+  }
+  .pick:hover { background: var(--surface-button-hover); }
+  .pick .where { margin-left: auto; color: var(--text-quiet); font-size: var(--text-small); white-space: nowrap; }
+  .note { font-size: var(--text-small); color: var(--text-quiet); padding-left: 2px; }
+  .note.bad { color: var(--danger); font-weight: 600; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-3); margin: 0 0 var(--space-3); }
+  dt { color: var(--text-quiet); }
+  dd { margin: 0; }
+  .layers { font-size: var(--text-small); color: var(--text-quiet); display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
+  .layers b { color: var(--text); font-weight: 600; }
+  .label { font-variant-numeric: tabular-nums; font-weight: 600; margin-right: var(--space-1); }
+  .state { font-size: var(--text-small); font-weight: 600; }
+  .state.done { color: var(--held); } .state.late { color: var(--warning); } .state.none { color: var(--text-quiet); font-weight: 400; }
+
+  .subhead .own { color: var(--text); font-weight: 600; }
+  .brick.fixed { cursor: pointer; }
+  .kkhead { position: sticky; left: 0; z-index: 4; background: var(--surface-open); padding: var(--space-2); border-right: 1px solid var(--border-solid); border-top: 1px dashed var(--border-solid); }
+  .kkhead small { display: block; font-size: var(--text-small); color: var(--text-quiet); }
+  .kkhead strong { font-size: var(--text-secondary); }
+  .cell.kkcell { background: var(--surface-open); border-top-style: dashed; }
+  .cell.kkcell.off { background: var(--surface-off); }
+  .kk { display: block; width: 100%; text-align: left; position: relative; z-index: 2; background: var(--surface); border: 1px solid var(--border-solid); border-radius: var(--radius-s);
+    padding: 2px 5px; font-size: var(--text-small); line-height: 1.3; hyphens: auto; overflow-wrap: anywhere; }
+  button.kk { cursor: text; }
+  button.kk:hover { border-color: var(--border-field); }
+  .kk .mk { display: inline-block; margin-top: 2px; font-size: 1em; border: 1px dashed var(--moved); border-radius: var(--radius-s); padding: 0 3px; }
+  .kkedit { position: relative; z-index: 2; width: 100%; font: inherit; font-size: var(--text-small); line-height: 1.3; color: inherit; background: var(--surface);
+    border: 1px solid var(--border-field); border-radius: var(--radius-s); padding: 2px 5px; resize: vertical; }
+  .brick.hl, .kk.hl { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .grid.focus .brick.hl { opacity: 1; }
+  .legal { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 2px; border-radius: var(--radius-s); cursor: pointer; }
+  .legal:hover { background: var(--surface-button-hover); }
+  .legal[aria-expanded="true"] { font-weight: 600; }
+  .comps { margin: var(--space-2) 0 var(--space-1); display: grid; gap: var(--space-1); }
+  .comp { display: flex; gap: var(--space-2); align-items: baseline; font-size: var(--text-secondary); }
+  .comp .label { flex: none; min-width: 2.8em; margin: 0; }
+  .comp .txt { flex: 1; min-width: 0; }
+  .comp.gone .txt { text-decoration: line-through; color: var(--text-quiet); }
+  .comp .mk { flex: none; font-size: var(--text-small); border: 1px dashed var(--moved); border-radius: var(--radius-s); padding: 0 3px; white-space: nowrap; }
+  .comp.edit { align-items: center; flex-wrap: wrap; }
+  .comp.edit input { flex: 1; min-width: 13em; height: var(--control); border: 1px solid var(--border-field); border-radius: var(--radius-m); padding: 5px 8px; background: var(--surface); }
+  .btn.icon { width: var(--control); padding: 0; display: inline-grid; place-items: center; flex: none; }
+  .btn.add { display: inline-flex; gap: var(--space-1); align-items: center; margin-top: var(--space-1); }
+  .row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .blocks { margin-top: var(--space-2); }
+  @media (max-width: 1180px) {
+    .body { flex-direction: column; }
+    aside { width: auto; border-left: 0; border-top: 1px solid var(--border-solid); max-height: 40%; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2.2 14.3 13.5H1.7Z"/><path d="M8 6.6v3.2M8 11.6v.1"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></symbol>
+  <symbol id="i-back" viewBox="0 0 16 16"><path d="M6 3.5 3 6.5l3 3M3 6.5h6.5a3 3 0 0 1 0 6H8"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="m3 8.4 3.2 3.2L13 4.8"/></symbol>
+</svg>
+
+<header class="bar">
+  <strong>SafeLearn</strong>
+  <span class="crumbs">Klassen / <span id="crumb"></span> / Lehrplan über alle Fächer</span>
+  <label class="mock">Mock: WMC aus htl.dev, alles andere erfunden. Nichts wird gespeichert. Angemeldet als
+    <select id="role">
+      <option value="teacher">Lehrkraft (WMC, POSE)</option>
+      <option value="admin">Admin</option>
+    </select>
+  </label>
+</header>
+
+<main>
+  <h1 id="title"></h1>
+  <div class="sheet">
+    <div class="tools">
+      <label><span class="name">Lehrplan von</span>
+        <select id="cls">
+          <option value="school">Schule (Standard)</option>
+          <option value="5CHIF" selected>5CHIF</option>
+          <option value="4CHIF">4CHIF</option>
+          <option value="3CHIF">3CHIF</option>
+        </select>
+      </label>
+      <div class="group" id="cutgroup"><label><span class="name">Stichtag</span>
+        <input type="date" id="date"></label>
+        <input type="range" id="range" aria-label="Stichtag verschieben">
+        <button class="btn" id="today">Heute</button>
+      </div>
+      <div class="group" id="modegroup"><span class="name">Füllung zeigt</span>
+        <div class="seg">
+          <button class="btn" id="m-held" aria-pressed="true">gehalten</button>
+          <button class="btn" id="m-ass" aria-pressed="false">beurteilt</button>
+        </div>
+      </div>
+      <div class="status" id="status" aria-live="polite"></div>
+    </div>
+    <div class="body">
+      <div class="board" id="board"><div class="grid" id="grid"></div></div>
+      <aside id="side" aria-label="Auswahl"></aside>
+    </div>
+  </div>
+</main>
+
+<script>
+// ---------- Erfundene Daten ----------
+// Block: "Schulstufe.Semester|Titel|Nr. der gesetzlichen Kompetenz|Voraussetzungen (FACH>Titel; ...)"
+const SUBJECTS = [
+  { id: 'POSE', name: 'Programmieren und Software Engineering', c: ['#1d4ed8', '#7cc4f5'], from: 1, to: 5,
+    legal: [[1, 'Algorithmen entwerfen und in einer Programmiersprache umsetzen'], [2, 'Objektorientiert modellieren und programmieren'],
+      [3, 'Daten dauerhaft speichern und auf Datenbanken zugreifen'], [3, 'Software mit Entwurfsmustern strukturieren und testen'],
+      [4, 'Verteilte Anwendungen und Dienste entwickeln'], [5, 'Ein Softwareprojekt selbständig umsetzen']],
+    blocks: ['1.1|Algorithmen und Kontrollstrukturen|0', '1.1|Datentypen und Arrays|0', '1.2|Methoden|0', '1.2|Klassen und Objekte|1',
+      '2.1|Vererbung und Interfaces|1', '2.1|Collections|1', '2.2|Exceptions und Dateien|1', '2.2|Unit-Tests|3|SYP>Git im Team',
+      '3.1|Generics und Lambdas|3', '3.1|JPA Basics|2|DBI>SQL: Joins und Unterabfragen;DBI>Relationales Modell',
+      '3.2|Entwurfsmuster|3', '3.2|Nebenläufigkeit|4', '4.1|Spring Boot: REST|4|POSE>JPA Basics', '4.2|Clean Architecture|4',
+      '4.2|Messaging|4', '5.1|Microservices|4|NVS>Container und Container-Netzwerke', '5.2|Begleitung der Diplomarbeit|5'] },
+  { id: 'DBI', name: 'Datenbanken und Informationssysteme', c: ['#3f7d0e', '#74cc3f'], from: 2, to: 5,
+    legal: [[2, 'Daten modellieren und relationale Schemata entwerfen'], [3, 'Daten mit SQL abfragen und verändern'],
+      [4, 'Datenbanken betreiben, absichern und optimieren'], [5, 'Nichtrelationale und verteilte Datenhaltung beurteilen']],
+    blocks: ['2.1|Datenmodellierung (ER)|0', '2.2|Relationales Modell|0', '2.2|SQL Grundlagen|1', '3.1|Normalformen|0',
+      '3.2|SQL: Joins und Unterabfragen|1', '3.2|Transaktionen|2', '4.1|Indizes und Optimierung|2', '4.1|NoSQL: Dokumente|3',
+      '4.2|Data Warehouse|3|AM>Statistik und Wahrscheinlichkeit', '5.1|Verteilte Datenbanken|3|NVS>Cloud-Infrastruktur', '5.2|Wiederholung zur Reifeprüfung|1'] },
+  { id: 'WMC', name: 'Web- und Mobile Computing', c: ['#c2410c', '#ff8a3d'], from: 4, to: 5, real: true,
+    legal: [[4, 'Architektur verteilter Systeme', 'WS'], [4, 'Verteilte Systeme entwickeln und testen', 'WS'], [4, 'Sichere mobile Applikationen', 'SS'],
+      [4, 'Synchronisation zwischen Applikationen', 'SS'], [5, 'Serviceorientierte Webapplikationen', 'WS'], [5, 'Serverbasierte verteilte Systeme', 'WS'],
+      [5, 'Komplexe verteilte Systeme', 'SS']],
+    // Kernkompetenz: [Id, Nr. der gesetzlichen Kompetenz, Name, Schulstufe, in der die Schule sie unterrichtet]
+    kk: [[7, 0, 'HTTP und Kommunikationsmodelle', 4], [28, 0, 'Backend-Frameworks und reaktive Systeme einordnen', 4], [29, 0, 'Systeme und Datenmodelle als Diagramm entwerfen', 4],
+      [30, 0, 'Container und Orchestrierung erklären', 4], [8, 1, 'Backends mit Quarkus und CDI', 4], [31, 1, 'REST-APIs entwickeln', 4], [32, 1, 'Persistenz mit JPA und Panache', 4],
+      [33, 1, 'Automatisiert testen', 4], [34, 1, 'Deployment mit Docker und Kubernetes', 4], [9, 2, 'Kotlin- und Android-Grundlagen', 4], [35, 2, 'Oberflächen und Navigation mit Compose', 4],
+      [36, 2, 'App-Architektur mit MVVM, Flow und DI', 4], [37, 2, 'Lokale Datenhaltung mit Room', 4], [10, 3, 'Webservices in Applikationen nutzen', 4],
+      [38, 3, 'Echtzeitkommunikation mit SSE und WebSockets', 4], [11, 4, 'Authentifizierung mit OAuth2, OIDC und Keycloak', 5], [14, 4, 'Sicherheitslücken in Webapplikationen erkennen', 5],
+      [12, 5, 'Transportsicherheit mit TLS', 5], [15, 5, 'Zugriffsmodelle (RBAC, GBAC) umsetzen', 5], [16, 5, 'Message Queues und MQTT', 5], [17, 5, 'Parallele Algorithmen', 5],
+      [13, 6, 'IoT-Systeme aufbauen', 5], [18, 6, 'Konsistenz und Event Sourcing', 5], [39, 6, 'Architektur und Deployment als Diagramm darstellen', 5],
+      [40, 6, 'Anwendungen mit Kubernetes betreiben', 4], [41, 6, 'Architekturstile vergleichen und auswählen', 5], [42, 6, 'Software mit CI/CD automatisiert ausliefern', 5]],
+    // Block: Titel und die Ids der Kernkompetenzen, die auf seinen Seiten angehakt sind
+    ticks: { 'Java & Basics': [7, 8, 10, 28, 31, 33], 'Quarkus': [8, 29, 31, 32, 33, 39], 'JPA': [8, 31, 32, 33], 'Docker': [30, 31, 32, 34], 'Quarkus-Panache': [8, 10, 28, 29, 31, 32],
+      'Web-Technologies': [7, 8, 10, 38], 'Kubernetes': [30, 34, 40], 'Android & Kotlin': [9], 'Jetpack Compose': [9, 35, 36], 'Additional Android Libraries': [10, 35, 36, 37],
+      'Diagrams': [29, 39], 'Application Security': [12, 14, 15], 'OAuth2 & OIDC': [11, 15], 'IoT': [13], 'Message Queues': [13, 16, 18], 'Parallel Algorithms': [17],
+      'Architecture & DevOps': [41, 42] },
+    blocks: ['4.1|Java & Basics', '4.1|Quarkus', '4.1|JPA', '4.1|Docker', '4.1|Quarkus-Panache', '4.1|Web-Technologies', '4.2|Kubernetes', '4.2|Android & Kotlin',
+      '4.2|Jetpack Compose', '4.2|Additional Android Libraries', '5.1|Diagrams', '5.1|Application Security', '5.1|OAuth2 & OIDC', '5.1|IoT', '5.1|Message Queues',
+      '5.1|Parallel Algorithms', '5.2|Architecture & DevOps', '5.2|LLMs', '5.2|Exam Preparation'] },
+  { id: 'NVS', name: 'Netzwerke und verteilte Systeme', c: ['#7c3aed', '#b79bff'], from: 2, to: 5,
+    legal: [[2, 'Netzwerke planen und adressieren'], [3, 'Netzwerkdienste und Server betreiben'], [4, 'Netzwerke absichern'],
+      [5, 'Infrastruktur virtualisieren und in der Cloud betreiben']],
+    blocks: ['2.1|Netzwerkgrundlagen, OSI|0', '2.2|IP-Adressierung und Routing|0', '3.1|Switching und VLAN|0', '3.2|Linux-Server|1|CABS>Shell und Skripte',
+      '3.2|DNS und DHCP|1', '4.1|Container und Container-Netzwerke|3', '4.2|Firewalls|2', '5.1|TLS und Zertifikate|2', '5.1|Cloud-Infrastruktur|3', '5.2|Monitoring|3'] },
+  { id: 'SYP', name: 'Systemplanung und Projektentwicklung', c: ['#be185d', '#ff9fd0'], from: 2, to: 5,
+    legal: [[2, 'Projekte planen und im Team arbeiten'], [3, 'Agil entwickeln und Anforderungen erheben'],
+      [4, 'Qualität sichern und Auslieferung automatisieren'], [5, 'Ein Projekt eigenverantwortlich leiten und abschließen']],
+    blocks: ['2.1|Projektgrundlagen|0', '2.2|Git im Team|0', '3.1|Scrum|1', '3.2|Anforderungen und User Stories|1', '4.1|Testen im Projekt|2|POSE>Unit-Tests',
+      '4.2|CI/CD-Pipelines|2|SYP>Git im Team;NVS>Container und Container-Netzwerke', '5.1|Diplomarbeit: Planung|3', '5.2|Diplomarbeit: Abschluss|3'] },
+  { id: 'CABS', name: 'Computerarchitektur und Betriebssysteme', c: ['#0f766e', '#4fe0cc'], from: 1, to: 2,
+    legal: [[1, 'Aufbau und Arbeitsweise eines Rechners erklären'], [2, 'Betriebssysteme bedienen und automatisieren']],
+    blocks: ['1.1|Zahlensysteme und Logik|0', '1.2|Rechnerarchitektur|0', '2.1|Betriebssysteme: Prozesse|1', '2.2|Shell und Skripte|1'] },
+  { id: 'AM', name: 'Angewandte Mathematik', c: ['#123f2a', '#58d3a4'], from: 1, to: 5,
+    blocks: ['1.1|Zahlen und Terme', '1.2|Lineare Funktionen', '2.1|Gleichungssysteme und Matrizen', '2.2|Trigonometrie', '3.1|Folgen, Reihen, Exponentialfunktion',
+      '3.2|Differentialrechnung', '4.1|Integralrechnung', '4.2|Statistik und Wahrscheinlichkeit', '5.1|Regression und schließende Statistik', '5.2|Wiederholung zur Reifeprüfung'] },
+  { id: 'E', name: 'Englisch', c: ['#1e3a80', '#a9a8ff'], from: 1, to: 5,
+    blocks: ['1.1|Everyday English', '1.2|Technical Vocabulary', '2.1|Writing Emails', '2.2|Presentations', '3.1|Technical Documentation', '3.2|Job Applications',
+      '4.1|Reading Specifications', '4.2|Meetings and Negotiation', '5.1|Writing a Technical Report', '5.2|Wiederholung zur Reifeprüfung'] },
+  { id: 'D', name: 'Deutsch', c: ['#663c10', '#d6c7a4'], from: 1, to: 5,
+    blocks: ['1.1|Zusammenfassung', '1.2|Erzählen und Berichten', '2.1|Argumentieren', '2.2|Literatur: Epochen', '3.1|Erörterung', '3.2|Präsentieren',
+      '4.1|Textanalyse', '4.2|Kommentar und Leserbrief', '5.1|Literatur der Gegenwart', '5.2|Wiederholung zur Reifeprüfung'] },
+  { id: 'NW', name: 'Naturwissenschaften', c: ['#38206b', '#eba6f7'], from: 1, to: 3,
+    blocks: ['1.1|Mechanik', '1.2|Chemie Grundlagen', '2.1|Elektrizität', '2.2|Schwingungen und Wellen', '3.1|Optik und Signale', '3.2|Energie und Umwelt'] },
+  { id: 'GGP', name: 'Geografie, Geschichte und Politische Bildung', c: ['#5f1438', '#ff8093'], from: 1, to: 4,
+    blocks: ['1.1|Wirtschaftsgeografie', '1.2|Antike bis Mittelalter', '2.1|Neuzeit', '2.2|Industrialisierung', '3.1|20. Jahrhundert', '3.2|Politisches System Österreichs',
+      '4.1|Europäische Union', '4.2|Medien und Demokratie'] },
+  { id: 'BWM', name: 'Wirtschaft und Recht', c: ['#0d3f45', '#3fbcd6'], from: 3, to: 5,
+    blocks: ['3.1|Unternehmen und Rechtsformen', '3.2|Buchhaltung Grundlagen', '4.1|Kostenrechnung', '4.2|Vertragsrecht und DSGVO', '5.1|Businessplan', '5.2|Arbeitsrecht'] },
+];
+const COMPS = {
+  POSE: [['Abläufe mit Verzweigungen und Schleifen formulieren', 'Daten in Arrays ablegen und verarbeiten', 'Aufgaben in Methoden zerlegen'],
+    ['Klassen mit Zustand und Verhalten entwerfen', 'Vererbung und Interfaces gezielt einsetzen', 'Sammlungen passend auswählen'],
+    ['Objekte mit JPA auf Tabellen abbilden', 'Abfragen über ein Repository formulieren'],
+    ['Unit-Tests schreiben und automatisiert ausführen', 'Entwurfsmuster erkennen und anwenden'],
+    ['Nebenläufige Abläufe sicher programmieren', 'Einen REST-Dienst mit Spring Boot bereitstellen', 'Dienste über Nachrichten entkoppeln'],
+    ['Ein Projekt planen, umsetzen und dokumentieren']],
+};
+const TEACHES = { '5CHIF': ['WMC', 'POSE'], '4CHIF': ['WMC'], '3CHIF': ['WMC'] }; // die angemeldete Lehrkraft
+const CLASSES = { '5CHIF': 2022, '4CHIF': 2023, '3CHIF': 2024 };
+const TODAY = Date.UTC(2026, 11, 31) / 864e5;
+
+const hash = s => { let h = 7; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
+const lab = k => `${(k >> 1) + 1} ${k % 2 ? 'SS' : 'WS'}`; // Semester nie als 3.1 schreiben: so heißen die gesetzlichen Kompetenzen
+const BLOCKS = new Map();
+for (const s of SUBJECTS) {
+  const auto = !s.legal;
+  if (auto) s.legal = [];
+  s.blocks = s.blocks.map((line, n) => {
+    const [where, title, lc, reqs] = line.split('|');
+    const [g, sem] = where.split('.').map(Number);
+    const b = { id: `${s.id}>${title}`, subject: s, title, s: (g - 1) * 2 + sem - 1, n,
+      reqs: reqs ? reqs.split(';') : [], h: hash(s.id + title) };
+    if (auto) { // Platzhalter: eine gesetzliche Kompetenz je Schulstufe
+      let i = s.legal.findIndex(l => l[0] === g);
+      if (i < 0) i = s.legal.push([g, `Lehrstoff der ${g}. Schulstufe (Platzhalter)`]) - 1;
+      b.lc = i;
+    } else b.lc = Number(lc);
+    BLOCKS.set(b.id, b);
+    return b;
+  });
+  const count = {};
+  s.legal = s.legal.map(([g, text, sem], i) => ({ g, text, sem, label: `${g}.${count[g] = (count[g] || 0) + 1}`, n: count[g],
+    comps: s.kk ? s.kk.filter(k => k[1] === i).map(k => ({ id: `k${k[0]}`, text: k[2], tg: k[3] }))
+      : (COMPS[s.id]?.[i] || s.blocks.filter(b => b.lc === i).map(b => `${b.title} (Platzhalter)`)).map((t, n) => ({ id: `${s.id}.${i}.${n}`, text: t })) }));
+  for (const l of s.legal) l.law = l.sem ? `${l.g} ${l.sem}` : count[l.g] === 2 ? `${l.g} ${l.n === 2 ? 'SS' : 'WS'}` : `${l.g}.`;
+  for (const b of s.blocks) b.comps = s.ticks ? (s.ticks[b.title] || []).map(id => `k${id}`) : [];
+  if (!s.kk) s.legal.forEach((l, i) => { // erfundene Fächer: die Kernkompetenzen auf die Blöcke ihrer gesetzlichen Kompetenz verteilen
+    const bs = s.blocks.filter(b => b.lc === i);
+    l.comps.forEach((c, n) => bs.length && bs[Math.floor(n * bs.length / l.comps.length)].comps.push(c.id));
+  });
+  for (const b of s.blocks) b.lcs = s.kk ? s.legal.map((l, i) => l.comps.some(c => b.comps.includes(c.id)) ? i : -1).filter(i => i >= 0) : [b.lc];
+  s.lag = s.id === 'NVS' ? 24 : s.id === 'AM' ? 10 : hash(s.id) % 6;
+}
+
+// ---------- Zustand ----------
+const state = {
+  cls: '5CHIF', orient: 'lr', mode: 'held', date: TODAY, sel: null, // sel: {block} oder {subject}
+  dev: { '5CHIF': { 'WMC>Kubernetes': 8 }, '4CHIF': { 'DBI>SQL: Joins und Unterabfragen': 4 }, '3CHIF': {} },
+  undo: null, role: 'teacher', open: null, // open: Nr. der aufgeklappten gesetzlichen Kompetenz
+  comp: { '5CHIF': {}, '4CHIF': {}, '3CHIF': {} },
+};
+let uid = 0;
+// Admin: alles. Lehrkraft: nur ihr Fach in ihrer Klasse, nie der Standard der Schule.
+const canEdit = s => state.role === 'admin' || (state.cls !== 'school' && TEACHES[state.cls].includes(s.id));
+const mine = s => state.role === 'teacher' && state.cls !== 'school' && TEACHES[state.cls].includes(s.id);
+const ov = (s, i) => ((state.comp[state.cls][s.id] ??= {})[i] ??= { edit: {}, gone: [], add: [] });
+function compsOf(s, i, cls = state.cls) {
+  const base = s.legal[i].comps, o = cls === 'school' ? null : state.comp[cls][s.id]?.[i];
+  const list = !o ? base.map(c => ({ ...c, mark: null }))
+    : [...base.map(c => ({ ...c, base: c.text, text: o.edit[c.id] ?? c.text, mark: o.gone.includes(c.id) ? 'gone' : o.edit[c.id] != null ? 'changed' : null })),
+      ...o.add.map(c => ({ ...c, mark: 'own' }))];
+  let n = 0;
+  for (const c of list) c.label = c.mark === 'gone' ? '' : `${s.legal[i].label}.${++n}`;
+  return list;
+}
+// Wo eine Kernkompetenz im Raster steht: beim Block, der sie trägt (zuerst einer der Schulstufe, in der die Schule sie unterrichtet)
+function kkSem(s, i, c) {
+  const bs = s.blocks.filter(b => b.comps.includes(c.id)).sort((a, b) => eff(a) - eff(b) || a.n - b.n);
+  const b = bs.find(b => (b.s >> 1) + 1 === c.tg) || bs[0] || s.blocks.filter(b => b.lcs.includes(i)).sort((a, b) => eff(a) - eff(b))[0];
+  return b ? eff(b) : ((c.tg || s.legal[i].g) - 1) * 2;
+}
+function compText(s, i, c, text) {
+  if (isSchool()) s.legal[i].comps.find(x => x.id === c.id).text = text;
+  else if (c.mark === 'own') ov(s, i).add.find(x => x.id === c.id).text = text;
+  else if (text === c.base) delete ov(s, i).edit[c.id]; else ov(s, i).edit[c.id] = text;
+  say('Gespeichert.'); render();
+}
+function compRemove(s, i, c) {
+  if (isSchool()) { const l = s.legal[i].comps, n = l.findIndex(x => x.id === c.id), [x] = l.splice(n, 1);
+    state.undo = () => l.splice(n, 0, x); say('Kernkompetenz für die Schule gelöscht.', true); }
+  else if (c.mark === 'own') { const l = ov(s, i).add, n = l.findIndex(x => x.id === c.id), [x] = l.splice(n, 1);
+    state.undo = () => l.splice(n, 0, x); say(`Kernkompetenz der ${state.cls} gelöscht.`, true); }
+  else { ov(s, i).gone.push(c.id); say(`Für die ${state.cls} gestrichen. Für die Schule bleibt sie.`); }
+  render();
+}
+function compBack(s, i, c) { // wieder wie die Schule
+  const o = ov(s, i); o.gone = o.gone.filter(x => x !== c.id); delete o.edit[c.id]; say('Wieder wie die Schule.'); render();
+}
+function compAdd(s, i) {
+  const c = { id: `n${++uid}`, text: '' };
+  (isSchool() ? s.legal[i].comps : ov(s, i).add).push(c);
+  render(); document.querySelector(`input[data-comp="${c.id}"]`)?.focus();
+}
+const isSchool = () => state.cls === 'school';
+const eff = (b, cls = state.cls) => (cls !== 'school' && state.dev[cls][b.id] != null) ? state.dev[cls][b.id] : b.s;
+const semRange = k => {
+  const y = CLASSES[state.cls] + (k >> 1);
+  return k % 2 === 0 ? [Date.UTC(y, 8, 8) / 864e5, Date.UTC(y + 1, 1, 7) / 864e5] : [Date.UTC(y + 1, 1, 16) / 864e5, Date.UTC(y + 1, 6, 4) / 864e5];
+};
+const cutPos = () => {
+  for (let k = 0; k < 10; k++) {
+    const [a, b] = semRange(k);
+    if (state.date < a) return { k, f: 0 };
+    if (state.date <= b) return { k, f: (state.date - a) / (b - a) };
+  }
+  return { k: 9, f: 1 };
+};
+const inCell = (s, k) => s.blocks.filter(b => eff(b) === k).sort((a, b) => a.n - b.n);
+// Stand eines Blocks am Stichtag
+function standing(b) {
+  if (isSchool()) return { kind: 'plan', units: 0, held: 0, assessed: false };
+  const k = eff(b), mates = inCell(b.subject, k), i = mates.indexOf(b), [a, e] = semRange(k), len = (e - a) / mates.length;
+  const st = a + i * len + b.subject.lag, en = st + len;
+  const units = 4 + b.h % 7, cap = b.h % 11 === 0 ? 0.75 : 1;
+  const share = Math.min(Math.max((state.date - st) / (en - st), 0), cap);
+  const held = Math.floor(share * units + 1e-9);
+  const assessed = cap === 1 && state.date > en + 21 && b.h % 7 !== 3;
+  const kind = state.date <= st ? 'future' : held === units ? 'done' : state.date <= en ? 'running' : 'late';
+  return { kind, units, held, assessed, over: state.date > en + 21 };
+}
+// Voraussetzungen: 'after' = die Voraussetzung liegt später (Fehler), 'same' = im selben Semester
+const relOf = (b, r) => { const d = eff(r) - eff(b); return d > 0 ? 'after' : d === 0 ? 'same' : 'ok'; };
+const reqsOf = b => b.reqs.map(id => BLOCKS.get(id)).filter(Boolean);
+const dependents = b => [...BLOCKS.values()].filter(x => x.reqs.includes(b.id));
+const worst = b => { const r = reqsOf(b).map(x => relOf(b, x)); return r.includes('after') ? 'after' : r.includes('same') ? 'same' : 'ok'; };
+
+// ---------- Hilfen ----------
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid);
+  return el;
+}
+const icon = name => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true');
+  const u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', '#i-' + name); s.append(u); return s; };
+const fmt = d => new Date(d * 864e5).toLocaleDateString('de-AT', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
+const iso = d => new Date(d * 864e5).toISOString().slice(0, 10);
+const who = () => isSchool() ? 'Schule' : state.cls;
+const colour = s => `light-dark(${s.c[0]}, ${s.c[1]})`;
+const tile = s => h('span', { class: 'tile', style: `--tile:${s.c[0]}` }, s.id);
+const $ = id => document.getElementById(id);
+
+// ---------- Verschieben ----------
+function move(b, k) {
+  const s = b.subject;
+  if (!canEdit(s) || k < (s.from - 1) * 2 || k > s.to * 2 - 1 || k === eff(b)) return;
+  const before = isSchool() ? b.s : state.dev[state.cls][b.id], cls = state.cls;
+  state.undo = () => { if (cls === 'school') b.s = before; else if (before == null) delete state.dev[cls][b.id]; else state.dev[cls][b.id] = before; };
+  if (isSchool()) b.s = k;
+  else if (k === b.s) delete state.dev[state.cls][b.id];
+  else state.dev[state.cls][b.id] = k;
+  say(`${b.title} steht für ${isSchool() ? 'die Schule' : 'die ' + state.cls} jetzt in ${lab(k)}.`, true);
+  state.sel = { block: b };
+  render();
+  document.querySelector(`.brick[data-id="${CSS.escape(b.id)}"]`)?.focus();
+}
+function undo() {
+  if (!state.undo) return;
+  state.undo(); state.undo = null; say('Zurückgenommen.'); render();
+}
+function say(text, withUndo) {
+  $('status').replaceChildren(text, withUndo ? h('button', { class: 'btn', onclick: undo }, 'Rückgängig') : '');
+}
+
+// ---------- Raster ----------
+function render() {
+  const grid = $('grid'), lr = state.orient === 'lr', school = isSchool(), cut = school ? null : cutPos();
+  $('title').textContent = school ? 'Lehrplan der Schule über alle Fächer' : `Lehrplan der ${state.cls} über alle Fächer`;
+  $('crumb').textContent = who();
+  grid.className = `grid ${state.orient}${state.sel?.block ? ' focus' : ''}`;
+  grid.replaceChildren();
+  const selIdx = state.sel?.subject ? SUBJECTS.indexOf(state.sel.subject) : 99;
+  const at = (el, i, k) => { // i: Fach (-1 = Kopf), k: Semester (-1 = Kopf); unter dem gewählten Fach liegt eine Zeile mehr
+    el.style.gridRow = lr ? Math.floor(i) + 2 + (i > selIdx ? 1 : 0) : k + 2; el.style.gridColumn = lr ? k + 2 : i + 2; grid.append(el); return el;
+  };
+  at(h('div', { class: 'corner' }), -1, -1);
+  for (let k = 0; k < 10; k++) {
+    const y = school ? null : CLASSES[state.cls] + (k >> 1);
+    const open = cut && cut.k === k && cut.f > 0 && cut.f < 1;
+    at(h('div', { class: `semhead${k % 2 === 0 ? ' first' : ''}${open ? ' open' : ''}`, 'data-sem': k },
+      h('strong', {}, lab(k)),
+      h('small', {}, school ? (k % 2 ? 'Sommersemester' : 'Wintersemester') : `${String(y).slice(2)}/${String(y + 1).slice(2)}`),
+      open && h('small', { class: 'runs' }, 'läuft')), -1, k);
+  }
+  const selB = state.sel?.block, related = new Set(selB ? [...reqsOf(selB), ...dependents(selB)].map(b => b.id) : []);
+  SUBJECTS.forEach((s, i) => {
+    at(h('button', { class: 'subhead', 'aria-pressed': String(state.sel?.subject === s), title: s.name,
+      onclick: e => { e.stopPropagation(); state.open = null; state.sel = state.sel?.subject === s ? null : { subject: s }; render(); } },
+      tile(s), h('small', {}, s.name, mine(s) && h('span', { class: 'own' }, h('br'), 'dein Fach'))), i, -1);
+    for (let k = 0; k < 10; k++) {
+      const on = k >= (s.from - 1) * 2 && k <= s.to * 2 - 1;
+      const cell = at(h('div', { class: `cell${k % 2 === 0 ? ' first' : ''}${on ? '' : ' off'}`, 'data-sub': s.id, 'data-k': k }), i, k);
+      if (!on) continue;
+      cell.addEventListener('dragover', e => { if (drag && drag.subject === s && canEdit(s)) { e.preventDefault(); cell.classList.add('slot'); } });
+      cell.addEventListener('dragleave', () => cell.classList.remove('slot'));
+      cell.addEventListener('drop', e => { e.preventDefault(); cell.classList.remove('slot'); if (drag) move(drag, k); });
+      for (const b of inCell(s, k)) cell.append(brick(b, selB, related));
+      if (!school) for (const b of s.blocks) if (b.s === k && eff(b) !== k)
+        cell.append(h('div', { class: 'ghost', 'data-ghost': b.id }, `${b.title}: Schule hier, ${state.cls} in ${lab(eff(b))}`));
+    }
+    if (state.sel?.subject === s) kkRow(s, i, at);
+  });
+  if (cut) grid.append(h('div', { class: 'cut', id: 'cut' }));
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'links'); svg.id = 'links'; svg.setAttribute('aria-hidden', 'true');
+  grid.append(svg);
+  renderSide();
+  syncTools();
+  requestAnimationFrame(overlay);
+}
+// Die Kernkompetenzen des gewählten Fachs, jede im Semester des Blocks, der sie trägt
+function kkRow(s, i, at) {
+  const can = canEdit(s), per = Array.from({ length: 10 }, () => []);
+  s.legal.forEach((lc, li) => compsOf(s, li).filter(c => c.mark !== 'gone').forEach(c => per[kkSem(s, li, c)].push({ c, li, label: c.label })));
+  at(h('div', { class: 'kkhead' }, h('strong', {}, 'Kernkompetenzen'), h('small', {}, can ? 'Anklicken, um eine zu ändern' : 'Nur zum Lesen')), i + 0.5, -1);
+  for (let k = 0; k < 10; k++) {
+    const on = k >= (s.from - 1) * 2 && k <= s.to * 2 - 1;
+    const cell = at(h('div', { class: `cell kkcell${k % 2 === 0 ? ' first' : ''}${on ? '' : ' off'}` }), i + 0.5, k);
+    for (const { c, li, label } of per[k]) {
+      const mk = c.mark === 'changed' ? `in der ${state.cls} geändert` : c.mark === 'own' ? `nur ${state.cls}` : '';
+      if (can && state.editKK === c.id) {
+        let fin = false;
+        const done = save => { if (fin) return; fin = true; state.editKK = null; const v = inp.value.trim(); if (save && v && v !== c.text) compText(s, li, c, v); else render(); };
+        const inp = h('textarea', { class: 'kkedit', rows: 4, 'data-kk': c.id, 'aria-label': `Kernkompetenz ${label}`,
+          onblur: () => done(true), onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } if (e.key === 'Escape') { e.stopPropagation(); done(false); } } });
+        inp.value = c.text;
+        cell.append(inp);
+      } else cell.append(h(can ? 'button' : 'div', { class: 'kk', title: can ? 'Ändern' : null, 'data-kklc': `${s.id}:${li}`, 'data-kkid': c.id,
+        onclick: can ? e => { e.stopPropagation(); state.editKK = c.id; render(); const t = document.querySelector(`[data-kk="${c.id}"]`); t?.focus(); t?.select(); } : null },
+        h('b', {}, label), ' ', c.text, mk && h('span', { class: 'mk' }, mk)));
+    }
+  }
+}
+let drag = null;
+function brick(b, selB, related) {
+  const st = standing(b), s = b.subject, school = isSchool();
+  const pct = school ? 0 : state.mode === 'held' ? Math.round(100 * st.held / st.units) : st.assessed ? 100 : 0;
+  const marks = []; let tick = '';
+  if (!school && state.mode === 'held') {
+    if (st.kind === 'done') tick = 'gehalten';
+    else if (st.kind === 'running') marks.push(h('span', {}, `${st.held}/${st.units}`));
+    else if (st.kind === 'late') marks.push(h('span', { class: 'late' }, `offen ${st.held}/${st.units}`));
+  } else if (!school) {
+    if (st.assessed) tick = 'beurteilt';
+    else if (st.over) marks.push(h('span', { class: 'late' }, 'nicht beurteilt'));
+  }
+  if (!school && eff(b) !== b.s) marks.push(h('span', { class: 'dev' }, `Schule: ${lab(b.s)}`));
+  const w = worst(b);
+  if (w === 'after') marks.push(h('span', { class: 'bad' }, icon('warn'), ' vor Voraussetzung'));
+  const el = h('button', {
+    class: `brick${selB === b ? ' sel' : ''}${related.has(b.id) ? ' rel' : ''}${canEdit(s) ? '' : ' fixed'}`, draggable: canEdit(s) ? 'true' : null, 'data-id': b.id, 'data-lc': b.lcs.map(i => `${s.id}:${i}`).join(' '), 'data-kks': b.comps.join(' '),
+    style: `--c:${colour(s)};--p:${pct}%`, 'aria-pressed': String(selB === b),
+    'aria-label': `${s.id}, ${b.title}, ${lab(eff(b))}`,
+    onclick: e => { e.stopPropagation(); state.sel = selB === b ? null : { block: b }; render();
+      document.querySelector(`.brick[data-id="${CSS.escape(b.id)}"]`)?.focus(); },
+    ondragstart: e => { drag = b; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', b.id); el.classList.add('dragging'); },
+    ondragend: () => { drag = null; el.classList.remove('dragging'); document.querySelectorAll('.slot').forEach(c => c.classList.remove('slot')); },
+    onkeydown: e => {
+      if (!e.altKey) return;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); move(b, eff(b) + (e.key === 'ArrowRight' ? 1 : -1)); }
+    },
+  }, h('span', { class: 't' }, tick && h('span', { class: 'done', title: tick }, icon('check'), h('span', { class: 'sr' }, tick)), b.title), h('span', { class: 'm' }, marks));
+  return el;
+}
+
+// Stichtag-Linie und die Verbindungen des gewählten Blocks
+function overlay() {
+  const grid = $('grid'), g = grid.getBoundingClientRect(), lr = state.orient === 'lr';
+  const cutEl = $('cut');
+  if (cutEl) {
+    const { k, f } = cutPos(), r = grid.querySelector(`.semhead[data-sem="${k}"]`).getBoundingClientRect();
+    if (lr) { cutEl.style.left = `${r.left - g.left + f * r.width - 1}px`; cutEl.style.top = '0'; }
+    else { cutEl.style.top = `${r.top - g.top + f * r.height - 1}px`; cutEl.style.left = '0'; }
+  }
+  const svg = $('links'); svg.replaceChildren();
+  const ns = 'http://www.w3.org/2000/svg';
+  const box = el => { const r = el.getBoundingClientRect();
+    return { l: r.left - g.left, t: r.top - g.top, w: r.width, h: r.height, cx: r.left - g.left + r.width / 2, cy: r.top - g.top + r.height / 2 }; };
+  const rect = x => box(grid.querySelector(`.brick[data-id="${CSS.escape(x.id)}"]`));
+  const edge = (r, tx, ty) => { // Punkt auf dem Rand von r in Richtung (tx, ty)
+    const dx = tx - r.cx, dy = ty - r.cy; if (!dx && !dy) return [r.cx, r.cy];
+    const t = Math.min(dx ? (r.w / 2 + 3) / Math.abs(dx) : Infinity, dy ? (r.h / 2 + 3) / Math.abs(dy) : Infinity);
+    return [r.cx + dx * t, r.cy + dy * t];
+  };
+  const arrow = (x2, y2, ang, cls) => {
+    const p = (d, o) => `${x2 - d * Math.cos(ang) + o * Math.sin(ang)},${y2 - d * Math.sin(ang) - o * Math.cos(ang)}`;
+    const head = document.createElementNS(ns, 'polygon');
+    head.setAttribute('points', `${x2},${y2} ${p(10, 4.5)} ${p(10, -4.5)}`); head.setAttribute('class', cls);
+    return head;
+  };
+  // Verschoben: ein geschwungener Pfeil vom Platz der Schule zum Platz der Klasse
+  grid.querySelectorAll('.ghost').forEach(gh => {
+    const a = box(gh), z = rect(BLOCKS.get(gh.dataset.ghost));
+    const mx = (a.cx + z.cx) / 2, my = (a.cy + z.cy) / 2, dx = z.cx - a.cx, dy = z.cy - a.cy, len = Math.hypot(dx, dy) || 1;
+    const bow = Math.min(46, Math.max(22, len * 0.3));
+    const cx = mx + dy / len * bow, cy = my - dx / len * bow - (lr ? bow * 0.4 : 0);
+    const [x1, y1] = edge(a, cx, cy), [x2, y2] = edge(z, cx, cy);
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', `M${x1},${y1} Q${cx},${cy} ${x2},${y2}`); path.setAttribute('class', 'moved');
+    svg.append(path, arrow(x2, y2, Math.atan2(y2 - cy, x2 - cx), 'head moved'));
+  });
+  const b = state.sel?.block; if (!b) return;
+  const link = (from, to) => { // from ist Voraussetzung von to
+    const a = rect(from), z = rect(to), bad = relOf(to, from) === 'after';
+    const [x1, y1] = edge(a, z.cx, z.cy), [x2, y2] = edge(z, a.cx, a.cy);
+    const line = document.createElementNS(ns, 'line');
+    Object.entries({ x1, y1, x2, y2 }).forEach(([k, v]) => line.setAttribute(k, v));
+    if (bad) line.setAttribute('class', 'bad');
+    svg.append(line, arrow(x2, y2, Math.atan2(y2 - y1, x2 - x1), bad ? 'head bad' : 'head'));
+  };
+  reqsOf(b).forEach(r => link(r, b));
+  dependents(b).forEach(d => link(b, d));
+}
+
+// ---------- Blatt an der Seite ----------
+const relWord = { after: 'liegt später als dieser Block', same: 'im selben Semester', ok: 'liegt davor' };
+function pick(b, note, bad) {
+  return h('li', {}, h('button', { class: 'pick', onclick: () => { state.sel = { block: b }; render(); } },
+    tile(b.subject), h('span', {}, b.title), h('span', { class: 'where' }, lab(eff(b)))),
+    note && h('div', { class: `note${bad ? ' bad' : ''}` }, bad && icon('warn'), bad ? ' ' : '', note));
+}
+function grades(blocks, cls) {
+  if (!blocks.length) return 'kein Block';
+  const gs = blocks.map(b => (eff(b, cls) >> 1) + 1), lo = Math.min(...gs), hi = Math.max(...gs);
+  return lo === hi ? `${lo}.` : `${lo}.–${hi}.`;
+}
+// Eine gesetzliche Kompetenz mit ihren Kernkompetenzen: im Blatt des Fachs (alle) und im Blatt des Blocks (nur seine)
+// Zeigt im Raster, was zu einer gesetzlichen Kompetenz gehört, solange der Zeiger im Blatt auf ihr steht
+function hover(s, i, li) {
+  const key = `${s.id}:${i}`, clear = () => document.querySelectorAll('.hl').forEach(x => x.classList.remove('hl'));
+  const show = e => {
+    clear();
+    const row = e.target.closest('.comp'), id = row?.dataset.cid;
+    document.querySelectorAll(id ? `.brick[data-kks~="${id}"]` : `.brick[data-lc~="${key}"]`).forEach(x => x.classList.add('hl'));
+    document.querySelectorAll(id ? `[data-kkid="${id}"]` : `[data-kklc="${key}"]`).forEach(x => x.classList.add('hl'));
+  };
+  li.addEventListener('mouseover', show); li.addEventListener('focusin', show);
+  li.addEventListener('mouseleave', clear); li.addEventListener('focusout', clear);
+  return li;
+}
+function legalItem(s, i, withBlocks, only) {
+  const lc = s.legal[i], can = canEdit(s), school = isSchool(), key = `${s.id}:${i}`;
+  const bs = s.blocks.filter(b => b.lcs.includes(i)), sts = bs.map(standing), open = state.open === key;
+  let word = 'kein Block', cls = 'none';
+  if (bs.length && !school) {
+    if (sts.every(x => x.assessed)) [word, cls] = ['beurteilt', 'done'];
+    else if (sts.every(x => x.kind === 'done')) [word, cls] = ['gehalten, nicht ganz beurteilt', 'done'];
+    else if (sts.some(x => x.kind === 'late')) [word, cls] = ['offen', 'late'];
+    else if (sts.some(x => x.held > 0)) [word, cls] = ['begonnen', 'none'];
+    else [word, cls] = ['kommt noch', 'none'];
+  } else if (bs.length) [word, cls] = ['', 'none'];
+  const sch = grades(bs, 'school'), own = grades(bs, state.cls);
+  const shown = compsOf(s, i).filter(c => !only || only.includes(c.id));
+  const rows = shown.map(c => {
+    const label = c.label;
+    const mk = c.mark === 'gone' ? `in der ${state.cls} gestrichen` : c.mark === 'changed' ? `in der ${state.cls} geändert` : c.mark === 'own' ? `nur ${state.cls}` : '';
+    if (!(open && can)) return h('div', { class: `comp${c.mark === 'gone' ? ' gone' : ''}` },
+      h('span', { class: 'label' }, label), h('span', { class: 'txt' }, c.text), mk && h('span', { class: 'mk' }, mk));
+    if (c.mark === 'gone') return h('div', { class: 'comp edit gone' }, h('span', { class: 'label' }), h('span', { class: 'txt' }, c.text), h('span', { class: 'mk' }, mk),
+      h('button', { class: 'btn icon', 'aria-label': `${c.text}: wieder aufnehmen`, title: 'Wieder aufnehmen', onclick: () => compBack(s, i, c) }, icon('back')));
+    return h('div', { class: 'comp edit' }, h('span', { class: 'label' }, label),
+      h('input', { type: 'text', value: c.text, 'data-comp': c.id, 'aria-label': `Kernkompetenz ${label}`, onchange: e => compText(s, i, c, e.target.value.trim()) }),
+      c.mark === 'changed' && h('button', { class: 'btn icon', 'aria-label': `${label}: wieder wie die Schule`, title: `Wieder wie die Schule: ${c.base}`, onclick: () => compBack(s, i, c) }, icon('back')),
+      h('button', { class: 'btn icon', 'aria-label': `${label} löschen`, title: school || c.mark === 'own' ? 'Löschen' : `Für die ${state.cls} streichen`, onclick: () => compRemove(s, i, c) }, icon('trash')),
+      mk && h('span', { class: 'mk' }, mk));
+  });
+  const li = h('li', {},
+    h('button', { class: 'legal', 'aria-expanded': String(open), onclick: () => { state.open = open ? null : key; render(); } },
+      h('span', { class: 'label' }, lc.label), lc.text),
+    h('div', { class: 'layers' }, h('span', {}, 'Gesetz ', h('b', {}, lc.law)), h('span', {}, 'Schule ', h('b', {}, sch)),
+      !school && h('span', {}, `${state.cls} `, h('b', {}, own), own !== sch ? ' (weicht ab)' : ''),
+      word && h('span', { class: `state ${cls}` }, word)),
+    h('div', { class: 'comps' }, rows.map((el, n) => (el.dataset.cid = shown[n].id, el)), !rows.length && h('span', { class: 'note' }, 'Noch keine Kernkompetenz eingetragen.')),
+    can && !open && h('button', { class: 'btn add', onclick: () => { state.open = key; render(); } }, 'Kernkompetenzen bearbeiten'),
+    open && can && h('span', { class: 'row' }, !only && h('button', { class: 'btn add', onclick: () => compAdd(s, i) }, icon('plus'), 'Kernkompetenz hinzufügen'),
+      h('button', { class: 'btn add', onclick: () => { state.open = null; render(); } }, 'Fertig')),
+    open && withBlocks && h('div', { class: 'blocks' }, h('div', { class: 'note' }, bs.length ? 'Blöcke, die diese gesetzliche Kompetenz tragen' : 'Noch kein Block trägt diese gesetzliche Kompetenz.'),
+      bs.map(b => h('button', { class: 'pick', onclick: () => { state.sel = { block: b }; render(); } },
+      h('span', {}, b.title), h('span', { class: 'where' }, `${(eff(b) >> 1) + 1}. Schulstufe, ${eff(b) % 2 ? 'Sommersemester' : 'Wintersemester'}`)))));
+  return hover(s, i, li);
+}
+function renderSide() {
+  const side = $('side'), school = isSchool(), sel = state.sel;
+  side.replaceChildren();
+  if (sel?.block) {
+    const b = sel.block, s = b.subject, st = standing(b), lcs = b.lcs.map(i => s.legal[i]), g = (b.s >> 1) + 1, moved = !school && eff(b) !== b.s;
+    side.append(h('h2', {}, b.title), h('p', { class: 'quiet' }, tile(s), ' ', s.name));
+    side.append(h('dl', {},
+      h('dt', {}, 'Gesetz'), h('dd', {}, lcs.length ? lcs.map(l => `${l.label} (${l.law})`).join(', ') : 'keine gesetzliche Kompetenz'),
+      h('dt', {}, 'Schule'), h('dd', {}, lab(b.s), lcs.some(l => l.g > g) ? (lcs.every(l => l.g > g) ? ', vorgezogen' : ', zum Teil vorgezogen') : lcs.some(l => l.g < g) ? (lcs.every(l => l.g < g) ? ', zurückgestellt' : ', zum Teil zurückgestellt') : ''),
+      !school && h('dt', {}, state.cls), !school && h('dd', {}, lab(eff(b)), moved ? ', weicht von der Schule ab' : ', wie die Schule')));
+    if (moved && canEdit(s)) side.append(h('p', {}, h('button', { class: 'btn', onclick: () => move(b, b.s) }, 'Zurück zum Standard der Schule')));
+    if (!school) side.append(h('dl', {},
+      h('dt', {}, 'Gehalten'), h('dd', {}, `${st.held} von ${st.units} Einheiten`, st.kind === 'late' ? ', offen' : ''),
+      h('dt', {}, 'Beurteilt'), h('dd', {}, st.assessed ? 'ja' : st.over ? 'nein, obwohl abgeschlossen' : 'noch nicht')));
+    side.append(h('p', { class: 'quiet' }, canEdit(s) ? `Verschieben: ziehen, oder Alt und Pfeiltaste. Es gilt für ${school ? 'alle Klassen ohne eigene Abweichung' : 'die ' + state.cls + ' allein'}.`
+      : school ? 'Den Standard der Schule verschiebt die Administration.' : `${s.id} in der ${state.cls} ist nicht dein Fach: verschieben kann es, wer es dort unterrichtet.`));
+    const reqs = reqsOf(b), deps = dependents(b);
+    side.append(h('h3', {}, 'Setzt voraus'));
+    side.append(reqs.length ? h('ul', {}, reqs.map(r => pick(r, relWord[relOf(b, r)], relOf(b, r) === 'after'))) : h('p', { class: 'quiet' }, 'Nichts aus einem anderen Block.'));
+    side.append(h('h3', {}, 'Darauf bauen auf'));
+    side.append(deps.length ? h('ul', {}, deps.map(d => pick(d, relOf(d, b) === 'after' ? 'liegt früher als dieser Block' : relOf(d, b) === 'same' ? 'im selben Semester' : 'liegt danach', relOf(d, b) === 'after')))
+      : h('p', { class: 'quiet' }, 'Kein anderer Block.'));
+    side.append(h('h3', {}, 'Kernkompetenzen dieses Blocks'), b.comps.length ? h('ul', {}, b.lcs.map(i => legalItem(s, i, false, b.comps)))
+      : h('p', { class: 'quiet' }, 'Auf diesem Block ist keine Kernkompetenz angehakt.'));
+    return;
+  }
+  if (sel?.subject) {
+    const s = sel.subject, can = canEdit(s);
+    side.append(h('h2', {}, s.name), h('p', { class: 'quiet' }, tile(s), ` ${s.from}. bis ${s.to}. Schulstufe`, mine(s) ? ' · dein Fach' : ''));
+    side.append(h('p', { class: 'quiet' }, can
+      ? (school ? 'Was hier eingetragen wird, gilt für jede Klasse, die nichts Eigenes hat.' : `Was hier geändert wird, gilt für die ${state.cls} allein. Die Schule bleibt, wie sie ist.`)
+      : (school ? 'Den Standard der Schule ändert die Administration. In deiner Klasse änderst du dein Fach.' : `${s.id} in der ${state.cls} ist nicht dein Fach: hier nur zum Lesen.`)));
+    side.append(h('h3', {}, 'Gesetzliche Kompetenzen'));
+    side.append(h('ul', {}, s.legal.map((lc, i) => legalItem(s, i, true))));
+    return;
+  }
+  // Nichts gewählt: was abzustimmen ist
+  const all = [...BLOCKS.values()], pairs = all.flatMap(b => reqsOf(b).map(r => ({ b, r, rel: relOf(b, r) })));
+  const bad = pairs.filter(p => p.rel === 'after'), same = pairs.filter(p => p.rel === 'same');
+  side.append(h('h2', {}, 'Abzustimmen'),
+    h('p', { class: 'quiet' }, 'Ein Fach wählen zeigt seine gesetzlichen Kompetenzen und deren Kernkompetenzen, ein Block seine Voraussetzungen in den anderen Fächern.'),
+    h('p', { class: 'quiet' }, state.role === 'admin' ? 'Als Admin verschiebst und änderst du alles: den Standard der Schule und jede Klasse.'
+      : school ? 'Den Standard der Schule ändert die Administration. Wähle deine Klasse, um dein Fach zu ändern.'
+      : `In der ${state.cls} verschiebst und änderst du: ${TEACHES[state.cls].join(', ')}.`));
+  side.append(h('h3', {}, `Vor ihrer Voraussetzung (${bad.length})`));
+  side.append(bad.length ? h('ul', {}, bad.map(p => pick(p.b, `braucht ${p.r.subject.id} ${p.r.title} (${lab(eff(p.r))})`, true)))
+    : h('p', { class: 'quiet' }, 'Kein Block liegt vor seiner Voraussetzung.'));
+  side.append(h('h3', {}, `Im selben Semester wie die Voraussetzung (${same.length})`));
+  side.append(same.length ? h('ul', {}, same.map(p => pick(p.b, `braucht ${p.r.subject.id} ${p.r.title}`))) : h('p', { class: 'quiet' }, 'Keiner.'));
+  if (!school) {
+    const devs = all.filter(b => eff(b) !== b.s);
+    side.append(h('h3', {}, `Die ${state.cls} weicht von der Schule ab (${devs.length})`));
+    side.append(devs.length ? h('ul', {}, devs.map(b => pick(b, `Schule ${lab(b.s)}, ${state.cls} ${lab(eff(b))}`)))
+      : h('p', { class: 'quiet' }, 'Die Klasse folgt der Schule in allem.'));
+  }
+}
+
+// ---------- Werkzeuge ----------
+function syncTools() {
+  const school = isSchool();
+  $('m-held').setAttribute('aria-pressed', String(state.mode === 'held'));
+  $('m-ass').setAttribute('aria-pressed', String(state.mode === 'ass'));
+  for (const id of ['date', 'range', 'today', 'm-held', 'm-ass']) $(id).disabled = school;
+  if (!school) {
+    const a = semRange(0)[0], z = semRange(9)[1];
+    state.date = Math.min(Math.max(state.date, a), z);
+    $('range').min = a; $('range').max = z; $('range').value = state.date;
+    $('date').min = iso(a); $('date').max = iso(z); $('date').value = iso(state.date);
+  }
+}
+$('cls').onchange = e => { state.cls = e.target.value; state.open = null; if (state.sel?.block) state.sel = null; state.date = TODAY; say(isSchool() ? 'Der Standard der Schule hat keinen Kalender: kein Stichtag, kein Stand.' : ''); render(); };
+$('role').onchange = e => { state.role = e.target.value; say(''); render(); };
+$('m-held').onclick = () => { state.mode = 'held'; render(); };
+$('m-ass').onclick = () => { state.mode = 'ass'; render(); };
+$('range').oninput = e => { state.date = Number(e.target.value); render(); };
+$('date').onchange = e => { if (e.target.value) { state.date = Date.parse(e.target.value) / 864e5; render(); } };
+$('today').onclick = () => { state.date = TODAY; render(); };
+$('board').onclick = () => { if (state.sel?.block) { state.sel = null; render(); } };
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.sel) { state.sel = null; render(); } });
+window.addEventListener('resize', overlay);
+{ // Zustand aus der Adresse: #cls=4CHIF&role=admin&sel=WMC>Kubernetes&fach=DBI&open=3
+  const q = new URLSearchParams(location.hash.slice(1));
+  if (q.get('cls') && (q.get('cls') === 'school' || CLASSES[q.get('cls')])) { state.cls = q.get('cls'); $('cls').value = state.cls; }
+  if (q.get('role') === 'admin') { state.role = 'admin'; $('role').value = 'admin'; }
+  if (q.get('m') === 'ass') state.mode = 'ass';
+  if (BLOCKS.has(q.get('sel'))) state.sel = { block: BLOCKS.get(q.get('sel')) };
+  const f = SUBJECTS.find(x => x.id === q.get('fach')); if (f) { state.sel = { subject: f }; if (q.get('open')) state.open = `${f.id}:${q.get('open')}`; }
+}
+render();
+</script>
+</body>
+</html>

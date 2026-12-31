@@ -27,7 +27,7 @@
  * (`competencesOf`) and nowhere else; what a course of a grade owes is `owed`.
  */
 
-import { ConflictError, inTransaction, InvalidInputError, NotFoundError, now, problemAt } from "./classes.js";
+import { cohortOf, ConflictError, inTransaction, InvalidInputError, NotFoundError, now, problemAt } from "./classes.js";
 import { courseScope } from "./course-scope.js";
 import { examKinds } from "./grading.js";
 import { coursePlanned, doneEarlier, plannedKindOf, presentationUnits, testSlidePaths } from "./planned-setup.js";
@@ -94,11 +94,15 @@ function curriculumExists(db, id) {
   if (!Number.isInteger(id) || !db.prepare("SELECT 1 FROM curriculum WHERE id = ?").get(id)) throw new NotFoundError("exam.errors.curriculum.noCurriculum");
 }
 
+/** A competence of the school by its id; one that only a class has is none here (`ownRow`). */
 function competenceRow(db, id) {
   const row = Number.isInteger(id) ? db.prepare("SELECT * FROM competence WHERE id = ?").get(id) : null;
-  if (!row) throw new NotFoundError("exam.errors.competences.none");
+  if (!row || (row.class_letters ?? null) !== null) throw new NotFoundError("exam.errors.competences.none");
   return row;
 }
+
+/** The class over the years a course works for, or null (`cohortOf`). */
+const cohortOfCourse = (course) => (course.cohort !== undefined ? course.cohort : cohortOf(course.className, course.year));
 
 function legalRow(db, id) {
   const row = Number.isInteger(id) ? db.prepare("SELECT * FROM legal_competence WHERE id = ?").get(id) : null;
@@ -130,17 +134,29 @@ const legalRowsOf = (db, curriculumId) => (hasLegalCompetences(db) ? db.prepare(
  * assigned to, else the one the regulation names; and `required_in`, the
  * regulation's, null without a legal competence.
  */
-const rowsOf = (db, curriculumId) =>
+const rowsOf = (db, curriculumId, cohort = null) =>
   db
     .prepare(
       `SELECT c.*, COALESCE(c.grade, l.taught_grade, l.grade) AS taught_in, l.grade AS required_in
        FROM competence c LEFT JOIN legal_competence l ON l.id = c.legal_id
-       WHERE c.curriculum_id = ? ORDER BY l.id IS NULL, l.grade, l.position, l.id, CASE WHEN l.id IS NULL THEN c.grade END, c.position, c.id`
+       WHERE c.curriculum_id = ? AND (c.class_letters IS NULL OR (c.class_letters = ? AND c.class_entry = ?))
+       ORDER BY l.id IS NULL, l.grade, l.position, l.id, CASE WHEN l.id IS NULL THEN c.grade END, c.class_letters IS NOT NULL, c.position, c.id`
     )
-    .all(curriculumId);
+    .all(curriculumId, cohort?.letters ?? null, cohort?.entry ?? null);
 
 /** A competence's own columns, without what `rowsOf` derives. */
 const stored = ({ taught_in: _taught, required_in: _required, ...row }) => row;
+
+/** What the class over the years `cohort` holds for the school's competences of a curriculum, by the competence's id: `{ name, description, struck }`, a wording of null following the school. */
+function layerOf(db, curriculumId, cohort) {
+  if (!cohort) return new Map();
+  return new Map(
+    db
+      .prepare("SELECT t.competence_id, t.name, t.description, t.struck FROM class_competence t JOIN competence c ON c.id = t.competence_id WHERE c.curriculum_id = ? AND t.letters = ? AND t.entry = ?")
+      .all(curriculumId, cohort.letters, cohort.entry)
+      .map((row) => [row.competence_id, row])
+  );
+}
 
 /**
  * The legal competences of a curriculum in order: `[{ id, number, grade,
@@ -190,18 +206,46 @@ const noLegalMark = "–";
  * follows from it and the regulation's grade: `forward` when it is taught
  * earlier, `back` when later, else null. Nothing of it is stored, and no
  * assignment changes a label.
+ *
+ * With `cohort`, a class over its school years (`cohortOf`), they are the
+ * competences as that class sees them (`competences`, "A class has a layer of
+ * competences of its own", class-curriculum design 3, 9): the school's, each
+ * with the class's wording where it has one - then `changed`, with the
+ * school's as `schoolName` and `schoolDescription` -, `struck` for one the
+ * class does not teach, and the class's `own` after the school's of their
+ * legal competence. A struck competence stays in the list and keeps its
+ * label, and no label of a class differs from the school's. Every reader of
+ * a curriculum's competences says for whom it reads; null is the school.
  */
-export function competencesOf(db, curriculumId) {
+export function competencesOf(db, curriculumId, cohort = null) {
   if (curriculumId === null || curriculumId === undefined || !hasCompetences(db)) return [];
   const numberOf = new Map(legalCompetencesOf(db, curriculumId).map((legal) => [legal.id, legal.number]));
+  const layer = layerOf(db, curriculumId, cohort);
   const places = new Map();
-  return rowsOf(db, curriculumId).map((row, index) => {
+  return rowsOf(db, curriculumId, cohort).map((row, index) => {
     const group = row.legal_id ?? `grade ${row.grade}`;
     const place = (places.get(group) ?? 0) + 1;
     places.set(group, place);
     const label = row.legal_id !== null ? `${numberOf.get(row.legal_id)}.${place}` : `${row.grade}.${noLegalMark}.${place}`;
     const shift = row.required_in === null || row.taught_in === row.required_in ? null : row.taught_in < row.required_in ? "forward" : "back";
-    return { id: row.id, number: index + 1, label, legalId: row.legal_id, name: row.name, description: row.description, semester: row.semester, grade: row.grade, taughtGrade: row.taught_in, requiredGrade: row.required_in, shift };
+    const mine = layer.get(row.id) ?? null;
+    const changed = mine !== null && (mine.name !== null || mine.description !== null);
+    return {
+      id: row.id,
+      number: index + 1,
+      label,
+      legalId: row.legal_id,
+      name: mine?.name ?? row.name,
+      description: mine?.description ?? row.description,
+      semester: row.semester,
+      grade: row.grade,
+      taughtGrade: row.taught_in,
+      requiredGrade: row.required_in,
+      shift,
+      ...(changed ? { changed: true, schoolName: row.name, schoolDescription: row.description } : {}),
+      ...(mine?.struck === 1 ? { struck: true } : {}),
+      ...(row.class_letters !== null ? { own: true } : {}),
+    };
   });
 }
 
@@ -852,6 +896,286 @@ function refuseProblems(problems) {
   throw error;
 }
 
+// ------------------------------------------------------------ a class's layer
+
+/** A class's own competence by its id, for the class over the years `cohort` alone. */
+function ownRow(db, cohort, id) {
+  const row = Number.isInteger(id) && cohort ? db.prepare("SELECT * FROM competence WHERE id = ? AND class_letters = ? AND class_entry = ?").get(id, cohort.letters, cohort.entry) : null;
+  if (!row) throw new NotFoundError("exam.errors.competences.none");
+  return row;
+}
+
+/** The curriculum a competence belongs to, the school's or a class's own of `cohort`. */
+export function curriculumOfClassCompetence(db, cohort, id) {
+  const row = Number.isInteger(id) ? db.prepare("SELECT * FROM competence WHERE id = ?").get(id) : null;
+  if (!row || ((row.class_letters ?? null) !== null && (row.class_letters !== cohort?.letters || row.class_entry !== cohort?.entry))) throw new NotFoundError("exam.errors.competences.none");
+  return { curriculumId: row.curriculum_id, own: (row.class_letters ?? null) !== null };
+}
+
+/** Refuses a name the class sees already in the curriculum: the school's, as the class words them, and its own. */
+function refuseTakenForClass(db, curriculumId, cohort, name, exceptId = null) {
+  if (competencesOf(db, curriculumId, cohort).some((each) => each.id !== exceptId && nameKey(each.name) === nameKey(name))) throw new ConflictError("exam.errors.competences.nameTaken", { name });
+}
+
+/** Refuses the state a class is in when it has more than the limit in a grade: the school's it has not struck, and its own. */
+function refuseClassOverLimit(db, curriculumId, cohort) {
+  const counts = new Map();
+  for (const each of competencesOf(db, curriculumId, cohort)) if (!each.struck) counts.set(each.taughtGrade, (counts.get(each.taughtGrade) ?? 0) + 1);
+  const full = [...counts].find(([, n]) => n > competenceLimit)?.[0] ?? null;
+  if (full !== null) throw new ConflictError("exam.errors.competences.limit", { max: competenceLimit, grade: full });
+}
+
+const classCompetenceRow = (db, cohort, id) => db.prepare("SELECT * FROM class_competence WHERE letters = ? AND entry = ? AND competence_id = ?").get(cohort.letters, cohort.entry, id) ?? null;
+
+function writeClassCompetence(db, cohort, id, { name, description, struck }, by) {
+  db.prepare("DELETE FROM class_competence WHERE letters = ? AND entry = ? AND competence_id = ?").run(cohort.letters, cohort.entry, id);
+  // Only what departs is stored.
+  if (!struck && name === null && description === null) return;
+  db.prepare("INSERT INTO class_competence (letters, entry, competence_id, name, description, struck, by, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(cohort.letters, cohort.entry, id, name, description, struck ? 1 : 0, by?.username ?? null, now());
+}
+
+/** A wording a class gives: what it had when nothing is sent, the school's (null) for null and for the school's own text. */
+function wordingOf(sent, check, school, had) {
+  if (sent === undefined) return had;
+  if (sent === null) return null;
+  const text = check(sent);
+  return text === school ? null : text;
+}
+
+/**
+ * Changes what the class over the years `cohort` holds for competence
+ * `competenceId` of the school (`competences`, "A class has a layer of
+ * competences of its own"), each only when sent: `name` and `description`
+ * give it a wording of its own, null takes one back; `struck` true says that
+ * the class does not teach it, false takes that back. Its label and every
+ * tick stay. Nothing is stored for what is the school's again. Refused for a
+ * name the class sees already, and for taking a strike back in a grade that
+ * is full. Changes nothing for the school and for any other class.
+ */
+export function setClassCompetence(db, cohort, competenceId, { name, description, struck } = {}, by = null) {
+  if (!cohort) throw new NotFoundError("exam.errors.competences.none");
+  const row = competenceRow(db, competenceId);
+  const mine = classCompetenceRow(db, cohort, competenceId);
+  if (struck !== undefined && typeof struck !== "boolean") throw new InvalidInputError("exam.errors.competences.struck");
+  const values = {
+    name: wordingOf(name, checkedName, row.name, mine?.name ?? null),
+    description: wordingOf(description, checkedDescription, row.description, mine?.description ?? null),
+    struck: struck === undefined ? mine?.struck === 1 : struck,
+  };
+  inTransaction(db, () => {
+    if (values.name !== (mine?.name ?? null)) refuseTakenForClass(db, row.curriculum_id, cohort, values.name ?? row.name, competenceId);
+    writeClassCompetence(db, cohort, competenceId, values, by);
+    if (!values.struck && mine?.struck === 1) refuseClassOverLimit(db, row.curriculum_id, cohort);
+  });
+}
+
+const ownCount = (db, curriculumId, cohort) => db.prepare("SELECT COUNT(*) AS n FROM competence WHERE curriculum_id = ? AND class_letters = ? AND class_entry = ?").get(curriculumId, cohort.letters, cohort.entry).n;
+
+function insertOwn(db, curriculumId, cohort, { position, name, description, semester, legalId, grade }, by) {
+  return Number(
+    db
+      .prepare("INSERT INTO competence (curriculum_id, position, name, description, semester, legal_id, grade, class_letters, class_entry, written_at, written_by, written_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(curriculumId, position, name, description, semester, legalId, grade, cohort.letters, cohort.entry, ...stampOf(by)).lastInsertRowid
+  );
+}
+
+/**
+ * Adds a competence that only the class over the years `cohort` has, as
+ * `addCompetence` adds one of the school: after the school's competences of
+ * its legal competence, in the order of the class's own. It is ticked on
+ * gradebook columns and results of the class's courses alone (migration 067).
+ * Answers its id.
+ */
+export function addClassCompetence(db, cohort, curriculumId, { name, description, semester = 1, legalId = null, grade = null } = {}, by = null) {
+  if (!cohort) throw new NotFoundError("exam.errors.competences.none");
+  curriculumExists(db, curriculumId);
+  const values = { name: checkedName(name), description: checkedDescription(description), semester: checkedSemester(semester), legalId: checkedLegalId(db, curriculumId, legalId) };
+  values.grade = ownGrade(db, values.legalId, checkedGradeOrNone(grade));
+  return inTransaction(db, () => {
+    refuseTakenForClass(db, curriculumId, cohort, values.name);
+    const id = insertOwn(db, curriculumId, cohort, { ...values, position: ownCount(db, curriculumId, cohort) }, by);
+    refuseClassOverLimit(db, curriculumId, cohort);
+    return id;
+  });
+}
+
+/** Changes a class's own competence, each field only when sent, as `updateCompetence` changes one of the school. Its ticks stay. */
+export function updateClassCompetence(db, cohort, id, { name, description, semester, legalId, grade } = {}, by = null) {
+  const row = ownRow(db, cohort, id);
+  const values = {
+    name: name === undefined ? row.name : checkedName(name),
+    description: description === undefined ? row.description : checkedDescription(description),
+    semester: semester === undefined ? row.semester : checkedSemester(semester),
+    legalId: legalId === undefined ? row.legal_id : checkedLegalId(db, row.curriculum_id, legalId),
+  };
+  values.grade = gradeAfter(db, row, values.legalId, grade);
+  inTransaction(db, () => {
+    if (nameKey(values.name) !== nameKey(row.name)) refuseTakenForClass(db, row.curriculum_id, cohort, values.name, id);
+    changeCompetence(db, row, values, by);
+    if (values.legalId !== row.legal_id || values.grade !== row.grade) refuseClassOverLimit(db, row.curriculum_id, cohort);
+  });
+}
+
+/** Removes a class's own competence with its ticks. Answers `{ removed, name, ticks }`. */
+export function removeClassCompetence(db, cohort, id) {
+  const row = ownRow(db, cohort, id);
+  return inTransaction(db, () => {
+    const ticks = ticksOfCompetence(db, id).length;
+    db.prepare("DELETE FROM competence WHERE id = ?").run(id);
+    const rest = db.prepare("SELECT id FROM competence WHERE curriculum_id = ? AND class_letters = ? AND class_entry = ? ORDER BY position, id").all(row.curriculum_id, cohort.letters, cohort.entry);
+    writeOrder(db, rest.map((each) => each.id));
+    return { removed: id, name: row.name, ticks };
+  });
+}
+
+/** What a class holds for the school's competences of a curriculum, every column, for Undo. */
+function classCompetenceRows(db, cohort, curriculumId) {
+  return db
+    .prepare("SELECT t.* FROM class_competence t JOIN competence c ON c.id = t.competence_id WHERE c.curriculum_id = ? AND t.letters = ? AND t.entry = ? ORDER BY t.competence_id")
+    .all(curriculumId, cohort.letters, cohort.entry)
+    .map((row) => ({ ...row }));
+}
+
+/**
+ * Runs a change of a class's wordings and strikes in one curriculum that can
+ * be undone: `{ answer, restore }`, `restore` null when nothing changed. Undo
+ * puts them back as they were, as far as their competences are still there,
+ * and is refused once they were changed again. A class's own competences are
+ * not part of it.
+ */
+export function withClassCompetenceChange(db, cohort, curriculumId, change) {
+  const before = classCompetenceRows(db, cohort, curriculumId);
+  const answer = change();
+  const after = JSON.stringify(classCompetenceRows(db, cohort, curriculumId));
+  if (after === JSON.stringify(before)) return { answer, restore: null };
+  return {
+    answer,
+    restore() {
+      if (JSON.stringify(classCompetenceRows(db, cohort, curriculumId)) !== after) throw new ConflictError("exam.errors.undo.changed");
+      inTransaction(db, () => {
+        db.prepare("DELETE FROM class_competence WHERE letters = ? AND entry = ? AND competence_id IN (SELECT id FROM competence WHERE curriculum_id = ?)").run(cohort.letters, cohort.entry, curriculumId);
+        const there = db.prepare("SELECT 1 FROM competence WHERE id = ?");
+        for (const row of before) {
+          if (!there.get(row.competence_id)) continue;
+          const columns = Object.keys(row);
+          db.prepare(`INSERT INTO class_competence (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(...Object.values(row));
+        }
+      });
+    },
+  };
+}
+
+/**
+ * Writes the layer the class over the years `cohort` holds over the
+ * competences of curriculum `curriculumId` as a whole (`set_class_competences`):
+ * `changed`, `[{ id, name, description }]`, the school's competences it words
+ * differently, a field left out following the school; `struck`, the ids of
+ * those it does not teach; and `own`, its own in order, `{ id, name,
+ * description, semester, legalId, grade }` - one with an `id` is changed and
+ * keeps its ticks, one without is added, and one of the class that is not
+ * sent goes with its ticks. What is not named among `changed` and `struck`
+ * follows the school again. All or nothing: every refused part is a problem
+ * at its field. Answers `{ removed: [{ removed, name, ticks }] }`.
+ */
+export function setClassCompetences(db, cohort, curriculumId, { changed = [], struck = [], own = [] } = {}, by = null) {
+  if (!cohort) throw new NotFoundError("exam.errors.competences.none");
+  curriculumExists(db, curriculumId);
+  const school = new Map(rowsOf(db, curriculumId).map((row) => [row.id, row]));
+  const mine = new Map(rowsOf(db, curriculumId, cohort).filter((row) => row.class_letters !== null).map((row) => [row.id, stored(row)]));
+  const problems = [];
+  const list = (value, field) => {
+    if (Array.isArray(value)) return value;
+    problems.push(problemAt(field, "exam.errors.competences.list"));
+    return [];
+  };
+  const wording = new Map();
+  list(changed, "changed").forEach((entry, index) => {
+    const attempt = attemptAt(problems, `changed[${index}]`);
+    const row = school.get(entry?.id);
+    attempt("id", () => {
+      if (!row) throw new InvalidInputError("exam.errors.competences.foreign", { id: String(entry?.id ?? "") });
+      if (wording.has(row.id)) throw new InvalidInputError("exam.errors.competences.twice", { id: row.id });
+    });
+    if (!row) return;
+    wording.set(row.id, {
+      name: attempt("name", () => wordingOf(entry.name ?? null, checkedName, row.name, null)),
+      description: attempt("description", () => wordingOf(entry.description ?? null, checkedDescription, row.description, null)),
+    });
+  });
+  const strikes = new Set();
+  list(struck, "struck").forEach((id, index) => {
+    if (!school.has(id)) problems.push(problemAt(`struck[${index}]`, "exam.errors.competences.foreign", { id: String(id) }));
+    else strikes.add(id);
+  });
+  const seen = new Set();
+  const owned = list(own, "own").map((entry, index) => {
+    const attempt = attemptAt(problems, `own[${index}]`);
+    const id = entry?.id ?? null;
+    attempt("id", () => {
+      if (id === null) return;
+      if (!mine.has(id)) throw new InvalidInputError("exam.errors.competences.foreign", { id: String(id) });
+      if (seen.has(id)) throw new InvalidInputError("exam.errors.competences.twice", { id });
+      seen.add(id);
+    });
+    const known = mine.get(id) ?? null;
+    let legalKnown = true;
+    const legalId = attempt("legalId", () => {
+      legalKnown = false;
+      const checkedId = entry?.legalId === undefined ? (known?.legal_id ?? null) : checkedLegalId(db, curriculumId, entry.legalId);
+      legalKnown = true;
+      return checkedId;
+    });
+    return {
+      id,
+      name: attempt("name", () => checkedName(entry?.name)),
+      description: attempt("description", () => (entry?.description === undefined && known ? known.description : checkedDescription(entry?.description))),
+      semester: attempt("semester", () => checkedSemester(entry?.semester === undefined ? (known ? known.semester : 1) : entry.semester)),
+      legalId,
+      grade: !legalKnown || (id !== null && !known) ? null : attempt("grade", () => (known ? gradeAfter(db, known, legalId, entry?.grade) : ownGrade(db, legalId, checkedGradeOrNone(entry?.grade)))),
+    };
+  });
+  // The names the class would see: the school's as it words them, then its own.
+  const names = new Set([...school.values()].map((row) => nameKey(wording.get(row.id)?.name ?? row.name)));
+  if (names.size < school.size) {
+    const taken = new Set();
+    [...wording].forEach(([id, each], index) => {
+      const key = nameKey(each.name ?? school.get(id).name);
+      if ([...school.values()].some((row) => row.id !== id && nameKey(wording.get(row.id)?.name ?? row.name) === key) && !taken.has(key)) problems.push(problemAt(`changed[${index}].name`, "exam.errors.competences.nameTaken", { name: each.name ?? school.get(id).name }));
+      taken.add(key);
+    });
+  }
+  owned.forEach((entry, index) => {
+    if (entry.name === null) return;
+    if (names.has(nameKey(entry.name))) problems.push(problemAt(`own[${index}].name`, "exam.errors.competences.nameTaken", { name: entry.name }));
+    names.add(nameKey(entry.name));
+  });
+  // At most 24 in a grade: the school's the class has not struck, and its own.
+  const perGrade = new Map();
+  for (const row of school.values()) if (!strikes.has(row.id)) perGrade.set(row.taught_in, (perGrade.get(row.taught_in) ?? 0) + 1);
+  owned.forEach((entry, index) => {
+    const grade = entry.grade ?? taughtGradeOfLegal(db, entry.legalId);
+    if (grade === null) return;
+    perGrade.set(grade, (perGrade.get(grade) ?? 0) + 1);
+    if (perGrade.get(grade) === competenceLimit + 1) problems.push(problemAt(`own[${index}]`, "exam.errors.competences.limit", { max: competenceLimit, grade }));
+  });
+  refuseProblems(problems);
+  return inTransaction(db, () => {
+    const removed = [...mine.keys()].filter((id) => !seen.has(id)).map((id) => removeClassCompetence(db, cohort, id));
+    db.prepare("DELETE FROM class_competence WHERE letters = ? AND entry = ? AND competence_id IN (SELECT id FROM competence WHERE curriculum_id = ?)").run(cohort.letters, cohort.entry, curriculumId);
+    for (const id of new Set([...wording.keys(), ...strikes])) writeClassCompetence(db, cohort, id, { name: wording.get(id)?.name ?? null, description: wording.get(id)?.description ?? null, struck: strikes.has(id) }, by);
+    // Two of the class's own may swap their names: out of the way first.
+    const aside = db.prepare("UPDATE competence SET name = ? WHERE id = ?");
+    for (const { id, name } of owned) if (id !== null && mine.get(id).name !== name) aside.run(`\u0001${id}`, id);
+    const order = owned.map(({ id, ...values }) => {
+      if (id === null) return insertOwn(db, curriculumId, cohort, { ...values, position: mine.size }, by);
+      changeCompetence(db, mine.get(id), values, by);
+      return id;
+    });
+    writeOrder(db, order);
+    return { removed };
+  });
+}
+
 // ------------------------------------------------------- ticks of a curriculum
 
 /** Whether `corpusPath` is a page item of the curriculum. */
@@ -877,7 +1201,8 @@ const tickSetup = (db, setupId, id) => db.prepare("INSERT OR IGNORE INTO compete
 export function setTick(db, curriculumId, { path: corpusPath, setupId, competenceId, ticked } = {}) {
   curriculumExists(db, curriculumId);
   if (typeof ticked !== "boolean") throw new InvalidInputError("exam.errors.competences.ticked");
-  if (!Number.isInteger(competenceId) || !db.prepare("SELECT 1 FROM competence WHERE id = ? AND curriculum_id = ?").get(competenceId, curriculumId)) {
+  // The school's alone: a class's own competence is ticked on no page and no online test.
+  if (!Number.isInteger(competenceId) || !rowsOf(db, curriculumId).some((row) => row.id === competenceId)) {
     throw new InvalidInputError("exam.errors.competences.foreign", { id: String(competenceId ?? "") });
   }
   const onTest = setupId !== undefined && setupId !== null;
@@ -956,7 +1281,8 @@ export function checkedCompetences(db, course, value) {
     return error;
   };
   if (!Array.isArray(value)) throw refused("exam.errors.competences.ids");
-  const known = new Set(competencesOf(db, course.curriculumId).map((competence) => competence.id));
+  // The school's and those of the course's class: another class's own is none here.
+  const known = new Set(competencesOf(db, course.curriculumId, cohortOfCourse(course)).map((competence) => competence.id));
   const foreign = value.find((id) => !known.has(id));
   if (foreign !== undefined) throw refused("exam.errors.competences.foreign", { id: String(foreign) });
   return [...new Set(value)];
@@ -968,8 +1294,13 @@ export function checkedCompetences(db, course, value) {
  * before stay stored and silent (D4). Inside the caller's transaction.
  */
 function replaceTicks(db, course, table, column, key, ids) {
-  db.prepare(`DELETE FROM ${table} WHERE ${column} = ? AND competence_id IN (SELECT id FROM competence WHERE curriculum_id = ?)`).run(key, course.curriculumId);
-  const insert = db.prepare(`INSERT INTO ${table} (${column}, competence_id) VALUES (?, ?)`);
+  // A competence the course's class struck keeps every tick (`competences`), also one the page no longer shows.
+  const cohort = cohortOfCourse(course);
+  db.prepare(
+    `DELETE FROM ${table} WHERE ${column} = ? AND competence_id IN (SELECT id FROM competence WHERE curriculum_id = ?)
+     AND competence_id NOT IN (SELECT competence_id FROM class_competence WHERE letters = ? AND entry = ? AND struck = 1)`
+  ).run(key, course.curriculumId, cohort?.letters ?? null, cohort?.entry ?? null);
+  const insert = db.prepare(`INSERT OR IGNORE INTO ${table} (${column}, competence_id) VALUES (?, ?)`);
   for (const id of ids) insert.run(key, id);
 }
 
@@ -999,7 +1330,7 @@ export function resultTicks(db, course) {
     .prepare(
       `SELECT m.id, c.id AS competence_id, c.curriculum_id FROM manual_entry m JOIN assessment a ON a.id = m.assessment_id
        LEFT JOIN result_competence r ON r.result_id = m.id LEFT JOIN competence c ON c.id = r.competence_id
-       WHERE a.course_id = ? AND m.own_competences = 1 ORDER BY m.id, c.position, c.id`
+       WHERE a.course_id = ? AND m.own_competences = 1 ORDER BY m.id, c.class_letters IS NOT NULL, c.position, c.id`
     )
     .all(course.id);
   const foreign = new Set();
@@ -1022,7 +1353,7 @@ export function resultTicks(db, course) {
  * An exam assesses only what is ticked on it; a project's `+`/`−` column
  * assesses nothing and is absent.
  */
-export function assessedBy(db, course, competences = competencesOf(db, course.curriculumId)) {
+export function assessedBy(db, course, competences = competencesOf(db, course.curriculumId, cohortOfCourse(course))) {
   const columns = new Map();
   if (competences.length === 0) return columns;
   const { pages, setups } = ticksOf(db, course.curriculumId, competences);
@@ -1076,21 +1407,61 @@ export function assessedBy(db, course, competences = competencesOf(db, course.cu
 }
 
 /**
- * The competences `course` (`getCourse`) owes (`curriculum-grades`, "A course
- * works on the grade of its class"), as a set of ids: those taught in its
- * grade, and those ticked on a page or an online test - its own and its
- * derived ones - of a block of another grade it takes in. A course without a
- * grade owes every competence of its curriculum. Derived, nothing is stored.
+ * The blocks that carry each competence of a curriculum, by the competence's
+ * id, as lists of block ids: a block carries a competence that is ticked on
+ * one of its pages or on one of its online tests, its own or derived.
  */
-export function owed(db, course, competences = competencesOf(db, course.curriculumId), scope = courseScope(db, course)) {
-  if (scope.whole) return new Set(competences.map((competence) => competence.id));
-  const ids = new Set(competences.filter((competence) => competence.taughtGrade === scope.grade).map((competence) => competence.id));
-  if (scope.takenIn.size === 0 || competences.length === 0) return ids;
+export function carriersOf(db, curriculumId, ticks) {
+  const carriers = new Map();
+  const items = db
+    .prepare("SELECT i.block_id, i.path, i.setup_id FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE b.curriculum_id = ? AND (i.path IS NOT NULL OR i.setup_id IS NOT NULL) ORDER BY b.grade, b.semester, b.position, b.id, i.position, i.id")
+    .all(curriculumId);
+  for (const item of items) {
+    const setup = item.path === null ? ticks.setups.get(item.setup_id) : null;
+    for (const id of item.path !== null ? ticks.pages.get(item.path) ?? [] : [...(setup?.own ?? []), ...(setup?.derived ?? [])]) {
+      if (!carriers.has(id)) carriers.set(id, []);
+      if (!carriers.get(id).includes(item.block_id)) carriers.get(id).push(item.block_id);
+    }
+  }
+  return carriers;
+}
+
+/**
+ * The competences `course` (`getCourse`) owes (`curriculum-grades`, "A course
+ * works on the grade of its class", class-curriculum design 4), as a set of
+ * ids:
+ *
+ * - those the school teaches in its grade, but for those its class struck and
+ *   those that only blocks carry that its class moved out of the grade;
+ * - those ticked on a page or an online test - its own and its derived ones -
+ *   of a block its class moved into the grade;
+ * - its class's own of the grade.
+ *
+ * A course without a grade owes every competence of its curriculum. `competences`
+ * are the curriculum's as the course's class sees them. Derived, nothing is
+ * stored.
+ */
+export function owed(db, course, competences = competencesOf(db, course.curriculumId, cohortOfCourse(course)), scope = courseScope(db, course)) {
+  const live = competences.filter((competence) => !competence.struck);
+  if (scope.whole) return new Set(live.map((competence) => competence.id));
+  const ids = new Set(live.filter((competence) => competence.taughtGrade === scope.grade).map((competence) => competence.id));
+  if ((scope.movedIn.size === 0 && scope.movedOut.size === 0) || live.length === 0) return ids;
   const ticks = ticksOf(db, course.curriculumId, competences);
-  for (const corpusPath of scope.takenPaths) for (const id of ticks.pages.get(corpusPath) ?? []) ids.add(id);
-  for (const setupId of scope.takenSetupIds) {
+  if (scope.movedOut.size > 0) {
+    const carriers = carriersOf(db, course.curriculumId, ticks);
+    for (const id of [...ids]) {
+      const blocks = carriers.get(id) ?? [];
+      if (blocks.some((block) => scope.movedOut.has(block)) && !blocks.some((block) => scope.blockIds.has(block))) ids.delete(id);
+    }
+  }
+  const struck = new Set(competences.filter((competence) => competence.struck).map((competence) => competence.id));
+  const add = (id) => {
+    if (!struck.has(id)) ids.add(id);
+  };
+  for (const corpusPath of scope.movedPaths) for (const id of ticks.pages.get(corpusPath) ?? []) add(id);
+  for (const setupId of scope.movedSetupIds) {
     const setup = ticks.setups.get(setupId);
-    for (const id of [...(setup?.own ?? []), ...(setup?.derived ?? [])]) ids.add(id);
+    for (const id of [...(setup?.own ?? []), ...(setup?.derived ?? [])]) add(id);
   }
   return ids;
 }
@@ -1103,7 +1474,7 @@ export function owed(db, course, competences = competencesOf(db, course.curricul
  * that is not done earlier. Derived from the marks and the ticks; nothing is
  * stored.
  */
-export function coveredEarlier(db, course, competences = competencesOf(db, course.curriculumId), scope = courseScope(db, course)) {
+export function coveredEarlier(db, course, competences = competencesOf(db, course.curriculumId, cohortOfCourse(course)), scope = courseScope(db, course)) {
   const marked = doneEarlier(db, course.id);
   if (!marked.any || competences.length === 0) return new Set();
   const curriculumId = course.curriculumId;

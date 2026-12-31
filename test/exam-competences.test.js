@@ -965,7 +965,7 @@ describe("the migration to 063", () => {
       const before = read();
       assert.deepEqual(migrate(old, dbPath), { from: 62, to: readMigrations().length });
       const after = read();
-      assert.deepEqual({ ...after, competence: after.competence.map(({ legal_id: legalId, grade, ...row }) => (assert.ok(legalId > 100000), assert.equal(grade, null, "it follows its legal competence (066)"), row)) }, before, "no row changed but in its legal competence");
+      assert.deepEqual({ ...after, competence: after.competence.map(({ legal_id: legalId, grade, class_letters: letters, class_entry: entry, ...row }) => (assert.ok(legalId > 100000), assert.equal(grade, null, "it follows its legal competence (066)"), assert.deepEqual([letters, entry], [null, null], "it is the school's (067)"), row)) }, before, "no row changed but in its legal competence");
       assert.deepEqual(
         rows("SELECT c.id, l.curriculum_id, l.position, l.name, l.description, l.subject_matter, l.source, l.semester, l.written_by, l.written_via FROM competence c JOIN legal_competence l ON l.id = c.legal_id ORDER BY c.id"),
         [
@@ -1017,7 +1017,7 @@ describe("the migration to 062", () => {
       const rows = (sql) => old.prepare(sql).all().map((row) => ({ ...row }));
       const tables = ["assessment", "manual_entry", "assessment_cover", "result_cover", "result_note", "course_planned"];
       const read = () => Object.fromEntries(tables.map((table) => [table, rows(`SELECT * FROM ${table} ORDER BY 1, 2`)]));
-      const schema = () => rows("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT IN ('assessment', 'manual_entry') AND name NOT LIKE '%competence%' AND name NOT LIKE 'curriculum_test_slide%' AND name NOT LIKE 'course_done_earlier%' AND name NOT LIKE 'course_block%' AND name NOT LIKE 'curriculum_block%' AND name NOT LIKE 'forecast_grade%' AND name <> 'forecast' ORDER BY type, name");
+      const schema = () => rows("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT IN ('assessment', 'manual_entry') AND name NOT LIKE '%competence%' AND name NOT LIKE 'curriculum_test_slide%' AND name NOT LIKE 'course_done_earlier%' AND name NOT LIKE 'course_block%' AND name NOT LIKE 'curriculum_block%' AND name NOT LIKE 'forecast_grade%' AND name <> 'forecast' AND name NOT LIKE 'programme%' AND name NOT LIKE 'class_block%' AND name NOT LIKE 'block_need%' AND name <> 'curriculum' ORDER BY type, name");
       const before = { ...read(), schema: schema() };
       assert.deepEqual(migrate(old, dbPath), { from: 61, to: readMigrations().length });
       const after = read();

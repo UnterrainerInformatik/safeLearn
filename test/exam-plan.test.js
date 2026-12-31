@@ -803,13 +803,20 @@ describe("the routes", () => {
     const { ask, open, close } = await served(s.dbPath);
     try {
       const course = s.course().id;
-      // Curricula: every teacher, no student.
-      const created = await ask("POST", "/curricula", { as: "tdent", body: { name: "WMC 4" } });
+      // Curricula: every teacher reads them and fills their blocks, no student; the frame - a curriculum and its blocks - is an admin's (class-curriculum).
+      const boss = { as: "boss", role: "teacher,admin" };
+      assert.equal((await ask("POST", "/curricula", { as: "tdent", body: { name: "WMC 4" } })).status, 403);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM curriculum WHERE name = 'WMC 4'").get().n, 0, "a refused write stores nothing");
+      const created = await ask("POST", "/curricula", { ...boss, body: { name: "WMC 4" } });
       assert.equal(created.status, 200);
-      assert.equal((await ask("GET", `/curricula/${created.body.id}`)).status, 200);
+      assert.equal(created.body.frame, true);
+      const readByTeacher = await ask("GET", `/curricula/${created.body.id}`);
+      assert.deepEqual([readByTeacher.status, readByTeacher.body.frame], [200, false]);
       assert.equal((await ask("GET", "/curricula", { as: "schueler1", role: "student" })).status, 403);
-      const block = await ask("POST", `/curricula/${created.body.id}/blocks`, { body: { grade: 4, semester: 1, title: "JPA" } });
+      assert.equal((await ask("POST", `/curricula/${created.body.id}/blocks`, { body: { grade: 4, semester: 1, title: "JPA" } })).status, 403);
+      const block = await ask("POST", `/curricula/${created.body.id}/blocks`, { ...boss, body: { grade: 4, semester: 1, title: "JPA" } });
       const item = await ask("POST", `/curriculum-blocks/${block.body.blocks[0].id}/items`, { body: { items: [{ kind: "page", path: pages.queries }] } });
+      assert.equal(item.status, 200, "a teacher fills a block");
       const removal = await ask("DELETE", `/curriculum-items/${item.body.blocks[0].items[0].id}`, { as: "tdent" });
       assert.ok(removal.token, "a removal offers Undo");
       assert.equal((await ask("POST", `/undo/${removal.token}`, { as: "tdent" })).status, 200);
@@ -867,7 +874,8 @@ describe("the routes", () => {
     const { ask, open, close } = await served(s.dbPath);
     try {
       const course = s.course().id;
-      const curriculum = (await ask("POST", "/curricula", { as: "tdent", body: { name: "WMC 4" } })).body.id;
+      // The curriculum is made by an admin (class-curriculum); its lesson plans are every teacher's.
+      const curriculum = (await ask("POST", "/curricula", { as: "boss", role: "teacher,admin", body: { name: "WMC 4" } })).body.id;
       // The forecasts' API and page: every teacher, no student.
       const created = await ask("POST", `/curricula/${curriculum}/forecasts`, { as: "tdent", body: { name: "WMC 4", grade: 4 } });
       assert.equal(created.status, 200, JSON.stringify(created.body));

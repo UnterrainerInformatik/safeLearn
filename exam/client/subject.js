@@ -14,6 +14,12 @@
  * keyboard is announced (`planning-bricks`).
  *
  * On a narrow screen the table shows one grade at a time, chosen above it.
+ *
+ * All of this is the frame of the curriculum (`curriculum`): a session that
+ * may not change it (`frame` of the answer) reads the page - blocks, legal
+ * competences and competences as text, without the controls that add,
+ * rename, move or remove them - and is told who changes it. The page also
+ * leads to each study programme that holds the curriculum as a subject.
  */
 
 import { announce, dangerButton, defineExamElement, examApi, h, pageHelp, saveOnChange, saveStatus, setApiView, t } from "./frame.js";
@@ -22,7 +28,7 @@ import { brickKeys, quietText, settleBricks } from "./brick-keys.js";
 import { icon } from "./icons.js";
 import { barQuery } from "./bar.js";
 import { CompetenceList, competenceName, competenceTexts, gradeName, hideTip, legalName, legalTip, competenceTip, semesterName, shiftFrom, withLegal, withTip } from "./competences.js";
-import { CurriculumView, gradeHref, gradeLinks, openNoteOnClick, planningFlow } from "./curriculum.js";
+import { CurriculumView, gradeHref, gradeLinks, openNoteOnClick, planningFlow, programmeHref } from "./curriculum.js";
 
 const SEMESTERS = [1, 2];
 
@@ -37,6 +43,7 @@ class SubjectView extends CurriculumView {
 
   render(data) {
     this.data = data;
+    this.keepFrame(data);
     withLegal(data.competences, data.legalCompetences);
     this.root ??= h("div", { class: "sl-exam sl-exam-curriculum sl-exam-subject" });
     this.status ??= saveStatus();
@@ -83,21 +90,36 @@ class SubjectView extends CurriculumView {
       h("a", { href: `/exam/curricula${barQuery()}`, class: "sl-exam-curriculum-back" }, t("exam.curriculum.allCurricula")),
       grades.length > 0 ? h("nav", { class: "sl-exam-grade-nav", "aria-label": t("exam.grades.heading") }, h("span", { class: "sl-exam-grade-nav-name" }, t("exam.grades.pages")), gradeLinks(data.id, grades)) : null,
       h("span", { class: "sl-exam-curriculum-used" }, used),
-      dangerButton({ label: t("exam.curriculum.delete"), class: "sl-exam-curriculum-delete", ...this.deleteDanger() }),
+      // Deleting the curriculum is a write to the frame.
+      this.frame ? dangerButton({ label: t("exam.curriculum.delete"), class: "sl-exam-curriculum-delete", ...this.deleteDanger() }) : null,
       h("span", { class: "sl-exam-toolbar-end sl-exam-curriculum-status" }, this.status)
     );
     // A subject that holds nothing yet says so and leads on to its legal competences (`exam-ui-conventions`).
     const first =
       grades.length === 0
-        ? h("div", { class: "sl-exam-curriculum-first sl-exam-subject-first" }, h("p", {}, t("exam.subject.empty")), h("p", {}, this.gradeAdder(true)), h("p", { class: "sl-exam-quiet" }, t("exam.curriculum.firstStepAssistant")))
+        ? this.frame
+          ? h("div", { class: "sl-exam-curriculum-first sl-exam-subject-first" }, h("p", {}, t("exam.subject.empty")), h("p", {}, this.gradeAdder(true)), h("p", { class: "sl-exam-quiet" }, t("exam.curriculum.firstStepAssistant")))
+          : h("div", { class: "sl-exam-curriculum-first sl-exam-subject-first" }, h("p", {}, t("exam.subject.emptyRead")))
         : null;
     hideTip();
-    this.root.replaceChildren(...[this.help, toolbar, first, grades.length > 0 ? this.competences.section() : null, grades.length > 0 ? this.plan(grades) : null, this.told(), this.lessonPlansByGrade(), competenceTexts(data.competences ?? [], () => null, data.legalCompetences ?? [])].filter(Boolean));
+    this.root.replaceChildren(...[this.help, this.fullNameLine(), toolbar, this.frameLine(), this.programmeLinks(), first, grades.length > 0 ? this.competences.section() : null, grades.length > 0 ? this.plan(grades) : null, this.told(), this.lessonPlansByGrade(), competenceTexts(data.competences ?? [], () => null, data.legalCompetences ?? [])].filter(Boolean));
     settleBricks(this.root);
   }
 
-  /** Below the list of competences: the way to add a grade. */
+  /** The study programmes that hold this curriculum as a subject, each a link to its page with this subject chosen (`class-curriculum`); null without one. */
+  programmeLinks() {
+    const programmes = this.data.programmes ?? [];
+    if (programmes.length === 0) return null;
+    return h(
+      "p",
+      { class: "sl-exam-subject-programmes" },
+      programmes.map((programme, index) => [index > 0 ? " · " : null, h("a", { href: programmeHref(programme.id, this.data.id), "data-programme": String(programme.id) }, t("exam.subject.inProgramme", { name: programme.name }))])
+    );
+  }
+
+  /** Below the list of competences: the way to add a grade, for a session that may change the frame. */
   competencesFoot() {
+    if (!this.frame) return null;
     return h("div", { class: "sl-exam-block-add sl-exam-subject-add-grade" }, this.gradeAdder(false));
   }
 
@@ -243,7 +265,8 @@ class SubjectView extends CurriculumView {
   blocksOf(place) {
     const blocks = this.blocksIn(place);
     const key = `${place.grade}-${place.semester}`;
-    const add = this.footField({
+    // Adding a block is a write to the frame.
+    const add = !this.frame ? null : this.footField({
       fieldKey: `new-block-field-${key}`,
       buttonKey: `new-block-${key}`,
       label: t("exam.subject.newBlock", { place: SubjectView.placeName(place) }),
@@ -254,7 +277,7 @@ class SubjectView extends CurriculumView {
     });
     return [
       h("ol", { class: "sl-exam-subject-blocks", "data-grade": String(place.grade), "data-semester": String(place.semester), "aria-label": t("exam.subject.blocksOf", { place: SubjectView.placeName(place) }) }, blocks.map((block) => this.brick(block, blocks))),
-      h("div", { class: "sl-exam-block-add sl-exam-subject-block-add" }, add),
+      add ? h("div", { class: "sl-exam-block-add sl-exam-subject-block-add" }, add) : null,
     ];
   }
 
@@ -266,7 +289,11 @@ class SubjectView extends CurriculumView {
     return t("exam.subject.blockMovedTo", { title: block.title, place: SubjectView.placeName(now), position: siblings.indexOf(now) + 1, count: siblings.length });
   }
 
+  /** A block as a brick: its grip, its title, the way to its grade's page and its remove button; for a session that may not change the frame its title as text and the way alone. */
   brick(block, siblings) {
+    // The block leads to the page of its grade, where it is filled.
+    const fill = h("a", { class: "sl-exam-subject-block-open", href: `${gradeHref(this.data.id, block.grade)}#block-${block.id}`, "data-focus": `block-open-${block.id}`, "aria-label": t("exam.subject.openBlock", { title: block.title, grade: block.grade, count: block.items }) }, block.items === 0 ? t("exam.curriculum.blockEmpty") : t("exam.subject.blockItems", { count: block.items }));
+    if (!this.frame) return h("li", { class: "sl-exam-brick sl-exam-subject-block", "data-block": String(block.id), "data-brick": "block", "aria-label": block.title }, h("span", { class: "sl-exam-block-title" }, block.title), fill);
     const url = `/curriculum-blocks/${block.id}`;
     const handle = h(
       "button",
@@ -316,15 +343,14 @@ class SubjectView extends CurriculumView {
       },
       icon("x")
     );
-    // The block leads to the page of its grade, where it is filled.
-    const fill = h("a", { class: "sl-exam-subject-block-open", href: `${gradeHref(this.data.id, block.grade)}#block-${block.id}`, "data-focus": `block-open-${block.id}`, "aria-label": t("exam.subject.openBlock", { title: block.title, grade: block.grade, count: block.items }) }, block.items === 0 ? t("exam.curriculum.blockEmpty") : t("exam.subject.blockItems", { count: block.items }));
     return h("li", { class: "sl-exam-brick sl-exam-subject-block is-movable", "data-block": String(block.id), "data-brick": "block", "aria-label": block.title }, handle, title, fill, actions);
   }
 
   // ------------------------------------------------------------- dragging
 
   sourceOf(element) {
-    const brick = element.closest(".sl-exam-subject-block");
+    // A block is moved by a session that may change the frame alone.
+    const brick = this.frame ? element.closest(".sl-exam-subject-block") : null;
     if (brick) return { kind: "block", id: Number(brick.dataset.block), element: brick, label: brick.getAttribute("aria-label") };
     return super.sourceOf(element);
   }

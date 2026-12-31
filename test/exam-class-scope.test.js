@@ -213,6 +213,9 @@ function twoClasses(db) {
   curriculum.competence = db.prepare("INSERT INTO competence (curriculum_id, grade, position, name) VALUES (?, 4, 0, 'Shared') RETURNING id").get(curriculum.id).id;
   // And a legal competence above it (`legal-competences`).
   curriculum.legal = db.prepare("INSERT INTO legal_competence (curriculum_id, grade, position, name) VALUES (?, 4, 0, 'Shared law') RETURNING id").get(curriculum.id).id;
+  // The study programme of the foreign class, by its name's ending (`study-programmes`), with the shared curriculum as its subject: its board lists the classes the session sees.
+  curriculum.programme = db.prepare("INSERT INTO programme (name, code) VALUES ('Shared programme', 'zz') RETURNING id").get().id;
+  db.prepare("INSERT INTO programme_subject (programme_id, curriculum_id, position, lessons_4, lessons_5) VALUES (?, ?, 0, 2, 2)").run(curriculum.programme, curriculum.id);
   // Its forecast belongs to no class either (`lesson-forecast`).
   curriculum.forecast = db.prepare("INSERT INTO forecast (curriculum_id, grade, name) VALUES (?, 4, 'Shared') RETURNING id").get(curriculum.id).id;
   curriculum.forecastLesson = db.prepare("INSERT INTO forecast_lesson (forecast_id, semester, position) VALUES (?, 1, 0) RETURNING id").get(curriculum.forecast).id;
@@ -283,6 +286,8 @@ function filled(routePath, fixture) {
     course: () => ((namesForeign = true), foreign.course.id),
     "forecast-lessons": () => curriculum.forecastLesson,
     "forecast-entries": () => curriculum.forecastEntry,
+    // A study programme belongs to no class (`study-programmes`): the walk goes to the one the foreign class's name ends in.
+    programmes: () => curriculum.programme,
   };
   const byName = {
     testId: () => ((namesForeign = true), foreign.test.id),
@@ -310,6 +315,10 @@ function filled(routePath, fixture) {
     // One lesson of a course (`course-timetable`): the course in the path decides first.
     weekday: () => 1,
     period: () => 1,
+    // A block, a subject and a competence on a board (`class-curriculum`): the programme or the class in the path decides first.
+    block: () => curriculum.block,
+    curriculum: () => curriculum.id,
+    competence: () => curriculum.competence,
   };
   for (let index = 0; index < segments.length; index++) {
     const segment = segments[index];

@@ -29,6 +29,13 @@
  *
  * Its competences are listed before the semesters, and ticked in columns
  * beside the bricks (`competences.js`, curriculum-competences D6).
+ *
+ * The frame of a curriculum - its names, its blocks, its competences and
+ * that it exists - is an admin's (`curriculum`, class-curriculum design 6).
+ * Every answer says with `frame` whether the session may change it; without
+ * it the pages show the frame as text, draw none of its controls and say who
+ * changes it. Items, notes, ticks, online tests, test slides and lesson plans
+ * stay every teacher's.
  */
 
 import { announce, button, clearRefusals, countedAsSaving, dangerButton, defineExamElement, ExamElement, examApi, setApiView, focusField, h, keepUnsent, menu, openDialog, pageHelp, refusal, refusalNotice, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
@@ -138,6 +145,15 @@ function blockCounts(block) {
   return h("span", { class: "sl-exam-block-counts", role: "group", "aria-label": t("exam.curriculum.blockCounts") }, parts);
 }
 
+/** The line that says who changes the frame, for a session that does not (`curriculum`). */
+export const frameNote = (text) => h("p", { class: "sl-exam-frame-note" }, text);
+
+/** The page of a study programme, where its curricula stand side by side (`class-curriculum`); `subject` chooses one of them there. */
+export function programmeHref(programmeId, subject = null) {
+  const bar = barQuery();
+  return subject === null ? `/exam/programmes/${programmeId}${bar}` : `/exam/programmes/${programmeId}?subject=${encodeURIComponent(subject)}${bar.replace(/^\?/, "&")}`;
+}
+
 /** The page of one grade of a curriculum (`curriculum-grades`). */
 export const gradeHref = (curriculumId, grade) => `/exam/curricula/${curriculumId}/grades/${grade}${barQuery()}`;
 
@@ -161,7 +177,7 @@ class CurriculaView extends ExamElement {
     return examApi("/curricula");
   }
 
-  render({ curricula }) {
+  render({ curricula, frame = false, programmes = [] }) {
     const name = h("input", { type: "text", maxlength: "80", required: true, class: "sl-exam-curricula-name", "aria-label": t("exam.curriculum.newName") });
     const message = h("p", { class: "sl-exam-message", role: "alert", hidden: true });
     const create = async (event) => {
@@ -176,22 +192,35 @@ class CurriculaView extends ExamElement {
         name.focus();
       }
     };
-    const form = h(
-      "form",
-      { class: "sl-exam-curricula-create", onSubmit: create },
-      h("label", { for: "sl-exam-curricula-new" }, t("exam.curriculum.newName")),
-      h("div", { class: "sl-exam-field-line" }, Object.assign(name, { id: "sl-exam-curricula-new" }), button({ label: t("exam.curriculum.create"), kind: "primary", type: "submit" })),
-      message
-    );
+    // Creating a curriculum is a write to the frame: without it the page says who creates one.
+    const form = frame
+      ? h(
+          "form",
+          { class: "sl-exam-curricula-create", onSubmit: create },
+          h("label", { for: "sl-exam-curricula-new" }, t("exam.curriculum.newName")),
+          h("div", { class: "sl-exam-field-line" }, Object.assign(name, { id: "sl-exam-curricula-new" }), button({ label: t("exam.curriculum.create"), kind: "primary", type: "submit" })),
+          message
+        )
+      : frameNote(t("exam.curriculum.frameNoteList"));
+    // The study programmes, each leading to the page that shows its curricula side by side; nothing without one.
+    const boards =
+      programmes.length === 0
+        ? null
+        : h(
+            "p",
+            { class: "sl-exam-curricula-programmes" },
+            h("span", { class: "sl-exam-quiet" }, t("exam.curriculum.programmes")),
+            programmes.map((programme) => [" ", h("a", { href: programmeHref(programme.id), "data-programme": String(programme.id) }, programme.name)])
+          );
     const help = pageHelp({ id: "curricula", content: [h("p", {}, t("exam.curriculum.listHelp")), ...planningFlow()] });
     if (curricula.length === 0) {
-      return h("div", { class: "sl-exam sl-exam-curricula" }, help, h("p", { class: "sl-exam-empty" }, t("exam.curriculum.empty")), form);
+      return h("div", { class: "sl-exam sl-exam-curricula" }, help, boards, h("p", { class: "sl-exam-empty" }, frame ? t("exam.curriculum.empty") : t("exam.curriculum.emptyRead")), form);
     }
     const rows = curricula.map((curriculum) =>
       h(
         "tr",
         { "data-curriculum": String(curriculum.id) },
-        h("th", { scope: "row" }, h("a", { href: `/exam/curricula/${curriculum.id}${barQuery()}` }, curriculum.name)),
+        h("th", { scope: "row" }, h("a", { href: `/exam/curricula/${curriculum.id}${barQuery()}` }, curriculum.name), curriculum.fullName ? [" ", h("span", { class: "sl-exam-curricula-full-name" }, curriculum.fullName)] : null),
         h("td", { class: "sl-exam-curricula-grades" }, (curriculum.grades ?? []).length === 0 ? h("span", { class: "sl-exam-quiet" }, t("exam.grades.none")) : gradeLinks(curriculum.id, curriculum.grades)),
         h("td", { class: "sl-exam-number" }, String(curriculum.items), curriculum.gone > 0 ? [" ", h("span", { class: "sl-exam-curricula-gone" }, t("exam.curriculum.gonePages", { count: curriculum.gone }))] : null),
         h("td", { class: "sl-exam-number sl-exam-curricula-plans" }, String(curriculum.lessonPlans)),
@@ -202,6 +231,7 @@ class CurriculaView extends ExamElement {
       "div",
       { class: "sl-exam sl-exam-curricula" },
       help,
+      boards,
       h(
         "table",
         { class: "sl-exam-table sl-exam-curricula-table" },
@@ -231,8 +261,19 @@ export class CurriculumView extends ExamElement {
     return gradeHref(this.data.id, grade);
   }
 
+  /**
+   * Remembers from an answer whether the session may change the frame
+   * (`curriculum`): the frame's controls are drawn from it. An answer that
+   * does not say keeps what the last one said; before any, nobody may.
+   */
+  keepFrame(answer) {
+    if (typeof answer?.frame === "boolean") this.frame = answer.frame;
+    this.frame ??= false;
+  }
+
   render(data) {
     this.data = data;
+    this.keepFrame(data);
     withLegal(data.competences, data.legalCompetences);
     // The lesson plans as the full reading answers them, with the courses in the reader's scope and their own course.
     this.forecasts = data.forecasts ?? [];
@@ -245,7 +286,7 @@ export class CurriculumView extends ExamElement {
     this.competences ??= new CompetenceList(this);
     // A curriculum without a block opens with its first step, once (planning-page-insights D10).
     if (this.leadsOn === undefined) {
-      this.leadsOn = data.blocks.length === 0;
+      this.leadsOn = this.frame && data.blocks.length === 0;
       if (this.leadsOn) {
         this.open.add("new-block-field-1");
         requestAnimationFrame(() => focusField(this.root.querySelector('[data-focus="new-block-field-1"]')));
@@ -271,6 +312,7 @@ export class CurriculumView extends ExamElement {
    */
   take(curriculum, focusKey = this.focusKey()) {
     this.data = curriculum;
+    this.keepFrame(curriculum);
     // Each competence with its legal competence, for the groups, the tips and the names (legal-competences L7).
     withLegal(curriculum.competences, curriculum.legalCompetences);
     const led = /^(?:item-brick|item|note|text|planned|another-page)-(\d+)$/.exec(focusKey ?? "");
@@ -330,7 +372,8 @@ export class CurriculumView extends ExamElement {
     // What nothing assesses yet, once for every brick drawn (slide-tests D3).
     this.openNow = openCompetenceIds(data.competences ?? [], data.blocks.flatMap((block) => block.items));
     const semesters = [1, 2].map((semester) => this.semester(semester));
-    const first = data.blocks.length === 0 ? h("div", { class: "sl-exam-curriculum-first" }, h("p", {}, t("exam.curriculum.firstStep")), h("p", { class: "sl-exam-quiet" }, t("exam.curriculum.firstStepAssistant"))) : null;
+    // The first step is a block, which an admin adds; anyone else reads who changes the frame in the line above.
+    const first = this.frame && data.blocks.length === 0 ? h("div", { class: "sl-exam-curriculum-first" }, h("p", {}, t("exam.curriculum.firstStep")), h("p", { class: "sl-exam-quiet" }, t("exam.curriculum.firstStepAssistant"))) : null;
     hideTip();
     this.ticks.fit();
     this.root.classList.toggle("has-ticks", (data.competences ?? []).length > 0 && this.ticks.columns);
@@ -338,7 +381,7 @@ export class CurriculumView extends ExamElement {
     // A column as wide as its widest label needs.
     this.root.style.setProperty("--sl-exam-tick-column", `${this.ticks.column}px`);
     this.root.style.setProperty("--sl-exam-lane-ground", this.ticks.ground());
-    this.root.replaceChildren(...[this.help, toolbar, this.lessonPlans(), this.competences.section(), first, this.goneLine(), this.marks.line(), this.ticks.head(), ...semesters, this.assessSection(), competenceTexts(data.competences ?? [], (competence) => this.ticks.gapWords(competence), data.legalCompetences ?? [])].filter(Boolean));
+    this.root.replaceChildren(...[this.help, this.fullNameLine(), toolbar, this.frameLine(), this.lessonPlans(), this.competences.section(), first, this.goneLine(), this.marks.line(), this.ticks.head(), ...semesters, this.assessSection(), competenceTexts(data.competences ?? [], (competence) => this.ticks.gapWords(competence), data.legalCompetences ?? [])].filter(Boolean));
     // Every item one stop of the Tab key; its grip, fields, link and button are reached from it (planning-ui-foundations D7).
     settleBricks(this.root);
     this.settleChanges();
@@ -379,13 +422,33 @@ export class CurriculumView extends ExamElement {
     return this.folded.has(block.id) && !(this.marks.narrowed && !this.refolded?.has(block.id) && block.items.some((item) => this.marks.keeps(item)));
   }
 
-  /** The page's heading is the curriculum's name, renamed in place with Undo (planning-quiet-editing D6). */
+  /** The line that says who changes the frame of this curriculum; null for a session that does. */
+  frameLine() {
+    return this.frame ? null : frameNote(t("exam.curriculum.frameNote"));
+  }
+
+  /**
+   * The curriculum's full name below its name (`curriculum`): a field saved
+   * as it changes for a session that may change the frame, the text for
+   * anyone else, and nothing while it is empty.
+   */
+  fullNameLine() {
+    const { data } = this;
+    if (!this.frame) return data.fullName ? h("p", { class: "sl-exam-curriculum-full-name" }, data.fullName) : null;
+    const field = h("input", { type: "text", maxlength: "120", value: data.fullName ?? "", class: "sl-exam-curriculum-full-name-field", "data-focus": "full-name", placeholder: t("exam.curriculum.fullNamePlaceholder") });
+    // Without a redraw: the answer is the whole curriculum, and the field holds what it stored.
+    saveOnChange(field, { save: (value) => examApi(`/curricula/${data.id}`, { method: "PATCH", body: { fullName: value } }), onSaved: (answer, value) => (this.data.fullName = value.trim()) });
+    return h("label", { class: "sl-exam-curriculum-full-name" }, h("span", {}, t("exam.curriculum.fullName")), " ", field);
+  }
+
+  /** The page's heading is the curriculum's name, renamed in place with Undo (planning-quiet-editing D6); text alone for a session that may not change the frame. */
   drawHeading() {
     const { data } = this;
-    if (this.headingName === data.name && this.heading?.isConnected) return;
+    if (this.headingName === data.name && this.headingFrame === this.frame && this.heading?.isConnected) return;
     if (this.open.has("name") && this.heading?.isConnected) return;
     this.headingName = data.name;
-    this.heading = nameHeading({
+    this.headingFrame = this.frame;
+    this.heading = !this.frame ? this.plainHeading() : nameHeading({
       name: data.name,
       focusKey: "name",
       open: this.open,
@@ -401,6 +464,13 @@ export class CurriculumView extends ExamElement {
     if (data.grade) this.heading?.append(" ", h("span", { class: "sl-exam-heading-grade" }, gradeName(data.grade)));
     // The page's "?" behind the name.
     this.help = pageHelp({ id: "curriculum", content: [h("p", {}, t("exam.curriculum.help")), h("p", {}, t("exam.slides.helpCurriculum")), h("p", {}, t("exam.curriculum.helpKeys")), ...planningFlow()] });
+  }
+
+  /** The page's heading with the curriculum's name as text. */
+  plainHeading() {
+    const heading = document.querySelector("#markdown-content h1");
+    heading?.replaceChildren(h("span", { class: "sl-exam-heading-name" }, this.data.name));
+    return heading;
   }
 
   /**
@@ -799,8 +869,8 @@ export class CurriculumView extends ExamElement {
 
   semester(semester) {
     const blocks = this.data.blocks.filter((block) => block.semester === semester);
-    // One quiet row at the semester's foot, its field on demand (planning-quiet-editing D7).
-    const add = this.footField({
+    // One quiet row at the semester's foot, its field on demand (planning-quiet-editing D7); adding a block is a write to the frame.
+    const add = !this.frame ? null : this.footField({
       fieldKey: `new-block-field-${semester}`,
       buttonKey: `new-block-${semester}`,
       label: t("exam.curriculum.newBlock", { semester }),
@@ -838,13 +908,19 @@ export class CurriculumView extends ExamElement {
       { class: "sl-exam-semester", "data-semester": String(semester) },
       h("div", { class: "sl-exam-semester-head" }, h("h2", {}, (semester === 1 ? t("exam.curriculum.semester1") : t("exam.curriculum.semester2"))), foldAll),
       h("div", { class: "sl-exam-blocks", "data-semester": String(semester) }, blocks.length === 0 ? h("p", { class: "sl-exam-quiet sl-exam-blocks-empty" }, t("exam.curriculum.noBlocks")) : blocks.map((block) => this.block(block, blocks))),
-      h("div", { class: "sl-exam-block-add" }, add)
+      add ? h("div", { class: "sl-exam-block-add" }, add) : null
     );
   }
 
+  /**
+   * A block: its head and its items. Its title, its place and that it exists
+   * are the frame: a session that may not change it reads the title as text
+   * and gets no grip and no menu; what the block holds stays to be changed.
+   */
   block(block, siblings) {
+    const { frame } = this;
     // The title as text, a field when worked on (planning-quiet-editing D1).
-    const title = quietText({
+    const title = !frame ? h("span", { class: "sl-exam-block-title" }, block.title) : quietText({
       value: block.title,
       focusKey: `block-title-${block.id}`,
       open: this.open,
@@ -856,13 +932,13 @@ export class CurriculumView extends ExamElement {
         return saveOnChange(field, { save: (value) => examApi(`/curriculum-blocks/${block.id}`, { method: "PATCH", body: { title: value } }), check: (value) => (value.trim() === "" ? t("exam.curriculum.blockTitleMissing") : null), onSaved: (answer, value) => (block.title = value) });
       },
     });
-    const handle = h(
+    const handle = !frame ? null : h(
       "button",
       { type: "button", class: "sl-exam-icon-button sl-exam-drag-handle sl-exam-block-handle", "data-focus": `block-${block.id}`, "data-block-handle": String(block.id), "aria-label": t("exam.curriculum.blockHandle", { title: block.title }), title: t("exam.curriculum.handleHint") },
       icon("grip-vertical")
     );
     const semesterName = block.semester === 1 ? t("exam.curriculum.semester1") : t("exam.curriculum.semester2");
-    handle.addEventListener("keydown", (event) => {
+    handle?.addEventListener("keydown", (event) => {
       if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
       event.preventDefault();
       const at = siblings.indexOf(block) + (event.key === "ArrowUp" ? -1 : 1);
@@ -870,7 +946,7 @@ export class CurriculumView extends ExamElement {
       this.change(`/curriculum-blocks/${block.id}/move`, "PUT", { position: at }, { focusKey: `block-${block.id}`, told: () => t("exam.curriculum.blockMovedTo", { title: block.title, position: at + 1, count: siblings.length, semester: semesterName }) });
     });
     const other = block.semester === 1 ? 2 : 1;
-    const actions = menu({
+    const actions = !frame ? null : menu({
       label: t("exam.curriculum.blockMenu", { title: block.title }),
       single: true,
       target: block.title,
@@ -1156,7 +1232,7 @@ export class CurriculumView extends ExamElement {
       const blockId = Number(list.dataset.block);
       const others = [...list.querySelectorAll(":scope > .sl-exam-item")].filter((li) => Number(li.dataset.item) !== dragged.id);
       const position = zone === "into" ? others.length : others.indexOf(element) + (zone === "after" ? 1 : 0);
-      return this.change(`/curriculum-items/${dragged.id}/move`, "PUT", { blockId, position }, { focusKey: folded ? `block-${blockId}` : `item-${dragged.id}` });
+      return this.change(`/curriculum-items/${dragged.id}/move`, "PUT", { blockId, position }, { focusKey: folded ? (this.frame ? `block-${blockId}` : `fold-${blockId}`) : `item-${dragged.id}` });
     }
     const list = zone === "into" ? element : element.closest(".sl-exam-blocks");
     const semester = Number(list.dataset.semester);

@@ -736,10 +736,21 @@ export class CompetenceTicks {
 
 // ----------------------------------------------------- the curriculum's section
 
-/** The curriculum's section that lists its legal competences and its competences and changes them, over the page `view`. */
+/**
+ * The curriculum's section that lists its legal competences and its
+ * competences and changes them, over the page `view`. Both are the frame of
+ * the curriculum (`competences`): a session that may not change it
+ * (`view.frame`) reads them as text, with no control that adds, renames,
+ * places, moves or removes one.
+ */
 export class CompetenceList {
   constructor(view) {
     this.view = view;
+  }
+
+  /** Whether the session may change the frame; a page that does not say so may. */
+  get frame() {
+    return this.view.frame !== false;
   }
 
   get foldKey() {
@@ -816,7 +827,7 @@ export class CompetenceList {
         ? this.rows(null)
         : h("p", { class: "sl-exam-competences-empty" }, t("exam.competences.empty"))
       : grades.map((grade) => this.gradeGroup(grade, grades.length > 1 || view.data.grade === undefined));
-    const foot = flat ? h("div", { class: "sl-exam-block-add sl-exam-competences-foot" }, this.addRow(null, this.newGrade), this.addLegalRow(this.newGrade)) : null;
+    const foot = flat && this.frame ? h("div", { class: "sl-exam-block-add sl-exam-competences-foot" }, this.addRow(null, this.newGrade), this.addLegalRow(this.newGrade)) : null;
     return h(
       "section",
       { class: "sl-exam-competences" },
@@ -843,7 +854,7 @@ export class CompetenceList {
     const legal = this.legal.filter((each) => each.grade === grade);
     const unlinked = this.of(null).filter((each) => each.taughtGrade === grade);
     // On the page of a grade, another grade's legal competences are listed for the competences shown here; they are added on that grade's page or on the first page.
-    const adds = view.data.grade === undefined || view.data.grade === grade;
+    const adds = this.frame && (view.data.grade === undefined || view.data.grade === grade);
     const href = view.gradeHref?.(grade) ?? null;
     return h(
       "section",
@@ -886,6 +897,12 @@ export class CompetenceList {
     const { view } = this;
     const members = this.of(legal);
     const name = legalName(legal);
+    // A legal competence nothing answers to yet: a sign and words, in place of the number of its competences.
+    const count =
+      members.length > 0
+        ? h("span", { class: "sl-exam-legal-count" }, t("exam.competences.chip", { count: members.length }))
+        : h("span", { class: "sl-exam-legal-count sl-exam-legal-gap" }, icon("triangle-alert"), " ", t("exam.legalCompetences.gap"));
+    if (!this.frame) return this.groupRead(legal, members, count);
     const url = `/legal-competences/${legal.id}`;
     const handle = h(
       "button",
@@ -955,11 +972,6 @@ export class CompetenceList {
       },
       icon("x")
     );
-    // A legal competence nothing answers to yet: a sign and words, in place of the number of its competences.
-    const count =
-      members.length > 0
-        ? h("span", { class: "sl-exam-legal-count" }, t("exam.competences.chip", { count: members.length }))
-        : h("span", { class: "sl-exam-legal-count sl-exam-legal-gap" }, icon("triangle-alert"), " ", t("exam.legalCompetences.gap"));
     return h(
       "li",
       { class: `sl-exam-legal is-movable${members.length === 0 ? " is-gap" : ""}`, "data-legal-row": String(legal.id) },
@@ -976,6 +988,43 @@ export class CompetenceList {
       ),
       this.rows(legal),
       h("div", { class: "sl-exam-competence-add" }, this.addRow(legal))
+    );
+  }
+
+  /**
+   * A legal competence for a session that may not change the frame: its
+   * number and name as text, where the regulation names it and where the
+   * school teaches it in words, and its competences below it. Its texts stand
+   * in the description shown on mouse-over and focus.
+   */
+  groupRead(legal, members, count) {
+    const place = [semesterName(legal.semester), legalPlace(legal)].filter(Boolean).join(", ");
+    return h(
+      "li",
+      { class: `sl-exam-legal${members.length === 0 ? " is-gap" : ""}`, "data-legal-row": String(legal.id) },
+      h(
+        "div",
+        { class: "sl-exam-legal-row" },
+        h("span", { class: "sl-exam-competence-number" }, String(legal.number)),
+        withTip(h("span", { class: "sl-exam-competence-name sl-exam-legal-name", tabindex: "0", "aria-describedby": legalTextId(legal.id) }, legal.name), legalTip(legal)),
+        count,
+        h("span", { class: "sl-exam-legal-places sl-exam-quiet" }, place),
+        legal.taughtGrade && legal.taughtGrade !== legal.grade ? h("span", { class: "sl-exam-shift" }, shiftWord(legal.taughtGrade < legal.grade ? "forward" : "back")) : null
+      ),
+      this.rows(legal)
+    );
+  }
+
+  /** A competence for a session that may not change the frame: its label and name as text, its semester and the grade it is taught in in words. */
+  rowRead(competence) {
+    const { view } = this;
+    return h(
+      "li",
+      { class: "sl-exam-competence", "data-competence-row": String(competence.id) },
+      h("span", { class: "sl-exam-competence-number" }, competence.label),
+      withTip(h("span", { class: "sl-exam-competence-name", tabindex: "0", "aria-describedby": textId(competence.id) }, competence.name), competenceTip(competence, () => view.ticks.gaps(competence))),
+      h("span", { class: "sl-exam-quiet" }, [semesterName(competence.semester), competence.taughtGrade ? t("exam.grades.taughtIn", { grade: competence.taughtGrade }) : null].filter(Boolean).join(", ")),
+      competence.shift ? h("span", { class: "sl-exam-shift" }, shiftWord(competence.shift)) : null
     );
   }
 
@@ -1003,6 +1052,7 @@ export class CompetenceList {
 
   row(competence, index, members) {
     const { view } = this;
+    if (!this.frame) return this.rowRead(competence);
     const name = competenceName(competence);
     const url = `/competences/${competence.id}`;
     const handle = h(
