@@ -27,8 +27,14 @@
  * its first step (planning-page-insights D10). What was added or changed since
  * the reader's last visit is marked (`change-marks.js`).
  *
- * Its competences are listed before the semesters, and ticked in columns
- * beside the bricks (`competences.js`, curriculum-competences D6).
+ * The page of a grade is built as the board is (`class-curriculum`): a band
+ * with the page's settings, the two semesters side by side as columns that
+ * scroll under their heads, and a sheet at the side. A brick names the
+ * competences ticked on it; its mark opens their boxes in the sheet
+ * (`competences.js`). With nothing chosen the sheet shows the grade's
+ * competences with what is missing for each, the lesson plans and what is
+ * still to assess. The competences themselves are changed on the subject's
+ * first page (`subject.js`).
  *
  * The frame of a curriculum - its names, its blocks, its competences and
  * that it exists - is an admin's (`curriculum`, class-curriculum design 6).
@@ -46,7 +52,7 @@ import { openNewOnlineTest, openPlannedSettings, plannedIcon } from "./planned.j
 import { plannedKindName } from "./planned-words.js";
 import { icon } from "./icons.js";
 import { barQuery } from "./bar.js";
-import { CompetenceList, competenceName, competenceTexts, CompetenceTicks, gradeName, hideTip, withLegal } from "./competences.js";
+import { CompetenceList, competenceName, competenceTexts, competenceTip, CompetenceTicks, gradeName, groupsOf, hideTip, legalName, textId, withLegal, withTip } from "./competences.js";
 import { kindBadge } from "./kind-badge.js";
 import { openCompetenceIds, stillToAssess, testHintOf } from "./slide-groups.js";
 import { slideMark, slideWords } from "./slides.js";
@@ -277,7 +283,12 @@ export class CurriculumView extends ExamElement {
     withLegal(data.competences, data.legalCompetences);
     // The lesson plans as the full reading answers them, with the courses in the reader's scope and their own course.
     this.forecasts = data.forecasts ?? [];
-    this.root ??= h("div", { class: "sl-exam sl-exam-curriculum" });
+    this.root ??= h("div", { class: "sl-exam sl-exam-curriculum sl-exam-grade-page sl-exam-board-page" });
+    // The subject's colour family, kept over answers that do not name it.
+    this.family = data.family ?? this.family ?? "none";
+    // The boxes of an item stand in the sheet at the side, its ticks as marks on its brick.
+    this.sheetTicks = true;
+    this.chosenItem ??= null;
     this.status ??= saveStatus();
     // The texts open as fields and the feet's fields opened, by focus key (planning-quiet-editing D1, D7).
     this.open ??= new Set();
@@ -300,6 +311,12 @@ export class CurriculumView extends ExamElement {
       // Before the bricks' keys: in a box the arrow keys go from box to box.
       this.ticks.watch(this.root);
       brickKeys(this.root);
+      this.root.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || this.chosenItem === null || !(event.target instanceof Element) || event.target.matches("input[type=text], textarea, select")) return;
+        if (!event.target.closest(".sl-exam-grade-sheet, .sl-exam-tick-chip")) return;
+        event.preventDefault();
+        this.chooseItem(null);
+      });
     }
     return this.root;
   }
@@ -358,34 +375,136 @@ export class CurriculumView extends ExamElement {
   draw() {
     const { data } = this;
     this.drawHeading();
+    const scroll = this.root.querySelector(".sl-exam-grade-frame");
+    const at = scroll ? [scroll.scrollLeft, scroll.scrollTop] : null;
     const used = data.courses.length === 0 ? t("exam.curriculum.usedByNone") : t("exam.curriculum.usedBy", { courses: data.courses.map((course) => `${course.className.toUpperCase()} ${course.subject}`).join(", ") });
-    // The page's one row of head (planning-quiet-editing D6).
+    // What nothing assesses yet, once for every brick drawn (slide-tests D3).
+    this.openNow = openCompetenceIds(data.competences ?? [], data.blocks.flatMap((block) => block.items));
+    if (this.chosenItem !== null && !data.blocks.some((block) => block.items.some((item) => item.id === this.chosenItem))) this.chosenItem = null;
+    // The band above the columns, as the board has it (`class-curriculum`): the subject, the ways on, and what is said of the whole page.
     const toolbar = h(
       "div",
-      { class: "sl-exam-toolbar sl-exam-curriculum-toolbar" },
+      { class: "sl-exam-toolbar sl-exam-board-tools sl-exam-curriculum-toolbar" },
+      h("div", { class: "sl-exam-board-tool sl-exam-subject-tool-name" }, h("span", { class: "sl-exam-board-tile", "data-family": this.family }, data.name), this.fullNameLine()),
       h("a", { href: `/exam/curricula/${data.id}${barQuery()}`, class: "sl-exam-curriculum-back" }, t("exam.grades.allGrades", { name: data.name })),
       this.gradeNav(),
       h("span", { class: "sl-exam-curriculum-used" }, used),
       button({ label: t("exam.forecast.createDialog"), class: "sl-exam-forecast-new", "data-focus": "new-forecast", "aria-haspopup": "dialog", action: () => this.newLessonPlan() }),
-      h("span", { class: "sl-exam-toolbar-end sl-exam-curriculum-status" }, this.status)
+      h("span", { class: "sl-exam-toolbar-end sl-exam-curriculum-status" }, this.status),
+      this.frameLine(),
+      this.goneLine(),
+      this.marks.line()
     );
-    // What nothing assesses yet, once for every brick drawn (slide-tests D3).
-    this.openNow = openCompetenceIds(data.competences ?? [], data.blocks.flatMap((block) => block.items));
+    // Before the bricks are drawn: whether they carry the marks or the columns.
+    this.ticks.fit();
     const semesters = [1, 2].map((semester) => this.semester(semester));
-    // The first step is a block, which an admin adds; anyone else reads who changes the frame in the line above.
+    // The first step is a block, which an admin adds; anyone else reads who changes the frame in the band.
     const first = this.frame && data.blocks.length === 0 ? h("div", { class: "sl-exam-curriculum-first" }, h("p", {}, t("exam.curriculum.firstStep")), h("p", { class: "sl-exam-quiet" }, t("exam.curriculum.firstStepAssistant"))) : null;
     hideTip();
-    this.ticks.fit();
-    this.root.classList.toggle("has-ticks", (data.competences ?? []).length > 0 && this.ticks.columns);
-    this.root.style.setProperty("--sl-exam-ticks", String((data.competences ?? []).length));
-    // A column as wide as its widest label needs.
-    this.root.style.setProperty("--sl-exam-tick-column", `${this.ticks.column}px`);
-    this.root.style.setProperty("--sl-exam-lane-ground", this.ticks.ground());
-    this.root.replaceChildren(...[this.help, this.fullNameLine(), toolbar, this.frameLine(), this.lessonPlans(), this.competences.section(), first, this.goneLine(), this.marks.line(), this.ticks.head(), ...semesters, this.assessSection(), competenceTexts(data.competences ?? [], (competence) => this.ticks.gapWords(competence), data.legalCompetences ?? [])].filter(Boolean));
+    this.root.classList.remove("has-ticks");
+    const body = h(
+      "div",
+      { class: "sl-exam-board-body sl-exam-grade-body" },
+      h("div", { class: "sl-exam-board-scroll sl-exam-grade-frame", tabindex: "-1" }, first, h("div", { class: "sl-exam-grade-columns", "data-family": this.family }, semesters)),
+      this.sheet()
+    );
+    this.root.replaceChildren(...[this.help, toolbar, body, competenceTexts(data.competences ?? [], (competence) => this.ticks.gapWords(competence), data.legalCompetences ?? [])].filter(Boolean));
+    const fresh = this.root.querySelector(".sl-exam-grade-frame");
+    if (at && fresh) [fresh.scrollLeft, fresh.scrollTop] = at;
     // Every item one stop of the Tab key; its grip, fields, link and button are reached from it (planning-ui-foundations D7).
     settleBricks(this.root);
     this.settleChanges();
-    this.ticks.settleStop();
+    this.settleChosen();
+  }
+
+  // ------------------------------------------------------------ the sheet
+
+  /** The item whose boxes the sheet shows, with its block; null while none is chosen. */
+  chosen() {
+    for (const block of this.data.blocks) {
+      const item = block.items.find((each) => each.id === this.chosenItem);
+      if (item) return { item, block };
+    }
+    return null;
+  }
+
+  /** Chooses the item whose competences the sheet shows, or none; the focus goes to its first box, or back to its chip. */
+  chooseItem(id) {
+    const before = this.chosenItem;
+    this.chosenItem = id;
+    this.root.querySelector(".sl-exam-grade-sheet")?.replaceWith(this.sheet());
+    this.settleChosen();
+    if (id !== null) focusField(this.root.querySelector(".sl-exam-grade-sheet .sl-exam-competence-boxes input:not(:disabled)") ?? this.root.querySelector('[data-focus="sheet-close"]'));
+    else if (before !== null) this.root.querySelector(`[data-focus="tick-chip-${before}"]`)?.focus({ preventScroll: true });
+  }
+
+  /** Marks the chosen item's brick and its chip. */
+  settleChosen() {
+    for (const brick of this.root.querySelectorAll(".sl-exam-item.is-chosen")) brick.classList.remove("is-chosen");
+    for (const chip of this.root.querySelectorAll(".sl-exam-tick-chip[aria-pressed]")) chip.setAttribute("aria-pressed", String(Number(chip.dataset.chip) === this.chosenItem));
+    if (this.chosenItem !== null) this.root.querySelector(`.sl-exam-item[data-item="${this.chosenItem}"]`)?.classList.add("is-chosen");
+  }
+
+  /** After a tick: the overview's signs follow, the chosen item's boxes stay as they are. */
+  settleSheet() {
+    if (this.chosenItem === null) this.root.querySelector(".sl-exam-grade-sheet")?.replaceWith(this.sheet());
+  }
+
+  /**
+   * The sheet beside the columns: the boxes of the chosen item, or the grade
+   * at a glance - its competences under their legal competences with what is
+   * missing for each, the lesson plans, and what is still to assess. A
+   * competence pointed at or focused there marks the bricks that carry it.
+   */
+  sheet() {
+    const { data } = this;
+    const found = this.chosen();
+    if (found) {
+      const { item, block } = found;
+      const label = CurriculumView.itemLabel(item);
+      const name = controlName(t, { title: label, kind: item.kind === "page" && !item.dead ? item.materialKind ?? null : null, where: block.title });
+      return h(
+        "aside",
+        { class: "sl-exam-board-sheet sl-exam-grade-sheet has-choice", "aria-label": t("exam.grades.sheetName") },
+        h(
+          "div",
+          { class: "sl-exam-subject-sheet-head" },
+          h("h2", {}, label),
+          h("button", { type: "button", class: "sl-exam-icon-button sl-exam-subject-sheet-close", "data-focus": "sheet-close", "aria-label": t("exam.subject.sheetClose"), title: t("exam.subject.sheetClose"), onClick: () => this.chooseItem(null) }, icon("x"))
+        ),
+        h("p", { class: "sl-exam-quiet sl-exam-subject-sheet-where" }, [item.kind === "page" && !item.dead ? item.materialKind : null, block.title].filter(Boolean).join(" · ")),
+        this.ticks.boxes(item, name),
+        h("p", { class: "sl-exam-quiet sl-exam-grade-sheet-note" }, item.kind === "page" ? t("exam.grades.sheetSamePage") : null)
+      );
+    }
+    const competences = data.competences ?? [];
+    const mark = (id, on) => {
+      for (const block of data.blocks) for (const item of block.items) if (item.competences?.includes(id) || item.derivedCompetences?.includes(id)) this.root.querySelector(`.sl-exam-item[data-item="${item.id}"]`)?.classList.toggle("is-highlighted", on);
+    };
+    const line = (competence) => {
+      const entry = withTip(
+        h("span", { class: "sl-exam-grade-sheet-competence", tabindex: "0", "data-competence": String(competence.id), "aria-describedby": textId(competence.id) }, h("span", { class: "sl-exam-board-label" }, competence.label ?? String(competence.number)), h("span", { class: "sl-exam-board-comp-text" }, competence.name), this.ticks.otherGrade(competence), this.ticks.drawGap(h("span", { class: "sl-exam-ticks-gap" }), competence)),
+        competenceTip(competence, () => this.ticks.gaps(competence))
+      );
+      for (const [event, on] of [["mouseenter", true], ["mouseleave", false], ["focus", true], ["blur", false]]) entry.addEventListener(event, () => mark(competence.id, on));
+      return h("li", { class: "sl-exam-board-comp" }, entry);
+    };
+    const groups = groupsOf(competences);
+    const list =
+      competences.length === 0
+        ? h("p", { class: "sl-exam-quiet sl-exam-competences-empty" }, t("exam.competences.empty"))
+        : groups
+          ? groups.map((group) => h("section", { class: "sl-exam-grade-sheet-group" }, h("h3", {}, group.legal ? legalName(group.legal) : t("exam.legalCompetences.without")), h("ul", { class: "sl-exam-board-comps" }, group.competences.map(line))))
+          : h("ul", { class: "sl-exam-board-comps" }, competences.map(line));
+    return h(
+      "aside",
+      { class: "sl-exam-board-sheet sl-exam-grade-sheet", "aria-label": t("exam.grades.sheetName") },
+      h("h2", {}, this.competences.heading()),
+      h("p", { class: "sl-exam-quiet" }, t("exam.grades.sheetHint"), " ", h("a", { href: `/exam/curricula/${data.id}${barQuery()}`, class: "sl-exam-grade-sheet-edit" }, t("exam.grades.sheetEdit"))),
+      list,
+      this.lessonPlans(),
+      this.assessSection()
+    );
   }
 
   // ------------------------------------------------ what changed (planning-page-insights D4)
@@ -906,7 +1025,8 @@ export class CurriculumView extends ExamElement {
     return h(
       "section",
       { class: "sl-exam-semester", "data-semester": String(semester) },
-      h("div", { class: "sl-exam-semester-head" }, h("h2", {}, (semester === 1 ? t("exam.curriculum.semester1") : t("exam.curriculum.semester2"))), foldAll),
+      // The board's head of a semester: `4 WS` above its name.
+      h("div", { class: "sl-exam-semester-head" }, h("div", { class: "sl-exam-semester-place" }, h("strong", {}, `${this.data.grade} ${semester === 1 ? t("exam.board.ws") : t("exam.board.ss")}`), h("h2", {}, (semester === 1 ? t("exam.curriculum.semester1") : t("exam.curriculum.semester2")))), foldAll),
       h("div", { class: "sl-exam-blocks", "data-semester": String(semester) }, blocks.length === 0 ? h("p", { class: "sl-exam-quiet sl-exam-blocks-empty" }, t("exam.curriculum.noBlocks")) : blocks.map((block) => this.block(block, blocks))),
       add ? h("div", { class: "sl-exam-block-add" }, add) : null
     );

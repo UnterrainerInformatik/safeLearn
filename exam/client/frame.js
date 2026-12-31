@@ -934,7 +934,8 @@ export function focusField(field) {
  * `onClose(byKey)`, `byKey` true for Escape.
  */
 export function popover({ anchor, content, onClose = () => {}, returnFocus = null, host = anchor.closest("td, th") ?? anchor.parentElement, label = null, class: className = null, leave = false }) {
-  const frame = host.closest(".sl-exam-scroll") ?? document.body;
+  // What clips it: a table's scroll frame, or the grid or the sheet of a page built as the board is, which scroll by themselves.
+  const frame = host.closest(".sl-exam-scroll, .sl-exam-board-scroll, .sl-exam-board-sheet") ?? document.body;
   frame.slPopover?.close();
   const element = h("div", { class: className ? `sl-exam-popover ${className}` : "sl-exam-popover", role: "group", "aria-label": label }, content);
   let open = true;

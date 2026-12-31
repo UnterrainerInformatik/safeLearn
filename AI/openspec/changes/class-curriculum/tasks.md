@@ -65,6 +65,14 @@
 - [x] 9.3 `set_curriculum` with the full name and the frame check for a teacher; `set_competences`, `set_legal_competences`, `delete_curriculum` for an admin; remove `set_course_blocks`; `get_lesson_log` names the blocks the class moved in
 - [x] 9.4 Tool descriptions and the server's instructions: which writes are an admin's, whose layer a write changes, semesters never as `4.1`; tests for each refusal
 
+## 12. The curriculum's pages and the lesson plan's page as the board (before 10.2)
+
+- [x] 12.1 The first page: band, grid with `4 WS`/`4 SS` heads of equal width, the sheet with a chosen legal competence or what the school departs in; `family` in `getCurriculum`
+- [x] 12.2 The page of a grade: the semesters side by side, a brick's mark with its ticks, the boxes and the grade's competences in the sheet; no tick columns
+- [x] 12.3 A lesson plan's page: band, the grid in its own frame, the curriculum in a sheet at the right; `family` in `getForecast`
+- [x] 12.4 Popovers stay inside the grid or the sheet; an empty note opens only with the focus in its field; a mark names at most four labels
+- [x] 12.5 Specs (`curriculum`, `curriculum-grades`, `lesson-forecast`), `docs-exam-module.md`, the help texts and the browser checks of these pages
+
 ## 10. Documents and checks
 
 - [x] 10.1 `docs-exam-module.md` and `docs-mcp.md`: programmes, the board, the three layers, the frame rule, the removed taking in

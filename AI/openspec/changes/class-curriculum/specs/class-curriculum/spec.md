@@ -12,7 +12,7 @@ Each block of a subject's curriculum SHALL stand as a brick with its title in th
 
 The page SHALL show either the school's standard of a programme or one class of that programme, and SHALL offer the change between the school's standard and the classes the session sees, and between the programmes. Its heading SHALL name what is shown. The subject column and the head of the columns SHALL stay in place while the board is scrolled. On a narrow screen the board SHALL scroll sideways and the sheet at the side (see "Choosing a subject or a block opens it in a sheet at the side") SHALL stand below it. The page SHALL read in the light and in the dark scheme, and nothing on it SHALL be told by colour alone.
 
-The page SHALL be reachable from a class's page for that class, and from the list of curricula for the school's standard.
+The page SHALL be reachable from a class's page for that class, and from the list of curricula for the school's standard, and from the bar's Planning list on every teacher page (`exam-navigation`).
 
 #### Scenario: The school's standard of Informatik
 

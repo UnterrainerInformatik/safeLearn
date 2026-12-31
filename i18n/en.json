@@ -249,6 +249,7 @@
       "curriculum": "Curriculum",
       "lessonPlan": "Lesson plan",
       "lessonLog": "Lesson log",
+      "board": "Curriculum board",
       "seating": "Seating plan",
       "calendar": "Calendar"
     },
@@ -2639,7 +2640,7 @@
       "courses": "Courses this year",
       "noCourses": "none",
       "nameMissing": "A curriculum needs a name.",
-      "help": "Blocks stand under the semester they belong to. Add pages of the corpus, texts and dividers to a block; every change is saved at once.",
+      "help": "The two semesters of the grade stand side by side, each with its blocks. Add pages of the corpus, texts and dividers to a block; every change is saved at once. The mark on a brick names the competences ticked on it: click it to tick them in the sheet at the right, which otherwise lists the grade's competences, its lesson plans and what is still to assess.",
       "helpKeys": "Tab reaches each item; the left and right arrows reach its grip, fields and button, Enter opens its text, Escape goes back to the item. Drag a block or an item by its grip, or press Alt with the up or down arrow on the item or its grip; Ctrl+Z undoes the last change while its Undo is shown.",
       "delete": "Delete curriculum",
       "deleteConfirm": "Delete",
@@ -3356,10 +3357,14 @@
       "courseWorksOn": "The course works on grade {grade}:",
       "courseWhole": "The class's name begins with no grade, so the course works on the whole curriculum:",
       "ofCurriculum": "{name}, grade {grade}",
-      "planOption": "{name} (grade {grade})"
+      "planOption": "{name} (grade {grade})",
+      "sheetName": "Details",
+      "sheetHint": "Point at a competence to see the bricks that carry it; a brick's mark opens its boxes here.",
+      "sheetEdit": "Change the competences",
+      "sheetSamePage": "A tick holds wherever this page stands in the curriculum."
     },
     "subject": {
-      "help": "This page plans a subject over all its grades. First the legal competences, under the grade the regulation names; then the competences each is divided into; then the grade the school teaches each in; then the blocks. A block is filled on the page of its grade. Every change is saved as you make it.",
+      "help": "This page plans a subject over all its grades, one column per semester. From the top: the legal competences, under the grade the regulation names; the competences each is divided into, under the grade the school teaches them in; then the blocks. Click a legal competence or a competence to change it in the sheet at the right. A block is filled on the page of its grade. Every change is saved as you make it.",
       "helpKeys": "Drag a block by its grip, or hold Alt and press the arrow keys on it: up and down within its semester, left and right into the neighbouring semester or grade.",
       "handleHint": "Drag, or Alt with the arrow keys: left and right change the semester",
       "empty": "This curriculum holds nothing yet. It begins with the legal competences: choose the first grade of the subject and enter what the regulation names for it.",
@@ -3394,7 +3399,14 @@
       "toldElsewhere": "{name} is carried only by the block {block} of grade {grade}.",
       "toldFromOther": "{name} is taught here; the regulation names it for grade {grade}.",
       "emptyRead": "This curriculum holds nothing yet.",
-      "inProgramme": "See it in the programme {name}"
+      "inProgramme": "See it in the programme {name}",
+      "sheetName": "Details",
+      "sheetHeading": "Over the grades",
+      "sheetHint": "Choose a legal competence or a competence in the grid to change it here.",
+      "sheetHintRead": "Choose a legal competence or a competence in the grid to read it here.",
+      "sheetLegal": "Legal competence",
+      "sheetUnlinked": "Without legal competence",
+      "sheetClose": "Close and show the overview"
     },
     "board": {
       "ws": "WS",

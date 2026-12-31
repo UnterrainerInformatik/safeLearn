@@ -133,8 +133,9 @@ const legalPlace = (legal) =>
   [legal.grade ? t("exam.grades.requiredIn", { grade: legal.grade }) : null, legal.taughtGrade ? t("exam.grades.taughtInSemester", { grade: legal.taughtGrade, semester: semesterName(legal.taughtSemester) }) : null].filter(Boolean).join(", ");
 
 /** The id of the text that describes a competence to assistive technology (`competenceTexts`). */
-const textId = (id) => `sl-exam-competence-text-${id}`;
-const legalTextId = (id) => `sl-exam-legal-text-${id}`;
+/** The ids of the hidden descriptions `competenceTexts` draws, for `aria-describedby`. */
+export const textId = (id) => `sl-exam-competence-text-${id}`;
+export const legalTextId = (id) => `sl-exam-legal-text-${id}`;
 
 /** What describes a competence in words alone: its semester, its text, and what more there is to say. */
 const describedWords = (competence, more = null) =>
@@ -394,6 +395,12 @@ export class CompetenceTicks {
    * drawing too, since a label such as `10.1` arrives without a resize.
    */
   fit() {
+    // A page that shows the boxes in its sheet at the side has the chips at every width.
+    if (this.view.sheetTicks) {
+      const changed = this.columns;
+      this.columns = false;
+      return changed;
+    }
     const width = this.view.root.querySelector(".sl-exam-blocks")?.clientWidth ?? 0;
     if (width === 0 || this.all.length === 0) return false;
     const column = this.measure();
@@ -577,6 +584,14 @@ export class CompetenceTicks {
       { type: "button", class: "sl-exam-tick-chip", "data-chip": String(item.id), "data-focus": `tick-chip-${item.id}`, "aria-haspopup": "true", "aria-expanded": "false", "aria-label": this.chipName(item, label), "data-label": label },
       this.chipText(item)
     );
+    // In a sheet at the side: the chip chooses its item, and the sheet holds the boxes.
+    if (this.view.sheetTicks) {
+      chip.removeAttribute("aria-haspopup");
+      chip.removeAttribute("aria-expanded");
+      chip.setAttribute("aria-pressed", String(this.view.chosenItem === item.id));
+      chip.addEventListener("click", () => this.view.chooseItem(this.view.chosenItem === item.id ? null : item.id));
+      return chip;
+    }
     chip.addEventListener("click", () => {
       if (this.open?.open && this.open.item === item.id) return this.open.close();
       const content = competenceBoxes({
@@ -597,11 +612,29 @@ export class CompetenceTicks {
   }
 
   chipText(item) {
+    // Beside a sheet the chip names what is ticked: `4.1.1 4.2.2`, the first three and how many more beyond four (`4.1.1 4.1.2 4.2.1 +9`), and the number alone while nothing is.
+    const ticked = this.view.sheetTicks ? this.all.filter((competence) => hasIt(item, competence.id)) : [];
+    if (ticked.length > 0 && ticked.every((competence) => competence.label)) {
+      const labels = ticked.map((competence) => competence.label);
+      return labels.length <= 4 ? labels.join(" ") : `${labels.slice(0, 3).join(" ")} +${labels.length - 3}`;
+    }
     return t("exam.competences.chip", { count: this.all.filter((competence) => hasIt(item, competence.id)).length });
   }
 
   chipName(item, label) {
-    return t("exam.competences.chipOf", { text: this.chipText(item), item: label });
+    return t("exam.competences.chipOf", { text: t("exam.competences.chip", { count: this.all.filter((competence) => hasIt(item, competence.id)).length }), item: label });
+  }
+
+  /** The boxes of `item` for a sheet at the side: what the chip's popover holds elsewhere. */
+  boxes(item, label) {
+    return competenceBoxes({
+      competences: this.all,
+      legend: t("exam.competences.of", { item: label }),
+      focusKey: `tick-chip-${item.id}`,
+      lane: (competence) => this.lane(competence),
+      state: (competence) => ({ checked: item.competences.includes(competence.id), locked: derivedOf(item).includes(competence.id), words: derivedOf(item).includes(competence.id) ? t("exam.competences.derived") : null }),
+      change: (competence, checked) => this.change(item, competence, checked),
+    });
   }
 
   /** Ticks or unticks `competence` at `item` and wherever the same page stands; a refusal puts the boxes back. */
@@ -684,6 +717,7 @@ export class CompetenceTicks {
     this.settleTexts();
     // What the page says of its test slides follows every tick (slide-tests D10).
     this.view.settleSlides?.();
+    this.view.settleSheet?.();
   }
 
   settleTexts() {

@@ -324,7 +324,12 @@ export function seed({ databasePath, teacher, student }) {
           let chosen;
           if (question.type === "multichoiceset") chosen = right ? tokens.filter((t) => t.correct === 1) : tokens.filter(() => random() < 0.5);
           else chosen = [right ? tokens.find((t) => t.correct === 1) : pick(tokens.filter((t) => t.correct === 0))];
-          attempts.saveAnswer(db, row, question.position + 1, chosen.filter(Boolean).map((t) => t.token), at);
+          // An attempt that is asked question by question refuses an answer out of turn: left unanswered here.
+          try {
+            attempts.saveAnswer(db, db.prepare("SELECT * FROM attempt WHERE id = ?").get(attemptId), question.position + 1, chosen.filter(Boolean).map((t) => t.token), at);
+          } catch {
+            break;
+          }
         }
       };
     };

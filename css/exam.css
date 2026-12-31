@@ -11420,7 +11420,10 @@ a.sl-exam-grade-link:hover {
   white-space: nowrap;
 }
 
-/* ---- The first page: the subject over its grades. ---- */
+/* ---- The first page: the subject over its grades, built as the board is
+   (`class-curriculum`): a band, a grid of semesters that scrolls under its
+   heads, and a sheet at the side. The band, the frame, the sheet and the
+   bricks' tint are the board's own rules further down. ---- */
 
 .sl-exam-subject-first-grade {
   display: inline-flex;
@@ -11430,8 +11433,65 @@ a.sl-exam-grade-link:hover {
   font-weight: 600;
 }
 
+/* The band: the subject's tile and full name first, the ways on after it. */
+.sl-exam-subject-tool-name .sl-exam-curriculum-full-name {
+  margin: 0;
+}
+
+/* The field's name is said, not shown: the tile before it and its placeholder tell what it holds. */
+.sl-exam-subject-tool-name .sl-exam-curriculum-full-name > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sl-exam-subject-tool-name .sl-exam-curriculum-full-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sl-exam-subject-tool-name .sl-exam-curriculum-full-name-field {
+  flex: 0 1 22rem;
+  width: 22rem;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.sl-exam-subject-tool-name {
+  flex-wrap: nowrap;
+  max-width: 100%;
+}
+
+#markdown-content .sl-exam-board-tools .sl-exam-subject-programmes,
+#markdown-content .sl-exam-board-tools .sl-exam-frame-note {
+  margin: 0;
+}
+
+#markdown-content .sl-exam-board-tools .sl-exam-frame-note {
+  flex-basis: 100%;
+  max-width: none;
+}
+
+.sl-exam-board-tools .sl-exam-curriculum-used {
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+/* A subject that holds nothing yet has no grid: the band is closed below. */
+.sl-exam-subject.is-empty .sl-exam-board-tools {
+  margin-bottom: var(--sl-exam-space-3);
+  border-bottom-color: var(--sl-exam-border-strong);
+  border-radius: var(--sl-exam-radius-l);
+}
+
 .sl-exam-subject-plan {
-  margin-top: var(--sl-exam-space-5);
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 /* Shown where the grades do not fit side by side. */
@@ -11439,7 +11499,9 @@ a.sl-exam-grade-link:hover {
   display: none;
   flex-wrap: wrap;
   gap: var(--sl-exam-space-1);
-  margin-bottom: var(--sl-exam-space-2);
+  padding: var(--sl-exam-space-2);
+  border-bottom: 1px solid var(--sl-exam-border-solid);
+  background: var(--sl-exam-surface-subtle);
 }
 
 .sl-exam-subject-tab[aria-pressed="true"] {
@@ -11447,48 +11509,96 @@ a.sl-exam-grade-link:hover {
   font-weight: 600;
 }
 
-.sl-exam-subject-frame {
-  overflow-x: auto;
-}
-
-.sl-exam-subject-table {
+#markdown-content .sl-exam-subject-table {
+  /* Each semester keeps room for a brick with its grip, title and count. */
+  min-width: calc(7.5em + var(--sl-exam-subject-columns, 2) * 8.5em);
+  /* A table again, not the block the module's tables are (`css/module-base.css`): only then the fixed layout gives every semester the same width, and the frame around it does the scrolling. */
+  display: table;
   width: 100%;
+  max-width: none;
+  margin: 0;
+  overflow: visible;
   table-layout: fixed;
-  border-collapse: collapse;
+  border: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--sl-exam-text-secondary);
 }
 
-.sl-exam-subject-table :is(th, td) {
-  padding: var(--sl-exam-space-2);
-  border: 1px solid var(--sl-exam-border);
+#markdown-content .sl-exam-subject-table :is(th, td) {
+  padding: var(--sl-exam-space-1);
+  border: 0;
+  border-top: 1px solid var(--sl-exam-border-solid);
+  border-left: 1px solid var(--sl-exam-border-solid);
+  background: var(--sl-exam-surface);
   vertical-align: top;
   text-align: left;
 }
 
-.sl-exam-subject-table .sl-exam-subject-corner {
-  width: 7.5rem;
-  border-top-color: transparent;
-  border-left-color: transparent;
-}
-
-/* A grade begins with a stronger line: its two semesters read as one. */
-.sl-exam-subject-table :is(th.sl-exam-subject-grade, [data-semester="1"], th.sl-exam-subject-semester:nth-child(odd)) {
-  border-left-color: var(--sl-exam-border-strong);
-}
-
-.sl-exam-subject-table th.sl-exam-subject-grade {
-  font-size: 1em;
+/* The heads stay in place while the grid scrolls: the grade above its two semesters, the rows' names at the left. */
+#markdown-content .sl-exam-subject-table thead :is(th, td),
+#markdown-content .sl-exam-subject-table .sl-exam-subject-row-name {
+  position: sticky;
   background: var(--sl-exam-surface-subtle);
 }
 
-.sl-exam-subject-table th.sl-exam-subject-semester {
-  min-width: 11rem;
-  font-size: var(--sl-exam-text-secondary);
-  font-weight: 400;
-  color: var(--sl-exam-text-quiet);
+#markdown-content .sl-exam-subject-table thead :is(th, td) {
+  top: 0;
+  z-index: 4;
+  border-top: 0;
 }
 
-.sl-exam-subject-row-name {
+#markdown-content .sl-exam-subject-table .sl-exam-subject-corner {
+  left: 0;
+  z-index: 5;
+  border-left: 0;
+  border-right: 1px solid var(--sl-exam-border-solid);
+  border-bottom: 2px solid var(--sl-exam-border-solid);
+}
+
+#markdown-content .sl-exam-subject-table th.sl-exam-subject-grade {
+  box-sizing: border-box;
+  height: 2em;
+  padding: 0 var(--sl-exam-space-2);
+  font-size: 1em;
+  line-height: 2em;
+}
+
+#markdown-content .sl-exam-subject-table th.sl-exam-subject-semester {
+  top: 2em;
+  padding: var(--sl-exam-space-1) var(--sl-exam-space-2);
+  border-bottom: 2px solid var(--sl-exam-border-solid);
+  font-variant-numeric: tabular-nums;
+}
+
+.sl-exam-subject-semester strong,
+.sl-exam-subject-semester small {
+  display: block;
+}
+
+.sl-exam-subject-semester small {
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+  font-weight: 400;
+}
+
+/* A grade begins with the board's stronger rule: its two semesters read as one. */
+#markdown-content .sl-exam-subject-table :is(th.sl-exam-subject-grade, [data-semester="1"]) {
+  border-left-color: var(--sl-exam-board-rule);
+}
+
+#markdown-content .sl-exam-subject-table .sl-exam-subject-row-name {
+  left: 0;
+  z-index: 3;
+  padding: var(--sl-exam-space-2);
+  border-left: 0;
+  border-right: 1px solid var(--sl-exam-border-solid);
   font-weight: 600;
+}
+
+/* The row's first cell follows a head that has its own right edge. */
+#markdown-content .sl-exam-subject-table :is(.sl-exam-subject-corner, .sl-exam-subject-row-name) + :is(th, td) {
+  border-left: 0;
 }
 
 .sl-exam-subject-row-name > span {
@@ -11499,42 +11609,83 @@ a.sl-exam-grade-link:hover {
   margin-top: var(--sl-exam-space-1);
   font-size: var(--sl-exam-text-small);
   font-weight: 400;
+  line-height: 1.25;
   color: var(--sl-exam-text-quiet);
 }
 
-.sl-exam-subject-list {
+/* What the school teaches stands on the board's ground of a chosen subject's competences, the blocks on the paper. */
+#markdown-content .sl-exam-subject-table td.is-taught {
+  border-top-style: dashed;
+  background: var(--sl-exam-board-open);
+}
+
+#markdown-content .sl-exam-subject-table td.is-blocks {
+  min-height: 3.2em;
+}
+
+#markdown-content .sl-exam-subject-list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--sl-exam-space-2);
+  gap: var(--sl-exam-space-1);
 }
 
-.sl-exam-subject-list li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--sl-exam-space-2);
-  font-size: var(--sl-exam-text-secondary);
-  overflow-wrap: anywhere;
+#markdown-content .sl-exam-subject-list li {
+  margin: 0;
+  overflow-wrap: break-word;
 }
 
-.sl-exam-subject-name {
-  cursor: help;
+/* A legal competence or a competence: a small card that opens it in the sheet. */
+#markdown-content .sl-exam-subject-name {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 2px 5px;
+  border: 1px solid var(--sl-exam-border-solid);
+  border-radius: var(--sl-exam-radius-s);
+  background: var(--sl-exam-surface);
+  color: var(--sl-exam-text);
+  font: inherit;
+  line-height: 1.3;
+  text-align: left;
+  hyphens: auto;
+  overflow-wrap: break-word;
+  cursor: pointer;
 }
 
-.sl-exam-subject-name:focus-visible {
+#markdown-content .sl-exam-subject-name:hover {
+  border-color: var(--sl-exam-border-field);
+  background: var(--sl-exam-surface-button-hover);
+}
+
+#markdown-content .sl-exam-subject-name:focus-visible,
+#markdown-content .sl-exam-subject-name[aria-pressed="true"] {
   outline: 2px solid var(--sl-exam-accent);
   outline-offset: 1px;
 }
 
+/* The chosen group's other members: framed in the accent, without the ring of the one that was pressed. */
+#markdown-content .is-chosen > .sl-exam-subject-name {
+  border-color: var(--sl-exam-accent);
+}
+
 .sl-exam-subject-name .sl-exam-competence-number {
+  min-width: 0;
+  color: var(--sl-exam-text);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
+.sl-exam-subject-legal .sl-exam-subject-name {
+  font-weight: 500;
+}
+
 .sl-exam-subject-more {
+  display: inline-block;
+  margin: 2px var(--sl-exam-space-1) 0 2px;
   font-size: var(--sl-exam-text-small);
   color: var(--sl-exam-text-quiet);
 }
@@ -11544,8 +11695,30 @@ a.sl-exam-grade-link:hover {
   white-space: normal;
 }
 
-/* The blocks of a semester: bricks by title alone. */
-.sl-exam-subject-blocks {
+.sl-exam-subject-add,
+.sl-exam-subject-block-add {
+  margin-top: var(--sl-exam-space-1);
+}
+
+/* What adds to a cell is as quiet and as small as the cell's own text. */
+#markdown-content .sl-exam-subject-table :is(.sl-exam-foot-open, .sl-exam-foot-field) {
+  font-size: 1em;
+}
+
+#markdown-content .sl-exam-subject-table .sl-exam-foot-open {
+  min-height: 0;
+  padding: 2px 5px;
+  color: var(--sl-exam-text-quiet);
+  white-space: normal;
+  text-align: left;
+}
+
+.sl-exam-subject-col-name {
+  width: 7.5em;
+}
+
+/* The blocks of a semester: bricks by title alone, in the tint of the subject's colour family. */
+#markdown-content .sl-exam-subject-blocks {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -11555,31 +11728,37 @@ a.sl-exam-grade-link:hover {
   min-height: var(--sl-exam-control);
 }
 
-.sl-exam-subject-block {
+#markdown-content .sl-exam-subject-block {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0 var(--sl-exam-space-1);
-  padding: var(--sl-exam-space-1);
+  margin: 0;
+  padding: 1px var(--sl-exam-space-1);
+  border-color: color-mix(in srgb, var(--sl-exam-board-family) 55%, transparent);
+  background: linear-gradient(color-mix(in srgb, var(--sl-exam-board-family) 9%, transparent), color-mix(in srgb, var(--sl-exam-board-family) 9%, transparent)), var(--sl-exam-surface);
+  box-shadow: none;
 }
 
 .sl-exam-subject-block .sl-exam-block-title {
-  flex: 1 1 6rem;
+  flex: 1 1 5em;
   min-width: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
+  font-weight: 500;
+  hyphens: auto;
+  overflow-wrap: break-word;
 }
 
-/* The remove button stays quiet until the brick is pointed at or holds the focus. */
-.sl-exam-subject-block-remove {
-  opacity: 0.7;
+/* The grip and the remove button stay quiet until the brick is pointed at or holds the focus. */
+.sl-exam-subject-block :is(.sl-exam-subject-block-remove, .sl-exam-block-handle) {
+  opacity: 0.55;
 }
 
-.sl-exam-subject-block:is(:hover, :focus-within) .sl-exam-subject-block-remove {
+.sl-exam-subject-block:is(:hover, :focus-within) :is(.sl-exam-subject-block-remove, .sl-exam-block-handle) {
   opacity: 1;
 }
 
 .sl-exam-subject-block-open {
+  margin-left: 2px;
   font-size: var(--sl-exam-text-small);
   white-space: nowrap;
 }
@@ -11598,28 +11777,58 @@ a.sl-exam-grade-link:hover {
   border-radius: var(--sl-exam-radius-s);
 }
 
-.sl-exam-subject-block-add {
-  margin-top: var(--sl-exam-space-1);
+/* The sheet: what each grade tells and the lesson plans, or the chosen group with its fields below each other. */
+.sl-exam-subject-sheet {
+  width: 22em;
 }
 
-/* What each grade tells, in sentences. */
-.sl-exam-subject-told {
+.sl-exam-subject-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sl-exam-space-2);
+}
+
+#markdown-content .sl-exam-subject-sheet .sl-exam-subject-sheet-where {
+  margin: 0;
+  font-size: var(--sl-exam-text-secondary);
+}
+
+#markdown-content .sl-exam-subject-sheet .sl-exam-subject-sheet-counts {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+#markdown-content .sl-exam-subject-sheet :is(.sl-exam-subject-told, .sl-exam-curriculum-forecasts) {
   margin-top: var(--sl-exam-space-5);
-  max-width: 75ch;
 }
 
-.sl-exam-subject-told-grade h3 {
-  margin: var(--sl-exam-space-4) 0 var(--sl-exam-space-1);
+#markdown-content .sl-exam-subject-sheet :is(.sl-exam-subject-told, .sl-exam-curriculum-forecasts) > h2 {
+  margin: 0 0 var(--sl-exam-space-2);
   font-size: 1em;
 }
 
-.sl-exam-subject-told-list {
+#markdown-content .sl-exam-subject-told-grade h3 {
+  margin: var(--sl-exam-space-3) 0 var(--sl-exam-space-1);
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-secondary);
+  font-weight: 600;
+}
+
+#markdown-content .sl-exam-subject-told-grade p {
   margin: 0;
-  padding-left: var(--sl-exam-space-5);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+#markdown-content .sl-exam-subject-told-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--sl-exam-text-secondary);
 }
 
 .sl-exam-subject-told-line + .sl-exam-subject-told-line {
-  margin-top: var(--sl-exam-space-1);
+  margin-top: var(--sl-exam-space-2);
 }
 
 .sl-exam-subject-told-line svg {
@@ -11629,31 +11838,122 @@ a.sl-exam-grade-link:hover {
   color: var(--sl-exam-warning);
 }
 
-/* Narrow: one grade at a time, chosen above the table. */
+#markdown-content .sl-exam-subject-sheet .sl-exam-forecast-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#markdown-content .sl-exam-subject-sheet .sl-exam-forecast-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sl-exam-space-2);
+  margin: 0;
+  padding: var(--sl-exam-space-2) 0;
+  border-top: 1px solid var(--sl-exam-border-solid);
+}
+
+/* The chosen group in the sheet: the list's rows, their fields below the name instead of beside it. */
+.sl-exam-subject-sheet .sl-exam-competences {
+  margin-top: var(--sl-exam-space-3);
+}
+
+#markdown-content .sl-exam-subject-sheet .sl-exam-legal-list {
+  margin: 0;
+  border-top: 0;
+}
+
+.sl-exam-subject-sheet .sl-exam-legal {
+  border-bottom: 0;
+}
+
+.sl-exam-subject-sheet .sl-exam-legal-row {
+  align-items: flex-start;
+  padding-top: 0;
+}
+
+.sl-exam-subject-sheet :is(.sl-exam-legal-name, .sl-exam-competence-name) {
+  flex: 1 1 60%;
+}
+
+.sl-exam-subject-sheet .sl-exam-legal-places {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sl-exam-space-1) var(--sl-exam-space-2);
+}
+
+.sl-exam-subject-sheet .sl-exam-legal-places select {
+  min-width: 0;
+  width: 100%;
+}
+
+.sl-exam-subject-sheet .sl-exam-legal-taught {
+  grid-column: 1 / -1;
+  margin: var(--sl-exam-space-1) 0 0;
+}
+
+.sl-exam-subject-sheet .sl-exam-legal-places .sl-exam-shift {
+  justify-self: start;
+}
+
+#markdown-content .sl-exam-subject-sheet :is(.sl-exam-competence-describe-holder, .sl-exam-legal-list .sl-exam-competence-describe-holder) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+#markdown-content .sl-exam-subject-sheet .sl-exam-legal > .sl-exam-competence-list {
+  margin: var(--sl-exam-space-3) 0 0;
+  border-top: 1px solid var(--sl-exam-border-solid);
+}
+
+.sl-exam-subject-sheet .sl-exam-competence {
+  padding: var(--sl-exam-space-2) 0;
+  border-bottom-color: var(--sl-exam-border-solid);
+}
+
+#markdown-content .sl-exam-subject-sheet .sl-exam-legal > .sl-exam-competence-list > .sl-exam-competence:last-child {
+  border-bottom: 1px solid var(--sl-exam-border-solid);
+}
+
+.sl-exam-subject-sheet .sl-exam-competence select {
+  flex: 1 1 8em;
+  min-width: 0;
+}
+
+.sl-exam-subject-sheet .sl-exam-competence-add {
+  margin: var(--sl-exam-space-2) 0 0;
+}
+
+/* The sheet is narrow: the grip and the remove button of a row are always there. */
+.sl-exam-subject-sheet :is(.sl-exam-competence, .sl-exam-legal-row) > :is(.sl-exam-drag-handle, .sl-exam-competence-remove) {
+  opacity: 1;
+}
+
+@media (max-width: 1180px) {
+  .sl-exam-subject-sheet {
+    width: auto;
+  }
+}
+
+/* Narrow: one grade at a time, chosen above the grid. */
 @media (max-width: 700px) {
   .sl-exam-subject-tabs {
     display: flex;
+  }
+
+  #markdown-content .sl-exam-subject-table {
+    min-width: 0;
   }
 
   .sl-exam-subject-table .is-other-grade {
     display: none;
   }
 
-  .sl-exam-subject-table .sl-exam-subject-corner {
-    width: 5.5rem;
-  }
-
-  .sl-exam-subject-table th.sl-exam-subject-semester {
-    min-width: 0;
-  }
-
-  .sl-exam-subject-table :is(th, td) {
-    padding: var(--sl-exam-space-1);
-  }
-
-  .sl-exam-subject-table .sl-exam-foot-open {
-    white-space: normal;
-    text-align: left;
+  .sl-exam-subject-col-name,
+  #markdown-content .sl-exam-subject-table .sl-exam-subject-corner {
+    width: 5.5em;
   }
 }
 
@@ -12536,4 +12836,448 @@ a.sl-exam-grade-link:hover {
 .sl-exam-subject-programmes {
   margin: 0 0 var(--sl-exam-space-2);
   font-size: var(--sl-exam-text-secondary);
+}
+
+/* ------------------------------------------------------------------------
+   The page of one grade of a curriculum, built as the board is
+   (`class-curriculum`): the band, the two semesters as columns that scroll
+   under their heads, each block a tray in the tint of the subject's colour
+   family, and the sheet at the side with the boxes of the chosen brick.
+   ------------------------------------------------------------------------ */
+#markdown-content .sl-exam-board-tools :is(.sl-exam-curriculum-gone, .sl-exam-change-line) {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.sl-exam-grade-frame {
+  display: flex;
+  flex-direction: column;
+}
+
+.sl-exam-grade-frame > .sl-exam-curriculum-first {
+  margin: var(--sl-exam-space-3);
+}
+
+.sl-exam-grade-columns {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(21em, 1fr));
+  align-items: stretch;
+}
+
+.sl-exam-grade-columns > .sl-exam-semester {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 var(--sl-exam-space-3);
+}
+
+.sl-exam-grade-columns > .sl-exam-semester + .sl-exam-semester {
+  border-left: 1px solid var(--sl-exam-border-solid);
+}
+
+/* The head of a semester as the board writes it: `4 WS`, its name below, and what folds its blocks at the end. */
+.sl-exam-grade-columns .sl-exam-semester-head {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sl-exam-space-1) var(--sl-exam-space-3);
+  border-bottom: 2px solid var(--sl-exam-border-solid);
+  background: var(--sl-exam-surface-subtle);
+}
+
+.sl-exam-semester-place strong {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+
+#markdown-content .sl-exam-semester-place h2 {
+  margin: 0;
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.sl-exam-grade-columns .sl-exam-blocks {
+  gap: var(--sl-exam-space-2);
+  padding: var(--sl-exam-space-2) var(--sl-exam-space-2) 0;
+}
+
+.sl-exam-grade-columns .sl-exam-blocks-empty {
+  margin: var(--sl-exam-space-1);
+}
+
+.sl-exam-grade-columns .sl-exam-semester > .sl-exam-block-add {
+  margin: var(--sl-exam-space-2) var(--sl-exam-space-2) 0;
+}
+
+/* A block: the board's brick opened, its head in the family's tint and its bricks on the paper below. */
+.sl-exam-grade-columns .sl-exam-block {
+  padding: 0;
+  border-color: color-mix(in srgb, var(--sl-exam-board-family) 55%, transparent);
+  background: var(--sl-exam-surface);
+}
+
+/* The head's corners follow the block's: nothing of the block is clipped, so a menu and a brick's settings open over its edge. */
+.sl-exam-grade-columns .sl-exam-block-head {
+  border-radius: calc(var(--sl-exam-radius-l) - 1px) calc(var(--sl-exam-radius-l) - 1px) 0 0;
+}
+
+.sl-exam-grade-columns .sl-exam-block.is-folded > .sl-exam-block-head {
+  border-radius: calc(var(--sl-exam-radius-l) - 1px);
+}
+
+.sl-exam-grade-columns .sl-exam-block-head {
+  gap: var(--sl-exam-space-1);
+  padding: 2px var(--sl-exam-space-2);
+  background: color-mix(in srgb, var(--sl-exam-board-family) 12%, transparent);
+}
+
+.sl-exam-grade-columns .sl-exam-block:not(.is-folded) > .sl-exam-block-head {
+  border-bottom: 1px solid color-mix(in srgb, var(--sl-exam-board-family) 30%, transparent);
+}
+
+.sl-exam-grade-columns .sl-exam-block-title {
+  flex: 1 1 8em;
+}
+
+.sl-exam-grade-columns .sl-exam-items {
+  margin: var(--sl-exam-space-2);
+}
+
+.sl-exam-grade-columns .sl-exam-block-add-items {
+  gap: var(--sl-exam-space-1);
+  margin: 0 var(--sl-exam-space-2) var(--sl-exam-space-2);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+#markdown-content .sl-exam-grade-columns .sl-exam-block-add-items :is(button, .sl-exam-action) {
+  padding-inline: 6px;
+  font-size: var(--sl-exam-text-secondary);
+}
+
+/* A brick in a column: its name takes the row, the note follows on a line of its own when there is one to write. */
+.sl-exam-grade-columns .sl-exam-item-note {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+/* On its own line an empty note would push every brick below it down as soon as its brick is pressed, and a brick
+   picked up would not lie where the pointer is. So it opens only once the field itself has the focus: by a click on
+   the brick, or by Tab. */
+.sl-exam-grade-columns .sl-exam-brick .sl-exam-item-note:placeholder-shown:not(:focus) {
+  position: absolute;
+  width: 1px;
+  min-width: 0;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  opacity: 0;
+}
+
+/* The hint that a test here would assess what nothing assesses yet never widens its brick: its words end in an
+   ellipsis, and its title and its name say all of them. */
+.sl-exam-grade-columns .sl-exam-item-body > .sl-exam-page {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sl-exam-grade-columns .sl-exam-slide-slot:not(:empty) {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sl-exam-grade-columns .sl-exam-slide-hint {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sl-exam-grade-columns .sl-exam-slide-hint > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The mark of what is ticked on a brick: the labels, at the end of its first line; pressed while its boxes stand in the sheet. */
+.sl-exam-grade-columns .sl-exam-tick-chip {
+  max-width: 100%;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sl-exam .sl-exam-grade-columns .sl-exam-tick-chip[aria-pressed="true"] {
+  border-color: var(--sl-exam-accent);
+  background: var(--sl-exam-accent-tint);
+  color: var(--sl-exam-text);
+  font-weight: 600;
+}
+
+.sl-exam-grade-columns .sl-exam-item:is(.is-chosen, .is-highlighted) {
+  outline: 2px solid var(--sl-exam-accent);
+  outline-offset: 1px;
+}
+
+/* The sheet: the grade at a glance, or the chosen brick's boxes. */
+.sl-exam-grade-sheet {
+  width: 21em;
+}
+
+#markdown-content .sl-exam-grade-sheet h3 {
+  margin: var(--sl-exam-space-4) 0 var(--sl-exam-space-1);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+#markdown-content .sl-exam-grade-sheet .sl-exam-board-comps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#markdown-content .sl-exam-grade-sheet .sl-exam-board-comp {
+  display: block;
+  margin: 0;
+}
+
+.sl-exam-grade-sheet-competence {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sl-exam-space-2);
+  padding: 2px;
+  border-radius: var(--sl-exam-radius-s);
+  cursor: help;
+}
+
+.sl-exam-grade-sheet-competence:hover {
+  background: var(--sl-exam-surface-button-hover);
+}
+
+.sl-exam-grade-sheet-competence:focus-visible {
+  outline: 2px solid var(--sl-exam-accent);
+  outline-offset: 1px;
+}
+
+.sl-exam-grade-sheet-competence .sl-exam-board-label {
+  flex: none;
+  min-width: 2.8em;
+  margin: 0;
+}
+
+.sl-exam-grade-sheet-competence .sl-exam-board-comp-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Taught in another grade and ticked here: that grade in short, in the second small size. */
+.sl-exam-grade-sheet-competence .sl-exam-ticks-grade {
+  flex: none;
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+  white-space: nowrap;
+}
+
+.sl-exam-grade-sheet-competence .sl-exam-ticks-gap {
+  position: static;
+  flex: none;
+  align-self: center;
+}
+
+#markdown-content .sl-exam-grade-sheet :is(.sl-exam-curriculum-forecasts, .sl-exam-assess) {
+  max-width: none;
+  margin-top: var(--sl-exam-space-5);
+  padding-top: var(--sl-exam-space-3);
+  border-top: 1px solid var(--sl-exam-border-solid);
+}
+
+#markdown-content .sl-exam-grade-sheet :is(.sl-exam-curriculum-forecasts, .sl-exam-assess) > h2 {
+  margin: 0 0 var(--sl-exam-space-2);
+  font-size: 1em;
+}
+
+#markdown-content .sl-exam-grade-sheet .sl-exam-forecast-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#markdown-content .sl-exam-grade-sheet .sl-exam-forecast-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sl-exam-space-2);
+  margin: 0;
+  padding: var(--sl-exam-space-1) 0;
+}
+
+/* What is still to assess, in the sheet's width: a slide's parts below each other. */
+.sl-exam-grade-sheet :is(.sl-exam-assess-slide, .sl-exam-assess-slide.is-questionless) {
+  grid-template-columns: 1fr;
+  gap: 0;
+  padding: var(--sl-exam-space-1) 0;
+}
+
+.sl-exam-grade-sheet .sl-exam-assess-help,
+.sl-exam-grade-sheet .sl-exam-assess-loose {
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-grade-sheet .sl-exam-competence-boxes {
+  margin: var(--sl-exam-space-3) 0;
+  padding: 0;
+  border: 0;
+}
+
+.sl-exam-grade-sheet .sl-exam-competence-boxes > legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+#markdown-content .sl-exam-grade-sheet .sl-exam-grade-sheet-note {
+  font-size: var(--sl-exam-text-secondary);
+}
+
+@media (max-width: 1180px) {
+  .sl-exam-grade-sheet {
+    width: auto;
+  }
+}
+
+/* Narrow: the semesters below each other, each under its own head. */
+@media (max-width: 800px) {
+  .sl-exam-grade-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sl-exam-grade-columns > .sl-exam-semester + .sl-exam-semester {
+    border-left: 0;
+    border-top: 1px solid var(--sl-exam-border-solid);
+  }
+
+  .sl-exam-grade-body .sl-exam-board-scroll {
+    max-height: none;
+  }
+}
+
+/* ------------------------------------------------------------------------
+   A lesson plan, built as the board is (`class-curriculum`): the band, the
+   weeks' grid in a frame of its own that scrolls under its heads, and the
+   curriculum as the sheet at its side. The lesson log keeps its own layout.
+   ------------------------------------------------------------------------ */
+#markdown-content .sl-exam-forecast .sl-exam-board-tools .sl-exam-forecast-users {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--sl-exam-text-secondary);
+}
+
+.sl-exam-forecast .sl-exam-forecast-per-week-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sl-exam-space-2);
+}
+
+.sl-exam-forecast .sl-exam-forecast-body {
+  --plan-months: 0px;
+  align-items: stretch;
+  gap: 0;
+}
+
+.sl-exam-forecast .sl-exam-plan-scroll.sl-exam-plan-scroll {
+  max-height: none;
+  margin: 0;
+  overflow: auto;
+}
+
+.sl-exam-forecast-body > .sl-exam-plan-scroll > .sl-exam-forecast-empty {
+  margin: var(--sl-exam-space-3);
+}
+
+/* The heads of the columns as the board's: on the band's ground, a strong rule below, in place while the frame scrolls. */
+.sl-exam-forecast .sl-exam-plan-grid thead,
+.sl-exam-forecast .sl-exam-plan-scroll:has(> .is-wide) thead {
+  top: 0;
+  border-bottom: 2px solid var(--sl-exam-border-solid);
+  background: var(--sl-exam-surface-subtle);
+}
+
+#markdown-content .sl-exam-forecast .sl-exam-plan-grid thead th {
+  padding-block: var(--sl-exam-space-1);
+}
+
+#markdown-content .sl-exam-forecast .sl-exam-plan-grid thead th + th {
+  border-left: 1px solid var(--sl-exam-border-solid);
+}
+
+/* What comes into view stops below the heads of the frame, not below the page's bar. */
+.sl-exam-forecast :is(.sl-exam-plan-semester, .sl-exam-plan-week, .sl-exam-plan-week :is(td, a, button, input)) {
+  scroll-margin-top: var(--plan-head, 4.5rem);
+}
+
+/* The sheet: the curriculum to plan from, as tall as the frame, scrolling by itself. */
+.sl-exam-forecast .sl-exam-plan-panel {
+  position: static;
+  flex: none;
+  width: 19em;
+  max-height: none;
+  padding: var(--sl-exam-space-3);
+  border: 0;
+  border-left: 1px solid var(--sl-exam-border-solid);
+  border-radius: 0;
+  scrollbar-color: var(--sl-exam-border-strong) transparent;
+}
+
+.sl-exam-forecast .sl-exam-plan-layout.is-folded .sl-exam-plan-panel {
+  width: auto;
+}
+
+#markdown-content .sl-exam-forecast .sl-exam-plan-panel-heading {
+  margin: 0 0 var(--sl-exam-space-2);
+  font-size: 1.1em;
+}
+
+/* A block of the curriculum in the sheet: its title on the tint of the subject's colour family, as the board's brick. */
+.sl-exam-forecast .sl-exam-plan-panel-block-head {
+  align-items: center;
+  margin: var(--sl-exam-space-3) 0 var(--sl-exam-space-1);
+  padding: 2px var(--sl-exam-space-2);
+  border: 1px solid color-mix(in srgb, var(--sl-exam-board-family) 55%, transparent);
+  border-radius: var(--sl-exam-radius-m);
+  background: color-mix(in srgb, var(--sl-exam-board-family) 9%, transparent);
+}
+
+#markdown-content .sl-exam-forecast .sl-exam-plan-panel-block-head h4 {
+  margin: 0;
+  font-weight: 500;
+}
+
+@media (max-width: 1180px) {
+  .sl-exam-forecast .sl-exam-forecast-body {
+    flex-direction: column;
+  }
+
+  .sl-exam-forecast .sl-exam-plan-scroll.sl-exam-plan-scroll {
+    max-height: 75vh;
+  }
+
+  .sl-exam-forecast .sl-exam-plan-panel {
+    width: auto;
+    max-height: 60vh;
+    border-top: 1px solid var(--sl-exam-border-solid);
+    border-left: 0;
+  }
 }

@@ -249,6 +249,7 @@
       "curriculum": "Lehrplan",
       "lessonPlan": "Stoffplanung",
       "lessonLog": "Lehrstoff",
+      "board": "Lehrplan-Tafel",
       "seating": "Sitzplan",
       "calendar": "Kalender"
     },
@@ -2639,7 +2640,7 @@
       "courses": "Kurse dieses Jahres",
       "noCourses": "keine",
       "nameMissing": "Ein Lehrplan braucht einen Namen.",
-      "help": "Blöcke stehen unter ihrem Semester. Füge einem Block Seiten des Korpus, Texte und Trenner hinzu; jede Änderung wird sofort gespeichert.",
+      "help": "Die beiden Semester der Schulstufe stehen nebeneinander, jedes mit seinen Blöcken. Füge einem Block Seiten des Korpus, Texte und Trenner hinzu; jede Änderung wird sofort gespeichert. Die Marke eines Bausteins nennt die Kernkompetenzen, die bei ihm angehakt sind: Ein Klick darauf zeigt die Kästchen im Blatt rechts, das sonst die Kernkompetenzen der Schulstufe, ihre Stoffplanungen und das noch zu Beurteilende zeigt.",
       "helpKeys": "Tab erreicht jeden Eintrag; Pfeil links und rechts erreichen seinen Griff, seine Felder und seinen Knopf, Enter öffnet seinen Text, Escape führt zurück zum Eintrag. Ziehe einen Block oder Eintrag an seinem Griff, oder drücke Alt mit Pfeil hinauf oder hinunter auf dem Eintrag oder Griff; Strg+Z macht die letzte Änderung rückgängig, solange ihr Rückgängig zu sehen ist.",
       "delete": "Lehrplan löschen",
       "deleteConfirm": "Löschen",
@@ -3356,10 +3357,14 @@
       "courseWorksOn": "Der Kurs arbeitet an der {grade}. Schulstufe:",
       "courseWhole": "Der Name der Klasse beginnt mit keiner Schulstufe, daher arbeitet der Kurs am ganzen Lehrplan:",
       "ofCurriculum": "{name}, {grade}. Schulstufe",
-      "planOption": "{name} ({grade}. Schulstufe)"
+      "planOption": "{name} ({grade}. Schulstufe)",
+      "sheetName": "Details",
+      "sheetHint": "Auf eine Kernkompetenz zeigen, um die Bausteine zu sehen, die sie tragen; die Marke eines Bausteins öffnet hier seine Kästchen.",
+      "sheetEdit": "Kernkompetenzen ändern",
+      "sheetSamePage": "Ein Häkchen gilt überall, wo diese Seite im Lehrplan steht."
     },
     "subject": {
-      "help": "Diese Seite plant ein Fach über alle Schulstufen. Zuerst die Gesetzes-Kompetenzen, unter der Schulstufe, für die die Verordnung sie nennt; dann die Kernkompetenzen, in die jede geteilt wird; dann die Schulstufe, in der die Schule sie unterrichtet; dann die Blöcke. Ein Block wird auf der Seite seiner Schulstufe gefüllt. Jede Änderung wird sofort gespeichert.",
+      "help": "Diese Seite plant ein Fach über alle Schulstufen, eine Spalte je Semester. Von oben: die Gesetzes-Kompetenzen, unter der Schulstufe, für die die Verordnung sie nennt; die Kernkompetenzen, in die jede geteilt wird, unter der Schulstufe, in der die Schule sie unterrichtet; dann die Blöcke. Ein Klick auf eine Gesetzes-Kompetenz oder Kernkompetenz öffnet sie im Blatt rechts. Ein Block wird auf der Seite seiner Schulstufe gefüllt. Jede Änderung wird sofort gespeichert.",
       "helpKeys": "Ziehe einen Block an seinem Griff, oder halte Alt und drücke darauf die Pfeiltasten: hinauf und hinunter in seinem Semester, links und rechts ins benachbarte Semester oder in die benachbarte Schulstufe.",
       "handleHint": "Ziehen, oder Alt mit den Pfeiltasten: links und rechts wechseln das Semester",
       "empty": "Dieser Lehrplan enthält noch nichts. Er beginnt mit den Gesetzes-Kompetenzen: Wähle die erste Schulstufe des Fachs und trage ein, was die Verordnung für sie nennt.",
@@ -3394,7 +3399,14 @@
       "toldElsewhere": "{name} wird nur vom Block {block} der {grade}. Schulstufe getragen.",
       "toldFromOther": "{name} wird hier unterrichtet; die Verordnung nennt sie für die {grade}. Schulstufe.",
       "emptyRead": "Dieser Lehrplan enthält noch nichts.",
-      "inProgramme": "Im Lehrgang {name} ansehen"
+      "inProgramme": "Im Lehrgang {name} ansehen",
+      "sheetName": "Details",
+      "sheetHeading": "Über die Schulstufen",
+      "sheetHint": "Eine gesetzliche Kompetenz oder eine Kernkompetenz im Raster wählen, um sie hier zu ändern.",
+      "sheetHintRead": "Eine gesetzliche Kompetenz oder eine Kernkompetenz im Raster wählen, um sie hier zu lesen.",
+      "sheetLegal": "Gesetzliche Kompetenz",
+      "sheetUnlinked": "Ohne gesetzliche Kompetenz",
+      "sheetClose": "Schließen und die Übersicht zeigen"
     },
     "board": {
       "ws": "WS",

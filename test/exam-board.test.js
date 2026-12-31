@@ -500,6 +500,12 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
       assert.match(await page.$eval(".sl-exam-subject-programmes a", (link) => link.getAttribute("href")), new RegExp(`^/exam/programmes/${made.programme}\\?subject=${wmc.id}`));
       await openPage(page, "/exam/curricula", ".sl-exam-curricula-programmes a");
       assert.equal(await page.$eval(".sl-exam-curricula-programmes a", (link) => link.getAttribute("href").replace(/\?.*/, "")), `/exam/programmes/${made.programme}`);
+      // The Planning list of the bar leads to the board from every page: to the chosen class's, to the school's standard without one.
+      const boardEntry = () => page.$eval('[data-entry="board"]', (entry) => `${entry.textContent.trim()} ${entry.dataset.href}`).catch(() => null);
+      await openPage(page, `/exam/classes/${klass.id}`, ".sl-exam-class-curriculum");
+      assert.equal(await boardEntry(), `Curriculum board /exam/classes/${klass.id}/curriculum`);
+      await openPage(page, "/exam/curricula", ".sl-exam-curricula-programmes a");
+      assert.equal(await boardEntry(), `Curriculum board /exam/programmes/${made.programme}`);
       // The switch above the board leads from the class to the school's standard.
       await openPage(page, `/exam/classes/${klass.id}/curriculum`, '[data-focus="layer"]');
       assert.deepEqual(await page.$$eval('[data-focus="layer"] option', (options) => options.map((option) => `${option.innerText}${option.selected ? "*" : ""}`)), ["The school's standard", "5XHBT*"]);

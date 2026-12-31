@@ -15161,6 +15161,31 @@ describe("the submission platform against a fake GitHub", () => {
   });
 });
 
+/** On the page of a grade: the box of a competence at an item, in the sheet at the side. */
+function sheetBox(itemId, competenceId) {
+  return `.sl-exam-grade-sheet [data-focus="tick-chip-${itemId}-${competenceId}"]`;
+}
+
+/** On the page of a grade: shows the boxes of an item in the sheet, by the mark on its brick. */
+async function openBoxes(page, itemId) {
+  const chip = `[data-chip="${itemId}"]`;
+  await page.waitForSelector(chip, { timeout: 10000 });
+  if ((await page.$eval(chip, (each) => each.getAttribute("aria-pressed"))) !== "true") await click(page, chip);
+  await page.waitForSelector(`.sl-exam-grade-sheet.has-choice [data-focus^="tick-chip-${itemId}-"]`, { timeout: 10000 });
+}
+
+/** Ticks or unticks a competence at an item, in the sheet. */
+async function tickInSheet(page, itemId, competenceId) {
+  await openBoxes(page, itemId);
+  await click(page, sheetBox(itemId, competenceId));
+}
+
+/** Closes a brick's boxes: the sheet lists the grade's competences again. */
+async function closeBoxes(page) {
+  if (await page.$(".sl-exam-grade-sheet.has-choice")) await click(page, '.sl-exam-grade-sheet [data-focus="sheet-close"]');
+  await page.waitForSelector(".sl-exam-grade-sheet:not(.has-choice)", { timeout: 10000 });
+}
+
 describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
   const periodList =
     "0=07:05-07:55,1=08:00-08:50,2=08:55-09:45,3=10:00-10:50,4=10:55-11:45,5=11:50-12:40,6=12:45-13:35,7=13:40-14:30," +
@@ -15441,8 +15466,10 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     assert.deepEqual(await eventually(() => names(blocks[0]), ["Queries", "Basics"]), ["Queries", "Basics"]);
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus), `item-${items[1]}`, "the focus stays on the handle");
     // And so do the ticks: the competence the admin entered, ticked at a page.
-    const tick = `[data-tick="${items[0]}-${competence}"]`;
-    await click(page, tick);
+    const tick = sheetBox(items[0], competence);
+    // Once the move is stored: its answer draws the bricks anew, and a click that began on the old mark would end on the new one.
+    await savedOn(page);
+    await tickInSheet(page, items[0], competence);
     assert.deepEqual(await eventually(async () => (await fetchAs(teacher, `/exam/api/curricula/${curriculum.id}`)).json.blocks[0].items.find((item) => item.id === items[0]).competences, [competence]), [competence]);
     assert.equal(await page.$eval(tick, (box) => box.checked), true);
 
@@ -17689,6 +17716,9 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await page.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2);
       await page.mouse.down();
       await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 8 });
+      // Where the empty block lies once the drag has begun: the slot the brick left behind may have moved it.
+      const lies = await (await page.$(`.sl-exam-block[data-block="${blocks[1]}"] .sl-exam-items`)).boundingBox();
+      await page.mouse.move(lies.x + lies.width / 2, lies.y + lies.height / 2, { steps: 4 });
       assert.ok(await page.$(".sl-exam-items.is-drop-into, .is-movable.is-drop-before, .is-movable.is-drop-after"), "a slot while dragging");
       assert.equal(await page.$eval(".sl-exam-drag-ghost", (ghost) => ghost.classList.contains("is-brick")), true, "the ghost is the brick");
       await page.mouse.up();
@@ -18517,7 +18547,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
   const headAfterScroll = (target) =>
     target.evaluate(async () => {
       const frame = document.querySelector(".sl-exam-plan-scroll");
-      const own = frame.querySelector(":scope > .is-wide") !== null;
+      // A wide lesson log scrolls in a frame of its own, and a lesson plan always does, as the board (class-curriculum).
+      const own = frame.querySelector(":scope > .is-wide") !== null || frame.closest(".sl-exam-forecast") !== null;
       const settled = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const from = window.scrollY;
       if (own) frame.scrollTop = 600;
@@ -18947,7 +18978,11 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.equal(await eventually(focused, "new-legal-field-g8"), "new-legal-field-g8");
       await page.keyboard.type("Distributed systems");
       await page.keyboard.press("Enter");
-      await page.waitForSelector('.sl-exam-grade-group[data-grade="8"] [data-legal-row]', { timeout: 10000 });
+      await page.waitForSelector('.sl-exam-subject-cell[data-grade="8"] .sl-exam-subject-legal', { timeout: 10000 });
+      // Built as the board is: the band with the subject on its colour, the semesters named as the board names them, and the sheet at the side.
+      assert.deepEqual(await page.$$eval(".sl-exam-subject-table th.sl-exam-subject-semester strong", (heads) => heads.map((head) => head.innerText.trim())), ["8 WS", "8 SS"]);
+      assert.equal(await page.$eval(".sl-exam-board-tools .sl-exam-board-tile", (tile) => tile.innerText.trim()), "WMC Subject 8XPL");
+      assert.match(await page.$eval(".sl-exam-subject-sheet", (sheet) => sheet.innerText), /1 legal competence, 0 competences/);
       assert.deepEqual(await page.$$eval(".sl-exam-subject-table th.sl-exam-subject-grade", (heads) => heads.map((head) => head.innerText.trim())), ["Grade 8"]);
       assert.match(await page.$eval('.sl-exam-subject-row[data-row="regulation"] .sl-exam-subject-cell[data-semester="1"]', (cell) => cell.innerText), /8\.1 Distributed systems[^]*no competence yet/);
       assert.match(await page.$eval(".sl-exam-subject-told", (told) => told.innerText), /8\.1 Distributed systems has no competence yet/);
@@ -18966,15 +19001,29 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       assert.match(await page.$eval(".sl-exam-subject-told", (told) => told.innerText), /8\.1\.2 Run on Kubernetes is carried only by the block Kubernetes of grade 7/);
       assert.match(await page.$eval(".sl-exam-subject-told", (told) => told.innerText), /Nothing carries 8\.1\.1 Explain yet/);
 
-      // Assigned to grade 7 in its row: brought forward, told by both grades, the label as it was.
+      // A click on its card opens its legal competence in the sheet, both cards of the group marked; assigned to grade 7 in its row there:
+      // brought forward, told by both grades, the label as it was.
+      const card = `[data-focus="competence-pick-${competences[1].id}"]`;
+      await click(page, card);
+      await page.waitForSelector(`.sl-exam-subject-sheet.has-choice [data-competence-row="${competences[1].id}"]`, { timeout: 10000 });
+      assert.deepEqual(await page.$$eval('.sl-exam-subject-name[aria-pressed="true"]', (cards) => cards.map((each) => each.dataset.focus).sort()), [`competence-pick-${competences[0].id}`, `competence-pick-${competences[1].id}`, `legal-pick-${legal.id}`].sort());
+      assert.equal(await page.$(".sl-exam-subject-told"), null, "the sheet holds the legal competence instead of the overview");
       await page.select(`[data-focus="competence-grade-${competences[1].id}"]`, "7");
+      await page.waitForFunction((id) => /brought forward/.test(document.querySelector(`[data-competence-row="${id}"]`)?.innerText ?? ""), { timeout: 10000 }, competences[1].id);
+      assert.match(await page.$eval(`[data-competence-row="${competences[1].id}"]`, (row) => row.innerText), /8\.1\.2[^]*brought forward/);
+      // Closed by its button: the overview is back and the focus on the card it was opened from.
+      await click(page, '[data-focus="sheet-close"]');
       await page.waitForFunction(() => /is brought forward: taught in grade 7/.test(document.querySelector(".sl-exam-subject-told")?.innerText ?? ""), { timeout: 10000 });
+      assert.equal(await eventually(focused, `competence-pick-${competences[1].id}`), `competence-pick-${competences[1].id}`);
+      assert.equal(await page.$('.sl-exam-subject-name[aria-pressed="true"]'), null);
       const told = await page.$eval(".sl-exam-subject-told", (section) => section.innerText);
       assert.match(told, /8\.1\.2 Run on Kubernetes is taught here; the regulation names it for grade 8/);
       assert.doesNotMatch(told, /carried only/);
       assert.match(await page.$eval('.sl-exam-subject-row[data-row="taught"] .sl-exam-subject-cell[data-grade="7"]', (cell) => cell.innerText), /8\.1\.2 Run on Kubernetes[^]*brought forward from grade 8/);
-      assert.match(await page.$eval(`[data-competence-row="${competences[1].id}"]`, (row) => row.innerText), /8\.1\.2[^]*brought forward/);
       await shot("subject-filled");
+      // Every semester has the same width, and the grid fits its frame.
+      assert.equal(await page.$$eval(".sl-exam-subject-table th.sl-exam-subject-semester", (heads) => new Set(heads.map((head) => Math.round(head.getBoundingClientRect().width))).size), 1, "equal columns");
+      assert.ok(await page.$eval(".sl-exam-subject-frame", (frame) => frame.scrollWidth <= frame.clientWidth + 1), "the grid does not scroll sideways");
       // Dark mode: the table's grounds and the bricks follow the scheme, the text stays readable on them.
       const setDark = (dark) => page.evaluate((on) => document.querySelectorAll("body, #markdown-content").forEach((element) => element.classList.toggle("dark-mode", on)), dark);
       const tones = () =>
@@ -19028,15 +19077,17 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await shot("subject-phone");
       await page.setViewport(before);
 
-      // The page of grade 7: its heading names the grade, its block with its items, the column of 8.1.2 as taught here; grade 8 shows the column of nothing ticked there.
+      // The page of grade 7: its heading names the grade, its block with its items, 8.1.2 in its sheet as taught here; given back to grade 8 it is still listed, as ticked here.
       await openPage(page, `/exam/curricula/${made.id}/grades/7`, ".sl-exam-curriculum .sl-exam-item");
       assert.match(await page.$eval("#markdown-content h1", (heading) => heading.innerText), /WMC Subject 8XPL\s+Grade 7/);
       assert.deepEqual(await page.$$eval(".sl-exam-block", (blocks) => blocks.map((block) => block.getAttribute("aria-label"))), ["Kubernetes"]);
-      assert.deepEqual(await page.$$eval(".sl-exam-ticks-head .sl-exam-ticks-label", (labels) => labels.map((label) => label.innerText)), ["8.1.2"]);
+      assert.deepEqual(await page.$$eval(".sl-exam-grade-sheet-competence .sl-exam-board-label", (labels) => labels.map((label) => label.innerText)), ["8.1.2"]);
+      assert.deepEqual(await page.$$eval(".sl-exam-semester-place strong", (heads) => heads.map((head) => head.innerText)), ["7 WS", "7 SS"]);
+      assert.deepEqual(await page.$$eval(".sl-exam-tick-chip", (chips) => chips.map((chip) => chip.innerText)), ["8.1.2", "0 competences"], "a brick names what is ticked on it");
       assert.deepEqual(await page.$$eval(".sl-exam-grade-nav .sl-exam-grade-link", (links) => links.map((link) => [link.innerText, link.getAttribute("aria-current")])), [["7", "page"], ["8", null]]);
       await api(`/competences/${competences[1].id}`, "PATCH", { grade: null });
-      await openPage(page, `/exam/curricula/${made.id}/grades/7`, ".sl-exam-ticks-grade");
-      assert.equal(await page.$eval(".sl-exam-ticks-grade", (mark) => `${mark.innerText}|${mark.title}`), "Gr. 8|taught in grade 8");
+      await openPage(page, `/exam/curricula/${made.id}/grades/7`, ".sl-exam-grade-sheet .sl-exam-ticks-grade");
+      assert.equal(await page.$eval(".sl-exam-grade-sheet .sl-exam-ticks-grade", (mark) => `${mark.innerText}|${mark.title}`), "Gr. 8|taught in grade 8");
       await shot("grade-page");
       // The list of curricula names the grades.
       await openPage(page, "/exam/curricula", `tr[data-curriculum="${made.id}"]`);
@@ -19592,12 +19643,14 @@ describe("graded work from planning (assessments-from-planning)", () => {
       await page.waitForFunction(() => document.querySelector(".sl-exam-assess-body")?.hidden === false, { timeout: 5000 });
 
       // Unticking the competence takes hint and row away as it is made, ticking brings them back.
-      const tick = `[data-tick="${item.id}-${ids[0]}"]`;
-      await click(page, tick);
+      // Its boxes stand in the sheet while its mark is chosen; closed, the sheet lists what is still to assess again.
+      await tickInSheet(page, item.id, ids[0]);
       await page.waitForFunction((selector) => !document.querySelector(selector), { timeout: 10000 }, `${brick} .sl-exam-slide-hint`);
-      assert.equal(await page.$(".sl-exam-assess-slide"), null);
-      await click(page, tick);
+      await closeBoxes(page);
+      assert.deepEqual([await page.$(".sl-exam-assess-slide"), (await page.$(".sl-exam-grade-sheet .sl-exam-assess")) !== null], [null, true]);
+      await tickInSheet(page, item.id, ids[0]);
       await page.waitForSelector(`${brick} .sl-exam-slide-hint`, { timeout: 10000 });
+      await closeBoxes(page);
       await page.waitForSelector(".sl-exam-assess-slide", { timeout: 10000 });
 
       // The box of the section makes it a test slide: the competence is assessed, the row gone, the brick marked, the head's mark follows.
@@ -20968,10 +21021,17 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     const item = now.blocks.flatMap((block) => block.items).find((each) => each.path === which || each.text === which);
     return item.competences.map((id) => now.competences.find((each) => each.id === id).number);
   };
-  const openCurriculum = async () => (await savedOn(page), openPage(page, `/exam/curricula/${curriculum.id}/grades/9`, ".sl-exam-competence-list .sl-exam-competence"));
+  const openCurriculum = async () => (await savedOn(page), openPage(page, `/exam/curricula/${curriculum.id}/grades/9`, ".sl-exam-grade-sheet-competence"));
+  const openSubject = async () => (await savedOn(page), openPage(page, `/exam/curricula/${curriculum.id}`, ".sl-exam-subject-table"));
+  /** Opens the group of a competence in the first page's sheet, by its card in the grid. */
+  const openGroup = async (id) => {
+    await click(page, `[data-focus="competence-pick-${id}"]`);
+    await page.waitForSelector(`.sl-exam-subject-sheet.has-choice [data-competence-row="${id}"]`, { timeout: 10000 });
+  };
+  /** The names on the competences' cards in the first page's grid. */
+  const cards = () => page.$$eval(".sl-exam-subject-competence .sl-exam-subject-name", (all) => all.map((card) => card.textContent.trim().replace(/^\S+\s+/, "")));
   const itemOf = (which) => curriculum.blocks.flatMap((block) => block.items).find((each) => each.path === which || each.text === which);
-  const box = (item, number) => `[data-tick="${item.id}-${curriculum.competences[number - 1].id}"]`;
-  const counts = (block) => page.$$eval(`[data-counts="${block.id}"] .sl-exam-ticks-count`, (cells) => cells.map((cell) => cell.querySelector("[aria-hidden]")?.textContent ?? ""));
+  const box = (item, number) => sheetBox(item.id, curriculum.competences[number - 1].id);
   const focused = () => page.evaluate(() => document.activeElement?.dataset.tick ?? document.activeElement?.dataset.focus ?? null);
   const tip = () => page.evaluate(() => document.querySelector(".sl-exam-tip")?.textContent ?? null);
   const listed = () => page.$$eval(".sl-exam-competence .sl-exam-competence-name", (cells) => cells.map((cell) => cell.textContent.trim()));
@@ -21034,34 +21094,37 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     await savedOn(admin.page);
   });
 
-  test("the section: empty with its sentence and no columns; four added in a row, a taken name told at the field, renamed, described, moved, removed with its ticks and back by Undo", async () => {
+  test("the competences: a grade without any with its sentence and no marks; four added in a row from the grid into the sheet, a taken name told at the field, renamed, described, moved, removed with its ticks and back by Undo", async () => {
     page = admin.page;
     await page.setViewport({ width: 1280, height: 900 });
-    await openPage(page, `/exam/curricula/${curriculum.id}/grades/9`, ".sl-exam-competences");
+    await openPage(page, `/exam/curricula/${curriculum.id}/grades/9`, ".sl-exam-grade-sheet");
     assert.match(await page.$eval(".sl-exam-competences-empty", (text) => text.textContent), /what students are to be able to do.*over MCP/s);
-    assert.equal(await page.$(".sl-exam-ticks, .sl-exam-ticks-head, .sl-exam-tick-chip"), null, "no tick column anywhere");
+    assert.equal(await page.$(".sl-exam-ticks, .sl-exam-ticks-head, .sl-exam-tick-chip"), null, "no mark on any brick");
 
-    await click(page, '[data-focus="new-competence"]');
+    // The first page: grade 9 holds neither level, so its first competence is added in the grid; from then on its group stands in the sheet, with the field for the next one.
+    await openSubject();
+    await click(page, '[data-focus="new-competence-g9"]');
     for (const [index, name] of names.entries()) {
-      await page.waitForFunction(() => document.activeElement?.dataset.focus === "new-competence-field" && document.activeElement.value === "", { timeout: 10000 });
+      await page.waitForFunction(() => document.activeElement?.dataset.focus === "new-competence-field-g9" && document.activeElement.value === "", { timeout: 10000 });
       await page.keyboard.type(name);
       await page.keyboard.press("Enter");
-      await page.waitForFunction((count) => document.querySelectorAll(".sl-exam-competence").length === count, { timeout: 10000 }, index + 1);
+      await page.waitForFunction((count) => document.querySelectorAll(".sl-exam-subject-sheet .sl-exam-competence").length === count, { timeout: 10000 }, index + 1);
     }
     assert.deepEqual(await listed(), names);
-    await page.waitForFunction(() => document.activeElement?.dataset.focus === "new-competence-field", { timeout: 10000 });
+    assert.deepEqual(await cards(), names, "each a card in the grid");
+    await page.waitForFunction(() => document.activeElement?.dataset.focus === "new-competence-field-g9", { timeout: 10000 });
     await page.keyboard.type("explain SYSTEMS");
     await page.keyboard.press("Enter");
     await page.waitForSelector(".sl-exam-competences .sl-exam-field-message", { timeout: 10000 });
     assert.match(await page.$eval(".sl-exam-competences .sl-exam-field-message", (text) => text.textContent), /already/);
-    assert.equal(await page.$eval('[data-focus="new-competence-field"]', (field) => field.value), "explain SYSTEMS", "what was typed stays");
+    assert.equal(await page.$eval('[data-focus="new-competence-field-g9"]', (field) => field.value), "explain SYSTEMS", "what was typed stays");
     await page.keyboard.press("Escape");
-    await page.waitForSelector('[data-focus="new-competence"]', { timeout: 10000 });
+    await page.waitForSelector('[data-focus="new-competence-g9"]', { timeout: 10000 });
     curriculum = await stored();
     const ids = curriculum.competences.map((each) => each.id);
     assert.deepEqual(curriculum.competences.map((each) => each.semester), [1, 1, 1, 1]);
 
-    // Two of the second semester, over the page; a description, saved as it changes.
+    // Two of the second semester; a description, saved as it changes.
     for (const id of ids.slice(2)) {
       await page.select(`[data-focus="competence-semester-${id}"]`, "2");
       await eventually(async () => (await stored()).competences.find((each) => each.id === id).semester, 2);
@@ -21072,7 +21135,7 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     await page.keyboard.press("Escape");
     assert.equal(await eventually(async () => (await stored()).competences[1].description, described), described);
 
-    // Renamed in place.
+    // Renamed in place: the row in the sheet and the card in the grid follow.
     await page.waitForFunction((id) => document.querySelector(`[data-focus="competence-text-${id}"]`)?.textContent === "Description", { timeout: 10000 }, ids[1]);
     await click(page, `button[data-focus="competence-name-${ids[0]}"]`);
     await page.waitForSelector(".sl-exam-competence-name-field", { timeout: 5000 });
@@ -21080,9 +21143,9 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     await page.keyboard.type("Explain it");
     await page.keyboard.press("Enter");
     assert.deepEqual(await eventually(listed, ["Explain it", ...names.slice(1)]), ["Explain it", ...names.slice(1)]);
+    assert.deepEqual([...(await cards())].sort(), ["Explain it", ...names.slice(1)].sort());
 
     // Moved by the keyboard and back, announced.
-    await page.waitForSelector(".sl-exam-ticks-head", { timeout: 5000 });
     const grip = `[data-focus="competence-${ids[0]}"]`;
     for (const [key, wanted] of [["ArrowDown", [names[1], "Explain it", names[2], names[3]]], ["ArrowUp", ["Explain it", ...names.slice(1)]]]) {
       await page.focus(grip);
@@ -21091,77 +21154,114 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
       await page.keyboard.up("Alt");
       assert.deepEqual(await eventually(listed, wanted), wanted);
     }
-    assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus), `competence-${ids[0]}`, "the focus stays on the grip");
+    assert.equal(await eventually(() => page.evaluate(() => document.activeElement?.dataset.focus), `competence-${ids[0]}`), `competence-${ids[0]}`, "the focus stays on the grip");
 
     // Removed by mistake: the notice names the ticks, Undo brings all of it back.
     for (const path of [pages.basics, pages.tech]) await post(`/curricula/${curriculum.id}/ticks`, { path, competenceId: ids[1], ticked: true }, "PUT");
-    await openCurriculum();
+    await openSubject();
+    await openGroup(ids[1]);
     await page.hover(`[data-competence-row="${ids[1]}"]`);
     await click(page, `[data-focus="competence-remove-${ids[1]}"]`);
-    await page.waitForFunction(() => document.querySelectorAll(".sl-exam-competence").length === 3, { timeout: 10000 });
+    await page.waitForFunction(() => document.querySelectorAll(".sl-exam-subject-sheet .sl-exam-competence").length === 3, { timeout: 10000 });
     assert.match(await page.$eval(".sl-exam-undo-notice:last-child", (notice) => notice.textContent), /Design systems removed, with 2 ticks/);
     await undoAndWait(page, ".sl-exam-undo-notice:last-child .sl-exam-undo");
     assert.deepEqual(await eventually(listed, (list) => list.length === 4), ["Explain it", ...names.slice(1)]);
     curriculum = await stored();
     assert.deepEqual([await numbersAt(pages.basics), await numbersAt(pages.tech)], [[2], [2]]);
 
-    // Folded to its heading, remembered.
-    await click(page, '[data-focus="fold-competences"]');
-    await savedOn(page);
-    await openPage(page, `/exam/curricula/${curriculum.id}/grades/9`, ".sl-exam-competences");
-    assert.deepEqual(await page.$eval(".sl-exam-competences", (section) => [section.querySelector("h2").textContent, section.querySelector(".sl-exam-competence-list").getClientRects().length]), ["Competences (4)", 0]);
-    await click(page, '[data-focus="fold-competences"]');
+    // The page of the grade counts them in its sheet and names what is ticked on a brick.
+    await openCurriculum();
+    assert.equal(await page.$eval(".sl-exam-grade-sheet h2", (heading) => heading.textContent), "Competences (4)");
+    assert.equal(await page.$eval(`[data-chip="${itemOf(pages.basics).id}"]`, (chip) => chip.textContent), curriculum.competences[1].label);
   });
 
-  test("the description stands at the number and the name, on mouse-over and focus, and Escape closes it while the focus stays", async () => {
+  test("the description stands at a competence's card, at its name and at its line on the grade's page, on mouse-over and focus, and Escape closes it while the focus stays", async () => {
     page = admin.page;
+    const id = curriculum.competences[1].id;
     await openCurriculum();
-    const number = `.sl-exam-ticks-number[data-competence="${curriculum.competences[1].id}"]`;
-    await page.hover(number);
+    const line = `.sl-exam-grade-sheet-competence[data-competence="${id}"]`;
+    await page.hover(line);
     assert.match(await eventually(tip, (text) => text !== null), /9.–.2 Design systems\s*First semester\s*taught in grade 9\s*Students can design/);
     await page.mouse.move(5, 5);
     assert.equal(await eventually(tip, null), null, "gone when the pointer leaves");
-    await page.focus(`button[data-focus="competence-name-${curriculum.competences[1].id}"]`);
+    assert.match(await page.$eval(line, (entry) => document.getElementById(entry.getAttribute("aria-describedby")).textContent), /^First semester\. taught in grade 9\. Students can design/, "and assistive technology reads it");
+
+    // The first page: at the card in the grid, and at the name in the sheet.
+    await openSubject();
+    await page.hover(`[data-focus="competence-pick-${id}"]`);
+    assert.match(await eventually(tip, (text) => text !== null), /Students can design/);
+    await page.mouse.move(5, 5);
+    assert.equal(await eventually(tip, null), null);
+    await openGroup(id);
+    await page.focus(`button[data-focus="competence-name-${id}"]`);
     assert.match(await eventually(tip, (text) => text !== null), /Students can design/);
     await page.keyboard.press("Escape");
     assert.equal(await eventually(tip, null), null);
-    assert.equal(await focused(), `competence-name-${curriculum.competences[1].id}`, "the focus stays");
-    assert.match(await page.$eval(number, (button) => document.getElementById(button.getAttribute("aria-describedby")).textContent), /^First semester\. taught in grade 9\. Students can design/, "and assistive technology reads it");
+    assert.equal(await focused(), `competence-name-${id}`, "the focus stays");
+    assert.ok(await page.$(".sl-exam-subject-sheet.has-choice"), "and the sheet stays open");
+    // A second Escape closes the sheet, the focus back on the card it was opened from.
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".sl-exam-subject-sheet:not(.has-choice)", { timeout: 10000 });
+    assert.equal(await eventually(focused, `competence-pick-${id}`), `competence-pick-${id}`);
 
     // A teacher reads the competences as text: no control that adds, renames, places, moves or removes one, and the description at the name all the same.
     page = teacher.page;
-    await openCurriculum();
-    assert.deepEqual(await listed(), ["Explain it", ...names.slice(1)]);
-    assert.equal(await page.$('.sl-exam-competences :is(button[data-focus^="competence-name-"], [data-focus^="competence-remove-"], [data-focus^="competence-semester-"], [data-focus^="competence-text-"], [data-competence-handle], [data-focus="new-competence"], [data-focus="new-legal"])'), null, "no control of the frame");
+    await openSubject();
+    const controls = '.sl-exam-subject :is(button[data-focus^="competence-name-"], [data-focus^="competence-remove-"], [data-focus^="competence-semester-"], [data-focus^="competence-text-"], [data-competence-handle], [data-focus^="new-competence"], [data-focus^="new-legal"])';
+    assert.equal(await page.$(controls), null, "no control of the frame");
     assert.match(await page.$eval(".sl-exam-frame-note", (note) => note.textContent), /administration/i);
-    const name = `[data-competence-row="${curriculum.competences[1].id}"] .sl-exam-competence-name`;
+    await openGroup(id);
+    assert.deepEqual(await listed(), ["Explain it", ...names.slice(1)]);
+    assert.equal(await page.$(controls), null, "none in the sheet either");
+    const name = `[data-competence-row="${id}"] .sl-exam-competence-name`;
     await page.focus(name);
     assert.match(await eventually(tip, (text) => text !== null), /Students can design/);
     await page.keyboard.press("Escape");
     assert.equal(await eventually(tip, null), null);
     assert.equal(await page.$eval(name, (text) => text === document.activeElement), true, "the focus stays");
+    await openCurriculum();
+    assert.deepEqual(await page.$$eval(".sl-exam-grade-sheet-competence .sl-exam-board-comp-text", (texts) => texts.map((text) => text.textContent)), ["Explain it", ...names.slice(1)], "and the grade's page lists them for reading");
+    assert.equal(await page.$eval(".sl-exam-grade-sheet-edit", (link) => link.getAttribute("href").replace(/\?.*/, "")), `/exam/curricula/${curriculum.id}`);
   });
 
-  test("ticks beside the bricks: saved without a reload, the same page following, the blocks' counts, derived ticks, the mark without graded work, the arrow keys and a folded block", async () => {
+  test("a brick's mark and its boxes in the sheet: saved without a reload, the same page following, derived ticks, the signs of what a competence lacks, the bricks that carry one, the keyboard and a folded block", async () => {
     await openCurriculum();
     const [jpa, docker] = curriculum.blocks;
     const [basics, , homework, quiz] = jpa.items;
     const again = docker.items[1];
-    assert.deepEqual(await counts(jpa), ["", "2", "", ""], "Basics carries 2, and so does the quiz of its unit");
+    const label = (number) => curriculum.competences[number - 1].label;
+    const chipOf = (item) => page.$eval(`[data-chip="${item.id}"]`, (chip) => chip.textContent);
+    const boxes = () => page.$$eval(".sl-exam-grade-sheet .sl-exam-competence-boxes input", (all) => all.map((each) => `${each.checked ? "x" : "-"}${each.disabled ? "!" : ""}`).join(" "));
+    assert.deepEqual([await chipOf(basics), await chipOf(quiz), await chipOf(homework)], [label(2), label(2), "0 competences"], "Basics carries 2, and so does the quiz of its unit");
+    assert.equal(await page.$(".sl-exam-ticks, .sl-exam-ticks-head, .sl-exam-item-text .sl-exam-tick-chip, .sl-exam-item-divider .sl-exam-tick-chip"), null, "no column of boxes, and no mark on a text or a divider");
     await page.evaluate(() => (window.slSamePage = true));
-    await click(page, box(basics, 1));
-    await page.waitForFunction((selector) => document.querySelector(selector).checked, { timeout: 5000 }, box(again, 1));
-    assert.deepEqual(await eventually(() => numbersAt(pages.basics), [1, 2]), [1, 2]);
-    // The quiz takes the presentation's competence by itself: another shape, not to be changed.
-    await page.waitForSelector(`${box(quiz, 1)}.is-derived[role="checkbox"][aria-disabled="true"]`, { timeout: 10000 });
-    assert.deepEqual([await counts(jpa), await counts(docker)], [["2", "2", "", ""], ["1", "2", "", ""]]);
-    assert.match(await page.$eval(box(quiz, 1), (each) => each.getAttribute("aria-label")), /^without legal competence, 1, Explain it, .*Quiz.*from the presentations and tech sheets of its units$/);
-    assert.equal(await page.$eval(box(quiz, 3), (each) => each.matches("input:not(:disabled)")), true, "its other boxes can be ticked");
 
-    // The sign at the head of a column: red without learning content, yellow with content alone, none with both.
-    const head = (number) => `.sl-exam-ticks-number[data-competence="${curriculum.competences[number - 1].id}"]`;
+    // The mark shows the brick's boxes in the sheet, the brick marked and the focus in the first box.
+    await openBoxes(page, basics.id);
+    assert.match(await page.$eval(".sl-exam-grade-sheet", (sheet) => sheet.innerText), /Basics[^]*PRES · JPA/);
+    assert.deepEqual([await page.$$eval(".sl-exam-item.is-chosen", (bricks) => bricks.map((brick) => brick.dataset.item)), await page.$eval(`[data-chip="${basics.id}"]`, (chip) => chip.getAttribute("aria-pressed")), await boxes()], [[String(basics.id)], "true", "- x - -"]);
+    assert.equal(await eventually(focused, `tick-chip-${basics.id}-${curriculum.competences[0].id}`), `tick-chip-${basics.id}-${curriculum.competences[0].id}`);
+    assert.match(await page.$eval(box(basics, 1), (each) => each.closest("label").textContent), /Explain it/);
+    await click(page, box(basics, 1));
+    assert.deepEqual(await eventually(() => numbersAt(pages.basics), [1, 2]), [1, 2]);
+    assert.deepEqual([await eventually(() => chipOf(basics), `${label(1)} ${label(2)}`), await chipOf(again)], [`${label(1)} ${label(2)}`, `${label(1)} ${label(2)}`], "the same page elsewhere follows");
+    // The quiz takes the presentation's competence by itself: ticked, not to be changed, and said so.
+    assert.equal(await eventually(() => chipOf(quiz), `${label(1)} ${label(2)}`), `${label(1)} ${label(2)}`);
+    await openBoxes(page, quiz.id);
+    assert.equal(await boxes(), "x! x! - -");
+    assert.match(await page.$eval(box(quiz, 1), (each) => each.closest("label").textContent), /Explain it.*from the presentations and tech sheets of its units/);
+    assert.deepEqual(await page.$$eval(".sl-exam-item.is-chosen", (bricks) => bricks.map((brick) => brick.dataset.item)), [String(quiz.id)], "one brick is chosen at a time");
+    // Escape closes the boxes - after the description of the focused box -, the focus back on the mark.
+    await page.focus(box(quiz, 3));
+    for (let presses = 0; presses < 2 && (await page.$(".sl-exam-grade-sheet.has-choice")); presses += 1) await page.keyboard.press("Escape");
+    await page.waitForSelector(".sl-exam-grade-sheet:not(.has-choice)", { timeout: 10000 });
+    assert.equal(await eventually(focused, `tick-chip-${quiz.id}`), `tick-chip-${quiz.id}`);
+    assert.equal(await page.$(".sl-exam-item.is-chosen"), null);
+
+    // The sign at a competence in the sheet's list: red without learning content, yellow with content alone, none with both.
+    const line = (number) => `.sl-exam-grade-sheet-competence[data-competence="${curriculum.competences[number - 1].id}"]`;
     const gap = (number) =>
-      page.$eval(`${head(number)} .sl-exam-ticks-gap`, (sign) => {
+      page.$eval(`${line(number)} .sl-exam-ticks-gap`, (sign) => {
         if (sign.hidden) return null;
         const probe = document.createElement("i");
         sign.append(probe);
@@ -21171,48 +21271,63 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
         probe.remove();
         return `${tone} ${sign.querySelector("svg circle") ? "circle" : "triangle"}`;
       });
-    const spoken = (number) => page.$eval(head(number), (button) => document.getElementById(button.getAttribute("aria-describedby")).textContent);
+    const spoken = (number) => page.$eval(line(number), (entry) => document.getElementById(entry.getAttribute("aria-describedby")).textContent);
+    /** Ticks or unticks at an item and shows the grade's competences again. */
+    const tick = async (item, number) => {
+      await tickInSheet(page, item.id, curriculum.competences[number - 1].id);
+      await closeBoxes(page);
+    };
     assert.deepEqual([await gap(2), await gap(3)], [null, "red circle"], "Basics and the quiz carry 2, nothing carries 3");
     assert.match(await spoken(3), /No page with learning content.*No graded work/, "both gaps in words");
-    await page.hover(head(3));
+    await page.hover(line(3));
     assert.match(await eventually(tip, (text) => text !== null), /No page with learning content[\s\S]*No graded work/);
     await page.mouse.move(5, 5);
-    await click(page, box(basics, 3));
+    // On the tech sheet, which is of no unit of the quiz: a tick on the presentation would be the quiz's too, and the quiz is graded work.
+    const tech = docker.items[0];
+    await tick(tech, 3);
     assert.equal(await eventually(() => gap(3), "yellow triangle"), "yellow triangle", "content alone lacks graded work");
-    // The quiz of its unit derives 3 from the presentation, so it is taken off again for the homework.
-    await click(page, box(basics, 3));
+    await tick(tech, 3);
     assert.equal(await eventually(() => gap(3), "red circle"), "red circle");
-    await click(page, box(homework, 3));
-    await eventually(() => numbersAt(pages.homework), [3]);
+    await tick(homework, 3);
+    assert.deepEqual(await eventually(() => numbersAt(pages.homework), [3]), [3]);
     assert.equal(await gap(3), "red circle", "graded work is no learning content");
     assert.doesNotMatch(await spoken(3), /No graded work/);
-    assert.deepEqual(await eventually(() => numbersAt(pages.homework), [3]), [3]);
+    assert.equal(await chipOf(homework), label(3));
     assert.equal(await page.evaluate(() => window.slSamePage), true, "no reload");
-    assert.equal(await page.$$eval(".sl-exam-item-text .sl-exam-ticks, .sl-exam-item-divider .sl-exam-ticks", (rows) => rows.length), 0, "a text and a divider have no boxes");
 
-    // One stop for Tab, the arrow keys inside: down skips the text between.
-    assert.equal(await page.$$eval('.sl-exam-tick[tabindex="0"]', (stops) => stops.length), 1);
-    await page.focus(box(basics, 2));
-    const steps = [["ArrowDown", homework, 2], ["ArrowRight", homework, 3], ["End", homework, 4], ["Home", homework, 1], ["ArrowDown", quiz, 1], ["ArrowUp", homework, 1], ["ArrowUp", basics, 1]];
-    for (const [key, item, number] of steps) {
-      await page.keyboard.press(key);
-      assert.equal(await focused(), `${item.id}-${curriculum.competences[number - 1].id}`, key);
-    }
+    // Pointing at a competence marks the bricks that carry it, the derived ones too.
+    const carrying = () => page.$$eval(".sl-exam-item.is-highlighted", (bricks) => bricks.map((brick) => Number(brick.dataset.item)).sort((a, b) => a - b));
+    await page.hover(line(1));
+    assert.deepEqual(await eventually(carrying, (list) => list.length > 0), [basics.id, quiz.id, again.id].sort((a, b) => a - b));
+    await page.mouse.move(5, 5);
+    assert.deepEqual(await eventually(carrying, []), []);
+    await page.focus(line(3));
+    assert.deepEqual(await eventually(carrying, (list) => list.length > 0), [homework.id]);
+    await page.keyboard.press("Escape");
+    await page.$eval(line(3), (entry) => entry.blur());
+
+    // By keyboard: Enter on the mark opens the boxes, Space ticks and unticks.
+    await page.focus(`[data-chip="${basics.id}"]`);
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".sl-exam-grade-sheet.has-choice", { timeout: 10000 });
+    assert.equal(await eventually(focused, `tick-chip-${basics.id}-${curriculum.competences[0].id}`), `tick-chip-${basics.id}-${curriculum.competences[0].id}`);
     await page.keyboard.press("Space");
     assert.deepEqual(await eventually(() => numbersAt(pages.basics), [2]), [2], "Space unticks");
     await page.keyboard.press("Space");
     assert.deepEqual(await eventually(() => numbersAt(pages.basics), [1, 2]), [1, 2]);
-    await page.waitForSelector(`${box(quiz, 1)}.is-derived`, { timeout: 10000 });
+    assert.equal(await eventually(() => chipOf(quiz), `${label(1)} ${label(2)}`), `${label(1)} ${label(2)}`);
+    await closeBoxes(page);
 
-    // Folded, a block shows its counts alone, at the place of the columns.
+    // Folded, a block hides its bricks and their marks; the sheet's list stays.
     await click(page, `[data-focus="fold-${jpa.id}"]`);
     await page.waitForSelector(`.sl-exam-block.is-folded[data-block="${jpa.id}"]`, { timeout: 5000 });
-    assert.deepEqual(await counts(jpa), ["2", "2", "1", ""]);
+    assert.equal(await page.$$eval(`.sl-exam-block[data-block="${jpa.id}"] .sl-exam-tick-chip`, (chips) => chips.filter((chip) => chip.getClientRects().length > 0).length), 0);
+    assert.equal(await page.$$eval(".sl-exam-grade-sheet-competence", (lines) => lines.length), 4);
     await click(page, `[data-focus="fold-${jpa.id}"]`);
     await page.waitForSelector(`.sl-exam-block:not(.is-folded)[data-block="${jpa.id}"]`, { timeout: 5000 });
   });
 
-  test("the columns are no part of what a brick is dragged by; dragged by its body it takes its ticks along", async () => {
+  test("the mark is no part of what a brick is dragged by; dragged by its body it takes its ticks along", async () => {
     await openCurriculum();
     const [jpa, docker] = curriculum.blocks;
     const tech = docker.items[0];
@@ -21224,40 +21339,44 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
       await page.mouse.move(x1, y1);
       await page.mouse.down();
       await page.mouse.move(x2, y2, { steps: 8 });
-      const carried = await page.evaluate(() => document.querySelectorAll(".sl-exam-drag-ghost .sl-exam-tick").length);
+      const carried = await page.evaluate(() => document.querySelector(".sl-exam-drag-ghost") !== null);
       await page.mouse.up();
       return carried;
     };
     const target = `.sl-exam-item[data-item="${jpa.items[2].id}"] .sl-exam-item-body`;
-    assert.equal(await drag(`[data-ticks="${tech.id}"] .sl-exam-tick-cell:last-child`, target), 0, "a press in the columns carries nothing");
-    assert.equal(await drag(`.sl-exam-item[data-item="${tech.id}"] .sl-exam-kind`, target), 4, "the boxes travel with the brick");
+    assert.equal(await drag(`[data-chip="${tech.id}"]`, target), false, "a press on the mark carries nothing");
+    assert.equal(await page.$(".sl-exam-grade-sheet.has-choice"), null, "and opens nothing, released elsewhere");
+    assert.equal(await drag(`.sl-exam-item[data-item="${tech.id}"] .sl-exam-kind`, target), true, "the brick is carried by its body");
     await eventually(async () => (await stored()).blocks[0].items.some((item) => item.path === pages.tech), true);
     curriculum = await stored();
     assert.deepEqual(await numbersAt(pages.tech), [2]);
-    assert.deepEqual([await eventually(() => counts(curriculum.blocks[0]), ["2", "3", "1", ""]), await counts(curriculum.blocks[1])], [["2", "3", "1", ""], ["1", "1", "", ""]]);
+    const moved = curriculum.blocks[0].items.find((item) => item.path === pages.tech);
+    assert.equal(await eventually(() => page.$eval(`.sl-exam-block[data-block="${curriculum.blocks[0].id}"] [data-chip="${moved.id}"]`, (chip) => chip.textContent), curriculum.competences[1].label), curriculum.competences[1].label, "its mark went along");
   });
 
-  test("too narrow for the columns: the number of a brick's competences, opening their boxes; no sideways scroll", async () => {
+  test("a phone's width: the semesters below each other and the sheet below them, a brick's mark opening its boxes; no sideways scroll", async () => {
     await page.setViewport({ width: 400, height: 800 });
     try {
       await openCurriculum();
       const basics = itemOf(pages.basics);
       const chip = `[data-chip="${basics.id}"]`;
       await page.waitForSelector(chip, { timeout: 10000 });
-      assert.equal(await page.$(".sl-exam-ticks"), null);
-      assert.equal(await page.$eval(chip, (button) => button.textContent), "2 competences");
+      const both = `${curriculum.competences[0].label} ${curriculum.competences[1].label}`;
+      assert.equal(await page.$eval(chip, (button) => button.textContent), both);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the page does not scroll sideways");
-      await click(page, chip);
-      await page.waitForSelector(".sl-exam-popover .sl-exam-competence-boxes", { timeout: 5000 });
-      assert.deepEqual(await page.$$eval(".sl-exam-popover input", (boxes) => boxes.map((each) => each.checked)), [true, true, false, false]);
-      await click(page, `.sl-exam-popover input[value="${curriculum.competences[3].id}"]`);
-      assert.equal(await eventually(() => page.$eval(chip, (button) => button.textContent), "3 competences"), "3 competences");
-      await click(page, `.sl-exam-popover input[value="${curriculum.competences[3].id}"]`);
+      const stacked = await page.evaluate(() => {
+        const [first, second] = [...document.querySelectorAll(".sl-exam-semester")].map((each) => each.getBoundingClientRect());
+        const sheet = document.querySelector(".sl-exam-grade-sheet").getBoundingClientRect();
+        return [second.top >= first.bottom - 1, sheet.top >= second.bottom - 1];
+      });
+      assert.deepEqual(stacked, [true, true], "one below the other");
+      await openBoxes(page, basics.id);
+      assert.deepEqual(await page.$$eval(".sl-exam-grade-sheet .sl-exam-competence-boxes input", (boxes) => boxes.map((each) => each.checked)), [true, true, false, false]);
+      await click(page, box(basics, 4));
+      assert.equal(await eventually(() => page.$eval(chip, (button) => button.textContent), `${both} ${curriculum.competences[3].label}`), `${both} ${curriculum.competences[3].label}`);
+      await click(page, box(basics, 4));
       assert.deepEqual(await eventually(() => numbersAt(pages.basics), [1, 2]), [1, 2]);
-      // The first Escape closes the description at the focused box, the second the boxes.
-      await page.keyboard.press("Escape");
-      await page.keyboard.press("Escape");
-      await page.waitForFunction(() => !document.querySelector(".sl-exam-popover"), { timeout: 5000 });
+      await closeBoxes(page);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     } finally {
       await page.setViewport({ width: 1280, height: 900 });
@@ -21408,8 +21527,18 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
   };
   const stored = async (id = curriculum.id) => (await fetchAs(teacher, `/exam/api/curricula/${id}`)).json;
   const labels = async () => (await stored()).competences.map((each) => `${each.label} ${each.name}`);
-  const openCurriculum = async (id = curriculum.id) => (await savedOn(page), openPage(page, `/exam/curricula/${id}/grades/9`, ".sl-exam-competences"));
-  /** The section as it is drawn: each group's row and the labels and names below it. */
+  const openCurriculum = async (id = curriculum.id) => (await savedOn(page), openPage(page, `/exam/curricula/${id}/grades/9`, ".sl-exam-grade-sheet"));
+  const openSubject = async (id = curriculum.id) => (await savedOn(page), openPage(page, `/exam/curricula/${id}`, ".sl-exam-subject-table"));
+  /** Opens a competence's group in the first page's sheet by its card in the grid; with `legal`, a legal competence by its own. */
+  const openGroup = async (id, legal = false) => {
+    await click(page, `[data-focus="${legal ? "legal" : "competence"}-pick-${id}"]`);
+    await page.waitForSelector(`.sl-exam-subject-sheet.has-choice [data-${legal ? "legal" : "competence"}-row="${id}"]`, { timeout: 10000 });
+  };
+  /** The cards of a row of the first page's grid, `regulation` or `taught`: number or label, and name. */
+  const cards = (row) => page.$$eval(`.sl-exam-subject-row[data-row="${row}"] .sl-exam-subject-name`, (all) => all.map((card) => card.textContent.trim().replace(/\s+/g, " ")));
+  /** The competences the sheet of a grade's page lists: `[[the legal competence's name, [label…]]]`. */
+  const sheetGroups = () => page.$$eval(".sl-exam-grade-sheet-group", (groups) => groups.map((group) => [group.querySelector("h3").textContent, [...group.querySelectorAll(".sl-exam-board-label")].map((label) => label.textContent)]));
+  /** What the sheet of the first page shows: each group's row and the labels and names below it. */
   const drawn = () =>
     page.$$eval(".sl-exam-legal", (groups) =>
       groups.map((group) => [
@@ -21473,19 +21602,20 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     await savedOn(admin.page);
   });
 
-  test("two levels: group rows with number, name and count, the competences labelled below; two added to a group in a row", async () => {
+  test("two levels: the cards in the grid, a legal competence in the sheet with number, name and count and its competences labelled below; two added to a group in a row", async () => {
     page = admin.page;
     await page.setViewport({ width: 1280, height: 900 });
-    await openCurriculum();
-    assert.deepEqual(await drawn(), [
-      [`9.1 | ${legalNames[0]} | 2 competences`, ["9.1.1 Backend und REST entwickeln", "9.1.2 Datenanbindung mit JPA"]],
-      [`9.2 | ${legalNames[1]} | 3 competences`, ["9.2.1 Authentifizierung mit OIDC", "9.2.2 Rollen und Rechte", "9.2.3 Tokens erneuern"]],
-    ]);
-    assert.equal(await page.$eval(".sl-exam-competences h2", (heading) => heading.textContent), "Competences (2 legal competences, 5 competences)");
-    assert.equal(await page.$(".sl-exam-legal input[type=checkbox], .sl-exam-legal-row .sl-exam-tick"), null, "nothing is ticked on a legal competence");
-    assert.deepEqual(await page.$$eval(".sl-exam-ticks-number", (numbers) => numbers.map((number) => [number.textContent, number.classList.contains("has-rule")])), [["9.1.1", false], ["9.1.2", false], ["9.2.1", true], ["9.2.2", false], ["9.2.3", false]], "the head carries the labels, with a rule between the groups and no column for a legal competence");
+    await openSubject();
+    assert.deepEqual(await cards("regulation"), [`9.1 ${legalNames[0]}`, `9.2 ${legalNames[1]}`]);
+    assert.deepEqual([...(await cards("taught"))].sort(), ["9.1.1 Backend und REST entwickeln", "9.1.2 Datenanbindung mit JPA", "9.2.1 Authentifizierung mit OIDC", "9.2.2 Rollen und Rechte", "9.2.3 Tokens erneuern"]);
+    assert.match(await page.$eval(".sl-exam-subject-sheet", (sheet) => sheet.innerText), /2 legal competences, 5 competences/);
 
-    const [first] = curriculum.legalCompetences;
+    const [first, second] = curriculum.legalCompetences;
+    await openGroup(first.id, true);
+    assert.deepEqual(await drawn(), [[`9.1 | ${legalNames[0]} | 2 competences`, ["9.1.1 Backend und REST entwickeln", "9.1.2 Datenanbindung mit JPA"]]]);
+    assert.deepEqual(await page.$$eval('.sl-exam-subject-name[aria-pressed="true"]', (all) => all.map((each) => each.textContent.trim().split(" ")[0]).sort()), ["9.1", "9.1.1", "9.1.2"], "its cards are marked in the grid");
+    assert.equal(await page.$(".sl-exam-legal input[type=checkbox], .sl-exam-legal-row .sl-exam-tick"), null, "nothing is ticked on a legal competence");
+
     await click(page, `[data-focus="new-competence-${first.id}"]`);
     for (const [index, name] of ["Deployment mit Docker und Kubernetes", "Testen und Analysieren"].entries()) {
       await page.waitForFunction((key) => document.activeElement?.dataset.focus === key && document.activeElement.value === "", { timeout: 10000 }, `new-competence-field-${first.id}`);
@@ -21498,18 +21628,35 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     await page.keyboard.press("Escape");
     curriculum = await stored();
     assert.deepEqual(curriculum.competences.slice(2, 4).map((each) => [each.label, each.semester, each.legalId]), [["9.1.3", 1, first.id], ["9.1.4", 1, first.id]]);
+
+    // Another card shows its own legal competence instead.
+    await openGroup(second.id, true);
+    assert.deepEqual(await drawn(), [[`9.2 | ${legalNames[1]} | 3 competences`, ["9.2.1 Authentifizierung mit OIDC", "9.2.2 Rollen und Rechte", "9.2.3 Tokens erneuern"]]]);
+
+    // The page of the grade lists both levels in its sheet, for reading, and has no column for either.
+    await openCurriculum();
+    assert.equal(await page.$eval(".sl-exam-grade-sheet h2", (heading) => heading.textContent), "Competences (2 legal competences, 7 competences)");
+    assert.deepEqual(await sheetGroups(), [[`9.1 ${legalNames[0]}`, ["9.1.1", "9.1.2", "9.1.3", "9.1.4"]], [`9.2 ${legalNames[1]}`, ["9.2.1", "9.2.2", "9.2.3"]]]);
+    assert.equal(await page.$(".sl-exam-ticks-head, .sl-exam-ticks"), null);
   });
 
-  test("the regulation's sentence, Lehrstoff and source at a legal competence's row: on mouse-over, on focus, gone by Escape; edited at the row", async () => {
+  test("the regulation's sentence, Lehrstoff and source at a legal competence's card and row: on mouse-over, on focus, gone by Escape; edited at the row", async () => {
     page = admin.page;
-    await openCurriculum();
+    await openSubject();
     const [first, second] = curriculum.legalCompetences;
-    await page.hover(`[data-legal-row="${first.id}"] .sl-exam-legal-name`);
+    await page.hover(`[data-focus="legal-pick-${first.id}"]`);
     const shown = await eventually(tip, (text) => text !== null);
     assert.match(shown, /^9.1 Verteilte Systeme entwickeln und testen\s*First semester/);
     assert.ok(shown.includes(sentence) && shown.includes("Subject matter: REST, JPA, Docker") && shown.includes(source));
     await page.mouse.move(5, 5);
     assert.equal(await eventually(tip, null), null, "gone when the pointer leaves");
+    // A competence's description names its legal competence.
+    await page.hover(`[data-focus="competence-pick-${idOf("9.1.2")}"]`);
+    assert.match(await eventually(tip, (text) => text !== null), /^9\.1\.2 Datenanbindung mit JPA\s*First semester\s*taught in grade 9\s*Legal competence 9.1 Verteilte Systeme entwickeln und testen/);
+    await page.mouse.move(5, 5);
+    assert.equal(await eventually(tip, null), null);
+
+    await openGroup(first.id, true);
     await page.focus(`button[data-focus="legal-name-${first.id}"]`);
     assert.ok((await eventually(tip, (text) => text !== null)).includes(sentence));
     await page.keyboard.press("Escape");
@@ -21517,15 +21664,9 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus), `legal-name-${first.id}`, "the focus stays");
     assert.ok((await page.$eval(`button[data-focus="legal-name-${first.id}"]`, (button) => document.getElementById(button.getAttribute("aria-describedby")).textContent)).includes(sentence), "and assistive technology reads it");
     assert.ok(!(await page.$eval(`[data-legal-row="${first.id}"] .sl-exam-legal-row`, (row) => row.textContent)).includes("Schülerinnen"), "the sentence is not shown in the list");
-    // A competence's description names its legal competence. A scroll would take it away again, so the page rests at its top first.
-    await page.$eval(`.sl-exam-ticks-number[data-competence="${idOf("9.1.2")}"]`, (number) => (document.activeElement?.blur(), number.scrollIntoView({ block: "center" })));
-    await page.mouse.move(5, 5);
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    await page.hover(`.sl-exam-ticks-number[data-competence="${idOf("9.1.2")}"]`);
-    assert.match(await eventually(tip, (text) => text !== null), /^9\.1\.2 Datenanbindung mit JPA\s*First semester\s*taught in grade 9\s*Legal competence 9.1 Verteilte Systeme entwickeln und testen/);
-    await page.mouse.move(5, 5);
 
     // The texts of the second, each saved as it changes.
+    await openGroup(second.id, true);
     assert.equal(await page.$eval(`[data-focus="legal-text-${second.id}"]`, (button) => button.textContent), "Add the regulation text");
     await click(page, `[data-focus="legal-text-${second.id}"]`);
     await page.waitForSelector('.sl-exam-legal-texts [data-legal-field="description"]', { timeout: 5000 });
@@ -21539,132 +21680,167 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     await page.waitForFunction((id) => document.querySelector(`[data-focus="legal-text-${id}"]`)?.textContent === "Regulation text", { timeout: 10000 }, second.id);
   });
 
-  test("moving: by keyboard into the next group, announced; by dragging into another group; a legal competence with its group; every tick stays", async () => {
+  test("moving: by keyboard into the neighbouring group, announced, the sheet going along; by dragging within a group; a legal competence with its group; every tick stays", async () => {
     page = admin.page;
     await post(`/curricula/${curriculum.id}/ticks`, { path: pages.basics, competenceId: idOf("9.1.4"), ticked: true }, "PUT");
-    await openCurriculum();
+    await openSubject();
     const moved = idOf("9.1.4");
-    await page.focus(`[data-focus="competence-${moved}"]`);
-    await page.keyboard.down("Alt");
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.up("Alt");
+    const focusKey = () => page.evaluate(() => document.activeElement?.dataset.focus ?? null);
+    const step = async (id, key) => {
+      await page.focus(`[data-focus="competence-${id}"]`);
+      await page.keyboard.down("Alt");
+      await page.keyboard.press(key);
+      await page.keyboard.up("Alt");
+    };
+    await openGroup(moved);
+    await step(moved, "ArrowDown");
     assert.deepEqual(await eventually(async () => (await labels())[3], "9.2.1 Testen und Analysieren"), "9.2.1 Testen und Analysieren");
     assert.equal(await eventually(told, (text) => text !== ""), "Testen und Analysieren is now competence 1 of 4 in 9.2 Sichere mobile Applikationen.");
-    assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus), `competence-${moved}`, "the focus stays on the grip");
+    assert.equal(await eventually(focusKey, `competence-${moved}`), `competence-${moved}`, "the focus stays on the grip");
+    assert.match((await drawn())[0][0], /^9\.2 \|/, "the sheet shows the group it stands in now");
     curriculum = await stored();
     assert.deepEqual(curriculum.blocks[0].items[0].competences, [moved], "its tick is unchanged");
 
-    // Dragged between 9.1.1 and 1.2: it is 1.2, and the columns stand in the new order.
+    // Rollen und Rechte up to the head of its group and on into 9.1, where it is the last.
+    const dragged = idOf("9.2.3");
+    for (const label of ["9.2.2", "9.2.1", "9.1.4"]) {
+      await step(dragged, "ArrowUp");
+      await eventually(async () => (await stored()).competences.find((each) => each.id === dragged).label, label);
+      assert.equal(await eventually(focusKey, `competence-${dragged}`), `competence-${dragged}`, label);
+    }
+    assert.match((await drawn())[0][0], /^9\.1 \|/);
+    curriculum = await stored();
+
+    // Dragged between 9.1.1 and 9.1.2 within the sheet: it is 9.1.2.
     const point = (selector, part = 0.5) => page.$eval(selector, (node, at) => ((box) => [box.x + box.width / 2, box.y + box.height * at])(node.getBoundingClientRect()), part);
-    const drag = async (from, to, part, lower = from) => {
-      // Both ends in view: the lower one near the window's lower edge, above the band where a drag scrolls the page.
-      await page.$eval(lower, (node) => (node.scrollIntoView({ block: "end" }), window.scrollBy(0, 80)));
+    const drag = async (from, to, part) => {
+      await page.$eval(from, (node) => node.scrollIntoView({ block: "center" }));
       const [x1, y1] = await point(from);
       await page.mouse.move(x1, y1);
       await page.mouse.down();
-      await page.mouse.move(x1, y1 + 12, { steps: 3 });
+      await page.mouse.move(x1, y1 - 12, { steps: 3 });
       // Where the target lies once the drag has begun: the list may have closed up behind what is carried.
       const [x2, y2] = await point(to, part);
       await page.mouse.move(x2, y2, { steps: 10 });
       await page.mouse.up();
     };
-    const dragged = idOf("9.2.3");
     await page.hover(`[data-competence-row="${dragged}"]`);
     await drag(`[data-competence-handle="${dragged}"]`, `[data-competence-row="${idOf("9.1.2")}"]`, 0.2);
     const wanted = ["9.1.1 Backend und REST entwickeln", "9.1.2 Rollen und Rechte", "9.1.3 Datenanbindung mit JPA", "9.1.4 Deployment mit Docker und Kubernetes", "9.2.1 Testen und Analysieren", "9.2.2 Authentifizierung mit OIDC", "9.2.3 Tokens erneuern"];
     assert.deepEqual(await eventually(labels, wanted), wanted);
-    assert.deepEqual(await eventually(() => page.$$eval(".sl-exam-ticks-number", (numbers) => numbers.map((number) => number.dataset.competence)), (ids) => ids[1] === String(dragged)), (await stored()).competences.map((each) => String(each.id)));
+    assert.deepEqual(await eventually(async () => (await drawn())[0][1], wanted.slice(0, 4)), wanted.slice(0, 4), "the sheet stands in the new order");
 
-    // The second legal competence before the first, by keyboard: its competences move with it.
+    // The second legal competence before the first, by keyboard: its competences move with it. And back.
     const [first, second] = curriculum.legalCompetences;
-    await page.focus(`[data-focus="legal-${second.id}"]`);
-    await page.keyboard.down("Alt");
-    await page.keyboard.press("ArrowUp");
-    await page.keyboard.up("Alt");
+    await openGroup(second.id, true);
+    const stepLegal = async (key) => {
+      await page.focus(`[data-focus="legal-${second.id}"]`);
+      await page.keyboard.down("Alt");
+      await page.keyboard.press(key);
+      await page.keyboard.up("Alt");
+    };
+    await stepLegal("ArrowUp");
     assert.deepEqual(await eventually(async () => (await labels()).slice(0, 3), (list) => list[0].startsWith("9.1.1 Testen")), ["9.1.1 Testen und Analysieren", "9.1.2 Authentifizierung mit OIDC", "9.1.3 Tokens erneuern"]);
     assert.equal(await eventually(told, (text) => /legal competence 1 of 2/.test(text)), "Sichere mobile Applikationen is now legal competence 1 of 2.");
-    // And back, by dragging its grip below the other.
-    await page.hover(`[data-legal-row="${second.id}"] .sl-exam-legal-row`);
-    await drag(`[data-legal-handle="${second.id}"]`, `[data-legal-row="${first.id}"] .sl-exam-competence-add`, 0.9, `[data-legal-row="${first.id}"] .sl-exam-competence-add`);
+    assert.equal(await eventually(focusKey, `legal-${second.id}`), `legal-${second.id}`);
+    await stepLegal("ArrowDown");
     assert.deepEqual(await eventually(async () => (await stored()).legalCompetences.map((each) => each.id), [first.id, second.id]), [first.id, second.id]);
     curriculum = await stored();
     assert.deepEqual(curriculum.blocks[0].items[0].competences, [moved]);
   });
 
-  test("a gap is told by a sign and by words and counted in the folded heading; removing a legal competence removes no competence, and Undo links them again", async () => {
+  test("a gap is told by a sign and by words on the card and in the row, and counted on the grade's page; removing a legal competence removes no competence, and Undo links them again", async () => {
     page = admin.page;
-    await openCurriculum();
-    await click(page, '[data-focus="new-legal"]');
-    await page.waitForFunction(() => document.activeElement?.dataset.focus === "new-legal-field", { timeout: 10000 });
+    await openSubject();
+    await click(page, '[data-focus="new-legal-g9"]');
+    await page.waitForFunction(() => document.activeElement?.dataset.focus === "new-legal-field-g9", { timeout: 10000 });
     await page.keyboard.type(legalNames[2]);
     await page.keyboard.press("Enter");
-    await page.waitForFunction(() => document.querySelectorAll(".sl-exam-legal").length === 3, { timeout: 10000 });
+    await page.waitForFunction(() => document.querySelectorAll(".sl-exam-subject-legal").length === 3, { timeout: 10000 });
     await page.keyboard.press("Escape");
+    const card = await page.$eval(".sl-exam-subject-legal.is-gap", (line) => ({ text: line.innerText, sign: line.querySelector(".sl-exam-legal-gap svg") !== null }));
+    assert.deepEqual([/9\.3\s*Projekte dokumentieren[^]*no competence yet/.test(card.text), card.sign], [true, true]);
+    curriculum = await stored();
+    await openGroup(curriculum.legalCompetences[2].id, true);
     const gap = await page.$eval(".sl-exam-legal.is-gap", (group) => ({ row: group.querySelector(".sl-exam-legal-row").textContent, sign: group.querySelector(".sl-exam-legal-gap svg") !== null, add: group.querySelector(".sl-exam-competence-add button")?.getAttribute("aria-label") }));
     assert.deepEqual([/9.3\s*Projekte dokumentieren\s*no competence yet/.test(gap.row), gap.sign, gap.add], [true, true, "Add a competence to 9.3 Projekte dokumentieren"]);
-    assert.equal(await page.$eval(".sl-exam-competences h2", (heading) => heading.textContent), "Competences (3 legal competences, 7 competences, 1 without a competence)");
-    await click(page, '[data-focus="fold-competences"]');
-    await page.waitForFunction(() => document.querySelector(".sl-exam-legal-list").getClientRects().length === 0, { timeout: 5000 });
-    assert.match(await page.$eval(".sl-exam-competences h2", (heading) => heading.textContent), /1 without a competence/);
-    await click(page, '[data-focus="fold-competences"]');
 
-    curriculum = await stored();
     const second = curriculum.legalCompetences[1];
     const before = await labels();
     const ticks = curriculum.blocks[0].items[0].competences;
+    await openGroup(second.id, true);
     await page.hover(`[data-legal-row="${second.id}"] .sl-exam-legal-row`);
     await click(page, `[data-focus="legal-remove-${second.id}"]`);
-    await page.waitForFunction(() => document.querySelector(".sl-exam-legal.is-unlinked") !== null, { timeout: 10000 });
+    // What the sheet showed is gone: it tells of the whole curriculum again.
+    await page.waitForSelector(".sl-exam-subject-sheet:not(.has-choice)", { timeout: 10000 });
     assert.match(await page.$eval(".sl-exam-undo-notice:last-child", (notice) => notice.textContent), /Legal competence Sichere mobile Applikationen removed\. 3 competences are now without a legal competence; no competence and no tick was removed\./);
-    const after = await drawn();
-    assert.deepEqual([after.length, after[2][0], after[2][1]], [3, "Without legal competence | 3 competences", ["9.–.1 Testen und Analysieren", "9.–.2 Authentifizierung mit OIDC", "9.–.3 Tokens erneuern"]]);
+    assert.deepEqual((await cards("taught")).filter((text) => text.startsWith("9.–")), ["9.–.1 Testen und Analysieren", "9.–.2 Authentifizierung mit OIDC", "9.–.3 Tokens erneuern"]);
+    await openGroup(ticks[0]);
+    assert.deepEqual(await drawn(), [["Without legal competence | 3 competences", ["9.–.1 Testen und Analysieren", "9.–.2 Authentifizierung mit OIDC", "9.–.3 Tokens erneuern"]]]);
     assert.deepEqual((await stored()).blocks[0].items[0].competences, ticks);
-    assert.match(await page.$eval(`.sl-exam-ticks-number[data-competence="${ticks[0]}"]`, (number) => number.getAttribute("aria-label")), /^without legal competence, 1, Testen und Analysieren$/);
     await undoAndWait(page, ".sl-exam-undo-notice:last-child .sl-exam-undo");
     assert.deepEqual(await eventually(labels, before), before);
     await page.waitForFunction(() => document.querySelector(".sl-exam-legal.is-unlinked") === null, { timeout: 10000 });
     curriculum = await stored();
+
+    await openCurriculum();
+    assert.equal(await page.$eval(".sl-exam-grade-sheet h2", (heading) => heading.textContent), "Competences (3 legal competences, 7 competences, 1 without a competence)");
   });
 
-  test("a curriculum without legal competences lists its competences without a group row, labelled by their place", async () => {
+  test("a curriculum without legal competences shows its competences in one group, labelled by their place, and the grade's page lists them without a group's name", async () => {
     page = admin.page;
     flat = await post("/curricula", { name: "DDP Flat 9XLC" });
     for (const name of ["Daten modellieren", "Dashboards bauen"]) await post(`/curricula/${flat.id}/competences`, { name, grade: 9 });
+    await openSubject(flat.id);
+    assert.deepEqual([await cards("regulation"), await cards("taught")], [[], ["9.–.1 Daten modellieren", "9.–.2 Dashboards bauen"]]);
+    assert.ok(await page.$('[data-focus="new-legal-g9"]'), "a legal competence can still be added");
+    await openGroup((await stored(flat.id)).competences[0].id);
+    assert.deepEqual(await drawn(), [["Without legal competence | 2 competences", ["9.–.1 Daten modellieren", "9.–.2 Dashboards bauen"]]]);
+    assert.deepEqual(await page.$$eval(".sl-exam-subject-sheet .sl-exam-competence-add button", (buttons) => buttons.map((button) => button.textContent)), ["Add a competence"]);
     await openCurriculum(flat.id);
-    await page.waitForSelector(".sl-exam-competence", { timeout: 10000 });
-    assert.deepEqual(await page.$$eval(".sl-exam-competence", (rows) => rows.map((row) => `${row.querySelector(".sl-exam-competence-number").textContent} ${row.querySelector(".sl-exam-competence-name").textContent.trim()}`)), ["9.–.1 Daten modellieren", "9.–.2 Dashboards bauen"]);
-    assert.deepEqual([await page.$(".sl-exam-legal"), await page.$eval(".sl-exam-competences h2", (heading) => heading.textContent)], [null, "Competences (2)"]);
-    assert.deepEqual(await page.$$eval(".sl-exam-competences-foot button", (buttons) => buttons.map((button) => button.textContent)), ["Add a competence", "Add a legal competence"]);
+    assert.deepEqual([await page.$(".sl-exam-grade-sheet-group"), await page.$eval(".sl-exam-grade-sheet h2", (heading) => heading.textContent), await page.$$eval(".sl-exam-grade-sheet-competence .sl-exam-board-label", (all) => all.map((each) => each.textContent))], [null, "Competences (2)", ["9.–.1", "9.–.2"]]);
   });
 
-  test("4, 12 and 24 competences at 1280 pixels: every label readable in full or the control that opens the list; never sideways", async () => {
+  test("4, 12 and 24 competences at 1280 pixels: every one listed with its label in full and a box each, a brick's mark within its brick; never sideways", async () => {
     wide = await post("/curricula", { name: "WMC Wide 9XLC" });
     await post(`/curricula/${wide.id}/blocks`, { grade: 9, semester: 1, title: "JPA" });
     const [block] = (await stored(wide.id)).blocks;
-    await post(`/curriculum-blocks/${block.id}/items`, { items: [{ kind: "page", path: pages.basics }, { kind: "page", path: pages.homework }] });
+    const { blocks } = await post(`/curriculum-blocks/${block.id}/items`, { items: [{ kind: "page", path: pages.basics }, { kind: "page", path: pages.homework }] });
+    const [basics] = blocks[0].items;
     await page.setViewport({ width: 1280, height: 900 });
     let count = 0;
     const legal = [];
     for (const size of [4, 12, 24]) {
-      // Two competences under each legal competence: with 24 the last labels are 12.1 and 12.2.
+      // Two competences under each legal competence: with 24 the last labels are 12.1 and 12.2. Every one is ticked on Basics.
       while (count < size) {
         if (count % 2 === 0) legal.push((await post(`/curricula/${wide.id}/legal-competences`, { grade: 9, name: `Gesetzes-Kompetenz ${legal.length + 1}` })).added);
         count += 1;
-        await post(`/curricula/${wide.id}/competences`, { name: `Kompetenz ${count}`, legalId: legal.at(-1) });
+        const { added } = await post(`/curricula/${wide.id}/competences`, { name: `Kompetenz ${count}`, legalId: legal.at(-1) });
+        await post(`/curricula/${wide.id}/ticks`, { path: pages.basics, competenceId: added, ticked: true }, "PUT");
       }
       await openCurriculum(wide.id);
-      await page.waitForSelector(".sl-exam-ticks-head, .sl-exam-tick-chip", { timeout: 10000 });
-      const head = await page.$$eval(".sl-exam-ticks-number", (numbers) => numbers.map((number) => ({ label: number.textContent, fits: number.querySelector(".sl-exam-ticks-label").getBoundingClientRect().width <= number.getBoundingClientRect().width - 2, width: number.getBoundingClientRect().width })));
-      const chips = await page.$$eval(".sl-exam-tick-chip", (all) => all.length);
-      assert.ok(head.length === size || (head.length === 0 && chips === 2), `${size}: the columns or the control`);
-      assert.deepEqual(head.filter((each) => !each.fits || each.width < 32 || each.width !== head[0].width), [], `${size}: every label fits its column, all columns alike and no narrower than a box's 32 px`);
-      if (head.length > 0) assert.equal(head.at(-1).label, `9.${size / 2}.2`);
-      assert.equal(await sideways(), false, `${size}: no sideways scrolling`);
+      await page.waitForSelector(".sl-exam-tick-chip", { timeout: 10000 });
+      const listed = await page.$$eval(".sl-exam-grade-sheet-competence .sl-exam-board-label", (all) => all.map((each) => ({ label: each.textContent, fits: each.scrollWidth <= each.clientWidth + 1 })));
+      assert.deepEqual([listed.length, listed.at(-1).label, listed.filter((each) => !each.fits)], [size, `9.${size / 2}.2`, []], `${size}: every label in full`);
+      const mark = await page.$eval(`[data-chip="${basics.id}"]`, (chip) => ({ text: chip.textContent, name: chip.getAttribute("aria-label"), inside: chip.getBoundingClientRect().right <= chip.closest(".sl-exam-item").getBoundingClientRect().right + 1, left: chip.getBoundingClientRect().left >= chip.closest(".sl-exam-item").getBoundingClientRect().left - 1 }));
+      // Up to four labels in full, beyond that the first three and how many more; the mark's name always says how many.
+      assert.deepEqual(mark, { text: size === 4 ? "9.1.1 9.1.2 9.2.1 9.2.2" : `9.1.1 9.1.2 9.2.1 +${size - 3}`, name: `${size} competences, Basics (PRES), JPA`, inside: true, left: true }, `${size}: the mark within its brick`);
+      assert.equal(await page.$$eval(".sl-exam-tick-chip", (all) => all.length), 2);
+      // What reaches past the grid's right edge, by class: named in the message when something does.
+      const wider = await page.$eval(".sl-exam-grade-frame", (frame) => {
+        const edge = frame.getBoundingClientRect().left + frame.clientLeft + frame.clientWidth + 1;
+        return frame.scrollWidth <= frame.clientWidth + 1 ? [] : [...frame.querySelectorAll("*")].filter((each) => each.getClientRects().length > 0 && each.getBoundingClientRect().right > edge).map((each) => `${each.tagName.toLowerCase()}.${each.className}`).slice(0, 6);
+      });
+      assert.deepEqual([await sideways(), wider], [false, []], `${size}: no sideways scrolling`);
+      await openBoxes(page, basics.id);
+      assert.equal(await page.$$eval(".sl-exam-grade-sheet .sl-exam-competence-boxes input:checked", (boxes) => boxes.length), size);
+      assert.equal(await page.$eval(".sl-exam-grade-sheet", (sheet) => sheet.scrollWidth <= sheet.clientWidth + 1), true, `${size}: the boxes fit the sheet`);
+      await closeBoxes(page);
     }
     wide = await stored(wide.id);
   });
 
-  test("the lanes: the columns of a legal competence on one ground from the head down every block, the group without one and a curriculum without any plain; dark mode, contrast, the narrow list", async () => {
+  test("the colours of the legal competences: a swatch at each one's name in a brick's boxes, none for the group without one and for a curriculum without any; dark mode, the signs of what is missing, a phone's width", async () => {
     lanes = await post("/curricula", { name: "WMC 4 Lanes 9XLC" });
     await post(`/curricula/${lanes.id}/blocks`, { grade: 9, semester: 1, title: "JPA" });
     await post(`/curricula/${lanes.id}/blocks`, { grade: 9, semester: 2, title: "Security" });
@@ -21679,143 +21855,69 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     await post(`/curricula/${lanes.id}/competences`, { name: "Teamarbeit", grade: 9 });
     lanes = await stored(lanes.id);
     const single = lanes.competences.find((each) => each.label === "9.2.1").id;
-    // A ticked box, a count and the yellow sign under 2.1; the red sign under the others.
+    // Ticked on a presentation: the yellow sign at 9.2.1, the red one at the others.
     await post(`/curricula/${lanes.id}/ticks`, { path: pages.basics, competenceId: single, ticked: true }, "PUT");
     const setDark = (dark) =>
       page.evaluate((on) => {
         for (const element of document.querySelectorAll("body, #markdown-content")) element.classList.toggle("dark-mode", on);
       }, dark);
-    /**
-     * Per column its label and its ground in the head and in each block (null on the plain page), with the
-     * lowest contrast of the texts (labels, counts) and of the signs (boxes, ticked boxes, marks) on a ground.
-     */
-    const look = () =>
-      page.evaluate(() => {
-        const luminance = (colour) => {
-          const [r, g, b] = colour.match(/[\d.]+/g).slice(0, 3).map((v) => {
-            const c = Number(v) / 255;
-            return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-          });
-          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        };
-        const contrast = (a, b) => {
-          const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-          return (hi + 0.05) / (lo + 0.05);
-        };
-        /** The colour an element's ground has at the client position `x`, null where it has none there. */
-        const groundAt = (element, x) => {
-          const style = getComputedStyle(element);
-          const stops = [...style.backgroundImage.matchAll(/(rgba?\([^)]*\)) (-?[\d.]+)px/g)].map((match) => [match[1], Number(match[2])]);
-          const inset = Number(/-\s*([\d.]+)px/.exec(style.backgroundPositionX)?.[1] ?? 0);
-          const at = x - (element.getBoundingClientRect().right - parseFloat(style.borderRightWidth) - inset - parseFloat(style.backgroundSize));
-          for (let index = 0; index + 1 < stops.length; index += 2) {
-            if (at >= stops[index][1] && at < stops[index + 1][1]) return /^rgba\(.*, 0\)$/.test(stops[index][0]) ? null : stops[index][0];
-          }
-          return null;
-        };
-        const colour = (element, property = "color") => getComputedStyle(element)[property];
-        const head = document.querySelector(".sl-exam-ticks-head > .sl-exam-ticks");
-        const blocks = [...document.querySelectorAll(".sl-exam-block")];
-        const texts = [];
-        const signs = [];
-        const columns = [...head.children].map((number, index) => {
-          const box = number.getBoundingClientRect();
-          const middle = box.left + box.width / 2;
-          const ground = groundAt(head, middle);
-          const cells = [...document.querySelectorAll(".sl-exam-ticks[data-ticks]")].map((row) => row.children[index]);
-          if (ground) {
-            texts.push(contrast(colour(number), ground));
-            for (const count of document.querySelectorAll(`.sl-exam-ticks-counts > :nth-child(${index + 1})`)) texts.push(contrast(colour(count), ground));
-            const sign = number.querySelector(".sl-exam-ticks-gap:not([hidden]) svg");
-            if (sign) signs.push(contrast(colour(sign), ground));
-            for (const cell of cells) {
-              const tick = cell.querySelector(".sl-exam-tick");
-              signs.push(contrast(colour(tick, tick.checked ? "backgroundColor" : "borderTopColor"), ground));
-            }
-          }
-          return { label: number.textContent, head: ground, blocks: blocks.map((block) => groundAt(block, middle)), aligned: cells.every((cell) => Math.abs(cell.getBoundingClientRect().left - box.left) < 0.6) };
-        });
-        // The rows without boxes lie within their block's ground.
-        const within = blocks.every((block) => [...block.querySelectorAll(".sl-exam-item-text, .sl-exam-item-divider, .sl-exam-ticks-counts")].every((row) => row.getBoundingClientRect().top >= block.getBoundingClientRect().top && row.getBoundingClientRect().bottom <= block.getBoundingClientRect().bottom));
-        return { columns, within, dark: columns.filter((each) => each.head).every((each) => luminance(each.head) < 0.1), texts: Math.min(...texts), signs: Math.min(...signs), ticked: document.querySelectorAll(".sl-exam-tick:checked").length, marks: [...document.querySelectorAll(".sl-exam-ticks-gap:not([hidden])")].map((sign) => sign.dataset.gap) };
-      });
+    const swatches = () => page.$$eval(".sl-exam-grade-sheet .sl-exam-competence-boxes-group", (all) => all.map((group) => [group.querySelector(".sl-exam-competence-boxes-heading").textContent, ((swatch) => (swatch ? getComputedStyle(swatch).backgroundColor : null))(group.querySelector(".sl-exam-lane-swatch"))]));
+    const first = lanes.blocks[0].items[0];
 
     await page.setViewport({ width: 1280, height: 900 });
     await openCurriculum(lanes.id);
-    await page.waitForSelector(".sl-exam-ticks-head", { timeout: 10000 });
-    const light = await look();
-    const [a, b, c] = [light.columns[0].head, light.columns[4].head, light.columns[5].head];
-    assert.deepEqual(light.columns.map((each) => [each.label, each.head]), [["9.1.1", a], ["9.1.2", a], ["9.1.3", a], ["9.1.4", a], ["9.2.1", b], ["9.3.1", c], ["9.3.2", c], ["9.–.1", null]], "one ground per legal competence, none for the last group");
-    assert.equal(new Set([a, b, c, null]).size, 4, "each group has a ground of its own");
-    for (const column of light.columns) assert.deepEqual([column.label, column.blocks, column.aligned], [column.label, [column.head, column.head], true], "down the page: both blocks carry the head's ground, the boxes stand on it");
-    assert.equal(light.within, true, "beside a text and a divider and under the counts");
-    assert.deepEqual([light.dark, light.ticked, [...new Set(light.marks)].sort()], [false, 2, ["content", "graded"]]);
-    assert.ok(light.texts >= 4.5 && light.signs >= 3, `light: texts ${light.texts.toFixed(2)}, signs ${light.signs.toFixed(2)}`);
-    assert.deepEqual(await page.$$eval(".sl-exam-ticks-number", (numbers) => numbers.map((number) => number.classList.contains("has-rule"))), [false, false, false, false, true, true, false, true], "the rule between two groups stays");
-
-    // A folded block keeps its ground under its counts.
-    await click(page, `.sl-exam-block[data-block="${lanes.blocks[0].id}"] .sl-exam-block-fold`);
-    await page.waitForSelector(".sl-exam-block.is-folded", { timeout: 10000 });
-    assert.deepEqual((await look()).columns.map((each) => each.blocks[0]), light.columns.map((each) => each.head));
-    await click(page, `.sl-exam-block[data-block="${lanes.blocks[0].id}"] .sl-exam-block-fold`);
-    await page.waitForFunction(() => !document.querySelector(".sl-exam-block.is-folded"), { timeout: 10000 });
-
+    assert.deepEqual(await sheetGroups(), [["9.1 Verteilte Systeme", ["9.1.1", "9.1.2", "9.1.3", "9.1.4"]], ["9.2 Sichere Applikationen", ["9.2.1"]], ["9.3 Projekte", ["9.3.1", "9.3.2"]], ["Without legal competence", ["9.–.1"]]]);
+    assert.deepEqual(await page.$$eval(".sl-exam-grade-sheet-competence", (lines) => lines.map((line) => ((sign) => (sign && !sign.hidden ? sign.dataset.gap : null))(line.querySelector(".sl-exam-ticks-gap")))), ["content", "content", "content", "content", "graded", "content", "content", "content"]);
+    await openBoxes(page, first.id);
+    const light = await swatches();
+    const [a, b, c] = light.map(([, colour]) => colour);
+    assert.deepEqual(light, [["9.1 Verteilte Systeme", a], ["9.2 Sichere Applikationen", b], ["9.3 Projekte", c], ["Without legal competence", null]]);
+    assert.ok(new Set([a, b, c]).size === 3 && [a, b, c].every((colour) => colour && colour !== "rgba(0, 0, 0, 0)"), "each legal competence has a colour of its own");
+    assert.deepEqual(await page.$$eval(".sl-exam-grade-sheet .sl-exam-competence-boxes input", (boxes) => boxes.map((each) => each.checked)), [false, false, false, false, true, false, false, false]);
     await setDark(true);
     try {
-      const dark = await look();
-      assert.deepEqual(dark.columns.map((each) => each.head === null), light.columns.map((each) => each.head === null));
-      assert.equal(new Set(dark.columns.map((each) => each.head)).size, 4);
-      assert.equal(dark.dark, true, "dark grounds");
-      for (const column of dark.columns) assert.deepEqual(column.blocks, [column.head, column.head]);
-      assert.ok(dark.texts >= 4.5 && dark.signs >= 3, `dark: texts ${dark.texts.toFixed(2)}, signs ${dark.signs.toFixed(2)}`);
+      const dark = (await swatches()).map(([, colour]) => colour);
+      assert.ok(new Set(dark.slice(0, 3)).size === 3 && dark[3] === null && dark.slice(0, 3).every((colour) => colour && colour !== "rgba(0, 0, 0, 0)"), "and in the dark mode");
     } finally {
       await setDark(false);
     }
+    await closeBoxes(page);
 
-    // Too narrow for the columns: the list names each legal competence with its ground beside it.
+    // A phone's width: the same names and colours.
     await page.setViewport({ width: 400, height: 800 });
     try {
       await openCurriculum(lanes.id);
-      const chip = `[data-chip="${lanes.blocks[0].items[0].id}"]`;
-      await page.waitForSelector(chip, { timeout: 10000 });
-      await click(page, chip);
-      await page.waitForSelector(".sl-exam-popover .sl-exam-competence-boxes", { timeout: 5000 });
-      const swatches = await page.$$eval(".sl-exam-popover .sl-exam-competence-boxes-group", (all) => all.map((group) => [group.querySelector(".sl-exam-competence-boxes-heading").textContent, ((swatch) => (swatch ? getComputedStyle(swatch).backgroundColor : null))(group.querySelector(".sl-exam-lane-swatch"))]));
-      assert.deepEqual(swatches, [["9.1 Verteilte Systeme", a], ["9.2 Sichere Applikationen", b], ["9.3 Projekte", c], ["Without legal competence", null]]);
+      await openBoxes(page, first.id);
+      assert.deepEqual(await swatches(), light);
       assert.equal(await sideways(), false);
-      await page.keyboard.press("Escape");
-      await page.keyboard.press("Escape");
-      await page.waitForFunction(() => !document.querySelector(".sl-exam-popover"), { timeout: 5000 });
+      await closeBoxes(page);
     } finally {
       await page.setViewport({ width: 1280, height: 900 });
     }
 
-    // Four competences and no legal competence: no ground anywhere.
+    // Four competences and no legal competence: no group and no colour anywhere.
     plain = await post("/curricula", { name: "DDP Plain 9XLC" });
     await post(`/curricula/${plain.id}/blocks`, { grade: 9, semester: 1, title: "Data" });
-    await post(`/curriculum-blocks/${(await stored(plain.id)).blocks[0].id}/items`, { items: [{ kind: "page", path: pages.basics }] });
+    const { blocks } = await post(`/curriculum-blocks/${(await stored(plain.id)).blocks[0].id}/items`, { items: [{ kind: "page", path: pages.basics }] });
     for (const name of ["Modellieren", "Abfragen", "Auswerten", "Darstellen"]) await post(`/curricula/${plain.id}/competences`, { name, grade: 9 });
     await openCurriculum(plain.id);
-    await page.waitForSelector(".sl-exam-ticks-head", { timeout: 10000 });
-    assert.deepEqual(await page.$$eval(".sl-exam-ticks-head > .sl-exam-ticks, .sl-exam-block", (all) => all.map((each) => getComputedStyle(each).backgroundImage)), ["none", "none"]);
+    await openBoxes(page, blocks[0].items[0].id);
+    assert.deepEqual([await page.$(".sl-exam-grade-sheet :is(.sl-exam-lane-swatch, .sl-exam-competence-boxes-group)"), await page.$$eval(".sl-exam-grade-sheet .sl-exam-competence-boxes input", (boxes) => boxes.length)], [null, 4]);
   });
 
-  test("too narrow for the columns: a brick's number of competences opens them under their legal competences", async () => {
+  test("a phone's width: a brick's mark opens its boxes under their legal competences", async () => {
     await page.setViewport({ width: 400, height: 800 });
     try {
       await openCurriculum();
       const basics = curriculum.blocks[0].items[0];
       const chip = `[data-chip="${basics.id}"]`;
       await page.waitForSelector(chip, { timeout: 10000 });
-      assert.deepEqual([await page.$(".sl-exam-ticks"), await page.$eval(chip, (button) => button.textContent), await sideways()], [null, "1 competence", false]);
-      await click(page, chip);
-      await page.waitForSelector(".sl-exam-popover .sl-exam-competence-boxes", { timeout: 5000 });
-      assert.deepEqual(await grouped(".sl-exam-popover"), [[`9.1 ${legalNames[0]}`, ["9.1.1", "9.1.2", "9.1.3", "9.1.4"]], [`9.2 ${legalNames[1]}`, ["9.2.1", "9.2.2", "9.2.3"]]]);
-      assert.deepEqual(await page.$$eval(".sl-exam-popover input", (boxes) => boxes.map((each) => each.checked)), [false, false, false, false, true, false, false]);
+      assert.deepEqual([await page.$(".sl-exam-ticks"), await page.$eval(chip, (button) => button.textContent), await sideways()], [null, "9.2.1", false]);
+      await openBoxes(page, basics.id);
+      assert.deepEqual(await grouped(".sl-exam-grade-sheet"), [[`9.1 ${legalNames[0]}`, ["9.1.1", "9.1.2", "9.1.3", "9.1.4"]], [`9.2 ${legalNames[1]}`, ["9.2.1", "9.2.2", "9.2.3"]]]);
+      assert.deepEqual(await page.$$eval(".sl-exam-grade-sheet .sl-exam-competence-boxes input", (boxes) => boxes.map((each) => each.checked)), [false, false, false, false, true, false, false]);
       assert.equal(await sideways(), false);
-      await page.keyboard.press("Escape");
-      await page.keyboard.press("Escape");
-      await page.waitForFunction(() => !document.querySelector(".sl-exam-popover"), { timeout: 5000 });
+      await closeBoxes(page);
     } finally {
       await page.setViewport({ width: 1280, height: 900 });
     }

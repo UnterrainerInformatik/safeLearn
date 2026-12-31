@@ -259,7 +259,7 @@ describe("a curriculum holds several named forecasts", () => {
   test("two forecasts of one curriculum stay apart: lessons, lessons a week, Undo", () => {
     const { curriculum, lp } = school();
     const other = createForecast(db, curriculum.id, { grade: 4, name: "WMC 4 – Docker first" });
-    assert.deepEqual([other.perWeek, other.semesters[0].lessons.length, other.curriculum], [3, 0, { id: curriculum.id, name: "WMC 4" }]);
+    assert.deepEqual([other.perWeek, other.semesters[0].lessons.length, other.curriculum], [3, 0, { id: curriculum.id, name: "WMC 4", family: "orange" }]);
     setForecast(db, { forecastId: lp }, { lessonsPerWeek: 3, firstSemester: lessonsOf(["A", "B"]), secondSemester: [] });
     setForecast(db, { forecastId: other.id }, { lessonsPerWeek: 2, firstSemester: lessonsOf(["X", "Y"]), secondSemester: [] });
     const lesson = getForecast(db, lp).semesters[0].lessons[0];

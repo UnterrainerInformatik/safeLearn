@@ -32,6 +32,7 @@ import { checkedGrade } from "./competences.js";
 import { checkedNote, checkedPage, checkedText, pageView, testHintsOf } from "./curriculum.js";
 import { homeworkHandoutTitle } from "./handout-title.js";
 import { changedIndices, pull, push, rotate } from "./plan-moves.js";
+import { subjectFamilies } from "./subject-colours.js";
 import { plannedFields, plannedKindOf, setupRow, slideFields, slideReader, sweepSetups } from "./planned-setup.js";
 
 /** Whether the database holds named forecasts yet (migration 048). */
@@ -123,7 +124,7 @@ export function getForecast(db, id, { planned = false } = {}) {
     id: row.id,
     name: row.name,
     grade: row.grade ?? null,
-    curriculum: { id: curriculum.id, name: curriculum.name },
+    curriculum: { id: curriculum.id, name: curriculum.name, family: subjectFamilies(db)(curriculum.name) },
     perWeek: row.per_week,
     semesters: [1, 2].map((semester) => ({
       semester,

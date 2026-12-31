@@ -192,7 +192,7 @@ export function registerBoardRoutes(router, { db, handle, startPage, undo = crea
       teacherPage,
       handle(async (req, res) => {
         const { params, context } = await element(req);
-        res.send(await teacherShell({ db, startPage, req, title: (t) => t("exam.pages.classCurriculum"), context, kind: "class-curriculum", params, current: "curriculum" }));
+        res.send(await teacherShell({ db, startPage, req, title: (t) => t("exam.pages.classCurriculum"), context, kind: "class-curriculum", params, current: "board" }));
       })
     );
   page("/programmes/:id", async (req) => {

@@ -34,11 +34,13 @@ Not in this change: counting what a student was assessed in during an earlier ye
 
 ### Modified Capabilities
 
-- `curriculum`: the frame of a curriculum is changed by an admin alone.
+- `curriculum`: the frame of a curriculum is changed by an admin alone; its pages are built as the board is: the competences open in a sheet on the first page, and on the page of a grade a brick names its ticks and its boxes stand in the sheet.
 - `curriculum-grades`: a course works on the blocks its class places in its grade; the first page's frame is the admin's; taking in a block per course is removed.
 - `competences`: the school's competences and the legal competences are the admin's; a class has a layer of its own (changed, struck, own); what a course owes follows the class.
 - `mcp-planning-tools`: tools for programmes, the class curriculum, a class's layer and prerequisites; the frame's tools are the admin's; `set_course_blocks` is removed.
 - `reader-course-colours`: a curriculum has the colour family of the subject of its name.
+- `exam-navigation`: the bar's Planning list leads to the board.
+- `lesson-forecast`: a lesson plan's page is built as the board is: a band, the grid in a frame of its own, the curriculum in a sheet at its right.
 
 ## Impact
 

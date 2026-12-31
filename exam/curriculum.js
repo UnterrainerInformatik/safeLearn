@@ -24,7 +24,7 @@ import path from "node:path";
 import { parsePageName } from "../material-names.js";
 import { checkedGrade, competencesOf, copyTicks, legalCompetencesOf, ticksOf } from "./competences.js";
 import { hasGrades } from "./course-scope.js";
-import { giveSubjectColours } from "./subject-colours.js";
+import { giveSubjectColours, subjectFamilies } from "./subject-colours.js";
 import { ConflictError, currentYear, ForbiddenError, gradeOfClass, inTransaction, InvalidInputError, NotFoundError, problemAt, scopeSql } from "./classes.js";
 import { coursesChoosing, forecastsOfCurriculum, ownCourseChoosing } from "./forecast.js";
 import { handoutPath, handoutResolves } from "./handout.js";
@@ -364,6 +364,8 @@ export function getCurriculum(db, id, scope = null, { username = null, grade = n
     id: row.id,
     name: row.name,
     fullName: row.full_name ?? "",
+    // The colour family of the subject of its name (`reader-course-colours`), null without one.
+    family: subjectFamilies(db)(row.name),
     grades: gradesOf(db, id),
     ...(only === null ? {} : { grade: only }),
     ...shown,
@@ -450,7 +452,7 @@ export function subjectOf(db, id, scope = null) {
   const courses = coursesUsing(db, id, scope, { currentOnly: true }).map((course) => ({ ...course, grade: gradeOfClass(course.className) }));
   // Its lesson plans by name and grade, each with the courses of the current year that chose it, as the grade's page lists them.
   const forecasts = forecastsOfCurriculum(db, id).map((forecast) => ({ ...forecast, courses: coursesChoosing(db, forecast.id, scope, { currentOnly: true }), count: coursesChoosing(db, forecast.id).length }));
-  return { id: row.id, name: row.name, fullName: row.full_name ?? "", grades, legalCompetences, competences, blocks, told, forecasts, usedBy: coursesUsing(db, id).length, courses, programmes: programmesHolding(db, id) };
+  return { id: row.id, name: row.name, fullName: row.full_name ?? "", family: subjectFamilies(db)(row.name), grades, legalCompetences, competences, blocks, told, forecasts, usedBy: coursesUsing(db, id).length, courses, programmes: programmesHolding(db, id) };
 }
 
 /**

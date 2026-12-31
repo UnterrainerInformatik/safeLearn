@@ -86,7 +86,8 @@ const teacherNames = (column) => column.teachers.map((teacher) => teacher.name ?
  * stay in place - for a pointer over the grid, not over the curriculum beside it.
  */
 const dragView = (view) => ({
-  scroller: () => (view.scroller?.querySelector(":scope > .is-wide") ? view.scroller : null),
+  // A lesson plan's grid always scrolls in its own frame, beside its sheet; a lesson log's only while it is wide.
+  scroller: () => (view.ownFrame || view.scroller?.querySelector(":scope > .is-wide") ? view.scroller : null),
   topEdge: (x) => {
     const grid = view.scroller?.getBoundingClientRect();
     if (!grid || x < grid.left || x > grid.right) return 0;
@@ -1983,7 +1984,8 @@ class PlanView extends ExamElement {
           this.redraw();
         },
       },
-      icon(folded ? "chevron-right" : "chevron-left"),
+      // The arrow points where the panel goes: it stands at the right of a lesson plan, at the left of a lesson log.
+      icon(folded === this.ownFrame ? "chevron-left" : "chevron-right"),
       " ",
       t("exam.plan.curriculum")
     );
@@ -2706,7 +2708,9 @@ class ForecastView extends PlanView {
       }
     }
     if (!this.chosen || !this.lessons.has(this.chosen)) this.chosen = this.firstEmptyFrom();
-    this.root ??= h("div", { class: "sl-exam sl-exam-plan sl-exam-forecast" });
+    this.root ??= h("div", { class: "sl-exam sl-exam-plan sl-exam-forecast sl-exam-board-page" });
+    // The colour family of the curriculum's subject, kept over answers that do not name it.
+    this.family = forecast.curriculum.family ?? this.family ?? "none";
     this.open ??= new Set();
     this.status ??= saveStatus();
     this.startClock(this.dates?.now ?? (this.browserNow ??= browserNow()));
@@ -2744,6 +2748,11 @@ class ForecastView extends PlanView {
     const lesson = openingLesson(this.timedLessons(), this.dates.now, { endsOn: this.dates.year.endsOn });
     const key = [...this.dated].find(([, dated]) => dated === lesson)?.[0];
     return key ? this.root.querySelector(`.sl-exam-plan-cell[data-key="${CSS.escape(key)}"]`) : null;
+  }
+
+  /** The grid scrolls in a frame of its own under its heads, the curriculum in a sheet beside it, as on the board (`class-curriculum`). */
+  get ownFrame() {
+    return true;
   }
 
   /** A lesson plan's panel starts open (planning-quiet-editing D9). */
@@ -2959,18 +2968,30 @@ class ForecastView extends PlanView {
       check: (value) => (/^([1-9]|10)$/.test(value.trim()) ? null : t("exam.forecast.perWeekRange")),
       onSaved: () => this.refresh("per-week", this.scrollState()),
     });
+    // The band above the grid, as the board has it: the subject and its curriculum, the plan's settings, who uses it.
     return h(
       "div",
-      { class: "sl-exam-toolbar sl-exam-forecast-toolbar" },
-      h("a", { href: this.curriculumHref, class: "sl-exam-forecast-curriculum" }, t("exam.forecast.curriculumLink", { name: forecast.curriculum.name })),
-      forecast.grade ? h("span", { class: "sl-exam-forecast-grade" }, t("exam.grades.grade", { grade: forecast.grade })) : null,
-      h("label", { class: "sl-exam-forecast-per-week-label" }, t("exam.forecast.perWeek"), " ", perWeek),
-      // The rows are then the course's weeks (planning-page-insights D5).
-      this.dates ? h("span", { id: "sl-exam-forecast-per-week-unused", class: "sl-exam-quiet sl-exam-forecast-per-week-unused" }, t("exam.forecast.perWeekUnused")) : null,
+      { class: "sl-exam-toolbar sl-exam-board-tools sl-exam-forecast-toolbar" },
+      h(
+        "div",
+        { class: "sl-exam-board-tool" },
+        h("span", { class: "sl-exam-board-tile", "data-family": this.family }, forecast.curriculum.name),
+        h("a", { href: this.curriculumHref, class: "sl-exam-forecast-curriculum" }, t("exam.forecast.curriculumLink", { name: forecast.curriculum.name })),
+        forecast.grade ? h("span", { class: "sl-exam-forecast-grade" }, t("exam.grades.grade", { grade: forecast.grade })) : null
+      ),
+      h(
+        "div",
+        { class: "sl-exam-board-tool" },
+        h("label", { class: "sl-exam-forecast-per-week-label" }, h("span", { class: "sl-exam-board-tool-name" }, t("exam.forecast.perWeek")), " ", perWeek),
+        // The rows are then the course's weeks (planning-page-insights D5).
+        this.dates ? h("span", { id: "sl-exam-forecast-per-week-unused", class: "sl-exam-quiet sl-exam-forecast-per-week-unused" }, t("exam.forecast.perWeekUnused")) : null
+      ),
       this.datesLine(),
       button({ label: t("exam.forecast.copy"), class: "sl-exam-forecast-copy", "aria-haspopup": "dialog", action: () => this.openCopy() }),
       button({ label: t("exam.forecast.delete"), kind: "danger", class: "sl-exam-forecast-delete", "aria-haspopup": "dialog", action: () => this.openDelete() }),
-      h("span", { class: "sl-exam-toolbar-end sl-exam-plan-status" }, this.status)
+      h("span", { class: "sl-exam-toolbar-end sl-exam-plan-status" }, this.status),
+      this.usersLine(),
+      this.marks.line()
     );
   }
 
@@ -3048,14 +3069,16 @@ class ForecastView extends PlanView {
     const parts = [
       pageHelp({ id: "forecast", content: [h("p", {}, t("exam.forecast.help")), h("p", {}, t("exam.slides.helpPlan")), h("p", {}, t("exam.forecast.helpDates")), h("p", {}, t("exam.plan.helpKeys")), ...planningFlow()] }),
       this.copiedNotice(),
-      this.usersLine(),
       this.toolbar(),
-      // The empty plan's notice is the page's empty state, where the grid's lessons would be.
-      empty ? h("div", { class: "sl-exam-forecast-empty" }, h("p", {}, t("exam.forecast.empty")), h("p", { class: "sl-exam-quiet" }, t("exam.forecast.derive"))) : null,
     ];
-    this.scroller = h("div", { class: "sl-exam-plan-scroll sl-exam-scroll" }, this.table());
-    parts.push(this.marks.line(), h("div", { class: `sl-exam-plan-layout has-panel${this.folded ? " is-folded" : ""}` }, this.panel(), this.scroller));
+    const at = this.scroller?.isConnected ? [this.scroller.scrollLeft, this.scroller.scrollTop] : null;
+    // The empty plan's notice is the page's empty state, where the grid's lessons would be.
+    const first = empty ? h("div", { class: "sl-exam-forecast-empty" }, h("p", {}, t("exam.forecast.empty")), h("p", { class: "sl-exam-quiet" }, t("exam.forecast.derive"))) : null;
+    this.scroller = h("div", { class: "sl-exam-plan-scroll sl-exam-scroll sl-exam-board-scroll", tabindex: "-1" }, first, this.table());
+    // The grid first, the curriculum in the sheet at its side: the order of the board.
+    parts.push(h("div", { class: `sl-exam-plan-layout has-panel sl-exam-board-body sl-exam-forecast-body${this.folded ? " is-folded" : ""}`, "data-family": this.family }, this.scroller, this.panel()));
     this.root.replaceChildren(...parts.filter(Boolean));
+    if (at) [this.scroller.scrollLeft, this.scroller.scrollTop] = at;
     this.drawCellTools();
     this.settleStops();
     this.settleChanges();

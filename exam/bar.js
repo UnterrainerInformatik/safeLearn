@@ -18,7 +18,8 @@
  * navigation and opens the creation dialogs.
  */
 
-import { currentYear, getClass, gradeOfClass, getCourse, getYear, listClasses, listCourses, listYears, visibleRecord } from "./classes.js";
+import { currentYear, getClass, gradeOfClass, getCourse, getYear, listClasses, listCourses, listYears, programmeOfClass, visibleRecord } from "./classes.js";
+import { listProgrammes } from "./programmes.js";
 import { semesterToday } from "./gradebook.js";
 import { semesters } from "./grading.js";
 import { embedPlaceholder, wrapInPage } from "../obsidian.js";
@@ -179,7 +180,8 @@ function hasPeriods(db) {
 /**
  * The entries of the Planning list (planning-names-and-tabs D2): the course's
  * curriculum, the lesson plan it chose (left out while it chose none,
- * several-lesson-plans D5) and the course's lesson log; the list of curricula
+ * several-lesson-plans D5), the course's lesson log and the board of the
+ * class's curriculum or of the school's standard; the list of curricula
  * where no course with a curriculum is chosen. `pages` are the `current`
  * names that mark an entry.
  */
@@ -188,6 +190,10 @@ function planningEntries(db, { year, klass, course }, t) {
   const curriculumId = course?.curriculumId ?? null;
   const forecastId = course?.forecast?.id ?? null;
   const grade = curriculumId && klass ? gradeOfClass(klass.name) : null;
+  // The board (`class-curriculum`): the chosen class's curriculum where the class has a study programme, the school's
+  // standard of the first programme otherwise; left out while the school has entered no programme.
+  const first = listProgrammes(db)[0] ?? null;
+  const board = klass && programmeOfClass(db, klass.name) ? `/exam/classes/${klass.id}/curriculum` : first ? `/exam/programmes/${first.id}` : null;
   return [
     {
       name: "curriculum",
@@ -198,6 +204,7 @@ function planningEntries(db, { year, klass, course }, t) {
     },
     forecastId && { name: "lesson-plan", label: t("exam.bar.lessonPlan"), href: `/exam/forecasts/${forecastId}${keep}`, pages: ["forecast"] },
     course && hasPeriods(db) && { name: "lesson-log", label: t("exam.bar.lessonLog"), href: `/exam/courses/${course.id}/plan`, pages: ["plan"] },
+    board && { name: "board", label: t("exam.bar.board"), href: board, pages: ["board"] },
   ].filter(Boolean);
 }
 
@@ -221,7 +228,7 @@ function miscEntries({ year, klass, course }, t, { photos, query }) {
  *
  * `current` names the page shown when it is one of the tabs (`gradebook`,
  * `tests`, `pool`) or an entry of the lists (`curriculum`, `forecast`,
- * `plan`, `calendar`, `photos`); the choices on `pool`, `tests`, `scale` and
+ * `plan`, `board`, `calendar`, `photos`); the choices on `pool`, `tests`, `scale` and
  * `photos` stay on that page. `page` is the page's own name, shown on the
  * phone's line when no tab or entry is current. `t`
  * speaks the reader's language. `photos` offers the photo import, to a

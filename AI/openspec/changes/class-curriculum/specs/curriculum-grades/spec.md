@@ -2,12 +2,14 @@
 
 ### Requirement: The curriculum's first page plans the subject over its grades
 
-A curriculum's page SHALL open on a view of the whole subject: one column for each grade and semester that holds something, in order, and a way to add a grade. It SHALL carry the curriculum's name as its heading and, in this order, what the work on a curriculum goes through:
+A curriculum's page SHALL open on a view of the whole subject, built as the board of a class's curriculum is (`class-curriculum`): a band with the subject's name on its colour (`reader-course-colours`), its full name, the ways to its grades and to the boards that hold it; below it a grid with one column for each grade and semester that holds something, in order, named as the board names a semester (`4 SS`), with a way to add a grade; and a sheet at the side of the grid. The heads of the grid SHALL stay in place while it scrolls. The page SHALL carry the curriculum's name as its heading, and the grid SHALL hold, in this order from the top, what the work on a curriculum goes through:
 
 1. the legal competences, each under the grade and semester the regulation names (`competences`);
 2. the competences each legal competence is divided into;
 3. the grade and semester the school teaches each legal competence and each competence in;
-4. the blocks, by title alone, under the grade and semester they are taught in.
+4. the blocks, by title alone, each a brick in the tint of the subject's colour, under the grade and semester they are taught in.
+
+The first two SHALL stand in one row, where the regulation names them, the third in a row of its own, and the blocks in a third row. While nothing is chosen the sheet SHALL tell where the school departs from the regulation (see "The first page tells where the school departs from the regulation") and SHALL list the curriculum's lesson plans with their grades; a legal competence or a competence chosen in the grid SHALL open there with its fields, as `curriculum` says. On a narrow screen the grid SHALL show one grade at a time and the sheet SHALL stand below it.
 
 On that page a session acting as an admin SHALL be able to add, change, reorder and remove legal competences and competences as `curriculum` says for its competences; to assign a legal competence or a competence to another grade and semester and to take the assignment back; and to add a block to a grade and semester, rename it, reorder it, move it to another grade or semester and remove it. Moving SHALL work by dragging and by keyboard, and every move by keyboard SHALL be announced (`planning-bricks`). Each change SHALL be saved as it is made, and a removal SHALL offer Undo. The items of a block SHALL NOT be shown or changed there: a block and a grade SHALL each lead to the grade's page (see "The curriculum's blocks are filled grade by grade").
 
@@ -93,6 +95,25 @@ A lesson plan that shows through in a course (`lesson-forecast`) SHALL show its 
 
 - **WHEN** `5CHIF` returns `Kubernetes` to the school's place after two of its pages are in the lesson log
 - **THEN** the two entries stay in the lesson log, and the panel lists the block no more
+
+### Requirement: The curriculum's blocks are filled grade by grade
+
+The page of `curriculum` that shows blocks with their items, the ticks of the competences, the presentations still to assess and the lesson plans SHALL show one grade of the curriculum at a time: the blocks of that grade, the lesson plans of that grade (`lesson-forecast`), and as its competences those taught in that grade and every other competence ticked on an item of that grade. It SHALL be built as the board of a class's curriculum is (`class-curriculum`): a band with the subject's name on its colour, the ways to the other grades and the first page and the page's notices; below it the two semesters of the grade side by side as columns, named as the board names a semester (`4 WS`, `4 SS`), their heads in place while the blocks scroll, each block with its head in the tint of the subject's colour; and a sheet at the side that holds the grade's competences, its lesson plans and the presentations still to assess, or the tick boxes of a chosen brick (`curriculum`). On a narrow screen the semesters SHALL stand below each other and the sheet below them. It SHALL name its grade in its heading, SHALL offer the curriculum's other grades and its first page, and SHALL be opened from a course on the grade of that course. What a teacher can do on that page SHALL stay as `curriculum` says, within the grade.
+
+#### Scenario: Grade 4 of WMC
+
+- **WHEN** a teacher opens grade 4 of `WMC`
+- **THEN** the page shows the blocks of grade 4 with their items, the lesson plans of grade 4 and the competences taught in grade 4, and none of grade 5
+
+#### Scenario: A competence of another grade ticked here
+
+- **WHEN** `5.1.3` is taught in grade 5 and ticked on a page of the grade 4 block `Kubernetes`
+- **THEN** the sheet of grade 4 lists `5.1.3` among its competences, and the brick's mark names it
+
+#### Scenario: From a course
+
+- **WHEN** a teacher follows the link to the curriculum on the page of `WMC` of `5AHIF`
+- **THEN** grade 5 of `WMC` opens
 
 ## REMOVED Requirements
 
