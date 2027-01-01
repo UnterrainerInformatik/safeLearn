@@ -43,6 +43,7 @@
  */
 
 import { ConflictError, inTransaction, InvalidInputError, NotFoundError, now, problemAt } from "./classes.js";
+import { placesOf } from "./class-curriculum.js";
 import { courseScope } from "./course-scope.js";
 import { examKinds } from "./grading.js";
 import { columnTickCount, lineIdOfCourse } from "./lines.js";
@@ -942,16 +943,48 @@ export function coversOf(db, lineId) {
 /**
  * The blocks that carry each competence in line `lineId`, by the
  * competence's id, as lists of block ids in the curriculum's order: a block
- * carries what it covers in the line.
+ * carries what it covers in the line, as long as the line uses the block
+ * (`subject-blocks`, design 5). A link to a block the line leaves out or does
+ * not take stays stored and counts for nothing here; `missingOf` names it.
  */
 export function carriersOf(db, curriculumId, lineId) {
   const carriers = new Map();
   if (lineId === null || lineId === undefined || !hasCompetences(db)) return carriers;
+  const places = placesOf(db, curriculumId, lineId);
   const rows = db
     .prepare("SELECT c.competence_id, c.block_id FROM line_block_competence c JOIN curriculum_block b ON b.id = c.block_id WHERE c.line_id = ? AND b.curriculum_id = ? ORDER BY b.grade, b.semester, b.position, b.id")
     .all(lineId, curriculumId);
-  for (const row of rows) carriers.set(row.competence_id, [...(carriers.get(row.competence_id) ?? []), row.block_id]);
+  for (const row of rows) if (places.get(row.block_id)?.used) carriers.set(row.competence_id, [...(carriers.get(row.competence_id) ?? []), row.block_id]);
   return carriers;
+}
+
+/**
+ * The competences missing in line `lineId` (`subject-blocks`, "A competence
+ * that no used block covers is told as missing", design 6): those the line
+ * holds that a block covers there and that no block the line uses covers.
+ * `[{ id, label, name, taughtGrade, legalId, blocks: [{ id, title, reason }]
+ * }]` in the line's order, `blocks` the ones that cover it and are not used,
+ * each with `reason`: `left` for a block of the school's standard the line
+ * leaves out, `notTaken` for an offered block it does not take. A competence
+ * no block covers at all is not among them. Derived, nothing is stored.
+ */
+export function missingOf(db, curriculumId, lineId) {
+  if (lineId === null || lineId === undefined || !hasCompetences(db)) return [];
+  const places = placesOf(db, curriculumId, lineId);
+  const unused = new Map();
+  const carried = new Set();
+  const rows = db
+    .prepare("SELECT c.competence_id, c.block_id FROM line_block_competence c JOIN curriculum_block b ON b.id = c.block_id WHERE c.line_id = ? AND b.curriculum_id = ? ORDER BY b.grade, b.semester, b.position, b.id")
+    .all(lineId, curriculumId);
+  for (const row of rows) {
+    const place = places.get(row.block_id);
+    if (!place) continue;
+    if (place.used) carried.add(row.competence_id);
+    else unused.set(row.competence_id, [...(unused.get(row.competence_id) ?? []), { id: place.id, title: place.title, reason: place.offered ? "notTaken" : "left" }]);
+  }
+  return competencesOf(db, curriculumId, lineId)
+    .filter((competence) => unused.has(competence.id) && !carried.has(competence.id))
+    .map(({ id, label, name, taughtGrade, legalId }) => ({ id, label, name, taughtGrade, legalId, blocks: unused.get(id) }));
 }
 
 /**
@@ -1323,6 +1356,10 @@ export function assessedBy(db, course, competences = competencesOfCourse(db, cou
  * - those covered by a block its class is taught in the grade and the school
  *   places in another.
  *
+ * A competence that only blocks cover that the class does not use is not
+ * owed (`subject-blocks`, "A class is taught only the blocks it uses"): it is
+ * told as missing on the board and the curriculum's first page (`missingOf`).
+ *
  * A course without a grade owes every competence of its class's line, and a
  * course whose class follows no line owes nothing. `competences` are that
  * line's. Derived, nothing is stored.
@@ -1330,8 +1367,10 @@ export function assessedBy(db, course, competences = competencesOfCourse(db, cou
 export function owed(db, course, competences = competencesOfCourse(db, course), scope = courseScope(db, course)) {
   if (scope.whole) return new Set(competences.map((competence) => competence.id));
   const ids = new Set(competences.filter((competence) => competence.taughtGrade === scope.grade).map((competence) => competence.id));
-  if ((scope.movedIn.size === 0 && scope.movedOut.size === 0) || competences.length === 0) return ids;
+  if (competences.length === 0) return ids;
   const lineId = lineIdOfCourse(db, course);
+  if (scope.unused.size > 0) for (const { id } of missingOf(db, course.curriculumId, lineId)) ids.delete(id);
+  if (scope.movedIn.size === 0 && scope.movedOut.size === 0) return ids;
   if (scope.movedOut.size > 0) {
     const carriers = carriersOf(db, course.curriculumId, lineId);
     for (const id of [...ids]) {

@@ -8,6 +8,7 @@
  * blocks that hold one of its pages.
  */
 
+import { courseScope } from "./course-scope.js";
 import { datedLessons, resolveTarget } from "./calendar.js";
 import { now } from "./classes.js";
 import { viennaLocal } from "./client/periods.js";
@@ -141,13 +142,17 @@ const isAhead = (lesson, now) => lesson.date > now.date || (lesson.date === now.
  * `{ blocks: [{ id, title }], blockOf(source) }`, the blocks in the
  * curriculum's order. An item leads to its block; an entry written by hand, or
  * from an item this curriculum does not hold, to the first block with its page.
+ * The blocks `unused`, a set of ids, are none here: a block the course's class
+ * does not use is not told to its students (`subject-blocks`), and a page of
+ * it stands with the pages of no block.
  */
-function blocksOf(db, curriculumId) {
-  const blocks = db.prepare("SELECT id, title FROM curriculum_block WHERE curriculum_id = ? ORDER BY grade, semester, position, id").all(curriculumId);
+function blocksOf(db, curriculumId, unused = new Set()) {
+  const blocks = db.prepare("SELECT id, title FROM curriculum_block WHERE curriculum_id = ? ORDER BY grade, semester, position, id").all(curriculumId).filter((block) => !unused.has(block.id));
   const byItem = new Map();
   const byPath = new Map();
   const items = db.prepare("SELECT i.id, i.path, i.block_id FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE b.curriculum_id = ? ORDER BY b.grade, b.semester, b.position, b.id, i.position, i.id");
   for (const { id, path, block_id: block } of items.all(curriculumId)) {
+    if (unused.has(block)) continue;
     byItem.set(id, block);
     if (path !== null && !byPath.has(path)) byPath.set(path, block);
   }
@@ -168,7 +173,7 @@ function blocksOf(db, curriculumId) {
 export function guideTabs(db, course, plan, page = null) {
   if (!course.curriculum) return { tabs: [], current: null, place: null };
   const lessons = guideLessons(plan);
-  const { blocks, blockOf } = blocksOf(db, course.curriculum.id);
+  const { blocks, blockOf } = blocksOf(db, course.curriculum.id, courseScope(db, course).unused);
   const material = new Map();
   for (const expected of [false, true]) {
     for (const { pages, ...lesson } of lessons) {

@@ -396,6 +396,201 @@ describe("who changes a class's planning (class-curriculum, curriculum-lines)", 
   });
 });
 
+describe("offered blocks and what a line and a class take and leave (subject-blocks)", () => {
+  test("every teacher adds, changes and removes an offered block; the school's standard and the way into and out of it are an admin's; a student is refused", async () => {
+    const made = school();
+    const admin = as(people.admin);
+    const other = as(people.otherTeacher);
+    const student = as(people.student);
+    const blocksUrl = `/curricula/${made.curriculum.id}/blocks`;
+    const added = await call("post", blocksUrl, { grade: 4, semester: 1, title: "Podman", offered: true });
+    assert.equal(added.status, 200);
+    const podman = added.json.blocks.find((block) => block.title === "Podman");
+    assert.deepEqual([podman.offered, podman.used], [true, false]);
+    assert.equal((await call("post", blocksUrl, { grade: 4, semester: 1, title: "OAuth" })).error?.key, "exam.errors.subjectBlocks.standardNew");
+    assert.equal((await call("post", blocksUrl, { grade: 4, semester: 1, title: "Bun", offered: true }, student)).status, 403);
+    // Another teacher renames and moves the offer; neither changes a block of the school's standard.
+    assert.equal((await call("patch", `/curriculum-blocks/${podman.id}`, { title: "Podman 5" }, other)).status, 200);
+    assert.equal((await call("put", `/curriculum-blocks/${podman.id}/move`, { grade: 4, semester: 2 })).status, 200);
+    for (const [method, url, body] of [["patch", `/curriculum-blocks/${made.blocks.kubernetes}`, { title: "K8s" }], ["put", `/curriculum-blocks/${made.blocks.kubernetes}/move`, { semester: 1 }], ["delete", `/curriculum-blocks/${made.blocks.kubernetes}`]]) {
+      const refused = await call(method, url, body);
+      assert.deepEqual([refused.status, refused.error?.key], [403, "exam.errors.subjectBlocks.standard"], `${method} ${url} as a teacher`);
+      assert.equal((await call(method, url, body, student)).status, 403, `${method} ${url} as a student`);
+    }
+    assert.equal((await call("patch", `/curriculum-blocks/${podman.id}`, { title: "Nope" }, student)).status, 403);
+    assert.deepEqual(getCurriculum(db, made.curriculum.id).blocks.map((block) => [block.title, block.grade, block.semester, block.offered]), [["Backend", 4, 1, false], ["Kubernetes", 4, 2, false], ["Podman 5", 4, 2, true], ["Threads", 5, 1, false]]);
+
+    // Into the school's standard and out of it: an admin's, out of it with the preview first.
+    assert.equal((await call("put", `/curriculum-blocks/${podman.id}/offered`, { offered: false })).status, 403);
+    assert.equal((await call("put", `/curriculum-blocks/${made.blocks.backend}/offered`, { offered: true, confirm: true })).status, 403);
+    const into = await call("put", `/curriculum-blocks/${podman.id}/offered`, { offered: false }, admin);
+    assert.deepEqual([into.status, into.json.changed, into.json.offered], [200, true, false]);
+    const asked = await call("put", `/curriculum-blocks/${podman.id}/offered`, { offered: true }, admin);
+    assert.deepEqual([asked.json.changed, asked.json.stops.lines.map((line) => [line.name, line.classes.map((klass) => klass.name)])], [false, [["Standard", ["5ahif", "5bhif"]]]]);
+    assert.equal(getCurriculum(db, made.curriculum.id).blocks.find((block) => block.id === podman.id).offered, false);
+    assert.deepEqual((await call("get", `/curriculum-blocks/${podman.id}/layers`)).json.stops.lines.map((line) => line.name), ["Standard"]);
+    assert.equal((await call("get", `/curriculum-blocks/${podman.id}/layers`, undefined, student)).status, 403);
+    const out = await call("put", `/curriculum-blocks/${podman.id}/offered`, { offered: true, confirm: true }, admin);
+    assert.deepEqual([out.json.changed, out.json.offered], [true, true]);
+    // On the school's board an admin drags an offer into a semester: it is a block of the standard there.
+    const dragged = await call("put", `/programmes/${made.programme}/blocks/${podman.id}`, { grade: 5, semester: 1 }, admin);
+    assert.deepEqual([dragged.json.standard, dragged.json.placed], [true, "5 WS"]);
+    assert.deepEqual(dragged.json.subjects[0].blocks.map((block) => block.title), ["Backend", "Kubernetes", "Threads", "Podman 5"]);
+    assert.equal((await call("put", `/programmes/${made.programme}/blocks/${podman.id}`, { grade: 5, semester: 1 })).status, 403);
+    // A teacher removes an offer with Undo.
+    const bun = (await call("post", blocksUrl, { grade: 4, semester: 1, title: "Bun", offered: true }, other)).json.blocks.find((block) => block.title === "Bun");
+    const removed = await call("delete", `/curriculum-blocks/${bun.id}`);
+    assert.equal(removed.status, 200);
+    assert.ok(removed.undo);
+    assert.equal((await call("post", `/undo/${removed.undo}`)).status, 200);
+    assert.equal(getCurriculum(db, made.curriculum.id).blocks.some((block) => block.id === bun.id && block.offered), true);
+  });
+
+  test("a line's owner takes an offer, gives it back and leaves a block out, each with Undo and with what is missing; anybody else and a student are refused", async () => {
+    const made = school();
+    const admin = as(people.admin);
+    const podman = (await call("post", `/curricula/${made.curriculum.id}/blocks`, { grade: 4, semester: 1, title: "Podman", offered: true })).json.blocks.find((block) => block.title === "Podman").id;
+    const mine = (await call("post", `/curricula/${made.curriculum.id}/lines`, { name: "Dent", copyOf: made.line })).json.id;
+    const base = `/programmes/${made.programme}/lines/${mine}`;
+    const wmc = (answer) => answer.json.subjects[0];
+    // The tray of the line's board holds the offer; the school's board shows it for reading.
+    const shown = await call("get", `${base}/board`);
+    assert.deepEqual([wmc(shown).offers.map((block) => [block.title, block.grade, block.semester, block.offered, block.used]), wmc(shown).left, shown.json.states.unused], [[["Podman", 4, 1, true, false]], [], []]);
+    assert.deepEqual(wmc(await call("get", `/programmes/${made.programme}/board`)).offers.map((block) => block.title), ["Podman"]);
+
+    // Taken where it is meant for, then in a place of the owner's choice.
+    const taken = await call("put", `${base}/blocks/${podman}/use`, { use: true });
+    assert.deepEqual([taken.status, taken.json.placed, taken.json.used, taken.json.offered, taken.json.missing, wmc(taken).offers], [200, "4 WS", true, true, [], []]);
+    assert.deepEqual(wmc(taken).blocks.map((block) => [block.title, block.offered]), [["Backend", false], ["Podman", true], ["Kubernetes", false], ["Threads", false]]);
+    assert.equal((await call("post", `/undo/${taken.undo}`)).status, 200);
+    assert.deepEqual(wmc(await call("get", `${base}/board`)).offers.map((block) => block.title), ["Podman"]);
+    const placed = await call("put", `${base}/blocks/${podman}/use`, { use: true, grade: 5, semester: 1 });
+    assert.deepEqual([placed.json.placed, wmc(placed).blocks.find((block) => block.id === podman).grade], ["5 WS", 5]);
+    // A taken offer is not removed, and the refusal names who takes it.
+    const kept = await call("delete", `/curriculum-blocks/${podman}`);
+    assert.deepEqual([kept.status, kept.error?.key, kept.error?.params?.names], [409, "exam.errors.subjectBlocks.taken", "Dent"]);
+    assert.deepEqual((await call("get", `/curriculum-blocks/${podman}/layers`)).json.takes, { lines: [{ id: mine, name: "Dent" }], classes: [] });
+    const given = await call("put", `${base}/blocks/${podman}/use`, { use: false });
+    assert.deepEqual([given.json.used, wmc(given).offers.map((block) => block.title)], [false, ["Podman"]]);
+
+    // Leaving Kubernetes out: its mark, the competence missing by it, and Undo.
+    const left = await call("put", `${base}/blocks/${made.blocks.kubernetes}/use`, { use: false });
+    assert.deepEqual([left.json.used, left.json.missing.map((each) => [each.label, each.name, each.blocks.map((block) => [block.title, block.reason])])], [false, [["4.1.1", "Kubernetes betreiben", [["Kubernetes", "left"]]]]]);
+    assert.deepEqual([wmc(left).blocks.map((block) => block.title), wmc(left).left.map((block) => [block.title, block.school])], [["Backend", "Threads"], [["Kubernetes", { grade: 4, semester: 2 }]]]);
+    assert.deepEqual(wmc(left).competences.map((each) => [each.name, each.missing, each.missingBlocks.map((block) => block.title)]), [["Kubernetes betreiben", true, ["Kubernetes"]]]);
+    assert.equal((await call("post", `/undo/${left.undo}`)).status, 200);
+    assert.deepEqual(wmc(await call("get", `${base}/board`)).left, []);
+    const again = await call("put", `${base}/blocks/${made.blocks.kubernetes}/use`, { use: false });
+    const back = await call("put", `${base}/blocks/${made.blocks.kubernetes}/use`, { use: true });
+    assert.deepEqual([again.json.used, back.json.used, wmc(back).left], [false, true, []]);
+    assert.equal((await call("put", `${base}/blocks/${podman}/use`, {})).error?.key, "exam.errors.subjectBlocks.use");
+
+    // Not the line's owner, a student, and the line without owners: refused; an admin changes every line.
+    for (const who of [as(people.otherTeacher), as(people.student)]) assert.equal((await call("put", `${base}/blocks/${podman}/use`, { use: true }, who)).status, 403);
+    const standard = `/programmes/${made.programme}/lines/${made.line}`;
+    assert.equal((await call("put", `${standard}/blocks/${podman}/use`, { use: true })).status, 403);
+    assert.equal((await call("put", `${standard}/blocks/${podman}/use`, { use: true }, admin)).json.used, true);
+    assert.equal((await call("get", `${base}/board`)).json.subjects[0].offers.length, 1, "what Standard takes is not Dent's");
+  });
+
+  test("the teacher of the subject in a class takes and leaves for the class, which cuts it loose; Undo lets it follow again; a colleague without the subject and a student are refused", async () => {
+    const made = school();
+    const podman = (await call("post", `/curricula/${made.curriculum.id}/blocks`, { grade: 5, semester: 1, title: "Podman", offered: true })).json.blocks.find((block) => block.title === "Podman").id;
+    const base = `/classes/${made.a.id}/curriculum`;
+    const wmc = (answer) => answer.json.subjects[0];
+    const left = await call("put", `${base}/blocks/${made.blocks.threads}/use`, { use: false });
+    assert.deepEqual([left.status, left.json.used, left.json.cut, wmc(left).follows.own, wmc(left).left.map((block) => block.title)], [200, false, { id: made.line, name: "Standard" }, true, ["Threads"]]);
+    assert.equal((await call("post", `/undo/${left.undo}`)).status, 200);
+    const followed = await call("get", base);
+    assert.deepEqual([wmc(followed).follows.own, wmc(followed).follows.line.name, wmc(followed).left], [false, "Standard", []]);
+    const taken = await call("put", `${base}/blocks/${podman}/use`, { use: true });
+    assert.deepEqual([taken.json.used, taken.json.placed, taken.json.cut?.name, wmc(taken).blocks.some((block) => block.id === podman && block.offered)], [true, "5 WS", "Standard", true]);
+    // The other class, which follows Standard, is untouched.
+    assert.deepEqual(wmc(await call("get", `/classes/${made.b.id}/curriculum`, undefined, as(people.otherTeacher))).offers.map((block) => block.title), ["Podman"]);
+    // Its lesson log names the block the class does not use.
+    const own = await call("put", `${base}/blocks/${made.blocks.threads}/use`, { use: false });
+    assert.equal(own.json.cut, undefined, "planned for itself already");
+    const log = await tool("get_lesson_log", { courseId: made.a.courseId });
+    assert.deepEqual(log.unused.map((each) => [each.title, each.reason]), [["Threads", "left"]]);
+    assert.equal((await call("put", `${base}/blocks/${podman}/use`, { use: false }, as(people.otherTeacher))).status, 403);
+    assert.equal((await call("put", `${base}/blocks/${podman}/use`, { use: false }, as(people.student))).status, 403);
+    assert.equal((await call("put", `/classes/${made.b.id}/curriculum/blocks/${podman}/use`, { use: true })).status, 404, "a class the teacher does not see");
+  });
+});
+
+describe("offered blocks over MCP (mcp-planning-tools)", () => {
+  test("create_block, update_block and delete_block are every teacher's for an offer; `offered` and the standard are an admin's; `use` takes and leaves; the reads tell it", async () => {
+    const made = school();
+    const id = made.curriculum.id;
+    const created = await tool("create_block", { curriculumId: id, title: "Podman", grade: 4, semester: 1 });
+    assert.deepEqual(created.block, { id: created.block.id, title: "Podman", grade: 4, semester: 1, offered: true });
+    const podman = created.block.id;
+    assert.match((await tool("create_block", { curriculumId: id, title: "Bun", grade: 4, semester: 1 }, people.student)).refused, /Forbidden/);
+    const renamed = await tool("update_block", { blockId: podman, title: "Podman 5", semester: 2 }, people.otherTeacher);
+    assert.deepEqual(renamed.block, { id: podman, title: "Podman 5", grade: 4, semester: 2, offered: true });
+    assert.match((await tool("update_block", { blockId: made.blocks.backend, title: "Anders" })).refused, /administration/i);
+    assert.match((await tool("update_block", { blockId: podman, offered: false })).refused, /administration/i);
+    assert.match((await tool("delete_block", { blockId: made.blocks.backend })).refused, /administration/i);
+
+    // The reads: the curriculum names the offer, the board of a line its tray.
+    const read = await tool("get_curriculum", { curriculumId: id });
+    assert.deepEqual(read.blocks.map((block) => [block.title, block.offered, block.used]), [["Backend", false, true], ["Kubernetes", false, true], ["Podman 5", true, false], ["Threads", false, true]]);
+    assert.deepEqual(read.missing, []);
+    const mine = (await tool("create_line", { curriculumId: id, name: "Dent", copyOf: made.line })).id;
+    assert.ok(mine, "a line of the teacher's own");
+    const taken = await tool("set_line_block", { lineId: mine, blockId: podman, use: true, grade: 5, semester: 1 });
+    assert.deepEqual([taken.block.label, taken.block.offered, taken.used, taken.missing, taken.openNeeds], ["5 WS", true, true, [], []]);
+    const left = await tool("set_line_block", { lineId: mine, blockId: made.blocks.kubernetes, use: false });
+    assert.deepEqual([left.used, left.missing.map((each) => [each.label, each.blocks.map((block) => [block.title, block.reason])])], [false, [["4.1.1", [["Kubernetes", "left"]]]]]);
+    const board = await tool("get_class_curriculum", { programmeId: made.programme, lineId: mine, curriculumId: id });
+    const wmc = board.subjects.find((subject) => subject.curriculumId === id);
+    assert.deepEqual([wmc.blocks.map((block) => block.title), wmc.left.map((block) => block.title), wmc.offers.map((block) => block.title)], [["Backend", "Threads", "Podman 5"], ["Kubernetes"], []]);
+    assert.deepEqual(wmc.missing.map((each) => [each.label, each.name]), [["4.1.1", "Kubernetes betreiben"]]);
+    const ofLine = await tool("get_curriculum", { curriculumId: id, lineId: mine });
+    assert.deepEqual(ofLine.blocks.filter((block) => block.title !== "Backend" && block.title !== "Threads").map((block) => [block.title, block.used, block.left, block.taken, block.place ?? null]), [["Kubernetes", false, true, false, null], ["Podman 5", true, false, true, { grade: 5, semester: 1 }]]);
+    assert.deepEqual(ofLine.missing.map((each) => each.label), ["4.1.1"]);
+    assert.match((await tool("set_line_block", { lineId: mine, blockId: podman, use: false }, people.otherTeacher)).refused, /owners|Forbidden/i);
+
+    // A taken offer is not deleted; given back it is.
+    assert.match((await tool("delete_block", { blockId: podman })).refused, /Dent/);
+    await tool("set_line_block", { lineId: mine, blockId: podman, use: false });
+    // For a class: the teacher of the subject, and it cuts the class loose.
+    const forClass = await tool("set_class_block", { classId: made.a.id, blockId: podman, use: true });
+    assert.deepEqual([forClass.used, forClass.cutLoose], [true, { from: { id: made.line, name: "Standard" } }]);
+    assert.match((await tool("set_class_block", { classId: made.a.id, blockId: podman, use: false }, people.otherTeacher)).refused, /do not teach/);
+    await tool("set_class_block", { classId: made.a.id, blockId: podman, use: false });
+
+    // Out of the standard: the preview, then the confirmation; an admin's alone.
+    assert.match((await tool("update_block", { blockId: made.blocks.threads, offered: true, confirm: true })).refused, /administration/i);
+    const asked = await tool("update_block", { blockId: made.blocks.threads, offered: true }, people.admin);
+    assert.deepEqual([asked.changed, asked.block.offered, asked.stops.lines.map((line) => line.name).sort(), asked.stops.classes.map((klass) => klass.name)], [false, false, ["Dent", "Standard"], ["5ahif"]]);
+    const done = await tool("update_block", { blockId: made.blocks.threads, offered: true, confirm: true }, people.admin);
+    assert.deepEqual([done.changed, done.block.offered], [true, true]);
+    const into = await tool("update_block", { blockId: made.blocks.threads, offered: false }, people.admin);
+    assert.deepEqual([into.changed, into.block.offered], [true, false]);
+    const gone = await tool("delete_block", { blockId: podman }, people.otherTeacher);
+    assert.deepEqual([gone.deleted, gone.title], [podman, "Podman 5"]);
+  });
+
+  test("set_curriculum carries `offered`: a teacher adds and removes offers with it and changes nothing of the standard; an admin changes both", async () => {
+    const made = school();
+    const id = made.curriculum.id;
+    const blocksOf = async () => (await tool("get_curriculum", { curriculumId: id })).blocks.map((block) => ({ title: block.title, grade: block.grade, semester: block.semester, offered: block.offered, items: block.items.map((item) => ({ kind: "page", path: item.path })) }));
+    const write = async (blocks, who = people.teacher) => tool("set_curriculum", { curriculumId: id, name: "WMC", fullName: "Web- und Mobile-Computing", blocks }, who);
+    const added = await write([...(await blocksOf()), { title: "Podman", grade: 4, semester: 1, offered: true, items: [{ kind: "page", path: pages.more }] }]);
+    assert.ok(!added.refused, JSON.stringify(added.error?.problems ?? added.error?.cause?.problems ?? added.refused));
+    assert.deepEqual((await blocksOf()).map((block) => [block.title, block.offered, block.items.length]), [["Backend", false, 1], ["Podman", true, 1], ["Kubernetes", false, 1], ["Threads", false, 1]]);
+    assert.match((await write((await blocksOf()).map((block) => (block.title === "Backend" ? { ...block, offered: true } : block)))).refused ?? "", /administration/i);
+    assert.match((await write([...(await blocksOf()), { title: "OAuth", grade: 4, semester: 1, items: [] }])).refused ?? "", /administration/i);
+    const removed = await write((await blocksOf()).filter((block) => block.title !== "Podman"));
+    assert.ok(!removed.refused, removed.refused);
+    assert.deepEqual((await blocksOf()).map((block) => block.title), ["Backend", "Kubernetes", "Threads"]);
+    const byAdmin = await write([...(await blocksOf()).map((block) => (block.title === "Threads" ? { ...block, offered: true } : block)), { title: "OAuth", grade: 4, semester: 1, items: [] }], people.admin);
+    assert.ok(!byAdmin.refused, byAdmin.refused);
+    assert.deepEqual((await blocksOf()).map((block) => [block.title, block.offered]), [["Backend", false], ["OAuth", false], ["Kubernetes", false], ["Threads", true]]);
+  });
+});
+
 describe("programmes and a class's curriculum over MCP (mcp-planning-tools)", () => {
   test("programmes are read by every teacher and written by an admin alone", async () => {
     const made = school();

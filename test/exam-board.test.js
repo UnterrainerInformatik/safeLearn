@@ -4,7 +4,8 @@
  * by keyboard with its announcement and Undo, a class's departure with its
  * marker and arrow, a line's board with its owners and the copy offered to
  * anybody else, the line a class follows and the way back to one, what a
- * block covers, what a block needs, the key date with both fillings, the
+ * block covers, what a block needs, the tray of offered blocks with taking,
+ * giving back and leaving out (`subject-blocks`), the key date with both fillings, the
  * competences edited in the row and in the sheet, the sheet's three states
  * kept in the address, who may change what, both themes and a phone's width.
  *
@@ -19,8 +20,8 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { after, afterEach, before, beforeEach, describe, test } from "node:test";
 
-import { applicationUrl, click, eventually, keepEvidenceOnFailure, openPage, reauthenticate, setPreferences, sharedSession, shutdown, useExamModule } from "./harness.js";
-import { setBlockNeeds, setLineBlock } from "../exam/class-curriculum.js";
+import { applicationUrl, click, eventually, keepEvidenceOnFailure, openPage, reauthenticate, setPreferences, sharedSession, shutdown, undoAndWait, useExamModule } from "./harness.js";
+import { setBlockNeeds, setLineBlock, setLineBlockUse } from "../exam/class-curriculum.js";
 import { createClass, createCourse, createYear, setCurrentYear, updateCourse } from "../exam/classes.js";
 import { addCompetence, addLegalCompetence } from "../exam/competences.js";
 import { addBlock, addItems, createCurriculum } from "../exam/curriculum.js";
@@ -67,7 +68,12 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
   let student;
   let made;
   const shots = process.env.SAFELEARN_TEST_SHOTS;
-  const shot = async (page, name) => (shots ? page.screenshot({ path: path.join(shots, `board-${name}.png`), fullPage: true }) : null);
+  /** With `SAFELEARN_TEST_SHOTS`: a picture, and the page's markup beside it, which another browser can lay out with the real stylesheets. */
+  const shot = async (page, name) => {
+    if (!shots) return;
+    await page.screenshot({ path: path.join(shots, `board-${name}.png`), fullPage: true });
+    await writeFile(path.join(shots, `board-${name}.html`), await page.content());
+  };
   const focusedBlock = (page) => page.evaluate(() => document.activeElement?.closest("[data-block]")?.dataset.block ?? null);
   const announced = (page) => page.evaluate(() => [...document.querySelectorAll('[aria-live="polite"], [role="status"]')].map((live) => live.textContent.trim()).filter(Boolean).join(" | "));
   /** Where each brick of a subject stands: `["Backend 4 WS", …]` by column. */
@@ -201,7 +207,7 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     const { wmc, pose, programme } = made;
     await openPage(page, `/exam/programmes/${programme}`, ".sl-exam-board-brick");
     assert.equal(await page.$eval("#markdown-content h1", (heading) => heading.innerText.trim()), "Board Test: the school's standard");
-    assert.deepEqual(await page.$$eval(".sl-exam-board-semester strong", (heads) => heads.map((head) => head.innerText)), ["1 WS", "1 SS", "2 WS", "2 SS", "3 WS", "3 SS", "4 WS", "4 SS", "5 WS", "5 SS"]);
+    assert.deepEqual(await page.$$eval(".sl-exam-board-semester[data-column] strong", (heads) => heads.map((head) => head.innerText)), ["1 WS", "1 SS", "2 WS", "2 SS", "3 WS", "3 SS", "4 WS", "4 SS", "5 WS", "5 SS"]);
     assert.deepEqual(await page.$$eval(".sl-exam-board-subject", (heads) => heads.map((head) => head.innerText.replace(/\s+/g, " ").trim())), ["BPOSE Programming", "BWMC Web and Mobile Computing"]);
     assert.deepEqual(await bricks(page, wmc.id), ["Backend 4 WS", "Kubernetes 4 SS", "Architecture 5 WS", "Queues 5 SS"]);
     // The grades the table of lessons names no lessons for are set apart, and said to a screen reader.
@@ -437,7 +443,7 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     assert.doesNotMatch(await page.$eval(`[data-subject-head="${pose.id}"]`, (head) => head.innerText), /your subject/);
     assert.match(await sheetText(page), /You change for 5XHBT: BWMC\. Everything else is for reading/);
     // The column heads name the class's school years; the one of today says so.
-    assert.deepEqual(await page.$$eval(".sl-exam-board-semester", (heads) => heads.slice(6).map((head) => head.innerText.replace(/\s+/g, " ").trim())).then((heads) => heads.map((head) => head.replace(/ running$/, ""))), [
+    assert.deepEqual(await page.$$eval(".sl-exam-board-semester[data-column]", (heads) => heads.slice(6).map((head) => head.innerText.replace(/\s+/g, " ").trim())).then((heads) => heads.map((head) => head.replace(/ running$/, ""))), [
       `4 WS ${yearOf(start - 1).name.slice(2)}`,
       `4 SS ${yearOf(start - 1).name.slice(2)}`,
       `5 WS ${yearOf(start).name.slice(2)}`,
@@ -664,6 +670,174 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => document.querySelector(".sl-exam-board-competence") === null, { timeout: 10000 });
     assert.doesNotMatch(page.url(), /subject=/);
+  });
+
+  test("offered blocks: the tray, an offer taken by dragging, by keyboard and in the sheet and given back, a block left out with its mark and what is missing, an offer added from the board; not allowed on a colleague's line; an admin takes a block out of the standard after the preview; a phone", async () => {
+    const page = teacher.page;
+    const { wmc, programme, mine, colleague } = made;
+    const before = page.viewport();
+    let offers;
+    {
+      const { db } = openDatabase(run.databasePath);
+      try {
+        const add = (title, semester) => addBlock(db, wmc.id, { grade: 4, semester, title, offered: true }).blocks.find((block) => block.title === title).id;
+        offers = { Podman: add("Podman", 1), Flutter: add("Flutter", 2) };
+        // The teacher's line takes Podman where it is meant for.
+        setLineBlockUse(db, mine, offers.Podman, true, { programmeId: programme, username: teacher.username.toLowerCase() });
+      } finally {
+        db.close();
+      }
+    }
+    const tray = `.sl-exam-board-tray[data-subject="${wmc.id}"]`;
+    const inTray = (on = page) => on.$$eval(`${tray} .sl-exam-board-brick`, (list) => list.map((each) => each.innerText.replace(/\s+/g, " ").trim()));
+    const taught = async (on = page) => (await bricks(on, wmc.id)).filter((each) => !each.includes("NaN"));
+    /** Opens a brick's sheet. A redraw that follows a saved change may replace the brick under the pointer: then once more. */
+    const open = async (selector, on = page) => {
+      await click(on, selector);
+      if (await on.waitForSelector(`${selector}.is-chosen`, { timeout: 2500 }).catch(() => null)) return;
+      await click(on, selector);
+      await on.waitForSelector(`${selector}.is-chosen`, { timeout: 10000 });
+    };
+    try {
+      await openPage(page, `/exam/programmes/${programme}?line=${mine}`, ".sl-exam-board-brick");
+      // The tray ends the row: the offer the line does not take, told apart in words and by a dashed outline; the taken one stands in its semester and says so.
+      assert.equal(await page.$eval(".sl-exam-board-tray-head strong", (head) => head.innerText.trim()), "Offers");
+      assert.deepEqual(await inTray(), ["Flutter Offer for 4 SS"]);
+      assert.equal(await page.$eval(`${tray} ${brick(offers.Flutter)}`, (element) => getComputedStyle(element).borderTopStyle), "dashed");
+      assert.ok((await taught()).includes("Podman 4 WS"));
+      assert.match(await page.$eval(brick(offers.Podman), (element) => element.innerText), /not in the school's standard/);
+      assert.ok(await page.evaluate((selector) => document.querySelector(selector).getBoundingClientRect().left >= document.querySelector('.sl-exam-board-semester[data-column="9"]').getBoundingClientRect().right - 1, tray), "the tray stands after the last semester");
+      await shot(page, "offers-tray");
+
+      // Taken by dragging into a semester, with Undo.
+      await drag(page, `${tray} ${brick(offers.Flutter)}`, cell(wmc.id, 5, 2));
+      assert.ok((await eventually(() => taught(), (list) => list.includes("Flutter 5 SS"))).includes("Flutter 5 SS"));
+      assert.deepEqual(await inTray(), []);
+      assert.match(await eventually(() => announced(page), (text) => /Mine takes .Flutter. in 5 SS/.test(text)), /Mine takes .Flutter. in 5 SS/);
+      await undo(page);
+      assert.deepEqual(await eventually(() => inTray(), (list) => list.length === 1), ["Flutter Offer for 4 SS"]);
+      // By keyboard: from the tray into the row's last semester, and past it back into the tray.
+      await page.focus(`${tray} ${brick(offers.Flutter)}`);
+      await altArrow(page, "ArrowLeft");
+      assert.ok((await eventually(() => taught(), (list) => list.includes("Flutter 5 SS"))).includes("Flutter 5 SS"));
+      assert.equal(await eventually(() => focusedBlock(page), String(offers.Flutter)), String(offers.Flutter));
+      await altArrow(page, "ArrowRight");
+      assert.deepEqual(await eventually(() => inTray(), (list) => list.length === 1), ["Flutter Offer for 4 SS"]);
+      assert.match(await eventually(() => announced(page), (text) => /Mine gave .Flutter. back/.test(text)), /Mine gave .Flutter. back/);
+      // Dragged back into the tray as well.
+      await altArrow(page, "ArrowLeft");
+      await eventually(() => taught(), (list) => list.includes("Flutter 5 SS"));
+      await drag(page, brick(offers.Flutter), tray);
+      assert.deepEqual(await eventually(() => inTray(), (list) => list.length === 1), ["Flutter Offer for 4 SS"]);
+      // In the sheet: what the block is, and "Take", which places it where it is meant for; then "Give back".
+      await open(`${tray} ${brick(offers.Flutter)}`);
+      assert.match(await sheetText(page), /Flutter[^]*Offer, not in the school's standard; meant for 4 SS[^]*Mine\s+not taken/);
+      await click(page, '[data-focus="take"]');
+      assert.ok((await eventually(() => taught(), (list) => list.includes("Flutter 4 SS"))).includes("Flutter 4 SS"));
+      assert.match(await sheetText(page), /Mine\s+4 SS, taken/);
+      await click(page, '[data-focus="give-back"]');
+      assert.deepEqual(await eventually(() => inTray(), (list) => list.length === 1), ["Flutter Offer for 4 SS"]);
+
+      // Every change left its notice with Undo at the foot of the page: a fresh page for what follows.
+      await openPage(page, `/exam/programmes/${programme}?line=${mine}`, ".sl-exam-board-brick");
+      // Leaving Kubernetes out: a mark in the school's place and no arrow, the competence missing by it announced and marked.
+      await open(brick(wmc.blocks.Kubernetes));
+      assert.match(await sheetText(page), /School\s+4 SS/);
+      await click(page, '[data-focus="leave-out"]');
+      const mark = `${cell(wmc.id, 4, 2)} .sl-exam-board-marker.is-left`;
+      await page.waitForSelector(mark, { timeout: 10000 });
+      assert.equal(await page.$eval(mark, (element) => element.innerText.trim()), "Kubernetes, left out");
+      assert.equal((await taught()).some((each) => each.startsWith("Kubernetes")), false);
+      assert.equal(await page.$$eval(".sl-exam-board-links .sl-exam-board-departure", (arrows) => arrows.length), 0);
+      assert.match(await eventually(() => announced(page), (text) => /leaves .Kubernetes. out/.test(text)), /Mine leaves .Kubernetes. out\. Competence 4\.1\.2 is missing by that/);
+      assert.match(await sheetText(page), /Mine\s+left out[^]*Teach again/);
+      await click(page, `[data-subject-head="${wmc.id}"]`);
+      await page.waitForSelector(".sl-exam-board-competence.is-missing", { timeout: 10000 });
+      assert.match(await page.$eval(".sl-exam-board-competence.is-missing", (element) => element.innerText), /Run Kubernetes[^]*missing/);
+      assert.match(await sheetText(page), /Missing competences \(1\)[^]*Run Kubernetes[^]*Kubernetes[^]*left out/);
+      await shot(page, "offers-left-out");
+      // The mark opens the block's sheet, where it is taught again; Undo of leaving out works the same way.
+      await click(page, mark);
+      await click(page, '[data-focus="teach-again"]');
+      assert.ok((await eventually(() => taught(), (list) => list.includes("Kubernetes 4 SS"))).includes("Kubernetes 4 SS"));
+      assert.equal(await page.$(mark), null);
+      // Undo of leaving out brings the block back as well.
+      await openPage(page, `/exam/programmes/${programme}?line=${mine}`, ".sl-exam-board-brick");
+      await open(brick(wmc.blocks.Backend));
+      await click(page, '[data-focus="leave-out"]');
+      await page.waitForSelector(`${cell(wmc.id, 4, 1)} .sl-exam-board-marker.is-left`, { timeout: 10000 });
+      await undoAndWait(page, ".sl-exam-undo-notices .sl-exam-undo");
+      assert.ok((await eventually(() => taught(), (list) => list.includes("Backend 4 WS"))).includes("Backend 4 WS"));
+      assert.equal(await page.$(".sl-exam-board-marker.is-left"), null);
+
+      // "Offer a block" in the tray: a title and a semester of the subject.
+      await click(page, `[data-offer-add="${wmc.id}"]`);
+      await page.waitForSelector(`[data-offer-title="${wmc.id}"]`, { timeout: 10000 });
+      assert.deepEqual(await page.$$eval(`${tray} .sl-exam-board-offer-form option`, (options) => options.map((option) => option.innerText)), ["4 WS", "4 SS", "5 WS", "5 SS"], "the semesters the subject is taught in");
+      await page.select(`${tray} .sl-exam-board-offer-form select`, "7");
+      await page.type(`[data-offer-title="${wmc.id}"]`, "Bun");
+      await page.keyboard.press("Enter");
+      assert.deepEqual(await eventually(() => inTray(), (list) => list.length === 2), ["Flutter Offer for 4 SS", "Bun Offer for 4 SS"]);
+      assert.match(await eventually(() => announced(page), (text) => /Bun/.test(text)), /.Bun. is now an offer in BWMC, meant for 4 SS/);
+
+      // A narrow screen: the tray stands below the subject's row, and the page does not scroll sideways.
+      await page.setViewport({ width: 390, height: 844 });
+      await openPage(page, `/exam/programmes/${programme}?line=${mine}`, ".sl-exam-board-brick");
+      const narrow = await page.evaluate((selector) => {
+        const trayBox = document.querySelector(selector).getBoundingClientRect();
+        const head = document.querySelector(`[data-subject-head="${document.querySelector(selector).dataset.subject}"]`).getBoundingClientRect();
+        return { below: trayBox.top >= head.bottom - 1, named: getComputedStyle(document.querySelector(`${selector} .sl-exam-board-tray-name`)).display !== "none", noHead: getComputedStyle(document.querySelector(".sl-exam-board-tray-head")).display === "none", fits: document.documentElement.scrollWidth <= window.innerWidth + 1 };
+      }, tray);
+      assert.deepEqual(narrow, { below: true, named: true, noHead: true, fits: true });
+      await shot(page, "offers-phone");
+      await page.setViewport(before);
+
+      // A colleague's line: the tray is for reading - no brick is dragged out of it, the sheet offers neither "Take" nor "Leave out" - and the way to offer a block is there.
+      await openPage(page, `/exam/programmes/${programme}?line=${colleague}`, ".sl-exam-board-brick");
+      assert.equal((await inTray()).length, 3, "Podman, Flutter and Bun: the colleague's line takes none");
+      assert.equal(await page.$$eval(`${tray} .sl-exam-board-brick[data-draggable]`, (list) => list.length), 0);
+      await open(`${tray} ${brick(offers.Flutter)}`);
+      assert.equal(await page.$('[data-focus="take"]'), null);
+      await open(brick(wmc.blocks.Backend));
+      assert.equal(await page.$('[data-focus="leave-out"]'), null);
+      assert.ok(await page.$(`[data-offer-add="${wmc.id}"]`));
+      await page.focus(`${tray} ${brick(offers.Flutter)}`);
+      await altArrow(page, "ArrowLeft");
+      assert.equal((await inTray()).length, 3);
+
+      // The school's standard as an admin: every offer in the tray; a block out of the standard names who stops teaching it first, and nothing changes until it is confirmed.
+      const school = admin.page;
+      await openPage(school, `/exam/programmes/${programme}`, ".sl-exam-board-brick");
+      assert.deepEqual(await inTray(school), ["Podman Offer for 4 WS", "Flutter Offer for 4 SS", "Bun Offer for 4 SS"]);
+      await open(brick(wmc.blocks.Kubernetes), school);
+      await click(school, '[data-focus="out-of-standard"]');
+      await school.waitForSelector('[data-focus="out-confirm"]', { timeout: 10000 });
+      assert.match(await sheetText(school), /Take .Kubernetes. out of the school's standard\?[^]*stop teaching the block until they take it:[^]*Line Mine\s+Line Standard \(followed by: 5XHBT\)[^]*Take out of the school's standard\s+Cancel/);
+      assert.ok((await taught(school)).includes("Kubernetes 4 SS"), "nothing changed yet");
+      await click(school, '[data-focus="out-confirm"]');
+      assert.ok((await eventually(() => inTray(school), (list) => list.length === 4)).includes("Kubernetes Offer for 4 SS"));
+      // The block stays chosen: its sheet is open, and the tray, which folds above three offers, shows it. Back into the standard there.
+      await school.waitForSelector(`${tray} ${brick(wmc.blocks.Kubernetes)}.is-chosen`, { timeout: 10000 });
+      assert.match(await school.$eval(`[data-tray-fold="${wmc.id}"]`, (fold) => `${fold.getAttribute("aria-expanded")} ${fold.innerText.replace(/\s+/g, " ").trim()}`), /^true 4 offers$/);
+      await click(school, '[data-focus="into-standard"]');
+      assert.ok((await eventually(() => taught(school), (list) => list.includes("Kubernetes 4 SS"))).includes("Kubernetes 4 SS"));
+      // An offer dragged into a semester becomes a block of the standard there.
+      const bun = (await api(admin, `/programmes/${programme}/board`)).json.subjects.find((each) => each.curriculumId === wmc.id).offers.find((block) => block.title === "Bun").id;
+      await drag(school, `${tray} ${brick(bun)}`, cell(wmc.id, 5, 2));
+      assert.ok((await eventually(() => taught(school), (list) => list.includes("Bun 5 SS"))).includes("Bun 5 SS"));
+      assert.deepEqual(await inTray(school), ["Podman Offer for 4 WS", "Flutter Offer for 4 SS"]);
+    } finally {
+      await page.setViewport(before).catch(() => {});
+      const { db } = openDatabase(run.databasePath);
+      try {
+        // The subject as the other checks know it: no offer, every block in the standard, nothing left out.
+        db.prepare("UPDATE curriculum_block SET offered = 0 WHERE curriculum_id = ? AND title IN ('Backend', 'Kubernetes', 'Architecture', 'Queues')").run(wmc.id);
+        db.prepare("DELETE FROM curriculum_block WHERE curriculum_id = ? AND title NOT IN ('Backend', 'Kubernetes', 'Architecture', 'Queues')").run(wmc.id);
+        db.exec("DELETE FROM line_block_left");
+      } finally {
+        db.close();
+      }
+    }
   });
 
   test("both themes and a phone: readable bricks and tiles, the sheet below the board, nothing wider than the screen; the links that lead here", async () => {

@@ -30,7 +30,7 @@ and other blocks than the class has followed so far.
 **Wants:** `Podman` instead of `Docker`, other KKs, and then the difference: what the class has not had that the new line needs, and what it had that the new line does not teach.
 
 **Today**
-- Striking and adding KKs for the class. Nothing for blocks (UC-T3).
+- Striking and adding KKs for the class. For blocks: the class takes an offered block and leaves one of the standard out (`subject-blocks`, UC-T3), which cuts it loose like any change of its own.
 
 **Missing**
 - **No comparison of two lines for one class**: held and assessed under the old order against what the new order still expects. This is the core of the takeover and exists nowhere.

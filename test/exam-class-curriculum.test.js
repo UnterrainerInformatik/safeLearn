@@ -408,6 +408,7 @@ describe("a class follows a line, is cut loose and finds back (curriculum-lines)
     const loses = {
       competences: [{ id: kafka, name: "Kafka Streams einsetzen", ticks: 1 }],
       places: [{ blockId: kubernetes, title: "Kubernetes", own: { grade: 5, semester: 1 }, line: { grade: 4, semester: 2 } }],
+      blocks: [],
     };
     const preview = followLine(db, made.cohort, made.id, made.line);
     assert.deepEqual([preview.followed, preview.line.name, preview.loses], [false, "Standard", loses]);

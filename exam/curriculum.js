@@ -7,8 +7,15 @@
  * is stored as a `text` that is its title and names its settings
  * (`planned-setup.js`, assessments-from-planning D2).
  *
- * Every teacher reads and changes every curriculum; who may call is decided
- * by the routes and the MCP tools. Positions are dense integers, rewritten in
+ * A block stands in the school's standard or is offered (`subject-blocks`):
+ * an offered block is one the school does not teach, which a line or a class
+ * takes. Its grade and semester are the place it is meant for, and it is
+ * ordered among the offered blocks of that semester.
+ *
+ * Every teacher reads every curriculum and changes what its blocks hold; who
+ * may call is decided by the routes and the MCP tools, but for the frame's
+ * one rule that sits on the block (`requireBlockChange`): a block of the
+ * school's standard is an admin's, an offered block every teacher's. Positions are dense integers, rewritten in
  * one transaction per move. A page item's kind (`material-names`) is read from
  * the page's name at every read and never stored; an item whose path names no
  * page is kept and reads as dead.
@@ -22,9 +29,9 @@
 import path from "node:path";
 
 import { parsePageName } from "../material-names.js";
-import { carriersOf, checkedGrade, competencesOf, copyTicks, coverableOf, coversOf, legalCompetencesOf, ticksOf } from "./competences.js";
-import { currentClassOf } from "./class-curriculum.js";
-import { defaultLineId, effectiveLine, getLine, hasLines, linesOf, mayChangeLine, namedOwners } from "./lines.js";
+import { carriersOf, checkedGrade, competencesOf, copyTicks, coverableOf, coversOf, legalCompetencesOf, missingOf, ticksOf } from "./competences.js";
+import { currentClassOf, hasOffered, placesOf } from "./class-curriculum.js";
+import { defaultLineId, effectiveLine, followersOf, getLine, hasLines, layersNamed, linesOf, mayChangeLine, namedOwners } from "./lines.js";
 import { hasGrades } from "./course-scope.js";
 import { giveSubjectColours, subjectFamilies } from "./subject-colours.js";
 import { ConflictError, currentYear, ForbiddenError, gradeOfClass, inTransaction, InvalidInputError, NotFoundError, problemAt, scopeSql } from "./classes.js";
@@ -35,7 +42,20 @@ import { checkedSettings, checkedTestTitle, changeSetup, copySetup, copyTestSlid
 export { courseScope } from "./course-scope.js";
 
 /** How the blocks of a curriculum are ordered: by grade once the schema has grades (migration 066), then by semester and place. */
-const blockOrder = (db) => `${hasGrades(db) ? "grade, " : ""}semester, position, id`;
+const blockOrder = (db) => `${hasGrades(db) ? "grade, " : ""}semester, ${hasOffered(db) ? "offered, " : ""}position, id`;
+
+/**
+ * What a block's view says of the layer `places` (`placesOf` of the line
+ * shown, or of the school): `offered`, `used`, and for a line `left` and
+ * `taken`, with `place`, `{ grade, semester }`, where the line teaches a
+ * block it places elsewhere than the block says.
+ */
+function useFields(places, block, ofLine) {
+  const place = places.get(block.id);
+  if (!place) return { offered: false, used: true };
+  const elsewhere = place.grade !== place.school.grade || place.semester !== place.school.semester;
+  return { offered: place.offered, used: place.used, ...(ofLine ? { left: place.left, taken: place.taken, ...(elsewhere ? { place: { grade: place.grade, semester: place.semester } } : {}) } : {}) };
+}
 
 export const itemKinds = Object.freeze(["page", "text", "divider", "onlinetest"]);
 
@@ -385,10 +405,11 @@ export function getCurriculum(db, id, scope = null, { username = null, grade = n
   const covers = coversOf(db, layer);
   const coverable = ticks ? coverableOf(db, id, layer) : null;
   const slides = slideReader(db, id);
+  const places = placesOf(db, id, layer);
   const every = db
     .prepare(`SELECT * FROM curriculum_block WHERE curriculum_id = ? ORDER BY ${blockOrder(db)}`)
     .all(id)
-    .map((block) => ({ id: block.id, grade: block.grade ?? null, semester: block.semester, position: block.position, title: block.title, covers: covers.get(block.id) ?? [], items: items.all(block.id).map((item) => itemView(db, id, item, ticks, slides, coverable)) }));
+    .map((block) => ({ id: block.id, grade: block.grade ?? null, semester: block.semester, position: block.position, title: block.title, ...useFields(places, block, layer !== null), covers: covers.get(block.id) ?? [], items: items.all(block.id).map((item) => itemView(db, id, item, ticks, slides, coverable)) }));
   if (ticks) withTestHints(competences, every.flatMap((block) => block.items));
   const blocks = only === null ? every : every.filter((block) => block.grade === only);
   const all = blocks.flatMap((block) => block.items);
@@ -417,6 +438,8 @@ export function getCurriculum(db, id, scope = null, { username = null, grade = n
     // On the page of a grade: every competence of the line shown, for what a block can be given to cover.
     ...(only === null ? {} : { lineCompetences: competences.map(({ id: competenceId, label, name, legalId, taughtGrade }) => ({ id: competenceId, label, name, legalId, taughtGrade })) }),
     blocks,
+    // The competences of the line shown that no block it uses covers (`subject-blocks`), each with the blocks that would.
+    missing: missingOf(db, id, layer),
     testSlidesWithoutQuestions,
     usedBy: coursesUsing(db, id).length,
     // On the page of a grade, the courses that work on it: those of its classes and those without a grade.
@@ -430,7 +453,11 @@ export function getCurriculum(db, id, scope = null, { username = null, grade = n
  * curriculum's first page plans the subject over its grades"): `{ id, name,
  * grades, legalCompetences, competences, blocks, told, usedBy, courses }`.
  * `blocks` are told by title alone, `{ id, grade, semester, position, title,
- * items }`, `items` the number of what a block holds, dividers not counted.
+ * offered, used, items }`, `items` the number of what a block holds, dividers
+ * not counted; `offered` says that the block stands outside the school's
+ * standard, `used` whether the line shown teaches it, and for a line `left`,
+ * `taken` and `place` (`useFields`). `missing` are the competences of the
+ * line shown that no block it uses covers (`missingOf`).
  * `courses` are those of the current year that use it, as far as `scope`
  * sees them, each with its `grade`. The competences, what each block
  * `covers` and everything told of them are those of one line (`shownLine`),
@@ -441,12 +468,15 @@ export function getCurriculum(db, id, scope = null, { username = null, grade = n
  * here and stored nowhere: `[{ grade, legal, fromOther }]`, a grade for each
  * of `grades`. `legal` holds one entry for each legal competence the
  * regulation names for the grade, `{ id, here, forward, back, none,
- * uncarried, elsewhere }`: the ids of its competences taught in the grade,
- * those brought forward and those moved back as `{ id, grade }` with the
- * grade they are taught in, `none` when it has no competence, `uncarried`
- * the ids of those no block covers in the line, and
- * `elsewhere` those covered only by blocks of another grade than the one
- * they are taught in, `{ id, block: { id, title, grade } }` with the first
+ * uncarried, missing, elsewhere }`: the ids of its competences taught in the
+ * grade, those brought forward and those moved back as `{ id, grade }` with
+ * the grade they are taught in, `none` when it has no competence,
+ * `uncarried` the ids of those no block covers in the line at all,
+ * `missing` those only blocks cover that the line does not use
+ * (`subject-blocks`), `{ id, blocks: [{ id, title, reason }] }` with
+ * `reason` `left` or `notTaken`, and
+ * `elsewhere` those covered only by blocks the line uses and teaches in
+ * another grade than the one they are taught in, `{ id, block: { id, title, grade } }` with the first
  * such block. `fromOther` lists the competences taught in the grade and
  * required in another, `{ id, grade }` with the grade the regulation names.
  */
@@ -459,11 +489,15 @@ export function subjectOf(db, id, scope = null, { lineId = null, cohort = null, 
   const grades = gradesOf(db, id);
   const count = db.prepare("SELECT COUNT(*) AS n FROM curriculum_item WHERE block_id = ? AND kind <> 'divider'");
   const covers = coversOf(db, layer);
+  const places = placesOf(db, id, layer);
   const blocks = db
-    .prepare("SELECT * FROM curriculum_block WHERE curriculum_id = ? ORDER BY grade, semester, position, id")
+    .prepare(`SELECT * FROM curriculum_block WHERE curriculum_id = ? ORDER BY ${blockOrder(db)}`)
     .all(id)
-    .map((block) => ({ id: block.id, grade: block.grade, semester: block.semester, position: block.position, title: block.title, items: count.get(block.id).n, covers: covers.get(block.id) ?? [] }));
-  // The blocks that carry each competence, in the curriculum's order: those that cover it in the line shown.
+    .map((block) => ({ id: block.id, grade: block.grade, semester: block.semester, position: block.position, title: block.title, ...useFields(places, block, layer !== null), items: count.get(block.id).n, covers: covers.get(block.id) ?? [] }));
+  // What no block the line uses covers, though a block covers it there (`subject-blocks`).
+  const missing = missingOf(db, id, layer);
+  const missingIds = new Set(missing.map((each) => each.id));
+  // The blocks that carry each competence, in the curriculum's order: those that cover it in the line shown and that the line uses.
   const byId = new Map(blocks.map((block) => [block.id, block]));
   const carriers = new Map([...carriersOf(db, id, layer)].map(([competenceId, blockIds]) => [competenceId, blockIds.map((blockId) => byId.get(blockId)).filter(Boolean)]));
   const told = grades.map((grade) => ({
@@ -479,9 +513,10 @@ export function subjectOf(db, id, scope = null, { lineId = null, cohort = null, 
           forward: moved("forward"),
           back: moved("back"),
           none: own.length === 0,
-          uncarried: own.filter((competence) => !carriers.has(competence.id)).map((competence) => competence.id),
+          uncarried: own.filter((competence) => !carriers.has(competence.id) && !missingIds.has(competence.id)).map((competence) => competence.id),
+          missing: missing.filter((each) => each.legalId === legal.id).map(({ id: competenceId, blocks: unused }) => ({ id: competenceId, blocks: unused })),
           elsewhere: own.flatMap((competence) => {
-            const blocksOf = carriers.get(competence.id) ?? [];
+            const blocksOf = (carriers.get(competence.id) ?? []).map((block) => ({ ...block, grade: places.get(block.id)?.grade ?? block.grade }));
             if (blocksOf.length === 0 || blocksOf.some((block) => block.grade === competence.taughtGrade)) return [];
             const [{ id: blockId, title, grade: blockGrade }] = blocksOf;
             return [{ id: competence.id, block: { id: blockId, title, grade: blockGrade } }];
@@ -493,7 +528,7 @@ export function subjectOf(db, id, scope = null, { lineId = null, cohort = null, 
   const courses = coursesUsing(db, id, scope, { currentOnly: true }).map((course) => ({ ...course, grade: gradeOfClass(course.className) }));
   // Its lesson plans by name and grade, each with the courses of the current year that chose it, as the grade's page lists them.
   const forecasts = forecastsOfCurriculum(db, id).map((forecast) => ({ ...forecast, courses: coursesChoosing(db, forecast.id, scope, { currentOnly: true }), count: coursesChoosing(db, forecast.id).length }));
-  return { id: row.id, name: row.name, fullName: row.full_name ?? "", family: subjectFamilies(db)(row.name), grades, ...shown, legalCompetences, competences, blocks, told, forecasts, usedBy: coursesUsing(db, id).length, courses, programmes: programmesHolding(db, id) };
+  return { id: row.id, name: row.name, fullName: row.full_name ?? "", family: subjectFamilies(db)(row.name), grades, ...shown, legalCompetences, competences, blocks, missing, told, forecasts, usedBy: coursesUsing(db, id).length, courses, programmes: programmesHolding(db, id) };
 }
 
 /**
@@ -525,11 +560,24 @@ export function curriculumOfCourse(db, curriculumId, grade = null) {
 
 // ------------------------------------------------------------------ writes
 
-/** Renumbers the blocks of a grade's semester densely, in their current order. */
+/** Renumbers the blocks of a grade's semester densely, in their current order: those of the school's standard and the offered ones each for themselves. */
 function renumberBlocks(db, curriculumId, grade, semester) {
-  const rows = db.prepare("SELECT id FROM curriculum_block WHERE curriculum_id = ? AND grade = ? AND semester = ? ORDER BY position, id").all(curriculumId, grade, semester);
   const update = db.prepare("UPDATE curriculum_block SET position = ? WHERE id = ?");
-  rows.forEach((row, index) => update.run(index, row.id));
+  for (const offered of hasOffered(db) ? [0, 1] : [null]) {
+    const rows = db
+      .prepare(`SELECT id FROM curriculum_block WHERE curriculum_id = ? AND grade = ? AND semester = ?${offered === null ? "" : " AND offered = ?"} ORDER BY position, id`)
+      .all(curriculumId, grade, semester, ...(offered === null ? [] : [offered]));
+    rows.forEach((row, index) => update.run(index, row.id));
+  }
+}
+
+/** The ids of the blocks of a grade's semester that stand where `offered` says - in the school's standard, or among the offered ones -, in order, without `exceptId`. */
+function blockIdsIn(db, curriculumId, grade, semester, offered, exceptId = null) {
+  const group = hasOffered(db) ? " AND offered = ?" : "";
+  return db
+    .prepare(`SELECT id FROM curriculum_block WHERE curriculum_id = ? AND grade = ? AND semester = ?${group} AND id IS NOT ? ORDER BY position, id`)
+    .all(curriculumId, grade, semester, ...(group ? [offered ? 1 : 0] : []), exceptId)
+    .map((row) => row.id);
 }
 
 /** Renumbers the items of a block densely, in their current order. */
@@ -616,17 +664,70 @@ export function deleteCurriculum(db, id, scope = null) {
   return { deleted: id, name: row.name, courses };
 }
 
-/** Adds a block to a semester of a grade, at `position` (the end without one); a block without a grade is refused. Answers the curriculum. */
-export function addBlock(db, curriculumId, { grade, semester, title, position } = {}) {
+/**
+ * Refuses a change of block `block` (a row) by a session that may not make it
+ * (`subject-blocks`, design 7): an admin changes every block, a teacher an
+ * offered one. `who` is `{ admin }`.
+ */
+export function requireBlockChange(db, who, block) {
+  if (who?.admin || block.offered === 1) return;
+  throw new ForbiddenError("exam.errors.subjectBlocks.standard", { title: block.title });
+}
+
+/** Block `id` as the gates read it: its row, with `offered`. */
+export const blockOf = (db, id) => blockRow(db, id);
+
+/**
+ * The lines and the classes planned for themselves that take the offered
+ * block `blockId`: `{ lines: [{ id, name }], classes: [{ classId, name }] }`
+ * (`layersNamed`). Nobody takes a block of the school's standard.
+ */
+export function takersOf(db, blockId) {
+  const block = blockRow(db, blockId);
+  if (block.offered !== 1) return { lines: [], classes: [] };
+  return layersNamed(db, db.prepare("SELECT line_id FROM line_block WHERE block_id = ?").all(blockId).map((row) => row.line_id));
+}
+
+/**
+ * Who stops teaching block `blockId` of the school's standard once it is an
+ * offered block (`subject-blocks`, design 3): the lines and the classes
+ * planned for themselves that teach it where the school has it - they hold no
+ * place of their own for it and do not leave it out. `{ lines: [{ id, name,
+ * classes: [{ classId, name }] }], classes: [{ classId, name }] }`, each line
+ * with the classes that follow it.
+ */
+export function stoppersOf(db, blockId) {
+  const block = blockRow(db, blockId);
+  if (block.offered === 1 || !hasLines(db)) return { lines: [], classes: [] };
+  const ids = db
+    .prepare(
+      `SELECT l.id FROM line l WHERE l.curriculum_id = ?1
+         AND NOT EXISTS (SELECT 1 FROM line_block t WHERE t.line_id = l.id AND t.block_id = ?2)
+         AND NOT EXISTS (SELECT 1 FROM line_block_left t WHERE t.line_id = l.id AND t.block_id = ?2)`
+    )
+    .all(block.curriculum_id, blockId)
+    .map((row) => row.id);
+  const named = layersNamed(db, ids);
+  return { lines: named.lines.map((line) => ({ ...line, classes: followersOf(db, line.id).map(({ classId, name }) => ({ classId, name })) })), classes: named.classes };
+}
+
+/**
+ * Adds a block to a semester of a grade, at `position` (the end without one);
+ * a block without a grade is refused. With `offered` it is an offered block
+ * (`subject-blocks`): the grade and semester are the place it is meant for,
+ * and `position` counts among the offered blocks there. Answers the
+ * curriculum.
+ */
+export function addBlock(db, curriculumId, { grade, semester, title, position, offered = false } = {}) {
   curriculumRow(db, curriculumId);
+  if (typeof offered !== "boolean") throw new InvalidInputError("exam.errors.subjectBlocks.offered");
+  if (offered && !hasOffered(db)) throw new InvalidInputError("exam.errors.subjectBlocks.offered");
   const values = { grade: checkedGrade(grade), semester: checkedSemester(semester), title: checkedTitle(title) };
   inTransaction(db, () => {
-    const ids = db
-      .prepare("SELECT id FROM curriculum_block WHERE curriculum_id = ? AND grade = ? AND semester = ? ORDER BY position, id")
-      .all(curriculumId, values.grade, values.semester)
-      .map((row) => row.id);
+    const ids = blockIdsIn(db, curriculumId, values.grade, values.semester, offered);
     const at = checkedPosition(position, ids.length);
     const { lastInsertRowid } = db.prepare("INSERT INTO curriculum_block (curriculum_id, grade, semester, position, title) VALUES (?, ?, ?, ?, ?)").run(curriculumId, values.grade, values.semester, at, values.title);
+    if (offered) db.prepare("UPDATE curriculum_block SET offered = 1 WHERE id = ?").run(Number(lastInsertRowid));
     ids.splice(at, 0, Number(lastInsertRowid));
     writeOrder(db, "curriculum_block", ids);
   });
@@ -643,8 +744,10 @@ export function renameBlock(db, blockId, { title } = {}) {
 /**
  * Moves a block to `position` of `semester` of `grade` (each its own without
  * one). In another grade it holds the items, notes and ticks it held, and the
- * lesson plans and lesson logs that name its items still name them. Answers
- * the curriculum.
+ * lesson plans and lesson logs that name its items still name them. An
+ * offered block is moved among the offered blocks: its grade and semester are
+ * the place it is meant for, and a line that took it teaches it where the
+ * line placed it. Answers the curriculum.
  */
 export function moveBlock(db, blockId, { grade, semester, position } = {}) {
   const block = blockRow(db, blockId);
@@ -653,10 +756,7 @@ export function moveBlock(db, blockId, { grade, semester, position } = {}) {
     semester: semester === undefined || semester === null ? block.semester : checkedSemester(semester),
   };
   inTransaction(db, () => {
-    const ids = db
-      .prepare("SELECT id FROM curriculum_block WHERE curriculum_id = ? AND grade = ? AND semester = ? AND id <> ? ORDER BY position, id")
-      .all(block.curriculum_id, target.grade, target.semester, blockId)
-      .map((row) => row.id);
+    const ids = blockIdsIn(db, block.curriculum_id, target.grade, target.semester, block.offered === 1, blockId);
     const at = checkedPosition(position, ids.length);
     db.prepare("UPDATE curriculum_block SET grade = ?, semester = ? WHERE id = ?").run(target.grade, target.semester, blockId);
     ids.splice(at, 0, blockId);
@@ -666,15 +766,64 @@ export function moveBlock(db, blockId, { grade, semester, position } = {}) {
   return getCurriculum(db, block.curriculum_id);
 }
 
-/** Removes a block with its items. Answers the curriculum. */
+/** The refusal of removing an offered block that is taken, naming the lines and classes: in `params.names` and as the lists `lines` and `classes`. */
+function refuseTaken(db, block) {
+  const takers = takersOf(db, block.id);
+  if (takers.lines.length === 0 && takers.classes.length === 0) return;
+  const error = new ConflictError("exam.errors.subjectBlocks.taken", { title: block.title, names: [...takers.lines, ...takers.classes].map((each) => each.name).join(", ") });
+  error.lines = takers.lines;
+  error.classes = takers.classes;
+  throw error;
+}
+
+/**
+ * Removes a block with its items. An offered block that a line or a class
+ * planned for itself takes is refused, with those lines and classes
+ * (`subject-blocks`). Answers the curriculum.
+ */
 export function removeBlock(db, blockId) {
   const block = blockRow(db, blockId);
+  refuseTaken(db, block);
   inTransaction(db, () => {
     db.prepare("DELETE FROM curriculum_block WHERE id = ?").run(blockId);
     renumberBlocks(db, block.curriculum_id, block.grade, block.semester);
     sweepSetups(db, block.curriculum_id);
   });
   return getCurriculum(db, block.curriculum_id);
+}
+
+/**
+ * Makes block `blockId` a block of the school's standard (`offered` false) or
+ * an offered block (`offered` true) (`subject-blocks`, "Every teacher changes
+ * offered blocks and the admin the standard", design 3). An admin's, which
+ * the caller sees to.
+ *
+ * Into the standard the block stands in the grade and semester it was meant
+ * for, after the blocks there; a line that took it goes on teaching it where
+ * it placed it, and every other line teaches it from now on. Out of the
+ * standard a line that holds a place of its own for the block goes on
+ * teaching it there, as a block it takes; every other line and class stops
+ * teaching it. Without `confirm` that changes nothing and answers `{ changed:
+ * false, offered, stops }` (`stoppersOf`); with it, and into the standard
+ * always, `{ changed: true, offered, stops }`. A block that is what is asked
+ * for already answers `changed: false` with nobody in `stops`. Nothing of
+ * the block's items, of what it covers in a line, of its ticks or of its
+ * needs changes.
+ */
+export function setBlockOffered(db, blockId, offered, { confirm = false } = {}) {
+  const block = blockRow(db, blockId);
+  if (typeof offered !== "boolean" || !hasOffered(db)) throw new InvalidInputError("exam.errors.subjectBlocks.offered");
+  const none = { lines: [], classes: [] };
+  if ((block.offered === 1) === offered) return { changed: false, offered, stops: none };
+  const stops = offered ? stoppersOf(db, blockId) : none;
+  if (offered && confirm !== true) return { changed: false, offered: false, stops };
+  inTransaction(db, () => {
+    const ids = blockIdsIn(db, block.curriculum_id, block.grade, block.semester, offered);
+    // The triggers of migration 069 see to the lines: the places that equal the school's go, and what was left out is dropped.
+    db.prepare("UPDATE curriculum_block SET offered = ?, position = ? WHERE id = ?").run(offered ? 1 : 0, ids.length, blockId);
+    renumberBlocks(db, block.curriculum_id, block.grade, block.semester);
+  });
+  return { changed: true, offered, stops };
 }
 
 /**
@@ -807,11 +956,21 @@ export function curriculumOfItem(db, itemId) {
  * items are written anew like every other. `fullName` is kept when it is not
  * sent. Answers the curriculum.
  *
+ * Each block may say `offered` (`subject-blocks`): left out, a block the
+ * curriculum holds under that title stays what it is and a new block stands
+ * in the school's standard. The blocks of a semester are ordered as sent,
+ * those of the school's standard and the offered ones each for themselves.
+ * An offered block that is sent no more and that a line or a class takes is
+ * refused, with a problem that names them.
+ *
  * With `frame: false` the write is one of a session that may not change the
- * frame (`curriculum`, class-curriculum design 6): refused for a new
- * curriculum, and refused when it would change the name, the full name or
- * the blocks - their titles, grades, semesters and order -, with a problem
- * at each part of the frame it would change; what the blocks hold passes.
+ * frame (`curriculum`, class-curriculum design 6, subject-blocks design 7):
+ * refused for a new curriculum, and refused when it would change the name,
+ * the full name or the blocks of the school's standard - their titles,
+ * grades, semesters and order -, or whether a block the curriculum holds is
+ * offered, with a problem at each part of the frame it would change. What
+ * the blocks hold passes, and so do a new offered block, another title or
+ * place of an offered block, and the removal of one nobody takes.
  */
 export function setCurriculum(db, { curriculumId = null, name, fullName, blocks, frame = true } = {}) {
   const stored = curriculumId !== null && curriculumId !== undefined ? curriculumRow(db, curriculumId) : null;
@@ -850,6 +1009,11 @@ export function setCurriculum(db, { curriculumId = null, name, fullName, blocks,
     grade: attempt(`blocks[${b}].grade`, () => checkedGrade(block?.grade)),
     semester: attempt(`blocks[${b}].semester`, () => checkedSemester(block?.semester)),
     title: attempt(`blocks[${b}].title`, () => checkedTitle(block?.title)),
+    offered: attempt(`blocks[${b}].offered`, () => {
+      if (block?.offered === undefined || block?.offered === null) return undefined;
+      if (typeof block.offered !== "boolean" || (block.offered && !hasOffered(db))) throw new InvalidInputError("exam.errors.subjectBlocks.offered");
+      return block.offered;
+    }),
     items: Array.isArray(block?.items)
       ? block.items.map((item, i) => attempt(`blocks[${b}].items[${i}]`, () => checkedOnce(item)))
       : (problems.push(problemAt(`blocks[${b}].items`, "exam.errors.curriculum.itemKind")), []),
@@ -859,18 +1023,46 @@ export function setCurriculum(db, { curriculumId = null, name, fullName, blocks,
     error.problems = problems;
     throw error;
   }
+  // The blocks there are, by title: one sent under the same title keeps its id, and what it is - of the standard or offered - unless the write says.
+  const offers = hasOffered(db);
+  const there = stored ? db.prepare(`SELECT id, title, grade, semester, ${offers ? "offered" : "0 AS offered"} FROM curriculum_block WHERE curriculum_id = ? ORDER BY ${blockOrder(db)}`).all(curriculumId) : [];
+  const kept = new Map();
+  for (const row of there) {
+    const key = row.title.toLowerCase();
+    kept.set(key, [...(kept.get(key) ?? []), row]);
+  }
+  const written = new Set();
+  const plan = checkedBlocks.map((block, index) => {
+    const known = kept.get(block.title.toLowerCase())?.shift() ?? null;
+    if (known) written.add(known.id);
+    return { ...block, index, known, offered: block.offered ?? (known ? known.offered === 1 : false) };
+  });
+  const removed = there.filter((row) => !written.has(row.id));
+  // An offered block that goes while a line or a class takes it.
+  const taken = removed
+    .filter((row) => row.offered === 1)
+    .map((row) => ({ row, takers: takersOf(db, row.id) }))
+    .filter(({ takers }) => takers.lines.length + takers.classes.length > 0);
+  if (taken.length > 0) {
+    const parts = taken.map(({ row, takers }) => problemAt("blocks", "exam.errors.subjectBlocks.taken", { title: row.title, names: [...takers.lines, ...takers.classes].map((each) => each.name).join(", ") }));
+    const error = new ConflictError(parts[0].key, parts[0].params);
+    error.problems = parts;
+    throw error;
+  }
   if (!frame) {
     // What of the frame the write would change, each part at its field.
     const parts = [];
     if (checkedNameValue !== stored.name) parts.push(problemAt("name", "exam.errors.curriculum.frameName"));
     if (checkedFull !== (stored.full_name ?? "")) parts.push(problemAt("fullName", "exam.errors.curriculum.frameFullName"));
-    const there = db.prepare("SELECT title, grade, semester FROM curriculum_block WHERE curriculum_id = ? ORDER BY grade, semester, position, id").all(curriculumId);
-    // In the order they are stored in: by grade and semester, and within these as sent.
-    const sent = checkedBlocks.map((block, index) => ({ ...block, index })).sort((a, b) => a.grade - b.grade || a.semester - b.semester || a.index - b.index);
-    if (sent.length !== there.length) parts.push(problemAt("blocks", "exam.errors.curriculum.frameBlocks", { sent: sent.length, stored: there.length }));
+    // Whether a block the curriculum holds is offered is the administration's to say.
+    for (const block of plan) if (block.known && (block.known.offered === 1) !== block.offered) parts.push(problemAt(`blocks[${block.index}].offered`, "exam.errors.subjectBlocks.frameOffered", { title: block.title }));
+    // The blocks of the school's standard, in the order they are stored in: by grade and semester, and within these as sent.
+    const standard = there.filter((row) => row.offered !== 1);
+    const sent = plan.filter((block) => !block.offered && !(block.known && block.known.offered === 1)).sort((a, b) => a.grade - b.grade || a.semester - b.semester || a.index - b.index);
+    if (sent.length !== standard.length) parts.push(problemAt("blocks", "exam.errors.curriculum.frameBlocks", { sent: sent.length, stored: standard.length }));
     else {
       sent.forEach((block, at) => {
-        const known = there[at];
+        const known = standard[at];
         if (block.title !== known.title || block.grade !== known.grade || block.semester !== known.semester) parts.push(problemAt(`blocks[${block.index}]`, "exam.errors.curriculum.frameBlock", { title: block.title, stored: known.title, grade: known.grade, semester: known.semester === 1 ? "WS" : "SS" }));
       });
     }
@@ -881,39 +1073,29 @@ export function setCurriculum(db, { curriculumId = null, name, fullName, blocks,
     }
   }
   const id = inTransaction(db, () => {
-    let target = curriculumId;
-    // The blocks there are, by title: one sent under the same title keeps its id.
-    const kept = new Map();
-    if (target === null || target === undefined) {
-      target = writeNames(db, null, checkedNameValue, checkedFull);
-    } else {
-      writeNames(db, target, checkedNameValue, checkedFull);
-      for (const row of db.prepare("SELECT id, title FROM curriculum_block WHERE curriculum_id = ? ORDER BY grade, semester, position, id").all(target)) {
-        const key = row.title.toLowerCase();
-        kept.set(key, [...(kept.get(key) ?? []), row.id]);
-      }
-    }
+    const target = writeNames(db, stored ? curriculumId : null, checkedNameValue, checkedFull);
     const positions = new Map();
     const insertBlock = db.prepare("INSERT INTO curriculum_block (curriculum_id, grade, semester, position, title) VALUES (?, ?, ?, ?, ?)");
     const reuseBlock = db.prepare("UPDATE curriculum_block SET grade = ?, semester = ?, position = ?, title = ? WHERE id = ?");
-    const written = new Set();
-    for (const block of checkedBlocks) {
-      const place = `${block.grade} ${block.semester}`;
+    const setOffered = offers ? db.prepare("UPDATE curriculum_block SET offered = ? WHERE id = ?") : null;
+    for (const block of plan) {
+      const place = `${block.grade} ${block.semester} ${block.offered}`;
       const position = positions.get(place) ?? 0;
       positions.set(place, position + 1);
-      const known = kept.get(block.title.toLowerCase())?.shift();
-      if (known === undefined) {
+      if (block.known === null) {
         const blockId = Number(insertBlock.run(target, block.grade, block.semester, position, block.title).lastInsertRowid);
-        written.add(blockId);
+        if (block.offered) setOffered.run(1, blockId);
         insertItems(db, target, blockId, 0, block.items);
         continue;
       }
-      reuseBlock.run(block.grade, block.semester, position, block.title, known);
-      db.prepare("DELETE FROM curriculum_item WHERE block_id = ?").run(known);
-      written.add(known);
-      insertItems(db, target, known, 0, block.items);
+      // Into or out of the standard first: the triggers of migration 069 then read the place the block is meant for.
+      if ((block.known.offered === 1) !== block.offered) setOffered.run(block.offered ? 1 : 0, block.known.id);
+      reuseBlock.run(block.grade, block.semester, position, block.title, block.known.id);
+      db.prepare("DELETE FROM curriculum_item WHERE block_id = ?").run(block.known.id);
+      insertItems(db, target, block.known.id, 0, block.items);
     }
-    for (const ids of kept.values()) for (const id of ids) if (!written.has(id)) db.prepare("DELETE FROM curriculum_block WHERE id = ?").run(id);
+    // What was not sent goes last: a new block never gets the id of one that went.
+    for (const row of removed) db.prepare("DELETE FROM curriculum_block WHERE id = ?").run(row.id);
     sweepSetups(db, target);
     return target;
   });

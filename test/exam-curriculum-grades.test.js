@@ -516,9 +516,10 @@ describe("one curriculum over the grades of its subject", () => {
         back: [],
         none: false,
         uncarried: [made.c.cqrs],
+        missing: [],
         elsewhere: [{ id: made.c.k8s, block: { id: made.kubernetes.id, title: "Kubernetes", grade: 4 } }],
       });
-      assert.deepEqual(legalOf(5, made.l.security), { id: made.l.security, here: [], forward: [], back: [], none: true, uncarried: [], elsewhere: [] });
+      assert.deepEqual(legalOf(5, made.l.security), { id: made.l.security, here: [], forward: [], back: [], none: true, uncarried: [], missing: [], elsewhere: [] });
       assert.deepEqual([toldOf(4).fromOther, toldOf(5).fromOther], [[], []]);
       // Assigned to grade 4: grade 5 tells that it is taught in grade 4, grade 4 lists it as required in grade 5.
       updateCompetence(db, made.line, made.c.k8s, { grade: 4 });

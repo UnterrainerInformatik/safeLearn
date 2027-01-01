@@ -25,7 +25,7 @@
 import { asRefusal, ConflictError, courseLessons, getCourse, inTransaction, InvalidInputError, NotFoundError, now, problemAt, programmeOfClass, rosterOf, validDate, viennaToday } from "./classes.js";
 import { calendarEventsOf, datedLessons, resolveTarget } from "./calendar.js";
 import { checkedNote, checkedPage, checkedText, pageView } from "./curriculum.js";
-import { courseScope, movedInOf, movedOf } from "./course-scope.js";
+import { courseScope, movedInOf, movedOf, unusedOf } from "./course-scope.js";
 import { addDays } from "./holidays.js";
 import { entryCategory, semesterOf } from "./grading.js";
 import { viennaInstant, viennaLocal, weekdayOf } from "./client/periods.js";
@@ -841,6 +841,9 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
     grade: course.grade ?? null,
     movedIn: movedInOf(db, course),
     moved: movedOf(db, course),
+    // The blocks of the curriculum the class does not use (`subject-blocks`): one of the school's standard its line leaves out (`left`), an offered one it
+    // does not take (`notTaken`). The panel does not list them among the blocks of the course, and nothing of them counts as not planned yet.
+    unused: unusedOf(db, course),
     classBoard: programmeOfClass(db, course.className) ? { classId: course.classId, href: `/exam/classes/${course.classId}/curriculum` } : null,
     course: { id: course.id, subject: course.subject, classId: course.classId, className: course.className },
     year: { id: year.id, name: year.name, startsOn: year.startsOn, summerStartsOn: year.summerStartsOn, endsOn: year.endsOn, closed: year.closed },
@@ -889,6 +892,13 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
   }
   const titleOf = (lesson) => lesson.titles.join(" / ");
   const placed = new Set();
+  // A page or an online test of a block the class does not use says so in its lesson (`subject-blocks`): `unusedBlock`, `{ id, title, reason }`.
+  const scope = courseScope(db, course);
+  const withUnusedBlock = (view) => {
+    if (!view || scope.unused.size === 0 || (view.kind !== "page" && view.kind !== "planned")) return view;
+    const block = scope.otherBlock({ path: view.path ?? null, setupId: view.setupId ?? null });
+    return block?.used === false ? { ...view, unusedBlock: { id: block.id, title: block.title, reason: block.reason } } : view;
+  };
   const lessonView = (lesson) => {
     const here = sittings.filter((sitting) => overlaps(sitting, lesson)).map((sitting) => ({ ...sitting, takes: takes(sitting, lesson) }));
     for (const sitting of here) placed.add(sitting.id);
@@ -902,7 +912,7 @@ export function planOf(db, course, periods, { from = null, to = null, people = n
       teachers: lesson.teachers,
       cancelled: lesson.cancelled,
       cancelledBy: lesson.cancelledBy,
-      entries: lesson.rows.map((row) => withSlide(graded.entry(withCoveringTask(entryView(row, tasks, course), owners), lesson), slides)).filter(Boolean),
+      entries: lesson.rows.map((row) => withUnusedBlock(withSlide(graded.entry(withCoveringTask(entryView(row, tasks, course), owners), lesson), slides))).filter(Boolean),
       sittings: here,
       // The projects running in this lesson (project-runs-in-lesson-log D1): never among `entries`.
       running: running.get(lesson.key) ?? [],
@@ -1972,6 +1982,8 @@ export function createFromPanel(db, course, periods, { date, period, position, i
   const scope = courseScope(db, course);
   if (!scope.itemIds.has(row.id)) {
     const block = scope.places.get(row.block_id);
+    // A block the class does not use gives no graded work (`subject-blocks`): the line or the class takes it or teaches it again first.
+    if (block && !block.used) throw new ConflictError("exam.errors.subjectBlocks.notUsed", { title: block.title });
     throw new ConflictError("exam.errors.classCurriculum.otherGrade", { title: block.title, grade: block.grade });
   }
   const item = { kind, path: row.path, setupId: row.setup_id ?? null, title: row.text, itemId: row.id };

@@ -10,7 +10,11 @@
  * or a competence chosen in the grid opens there with its fields.
  *
  * A block is a brick without content here: it is added, renamed, moved and
- * removed, and leads to the page of its grade, where it is filled. It moves
+ * removed, and leads to the page of its grade, where it is filled. The
+ * offered blocks (`subject-blocks`) stand in a row of their own below the
+ * school's standard, under the semester they are meant for; every teacher
+ * adds, renames, moves and removes them, and each says whether the line
+ * shown takes it. It moves
  * by dragging and with Alt and the arrow keys, up and down within its
  * semester and left and right to the neighbouring one; every move by
  * keyboard is announced (`planning-bricks`).
@@ -347,7 +351,8 @@ class SubjectView extends CurriculumView {
         {},
         row("regulation", t("exam.subject.rowRegulation"), t("exam.subject.rowRegulationHint"), regulation, "regulation"),
         row("taught", t("exam.subject.rowTaught"), t("exam.subject.rowTaughtHint"), taught, "taught"),
-        row("blocks", t("exam.subject.rowBlocks"), t("exam.subject.rowBlocksHint"), (place) => this.blocksOf(place), "blocks")
+        row("blocks", t("exam.subject.rowBlocks"), t("exam.subject.rowBlocksHint"), (place) => this.blocksOf(place), "blocks"),
+        row("offers", t("exam.subject.rowOffers"), t("exam.subject.rowOffersHint"), (place) => this.blocksOf(place, true), "offers")
       )
     );
     table.style.setProperty("--sl-exam-subject-columns", String(columns.length));
@@ -392,12 +397,14 @@ class SubjectView extends CurriculumView {
 
   // ------------------------------------------------------------ the blocks
 
-  blocksIn({ grade, semester }) {
-    return this.data.blocks.filter((block) => block.grade === grade && block.semester === semester);
+  /** The blocks of the school's standard in a semester of a grade, or with `offered` the offered blocks meant for it. */
+  blocksIn({ grade, semester }, offered = false) {
+    return this.data.blocks.filter((block) => block.grade === grade && block.semester === semester && Boolean(block.offered) === offered);
   }
 
-  /** The blocks of one semester of a grade as bricks, and the quiet row that adds one. */
-  blocksOf(place) {
+  /** The blocks of one semester of a grade as bricks, and the quiet row that adds one; with `offered` the offered blocks meant for it. */
+  blocksOf(place, offered = false) {
+    if (offered) return this.offersOf(place);
     const blocks = this.blocksIn(place);
     const key = `${place.grade}-${place.semester}`;
     // Adding a block is a write to the frame.
@@ -416,11 +423,30 @@ class SubjectView extends CurriculumView {
     ];
   }
 
+  /** The offered blocks meant for one semester of a grade, and the row that offers one: every teacher's. */
+  offersOf(place) {
+    const blocks = this.blocksIn(place, true);
+    const key = `${place.grade}-${place.semester}`;
+    const add = this.footField({
+      fieldKey: `new-offer-field-${key}`,
+      buttonKey: `new-offer-${key}`,
+      label: t("exam.subject.newOffer", { place: SubjectView.placeName(place) }),
+      buttonLabel: t("exam.offers.add"),
+      buttonName: t("exam.subject.addOfferTo", { place: SubjectView.placeName(place) }),
+      maxlength: 80,
+      store: (title, focusKey, field) => this.change(`/curricula/${this.data.id}/blocks`, "POST", { ...place, title, offered: true }, { focusKey, clear: field }),
+    });
+    return [
+      h("ol", { class: "sl-exam-subject-blocks is-offers", "data-grade": String(place.grade), "data-semester": String(place.semester), "data-offered": "", "aria-label": t("exam.subject.offersOf", { place: SubjectView.placeName(place) }) }, blocks.map((block) => this.brick(block, blocks))),
+      h("div", { class: "sl-exam-block-add sl-exam-subject-block-add" }, add),
+    ];
+  }
+
   /** What is announced once a block stands where the server put it. */
   movedWords(block, answer) {
     const now = answer.blocks.find((each) => each.id === block.id);
     if (!now) return "";
-    const siblings = answer.blocks.filter((each) => each.grade === now.grade && each.semester === now.semester);
+    const siblings = answer.blocks.filter((each) => each.grade === now.grade && each.semester === now.semester && Boolean(each.offered) === Boolean(now.offered));
     return t("exam.subject.blockMovedTo", { title: block.title, place: SubjectView.placeName(now), position: siblings.indexOf(now) + 1, count: siblings.length });
   }
 
@@ -428,7 +454,12 @@ class SubjectView extends CurriculumView {
   brick(block, siblings) {
     // The block leads to the page of its grade, where it is filled.
     const fill = h("a", { class: "sl-exam-subject-block-open", href: `${gradeHref(this.data.id, block.grade)}#block-${block.id}`, "data-focus": `block-open-${block.id}`, "aria-label": t("exam.subject.openBlock", { title: block.title, grade: block.grade, count: block.items }) }, block.items === 0 ? t("exam.curriculum.blockEmpty") : t("exam.subject.blockItems", { count: block.items }));
-    if (!this.frame) return h("li", { class: "sl-exam-brick sl-exam-subject-block", "data-block": String(block.id), "data-brick": "block", "aria-label": block.title }, h("span", { class: "sl-exam-block-title" }, block.title), fill);
+    // Offered, and what the line shown does with the block: in words.
+    const use = this.useWord(block);
+    const useLine = use ? h("span", { class: "sl-exam-subject-more sl-exam-offer-use" }, use) : null;
+    const kind = `sl-exam-brick sl-exam-subject-block${block.offered ? " is-offer" : ""}${block.left ? " is-left" : ""}`;
+    const offered = block.offered ? "" : null;
+    if (!this.mayBlock(block)) return h("li", { class: kind, "data-block": String(block.id), "data-brick": "block", "data-offered": offered, "aria-label": block.title }, h("span", { class: "sl-exam-block-title" }, block.title), useLine, fill);
     const url = `/curriculum-blocks/${block.id}`;
     const handle = h(
       "button",
@@ -450,7 +481,7 @@ class SubjectView extends CurriculumView {
       const target = columns[columns.findIndex((place) => place.grade === block.grade && place.semester === block.semester) + (event.key === "ArrowLeft" ? -1 : 1)];
       if (!target) return announce(t("exam.curriculum.cannotMove", { label: block.title }));
       this.current = target.grade;
-      return this.change(`${url}/move`, "PUT", { ...target, position: this.blocksIn(target).length }, options);
+      return this.change(`${url}/move`, "PUT", { ...target, position: this.blocksIn(target, Boolean(block.offered)).length }, options);
     });
     const title = quietText({
       value: block.title,
@@ -474,19 +505,25 @@ class SubjectView extends CurriculumView {
         "data-focus": `block-remove-${block.id}`,
         "aria-label": removeLabel,
         title: removeLabel,
-        onClick: () => this.change(url, "DELETE", undefined, { focusKey: heir ? `block-${heir.id}` : `new-block-${block.grade}-${block.semester}`, undoText: t("exam.curriculum.blockRemoved", { title: block.title }) }),
+        onClick: () => this.change(url, "DELETE", undefined, { focusKey: heir ? `block-${heir.id}` : `${block.offered ? "new-offer" : "new-block"}-${block.grade}-${block.semester}`, undoText: t("exam.curriculum.blockRemoved", { title: block.title }) }),
       },
       icon("x")
     );
-    return h("li", { class: "sl-exam-brick sl-exam-subject-block is-movable", "data-block": String(block.id), "data-brick": "block", "aria-label": block.title }, handle, title, fill, actions);
+    // Into the school's standard and out of it: the frame's, by a button of the brick.
+    const standardLabel = block.offered ? t("exam.offers.intoStandardOf", { title: block.title }) : t("exam.offers.outOfStandardOf", { title: block.title });
+    const standard = !this.frame
+      ? null
+      : h("button", { type: "button", class: "sl-exam-icon-button sl-exam-subject-block-remove sl-exam-subject-block-standard", "data-focus": `block-standard-${block.id}`, "aria-label": standardLabel, title: standardLabel, "aria-haspopup": block.offered ? null : "dialog", onClick: () => this.setOffered(block, !block.offered) }, icon(block.offered ? "arrow-up" : "arrow-down"));
+    return h("li", { class: `${kind} is-movable`, "data-block": String(block.id), "data-brick": "block", "data-offered": offered, "aria-label": block.title }, handle, title, useLine, fill, standard, actions);
   }
 
   // ------------------------------------------------------------- dragging
 
   sourceOf(element) {
-    // A block is moved by a session that may change the frame alone.
-    const brick = this.frame ? element.closest(".sl-exam-subject-block") : null;
-    if (brick) return { kind: "block", id: Number(brick.dataset.block), element: brick, label: brick.getAttribute("aria-label") };
+    // A block of the school's standard is moved by a session that may change the frame alone, an offered block by every teacher.
+    const found = element.closest(".sl-exam-subject-block");
+    const brick = found && (this.frame || found.dataset.offered !== undefined) ? found : null;
+    if (brick) return { kind: "block", id: Number(brick.dataset.block), element: brick, label: brick.getAttribute("aria-label"), offered: brick.dataset.offered !== undefined };
     return super.sourceOf(element);
   }
 
@@ -495,8 +532,9 @@ class SubjectView extends CurriculumView {
     const under = document.elementFromPoint(x, y);
     if (!under || !this.root.contains(under)) return null;
     const brick = under.closest(".sl-exam-subject-block");
-    if (brick) return Number(brick.dataset.block) === dragged.id ? null : { element: brick, zone: halfOf(brick, y) };
-    const list = under.closest(".sl-exam-subject-cell.is-blocks")?.querySelector(".sl-exam-subject-blocks");
+    // A block moves among its like: within the school's standard, or within the row of offered blocks.
+    if (brick) return Number(brick.dataset.block) === dragged.id || (brick.dataset.offered !== undefined) !== Boolean(dragged.offered) ? null : { element: brick, zone: halfOf(brick, y) };
+    const list = under.closest(dragged.offered ? ".sl-exam-subject-cell.is-offers" : ".sl-exam-subject-cell.is-blocks")?.querySelector(".sl-exam-subject-blocks");
     if (!list) return null;
     const others = [...list.querySelectorAll(":scope > .sl-exam-subject-block")].filter((each) => Number(each.dataset.block) !== dragged.id);
     return nearestOf(others, y) ?? { element: list, zone: "into" };
@@ -541,6 +579,10 @@ class SubjectView extends CurriculumView {
         ...each.back.map(({ id, grade }) => line("back", false, sentence(t("exam.subject.toldBack", { grade, name: NAME }), named(id)))),
         ...(each.none ? [line("none", true, sentence(t("exam.subject.toldNone", { name: NAME }), h("strong", {}, legalName(legalOf(each.id)))))] : []),
         ...each.uncarried.map((id) => line("uncarried", true, sentence(t("exam.subject.toldUncarried", { name: NAME }), named(id)))),
+        // Covered only by blocks the line shown leaves out or does not take (`subject-blocks`): each named with why.
+        ...(each.missing ?? []).map(({ id, blocks }) =>
+          line("missing", true, sentence(t("exam.subject.toldMissing", { name: NAME, line: this.lineName() ?? "", blocks: blocks.map((block) => (block.reason === "left" ? t("exam.subject.toldMissingLeft", { title: block.title }) : t("exam.subject.toldMissingNotTaken", { title: block.title }))).join(", ") }), named(id)))
+        ),
         ...each.elsewhere.map(({ id, block }) => line("elsewhere", true, sentence(t("exam.subject.toldElsewhere", { block: block.title, grade: block.grade, name: NAME }), named(id)))),
       ]);
       const fromOther = entry.fromOther.map(({ id, grade }) => line("from-other", false, sentence(t("exam.subject.toldFromOther", { grade, name: NAME }), named(id))));

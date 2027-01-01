@@ -11623,6 +11623,64 @@ a.sl-exam-grade-link:hover {
   min-height: 3.2em;
 }
 
+/* The offered blocks (`subject-blocks`): a row of their own below the school's standard, set off by a dashed rule. */
+#markdown-content .sl-exam-subject-table td.is-offers {
+  min-height: 3.2em;
+  border-top-style: dashed;
+}
+
+/* An offered block: the brick of a block with a dashed outline on the paper; the words say the rest. */
+#markdown-content .sl-exam-subject-block.is-offer,
+.sl-exam-blocks.is-offers > .sl-exam-block {
+  border-style: dashed;
+}
+
+#markdown-content .sl-exam-subject-block.is-offer {
+  border-color: color-mix(in srgb, var(--sl-exam-board-family) 80%, var(--sl-exam-text-quiet));
+  background: var(--sl-exam-surface);
+}
+
+/* A block of the standard the line shown leaves out: its title struck through, and the words beside it. */
+.sl-exam-subject-block.is-left .sl-exam-block-title {
+  color: var(--sl-exam-text-quiet);
+  text-decoration: line-through;
+}
+
+.sl-exam-offer-use {
+  color: var(--sl-exam-text-quiet);
+  font-size: var(--sl-exam-text-small);
+  font-style: italic;
+}
+
+.sl-exam-subject-block .sl-exam-offer-use {
+  flex: 1 0 100%;
+  order: 5;
+}
+
+/* On a grade's page the offered blocks stand below the semester's blocks, under their own small heading. */
+.sl-exam-offers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sl-exam-space-2);
+  margin-top: var(--sl-exam-space-4);
+  padding-top: var(--sl-exam-space-2);
+  border-top: 1px dashed var(--sl-exam-border-strong);
+}
+
+.sl-exam-offers-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sl-exam-space-2);
+  font-size: var(--sl-exam-text-secondary);
+}
+
+#markdown-content .sl-exam-offers-head h3 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+
 #markdown-content .sl-exam-subject-list {
   list-style: none;
   margin: 0;
@@ -12143,10 +12201,11 @@ a.sl-exam-grade-link:hover {
 .sl-exam-board-grid {
   position: relative;
   display: grid;
-  /* Ten semesters beside the sheet on a desk's screen: the board is set a size smaller than the page. */
-  grid-template-columns: 7.5em repeat(10, minmax(4.9em, 1fr));
+  /* Ten semesters and the tray of offers beside the sheet on a desk's screen: the board is set a size smaller than the page. */
+  /* Also beside Firefox's page scrollbar, which takes its width from the frame. */
+  grid-template-columns: 7.5em repeat(10, minmax(4.45em, 1fr)) minmax(4.9em, 1.1fr);
   /* The columns share the frame's width and never follow their longest title: a title wraps inside its brick. */
-  min-width: 56.5em;
+  min-width: 56.9em;
   width: 100%;
   font-size: var(--sl-exam-text-secondary);
 }
@@ -12292,7 +12351,8 @@ a.sl-exam-grade-link:hover {
   display: block;
   width: 100%;
   margin: 0;
-  padding: 3px 6px;
+  /* Eleven columns share the frame beside the sheet: the brick keeps its width for the title. */
+  padding: 3px 4px;
   border: 1px solid color-mix(in srgb, var(--sl-exam-board-family) 55%, transparent);
   border-radius: var(--sl-exam-radius-m);
   background:
@@ -12391,6 +12451,113 @@ a.sl-exam-grade-link:hover {
   line-height: 1.3;
   /* A line's name is longer than a class's: it breaks inside the column. */
   overflow-wrap: anywhere;
+}
+
+/* A block the layer leaves out: the marker of a departure as a button that opens the block's sheet, its title struck through in words and by the icon. */
+#markdown-content button.sl-exam-board-marker.is-left {
+  display: block;
+  width: 100%;
+  margin: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--sl-exam-text-small);
+  font-style: italic;
+  text-align: left;
+  cursor: pointer;
+}
+
+#markdown-content button.sl-exam-board-marker.is-left:hover {
+  color: var(--sl-exam-text);
+}
+
+#markdown-content button.sl-exam-board-marker.is-left:focus-visible,
+#markdown-content button.sl-exam-board-marker.is-left.is-chosen {
+  outline: 2px solid var(--sl-exam-accent);
+  outline-offset: 1px;
+}
+
+.sl-exam-board-grid.has-choice .sl-exam-board-marker.is-left.is-chosen {
+  opacity: 1;
+}
+
+.sl-exam-board-marker.is-left svg {
+  vertical-align: -0.15em;
+}
+
+/* The tray of a subject's row (`subject-blocks`): the offers the layer does not take. A second rule sets it off from the semesters. */
+.sl-exam-board-tray-head,
+.sl-exam-board-tray {
+  border-left: 3px double var(--sl-exam-board-rule);
+}
+
+.sl-exam-board-tray {
+  /* The row below its subject's, which a narrow screen moves the tray to; each tray names its own. */
+  --sl-exam-board-tray-row: auto;
+  background: var(--sl-exam-surface-subtle);
+}
+
+/* On a wide board the column's head names the tray. */
+.sl-exam-board-tray-name {
+  display: none;
+}
+
+/* An offer: the brick of a block without its fill, with a dashed outline and the word. */
+#markdown-content .sl-exam-board-brick.is-offer {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--sl-exam-board-family) 80%, var(--sl-exam-text-quiet));
+  background: var(--sl-exam-surface);
+}
+
+.sl-exam-board-offer-word {
+  font-style: italic;
+}
+
+#markdown-content .sl-exam-board-tray .sl-exam-quiet-action {
+  align-self: flex-start;
+  min-height: 0;
+  padding: 1px 4px;
+  font-size: var(--sl-exam-text-small);
+  text-align: left;
+  white-space: normal;
+}
+
+.sl-exam-board-offer-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sl-exam-space-1);
+  min-width: 0;
+}
+
+#markdown-content .sl-exam-board-offer-form input,
+#markdown-content .sl-exam-board-offer-form select {
+  width: 100%;
+  min-width: 0;
+  font-size: var(--sl-exam-text-small);
+}
+
+.sl-exam-board-offer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sl-exam-space-1);
+}
+
+/* A competence no block covers that the layer teaches: said in words, with the sign of a warning. */
+.sl-exam-board-mark.is-missing {
+  display: block;
+  padding: 0;
+  border: 0;
+  color: var(--sl-exam-danger);
+  font-weight: 600;
+  /* The word stays whole; in a narrow tile it stands below its sign. */
+  hyphens: manual;
+}
+
+.sl-exam-board-mark.is-missing svg {
+  vertical-align: -0.15em;
+}
+
+.sl-exam-board-missing > li + li {
+  margin-top: var(--sl-exam-space-2);
 }
 
 /* The key date: a line through the board with the date on it. */
@@ -12889,9 +13056,48 @@ a.sl-exam-grade-link:hover {
 }
 
 @media (max-width: 600px) {
+  /* No column for the tray: it stands below its subject's row, at the left edge of what is scrolled. */
   .sl-exam-board-grid {
     grid-template-columns: 5.5em repeat(10, minmax(4.9em, 1fr));
     min-width: 54.5em;
+  }
+
+  .sl-exam-board-tray-head {
+    display: none;
+  }
+
+  .sl-exam-board-tray {
+    grid-row: var(--sl-exam-board-tray-row) !important;
+    grid-column: 1 / -1 !important;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    min-height: 0;
+    border-left: 0;
+    border-top-style: dashed;
+  }
+
+  .sl-exam-board-tray > * {
+    flex: 0 1 auto;
+  }
+
+  #markdown-content .sl-exam-board-tray .sl-exam-board-brick {
+    width: auto;
+    max-width: 11em;
+  }
+
+  .sl-exam-board-tray-name {
+    display: inline;
+    align-self: center;
+    color: var(--sl-exam-text-quiet);
+    font-size: var(--sl-exam-text-small);
+    font-weight: 600;
+  }
+
+  .sl-exam-board-offer-form {
+    flex-direction: row;
+    flex-wrap: wrap;
+    max-width: 21em;
   }
 
   .sl-exam-board-range {
@@ -13008,6 +13214,26 @@ a.sl-exam-grade-link:hover {
 
 .sl-exam-grade-columns .sl-exam-semester > .sl-exam-block-add {
   margin: var(--sl-exam-space-2) var(--sl-exam-space-2) 0;
+}
+
+/* The offers of a semester keep the column's margin: heading, blocks and the field to offer one stand in one line with the blocks above. */
+.sl-exam-grade-columns .sl-exam-offers-head,
+.sl-exam-grade-columns .sl-exam-offers > .sl-exam-block-add {
+  margin: 0 var(--sl-exam-space-2);
+}
+
+.sl-exam-grade-columns .sl-exam-offers > .sl-exam-blocks {
+  min-height: 0;
+  padding-top: 0;
+}
+
+.sl-exam-grade-columns .sl-exam-offers {
+  padding-bottom: var(--sl-exam-space-2);
+}
+
+/* In a block's head the words on its use stand before the counts, which keep the right edge. */
+.sl-exam-block-head .sl-exam-offer-use {
+  margin-right: auto;
 }
 
 /* A block: the board's brick opened, its head in the family's tint and its bricks on the paper below. */

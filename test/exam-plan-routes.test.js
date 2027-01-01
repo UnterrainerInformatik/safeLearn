@@ -165,7 +165,7 @@ describe("a curriculum over its grades (subject-curriculum)", () => {
     // A block added on the page of grade 4 answers grade 4; on the first page, the subject.
     // The blocks are the frame, an admin's (class-curriculum): a teacher's write is refused and changes nothing. The competences are the line's.
     const admin = { who: people.admin, line: made.line };
-    assert.equal((await call("post", `/curricula/${made.id}/blocks`, { grade: 4, semester: 2, title: "Docker" }, { view: "grade 4" })).status, 403);
+    assert.equal((await call("post", `/curricula/${made.id}/blocks`, { grade: 4, semester: 2, title: "Docker" }, { view: "grade 4" })).error?.key, "exam.errors.subjectBlocks.standardNew", "a teacher adds an offer, and no block of the standard (subject-blocks)");
     assert.equal((await call("get", `/curricula/${made.id}`)).json.blocks.length, 2);
     const onGrade = (await call("post", `/curricula/${made.id}/blocks`, { grade: 4, semester: 2, title: "Docker" }, { ...admin, view: "grade 4" })).json;
     assert.deepEqual([onGrade.grade, onGrade.blocks.map((block) => block.title)], [4, ["JPA", "Docker"]]);

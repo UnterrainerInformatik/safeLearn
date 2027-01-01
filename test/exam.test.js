@@ -15516,7 +15516,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
 
     // A teacher reads the frame and is told who changes it: no form on the list, and on the first page and the page
     // of a grade the name as text, no full name's field, no way to add, move, rename or remove a block, no Delete.
-    const frameControls = '.sl-exam-curricula-create, #markdown-content h1 .sl-exam-quiet-text, #markdown-content h1 .sl-exam-quiet-field, .sl-exam-curriculum-full-name-field, .sl-exam-curriculum-delete, .sl-exam-block-add, .sl-exam-block-handle, .sl-exam-block-title .sl-exam-quiet-text, .sl-exam-block-head .sl-exam-menu-holder, [data-focus="new-competence"], [data-focus="new-legal"], [data-focus^="competence-remove-"]';
+    // An offered block is every teacher's to add (subject-blocks): the field for one is no control of the frame.
+    const frameControls = '.sl-exam-curricula-create, #markdown-content h1 .sl-exam-quiet-text, #markdown-content h1 .sl-exam-quiet-field, .sl-exam-curriculum-full-name-field, .sl-exam-curriculum-delete, .sl-exam-block-add:not(.sl-exam-offers *, .is-offers *), .sl-exam-block-handle, .sl-exam-block-title .sl-exam-quiet-text, .sl-exam-block-head .sl-exam-menu-holder, [data-focus="new-competence"], [data-focus="new-legal"], [data-focus^="competence-remove-"]';
     await openPage(page, "/exam/curricula", `tr[data-curriculum="${curriculum.id}"]`);
     assert.deepEqual([await page.$(frameControls), await page.$eval(".sl-exam-frame-note", (note) => note.textContent)], [null, "The administration creates a curriculum."]);
     for (const [address, ready] of [[`/exam/curricula/${curriculum.id}`, ".sl-exam-subject-block"], [`/exam/curricula/${curriculum.id}/grades/8`, ".sl-exam-curriculum .sl-exam-block"]]) {
@@ -22540,5 +22541,118 @@ describe("the lines of a curriculum on its pages and in the gradebook (curriculu
     assert.match(await title(), /\nCompetences: 9\.1\.1 Explain, 9\.1\.2 Design/);
     assert.deepEqual(ticksStored(), [explain.id, design.id].sort((a, b) => a - b));
     assert.equal((await fetchAs(teacher, `/exam/api/lines/${other}`, { method: "DELETE" })).status, 200);
+  });
+
+  test("offered blocks (subject-blocks): a teacher offers a block on the first page and on the page of a grade, fills, renames and removes it with Undo; the standard stays an admin's; what the line takes and leaves out is said, and a missing competence told; an admin takes a block out of the standard after being told who stops teaching it, and an offer into it", async () => {
+    const errors = [];
+    const onError = (error) => errors.push(error.message);
+    page.on("pageerror", onError);
+    const [jpa, docker] = curriculum.blocks;
+    const offersOf = (target = page) => target.$$eval(".sl-exam-subject-blocks.is-offers .sl-exam-subject-block", (list) => list.map((each) => each.innerText.replace(/\s+/g, " ").replace(/ Empty$/, "").trim()));
+    const blockNamed = async (name) => (await stored()).blocks.find((block) => block.title === name);
+    try {
+      // The first page: a row of offers below the blocks; the teacher has no field for a block of the standard, and one for an offer.
+      await openPage(page, subjectPath(), '.sl-exam-subject-row[data-row="offers"]');
+      assert.match(await page.$eval('.sl-exam-subject-row[data-row="offers"] th', (head) => head.innerText), /Offers[^]*not in the school's standard; every teacher offers/);
+      assert.equal(await page.$('[data-focus="new-block-9-1"]'), null, "the standard is an admin's");
+      await click(page, '[data-focus="new-offer-9-1"]');
+      await page.waitForSelector('[data-focus="new-offer-field-9-1"]', { timeout: 10000 });
+      await page.type('[data-focus="new-offer-field-9-1"]', "Podman");
+      await page.keyboard.press("Enter");
+      await savedOn(page);
+      assert.deepEqual(await eventually(() => offersOf(), (list) => list.length === 1), ["Podman Offer, not taken by Dent"]);
+      const podman = await blockNamed("Podman");
+      assert.deepEqual([podman.offered, podman.used, podman.grade, podman.semester], [true, false, 9, 1]);
+      // The teacher's own tools stand on the offer alone: no brick of the standard is theirs to move, rename or remove.
+      assert.equal(await page.$(`.sl-exam-subject-block[data-block="${jpa.id}"] .sl-exam-drag-handle, .sl-exam-subject-block[data-block="${jpa.id}"] .sl-exam-subject-block-remove`), null);
+      assert.ok(await page.$(`.sl-exam-subject-block[data-block="${podman.id}"].is-offer.is-movable`));
+      assert.equal(await page.$(`[data-focus="block-standard-${podman.id}"]`), null, "into the standard is an admin's");
+      assert.equal(await page.$eval(`.sl-exam-subject-block[data-block="${podman.id}"]`, (brick) => getComputedStyle(brick).borderTopStyle), "dashed");
+      await shot("offers-first-page");
+
+      // The line takes the offer and leaves Docker out; a competence only Docker covers is told as missing, with the block that would cover it.
+      const secure = (await call(teacher, `/curricula/${curriculum.id}/competences`, "POST", { name: "Harden", legalId: (await stored()).legalCompetences[0].id }, dent)).added;
+      await call(teacher, `/curricula/${curriculum.id}/covers`, "PUT", { blockId: docker.id, competences: [secure?.id ?? secure] }, dent);
+      inDatabase((db) => {
+        db.prepare("INSERT INTO line_block (line_id, block_id, grade, semester, at) VALUES (?, ?, 9, 2, ?)").run(dent, podman.id, new Date().toISOString());
+        db.prepare("INSERT INTO line_block_left (line_id, block_id, at) VALUES (?, ?, ?)").run(dent, docker.id, new Date().toISOString());
+      });
+      await openPage(page, subjectPath(), '.sl-exam-subject-told [data-told="missing"]');
+      assert.deepEqual(await offersOf(), ["Podman Offer, taken by Dent in 9 SS"]);
+      assert.match(await page.$eval(`.sl-exam-subject-block[data-block="${docker.id}"]`, (brick) => brick.innerText), /left out by Dent/);
+      assert.ok(await page.$(`.sl-exam-subject-block[data-block="${docker.id}"].is-left`));
+      assert.match(await page.$eval('.sl-exam-subject-told [data-told="missing"]', (line) => line.innerText), /No block that Dent teaches covers 9\.1\.\d Harden\. It would be covered by: Docker \(left out\)\./);
+      // A taken offer is not removed: the refusal names who takes it.
+      assert.deepEqual((await fetchAs(teacher, `/exam/api/curriculum-blocks/${podman.id}`, { method: "DELETE" })).status, 409);
+      inDatabase((db) => db.exec("DELETE FROM line_block_left; DELETE FROM line_block WHERE block_id IN (SELECT id FROM curriculum_block WHERE offered = 1)"));
+
+      // The page of a grade: the offers of a semester below its blocks, filled, renamed and removed like any block - by a teacher.
+      await openPage(page, gradePath(), ".sl-exam-offers");
+      assert.match(await page.$eval(".sl-exam-offers-head", (head) => head.innerText), /Offers[^]*a line or a class takes them/);
+      assert.deepEqual(await page.$$eval(".sl-exam-blocks.is-offers .sl-exam-block", (list) => list.map((each) => each.dataset.block)), [String(podman.id)]);
+      assert.match(await page.$eval(`.sl-exam-block[data-block="${podman.id}"] .sl-exam-offer-use`, (use) => use.innerText), /Offer, not taken by Dent/);
+      assert.equal(await page.$('[data-focus="new-block-1"]'), null);
+      await click(page, '[data-focus="new-offer-2"]');
+      await page.waitForSelector('[data-focus="new-offer-field-2"]', { timeout: 10000 });
+      await page.type('[data-focus="new-offer-field-2"]', "Bun");
+      await page.keyboard.press("Enter");
+      await savedOn(page);
+      const bun = await eventually(() => blockNamed("Bun"), (block) => Boolean(block));
+      assert.deepEqual([bun.offered, bun.semester], [true, 2]);
+      assert.equal((await call(teacher, `/curriculum-blocks/${bun.id}/items`, "POST", { items: [{ kind: "text", text: "Runtime" }] })).blocks.find((block) => block.id === bun.id).items.length, 1, "an offer is filled by a teacher");
+      assert.equal((await fetchAs(teacher, `/exam/api/curriculum-blocks/${bun.id}`, { method: "PATCH", body: { title: "Bun 2" } })).status, 200);
+      assert.equal((await fetchAs(teacher, `/exam/api/curriculum-blocks/${jpa.id}`, { method: "PATCH", body: { title: "JPA 2" } })).status, 403, "a block of the standard is not a teacher's");
+      assert.equal((await fetchAs(teacher, `/exam/api/curriculum-blocks/${bun.id}/offered`, { method: "PUT", body: { offered: false } })).status, 403);
+      // Removed from its menu, and back by Undo.
+      await openPage(page, gradePath(), `.sl-exam-block[data-block="${bun.id}"]`);
+      await click(page, `.sl-exam-block[data-block="${bun.id}"] .sl-exam-block-head .sl-exam-menu-button`);
+      assert.deepEqual((await page.$$eval(".sl-exam-menu-item", (items) => items.map((item) => item.dataset.item))).includes("offered"), false, "the way into the standard is not a teacher's");
+      await click(page, '.sl-exam-menu-item[data-item="remove"]');
+      await page.waitForFunction((id) => !document.querySelector(`.sl-exam-block[data-block="${id}"]`), { timeout: 10000 }, bun.id);
+      await undoAndWait(page, ".sl-exam-undo-notices .sl-exam-undo");
+      assert.ok(await eventually(() => blockNamed("Bun 2"), (block) => Boolean(block)), "Undo brings the offer back");
+      for (const dark of [false, true]) {
+        await page.evaluate((on) => document.querySelectorAll("body, #markdown-content").forEach((element) => element.classList.toggle("dark-mode", on)), dark);
+        await shot(`offers-grade-page-${dark ? "dark" : "light"}`);
+      }
+      await page.evaluate(() => document.querySelectorAll("body, #markdown-content").forEach((element) => element.classList.remove("dark-mode")));
+      await page.setViewport({ width: 390, height: 844 });
+      await openPage(page, subjectPath(), '.sl-exam-subject-row[data-row="offers"]');
+      assert.equal(await sideways(), false, "the first page at a phone's width");
+      await openPage(page, gradePath(), ".sl-exam-offers");
+      assert.equal(await sideways(), false, "the page of a grade at a phone's width");
+      await shot("offers-grade-page-phone");
+      await page.setViewport({ width: 1280, height: 900 });
+
+      // An admin: a block of the standard becomes an offer only after the dialog named who stops teaching it; an offer goes into the standard at once.
+      const school = admin.page;
+      await openPage(school, gradePath(), `.sl-exam-block[data-block="${docker.id}"]`);
+      await click(school, `.sl-exam-block[data-block="${docker.id}"] .sl-exam-block-head .sl-exam-menu-button`);
+      await confirmInDialog(school, '.sl-exam-menu-item[data-item="offered"]', {
+        between: async (said) => {
+          assert.match(said.title, /Take .Docker. out of the school's standard\?/);
+          assert.ok(said.losses.some((line) => /The line Dent stops teaching the block/.test(line)), said.losses.join(" | "));
+          assert.match(said.note, /They teach it again only once they take it/);
+          assert.equal(said.confirm, "Make it an offer");
+          assert.equal((await blockNamed("Docker")).offered, false, "nothing changed before the answer");
+        },
+      });
+      assert.equal((await eventually(() => blockNamed("Docker"), (block) => block.offered === true)).offered, true);
+      await school.waitForSelector(`.sl-exam-blocks.is-offers .sl-exam-block[data-block="${docker.id}"]`, { timeout: 10000 });
+      // Back into the standard on the first page, with the button on the brick.
+      await openPage(school, subjectPath(), `[data-focus="block-standard-${docker.id}"]`);
+      await click(school, `[data-focus="block-standard-${docker.id}"]`);
+      assert.equal((await eventually(() => blockNamed("Docker"), (block) => block.offered === false)).offered, false);
+      await school.waitForSelector(`.sl-exam-subject-cell.is-blocks .sl-exam-subject-block[data-block="${docker.id}"]`, { timeout: 10000 });
+      noErrors(errors);
+    } finally {
+      page.off("pageerror", onError);
+      await page.setViewport({ width: 1280, height: 900 });
+      inDatabase((db) => {
+        db.exec("DELETE FROM line_block_left");
+        db.prepare("UPDATE curriculum_block SET offered = 0 WHERE id IN (?, ?)").run(jpa.id, docker.id);
+        db.prepare("DELETE FROM curriculum_block WHERE curriculum_id = ? AND offered = 1").run(curriculum.id);
+      });
+    }
   });
 });

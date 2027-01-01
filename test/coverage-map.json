@@ -1658,6 +1658,22 @@
         "exam/db.js"
       ],
       "corpus": []
+    },
+    "test/exam-subject-blocks.test.js": {
+      "what": "Offered blocks and the choice of blocks of a line without a browser (subject-blocks), on temporary databases: migration 069 on a fixture at schema 68 - every block taught as before - and its triggers in both directions of `offered`; a curriculum with offered blocks in their own order, who changes an offer and who the standard, a taken offer that is not removed, into the standard and out of it with the lines and classes that stop teaching named first, the whole write with `offered` for a teacher and an admin; a line taking an offer in a place and giving it back, leaving a block out and teaching it again, the copy of a line, a class cut loose by it with Undo and the way back naming the blocks; and what follows for a course: its scope, what it owes, what is missing, a need left open, the boards, the lesson log's words, graded work refused and the blocks a student is told.",
+      "guards": [
+        "exam/migrations/069-subject-blocks.sql",
+        "exam/class-curriculum.js",
+        "exam/course-scope.js",
+        "exam/competences.js",
+        "exam/curriculum.js",
+        "exam/lines.js",
+        "exam/class-board.js",
+        "exam/undo.js",
+        "exam/plan.js",
+        "exam/guide.js"
+      ],
+      "corpus": []
     }
   }
 }

@@ -54,8 +54,8 @@ All decisions are collected in `gaps.md`.
 What exists today (`curriculum-lines`, 2027-01-01):
 
 1. **Regulation**: the GKs of a subject with grade, semester, subject matter and source. Admin (AV). To come: one regulation per year a class started in, old and new side by side.
-2. **School**: blocks with their grade and semester, prerequisites between blocks, and no KKs. Admin (AV).
-3. **Line** ("Vorlage"): per subject, named, owned by one or several teachers, copied freely. It holds where it places a block when that is not where the school does, its KKs, which KKs each block covers, and the ticks on pages and online tests. One line per subject is the default line (set by an admin): the FV's plan is that one. To come: blocks of the subject that the FV adds for everybody and that a line or a class uses (`subject-blocks`).
+2. **School**: blocks with their grade and semester, prerequisites between blocks, and no KKs. Admin (AV). Beside the standard a subject holds **offered blocks** (`subject-blocks`): blocks every teacher adds for everybody, which nobody teaches until a line or a class takes them.
+3. **Line** ("Vorlage"): per subject, named, owned by one or several teachers, copied freely. It holds where it places a block when that is not where the school does, its KKs, which KKs each block covers, and the ticks on pages and online tests. One line per subject is the default line (set by an admin): the FV's plan is that one. It also holds which offered blocks it takes, and where, and which blocks of the standard it leaves out (`subject-blocks`).
 4. **Class**: a class over its years follows a line per subject - the one chosen for it, else the default line. Its first change of its own cuts it loose: it then holds a copy ("eigene Planung seit ..., kopiert von ...") and later changes of the line no longer reach it. The way back to a line says what is lost first. The teacher of the subject in that class.
 
 Below the layers, per subject and grade: lesson plans (several per curriculum,
@@ -72,8 +72,8 @@ cover the GKs, and who decides with them how hard or easy a subject is.
 Where the instance differs today:
 
 - **Done with `curriculum-lines`:** KKs belong to a line and its owners, the school's standard holds none, and a block says in a line which KKs it covers; a tick on a page is accepted only for what its block covers.
-- **A block still stands in the school's standard.** A line or a class cannot leave a block out or take one that stands in no standard (`subject-blocks`).
-- **Nothing checks the chain.** The model's question is whether every GK is covered by KKs and every KK by a block the class uses; the first page tells a KK no block covers, and the gradebook the coverage per GK, but no line is held to "at least one KK per GK".
+- **Done with `subject-blocks`:** a block can stand outside the school's standard as an offer; a line or a class takes offers and leaves blocks of the standard out, and a KK that no used block covers is told as missing.
+- **Nothing checks the chain.** The model's question is whether every GK is covered by KKs and every KK by a block the class uses; the first page tells a KK no block covers and a KK only unused blocks cover, and the gradebook the coverage per GK, but no line is held to "at least one KK per GK".
 
 Decided with it (2027-01-01): the link from a block to a KK lives in the
 teacher's line; the school's standard holds GKs and blocks and no KKs, the FV's

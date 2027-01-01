@@ -20,6 +20,13 @@
  * back. A brick is a button that chooses its block, so the keys are its own
  * and not those of `brick-keys.js`, whose bricks are list entries with a grip.
  *
+ * A subject's row ends in its tray (`subject-blocks`, German Angebote): the
+ * offered blocks the layer shown does not take, and the way to offer a block.
+ * A line and a class take an offered block by dragging it into a semester, by
+ * Alt and an arrow key and in its sheet, and give it back the same ways; a
+ * block of the school's standard is left out in its sheet, and then a mark in
+ * the school's place names it.
+ *
  * The sheet beside the board shows what needs agreeing, or the chosen block
  * or subject. What is shown and chosen is kept in the page's address.
  */
@@ -78,7 +85,7 @@ class ClassCurriculumView extends ExamElement {
     this.shownLine ??= this.params.line ? Number(this.params.line) : null;
     if (this.state === undefined) {
       const id = (name) => (/^[1-9]\d*$/.test(query.get(name) ?? "") ? Number(query.get(name)) : null);
-      this.state = { block: id("block"), subject: id("subject"), legal: id("legal"), fill: query.get("fill") === "assessed" ? "assessed" : "held", editing: null, back: null };
+      this.state = { block: id("block"), subject: id("subject"), legal: id("legal"), fill: query.get("fill") === "assessed" ? "assessed" : "held", editing: null, back: null, offering: null, tray: null, out: null };
       this.date = /^\d{4}-\d{2}-\d{2}$/.test(query.get("date") ?? "") ? query.get("date") : null;
     }
     try {
@@ -99,7 +106,7 @@ class ClassCurriculumView extends ExamElement {
       enableGridDrag(this.root, {
         sourceOf: (element) => this.sourceOf(element),
         targetAt: (x, y, item) => this.targetAt(x, y, item),
-        drop: (item, element) => this.move(item.block, COLUMNS[Number(element.dataset.column)]),
+        drop: (item, element) => (element.dataset.tray ? this.giveBack(item.block) : this.drop(item.block, COLUMNS[Number(element.dataset.column)])),
         scroller: () => this.root.querySelector(".sl-exam-board-scroll"),
       });
       this.root.addEventListener("keydown", (event) => this.onKey(event));
@@ -115,7 +122,8 @@ class ClassCurriculumView extends ExamElement {
     this.blocks = new Map();
     this.competences = new Map();
     for (const subject of data.subjects) {
-      for (const block of subject.blocks) this.blocks.set(block.id, { ...block, subject });
+      // Also the blocks the layer does not use: those it leaves out and the offers it does not take.
+      for (const block of [...subject.blocks, ...(subject.left ?? []), ...(subject.offers ?? [])]) this.blocks.set(block.id, { ...block, subject });
       for (const competence of subject.competences) this.competences.set(competence.id, { ...competence, subject });
     }
     const { state } = this;
@@ -192,15 +200,31 @@ class ClassCurriculumView extends ExamElement {
     return { id, title: found?.title ?? "", subject: { name: found?.name ?? "" }, absent: true };
   }
 
-  /** Where `block` stands to a block it needs: `before` what it needs, in the `same` semester, or `ok`. */
+  /** Where `block` stands to a block it needs: `before` what it needs, in the `same` semester, `unused` when the layer does not teach what it needs, or `ok`. */
   relation(block, needed) {
-    if (needed.absent || block.absent) return "ok";
+    if (needed.absent || block.absent || block.used === false) return "ok";
+    if (needed.used === false) return "unused";
     const gap = columnOf(needed) - columnOf(block);
     return gap > 0 ? "before" : gap === 0 ? "same" : "ok";
   }
 
   isBefore(block) {
     return this.data.states.before.some((need) => need.blockId === block.id);
+  }
+
+  /** Whether `block`, which the layer uses, needs a block the layer does not use. */
+  needsUnused(block) {
+    return (this.data.states.unused ?? []).some((need) => need.blockId === block.id);
+  }
+
+  /** The semesters of `subject`'s row that hold lessons, in order. */
+  usable(subject) {
+    return COLUMNS.filter((column) => (subject.lessons[column.grade - 1] ?? 0) > 0);
+  }
+
+  /** How a block the layer does not use is named where a place would stand. */
+  unusedWord(block) {
+    return block.offered ? t("exam.board.offer") : t("exam.board.leftOut");
   }
 
   // ------------------------------------------------------------- the address
@@ -220,7 +244,7 @@ class ClassCurriculumView extends ExamElement {
   }
 
   choose(next, focus = null) {
-    this.state = { ...this.state, block: null, subject: null, legal: null, editing: null, back: null, ...next };
+    this.state = { ...this.state, block: null, subject: null, legal: null, editing: null, back: null, offering: null, out: null, ...next };
     this.draw();
     if (focus) this.root.querySelector(focus)?.focus({ preventScroll: true });
   }
@@ -270,6 +294,90 @@ class ClassCurriculumView extends ExamElement {
           : t("exam.board.movedClass", { title: block.title, name: this.className, place: place(to) });
     this.state = { ...this.state, block: block.id, subject: null, legal: null };
     return this.write(`${this.base}/blocks/${block.id}`, "PUT", { grade: to.grade, semester: to.semester }, { done, focus: `[data-block="${block.id}"]` });
+  }
+
+  /** A block dropped on a semester: an offer from the tray is taken there, any other block moved. */
+  drop(block, to) {
+    return block.used === false ? this.takeOffer(block, to) : this.move(block, to);
+  }
+
+  /** What an answer says is missing by a change, as a sentence; empty when nothing is. */
+  missingBy(answer) {
+    const missing = answer.missing ?? [];
+    return missing.length === 0 ? "" : ` ${t("exam.board.missingBy", { count: missing.length, labels: missing.map((each) => each.label).join(", ") })}`;
+  }
+
+  /** Writes whether the layer shown uses `block`; `to` places an offered block that is taken. */
+  use(block, use, to, done) {
+    this.state = { ...this.state, block: block.id, subject: null, legal: null, out: null };
+    return this.write(`${this.base}/blocks/${block.id}/use`, "PUT", { use, ...(to ? { grade: to.grade, semester: to.semester } : {}) }, { done, focus: `[data-block="${block.id}"]` });
+  }
+
+  /** Takes the offered `block` into `to`, or where it is meant for. On the school's board an admin makes it a block of the standard there. */
+  takeOffer(block, to = null) {
+    if (!block.offered || !this.can(block.subject)) return null;
+    const at = to ?? { grade: block.grade, semester: block.semester };
+    if ((block.subject.lessons[at.grade - 1] ?? 0) === 0) return announce(t("exam.board.notTaughtThere", { subject: block.subject.name, place: place(at) }));
+    if (this.school) return this.intoStandard(block, at);
+    return this.use(block, true, to, () => t("exam.board.taken", { title: block.title, name: this.layerName, place: place(at) }));
+  }
+
+  giveBack(block) {
+    if (this.school || !block.offered || block.used === false || !this.can(block.subject)) return null;
+    return this.use(block, false, null, (answer) => `${t("exam.board.givenBack", { title: block.title, name: this.layerName })}${this.missingBy(answer)}`);
+  }
+
+  leaveOut(block) {
+    return this.use(block, false, null, (answer) => `${t("exam.board.leftOutDone", { title: block.title, name: this.layerName })}${this.missingBy(answer)}`);
+  }
+
+  teachAgain(block) {
+    return this.use(block, true, null, () => t("exam.board.taughtAgain", { title: block.title, name: this.layerName, place: place(this.blocks.get(block.id) ?? block) }));
+  }
+
+  /** For an admin on the school's board: the offered `block` becomes one of the school's standard in `at`. */
+  intoStandard(block, at) {
+    this.state = { ...this.state, block: block.id, subject: null, legal: null, out: null };
+    return this.write(`${this.base}/blocks/${block.id}`, "PUT", { grade: at.grade, semester: at.semester }, { done: () => t("exam.board.intoStandardDone", { title: block.title, place: place(at) }), focus: `[data-block="${block.id}"]` });
+  }
+
+  /** For an admin: asks who would stop teaching `block` once it is offered, and shows that in its sheet; with `confirm` it is done. */
+  async outOfStandard(block, confirm = false) {
+    try {
+      if (!confirm) {
+        const { stops } = await examApi(`/curriculum-blocks/${block.id}/layers`);
+        clearRefusals();
+        this.state.out = { block: block.id, stops };
+        this.draw();
+        this.root.querySelector('[data-focus="out-confirm"]')?.focus({ preventScroll: true });
+        return;
+      }
+      await examApi(`/curriculum-blocks/${block.id}/offered`, { method: "PUT", body: { offered: true, confirm: true } });
+      clearRefusals();
+      this.state.out = null;
+      await this.refresh();
+      this.root.querySelector(`[data-block="${block.id}"]`)?.focus({ preventScroll: true });
+      announce(t("exam.board.outOfStandardDone", { title: block.title }));
+    } catch (error) {
+      refusalNotice(refusal(error));
+    }
+  }
+
+  /** Adds an offered block to `subject`, meant for `to`: every teacher's, and for everybody. */
+  async offerBlock(subject, title, to) {
+    const text = title.trim();
+    if (text === "" || !to) return;
+    try {
+      await examApi(`/curricula/${subject.curriculumId}/blocks`, { method: "POST", body: { title: text, grade: to.grade, semester: to.semester, offered: true } });
+      clearRefusals();
+      this.state.offering = null;
+      this.state.tray = subject.curriculumId;
+      await this.refresh();
+      this.root.querySelector(`[data-offer-add="${subject.curriculumId}"]`)?.focus({ preventScroll: true });
+      announce(t("exam.board.offerAdded", { title: text, subject: subject.name, place: place(to) }));
+    } catch (error) {
+      refusalNotice(refusal(error));
+    }
   }
 
   backToSchool(block) {
@@ -363,7 +471,11 @@ class ClassCurriculumView extends ExamElement {
 
   targetAt(x, y, item) {
     for (const cell of this.root.querySelectorAll(".is-slot")) cell.classList.remove("is-slot");
-    const cell = document.elementFromPoint(x, y)?.closest?.(".sl-exam-board-cell[data-column]");
+    const under = document.elementFromPoint(x, y);
+    // The tray takes back an offered block the layer took.
+    const tray = under?.closest?.(".sl-exam-board-tray");
+    if (tray) return !this.school && item.block.offered && item.block.used !== false && Number(tray.dataset.subject) === item.block.subject.curriculumId ? { element: tray, zone: "into" } : null;
+    const cell = under?.closest?.(".sl-exam-board-cell[data-column]");
     if (!cell || Number(cell.dataset.subject) !== item.block.subject.curriculumId || cell.classList.contains("is-off")) return null;
     return { element: cell, zone: "into" };
   }
@@ -391,8 +503,18 @@ class ClassCurriculumView extends ExamElement {
     const block = this.blocks.get(id);
     if (!block) return null;
     if (!this.can(block.subject)) return announce(this.whoCan(block.subject));
+    // From the tray an offer goes into the row's last semester (left) or its first (right); on the school's board that is the sheet's.
+    if (block.used === false) {
+      if (this.school) return announce(t("exam.board.intoStandardHow", { title: block.title }));
+      const usable = this.usable(block.subject);
+      return usable.length > 0 ? this.takeOffer(block, step < 0 ? usable.at(-1) : usable[0]) : announce(t("exam.board.noFurther", { title: block.title }));
+    }
     const to = COLUMNS[columnOf(block) + step];
-    if (!to || (block.subject.lessons[to.grade - 1] ?? 0) === 0) return announce(t("exam.board.noFurther", { title: block.title }));
+    if (!to || (block.subject.lessons[to.grade - 1] ?? 0) === 0) {
+      // Past the row's first and last semester stands the tray, for a block the layer took.
+      if (block.offered && !this.school) return this.giveBack(block);
+      return announce(t("exam.board.noFurther", { title: block.title }));
+    }
     return this.move(block, to);
   }
 
@@ -541,6 +663,7 @@ class ClassCurriculumView extends ExamElement {
         index
       );
     });
+    put(h("div", { class: "sl-exam-board-semester sl-exam-board-tray-head is-first" }, h("strong", {}, t("exam.board.tray")), h("small", {}, this.school ? t("exam.board.trayHintSchool") : t("exam.board.trayHint", { name: this.layerName }))), COLUMNS.length);
     for (const subject of data.subjects) {
       row += 1;
       const pressed = state.subject === subject.curriculumId;
@@ -571,10 +694,18 @@ class ClassCurriculumView extends ExamElement {
         if (off && here.length === 0) cell.append(h("span", { class: "sl-exam-visually-hidden" }, t("exam.board.notTaught")));
         for (const block of here) cell.append(this.brick(this.blocks.get(block.id), chosen, related));
         // The school's place of a block the layer shown has elsewhere: one marker, whoever moved it - the line or the class.
+        // A block the layer leaves out: a mark in the school's place, and no arrow.
+        for (const block of subject.left ?? []) {
+          if (block.school.grade <= 5 && columnOf(block.school) === index) cell.append(this.leftMark(this.blocks.get(block.id), chosen));
+        }
         for (const block of subject.blocks) {
           if (block.moved && columnOf(block.school) === index) cell.append(h("div", { class: "sl-exam-board-marker", "data-marker": String(block.id) }, t("exam.board.marker", { title: block.title, name: this.layerName, place: place(block) })));
         }
       });
+      // The tray ends the row; on a narrow screen it stands in a row of its own below it (`--sl-exam-board-tray-row`).
+      const tray = put(this.tray(subject, chosen, related), COLUMNS.length);
+      row += 1;
+      tray.style.setProperty("--sl-exam-board-tray-row", String(row));
       if (pressed) {
         row += 1;
         this.competenceRow(subject, put);
@@ -586,13 +717,94 @@ class ClassCurriculumView extends ExamElement {
     return grid;
   }
 
+  /** The mark of a block the layer leaves out, in the school's place: it names the block and opens its sheet. */
+  leftMark(block, chosen) {
+    const isChosen = chosen?.id === block.id;
+    return h(
+      "button",
+      {
+        type: "button",
+        class: `sl-exam-board-marker is-left${isChosen ? " is-chosen" : ""}`,
+        "data-block": String(block.id),
+        "data-left": String(block.id),
+        "aria-pressed": String(isChosen),
+        onClick: (event) => {
+          event.stopPropagation();
+          this.choose(isChosen ? {} : { block: block.id }, `[data-block="${block.id}"]`);
+        },
+      },
+      icon("circle-slash"),
+      " ",
+      t("exam.board.leftMark", { title: block.title })
+    );
+  }
+
+  /** The tray of `subject`: the offered blocks the layer shown does not take, folded to their number when they are many, and the way to offer one. */
+  tray(subject, chosen, related) {
+    const id = subject.curriculumId;
+    const offers = (subject.offers ?? []).map((block) => this.blocks.get(block.id));
+    const cell = h("div", { class: "sl-exam-board-cell sl-exam-board-tray is-first", "data-tray": String(id), "data-subject": String(id), "data-family": subject.family ?? "none", role: "group", "aria-label": t("exam.board.trayOf", { subject: subject.name }) });
+    cell.append(h("span", { class: "sl-exam-board-tray-name", "aria-hidden": "true" }, t("exam.board.tray")));
+    const folded = offers.length > 3 && this.state.tray !== id && !offers.some((block) => block.id === chosen?.id);
+    if (offers.length > 3) {
+      cell.append(
+        h(
+          "button",
+          { type: "button", class: "sl-exam-quiet-action sl-exam-board-tray-fold", "aria-expanded": String(!folded), "data-tray-fold": String(id), onClick: (event) => (event.stopPropagation(), (this.state.tray = folded ? id : null), this.draw(), this.root.querySelector(`[data-tray-fold="${id}"]`)?.focus({ preventScroll: true })) },
+          icon(folded ? "chevron-right" : "chevron-down"),
+          " ",
+          t("exam.board.trayCount", { count: offers.length })
+        )
+      );
+    }
+    if (!folded) for (const block of offers) cell.append(this.brick(block, chosen, related));
+    if (this.state.offering === id) {
+      const usable = this.usable(subject);
+      const field = h("input", { type: "text", maxlength: "80", class: "sl-exam-board-offer-title", placeholder: t("exam.board.offerTitle"), "aria-label": t("exam.board.offerTitleOf", { subject: subject.name }), "data-offer-title": String(id) });
+      const where = h("select", { class: "sl-exam-board-select", "aria-label": t("exam.board.offerPlace") }, usable.map((column) => h("option", { value: String(columnOf(column)) }, place(column))));
+      const close = () => ((this.state.offering = null), this.draw(), this.root.querySelector(`[data-offer-add="${id}"]`)?.focus({ preventScroll: true }));
+      const send = () => this.offerBlock(subject, field.value, COLUMNS[Number(where.value)]);
+      const form = h("div", { class: "sl-exam-board-offer-form", role: "group", "aria-label": t("exam.board.offerBlockOf", { subject: subject.name }) }, field, where, h("div", { class: "sl-exam-board-offer-actions" }, button({ label: t("exam.board.offerDo"), class: "sl-exam-board-add", action: send }), button({ label: t("exam.board.offerCancel"), class: "sl-exam-quiet-action", action: close })));
+      form.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && event.target === field) {
+          event.preventDefault();
+          send();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+        }
+      });
+      form.addEventListener("click", (event) => event.stopPropagation());
+      cell.append(form);
+    } else {
+      const name = t("exam.board.offerBlockOf", { subject: subject.name });
+      cell.append(
+        h(
+          "button",
+          { type: "button", class: "sl-exam-quiet-action sl-exam-board-offer-add", "data-offer-add": String(id), "aria-label": name, title: name, onClick: (event) => (event.stopPropagation(), (this.state.offering = id), this.draw(), this.root.querySelector(`[data-offer-title="${id}"]`)?.focus({ preventScroll: true })) },
+          icon("plus"),
+          " ",
+          t("exam.board.offerBlock")
+        )
+      );
+    }
+    return cell;
+  }
+
   brick(block, chosen, related) {
     const { subject } = block;
     const can = this.can(subject);
+    const offer = block.used === false;
     const marks = [];
     let tick = null;
     let share = 0;
-    if (!this.school) {
+    // An offer in the tray says in words what it is and the semester it is meant for.
+    // The tray's head says "Offers"; a brick in it says it once more for a screen reader and shows the semester alone.
+    if (offer) marks.push(h("span", { class: "sl-exam-board-offer-word" }, h("span", { class: "sl-exam-visually-hidden" }, `${t("exam.offers.tag")} `), t("exam.board.offerAt", { place: place(block) })));
+    // A taken offer: one word on the brick, the sentence for a screen reader and on mouse-over.
+    else if (block.offered) marks.push(h("span", { class: "sl-exam-board-offer-word", title: t("exam.board.notStandard") }, t("exam.offers.tag"), h("span", { class: "sl-exam-visually-hidden" }, `, ${t("exam.board.notStandard")}`)));
+    if (!this.school && !offer) {
       const told = !this.klass ? null : this.state.fill === "held" ? block.held : block.assessed;
       if (told && told.total > 0) {
         share = Math.round((100 * told.done) / told.total);
@@ -605,13 +817,14 @@ class ClassCurriculumView extends ExamElement {
     }
     if (block.outside) marks.push(h("span", { class: "is-late" }, t("exam.board.outside")));
     if (this.isBefore(block)) marks.push(h("span", { class: "is-bad" }, icon("triangle-alert"), " ", t("exam.board.beforeNeed")));
+    if (this.needsUnused(block)) marks.push(h("span", { class: "is-bad" }, icon("triangle-alert"), " ", t("exam.board.needUnused")));
     const isChosen = chosen?.id === block.id;
     const legal = new Set(block.competences.map((id) => this.competences.get(id)?.legalId).filter((id) => id !== null && id !== undefined));
     return h(
       "button",
       {
         type: "button",
-        class: `sl-exam-board-brick${isChosen ? " is-chosen" : ""}${related.has(block.id) ? " is-related" : ""}${can ? "" : " is-fixed"}`,
+        class: `sl-exam-board-brick${offer ? " is-offer" : ""}${isChosen ? " is-chosen" : ""}${related.has(block.id) ? " is-related" : ""}${can ? "" : " is-fixed"}`,
         "data-block": String(block.id),
         "data-draggable": can ? "" : null,
         "data-competences": block.competences.join(" "),
@@ -619,7 +832,7 @@ class ClassCurriculumView extends ExamElement {
         style: `--sl-exam-board-share: ${share}%`,
         "aria-pressed": String(isChosen),
         "aria-keyshortcuts": can ? "Alt+ArrowLeft Alt+ArrowRight" : null,
-        "aria-label": t("exam.board.brickName", { subject: subject.name, title: block.title, place: place(block) }),
+        "aria-label": offer ? t("exam.board.offerName", { subject: subject.name, title: block.title, place: place(block) }) : t("exam.board.brickName", { subject: subject.name, title: block.title, place: place(block) }),
         onClick: (event) => {
           event.stopPropagation();
           this.choose(isChosen ? {} : { block: block.id }, `[data-block="${block.id}"]`);
@@ -698,7 +911,7 @@ class ClassCurriculumView extends ExamElement {
             can ? "button" : "div",
             {
               ...(can ? { type: "button", title: t("exam.board.change") } : {}),
-              class: "sl-exam-board-competence",
+              class: `sl-exam-board-competence${competence.missing ? " is-missing" : ""}`,
               "data-competence": String(competence.id),
               "data-legal-of": String(competence.legalId ?? ""),
               onClick: can
@@ -715,11 +928,17 @@ class ClassCurriculumView extends ExamElement {
             h("b", {}, competence.label),
             " ",
             competence.name,
-            mark ? [" ", h("span", { class: "sl-exam-board-mark" }, mark)] : null
+            mark ? [" ", h("span", { class: "sl-exam-board-mark" }, mark)] : null,
+            competence.missing ? [" ", h("span", { class: "sl-exam-board-mark is-missing", title: this.missingWhy(competence) }, icon("triangle-alert"), " ", t("exam.board.missing"))] : null
           )
         );
       }
     });
+  }
+
+  /** Why a competence is missing in the layer shown: the blocks that cover it there and are not used. */
+  missingWhy(competence) {
+    return t("exam.board.missingWhy", { blocks: (competence.missingBlocks ?? []).map((block) => `${block.title} (${block.reason === "left" ? t("exam.board.leftOut") : t("exam.board.notTaken")})`).join(", ") });
   }
 
   /** Places the key date's line and draws the arrows: every departure's, and the needs of the chosen block. */
@@ -774,7 +993,7 @@ class ClassCurriculumView extends ExamElement {
       if (!a || !z) return;
       const from = box(a);
       const to = box(z);
-      const bad = this.relation(block, needed) === "before";
+      const bad = this.relation(block, needed) !== "ok" && this.relation(block, needed) !== "same";
       const [x1, y1] = edge(from, to.cx, to.cy);
       const [x2, y2] = edge(to, from.cx, from.cy);
       links.append(svg("line", { x1, y1, x2, y2, class: `sl-exam-board-need${bad ? " is-bad" : ""}` }), head(x2, y2, Math.atan2(y2 - y1, x2 - x1), bad ? "is-bad" : "is-need"));
@@ -803,7 +1022,7 @@ class ClassCurriculumView extends ExamElement {
     return h(
       "li",
       {},
-      h("button", { type: "button", class: "sl-exam-board-pick", "data-pick": String(block.id), onClick: () => this.choose({ block: block.id }, `[data-block="${block.id}"]`) }, this.tile(block.subject), h("span", {}, block.title), h("span", { class: "sl-exam-board-where" }, place(block))),
+      h("button", { type: "button", class: "sl-exam-board-pick", "data-pick": String(block.id), onClick: () => this.choose({ block: block.id }, `[data-block="${block.id}"]`) }, this.tile(block.subject), h("span", {}, block.title), h("span", { class: "sl-exam-board-where" }, block.used === false ? this.unusedWord(block) : place(block))),
       note ? h("div", { class: `sl-exam-board-note${bad ? " is-bad" : ""}` }, bad ? [icon("triangle-alert"), " "] : null, note) : null
     );
   }
@@ -841,18 +1060,33 @@ class ClassCurriculumView extends ExamElement {
       const told = { subject: needed.subject.name, title: needed.title, place: place(needed) };
       return this.pickBlock(block, bad ? t("exam.board.needsLater", told) : t("exam.board.needsSame", told), bad);
     };
-    const moved = [...this.blocks.values()].filter((block) => block.moved);
+    const all = [...this.blocks.values()];
+    const moved = all.filter((block) => block.moved && block.used !== false);
+    const taken = this.school ? [] : all.filter((block) => block.offered && block.used !== false);
+    const left = all.filter((block) => !block.offered && block.used === false);
+    const unusedEntry = (need) => {
+      const block = this.blocks.get(need.blockId);
+      const needed = this.blocks.get(need.needsId);
+      if (!block || !needed) return null;
+      return this.pickBlock(block, need.reason === "left" ? t("exam.board.needsLeft", { subject: needed.subject.name, title: needed.title, name: this.layerName }) : t("exam.board.needsNotTaken", { subject: needed.subject.name, title: needed.title, name: this.layerName }), true);
+    };
+    const unused = (data.states.unused ?? []).map(unusedEntry).filter(Boolean);
     return [
       h("h2", {}, t("exam.board.agree")),
       h("p", { class: "sl-exam-quiet" }, this.rights()),
       this.copyOffer(),
       this.listOf(t("exam.board.beforeNeeds"), data.states.before.map((need) => needEntry(need, true)).filter(Boolean), t("exam.board.beforeNeedsNone")),
       this.listOf(t("exam.board.sameSemester"), data.states.same.map((need) => needEntry(need, false)).filter(Boolean), t("exam.board.sameSemesterNone")),
+      unused.length > 0 ? this.listOf(t("exam.board.unusedNeeds"), unused, "") : null,
       this.school
         ? null
         : this.listOf(
             t("exam.board.departures", { name: this.layerName }),
-            moved.map((block) => this.pickBlock(block, t("exam.board.departureBoth", { school: place(block.school), name: this.layerName, place: place(block) }))),
+            [
+              ...moved.map((block) => this.pickBlock(block, t("exam.board.departureBoth", { school: place(block.school), name: this.layerName, place: place(block) }))),
+              ...taken.map((block) => this.pickBlock(block, t("exam.board.departureTaken", { name: this.layerName }))),
+              ...left.map((block) => this.pickBlock(block, t("exam.board.departureLeft", { name: this.layerName, school: place(block.school) }))),
+            ],
             t("exam.board.departuresNone", { name: this.layerName })
           ),
     ];
@@ -886,16 +1120,25 @@ class ClassCurriculumView extends ExamElement {
     fact(t("exam.board.subject"), this.tile(subject), " ", subject.fullName);
     fact(t("exam.board.layerLaw"), legal.length === 0 ? t("exam.board.noLegal") : legal.map((each) => `${each.number} (${this.legalPlace(each)})`).join(", "));
     const shift = this.shiftOf(block);
-    fact(t("exam.board.layerSchool"), place(block.school), shift ? `, ${shift}` : null);
+    const unused = block.used === false;
+    const act = (label, focus, action) => [" ", button({ label, class: "sl-exam-quiet-action", "data-focus": focus, action })];
+    // In the school's standard or offered; for an offered block the school names no place, only what it is meant for.
+    if (block.offered) fact(t("exam.board.layerSchool"), t("exam.board.isOffered", { place: place(block.school) }));
+    else fact(t("exam.board.layerSchool"), place(block.school), shift ? `, ${shift}` : null);
     if (!this.school) {
-      fact(
-        this.layerName,
-        place(block),
-        block.moved ? `, ${t("exam.board.departs")}` : `, ${t("exam.board.follows")}`,
-        block.moved && can ? [" ", button({ label: t("exam.board.backToSchool"), class: "sl-exam-quiet-action", "data-focus": "back-to-school", action: () => this.backToSchool(block) })] : null
-      );
+      if (unused && block.offered) fact(this.layerName, t("exam.board.notTaken"), can ? act(t("exam.board.take"), "take", () => this.takeOffer(block)) : null);
+      else if (unused) fact(this.layerName, t("exam.board.leftOut"), can ? act(t("exam.board.teachAgain"), "teach-again", () => this.teachAgain(block)) : null);
+      else if (block.offered) fact(this.layerName, place(block), `, ${t("exam.board.takenWord")}`, can ? act(t("exam.board.giveBack"), "give-back", () => this.giveBack(block)) : null);
+      else
+        fact(
+          this.layerName,
+          place(block),
+          block.moved ? `, ${t("exam.board.departs")}` : `, ${t("exam.board.follows")}`,
+          block.moved && can ? act(t("exam.board.backToSchool"), "back-to-school", () => this.backToSchool(block)) : null,
+          can ? act(t("exam.board.leaveOut"), "leave-out", () => this.leaveOut(block)) : null
+        );
     }
-    if (this.klass) {
+    if (this.klass && !unused) {
       const held = block.held;
       fact(t("exam.board.heldBy"), held.total === 0 ? t("exam.board.nothingToHold") : t("exam.board.heldOf", { done: held.done, total: held.total }), held.state === "open" ? `, ${t("exam.board.stateOpen")}` : null);
       fact(t("exam.board.assessedBy"), block.assessed === null ? t("exam.board.noCompetences") : t("exam.board.assessedOf", { done: block.assessed.done, total: block.assessed.total }));
@@ -903,13 +1146,15 @@ class ClassCurriculumView extends ExamElement {
     if (block.outside) fact(t("exam.board.tableOfLessons"), t("exam.board.outsideLong", { grade: block.grade }));
     const needs = this.needsOf(block);
     const neededBy = this.neededBy(block);
-    const relationWord = { before: t("exam.board.relationLater"), same: t("exam.board.relationSame"), ok: t("exam.board.relationEarlier") };
+    const relationWord = { before: t("exam.board.relationLater"), same: t("exam.board.relationSame"), ok: t("exam.board.relationEarlier"), unused: t("exam.board.relationUnused", { name: this.layerName }) };
+    const isBad = (relation) => relation === "before" || relation === "unused";
+    const byWord = { before: t("exam.board.relationBeforeThis"), same: t("exam.board.relationSame"), ok: t("exam.board.relationAfterThis"), unused: t("exam.board.relationNeedsThis") };
     const removeNeed = (needed) =>
       this.data.may.school
         ? h("button", { type: "button", class: "sl-exam-icon-button", "aria-label": t("exam.board.removeNeed", { title: needed.title }), title: t("exam.board.removeNeed", { title: needed.title }), onClick: () => this.setNeeds(block, needs.filter((each) => each.id !== needed.id).map((each) => each.id)) }, icon("x"))
         : null;
     const needEntries = needs.map((needed) => {
-      const entry = this.pickBlock(needed, relationWord[this.relation(block, needed)], this.relation(block, needed) === "before");
+      const entry = this.pickBlock(needed, unused ? null : relationWord[this.relation(block, needed)], isBad(this.relation(block, needed)));
       const remove = removeNeed(needed);
       if (remove) entry.firstChild.after(remove);
       entry.classList.add("sl-exam-board-need-entry");
@@ -919,19 +1164,73 @@ class ClassCurriculumView extends ExamElement {
     return [
       h("h2", {}, block.title),
       h("dl", { class: "sl-exam-board-facts" }, facts),
-      h("p", { class: "sl-exam-quiet" }, can ? t("exam.board.howToMove") : this.whoCan(subject)),
+      h("p", { class: "sl-exam-quiet" }, !can ? this.whoCan(subject) : unused ? (this.school ? t("exam.board.howToStandard") : block.offered ? t("exam.board.howToTake") : t("exam.board.howToTeachAgain")) : t("exam.board.howToMove")),
+      this.standardTools(block),
       h("p", {}, h("a", { href: `/exam/curricula/${subject.curriculumId}/grades/${block.school.grade}${barQuery()}` }, t("exam.board.openBlock", { grade: block.school.grade }))),
       this.listOf(t("exam.board.needs"), needEntries, t("exam.board.needsNone")),
       this.data.may.school ? this.needSearch(block, needs) : null,
       this.listOf(
         t("exam.board.neededBy"),
-        neededBy.map((other) => this.pickBlock(other, this.relation(other, block) === "before" ? t("exam.board.relationBeforeThis") : this.relation(other, block) === "same" ? t("exam.board.relationSame") : t("exam.board.relationAfterThis"), this.relation(other, block) === "before")),
+        neededBy.map((other) => this.pickBlock(other, other.used === false ? null : byWord[this.relation(other, block)], isBad(this.relation(other, block)))),
         t("exam.board.neededByNone")
       ),
       h("h3", {}, `${t("exam.board.competences")} (${carried.length})`),
       this.school ? this.inLines(subject) : null,
       this.school ? null : carried.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.board.carriesNone")) : h("ul", { class: "sl-exam-board-legal-list" }, byLegal.map((each) => this.legalItem(subject, each, { only: new Set(block.competences), open: true, add: false, block }))),
       canCover ? this.coverTools(block, subject) : null,
+    ];
+  }
+
+  /**
+   * For an admin on the school's board: an offered block into the school's
+   * standard, and a block of the standard out of it - that one names first
+   * the lines and classes that would stop teaching it (`state.out`).
+   */
+  standardTools(block) {
+    if (!this.school || !this.data.may.school) return null;
+    if (block.offered) return h("p", {}, button({ label: t("exam.board.intoStandard"), "data-focus": "into-standard", action: () => this.intoStandard(block, block.school) }), " ", h("span", { class: "sl-exam-quiet" }, t("exam.board.intoStandardHint", { place: place(block.school) })));
+    const out = this.state.out?.block === block.id ? this.state.out : null;
+    if (!out) return h("p", {}, button({ label: t("exam.board.outOfStandard"), class: "sl-exam-quiet-action", "data-focus": "out-of-standard", action: () => this.outOfStandard(block) }));
+    const { lines, classes } = out.stops;
+    const entries = [
+      ...lines.map((line) => h("li", {}, t("exam.board.outLine", { name: line.name }), line.classes.length > 0 ? ` ${t("exam.board.outLineClasses", { classes: line.classes.map((klass) => klass.name.toUpperCase()).join(", ") })}` : null)),
+      ...classes.map((klass) => h("li", {}, t("exam.board.outClass", { name: klass.name.toUpperCase() }))),
+    ];
+    return h(
+      "div",
+      { class: "sl-exam-board-back", role: "group", "aria-label": t("exam.board.outTitle", { title: block.title }) },
+      h("p", {}, h("strong", {}, t("exam.board.outTitle", { title: block.title }))),
+      entries.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.board.outStopsNone")) : [h("p", {}, t("exam.board.outStops")), h("ul", { class: "sl-exam-board-list" }, entries)],
+      h("p", { class: "sl-exam-quiet" }, t("exam.board.outKeeps")),
+      h("p", { class: "sl-exam-quiet" }, t("exam.frame.cannotBeUndone")),
+      h(
+        "div",
+        { class: "sl-exam-board-back-actions" },
+        button({ label: t("exam.board.outConfirm"), "data-focus": "out-confirm", action: () => this.outOfStandard(block, true) }),
+        button({ label: t("exam.common.cancel"), class: "sl-exam-quiet-action", "data-focus": "out-cancel", action: () => this.choose({ block: block.id }, '[data-focus="out-of-standard"]') })
+      )
+    );
+  }
+
+  /** In a subject's sheet: the competences of the layer shown that no block it uses covers, each with the blocks that would. */
+  missingList(subject) {
+    const missing = subject.missing ?? [];
+    if (this.school || missing.length === 0) return null;
+    return [
+      h("h3", {}, `${t("exam.board.missingHeading")} (${missing.length})`),
+      h("p", { class: "sl-exam-quiet" }, t("exam.board.missingHint", { name: this.layerName })),
+      h(
+        "ul",
+        { class: "sl-exam-board-legal-list sl-exam-board-missing" },
+        missing.map((each) =>
+          h(
+            "li",
+            { "data-missing": String(each.id) },
+            h("div", { class: "sl-exam-board-comp" }, h("span", { class: "sl-exam-board-label" }, each.label), h("span", { class: "sl-exam-board-comp-text" }, each.name)),
+            h("ul", { class: "sl-exam-board-list" }, each.blocks.map((block) => this.blocks.get(block.id)).filter(Boolean).map((block) => this.pickBlock(block)))
+          )
+        )
+      ),
     ];
   }
 
@@ -1127,15 +1426,21 @@ class ClassCurriculumView extends ExamElement {
     if (back) {
       const line = lines.find((each) => each.id === back.lineId);
       const { competences, places } = back.loses;
+      const blocks = back.loses.blocks ?? [];
+      const blockLoss = ({ offered, own, title }) => {
+        if (offered) return own ? t("exam.board.backBlockTaken", { title }) : t("exam.board.backBlockNotTaken", { title });
+        return own ? t("exam.board.backBlockTaught", { title }) : t("exam.board.backBlockLeft", { title });
+      };
       parts.push(
         h(
           "div",
           { class: "sl-exam-board-back", role: "group", "aria-label": t("exam.board.backTitle", { line: line.name }) },
           h("p", {}, h("strong", {}, t("exam.board.backTitle", { line: line.name }))),
           h("p", {}, t("exam.board.backLoses", { name: this.className })),
-          competences.length === 0 && places.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.board.backLosesNothing")) : null,
+          competences.length === 0 && places.length === 0 && blocks.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.board.backLosesNothing")) : null,
           competences.length > 0 ? h("ul", { class: "sl-exam-board-list" }, competences.map((each) => h("li", {}, t("exam.board.backCompetence", { name: each.name }), each.ticks > 0 ? ` ${t("exam.board.ticksGone", { count: each.ticks })}` : null))) : null,
           places.length > 0 ? h("ul", { class: "sl-exam-board-list" }, places.map((each) => h("li", {}, t("exam.board.backPlace", { title: each.title, own: place(each.own), line: place(each.line) })))) : null,
+          blocks.length > 0 ? h("ul", { class: "sl-exam-board-list" }, blocks.map((each) => h("li", {}, blockLoss(each)))) : null,
           h("p", { class: "sl-exam-quiet" }, t("exam.frame.cannotBeUndone")),
           h(
             "div",
@@ -1181,6 +1486,7 @@ class ClassCurriculumView extends ExamElement {
       ),
       this.school ? this.inLines(subject) : h("p", { class: "sl-exam-quiet" }, can ? t("exam.board.subjectEdit", { who: this.who }) : this.whoCan(subject)),
       h("p", {}, h("a", { href: `/exam/curricula/${subject.curriculumId}${barQuery()}` }, t("exam.board.openCurriculum", { name: subject.name }))),
+      this.missingList(subject),
       h("h3", {}, `${t("exam.board.legalCompetences")} (${subject.legalCompetences.length})`),
       subject.legalCompetences.length === 0 && !without
         ? h("p", { class: "sl-exam-quiet" }, t("exam.board.legalNone"))

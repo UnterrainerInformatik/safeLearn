@@ -1507,6 +1507,7 @@ describe("every tool", () => {
       tools.filter((tool) => tool.annotations.destructiveHint).map((tool) => tool.name).sort(),
       [
         "close_year",
+        "delete_block",
         "delete_class",
         "delete_column",
         "delete_course",
@@ -1523,6 +1524,7 @@ describe("every tool", () => {
         "set_class_line",
         "set_competences",
         "undo_import",
+        "update_block",
       ]
     );
     // Study programmes and the class's layer (class-curriculum): three read, the writes that replace a whole say so, and taking a block in for one course is gone.
@@ -2524,7 +2526,7 @@ describe("grades over MCP (subject-curriculum)", () => {
     assert.equal((await refusal(call("set_class_block", { classId, blockId: kubernetes.id, grade: 5, semester: 1 }))).status, 403, "not in the timetable of the subject");
     enterLessons(world.db, courseId, "tdent", [{ weekday: 1, period: 1 }], gradedPeriods);
     const placed = await call("set_class_block", { classId, blockId: kubernetes.id, grade: 5, semester: 1 });
-    assert.deepEqual(placed.block, { id: kubernetes.id, title: "Kubernetes", grade: 5, semester: 1, label: "5 WS", school: { grade: 4, semester: 2, label: "4 SS" }, moved: true });
+    assert.deepEqual(placed.block, { id: kubernetes.id, title: "Kubernetes", grade: 5, semester: 1, label: "5 WS", school: { grade: 4, semester: 2, label: "4 SS" }, moved: true, offered: false, used: true });
     const log = await call("get_lesson_log", { courseId, from: mondays[0], to: mondays[0] });
     assert.deepEqual([log.grade, log.movedIn.map((each) => [each.blockId, each.title, each.grade, each.semester, each.school, each.by]), log.moved], [5, [[kubernetes.id, "Kubernetes", 5, 1, { grade: 4, semester: 2 }, "tdent"]], []]);
     assert.deepEqual(log.classBoard, { classId, href: `/exam/classes/${classId}/curriculum` });
@@ -2664,7 +2666,7 @@ describe("lines over MCP (curriculum-lines)", () => {
   test("a line places a block for every class that follows it; its board is read with `lineId`", async () => {
     const kubernetes = await blockOf("Kubernetes");
     const placed = await call("set_line_block", { lineId: standard, blockId: kubernetes.id, grade: 5, semester: 1 });
-    assert.deepEqual([placed.line, placed.block], [{ id: standard, name: "Standard" }, { id: kubernetes.id, title: "Kubernetes", grade: 5, semester: 1, label: "5 WS", school: { grade: 4, semester: 2, label: "4 SS" }, moved: true }]);
+    assert.deepEqual([placed.line, placed.block], [{ id: standard, name: "Standard" }, { id: kubernetes.id, title: "Kubernetes", grade: 5, semester: 1, label: "5 WS", school: { grade: 4, semester: 2, label: "4 SS" }, moved: true, offered: false, used: true }]);
     const ofLine = await call("get_class_curriculum", { lineId: standard });
     const inLine = ofLine.subjects.find((subject) => subject.curriculumId === curriculumId).blocks.find((block) => block.id === kubernetes.id);
     assert.deepEqual([ofLine.shown.kind, inLine.school.label, inLine.line.label], ["line", "4 SS", "5 WS"]);

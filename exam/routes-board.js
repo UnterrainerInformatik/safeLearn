@@ -13,16 +13,19 @@
  * subject by an admin and by a teacher who sees the class and whom the
  * timetable names in the subject there. A write for a class that still
  * follows a line cuts the class loose, inside the write's transaction
- * (`withLineChange`). A class the session does not see is a path with nothing
- * behind it. Students are refused everything.
+ * (`withLineChange`). Taking an offered block and leaving a block out
+ * (`subject-blocks`) are writes of a line's and a class's planning like a
+ * place; making a block one of the school's standard is an admin's. A class
+ * the session does not see is a path with nothing behind it. Students are
+ * refused everything.
  */
 
 import { contextFromQuery, teacherShell } from "./bar.js";
 import { boardClass, boardOf, layerRights, withSchoolMove } from "./class-board.js";
-import { semesterLabel, setBlockNeeds, setLineBlock, withBlockNeedsChange } from "./class-curriculum.js";
+import { semesterLabel, setBlockNeeds, setLineBlock, setLineBlockUse, withBlockNeedsChange } from "./class-curriculum.js";
 import { asRefusal, ForbiddenError, InvalidInputError, NotFoundError, visibleRecord } from "./classes.js";
-import { addCompetence, carriersOf, competencesOf, coversOf, curriculumOfCompetence, removeCompetence, setBlockCompetences, setCover, updateCompetence } from "./competences.js";
-import { curriculumOfBlock, moveBlock } from "./curriculum.js";
+import { addCompetence, carriersOf, competencesOf, coversOf, curriculumOfCompetence, missingOf, removeCompetence, setBlockCompetences, setCover, updateCompetence } from "./competences.js";
+import { blockOf, curriculumOfBlock, moveBlock, setBlockOffered } from "./curriculum.js";
 import { actsAsAdmin, classScope, identityOf, requireAdmin, requireTeacher, teacherPage } from "./gate.js";
 import { createLine, defaultLineId, deleteLine, followersOf, followLine, getLine, lineRow, linesOf, mayChangeLine, namedOwners, requireLineChange, setDefaultLine, updateLine, withLineChange } from "./lines.js";
 import { deleteProgramme, getProgramme, listProgrammes, setProgramme, withProgrammeChange } from "./programmes.js";
@@ -192,18 +195,56 @@ export function registerBoardRoutes(router, { db, handle, startPage, undo = crea
     if (!getProgramme(db, programmeId).subjects.some((subject) => subject.curriculumId === curriculumId)) throw new NotFoundError("exam.errors.classCurriculum.noSubject");
     const { grade, semester } = req.body ?? {};
     if (!Number.isInteger(grade) || !Number.isInteger(semester)) throw new InvalidInputError("exam.errors.classCurriculum.place");
+    // An offered block dragged into a semester of the school's board becomes one of the school's standard there (`subject-blocks`); that is not undone here.
+    if (blockOf(db, blockId).offered === 1) {
+      write(() => {
+        moveBlock(db, blockId, { grade, semester });
+        setBlockOffered(db, blockId, false);
+      });
+      return { placed: semesterLabel({ grade, semester }), standard: true, ...(await board(req, { programmeId })) };
+    }
     offerUndo(undo, req, res, write(() => withSchoolMove(db, blockId, () => moveBlock(db, blockId, { grade, semester }))), { kind: "curriculum", id: curriculumId, admin: true });
     return { placed: semesterLabel({ grade, semester }), ...(await board(req, { programmeId })) };
   });
 
+  /** What a write to a layer's use of block `blockId` tells beside the board: whether the layer uses the block now, and the competences missing by it, each with the blocks that would cover it. */
+  const useTold = (curriculumId, lineId, blockId, place) => ({
+    used: place.used,
+    offered: place.offered,
+    missing: place.used ? [] : missingOf(db, curriculumId, lineId).filter((each) => each.blocks.some((block) => block.id === blockId)),
+  });
+
+  // Whether a line or a class uses a block, `{ use }` (`subject-blocks`): true takes an offered block - in `{ grade, semester }` when sent, else where it is
+  // meant for - and teaches a block left out again; false gives an offered block back and leaves a block of the school's standard out. With Undo.
+  onBoards("put", "/blocks/:block/use", async (req, res) => {
+    const blockId = idOf(req.params.block);
+    const curriculumId = curriculumOfBlock(db, blockId);
+    const layer = await layerTarget(req, curriculumId);
+    const body = req.body ?? {};
+    const place = body.grade === undefined && body.semester === undefined ? null : { grade: body.grade, semester: body.semester };
+    let told = null;
+    const { answer: placed, cut } = inLayer(req, res, layer, (lineId) => {
+      const answer = setLineBlockUse(db, lineId, blockId, body.use, { place, programmeId: layer.programmeId, username: identityOf(req) });
+      told = useTold(curriculumId, lineId, blockId, answer);
+      return answer;
+    });
+    return { placed: semesterLabel(placed), ...told, ...(cut ? { cut } : {}), ...(await board(req, layer.shown)) };
+  });
+
   // A line's or a class's place for a block, `{ grade, semester }`, or `{ school: true }` for the school's again; with Undo.
+  // For an offered block a place takes it and `{ school: true }` gives it back.
   onBoards("put", "/blocks/:block", async (req, res) => {
     const blockId = idOf(req.params.block);
     const layer = await layerTarget(req, curriculumOfBlock(db, blockId));
     const body = req.body ?? {};
     const place = body.school === true ? null : { grade: body.grade, semester: body.semester };
-    const { answer: placed, cut } = inLayer(req, res, layer, (lineId) => setLineBlock(db, lineId, blockId, place, { programmeId: layer.programmeId, username: identityOf(req) }));
-    return { placed: semesterLabel(placed), ...(cut ? { cut } : {}), ...(await board(req, layer.shown)) };
+    let told = null;
+    const { answer: placed, cut } = inLayer(req, res, layer, (lineId) => {
+      const answer = setLineBlock(db, lineId, blockId, place, { programmeId: layer.programmeId, username: identityOf(req) });
+      told = useTold(layer.target.curriculumId ?? curriculumOfBlock(db, blockId), lineId, blockId, answer);
+      return answer;
+    });
+    return { placed: semesterLabel(placed), ...told, ...(cut ? { cut } : {}), ...(await board(req, layer.shown)) };
   });
 
   // The line a class follows in a subject. A class planned for itself is told what it loses first, and follows only with `confirm`.

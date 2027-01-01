@@ -44,7 +44,7 @@
  * stay every teacher's.
  */
 
-import { announce, button, clearRefusals, countedAsSaving, dangerButton, defineExamElement, ExamElement, examApi, setApiView, focusField, h, keepUnsent, menu, openDialog, pageHelp, refusal, refusalNotice, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
+import { announce, button, clearRefusals, countedAsSaving, dangerButton, openDanger, defineExamElement, ExamElement, examApi, setApiView, focusField, h, keepUnsent, menu, openDialog, pageHelp, refusal, refusalNotice, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
 import { keepLine, lineChooser, lineNote, lineQuery } from "./line-chooser.js";
 import { enableGridDrag, halfOf, nearestOf } from "./grid-drag.js";
 import { brickKeys, controlName, nameHeading, quietText, settleBricks, storeOnLeave } from "./brick-keys.js";
@@ -280,6 +280,67 @@ export class CurriculumView extends ExamElement {
   keepFrame(answer) {
     if (typeof answer?.frame === "boolean") this.frame = answer.frame;
     this.frame ??= false;
+  }
+
+  /** Whether the session changes `block`: the school's standard is the frame's, an offered block every teacher's (`subject-blocks`). */
+  mayBlock(block) {
+    return this.frame || block.offered === true;
+  }
+
+  /** The line shown as a sentence names it: its name, or the class of an own copy; null without a line. */
+  lineName() {
+    const { line } = this.data;
+    return !line ? null : line.own ? (line.className ?? "").toUpperCase() : line.name;
+  }
+
+  /**
+   * What is said of `block` beyond its title (`subject-blocks`): that it is
+   * offered, and whether the line shown takes it and where; for a block of
+   * the school's standard that the line leaves it out. Null for a block the
+   * line teaches as the school has it.
+   */
+  useWord(block) {
+    const name = this.lineName();
+    if (block.offered) {
+      if (!name) return t("exam.offers.tag");
+      if (!block.taken) return t("exam.offers.notTakenBy", { name });
+      const at = block.place ?? block;
+      return t("exam.offers.takenBy", { name, place: `${at.grade} ${at.semester === 1 ? t("exam.board.ws") : t("exam.board.ss")}` });
+    }
+    return block.left && name ? t("exam.offers.leftBy", { name }) : null;
+  }
+
+  /**
+   * For a session that may change the frame: makes the offered `block` one
+   * of the school's standard, or a block of the standard an offered one. The
+   * second names first the lines and classes that would stop teaching it and
+   * asks (`openDanger`).
+   */
+  async setOffered(block, offered) {
+    const send = (confirm) => countedAsSaving(examApi(`/curriculum-blocks/${block.id}/offered`, { method: "PUT", body: { offered, confirm } }));
+    const done = async (text) => {
+      clearRefusals();
+      await this.reload();
+      announce(text);
+    };
+    try {
+      if (!offered) {
+        await send(false);
+        return await done(t("exam.offers.intoStandardDone", { title: block.title }));
+      }
+      const { stops } = await examApi(`/curriculum-blocks/${block.id}/layers`);
+      const losses = [
+        ...stops.lines.map((line) => (line.classes.length > 0 ? t("exam.offers.stopsLineClasses", { name: line.name, classes: line.classes.map((klass) => klass.name.toUpperCase()).join(", ") }) : t("exam.offers.stopsLine", { name: line.name }))),
+        ...stops.classes.map((klass) => t("exam.offers.stopsClass", { name: klass.name.toUpperCase() })),
+      ];
+      openDanger({
+        describe: () => ({ title: t("exam.offers.outTitle", { title: block.title }), losses, note: losses.length > 0 ? t("exam.offers.outNote") : t("exam.offers.outNoteNone"), confirm: t("exam.offers.outConfirm") }),
+        action: () => send(true),
+        done: () => done(t("exam.offers.outOfStandardDone", { title: block.title })),
+      });
+    } catch (error) {
+      refusalNotice(refusal(error));
+    }
   }
 
   render(data) {
@@ -1054,7 +1115,20 @@ export class CurriculumView extends ExamElement {
   }
 
   semester(semester) {
-    const blocks = this.data.blocks.filter((block) => block.semester === semester);
+    const every = this.data.blocks.filter((block) => block.semester === semester);
+    // The school's standard, and set apart below it the offered blocks (`subject-blocks`), filled like any block.
+    const blocks = every.filter((block) => !block.offered);
+    const offers = every.filter((block) => block.offered);
+    // An offered block is every teacher's to add.
+    const offer = this.footField({
+      fieldKey: `new-offer-field-${semester}`,
+      buttonKey: `new-offer-${semester}`,
+      label: t("exam.offers.newOffer", { semester }),
+      buttonLabel: t("exam.offers.add"),
+      buttonName: t("exam.offers.addTo", { semester }),
+      maxlength: 80,
+      store: (title, focusKey, field) => this.change(`/curricula/${this.data.id}/blocks`, "POST", { grade: this.data.grade, semester, title, offered: true }, { focusKey, clear: field }),
+    });
     // One quiet row at the semester's foot, its field on demand (planning-quiet-editing D7); adding a block is a write to the frame.
     const add = !this.frame ? null : this.footField({
       fieldKey: `new-block-field-${semester}`,
@@ -1075,9 +1149,9 @@ export class CurriculumView extends ExamElement {
         return this.change(`/curricula/${this.data.id}/blocks`, "POST", { grade: this.data.grade, semester, title }, { focusKey, clear: field, focusAfter });
       },
     });
-    const allFolded = blocks.length > 0 && blocks.every((block) => this.isFolded(block));
+    const allFolded = every.length > 0 && every.every((block) => this.isFolded(block));
     const foldAll =
-      blocks.length === 0
+      every.length === 0
         ? null
         : button({
             label: allFolded ? t("exam.curriculum.unfoldAll") : t("exam.curriculum.foldAll"),
@@ -1085,7 +1159,7 @@ export class CurriculumView extends ExamElement {
             "data-focus": `fold-all-${semester}`,
             "aria-label": allFolded ? t("exam.curriculum.unfoldAllOf", { semester }) : t("exam.curriculum.foldAllOf", { semester }),
             action: () => {
-              this.fold(blocks.map((block) => block.id), !allFolded);
+              this.fold(every.map((block) => block.id), !allFolded);
               this.take(this.data, `fold-all-${semester}`);
             },
           });
@@ -1095,7 +1169,14 @@ export class CurriculumView extends ExamElement {
       // The board's head of a semester: `4 WS` above its name.
       h("div", { class: "sl-exam-semester-head" }, h("div", { class: "sl-exam-semester-place" }, h("strong", {}, `${this.data.grade} ${semester === 1 ? t("exam.board.ws") : t("exam.board.ss")}`), h("h2", {}, (semester === 1 ? t("exam.curriculum.semester1") : t("exam.curriculum.semester2")))), foldAll),
       h("div", { class: "sl-exam-blocks", "data-semester": String(semester) }, blocks.length === 0 ? h("p", { class: "sl-exam-quiet sl-exam-blocks-empty" }, t("exam.curriculum.noBlocks")) : blocks.map((block) => this.block(block, blocks))),
-      add ? h("div", { class: "sl-exam-block-add" }, add) : null
+      add ? h("div", { class: "sl-exam-block-add" }, add) : null,
+      h(
+        "div",
+        { class: "sl-exam-offers", role: "group", "aria-label": t("exam.offers.headingOf", { semester }) },
+        h("div", { class: "sl-exam-offers-head" }, h("h3", {}, t("exam.offers.heading")), h("span", { class: "sl-exam-quiet" }, t("exam.offers.hint"))),
+        offers.length === 0 ? null : h("div", { class: "sl-exam-blocks is-offers", "data-semester": String(semester), "data-offered": "" }, offers.map((block) => this.block(block, offers))),
+        h("div", { class: "sl-exam-block-add" }, offer)
+      )
     );
   }
 
@@ -1105,7 +1186,9 @@ export class CurriculumView extends ExamElement {
    * and gets no grip and no menu; what the block holds stays to be changed.
    */
   block(block, siblings) {
-    const { frame } = this;
+    // A block of the school's standard is the frame's; an offered block is every teacher's (`subject-blocks`).
+    const frame = this.mayBlock(block);
+    const use = this.useWord(block);
     // The title as text, a field when worked on (planning-quiet-editing D1).
     const title = !frame ? h("span", { class: "sl-exam-block-title" }, block.title) : quietText({
       value: block.title,
@@ -1138,7 +1221,9 @@ export class CurriculumView extends ExamElement {
       single: true,
       target: block.title,
       items: [
-        { key: "semester", label: (other === 1 ? t("exam.curriculum.toSemester1") : t("exam.curriculum.toSemester2")), action: () => this.change(`/curriculum-blocks/${block.id}/move`, "PUT", { semester: other, position: this.data.blocks.filter((each) => each.semester === other).length }, { focusKey: `block-${block.id}` }) },
+        { key: "semester", label: (other === 1 ? t("exam.curriculum.toSemester1") : t("exam.curriculum.toSemester2")), action: () => this.change(`/curriculum-blocks/${block.id}/move`, "PUT", { semester: other, position: this.data.blocks.filter((each) => each.semester === other && Boolean(each.offered) === Boolean(block.offered)).length }, { focusKey: `block-${block.id}` }) },
+        // Into the school's standard and out of it: the frame's.
+        ...(this.frame ? [{ key: "offered", label: block.offered ? t("exam.offers.intoStandard") : t("exam.offers.outOfStandard"), action: () => this.setOffered(block, !block.offered) }] : []),
         { key: "remove", label: t("exam.curriculum.removeBlock"), action: () => this.removeBlock(block, siblings) },
       ],
     });
@@ -1182,7 +1267,7 @@ export class CurriculumView extends ExamElement {
     return h(
       "section",
       { class: `sl-exam-block${folded ? " is-folded" : ""}`, "data-block": String(block.id), "aria-label": block.title },
-      h("div", { class: "sl-exam-block-head" }, handle, toggle, title, blockCounts(block), actions, this.ticks.counts(block)),
+      h("div", { class: "sl-exam-block-head" }, handle, toggle, title, use ? h("span", { class: "sl-exam-offer-use" }, use) : null, blockCounts(block), actions, this.ticks.counts(block)),
       // What the block covers in the line shown: only that can be ticked on its pages and online tests.
       folded ? null : this.coversLine(block),
       items,
@@ -1334,7 +1419,7 @@ export class CurriculumView extends ExamElement {
   removeBlock(block, siblings) {
     const at = siblings.indexOf(block);
     const heir = siblings[at + 1] ?? siblings[at - 1] ?? null;
-    return this.change(`/curriculum-blocks/${block.id}`, "DELETE", undefined, { focusKey: heir ? `block-${heir.id}` : `new-block-${block.semester}`, undoText: t("exam.curriculum.blockRemoved", { title: block.title }) });
+    return this.change(`/curriculum-blocks/${block.id}`, "DELETE", undefined, { focusKey: heir ? `block-${heir.id}` : `${block.offered ? "new-offer" : "new-block"}-${block.semester}`, undoText: t("exam.curriculum.blockRemoved", { title: block.title }) });
   }
 
   // ------------------------------------------------------------- dragging
@@ -1362,7 +1447,7 @@ export class CurriculumView extends ExamElement {
     const blockHandle = element.closest("[data-block-handle]");
     if (blockHandle) {
       const section = blockHandle.closest(".sl-exam-block");
-      return { kind: "block", id: Number(blockHandle.dataset.blockHandle), element: section, label: section.getAttribute("aria-label") };
+      return { kind: "block", id: Number(blockHandle.dataset.blockHandle), element: section, label: section.getAttribute("aria-label"), offered: section.closest(".sl-exam-blocks")?.dataset.offered !== undefined };
     }
     return null;
   }
@@ -1395,9 +1480,10 @@ export class CurriculumView extends ExamElement {
       const others = [...list.querySelectorAll(":scope > .sl-exam-item")].filter((each) => Number(each.dataset.item) !== dragged.id);
       return nearestOf(others, y) ?? { element: list, zone: "into" };
     }
+    // A block moves among its like: the school's standard and the offered blocks each keep their own order.
     const block = under.closest(".sl-exam-block");
-    if (block && Number(block.dataset.block) !== dragged.id) return { element: block, zone: halfOf(block, y) };
-    const list = under.closest(".sl-exam-semester")?.querySelector(".sl-exam-blocks");
+    if (block && Number(block.dataset.block) !== dragged.id) return (block.closest(".sl-exam-blocks")?.dataset.offered !== undefined) === Boolean(dragged.offered) ? { element: block, zone: halfOf(block, y) } : null;
+    const list = under.closest(".sl-exam-semester")?.querySelector(dragged.offered ? ".sl-exam-blocks.is-offers" : ".sl-exam-blocks:not(.is-offers)");
     if (!list || block) return null;
     const others = [...list.querySelectorAll(":scope > .sl-exam-block")].filter((each) => Number(each.dataset.block) !== dragged.id);
     return nearestOf(others, y) ?? { element: list, zone: "into" };

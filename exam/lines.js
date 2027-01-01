@@ -18,7 +18,7 @@
  */
 
 import { classesOfCohort, ConflictError, ForbiddenError, inTransaction, InvalidInputError, lessonTeacherName, NotFoundError, now, problemAt, seesClass } from "./classes.js";
-import { currentClassOf, teachesIn } from "./class-curriculum.js";
+import { currentClassOf, hasOffered, placesOf, teachesIn } from "./class-curriculum.js";
 
 const nameMax = 80;
 const ownersMax = 30;
@@ -209,6 +209,29 @@ const choosersOf = (db, lineId) => {
   return followersOf(db, lineId).filter((each) => chosen.has(`${each.cohort.letters} ${each.cohort.entry}`));
 };
 
+/**
+ * The lines `lineIds` as a refusal or a preview names them (`subject-blocks`):
+ * `{ lines, classes }` - the teachers' lines among them as `[{ id, name }]` by
+ * name, and for the copies of classes the classes, `[{ classId, name }]`, the
+ * class of the current school year where there is one, else the newest.
+ */
+export function layersNamed(db, lineIds) {
+  const lines = [];
+  const classes = [];
+  for (const id of lineIds) {
+    const row = db.prepare("SELECT * FROM line WHERE id = ?").get(id);
+    if (!row) continue;
+    if (row.name !== null) lines.push({ id: row.id, name: row.name });
+    else {
+      const cohort = cohortOfLine(row);
+      const shown = currentClassOf(db, cohort) ?? classesOfCohort(db, cohort).at(-1) ?? null;
+      classes.push({ classId: shown?.id ?? null, name: shown?.name ?? cohort.letters });
+    }
+  }
+  const byName = (a, b) => a.name.localeCompare(b.name, "de", { sensitivity: "base" });
+  return { lines: lines.sort(byName), classes: classes.sort(byName) };
+}
+
 // ------------------------------------------------------------------- rights
 
 /**
@@ -251,17 +274,22 @@ export function requireLineChange(db, who, line, people = null) {
 // ------------------------------------------------------------------ writing
 
 /** The tables that hold what a line holds, each with its columns but the line's id; `key` are those that name a row. */
-const heldTables = Object.freeze([
+const everyHeldTable = Object.freeze([
   { table: "line_block", key: ["block_id"], columns: ["block_id", "grade", "semester", "by", "at"] },
+  // What the line leaves out of the school's standard (`subject-blocks`, migration 069); the offered blocks it takes are rows of `line_block`.
+  { table: "line_block_left", key: ["block_id"], columns: ["block_id", "by", "at"] },
   { table: "line_competence", key: ["competence_id"], columns: ["competence_id", "position", "name", "description", "semester", "grade", "legal_id", "written_at", "written_by", "written_via"] },
   { table: "line_block_competence", key: ["block_id", "competence_id"], columns: ["block_id", "competence_id"] },
   { table: "competence_page", key: ["path", "competence_id"], columns: ["competence_id", "curriculum_id", "path"] },
   { table: "competence_setup", key: ["setup_id", "competence_id"], columns: ["competence_id", "setup_id"] },
 ]);
 
-/** Copies what line `fromId` holds into line `toId`, which holds nothing: the places, the competences under their ids, the links and the ticks. */
+/** Those of them the database holds: before migration 069 a line leaves nothing out. */
+const heldTables = (db) => (hasOffered(db) ? everyHeldTable : everyHeldTable.filter(({ table }) => table !== "line_block_left"));
+
+/** Copies what line `fromId` holds into line `toId`, which holds nothing: the places and with them the offered blocks it takes, what it leaves out, the competences under their ids, the links and the ticks. */
 function copyHeld(db, fromId, toId) {
-  for (const { table, columns } of heldTables) {
+  for (const { table, columns } of heldTables(db)) {
     db.prepare(`INSERT INTO ${table} (line_id, ${columns.join(", ")}) SELECT ?, ${columns.join(", ")} FROM ${table} WHERE line_id = ?`).run(toId, fromId);
   }
 }
@@ -398,12 +426,15 @@ export function columnTickCount(db, id) {
 
 /**
  * What a class planned for itself loses by following line `target` (a row)
- * instead of its copy `own` (a row): `{ competences, places }`. `competences`
- * are those only the class holds - no other line of the curriculum does -,
- * `[{ id, name, ticks }]` with the number of ticks of gradebook columns and
- * results that go with each. `places` are the blocks the copy teaches
- * elsewhere than the target, `[{ blockId, title, own: { grade, semester },
- * line: { grade, semester } }]`.
+ * instead of its copy `own` (a row): `{ competences, places, blocks }`.
+ * `competences` are those only the class holds - no other line of the
+ * curriculum does -, `[{ id, name, ticks }]` with the number of ticks of
+ * gradebook columns and results that go with each. `places` are the blocks
+ * both teach, which the copy teaches elsewhere than the target, `[{ blockId,
+ * title, own: { grade, semester }, line: { grade, semester } }]`. `blocks`
+ * are those the class takes and leaves out otherwise than the target
+ * (`subject-blocks`), `[{ blockId, title, offered, own, line }]`: `own` and
+ * `line` say whether the copy and the target use the block.
  */
 function lossOf(db, own, target) {
   const competences = db
@@ -414,19 +445,16 @@ function lossOf(db, own, target) {
     )
     .all(own.id)
     .map((row) => ({ id: row.id, name: row.name, ticks: columnTickCount(db, row.id) }));
-  const placeIn = (lineId) => new Map(db.prepare("SELECT block_id, grade, semester FROM line_block WHERE line_id = ?").all(lineId).map((row) => [row.block_id, row]));
-  const mine = placeIn(own.id);
-  const theirs = placeIn(target.id);
-  const places = db
-    .prepare("SELECT id, title, grade, semester FROM curriculum_block WHERE curriculum_id = ? ORDER BY grade, semester, position, id")
-    .all(own.curriculum_id)
-    .map((block) => {
-      const a = mine.get(block.id) ?? block;
-      const b = theirs.get(block.id) ?? block;
-      return a.grade === b.grade && a.semester === b.semester ? null : { blockId: block.id, title: block.title, own: { grade: a.grade, semester: a.semester }, line: { grade: b.grade, semester: b.semester } };
-    })
-    .filter(Boolean);
-  return { competences, places };
+  const mine = placesOf(db, own.curriculum_id, own.id);
+  const theirs = placesOf(db, own.curriculum_id, target.id);
+  const places = [];
+  const blocks = [];
+  for (const a of mine.values()) {
+    const b = theirs.get(a.id);
+    if (a.used !== b.used) blocks.push({ blockId: a.id, title: a.title, offered: a.offered, own: a.used, line: b.used });
+    else if (a.used && (a.grade !== b.grade || a.semester !== b.semester)) places.push({ blockId: a.id, title: a.title, own: { grade: a.grade, semester: a.semester }, line: { grade: b.grade, semester: b.semester } });
+  }
+  return { competences, places, blocks };
 }
 
 /**
@@ -470,7 +498,7 @@ function heldBy(db, lineId) {
   const line = db.prepare("SELECT * FROM line WHERE id = ?").get(lineId);
   if (!line) return null;
   const held = { line: { ...line } };
-  for (const { table, key } of heldTables) held[table] = db.prepare(`SELECT * FROM ${table} WHERE line_id = ? ORDER BY ${key.join(", ")}`).all(lineId).map((row) => ({ ...row }));
+  for (const { table, key } of heldTables(db)) held[table] = db.prepare(`SELECT * FROM ${table} WHERE line_id = ? ORDER BY ${key.join(", ")}`).all(lineId).map((row) => ({ ...row }));
   return held;
 }
 
@@ -526,8 +554,8 @@ export function withLineChange(db, target, change, by = null) {
           if (chosen && db.prepare("SELECT 1 FROM line WHERE id = ?").get(chosen.line_id)) putRow(db, "class_line", { ...chosen }, { ignore: true });
           return;
         }
-        for (const table of ["line_block", "line_block_competence", "competence_page", "competence_setup"]) db.prepare(`DELETE FROM ${table} WHERE line_id = ?`).run(lineId);
-        const blockThere = db.prepare("SELECT grade, semester FROM curriculum_block WHERE id = ?");
+        for (const table of ["line_block", ...(before.line_block_left ? ["line_block_left"] : []), "line_block_competence", "competence_page", "competence_setup"]) db.prepare(`DELETE FROM ${table} WHERE line_id = ?`).run(lineId);
+        const blockThere = db.prepare(`SELECT grade, semester, ${before.line_block_left ? "offered" : "0 AS offered"} FROM curriculum_block WHERE id = ?`);
         const setupThere = db.prepare("SELECT 1 FROM planned_setup WHERE id = ?");
         const legalThere = db.prepare("SELECT 1 FROM legal_competence WHERE id = ?");
         const known = db.prepare("SELECT 1 FROM competence WHERE id = ?");
@@ -558,9 +586,11 @@ export function withLineChange(db, target, change, by = null) {
         }
         for (const row of before.line_block) {
           const school = blockThere.get(row.block_id);
-          // The school may have moved the block onto the line's place since: then there is no departure to put back.
-          if (school && (school.grade !== row.grade || school.semester !== row.semester)) putRow(db, "line_block", row);
+          // The school may have moved the block onto the line's place since: then there is no departure to put back. An offered block is taken by its row, wherever.
+          if (school && (school.offered === 1 || school.grade !== row.grade || school.semester !== row.semester)) putRow(db, "line_block", row);
         }
+        // What the line left out, as far as the block still stands in the school's standard.
+        for (const row of before.line_block_left ?? []) if (blockThere.get(row.block_id)?.offered === 0) putRow(db, "line_block_left", row);
         for (const row of before.line_block_competence) if (blockThere.get(row.block_id)) putRow(db, "line_block_competence", row);
         for (const row of before.competence_page) putRow(db, "competence_page", row);
         for (const row of before.competence_setup) if (setupThere.get(row.setup_id)) putRow(db, "competence_setup", row);

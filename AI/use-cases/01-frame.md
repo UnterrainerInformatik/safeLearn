@@ -41,7 +41,8 @@
 - The FV's plan is a line ("Vorlage", `curriculum-lines`): KKs per GK with grade and semester, which KKs each block covers, and where the line teaches a block when that is not where the school does. Every teacher creates a line and owns it; an admin makes one the subject's default line, which every class follows that chose none.
 - A KK is added in the line: on the curriculum's first page with the line chosen in the band, or on the board with the line chosen in the selector (open a block or a GK in the sheet, field "Neue Kernkompetenz").
 - The school's standard - the blocks and their places - stays the admin's.
+- The FV adds a block for everybody as an **offered block** ("Angebot", `subject-blocks`): on the curriculum's first page in the row "Angebote", on the page of a grade below a semester's blocks, or in a subject's tray on the board ("Block anbieten"). It stands in no standard, is meant for a grade and a semester, and is filled like any block. Every teacher adds, renames, moves and removes one; a taken one is not removed. An admin takes an offer into the standard and a block out of it, after being told which lines and classes stop teaching it.
 
 **Missing**
 - **FV is no role.** Every teacher may do the FV's work; which line is the default is the admin's to say. FV as a role of its own comes later.
-- **The FV cannot add a block.** Decided (2027-01-01): the FV adds blocks of the subject for everybody (`Podman`), and teachers use them. Today adding a block is the admin's, and a block that exists stands in the school's standard at once.
+- ~~The FV cannot add a block~~ Done with `subject-blocks` (2027-01-01): see above. Still the admin's alone: what belongs to the school's standard.

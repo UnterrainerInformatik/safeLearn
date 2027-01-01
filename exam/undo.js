@@ -535,14 +535,17 @@ function forecastItemNames(db, curriculumId) {
 
 /**
  * What hangs on a curriculum's blocks outside the curriculum (`class-curriculum`,
- * `curriculum-lines`), every column: where lines place them (`line_block`),
- * what they cover in the lines (`line_block_competence`), and what they need
- * and what needs them (`block_need`). A removed block takes these with it.
+ * `curriculum-lines`, `subject-blocks`), every column: where lines place
+ * them (`line_block`), which lines leave them out (`line_block_left`), what
+ * they cover in the lines (`line_block_competence`), and what they need and
+ * what needs them (`block_need`). A removed block takes these with it.
  */
 function blockLayerRows(db, curriculumId) {
-  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'line_block'").get()) return { places: [], covers: [], needs: [] };
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'line_block'").get()) return { places: [], left: [], covers: [], needs: [] };
   const all = (sql) => db.prepare(sql).all(curriculumId).map((row) => ({ ...row }));
+  const leaves = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'line_block_left'").get() !== undefined;
   return {
+    left: leaves ? all("SELECT t.* FROM line_block_left t JOIN curriculum_block b ON b.id = t.block_id WHERE b.curriculum_id = ? ORDER BY t.line_id, t.block_id") : [],
     places: all("SELECT t.* FROM line_block t JOIN curriculum_block b ON b.id = t.block_id WHERE b.curriculum_id = ? ORDER BY t.line_id, t.block_id"),
     covers: all("SELECT t.* FROM line_block_competence t JOIN curriculum_block b ON b.id = t.block_id WHERE b.curriculum_id = ? ORDER BY t.line_id, t.block_id, t.competence_id"),
     needs: all("SELECT DISTINCT n.* FROM block_need n JOIN curriculum_block b ON b.id IN (n.block_id, n.needs_block_id) WHERE b.curriculum_id = ? ORDER BY n.block_id, n.needs_block_id"),
@@ -553,7 +556,8 @@ function blockLayerRows(db, curriculumId) {
  * Runs `change()`, a removal in curriculum `curriculumId` (design D5); undone
  * by putting back its blocks and items as they were, under their ids, so the
  * plans' ticks by item follow again, and with a removed block where lines
- * placed it, what it covered in them and what it needed and was needed by. A
+ * placed it, which lines left it out, what it covered in them and what it
+ * needed and was needed by. A
  * block that is still there is put right in place, so no line loses its place
  * for it. Refused when the
  * curriculum changed since.
@@ -598,6 +602,8 @@ export function withCurriculumChange(db, curriculumId, change) {
         // Where lines placed a block the removal took away, what it covered there, and what it needed and was needed by, as far as both ends are there again.
         const place = db.prepare("INSERT OR IGNORE INTO line_block (line_id, block_id, grade, semester, by, at) SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM line WHERE id = ?)");
         for (const row of layer.places) if (!there.has(row.block_id)) place.run(row.line_id, row.block_id, row.grade, row.semester, row.by, row.at, row.line_id);
+        const leave = layer.left.length > 0 ? db.prepare("INSERT OR IGNORE INTO line_block_left (line_id, block_id, by, at) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM line WHERE id = ?)") : null;
+        for (const row of layer.left) if (!there.has(row.block_id)) leave.run(row.line_id, row.block_id, row.by, row.at, row.line_id);
         const cover = db.prepare("INSERT OR IGNORE INTO line_block_competence (line_id, block_id, competence_id) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM line_competence WHERE line_id = ? AND competence_id = ?)");
         for (const row of layer.covers) if (!there.has(row.block_id)) cover.run(row.line_id, row.block_id, row.competence_id, row.line_id, row.competence_id);
         const need = db.prepare("INSERT OR IGNORE INTO block_need (block_id, needs_block_id, by, at) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM curriculum_block WHERE id = ?) AND EXISTS (SELECT 1 FROM curriculum_block WHERE id = ?)");

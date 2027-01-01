@@ -446,6 +446,11 @@ describe("the endpoint", () => {
       assert.ok(reading.includes("list_lines"));
       for (const name of ["create_line", "update_line", "delete_line", "set_default_line", "rename_curriculum", "set_block_competences", "set_line_block", "set_class_line", "set_class_block", "set_competences"]) assert.ok(changing.includes(name), `${name} changes data`);
       for (const name of ["delete_line", "set_class_line", "set_competences"]) assert.ok(undone.includes(name), `${name} cannot be undone`);
+      // Offered blocks (subject-blocks): the three tools change data, removing one and the way out of the standard cannot be undone, and the instructions say what `use` does.
+      for (const name of ["create_block", "update_block", "delete_block"]) assert.ok(changing.includes(name), `${name} changes data`);
+      for (const name of ["update_block", "delete_block"]) assert.ok(undone.includes(name), `${name} cannot be undone`);
+      assert.ok(!undone.includes("create_block") && !undone.includes("set_line_block"));
+      assert.match(instructions, /Offered blocks \(German Angebot\)[^\n]*`use: true`[^\n]*told as `missing`, not owed/);
       for (const hint of [/check_results first/, /own grading scale/, /release_column, or release_test for an offline test\) shows its results/, /an admin's/, /Photos never travel in tool arguments/]) {
         assert.match(instructions, hint);
       }

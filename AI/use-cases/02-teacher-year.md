@@ -29,11 +29,13 @@ The teacher (LK) teaches a subject in a class and follows the subject's plan.
 **Wants:** design a block of one's own, and connect it to GKs and KKs, with changes where needed.
 
 **Today**
-- Blocks belong to the curriculum, for the school and every class. Adding, renaming and removing a block is an admin's, on the page of the grade (`/exam/curricula/<id>/grades/<n>`): the title is changed in place. Renaming `Docker` renames it for every class.
+- Blocks belong to the curriculum, for the school and every class. A block of the school's standard is an admin's to add, rename and remove, on the page of the grade (`/exam/curricula/<id>/grades/<n>`): the title is changed in place. Renaming `Docker` renames it for every class.
+- A block of one's own is an **offered block** (`subject-blocks`): every teacher adds `Podman` as an offer, fills it, and says in the line which KKs it covers. On the board the line's owner - or, for one class, the teacher of the subject there - takes `Podman` out of the subject's tray into a semester (drag, Alt+arrow, or "Nehmen" in the sheet) and leaves `Docker` out ("Weglassen" in its sheet; a mark stays in the school's place). A block that is not used is taught to no course of that line or class: not in the lesson log's panel, no graded work, its KKs not owed. A KK that only unused blocks cover is told as missing, on the board, in the subject's sheet and on the curriculum's first page; nothing is refused.
 - A block says in a line which KKs it covers (`curriculum-lines`): on the page of the grade under its head, and in its sheet on the board. Only what a block covers can be ticked on its pages and online tests.
 
 **Missing**
-- **No block outside the school's standard.** Decided (2027-01-01): the FV adds a block for everybody, and a teacher uses it: `Podman` is a block of the subject that a template or a class takes instead of `Docker`. Today a block cannot exist without standing in the school's standard, and neither a template nor a class can take one block and leave another. Decided further: a block nobody placed is offered at the side, and a line that leaves a block must cover its KKs by other blocks; what is not covered is told as missing.
+- ~~No block outside the school's standard~~ Done with `subject-blocks` (2027-01-01): see above.
+- **Nothing holds a line to covering what it leaves out.** A missing KK is told and stays the teacher's to close (cover it by another block, or strike it); no step leads from "fehlt" to the blocks that could take it over.
 - Done (`curriculum-lines`): a KK is entered at a block, in the block's sheet on the board, and the block covers it at once.
 
 ## UC-T4: Put slide sets on the blocks

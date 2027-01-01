@@ -30,11 +30,12 @@ import {
   updateCompetence,
   updateLegalCompetence,
 } from "./competences.js";
-import { asRefusal, cohortOf, ConflictError, currentYear, getCourse, inTransaction, InvalidInputError, NotFoundError, updateCourse, visibleRecord } from "./classes.js";
+import { asRefusal, cohortOf, ConflictError, currentYear, ForbiddenError, getCourse, inTransaction, InvalidInputError, NotFoundError, updateCourse, visibleRecord } from "./classes.js";
 import { lineRow, requireLineChange, withLineChange } from "./lines.js";
 import {
   addBlock,
   addItems,
+  blockOf,
   createCurriculum,
   curriculumOfBlock,
   curriculumOfItem,
@@ -47,9 +48,13 @@ import {
   removeItem,
   renameBlock,
   renameCurriculum,
+  requireBlockChange,
+  setBlockOffered,
   setPlanned,
   setTestRequired,
+  stoppersOf,
   subjectOf,
+  takersOf,
   updateItem,
 } from "./curriculum.js";
 import {
@@ -359,13 +364,41 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   frameApi("patch", "/curricula/:id", (req) => renameCurriculum(db, idOf(req.params.id), req.body ?? {}));
   // Confirmed on the page with the number of courses that use it; cannot be undone.
   frameApi("delete", "/curricula/:id", async (req) => deleteCurriculum(db, idOf(req.params.id), await classScope(db, req)));
-  frameApi("post", "/curricula/:id/blocks", (req) => addBlock(db, idOf(req.params.id), req.body ?? {}));
-  frameApi("patch", "/curriculum-blocks/:id", (req) => renameBlock(db, idOf(req.params.id), req.body ?? {}));
-  frameApi("put", "/curriculum-blocks/:id/move", (req) => moveBlock(db, idOf(req.params.id), req.body ?? {}));
-  frameApi("delete", "/curriculum-blocks/:id", (req, res) => {
+  // A block of the school's standard is the frame's and an admin's; an offered block is every teacher's (`subject-blocks`, design 7).
+  /** The id of the block a write changes, refused unless the session may change that block (`requireBlockChange`). */
+  const blockToChange = async (req) => {
     const id = idOf(req.params.id);
+    requireBlockChange(db, { admin: await actsAsAdmin(req) }, blockOf(db, id));
+    return id;
+  };
+  // `{ grade, semester, title }`, with `offered: true` an offered block, which every teacher adds.
+  api("post", "/curricula/:id/blocks", async (req) => {
+    const id = idOf(req.params.id);
+    const body = req.body ?? {};
+    if (body.offered !== true && !(await actsAsAdmin(req))) throw new ForbiddenError("exam.errors.subjectBlocks.standardNew");
+    return addBlock(db, id, { ...body, offered: body.offered === true });
+  });
+  api("patch", "/curriculum-blocks/:id", async (req) => renameBlock(db, await blockToChange(req), req.body ?? {}));
+  api("put", "/curriculum-blocks/:id/move", async (req) => moveBlock(db, await blockToChange(req), req.body ?? {}));
+  // An offered block that a line or a class takes is refused, with their names.
+  api("delete", "/curriculum-blocks/:id", async (req, res) => {
+    const id = await blockToChange(req);
     const curriculumId = curriculumOfBlock(db, id);
-    return offerUndo(undo, req, res, withCurriculumChange(db, curriculumId, () => removeBlock(db, id)), { kind: "curriculum", id: curriculumId });
+    return offerUndo(undo, req, res, write(() => withCurriculumChange(db, curriculumId, () => removeBlock(db, id))), { kind: "curriculum", id: curriculumId });
+  });
+  // Into the school's standard and out of it, `{ offered, confirm }`: out of it answers, without `confirm`, who would stop teaching the block, and changes nothing.
+  frameApi("put", "/curriculum-blocks/:id/offered", (req) => {
+    const id = idOf(req.params.id);
+    return write(() => setBlockOffered(db, id, req.body?.offered, { confirm: req.body?.confirm === true }));
+  });
+  // Who takes an offered block, and who would stop teaching a block of the school's standard: what a removal and the way out of the standard name first.
+  // The lines are every teacher's to read; of the classes a session reads those it sees (class scope), an admin all.
+  api("get", "/curriculum-blocks/:id/layers", async (req) => {
+    const id = idOf(req.params.id);
+    const scope = await classScope(db, req);
+    const seen = (classes) => (scope.all ? classes : classes.filter((each) => each.classId !== null && scope.classIds.has(each.classId)));
+    const shown = (layers) => ({ lines: layers.lines.map((line) => (line.classes ? { ...line, classes: seen(line.classes) } : line)), classes: seen(layers.classes) });
+    return { takes: shown(takersOf(db, id)), stops: shown(stoppersOf(db, id)) };
   });
   api("post", "/curriculum-blocks/:id/items", (req) => {
     const id = idOf(req.params.id);

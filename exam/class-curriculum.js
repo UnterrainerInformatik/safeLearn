@@ -12,9 +12,17 @@
  * planned for itself, where its own copy does (`effectiveLine` in
  * `lines.js`); a class's copy is a line like any other here.
  *
- * `placesOf` is the one reading of "where does this line teach this block".
- * The board, a course's scope (`course-scope.js`), what a course owes
- * (`competences.js`), the lesson log and the MCP tools all ask it.
+ * A block stands in the school's standard or is offered (`subject-blocks`,
+ * migration 069). A line takes an offered block by a row of `line_block` -
+ * for an offered block the row says "this line teaches it", also in the place
+ * the block is meant for - and leaves a block of the school's standard out by
+ * a row of `line_block_left`, which keeps the line's own place for the way
+ * back.
+ *
+ * `placesOf` is the one reading of "where does this line teach this block,
+ * and does it at all". The board, a course's scope (`course-scope.js`), what
+ * a course owes (`competences.js`), the lesson log and the MCP tools all ask
+ * it; whoever teaches from it asks `usedPlacesOf`.
  *
  * Who may call is decided by the routes and the MCP tools (`mayChangeLine`
  * in `lines.js`); nothing here asks.
@@ -25,6 +33,11 @@ import { classesOfCohort, currentYear, InvalidInputError, NotFoundError, now, Co
 /** Whether the database holds the places of lines yet (migration 068). */
 export function hasClassLayer(db) {
   return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'line_block'").get() !== undefined;
+}
+
+/** Whether the database knows offered blocks and what a line leaves out yet (migration 069). */
+export function hasOffered(db) {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'line_block_left'").get() !== undefined;
 }
 
 /** The grades a programme's table of lessons covers, and so the board: 1 to 5. */
@@ -40,25 +53,41 @@ export const semesterLabel = ({ grade, semester }) => `${grade} ${semester === 1
 
 /**
  * Where each block of curriculum `curriculumId` is taught in line `lineId`,
- * or with null for the school: a map from the block's id to `{ id, title,
- * position, grade, semester, school: { grade, semester }, moved, by, at }`,
- * in the order of the school's blocks. `grade` and `semester` are the line's
- * place when it holds one, else the block's own; `moved` says that the line
- * departs, `by` and `at` who placed it and when.
+ * or with null for the school, and whether it is: a map from the block's id
+ * to `{ id, title, position, grade, semester, school: { grade, semester },
+ * moved, by, at, offered, taken, left, used }`, the blocks of the school's
+ * standard in their order first within a semester, then the offered ones.
+ *
+ * `grade` and `semester` are the line's place when it holds one, else the
+ * block's own; `school` is the block's own place, for an offered block the
+ * one it is meant for. `moved` says that the line teaches a block of the
+ * school's standard elsewhere, `by` and `at` who placed it and when.
+ * `offered` says that the block stands outside the school's standard, `taken`
+ * that the line takes such a block, `left` that it leaves a block of the
+ * standard out, and `used` that the layer teaches the block: `offered ? taken
+ * : !left`. The school uses its standard and nothing else.
  */
 export function placesOf(db, curriculumId, lineId = null) {
   const places = new Map();
   if (curriculumId === null || curriculumId === undefined) return places;
+  const ofLine = lineId !== null && lineId !== undefined && hasClassLayer(db);
+  const offers = hasOffered(db);
   const own = new Map(
-    lineId !== null && lineId !== undefined && hasClassLayer(db)
+    ofLine
       ? db
           .prepare("SELECT t.block_id, t.grade, t.semester, t.by, t.at FROM line_block t JOIN curriculum_block b ON b.id = t.block_id WHERE b.curriculum_id = ? AND t.line_id = ?")
           .all(curriculumId, lineId)
           .map((row) => [row.block_id, row])
       : []
   );
-  for (const block of db.prepare("SELECT * FROM curriculum_block WHERE curriculum_id = ? ORDER BY grade, semester, position, id").all(curriculumId)) {
+  const leftOut = new Set(ofLine && offers ? db.prepare("SELECT t.block_id FROM line_block_left t JOIN curriculum_block b ON b.id = t.block_id WHERE b.curriculum_id = ? AND t.line_id = ?").all(curriculumId, lineId).map((row) => row.block_id) : []);
+  // A database before migration 066 knows no grade yet: its blocks stand by semester alone.
+  const graded = db.prepare("SELECT 1 FROM pragma_table_info('curriculum_block') WHERE name = 'grade'").get() !== undefined;
+  for (const block of db.prepare(`SELECT * FROM curriculum_block WHERE curriculum_id = ? ORDER BY ${graded ? "grade, " : ""}semester, ${offers ? "offered, " : ""}position, id`).all(curriculumId)) {
     const departure = own.get(block.id) ?? null;
+    const offered = block.offered === 1;
+    const taken = offered && departure !== null;
+    const left = !offered && leftOut.has(block.id);
     places.set(block.id, {
       id: block.id,
       title: block.title,
@@ -66,12 +95,21 @@ export function placesOf(db, curriculumId, lineId = null) {
       grade: departure?.grade ?? block.grade,
       semester: departure?.semester ?? block.semester,
       school: { grade: block.grade, semester: block.semester },
-      moved: departure !== null,
+      moved: !offered && departure !== null,
       by: departure?.by ?? null,
       at: departure?.at ?? null,
+      offered,
+      taken,
+      left,
+      used: offered ? taken : !left,
     });
   }
   return places;
+}
+
+/** The places of the blocks line `lineId` teaches (`placesOf` with `used`), or with null the school: what a class is taught. */
+export function usedPlacesOf(db, curriculumId, lineId = null) {
+  return new Map([...placesOf(db, curriculumId, lineId)].filter(([, place]) => place.used));
 }
 
 function blockRow(db, id) {
@@ -103,34 +141,88 @@ function taughtIn(db, curriculumId, grade, programmeId = null) {
   return rows.length === 0 || rows.some((row) => row.n > 0);
 }
 
-/**
- * Places block `blockId` in line `lineId` in `place`, `{ grade, semester }`,
- * or with null returns it to the school's standard. A place that is the
- * school's takes the departure back, so nothing is stored for it. Refused for
- * a block of another curriculum than the line's, and for a grade without
- * lessons of the subject (`taughtIn`, by `programmeId` when given). Changes
- * nothing in the block, for the school or for any other line. Answers the
- * block's entry of `placesOf`.
- */
-export function setLineBlock(db, lineId, blockId, place, { programmeId = null, username = null, at = now() } = {}) {
+/** The line and the block of a write to a line's planning: the line's row and the block's, refused for a block of another curriculum and for a subject programme `programmeId` does not hold. */
+function lineAndBlock(db, lineId, blockId, programmeId) {
   const line = Number.isInteger(lineId) ? db.prepare("SELECT id, curriculum_id FROM line WHERE id = ?").get(lineId) : null;
   if (!line) throw new NotFoundError("exam.errors.lines.none");
   const block = blockRow(db, blockId);
   if (block.curriculum_id !== line.curriculum_id) throw new NotFoundError("exam.errors.curriculum.noBlock");
   if (programmeId !== null && programmeId !== undefined && lessonsIn(db, programmeId, block.curriculum_id) === null) throw new NotFoundError("exam.errors.curriculum.noBlock");
+  return { line, block };
+}
+
+/** A grade and semester a line may teach `block` in, as sent: refused outside the board and for a grade without lessons of the subject. */
+function checkedPlace(db, block, place, programmeId) {
+  const { grade, semester } = place ?? {};
+  if (!boardGrades.includes(grade) || (semester !== 1 && semester !== 2)) throw new InvalidInputError("exam.errors.classCurriculum.place");
+  if (!taughtIn(db, block.curriculum_id, grade, programmeId)) throw new InvalidInputError("exam.errors.classCurriculum.notTaught", { title: block.title, grade });
+  return { grade, semester };
+}
+
+const writePlace = (db, lineId, blockId, { grade, semester }, username, at) =>
+  db
+    .prepare(
+      `INSERT INTO line_block (line_id, block_id, grade, semester, by, at) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (line_id, block_id) DO UPDATE SET grade = excluded.grade, semester = excluded.semester, by = excluded.by, at = excluded.at`
+    )
+    .run(lineId, blockId, grade, semester, username, at);
+
+/**
+ * Places block `blockId` in line `lineId` in `place`, `{ grade, semester }`,
+ * or with null returns it to the school.
+ *
+ * For a block of the school's standard null takes the departure back, and so
+ * does a place that is the school's: nothing is stored for it. For an offered
+ * block (`subject-blocks`) a place takes the block - the line teaches it
+ * there from now on, also where the block is meant for -, and null gives it
+ * back.
+ *
+ * Refused for a block of another curriculum than the line's, and for a grade
+ * without lessons of the subject (`taughtIn`, by `programmeId` when given).
+ * Changes nothing in the block, for the school or for any other line, and
+ * nothing of what the block covers in the line. Answers the block's entry of
+ * `placesOf`.
+ */
+export function setLineBlock(db, lineId, blockId, place, { programmeId = null, username = null, at = now() } = {}) {
+  const { block } = lineAndBlock(db, lineId, blockId, programmeId);
   const gone = () => db.prepare("DELETE FROM line_block WHERE line_id = ? AND block_id = ?").run(lineId, blockId);
   if (place === null || place === undefined) gone();
   else {
-    const { grade, semester } = place;
-    if (!boardGrades.includes(grade) || (semester !== 1 && semester !== 2)) throw new InvalidInputError("exam.errors.classCurriculum.place");
-    if (!taughtIn(db, block.curriculum_id, grade, programmeId)) throw new InvalidInputError("exam.errors.classCurriculum.notTaught", { title: block.title, grade });
-    if (grade === block.grade && semester === block.semester) gone();
+    const checked = checkedPlace(db, block, place, programmeId);
+    if (block.offered !== 1 && checked.grade === block.grade && checked.semester === block.semester) gone();
+    else writePlace(db, lineId, blockId, checked, username, at);
+  }
+  return placesOf(db, block.curriculum_id, lineId).get(blockId);
+}
+
+/**
+ * Lets line `lineId` use block `blockId` or not (`subject-blocks`, design 2).
+ *
+ * `use` true takes an offered block, in `place` when given, else where the
+ * line holds it already, else where it is meant for; and lets a block of the
+ * school's standard that the line left out be taught again, where the line
+ * had it. `use` false gives an offered block back, and leaves a block of the
+ * school's standard out, keeping a place of its own the line holds for it.
+ *
+ * Nothing else changes: not the block's items, not what it covers in the
+ * line, not a tick. Refused as `setLineBlock` is. Answers the block's entry
+ * of `placesOf`.
+ */
+export function setLineBlockUse(db, lineId, blockId, use, { place = null, programmeId = null, username = null, at = now() } = {}) {
+  if (typeof use !== "boolean") throw new InvalidInputError("exam.errors.subjectBlocks.use");
+  const { block } = lineAndBlock(db, lineId, blockId, programmeId);
+  if (!hasOffered(db)) throw new NotFoundError("exam.errors.curriculum.noBlock");
+  const sent = place === null || place === undefined ? null : checkedPlace(db, block, place, programmeId);
+  if (block.offered === 1) {
+    if (!use) db.prepare("DELETE FROM line_block WHERE line_id = ? AND block_id = ?").run(lineId, blockId);
     else {
-      db.prepare(
-        `INSERT INTO line_block (line_id, block_id, grade, semester, by, at) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT (line_id, block_id) DO UPDATE SET grade = excluded.grade, semester = excluded.semester, by = excluded.by, at = excluded.at`
-      ).run(lineId, blockId, grade, semester, username, at);
+      const held = db.prepare("SELECT grade, semester FROM line_block WHERE line_id = ? AND block_id = ?").get(lineId, blockId);
+      if (sent !== null || !held) writePlace(db, lineId, blockId, sent ?? checkedPlace(db, block, { grade: block.grade, semester: block.semester }, programmeId), username, at);
     }
+  } else {
+    if (use) db.prepare("DELETE FROM line_block_left WHERE line_id = ? AND block_id = ?").run(lineId, blockId);
+    else db.prepare("INSERT OR IGNORE INTO line_block_left (line_id, block_id, by, at) VALUES (?, ?, ?, ?)").run(lineId, blockId, username, at);
+    if (sent !== null) setLineBlock(db, lineId, blockId, sent, { programmeId, username, at });
   }
   return placesOf(db, block.curriculum_id, lineId).get(blockId);
 }
@@ -231,24 +323,29 @@ export function withBlockNeedsChange(db, blockId, change) {
 }
 
 /**
- * Where the needs stand for one layer (`class-curriculum`): `places` maps a
- * block's id to its `{ grade, semester }` there, `needs` are `[{ blockId,
- * needsId }]`. Answers `{ before, same }`, each a list of `{ blockId, needsId
- * }`: `before` the blocks that stand in an earlier semester than a block they
- * need, `same` those in the same one. A need with an end `places` does not
- * hold is told as neither.
+ * Where the needs stand for one layer (`class-curriculum`, `subject-blocks`):
+ * `places` maps a block's id to its `{ grade, semester }` there - and, where
+ * the layer chooses its blocks, `used` (`placesOf`) -, `needs` are `[{
+ * blockId, needsId }]`. Answers `{ before, same, unused }`, each a list of
+ * `{ blockId, needsId }`: `before` the blocks that stand in an earlier
+ * semester than a block they need, `same` those in the same one, `unused`
+ * the blocks the layer uses that need a block it does not use, each with
+ * `reason`, `left` or `notTaken`. A need of a block the layer does not use is
+ * told as none of them, and so is a need with an end `places` does not hold.
  */
 export function needStates(places, needs) {
   const before = [];
   const same = [];
+  const unused = [];
   for (const need of needs) {
     const block = places.get(need.blockId);
     const needed = places.get(need.needsId);
-    if (!block || !needed) continue;
-    if (columnOf(block) < columnOf(needed)) before.push(need);
+    if (!block || !needed || block.used === false) continue;
+    if (needed.used === false) unused.push({ ...need, reason: needed.offered ? "notTaken" : "left" });
+    else if (columnOf(block) < columnOf(needed)) before.push(need);
     else if (columnOf(block) === columnOf(needed)) same.push(need);
   }
-  return { before, same };
+  return { before, same, unused };
 }
 
 // ------------------------------------------------------- who teaches a subject

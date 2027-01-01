@@ -16,9 +16,9 @@
 
 import { z } from "zod";
 
-import { getCourse } from "../classes.js";
+import { ForbiddenError, getCourse, inTransaction } from "../classes.js";
 import { competencesOf, legalCompetencesOf, setBlockCompetences, setCompetences, setLegalCompetences, setTicks } from "../competences.js";
-import { curriculumOfBlock, deleteCurriculum, getCurriculum, listCurricula, setCurriculum, setPlanned } from "../curriculum.js";
+import { addBlock, blockOf, curriculumOfBlock, deleteCurriculum, getCurriculum, listCurricula, moveBlock, removeBlock, renameBlock, requireBlockChange, setBlockOffered, setCurriculum, setPlanned } from "../curriculum.js";
 import { actsAsAdmin, classScope, identityOf } from "../gate.js";
 import { followDueOfForecast, homeworkWithoutHandout, planOf, setLessonPlan, shiftPlan } from "../plan.js";
 import { editForecast, getForecast, listForecasts, setForecast } from "../forecast.js";
@@ -276,6 +276,10 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         "`legalId` is the legal competence a competence belongs to, or null; they are ordered by it, those without one last, " +
         "and `label` is what the teacher sees, e.g. `5.1.3` for the third competence of legal competence `5.1`, or `4.–.1` without a legal competence - name a competence by its label; no assignment to another grade changes it. " +
         "Each block carries `covers`, the ids of the competences it covers in the line: that is what the block carries, and only a competence a block covers can be ticked on its pages. " +
+        "A block stands in the school's standard or is offered (German Angebot): `offered: true` is a block of the subject that the school does not teach and that a line or a class takes; its `grade` and `semester` are then what it is meant for. " +
+        "`used` says whether the line shown teaches the block - a block of the standard it does not leave out, an offered block it takes -, `left` that it leaves a block of the standard out, `taken` that it takes an offered one, and `place` (`grade`, `semester`) where the line teaches a block it places elsewhere. " +
+        "`missing` lists the competences of the line shown that no block it uses covers: `id`, `label`, `name` and `blocks`, the blocks that cover it there and are not used, each with `id`, `title` and `reason` (`left`: left out, `notTaken`: offered and not taken). It is a statement and refuses nothing. " +
+        "An offered block is every teacher's (create_block, update_block, delete_block); the school's standard is the admin's. A line or a class takes and leaves blocks with set_line_block and set_class_block (`use`). " +
         "With `grade` the answer holds what the page of that grade shows: the blocks and lesson plans of that grade alone, the competences taught in it and every other one a block of that grade covers. Where there are any, a page and an online test carry `competences`, the ids ticked on it in the line, and an online test also " +
         "`derivedCompetences`, those of the presentations and technology sheets (`TECH`) of its units. Write them with set_legal_competences, set_competences, set_block_competences and set_competence_ticks. " +
         "A presentation (kind PRES) also carries `testRequired`, whether the teacher marked it as a test slide, `questions`, the number of usable questions " +
@@ -295,9 +299,11 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
       title: "Write a curriculum",
       description:
         "Writes a curriculum as a whole: without `curriculumId` it creates one and answers its id, with it it replaces that " +
-        "curriculum's name, full name, blocks and items by what you send. The frame of a curriculum is an admin's: creating one, its name and full name, and its blocks - their titles, grades, semesters and order. " +
-        "A teacher who is not an admin may call it for an existing curriculum to change what the blocks hold, their items: send the name, the full name and every block as they are; " +
-        "a call that would change the frame is refused and names each part of the frame it would change. To transfer a Markdown curriculum, read it with read_file, map each " +
+        "curriculum's name, full name, blocks and items by what you send. The frame of a curriculum is an admin's: creating one, its name and full name, the blocks of the school's standard - their titles, grades, semesters and order -, and whether a block stands in the school's standard or is offered. " +
+        "Each block takes `offered`: true for an offered block (German Angebot), which the school does not teach and a line or a class takes; left out, a block the curriculum holds under that title stays what it is and a new block stands in the school's standard. " +
+        "A teacher who is not an admin may call it for an existing curriculum to change what the blocks hold, their items, and the offered blocks: send the name, the full name and every block as they are, add a new block with `offered: true`, change the title, grade or semester of an offered block, or leave an offered block out to remove it; " +
+        "a call that would change the frame is refused and names each part of the frame it would change. An offered block that a line or a class takes cannot be left out: the refusal names them. " +
+        "An admin who sends `offered: true` for a block of the school's standard takes it out of the standard at once, without the preview update_block gives: every line without a place of its own for it stops teaching it. To transfer a Markdown curriculum, read it with read_file, map each " +
         "linked page to its corpus path (search_corpus or list_files) and send every block with its items in order. All or " +
         "nothing: a taken or empty name, an online test's title used twice, a block without title, grade or semester, a text or note over 200 characters or a path that names " +
         "no page stores nothing, and the refusal names every refused part. A curriculum is one subject over all its grades: send the blocks of every grade, each with its `grade`. " +
@@ -316,6 +322,7 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
               grade: z.number().int().optional().describe("The grade (Schulstufe) the block is taught in, 1 to 9. A block without one is refused."),
               semester: z.number().int().describe("1 for the first semester, 2 for the second."),
               title: z.string().describe("The block's title, at most 80 characters, e.g. JPA."),
+              offered: z.boolean().optional().describe("true: an offered block, outside the school's standard; `grade` and `semester` are then what it is meant for. false: a block of the school's standard. Left out: an existing block stays what it is, a new one stands in the standard."),
               items: z.array(curriculumItem).describe("The block's items in order."),
             })
           )
@@ -326,6 +333,78 @@ export function planningTools(db, { tool, seen, directory, periods = [] }) {
         // The frame is an admin's (`curriculum`): from anybody else the write may change items alone.
         const frame = await actsAsAdmin(req);
         return recorded(db, { kind: "curriculum", id: args.curriculumId ?? null }, byTool(req), () => setCurriculum(db, { ...args, frame }), { rewritten: true, idOf: (written) => written.id });
+      },
+    }),
+    tool({
+      name: "create_block",
+      title: "Add an offered block",
+      description:
+        "Adds an offered block (German Angebot) to a curriculum: a block of the subject that the school's standard does not teach and that a line or a class takes (set_line_block, set_class_block with `use: true`). Every teacher may call it, and the block is there for everybody. " +
+        "`grade` and `semester` are the place it is meant for: the page of that grade is where it is filled, and taking it places it there unless another place is sent. It holds items, is needed and needs like any block; fill it with set_curriculum or on the page of its grade. " +
+        "A block of the school's standard is added by an admin with set_curriculum. Answers `block` (`id`, `title`, `grade`, `semester`, `offered`) and the curriculum's id. Ask the teacher before you call it.",
+      inputSchema: {
+        curriculumId: id("curriculum"),
+        title: z.string().describe("The block's title, at most 80 characters, e.g. Podman."),
+        grade: z.number().int().describe("The grade (Schulstufe, 1 to 9) it is meant for."),
+        semester: z.number().int().describe("1 for the winter semester (WS), 2 for the summer semester (SS)."),
+      },
+      annotations: writes,
+      handler: async ({ curriculumId, title, grade, semester }, req) => {
+        const before = new Set(getCurriculum(db, curriculumId).blocks.map((block) => block.id));
+        const written = recorded(db, { kind: "curriculum", id: curriculumId }, byTool(req), () => addBlock(db, curriculumId, { title, grade, semester, offered: true }));
+        const block = written.blocks.find((each) => !before.has(each.id));
+        return { curriculumId, block: { id: block.id, title: block.title, grade: block.grade, semester: block.semester, offered: true } };
+      },
+    }),
+    tool({
+      name: "update_block",
+      title: "Change a block, or move it into or out of the school's standard",
+      description:
+        "Changes one block of a curriculum. For an offered block (German Angebot) every teacher may change `title`, and `grade` and `semester`, the place it is meant for; a line that took it goes on teaching it where the line placed it. " +
+        "For a block of the school's standard these are an admin's, and a teacher's call is refused. " +
+        "`offered` moves a block into or out of the school's standard and is an admin's alone. `offered: false` makes an offered block one of the standard: it stands in the grade and semester it was meant for, a line that took it goes on teaching it where it placed it, and every other line teaches it from then on. " +
+        "`offered: true` takes a block out of the standard: a line or a class that holds a place of its own for it goes on teaching it there, as a block it takes; every other line and class stops teaching it, and what was stored as left out for it is dropped. " +
+        "Without `confirm` that changes nothing and answers `changed: false` with `stops`: the `lines` (`id`, `name`, and the `classes` that follow each) and the `classes` planned for themselves that would stop teaching the block. " +
+        "Show that to the admin, and call it again with `confirm: true` only after they agreed: this cannot be undone by a tool, each line has to take the block again. Nothing of the block's items, of what it covers in a line, of its ticks or of its needs changes. " +
+        "Answers `block` (`id`, `title`, `grade`, `semester`, `offered`), `changed` and `stops`.",
+      inputSchema: {
+        blockId: id("block"),
+        title: z.string().optional().describe("The new title, at most 80 characters."),
+        grade: z.number().int().optional().describe("The grade (Schulstufe, 1 to 9): for an offered block the one it is meant for."),
+        semester: z.number().int().optional().describe("1 for the winter semester (WS), 2 for the summer semester (SS)."),
+        offered: z.boolean().optional().describe("An admin's: false makes the block one of the school's standard, true an offered block."),
+        confirm: z.boolean().optional().describe("true: take the block out of the school's standard after the admin saw who stops teaching it. Needed only with `offered: true`."),
+      },
+      annotations: destroys,
+      handler: async ({ blockId, title, grade, semester, offered, confirm }, req) => {
+        const admin = await actsAsAdmin(req);
+        const curriculumId = curriculumOfBlock(db, blockId);
+        if (offered !== undefined && !admin) throw new ForbiddenError("exam.errors.subjectBlocks.offeredAdmin");
+        requireBlockChange(db, { admin }, blockOf(db, blockId));
+        const told = recorded(db, { kind: "curriculum", id: curriculumId }, byTool(req), () =>
+          inTransaction(db, () => {
+            if (title !== undefined) renameBlock(db, blockId, { title });
+            if (grade !== undefined || semester !== undefined) moveBlock(db, blockId, { grade, semester });
+            return offered === undefined ? null : setBlockOffered(db, blockId, offered, { confirm: confirm === true });
+          })
+        );
+        const block = blockOf(db, blockId);
+        return { curriculumId, block: { id: block.id, title: block.title, grade: block.grade, semester: block.semester, offered: block.offered === 1 }, ...(told ? { changed: told.changed, stops: told.stops } : {}) };
+      },
+    }),
+    tool({
+      name: "delete_block",
+      title: "Remove an offered block",
+      description:
+        "Removes an offered block (German Angebot) of a curriculum with its items, for everybody. This cannot be undone. Every teacher may call it. Refused while a line or a class planned for itself takes the block: the refusal names them, and each gives the block back first (set_line_block, set_class_block with `use: false`). " +
+        "A block of the school's standard is refused: an admin removes it with set_curriculum. What the block covered in the lines and what it needed go with it; lesson logs keep their entries made from its items. Name the block to the teacher and call it only after they agreed.",
+      inputSchema: { blockId: id("block") },
+      annotations: destroys,
+      handler: async ({ blockId }, req) => {
+        const block = blockOf(db, blockId);
+        if (block.offered !== 1) throw new ForbiddenError("exam.errors.subjectBlocks.deleteStandard", { title: block.title });
+        recorded(db, { kind: "curriculum", id: block.curriculum_id }, byTool(req), () => removeBlock(db, blockId));
+        return { deleted: blockId, title: block.title, curriculumId: block.curriculum_id };
       },
     }),
     tool({

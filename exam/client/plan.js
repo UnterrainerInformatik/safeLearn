@@ -1192,6 +1192,7 @@ class PlanView extends ExamElement {
         heldMark(entry),
         continued,
         entry.kind === "page" ? pageLine(entry, slideMark(this.slideOf(entry))) : h("span", { class: "sl-exam-plan-text" }, entry.text),
+        this.unusedBlockLine(entry),
         this.homeworkLine(entry, lesson),
         entry.note ? h("span", { class: "sl-exam-plan-note" }, entry.note) : null,
         reachLines(entry)
@@ -1202,12 +1203,12 @@ class PlanView extends ExamElement {
     const name = this.entryName(entry, lesson);
     if (entry.kind === "onlinetest") {
       // An online test of a lesson plan is renamed in its settings, for every place it stands (assessments-from-planning D2).
-      body = [h("span", { class: "sl-exam-plan-tag" }, plannedKindName("onlinetest")), " ", mark, h("span", { class: "sl-exam-plan-task-name" }, entry.text)];
+      body = [h("span", { class: "sl-exam-plan-tag" }, plannedKindName("onlinetest")), " ", mark, h("span", { class: "sl-exam-plan-task-name" }, entry.text), this.unusedBlockLine(entry)];
     } else if (entry.kind === "page") {
       const note = h("input", { type: "text", maxlength: "200", value: entry.note ?? "", class: "sl-exam-plan-note-field", "data-focus": `note-${entry.id}`, placeholder: t("exam.curriculum.notePlaceholder"), "aria-label": t("exam.plan.noteOf", { label: name }) });
       saveOnChange(note, { save: (value) => examApi(`${this.base}${this.entryPath(entry)}`, { method: "PATCH", body: { note: value } }), onSaved: (answer, value) => ((entry.note = value), this.marks.edited(entry)) });
       // An empty note offered in words in the chosen lesson (planning-quiet-editing D8), on the line the note's field takes; a click on it is a click on the brick.
-      body = [pageLine(entry, [mark, slideMark(this.slideOf(entry))]), this.homeworkLine(entry, lesson), this.slideLine(entry, name), note, entry.note ? null : h("span", { class: "sl-exam-note-offer", "aria-hidden": "true" }, t("exam.plan.addNote"))];
+      body = [pageLine(entry, [mark, slideMark(this.slideOf(entry))]), this.unusedBlockLine(entry), this.homeworkLine(entry, lesson), this.slideLine(entry, name), note, entry.note ? null : h("span", { class: "sl-exam-note-offer", "aria-hidden": "true" }, t("exam.plan.addNote"))];
     } else {
       // A text shown as text, a field when worked on (planning-quiet-editing D1).
       const text = quietText({
@@ -1433,10 +1434,29 @@ class PlanView extends ExamElement {
   otherBlockLine(entry) {
     const block = entry.otherBlock;
     if (!block || this.student) return null;
+    // A block the class does not use at all (`subject-blocks`) says that, not a grade.
+    if (block.used === false) return this.unusedBlockLine({ unusedBlock: block });
     return h(
       "span",
       { class: "sl-exam-plan-other-block" },
       h("span", { class: "sl-exam-plan-other-block-words" }, t("exam.moved.entryOf", { title: block.title, grade: block.grade })),
+      this.boardLink(block.id)
+    );
+  }
+
+  /**
+   * What an entry says when its page or online test belongs to a block the
+   * course's class does not use (`subject-blocks`): the block, and that the
+   * class leaves it out or does not take the offer; for the teacher the way
+   * to the class's board, where that is changed. Null for a student.
+   */
+  unusedBlockLine(entry) {
+    const block = entry.unusedBlock;
+    if (!block || this.student) return null;
+    return h(
+      "span",
+      { class: "sl-exam-plan-other-block is-unused" },
+      h("span", { class: "sl-exam-plan-other-block-words" }, block.reason === "left" ? t("exam.offers.entryLeft", { title: block.title }) : t("exam.offers.entryNotTaken", { title: block.title })),
       this.boardLink(block.id)
     );
   }
@@ -2107,18 +2127,81 @@ class PlanView extends ExamElement {
     return own ? { grade: own.grade, semester: own.semester } : { grade: block.grade, semester: block.semester };
   }
 
-  /** The blocks the panel lists and counts: those the class teaches in its grade; all of them without a grade. */
+  /** The blocks the course's class does not use (`subject-blocks`): those it leaves out and the offers it does not take, by id with the `reason`. */
+  get unusedBlocks() {
+    return new Map((this.plan?.unused ?? []).map((each) => [each.blockId, each]));
+  }
+
+  /** The blocks the panel lists and counts: those the class uses and teaches in its grade; all it uses without a grade. */
   get shownBlocks() {
     const grade = this.panelGrade;
-    const blocks = this.curriculum?.blocks ?? [];
+    const unused = this.unusedBlocks;
+    const blocks = (this.curriculum?.blocks ?? []).filter((block) => !unused.has(block.id));
     if (grade === null) return blocks;
     return blocks.filter((block) => this.placeOf(block).grade === grade);
   }
 
-  /** The blocks of the other grades, which the panel shows on demand. */
+  /** The blocks of the other grades that the class uses, which the panel shows on demand. */
   get otherBlocks() {
     const shown = new Set(this.shownBlocks);
-    return (this.curriculum?.blocks ?? []).filter((block) => !shown.has(block));
+    const unused = this.unusedBlocks;
+    return (this.curriculum?.blocks ?? []).filter((block) => !shown.has(block) && !unused.has(block.id));
+  }
+
+  /**
+   * The blocks of the panel's grade that the class does not use, opened on
+   * demand and for reading: each by its title with why it is not taught, and
+   * the way to the class's board, where it is taken or taught again. Its
+   * items are none of the course's and count for nothing here.
+   */
+  unusedSection() {
+    const grade = this.panelGrade;
+    const unused = this.unusedBlocks;
+    const blocks = (this.curriculum?.blocks ?? []).filter((block) => unused.has(block.id) && (grade === null || block.grade === grade));
+    if (blocks.length === 0 || this.student) return null;
+    const open = this.unusedOpen === true;
+    const id = "sl-exam-plan-unused-blocks";
+    const toggle = h(
+      "button",
+      {
+        type: "button",
+        class: "sl-exam-plan-other-toggle",
+        "data-focus": "panel-unused-blocks",
+        "aria-expanded": open ? "true" : "false",
+        "aria-controls": id,
+        onClick: () => {
+          this.unusedOpen = !open;
+          const scroll = this.scrollState();
+          this.redraw();
+          this.scrollBack(scroll);
+          this.root.querySelector('[data-focus="panel-unused-blocks"]')?.focus({ preventScroll: true });
+        },
+      },
+      icon(open ? "chevron-down" : "chevron-right"),
+      " ",
+      t("exam.offers.panelUnused", { count: blocks.length })
+    );
+    const body = open
+      ? h(
+          "div",
+          { id, class: "sl-exam-plan-other-body" },
+          h("p", { class: "sl-exam-quiet sl-exam-plan-panel-hint" }, t("exam.offers.panelUnusedHint"), " ", this.boardLink()),
+          blocks.map((block) =>
+            h(
+              "div",
+              { class: "sl-exam-plan-panel-block is-other-grade is-unused", "data-block": String(block.id) },
+              h(
+                "div",
+                { class: "sl-exam-plan-panel-block-head" },
+                h("h4", {}, block.title),
+                h("span", { class: "sl-exam-plan-unplanned-in" }, unused.get(block.id).reason === "left" ? t("exam.board.leftOut") : `${t("exam.board.offer")}, ${t("exam.board.notTaken")}`),
+                this.boardLink(block.id)
+              )
+            )
+          )
+        )
+      : null;
+    return h("section", { class: "sl-exam-plan-other-grades sl-exam-plan-unused-blocks" }, toggle, body);
   }
 
   /** What a block the class moved says in its head: where the school has it, and the way to the class's board. */
@@ -2247,6 +2330,7 @@ class PlanView extends ExamElement {
       this.unplannedLine(missing, narrowed),
       semesters.filter(Boolean),
       this.otherGrades(),
+      this.unusedSection(),
     ];
   }
 

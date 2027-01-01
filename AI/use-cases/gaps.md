@@ -29,9 +29,9 @@ each becomes an entry in `AI/open-proposals.md` when Gerald takes it up.
 
 ## Gaps
 
-1. **A block exists only in the school's standard** (UC-F3, UC-T3, UC-O3). Decided: the FV adds blocks for everybody and teachers use them. Missing: a block that stands in no standard, the right to add one below the admin, and a template or a class that takes one block and leaves another.
+1. ~~A block exists only in the school's standard~~ (UC-F3, UC-T3, UC-O3). Closed by `subject-blocks` (2027-01-01): offered blocks stand in no standard and are every teacher's to add; a line or a class takes them and leaves blocks of the standard out; a KK that no used block covers is told as missing.
 2. ~~Block and KK are linked only through ticks on pages~~ (UC-T3). Closed by `curriculum-lines` (2027-01-01): a block covers KKs in a line, a KK is entered at a block, and a tick is accepted only for what the item's block covers.
-3. **The FV's work has half its place** (UC-F3). The FV's plan is a line, and one line per subject is the default (`curriculum-lines`). Still missing: blocks for everybody that stand in no standard (gap 1), and FV as a role.
+3. **The FV's work has half its place** (UC-F3). The FV's plan is a line, and one line per subject is the default (`curriculum-lines`). Blocks for everybody that stand in no standard came with `subject-blocks`. Still missing: FV as a role.
 4. ~~One line per subject~~ (UC-F3, UC-T1). Closed by `curriculum-lines`: lines per subject with owners, copied freely; a class follows one and is cut loose by its first change of its own.
 5. **A class's layer has no time** (UC-O2). A takeover cannot change the future and keep the past.
 6. **No comparison of what a class had with what a line expects** (UC-O3).
@@ -55,7 +55,7 @@ start date on a class.
 
 - ~~Cut loose, and back~~ Answered with `curriculum-lines`: the class says "eigene Planung seit ..., kopiert von ...", marks what it words differently and what only it holds, and can be put back onto a line after being told what it loses.
 - **Other subjects step in:** when a class will not cover a GK of one subject, can a block of another subject cover it? That is a link across subjects that nothing holds today.
-- **Vertiefungen:** a slower class leaves deepenings out. Is a deepening a marked part of a block (optional pages or KKs), or simply a block of its own?
+- ~~Vertiefungen: part of a block or a block of its own~~ Answered (Gerald, 2027-01-01): **a deepening is part of a block**, pages of it, not a block of its own. In `WMC` grade 4 every deepening (`JPA` "In Depth", `GraphQL`, `Kubernetes` "Complex Deployment") ticks only what another page of its block ticks too, so leaving it out loses no KK; and a block left out for one class would cut that class loose from its line, which UC-M3 does not want. The rule of thumb: if leaving it out changes which KKs are covered, it is a block (`subject-blocks`); if not, it is pages. What is missing is a course's mark "not done, on purpose" beside "done earlier", together with "Offers and what is owed" below. Still open: is a deepening known as optional when it is planned (then the page also carries a mark in the block), or decided during the year?
 - ~~What becomes of the ticks on pages~~ Answered with `curriculum-lines`: they stay as a detail below the link, per line, and only for what the block covers.
 - **Offers and what is owed:** if a block holds offers and each teacher plans only some, which pages count for "what is missing" and for the KKs a course owes: the ticks on every page of the block, or on those the course planned?
 - **Versions of the regulation** (proposal of Claude after the research below, not decided): the GKs of a subject get a version with the starting year it holds from; a class reads the version of its starting year; an amendment that holds at once for all years replaces within the version. KKs, blocks and templates stay one set per subject and say per version which GK they belong to.

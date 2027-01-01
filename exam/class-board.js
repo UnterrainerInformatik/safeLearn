@@ -27,7 +27,7 @@
 import { classesOfCohort, cohortOf, ConflictError, currentYear, getCourse, getYear, gradeOfClass, inTransaction, listYears, NotFoundError, programmeOfClass, seesClass, viennaToday } from "./classes.js";
 import { boardGrades, columnOf, needsOf, needStates, placesOf, teachesIn } from "./class-curriculum.js";
 import { moveBlock } from "./curriculum.js";
-import { carriersOf, competencesOf, coversOf, hasCompetences, legalCompetencesOf } from "./competences.js";
+import { carriersOf, competencesOf, coversOf, hasCompetences, legalCompetencesOf, missingOf } from "./competences.js";
 import { assessedUntil } from "./gradebook.js";
 import { classLineOf, defaultLineId, lineRow, lineView, linesOf, mayChangeLine, namedOwners, proposedLines } from "./lines.js";
 import { hasDoneEarlier } from "./planned-setup.js";
@@ -154,6 +154,16 @@ const namedLine = (line, people) => (line ? { ...line, owners: namedOwners(line.
  * `defaultLineId` the one a class follows that chose none. With `key`
  * (`{ years, date, cohort }`, a class's board) each block says what is held
  * and assessed by the date.
+ *
+ * `blocks` are those the layer teaches (`subject-blocks`): the blocks of the
+ * school's standard it does not leave out, and the offered blocks it takes,
+ * each saying `offered`. `left` are the blocks of the standard the layer
+ * leaves out, which the board marks where the school has them, and `offers`
+ * the offered blocks it does not take, which stand in the subject's tray: on
+ * the school's standard every offered block. Each is told as a block is,
+ * with `used: false`. `missing` are the competences no block the layer uses
+ * covers (`missingOf`); each of them says so among `competences` too, with
+ * the blocks that would cover it.
  */
 function subjectOf(db, subject, lineId, key, familyOf, people) {
   const id = subject.curriculumId;
@@ -175,8 +185,8 @@ function subjectOf(db, subject, lineId, key, familyOf, people) {
     for (const course of courses) for (const competenceId of assessedUntil(db, course, key.date, competences)) assessed.add(competenceId);
   }
 
-  const blocks = [...places.values()]
-    .sort((a, b) => columnOf(a) - columnOf(b) || Number(a.moved) - Number(b.moved) || columnOf(a.school) - columnOf(b.school) || a.position - b.position || a.id - b.id)
+  const told = [...places.values()]
+    .sort((a, b) => columnOf(a) - columnOf(b) || Number(a.moved) - Number(b.moved) || Number(a.offered) - Number(b.offered) || columnOf(a.school) - columnOf(b.school) || a.position - b.position || a.id - b.id)
     .map((place) => {
       const carries = covers.get(place.id) ?? [];
       const block = {
@@ -186,7 +196,9 @@ function subjectOf(db, subject, lineId, key, familyOf, people) {
         semester: place.semester,
         school: place.school,
         moved: place.moved,
-        ...(place.moved ? { by: place.by, at: place.at } : {}),
+        offered: place.offered,
+        used: place.used,
+        ...(place.moved || place.taken ? { by: place.by, at: place.at } : {}),
         // A grade the programme names no lessons of the subject for: the block stands outside the table of lessons.
         outside: (subject.lessons[place.grade - 1] ?? 0) === 0,
         items: count.get(place.id).n,
@@ -202,7 +214,10 @@ function subjectOf(db, subject, lineId, key, familyOf, people) {
       }
       return block;
     });
+  const blocks = told.filter((block) => block.used);
   const byId = new Map(blocks.map((block) => [block.id, block]));
+  const missing = competences.length > 0 ? missingOf(db, id, lineId) : [];
+  const missingBy = new Map(missing.map((each) => [each.id, each.blocks]));
   return {
     curriculumId: id,
     name: subject.name,
@@ -213,12 +228,18 @@ function subjectOf(db, subject, lineId, key, familyOf, people) {
     lines: linesOf(db, id).map((line) => namedLine(line, people)),
     defaultLineId: defaultLineId(db, id),
     blocks,
+    left: told.filter((block) => !block.used && !block.offered),
+    offers: told.filter((block) => !block.used && block.offered),
+    missing,
     legalCompetences,
     competences: competences.map((competence) => {
       const blockIds = carriers.get(competence.id) ?? [];
       // Of the blocks that cover it, the first in the grade it is taught in, else the first of all; without one the first semester of that grade.
       const carrier = blockIds.map((blockId) => byId.get(blockId)).find((block) => block.grade === competence.taughtGrade) ?? byId.get(blockIds[0]) ?? null;
-      return { ...competence, blocks: blockIds, place: carrier ? { grade: carrier.grade, semester: carrier.semester } : { grade: competence.taughtGrade, semester: 1 }, ...(key ? { assessed: assessed.has(competence.id) } : {}) };
+      // One that only blocks cover that the layer does not use stands under the semester it is taught in, and says which blocks those are.
+      const unused = missingBy.get(competence.id) ?? null;
+      const fallback = { grade: competence.taughtGrade, semester: unused ? (competence.semester ?? 1) : 1 };
+      return { ...competence, blocks: blockIds, place: carrier ? { grade: carrier.grade, semester: carrier.semester } : fallback, ...(unused ? { missing: true, missingBlocks: unused } : {}), ...(key ? { assessed: assessed.has(competence.id) } : {}) };
     }),
   };
 }
@@ -274,8 +295,9 @@ export function boardClass(db, classId) {
  *   the line the class follows there or its own copy, and `proposed`, the
  *   lines of the teachers the timetable names (`proposedLines`);
  * - `needs`, `[{ blockId, needsId }]` of the programme's blocks, and `states`,
- *   which of them stand before what they need or in the same semester, for
- *   the layer shown (`needStates`);
+ *   which of them stand before what they need or in the same semester, and
+ *   which blocks the layer uses need one it does not use, for the layer
+ *   shown (`needStates`);
  * - `may`: `{ school, subjects }` (`layerRights`).
  *
  * `who` is `{ admin, username, scope }`. `date` is the key date of a class's
@@ -306,7 +328,8 @@ export function boardOf(db, { programmeId, classId = null, lineId = null, date =
       ...(klass ? { follows: { ...follows, line: namedLine(follows.line, people) }, proposed: proposedLines(db, klass.cohort, subject.curriculumId).map((each) => namedLine(each, people)) } : {}),
     };
   });
-  const places = new Map(subjects.flatMap((subject) => subject.blocks.map((block) => [block.id, block])));
+  // Every block of the programme's subjects with its place in the layer shown and whether the layer uses it.
+  const places = new Map(subjects.flatMap((subject) => [...subject.blocks, ...subject.left, ...subject.offers].map((block) => [block.id, block])));
   const needs = needsOf(db, curriculumIds);
   // A need of a block for one outside the programme's subjects is listed, and stands nowhere on this board.
   const titles = db.prepare("SELECT b.title, c.name FROM curriculum_block b JOIN curriculum c ON c.id = b.curriculum_id WHERE b.id = ?");
