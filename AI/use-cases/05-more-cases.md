@@ -71,6 +71,6 @@ This is the takeover (UC-O1 to UC-O4) at any day of the year, not only between g
 **Missing**
 - **Being told.** The teacher sees it only when they open the board of that class. Nothing says "since yesterday `JPA Basics` in `5CHIF` stands before `SQL: Joins`".
 
-## Lehrstoffverteilung for the AV
+## Lehrstoffverteilung handed in (candidate, open)
 
-Gerald believes this was done already. Nothing in the repository, its archived changes or the core skills names it (searched 2027-01-01). To clear up: whether it meant the lesson plans, or something made outside this repository.
+Not UC-F2 (the AV arranges the GKs between subjects), which Gerald took it for. Meant is the paper a teacher hands in to the AV or the director at the start of a school year: per course, which matter in which weeks. The instance would hold everything for it once a course has a lesson plan; nothing prints or hands it over. Open: whether the school asks for it at all.
