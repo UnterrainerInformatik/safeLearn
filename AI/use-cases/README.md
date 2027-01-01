@@ -60,6 +60,22 @@ What exists today, and the layer the backlog adds:
 Below the layers, per subject and grade: lesson plans (several per curriculum,
 every teacher), and per course and school year: the lesson log and the gradebook.
 
+## The model in one sentence (Gerald, 2027-01-01)
+
+A **block** is a topic that a teacher uses, possibly school-wide, to cover KKs,
+which in turn cover GKs. The **KKs belong to the teacher** who uses them to
+cover the GKs, and who decides with them how hard or easy a subject is.
+
+    GK (the law)  <- covered by -  KK (the teacher's)  <- covered by -  block (a topic, shared)  <- holds -  pages (offers)
+
+Where the instance differs today:
+
+- **KKs belong to the school.** The admin holds them; a class can reword, strike or add. In the model they are the teacher's, so they live in the teacher's line (the template), and the school holds at most a proposal (the FV's template).
+- **A block covers no KK directly.** It carries what is ticked on its pages. In the model the block itself says which KKs it covers, and its pages are offers.
+- **Nothing checks the chain.** The model's question is whether every GK is covered by KKs and every KK by a block the class uses; the instance derives coverage from ticks and assessments only.
+
+What follows is collected in `gaps.md`.
+
 ## Pages the use cases pass through
 
 | Page | Address | Holds |
