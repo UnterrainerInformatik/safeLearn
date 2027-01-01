@@ -14,6 +14,13 @@
 - **The school's standard holds no KKs**: it holds GKs and blocks. The FV's template is the proposal of KKs everybody starts from. This takes the school's KKs of `class-curriculum` back.
 - **The floor: at least one KK per GK** in a line. For now nobody is told when a line falls below it. Thought of, not decided: a warning for the AV in a list over all lines.
 - **At a takeover, what a class has covered is told per GK**: two lines have different KKs and meet only in the GKs.
+- **A block usually covers several KKs.** "One" is only the floor of KKs under a GK. What a block can at most propose is a set of links to KKs, not a single KK.
+- **The FV proposes blocks and KKs** (and with them which block covers which KK): that is the FV's template.
+- **Today's KKs of `WMC` are the FV's first proposal for `WMC`.**
+- **The AV is told** when a GK has no KK in a line, and when a class will not have covered a GK by the end: as a warning during the year, while something can still be done, not at the end of grade 5.
+- **A line that changes does not rebuild the years of the classes that follow it.** Existing class years are rebuilt by hand, or by an LLM over MCP.
+- **Team teaching:** the teachers agree on one line, possibly a new one made for that year. A line can have several owners (Gerald and Franz made theirs that way; Gerald teaches on with the result).
+- **The UI of the curriculum's pages is liked as it is** and is the look to keep in the rebuild.
 - **Two regulations:** at any grade a subject has one curriculum, over the whole run two. How they are held follows from how amendments arrive, see below.
 
 Collected from the use cases, most structural first. None of this is decided;
@@ -45,8 +52,10 @@ start date on a class.
 
 ## Open questions for Gerald
 
-- **The AV's list:** is the warning "a line leaves a GK without a KK" wanted, and does the list also tell a KK no block covers and a GK a class has not covered by the end of its grade?
-- **What becomes of today's KKs and ticks:** the KKs of `WMC` and their ticks on pages exist as the school's. Do they become the first template (Gerald's and Franz's line), and do ticks on pages stay as a detail below the link from block to KK, or go?
+- **Follow or copy:** a class's years are not rebuilt when its line changes. Is the class's plan then a copy of the line taken at a moment (and the class layer of `class-curriculum`, which stores only the departure and follows, goes), or does a class follow its line for what is still ahead and keep what is held?
+- **Other subjects step in:** when a class will not cover a GK of one subject, can a block of another subject cover it? That is a link across subjects that nothing holds today.
+- **Vertiefungen:** a slower class leaves deepenings out. Is a deepening a marked part of a block (optional pages or KKs), or simply a block of its own?
+- **What becomes of the ticks on pages:** do they stay as a detail below the link from block to KK, or go?
 - **Offers and what is owed:** if a block holds offers and each teacher plans only some, which pages count for "what is missing" and for the KKs a course owes: the ticks on every page of the block, or on those the course planned?
 - **Versions of the regulation** (proposal of Claude after the research below, not decided): the GKs of a subject get a version with the starting year it holds from; a class reads the version of its starting year; an amendment that holds at once for all years replaces within the version. KKs, blocks and templates stay one set per subject and say per version which GK they belong to.
 - **Takeover:** is "from grade 5 on" needed as a date on the class's layer, or is it enough that held lessons and assessments are never moved by a later change?
@@ -70,15 +79,9 @@ Sources: the regulation [BGBl. II Nr. 262/2015](https://www.ris.bka.gv.at/Dokume
 
 ## Candidate use cases, not confirmed
 
-Proposed by Claude (2027-01-01) as what the named use cases leave out. None is Gerald's until he says so.
+Proposed by Claude (2027-01-01); Gerald has not commented on these two. The others he answered are now UC-M1 to UC-M6 in `05-more-cases.md`.
 
-- **A line changes while classes follow it.** The teacher improves their line over the summer, or in March. What a class already held and was assessed in must stay as it was; only what is still ahead follows the change. The same for the FV's template and the lines copied from it: is a copy told that its origin changed?
-- **The same teacher, the next year.** `4CHIF` becomes `5CHIF` with the same teacher: the year's grid of last year's grade 5 is taken again and fitted to the new calendar. The most frequent case of all; only the takeover is written down.
-- **Parallel classes.** One teacher, one line, three classes at different paces: plan once, see the three side by side, and see which one falls behind.
-- **Two teachers in one course.** Team teaching or a split group: whose line does the class follow, and who may change it?
-- **A teacher is away or leaves.** A substitute for six weeks needs to read where the class stands and what comes next, without rights over the line. A teacher who leaves the school leaves lines that classes still follow: who owns them then?
-- **Assessing is part of the path.** The happy path ends with "held". Between held and the grade: a test or a column is made for a block, it assesses the KKs the block covers in the line, and the semester's grade is read against the KKs. Exists in parts (`competences`, `gradebook`); it is not told as a use case.
-- **The AV or the director asks for the year's plan.** At the start of a school year a teacher hands in the distribution of the subject matter (Lehrstoffverteilung) per course. The instance holds everything for it; nothing prints or hands it over.
-- **The fifth year ends.** Before the Reife- und Diplomprüfung: has this class covered every GK of the subject over its five years, and under which lines?
-- **A student joins or repeats.** A student who changes class or repeats a year has covered other GKs than the class. Named as open in the backlog ("Kompetenzen über die Jahre"), missing here as a use case.
-- **A line moves a block that another subject needs.** Prerequisites are the school's; a line or a class places blocks. Who is told when `POSE` in one class moves `JPA Basics` before `SQL: Joins` of `DBI` in that class?
+- **The same teacher, the next year.** `4CHIF` becomes `5CHIF` with the same teacher: the year's grid of last year's grade 5 is taken again and fitted to the new calendar.
+- **Assessing is part of the path.** Between "held" and the grade: a test or a column is made for a block, it assesses the KKs the block covers in the line, and the semester's grade is read against the KKs.
+
+Dropped: a student who repeats is an ordinary student of the same grade in the next year (Gerald, 2027-01-01).

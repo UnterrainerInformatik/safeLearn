@@ -1,0 +1,76 @@
+# More cases
+
+Proposed by Claude and answered by Gerald (2027-01-01). `Today` is as in the other files.
+
+## UC-M1: A line changes while classes follow it
+
+**Wants:** improve the line, over the summer or in March, without the instance rebuilding what classes already planned and held.
+
+**Decided:** the years of classes that exist are rebuilt by hand, or by an LLM over MCP. Nothing follows by itself.
+
+**Today**
+- The opposite: a class stores only its departure and follows every later change of the school's standard.
+
+**Missing**
+- Lines at all. And the answer to "follow or copy" (`gaps.md`): what a class holds of its line once it has started.
+- For the LLM: tools that read a line and a class's year side by side and change the class's year.
+
+## UC-M2: Two teachers, one course
+
+**Wants:** teach a class together along one line.
+
+**Decided:** the teachers agree on one line, possibly a new one for that year. A line has several owners.
+
+**Today**
+- A course's timetable names several teachers, and each of them may change the subject's layer of the class.
+
+**Missing**
+- Lines with owners.
+
+## UC-M3: Parallel classes at different paces
+
+**Wants:** teach two classes along one line; in the slower one leave deepenings out, or move blocks into the next year when everything comes together.
+
+**Today**
+- One lesson plan is shared by the courses that choose it; each course's lesson log runs at its own pace, and the plan tells how far a class is from it.
+- A class moves a block into another grade on its board; the departure holds in its later years.
+
+**Missing**
+- **Leaving out.** Nothing marks a deepening, and a course cannot leave part of a block out without it being told as not planned. "Done earlier" exists; "not done, on purpose" does not.
+- The two classes side by side: where each stands in the same line.
+- A block moved into the next year lands on whoever teaches the class then (UC-O1): it should be told as carried over.
+
+## UC-M4: A substitute takes over
+
+**Wants:** another teacher takes the class over during the year and plans anew in their own system.
+
+This is the takeover (UC-O1 to UC-O4) at any day of the year, not only between grades 4 and 5.
+
+**Missing**
+- As there, and more sharply: the change of line has a date within a school year.
+
+## UC-M5: A class will not cover a GK
+
+**Wants:** a warning during the year, while something can still be done. At the end of grade 5 it is too late. Possibly another subject steps in. The AV is told.
+
+**Today**
+- The coverage of a GK is derived per course; the board of a class tells by a key date what was held and assessed. Nothing looks ahead.
+
+**Missing**
+- **A forecast of coverage**: from the class's plan and pace, which GKs will be open at the end of the year, and at the end of grade 5.
+- The AV's list over all classes and lines: a GK without a KK in a line, and a GK a class will not cover.
+- Whether and how another subject covers a GK (`gaps.md`).
+
+## UC-M6: Another line moves what my block needs
+
+**Wants:** as the teacher who suffers it, see that a block my matter needs now comes later in this class, and react by moving my own matter in that class.
+
+**Today**
+- Prerequisites are between blocks, also across subjects, entered by the admin. The board of a class tells every block that stands before, or beside, what it needs, and the teacher moves their own blocks there.
+
+**Missing**
+- **Being told.** The teacher sees it only when they open the board of that class. Nothing says "since yesterday `JPA Basics` in `5CHIF` stands before `SQL: Joins`".
+
+## Lehrstoffverteilung for the AV
+
+Gerald believes this was done already. Nothing in the repository, its archived changes or the core skills names it (searched 2027-01-01). To clear up: whether it meant the lesson plans, or something made outside this repository.

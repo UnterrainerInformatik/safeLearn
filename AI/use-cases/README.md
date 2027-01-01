@@ -13,6 +13,7 @@ missing. `Today` was read from the specs and the code on 2027-01-01, with
 - [A teacher's year (happy path)](02-teacher-year.md) — UC-T1 to UC-T6
 - [A teacher takes a class over](03-teacher-takeover.md) — UC-O1 to UC-O4
 - [Students](04-students.md) — UC-S1 to UC-S3
+- [More cases](05-more-cases.md) — UC-M1 to UC-M6: a line changes, team teaching, parallel classes, a substitute, a GK not covered, a moved prerequisite
 - [Gaps and open questions](gaps.md)
 
 ## Words
