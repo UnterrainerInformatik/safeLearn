@@ -22,7 +22,9 @@
 import path from "node:path";
 
 import { parsePageName } from "../material-names.js";
-import { checkedGrade, competencesOf, copyTicks, legalCompetencesOf, ticksOf } from "./competences.js";
+import { carriersOf, checkedGrade, competencesOf, copyTicks, coverableOf, coversOf, legalCompetencesOf, ticksOf } from "./competences.js";
+import { currentClassOf } from "./class-curriculum.js";
+import { defaultLineId, effectiveLine, getLine, hasLines, linesOf, mayChangeLine, namedOwners } from "./lines.js";
 import { hasGrades } from "./course-scope.js";
 import { giveSubjectColours, subjectFamilies } from "./subject-colours.js";
 import { ConflictError, currentYear, ForbiddenError, gradeOfClass, inTransaction, InvalidInputError, NotFoundError, problemAt, scopeSql } from "./classes.js";
@@ -203,14 +205,15 @@ function refuseTitleTwice(title, seen, inUse = () => false) {
  * of it: `testRequired`, `questions`, `category` and `expectedCategory`
  * (slide-tests D9).
  */
-function itemView(db, curriculumId, row, ticks = null, slides = () => null) {
+function itemView(db, curriculumId, row, ticks = null, slides = () => null, coverable = null) {
   if (row.kind === "page") {
-    const competences = ticks ? { competences: ticks.pages.get(row.path) ?? [] } : {};
+    // `coverable`: what can be ticked on it, the competences its blocks cover in the line shown.
+    const competences = ticks ? { competences: ticks.pages.get(row.path) ?? [], coverable: coverable?.pages.get(row.path) ?? [] } : {};
     return { id: row.id, kind: "page", ...pageView(row.path), note: row.text, ...plannedFields(db, curriculumId, { path: row.path }), ...slideFields(slides(row.path)), ...competences };
   }
   if (row.kind === "text" && row.setup_id) {
     const { own, derived } = ticks?.setups.get(row.setup_id) ?? { own: [], derived: [] };
-    const competences = ticks ? { competences: own, derivedCompetences: derived } : {};
+    const competences = ticks ? { competences: own, derivedCompetences: derived, coverable: coverable?.setups.get(row.setup_id) ?? [] } : {};
     return { id: row.id, kind: "onlinetest", title: row.text, text: row.text, setupId: row.setup_id, ...plannedFields(db, curriculumId, { setupId: row.setup_id }), ...competences };
   }
   if (row.kind === "text") return { id: row.id, kind: "text", text: row.text };
@@ -236,7 +239,8 @@ export function coursesUsing(db, id, scope = null, { currentOnly = false } = {})
 /**
  * The grades curriculum `id` holds something in, in order: those of its
  * blocks, of its legal competences - where the regulation names them and
- * where the school teaches them -, of its competences and of its lesson plans.
+ * where the school teaches them -, of the competences of its lines and of its
+ * lesson plans.
  */
 export function gradesOf(db, id) {
   if (!hasGrades(db)) return [];
@@ -245,7 +249,7 @@ export function gradesOf(db, id) {
       `SELECT grade FROM curriculum_block WHERE curriculum_id = ?1
        UNION SELECT grade FROM legal_competence WHERE curriculum_id = ?1
        UNION SELECT taught_grade FROM legal_competence WHERE curriculum_id = ?1 AND taught_grade IS NOT NULL
-       UNION SELECT grade FROM competence WHERE curriculum_id = ?1 AND grade IS NOT NULL
+       UNION SELECT h.grade FROM line_competence h JOIN line k ON k.id = h.line_id WHERE k.curriculum_id = ?1 AND h.grade IS NOT NULL
        UNION SELECT grade FROM forecast WHERE curriculum_id = ?1
        ORDER BY 1`
     )
@@ -253,11 +257,40 @@ export function gradesOf(db, id) {
     .map((row) => row.grade);
 }
 
+/** A curriculum's default line as `{ id, name }`, or null. */
+function defaultLineOf(db, curriculumId) {
+  const id = defaultLineId(db, curriculumId);
+  return id === null ? null : { id, name: getLine(db, id).name };
+}
+
+/**
+ * The line a page of curriculum `curriculumId` shows (curriculum-lines design
+ * 8): `lineId` when it names a line of the curriculum - a teachers' line or a
+ * class's copy -, else the line the class over the years `cohort` follows or
+ * its own copy, else the curriculum's default line, else its first line by
+ * name; null for a curriculum without a line. Answers `{ line, lines,
+ * defaultLineId }`: `line` (`lineView`) with its owners by name from the
+ * directory `people`, and with `may`, whether `who` (`{ admin, username,
+ * scope }`) may change it, when given; `lines` the curriculum's teachers'
+ * lines.
+ */
+export function shownLine(db, curriculumId, { lineId = null, cohort = null, who = null, people = null } = {}) {
+  if (!hasLines(db)) return { line: null, lines: [], defaultLineId: null };
+  const named = (line) => ({ ...line, owners: namedOwners(line.owners, people) });
+  const lines = linesOf(db, curriculumId);
+  const asked = Number.isInteger(lineId) ? db.prepare("SELECT id FROM line WHERE id = ? AND curriculum_id = ?").get(lineId, curriculumId) : null;
+  const id = asked?.id ?? (cohort ? effectiveLine(db, cohort, curriculumId)?.id : null) ?? defaultLineId(db, curriculumId) ?? lines[0]?.id ?? null;
+  const line = id === null ? null : getLine(db, id);
+  // A class's copy carries no name of its own: it is named after its class, that of the current school year where there is one.
+  if (line?.own) line.className = currentClassOf(db, line.cohort)?.name ?? `${line.cohort.letters}`;
+  return { line: line ? { ...named(line), ...(who ? { may: mayChangeLine(db, who, line) } : {}) } : null, lines: lines.map(named), defaultLineId: defaultLineId(db, curriculumId) };
+}
+
 /**
  * The curricula by name, each with the `grades` it holds blocks or legal
  * competences in, the number of its items (dividers not
  * counted) and the courses of the current school year that use it, as far as
- * `scope` sees their classes, and the numbers of its `competences` and `legalCompetences`. With `insights`, which only the page's route
+ * `scope` sees their classes, the number of its `lines`, its `defaultLine` (`{ id, name }` or null), and the numbers of the `competences` of that line and of its `legalCompetences`. With `insights`, which only the page's route
  * asks for (planning-page-insights D10), also how many `lessonPlans` it has
  * and how many of its items name a page that is `gone`.
  */
@@ -275,7 +308,10 @@ export function listCurricula(db, scope = null, { insights = false } = {}) {
       fullName: row.full_name ?? "",
       grades: grades.all(row.id).map((each) => each.grade),
       items: count.get(row.id).n,
-      competences: competencesOf(db, row.id).length,
+      // Competences belong to lines (`curriculum-lines`): those of the default line, none without one.
+      lines: linesOf(db, row.id).length,
+      defaultLine: defaultLineOf(db, row.id),
+      competences: competencesOf(db, row.id, defaultLineId(db, row.id)).length,
       legalCompetences: legalCompetencesOf(db, row.id).length,
       courses: coursesUsing(db, row.id, scope, { currentOnly: true }),
       ...(insights ? { lessonPlans: forecastsOfCurriculum(db, row.id).length, gone: paths.all(row.id).filter((item) => !handoutResolves(item.path)).length } : {}),
@@ -303,7 +339,7 @@ export function withTestHints(competences, items) {
   return items;
 }
 
-/** The `testHint` of every presentation of curriculum `id` that carries one, by its path, as `getCurriculum` gives it; for a lesson plan's entries. */
+/** The `testHint` of every presentation of curriculum `id` that carries one in its default line, by its path, as `getCurriculum` gives it; for a lesson plan's entries. */
 export function testHintsOf(db, id) {
   return new Map(getCurriculum(db, id).blocks.flatMap((block) => block.items).filter((item) => item.testHint).map((item) => [item.path, item.testHint]));
 }
@@ -313,9 +349,13 @@ export function testHintsOf(db, id) {
  * and its blocks in order - by grade, the first semester's, then the
  * second's - each with its `grade` and its items in order. `usedBy` is the number of
  * courses of open years that use it, for the confirmation of deleting it.
- * `competences` are its competences in order (`competencesOf`), each with its
- * `label` and `legalId`; while there are any, its pages and online tests carry
- * theirs. `legalCompetences` are the regulation's sentences they belong to, in
+ * Competences belong to a line (`curriculum-lines`): `line` is the line shown
+ * (`shownLine`: `lineId`, else that of the class over the years `cohort`,
+ * else the default line, else the first), null for a curriculum without one,
+ * with `lines` and `defaultLineId`. `competences` are that line's in order
+ * (`competencesOf`), each with its `label` and `legalId`; each block says
+ * what it `covers` there, and while there are any, its pages and online tests
+ * carry the ticks of that line. `legalCompetences` are the regulation's sentences they belong to, in
  * order (`legalCompetencesOf`). A presentation says whether it requires a
  * test and how many questions its question set holds, and one that requires
  * none carries `testHint` while it has competences; `testSlidesWithoutQuestions`
@@ -327,24 +367,28 @@ export function testHintsOf(db, id) {
  *
  * With `grade` it is the curriculum as the page of that grade shows it
  * (`curriculum-grades`): the blocks and the lesson plans of that grade alone,
- * and as `competences` those taught in that grade and every other one ticked
- * on a page or an online test of that grade, each of the latter told by its
+ * and as `competences` those taught in that grade and every other one a
+ * block of that grade covers in the line, each of the latter told by its
  * `taughtGrade`; `legalCompetences` are those of the competences listed and
  * those the regulation names for the grade or the school teaches in it.
  * `grade` then names the grade asked for. The test hints stay the whole
  * curriculum's: a competence assessed in another grade needs no test here.
  */
-export function getCurriculum(db, id, scope = null, { username = null, grade = null } = {}) {
+export function getCurriculum(db, id, scope = null, { username = null, grade = null, lineId = null, cohort = null, who = null, people = null } = {}) {
   const row = curriculumRow(db, id);
   const only = grade === null || grade === undefined ? null : checkedGrade(grade);
   const items = db.prepare("SELECT * FROM curriculum_item WHERE block_id = ? ORDER BY position, id");
-  const competences = competencesOf(db, id);
-  const ticks = competences.length > 0 ? ticksOf(db, id, competences) : null;
+  const shown = shownLine(db, id, { lineId, cohort, who, people });
+  const layer = shown.line?.id ?? null;
+  const competences = competencesOf(db, id, layer);
+  const ticks = competences.length > 0 ? ticksOf(db, id, layer, competences) : null;
+  const covers = coversOf(db, layer);
+  const coverable = ticks ? coverableOf(db, id, layer) : null;
   const slides = slideReader(db, id);
   const every = db
     .prepare(`SELECT * FROM curriculum_block WHERE curriculum_id = ? ORDER BY ${blockOrder(db)}`)
     .all(id)
-    .map((block) => ({ id: block.id, grade: block.grade ?? null, semester: block.semester, position: block.position, title: block.title, items: items.all(block.id).map((item) => itemView(db, id, item, ticks, slides)) }));
+    .map((block) => ({ id: block.id, grade: block.grade ?? null, semester: block.semester, position: block.position, title: block.title, covers: covers.get(block.id) ?? [], items: items.all(block.id).map((item) => itemView(db, id, item, ticks, slides, coverable)) }));
   if (ticks) withTestHints(competences, every.flatMap((block) => block.items));
   const blocks = only === null ? every : every.filter((block) => block.grade === only);
   const all = blocks.flatMap((block) => block.items);
@@ -359,7 +403,7 @@ export function getCurriculum(db, id, scope = null, { username = null, grade = n
       own: ownCourseChoosing(db, forecast.id, username),
     }));
   const legalCompetences = legalCompetencesOf(db, id);
-  const shown = only === null ? { competences, legalCompetences } : competencesOfGrade(only, competences, legalCompetences, all);
+  const listed = only === null ? { competences, legalCompetences } : competencesOfGrade(only, competences, legalCompetences, blocks);
   return {
     id: row.id,
     name: row.name,
@@ -369,6 +413,9 @@ export function getCurriculum(db, id, scope = null, { username = null, grade = n
     grades: gradesOf(db, id),
     ...(only === null ? {} : { grade: only }),
     ...shown,
+    ...listed,
+    // On the page of a grade: every competence of the line shown, for what a block can be given to cover.
+    ...(only === null ? {} : { lineCompetences: competences.map(({ id: competenceId, label, name, legalId, taughtGrade }) => ({ id: competenceId, label, name, legalId, taughtGrade })) }),
     blocks,
     testSlidesWithoutQuestions,
     usedBy: coursesUsing(db, id).length,
@@ -385,7 +432,10 @@ export function getCurriculum(db, id, scope = null, { username = null, grade = n
  * `blocks` are told by title alone, `{ id, grade, semester, position, title,
  * items }`, `items` the number of what a block holds, dividers not counted.
  * `courses` are those of the current year that use it, as far as `scope`
- * sees them, each with its `grade`.
+ * sees them, each with its `grade`. The competences, what each block
+ * `covers` and everything told of them are those of one line (`shownLine`),
+ * answered as `line` with `lines` and `defaultLineId`; the legal competences
+ * and the blocks are the school's whatever the line.
  *
  * `told` says per grade where the school departs from the regulation, derived
  * here and stored nowhere: `[{ grade, legal, fromOther }]`, a grade for each
@@ -394,37 +444,28 @@ export function getCurriculum(db, id, scope = null, { username = null, grade = n
  * uncarried, elsewhere }`: the ids of its competences taught in the grade,
  * those brought forward and those moved back as `{ id, grade }` with the
  * grade they are taught in, `none` when it has no competence, `uncarried`
- * the ids of those no page and no online test of any block carries, and
- * `elsewhere` those carried only by blocks of another grade than the one
+ * the ids of those no block covers in the line, and
+ * `elsewhere` those covered only by blocks of another grade than the one
  * they are taught in, `{ id, block: { id, title, grade } }` with the first
  * such block. `fromOther` lists the competences taught in the grade and
  * required in another, `{ id, grade }` with the grade the regulation names.
  */
-export function subjectOf(db, id, scope = null) {
+export function subjectOf(db, id, scope = null, { lineId = null, cohort = null, who = null, people = null } = {}) {
   const row = curriculumRow(db, id);
-  const competences = competencesOf(db, id);
+  const shown = shownLine(db, id, { lineId, cohort, who, people });
+  const layer = shown.line?.id ?? null;
+  const competences = competencesOf(db, id, layer);
   const legalCompetences = legalCompetencesOf(db, id);
   const grades = gradesOf(db, id);
   const count = db.prepare("SELECT COUNT(*) AS n FROM curriculum_item WHERE block_id = ? AND kind <> 'divider'");
+  const covers = coversOf(db, layer);
   const blocks = db
     .prepare("SELECT * FROM curriculum_block WHERE curriculum_id = ? ORDER BY grade, semester, position, id")
     .all(id)
-    .map((block) => ({ id: block.id, grade: block.grade, semester: block.semester, position: block.position, title: block.title, items: count.get(block.id).n }));
-  // The blocks that carry each competence, in the curriculum's order: by a tick of a page or of an online test, its own or derived.
-  const carriers = new Map();
-  if (competences.length > 0) {
-    const ticks = ticksOf(db, id, competences);
-    const items = db.prepare("SELECT path, setup_id FROM curriculum_item WHERE block_id = ? AND (path IS NOT NULL OR setup_id IS NOT NULL) ORDER BY position, id");
-    for (const block of blocks) {
-      for (const item of items.all(block.id)) {
-        const setup = item.path === null ? ticks.setups.get(item.setup_id) : null;
-        for (const competence of item.path !== null ? ticks.pages.get(item.path) ?? [] : [...(setup?.own ?? []), ...(setup?.derived ?? [])]) {
-          if (!carriers.has(competence)) carriers.set(competence, []);
-          if (!carriers.get(competence).includes(block)) carriers.get(competence).push(block);
-        }
-      }
-    }
-  }
+    .map((block) => ({ id: block.id, grade: block.grade, semester: block.semester, position: block.position, title: block.title, items: count.get(block.id).n, covers: covers.get(block.id) ?? [] }));
+  // The blocks that carry each competence, in the curriculum's order: those that cover it in the line shown.
+  const byId = new Map(blocks.map((block) => [block.id, block]));
+  const carriers = new Map([...carriersOf(db, id, layer)].map(([competenceId, blockIds]) => [competenceId, blockIds.map((blockId) => byId.get(blockId)).filter(Boolean)]));
   const told = grades.map((grade) => ({
     grade,
     legal: legalCompetences
@@ -452,19 +493,19 @@ export function subjectOf(db, id, scope = null) {
   const courses = coursesUsing(db, id, scope, { currentOnly: true }).map((course) => ({ ...course, grade: gradeOfClass(course.className) }));
   // Its lesson plans by name and grade, each with the courses of the current year that chose it, as the grade's page lists them.
   const forecasts = forecastsOfCurriculum(db, id).map((forecast) => ({ ...forecast, courses: coursesChoosing(db, forecast.id, scope, { currentOnly: true }), count: coursesChoosing(db, forecast.id).length }));
-  return { id: row.id, name: row.name, fullName: row.full_name ?? "", family: subjectFamilies(db)(row.name), grades, legalCompetences, competences, blocks, told, forecasts, usedBy: coursesUsing(db, id).length, courses, programmes: programmesHolding(db, id) };
+  return { id: row.id, name: row.name, fullName: row.full_name ?? "", family: subjectFamilies(db)(row.name), grades, ...shown, legalCompetences, competences, blocks, told, forecasts, usedBy: coursesUsing(db, id).length, courses, programmes: programmesHolding(db, id) };
 }
 
 /**
- * The competences the page of `grade` shows as columns (`curriculum-grades`):
- * those taught in the grade, and every other one ticked on one of `items`,
- * the grade's own. The legal competences with them: those of the competences
- * listed, those the regulation names for the grade and those the school
- * teaches in it, so that a new one can be divided there.
+ * The competences the page of `grade` shows (`curriculum-grades`): those
+ * taught in the grade, and every other one a block of `blocks`, the grade's
+ * own, covers in the line shown. The legal competences with them: those of
+ * the competences listed, those the regulation names for the grade and those
+ * the school teaches in it, so that a new one can be divided there.
  */
-function competencesOfGrade(grade, competences, legalCompetences, items) {
-  const ticked = new Set(items.flatMap((item) => [...(item.competences ?? []), ...(item.derivedCompetences ?? [])]));
-  const listed = competences.filter((competence) => competence.taughtGrade === grade || ticked.has(competence.id));
+function competencesOfGrade(grade, competences, legalCompetences, blocks) {
+  const covered = new Set(blocks.flatMap((block) => block.covers ?? []));
+  const listed = competences.filter((competence) => competence.taughtGrade === grade || covered.has(competence.id));
   const legalIds = new Set(listed.map((competence) => competence.legalId));
   return { competences: listed, legalCompetences: legalCompetences.filter((legal) => legalIds.has(legal.id) || legal.grade === grade || legal.taughtGrade === grade) };
 }

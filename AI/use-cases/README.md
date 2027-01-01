@@ -28,7 +28,7 @@ missing. `Today` was read from the specs and the code on 2027-01-01, with
 | Lehrplan-Board | | board (`class-curriculum`) |
 | Stoffplanung / Jahresraster | | lesson plan (`lesson-forecast`) |
 | Klassenbuch-Raster | | lesson log (`lesson-plan`) |
-| Vorlage | | template (backlog, not built) |
+| Vorlage | | line (`curriculum-lines`); a class's own copy is its "eigene Planung" |
 
 ## Actors
 
@@ -51,12 +51,12 @@ All decisions are collected in `gaps.md`.
 
 ## Layers
 
-What exists today, and the layer the backlog adds:
+What exists today (`curriculum-lines`, 2027-01-01):
 
 1. **Regulation**: the GKs of a subject with grade, semester, subject matter and source. Admin (AV). To come: one regulation per year a class started in, old and new side by side.
-2. **School**: blocks with their grade and semester, KKs, prerequisites between blocks. Admin (AV).
-3. **Template** (backlog, "Vorlagen"): a named departure from the school per subject, owned by teachers. The FV's plan is one. To come with it: blocks of the subject that the FV adds for everybody and that a template or a class uses.
-4. **Class**: the departure of one class over its years: a block elsewhere, a KK reworded, struck, or its own. The teacher of the subject in that class.
+2. **School**: blocks with their grade and semester, prerequisites between blocks, and no KKs. Admin (AV).
+3. **Line** ("Vorlage"): per subject, named, owned by one or several teachers, copied freely. It holds where it places a block when that is not where the school does, its KKs, which KKs each block covers, and the ticks on pages and online tests. One line per subject is the default line (set by an admin): the FV's plan is that one. To come: blocks of the subject that the FV adds for everybody and that a line or a class uses (`subject-blocks`).
+4. **Class**: a class over its years follows a line per subject - the one chosen for it, else the default line. Its first change of its own cuts it loose: it then holds a copy ("eigene Planung seit ..., kopiert von ...") and later changes of the line no longer reach it. The way back to a line says what is lost first. The teacher of the subject in that class.
 
 Below the layers, per subject and grade: lesson plans (several per curriculum,
 every teacher), and per course and school year: the lesson log and the gradebook.
@@ -71,9 +71,9 @@ cover the GKs, and who decides with them how hard or easy a subject is.
 
 Where the instance differs today:
 
-- **KKs belong to the school.** The admin holds them; a class can reword, strike or add. In the model they are the teacher's, so they live in the teacher's line (the template), and the school holds at most a proposal (the FV's template).
-- **A block covers no KK directly.** It carries what is ticked on its pages. In the model the block itself says which KKs it covers, and its pages are offers.
-- **Nothing checks the chain.** The model's question is whether every GK is covered by KKs and every KK by a block the class uses; the instance derives coverage from ticks and assessments only.
+- **Done with `curriculum-lines`:** KKs belong to a line and its owners, the school's standard holds none, and a block says in a line which KKs it covers; a tick on a page is accepted only for what its block covers.
+- **A block still stands in the school's standard.** A line or a class cannot leave a block out or take one that stands in no standard (`subject-blocks`).
+- **Nothing checks the chain.** The model's question is whether every GK is covered by KKs and every KK by a block the class uses; the first page tells a KK no block covers, and the gradebook the coverage per GK, but no line is held to "at least one KK per GK".
 
 Decided with it (2027-01-01): the link from a block to a KK lives in the
 teacher's line; the school's standard holds GKs and blocks and no KKs, the FV's
@@ -85,9 +85,9 @@ meet. All decisions and what is still open are in `gaps.md`.
 
 | Page | Address | Holds |
 |---|---|---|
-| Board | `/exam/programmes/<id>`, `/exam/classes/<id>/curriculum` | all subjects over ten semesters; school or one class; moving blocks, KKs, prerequisites, key date |
-| Curriculum, first page | `/exam/curricula/<id>` | one subject over its grades: GKs, KKs, where the school teaches them, blocks by title |
-| Curriculum, a grade | `/exam/curricula/<id>/grades/<n>` | blocks with their items, ticks of KKs on pages, lesson plans of the grade |
+| Board | `/exam/programmes/<id>` (with `?line=<id>` a line), `/exam/classes/<id>/curriculum` | all subjects over ten semesters; the school, a line or one class; moving blocks, KKs and what a block covers, the line a class follows, prerequisites, key date |
+| Curriculum, first page | `/exam/curricula/<id>` | one subject over its grades: GKs, the KKs of the line chosen in the band, where the school teaches them, blocks by title; lines are created, copied and named here |
+| Curriculum, a grade | `/exam/curricula/<id>/grades/<n>` | blocks with their items, what each block covers in the line shown, ticks of KKs on pages, lesson plans of the grade |
 | Lesson plan | from the grade's page | the expected year as a row of lessons |
 | Lesson log | from the course | the dated lessons of one course, what was held |
 | Gradebook | from the course | columns, what each assesses, who is missing what |

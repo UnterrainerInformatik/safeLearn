@@ -12,7 +12,6 @@
 import { followDueOfCourse, reconcileCourseTasks, usePlannedHomeworkMaker } from "./plan.js";
 import {
   categoriesInUse,
-  cohortOf,
   ConflictError,
   currentYear,
   getCourse,
@@ -27,7 +26,7 @@ import {
   validDate,
   weightCategories,
 } from "./classes.js";
-import { assessedBy, checkedCompetences, competencesOf, coverageOf, coveredEarlier, hasCompetences, legalCompetencesOf, missingFrom, owed, resultTicks, writeColumnTicks, writeResultTicks, writeTestTicks } from "./competences.js";
+import { assessedBy, checkedCompetences, competencesOfCourse, coverageOf, coveredEarlier, hasCompetences, legalCompetencesOf, missingFrom, owed, resultTicks, writeColumnTicks, writeResultTicks, writeTestTicks } from "./competences.js";
 import { bandMidpoint, entryCategory, examKinds, examModes, gradeFor, gradeFraction, proposal, semesterOf, semesters, yearProposal } from "./grading.js";
 import { reviewOpenCondition } from "./attempts.js";
 import { countingGroups, hasTwoGroups, isPaper, viennaDate } from "./tests.js";
@@ -277,7 +276,8 @@ export function assessedUntil(db, course, date, competences) {
 
 /**
  * What the course tells about competences (`competences`), or null when there
- * is nothing to tell: no curriculum, or one without competences. `columns`
+ * is nothing to tell: no curriculum, or no line its class follows that holds
+ * competences. `columns`
  * is what each column assesses, by its key (`assessedBy`). In an open school
  * year `notAssessed` and `students` say who is missing what, from the
  * results the sheet shows (`courseEntries`); a closed year tells only the
@@ -295,8 +295,8 @@ export function assessedUntil(db, course, date, competences) {
  * course's grade that have no competence yet.
  */
 function courseCompetences(db, course, entries = null) {
-  // As the course's class sees them (`competences`): its wording, its own, and nothing of what it struck.
-  const all = competencesOf(db, course.curriculumId, course.cohort ?? cohortOf(course.className, course.year)).filter((competence) => !competence.struck);
+  // Those of the line the course's class follows, or of its class's own copy (`curriculum-lines`): none without a line.
+  const all = competencesOfCourse(db, course);
   if (all.length === 0) return null;
   const columns = assessedBy(db, course, all);
   const due = owed(db, course, all);

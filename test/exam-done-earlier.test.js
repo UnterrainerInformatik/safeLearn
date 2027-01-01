@@ -13,7 +13,8 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { closeYear, createClass, createCourse, createYear, setCurrentYear, updateCourse } from "../exam/classes.js";
-import { addCompetence, addLegalCompetence, competencesOf, coverageOf, coveredEarlier, missingFrom, setTick } from "../exam/competences.js";
+import { addCompetence, addLegalCompetence, competencesOf, coverageOf, coveredEarlier, missingFrom } from "../exam/competences.js";
+import { defaultLine, tickItem } from "./exam-fixtures.js";
 import { addBlock, addItems, createCurriculum, getCurriculum, setTestRequired } from "../exam/curriculum.js";
 import { layForecast, setForecast } from "../exam/forecast.js";
 import { createColumn, missingAndCoverage, setResult, studentRecord } from "../exam/gradebook.js";
@@ -238,19 +239,20 @@ describe("what is done earlier is not planned again", () => {
 });
 
 describe("a competence can be covered earlier in a course", () => {
-  /** Three competences under one legal competence: 1.1 on ACID, 1.2 on Pods and Helm, 1.3 on Pods; answers their ids as `c`. */
+  /** Three competences of the default line under one legal competence: 1.1 on ACID, 1.2 on Pods and Helm, 1.3 on Pods, each covered by its page's block; answers their ids as `c`. */
   function ticked(options = {}) {
     const made = school(options);
     const legal = addLegalCompetence(db, made.curriculum.id, { grade: 5, name: "Systems", description: "Students can build systems." });
-    for (const name of ["Explain", "Orchestrate", "Deploy"]) addCompetence(db, made.curriculum.id, { grade: 5, name, legalId: legal });
-    const c = competencesOf(db, made.curriculum.id).map((competence) => competence.id);
-    const tick = (path, index) => setTick(db, made.curriculum.id, { path, competenceId: c[index], ticked: true });
+    const line = defaultLine(db, made.curriculum.id);
+    for (const name of ["Explain", "Orchestrate", "Deploy"]) addCompetence(db, line, { grade: 5, name, legalId: legal });
+    const c = competencesOf(db, made.curriculum.id, line).map((competence) => competence.id);
+    const tick = (path, index) => tickItem(db, line, c[index], { path });
     tick(pages.acid, 0);
     tick(k8s.pods, 1);
     tick(k8s.helm, 1);
     tick(k8s.pods, 2);
     const covered = () => [...coveredEarlier(db, made.course())].sort((a, b) => a - b);
-    return { ...made, legal, c, tick, covered };
+    return { ...made, legal, line, c, tick, covered };
   }
 
   test("carried by pages done earlier alone it is covered earlier; nothing marked, a page marked in part, and another class's course: not", () => {
@@ -281,7 +283,7 @@ describe("a competence can be covered earlier in a course", () => {
     setTestRequired(db, made.curriculum.id, { path: pages.cqrs, required: true });
     assert.deepEqual(made.covered(), [made.c[2]]);
     const quiz = made.items().length && getCurriculum(db, made.curriculum.id).blocks[1].items.find((item) => item.kind === "onlinetest");
-    setTick(db, made.curriculum.id, { setupId: quiz.setupId, competenceId: made.c[2], ticked: true });
+    tickItem(db, made.line, made.c[2], { setupId: quiz.setupId });
     assert.deepEqual(made.covered(), []);
     // Done earlier itself, the online test covers its own tick and what it derives from its unit's presentation.
     made.mark({ items: [{ setupId: quiz.setupId }], done: true });

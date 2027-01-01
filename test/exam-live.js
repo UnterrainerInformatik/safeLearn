@@ -304,11 +304,12 @@ export async function chooseLiveFilter(page, filter) {
 
 /**
  * A request from inside the page, carrying the session's cookies. `body`, if
- * given, is sent as JSON.
+ * given, is sent as JSON; `headers` are sent beside the ones of every request
+ * (`Exam-Line`, the line a curriculum's page shows).
  */
-export async function fetchAs(session, reference, { method = "GET", body } = {}) {
-  return session.page.evaluate(async (address, method, body) => {
-    const headers = { Accept: "application/json" };
+export async function fetchAs(session, reference, { method = "GET", body, headers: more = {} } = {}) {
+  return session.page.evaluate(async (address, method, body, more) => {
+    const headers = { Accept: "application/json", ...more };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     const response = await fetch(address, {
       method,
@@ -324,7 +325,7 @@ export async function fetchAs(session, reference, { method = "GET", body } = {})
       // Not JSON - a page.
     }
     return { status: response.status, servedFrom: new URL(response.url).pathname, redirected: response.redirected, json };
-  }, `${applicationUrl}${reference}`, method, body);
+  }, `${applicationUrl}${reference}`, method, body, more);
 }
 
 /**

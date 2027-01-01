@@ -4,6 +4,8 @@
  */
 
 import { saveAnswer, writingView } from "../exam/attempts.js";
+import { setCover, setTick } from "../exam/competences.js";
+import { createLine, setDefaultLine } from "../exam/lines.js";
 
 /**
  * Enters `username` - by default `tdent`, the teacher the route checks ask as
@@ -97,4 +99,34 @@ export function withQuestionState(db, read) {
       ALTER TABLE attempt_question DROP COLUMN deferred;
       ALTER TABLE attempt_question DROP COLUMN closed_at;`);
   }
+}
+
+/**
+ * A line of curriculum `curriculumId`, made its default line: the one a class
+ * follows that has chosen none (`curriculum-lines`). Owned by `by.username`
+ * when given, by nobody otherwise. Answers its id.
+ */
+export function defaultLine(db, curriculumId, { name = "Standard", by = null } = {}) {
+  const id = createLine(db, curriculumId, { name }, by);
+  setDefaultLine(db, curriculumId, id);
+  return id;
+}
+
+/**
+ * Lets every block that holds the page `path` or the online test `setupId`
+ * cover `competenceId` in line `lineId`, so it can be ticked there: a tick is
+ * accepted only for what one of the item's blocks covers.
+ */
+export function coverItem(db, lineId, competenceId, { path: corpusPath = null, setupId = null } = {}) {
+  const blocks = db
+    .prepare("SELECT DISTINCT block_id AS id FROM curriculum_item WHERE (?1 IS NOT NULL AND kind = 'page' AND path = ?1) OR (?2 IS NOT NULL AND setup_id = ?2)")
+    .all(corpusPath, setupId);
+  for (const block of blocks) setCover(db, lineId, block.id, competenceId, true);
+  return blocks.map((block) => block.id);
+}
+
+/** Covers the item and ticks `competenceId` on it in line `lineId`. */
+export function tickItem(db, lineId, competenceId, item) {
+  coverItem(db, lineId, competenceId, item);
+  return setTick(db, lineId, { ...item, competenceId, ticked: true });
 }

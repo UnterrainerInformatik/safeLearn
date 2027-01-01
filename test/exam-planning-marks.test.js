@@ -280,12 +280,22 @@ describe("every writer", () => {
     "put /api/programmes/:id/blocks/:block": "moved",
     "put /api/classes/:id/curriculum/blocks/:block": "where a class teaches a block, no entry is written",
     "put /api/curriculum-blocks/:id/needs": "what a block needs, no entry is written",
-    "post /api/programmes/:id/subjects/:curriculum/competences": "a competence keeps its own author, no brick changes",
-    "patch /api/programmes/:id/competences/:competence": "a competence keeps its own author, no brick changes",
-    "delete /api/programmes/:id/competences/:competence": "goes",
+    // The lines (`curriculum-lines`): a line, what it holds and which line a class follows are no brick's content.
+    "post /api/curricula/:id/lines": "a line",
+    "patch /api/lines/:id": "a line's name and owners",
+    "delete /api/lines/:id": "goes",
+    "put /api/curricula/:id/default-line": "which line a class follows that has chosen none",
+    "put /api/curricula/:id/covers": "what a block covers in a line, no brick changes",
+    "put /api/classes/:id/curriculum/subjects/:curriculum/line": "which line a class follows",
+    "put /api/programmes/:id/lines/:line/blocks/:block": "where a line teaches a block, no entry is written",
+    "post /api/programmes/:id/lines/:line/subjects/:curriculum/competences": "a competence keeps its own author, no brick changes",
+    "patch /api/programmes/:id/lines/:line/competences/:competence": "a competence keeps its own author, no brick changes",
+    "delete /api/programmes/:id/lines/:line/competences/:competence": "goes",
+    "put /api/programmes/:id/lines/:line/blocks/:block/competences": "what a block covers in a line, no brick changes",
     "post /api/classes/:id/curriculum/subjects/:curriculum/competences": "a class's competence keeps its own author, no brick changes",
     "patch /api/classes/:id/curriculum/competences/:competence": "a class's wording keeps its own author, no brick changes",
-    "delete /api/classes/:id/curriculum/competences/:competence": "goes, or is struck for the class",
+    "delete /api/classes/:id/curriculum/competences/:competence": "goes from the class's planning",
+    "put /api/classes/:id/curriculum/blocks/:block/competences": "what a block covers for a class, no brick changes",
   };
 
   test("every planning route and tool that writes content stamps it with its author; a new one has to be listed here", async () => {
@@ -308,13 +318,16 @@ describe("every writer", () => {
       stamped.add(name);
       return answer;
     };
-    const page = (method, route, url, kind, body) => expectStamp(`${method} /api${route}`, kind, () => ok(method, url, body, { who: people.otherTeacher }));
+    const page = (method, route, url, kind, body, options = {}) => expectStamp(`${method} /api${route}`, kind, () => ok(method, url, body, { who: people.otherTeacher, ...options }));
 
     await page("post", "/curriculum-blocks/:id/items", `/curriculum-blocks/${block}/items`, "curriculum", { items: [{ kind: "text", text: "New" }] });
     await page("patch", "/curriculum-items/:id", `/curriculum-items/${items[0].id}`, "curriculum", { path: pages.panache });
     await page("put", "/curricula/:id/planned", `/curricula/${curriculumId}/planned`, "curriculum", { setupId: items[2].setupId, title: "Quiz 1" });
-    const competence = (await ok("post", `/curricula/${curriculumId}/competences`, { name: "Explain", grade: 4 }, asAdmin)).json.added;
-    await page("put", "/curricula/:id/ticks", `/curricula/${curriculumId}/ticks`, "curriculum", { path: pages.panache, competenceId: competence, ticked: true });
+    // A tick is a line's (`curriculum-lines`): the colleague's own line, with a competence the block covers there.
+    const inLine = { who: people.otherTeacher, line: (await ok("post", `/curricula/${curriculumId}/lines`, { name: "Other" }, { who: people.otherTeacher })).json.id };
+    const competence = (await ok("post", `/curricula/${curriculumId}/competences`, { name: "Explain", grade: 4 }, inLine)).json.added;
+    await ok("put", `/curricula/${curriculumId}/covers`, { blockId: block, competenceId: competence, covered: true }, inLine);
+    await page("put", "/curricula/:id/ticks", `/curricula/${curriculumId}/ticks`, "curriculum", { path: pages.panache, competenceId: competence, ticked: true }, inLine);
     const entry = (await page("post", "/forecast-lessons/:id/entries", `/forecast-lessons/${lessons[0]}/entries`, "forecast", { text: "Start" })).json.id;
     await page("patch", "/forecast-entries/:id", `/forecast-entries/${entry}`, "forecast", { text: "Start here" });
     for (const lesson of lessons.slice(1)) await ok("post", `/forecast-lessons/${lesson}/entries`, { text: "Next" });
@@ -331,7 +344,7 @@ describe("every writer", () => {
     await over("set_curriculum", "curriculum", { curriculumId, name: "WMC 4", blocks: [{ grade: 4, semester: 1, title: "JPA", items: [{ kind: "text", text: "Whole" }, { kind: "onlinetest", title: "Quiz 1" }] }] });
     const setupId = (await ok("get", `/curricula/${curriculumId}`)).json.blocks[0].items[1].setupId;
     await over("set_planned_setup", "curriculum", { curriculumId, setupId, title: "Quiz 2" });
-    await over("set_competence_ticks", "curriculum", { curriculumId, ticks: [{ title: "Quiz 2", competences: [competence] }] });
+    await over("set_competence_ticks", "curriculum", { lineId: inLine.line, ticks: [{ title: "Quiz 2", competences: [competence] }] });
     await over("edit_lesson_plan", "forecast", { lessonPlanId: forecastId, operations: [{ op: "add", semester: 1, lesson: 1, text: "Added" }] });
     await over("set_lesson_plan", "forecast", { lessonPlanId: forecastId, firstSemester: [{ entries: [{ text: "Only" }] }], secondSemester: [] });
     await over("set_lesson_log", "course", { courseId: course.id, lessons: [{ date: "2027-01-18", period: 1, entries: [{ text: "Written" }] }] });

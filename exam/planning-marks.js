@@ -20,10 +20,10 @@ export const VISIT_MS = 30 * 60 * 1000;
 
 const stamps = "added_at, written_at, written_by, written_via";
 
-/** The competences of an item, own ones of an online test included, as one text; empty before migration 062 (curriculum-competences D8). */
+/** The competences of an item in every line, own ones of an online test included, as one text of `line:competence`; empty before migration 062 (curriculum-competences D8). */
 const ticks = `(SELECT GROUP_CONCAT(t.id) FROM
-    (SELECT p.competence_id AS id FROM competence_page p WHERE p.curriculum_id = b.curriculum_id AND p.path = i.path
-     UNION SELECT s.competence_id FROM competence_setup s WHERE s.setup_id = i.setup_id ORDER BY 1) t)`;
+    (SELECT p.line_id || ':' || p.competence_id AS id FROM competence_page p WHERE p.curriculum_id = b.curriculum_id AND p.path = i.path
+     UNION SELECT s.line_id || ':' || s.competence_id FROM competence_setup s WHERE s.setup_id = i.setup_id ORDER BY 1) t)`;
 const hasTicks = (db) => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'competence_setup'").get() !== undefined;
 
 /** Each kind's table and its entries that carry a stamp: `content` is what counts as changed; never a divider, never a task brick. */

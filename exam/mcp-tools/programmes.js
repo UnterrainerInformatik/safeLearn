@@ -2,8 +2,9 @@
  * Study programmes and the class curriculum over MCP (`mcp-planning-tools`,
  * "Study programmes over MCP", "The class curriculum over MCP"), over the
  * services the board's routes call (`routes-board.js`) and with their gates:
- * the programmes and the needs are an admin's, a class's layer of a subject
- * is an admin's and that of the teacher the timetable names in the subject.
+ * the programmes and the needs are an admin's, a line is its owners' and an
+ * admin's, a class's planning of a subject is an admin's and that of the
+ * teacher the timetable names in the subject.
  *
  * Every answer writes a semester as the two numbers `grade` and `semester`
  * or as a grade and `WS` or `SS` (`4 SS`), never as `4.1`: that is how legal
@@ -12,33 +13,28 @@
 
 import { z } from "zod";
 
-import { boardClass, boardOf, layerRights } from "../class-board.js";
-import { needsOf, needStates, placesOf, semesterLabel, setBlockNeeds, setClassBlock } from "../class-curriculum.js";
+import { boardClass, boardOf } from "../class-board.js";
+import { needsOf, needStates, placesOf, semesterLabel, setBlockNeeds, setLineBlock } from "../class-curriculum.js";
 import { ForbiddenError, NotFoundError } from "../classes.js";
-import { competencesOf, legalCompetencesOf, setClassCompetences } from "../competences.js";
 import { curriculumOfBlock } from "../curriculum.js";
-import { actsAsAdmin, classScope, identityOf } from "../gate.js";
+import { classScope, identityOf } from "../gate.js";
+import { followLine, lineRow, mayChangeClass, namedOwners } from "../lines.js";
+import { recorded } from "../planning-marks.js";
 import { deleteProgramme, getProgramme, listProgrammes, setProgramme } from "../programmes.js";
-import { competenceSemesters, competenceViews, destroys, id, reads, writes } from "./shared.js";
+import { layersText, lineAddressing } from "./lines.js";
+import { competenceViews, destroys, id, reads, writes } from "./shared.js";
 
 const lessonsArg = z.array(z.number().int()).describe("The weekly lessons of the grades 1 to 5 as the table of lessons names them, five whole numbers from 0 to 20, e.g. [0, 0, 0, 3, 3]; 0 is a grade the subject is not taught in, and at least one is above 0.");
-
-const ownCompetence = z.object({
-  id: z.number().int().positive().optional().describe("The id of a competence of the class's own, from get_class_curriculum: it is changed and keeps its ticks. Leave it out to add one."),
-  name: z.string().describe("A short name, 1 to 80 characters, that no competence the class sees in this curriculum carries."),
-  description: z.string().optional().describe("What students are to be able to do, at most 1000 characters. Left out: stays as it is."),
-  semester: z.string().optional().describe("When it is due: `first`, `second` or `year`. Left out: stays as it is, `first` for a new one."),
-  legalId: z.number().int().nullable().optional().describe("The legal competence it belongs to, from get_class_curriculum's `legalCompetences`; it is labelled after the school's competences of that legal competence. `null` or, for a new one, left out: none."),
-  grade: z.number().int().nullable().optional().describe("The grade (Schulstufe) it is taught in, when that is another than its legal competence's. Required for one without a legal competence."),
-});
 
 /** A block of the board as the tools answer it: both places as numbers and as words, and for a class what is held and assessed. */
 function blockView(block, shown) {
   const { school, grade, semester, moved, held, assessed, competences, by, at, ...rest } = block;
+  const place = moved ? { grade, semester, label: semesterLabel({ grade, semester }), by, at } : null;
   return {
     ...rest,
     school: { ...school, label: semesterLabel(school) },
-    ...(shown.kind === "class" ? { class: moved ? { grade, semester, label: semesterLabel({ grade, semester }), by, at } : null } : {}),
+    // Where the layer shown teaches it when that departs from the school: a class's own copy or the line it follows, or the line shown.
+    ...(shown.kind === "class" ? { class: place } : shown.kind === "line" ? { line: place } : {}),
     competences,
     ...(held ? { held } : {}),
     ...(assessed !== undefined ? { assessed } : {}),
@@ -56,20 +52,32 @@ function needViews(board, list) {
   return list.map((need) => ({ block: side(need.blockId), needs: side(need.needsId) }));
 }
 
-export function programmeTools(db, { tool, seen }) {
-  const whoOf = async (req) => ({ admin: await actsAsAdmin(req), username: identityOf(req), scope: await classScope(db, req) });
+/** What a class follows in a subject: the line, or for a class planned for itself its own copy with since when and copied from which line. */
+function followsView({ line, chosen, own }) {
+  if (own) return { line: { id: line.id, name: null, owners: [] }, chosen, own, since: line.cutAt ?? null, copiedFrom: line.copiedFrom ?? null };
+  return { line: line ? { id: line.id, name: line.name, owners: line.owners } : null, chosen, own };
+}
+
+/** A line as a board names it for a subject. */
+const lineName = (line) => (line ? { id: line.id, name: line.name, owners: line.owners, default: line.default ?? false } : null);
+
+export function programmeTools(db, { tool, seen, directory }) {
+  const address = lineAddressing(db, { seen, directory });
+  const { whoOf } = address;
   /** The class of a board, as far as the caller sees it. */
   const classOf = async (req, classId) => boardClass(db, await seen(req, "class", classId));
-  /** The class of a write to its layer of a curriculum, refused unless the caller changes that layer. */
+  /** The class of a write to its planning of a curriculum, refused unless the caller changes it. */
   const layerOf = async (req, classId, curriculumId) => {
     const klass = await classOf(req, classId);
     if (!getProgramme(db, klass.programme.id).subjects.some((subject) => subject.curriculumId === curriculumId)) throw new NotFoundError("exam.errors.classCurriculum.noSubject");
-    if (!layerRights(db, await whoOf(req), klass, [curriculumId]).subjects.includes(curriculumId)) throw new ForbiddenError("exam.errors.classCurriculum.notYours");
+    if (!mayChangeClass(db, await whoOf(req), klass.cohort, curriculumId)) throw new ForbiddenError("exam.errors.classCurriculum.notYours");
     return klass;
   };
-  const layerView = (cohort, curriculumId) => {
-    const competences = competenceViews(competencesOf(db, curriculumId, cohort));
-    return { changed: competences.filter((each) => each.changed), struck: competences.filter((each) => each.struck), own: competences.filter((each) => each.own) };
+  /** Where a block stands after a write, as the tools answer it. */
+  const programmeOf = (classId) => boardClass(db, classId).programme.id;
+  const placed = (place) => {
+    const { id: placedId, title, grade, semester, school, moved } = place;
+    return { id: placedId, title, grade, semester, label: semesterLabel(place), school: { ...school, label: semesterLabel(school) }, moved };
   };
   return [
     tool({
@@ -87,7 +95,7 @@ export function programmeTools(db, { tool, seen }) {
       title: "Get a study programme",
       description:
         "Returns one study programme: `name`, `code`, `source`, its `subjects` in the order of the regulation's table of lessons - each a curriculum with `curriculumId`, `name`, `fullName` and `lessons`, the weekly lessons of the grades 1 to 5 " +
-        "(0: not taught in that grade) - and `classes`, the classes of the current school year that belong to it, as far as you see them (`id`, `name`, `grade`). Read a subject's blocks and competences with get_class_curriculum or get_curriculum.",
+        "(0: not taught in that grade) - and `classes`, the classes of the current school year that belong to it, as far as you see them (`id`, `name`, `grade`). Read a subject's blocks with get_class_curriculum or get_curriculum, and its lines with list_lines.",
       inputSchema: { programmeId: id("programme") },
       annotations: reads,
       handler: async ({ programmeId }, req) => {
@@ -120,7 +128,7 @@ export function programmeTools(db, { tool, seen }) {
       title: "Delete a study programme",
       gate: "admin",
       description:
-        "An admin's: a teacher's call is refused. Deletes a study programme with its table of lessons. No curriculum goes with it: its subjects' curricula, their blocks and competences and what classes hold for them stay; " +
+        "An admin's: a teacher's call is refused. Deletes a study programme with its table of lessons. No curriculum goes with it: its subjects' curricula, their blocks and lines and what classes planned for themselves stay; " +
         "its classes have no board until a programme carries their code again. Name the programme to the admin and call it only after they agreed.",
       inputSchema: { programmeId: id("programme") },
       annotations: destroys,
@@ -128,35 +136,45 @@ export function programmeTools(db, { tool, seen }) {
     }),
     tool({
       name: "get_class_curriculum",
-      title: "Get the curriculum of a class over all its subjects",
+      title: "Get the curriculum of a class or a line over all subjects",
       description:
-        "Returns the board of a study programme: for the school's standard (`programmeId`), or with `classId` for one class over all its school years. Three layers: what the regulation names (the legal competences), the school's standard (the curricula as they are), and the class, which stores only where it departs. " +
-        "`subjects` are the programme's in order, each with `curriculumId`, `name`, `fullName`, `lessons` (weekly lessons of the grades 1 to 5, 0: not taught) and its `blocks`: `id`, `title`, `school` (`grade`, `semester`, `label` such as `4 SS`), " +
-        "for a class `class` - its own `grade`, `semester` and `label` when it departs, with `by` and `at`, else null -, `outside` when the block stands in a grade without lessons, `items`, and `competences`, the ids the block carries. " +
+        `Returns the board of a study programme: for the school's standard (\`programmeId\`), with \`lineId\` for one line (German Vorlage) of one of its subjects, or with \`classId\` for one class over all its school years. ${layersText} ` +
+        "The board of a line shows the line's subject as the line has it and every other subject as the school has it. On the board of a class each subject is read in the line the class follows there, or in the class's own copy. " +
+        "`subjects` are the programme's in order, each with `curriculumId`, `name`, `fullName`, `lessons` (weekly lessons of the grades 1 to 5, 0: not taught), `lines` (the subject's lines: `id`, `name`, `owners`, `default`), `defaultLineId` and its `blocks`: `id`, `title`, `school` (`grade`, `semester`, `label` such as `4 SS`), " +
+        "for a class `class` and for a line `line` - the `grade`, `semester` and `label` it is taught in there when that departs from the school, with `by` and `at`, else null -, `outside` when the block stands in a grade without lessons, `items`, and `competences`, the ids the block covers in the layer shown. " +
+        "For a class each subject also says `follows`: `line` (`id`, `name`, `owners`; null when the curriculum has no default line and the class chose none), `chosen` (false: it follows the default line because it chose none), `own` - true when the class is planned for itself: `line` is then its own copy (`name` null), with `since`, when it was cut loose, and `copiedFrom`, the line its copy was made from (`id`, `name`; `gone` once that line is deleted) -, " +
+        "and `proposed`, the lines of the teachers the timetable names in the subject there. " +
         "`needs` lists what blocks need (`block` and `needs`, each with `blockId`, `title`, `subject` and where it stands in the layer shown); `beforeNeeds`, the blocks that stand in an earlier semester than a block they need, and `sameSemester`, those in the same one. " +
         "For a class, each block carries `held` (`done` of `total` pages and online tests the class's lesson logs hold as held by `date`, in any of its school years, and `state`: `all`, `some`, `none`, `open` once the block's semester is over for the class, `empty`) " +
-        "and `assessed` (the same for the competences it carries, by gradebook columns dated up to `date`; null for a block that carries none); `years` names the class's school year of each grade (`25/26`). " +
-        "With `curriculumId` the answer also holds that subject's `legalCompetences` and `competences` as the layer sees them: each competence with `label`, `name`, for a class `changed` with `schoolName` when the class words it differently, `struck` when the class does not teach it and `own` for one only the class has. " +
-        "`may` says what you can change: `school` (the school's standard and the needs, an admin's) and `subjects`, the curricula whose layer of this class you change. " +
+        "and `assessed` (the same for the competences it covers, by gradebook columns dated up to `date`; null for a block that covers none); `years` names the class's school year of each grade (`25/26`). " +
+        "With `curriculumId` the answer also holds that subject's `legalCompetences` and `competences` as the layer shown has them: each competence with `label`, `name` and `blocks`, the ids of the blocks that cover it; for a class planned for itself `changed` with `lineName`, the wording of the line its copy was made from, when the copy words it differently, and `own` for one only the class holds. " +
+        "The school's standard holds no competences: there `competences` is empty, and `defaultLineId` names the line to read instead. " +
+        "`may` says what you can change: `school` (the school's standard and the needs, an admin's) and `subjects`, the curricula you change in the layer shown. " +
         "A semester is always a grade and WS or SS, or the numbers `grade` and `semester` (1: WS, 2: SS) - never `4.1`, which is a legal competence's number.",
       inputSchema: {
-        programmeId: id("programme").optional().describe("The programme whose school standard to read. Not needed with `classId`."),
+        programmeId: id("programme").optional().describe("The programme whose board to read. Not needed with `classId`; needed with `lineId` when the line's curriculum is a subject of several programmes."),
+        lineId: id("line").optional().describe("A line (list_lines): the board of its subject's programme as the line has it, instead of the school's standard."),
         classId: id("class").optional().describe("A class you see: its board instead of the school's standard."),
         curriculumId: id("curriculum").optional().describe("A subject of the programme: also return its legal competences and competences."),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD").optional().describe("For a class: the key date held and assessed are told by. Left out: today."),
       },
       annotations: reads,
-      handler: async ({ programmeId, classId, curriculumId, date }, req) => {
-        if (programmeId === undefined && classId === undefined) throw new NotFoundError("exam.errors.programmes.none");
+      handler: async ({ programmeId, lineId, classId, curriculumId, date }, req) => {
+        if (programmeId === undefined && classId === undefined && lineId === undefined) throw new NotFoundError("exam.errors.programmes.none");
         const klass = classId === undefined ? null : await classOf(req, classId);
-        const board = boardOf(db, { programmeId: programmeId ?? null, classId: klass?.id ?? null, date: date ?? null }, await whoOf(req));
+        // A line without a programme named: the first programme that holds its curriculum.
+        const ofLine = klass || lineId === undefined || programmeId !== undefined ? null : (db.prepare("SELECT s.programme_id AS id FROM programme_subject s JOIN programme p ON p.id = s.programme_id WHERE s.curriculum_id = ? ORDER BY p.name COLLATE NOCASE LIMIT 1").get(lineRow(db, lineId).curriculum_id)?.id ?? null);
+        if (!klass && lineId !== undefined && programmeId === undefined && ofLine === null) throw new NotFoundError("exam.errors.classCurriculum.noSubject");
+        const board = boardOf(db, { programmeId: programmeId ?? ofLine, classId: klass?.id ?? null, lineId: klass ? null : (lineId ?? null), date: date ?? null }, await whoOf(req), { people: address.people() });
         if (curriculumId !== undefined && !board.subjects.some((subject) => subject.curriculumId === curriculumId)) throw new NotFoundError("exam.errors.classCurriculum.noSubject");
-        const { subjects, states, outside: _outside, shown, line: _line, programmes: _programmes, ...rest } = board;
+        const { subjects, states, outside: _outside, shown, line: _line, programmes: _programmes, lines: _lines, ...rest } = board;
         return {
           ...rest,
           shown: shown.kind === "class" ? { kind: "class", classId: shown.classId, name: shown.name, grade: shown.grade, years: shown.years.map(({ grade, name, yearId, closed }) => ({ grade, name, held: yearId !== null, closed })) } : shown,
-          subjects: subjects.map(({ blocks, legalCompetences, competences, family: _family, ...subject }) => ({
+          subjects: subjects.map(({ blocks, legalCompetences, competences, family: _family, lines, follows, proposed, lineId: _layer, mine: _mine, ...subject }) => ({
             ...subject,
+            lines: lines.map(lineName),
+            ...(follows ? { follows: followsView(follows), proposed: proposed.map(lineName) } : {}),
             blocks: blocks.map((block) => blockView(block, shown)),
             ...(subject.curriculumId === curriculumId ? { legalCompetences: competenceViews(legalCompetences), competences: competenceViews(competences) } : {}),
           })),
@@ -170,53 +188,62 @@ export function programmeTools(db, { tool, seen }) {
       name: "set_class_block",
       title: "Place a block for a class",
       description:
-        "Changes the layer of one class - not the school's standard and no other class: places a block of a subject of the class's programme in a `grade` and `semester` for that class over all its school years, as dragging its brick on the class's board does, " +
-        "or with `school: true` returns it to the school's standard. Only the departure is stored: a place that is the school's takes it back. The block itself - its items, ticks, lesson plans and needs - is unchanged; " +
-        "the class's course of that grade then works on the block (its lesson log's panel lists it, its competences are owed there), and the course of the grade it left does not. " +
+        "Changes the planning of one class - not the school's standard, no line and no other class: places a block of a subject of the class's programme in a `grade` and `semester` for that class over all its school years, as dragging its brick on the class's board does, " +
+        "or with `school: true` returns it to the school's place. A class that still follows a line (German Vorlage) is cut loose by the call: it gets its own copy of what it followed and follows that line no more; the answer says so in `cutLoose`, with the line it followed. " +
+        "Only the departure is stored: a place that is the school's takes it back. The block itself - its items, lesson plans and needs - is unchanged; " +
+        "the class's course of that grade then works on the block (its lesson log's panel lists it, the competences it covers are owed there), and the course of the grade it left does not. " +
         "Yours to call as an admin, or as a teacher who sees the class and whom the timetable of the class's current school year names in a lesson of that subject; refused otherwise, and for a grade the programme names no lessons of the subject for. " +
-        "A semester is told as `5 WS` or `4 SS` (`label`), never as `4.1`, which is a legal competence's number. Answers `block` with where it stands for the class (`grade`, `semester`, `label`, `school`, `moved`) and `beforeNeeds`, the blocks that then stand before what they need. Ask the teacher before you call it.",
+        "A semester is told as `5 WS` or `4 SS` (`label`), never as `4.1`, which is a legal competence's number. Answers `block` with where it stands for the class (`grade`, `semester`, `label`, `school`, `moved`), `cutLoose` and `beforeNeeds`, the blocks that then stand before what they need. Ask the teacher before you call it.",
       inputSchema: {
         classId: id("class"),
         blockId: id("block"),
-        grade: z.number().int().optional().describe("The grade (Schulstufe, 1 to 5) the class teaches it in."),
+        grade: z.number().int().optional().describe("The grade (Schulstufe, 1 to 5) the class is taught it in."),
         semester: z.number().int().optional().describe("1 for the winter semester (WS), 2 for the summer semester (SS)."),
-        school: z.boolean().optional().describe("true: back to the school's standard; `grade` and `semester` are not needed."),
+        school: z.boolean().optional().describe("true: back to the school's place; `grade` and `semester` are not needed."),
       },
       annotations: { ...writes, idempotentHint: true },
       handler: async ({ classId, blockId, grade, semester, school }, req) => {
         const curriculumId = curriculumOfBlock(db, blockId);
-        const klass = await layerOf(req, classId, curriculumId);
-        const place = setClassBlock(db, { cohort: klass.cohort, programmeId: klass.programme.id }, blockId, school === true ? null : { grade, semester }, { username: identityOf(req) });
-        const board = boardOf(db, { classId: klass.id }, await whoOf(req));
-        const { id: placedId, title, grade: at, semester: half, school: standard, moved } = place;
-        return { block: { id: placedId, title, grade: at, semester: half, label: semesterLabel(place), school: { ...standard, label: semesterLabel(standard) }, moved }, beforeNeeds: needViews(board, board.states.before) };
+        const written = await address.write(req, { classId, curriculumId }, (lineId) => setLineBlock(db, lineId, blockId, school === true ? null : { grade, semester }, { programmeId: programmeOf(classId), username: identityOf(req) }));
+        const board = boardOf(db, { classId: written.klass.id }, await whoOf(req));
+        return { block: placed(written.answer), cutLoose: written.cutLoose, beforeNeeds: needViews(board, board.states.before) };
       },
     }),
     tool({
-      name: "set_class_competences",
-      title: "Write a class's layer of a curriculum's competences",
+      name: "set_line_block",
+      title: "Place a block in a line",
       description:
-        "Changes the layer of one class - not the school's competences and no other class: writes what the class over all its school years holds over the competences of one curriculum, as a whole. " +
-        "`changed` are competences of the school the class words differently (`id`, `name`, `description`; a field left out follows the school); `struck` the ids of competences of the school the class does not teach - " +
-        "a struck one keeps its label and every tick, and the class's courses owe it no more; `own` the competences only this class has, in order: one with an `id` is changed and keeps its ticks, one without is added, " +
-        "and an own competence you leave out is removed with its ticks on gradebook columns and results. What you name in neither `changed` nor `struck` follows the school again. Read get_class_curriculum with `curriculumId` first and send everything that is to stay. " +
-        "No label of a class differs from the school's: an own competence is numbered after the school's of its legal competence. All or nothing: a name the class would see twice, more than 24 competences taught in a grade (the school's it has not struck and its own), " +
-        "an id that is none of the curriculum's or of another class stores nothing, and the refusal names every refused part. " +
-        "Yours to call as an admin, or as a teacher who sees the class and whom the timetable names in that subject there. Answers the layer (`changed`, `struck`, `own`) and, in `removed`, each own competence that went with its `name` and the number of its `ticks`. " +
-        "Ask the teacher before you call it, naming what goes.",
+        "Changes one line (German Vorlage) - not the school's standard and no other line: places a block of the line's curriculum in a `grade` and `semester` for that line, or with `school: true` returns it to the school's place. Every class that follows the line is taught the block there at once; a class planned for itself is untouched. " +
+        "Only the departure is stored. Yours to call as an owner of the line or as an admin; refused otherwise, naming the owners, and for a grade no study programme names lessons of the subject for. " +
+        "Answers `block` with where it stands in the line (`grade`, `semester`, `label`, `school`, `moved`) and `line`. Ask the teacher before you call it, naming the classes that follow the line (list_lines).",
       inputSchema: {
-        classId: id("class"),
-        curriculumId: id("curriculum"),
-        changed: z.array(z.object({ id: id("competence"), name: z.string().optional(), description: z.string().optional() })).optional().describe("The school's competences the class words differently."),
-        struck: z.array(z.number().int().positive()).optional().describe("The ids of the school's competences the class does not teach."),
-        own: z.array(ownCompetence).optional().describe("Every competence of the class's own, in order."),
+        lineId: id("line"),
+        blockId: id("block"),
+        grade: z.number().int().optional().describe("The grade (Schulstufe, 1 to 5) the line places it in."),
+        semester: z.number().int().optional().describe("1 for the winter semester (WS), 2 for the summer semester (SS)."),
+        school: z.boolean().optional().describe("true: back to the school's place; `grade` and `semester` are not needed."),
       },
+      annotations: { ...writes, idempotentHint: true },
+      handler: async ({ lineId, blockId, grade, semester, school }, req) => {
+        const written = await address.write(req, { lineId, curriculumId: curriculumOfBlock(db, blockId) }, (line) => setLineBlock(db, line, blockId, school === true ? null : { grade, semester }, { username: identityOf(req) }));
+        return { line: written.line, block: placed(written.answer) };
+      },
+    }),
+    tool({
+      name: "set_class_line",
+      title: "Let a class follow a line",
+      description:
+        "Lets one class over all its school years follow a line (German Vorlage) of one curriculum: its courses of that subject then read the line's competences, what its blocks cover, its ticks and its places. For a class that follows a line this takes effect at once. " +
+        "A class planned for itself holds its own copy: without `confirm` the call changes nothing and answers `followed: false` with `loses` - `competences`, those only the class holds, each with `ticks`, the number of its ticks on gradebook columns and results that would go, and `places`, the blocks the class places elsewhere than the line does. " +
+        "Show that to the teacher, and call it again with `confirm: true` only after they agreed: the class's copy is dropped and cannot be brought back. " +
+        "Yours to call as an admin, or as a teacher who sees the class and whom the timetable names in that subject there. Answers `followed` and `line`.",
+      inputSchema: { classId: id("class"), curriculumId: id("curriculum"), lineId: id("line"), confirm: z.boolean().optional().describe("true: drop the class's own copy and follow the line. Needed only for a class planned for itself.") },
       annotations: destroys,
-      handler: async ({ classId, curriculumId, changed, struck, own }, req) => {
+      handler: async ({ classId, curriculumId, lineId, confirm }, req) => {
         const klass = await layerOf(req, classId, curriculumId);
-        const named = (own ?? []).map((entry) => (typeof entry.semester === "string" && Object.hasOwn(competenceSemesters, entry.semester) ? { ...entry, semester: competenceSemesters[entry.semester] } : entry));
-        const { removed } = setClassCompetences(db, klass.cohort, curriculumId, { changed: changed ?? [], struck: struck ?? [], own: named }, { username: identityOf(req), via: "mcp" });
-        return { ...layerView(klass.cohort, curriculumId), legalCompetences: competenceViews(legalCompetencesOf(db, curriculumId)), removed: removed.map(({ removed: gone, name, ticks }) => ({ id: gone, name, ticks })) };
+        const by = { username: identityOf(req), via: "mcp" };
+        const answer = recorded(db, { kind: "curriculum", id: curriculumId }, by, () => followLine(db, klass.cohort, curriculumId, lineId, { confirm: confirm === true }, by));
+        return { ...answer, line: { id: answer.line.id, name: answer.line.name, owners: namedOwners(answer.line.owners, address.people()) } };
       },
     }),
     tool({

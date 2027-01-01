@@ -75,12 +75,12 @@ dropped there too. Then ask **in one block**, only what is not already known:
   obvious out-of-scope features the AI will suggest (lambdas, streams, ...)
   as not allowed, and never require one in a task
 
-Where the course's curriculum holds competences (`get_course` names it, `get_curriculum` answers `competences`
-with their descriptions and the ones each page carries), name those of the pages the
+Where the course's curriculum holds competences (`get_course` names it, `get_curriculum` with the course's `classId` answers the `competences`
+of the line (German Vorlage) its class follows, or of the class's own planning, named in `line`, with their descriptions and the ones each page carries), name those of the pages the
 homework rests on and ask which ones it is to assess; each of them needs a task. Name a competence by its `label` (`1.2`); where it has a legal competence (`legalId`, see `legalCompetences`), that one's
 `description` is the regulation's sentence and `subjectMatter` its Lehrstoff - the measure of what a task may ask.
 Nothing is ticked on a legal competence. Offer to tick them at its page
-with `set_competence_ticks` once it stands in the curriculum.
+with `set_competence_ticks` once it stands in the curriculum. Ticks belong to that line: tick only with the teacher's agreement, in the line named by `lineId` when `line.may` says the teacher changes it - with `classId` instead the class is cut loose from its line and planned for itself from then on, so say that first. A competence can be ticked only where the page's block covers it (`covers`; `set_block_competences`).
 
 Do not generate before this is answered.
 

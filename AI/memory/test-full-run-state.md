@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: 8f25b76a-8188-4115-b1a6-e93e22f2c52f
-  modified: 2027-01-01T15:00:00.000Z
+  modified: 2027-01-01T19:00:00.000Z
 ---
 
 Keep this file current at all times, because after a `/clear` nothing else knows it:
@@ -15,7 +15,7 @@ Keep this file current at all times, because after a `/clear` nothing else knows
 
 **Last full run:** 2027-01-01 (second run that day), after photo-import-without-admin, with `TMPDIR` on disk: 2812 of 2812, nothing failed or cancelled. Unit 2000/2000, exam module 424/424, browser 363/363, without identity provider 25/25; about 43 min. The run before: 2027-01-01 after class-curriculum, 2793 of 2808 (the failures pointed at an outage of the demo realm and were green in reruns). The unit report of `test/exam-gradebook.test.js` is cut off in some runs (2026-12-29: 1861 instead of 1892, the file alone 110/110; suspected: `--test-force-exit` in `tools/test-run.mjs`), so compare the counts with the last run, not only the exit code.
 
-**Changes since (no full run yet):** none.
+**Changes since (no full run yet):** `curriculum-lines` (applied 2027-01-01: unit 2038 green, the browser groups of the board, curricula, competences, legal competences, subject-curriculum, assessments-from-planning and the new lines group green; no full run).
 
 Used for the question before a full run in [[test-runs-targeted-first]].
 

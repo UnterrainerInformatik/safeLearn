@@ -437,7 +437,15 @@ describe("the endpoint", () => {
       // Legal competences (legal-competences L8): the tool changes data and destroys no tick, and competences are proposed before they are written.
       const changing = /Tools that change data in the instance: ([^.]*)\./.exec(instructions)?.[1].split(", ") ?? [];
       assert.ok(changing.includes("set_legal_competences") && !undone.includes("set_legal_competences"));
-      assert.match(instructions, /propose finer competences for it and have an admin write them with set_competences only after the teacher agreed; for one class alone, write them as the class's own with set_class_competences/);
+      assert.match(instructions, /propose finer competences for it and write them to the line with set_competences only after an owner of the line agreed; for one class alone, write them with `classId`, which plans that class for itself/);
+      // Lines (curriculum-lines): the layers are said in one place, a line is called "line (German Vorlage)", and the tools are listed by what they do.
+      assert.match(instructions, /The layers read: the regulation \(legal competences\); the school [^\n]*; a line \(German Vorlage\)[^\n]*; and a class, which follows a line/);
+      assert.match(instructions, /cuts the class loose[^\n]*`cutLoose`/);
+      assert.doesNotMatch(instructions, /set_class_competences|three layers/);
+      const reading = /Tools that only read: ([^.]*)\./.exec(instructions)?.[1].split(", ") ?? [];
+      assert.ok(reading.includes("list_lines"));
+      for (const name of ["create_line", "update_line", "delete_line", "set_default_line", "rename_curriculum", "set_block_competences", "set_line_block", "set_class_line", "set_class_block", "set_competences"]) assert.ok(changing.includes(name), `${name} changes data`);
+      for (const name of ["delete_line", "set_class_line", "set_competences"]) assert.ok(undone.includes(name), `${name} cannot be undone`);
       for (const hint of [/check_results first/, /own grading scale/, /release_column, or release_test for an offline test\) shows its results/, /an admin's/, /Photos never travel in tool arguments/]) {
         assert.match(instructions, hint);
       }

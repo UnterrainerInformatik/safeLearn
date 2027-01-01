@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { defaultWeights, updateCourse } from "../exam/classes.js";
 import { resolveTarget, setTimeOff } from "../exam/calendar.js";
 import { addCompetence, assessedBy, competencesOf, setTick } from "../exam/competences.js";
+import { defaultLine, tickItem } from "./exam-fixtures.js";
 import { addBlock, addItems, createCurriculum, getCurriculum, openCompetences, removeItem, setCurriculum, setTestRequired, updateItem } from "../exam/curriculum.js";
 import { getForecast } from "../exam/forecast.js";
 import { addEntry, createSlideTest, setEntryHeld, sittingMoveTimes, skipPlanned, studentPlan, usePlanPeriods } from "../exam/plan.js";
@@ -186,10 +187,11 @@ describe("the hint names what a test here would assess", () => {
   /** `WMC 5` with the presentations ACID and CQRS, a homework and three competences; answers their ids. */
   function ticked() {
     const school = plannedSchool(db, { items: [page(pages.acid), page(pages.cqrs), page(pages.homework)] });
-    for (const name of ["Explain", "Design", "Secure"]) addCompetence(db, school.curriculum.id, { grade: 5, name });
-    const ids = competencesOf(db, school.curriculum.id).map((competence) => competence.id);
-    const tick = (path, index, on = true) => setTick(db, school.curriculum.id, { path, competenceId: ids[index], ticked: on });
-    return { ...school, ids, tick };
+    const line = defaultLine(db, school.curriculum.id);
+    for (const name of ["Explain", "Design", "Secure"]) addCompetence(db, line, { grade: 5, name });
+    const ids = competencesOf(db, school.curriculum.id, line).map((competence) => competence.id);
+    const tick = (path, index, on = true) => (on ? tickItem(db, line, ids[index], { path }) : setTick(db, line, { path, competenceId: ids[index], ticked: false }));
+    return { ...school, line, ids, tick };
   }
 
   test("a presentation that carries a competence nothing assesses hints at it; one covered by a homework does not", () => {
@@ -203,14 +205,14 @@ describe("the hint names what a test here would assess", () => {
   });
 
   test("a test slide carries no hint and closes its competences for the others", () => {
-    const { curriculum, ids, tick, items } = ticked();
+    const { curriculum, line, ids, tick, items } = ticked();
     tick(pages.acid, 0);
     tick(pages.acid, 1);
     tick(pages.cqrs, 1);
     mark(curriculum, pages.acid);
     assert.deepEqual(items().map((item) => item.testHint), [undefined, [], undefined]);
     const all = items();
-    assert.deepEqual([...openCompetences(competencesOf(db, curriculum.id), all)], [ids[2]]);
+    assert.deepEqual([...openCompetences(competencesOf(db, curriculum.id, line), all)], [ids[2]]);
   });
 
   test("without competences nothing hints", () => {
@@ -351,10 +353,11 @@ describe("the test in the next lesson", () => {
   test("the test assesses the competences of the slide, and of nothing else its questions touch", () => {
     pool(db, 6);
     const school = plannedSchool(db, { items: [page(pages.acid), page(pages.cqrs)] });
-    for (const name of ["Explain", "Design"]) addCompetence(db, school.curriculum.id, { grade: 5, name });
-    const ids = competencesOf(db, school.curriculum.id).map((competence) => competence.id);
-    setTick(db, school.curriculum.id, { path: pages.acid, competenceId: ids[0], ticked: true });
-    setTick(db, school.curriculum.id, { path: pages.cqrs, competenceId: ids[1], ticked: true });
+    const line = defaultLine(db, school.curriculum.id);
+    for (const name of ["Explain", "Design"]) addCompetence(db, line, { grade: 5, name });
+    const ids = competencesOf(db, school.curriculum.id, line).map((competence) => competence.id);
+    tickItem(db, line, ids[0], { path: pages.acid });
+    tickItem(db, line, ids[1], { path: pages.cqrs });
     const { slideTest } = press(school, held(school, pages.acid));
     const column = assessedBy(db, school.course()).get(`test-${slideTest.id}`);
     assert.deepEqual([column.inherited, column.own], [[ids[0]], []]);

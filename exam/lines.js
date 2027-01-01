@@ -1,0 +1,576 @@
+/**
+ * The lines of a curriculum (`curriculum-lines`, curriculum-lines design 1, 2,
+ * 6): a teacher's way through a subject - where the blocks stand, the
+ * competences and which block covers which -, which a class follows, and of
+ * which a class that is planned for itself holds a copy.
+ *
+ * A line is a row of `line` (migration 068). A teachers' line has a name and
+ * owners; a class's copy has neither and carries the class over its years
+ * (`cohortOf`), the line it was copied from and the day it was cut loose.
+ * Everything a line holds hangs on its id, so `effectiveLine` is the one
+ * lookup of "what holds for this class in this subject", and every reader
+ * then asks the same tables for a teachers' line and for a class's copy.
+ *
+ * What a line holds is read and written elsewhere, by the line's id: its
+ * places in `class-curriculum.js`, its competences, links and ticks in
+ * `competences.js`. This module holds the lines themselves, who follows which,
+ * the cut and the way back, and who may change one (`mayChangeLine`).
+ */
+
+import { classesOfCohort, ConflictError, ForbiddenError, inTransaction, InvalidInputError, lessonTeacherName, NotFoundError, now, problemAt, seesClass } from "./classes.js";
+import { currentClassOf, teachesIn } from "./class-curriculum.js";
+
+const nameMax = 80;
+const ownersMax = 30;
+
+/** Whether the database holds lines yet (migration 068). */
+export function hasLines(db) {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'line'").get() !== undefined;
+}
+
+// ------------------------------------------------------------------- checks
+
+function checkedName(value) {
+  const text = typeof value === "string" ? value.replace(/\p{Cc}+/gu, " ").trim() : "";
+  if (text === "" || [...text].length > nameMax) throw new InvalidInputError("exam.errors.lines.name", { max: nameMax });
+  return text;
+}
+
+/** The owners as stored: usernames in lower case, each once, by name. */
+function checkedOwners(value) {
+  if (!Array.isArray(value) || value.length > ownersMax) throw new InvalidInputError("exam.errors.lines.owners", { max: ownersMax });
+  const owners = value.map((each) => (typeof each === "string" ? each.trim().toLowerCase() : ""));
+  if (owners.some((each) => each === "" || each.length > 256 || /\s/.test(each))) throw new InvalidInputError("exam.errors.lines.owners", { max: ownersMax });
+  return [...new Set(owners)].sort();
+}
+
+function curriculumRow(db, id) {
+  const row = Number.isInteger(id) ? db.prepare("SELECT * FROM curriculum WHERE id = ?").get(id) : null;
+  if (!row) throw new NotFoundError("exam.errors.curriculum.noCurriculum");
+  return row;
+}
+
+/** A line's row by its id. */
+export function lineRow(db, id) {
+  const row = Number.isInteger(id) && hasLines(db) ? db.prepare("SELECT * FROM line WHERE id = ?").get(id) : null;
+  if (!row) throw new NotFoundError("exam.errors.lines.none");
+  return row;
+}
+
+/** A teachers' line by its id: a class's copy is none here. */
+function teachersLine(db, id) {
+  const row = lineRow(db, id);
+  if (row.name === null) throw new NotFoundError("exam.errors.lines.none");
+  return row;
+}
+
+function refuseTaken(db, curriculumId, name, exceptId = null) {
+  const taken = db.prepare("SELECT id, name FROM line WHERE curriculum_id = ? AND name IS NOT NULL").all(curriculumId);
+  if (taken.some((row) => row.id !== exceptId && row.name.toLowerCase() === name.toLowerCase())) throw new ConflictError("exam.errors.lines.nameTaken", { name });
+}
+
+// ------------------------------------------------------------------ reading
+
+export const ownersOf = (db, lineId) => db.prepare("SELECT username FROM line_owner WHERE line_id = ? ORDER BY username").all(lineId).map((row) => row.username);
+
+const cohortOfLine = (row) => (row.class_letters === null ? null : { letters: row.class_letters, entry: row.class_entry });
+
+/**
+ * A line as every answer tells it: `{ id, curriculumId, name, owners,
+ * default, copiedFrom }` for a teachers' line, `copiedFrom` `{ id, name }` of
+ * the line it is a copy of or null. A class's copy has `name` null and no
+ * owners, and says `own: true`, `cohort`, `cutAt` (the day it was cut loose,
+ * an ISO date) and `copiedFrom` as `{ id, name, gone }`: `gone` when that line
+ * was deleted since, `id` null then; null for a copy of nothing.
+ */
+export function lineView(db, row) {
+  const from = row.copied_from === null ? null : db.prepare("SELECT id, name FROM line WHERE id = ?").get(row.copied_from);
+  if (row.name === null) {
+    const copiedFrom = from ? { id: from.id, name: from.name, gone: false } : row.copied_from_name !== null ? { id: null, name: row.copied_from_name, gone: true } : null;
+    return { id: row.id, curriculumId: row.curriculum_id, name: null, owners: [], default: false, own: true, cohort: cohortOfLine(row), cutAt: row.cut_at === null ? null : row.cut_at.slice(0, 10), copiedFrom };
+  }
+  const isDefault = db.prepare("SELECT 1 FROM curriculum WHERE id = ? AND default_line_id = ?").get(row.curriculum_id, row.id) !== undefined;
+  return { id: row.id, curriculumId: row.curriculum_id, name: row.name, owners: ownersOf(db, row.id), default: isDefault, copiedFrom: from ? { id: from.id, name: from.name } : row.copied_from_name !== null ? { id: null, name: row.copied_from_name, gone: true } : null };
+}
+
+/** One line (`lineView`), a teachers' line or a class's copy. */
+export const getLine = (db, id) => lineView(db, lineRow(db, id));
+
+/** The teachers' lines of a curriculum by name (`lineView`); a class's copy is not among them. */
+export function linesOf(db, curriculumId) {
+  if (curriculumId === null || curriculumId === undefined || !hasLines(db)) return [];
+  return db
+    .prepare("SELECT * FROM line WHERE curriculum_id = ? AND name IS NOT NULL ORDER BY name COLLATE NOCASE, id")
+    .all(curriculumId)
+    .map((row) => lineView(db, row));
+}
+
+/** The id of a curriculum's default line, or null. */
+export function defaultLineId(db, curriculumId) {
+  if (curriculumId === null || curriculumId === undefined || !hasLines(db)) return null;
+  return db.prepare("SELECT default_line_id FROM curriculum WHERE id = ?").get(curriculumId)?.default_line_id ?? null;
+}
+
+/** Owners with their names from the directory `people`: `[{ username, name }]`. */
+export const namedOwners = (owners, people = null) => owners.map((username) => ({ username, name: lessonTeacherName(people, username) }));
+
+// --------------------------------------------------------- a class's line
+
+const classLineRow = (db, cohort, curriculumId) => (cohort ? (db.prepare("SELECT * FROM class_line WHERE letters = ? AND entry = ? AND curriculum_id = ?").get(cohort.letters, cohort.entry, curriculumId) ?? null) : null);
+
+/**
+ * The line that holds for the class over the years `cohort` in curriculum
+ * `curriculumId` (design 1): the one chosen for it or its own copy, else the
+ * curriculum's default line, else null - then the class is taught where the
+ * school places the blocks and owes no competence. A class without a grade,
+ * `cohort` null, follows the default line. Answers the line's row.
+ */
+export function effectiveLine(db, cohort, curriculumId) {
+  if (curriculumId === null || curriculumId === undefined || !hasLines(db)) return null;
+  const chosen = classLineRow(db, cohort, curriculumId);
+  const id = chosen?.line_id ?? defaultLineId(db, curriculumId);
+  return id === null ? null : (db.prepare("SELECT * FROM line WHERE id = ?").get(id) ?? null);
+}
+
+/** The id of `effectiveLine`, or null. */
+export const effectiveLineId = (db, cohort, curriculumId) => effectiveLine(db, cohort, curriculumId)?.id ?? null;
+
+/** The line a course's class follows in the course's curriculum, as an id or null; `course` as `getCourse` gives it. */
+export function lineIdOfCourse(db, course) {
+  if (course.lineId !== undefined) return course.lineId;
+  const curriculumId = course.curriculumId ?? course.curriculum?.id ?? null;
+  return effectiveLineId(db, course.cohort ?? null, curriculumId);
+}
+
+/**
+ * What a class follows in a curriculum, as the pages tell it: `{ line, chosen,
+ * own }` - `line` (`lineView`) or null, `chosen` whether it was chosen for the
+ * class (else it is the default line), `own` whether it is the class's copy.
+ */
+export function classLineOf(db, cohort, curriculumId) {
+  const row = effectiveLine(db, cohort, curriculumId);
+  const chosen = classLineRow(db, cohort, curriculumId) !== null;
+  return { line: row ? lineView(db, row) : null, chosen, own: row !== null && row.name === null };
+}
+
+/**
+ * The lines proposed for a class in a curriculum (`curriculum-lines`, "A
+ * class follows a line"): those owned by a teacher the timetable names for
+ * that subject in the class of the current school year. Only proposed: none
+ * is chosen by this.
+ */
+export function proposedLines(db, cohort, curriculumId) {
+  const klass = currentClassOf(db, cohort);
+  if (!klass || !hasLines(db)) return [];
+  const teachers = new Set(
+    db
+      .prepare("SELECT DISTINCT t.username FROM course k JOIN course_lesson_teacher t ON t.course_id = k.id WHERE k.class_id = ? AND k.curriculum_id = ?")
+      .all(klass.id, curriculumId)
+      .map((row) => row.username)
+  );
+  return linesOf(db, curriculumId).filter((line) => line.owners.some((owner) => teachers.has(owner)));
+}
+
+/**
+ * The classes that follow line `lineId`, each as the class over its years
+ * with the class of the current school year where there is one: `[{ cohort,
+ * classId, name }]`, by name. A class that chose none follows the default
+ * line and is listed for it, as far as it has a course that uses the
+ * curriculum. `name` is the current class's name, else the newest one's.
+ */
+export function followersOf(db, lineId) {
+  const row = lineRow(db, lineId);
+  if (row.name === null) return [];
+  const found = new Map();
+  const add = (cohort) => {
+    const key = `${cohort.letters} ${cohort.entry}`;
+    if (found.has(key)) return;
+    const classes = classesOfCohort(db, cohort);
+    const shown = currentClassOf(db, cohort) ?? classes.at(-1) ?? null;
+    found.set(key, { cohort, classId: shown?.id ?? null, name: shown?.name ?? cohort.letters });
+  };
+  for (const each of db.prepare("SELECT letters, entry FROM class_line WHERE line_id = ?").all(lineId)) add({ letters: each.letters, entry: each.entry });
+  if (defaultLineId(db, row.curriculum_id) === lineId) {
+    // Every class with a course of the curriculum that chose nothing.
+    const classes = db.prepare("SELECT DISTINCT c.name, y.starts_on FROM course k JOIN class c ON c.id = k.class_id JOIN school_year y ON y.id = c.school_year_id WHERE k.curriculum_id = ?").all(row.curriculum_id);
+    for (const klass of classes) {
+      const grade = /^[1-9]/.test(klass.name) ? Number(klass.name[0]) : null;
+      if (grade === null || klass.name.length < 2) continue;
+      const cohort = { letters: klass.name.slice(1), entry: Number(klass.starts_on.slice(0, 4)) - grade + 1 };
+      if (classLineRow(db, cohort, row.curriculum_id) === null) add(cohort);
+    }
+  }
+  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name, "de", { sensitivity: "base" }));
+}
+
+/** The classes that chose line `lineId` themselves: what keeps it from being deleted. */
+const choosersOf = (db, lineId) => {
+  const chosen = new Set(db.prepare("SELECT letters, entry FROM class_line WHERE line_id = ?").all(lineId).map((row) => `${row.letters} ${row.entry}`));
+  return followersOf(db, lineId).filter((each) => chosen.has(`${each.cohort.letters} ${each.cohort.entry}`));
+};
+
+// ------------------------------------------------------------------- rights
+
+/**
+ * Whether a session may change line `line`, a row or a view (design 6): an
+ * admin every one; a teacher a teachers' line they own, and a class's copy
+ * when they see the class and the timetable names them for the subject in
+ * the class of the current school year (`teachesIn`). `who` is `{ admin,
+ * username, scope }`. A line without an owner is an admin's alone.
+ */
+export function mayChangeLine(db, who, line) {
+  if (!line) return false;
+  if (who.admin) return true;
+  const row = line.curriculum_id !== undefined ? line : lineRow(db, line.id);
+  if (row.name !== null) return Boolean(who.username) && ownersOf(db, row.id).includes(String(who.username).toLowerCase());
+  return mayChangeClass(db, who, cohortOfLine(row), row.curriculum_id);
+}
+
+/** Whether a session may change the planning of the class over the years `cohort` in curriculum `curriculumId`: an admin, or a teacher who sees the class and teaches the subject there. */
+export function mayChangeClass(db, who, cohort, curriculumId) {
+  if (who.admin) return true;
+  const klass = currentClassOf(db, cohort);
+  if (!klass || !seesClass(who.scope, klass.id)) return false;
+  return teachesIn(db, who.username, cohort, curriculumId);
+}
+
+/**
+ * Refuses a write to line `line` by a session that may not change it; the
+ * refusal names the owners, in `params.owners` and as the list `owners`.
+ */
+export function requireLineChange(db, who, line, people = null) {
+  if (mayChangeLine(db, who, line)) return;
+  const row = line.curriculum_id !== undefined ? line : lineRow(db, line.id);
+  if (row.name === null) throw new ForbiddenError("exam.errors.classCurriculum.notYours");
+  const owners = namedOwners(ownersOf(db, row.id), people);
+  const error = new ForbiddenError(owners.length > 0 ? "exam.errors.lines.notYours" : "exam.errors.lines.adminOnly", { name: row.name, owners: owners.map((owner) => owner.name).join(", ") });
+  error.owners = owners;
+  throw error;
+}
+
+// ------------------------------------------------------------------ writing
+
+/** The tables that hold what a line holds, each with its columns but the line's id; `key` are those that name a row. */
+const heldTables = Object.freeze([
+  { table: "line_block", key: ["block_id"], columns: ["block_id", "grade", "semester", "by", "at"] },
+  { table: "line_competence", key: ["competence_id"], columns: ["competence_id", "position", "name", "description", "semester", "grade", "legal_id", "written_at", "written_by", "written_via"] },
+  { table: "line_block_competence", key: ["block_id", "competence_id"], columns: ["block_id", "competence_id"] },
+  { table: "competence_page", key: ["path", "competence_id"], columns: ["competence_id", "curriculum_id", "path"] },
+  { table: "competence_setup", key: ["setup_id", "competence_id"], columns: ["competence_id", "setup_id"] },
+]);
+
+/** Copies what line `fromId` holds into line `toId`, which holds nothing: the places, the competences under their ids, the links and the ticks. */
+function copyHeld(db, fromId, toId) {
+  for (const { table, columns } of heldTables) {
+    db.prepare(`INSERT INTO ${table} (line_id, ${columns.join(", ")}) SELECT ?, ${columns.join(", ")} FROM ${table} WHERE line_id = ?`).run(toId, fromId);
+  }
+}
+
+/**
+ * Creates a line in curriculum `curriculumId` under `name`: empty, or with
+ * `copyOf` as a copy of that teachers' line of the same curriculum, with its
+ * places, its competences - the same ones, under their ids -, its links and
+ * its ticks. `by.username` becomes its owner. Answers its id.
+ */
+export function createLine(db, curriculumId, { name, copyOf = null } = {}, by = null) {
+  curriculumRow(db, curriculumId);
+  const checked = checkedName(name);
+  const from = copyOf === null || copyOf === undefined ? null : teachersLine(db, copyOf);
+  if (from && from.curriculum_id !== curriculumId) throw new NotFoundError("exam.errors.lines.none");
+  return inTransaction(db, () => {
+    refuseTaken(db, curriculumId, checked);
+    const id = Number(
+      db.prepare("INSERT INTO line (curriculum_id, name, copied_from, copied_from_name, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(curriculumId, checked, from?.id ?? null, from?.name ?? null, by?.username ?? null, now()).lastInsertRowid
+    );
+    if (by?.username) db.prepare("INSERT INTO line_owner (line_id, username) VALUES (?, ?)").run(id, String(by.username).toLowerCase());
+    if (from) copyHeld(db, from.id, id);
+    return id;
+  });
+}
+
+/**
+ * Changes a teachers' line's name, its owners, or both, each only when sent.
+ * `owners` replaces them as a whole. A line is left without an owner only by
+ * an admin (`admin`): anybody else is refused the last one's removal.
+ */
+export function updateLine(db, id, { name, owners } = {}, { admin = false } = {}) {
+  const row = teachersLine(db, id);
+  const problems = [];
+  const attempt = (field, fn) => {
+    try {
+      return fn();
+    } catch (error) {
+      if (!(error instanceof InvalidInputError || error instanceof ConflictError)) throw error;
+      problems.push(problemAt(field, error.key, error.params));
+      return null;
+    }
+  };
+  const newName = name === undefined ? row.name : attempt("name", () => checkedName(name));
+  const newOwners = owners === undefined ? null : attempt("owners", () => checkedOwners(owners));
+  if (newOwners !== null && newOwners.length === 0 && !admin && ownersOf(db, id).length > 0) problems.push(problemAt("owners", "exam.errors.lines.lastOwner", { name: row.name }));
+  if (newName !== null && newName !== row.name) attempt("name", () => refuseTaken(db, row.curriculum_id, newName, id));
+  if (problems.length > 0) {
+    const error = new (problems.some((problem) => problem.key === "exam.errors.lines.nameTaken" || problem.key === "exam.errors.lines.lastOwner") ? ConflictError : InvalidInputError)(problems[0].key, problems[0].params);
+    error.problems = problems;
+    throw error;
+  }
+  inTransaction(db, () => {
+    if (newName !== row.name) {
+      db.prepare("UPDATE line SET name = ? WHERE id = ?").run(newName, id);
+      // The copies name it by what it is called now.
+      db.prepare("UPDATE line SET copied_from_name = ? WHERE copied_from = ?").run(newName, id);
+    }
+    if (newOwners !== null) {
+      db.prepare("DELETE FROM line_owner WHERE line_id = ?").run(id);
+      const insert = db.prepare("INSERT INTO line_owner (line_id, username) VALUES (?, ?)");
+      for (const owner of newOwners) insert.run(id, owner);
+    }
+  });
+  return getLine(db, id);
+}
+
+/**
+ * Deletes a teachers' line with everything it holds. Refused while it is the
+ * curriculum's default line, and while a class chose it: the refusal names
+ * those classes, in `params.classes` and as the list `classes`. A class's
+ * copy of it stays and says that its line is gone. A competence no other line
+ * holds goes with it, and the gradebook's ticks that name it. Answers
+ * `{ deleted, name }`.
+ */
+export function deleteLine(db, id) {
+  const row = teachersLine(db, id);
+  if (defaultLineId(db, row.curriculum_id) === id) throw new ConflictError("exam.errors.lines.isDefault", { name: row.name });
+  const classes = choosersOf(db, id);
+  if (classes.length > 0) {
+    const error = new ConflictError("exam.errors.lines.followed", { name: row.name, classes: classes.map((each) => each.name).join(", ") });
+    error.classes = classes.map(({ classId, name }) => ({ classId, name }));
+    throw error;
+  }
+  inTransaction(db, () => {
+    db.prepare("DELETE FROM line WHERE id = ?").run(id);
+  });
+  return { deleted: id, name: row.name };
+}
+
+/** Sets curriculum `curriculumId`'s default line to the teachers' line `lineId` of it, or with null to none. An admin's, which the caller sees to. */
+export function setDefaultLine(db, curriculumId, lineId) {
+  curriculumRow(db, curriculumId);
+  if (lineId !== null && teachersLine(db, lineId).curriculum_id !== curriculumId) throw new NotFoundError("exam.errors.lines.none");
+  db.prepare("UPDATE curriculum SET default_line_id = ? WHERE id = ?").run(lineId, curriculumId);
+  return { curriculumId, defaultLineId: lineId };
+}
+
+// ------------------------------------------------ the cut and the way back
+
+/**
+ * Cuts the class over the years `cohort` loose from its line in curriculum
+ * `curriculumId` (`curriculum-lines`, "A class that is planned for itself
+ * holds a copy"): the class gets a copy of the line it follows as it stands,
+ * an empty one when it follows none, and follows that from now on. A class
+ * that holds its copy already keeps it. Call it inside the transaction of the
+ * class's change, so a refused change leaves the class following. Answers
+ * `{ lineId, cut, from }`: the copy's id, whether this call made it, and the
+ * line it was cut from as `{ id, name }` or null.
+ */
+export function cutLoose(db, cohort, curriculumId, by = null) {
+  if (!cohort) throw new NotFoundError("exam.errors.classCurriculum.noProgramme");
+  curriculumRow(db, curriculumId);
+  const followed = effectiveLine(db, cohort, curriculumId);
+  if (followed && followed.name === null) return { lineId: followed.id, cut: false, from: null };
+  const at = now();
+  const id = Number(
+    db
+      .prepare("INSERT INTO line (curriculum_id, class_letters, class_entry, copied_from, copied_from_name, cut_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(curriculumId, cohort.letters, cohort.entry, followed?.id ?? null, followed?.name ?? null, at, by?.username ?? null, at).lastInsertRowid
+  );
+  if (followed) copyHeld(db, followed.id, id);
+  db.prepare(
+    `INSERT INTO class_line (letters, entry, curriculum_id, line_id, by, at) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (letters, entry, curriculum_id) DO UPDATE SET line_id = excluded.line_id, by = excluded.by, at = excluded.at`
+  ).run(cohort.letters, cohort.entry, curriculumId, id, by?.username ?? null, at);
+  return { lineId: id, cut: true, from: followed ? { id: followed.id, name: followed.name } : null };
+}
+
+/** How many ticks of gradebook columns, tests and results name competence `id`. */
+export function columnTickCount(db, id) {
+  return ["assessment_competence", "test_competence", "result_competence"].reduce((sum, table) => sum + db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE competence_id = ?`).get(id).n, 0);
+}
+
+/**
+ * What a class planned for itself loses by following line `target` (a row)
+ * instead of its copy `own` (a row): `{ competences, places }`. `competences`
+ * are those only the class holds - no other line of the curriculum does -,
+ * `[{ id, name, ticks }]` with the number of ticks of gradebook columns and
+ * results that go with each. `places` are the blocks the copy teaches
+ * elsewhere than the target, `[{ blockId, title, own: { grade, semester },
+ * line: { grade, semester } }]`.
+ */
+function lossOf(db, own, target) {
+  const competences = db
+    .prepare(
+      `SELECT h.competence_id AS id, h.name FROM line_competence h
+       WHERE h.line_id = ? AND NOT EXISTS (SELECT 1 FROM line_competence o WHERE o.competence_id = h.competence_id AND o.line_id <> h.line_id)
+       ORDER BY h.position, h.competence_id`
+    )
+    .all(own.id)
+    .map((row) => ({ id: row.id, name: row.name, ticks: columnTickCount(db, row.id) }));
+  const placeIn = (lineId) => new Map(db.prepare("SELECT block_id, grade, semester FROM line_block WHERE line_id = ?").all(lineId).map((row) => [row.block_id, row]));
+  const mine = placeIn(own.id);
+  const theirs = placeIn(target.id);
+  const places = db
+    .prepare("SELECT id, title, grade, semester FROM curriculum_block WHERE curriculum_id = ? ORDER BY grade, semester, position, id")
+    .all(own.curriculum_id)
+    .map((block) => {
+      const a = mine.get(block.id) ?? block;
+      const b = theirs.get(block.id) ?? block;
+      return a.grade === b.grade && a.semester === b.semester ? null : { blockId: block.id, title: block.title, own: { grade: a.grade, semester: a.semester }, line: { grade: b.grade, semester: b.semester } };
+    })
+    .filter(Boolean);
+  return { competences, places };
+}
+
+/**
+ * Lets the class over the years `cohort` follow the teachers' line `lineId`
+ * of curriculum `curriculumId` (`curriculum-lines`, "A class follows a line").
+ *
+ * A class that follows a line or none is switched at once: `{ followed: true,
+ * line }`. A class planned for itself would lose its copy: without `confirm`
+ * nothing changes and the answer is `{ followed: false, loses }` (`lossOf`);
+ * with `confirm` the copy goes with what only it held, and the class follows
+ * the line. No entry of a lesson log and no gradebook column changes.
+ */
+export function followLine(db, cohort, curriculumId, lineId, { confirm = false } = {}, by = null) {
+  if (!cohort) throw new NotFoundError("exam.errors.classCurriculum.noProgramme");
+  const target = teachersLine(db, lineId);
+  if (target.curriculum_id !== curriculumId) throw new NotFoundError("exam.errors.lines.none");
+  const followed = effectiveLine(db, cohort, curriculumId);
+  const own = followed && followed.name === null ? followed : null;
+  if (own && confirm !== true) return { followed: false, line: lineView(db, target), loses: lossOf(db, own, target) };
+  return inTransaction(db, () => {
+    const loses = own ? lossOf(db, own, target) : null;
+    db.prepare(
+      `INSERT INTO class_line (letters, entry, curriculum_id, line_id, by, at) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (letters, entry, curriculum_id) DO UPDATE SET line_id = excluded.line_id, by = excluded.by, at = excluded.at`
+    ).run(cohort.letters, cohort.entry, curriculumId, lineId, by?.username ?? null, now());
+    if (own) db.prepare("DELETE FROM line WHERE id = ?").run(own.id);
+    return { followed: true, line: lineView(db, target), ...(loses ? { lost: loses } : {}) };
+  });
+}
+
+// --------------------------------------------------------------------- Undo
+
+const gradebookTables = Object.freeze([
+  { table: "assessment_competence", key: "assessment_id", there: "EXISTS (SELECT 1 FROM assessment a JOIN course k ON k.id = a.course_id JOIN class cl ON cl.id = k.class_id JOIN school_year y ON y.id = cl.school_year_id WHERE y.closed_at IS NULL AND a.id = ?)" },
+  { table: "test_competence", key: "test_id", there: "EXISTS (SELECT 1 FROM test t JOIN course k ON k.id = t.course_id JOIN class cl ON cl.id = k.class_id JOIN school_year y ON y.id = cl.school_year_id WHERE y.closed_at IS NULL AND t.id = ?)" },
+  { table: "result_competence", key: "result_id", there: "EXISTS (SELECT 1 FROM manual_entry m JOIN assessment a ON a.id = m.assessment_id JOIN course k ON k.id = a.course_id JOIN class cl ON cl.id = k.class_id JOIN school_year y ON y.id = cl.school_year_id WHERE y.closed_at IS NULL AND m.id = ?)" },
+]);
+
+/** Everything line `lineId` holds, every column: what `withLineChange` compares and puts back. Null for a line that is not there. */
+function heldBy(db, lineId) {
+  const line = db.prepare("SELECT * FROM line WHERE id = ?").get(lineId);
+  if (!line) return null;
+  const held = { line: { ...line } };
+  for (const { table, key } of heldTables) held[table] = db.prepare(`SELECT * FROM ${table} WHERE line_id = ? ORDER BY ${key.join(", ")}`).all(lineId).map((row) => ({ ...row }));
+  return held;
+}
+
+/** The gradebook's ticks of the competences line `lineId` holds, by table. */
+function gradebookTicksOf(db, lineId) {
+  return Object.fromEntries(gradebookTables.map(({ table }) => [table, db.prepare(`SELECT t.* FROM ${table} t WHERE t.competence_id IN (SELECT competence_id FROM line_competence WHERE line_id = ?)`).all(lineId).map((row) => ({ ...row }))]));
+}
+
+function putRow(db, table, row, { ignore = false } = {}) {
+  const columns = Object.keys(row);
+  db.prepare(`INSERT ${ignore ? "OR IGNORE " : ""}INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(...Object.values(row));
+}
+
+/**
+ * Runs `change(lineId)`, a change of what a line holds - a place, a
+ * competence, a link, a tick -, so that it can be undone: `{ answer, restore,
+ * cut }`, `restore` null when nothing changed.
+ *
+ * `target` names the line: `{ lineId }`, or `{ cohort, curriculumId }` for a
+ * class's planning, which cuts the class loose when it still follows a line
+ * (`cutLoose`), inside the change's transaction; `cut` then tells the line it
+ * was cut from, `{ id, name }` or `{ id: null, name: null }` for none, and is
+ * null otherwise.
+ *
+ * Undo puts the line back as it stood, with a competence the change removed
+ * under its id and with the ticks of gradebook columns and results of open
+ * school years that went with it. Undo of the change that cut a class loose
+ * takes the copy away, and the class follows what it followed. Refused once
+ * the line was changed again.
+ */
+export function withLineChange(db, target, change, by = null) {
+  return inTransaction(db, () => {
+    let cut = null;
+    let lineId = target.lineId ?? null;
+    let chosen = null;
+    if (lineId === null) {
+      chosen = classLineRow(db, target.cohort, target.curriculumId);
+      const loose = cutLoose(db, target.cohort, target.curriculumId, by);
+      lineId = loose.lineId;
+      if (loose.cut) cut = loose.from ?? { id: null, name: null };
+    }
+    const before = heldBy(db, lineId);
+    const ticksBefore = gradebookTicksOf(db, lineId);
+    const answer = change(lineId);
+    const after = JSON.stringify(heldBy(db, lineId));
+    if (cut === null && after === JSON.stringify(before)) return { answer, restore: null, cut, lineId };
+    const restore = () => {
+      if (JSON.stringify(heldBy(db, lineId)) !== after) throw new ConflictError("exam.errors.undo.changed");
+      inTransaction(db, () => {
+        if (cut !== null) {
+          // The class follows again what it followed: the line chosen for it, or the default line with no row.
+          db.prepare("DELETE FROM line WHERE id = ?").run(lineId);
+          if (chosen && db.prepare("SELECT 1 FROM line WHERE id = ?").get(chosen.line_id)) putRow(db, "class_line", { ...chosen }, { ignore: true });
+          return;
+        }
+        for (const table of ["line_block", "line_block_competence", "competence_page", "competence_setup"]) db.prepare(`DELETE FROM ${table} WHERE line_id = ?`).run(lineId);
+        const blockThere = db.prepare("SELECT grade, semester FROM curriculum_block WHERE id = ?");
+        const setupThere = db.prepare("SELECT 1 FROM planned_setup WHERE id = ?");
+        const legalThere = db.prepare("SELECT 1 FROM legal_competence WHERE id = ?");
+        const known = db.prepare("SELECT 1 FROM competence WHERE id = ?");
+        // The competences one by one: deleting a row the line alone holds would take its identity and the gradebook's ticks with it.
+        const wanted = new Set(before.line_competence.map((row) => row.competence_id));
+        for (const { competence_id: id } of db.prepare("SELECT competence_id FROM line_competence WHERE line_id = ?").all(lineId)) {
+          if (!wanted.has(id)) db.prepare("DELETE FROM line_competence WHERE line_id = ? AND competence_id = ?").run(lineId, id);
+        }
+        // Names out of the way first: they are unique at every step.
+        db.prepare("UPDATE line_competence SET name = char(1) || competence_id WHERE line_id = ?").run(lineId);
+        const held = db.prepare("SELECT 1 FROM line_competence WHERE line_id = ? AND competence_id = ?");
+        const back = new Set();
+        for (const row of before.line_competence) {
+          // Its legal competence, when that one is still there; else the grade it had stays its own.
+          const linked = row.legal_id !== null && legalThere.get(row.legal_id) !== undefined;
+          if (!linked && row.grade === null) throw new ConflictError("exam.errors.undo.changed");
+          const values = { ...row, legal_id: linked ? row.legal_id : null };
+          if (held.get(lineId, row.competence_id)) {
+            const columns = Object.keys(values).filter((column) => column !== "line_id" && column !== "competence_id");
+            db.prepare(`UPDATE line_competence SET ${columns.map((column) => `${column} = ?`).join(", ")} WHERE line_id = ? AND competence_id = ?`).run(...columns.map((column) => values[column]), lineId, row.competence_id);
+            continue;
+          }
+          if (!known.get(row.competence_id)) {
+            db.prepare("INSERT INTO competence (id, curriculum_id) VALUES (?, ?)").run(row.competence_id, before.line.curriculum_id);
+            back.add(row.competence_id);
+          }
+          putRow(db, "line_competence", values);
+        }
+        for (const row of before.line_block) {
+          const school = blockThere.get(row.block_id);
+          // The school may have moved the block onto the line's place since: then there is no departure to put back.
+          if (school && (school.grade !== row.grade || school.semester !== row.semester)) putRow(db, "line_block", row);
+        }
+        for (const row of before.line_block_competence) if (blockThere.get(row.block_id)) putRow(db, "line_block_competence", row);
+        for (const row of before.competence_page) putRow(db, "competence_page", row);
+        for (const row of before.competence_setup) if (setupThere.get(row.setup_id)) putRow(db, "competence_setup", row);
+        // The ticks of columns and results that went with a competence no line held any more.
+        for (const { table, key, there } of gradebookTables) {
+          const open = db.prepare(`SELECT 1 WHERE ${there}`);
+          for (const row of ticksBefore[table]) if (back.has(row.competence_id) && open.get(row[key])) putRow(db, table, row, { ignore: true });
+        }
+      });
+    };
+    return { answer, restore, cut, lineId };
+  });
+}

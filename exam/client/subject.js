@@ -25,12 +25,13 @@
  */
 
 import { announce, dangerButton, defineExamElement, examApi, h, pageHelp, saveOnChange, saveStatus, setApiView, t } from "./frame.js";
+import { keepLine, lineChooser, lineNote, lineQuery } from "./line-chooser.js";
 import { enableGridDrag, halfOf, nearestOf } from "./grid-drag.js";
 import { brickKeys, quietText, settleBricks } from "./brick-keys.js";
 import { icon } from "./icons.js";
 import { barQuery } from "./bar.js";
 import { CompetenceList, competenceName, competenceTexts, gradeName, hideTip, legalName, legalTextId, legalTip, competenceTip, textId, semesterName, shiftFrom, withLegal, withTip } from "./competences.js";
-import { CurriculumView, gradeHref, gradeLinks, openNoteOnClick, planningFlow, programmeHref } from "./curriculum.js";
+import { CurriculumView, frameNote, gradeHref, gradeLinks, openNoteOnClick, planningFlow, programmeHref } from "./curriculum.js";
 
 const SEMESTERS = [1, 2];
 
@@ -40,7 +41,11 @@ class SubjectView extends CurriculumView {
     setApiView("subject");
     // Nothing is marked as changed here; the grades' pages do that.
     this.marks ??= { count: 0, read: async () => {} };
-    return examApi(`/curricula/${encodeURIComponent(this.params.curriculum)}/subject`);
+    const query = new URLSearchParams(lineQuery()).toString();
+    const data = await examApi(`/curricula/${encodeURIComponent(this.params.curriculum)}/subject${query ? `?${query}` : ""}`);
+    // Every request from now on names the line the page shows (`curriculum-lines`).
+    keepLine(data);
+    return data;
   }
 
   render(data) {
@@ -101,11 +106,14 @@ class SubjectView extends CurriculumView {
       grades.length > 0 ? h("nav", { class: "sl-exam-board-tool sl-exam-grade-nav", "aria-label": t("exam.grades.heading") }, h("span", { class: "sl-exam-board-tool-name sl-exam-grade-nav-name" }, t("exam.grades.pages")), gradeLinks(data.id, grades)) : null,
       grades.length > 0 && this.frame ? this.gradeAdder(false) : null,
       this.programmeLinks(),
+      // The line whose competences the page shows, the other lines, and what is done with a line.
+      lineChooser(this),
       h("span", { class: "sl-exam-curriculum-used" }, used),
       // Deleting the curriculum is a write to the frame.
       this.frame ? dangerButton({ label: t("exam.curriculum.delete"), class: "sl-exam-curriculum-delete", ...this.deleteDanger() }) : null,
       h("span", { class: "sl-exam-toolbar-end sl-exam-curriculum-status" }, this.status),
-      this.frameLine()
+      this.frameLine(),
+      lineNote(data) ? frameNote(lineNote(data)) : null
     );
     // A subject that holds nothing yet says so and leads on to its legal competences (`exam-ui-conventions`).
     const first =
@@ -201,14 +209,14 @@ class SubjectView extends CurriculumView {
       content = [
         h("div", { class: "sl-exam-subject-sheet-head" }, h("h2", {}, t("exam.subject.sheetUnlinked")), close()),
         h("p", { class: "sl-exam-quiet sl-exam-subject-sheet-where" }, gradeName(chosen.grade)),
-        h("section", { class: "sl-exam-competences" }, h("ol", { class: "sl-exam-legal-list", "data-grade": String(chosen.grade) }, this.competences.unlinkedGroup(members, chosen.grade, this.frame))),
+        h("section", { class: "sl-exam-competences" }, h("ol", { class: "sl-exam-legal-list", "data-grade": String(chosen.grade) }, this.competences.unlinkedGroup(members, chosen.grade, this.competences.mayLine))),
       ];
     } else {
       const counts = [t("exam.legalCompetences.count", { count: data.legalCompetences.length }), t("exam.competences.chip", { count: data.competences.length })].join(", ");
       content = [
         h("h2", {}, t("exam.subject.sheetHeading")),
         h("p", { class: "sl-exam-subject-sheet-counts" }, counts),
-        h("p", { class: "sl-exam-quiet" }, this.frame ? t("exam.subject.sheetHint") : t("exam.subject.sheetHintRead")),
+        h("p", { class: "sl-exam-quiet" }, this.frame || this.competences.mayLine ? t("exam.subject.sheetHint") : t("exam.subject.sheetHintRead")),
         this.told(),
         this.lessonPlansByGrade(),
       ];
@@ -306,15 +314,16 @@ class SubjectView extends CurriculumView {
     // A legal competence or a competence of the whole year stands in the first semester's column and says so.
     const semesterOf = (semester) => semester ?? 1;
     // What a grade is given anew stands at the foot of its first semester: a legal competence, and a competence of its own while it has neither.
-    const adds = (place, ...rows) => (this.frame && place.semester === 1 ? h("div", { class: "sl-exam-block-add sl-exam-subject-add" }, rows) : null);
+    // A legal competence is added by who may change the frame, a competence by who may change the line shown.
+    const adds = (place, may, ...rows) => (may && place.semester === 1 ? h("div", { class: "sl-exam-block-add sl-exam-subject-add" }, rows) : null);
     const regulation = (place) => {
       const members = data.legalCompetences.filter((legal) => legal.grade === place.grade && semesterOf(legal.semester) === place.semester);
-      return [members.length === 0 ? null : h("ul", { class: "sl-exam-subject-list" }, members.map((legal) => this.legalLine(legal))), adds(place, this.competences.addLegalRow(place.grade))];
+      return [members.length === 0 ? null : h("ul", { class: "sl-exam-subject-list" }, members.map((legal) => this.legalLine(legal))), adds(place, this.frame, this.competences.addLegalRow(place.grade))];
     };
     const bare = (grade) => data.legalCompetences.every((legal) => legal.grade !== grade) && data.competences.every((competence) => competence.legalId !== null || competence.taughtGrade !== grade);
     const taught = (place) => {
       const members = data.competences.filter((competence) => competence.taughtGrade === place.grade && semesterOf(competence.semester) === place.semester);
-      return [members.length === 0 ? null : h("ul", { class: "sl-exam-subject-list" }, members.map((competence) => this.competenceLine(competence))), bare(place.grade) ? adds(place, this.competences.addRow(null, place.grade)) : null];
+      return [members.length === 0 ? null : h("ul", { class: "sl-exam-subject-list" }, members.map((competence) => this.competenceLine(competence))), bare(place.grade) ? adds(place, this.competences.mayLine, this.competences.addRow(null, place.grade)) : null];
     };
     const row = (key, name, hint, draw, kind) =>
       h("tr", { class: `sl-exam-subject-row is-${kind}`, "data-row": key }, h("th", { scope: "row", class: "sl-exam-subject-row-name" }, h("span", {}, name), h("span", { class: "sl-exam-subject-row-hint" }, hint)), columns.map((place) => cell(place, draw(place), kind)));

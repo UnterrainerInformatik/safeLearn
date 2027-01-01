@@ -589,7 +589,9 @@
         "css/guide.css",
         "start-page.js",
         "css/topbar.css",
-        "exam/subject-colours.js"
+        "exam/subject-colours.js",
+        "exam/client/line-chooser.js",
+        "exam/lines.js"
       ],
       "corpus": [
         "md/test-exam-embedding.md",
@@ -640,7 +642,8 @@
         "css/exam.css",
         "i18n/en.json",
         "test/harness.js",
-        "test/exam-fixtures.js"
+        "test/exam-fixtures.js",
+        "exam/lines.js"
       ],
       "corpus": [
         "md/navigation-tests/(02) Second/(01) Basics (PRES).md",
@@ -1456,7 +1459,9 @@
         "exam/references.js",
         "exam/undo.js",
         "exam/routes-gradebook.js",
-        "exam/routes-plan.js"
+        "exam/routes-plan.js",
+        "exam/lines.js",
+        "exam/migrations/068-curriculum-lines.sql"
       ],
       "corpus": []
     },
@@ -1602,7 +1607,8 @@
         "exam/gradebook.js",
         "exam/plan.js",
         "exam/planned-setup.js",
-        "exam/undo.js"
+        "exam/undo.js",
+        "exam/lines.js"
       ],
       "corpus": []
     },
@@ -1618,7 +1624,9 @@
         "exam/course-scope.js",
         "exam/gradebook.js",
         "exam/subject-colours.js",
-        "exam/undo.js"
+        "exam/undo.js",
+        "exam/lines.js",
+        "exam/migrations/068-curriculum-lines.sql"
       ],
       "corpus": []
     },
@@ -1634,7 +1642,20 @@
         "exam/programmes.js",
         "exam/curriculum.js",
         "exam/gate.js",
-        "test/plan-routes.js"
+        "test/plan-routes.js",
+        "exam/lines.js",
+        "exam/mcp-tools/lines.js"
+      ],
+      "corpus": []
+    },
+    "test/exam-lines.test.js": {
+      "what": "The lines of a curriculum without a browser (curriculum-lines), on temporary databases: a first line owned by its maker, a copy with the same competences, links, ticks and places, names taken, deleting refused for the default line and a followed one; the line a class follows - chosen, default, none - and the lines proposed from the timetable; the first change for a class cutting it loose into a copy, with Undo, the way back with what is lost told first, a line that is gone; who may change a line and a class's planning; and migration 068 on a fixture at schema 67 with a moved block, a changed, a struck and an own competence.",
+      "guards": [
+        "exam/migrations/068-curriculum-lines.sql",
+        "exam/lines.js",
+        "exam/competences.js",
+        "exam/class-curriculum.js",
+        "exam/db.js"
       ],
       "corpus": []
     }

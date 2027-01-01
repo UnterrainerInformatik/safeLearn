@@ -34,7 +34,8 @@ import { startAttempt } from "../exam/attempts.js";
 import { storePhoto } from "../exam/photos.js";
 import { createQuestion } from "../exam/pool-edit.js";
 import { init } from "../exam/index.js";
-import { enterTeacher } from "./exam-fixtures.js";
+import { addCompetence } from "../exam/competences.js";
+import { defaultLine, enterTeacher } from "./exam-fixtures.js";
 
 const temporaryDirs = [];
 const openDatabases = [];
@@ -209,8 +210,9 @@ function twoClasses(db) {
   const curriculum = db.prepare("INSERT INTO curriculum (name) VALUES ('Shared') RETURNING id").get();
   curriculum.block = db.prepare("INSERT INTO curriculum_block (curriculum_id, grade, semester, position, title) VALUES (?, 4, 1, 0, 'Block') RETURNING id").get(curriculum.id).id;
   curriculum.item = db.prepare("INSERT INTO curriculum_item (block_id, position, kind, text) VALUES (?, 0, 'text', 'Item') RETURNING id").get(curriculum.block).id;
-  // Its competence as well (`competences`).
-  curriculum.competence = db.prepare("INSERT INTO competence (curriculum_id, grade, position, name) VALUES (?, 4, 0, 'Shared') RETURNING id").get(curriculum.id).id;
+  // Its line with a competence as well (`curriculum-lines`, `competences`): every teacher reads a line, its owners change it.
+  curriculum.line = defaultLine(db, curriculum.id);
+  curriculum.competence = addCompetence(db, curriculum.line, { name: "Shared", grade: 4 });
   // And a legal competence above it (`legal-competences`).
   curriculum.legal = db.prepare("INSERT INTO legal_competence (curriculum_id, grade, position, name) VALUES (?, 4, 0, 'Shared law') RETURNING id").get(curriculum.id).id;
   // The study programme of the foreign class, by its name's ending (`study-programmes`), with the shared curriculum as its subject: its board lists the classes the session sees.
@@ -281,6 +283,7 @@ function filled(routePath, fixture) {
     "curriculum-blocks": () => curriculum.block,
     "curriculum-items": () => curriculum.item,
     competences: () => curriculum.competence,
+    lines: () => curriculum.line,
     "legal-competences": () => curriculum.legal,
     forecasts: () => curriculum.forecast,
     course: () => ((namesForeign = true), foreign.course.id),
@@ -319,6 +322,8 @@ function filled(routePath, fixture) {
     block: () => curriculum.block,
     curriculum: () => curriculum.id,
     competence: () => curriculum.competence,
+    // A line on a programme's board (`curriculum-lines`).
+    line: () => curriculum.line,
   };
   for (let index = 0; index < segments.length; index++) {
     const segment = segments[index];

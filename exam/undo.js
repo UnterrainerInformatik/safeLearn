@@ -21,7 +21,7 @@ import { actsAsAdmin, classScope, identityOf, requireTeacher } from "./gate.js";
 import { setTimeOff } from "./calendar.js";
 import { refreshClassMakeups } from "./makeups.js";
 import { removeBench, checkFree } from "./seating.js";
-import { hasCompetences, keptCompetence, keptLegalCompetence, pageTickRows, removeCompetence, removeLegalCompetence } from "./competences.js";
+import { hasCompetences, keptLegalCompetence, pageTickRows, removeLegalCompetence } from "./competences.js";
 import { deleteColumn } from "./gradebook.js";
 import { followDueOfCourse } from "./plan.js";
 import { refuseInUse, removeWork } from "./planned.js";
@@ -534,15 +534,17 @@ function forecastItemNames(db, curriculumId) {
 }
 
 /**
- * What hangs on a curriculum's blocks outside the curriculum (`class-curriculum`),
- * every column: where classes teach them (`class_block`), and what they need
+ * What hangs on a curriculum's blocks outside the curriculum (`class-curriculum`,
+ * `curriculum-lines`), every column: where lines place them (`line_block`),
+ * what they cover in the lines (`line_block_competence`), and what they need
  * and what needs them (`block_need`). A removed block takes these with it.
  */
 function blockLayerRows(db, curriculumId) {
-  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'class_block'").get()) return { places: [], needs: [] };
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'line_block'").get()) return { places: [], covers: [], needs: [] };
   const all = (sql) => db.prepare(sql).all(curriculumId).map((row) => ({ ...row }));
   return {
-    places: all("SELECT t.* FROM class_block t JOIN curriculum_block b ON b.id = t.block_id WHERE b.curriculum_id = ? ORDER BY t.letters, t.entry, t.block_id"),
+    places: all("SELECT t.* FROM line_block t JOIN curriculum_block b ON b.id = t.block_id WHERE b.curriculum_id = ? ORDER BY t.line_id, t.block_id"),
+    covers: all("SELECT t.* FROM line_block_competence t JOIN curriculum_block b ON b.id = t.block_id WHERE b.curriculum_id = ? ORDER BY t.line_id, t.block_id, t.competence_id"),
     needs: all("SELECT DISTINCT n.* FROM block_need n JOIN curriculum_block b ON b.id IN (n.block_id, n.needs_block_id) WHERE b.curriculum_id = ? ORDER BY n.block_id, n.needs_block_id"),
   };
 }
@@ -550,9 +552,10 @@ function blockLayerRows(db, curriculumId) {
 /**
  * Runs `change()`, a removal in curriculum `curriculumId` (design D5); undone
  * by putting back its blocks and items as they were, under their ids, so the
- * plans' ticks by item follow again, and with a removed block where classes
- * taught it and what it needed and was needed by. A block that is still there
- * is put right in place, so no class loses its place for it. Refused when the
+ * plans' ticks by item follow again, and with a removed block where lines
+ * placed it, what it covered in them and what it needed and was needed by. A
+ * block that is still there is put right in place, so no line loses its place
+ * for it. Refused when the
  * curriculum changed since.
  */
 export function withCurriculumChange(db, curriculumId, change) {
@@ -592,9 +595,11 @@ export function withCurriculumChange(db, curriculumId, change) {
           const columns = Object.keys(row).filter((column) => column !== "id");
           db.prepare(`UPDATE curriculum_block SET ${columns.map((column) => `${column} = ?`).join(", ")} WHERE id = ?`).run(...columns.map((column) => row[column]), row.id);
         }
-        // Where classes taught a block the removal took away, and what it needed and was needed by, as far as both ends are there again.
-        const place = db.prepare("INSERT OR IGNORE INTO class_block (letters, entry, block_id, grade, semester, by, at) VALUES (?, ?, ?, ?, ?, ?, ?)");
-        for (const row of layer.places) if (!there.has(row.block_id)) place.run(row.letters, row.entry, row.block_id, row.grade, row.semester, row.by, row.at);
+        // Where lines placed a block the removal took away, what it covered there, and what it needed and was needed by, as far as both ends are there again.
+        const place = db.prepare("INSERT OR IGNORE INTO line_block (line_id, block_id, grade, semester, by, at) SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM line WHERE id = ?)");
+        for (const row of layer.places) if (!there.has(row.block_id)) place.run(row.line_id, row.block_id, row.grade, row.semester, row.by, row.at, row.line_id);
+        const cover = db.prepare("INSERT OR IGNORE INTO line_block_competence (line_id, block_id, competence_id) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM line_competence WHERE line_id = ? AND competence_id = ?)");
+        for (const row of layer.covers) if (!there.has(row.block_id)) cover.run(row.line_id, row.block_id, row.competence_id, row.line_id, row.competence_id);
         const need = db.prepare("INSERT OR IGNORE INTO block_need (block_id, needs_block_id, by, at) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM curriculum_block WHERE id = ?) AND EXISTS (SELECT 1 FROM curriculum_block WHERE id = ?)");
         for (const row of layer.needs) need.run(row.block_id, row.needs_block_id, row.by, row.at, row.block_id, row.needs_block_id);
         // The settings of planned graded work the removal took with it (assessments-from-planning D2).
@@ -602,7 +607,7 @@ export function withCurriculumChange(db, curriculumId, change) {
         for (const row of before.items) putBack(db, "curriculum_item", row);
         const name = db.prepare("UPDATE forecast_entry SET item_id = ? WHERE id = ? AND item_id IS NULL");
         for (const row of [...current, ...names]) name.run(row.item_id, row.id);
-        for (const row of copied) db.prepare("DELETE FROM competence_page WHERE competence_id = ? AND path = ?").run(row.competence_id, row.path);
+        for (const row of copied) db.prepare("DELETE FROM competence_page WHERE line_id = ? AND competence_id = ? AND path = ?").run(row.line_id, row.competence_id, row.path);
         for (const path of marked) db.prepare("DELETE FROM curriculum_test_slide WHERE curriculum_id = ? AND path = ?").run(curriculumId, path);
         // Settings the change gave a page no item names any more, such as another page's copy (planning-page-insights D10).
         sweepSetups(db, curriculumId);
@@ -620,25 +625,6 @@ export function withCurriculumChange(db, curriculumId, change) {
 export function withoutLegalCompetence(db, legalId) {
   const kept = keptLegalCompetence(db, legalId);
   const answer = removeLegalCompetence(db, legalId);
-  return {
-    answer,
-    restore() {
-      inTransaction(db, () => {
-        if (!kept()) throw changed();
-      });
-    },
-  };
-}
-
-/**
- * Removes a competence (`removeCompetence`); undone at its place, with its
- * legal competence and with every tick it had, on pages, online tests,
- * columns and results. Refused when its name is taken since or the list is
- * full.
- */
-export function withoutCompetence(db, competenceId) {
-  const kept = keptCompetence(db, competenceId);
-  const answer = removeCompetence(db, competenceId);
   return {
     answer,
     restore() {

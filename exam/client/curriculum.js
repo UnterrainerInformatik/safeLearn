@@ -45,6 +45,7 @@
  */
 
 import { announce, button, clearRefusals, countedAsSaving, dangerButton, defineExamElement, ExamElement, examApi, setApiView, focusField, h, keepUnsent, menu, openDialog, pageHelp, refusal, refusalNotice, saveOnChange, saveStatus, t, undoNotice } from "./frame.js";
+import { keepLine, lineChooser, lineNote, lineQuery } from "./line-chooser.js";
 import { enableGridDrag, halfOf, nearestOf } from "./grid-drag.js";
 import { brickKeys, controlName, nameHeading, quietText, settleBricks, storeOnLeave } from "./brick-keys.js";
 import { pickHandout, pickPages } from "./handout-picker.js";
@@ -259,7 +260,11 @@ export class CurriculumView extends ExamElement {
     await this.marks.read();
     // Every answer of a write comes back as this page shows the curriculum: one grade of it.
     setApiView(`grade ${this.params.grade}`);
-    return examApi(`/curricula/${encodeURIComponent(this.params.curriculum)}?grade=${encodeURIComponent(this.params.grade)}`);
+    const query = new URLSearchParams({ grade: this.params.grade, ...lineQuery() });
+    const data = await examApi(`/curricula/${encodeURIComponent(this.params.curriculum)}?${query}`);
+    // Every request from now on names the line the page shows (`curriculum-lines`).
+    keepLine(data);
+    return data;
   }
 
   /** The page of another grade, for the names in the list of competences. */
@@ -388,10 +393,13 @@ export class CurriculumView extends ExamElement {
       h("div", { class: "sl-exam-board-tool sl-exam-subject-tool-name" }, h("span", { class: "sl-exam-board-tile", "data-family": this.family }, data.name), this.fullNameLine()),
       h("a", { href: `/exam/curricula/${data.id}${barQuery()}`, class: "sl-exam-curriculum-back" }, t("exam.grades.allGrades", { name: data.name })),
       this.gradeNav(),
+      // The line whose competences, covers and ticks the page shows.
+      lineChooser(this),
       h("span", { class: "sl-exam-curriculum-used" }, used),
       button({ label: t("exam.forecast.createDialog"), class: "sl-exam-forecast-new", "data-focus": "new-forecast", "aria-haspopup": "dialog", action: () => this.newLessonPlan() }),
       h("span", { class: "sl-exam-toolbar-end sl-exam-curriculum-status" }, this.status),
       this.frameLine(),
+      lineNote(data) ? frameNote(lineNote(data)) : null,
       this.goneLine(),
       this.marks.line()
     );
@@ -438,6 +446,61 @@ export class CurriculumView extends ExamElement {
     else if (before !== null) this.root.querySelector(`[data-focus="tick-chip-${before}"]`)?.focus({ preventScroll: true });
   }
 
+  /** Leads from an item's sheet to what its block covers: the block unfolds and the focus goes to its covers. */
+  toCovers(block) {
+    this.fold([block.id], false);
+    this.chooseItem(null);
+    this.redraw();
+    const covers = this.root.querySelector(`[data-covers="${block.id}"]`);
+    covers?.scrollIntoView({ block: "nearest" });
+    (covers?.querySelector("select, button") ?? covers)?.focus({ preventScroll: true });
+  }
+
+  /** Lets `block` cover `competence` in the line shown, or with `covered` false no more; the answer is the page anew. */
+  setCover(block, competence, covered) {
+    const told = { label: competence.label, title: block.title };
+    return this.change(`/curricula/${this.data.id}/covers`, "PUT", { blockId: block.id, competenceId: competence.id, covered }, {
+      focusKey: `covers-add-${block.id}`,
+      undoText: (answer) => (covered ? t("exam.grades.covered", told) : `${t("exam.grades.uncovered", told)}${answer.covered?.ticks > 0 ? ` ${t("exam.grades.coverTicksGone", { count: answer.covered.ticks })}` : ""}`),
+    });
+  }
+
+  /**
+   * What `block` covers in the line shown (`curriculum-lines`): the labels of
+   * its competences, each with its name on mouse-over and focus, and for a
+   * session that may change the line the means to take one away and to add
+   * one of the line's competences. Null for a curriculum without a line.
+   */
+  coversLine(block) {
+    const { data } = this;
+    if (!data.line) return null;
+    const may = data.line.may === true;
+    const all = data.lineCompetences ?? data.competences ?? [];
+    const known = new Map((data.competences ?? []).map((competence) => [competence.id, competence]));
+    const covered = (block.covers ?? []).map((id) => known.get(id) ?? all.find((each) => each.id === id)).filter(Boolean);
+    const free = all.filter((competence) => !(block.covers ?? []).includes(competence.id));
+    const chips = covered.map((competence) => {
+      const label = withTip(h("span", { class: "sl-exam-cover-label", tabindex: "0", "aria-describedby": known.has(competence.id) ? textId(competence.id) : null }, competence.label), known.has(competence.id) ? competenceTip(competence, () => this.ticks.gaps(competence)) : () => [h("strong", {}, `${competence.label} ${competence.name}`)]);
+      const gone = t("exam.grades.uncover", { label: competence.label, title: block.title });
+      return h("li", { class: "sl-exam-cover", "data-cover": String(competence.id) }, label, may ? h("button", { type: "button", class: "sl-exam-icon-button sl-exam-cover-remove", "data-focus": `cover-remove-${block.id}-${competence.id}`, "aria-label": gone, title: gone, onClick: () => this.setCover(block, competence, false) }, icon("x")) : null);
+    });
+    const add = !may
+      ? null
+      : h(
+          "select",
+          { class: "sl-exam-cover-add", "data-focus": `covers-add-${block.id}`, "aria-label": t("exam.grades.coverAdd", { title: block.title }), disabled: free.length === 0, onChange: (event) => event.target.value && this.setCover(block, all.find((each) => each.id === Number(event.target.value)), true) },
+          h("option", { value: "" }, free.length === 0 ? t("exam.grades.coverAddNone") : t("exam.grades.coverAddChoose")),
+          free.map((competence) => h("option", { value: String(competence.id) }, `${competence.label} ${competence.name}`))
+        );
+    return h(
+      "div",
+      { class: "sl-exam-block-covers", "data-covers": String(block.id), role: "group", "aria-label": t("exam.grades.coversOf", { title: block.title }) },
+      h("span", { class: "sl-exam-block-covers-name" }, t("exam.grades.covers")),
+      covered.length === 0 ? h("span", { class: "sl-exam-quiet sl-exam-block-covers-none" }, t("exam.grades.coversNone")) : h("ul", { class: "sl-exam-covers" }, chips),
+      add
+    );
+  }
+
   /** Marks the chosen item's brick and its chip. */
   settleChosen() {
     for (const brick of this.root.querySelectorAll(".sl-exam-item.is-chosen")) brick.classList.remove("is-chosen");
@@ -473,7 +536,11 @@ export class CurriculumView extends ExamElement {
           h("button", { type: "button", class: "sl-exam-icon-button sl-exam-subject-sheet-close", "data-focus": "sheet-close", "aria-label": t("exam.subject.sheetClose"), title: t("exam.subject.sheetClose"), onClick: () => this.chooseItem(null) }, icon("x"))
         ),
         h("p", { class: "sl-exam-quiet sl-exam-subject-sheet-where" }, [item.kind === "page" && !item.dead ? item.materialKind : null, block.title].filter(Boolean).join(" · ")),
-        this.ticks.boxes(item, name),
+        // Only what the item's blocks cover in the line shown can be ticked; while they cover nothing the sheet says so and leads to the block.
+        this.ticks.offered(item).length === 0
+          ? h("p", { class: "sl-exam-grade-sheet-uncovered" }, t("exam.grades.sheetCoversNothing", { title: block.title }), data.line?.may === true ? [" ", h("button", { type: "button", class: "sl-exam-action sl-exam-quiet-action", "data-focus": "to-block-covers", onClick: () => this.toCovers(block) }, t("exam.grades.sheetToBlock", { title: block.title }))] : null)
+          : this.ticks.boxes(item, name),
+        data.line?.may === false && lineNote(data) ? h("p", { class: "sl-exam-quiet sl-exam-grade-sheet-owners" }, lineNote(data)) : null,
         h("p", { class: "sl-exam-quiet sl-exam-grade-sheet-note" }, item.kind === "page" ? t("exam.grades.sheetSamePage") : null)
       );
     }
@@ -1116,6 +1183,8 @@ export class CurriculumView extends ExamElement {
       "section",
       { class: `sl-exam-block${folded ? " is-folded" : ""}`, "data-block": String(block.id), "aria-label": block.title },
       h("div", { class: "sl-exam-block-head" }, handle, toggle, title, blockCounts(block), actions, this.ticks.counts(block)),
+      // What the block covers in the line shown: only that can be ticked on its pages and online tests.
+      folded ? null : this.coversLine(block),
       items,
       h(
         "div",

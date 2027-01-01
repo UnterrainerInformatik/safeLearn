@@ -34,6 +34,8 @@ Not in this change: blocks that stand in no standard and a line that takes one b
 - `curriculum`: the curriculum's pages edit the competences of the line shown, by whoever may change it; a page's tick boxes offer what its blocks cover.
 - `curriculum-grades`: the curriculum's pages show the competences and ticks of a chosen line; what is told as carried follows the links; what a course owes follows its class's line.
 - `mcp-planning-tools`: the competence and class tools work on lines; new tools for lines and for a curriculum's names.
+- `gradebook-sheet`: a column's dialog holds the competences of the line its class follows; a tick for a competence that line does not hold stays stored and is not shown.
+- `mcp-gradebook-tools`: reading the gradebook answers the competences of the class's line; an id of another line is refused.
 
 ## Impact
 

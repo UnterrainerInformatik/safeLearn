@@ -1,35 +1,33 @@
 /**
- * Routes of the study programmes and of the board (`study-programmes`,
- * `class-curriculum`): the programmes for every teacher to read and an admin
- * to write, the board of a programme for the school's standard and for a
- * class, and the writes of a class's layer and of the needs.
+ * Routes of the study programmes, of the lines and of the board
+ * (`study-programmes`, `curriculum-lines`, `class-curriculum`): the
+ * programmes for every teacher to read and an admin to write, the lines of a
+ * curriculum, the board of a programme for the school's standard, for a line
+ * and for a class, and the writes of a line's and a class's planning and of
+ * the needs.
  *
- * The gates are here and nowhere else (class-curriculum design 6, 7): the
- * school's standard, the programmes and the needs are an admin's; a class's
- * layer of a subject is an admin's and that of a teacher who sees the class
- * and whom the timetable names in the subject there. A class the session does
- * not see is a path with nothing behind it. Students are refused everything.
+ * The gates are here and nowhere else (class-curriculum design 6, 7,
+ * curriculum-lines design 6): the school's standard, the programmes, the
+ * needs and a curriculum's default line are an admin's; a line is changed by
+ * an admin and by its owners (`mayChangeLine`); a class's planning of a
+ * subject by an admin and by a teacher who sees the class and whom the
+ * timetable names in the subject there. A write for a class that still
+ * follows a line cuts the class loose, inside the write's transaction
+ * (`withLineChange`). A class the session does not see is a path with nothing
+ * behind it. Students are refused everything.
  */
 
 import { contextFromQuery, teacherShell } from "./bar.js";
 import { boardClass, boardOf, layerRights, withSchoolMove } from "./class-board.js";
-import { semesterLabel, setBlockNeeds, setClassBlock, withBlockNeedsChange, withClassBlockChange } from "./class-curriculum.js";
+import { semesterLabel, setBlockNeeds, setLineBlock, withBlockNeedsChange } from "./class-curriculum.js";
 import { asRefusal, ForbiddenError, InvalidInputError, NotFoundError, visibleRecord } from "./classes.js";
-import {
-  addClassCompetence,
-  addCompetence,
-  curriculumOfClassCompetence,
-  curriculumOfCompetence,
-  removeClassCompetence,
-  setClassCompetence,
-  updateClassCompetence,
-  updateCompetence,
-  withClassCompetenceChange,
-} from "./competences.js";
+import { addCompetence, carriersOf, competencesOf, coversOf, curriculumOfCompetence, removeCompetence, setBlockCompetences, setCover, updateCompetence } from "./competences.js";
 import { curriculumOfBlock, moveBlock } from "./curriculum.js";
 import { actsAsAdmin, classScope, identityOf, requireAdmin, requireTeacher, teacherPage } from "./gate.js";
+import { createLine, defaultLineId, deleteLine, followersOf, followLine, getLine, lineRow, linesOf, mayChangeLine, namedOwners, requireLineChange, setDefaultLine, updateLine, withLineChange } from "./lines.js";
 import { deleteProgramme, getProgramme, listProgrammes, setProgramme, withProgrammeChange } from "./programmes.js";
-import { createUndoStore, offerUndo, withoutCompetence } from "./undo.js";
+import { heldDirectory } from "./routes-classes.js";
+import { createUndoStore, offerUndo } from "./undo.js";
 
 /** A record id; anything but a positive integer names nothing. */
 function idOf(value) {
@@ -41,7 +39,7 @@ function idOf(value) {
 /** The key date of a request: an ISO date of its query, or null for today. */
 const dateOf = (req) => (typeof req.query?.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) && !Number.isNaN(Date.parse(req.query.date)) ? req.query.date : null);
 
-export function registerBoardRoutes(router, { db, handle, startPage, undo = createUndoStore(), clock }) {
+export function registerBoardRoutes(router, { db, handle, startPage, undo = createUndoStore(), clock, directory = heldDirectory }) {
   const api = (method, path, fn, gate = requireTeacher) =>
     router[method](
       `/api${path}`,
@@ -60,6 +58,7 @@ export function registerBoardRoutes(router, { db, handle, startPage, undo = crea
   };
   const whoOf = async (req) => ({ admin: await actsAsAdmin(req), username: identityOf(req), scope: await classScope(db, req) });
   const onPage = (req) => ({ username: identityOf(req), via: "page" });
+  const people = () => directory().people;
 
   // ---------------------------------------------------------------- programmes
 
@@ -77,16 +76,67 @@ export function registerBoardRoutes(router, { db, handle, startPage, undo = crea
     return offerUndo(undo, req, res, withProgrammeChange(db, id, () => deleteProgramme(db, id)), { kind: "programme", id, admin: true });
   });
 
+  // ------------------------------------------------------------------ lines
+
+  /** A line as the pages list it: with its owners by name, whether the session may change it, and the classes that follow it as far as the session sees them. */
+  const lineAnswer = async (req, line) => {
+    const who = await whoOf(req);
+    const followers = line.name === null ? [] : followersOf(db, line.id).filter((each) => each.classId !== null && (who.scope.all || who.scope.classIds.has(each.classId)));
+    return { ...line, owners: namedOwners(line.owners, people()), may: mayChangeLine(db, who, line), classes: followers.map(({ classId, name }) => ({ classId, name })) };
+  };
+  /** A teachers' line a write changes, refused unless the session may change it: the refusal names the owners. */
+  const ownedLine = async (req, id) => {
+    const row = lineRow(db, id);
+    if (row.name === null) throw new NotFoundError("exam.errors.lines.none");
+    requireLineChange(db, await whoOf(req), row, people());
+    return row;
+  };
+
+  api("get", "/curricula/:id/lines", async (req) => {
+    const curriculumId = idOf(req.params.id);
+    return { lines: await Promise.all(linesOf(db, curriculumId).map((line) => lineAnswer(req, line))), defaultLineId: defaultLineId(db, curriculumId) };
+  });
+  // One line with what it holds: its competences, each with the blocks that cover it, and where it departs from the school.
+  api("get", "/lines/:id", async (req) => {
+    const line = getLine(db, idOf(req.params.id));
+    // A class's copy is read through its class.
+    if (line.name === null) throw new NotFoundError("exam.errors.lines.none");
+    const carriers = carriersOf(db, line.curriculumId, line.id);
+    const places = db.prepare("SELECT t.block_id AS blockId, b.title, t.grade, t.semester FROM line_block t JOIN curriculum_block b ON b.id = t.block_id WHERE t.line_id = ? ORDER BY t.grade, t.semester, b.position").all(line.id);
+    return {
+      ...(await lineAnswer(req, line)),
+      competences: competencesOf(db, line.curriculumId, line.id).map((competence) => ({ ...competence, blocks: carriers.get(competence.id) ?? [] })),
+      covers: Object.fromEntries(coversOf(db, line.id)),
+      places: places.map((place) => ({ ...place })),
+    };
+  });
+  // `{ name }` creates an empty line, `{ name, copyOf }` a copy of that line; whoever creates it owns it.
+  api("post", "/curricula/:id/lines", async (req) => {
+    const id = write(() => createLine(db, idOf(req.params.id), { name: req.body?.name, copyOf: req.body?.copyOf ?? null }, onPage(req)));
+    return lineAnswer(req, getLine(db, id));
+  });
+  api("patch", "/lines/:id", async (req) => {
+    const row = await ownedLine(req, idOf(req.params.id));
+    const admin = await actsAsAdmin(req);
+    return lineAnswer(req, write(() => updateLine(db, row.id, { name: req.body?.name, owners: req.body?.owners }, { admin })));
+  });
+  // Confirmed on the page; cannot be undone. Refused while a class follows it or it is the default line.
+  api("delete", "/lines/:id", async (req) => {
+    const row = await ownedLine(req, idOf(req.params.id));
+    return write(() => deleteLine(db, row.id));
+  });
+  adminApi("put", "/curricula/:id/default-line", (req) => write(() => setDefaultLine(db, idOf(req.params.id), req.body?.lineId ?? null)));
+
   // ----------------------------------------------------------------- the board
 
   /** The board a write answers: the one the page shows, with its key date. */
-  const board = async (req, shown) => boardOf(db, { ...shown, date: dateOf(req) }, await whoOf(req), { clock });
+  const board = async (req, shown) => boardOf(db, { ...shown, date: dateOf(req) }, await whoOf(req), { clock, people: people() });
   /** The class of a class's board, as far as the session sees it: any other is a path with nothing behind it. */
   const classOf = async (req) => boardClass(db, visibleRecord(db, await classScope(db, req), "class", idOf(req.params.id)));
   /**
-   * The class of a write to its layer of curriculum `curriculumId`, refused
-   * unless the session changes that layer (`layerRights`) and the curriculum
-   * is a subject of the class's programme.
+   * The class of a write to its planning of curriculum `curriculumId`,
+   * refused unless the session changes that subject there (`layerRights`) and
+   * the curriculum is a subject of the class's programme.
    */
   const layerOf = async (req, curriculumId) => {
     const klass = await classOf(req);
@@ -95,8 +145,43 @@ export function registerBoardRoutes(router, { db, handle, startPage, undo = crea
     if (!layerRights(db, await whoOf(req), klass, [curriculumId]).subjects.includes(curriculumId)) throw new ForbiddenError("exam.errors.classCurriculum.notYours");
     return klass;
   };
+  /**
+   * What a write on a board changes, by the route it came in on: the line of
+   * `/programmes/:id/lines/:line/...`, which the session has to be allowed to
+   * change and whose curriculum has to be a subject of the programme, or the
+   * planning of the class of `/classes/:id/curriculum/...` in curriculum
+   * `curriculumId`. Answers `{ target, shown, programmeId, record }`:
+   * `target` for `withLineChange`, `shown` the board to answer, `record` what
+   * its Undo is kept under.
+   */
+  const layerTarget = async (req, curriculumId = null) => {
+    if (req.params.line === undefined) {
+      const klass = await layerOf(req, curriculumId);
+      return { target: { cohort: klass.cohort, curriculumId }, shown: { classId: klass.id }, programmeId: klass.programme.id, record: { kind: "class", id: klass.id } };
+    }
+    const programmeId = idOf(req.params.id);
+    const row = await ownedLine(req, idOf(req.params.line));
+    if ((curriculumId !== null && curriculumId !== row.curriculum_id) || !getProgramme(db, programmeId).subjects.some((subject) => subject.curriculumId === row.curriculum_id)) throw new NotFoundError("exam.errors.classCurriculum.noSubject");
+    return { target: { lineId: row.id }, shown: { programmeId, lineId: row.id }, programmeId, record: { kind: "curriculum", id: row.curriculum_id } };
+  };
+  /**
+   * Runs `change(lineId)` in the layer `layer` (`layerTarget`) with Undo and
+   * answers `{ answer, cut }`: `cut` the line a class was cut loose from by
+   * this write, `{ id, name }`, else undefined.
+   */
+  const inLayer = (req, res, layer, change) => {
+    const result = write(() => withLineChange(db, layer.target, change, onPage(req)));
+    const answer = offerUndo(undo, req, res, result, layer.record);
+    return { answer, ...(result.cut ? { cut: result.cut } : {}) };
+  };
+  /** Both forms of a board's write: on a line of a programme's board, and on a class's board. */
+  const onBoards = (method, path, fn) => {
+    api(method, `/programmes/:id/lines/:line${path}`, fn);
+    api(method, `/classes/:id/curriculum${path}`, fn);
+  };
 
   api("get", "/programmes/:id/board", (req) => board(req, { programmeId: idOf(req.params.id) }));
+  api("get", "/programmes/:id/lines/:line/board", (req) => board(req, { programmeId: idOf(req.params.id), lineId: idOf(req.params.line) }));
   api("get", "/classes/:id/curriculum", async (req) => board(req, { classId: (await classOf(req)).id }));
 
   // The school's standard: a block's grade and semester, with Undo. The curriculum's own pages move blocks through their routes.
@@ -111,15 +196,26 @@ export function registerBoardRoutes(router, { db, handle, startPage, undo = crea
     return { placed: semesterLabel({ grade, semester }), ...(await board(req, { programmeId })) };
   });
 
-  // A class's place for a block, `{ grade, semester }`, or `{ school: true }` for the school's again; with Undo.
-  api("put", "/classes/:id/curriculum/blocks/:block", async (req, res) => {
+  // A line's or a class's place for a block, `{ grade, semester }`, or `{ school: true }` for the school's again; with Undo.
+  onBoards("put", "/blocks/:block", async (req, res) => {
     const blockId = idOf(req.params.block);
-    const klass = await layerOf(req, curriculumOfBlock(db, blockId));
+    const layer = await layerTarget(req, curriculumOfBlock(db, blockId));
     const body = req.body ?? {};
     const place = body.school === true ? null : { grade: body.grade, semester: body.semester };
-    const change = () => setClassBlock(db, { cohort: klass.cohort, programmeId: klass.programme.id }, blockId, place, { username: identityOf(req) });
-    const placed = offerUndo(undo, req, res, write(() => withClassBlockChange(db, klass.cohort, blockId, change)), { kind: "class", id: klass.id });
-    return { placed: semesterLabel(placed), ...(await board(req, { classId: klass.id })) };
+    const { answer: placed, cut } = inLayer(req, res, layer, (lineId) => setLineBlock(db, lineId, blockId, place, { programmeId: layer.programmeId, username: identityOf(req) }));
+    return { placed: semesterLabel(placed), ...(cut ? { cut } : {}), ...(await board(req, layer.shown)) };
+  });
+
+  // The line a class follows in a subject. A class planned for itself is told what it loses first, and follows only with `confirm`.
+  api("put", "/classes/:id/curriculum/subjects/:curriculum/line", async (req) => {
+    const curriculumId = idOf(req.params.curriculum);
+    const klass = await layerOf(req, curriculumId);
+    const lineId = req.body?.lineId;
+    if (!Number.isInteger(lineId)) throw new NotFoundError("exam.errors.lines.none");
+    const answer = write(() => followLine(db, klass.cohort, curriculumId, lineId, { confirm: req.body?.confirm === true }, onPage(req)));
+    // `line` is the key date's place in a board's answer: the line followed is named `followedLine`.
+    const { line, ...told } = answer;
+    return { ...told, followedLine: { ...line, owners: namedOwners(line.owners, people()) }, ...(await board(req, { classId: klass.id })) };
   });
 
   // What a block needs, by the ids of the blocks, as a whole; the school's, for every class.
@@ -132,74 +228,60 @@ export function registerBoardRoutes(router, { db, handle, startPage, undo = crea
 
   // ------------------------------------------------- competences on the board
 
-  // The school's competences, changed on the school's standard: an admin's, like on the curriculum's page.
-  adminApi("post", "/programmes/:id/subjects/:curriculum/competences", async (req) => {
-    const programmeId = idOf(req.params.id);
-    const added = write(() => addCompetence(db, idOf(req.params.curriculum), req.body ?? {}, onPage(req)));
-    return { added, ...(await board(req, { programmeId })) };
-  });
-  adminApi("patch", "/programmes/:id/competences/:competence", async (req) => {
-    const programmeId = idOf(req.params.id);
-    const id = idOf(req.params.competence);
-    write(() => updateCompetence(db, id, { name: req.body?.name }, onPage(req)));
-    return board(req, { programmeId });
-  });
-  adminApi("delete", "/programmes/:id/competences/:competence", async (req, res) => {
-    const programmeId = idOf(req.params.id);
-    const id = idOf(req.params.competence);
-    const curriculumId = curriculumOfCompetence(db, id);
-    const removed = offerUndo(undo, req, res, write(() => withoutCompetence(db, id)), { kind: "curriculum", id: curriculumId, admin: true });
-    return { ...removed, ...(await board(req, { programmeId })) };
-  });
-
-  // A class's layer: its wording of a competence of the school, a strike and its return, and its own competences.
-  api("post", "/classes/:id/curriculum/subjects/:curriculum/competences", async (req) => {
+  // The school's standard holds no competences (`curriculum-lines`): they are entered in a line or for a class.
+  // A new competence of the layer; with `blockId` the block covers it at once.
+  onBoards("post", "/subjects/:curriculum/competences", async (req, res) => {
     const curriculumId = idOf(req.params.curriculum);
-    const klass = await layerOf(req, curriculumId);
-    const added = write(() => addClassCompetence(db, klass.cohort, curriculumId, req.body ?? {}, onPage(req)));
-    return { added, ...(await board(req, { classId: klass.id })) };
+    const layer = await layerTarget(req, curriculumId);
+    const { blockId, ...input } = req.body ?? {};
+    const { answer: added, cut } = inLayer(req, res, layer, (lineId) => {
+      const id = addCompetence(db, lineId, input, onPage(req));
+      if (blockId !== undefined && blockId !== null) setCover(db, lineId, blockId, id, true);
+      return id;
+    });
+    return { added, ...(cut ? { cut } : {}), ...(await board(req, layer.shown)) };
   });
-  api("patch", "/classes/:id/curriculum/competences/:competence", async (req, res) => {
+  onBoards("patch", "/competences/:competence", async (req, res) => {
     const id = idOf(req.params.competence);
-    const seen = await classOf(req);
-    const { curriculumId, own } = curriculumOfClassCompetence(db, seen.cohort, id);
-    const klass = await layerOf(req, curriculumId);
+    const layer = await layerTarget(req, curriculumOfCompetence(db, id));
+    const { cut } = inLayer(req, res, layer, (lineId) => updateCompetence(db, lineId, id, { name: req.body?.name, description: req.body?.description }, onPage(req)));
+    return { ...(cut ? { cut } : {}), ...(await board(req, layer.shown)) };
+  });
+  // Out of the layer, with its links and ticks there; the gradebook's ticks go only when no other line holds it.
+  onBoards("delete", "/competences/:competence", async (req, res) => {
+    const id = idOf(req.params.competence);
+    const layer = await layerTarget(req, curriculumOfCompetence(db, id));
+    const { answer: removed, cut } = inLayer(req, res, layer, (lineId) => removeCompetence(db, lineId, id));
+    return { ...removed, ...(cut ? { cut } : {}), ...(await board(req, layer.shown)) };
+  });
+  // What a block covers: `{ competenceId, covered }` adds or takes one away, `{ competences }` replaces them all.
+  onBoards("put", "/blocks/:block/competences", async (req, res) => {
+    const blockId = idOf(req.params.block);
+    const layer = await layerTarget(req, curriculumOfBlock(db, blockId));
     const body = req.body ?? {};
-    if (own) write(() => updateClassCompetence(db, klass.cohort, id, { name: body.name, description: body.description }, onPage(req)));
-    else {
-      // `school: true` returns it to the school's: its wording and, struck, its place among the class's.
-      const values = body.school === true ? { name: null, description: null, struck: false } : { name: body.name, description: body.description, struck: body.struck };
-      offerUndo(undo, req, res, write(() => withClassCompetenceChange(db, klass.cohort, curriculumId, () => setClassCompetence(db, klass.cohort, id, values, onPage(req)))), { kind: "class", id: klass.id });
-    }
-    return board(req, { classId: klass.id });
-  });
-  // Removing a competence of the school strikes it for the class; the class's own goes with its ticks.
-  api("delete", "/classes/:id/curriculum/competences/:competence", async (req, res) => {
-    const id = idOf(req.params.competence);
-    const seen = await classOf(req);
-    const { curriculumId, own } = curriculumOfClassCompetence(db, seen.cohort, id);
-    const klass = await layerOf(req, curriculumId);
-    if (own) return { ...write(() => removeClassCompetence(db, klass.cohort, id)), ...(await board(req, { classId: klass.id })) };
-    offerUndo(undo, req, res, write(() => withClassCompetenceChange(db, klass.cohort, curriculumId, () => setClassCompetence(db, klass.cohort, id, { struck: true }, onPage(req)))), { kind: "class", id: klass.id });
-    return { struck: id, ...(await board(req, { classId: klass.id })) };
+    const { answer: covered, cut } = inLayer(req, res, layer, (lineId) => (body.competences !== undefined ? setBlockCompetences(db, lineId, blockId, body.competences) : setCover(db, lineId, blockId, body.competenceId, body.covered)));
+    return { covered, ...(cut ? { cut } : {}), ...(await board(req, layer.shown)) };
   });
 
   // ------------------------------------------------------------------- pages
 
-  const page = (path, element) =>
+  // `title` names the page in the breadcrumb: the board of the school and of a line is no class's.
+  const page = (path, title, element) =>
     router.get(
       path,
       teacherPage,
       handle(async (req, res) => {
         const { params, context } = await element(req);
-        res.send(await teacherShell({ db, startPage, req, title: (t) => t("exam.pages.classCurriculum"), context, kind: "class-curriculum", params, current: "board" }));
+        res.send(await teacherShell({ db, startPage, req, title, context, kind: "class-curriculum", params, current: "board" }));
       })
     );
-  page("/programmes/:id", async (req) => {
+  page("/programmes/:id", (t) => t("exam.pages.curriculumBoard"), async (req) => {
     const programme = getProgramme(db, idOf(req.params.id));
-    return { params: { programme: String(programme.id) }, context: contextFromQuery(req.query) };
+    // `?line=<id>` shows that line; one that is none of the programme's subjects shows the school's standard.
+    const lineId = /^[1-9]\d{0,9}$/.test(String(req.query?.line ?? "")) ? Number(req.query.line) : null;
+    return { params: { programme: String(programme.id), ...(lineId === null ? {} : { line: String(lineId) }) }, context: contextFromQuery(req.query) };
   });
-  page("/classes/:id/curriculum", async (req) => {
+  page("/classes/:id/curriculum", (t) => t("exam.pages.classCurriculum"), async (req) => {
     const klass = await classOf(req);
     return { params: { programme: String(klass.programme.id), class: String(klass.id) }, context: { classId: klass.id } };
   });

@@ -22,12 +22,16 @@ import {
   curriculumOfCompetence,
   curriculumOfLegalCompetence,
   moveCompetence,
+  removeCompetence,
+  setBlockCompetences,
+  setCover,
   moveLegalCompetence,
   setTick,
   updateCompetence,
   updateLegalCompetence,
 } from "./competences.js";
-import { asRefusal, ConflictError, currentYear, getCourse, inTransaction, NotFoundError, updateCourse, visibleRecord } from "./classes.js";
+import { asRefusal, cohortOf, ConflictError, currentYear, getCourse, inTransaction, InvalidInputError, NotFoundError, updateCourse, visibleRecord } from "./classes.js";
+import { lineRow, requireLineChange, withLineChange } from "./lines.js";
 import {
   addBlock,
   addItems,
@@ -107,7 +111,7 @@ import { confirmPlanned } from "./planned.js";
 import { setDoneEarlier, withDoneEarlierChange, proposedUnits } from "./planned-setup.js";
 import { markSeen, openVisit, recorded, visitOf } from "./planning-marks.js";
 import { listProgrammes } from "./programmes.js";
-import { createUndoStore, offerUndo, withCurriculumChange, withForecastChange, withoutCompetence, withoutLegalCompetence, withPlanChange } from "./undo.js";
+import { createUndoStore, offerUndo, withCurriculumChange, withForecastChange, withoutLegalCompetence, withPlanChange } from "./undo.js";
 import { heldDirectory } from "./routes-classes.js";
 import { embedPlaceholder, mdFilesDirStructure, resolveFileVisibility, wrapInPage } from "../obsidian.js";
 import { i18nOf } from "../i18n/server.js";
@@ -242,6 +246,7 @@ export function studentPreviewFor(db, course, periods, people = null) {
  * corpus page for a request under its own permissions, or null (`app.js`).
  */
 export function registerPlanRoutes(router, { db, handle, startPage, periods = [], undo = createUndoStore(), directory = heldDirectory, renderPage = async () => null, renderHandout = async () => null }) {
+  const people = () => directory().people;
   /**
    * How the asking page shows a curriculum (`curriculum-grades`): its first
    * page (`subject`), the page of one grade (`grade`), or the whole. Told by
@@ -264,8 +269,50 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     if (req.method === "GET" || !answer || typeof answer !== "object" || !Array.isArray(answer.blocks) || !Number.isInteger(answer.id)) return answer;
     const { subject, grade } = viewOf(req);
     const scope = await classScope(db, req);
-    if (subject) return { ...answer, forecasts: undefined, testSlidesWithoutQuestions: undefined, ...subjectOf(db, answer.id, scope) };
-    return { ...answer, ...getCurriculum(db, answer.id, scope, { grade }) };
+    const line = await lineShown(req);
+    if (subject) return { ...answer, forecasts: undefined, testSlidesWithoutQuestions: undefined, ...subjectOf(db, answer.id, scope, line) };
+    return { ...answer, ...getCurriculum(db, answer.id, scope, { grade, ...line }) };
+  };
+  const whoOf = async (req) => ({ admin: await actsAsAdmin(req), username: identityOf(req), scope: await classScope(db, req) });
+  /**
+   * The line a request of a curriculum's page names (curriculum-lines design
+   * 8): by the header `Exam-Line`, which a page sends with every request, and
+   * for a reading also by the query `line`; null for none.
+   */
+  const lineAsked = (req) => {
+    const id = (value) => (/^[1-9]\d{0,9}$/.test(String(value ?? "")) ? Number(value) : null);
+    return id(req.headers?.["exam-line"]) ?? (req.method === "GET" ? id(req.query?.line) : null);
+  };
+  /**
+   * The class over the years a reading was opened for: that of the course
+   * the query `course` names, which the pages carry on from the bar, as far
+   * as the session sees it. The page then shows the line that class follows,
+   * or its own copy. Null while a line is named, and for a write.
+   */
+  const cohortAsked = async (req) => {
+    if (req.method !== "GET" || lineAsked(req) !== null || !/^[1-9]\d{0,9}$/.test(String(req.query?.course ?? ""))) return null;
+    try {
+      const course = getCourse(db, visibleRecord(db, await classScope(db, req), "course", Number(req.query.course)));
+      return course.cohort ?? cohortOf(course.className, course.year);
+    } catch {
+      return null;
+    }
+  };
+  /** What `getCurriculum` and `subjectOf` need to show the line the request names, with whether the session may change it and its owners by name. */
+  const lineShown = async (req) => ({ lineId: lineAsked(req), cohort: await cohortAsked(req), who: await whoOf(req), people: people() });
+  /**
+   * The line a write of a curriculum's page changes: the one the request
+   * names, a line of curriculum `curriculumId`. Refused without one - the
+   * school's standard holds no competences -, and for a session that may not
+   * change it, naming its owners.
+   */
+  const lineToChange = async (req, curriculumId) => {
+    const lineId = lineAsked(req);
+    if (lineId === null) throw new InvalidInputError("exam.errors.lines.schoolHoldsNone");
+    const row = lineRow(db, lineId);
+    if (row.curriculum_id !== curriculumId) throw new NotFoundError("exam.errors.lines.none");
+    requireLineChange(db, await whoOf(req), row, people());
+    return row;
   };
   /** A curriculum's answer with `frame`, whether the session may change its frame (`curriculum`): the pages draw the frame's controls from it. */
   const withFrame = async (req, answer) => (answer && typeof answer === "object" && !Array.isArray(answer) && (Array.isArray(answer.blocks) || Array.isArray(answer.curricula)) ? { ...answer, frame: await actsAsAdmin(req) } : answer);
@@ -279,12 +326,12 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
     );
   /**
    * A write to the frame (`curriculum`, class-curriculum design 6): creating
-   * and deleting a curriculum, its names, its blocks, the school's
-   * competences, the legal competences and their assignment. An admin's
-   * alone; any other session is refused before the handler runs.
+   * and deleting a curriculum, its names, its blocks, the legal competences
+   * and their assignment. An admin's alone; any other session is refused
+   * before the handler runs. The competences are no part of it: they belong
+   * to a line (`lineToChange`).
    */
   const frameApi = (method, path, fn) => api(method, path, fn, requireAdmin);
-  const people = () => directory().people;
   /** The course of a plan route, refused as not found outside the request's scope. */
   const courseOf = async (req) => getCourse(db, visibleRecord(db, await classScope(db, req), "course", idOf(req.params.id)));
   // What a write on a page adds or changes is kept with its author (planning-page-insights D2).
@@ -306,9 +353,9 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   api("get", "/curricula", async (req) => ({ curricula: listCurricula(db, await classScope(db, req), { insights: true }), programmes: listProgrammes(db).map(({ id, name, code }) => ({ id, name, code })) }));
   frameApi("post", "/curricula", (req) => createCurriculum(db, req.body ?? {}));
   // The whole curriculum, or with `grade` what the page of that grade shows (`curriculum-grades`).
-  api("get", "/curricula/:id", async (req) => getCurriculum(db, idOf(req.params.id), await classScope(db, req), { username: identityOf(req), grade: viewOf(req).grade }));
+  api("get", "/curricula/:id", async (req) => getCurriculum(db, idOf(req.params.id), await classScope(db, req), { username: identityOf(req), grade: viewOf(req).grade, ...(await lineShown(req)) }));
   // The curriculum's first page: the subject over its grades, the blocks by title alone.
-  api("get", "/curricula/:id/subject", async (req) => subjectOf(db, idOf(req.params.id), await classScope(db, req)));
+  api("get", "/curricula/:id/subject", async (req) => subjectOf(db, idOf(req.params.id), await classScope(db, req), await lineShown(req)));
   frameApi("patch", "/curricula/:id", (req) => renameCurriculum(db, idOf(req.params.id), req.body ?? {}));
   // Confirmed on the page with the number of courses that use it; cannot be undone.
   frameApi("delete", "/curricula/:id", async (req) => deleteCurriculum(db, idOf(req.params.id), await classScope(db, req)));
@@ -353,29 +400,40 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
 
   // ----------------------------------------------------------- competences
 
+  // The competences of the line the page shows (`curriculum-lines`): changed by whoever may change that line.
   // Each write answers the curriculum as it stands, as its page draws it; the removal also how many ticks went.
-  const ofCurriculum = (id, change) => {
-    const curriculumId = curriculumOfCompetence(db, id);
-    change();
-    return getCurriculum(db, curriculumId);
+  const inLine = async (req, res, curriculumId, change) => {
+    const line = await lineToChange(req, curriculumId);
+    return offerUndo(undo, req, res, write(() => withLineChange(db, { lineId: line.id }, change, onPage(req))), { kind: "curriculum", id: curriculumId });
   };
-  frameApi("post", "/curricula/:id/competences", (req) => {
+  api("post", "/curricula/:id/competences", async (req, res) => {
     const id = idOf(req.params.id);
-    const added = addCompetence(db, id, req.body ?? {}, onPage(req));
+    const added = await inLine(req, res, id, (lineId) => addCompetence(db, lineId, req.body ?? {}, onPage(req)));
     return { added, ...getCurriculum(db, id) };
   });
-  frameApi("patch", "/competences/:id", (req) => {
-    const id = idOf(req.params.id);
-    return ofCurriculum(id, () => updateCompetence(db, id, req.body ?? {}, onPage(req)));
-  });
-  frameApi("put", "/competences/:id/move", (req) => {
-    const id = idOf(req.params.id);
-    return ofCurriculum(id, () => moveCompetence(db, id, req.body ?? {}));
-  });
-  frameApi("delete", "/competences/:id", (req, res) => {
+  api("patch", "/competences/:id", async (req, res) => {
     const id = idOf(req.params.id);
     const curriculumId = curriculumOfCompetence(db, id);
-    return { ...offerUndo(undo, req, res, withoutCompetence(db, id), { kind: "curriculum", id: curriculumId }), ...getCurriculum(db, curriculumId) };
+    await inLine(req, res, curriculumId, (lineId) => updateCompetence(db, lineId, id, req.body ?? {}, onPage(req)));
+    return getCurriculum(db, curriculumId);
+  });
+  api("put", "/competences/:id/move", async (req, res) => {
+    const id = idOf(req.params.id);
+    const curriculumId = curriculumOfCompetence(db, id);
+    await inLine(req, res, curriculumId, (lineId) => moveCompetence(db, lineId, id, req.body ?? {}));
+    return getCurriculum(db, curriculumId);
+  });
+  api("delete", "/competences/:id", async (req, res) => {
+    const id = idOf(req.params.id);
+    const curriculumId = curriculumOfCompetence(db, id);
+    return { ...(await inLine(req, res, curriculumId, (lineId) => removeCompetence(db, lineId, id))), ...getCurriculum(db, curriculumId) };
+  });
+  // What a block covers in the line: `{ blockId, competenceId, covered }` adds or takes one away, `{ blockId, competences }` replaces them all.
+  api("put", "/curricula/:id/covers", async (req, res) => {
+    const id = idOf(req.params.id);
+    const body = req.body ?? {};
+    const covered = await inLine(req, res, id, (lineId) => (body.competences !== undefined ? setBlockCompetences(db, lineId, body.blockId, body.competences) : setCover(db, lineId, body.blockId, body.competenceId, body.covered)));
+    return { covered, ...getCurriculum(db, id) };
   });
   // The legal competences (legal-competences L1, L4): the same four, and a removal that takes no competence and no tick with it.
   const ofLegal = (id, change) => {
@@ -399,14 +457,16 @@ export function registerPlanRoutes(router, { db, handle, startPage, periods = []
   frameApi("delete", "/legal-competences/:id", (req, res) => {
     const id = idOf(req.params.id);
     const curriculumId = curriculumOfLegalCompetence(db, id);
-    // `unlinked`: the competences that lost it, since `competences` is the curriculum's list.
-    const { competences: unlinked, ...removed } = offerUndo(undo, req, res, withoutLegalCompetence(db, id), { kind: "curriculum", id: curriculumId });
-    return { ...removed, unlinked, ...getCurriculum(db, curriculumId) };
+    // `unlinked`: the competences of the line shown that lost it, since `competences` is the line's list.
+    const { competences, ...removed } = offerUndo(undo, req, res, withoutLegalCompetence(db, id), { kind: "curriculum", id: curriculumId });
+    const shown = getCurriculum(db, curriculumId, null, { lineId: lineAsked(req) }).line?.id ?? null;
+    return { ...removed, unlinked: competences.filter((each) => each.lineId === shown).map(({ id: competenceId, name }) => ({ id: competenceId, name })), ...getCurriculum(db, curriculumId) };
   });
   // One tick of a page, by its path, or of an online test itself, by its setup (D2).
-  api("put", "/curricula/:id/ticks", (req) => {
+  api("put", "/curricula/:id/ticks", async (req) => {
     const id = idOf(req.params.id);
-    inCurriculum(req, id, () => setTick(db, id, req.body ?? {}));
+    const line = await lineToChange(req, id);
+    inCurriculum(req, id, () => write(() => setTick(db, line.id, req.body ?? {})));
     return getCurriculum(db, id);
   });
   // ------------------------------------------------------------- forecasts

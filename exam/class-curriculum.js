@@ -1,29 +1,30 @@
 /**
- * The layer a class holds over the school's curricula (`class-curriculum`,
- * class-curriculum design 2 to 4, 7): where it teaches a block when that is
- * not where the school does, what a block needs before it can start, and who
- * teaches a subject in a class.
+ * Where blocks are taught and what they need (`class-curriculum`,
+ * `curriculum-lines`, curriculum-lines design 4, class-curriculum design 3,
+ * 7): where a line places a block when that is not where the school does,
+ * what a block needs before it can start, and who teaches a subject in a
+ * class.
  *
- * A class over its school years is `{ letters, entry }` (`cohortOf` in
- * `classes.js`); what it holds is keyed by the two and belongs to no school
- * year. Only the departure is stored: a class without a row for a block
- * follows the school, a place that is the school's is never written, and the
- * school moving a block onto a class's place takes the row away (migration
- * 067).
+ * Only the departure is stored (`line_block`, migration 068): a line without
+ * a row for a block follows the school, a place that is the school's is never
+ * written, and the school moving a block onto a line's place takes the row
+ * away. A class is taught where the line it follows places a block, or,
+ * planned for itself, where its own copy does (`effectiveLine` in
+ * `lines.js`); a class's copy is a line like any other here.
  *
- * `placesOf` is the one reading of "where does this class teach this block".
+ * `placesOf` is the one reading of "where does this line teach this block".
  * The board, a course's scope (`course-scope.js`), what a course owes
  * (`competences.js`), the lesson log and the MCP tools all ask it.
  *
- * Who may call is decided by the routes and the MCP tools (`classLayerGate`
- * in `class-board.js`); nothing here asks.
+ * Who may call is decided by the routes and the MCP tools (`mayChangeLine`
+ * in `lines.js`); nothing here asks.
  */
 
-import { classesOfCohort, ConflictError, currentYear, InvalidInputError, NotFoundError, now } from "./classes.js";
+import { classesOfCohort, currentYear, InvalidInputError, NotFoundError, now, ConflictError } from "./classes.js";
 
-/** Whether the database holds the class layer yet (migration 067). */
+/** Whether the database holds the places of lines yet (migration 068). */
 export function hasClassLayer(db) {
-  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'class_block'").get() !== undefined;
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'line_block'").get() !== undefined;
 }
 
 /** The grades a programme's table of lessons covers, and so the board: 1 to 5. */
@@ -38,21 +39,21 @@ export const semesterLabel = ({ grade, semester }) => `${grade} ${semester === 1
 // ---------------------------------------------------------------- the places
 
 /**
- * Where each block of curriculum `curriculumId` is taught for the class over
- * the years `cohort`, or with null for the school: a map from the block's id
- * to `{ id, title, position, grade, semester, school: { grade, semester },
- * moved, by, at }`, in the order of the school's blocks. `grade` and
- * `semester` are the class's place when it holds one, else the block's own;
- * `moved` says that the class departs, `by` and `at` who placed it and when.
+ * Where each block of curriculum `curriculumId` is taught in line `lineId`,
+ * or with null for the school: a map from the block's id to `{ id, title,
+ * position, grade, semester, school: { grade, semester }, moved, by, at }`,
+ * in the order of the school's blocks. `grade` and `semester` are the line's
+ * place when it holds one, else the block's own; `moved` says that the line
+ * departs, `by` and `at` who placed it and when.
  */
-export function placesOf(db, curriculumId, cohort = null) {
+export function placesOf(db, curriculumId, lineId = null) {
   const places = new Map();
   if (curriculumId === null || curriculumId === undefined) return places;
   const own = new Map(
-    cohort && hasClassLayer(db)
+    lineId !== null && lineId !== undefined && hasClassLayer(db)
       ? db
-          .prepare("SELECT t.block_id, t.grade, t.semester, t.by, t.at FROM class_block t JOIN curriculum_block b ON b.id = t.block_id WHERE b.curriculum_id = ? AND t.letters = ? AND t.entry = ?")
-          .all(curriculumId, cohort.letters, cohort.entry)
+          .prepare("SELECT t.block_id, t.grade, t.semester, t.by, t.at FROM line_block t JOIN curriculum_block b ON b.id = t.block_id WHERE b.curriculum_id = ? AND t.line_id = ?")
+          .all(curriculumId, lineId)
           .map((row) => [row.block_id, row])
       : []
   );
@@ -86,65 +87,52 @@ export function lessonsIn(db, programmeId, curriculumId) {
 }
 
 /**
- * Places block `blockId` for the class over the years `cohort` of programme
- * `programmeId` in `place`, `{ grade, semester }`, or with null returns it to
- * the school's standard. A place that is the school's takes the departure
- * back, so nothing is stored for it. Refused for a block whose curriculum is
- * no subject of the programme, and for a grade the programme names no lessons
- * of the subject for. Changes nothing in the block, for the school or for any
- * other class. Answers the block's entry of `placesOf`.
+ * Whether curriculum `curriculumId` is taught in `grade` (`class-curriculum`,
+ * "The board shows where a line or a class departs from the school"): by
+ * programme `programmeId` when one is named - a class's, or the one a line's
+ * board is shown for -, else by any programme that holds the curriculum. A
+ * curriculum no programme holds is taught in every grade of the board.
  */
-export function setClassBlock(db, { cohort, programmeId }, blockId, place, { username = null, at = now() } = {}) {
-  if (!cohort || programmeId === null || programmeId === undefined) throw new NotFoundError("exam.errors.classCurriculum.noProgramme");
+function taughtIn(db, curriculumId, grade, programmeId = null) {
+  if (programmeId !== null && programmeId !== undefined) {
+    const lessons = lessonsIn(db, programmeId, curriculumId);
+    if (lessons === null) throw new NotFoundError("exam.errors.curriculum.noBlock");
+    return lessons[grade - 1] > 0;
+  }
+  const rows = db.prepare(`SELECT lessons_${grade} AS n FROM programme_subject WHERE curriculum_id = ?`).all(curriculumId);
+  return rows.length === 0 || rows.some((row) => row.n > 0);
+}
+
+/**
+ * Places block `blockId` in line `lineId` in `place`, `{ grade, semester }`,
+ * or with null returns it to the school's standard. A place that is the
+ * school's takes the departure back, so nothing is stored for it. Refused for
+ * a block of another curriculum than the line's, and for a grade without
+ * lessons of the subject (`taughtIn`, by `programmeId` when given). Changes
+ * nothing in the block, for the school or for any other line. Answers the
+ * block's entry of `placesOf`.
+ */
+export function setLineBlock(db, lineId, blockId, place, { programmeId = null, username = null, at = now() } = {}) {
+  const line = Number.isInteger(lineId) ? db.prepare("SELECT id, curriculum_id FROM line WHERE id = ?").get(lineId) : null;
+  if (!line) throw new NotFoundError("exam.errors.lines.none");
   const block = blockRow(db, blockId);
-  const lessons = lessonsIn(db, programmeId, block.curriculum_id);
-  if (lessons === null) throw new NotFoundError("exam.errors.curriculum.noBlock");
-  const gone = () => db.prepare("DELETE FROM class_block WHERE letters = ? AND entry = ? AND block_id = ?").run(cohort.letters, cohort.entry, blockId);
+  if (block.curriculum_id !== line.curriculum_id) throw new NotFoundError("exam.errors.curriculum.noBlock");
+  if (programmeId !== null && programmeId !== undefined && lessonsIn(db, programmeId, block.curriculum_id) === null) throw new NotFoundError("exam.errors.curriculum.noBlock");
+  const gone = () => db.prepare("DELETE FROM line_block WHERE line_id = ? AND block_id = ?").run(lineId, blockId);
   if (place === null || place === undefined) gone();
   else {
     const { grade, semester } = place;
     if (!boardGrades.includes(grade) || (semester !== 1 && semester !== 2)) throw new InvalidInputError("exam.errors.classCurriculum.place");
-    if (lessons[grade - 1] === 0) throw new InvalidInputError("exam.errors.classCurriculum.notTaught", { title: block.title, grade });
+    if (!taughtIn(db, block.curriculum_id, grade, programmeId)) throw new InvalidInputError("exam.errors.classCurriculum.notTaught", { title: block.title, grade });
     if (grade === block.grade && semester === block.semester) gone();
     else {
       db.prepare(
-        `INSERT INTO class_block (letters, entry, block_id, grade, semester, by, at) VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (letters, entry, block_id) DO UPDATE SET grade = excluded.grade, semester = excluded.semester, by = excluded.by, at = excluded.at`
-      ).run(cohort.letters, cohort.entry, blockId, grade, semester, username, at);
+        `INSERT INTO line_block (line_id, block_id, grade, semester, by, at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (line_id, block_id) DO UPDATE SET grade = excluded.grade, semester = excluded.semester, by = excluded.by, at = excluded.at`
+      ).run(lineId, blockId, grade, semester, username, at);
     }
   }
-  return placesOf(db, block.curriculum_id, cohort).get(blockId);
-}
-
-const classBlockRow = (db, cohort, blockId) => {
-  const row = db.prepare("SELECT * FROM class_block WHERE letters = ? AND entry = ? AND block_id = ?").get(cohort.letters, cohort.entry, blockId);
-  return row ? { ...row } : null;
-};
-
-/**
- * Runs a change of where a class teaches block `blockId` that can be undone:
- * `{ answer, restore }`, `restore` null when nothing changed. Undo puts the
- * departure back as it was, also "none", and is refused once it was changed
- * again or the block is gone.
- */
-export function withClassBlockChange(db, cohort, blockId, change) {
-  const before = classBlockRow(db, cohort, blockId);
-  const answer = change();
-  const after = JSON.stringify(classBlockRow(db, cohort, blockId));
-  if (after === JSON.stringify(before)) return { answer, restore: null };
-  return {
-    answer,
-    restore() {
-      if (JSON.stringify(classBlockRow(db, cohort, blockId)) !== after || !db.prepare("SELECT 1 FROM curriculum_block WHERE id = ?").get(blockId)) throw new ConflictError("exam.errors.undo.changed");
-      db.prepare("DELETE FROM class_block WHERE letters = ? AND entry = ? AND block_id = ?").run(cohort.letters, cohort.entry, blockId);
-      // The school may have moved the block onto the place the class had: then there is no departure to put back.
-      const school = db.prepare("SELECT grade, semester FROM curriculum_block WHERE id = ?").get(blockId);
-      if (before && (before.grade !== school.grade || before.semester !== school.semester)) {
-        const columns = Object.keys(before);
-        db.prepare(`INSERT INTO class_block (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(...Object.values(before));
-      }
-    },
-  };
+  return placesOf(db, block.curriculum_id, lineId).get(blockId);
 }
 
 // ------------------------------------------------------------------ the needs

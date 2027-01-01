@@ -572,7 +572,9 @@ export class CompetenceTicks {
     if (derived) {
       return h("span", { class: `sl-exam-tick-cell${rule}` }, h("span", { ...shared, class: "sl-exam-tick is-derived", role: "checkbox", "aria-checked": "true", "aria-disabled": "true", title: t("exam.competences.derivedHint") }));
     }
-    const box = h("input", { ...shared, type: "checkbox", class: "sl-exam-tick", checked: item.competences.includes(competence.id) });
+    // Only a competence one of the item's blocks covers can be ticked, and only by who may change the line shown.
+    const offered = !item.coverable || item.coverable.includes(competence.id) || item.competences.includes(competence.id);
+    const box = h("input", { ...shared, type: "checkbox", class: "sl-exam-tick", checked: item.competences.includes(competence.id), disabled: !this.may || !offered, title: offered ? null : t("exam.competences.notCovered") });
     box.addEventListener("change", () => this.change(item, competence, box.checked));
     return h("label", { class: `sl-exam-tick-cell${rule}` }, box);
   }
@@ -595,7 +597,8 @@ export class CompetenceTicks {
     chip.addEventListener("click", () => {
       if (this.open?.open && this.open.item === item.id) return this.open.close();
       const content = competenceBoxes({
-        competences: this.all,
+        competences: this.offered(item),
+        disabled: !this.may,
         legend: t("exam.competences.of", { item: label }),
         focusKey: `tick-chip-${item.id}`,
         lane: (competence) => this.lane(competence),
@@ -625,10 +628,22 @@ export class CompetenceTicks {
     return t("exam.competences.chipOf", { text: t("exam.competences.chip", { count: this.all.filter((competence) => hasIt(item, competence.id)).length }), item: label });
   }
 
-  /** The boxes of `item` for a sheet at the side: what the chip's popover holds elsewhere. */
+  /** Whether the session may change the ticks: those of the line shown are whoever's may change that line. */
+  get may() {
+    return this.view.data.line?.may !== false;
+  }
+
+  /** The competences that can be ticked on `item`: those its blocks cover in the line shown (`curriculum-lines`), and what it carries. */
+  offered(item) {
+    const coverable = new Set(item.coverable ?? this.all.map((competence) => competence.id));
+    return this.all.filter((competence) => coverable.has(competence.id) || hasIt(item, competence.id));
+  }
+
+  /** The boxes of `item` for a sheet at the side: what the chip's popover holds elsewhere. Only what its blocks cover, and not changeable for a session that may not change the line. */
   boxes(item, label) {
     return competenceBoxes({
-      competences: this.all,
+      competences: this.offered(item),
+      disabled: !this.may,
       legend: t("exam.competences.of", { item: label }),
       focusKey: `tick-chip-${item.id}`,
       lane: (competence) => this.lane(competence),
@@ -671,6 +686,7 @@ export class CompetenceTicks {
       const stored = now.get(item.id);
       if (!stored || !carries(item)) continue;
       item.competences = stored.competences ?? [];
+      if (stored.coverable) item.coverable = stored.coverable;
       if (stored.derivedCompetences) item.derivedCompetences = stored.derivedCompetences;
     }
     this.settle();
@@ -772,10 +788,12 @@ export class CompetenceTicks {
 
 /**
  * The curriculum's section that lists its legal competences and its
- * competences and changes them, over the page `view`. Both are the frame of
- * the curriculum (`competences`): a session that may not change it
- * (`view.frame`) reads them as text, with no control that adds, renames,
- * places, moves or removes one.
+ * competences and changes them, over the page `view`. The legal competences
+ * are the frame of the curriculum (`competences`): a session that may not
+ * change it (`view.frame`) reads them as text. The competences are those of
+ * the line the page shows (`curriculum-lines`): a session that may not change
+ * that line (`view.data.line.may`) reads them as text, with no control that
+ * adds, renames, places, moves or removes one.
  */
 export class CompetenceList {
   constructor(view) {
@@ -785,6 +803,11 @@ export class CompetenceList {
   /** Whether the session may change the frame; a page that does not say so may. */
   get frame() {
     return this.view.frame !== false;
+  }
+
+  /** Whether the session may change the competences of the line shown; without a line there is none to change. */
+  get mayLine() {
+    return this.view.data.line?.may === true;
   }
 
   get foldKey() {
@@ -861,7 +884,7 @@ export class CompetenceList {
         ? this.rows(null)
         : h("p", { class: "sl-exam-competences-empty" }, t("exam.competences.empty"))
       : grades.map((grade) => this.gradeGroup(grade, grades.length > 1 || view.data.grade === undefined));
-    const foot = flat && this.frame ? h("div", { class: "sl-exam-block-add sl-exam-competences-foot" }, this.addRow(null, this.newGrade), this.addLegalRow(this.newGrade)) : null;
+    const foot = flat && (this.frame || this.mayLine) ? h("div", { class: "sl-exam-block-add sl-exam-competences-foot" }, this.mayLine ? this.addRow(null, this.newGrade) : null, this.frame ? this.addLegalRow(this.newGrade) : null) : null;
     return h(
       "section",
       { class: "sl-exam-competences" },
@@ -888,7 +911,9 @@ export class CompetenceList {
     const legal = this.legal.filter((each) => each.grade === grade);
     const unlinked = this.of(null).filter((each) => each.taughtGrade === grade);
     // On the page of a grade, another grade's legal competences are listed for the competences shown here; they are added on that grade's page or on the first page.
-    const adds = this.frame && (view.data.grade === undefined || view.data.grade === grade);
+    const here = view.data.grade === undefined || view.data.grade === grade;
+    const adds = this.frame && here;
+    const addsOwn = this.mayLine && here;
     const href = view.gradeHref?.(grade) ?? null;
     return h(
       "section",
@@ -898,10 +923,10 @@ export class CompetenceList {
         "ol",
         { class: "sl-exam-legal-list", "data-grade": String(grade) },
         legal.map((each, index) => this.group(each, index, legal)),
-        unlinked.length > 0 ? this.unlinkedGroup(unlinked, grade, adds) : null
+        unlinked.length > 0 ? this.unlinkedGroup(unlinked, grade, addsOwn) : null
       ),
       // A grade without a legal competence can begin with a competence of its own, as a curriculum without legal competences does.
-      adds ? h("div", { class: "sl-exam-block-add sl-exam-competences-foot" }, legal.length === 0 && unlinked.length === 0 ? this.addRow(null, grade) : null, this.addLegalRow(grade)) : null
+      adds || addsOwn ? h("div", { class: "sl-exam-block-add sl-exam-competences-foot" }, addsOwn && legal.length === 0 && unlinked.length === 0 ? this.addRow(null, grade) : null, adds ? this.addLegalRow(grade) : null) : null
     );
   }
 
@@ -1021,7 +1046,7 @@ export class CompetenceList {
         remove
       ),
       this.rows(legal),
-      h("div", { class: "sl-exam-competence-add" }, this.addRow(legal))
+      this.mayLine ? h("div", { class: "sl-exam-competence-add" }, this.addRow(legal)) : null
     );
   }
 
@@ -1045,11 +1070,13 @@ export class CompetenceList {
         h("span", { class: "sl-exam-legal-places sl-exam-quiet" }, place),
         legal.taughtGrade && legal.taughtGrade !== legal.grade ? h("span", { class: "sl-exam-shift" }, shiftWord(legal.taughtGrade < legal.grade ? "forward" : "back")) : null
       ),
-      this.rows(legal)
+      this.rows(legal),
+      // The legal competence is the administration's; its competences in the line shown are whoever's may change that line.
+      this.mayLine ? h("div", { class: "sl-exam-competence-add" }, this.addRow(legal)) : null
     );
   }
 
-  /** A competence for a session that may not change the frame: its label and name as text, its semester and the grade it is taught in in words. */
+  /** A competence for a session that may not change the line shown: its label and name as text, its semester and the grade it is taught in in words. */
   rowRead(competence) {
     const { view } = this;
     return h(
@@ -1086,7 +1113,7 @@ export class CompetenceList {
 
   row(competence, index, members) {
     const { view } = this;
-    if (!this.frame) return this.rowRead(competence);
+    if (!this.mayLine) return this.rowRead(competence);
     const name = competenceName(competence);
     const url = `/competences/${competence.id}`;
     const handle = h(

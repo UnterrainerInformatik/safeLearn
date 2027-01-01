@@ -38,9 +38,10 @@
 **Wants:** a template of KKs for the GKs of the subject, and a plan of which semester of which grade each is taught in. Teachers start from it.
 
 **Today**
-- This is the school's standard: KKs per GK with grade and semester, blocks with grade and semester. Changed by an admin alone, on the board and on the curriculum's pages.
-- A KK is added on the board: choose the subject, open a GK in the sheet (its row or its pencil), field "Neue Kernkompetenz".
+- The FV's plan is a line ("Vorlage", `curriculum-lines`): KKs per GK with grade and semester, which KKs each block covers, and where the line teaches a block when that is not where the school does. Every teacher creates a line and owns it; an admin makes one the subject's default line, which every class follows that chose none.
+- A KK is added in the line: on the curriculum's first page with the line chosen in the band, or on the board with the line chosen in the selector (open a block or a GK in the sheet, field "Neue Kernkompetenz").
+- The school's standard - the blocks and their places - stays the admin's.
 
 **Missing**
-- **The FV's plan is a template, and templates do not exist yet.** Decided (2027-01-01): the school's standard stays the admin's; the FV's plan of KKs and semesters is a template that teachers take (backlog, "Vorlagen: eine Ebene zwischen Schule und Klasse"). For now every teacher may do the FV's work; FV as a role of its own comes later.
+- **FV is no role.** Every teacher may do the FV's work; which line is the default is the admin's to say. FV as a role of its own comes later.
 - **The FV cannot add a block.** Decided (2027-01-01): the FV adds blocks of the subject for everybody (`Podman`), and teachers use them. Today adding a block is the admin's, and a block that exists stands in the school's standard at once.

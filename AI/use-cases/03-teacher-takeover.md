@@ -6,12 +6,13 @@ and other blocks than the class has followed so far.
 ## UC-O1: Take the class over and see where it stands
 
 **Today**
-- A class is one class over its school years (`4CHIF` and `5CHIF`): its layer, with every departure the former teacher entered, stays.
+- A class is one class over its school years (`4CHIF` and `5CHIF`): the line it follows, or its own planning with everything the former teacher changed, stays.
 - The board of the class shows by a key date what was held and assessed in the earlier years. The right to change the subject in the class follows the timetable of the current school year, so it passes to the new teacher without anything being done.
 - A course can mark pages, online tests and whole blocks as done earlier.
 
 **Missing**
-- **The departures are not signed.** The new teacher sees that the class departs from the school, not who decided it or with which line (template) the class was taught. With templates: the class keeps the template it chose; see the decision in the backlog entry.
+- Done (`curriculum-lines`): the sheet of the subject names the line the class follows with its owners, or "eigene Planung seit ..., kopiert von ...". Who moved a single block is told at the brick.
+- The past is not kept apart: a class that changes its line changes it for all its years (`line-takeover`, UC-O2).
 
 ## UC-O2: Plan anew for oneself
 

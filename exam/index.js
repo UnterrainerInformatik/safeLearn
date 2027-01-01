@@ -153,7 +153,7 @@ function buildRouter(db, startPage, periods, retentionYears, renderHandout, rend
   registerClassRoutes(router, { db, handle, startPage, retentionYears, periods, undo, ...held });
   registerCalendarRoutes(router, { db, handle, startPage, periods, undo, ...held });
   registerPlanRoutes(router, { db, handle, startPage, periods, undo, renderPage, renderHandout, ...held });
-  registerBoardRoutes(router, { db, handle, startPage, undo });
+  registerBoardRoutes(router, { db, handle, startPage, undo, ...held });
   registerGradebookRoutes(router, { db, handle, startPage });
   registerPoolRoutes(router, { db, handle, startPage });
   registerPoolEditRoutes(router, { db, handle, startPage });
@@ -218,6 +218,8 @@ function buildRouter(db, startPage, periods, retentionYears, renderHandout, rend
         .then((i18n) => {
           const answer = { error: readableMessage(error, i18n) };
           if (error.problems) answer.problems = error.problems.map((problem) => ({ ...problem, message: readableMessage(problem, i18n) }));
+          // Who can instead, and what stands in the way, for the page to name (`curriculum-lines`).
+          for (const field of ["owners", "classes", "blocks"]) if (Array.isArray(error[field])) answer[field] = error[field];
           res.status(status).json(answer);
         })
         .catch(next);

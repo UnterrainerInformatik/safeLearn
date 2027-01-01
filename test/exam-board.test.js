@@ -2,7 +2,9 @@
  * The board of a study programme and of a class (`class-curriculum`), in the
  * browser: the grid of subjects and semesters, a block moved by dragging and
  * by keyboard with its announcement and Undo, a class's departure with its
- * marker and arrow, what a block needs, the key date with both fillings, the
+ * marker and arrow, a line's board with its owners and the copy offered to
+ * anybody else, the line a class follows and the way back to one, what a
+ * block covers, what a block needs, the key date with both fillings, the
  * competences edited in the row and in the sheet, the sheet's three states
  * kept in the address, who may change what, both themes and a phone's width.
  *
@@ -18,16 +20,17 @@ import path from "node:path";
 import { after, afterEach, before, beforeEach, describe, test } from "node:test";
 
 import { applicationUrl, click, eventually, keepEvidenceOnFailure, openPage, reauthenticate, setPreferences, sharedSession, shutdown, useExamModule } from "./harness.js";
-import { setBlockNeeds } from "../exam/class-curriculum.js";
+import { setBlockNeeds, setLineBlock } from "../exam/class-curriculum.js";
 import { createClass, createCourse, createYear, setCurrentYear, updateCourse } from "../exam/classes.js";
-import { addCompetence, addLegalCompetence, setTick } from "../exam/competences.js";
+import { addCompetence, addLegalCompetence } from "../exam/competences.js";
 import { addBlock, addItems, createCurriculum } from "../exam/curriculum.js";
 import { openDatabase } from "../exam/db.js";
 import { parsePeriods } from "../exam/client/periods.js";
 import { createColumn, setResult } from "../exam/gradebook.js";
+import { createLine } from "../exam/lines.js";
 import { setProgramme } from "../exam/programmes.js";
 import { scanFiles } from "../obsidian.js";
-import { enterLessons, enterTeacher } from "./exam-fixtures.js";
+import { defaultLine, enterLessons, enterTeacher, tickItem } from "./exam-fixtures.js";
 
 const schoolPeriods = "1=08:00-08:50,2=08:55-09:45";
 // With the school's periods, so a course's lesson log shows its plan and the blocks beside it.
@@ -98,6 +101,14 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     await click(page, ".sl-exam-undo-notices .sl-exam-undo");
   };
   const sheetText = (page) => page.$eval(".sl-exam-board-sheet", (sheet) => sheet.innerText);
+  /** The entries of the switch between the school's standard, the lines and the classes, by their group; the chosen one with a star. */
+  const layers = (page) =>
+    page.$eval('[data-focus="layer"]', (select) =>
+      Object.fromEntries([
+        ["", [...select.children].filter((child) => child.tagName === "OPTION").map((option) => `${option.innerText}${option.selected ? "*" : ""}`)],
+        ...[...select.querySelectorAll("optgroup")].map((group) => [group.label, [...group.querySelectorAll("option")].map((option) => `${option.innerText}${option.selected ? "*" : ""}`).sort()]),
+      ])
+    );
 
   before(async () => {
     student = await sharedSession("student");
@@ -128,9 +139,11 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
       const pose = subject("BPOSE", "Programming", [["Loops", 1, 1, null], ["Threads", 5, 1, pages.info]]);
       const legal = addLegalCompetence(db, wmc.id, { grade: 5, name: "Parallel systems" });
       const legal4 = addLegalCompetence(db, wmc.id, { grade: 4, name: "Distributed systems" });
+      // The default line `Standard`, owned by nobody: each competence is covered by the block of its page and ticked there.
+      const standard = defaultLine(db, wmc.id);
       const competence = (legalId, name, corpusPath) => {
-        const id = addCompetence(db, wmc.id, { name, legalId });
-        setTick(db, wmc.id, { path: corpusPath, competenceId: id, ticked: true });
+        const id = addCompetence(db, standard, { name, legalId });
+        tickItem(db, standard, id, { path: corpusPath });
         return id;
       };
       const competences = { rest: competence(legal4, "Develop REST", pages.basics), k8s: competence(legal4, "Run Kubernetes", pages.queries), cqrs: competence(legal, "Explain CQRS", pages.panache) };
@@ -158,17 +171,22 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
       const column = createColumn(db, last.courseId, { kind: "plusminus", date: `${start - 1}-11-03`, competences: [competences.rest] });
       setResult(db, column.id, "board-pupil", { mark: "+" });
       hold(klassNow.courseId, `${start}-09-02`, pages.panache);
-      made = { wmc, pose, programme, legal, competences, klass: klassNow };
+      // A colleague's line, a copy of `Standard` that teaches Kubernetes a semester later.
+      const colleague = createLine(db, wmc.id, { name: "Colleague", copyOf: standard }, { username: "board-colleague" });
+      setLineBlock(db, colleague, wmc.blocks.Kubernetes, { grade: 5, semester: 1 }, { programmeId: programme, username: "board-colleague" });
+      made = { wmc, pose, programme, legal, competences, klass: klassNow, standard, colleague };
     } finally {
       db.close();
     }
   });
 
-  // Each check starts from the school's standard: what an earlier one left in the class's layer is gone.
+  // Each check starts from the same lines: the default line `Standard` without owners, the colleague's line, and a fresh
+  // copy of `Standard` that is the teacher's; no class has chosen a line or is planned for itself.
   beforeEach(() => {
     const { db } = openDatabase(run.databasePath);
     try {
-      db.exec("DELETE FROM class_block; DELETE FROM class_competence; DELETE FROM competence WHERE class_letters IS NOT NULL");
+      db.exec("DELETE FROM class_line; DELETE FROM line WHERE name IS NULL OR name NOT IN ('Standard', 'Colleague')");
+      made.mine = createLine(db, made.wmc.id, { name: "Mine", copyOf: made.standard }, { username: teacher.username.toLowerCase() });
     } finally {
       db.close();
     }
@@ -178,7 +196,7 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     await shutdown();
   });
 
-  test("the school's standard: the grid, a block moved by keyboard with its announcement and Undo, a need added and what stands before it; no calendar", async () => {
+  test("the school's standard: the grid, a block moved by keyboard with its announcement and Undo, a need added and what stands before it; no calendar; no competences, and the way to the default line", async () => {
     const page = admin.page;
     const { wmc, pose, programme } = made;
     await openPage(page, `/exam/programmes/${programme}`, ".sl-exam-board-brick");
@@ -192,9 +210,11 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     // No calendar: the key date and the filling are off, and the page says why.
     assert.equal(await page.$eval(".sl-exam-board-range", (range) => range.disabled), true);
     assert.deepEqual(await page.$$eval(".sl-exam-board-fill button", (buttons) => buttons.map((button) => button.disabled)), [true, true]);
-    assert.match(await page.$eval(".sl-exam-board-no-calendar", (note) => note.innerText), /no calendar/);
+    assert.match(await page.$eval(".sl-exam-board-no-calendar", (note) => note.innerText), /The school's standard has no calendar/);
     assert.equal(await page.$(".sl-exam-board-line"), null);
     assert.match(await sheetText(page), /To agree[^]*You change the school's standard[^]*Before what it needs \(0\)[^]*In the same semester \(0\)/);
+    // The switch: the school's standard, the lines of the programme's subjects named with their subject, the classes.
+    assert.deepEqual(await layers(page), { "": ["The school's standard*"], Lines: ["BWMC: Colleague", "BWMC: Mine", "BWMC: Standard"], Classes: ["5XHBT"] });
     await shot(page, "school");
 
     // Alt and the arrows move a brick one semester; the move is announced, the focus stays, Undo takes it back.
@@ -217,6 +237,9 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     await page.waitForFunction(() => /Needs \(1\)/.test(document.querySelector(".sl-exam-board-sheet")?.innerText ?? ""), { timeout: 10000 });
     assert.match(page.url(), new RegExp(`[?&]block=${wmc.blocks.Queues}\\b`));
     assert.match(await sheetText(page), /Queues[^]*School\s+5 SS[^]*Needs \(1\)[^]*Architecture[^]*stands before it[^]*Needed by \(0\)/);
+    // What a block covers belongs to a line: the school's sheet says so and offers no means to add.
+    assert.match(await sheetText(page), /The school's standard holds no competences; they belong to the lines\.\s*Open the default line Standard/);
+    assert.equal(await page.$('[data-focus="cover-add"]'), null);
     assert.equal(await page.$$eval(".sl-exam-board-links .sl-exam-board-need", (lines) => lines.length), 1);
     assert.equal(await page.$eval(brick(wmc.blocks.Architecture), (element) => element.classList.contains("is-related")), true);
     // An admin adds a need by searching: Threads of the other subject, which stands in the same semester as nothing here.
@@ -240,28 +263,174 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     assert.equal(back.status, 200);
     assert.equal((await api(admin, `/curriculum-blocks/${wmc.blocks.Queues}/needs`, { method: "PUT", body: { needs: [wmc.blocks.Architecture] } })).status, 200);
 
-    // The school's competences are an admin's to word on the board: the row's field stores the school's own text, with no mark of a class.
-    const { competences } = made;
-    const row = () => page.$$eval(".sl-exam-board-competence", (list) => list.map((each) => each.innerText.replace(/\s+/g, " ").trim()));
-    const reword = async (text) => {
-      await click(page, `[data-competence="${competences.rest}"]`);
-      await page.waitForSelector(`[data-competence-field="${competences.rest}"]`, { timeout: 10000 });
-      await page.$eval(`[data-competence-field="${competences.rest}"]`, (field) => field.select());
-      await page.keyboard.type(text);
-      await page.keyboard.press("Enter");
-    };
-    await openPage(page, `/exam/programmes/${programme}?subject=${wmc.id}`, ".sl-exam-board-competence");
-    assert.deepEqual(await row(), ["4.1.1 Develop REST", "4.1.2 Run Kubernetes", "5.1.1 Explain CQRS"]);
-    await reword("Develop REST services");
-    assert.deepEqual(await eventually(row, (list) => list.length === 3 && /services/.test(list.join())), ["4.1.1 Develop REST services", "4.1.2 Run Kubernetes", "5.1.1 Explain CQRS"]);
-    assert.equal((await api(admin, `/curricula/${wmc.id}/subject`)).json.competences.find((each) => each.id === competences.rest).name, "Develop REST services");
-    await reword("Develop REST");
-    assert.deepEqual(await eventually(row, (list) => list.length === 3 && !/services/.test(list.join())), ["4.1.1 Develop REST", "4.1.2 Run Kubernetes", "5.1.1 Explain CQRS"]);
+    // A subject chosen on the school's standard: its row shows no competence and no field, says that they belong to lines and leads to the default line's board.
+    await openPage(page, `/exam/programmes/${programme}?subject=${wmc.id}`, ".sl-exam-board-competences-none");
+    assert.equal(await page.$(".sl-exam-board-competence"), null);
+    assert.equal(await page.$("[data-legal-edit]"), null, "no pencil: the school's standard holds no competences");
+    assert.match(await page.$eval(".sl-exam-board-competences-none", (note) => note.innerText.replace(/\s+/g, " ")), /The school's standard holds no competences; they belong to the lines\. Open the default line Standard/);
+    assert.match(await page.$eval(".sl-exam-board-competences-none a", (link) => link.getAttribute("href")), new RegExp(`^/exam/programmes/${programme}\\?(.*&)?line=${made.standard}\\b`));
+    await click(page, ".sl-exam-board-competences-none a");
+    await page.waitForFunction(() => /line Standard/.test(document.querySelector("#markdown-content h1")?.innerText ?? ""), { timeout: 20000 });
+    await page.waitForSelector(".sl-exam-board-brick", { timeout: 20000 });
+    // An admin changes every line: the line without owners is the administration's.
+    assert.equal(await page.$eval("#markdown-content h1", (heading) => heading.innerText.trim()), "BWMC: line Standard (nobody)");
+    assert.equal(await page.$$eval(`.sl-exam-board-cell[data-subject="${wmc.id}"] .sl-exam-board-brick[data-draggable]`, (list) => list.length), 4);
+    assert.equal(await page.$$eval(`.sl-exam-board-cell[data-subject="${pose.id}"] .sl-exam-board-brick[data-draggable]`, (list) => list.length), 0, "another subject stands as the school has it");
   });
 
-  test("a class's board as its teacher: the own subject dragged with marker, arrow and Undo, back to the standard; the colleague's subject for reading", async () => {
+  test("a line's board as its owner: the heading, the address, no calendar, a block moved with marker, arrow and Undo; competences in the row and the sheet; what a block covers", async () => {
+    const page = teacher.page;
+    const { wmc, pose, programme, competences, legal, mine, standard } = made;
+    await openPage(page, `/exam/programmes/${programme}?line=${mine}`, ".sl-exam-board-brick");
+    assert.match(await page.$eval("#markdown-content h1", (heading) => heading.innerText.trim()), /^BWMC: line Mine \(.+\)$/);
+    assert.match(page.url(), new RegExp(`[?&]line=${mine}\\b`));
+    assert.equal((await layers(page)).Lines.find((each) => each.endsWith("*")), "BWMC: Mine*");
+    // A line has no calendar: no key date, no date line, no filling.
+    assert.equal(await page.$eval(".sl-exam-board-range", (range) => range.disabled), true);
+    assert.deepEqual(await page.$$eval(".sl-exam-board-fill button", (buttons) => buttons.map((button) => button.disabled)), [true, true]);
+    assert.match(await page.$eval(".sl-exam-board-no-calendar", (note) => note.innerText), /A line has no calendar/);
+    assert.equal(await page.$(".sl-exam-board-line"), null);
+    assert.equal(await page.$(".sl-exam-board-done"), null);
+    // The row of the line's subject says whose it is; every other row stands as the school has it, for reading.
+    assert.match(await page.$eval(`[data-subject-head="${wmc.id}"]`, (head) => head.innerText), /your line/);
+    assert.doesNotMatch(await page.$eval(`[data-subject-head="${pose.id}"]`, (head) => head.innerText), /your/);
+    assert.equal(await page.$$eval(`.sl-exam-board-cell[data-subject="${wmc.id}"] .sl-exam-board-brick[data-draggable]`, (list) => list.length), 4);
+    assert.equal(await page.$$eval(`.sl-exam-board-cell[data-subject="${pose.id}"] .sl-exam-board-brick[data-draggable]`, (list) => list.length), 0);
+    assert.match(await sheetText(page), /You change the line Mine of BWMC[^]*Departures of Mine \(0\)/);
+    assert.equal(await page.$('[data-focus="copy-line"]'), null, "no copy is offered to an owner");
+
+    // By keyboard: the line's place, a marker in the school's, one arrow, announced with the line's name, Undo.
+    await page.focus(brick(wmc.blocks.Kubernetes));
+    await altArrow(page, "ArrowRight");
+    assert.deepEqual(await eventually(() => bricks(page, wmc.id), (list) => list.includes("Kubernetes 5 WS")), ["Backend 4 WS", "Architecture 5 WS", "Kubernetes 5 WS", "Queues 5 SS"]);
+    assert.match(await eventually(() => announced(page), (text) => /Kubernetes stands in 5 WS in the line Mine now/.test(text)), /Kubernetes stands in 5 WS in the line Mine now/);
+    assert.equal(await eventually(() => focusedBlock(page), String(wmc.blocks.Kubernetes)), String(wmc.blocks.Kubernetes));
+    assert.match(await page.$eval(brick(wmc.blocks.Kubernetes), (element) => element.innerText), /School: 4 SS/);
+    assert.equal(await page.$eval(`${cell(wmc.id, 4, 2)} .sl-exam-board-marker`, (marker) => marker.innerText.trim()), "Kubernetes: the school here, Mine in 5 WS");
+    await page.waitForSelector(".sl-exam-board-links .sl-exam-board-departure", { timeout: 10000 });
+    assert.equal(await page.$$eval(".sl-exam-board-links .sl-exam-board-departure", (arrows) => arrows.length), 1);
+    assert.match(await sheetText(page), /Kubernetes[^]*School\s+4 SS[^]*Mine\s+5 WS, departs[^]*Back to the standard/);
+    await shot(page, "line-departure");
+    // The school's standard and the line it was copied from stay.
+    const placeOf = async (address) => (await api(teacher, address)).json.subjects.find((each) => each.curriculumId === wmc.id).blocks.filter((block) => block.title === "Kubernetes").map((block) => [block.grade, block.semester]);
+    assert.deepEqual(await placeOf(`/programmes/${programme}/board`), [[4, 2]]);
+    assert.deepEqual(await placeOf(`/programmes/${programme}/lines/${standard}/board`), [[4, 2]]);
+    assert.deepEqual(await placeOf(`/programmes/${programme}/lines/${mine}/board`), [[5, 1]]);
+    await undo(page);
+    assert.deepEqual(await eventually(() => bricks(page, wmc.id), (list) => list.includes("Kubernetes 4 SS")), ["Backend 4 WS", "Kubernetes 4 SS", "Architecture 5 WS", "Queues 5 SS"]);
+    assert.equal(await page.$(".sl-exam-board-marker"), null);
+    // Dragged as well; a brick of another subject does not move and says why.
+    await drag(page, brick(wmc.blocks.Kubernetes), cell(wmc.id, 5, 2));
+    assert.deepEqual(await eventually(() => bricks(page, wmc.id), (list) => list.includes("Kubernetes 5 SS")), ["Backend 4 WS", "Architecture 5 WS", "Queues 5 SS", "Kubernetes 5 SS"]);
+    assert.equal((await api(teacher, `/programmes/${programme}/lines/${mine}/blocks/${wmc.blocks.Kubernetes}`, { method: "PUT", body: { school: true } })).status, 200);
+    await page.focus(brick(pose.blocks.Threads));
+    await altArrow(page, "ArrowRight");
+    assert.match(await eventually(() => announced(page), (text) => /is a line of another subject/.test(text)), /Mine is a line of another subject; BPOSE is shown as the school has it/);
+    assert.deepEqual(await bricks(page, pose.id), ["Loops 1 WS", "Threads 5 WS"]);
+
+    // The subject chosen: the line's competences in the row, one field at a time; the sheet names the line and its owners.
+    const row = () => page.$$eval(".sl-exam-board-competence", (list) => list.map((each) => each.innerText.replace(/\s+/g, " ").trim()));
+    await openPage(page, `/exam/programmes/${programme}?line=${mine}&subject=${wmc.id}`, ".sl-exam-board-competence");
+    assert.deepEqual(await row(), ["4.1.1 Develop REST", "4.1.2 Run Kubernetes", "5.1.1 Explain CQRS"]);
+    assert.match(await sheetText(page), /Web and Mobile Computing[^]*Line[^]*Mine\. Owners: .+\.[^]*Competences of the regulation \(2\)/);
+    await click(page, `[data-competence="${competences.rest}"]`);
+    await page.waitForSelector(`[data-competence-field="${competences.rest}"]`, { timeout: 10000 });
+    assert.equal(await page.$$eval("[data-competence-field]", (fields) => fields.length), 1, "one field, every other competence is still text");
+    await page.keyboard.type("Develop REST services");
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await eventually(row, (list) => /services/.test(list.join())), ["4.1.1 Develop REST services", "4.1.2 Run Kubernetes", "5.1.1 Explain CQRS"]);
+    assert.match(await eventually(() => announced(page), (text) => /Competence saved in Mine/.test(text)), /Competence saved in Mine/);
+    assert.equal(await page.$(".sl-exam-board-mark"), null, "a line has no marks of a class");
+    assert.deepEqual((await api(teacher, `/lines/${standard}`)).json.competences.map((each) => each.name), ["Develop REST", "Run Kubernetes", "Explain CQRS"], "the line it was copied from keeps its wording");
+    // In the sheet: the pencil opens a legal competence; one is added to the line and stands, covered by no block, in the first semester of its grade.
+    await click(page, `[data-legal-edit="${legal}"]`);
+    await page.waitForSelector(`[data-add-to="${legal}"]`, { timeout: 10000 });
+    assert.equal(await page.$eval(`[data-legal-edit="${legal}"]`, (button) => `${button.title} ${button.getAttribute("aria-pressed")}`), "Edit the competences of 5.1 true");
+    await page.type(`[data-add-to="${legal}"]`, "Use Kafka Streams");
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await eventually(row, (list) => list.length === 4), ["4.1.1 Develop REST services", "4.1.2 Run Kubernetes", "5.1.1 Explain CQRS", "5.1.2 Use Kafka Streams"]);
+    const kafka = (await api(teacher, `/lines/${mine}`)).json.competences.find((each) => each.name === "Use Kafka Streams");
+    assert.deepEqual(kafka.blocks, []);
+    assert.equal(await page.$eval(`[data-competence="${kafka.id}"]`, (element) => getComputedStyle(element.closest(".sl-exam-board-cell")).gridColumnStart), "10");
+
+    // A block chosen: what it covers in the line, one of the line's competences added, taken away again, a new one covered at once.
+    await click(page, brick(wmc.blocks.Backend));
+    await page.waitForSelector('[data-focus="cover-add"]', { timeout: 10000 });
+    const covered = () => page.$$eval(".sl-exam-board-sheet [data-comp] .sl-exam-board-label", (labels) => labels.map((label) => label.innerText.trim()));
+    assert.deepEqual(await covered(), ["4.1.1"]);
+    assert.deepEqual(await page.$$eval('[data-focus="cover-add"] option', (options) => options.map((option) => option.innerText)), ["Add a competence …", "4.1.2 Run Kubernetes", "5.1.1 Explain CQRS", "5.1.2 Use Kafka Streams"]);
+    await page.select('[data-focus="cover-add"]', String(kafka.id));
+    assert.deepEqual(await eventually(covered, (list) => list.length === 2), ["4.1.1", "5.1.2"]);
+    assert.match(await eventually(() => announced(page), (text) => /Backend now covers 5\.1\.2/.test(text)), /Backend now covers 5\.1\.2/);
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus ?? null), "cover-add");
+    assert.match(await sheetText(page), /Competences \(2\)[^]*4\.1 Distributed systems[^]*5\.1 Parallel systems/);
+    await shot(page, "line-block-sheet");
+    await click(page, `.sl-exam-board-sheet [data-remove-comp="${kafka.id}"]`);
+    assert.deepEqual(await eventually(covered, (list) => list.length === 1), ["4.1.1"]);
+    assert.match(await eventually(() => announced(page), (text) => /Backend no longer covers 5\.1\.2/.test(text)), /Backend no longer covers 5\.1\.2/);
+    assert.ok((await api(teacher, `/lines/${mine}`)).json.competences.some((each) => each.id === kafka.id), "taken out of what the block covers, it stays in the line");
+    await page.type('[data-focus="cover-new"]', "Secure REST");
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await eventually(covered, (list) => list.length === 2), ["4.1.1", "4.1.3"]);
+    const held = (await api(teacher, `/lines/${mine}`)).json;
+    assert.deepEqual(held.competences.find((each) => each.name === "Secure REST").blocks, [wmc.blocks.Backend]);
+    assert.equal((await api(teacher, `/lines/${standard}`)).json.competences.length, 3);
+    // Removed from the line in the subject's sheet: announced with the ticks that went.
+    await openPage(page, `/exam/programmes/${programme}?line=${mine}&subject=${wmc.id}&legal=${legal}`, `[data-remove-comp="${competences.cqrs}"]`);
+    await click(page, `[data-remove-comp="${competences.cqrs}"]`);
+    assert.deepEqual(await eventually(row, (list) => list.length === 4 && !/CQRS/.test(list.join())), ["4.1.1 Develop REST services", "4.1.3 Secure REST", "4.1.2 Run Kubernetes", "5.1.1 Use Kafka Streams"]);
+    assert.match(await eventually(() => announced(page), (text) => /removed from Mine/.test(text)), /Competence .Explain CQRS. removed from Mine\. 1 tick went with it\./);
+    await undo(page);
+    assert.deepEqual(await eventually(row, (list) => list.length === 5), ["4.1.1 Develop REST services", "4.1.3 Secure REST", "4.1.2 Run Kubernetes", "5.1.1 Explain CQRS", "5.1.2 Use Kafka Streams"]);
+  });
+
+  test("a colleague's line: no brick moves, the sheet names the owners and offers a copy, which is the session's own; a student has no board", async () => {
+    const page = teacher.page;
+    const { wmc, programme, colleague, competences } = made;
+    await openPage(page, `/exam/programmes/${programme}?line=${colleague}`, ".sl-exam-board-brick");
+    assert.equal(await page.$eval("#markdown-content h1", (heading) => heading.innerText.trim()), "BWMC: line Colleague (board-colleague)");
+    // The line's own place shows as a class's does: the words, the marker, one arrow.
+    assert.deepEqual(await bricks(page, wmc.id), ["Backend 4 WS", "Architecture 5 WS", "Kubernetes 5 WS", "Queues 5 SS"]);
+    assert.equal(await page.$eval(`${cell(wmc.id, 4, 2)} .sl-exam-board-marker`, (marker) => marker.innerText.trim()), "Kubernetes: the school here, Colleague in 5 WS");
+    assert.equal(await page.$$eval(".sl-exam-board-brick[data-draggable]", (list) => list.length), 0);
+    assert.doesNotMatch(await page.$eval(`[data-subject-head="${wmc.id}"]`, (head) => head.innerText), /your line/);
+    assert.match(await sheetText(page), /The line Colleague is changed by its owners: board-colleague\.[^]*To plan in your own way, copy Colleague/);
+    await page.focus(brick(wmc.blocks.Backend));
+    await altArrow(page, "ArrowRight");
+    assert.match(await eventually(() => announced(page), (text) => /changed by its owners/.test(text)), /board-colleague/);
+    assert.deepEqual(await bricks(page, wmc.id), ["Backend 4 WS", "Architecture 5 WS", "Kubernetes 5 WS", "Queues 5 SS"]);
+    const refused = await api(teacher, `/programmes/${programme}/lines/${colleague}/blocks/${wmc.blocks.Backend}`, { method: "PUT", body: { grade: 4, semester: 2 } });
+    assert.deepEqual([refused.status, refused.json.owners.map((owner) => owner.username)], [403, ["board-colleague"]]);
+    // Its competences are text in the row and in the sheet, with no pencil.
+    await click(page, `[data-subject-head="${wmc.id}"]`);
+    await page.waitForSelector(".sl-exam-board-competence", { timeout: 10000 });
+    assert.equal(await page.$eval(`[data-competence="${competences.rest}"]`, (element) => element.tagName), "DIV");
+    assert.equal(await page.$("[data-legal-edit]"), null);
+    assert.match(await page.$eval(".sl-exam-board-competences-head", (head) => head.innerText), /read only/);
+    await shot(page, "line-foreign");
+    // The copy: named, created, and opened as the session's own line with everything the line held.
+    await page.type('[data-focus="copy-line-name"]', "Copy of Colleague");
+    await click(page, '[data-focus="copy-line"]');
+    await page.waitForFunction(() => /line Copy of Colleague/.test(document.querySelector("#markdown-content h1")?.innerText ?? ""), { timeout: 20000 });
+    await page.waitForSelector(".sl-exam-board-brick[data-draggable]", { timeout: 20000 });
+    assert.match(await page.$eval(`[data-subject-head="${wmc.id}"]`, (head) => head.innerText), /your line/);
+    assert.deepEqual(await bricks(page, wmc.id), ["Backend 4 WS", "Architecture 5 WS", "Kubernetes 5 WS", "Queues 5 SS"]);
+    assert.match(await sheetText(page), /You change the line Copy of Colleague of BWMC/);
+    // A name that is taken is told, and the page stays.
+    await openPage(page, `/exam/programmes/${programme}?line=${colleague}`, '[data-focus="copy-line-name"]');
+    await page.type('[data-focus="copy-line-name"]', "Mine");
+    await click(page, '[data-focus="copy-line"]');
+    await page.waitForFunction(() => /already has a line named Mine/.test(document.body.innerText), { timeout: 10000 });
+    assert.match(page.url(), new RegExp(`line=${colleague}\\b`));
+    // A student has no board of a line.
+    assert.equal((await api(student, `/programmes/${programme}/lines/${colleague}/board`)).status, 403);
+    assert.equal((await api(student, `/curricula/${wmc.id}/lines`)).status, 403);
+  });
+
+  test("a class's board as its teacher: the own subject dragged cuts the class loose, with marker, arrow and Undo; back to the standard; the colleague's subject for reading", async () => {
     const page = teacher.page;
     const { wmc, pose, klass } = made;
+    const follows = async () => (await api(teacher, `/classes/${klass.id}/curriculum`)).json.subjects.find((each) => each.curriculumId === wmc.id).follows;
     await openPage(page, `/exam/classes/${klass.id}/curriculum`, ".sl-exam-board-brick");
     assert.equal(await page.$eval("#markdown-content h1", (heading) => heading.innerText.trim()), "Curriculum of 5XHBT");
     assert.match(await page.$eval(`[data-subject-head="${wmc.id}"]`, (head) => head.innerText), /your subject/);
@@ -275,29 +444,37 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
       `5 SS ${yearOf(start).name.slice(2)}`,
     ]);
     assert.equal(await page.$$eval(".sl-exam-board-semester.is-running", (heads) => heads.length), 1);
+    assert.deepEqual([(await follows()).own, (await follows()).line.name], [false, "Standard"]);
 
-    // Dragged into 5 WS: the brick says where the school has it, a marker stands there, an arrow leads over.
+    // Dragged into 5 WS: the class is planned for itself from now on, which the page says with the line's name; the brick
+    // says where the school has it, a marker stands there, an arrow leads over.
     await drag(page, brick(wmc.blocks.Kubernetes), cell(wmc.id, 5, 1));
     assert.deepEqual(await eventually(() => bricks(page, wmc.id), (list) => list.includes("Kubernetes 5 WS")), ["Backend 4 WS", "Architecture 5 WS", "Kubernetes 5 WS", "Queues 5 SS"]);
     assert.match(await page.$eval(brick(wmc.blocks.Kubernetes), (element) => element.innerText), /School: 4 SS/);
     assert.equal(await page.$eval(`${cell(wmc.id, 4, 2)} .sl-exam-board-marker`, (marker) => marker.innerText.trim()), "Kubernetes: the school here, 5XHBT in 5 WS");
     await page.waitForSelector(".sl-exam-board-links .sl-exam-board-departure", { timeout: 10000 });
-    assert.match(await eventually(() => announced(page), (text) => /Kubernetes now stands in 5 WS for 5XHBT/.test(text)), /Kubernetes now stands in 5 WS for 5XHBT/);
+    assert.match(
+      await eventually(() => announced(page), (text) => /Kubernetes now stands in 5 WS for 5XHBT/.test(text)),
+      /5XHBT now plans this subject for itself: a copy of the line Standard\. The line stays as it is\. Kubernetes now stands in 5 WS for 5XHBT/
+    );
     assert.equal(await eventually(() => focusedBlock(page), String(wmc.blocks.Kubernetes)), String(wmc.blocks.Kubernetes));
     assert.match(await sheetText(page), /Kubernetes[^]*School\s+4 SS[^]*5XHBT\s+5 WS, departs[^]*Back to the standard/);
+    assert.deepEqual([(await follows()).own, (await follows()).line.copiedFrom.name], [true, "Standard"]);
     await shot(page, "class-departure");
     // The page as it stands, for a look in another browser (`SAFELEARN_TEST_SHOTS`): its styles read from the repository.
     if (shots) await writeFile(path.join(shots, "board-class.html"), (await page.content()).replace(/<script\b[^]*?<\/script>/g, "").replace(/(href|src)="\/(?!\/)/g, `$1="file://${path.join(import.meta.dirname, "..")}/`));
-    // The school's standard and the lesson log follow: the first unchanged, the second with the block moved in.
-    const school = await api(teacher, `/programmes/${made.programme}/board`);
-    assert.equal(school.status, 200, JSON.stringify(school.json).slice(0, 300));
-    assert.deepEqual(school.json.subjects.find((each) => each.curriculumId === wmc.id).blocks.filter((block) => block.title === "Kubernetes").map((block) => [block.grade, block.semester]), [[4, 2]], JSON.stringify(Object.keys(school.json)));
+    // The school's standard, the line and the lesson log follow: the first two unchanged, the third with the block moved in.
+    const placeOf = async (address) => (await api(teacher, address)).json.subjects.find((each) => each.curriculumId === wmc.id).blocks.filter((block) => block.title === "Kubernetes").map((block) => [block.grade, block.semester]);
+    assert.deepEqual(await placeOf(`/programmes/${made.programme}/board`), [[4, 2]]);
+    assert.deepEqual(await placeOf(`/programmes/${made.programme}/lines/${made.standard}/board`), [[4, 2]]);
     const plan = (await api(teacher, `/courses/${klass.courseId}/plan`)).json;
     assert.deepEqual(plan.movedIn.map((each) => [each.title, each.school]), [["Kubernetes", { grade: 4, semester: 2 }]]);
     assert.equal(plan.classBoard.href, `/exam/classes/${klass.id}/curriculum`);
+    // Undo takes the move and the copy back: the class follows the line again.
     await undo(page);
     assert.deepEqual(await eventually(() => bricks(page, wmc.id), (list) => list.includes("Kubernetes 4 SS")), ["Backend 4 WS", "Kubernetes 4 SS", "Architecture 5 WS", "Queues 5 SS"]);
     assert.equal(await page.$(".sl-exam-board-marker"), null);
+    assert.deepEqual([(await follows()).own, (await follows()).line.name], [false, "Standard"]);
     // By keyboard, then back with the sheet's button.
     await page.focus(brick(wmc.blocks.Kubernetes));
     await altArrow(page, "ArrowRight");
@@ -322,6 +499,7 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     await page.waitForFunction(() => /Threads/.test(document.querySelector(".sl-exam-board-sheet h2")?.innerText ?? ""), { timeout: 10000 });
     assert.match(await sheetText(page), /Who teaches BPOSE in 5XHBT changes it/);
     assert.equal(await page.$('[data-focus="need-search"]'), null, "needs are an admin's");
+    assert.equal(await page.$('[data-focus="cover-add"]'), null, "what a colleague's block covers is not the session's");
     // The school's standard is every teacher's to read, and nobody's but an admin's to change.
     await openPage(page, `/exam/programmes/${made.programme}`, ".sl-exam-board-brick");
     assert.equal(await page.$$eval(".sl-exam-board-brick[data-draggable]", (list) => list.length), 0);
@@ -335,6 +513,10 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     // A student has no board.
     assert.equal((await api(student, `/classes/${klass.id}/curriculum`)).status, 403);
     assert.equal((await api(student, `/programmes/${made.programme}/board`)).status, 403);
+    // An admin changes the planning of every class.
+    await openPage(admin.page, `/exam/classes/${klass.id}/curriculum`, ".sl-exam-board-brick");
+    assert.equal(await admin.page.$$eval(".sl-exam-board-brick[data-draggable]", (list) => list.length), 6);
+    assert.match(await sheetText(admin.page), /You change the curriculum of 5XHBT in every subject/);
   });
 
   test("the key date: the line, held and assessed by the day, a block left open, an earlier day and back to today", async () => {
@@ -359,7 +541,7 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     assert.ok(inside, "the key date's line stands in the running semester");
     await shot(page, "class-held");
 
-    // Assessed: Backend's competence was assessed last year, Kubernetes' never.
+    // Assessed, by what the blocks cover in the line the class follows: Backend's competence was assessed last year, Kubernetes' never.
     await click(page, '[data-focus="fill-assessed"]');
     await page.waitForFunction(() => document.querySelector('[data-focus="fill-assessed"]')?.getAttribute("aria-pressed") === "true", { timeout: 10000 });
     assert.match(page.url(), /[?&]fill=assessed\b/);
@@ -379,18 +561,26 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     assert.doesNotMatch(page.url(), /date=/);
   });
 
-  test("competences: the row of a chosen subject edited in place, the sheet's wording, strike, own competence and the way back; highlighting", async () => {
+  test("a class's competences and its line: the row edited in place cuts the class loose and is marked; a competence of its own, one removed; the line chosen with the proposed first; the way back told and confirmed; highlighting", async () => {
     const page = teacher.page;
-    const { wmc, klass, competences, legal } = made;
+    const { wmc, klass, competences, legal, standard, mine, colleague } = made;
     await openPage(page, `/exam/classes/${klass.id}/curriculum?subject=${wmc.id}`, ".sl-exam-board-competence");
     const row = () => page.$$eval(".sl-exam-board-competence", (list) => list.map((each) => each.innerText.replace(/\s+/g, " ").trim()));
+    const followsText = () => page.$eval("[data-follows]", (told) => `${told.dataset.follows}: ${told.innerText.replace(/\s+/g, " ").trim()}`);
     assert.deepEqual(await row(), ["4.1.1 Develop REST", "4.1.2 Run Kubernetes", "5.1.1 Explain CQRS"]);
     assert.equal(await page.$eval(`[data-subject-head="${wmc.id}"]`, (head) => head.getAttribute("aria-pressed")), "true");
     assert.match(await sheetText(page), /Web and Mobile Computing[^]*Lessons a week[^]*grade 4: 3, grade 5: 3[^]*Competences of the regulation \(2\)[^]*4\.1 Distributed systems[^]*5\.1 Parallel systems/);
-    // Each competence stands in the semester of the block that carries it.
+    // Each competence stands in the semester of the block that covers it.
     assert.equal(await page.$eval(`[data-competence="${competences.k8s}"]`, (element) => getComputedStyle(element.closest(".sl-exam-board-cell")).gridColumnStart), "9");
+    // The sheet first says which line the class follows, and offers the lines: those of the class's teachers first.
+    assert.equal(await followsText(), `${standard}: Follows the default line Standard (nobody).`);
+    assert.deepEqual(await page.$$eval('[data-focus="follow-line"] optgroup', (groups) => groups.map((group) => [group.label, [...group.querySelectorAll("option")].map((option) => `${option.innerText.replace(/ \(.*\)$/, "")}${option.selected ? "*" : ""}`)])), [
+      ["Of the teachers of this class", ["Mine"]],
+      ["Other lines", ["Colleague", "Standard*"]],
+    ]);
+    assert.match(await sheetText(page), /The first change made here gives 5XHBT its own planning, a copy of the line/);
 
-    // A click opens one field; Escape keeps the wording, Enter stores the class's own.
+    // A click opens one field; Escape keeps the wording, Enter stores the class's own - the first change, which cuts the class loose.
     await click(page, `[data-competence="${competences.cqrs}"]`);
     await page.waitForSelector(`[data-competence-field="${competences.cqrs}"]`, { timeout: 10000 });
     await page.keyboard.type(" and more");
@@ -401,12 +591,18 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     await page.waitForSelector(`[data-competence-field="${competences.cqrs}"]`, { timeout: 10000 });
     await page.keyboard.type("Explain CQRS and event sourcing");
     await page.keyboard.press("Enter");
-    assert.deepEqual(await eventually(row, (list) => /event sourcing/.test(list.join())), ["4.1.1 Develop REST", "4.1.2 Run Kubernetes", "5.1.1 Explain CQRS and event sourcing changed in 5XHBT"]);
-    assert.match(await eventually(() => announced(page), (text) => /Wording changed for 5XHBT/.test(text)), /The school's standard stays/);
-    assert.equal((await api(teacher, `/curricula/${wmc.id}/subject`)).json.competences.find((each) => each.id === competences.cqrs).name, "Explain CQRS");
+    assert.deepEqual(await eventually(row, (list) => /event sourcing/.test(list.join())), ["4.1.1 Develop REST", "4.1.2 Run Kubernetes", "5.1.1 Explain CQRS and event sourcing differs from Standard"]);
+    assert.match(
+      await eventually(() => announced(page), (text) => /Wording changed for 5XHBT/.test(text)),
+      /5XHBT now plans this subject for itself: a copy of the line Standard\. The line stays as it is\. Wording changed for 5XHBT/
+    );
+    assert.equal((await api(teacher, `/lines/${standard}`)).json.competences.find((each) => each.id === competences.cqrs).name, "Explain CQRS", "the line keeps its wording");
+    assert.match(await followsText(), /^own: Own planning since .+, copied from Standard\.$/);
+    // The mark names the line and stays inside its competence.
+    assert.ok(await page.$eval(`[data-competence="${competences.cqrs}"]`, (element) => element.querySelector(".sl-exam-board-mark").getBoundingClientRect().right <= element.getBoundingClientRect().right + 0.5), "the mark stays inside its competence");
+    assert.equal(await page.$eval('[data-focus="follow-line"]', (select) => select.getAttribute("aria-label")), "Back to a line");
 
-    // In the sheet: the legal competence opened, the way back to the school's wording, a strike, a competence of the class's own.
-    // The pencil at the legal competence opens it, as its row does.
+    // In the sheet: the pencil at the legal competence opens it; a competence of the class's own; one removed from the class's planning.
     assert.equal(await page.$eval(`[data-legal-edit="${legal}"]`, (button) => `${button.title} ${button.getAttribute("aria-pressed")}`), "Edit the competences of 5.1 false");
     await click(page, `[data-legal-edit="${legal}"]`);
     await page.waitForSelector(`[data-comp="${competences.cqrs}"] input`, { timeout: 10000 });
@@ -414,28 +610,56 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
     assert.equal(await page.$eval(`[data-legal-toggle="${legal}"]`, (button) => button.getAttribute("aria-expanded")), "true");
     assert.match(page.url(), new RegExp(`legal=${legal}\\b`));
     assert.match(await page.$eval(`[data-legal-item="${legal}"]`, (item) => item.innerText), /Regulation\s+5 WS[^]*School\s+5\.[^]*5XHBT\s+5\.[^]*Carried by[^]*Architecture/);
-    await click(page, `[data-comp="${competences.cqrs}"] button[title^="Back to the school's wording"]`);
-    assert.deepEqual(await eventually(row, (list) => !/changed/.test(list.join())), ["4.1.1 Develop REST", "4.1.2 Run Kubernetes", "5.1.1 Explain CQRS"]);
+    assert.equal(await page.$eval(`[data-comp="${competences.cqrs}"] .sl-exam-board-mark`, (mark) => `${mark.innerText}|${mark.title}`), "differs from Standard|In the line: Explain CQRS");
     await page.type(`[data-add-to="${legal}"]`, "Use Kafka Streams");
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => /5XHBT only/.test(document.querySelector(".sl-exam-board-sheet")?.innerText ?? ""), { timeout: 10000 });
     assert.match(await page.$eval(`[data-legal-item="${legal}"] .sl-exam-board-comps`, (list) => list.innerText.replace(/\s+/g, " ")), /5\.1\.2[^]*5XHBT only/);
-    await click(page, `[data-comp="${competences.cqrs}"] button[title^="Strike competence"]`);
-    await page.waitForFunction(() => /struck in 5XHBT/.test(document.querySelector(".sl-exam-board-sheet")?.innerText ?? ""), { timeout: 10000 });
-    // Struck: out of the row, kept in the sheet with its label, the own one's label unchanged.
-    assert.deepEqual(await row(), ["4.1.1 Develop REST", "4.1.2 Run Kubernetes", "5.1.2 Use Kafka Streams 5XHBT only"]);
     await shot(page, "class-competences");
-    await click(page, `[data-comp="${competences.cqrs}"] button[title^="Take"]`);
-    assert.deepEqual(await eventually(row, (list) => list.length === 4), ["4.1.1 Develop REST", "4.1.2 Run Kubernetes", "5.1.1 Explain CQRS", "5.1.2 Use Kafka Streams 5XHBT only"]);
-    // Nothing of the class's shows in the school's standard.
-    assert.deepEqual((await api(teacher, `/programmes/${made.programme}/board`)).json.subjects.find((each) => each.curriculumId === wmc.id).competences.map((each) => each.name), ["Develop REST", "Run Kubernetes", "Explain CQRS"]);
+    await click(page, `[data-remove-comp="${competences.cqrs}"]`);
+    assert.deepEqual(await eventually(row, (list) => !/CQRS/.test(list.join()) && list.length === 3), ["4.1.1 Develop REST", "4.1.2 Run Kubernetes", "5.1.1 Use Kafka Streams 5XHBT only"]);
+    assert.match(await eventually(() => announced(page), (text) => /removed from the planning of 5XHBT/.test(text)), /removed from the planning of 5XHBT\. 1 tick went with it\./);
+    // Nothing of the class's shows in the line, and the school's standard holds no competence at all.
+    assert.deepEqual((await api(teacher, `/lines/${standard}`)).json.competences.map((each) => each.name), ["Develop REST", "Run Kubernetes", "Explain CQRS"]);
+    assert.deepEqual((await api(teacher, `/programmes/${made.programme}/board`)).json.subjects.find((each) => each.curriculumId === wmc.id).competences, []);
+
+    // The way back to a line: first what the class loses, by name; kept when cancelled; confirmed, the class follows and its copy is gone.
+    await page.select('[data-focus="follow-line"]', String(standard));
+    await click(page, '[data-focus="follow-do"]');
+    await page.waitForSelector(".sl-exam-board-back", { timeout: 10000 });
+    assert.match(await page.$eval(".sl-exam-board-back", (group) => group.innerText.replace(/\s+/g, " ")), /Back to the line Standard\?[^]*5XHBT gives up its own planning[^]*Competence .Use Kafka Streams., which the line does not hold\.[^]*This cannot be undone\./);
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus ?? null), "back-confirm");
+    await shot(page, "class-way-back");
+    await click(page, '[data-focus="back-cancel"]');
+    await page.waitForFunction(() => document.querySelector(".sl-exam-board-back") === null, { timeout: 10000 });
+    assert.match(await followsText(), /^own: /);
+    await page.select('[data-focus="follow-line"]', String(standard));
+    await click(page, '[data-focus="follow-do"]');
+    await page.waitForSelector('[data-focus="back-confirm"]', { timeout: 10000 });
+    await click(page, '[data-focus="back-confirm"]');
+    assert.deepEqual(await eventually(row, (list) => /CQRS/.test(list.join())), ["4.1.1 Develop REST", "4.1.2 Run Kubernetes", "5.1.1 Explain CQRS"]);
+    assert.equal(await followsText(), `${standard}: Follows the line Standard (nobody).`);
+    assert.equal(await page.$(".sl-exam-board-back"), null, "the question is gone once it is answered");
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus ?? null), "follow-line");
+    assert.match(await eventually(() => announced(page), (text) => /now follows/.test(text)), /5XHBT now follows the line Standard in BWMC/);
+    assert.equal(await page.$(".sl-exam-board-mark"), null);
+
+    // Another line chosen: at once, and the board shows where that line teaches its blocks, with one arrow.
+    await page.select('[data-focus="follow-line"]', String(colleague));
+    await click(page, '[data-focus="follow-do"]');
+    assert.deepEqual(await eventually(() => bricks(page, wmc.id), (list) => list.includes("Kubernetes 5 WS")), ["Backend 4 WS", "Architecture 5 WS", "Kubernetes 5 WS", "Queues 5 SS"]);
+    assert.match(await followsText(), new RegExp(`^${colleague}: Follows the line Colleague \\(board-colleague\\)\\.$`));
+    assert.match(await page.$eval(brick(wmc.blocks.Kubernetes), (element) => element.innerText), /School: 4 SS/);
+    assert.equal(await page.$eval(`${cell(wmc.id, 4, 2)} .sl-exam-board-marker`, (marker) => marker.innerText.trim()), "Kubernetes: the school here, 5XHBT in 5 WS");
+    await page.waitForSelector(".sl-exam-board-links .sl-exam-board-departure", { timeout: 10000 });
+    assert.equal(await page.$$eval(".sl-exam-board-links .sl-exam-board-departure", (arrows) => arrows.length), 1);
+    assert.equal((await api(teacher, `/classes/${klass.id}/curriculum/subjects/${wmc.id}/line`, { method: "PUT", body: { lineId: mine } })).json.followed, true);
 
     // Pointing at a legal competence marks the bricks that carry it.
+    await openPage(page, `/exam/classes/${klass.id}/curriculum?subject=${wmc.id}`, `[data-legal-toggle="${legal}"]`);
     await page.hover(`[data-legal-toggle="${legal}"]`);
     assert.deepEqual(await eventually(() => page.$$eval(".sl-exam-board-brick.is-highlighted", (list) => list.map((each) => each.querySelector(".sl-exam-board-brick-title").lastChild.textContent.trim())), (list) => list.length > 0), ["Architecture"]);
-    // The own competence removed again; Escape on the board gives the subject up.
-    const own = (await api(teacher, `/classes/${klass.id}/curriculum`)).json.subjects.find((each) => each.curriculumId === wmc.id).competences.find((each) => each.own);
-    assert.equal((await api(teacher, `/classes/${klass.id}/curriculum/competences/${own.id}`, { method: "DELETE" })).status, 200);
+    // Escape on the board gives the subject up.
     await page.focus(`[data-subject-head="${wmc.id}"]`);
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => document.querySelector(".sl-exam-board-competence") === null, { timeout: 10000 });
@@ -495,7 +719,75 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
       assert.ok(below, "the sheet stands below the board");
       assert.ok(await page.evaluate(() => document.querySelector(".sl-exam-board-scroll").scrollWidth > document.querySelector(".sl-exam-board-scroll").clientWidth), "the board scrolls in its own frame");
       await shot(page, "class-phone");
+
+      // What came with the lines, at a phone's width and in both themes: every text readable on its ground, nothing wider than the screen.
+      const narrow = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1 && [...document.querySelectorAll(".sl-exam-board-sheet *")].every((element) => element.getBoundingClientRect().right <= window.innerWidth + 1));
+      const faint = (selectors) =>
+        page.evaluate((list) => {
+          const channels = (colour) => colour.match(/[\d.]+/g).map(Number);
+          const light = (colour) => {
+            const [r, g, b] = channels(colour).map((value) => (value / 255 <= 0.03928 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4));
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          const ground = (element) => {
+            for (let each = element; each; each = each.parentElement) {
+              const colour = getComputedStyle(each).backgroundColor;
+              if (channels(colour).length === 3 || channels(colour)[3] === 1) return colour;
+            }
+            return getComputedStyle(document.body).backgroundColor;
+          };
+          return list.flatMap((selector) => {
+            const found = [...document.querySelectorAll(selector)];
+            if (found.length === 0) return [`${selector}: missing`];
+            return found.flatMap((element) => {
+              const [text, back] = [light(getComputedStyle(element).color), light(ground(element))];
+              const ratio = (Math.max(text, back) + 0.05) / (Math.min(text, back) + 0.05);
+              return ratio >= 4.5 ? [] : [`${selector}: ${ratio.toFixed(2)}`];
+            });
+          });
+        }, selectors);
+      const settle = () => new Promise((resolve) => setTimeout(resolve, 600));
+      // A colleague's line with the copy offered.
+      const lineParts = [".sl-exam-board-no-calendar", ".sl-exam-board-copy p", ".sl-exam-board-copy input", ".sl-exam-board-copy button", ".sl-exam-board-competences-head", "div.sl-exam-board-competence", ".sl-exam-board-sheet h3", ".sl-exam-board-marker"];
+      await openPage(page, `/exam/programmes/${made.programme}?line=${made.colleague}&subject=${wmc.id}`, '[data-focus="copy-line"]');
+      assert.ok(await narrow(), "a line's board: nothing wider than the screen");
+      assert.deepEqual(await faint(lineParts), []);
+      await shot(page, "line-phone");
+      await setDark(true);
+      await settle();
+      assert.deepEqual(await faint(lineParts), []);
+      await shot(page, "line-phone-dark");
+      await setDark(false);
+      // A class planned for itself, its own competence marked, asked whether it goes back to the line.
+      assert.equal((await api(teacher, `/classes/${klass.id}/curriculum/blocks/${wmc.blocks.Kubernetes}`, { method: "PUT", body: { grade: 5, semester: 1 } })).status, 200);
+      assert.equal((await api(teacher, `/classes/${klass.id}/curriculum/subjects/${wmc.id}/competences`, { method: "POST", body: { name: "Use Kafka Streams", legalId: made.legal } })).status, 200);
+      const backParts = ["[data-follows]", ".sl-exam-board-back p", ".sl-exam-board-back li", ".sl-exam-board-back button", ".sl-exam-board-mark", ".sl-exam-board-competence"];
+      await openPage(page, `/exam/classes/${klass.id}/curriculum?subject=${wmc.id}`, '[data-focus="follow-do"]');
+      assert.ok(await narrow(), "the choice of a line: nothing wider than the screen");
+      assert.deepEqual(await faint(["[data-follows]", ".sl-exam-board-follow select", ".sl-exam-board-follow button", ".sl-exam-board-tool-name"]), []);
+      await page.select('[data-focus="follow-line"]', String(made.standard));
+      await click(page, '[data-focus="follow-do"]');
+      await page.waitForSelector(".sl-exam-board-back", { timeout: 10000 });
+      assert.match(await page.$eval(".sl-exam-board-back", (group) => group.innerText.replace(/\s+/g, " ")), /Kubernetes: now in 5 WS, in the line in 4 SS\./);
+      assert.ok(await narrow(), "the way back: nothing wider than the screen");
+      assert.deepEqual(await faint(backParts), []);
+      await page.$eval(".sl-exam-board-back", (group) => group.scrollIntoView({ block: "center" }));
+      await shot(page, "class-way-back-phone");
+      await setDark(true);
+      await settle();
+      assert.deepEqual(await faint(backParts), []);
+      await shot(page, "class-way-back-phone-dark");
+      await setDark(false);
       await page.setViewport(before);
+      // The owner's line with a block's sheet, dark.
+      const coverParts = [".sl-exam-board-cover select", ".sl-exam-board-cover input", ".sl-exam-board-tool-name", ".sl-exam-board-sheet [data-comp]", ".sl-exam-board-mine"];
+      await openPage(page, `/exam/programmes/${made.programme}?line=${made.mine}&block=${wmc.blocks.Backend}`, '[data-focus="cover-add"]');
+      assert.deepEqual(await faint(coverParts), []);
+      await setDark(true);
+      await settle();
+      assert.deepEqual(await faint(coverParts), []);
+      await shot(page, "line-block-sheet-dark");
+      await setDark(false);
 
       // The links: a class's page, a curriculum's first page, the list of curricula.
       await openPage(page, `/exam/classes/${klass.id}`, ".sl-exam-class-curriculum");
@@ -512,9 +804,14 @@ describe("the board of a study programme and of a class (class-curriculum)", () 
       assert.equal(await boardEntry(), `Curriculum board /exam/programmes/${made.programme}`);
       // The switch above the board leads from the class to the school's standard.
       await openPage(page, `/exam/classes/${klass.id}/curriculum`, '[data-focus="layer"]');
-      assert.deepEqual(await page.$$eval('[data-focus="layer"] option', (options) => options.map((option) => `${option.innerText}${option.selected ? "*" : ""}`)), ["The school's standard", "5XHBT*"]);
+      assert.deepEqual(await layers(page), { "": ["The school's standard"], Lines: ["BWMC: Colleague", "BWMC: Mine", "BWMC: Standard"], Classes: ["5XHBT*"] });
       await page.select('[data-focus="layer"]', "school");
       await page.waitForFunction(() => /school's standard/.test(document.querySelector("#markdown-content h1")?.innerText ?? ""), { timeout: 20000 });
+      // And on to a line, which the address names.
+      await page.waitForSelector('[data-focus="layer"]', { timeout: 20000 });
+      await page.select('[data-focus="layer"]', `line-${made.mine}`);
+      await page.waitForFunction(() => /line Mine/.test(document.querySelector("#markdown-content h1")?.innerText ?? ""), { timeout: 20000 });
+      assert.match(page.url(), new RegExp(`/exam/programmes/${made.programme}\\?(.*&)?line=${made.mine}\\b`));
     } finally {
       await page.setViewport(before);
     }

@@ -29,6 +29,7 @@ import { gradebookTools } from "./gradebook.js";
 import { photoTools } from "./photos.js";
 import { poolTools } from "./pool.js";
 import { projectTools } from "./projects.js";
+import { lineTools } from "./lines.js";
 import { planningTools } from "./planning.js";
 import { programmeTools } from "./programmes.js";
 import { referenceTools } from "./references.js";
@@ -102,5 +103,5 @@ export function examTools(db, { directory = heldDirectory, photoImports = create
   });
 
   const helpers = { tool, seen, directory, photoImports, periods };
-  return [...poolTools(db, helpers), ...schoolYearTools(db, helpers), ...gradebookTools(db, helpers), ...projectTools(db, helpers), ...photoTools(db, helpers), ...submissionTools(db, helpers), ...referenceTools(db, helpers), ...planningTools(db, helpers), ...programmeTools(db, helpers)];
+  return [...poolTools(db, helpers), ...schoolYearTools(db, helpers), ...gradebookTools(db, helpers), ...projectTools(db, helpers), ...photoTools(db, helpers), ...submissionTools(db, helpers), ...referenceTools(db, helpers), ...planningTools(db, helpers), ...lineTools(db, helpers), ...programmeTools(db, helpers)];
 }

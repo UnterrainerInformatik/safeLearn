@@ -24,7 +24,7 @@ import { parsePeriods } from "../exam/client/periods.js";
 import { examTools } from "../exam/mcp-tools/index.js";
 import { mcpRequestFor } from "../middlewares/mcp/auth.js";
 import { scanFiles } from "../obsidian.js";
-import { enterLessons, enterTeacher } from "./exam-fixtures.js";
+import { defaultLine, enterLessons, enterTeacher } from "./exam-fixtures.js";
 import { people, planRoutes } from "./plan-routes.js";
 
 const periods = parsePeriods("1=08:00-08:50,2=08:55-09:45,3=10:00-10:50,4=10:55-11:45");
@@ -139,7 +139,7 @@ describe("another page for a curriculum's item, and the list's numbers", () => {
 });
 
 describe("a curriculum over its grades (subject-curriculum)", () => {
-  /** `WMC` with `JPA` in grade 4 and `LLMs` in grade 5, a legal competence and a competence in each grade, used by 4ahif. */
+  /** `WMC` with `JPA` in grade 4 and `LLMs` in grade 5, a legal competence in each grade and a competence of the default line under each, used by 4ahif. */
   function subject() {
     const { courses } = school();
     const curriculum = createCurriculum(db, { name: "WMC" });
@@ -148,9 +148,10 @@ describe("a curriculum over its grades (subject-curriculum)", () => {
     const llms = addBlock(db, curriculum.id, { grade: 5, semester: 1, title: "LLMs" }).blocks[1];
     addItems(db, llms.id, { items: [{ kind: "page", path: pages.panache }] });
     const legal = [4, 5].map((grade) => addLegalCompetence(db, curriculum.id, { grade, name: `Legal ${grade}` }));
-    const competences = legal.map((legalId, index) => addCompetence(db, curriculum.id, { name: `Competence ${index + 4}`, legalId }));
+    const line = defaultLine(db, curriculum.id);
+    const competences = legal.map((legalId, index) => addCompetence(db, line, { name: `Competence ${index + 4}`, legalId }));
     updateCourse(db, courses[0].id, { curriculumId: curriculum.id });
-    return { id: curriculum.id, jpa, llms, legal, competences, course: courses[0] };
+    return { id: curriculum.id, jpa, llms, legal, line, competences, course: courses[0] };
   }
 
   test("the first page's data, one grade's, and a write answered as the asking page shows the curriculum", async () => {
@@ -162,8 +163,8 @@ describe("a curriculum over its grades (subject-curriculum)", () => {
     assert.deepEqual([four.grade, four.blocks.map((block) => block.title), four.competences.map((each) => each.label)], [4, ["JPA"], ["4.1.1"]]);
     assert.equal((await call("get", `/curricula/${made.id}`)).json.blocks.length, 2, "the whole curriculum without a grade");
     // A block added on the page of grade 4 answers grade 4; on the first page, the subject.
-    // The blocks and the competences are the frame, an admin's (class-curriculum): a teacher's write is refused and changes nothing.
-    const admin = { who: people.admin };
+    // The blocks are the frame, an admin's (class-curriculum): a teacher's write is refused and changes nothing. The competences are the line's.
+    const admin = { who: people.admin, line: made.line };
     assert.equal((await call("post", `/curricula/${made.id}/blocks`, { grade: 4, semester: 2, title: "Docker" }, { view: "grade 4" })).status, 403);
     assert.equal((await call("get", `/curricula/${made.id}`)).json.blocks.length, 2);
     const onGrade = (await call("post", `/curricula/${made.id}/blocks`, { grade: 4, semester: 2, title: "Docker" }, { ...admin, view: "grade 4" })).json;
@@ -202,7 +203,7 @@ describe("a curriculum over its grades (subject-curriculum)", () => {
     const moved = await log();
     assert.deepEqual(moved.movedIn.map((each) => [each.blockId, each.grade, each.semester, each.school, each.title, each.by]), [[made.llms.id, 4, 2, { grade: 5, semester: 1 }, "LLMs", people.teacher.preferred_username]]);
     assert.deepEqual([moved.moved, moved.classBoard], [[], { classId, href: `/exam/classes/${classId}/curriculum` }]);
-    assert.deepEqual(db.prepare("SELECT letters, entry, block_id, grade, semester FROM class_block").all().map((row) => ({ ...row })), [{ letters: "ahif", entry: 2023, block_id: made.llms.id, grade: 4, semester: 2 }], "kept for the class over its years, not for the course");
+    assert.deepEqual(db.prepare("SELECT l.class_letters AS letters, l.class_entry AS entry, t.block_id, t.grade, t.semester FROM line_block t JOIN line l ON l.id = t.line_id").all().map((row) => ({ ...row })), [{ letters: "ahif", entry: 2023, block_id: made.llms.id, grade: 4, semester: 2 }], "kept in the class's own planning over its years, not for the course");
     assert.equal(db.prepare("SELECT grade FROM curriculum_block WHERE id = ?").get(made.llms.id).grade, 5, "the school's place stays");
     // A block of the class's grade moved within it is told as moved, not as moved in; a grade the programme names no lessons for is refused.
     assert.equal((await place(made.jpa.id, { grade: 4, semester: 2 })).json.placed, "4 SS");
@@ -213,7 +214,7 @@ describe("a curriculum over its grades (subject-curriculum)", () => {
     assert.equal(back.json.placed, "5 WS");
     assert.deepEqual((await log()).movedIn, []);
     assert.equal((await call("post", `/undo/${back.undo}`)).status, 200);
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM class_block WHERE block_id = ?").get(made.llms.id).n, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM line_block WHERE block_id = ?").get(made.llms.id).n, 1);
     assert.equal((await place(made.llms.id, { grade: 4, semester: 1 }, { who: people.otherTeacher })).error?.constructor.name, "NotFoundError", "a class the teacher is not entered in");
     assert.equal((await place(made.llms.id, { grade: 4, semester: 1 }, { who: people.student })).status, 403);
   });

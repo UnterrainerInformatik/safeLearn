@@ -5,12 +5,12 @@ The teacher (LK) teaches a subject in a class and follows the subject's plan.
 ## UC-T1: Take the FV's plan and change small things
 
 **Today**
-- Nothing to take: a class follows the school's standard wherever it holds nothing of its own.
-- Small changes are the class's layer, on the board of the class, for the subject the timetable names the teacher for: a block in another semester or grade (curved arrow from the school's place), a KK reworded, struck, or one of the class's own. They hold for the class in all its years.
+- A class follows the subject's default line, or the line its teacher chooses for it in the sheet of the subject on the class's board; the lines of the class's teachers are proposed first.
+- A teacher with several classes copies the line, changes the copy once, and lets the classes follow it. A new teacher copies a colleague's line to start from.
+- A small change for one class alone - a block in another semester or grade, a KK reworded, removed or added, what a block covers - is made on the board of the class by the teacher the timetable names for the subject. The first one cuts the class loose: it holds a copy of the line from then on ("eigene Planung seit ..., kopiert von ..."), told at once and with Undo. The way back to a line names what is lost.
 
 **Missing**
-- A teacher with several classes enters the same change once per class. The template layer answers this.
-- A new teacher cannot be handed a colleague's line to start from (template: copy).
+- A class that was cut loose no longer gets the line's improvements; bringing it up to date is by hand or by an assistant over MCP (UC-M1).
 
 ## UC-T2: Plan the year as a grid
 
@@ -30,11 +30,11 @@ The teacher (LK) teaches a subject in a class and follows the subject's plan.
 
 **Today**
 - Blocks belong to the curriculum, for the school and every class. Adding, renaming and removing a block is an admin's, on the page of the grade (`/exam/curricula/<id>/grades/<n>`): the title is changed in place. Renaming `Docker` renames it for every class.
-- A block is connected to KKs through ticks on its pages and online tests; it carries what is ticked there. There is no direct link from a block to a KK or a GK.
+- A block says in a line which KKs it covers (`curriculum-lines`): on the page of the grade under its head, and in its sheet on the board. Only what a block covers can be ticked on its pages and online tests.
 
 **Missing**
 - **No block outside the school's standard.** Decided (2027-01-01): the FV adds a block for everybody, and a teacher uses it: `Podman` is a block of the subject that a template or a class takes instead of `Docker`. Today a block cannot exist without standing in the school's standard, and neither a template nor a class can take one block and leave another. Decided further: a block nobody placed is offered at the side, and a line that leaves a block must cover its KKs by other blocks; what is not covered is told as missing.
-- **No way to enter a KK at a block.** A new KK has no tick and so belongs to no block; a class's own KK may be ticked on no page at all. See `gaps.md`, "Block and KK".
+- Done (`curriculum-lines`): a KK is entered at a block, in the block's sheet on the board, and the block covers it at once.
 
 ## UC-T4: Put slide sets on the blocks
 

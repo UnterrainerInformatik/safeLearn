@@ -30,9 +30,9 @@ each becomes an entry in `AI/open-proposals.md` when Gerald takes it up.
 ## Gaps
 
 1. **A block exists only in the school's standard** (UC-F3, UC-T3, UC-O3). Decided: the FV adds blocks for everybody and teachers use them. Missing: a block that stands in no standard, the right to add one below the admin, and a template or a class that takes one block and leaves another.
-2. **Block and KK are linked only through ticks on pages** (UC-T3). A block cannot be given a KK directly, so a KK cannot be entered at a block, and a class's own KK can hang on no block.
-3. **The FV's work has no place yet** (UC-F3). It is a template and blocks for everybody, open to every teacher for now; neither exists.
-4. **One line per subject** (UC-F3, UC-T1). Answered by the backlog entry "Vorlagen".
+2. ~~Block and KK are linked only through ticks on pages~~ (UC-T3). Closed by `curriculum-lines` (2027-01-01): a block covers KKs in a line, a KK is entered at a block, and a tick is accepted only for what the item's block covers.
+3. **The FV's work has half its place** (UC-F3). The FV's plan is a line, and one line per subject is the default (`curriculum-lines`). Still missing: blocks for everybody that stand in no standard (gap 1), and FV as a role.
+4. ~~One line per subject~~ (UC-F3, UC-T1). Closed by `curriculum-lines`: lines per subject with owners, copied freely; a class follows one and is cut loose by its first change of its own.
 5. **A class's layer has no time** (UC-O2). A takeover cannot change the future and keep the past.
 6. **No comparison of what a class had with what a line expects** (UC-O3).
 7. **One regulation per curriculum** (UC-F1). Decided: side by side, by the year a class started in. Missing: all of it, and with it the question what the KKs, the blocks and the templates of a subject do when its GKs come twice.
@@ -53,16 +53,16 @@ start date on a class.
 
 ## Open questions for Gerald
 
-- **Cut loose, and back:** does the class say that it no longer follows its line, and what differs? Can it be put back onto the line, losing its own changes?
+- ~~Cut loose, and back~~ Answered with `curriculum-lines`: the class says "eigene Planung seit ..., kopiert von ...", marks what it words differently and what only it holds, and can be put back onto a line after being told what it loses.
 - **Other subjects step in:** when a class will not cover a GK of one subject, can a block of another subject cover it? That is a link across subjects that nothing holds today.
 - **Vertiefungen:** a slower class leaves deepenings out. Is a deepening a marked part of a block (optional pages or KKs), or simply a block of its own?
-- **What becomes of the ticks on pages:** do they stay as a detail below the link from block to KK, or go?
+- ~~What becomes of the ticks on pages~~ Answered with `curriculum-lines`: they stay as a detail below the link, per line, and only for what the block covers.
 - **Offers and what is owed:** if a block holds offers and each teacher plans only some, which pages count for "what is missing" and for the KKs a course owes: the ticks on every page of the block, or on those the course planned?
 - **Versions of the regulation** (proposal of Claude after the research below, not decided): the GKs of a subject get a version with the starting year it holds from; a class reads the version of its starting year; an amendment that holds at once for all years replaces within the version. KKs, blocks and templates stay one set per subject and say per version which GK they belong to.
 - **Takeover:** is "from grade 5 on" needed as a date on the class's layer, or is it enough that held lessons and assessments are never moved by a later change?
 - **Students' progress:** the students' plan hides what was held, on purpose. Does "Fortschritt" mean the class's progress (then that decision is reversed), the student's own, or both?
 - **Students' calendar:** a page in the app over all subjects, or also a feed for their own calendar?
-- **KK at a block** (asked 2027-01-01, unanswered): created and ticked on the block's pages at once, or a direct link from block to KK?
+- ~~KK at a block~~ Answered with `curriculum-lines`: a direct link from block to KK, in the line.
 
 ## How amendments of the regulation arrive in Austria
 

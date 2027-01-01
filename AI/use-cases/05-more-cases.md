@@ -9,11 +9,11 @@ Proposed by Claude and answered by Gerald (2027-01-01). `Today` is as in the oth
 **Decided:** a class that was never replanned for itself follows its line and gets the change. A class that was replanned holds a copy and does not; it is rebuilt by hand, or by an LLM over MCP.
 
 **Today**
-- A class stores single departures and follows the school's standard in everything else, also after it departed.
+- As decided (`curriculum-lines`): a class follows its line until its first change of its own, which makes its planning a copy and says so.
+- For the LLM: `get_curriculum` and `get_class_curriculum` read a line and a class side by side (`lineId`, `classId`); `set_competences`, `set_block_competences`, `set_class_block` and `set_competence_ticks` change the class's planning.
 
 **Missing**
-- Lines at all, and the cut: a class that turns from following into a copy at its first change of its own, and says so.
-- For the LLM: tools that read a line and a class's year side by side and change the class's year.
+- Nothing tells a class that was cut loose what its line changed since.
 
 ## UC-M2: Two teachers, one course
 
@@ -22,10 +22,10 @@ Proposed by Claude and answered by Gerald (2027-01-01). `Today` is as in the oth
 **Decided:** the teachers agree on one line, possibly a new one for that year. A line has several owners.
 
 **Today**
-- A course's timetable names several teachers, and each of them may change the subject's layer of the class.
+- A line has several owners, and each of them changes it (`curriculum-lines`). A course's timetable names several teachers, and each of them may change the class's planning of the subject and choose its line.
 
 **Missing**
-- Lines with owners.
+- Nothing.
 
 ## UC-M3: Parallel classes at different paces
 

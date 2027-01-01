@@ -54,6 +54,18 @@ export function setApiView(view) {
   apiView = view;
 }
 
+let apiLine = null;
+
+/**
+ * Says which line (`curriculum-lines`) a curriculum's page shows, by its id;
+ * null for none. Every request carries it (header `Exam-Line`): a reading
+ * answers that line's competences, what its blocks cover and its ticks, and a
+ * write changes that line.
+ */
+export function setApiLine(lineId) {
+  apiLine = lineId ?? null;
+}
+
 /**
  * A request to the module's API with the session cookie. `body`, if given, is
  * sent as JSON. Resolves to the answer's JSON; rejects with an `ExamApiError`
@@ -64,7 +76,7 @@ export async function examApi(path, { method = "GET", body, onUndo = null } = {}
   const init = {
     method,
     credentials: "same-origin",
-    headers: { Accept: "application/json", ...(apiView ? { "Exam-View": apiView } : {}) },
+    headers: { Accept: "application/json", ...(apiView ? { "Exam-View": apiView } : {}), ...(apiLine ? { "Exam-Line": String(apiLine) } : {}) },
   };
   if (body !== undefined) {
     init.headers["Content-Type"] = "application/json";

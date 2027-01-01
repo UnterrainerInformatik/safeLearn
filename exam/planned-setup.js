@@ -512,7 +512,7 @@ export function setupRows(db, curriculumId) {
     // The online tests' own competences go with their settings (curriculum-competences D2).
     ticks: hasTicks(db)
       ? db
-          .prepare("SELECT t.* FROM competence_setup t JOIN planned_setup s ON s.id = t.setup_id WHERE s.curriculum_id = ? ORDER BY t.setup_id, t.competence_id")
+          .prepare("SELECT t.* FROM competence_setup t JOIN planned_setup s ON s.id = t.setup_id WHERE s.curriculum_id = ? ORDER BY t.setup_id, t.line_id, t.competence_id")
           .all(curriculumId)
           .map((row) => ({ ...row }))
       : [],
@@ -541,8 +541,9 @@ export function restoreSetups(db, before) {
     if (back.has(row.setup_id) && known.get(row.category_id)) db.prepare("INSERT INTO planned_setup_category (setup_id, category_id) VALUES (?, ?)").run(row.setup_id, row.category_id);
   }
   for (const row of before.ticks ?? []) {
-    if (back.has(row.setup_id) && db.prepare("SELECT 1 FROM competence WHERE id = ?").get(row.competence_id)) {
-      db.prepare("INSERT INTO competence_setup (competence_id, setup_id) VALUES (?, ?)").run(row.competence_id, row.setup_id);
+    // An own tick of an online test belongs to a line (068): back while that line still holds its competence.
+    if (back.has(row.setup_id) && db.prepare("SELECT 1 FROM line_competence WHERE line_id = ? AND competence_id = ?").get(row.line_id, row.competence_id)) {
+      db.prepare("INSERT INTO competence_setup (line_id, competence_id, setup_id) VALUES (?, ?, ?)").run(row.line_id, row.competence_id, row.setup_id);
     }
   }
 }

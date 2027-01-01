@@ -92,7 +92,8 @@ import {
 } from "./exam-live.js";
 import { closePreview, openPreview, poolCategories, poolHeads, poolLine, poolPreview, poolRow, poolRows, poolType, poolTypes, poolView, poolViewLabel, pressHead } from "./exam-pool.js";
 import { closeGradeCell, gradeButton, gradePanel, keyHintText, markRow, noteField, noteMark, noteMarkState, noticeLine, openCellNote, openGradeCell, openReleaseList, readGradeCell, releaseFromNotice, releaseSummaryText, resultCell, resultField, setOverride, studentRow } from "./exam-sheet.js";
-import { createClass, createCourse } from "../exam/classes.js";
+import { cohortOf, createClass, createCourse } from "../exam/classes.js";
+import { cutLoose, followLine } from "../exam/lines.js";
 import { createColumn, setResult, setSemesterGrade } from "../exam/gradebook.js";
 import { createOfflineTest, createSitting, createTest, deleteTest, setAttendance, startSitting } from "../exam/tests.js";
 import { startAttempt, submitAttempt } from "../exam/attempts.js";
@@ -185,12 +186,75 @@ async function deleteClassAsAdmin(classId) {
 
 /**
  * Whether a request writes the frame of a curriculum - that it exists, its
- * names, its blocks, its competences and its legal competences - which is an
- * admin's (class-curriculum); what a block holds, the ticks and the lesson
- * plans are every teacher's. `route` is the path below `/exam/api`.
+ * names, its blocks and its legal competences - which is an admin's
+ * (class-curriculum); what a block holds and the lesson plans are every
+ * teacher's, and the competences, what a block covers and the ticks are those
+ * of a line, changed by its owners (curriculum-lines). `route` is the path
+ * below `/exam/api`.
  */
 const writesFrame = (method, route) =>
-  (method ?? "GET") !== "GET" && (/^\/curricula(\/\d+(\/(blocks|competences|legal-competences))?)?$/.test(route) || /^\/(curriculum-blocks|competences|legal-competences)\/\d+(\/move)?$/.test(route));
+  (method ?? "GET") !== "GET" && (/^\/curricula(\/\d+(\/(blocks|legal-competences))?)?$/.test(route) || /^\/(curriculum-blocks|legal-competences)\/\d+(\/move)?$/.test(route));
+
+/** The line each curriculum's set-up requests are written in, by the curriculum's id; and the line each competence was added to. */
+const setUpLines = new Map();
+const setUpCompetences = new Map();
+
+/**
+ * The line the set-up of curriculum `curriculumId` writes its competences,
+ * covers and ticks in (curriculum-lines): `Standard`, created by `session` -
+ * who owns it from then on - and made the curriculum's default line by the
+ * admin, so every class that uses the curriculum follows it. Answers its id.
+ */
+async function lineFor(session, curriculumId) {
+  if (!setUpLines.has(curriculumId)) {
+    const made = await fetchAs(session, `/exam/api/curricula/${curriculumId}/lines`, { method: "POST", body: { name: "Standard" } });
+    assert.equal(made.status, 200, `a line for curriculum ${curriculumId}: ${JSON.stringify(made.json)}`);
+    const standard = await fetchAs(await sharedSession("admin"), `/exam/api/curricula/${curriculumId}/default-line`, { method: "PUT", body: { lineId: made.json.id } });
+    assert.equal(standard.status, 200, `the default line of curriculum ${curriculumId}: ${JSON.stringify(standard.json)}`);
+    setUpLines.set(curriculumId, made.json.id);
+  }
+  return setUpLines.get(curriculumId);
+}
+
+/**
+ * `fetchAs` for a set-up request below `/exam/api` that may write to a line
+ * (curriculum-lines): a competence, what a block covers or a tick goes to the
+ * curriculum's set-up line (`lineFor`), named by the header `Exam-Line` as a
+ * page does. A tick that is set first lets every block that holds the page or
+ * the online test cover the competence, since only that can be ticked. Every
+ * other request is sent as it is.
+ */
+async function fetchInLine(session, route, { method = "GET", body } = {}) {
+  const send = (headers = {}) => fetchAs(session, `/exam/api${route}`, body === undefined ? { method, headers } : { method, body, headers });
+  if (method === "GET") return send();
+  const ofCurriculum = /^\/curricula\/(\d+)\/(competences|covers|ticks)$/.exec(route);
+  const ofCompetence = /^\/competences\/(\d+)(\/move)?$/.exec(route);
+  if (!ofCurriculum && !ofCompetence) return send();
+  let line;
+  if (ofCurriculum) line = await lineFor(session, Number(ofCurriculum[1]));
+  else {
+    line = setUpCompetences.get(Number(ofCompetence[1]));
+    // Added on a page, not by the set-up: the set-up line that holds it.
+    for (const candidate of line === undefined ? [...setUpLines.values()].reverse() : []) {
+      const held = await fetchAs(session, `/exam/api/lines/${candidate}`);
+      if (held.status === 200 && held.json.competences.some((each) => each.id === Number(ofCompetence[1]))) line = candidate;
+      if (line !== undefined) break;
+    }
+  }
+  const headers = line === undefined ? {} : { "Exam-Line": String(line) };
+  if (ofCurriculum?.[2] === "ticks" && body?.ticked === true) {
+    const shown = await fetchAs(session, `/exam/api/curricula/${ofCurriculum[1]}?line=${line}`);
+    for (const block of shown.json?.blocks ?? []) {
+      const holds = block.items.some((item) => (body.setupId !== undefined ? item.setupId === body.setupId : item.kind === "page" && item.path === body.path));
+      if (!holds || block.covers.includes(body.competenceId)) continue;
+      const covered = await fetchAs(session, `/exam/api/curricula/${ofCurriculum[1]}/covers`, { method: "PUT", body: { blockId: block.id, competenceId: body.competenceId, covered: true }, headers });
+      assert.equal(covered.status, 200, `${block.title} covers ${body.competenceId}: ${JSON.stringify(covered.json)}`);
+    }
+  }
+  const answer = await send(headers);
+  if (ofCurriculum?.[2] === "competences" && Number.isInteger(answer.json?.added)) setUpCompetences.set(answer.json.added, line);
+  return answer;
+}
 
 /**
  * Waits until the module page of `target` has no write in flight. A page left
@@ -15446,7 +15510,9 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     }
     const blocks = await frame.$$eval(".sl-exam-block", (sections) => sections.map((section) => Number(section.dataset.block)));
     assert.equal(blocks.length, 2);
-    const competence = (await fetchAs(admin, `/exam/api/curricula/${curriculum.id}/competences`, { method: "POST", body: { name: "Query data", grade: 8 } })).json.added;
+    // The competences belong to a line (curriculum-lines): the admin's, the curriculum's default line, which a teacher reads.
+    const competence = (await fetchInLine(admin, `/curricula/${curriculum.id}/competences`, { method: "POST", body: { name: "Query data", grade: 8 } })).json.added;
+    const adminsLine = { "Exam-Line": String(setUpLines.get(curriculum.id)) };
 
     // A teacher reads the frame and is told who changes it: no form on the list, and on the first page and the page
     // of a grade the name as text, no full name's field, no way to add, move, rename or remove a block, no Delete.
@@ -15457,7 +15523,11 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await openPage(page, address, ready);
       assert.equal(await page.$eval("#markdown-content h1 .sl-exam-heading-name", (name) => name.textContent), "WMC Plan 8XPL", `${address}: the name as text`);
       assert.equal(await page.$(frameControls), null, `${address}: no control of the frame`);
-      assert.deepEqual(await page.$$eval(".sl-exam-frame-note", (notes) => notes.map((note) => note.textContent)), ["The administration changes the names, blocks and competences of this curriculum. You fill the blocks and tick what a page assesses."], address);
+      const notes = await page.$$eval(".sl-exam-frame-note", (all) => all.map((note) => note.textContent));
+      assert.equal(notes[0], "The administration changes the names, blocks and legal competences of this curriculum. You fill the blocks; competences, what a block covers and the ticks belong to the line shown.", address);
+      // Whose the line shown is, by name, and the way to a line of one's own.
+      assert.match(notes[1], /line Standard are changed by its owners: .+\. Copy the line/, address);
+      assert.equal(notes.length, 2, address);
     }
     assert.deepEqual(await page.$$eval(".sl-exam-block .sl-exam-block-title", (titles) => titles.map((title) => title.textContent)), ["Second", "Third"], "the blocks' titles as text");
     // A write to the frame is refused, whichever it is; nothing is changed.
@@ -15476,8 +15546,10 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       ["DELETE", `/competences/${competence}`],
       ["POST", `/curricula/${curriculum.id}/legal-competences`, { grade: 8, name: "A teacher's" }],
     ]) {
-      assert.equal((await fetchAs(teacher, `/exam/api${route}`, { method, body })).status, 403, `${method} ${route}`);
+      assert.equal((await fetchAs(teacher, `/exam/api${route}`, { method, body, headers: adminsLine })).status, 403, `${method} ${route}`);
     }
+    // Without a line named, a competence has nowhere to go: the school's standard holds none.
+    assert.equal((await fetchAs(teacher, `/exam/api/curricula/${curriculum.id}/competences`, { method: "POST", body: { name: "A teacher's", grade: 8 } })).status, 400);
     const kept = (await fetchAs(teacher, `/exam/api/curricula/${curriculum.id}`)).json;
     assert.deepEqual([kept.name, kept.frame, kept.blocks.map((block) => block.title), kept.competences.map((each) => each.name), kept.legalCompetences ?? []], ["WMC Plan 8XPL", false, ["Second", "Third"], ["Query data"], []]);
 
@@ -15505,13 +15577,24 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     await page.keyboard.up("Alt");
     assert.deepEqual(await eventually(() => names(blocks[0]), ["Queries", "Basics"]), ["Queries", "Basics"]);
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.focus), `item-${items[1]}`, "the focus stays on the handle");
-    // And so do the ticks: the competence the admin entered, ticked at a page.
-    const tick = sheetBox(items[0], competence);
-    // Once the move is stored: its answer draws the bricks anew, and a click that began on the old mark would end on the new one.
+    // The ticks are the line's (curriculum-lines): in the admin's line the teacher reads them. While the block covers
+    // nothing there, the brick's sheet says so and offers no box and no way to change what the block covers.
     await savedOn(page);
-    await tickInSheet(page, items[0], competence);
-    assert.deepEqual(await eventually(async () => (await fetchAs(teacher, `/exam/api/curricula/${curriculum.id}`)).json.blocks[0].items.find((item) => item.id === items[0]).competences, [competence]), [competence]);
-    assert.equal(await page.$eval(tick, (box) => box.checked), true);
+    await click(page, `[data-chip="${items[0]}"]`);
+    await page.waitForSelector(".sl-exam-grade-sheet.has-choice .sl-exam-grade-sheet-uncovered", { timeout: 10000 });
+    assert.match(await page.$eval(".sl-exam-grade-sheet-uncovered", (text) => text.textContent), /The block Second covers no competence yet/);
+    assert.equal(await page.$('.sl-exam-grade-sheet :is(input[type="checkbox"], [data-focus="to-block-covers"]), .sl-exam-cover-add, .sl-exam-cover-remove'), null, "nothing to tick and nothing to cover with");
+    assert.match(await page.$eval(".sl-exam-grade-sheet-owners", (note) => note.textContent), /changed by its owners/);
+    // Once the block covers the competence and the admin ticked it, the teacher sees the box, ticked and not to be changed.
+    assert.equal((await fetchAs(admin, `/exam/api/curricula/${curriculum.id}/covers`, { method: "PUT", body: { blockId: blocks[0], competenceId: competence, covered: true }, headers: adminsLine })).status, 200);
+    assert.equal((await fetchAs(teacher, `/exam/api/curricula/${curriculum.id}/ticks`, { method: "PUT", body: { path: pages.basics, competenceId: competence, ticked: true }, headers: adminsLine })).status, 403, "a tick in a line that is not the teacher's");
+    assert.equal((await fetchAs(admin, `/exam/api/curricula/${curriculum.id}/ticks`, { method: "PUT", body: { path: pages.basics, competenceId: competence, ticked: true }, headers: adminsLine })).status, 200);
+    await openPage(page, `/exam/curricula/${curriculum.id}/grades/8`, `[data-chip="${items[0]}"]`);
+    assert.deepEqual(await page.$$eval(`.sl-exam-block[data-block="${blocks[0]}"] .sl-exam-cover`, (covers) => covers.map((cover) => cover.textContent)), ["8.–.1"], "what the block covers, as text");
+    await openBoxes(page, items[0]);
+    const tick = sheetBox(items[0], competence);
+    assert.deepEqual(await page.$eval(tick, (box) => [box.checked, box.disabled]), [true, true]);
+    assert.deepEqual((await fetchAs(teacher, `/exam/api/curricula/${curriculum.id}`)).json.blocks[0].items.find((item) => item.id === items[0]).competences, [competence]);
 
     // A block removed by mistake comes back with its item: on the admin's page, whose the blocks are.
     await openPage(frame, `/exam/curricula/${curriculum.id}/grades/8`, ".sl-exam-curriculum .sl-exam-item");
@@ -16639,7 +16722,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
 
   test("the picker (planning-page-insights): a page's blocks named, a folder ticked as a whole without what the curriculum holds, all of a search, the ticks kept, added in the tree's order", async () => {
     const made = (await fetchAs(admin, "/exam/api/curricula", { method: "POST", body: { name: "WMC Ticks 8XPL" } })).json;
-    const post = async (route, body) => fetchAs(await frameOr(teacher, "POST", `/${route}`), `/exam/api/${route}`, { method: "POST", body });
+    const post = async (route, body) => fetchInLine(await frameOr(teacher, "POST", `/${route}`), `/${route}`, { method: "POST", body });
     try {
       const jpa = (await post(`curricula/${made.id}/blocks`, { grade: 8, semester: 1, title: "JPA" })).json.blocks[0].id;
       const repetition = (await post(`curricula/${made.id}/blocks`, { grade: 8, semester: 1, title: "Repetition" })).json.blocks[1].id;
@@ -19005,7 +19088,7 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
     const announced = () => page.evaluate(() => [...document.querySelectorAll('[aria-live="polite"], [role="status"]')].map((live) => live.textContent.trim()).filter(Boolean).join(" | "));
     const shots = process.env.SAFELEARN_TEST_SHOTS;
     const shot = async (name) => (shots ? page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true }) : null);
-    const api = async (address, method, body) => fetchAs(await frameOr(teacher, method, address), `/exam/api${address}`, { method, body });
+    const api = async (address, method, body) => fetchInLine(await frameOr(teacher, method, address), address, { method, body });
     const made = (await api("/curricula", "POST", { name: "WMC Subject 8XPL" })).json;
     const blocksOf = async () => (await api(`/curricula/${made.id}/subject`)).json.blocks.map((block) => `${block.grade}.${block.semester} ${block.title}`);
     const before = page.viewport();
@@ -19038,8 +19121,8 @@ describe("curricula and lesson plans (curriculum-and-lesson-plan)", () => {
       await savedOn(page);
       await openPage(page, `/exam/curricula/${made.id}`, ".sl-exam-subject-block");
       assert.deepEqual(await page.$$eval(".sl-exam-subject-table th.sl-exam-subject-grade", (heads) => heads.map((head) => head.innerText.trim())), ["Grade 7", "Grade 8"]);
-      assert.match(await page.$eval(".sl-exam-subject-told", (told) => told.innerText), /8\.1\.2 Run on Kubernetes is carried only by the block Kubernetes of grade 7/);
-      assert.match(await page.$eval(".sl-exam-subject-told", (told) => told.innerText), /Nothing carries 8\.1\.1 Explain yet/);
+      assert.match(await page.$eval(".sl-exam-subject-told", (told) => told.innerText), /8\.1\.2 Run on Kubernetes is covered only by the block Kubernetes of grade 7/);
+      assert.match(await page.$eval(".sl-exam-subject-told", (told) => told.innerText), /No block covers 8\.1\.1 Explain yet/);
 
       // A click on its card opens its legal competence in the sheet, both cards of the group marked; assigned to grade 7 in its row there:
       // brought forward, told by both grades, the label as it was.
@@ -19203,7 +19286,7 @@ describe("graded work from planning (assessments-from-planning)", () => {
   const categories = [];
 
   const api = async (path, method = "GET", body = undefined) => {
-    const answer = await fetchAs(await frameOr(teacher, method, path), `/exam/api${path}`, body === undefined ? { method } : { method, body });
+    const answer = await fetchInLine(await frameOr(teacher, method, path), path, body === undefined ? { method } : { method, body });
     assert.equal(answer.status, 200, `${method} ${path}: ${JSON.stringify(answer.json)}`);
     return answer.json;
   };
@@ -21045,12 +21128,14 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
   let klass;
   let course;
   let curriculum;
+  // The line the group works in (curriculum-lines): the teacher's, and the curriculum's default line.
+  let ownLine;
   let column;
   let absent;
   let categories = [];
 
   const post = async (url, body, method = "POST") => {
-    const answer = await fetchAs(await frameOr(teacher, method, url), `/exam/api${url}`, { method, body });
+    const answer = await fetchInLine(await frameOr(teacher, method, url), url, { method, body });
     assert.equal(answer.status, 200, `${method} ${url}: ${JSON.stringify(answer.json)}`);
     return answer.json;
   };
@@ -21115,6 +21200,7 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     await post(`/curriculum-blocks/${jpa.id}/items`, { items: [{ kind: "page", path: pages.basics }, { kind: "text", text: "Break" }, { kind: "page", path: pages.homework }, { kind: "onlinetest", title: "Quiz", categoryIds: [categories[0]] }, { kind: "divider" }] });
     curriculum = await post(`/curriculum-blocks/${docker.id}/items`, { items: [{ kind: "page", path: pages.tech }, { kind: "page", path: pages.basics }, { kind: "page", path: pages.test }] });
     await post(`/courses/${course.id}`, { curriculumId: id }, "PUT");
+    ownLine = await lineFor(teacher, id);
   });
 
   after(async () => {
@@ -21127,8 +21213,8 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     for (const each of [teacher.page, admin.page]) await each.setViewport({ width: 1280, height: 900 });
   });
 
-  // The frame of a curriculum - its competences and that it exists - is an admin's (class-curriculum):
-  // a test that changes it runs on the admin's page, every other on the teacher's.
+  // The frame of a curriculum - that it exists, its blocks, its legal competences - is an admin's (class-curriculum);
+  // the competences are those of the teacher's line, which an admin changes as well (curriculum-lines).
   beforeEach(async () => {
     page = teacher.page;
     await savedOn(admin.page);
@@ -21163,6 +21249,8 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     curriculum = await stored();
     const ids = curriculum.competences.map((each) => each.id);
     assert.deepEqual(curriculum.competences.map((each) => each.semester), [1, 1, 1, 1]);
+    // Both blocks cover all four in the line, so each can be ticked on their pages.
+    for (const block of curriculum.blocks) await post(`/curricula/${curriculum.id}/covers`, { blockId: block.id, competences: ids }, "PUT");
 
     // Two of the second semester; a description, saved as it changes.
     for (const id of ids.slice(2)) {
@@ -21244,12 +21332,17 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     await page.waitForSelector(".sl-exam-subject-sheet:not(.has-choice)", { timeout: 10000 });
     assert.equal(await eventually(focused, `competence-pick-${id}`), `competence-pick-${id}`);
 
-    // A teacher reads the competences as text: no control that adds, renames, places, moves or removes one, and the description at the name all the same.
+    // A teacher reads the competences of a line that is not theirs as text: no control that adds, renames, places, moves or removes one,
+    // the owners named, and the description at the name all the same.
+    const foreign = (await fetchAs(admin, `/exam/api/curricula/${curriculum.id}/lines`, { method: "POST", body: { name: "Admin's", copyOf: ownLine } })).json.id;
     page = teacher.page;
-    await openSubject();
+    await savedOn(page);
+    await openPage(page, `/exam/curricula/${curriculum.id}?line=${foreign}`, ".sl-exam-subject-table");
     const controls = '.sl-exam-subject :is(button[data-focus^="competence-name-"], [data-focus^="competence-remove-"], [data-focus^="competence-semester-"], [data-focus^="competence-text-"], [data-competence-handle], [data-focus^="new-competence"], [data-focus^="new-legal"])';
     assert.equal(await page.$(controls), null, "no control of the frame");
     assert.match(await page.$eval(".sl-exam-frame-note", (note) => note.textContent), /administration/i);
+    assert.match(await page.$eval(".sl-exam-frame-note:last-of-type", (note) => note.textContent), /line Admin's are changed by its owners: .+\. Copy the line/);
+    assert.equal(await page.$eval(".sl-exam-line-select", (select) => select.selectedOptions[0].textContent), "Admin's");
     await openGroup(id);
     assert.deepEqual(await listed(), ["Explain it", ...names.slice(1)]);
     assert.equal(await page.$(controls), null, "none in the sheet either");
@@ -21259,9 +21352,14 @@ describe("competences in a curriculum and in the gradebook (curriculum-competenc
     await page.keyboard.press("Escape");
     assert.equal(await eventually(tip, null), null);
     assert.equal(await page.$eval(name, (text) => text === document.activeElement), true, "the focus stays");
-    await openCurriculum();
+    await openPage(page, `/exam/curricula/${curriculum.id}/grades/9?line=${foreign}`, ".sl-exam-grade-sheet-competence");
     assert.deepEqual(await page.$$eval(".sl-exam-grade-sheet-competence .sl-exam-board-comp-text", (texts) => texts.map((text) => text.textContent)), ["Explain it", ...names.slice(1)], "and the grade's page lists them for reading");
     assert.equal(await page.$eval(".sl-exam-grade-sheet-edit", (link) => link.getAttribute("href").replace(/\?.*/, "")), `/exam/curricula/${curriculum.id}`);
+    // What a block covers there is text, and a brick's boxes are not to be changed.
+    assert.equal(await page.$(".sl-exam-cover-add, .sl-exam-cover-remove"), null);
+    await openBoxes(page, itemOf(pages.basics).id);
+    assert.deepEqual(await page.$$eval(".sl-exam-grade-sheet .sl-exam-competence-boxes input", (all) => all.map((each) => each.disabled)), [true, true, true, true]);
+    assert.equal((await fetchAs(admin, `/exam/api/lines/${foreign}`, { method: "DELETE" })).status, 200);
   });
 
   test("a brick's mark and its boxes in the sheet: saved without a reload, the same page following, derived ticks, the signs of what a competence lacks, the bricks that carry one, the keyboard and a folded block", async () => {
@@ -21561,11 +21659,16 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
   let absent;
 
   const post = async (url, body, method = "POST") => {
-    const answer = await fetchAs(await frameOr(teacher, method, url), `/exam/api${url}`, { method, body });
+    const answer = await fetchInLine(await frameOr(teacher, method, url), url, { method, body });
     assert.equal(answer.status, 200, `${method} ${url}: ${JSON.stringify(answer.json)}`);
     return answer.json;
   };
   const stored = async (id = curriculum.id) => (await fetchAs(teacher, `/exam/api/curricula/${id}`)).json;
+  /** Lets every block of a curriculum cover every competence of its set-up line, so each can be ticked on every page (curriculum-lines). */
+  const coverAll = async (curriculumId) => {
+    const now = await stored(curriculumId);
+    for (const block of now.blocks) await post(`/curricula/${curriculumId}/covers`, { blockId: block.id, competences: now.competences.map((each) => each.id) }, "PUT");
+  };
   const labels = async () => (await stored()).competences.map((each) => `${each.label} ${each.name}`);
   const openCurriculum = async (id = curriculum.id) => (await savedOn(page), openPage(page, `/exam/curricula/${id}/grades/9`, ".sl-exam-grade-sheet"));
   const openSubject = async (id = curriculum.id) => (await savedOn(page), openPage(page, `/exam/curricula/${id}`, ".sl-exam-subject-table"));
@@ -21893,6 +21996,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
       for (let place = 1; place <= size; place += 1) await post(`/curricula/${lanes.id}/competences`, { name: `${name} ${place}`, legalId });
     }
     await post(`/curricula/${lanes.id}/competences`, { name: "Teamarbeit", grade: 9 });
+    await coverAll(lanes.id);
     lanes = await stored(lanes.id);
     const single = lanes.competences.find((each) => each.label === "9.2.1").id;
     // Ticked on a presentation: the yellow sign at 9.2.1, the red one at the others.
@@ -21940,6 +22044,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     await post(`/curricula/${plain.id}/blocks`, { grade: 9, semester: 1, title: "Data" });
     const { blocks } = await post(`/curriculum-blocks/${(await stored(plain.id)).blocks[0].id}/items`, { items: [{ kind: "page", path: pages.basics }] });
     for (const name of ["Modellieren", "Abfragen", "Auswerten", "Darstellen"]) await post(`/curricula/${plain.id}/competences`, { name, grade: 9 });
+    await coverAll(plain.id);
     await openCurriculum(plain.id);
     await openBoxes(page, blocks[0].items[0].id);
     assert.deepEqual([await page.$(".sl-exam-grade-sheet :is(.sl-exam-lane-swatch, .sl-exam-competence-boxes-group)"), await page.$$eval(".sl-exam-grade-sheet .sl-exam-competence-boxes input", (boxes) => boxes.length)], [null, 4]);
@@ -21948,6 +22053,7 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
   test("a phone's width: a brick's mark opens its boxes under their legal competences", async () => {
     await page.setViewport({ width: 400, height: 800 });
     try {
+      await coverAll(curriculum.id);
       await openCurriculum();
       const basics = curriculum.blocks[0].items[0];
       const chip = `[data-chip="${basics.id}"]`;
@@ -22046,5 +22152,386 @@ describe("legal competences in a curriculum and in the gradebook (legal-competen
     await openDangerDialog(page, ".sl-exam-curriculum-delete");
     assert.match(await page.$eval("dialog[open]", (dialog) => dialog.textContent), /its 3 legal competences.*its 8 competences with their ticks/s);
     await page.keyboard.press("Escape");
+  });
+});
+
+describe("the lines of a curriculum on its pages and in the gradebook (curriculum-lines)", () => {
+  const folder = "navigation-tests/(02) Second";
+  const pages = { basics: `${folder}/(01) Basics (PRES).md`, homework: `${folder}/(03) Panache (HW).md`, tech: `${folder}/(03) Panache (TECH).md` };
+  const classmate = "ln-classmate";
+  const shots = process.env.SAFELEARN_TEST_SHOTS;
+  let teacher;
+  let admin;
+  let page;
+  let year;
+  let klass;
+  let course;
+  let curriculum;
+  /** The teacher's line `Dent`, made in the first test, with its competences `Explain` and `Design`. */
+  let dent;
+  let competences;
+
+  const shot = async (name, target = page) => (shots ? target.screenshot({ path: path.join(shots, `lines-${name}.png`), fullPage: true }) : null);
+  const call = async (session, url, method = "GET", body = undefined, line = null) => {
+    const answer = await fetchAs(session, `/exam/api${url}`, { method, ...(body === undefined ? {} : { body }), headers: line ? { "Exam-Line": String(line) } : {} });
+    assert.equal(answer.status, 200, `${method} ${url}: ${JSON.stringify(answer.json)}`);
+    return answer.json;
+  };
+  const stored = async (line = dent, session = teacher) => (await fetchAs(session, `/exam/api/curricula/${curriculum.id}?grade=9${line ? `&line=${line}` : ""}`)).json;
+  const subjectPath = (query = "") => `/exam/curricula/${curriculum.id}${query}`;
+  const gradePath = (query = "") => `/exam/curricula/${curriculum.id}/grades/9${query}`;
+  const announced = (target = page) => target.evaluate(() => [...document.querySelectorAll(".sl-exam-announcer")].map((live) => live.textContent.trim()).join(" | "));
+  const chooser = (target = page) =>
+    target.$eval(".sl-exam-line-tool", (tool) => ({
+      shown: tool.querySelector("select")?.selectedOptions[0].textContent ?? null,
+      options: [...tool.querySelectorAll("option")].map((option) => option.textContent),
+      told: tool.querySelector("[data-line-owners]")?.textContent ?? null,
+    }));
+  const lineInAddress = (target = page) => target.evaluate(() => new URLSearchParams(location.search).get("line"));
+  const menuKeys = async (target = page) => {
+    await click(target, ".sl-exam-line-tool .sl-exam-menu-button");
+    await target.waitForSelector(".sl-exam-menu-item", { timeout: 10000 });
+    const keys = await target.$$eval(".sl-exam-menu-item", (items) => items.map((item) => item.dataset.item));
+    await target.keyboard.press("Escape");
+    await target.waitForFunction(() => !document.querySelector(".sl-exam-menu-item"), { timeout: 10000 });
+    return keys;
+  };
+  const runLineMenu = async (key, target = page) => {
+    await click(target, ".sl-exam-line-tool .sl-exam-menu-button");
+    await click(target, `.sl-exam-menu-item[data-item="${key}"]`);
+  };
+  /** Fills the open line dialog's name and confirms; answers once the dialog is gone. */
+  const nameLine = async (name, target = page) => {
+    await target.waitForSelector("dialog[open].sl-exam-line-dialog .sl-exam-line-name", { timeout: 10000 });
+    await target.$eval("dialog[open] .sl-exam-line-name", (field) => (field.focus(), field.select()));
+    await target.keyboard.type(name);
+    await click(target, 'dialog[open] [data-focus="line-confirm"]');
+  };
+  const dialogGone = (target = page) => target.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 10000 });
+  const sideways = (target = page) => target.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  const noErrors = (errors) => assert.deepEqual(errors, [], "no error on the page");
+  /** Writes in the run's database, beside the instance: what a class follows is changed on the board, which its own checks cover. */
+  const inDatabase = (work) => {
+    const { db } = openDatabase(run.databasePath);
+    try {
+      return work(db);
+    } finally {
+      db.close();
+    }
+  };
+
+  before(async () => {
+    teacher = await sharedSession("teacher");
+    await reauthenticate(teacher);
+    page = teacher.page;
+    admin = await sharedSession("admin");
+    await reauthenticate(admin);
+    await setPreferences(teacher, {});
+    await setPreferences(admin, {});
+    ({ year } = await examFixture(teacher));
+    const made = await createClassFor(teacher, year.id, { name: "9XLN", students: [classmate] });
+    assert.equal(made.status, 200, JSON.stringify(made.json));
+    klass = made.json;
+    course = await call(teacher, `/classes/${klass.id}/courses`, "POST", { subject: "WMC", language: "en", weights: { onlineTests: 0, manualTests: 40, shortTests: 0, presentations: 0, projects: 0, participation: 30, homework: 30 } });
+    const { id } = await call(admin, "/curricula", "POST", { name: "WMC Lines 9XLN" });
+    for (const title of ["JPA", "Docker"]) await call(admin, `/curricula/${id}/blocks`, "POST", { grade: 9, semester: 1, title });
+    const [jpa, docker] = (await fetchAs(teacher, `/exam/api/curricula/${id}`)).json.blocks;
+    await call(teacher, `/curriculum-blocks/${jpa.id}/items`, "POST", { items: [{ kind: "page", path: pages.basics }, { kind: "page", path: pages.homework }] });
+    curriculum = await call(teacher, `/curriculum-blocks/${docker.id}/items`, "POST", { items: [{ kind: "page", path: pages.tech }] });
+    await call(admin, `/curricula/${id}/legal-competences`, "POST", { grade: 9, name: "Systems" });
+    await call(teacher, `/courses/${course.id}`, "PUT", { curriculumId: id });
+  });
+
+  after(async () => {
+    if (!klass) return;
+    for (const { id } of (await fetchAs(teacher, `/exam/api/courses/${course.id}/gradebook?semester=ws`)).json?.columns ?? []) await fetchAs(teacher, `/exam/api/assessments/${id}`, { method: "DELETE" });
+    await fetchAs(teacher, `/exam/api/courses/${course.id}`, { method: "DELETE" });
+    if (curriculum) await fetchAs(admin, `/exam/api/curricula/${curriculum.id}`, { method: "DELETE" });
+    assert.equal((await deleteClassAsAdmin(klass.id)).status, 200, "nothing of the group stays");
+    for (const each of [teacher.page, admin.page]) await each.setViewport({ width: 1280, height: 900 });
+  });
+
+  beforeEach(async () => {
+    page = teacher.page;
+    await savedOn(admin.page);
+    await savedOn(teacher.page);
+  });
+
+  test("a curriculum without a line says so and leads to its first; the chooser names the line and its owners, copies, renames, gives owners, deletes after asking; the default line is an admin's; the address follows", async () => {
+    const errors = [];
+    const onError = (error) => errors.push(error.message);
+    page.on("pageerror", onError);
+    try {
+      // No line yet: the legal competence and the blocks stand, competences have nowhere to go, and one button leads on.
+      await openPage(page, subjectPath(), ".sl-exam-line-tool");
+      assert.match(await page.$eval(".sl-exam-line-none", (text) => text.textContent), /no line yet/);
+      assert.equal(await page.$('[data-focus^="new-competence"], .sl-exam-line-select, .sl-exam-line-tool .sl-exam-menu-button'), null);
+      assert.equal((await fetchAs(teacher, `/exam/api/curricula/${curriculum.id}/competences`, { method: "POST", body: { name: "Nowhere", grade: 9 } })).status, 400);
+      await shot("first-page-no-line");
+      await click(page, '[data-focus="line-new"]');
+      await nameLine("Dent");
+      await dialogGone();
+      await page.waitForSelector(".sl-exam-line-select", { timeout: 10000 });
+      dent = Number(await lineInAddress());
+      assert.ok(dent > 0, "the address names the new line");
+      const first = await chooser();
+      assert.deepEqual([first.shown, first.options, await announced()], ["Dent", ["Dent"], "Line Dent created."]);
+      assert.ok(first.told.length > 0 && !/nobody|Default/.test(first.told), `its maker owns it: ${first.told}`);
+      const owner = first.told;
+
+      // Its owner enters its competences; the legal competences and the blocks stay the administration's.
+      assert.equal(await page.$('[data-focus^="new-legal"], .sl-exam-subject-block[draggable], .sl-exam-curriculum-delete'), null, "nothing of the frame");
+      assert.deepEqual(await page.$$eval(".sl-exam-frame-note", (notes) => notes.length), 1, "only the frame is another's");
+      const legalId = (await stored()).legalCompetences[0].id;
+      await click(page, `[data-focus="legal-pick-${legalId}"]`);
+      await click(page, `.sl-exam-subject-sheet [data-focus^="new-competence"]`);
+      for (const [index, name] of ["Explain", "Design"].entries()) {
+        await page.waitForFunction(() => /^new-competence-field/.test(document.activeElement?.dataset.focus ?? "") && document.activeElement.value === "", { timeout: 10000 });
+        await page.keyboard.type(name);
+        await page.keyboard.press("Enter");
+        await page.waitForFunction((count) => document.querySelectorAll(".sl-exam-subject-sheet .sl-exam-competence").length === count, { timeout: 10000 }, index + 1);
+      }
+      await page.keyboard.press("Escape");
+      await savedOn(page);
+      competences = (await stored()).lineCompetences;
+      assert.deepEqual(competences.map((each) => `${each.label} ${each.name}`), ["9.1.1 Explain", "9.1.2 Design"]);
+      await shot("first-page-own-line");
+
+      // A copy: the same competences, its maker's; a taken name is told in the dialog, which stays.
+      assert.deepEqual(await menuKeys(), ["new", "copy", "edit", "delete"], "no default line for a teacher to set");
+      await runLineMenu("copy");
+      await nameLine("dent");
+      await page.waitForSelector("dialog[open] .sl-exam-message:not([hidden])", { timeout: 10000 });
+      assert.match(await page.$eval("dialog[open] .sl-exam-message", (message) => message.textContent), /already has a line named dent/);
+      await nameLine("Dent 2");
+      await dialogGone();
+      await page.waitForFunction(() => document.querySelector(".sl-exam-line-select")?.selectedOptions[0].textContent === "Dent 2", { timeout: 10000 });
+      const copy = Number(await lineInAddress());
+      assert.notEqual(copy, dent);
+      assert.deepEqual([(await chooser()).options, (await stored(copy)).lineCompetences.map((each) => [each.id, each.name])], [["Dent", "Dent 2"], competences.map((each) => [each.id, each.name])]);
+
+      // Name and owners: a second owner by user name; the last owner cannot leave, told in the dialog.
+      await runLineMenu("edit");
+      await page.waitForSelector("dialog[open] .sl-exam-line-owners", { timeout: 10000 });
+      assert.equal(await page.$eval("dialog[open] .sl-exam-line-owners", (field) => field.value), teacher.username.toLowerCase());
+      await page.$eval("dialog[open] .sl-exam-line-owners", (field) => (field.focus(), field.select()));
+      await page.keyboard.press("Backspace");
+      await nameLine("Team");
+      await page.waitForSelector("dialog[open] .sl-exam-message:not([hidden])", { timeout: 10000 });
+      assert.match(await page.$eval("dialog[open] .sl-exam-message", (message) => message.textContent), /keeps at least one owner/);
+      await page.$eval("dialog[open] .sl-exam-line-owners", (field) => field.focus());
+      await page.keyboard.type(`${teacher.username.toLowerCase()}, ${admin.username.toLowerCase()}`);
+      await click(page, 'dialog[open] [data-focus="line-confirm"]');
+      await dialogGone();
+      await page.waitForFunction(() => document.querySelector(".sl-exam-line-select")?.selectedOptions[0].textContent === "Team", { timeout: 10000 });
+      const team = await chooser();
+      assert.deepEqual([team.options, await announced()], [["Dent", "Team"], "Line Team saved."]);
+      assert.ok(team.told.includes(owner) && team.told.length > owner.length, `both owners are named: ${team.told}`);
+
+      // The other line by the field: the page shows it and the address follows.
+      await page.select(".sl-exam-line-select", String(dent));
+      await page.waitForFunction(() => document.querySelector(".sl-exam-line-select")?.selectedOptions[0].textContent === "Dent" && document.querySelector(".sl-exam-line-select").options.length === 2, { timeout: 10000 });
+      assert.deepEqual([(await chooser()).shown, await lineInAddress()], ["Dent", String(dent)]);
+
+      // The default line is set by an admin, on the same page; a class that chose none follows it.
+      const frame = admin.page;
+      await openPage(frame, subjectPath(`?line=${dent}`), ".sl-exam-line-select");
+      assert.deepEqual(await menuKeys(frame), ["new", "copy", "edit", "default", "delete"]);
+      await runLineMenu("default", frame);
+      await frame.waitForFunction(() => /Default line/.test(document.querySelector("[data-line-owners]")?.textContent ?? ""), { timeout: 10000 });
+      assert.deepEqual([(await chooser(frame)).options, await announced(frame)], [["Dent (default)", "Team"], "Dent is now the default line: a class that has chosen none follows it."]);
+      assert.deepEqual(await menuKeys(frame), ["new", "copy", "edit"], "the default line is not deleted");
+      await shot("first-page-admin", frame);
+      // Opened without a line, the page shows the default line.
+      await openPage(page, subjectPath(), ".sl-exam-line-select");
+      assert.deepEqual([(await chooser()).shown, await lineInAddress()], ["Dent (default)", null]);
+
+      // Deleting asks first and names what goes; afterwards the page shows the default line.
+      await openPage(page, subjectPath(`?line=${copy}`), ".sl-exam-line-select");
+      await click(page, ".sl-exam-line-tool .sl-exam-menu-button");
+      const said = await openDangerDialog(page, '.sl-exam-menu-item[data-item="delete"]');
+      assert.deepEqual([said.title, said.losses.length, said.confirm], ["Delete the line Team?", 2, "Delete the line"]);
+      await page.keyboard.press("Escape");
+      await dialogGone();
+      await click(page, ".sl-exam-line-tool .sl-exam-menu-button");
+      await confirmInDialog(page, '.sl-exam-menu-item[data-item="delete"]');
+      await page.waitForFunction(() => document.querySelector(".sl-exam-line-select")?.options.length === 1, { timeout: 10000 });
+      assert.deepEqual([(await chooser()).options, await lineInAddress(), await announced()], [["Dent (default)"], null, "Line Team deleted."]);
+      noErrors(errors);
+    } finally {
+      page.off("pageerror", onError);
+    }
+  });
+
+  test("the page of a grade: a block shows and changes what it covers, a brick's boxes offer only that, a link that goes takes its ticks and comes back by Undo; both schemes and a phone's width", async () => {
+    const errors = [];
+    const onError = (error) => errors.push(error.message);
+    page.on("pageerror", onError);
+    const [jpa, docker] = curriculum.blocks;
+    const basics = jpa.items[0];
+    const [explain, design] = competences;
+    const covers = (block) => page.$$eval(`[data-covers="${block.id}"] .sl-exam-cover-label`, (labels) => labels.map((label) => label.textContent));
+    const chipOf = (item) => page.$eval(`[data-chip="${item.id}"]`, (chip) => chip.textContent);
+    const boxLabels = () => page.$$eval(".sl-exam-grade-sheet .sl-exam-competence-boxes label", (labels) => labels.map((label) => label.textContent.trim()));
+    try {
+      await openPage(page, gradePath(), `[data-covers="${jpa.id}"]`);
+      assert.equal((await chooser()).shown, "Dent (default)");
+      assert.match(await page.$eval(`[data-covers="${jpa.id}"]`, (row) => row.textContent), /Covers\s*no competence yet/);
+      assert.equal(await page.$eval(`[data-covers="${jpa.id}"]`, (row) => row.getAttribute("aria-label")), "What JPA covers");
+
+      // Nothing covered: the brick's sheet offers no box, says why and leads to the block's covers.
+      await click(page, `[data-chip="${basics.id}"]`);
+      await page.waitForSelector('.sl-exam-grade-sheet.has-choice [data-focus="to-block-covers"]', { timeout: 10000 });
+      assert.match(await page.$eval(".sl-exam-grade-sheet-uncovered", (text) => text.textContent), /The block JPA covers no competence yet, so nothing can be ticked here/);
+      assert.equal(await page.$(".sl-exam-grade-sheet .sl-exam-competence-boxes input"), null);
+      await shot("grade-sheet-covers-nothing");
+      await click(page, '[data-focus="to-block-covers"]');
+      assert.equal(await eventually(() => page.evaluate(() => document.activeElement?.dataset.focus), `covers-add-${jpa.id}`), `covers-add-${jpa.id}`);
+
+      // Added by the field: announced, with Undo, the focus staying in the field for the next one.
+      await page.select(`[data-focus="covers-add-${jpa.id}"]`, String(explain.id));
+      assert.deepEqual(await eventually(() => covers(jpa), ["9.1.1"]), ["9.1.1"]);
+      assert.match(await page.$eval(".sl-exam-undo-notice:last-child", (notice) => notice.textContent), /JPA now covers 9\.1\.1\./);
+      assert.equal(await eventually(() => page.evaluate(() => document.activeElement?.dataset.focus), `covers-add-${jpa.id}`), `covers-add-${jpa.id}`);
+      assert.deepEqual(await page.$$eval(`[data-focus="covers-add-${jpa.id}"] option`, (options) => options.map((option) => option.textContent)), ["Add a competence …", "9.1.2 Design"]);
+
+      // The brick's boxes offer what its block covers, and nothing else: Explain, not Design.
+      await openBoxes(page, basics.id);
+      assert.deepEqual([await boxLabels().then((labels) => labels.length), (await boxLabels())[0]], [1, (await boxLabels())[0]]);
+      assert.match((await boxLabels())[0], /Explain/);
+      const refused = await fetchAs(teacher, `/exam/api/curricula/${curriculum.id}/ticks`, { method: "PUT", body: { path: pages.basics, competenceId: design.id, ticked: true }, headers: { "Exam-Line": String(dent) } });
+      assert.deepEqual([refused.status, refused.json.blocks.map((block) => block.title)], [400, ["JPA"]]);
+      assert.match(refused.json.error, /Design cannot be ticked.*Its blocks: JPA/s);
+      await click(page, sheetBox(basics.id, explain.id));
+      assert.equal(await eventually(() => chipOf(basics), "9.1.1"), "9.1.1");
+      await closeBoxes(page);
+      await shot("grade-page-covers");
+
+      // The link goes: the tick on the block's page goes with it, said in the notice; Undo brings both back.
+      await savedOn(page);
+      await click(page, `[data-focus="cover-remove-${jpa.id}-${explain.id}"]`);
+      assert.deepEqual(await eventually(() => covers(jpa), []), []);
+      assert.match(await page.$eval(".sl-exam-undo-notice:last-child", (notice) => notice.textContent), /JPA no longer covers 9\.1\.1\. 1 tick went with it\./);
+      assert.equal(await eventually(() => chipOf(basics), "0 competences"), "0 competences");
+      await undoAndWait(page, ".sl-exam-undo-notice:last-child .sl-exam-undo");
+      assert.deepEqual([await eventually(() => covers(jpa), ["9.1.1"]), await eventually(() => chipOf(basics), "9.1.1")], [["9.1.1"], "9.1.1"]);
+      // Docker covers Design, and the first page tells nothing uncovered any more.
+      await page.select(`[data-focus="covers-add-${docker.id}"]`, String(design.id));
+      assert.deepEqual(await eventually(() => covers(docker), ["9.1.2"]), ["9.1.2"]);
+      await savedOn(page);
+
+      // The dark scheme and a phone's width: the covers row wraps, nothing runs sideways.
+      const setDark = (dark) => page.evaluate((on) => document.querySelectorAll("body, #markdown-content").forEach((element) => element.classList.toggle("dark-mode", on)), dark);
+      await setDark(true);
+      await shot("grade-page-dark");
+      await setDark(false);
+      await page.setViewport({ width: 390, height: 800 });
+      await openPage(page, gradePath(), `[data-covers="${jpa.id}"]`);
+      assert.equal(await sideways(), false, "the page of a grade does not scroll sideways");
+      await shot("grade-page-390");
+      await openPage(page, subjectPath(), ".sl-exam-line-select");
+      assert.equal(await sideways(), false, "nor does the first page");
+      await shot("first-page-390");
+      noErrors(errors);
+    } finally {
+      page.off("pageerror", onError);
+      await page.setViewport({ width: 1280, height: 900 });
+    }
+  });
+
+  test("where the school departs reads the links; a line that is not the session's is read, with its owners named; from a course the page shows the class's line, and its own planning once it has one", async () => {
+    const [jpa, docker] = curriculum.blocks;
+    const basics = jpa.items[0];
+    const [explain, design] = competences;
+    // A third competence no block covers: told as that on the first page.
+    const loose = (await call(teacher, `/curricula/${curriculum.id}/competences`, "POST", { name: "Secure", legalId: (await stored()).legalCompetences[0].id }, dent)).added;
+    await openPage(page, subjectPath(), ".sl-exam-subject-told");
+    assert.match(await page.$eval(".sl-exam-subject-told", (told) => told.innerText), /No block covers 9\.1\.3 Secure yet\./);
+    assert.doesNotMatch(await page.$eval(".sl-exam-subject-told", (told) => told.innerText), /9\.1\.1 Explain|9\.1\.2 Design/);
+
+    // The admin's own line, a copy: the teacher reads it - competences as text, covers as text, boxes not to be changed - and is told who changes it.
+    const foreign = (await call(admin, `/curricula/${curriculum.id}/lines`, "POST", { name: "Admin's", copyOf: dent })).id;
+    await openPage(page, gradePath(`?line=${foreign}`), `[data-covers="${jpa.id}"]`);
+    assert.equal((await chooser()).shown, "Admin's");
+    assert.match(await page.$eval(".sl-exam-frame-note:last-of-type", (note) => note.textContent), /line Admin's are changed by its owners: .+\. Copy the line to plan in your own way\./);
+    assert.equal(await page.$(".sl-exam-cover-add, .sl-exam-cover-remove"), null);
+    assert.deepEqual(await page.$$eval(`[data-covers="${jpa.id}"] .sl-exam-cover-label`, (labels) => labels.map((label) => label.textContent)), ["9.1.1"]);
+    await openBoxes(page, basics.id);
+    assert.deepEqual(await page.$$eval(".sl-exam-grade-sheet .sl-exam-competence-boxes input", (boxes) => boxes.map((each) => [each.checked, each.disabled])), [[true, true]]);
+    assert.match(await page.$eval(".sl-exam-grade-sheet-owners", (note) => note.textContent), /changed by its owners/);
+    await shot("grade-page-foreign-line");
+    assert.deepEqual(await menuKeys(), ["new", "copy"], "a copy of one's own is the way on");
+    for (const [method, url, body] of [
+      ["PATCH", `/competences/${explain.id}`, { name: "Anders" }],
+      ["PUT", `/curricula/${curriculum.id}/covers`, { blockId: docker.id, competenceId: explain.id, covered: true }],
+      ["PUT", `/curricula/${curriculum.id}/ticks`, { path: pages.basics, competenceId: explain.id, ticked: false }],
+      ["DELETE", `/competences/${design.id}`],
+    ]) {
+      const answer = await fetchAs(teacher, `/exam/api${url}`, { method, body, headers: { "Exam-Line": String(foreign) } });
+      assert.deepEqual([answer.status, answer.json.owners.map((each) => each.username)], [403, [admin.username.toLowerCase()]], `${method} ${url}`);
+    }
+    await openPage(page, subjectPath(`?line=${foreign}`), ".sl-exam-subject-table");
+    assert.equal(await page.$('.sl-exam-subject :is(button[data-focus^="competence-name-"], [data-focus^="competence-remove-"], [data-competence-handle], [data-focus^="new-competence"])'), null, "no control of the line");
+
+    // From a course: the line its class follows - the default line, `Dent`.
+    await openPage(page, gradePath(`?course=${course.id}`), `[data-covers="${jpa.id}"]`);
+    assert.equal((await chooser()).shown, "Dent (default)");
+    // The class planned for itself: the page shows its own planning, named so with the line it was copied from, and whoever teaches the subject there changes it.
+    const cohort = cohortOf(klass.name, year);
+    inDatabase((db) => cutLoose(db, cohort, curriculum.id, { username: teacher.username.toLowerCase() }));
+    await openPage(page, gradePath(`?course=${course.id}`), `[data-covers="${jpa.id}"]`);
+    const own = await chooser();
+    assert.deepEqual([own.shown, own.options], ["Own planning of 9XLN", ["Own planning of 9XLN", "Admin's", "Dent (default)"]]);
+    assert.match(own.told, /^own planning since .+, copied from Dent$/);
+    assert.deepEqual(await menuKeys(), ["new"], "a class's planning is not copied, renamed or deleted here");
+    await shot("grade-page-class-own");
+    const enterTeachersLesson = () => inDatabase((db) => enterLessons(db, course.id, teacher.username.toLowerCase(), [{ weekday: 1, period: 1 }], [{ n: 1 }]));
+    // Read-only for a teacher of the class without a lesson in the subject; with one, the covers are changed for the class alone.
+    if (await page.$(".sl-exam-cover-add")) assert.fail("a teacher without a lesson in the subject changes nothing of the class's planning");
+    assert.match(await page.$eval(".sl-exam-frame-note:last-of-type", (note) => note.textContent), /own planning of 9XLN; whoever teaches the subject there changes them/);
+    enterTeachersLesson();
+    await openPage(page, gradePath(`?course=${course.id}`), `[data-focus="covers-add-${docker.id}"]`);
+    await page.select(`[data-focus="covers-add-${docker.id}"]`, String(loose));
+    assert.deepEqual(await eventually(() => page.$$eval(`[data-covers="${docker.id}"] .sl-exam-cover-label`, (labels) => labels.map((label) => label.textContent)), ["9.1.2", "9.1.3"]), ["9.1.2", "9.1.3"]);
+    await savedOn(page);
+    assert.deepEqual((await stored(dent)).blocks.find((block) => block.id === docker.id).covers, [design.id], "the line the class was copied from stays as it was");
+    // Back to the line (on the board, with its confirmation): the page from the course shows the line again.
+    inDatabase((db) => followLine(db, cohort, curriculum.id, dent, { confirm: true }));
+    await openPage(page, gradePath(`?course=${course.id}`), `[data-covers="${jpa.id}"]`);
+    assert.equal((await chooser()).shown, "Dent (default)");
+    await call(teacher, `/competences/${loose}`, "DELETE", undefined, dent);
+    assert.equal((await fetchAs(admin, `/exam/api/lines/${foreign}`, { method: "DELETE" })).status, 200);
+  });
+
+  test("the gradebook reads the class's line: a class that follows another line keeps its columns' ticks, a tick for a competence that line lacks does not count and counts again after going back", async () => {
+    const [explain, design] = competences;
+    const cohort = cohortOf(klass.name, year);
+    const column = await call(teacher, `/courses/${course.id}/assessments`, "POST", { kind: "test", date: "2026-10-20", name: "1st test", maxPoints: 24, competences: [explain.id, design.id] });
+    const title = () => page.$eval(`th[data-column="${column.id}"]`, (head) => head.title);
+    const ticksStored = () => inDatabase((db) => db.prepare("SELECT competence_id FROM assessment_competence WHERE assessment_id = ? ORDER BY competence_id").all(column.id).map((row) => row.competence_id));
+    const openSheet = () => openPage(page, `/exam/courses/${course.id}/gradebook?semester=ws`, ".sl-exam-sheet");
+    await openSheet();
+    assert.match(await title(), /\nCompetences: 9\.1\.1 Explain, 9\.1\.2 Design/);
+
+    // Another line, a copy without `Design`, which the class follows from now on.
+    const other = (await call(teacher, `/curricula/${curriculum.id}/lines`, "POST", { name: "Without Design", copyOf: dent })).id;
+    await call(teacher, `/competences/${design.id}`, "DELETE", undefined, other);
+    inDatabase((db) => followLine(db, cohort, curriculum.id, other, { confirm: true }));
+    await openSheet();
+    assert.match(await title(), /\nCompetences: 9\.1\.1 Explain$/m);
+    assert.doesNotMatch(await title(), /Design/);
+    assert.deepEqual(ticksStored(), [explain.id, design.id].sort((a, b) => a - b), "the tick stays stored");
+    await click(page, `th[data-column="${column.id}"] button.sl-exam-column-edit`);
+    await page.waitForSelector("dialog[open] .sl-exam-column-competences", { timeout: 5000 });
+    assert.deepEqual(await page.$$eval("dialog[open] .sl-exam-column-competences label", (labels) => labels.map((label) => label.textContent.trim().replace(/\s+/g, " "))).then((labels) => labels.filter((label) => /Design/.test(label))), [], "the column's boxes are those of the class's line");
+    await click(page, "dialog[open] .sl-exam-column-close");
+    await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 5000 });
+
+    // Back to the first line: the tick counts again.
+    inDatabase((db) => followLine(db, cohort, curriculum.id, dent));
+    await openSheet();
+    assert.match(await title(), /\nCompetences: 9\.1\.1 Explain, 9\.1\.2 Design/);
+    assert.deepEqual(ticksStored(), [explain.id, design.id].sort((a, b) => a - b));
+    assert.equal((await fetchAs(teacher, `/exam/api/lines/${other}`, { method: "DELETE" })).status, 200);
   });
 });

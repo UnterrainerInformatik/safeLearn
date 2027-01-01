@@ -1,14 +1,18 @@
 /**
  * The board of a study programme (`class-curriculum`): every subject of the
  * programme as a row, the ten semesters of the grades 1 to 5 as columns, each
- * block a brick in the semester it is taught in - for the school's standard
+ * block a brick in the semester it is taught in - for the school's standard,
+ * for one line (`curriculum-lines`, German Vorlage) of one of its subjects,
  * or for one class over its school years.
  *
- * Three layers show on a class's board: what the regulation names (in the
- * sheet), the school's standard, and the class, which holds only where it
- * departs. A block the class moved stands in the class's place and says
- * where the school has it; a marker stands in the school's place, and a
- * curved arrow leads from the one to the other.
+ * Three layers show on the board of a line and of a class: what the
+ * regulation names (in the sheet), the school's standard, and the line or the
+ * class. A class reads each subject in the line it follows there, or in its
+ * own copy once it is planned for itself. A block that stands elsewhere than
+ * the school has it stands in that place and says where the school has it; a
+ * marker stands in the school's place, and one curved arrow leads from the
+ * one to the other, whoever moved the block. The school's standard holds no
+ * competences: they belong to lines.
  *
  * A brick moves to another semester of its subject's row by dragging
  * (`grid-drag.js`) and with Alt and the left or right arrow, one column at a
@@ -47,9 +51,19 @@ class ClassCurriculumView extends ExamElement {
     return this.shownClass ?? null;
   }
 
-  /** The path of the board's data and of its writes: the class's, or the programme's for the school's standard. */
+  get lineId() {
+    return this.classId ? null : (this.shownLine ?? null);
+  }
+
+  /** The path of the board's writes: the class's, the line's on its programme's board, or the programme's for the school's standard. */
   get base() {
-    return this.classId ? `/classes/${this.classId}/curriculum` : `/programmes/${this.programmeId}`;
+    if (this.classId) return `/classes/${this.classId}/curriculum`;
+    return this.lineId ? `/programmes/${this.programmeId}/lines/${this.lineId}` : `/programmes/${this.programmeId}`;
+  }
+
+  /** The path the board is read from. */
+  get boardPath() {
+    return this.classId ? `${this.base}${this.dateQuery}` : `${this.base}/board`;
   }
 
   /** The query a request carries: the key date, while it is not today. */
@@ -61,12 +75,20 @@ class ClassCurriculumView extends ExamElement {
     const query = new URLSearchParams(location.search);
     this.programmeId ??= Number(this.params.programme);
     this.shownClass ??= this.params.class ? Number(this.params.class) : null;
+    this.shownLine ??= this.params.line ? Number(this.params.line) : null;
     if (this.state === undefined) {
       const id = (name) => (/^[1-9]\d*$/.test(query.get(name) ?? "") ? Number(query.get(name)) : null);
-      this.state = { block: id("block"), subject: id("subject"), legal: id("legal"), fill: query.get("fill") === "assessed" ? "assessed" : "held", editing: null };
+      this.state = { block: id("block"), subject: id("subject"), legal: id("legal"), fill: query.get("fill") === "assessed" ? "assessed" : "held", editing: null, back: null };
       this.date = /^\d{4}-\d{2}-\d{2}$/.test(query.get("date") ?? "") ? query.get("date") : null;
     }
-    return examApi(this.classId ? `${this.base}${this.dateQuery}` : `${this.base}/board`);
+    try {
+      return await examApi(this.boardPath);
+    } catch (error) {
+      // A line that is gone, or none of this programme's subjects: the school's standard instead.
+      if (!this.lineId) throw error;
+      this.shownLine = null;
+      return examApi(this.boardPath);
+    }
   }
 
   render(data) {
@@ -106,18 +128,54 @@ class ClassCurriculumView extends ExamElement {
     return this.data.shown.kind === "school";
   }
 
+  get line() {
+    return this.data.shown.kind === "line";
+  }
+
+  get klass() {
+    return this.data.shown.kind === "class";
+  }
+
   /** The name of whose layer is shown, as a sentence names it. */
   get who() {
-    return this.school ? t("exam.board.theSchool") : t("exam.board.theClass", { name: this.data.shown.name.toUpperCase() });
+    if (this.school) return t("exam.board.theSchool");
+    return this.line ? t("exam.board.theLine", { name: this.data.shown.name }) : t("exam.board.theClass", { name: this.className });
   }
 
   get className() {
-    return this.school ? null : this.data.shown.name.toUpperCase();
+    return this.klass ? this.data.shown.name.toUpperCase() : null;
   }
 
-  /** Whether the session changes the layer shown for `subject`. */
+  /** The name of the layer shown beside the school's: the line's or the class's; null on the school's standard. */
+  get layerName() {
+    return this.line ? this.data.shown.name : this.className;
+  }
+
+  /** Whether the session moves the blocks of `subject` in the layer shown. */
   can(subject) {
     return this.school ? this.data.may.school : subject.mine;
+  }
+
+  /** Whether the session changes the competences of `subject` in the layer shown; the school's standard holds none. */
+  canCompetences(subject) {
+    return !this.school && subject.mine;
+  }
+
+  /** The names of a line's owners, or that it has none. */
+  ownersOf(line) {
+    return line.owners.length > 0 ? line.owners.map((owner) => owner.name).join(", ") : t("exam.board.noOwners");
+  }
+
+  /** Who changes `line`, for a session that does not: its owners by name, or the administration for a line without owners. */
+  lineWho(line) {
+    return line.owners.length > 0 ? t("exam.board.ownersChange", { name: line.name, owners: this.ownersOf(line) }) : t("exam.board.ownerless", { name: line.name });
+  }
+
+  /** The address of the board of line `lineId` in this programme, keeping the bar's choice. */
+  lineHref(lineId) {
+    const query = new URLSearchParams(barQuery().slice(1));
+    query.set("line", String(lineId));
+    return `/exam/programmes/${this.data.programme.id}?${query}`;
   }
 
   needsOf(block) {
@@ -154,6 +212,7 @@ class ClassCurriculumView extends ExamElement {
     set("block", this.state.block);
     set("subject", this.state.subject);
     set("legal", this.state.subject !== null ? this.state.legal : null);
+    set("line", this.lineId);
     set("date", this.classId ? this.date : null);
     set("fill", this.state.fill === "assessed" && this.classId ? "assessed" : null);
     const text = query.toString();
@@ -161,7 +220,7 @@ class ClassCurriculumView extends ExamElement {
   }
 
   choose(next, focus = null) {
-    this.state = { ...this.state, block: null, subject: null, legal: null, editing: null, ...next };
+    this.state = { ...this.state, block: null, subject: null, legal: null, editing: null, back: null, ...next };
     this.draw();
     if (focus) this.root.querySelector(focus)?.focus({ preventScroll: true });
   }
@@ -177,7 +236,9 @@ class ClassCurriculumView extends ExamElement {
       this.take(answer);
       this.draw();
       if (focus) this.root.querySelector(focus)?.focus({ preventScroll: true });
-      const text = typeof done === "function" ? done(answer) : done;
+      const said = typeof done === "function" ? done(answer) : done;
+      // The first change for a class that followed a line cuts it loose: told with the line's name, and taken back by the same Undo.
+      const text = said && answer.cut ? `${answer.cut.name ? t("exam.board.cutLoose", { name: this.className, line: answer.cut.name }) : t("exam.board.cutLooseNoLine", { name: this.className })} ${said}` : said;
       if (token && text) undoNotice({ text, token, onUndone: () => this.refresh() });
       else if (text) announce(text);
       return answer;
@@ -191,7 +252,7 @@ class ClassCurriculumView extends ExamElement {
   /** Reads the board anew, keeping what is chosen and where the board is scrolled. */
   async refresh() {
     try {
-      this.take(await examApi(this.classId ? `${this.base}${this.dateQuery}` : `${this.base}/board`));
+      this.take(await examApi(this.boardPath));
       this.draw();
     } catch (error) {
       refusalNotice(refusal(error));
@@ -201,7 +262,12 @@ class ClassCurriculumView extends ExamElement {
   /** Moves `block` to `to` in the layer shown; a place that cannot take it changes nothing. */
   move(block, to) {
     if (!to || !this.can(block.subject) || (block.subject.lessons[to.grade - 1] ?? 0) === 0 || columnOf(to) === columnOf(block)) return null;
-    const done = () => (this.school ? t("exam.board.movedSchool", { title: block.title, place: place(to) }) : t("exam.board.movedClass", { title: block.title, name: this.className, place: place(to) }));
+    const done = () =>
+      this.school
+        ? t("exam.board.movedSchool", { title: block.title, place: place(to) })
+        : this.line
+          ? t("exam.board.movedLine", { title: block.title, name: this.layerName, place: place(to) })
+          : t("exam.board.movedClass", { title: block.title, name: this.className, place: place(to) });
     this.state = { ...this.state, block: block.id, subject: null, legal: null };
     return this.write(`${this.base}/blocks/${block.id}`, "PUT", { grade: to.grade, semester: to.semester }, { done, focus: `[data-block="${block.id}"]` });
   }
@@ -214,24 +280,65 @@ class ClassCurriculumView extends ExamElement {
     const text = name.trim();
     this.state.editing = null;
     if (text === "" || text === competence.name) return this.draw();
-    const done = this.school ? t("exam.board.competenceSavedSchool") : competence.own ? t("exam.board.competenceSaved") : t("exam.board.competenceChanged", { name: this.className });
-    return this.write(`${this.base}/competences/${competence.id}`, "PATCH", { name: text }, { done });
+    return this.write(`${this.base}/competences/${competence.id}`, "PATCH", { name: text }, { done: this.line ? t("exam.board.competenceSavedLine", { name: this.layerName }) : t("exam.board.competenceChanged", { name: this.className }) });
   }
 
+  /** Removes a competence from the layer shown; the announcement says how many ticks went with it. */
   removeCompetence(competence) {
-    const done = () =>
-      this.school ? t("exam.board.competenceRemovedSchool", { name: competence.name }) : competence.own ? t("exam.board.competenceRemovedOwn", { name: competence.name }) : t("exam.board.competenceStruck", { name: this.className });
+    const done = (answer) => `${this.line ? t("exam.board.competenceRemovedLine", { name: competence.name, line: this.layerName }) : t("exam.board.competenceRemovedClass", { name: competence.name, class: this.className })}${answer.ticks > 0 ? ` ${t("exam.board.ticksGone", { count: answer.ticks })}` : ""}`;
     return this.write(`${this.base}/competences/${competence.id}`, "DELETE", undefined, { done });
   }
 
-  returnCompetence(competence) {
-    return this.write(`${this.base}/competences/${competence.id}`, "PATCH", { school: true }, { done: t("exam.board.competenceReturned") });
-  }
-
-  addCompetence(subject, legal, name) {
+  /** Adds a competence to the layer shown under `legal`; with `block` that block covers it at once. */
+  addCompetence(subject, legal, name, block = null) {
     const text = name.trim();
     if (text === "") return null;
-    return this.write(`${this.base}/subjects/${subject.curriculumId}/competences`, "POST", { name: text, legalId: legal.id }, { done: this.school ? t("exam.board.competenceAddedSchool") : t("exam.board.competenceAdded", { name: this.className }), focus: `[data-add-to="${legal.id}"]` });
+    const done = this.line ? t("exam.board.competenceAddedLine", { name: this.layerName }) : t("exam.board.competenceAdded", { name: this.className });
+    return this.write(`${this.base}/subjects/${subject.curriculumId}/competences`, "POST", { name: text, legalId: legal.id, ...(block ? { blockId: block.id } : {}) }, { done, focus: block ? '[data-focus="cover-new"]' : `[data-add-to="${legal.id}"]` });
+  }
+
+  /** Lets `block` cover `competence` in the layer shown, or with `covered` false no more. */
+  setCover(block, competence, covered) {
+    const told = { label: competence.label, title: block.title };
+    const done = (answer) => (covered ? t("exam.board.covered", told) : `${t("exam.board.uncovered", told)}${answer.covered?.ticks > 0 ? ` ${t("exam.board.ticksGone", { count: answer.covered.ticks })}` : ""}`);
+    return this.write(`${this.base}/blocks/${block.id}/competences`, "PUT", { competenceId: competence.id, covered }, { done, focus: '[data-focus="cover-add"]' });
+  }
+
+  /**
+   * Lets the class follow line `lineId` in `subject`. A class planned for
+   * itself is told first what it loses (`state.back`), and follows only once
+   * that is confirmed.
+   */
+  async follow(subject, lineId, confirm = false) {
+    const line = subject.lines.find((each) => each.id === lineId);
+    // A confirmed way back takes its question off the sheet before the answer is drawn; a refusal keeps it.
+    const asked = this.state.back;
+    if (confirm) this.state.back = null;
+    const answer = await this.write(`${this.base}/subjects/${subject.curriculumId}/line`, "PUT", { lineId, confirm }, { focus: '[data-focus="follow-line"]', done: (given) => (given.followed ? t("exam.board.followsNow", { name: this.className, subject: subject.name, line: line?.name ?? "" }) : null) });
+    if (!answer) {
+      if (confirm) {
+        this.state.back = asked;
+        this.draw();
+      }
+      return;
+    }
+    if (answer.followed) return;
+    this.state.back = { subject: subject.curriculumId, lineId, loses: answer.loses };
+    this.draw();
+    this.root.querySelector('[data-focus="back-confirm"]')?.focus({ preventScroll: true });
+  }
+
+  /** Creates a copy of `line` under `name` and opens its board. */
+  async copyLine(line, name) {
+    const text = name.trim();
+    if (text === "") return;
+    try {
+      const made = await examApi(`/curricula/${line.curriculumId}/lines`, { method: "POST", body: { name: text, copyOf: line.id } });
+      clearRefusals();
+      location.href = this.lineHref(made.id);
+    } catch (error) {
+      refusalNotice(refusal(error));
+    }
   }
 
   async setNeeds(block, ids) {
@@ -292,6 +399,7 @@ class ClassCurriculumView extends ExamElement {
   /** Who changes the layer shown for `subject`, for a session that does not. */
   whoCan(subject) {
     if (this.school) return t("exam.board.adminChanges");
+    if (this.line) return subject.curriculumId === this.data.shown.curriculumId ? this.lineWho(this.data.shown) : t("exam.board.otherSubjectOfLine", { subject: subject.name, line: this.layerName });
     return t("exam.board.teacherChanges", { subject: subject.name, name: this.className });
   }
 
@@ -301,7 +409,11 @@ class ClassCurriculumView extends ExamElement {
     const scroll = this.root.querySelector(".sl-exam-board-scroll");
     const at = scroll ? [scroll.scrollLeft, scroll.scrollTop] : null;
     const { data } = this;
-    const heading = this.school ? t("exam.board.headingSchool", { programme: data.programme.name }) : t("exam.board.headingClass", { name: this.className });
+    const heading = this.school
+      ? t("exam.board.headingSchool", { programme: data.programme.name })
+      : this.line
+        ? t("exam.board.headingLine", { subject: data.shown.subject, name: data.shown.name, owners: this.ownersOf(data.shown) })
+        : t("exam.board.headingClass", { name: this.className });
     const title = this.closest("#markdown-content, main, body")?.querySelector("h1");
     if (title) title.textContent = heading;
     const grid = this.grid();
@@ -328,18 +440,28 @@ class ClassCurriculumView extends ExamElement {
       { class: "sl-exam-board-select", "data-focus": "programme", onChange: (event) => (location.href = `/exam/programmes/${event.target.value}${barQuery()}`) },
       data.programmes.map((programme) => h("option", { value: String(programme.id), selected: programme.id === data.programme.id }, programme.name))
     );
-    const shownClass = !this.school && !data.classes.some((klass) => klass.id === data.shown.classId) ? [{ id: data.shown.classId, name: data.shown.name }] : [];
+    const shownClass = this.klass && !data.classes.some((klass) => klass.id === data.shown.classId) ? [{ id: data.shown.classId, name: data.shown.name }] : [];
+    const classes = [...shownClass, ...data.classes];
+    const go = (value) => {
+      if (value === "school") location.href = `/exam/programmes/${data.programme.id}${barQuery()}`;
+      else if (value.startsWith("line-")) location.href = this.lineHref(value.slice(5));
+      else location.href = `/exam/classes/${value.slice(6)}/curriculum`;
+    };
+    // The school's standard, then the lines of the programme's subjects, each named with its subject, then the classes.
     const layers = h(
       "select",
-      {
-        class: "sl-exam-board-select",
-        "data-focus": "layer",
-        onChange: (event) => (location.href = event.target.value === "school" ? `/exam/programmes/${data.programme.id}${barQuery()}` : `/exam/classes/${event.target.value}/curriculum`),
-      },
+      { class: "sl-exam-board-select", "data-focus": "layer", onChange: (event) => go(event.target.value) },
       h("option", { value: "school", selected: this.school }, t("exam.board.schoolStandard")),
-      [...shownClass, ...data.classes].map((klass) => h("option", { value: String(klass.id), selected: klass.id === data.shown.classId }, klass.name.toUpperCase()))
+      data.lines.length > 0
+        ? h(
+            "optgroup",
+            { label: t("exam.board.lines") },
+            data.lines.map((line) => h("option", { value: `line-${line.id}`, selected: this.line && line.id === data.shown.lineId }, t("exam.board.lineOption", { subject: line.subject, name: line.name })))
+          )
+        : null,
+      classes.length > 0 ? h("optgroup", { label: t("exam.board.classes") }, classes.map((klass) => h("option", { value: `class-${klass.id}`, selected: this.klass && klass.id === data.shown.classId }, klass.name.toUpperCase()))) : null
     );
-    const held = this.school ? [] : data.shown.years.filter((year) => year.yearId !== null);
+    const held = this.klass ? data.shown.years.filter((year) => year.yearId !== null) : [];
     const first = held[0]?.startsOn ?? data.today;
     const last = held.at(-1)?.endsOn ?? data.today;
     const day = (date) => Math.round(Date.parse(`${date}T00:00:00Z`) / 864e5);
@@ -352,11 +474,11 @@ class ClassCurriculumView extends ExamElement {
       this.dateTimer = setTimeout(() => this.refresh(), 150);
     };
     const date = h("sl-date-input", { class: "sl-exam-board-date", value: data.date ?? data.today, min: first, max: last > data.today ? last : data.today, required: true, "data-focus": "date", onChange: (event) => event.target === date && date.value && setDate(date.value) });
-    if (this.school) date.setAttribute("disabled", "");
+    if (!this.klass) date.setAttribute("disabled", "");
     const range = h("input", {
       type: "range",
       class: "sl-exam-board-range",
-      disabled: this.school || held.length === 0,
+      disabled: !this.klass || held.length === 0,
       min: String(day(first)),
       max: String(day(last)),
       value: String(Math.min(day(last), Math.max(day(first), day(data.date ?? data.today)))),
@@ -368,7 +490,7 @@ class ClassCurriculumView extends ExamElement {
       },
     });
     const fill = (mode, label) =>
-      h("button", { type: "button", class: "sl-exam-action", disabled: this.school, "aria-pressed": String(this.state.fill === mode), "data-focus": `fill-${mode}`, onClick: () => this.choose({ ...this.pick(), fill: mode }, `[data-focus="fill-${mode}"]`) }, label);
+      h("button", { type: "button", class: "sl-exam-action", disabled: !this.klass, "aria-pressed": String(this.state.fill === mode), "data-focus": `fill-${mode}`, onClick: () => this.choose({ ...this.pick(), fill: mode }, `[data-focus="fill-${mode}"]`) }, label);
     return h(
       "div",
       { class: "sl-exam-toolbar sl-exam-board-tools" },
@@ -380,10 +502,10 @@ class ClassCurriculumView extends ExamElement {
         h("span", { class: "sl-exam-board-tool-name" }, t("exam.board.keyDate")),
         date,
         range,
-        button({ label: t("exam.board.today"), disabled: this.school || (data.date ?? data.today) === data.today, "data-focus": "today", action: () => ((this.date = null), this.refresh()) })
+        button({ label: t("exam.board.today"), disabled: !this.klass || (data.date ?? data.today) === data.today, "data-focus": "today", action: () => ((this.date = null), this.refresh()) })
       ),
       h("div", { class: "sl-exam-board-tool", role: "group", "aria-label": t("exam.board.fillShows") }, h("span", { class: "sl-exam-board-tool-name" }, t("exam.board.fillShows")), h("div", { class: "sl-exam-switch sl-exam-board-fill" }, fill("held", t("exam.board.held")), fill("assessed", t("exam.board.assessed")))),
-      this.school ? h("p", { class: "sl-exam-quiet sl-exam-board-no-calendar" }, t("exam.board.noCalendar")) : null
+      this.klass ? null : h("p", { class: "sl-exam-quiet sl-exam-board-no-calendar" }, this.line ? t("exam.board.noCalendarLine") : t("exam.board.noCalendar"))
     );
   }
 
@@ -406,8 +528,8 @@ class ClassCurriculumView extends ExamElement {
     };
     put(h("div", { class: "sl-exam-board-corner" }), -1);
     COLUMNS.forEach((column, index) => {
-      const year = this.school ? null : data.shown.years.find((each) => each.grade === column.grade);
-      const runs = !this.school && data.shown.today && columnOf(data.shown.today) === index;
+      const year = this.klass ? data.shown.years.find((each) => each.grade === column.grade) : null;
+      const runs = this.klass && data.shown.today && columnOf(data.shown.today) === index;
       put(
         h(
           "div",
@@ -438,7 +560,7 @@ class ClassCurriculumView extends ExamElement {
             },
           },
           h("span", { class: "sl-exam-board-tile" }, subject.name),
-          h("small", {}, subject.fullName, subject.mine && !this.data.may.school ? h("span", { class: "sl-exam-board-mine" }, t("exam.board.yourSubject")) : null)
+          h("small", {}, subject.fullName, subject.mine && !this.data.may.school ? h("span", { class: "sl-exam-board-mine" }, this.line ? t("exam.board.yourLine") : t("exam.board.yourSubject")) : null)
         ),
         -1
       );
@@ -448,9 +570,9 @@ class ClassCurriculumView extends ExamElement {
         const here = subject.blocks.filter((block) => block.grade <= 5 && columnOf(block) === index);
         if (off && here.length === 0) cell.append(h("span", { class: "sl-exam-visually-hidden" }, t("exam.board.notTaught")));
         for (const block of here) cell.append(this.brick(this.blocks.get(block.id), chosen, related));
-        // The school's place of a block the class moved away from here.
+        // The school's place of a block the layer shown has elsewhere: one marker, whoever moved it - the line or the class.
         for (const block of subject.blocks) {
-          if (block.moved && columnOf(block.school) === index) cell.append(h("div", { class: "sl-exam-board-marker", "data-marker": String(block.id) }, t("exam.board.marker", { title: block.title, name: this.className, place: place(block) })));
+          if (block.moved && columnOf(block.school) === index) cell.append(h("div", { class: "sl-exam-board-marker", "data-marker": String(block.id) }, t("exam.board.marker", { title: block.title, name: this.layerName, place: place(block) })));
         }
       });
       if (pressed) {
@@ -471,7 +593,7 @@ class ClassCurriculumView extends ExamElement {
     let tick = null;
     let share = 0;
     if (!this.school) {
-      const told = this.state.fill === "held" ? block.held : block.assessed;
+      const told = !this.klass ? null : this.state.fill === "held" ? block.held : block.assessed;
       if (told && told.total > 0) {
         share = Math.round((100 * told.done) / told.total);
         if (told.state === "all") tick = this.state.fill === "held" ? t("exam.board.held") : t("exam.board.assessed");
@@ -508,25 +630,35 @@ class ClassCurriculumView extends ExamElement {
     );
   }
 
-  /** What marks a competence the class changed or added, in words with the class's name; null for one that is the school's. */
+  /** What marks a competence of a class planned for itself against the line its copy was made from, in words; null otherwise. */
   markOf(competence) {
-    if (this.school) return null;
-    if (competence.struck) return t("exam.board.markStruck", { name: this.className });
+    if (!this.klass) return null;
+    const from = this.data.subjects.find((subject) => subject.curriculumId === competence.subject?.curriculumId)?.follows?.line?.copiedFrom?.name ?? null;
     if (competence.own) return t("exam.board.markOwn", { name: this.className });
-    if (competence.changed) return t("exam.board.markChanged", { name: this.className });
+    if (competence.changed) return from ? t("exam.board.markChanged", { line: from }) : t("exam.board.markChangedNoLine");
     return null;
   }
 
-  /** The row of the chosen subject's competences, each in the semester of the block that carries it. */
+  /** The row of the chosen subject's competences, each in the semester of the block that covers it. */
   competenceRow(subject, put) {
-    const can = this.can(subject);
-    put(h("div", { class: "sl-exam-board-competences-head" }, h("strong", {}, t("exam.board.competences")), h("small", {}, can ? t("exam.board.competencesEdit") : t("exam.board.competencesRead"))), -1);
+    const can = this.canCompetences(subject);
+    if (this.school) {
+      // The school's standard holds no competences: they belong to lines, and the default line is the one to read.
+      const standard = subject.lines.find((line) => line.id === subject.defaultLineId) ?? null;
+      put(h("div", { class: "sl-exam-board-competences-head" }, h("strong", {}, t("exam.board.competences")), h("small", {}, t("exam.board.competencesInLinesShort"))), -1);
+      const note = put(h("div", { class: "sl-exam-board-cell sl-exam-board-competence-cell sl-exam-board-competences-none" }), 0);
+      note.style.gridColumn = "2 / -1";
+      note.append(h("p", { class: "sl-exam-quiet" }, t("exam.board.competencesInLines"), " ", standard ? h("a", { href: this.lineHref(standard.id) }, t("exam.board.openDefaultLine", { name: standard.name })) : subject.lines.length > 0 ? t("exam.board.noDefaultLine") : t("exam.board.noLines")));
+      return;
+    }
+    const foreign = this.line && subject.curriculumId !== this.data.shown.curriculumId;
+    put(h("div", { class: "sl-exam-board-competences-head" }, h("strong", {}, t("exam.board.competences")), h("small", {}, foreign ? t("exam.board.competencesOtherSubject") : can ? t("exam.board.competencesEdit") : t("exam.board.competencesRead"))), -1);
     COLUMNS.forEach((column, index) => {
       const off = (subject.lessons[column.grade - 1] ?? 0) === 0;
       const cell = put(h("div", { class: `sl-exam-board-cell sl-exam-board-competence-cell${column.semester === 1 ? " is-first" : ""}${off ? " is-off" : ""}` }), index);
       for (const competence of subject.competences) {
-        if (competence.struck || competence.place.grade > 5 || columnOf(competence.place) !== index) continue;
-        const mark = this.markOf(competence);
+        if (competence.place.grade > 5 || columnOf(competence.place) !== index) continue;
+        const mark = this.markOf(this.competences.get(competence.id));
         if (can && this.state.editing === competence.id) {
           let closed = false;
           const close = (save) => {
@@ -618,7 +750,7 @@ class ClassCurriculumView extends ExamElement {
       return svg("polygon", { points: `${x},${y} ${point(10, 4.5)} ${point(10, -4.5)}`, class: `sl-exam-board-head ${kind}` });
     };
     const brickOf = (id) => grid.querySelector(`.sl-exam-board-brick[data-block="${id}"]`);
-    // A departure: a curved arrow from the school's place to the class's.
+    // A departure: one curved arrow from the school's place to where the layer shown has the block.
     for (const marker of grid.querySelectorAll(".sl-exam-board-marker")) {
       const brick = brickOf(marker.dataset.marker);
       if (!brick) continue;
@@ -682,11 +814,22 @@ class ClassCurriculumView extends ExamElement {
 
   /** What the session may change here, in a sentence. */
   rights() {
-    const { may, subjects } = this.data;
+    const { may, subjects, shown } = this.data;
     if (this.school) return may.school ? t("exam.board.rightsSchoolAdmin") : t("exam.board.adminChanges");
+    if (this.line) return may.subjects.length > 0 ? t("exam.board.rightsLine", { name: shown.name, subject: shown.subject }) : this.lineWho(shown);
     if (may.school) return t("exam.board.rightsClassAdmin", { name: this.className });
     const mine = subjects.filter((subject) => subject.mine).map((subject) => subject.name);
     return mine.length > 0 ? t("exam.board.rightsClassTeacher", { name: this.className, subjects: mine.join(", ") }) : t("exam.board.rightsClassNone", { name: this.className });
+  }
+
+  /** For a session that may not change the line shown: a name and a button that copy it into a line of its own. */
+  copyOffer() {
+    const { shown, may } = this.data;
+    if (!this.line || may.subjects.length > 0) return null;
+    const field = h("input", { type: "text", maxlength: "80", placeholder: t("exam.board.copyLineName"), "aria-label": t("exam.board.copyLineName"), "data-focus": "copy-line-name" });
+    const send = () => this.copyLine({ id: shown.lineId, curriculumId: shown.curriculumId }, field.value);
+    field.addEventListener("keydown", (event) => event.key === "Enter" && (event.preventDefault(), send()));
+    return h("div", { class: "sl-exam-board-copy" }, h("p", { class: "sl-exam-quiet" }, t("exam.board.copyLineHint", { name: shown.name })), h("div", { class: "sl-exam-board-comp is-editing" }, field, button({ label: t("exam.board.copyLine"), class: "sl-exam-board-add", "data-focus": "copy-line", action: send })));
   }
 
   agreeSheet() {
@@ -702,14 +845,15 @@ class ClassCurriculumView extends ExamElement {
     return [
       h("h2", {}, t("exam.board.agree")),
       h("p", { class: "sl-exam-quiet" }, this.rights()),
+      this.copyOffer(),
       this.listOf(t("exam.board.beforeNeeds"), data.states.before.map((need) => needEntry(need, true)).filter(Boolean), t("exam.board.beforeNeedsNone")),
       this.listOf(t("exam.board.sameSemester"), data.states.same.map((need) => needEntry(need, false)).filter(Boolean), t("exam.board.sameSemesterNone")),
       this.school
         ? null
         : this.listOf(
-            t("exam.board.departures", { name: this.className }),
-            moved.map((block) => this.pickBlock(block, t("exam.board.departureBoth", { school: place(block.school), name: this.className, place: place(block) }))),
-            t("exam.board.departuresNone", { name: this.className })
+            t("exam.board.departures", { name: this.layerName }),
+            moved.map((block) => this.pickBlock(block, t("exam.board.departureBoth", { school: place(block.school), name: this.layerName, place: place(block) }))),
+            t("exam.board.departuresNone", { name: this.layerName })
           ),
     ];
   }
@@ -733,6 +877,7 @@ class ClassCurriculumView extends ExamElement {
   blockSheet(block) {
     const { subject } = block;
     const can = this.can(subject);
+    const canCover = this.canCompetences(subject);
     const carried = block.competences.map((id) => this.competences.get(id)).filter(Boolean);
     const legalIds = [...new Set(carried.map((competence) => competence.legalId))];
     const legal = subject.legalCompetences.filter((each) => legalIds.includes(each.id));
@@ -744,11 +889,13 @@ class ClassCurriculumView extends ExamElement {
     fact(t("exam.board.layerSchool"), place(block.school), shift ? `, ${shift}` : null);
     if (!this.school) {
       fact(
-        this.className,
+        this.layerName,
         place(block),
         block.moved ? `, ${t("exam.board.departs")}` : `, ${t("exam.board.follows")}`,
         block.moved && can ? [" ", button({ label: t("exam.board.backToSchool"), class: "sl-exam-quiet-action", "data-focus": "back-to-school", action: () => this.backToSchool(block) })] : null
       );
+    }
+    if (this.klass) {
       const held = block.held;
       fact(t("exam.board.heldBy"), held.total === 0 ? t("exam.board.nothingToHold") : t("exam.board.heldOf", { done: held.done, total: held.total }), held.state === "open" ? `, ${t("exam.board.stateOpen")}` : null);
       fact(t("exam.board.assessedBy"), block.assessed === null ? t("exam.board.noCompetences") : t("exam.board.assessedOf", { done: block.assessed.done, total: block.assessed.total }));
@@ -782,8 +929,44 @@ class ClassCurriculumView extends ExamElement {
         t("exam.board.neededByNone")
       ),
       h("h3", {}, `${t("exam.board.competences")} (${carried.length})`),
-      carried.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.board.carriesNone")) : h("ul", { class: "sl-exam-board-legal-list" }, byLegal.map((each) => this.legalItem(subject, each, { only: new Set(block.competences), open: true, add: false }))),
+      this.school ? this.inLines(subject) : null,
+      this.school ? null : carried.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.board.carriesNone")) : h("ul", { class: "sl-exam-board-legal-list" }, byLegal.map((each) => this.legalItem(subject, each, { only: new Set(block.competences), open: true, add: false, block }))),
+      canCover ? this.coverTools(block, subject) : null,
     ];
+  }
+
+  /** On the school's standard: that competences belong to lines, with the way to the default line's board. */
+  inLines(subject) {
+    const standard = subject.lines.find((line) => line.id === subject.defaultLineId) ?? null;
+    return h("p", { class: "sl-exam-quiet" }, t("exam.board.competencesInLines"), " ", standard ? h("a", { href: this.lineHref(standard.id) }, t("exam.board.openDefaultLine", { name: standard.name })) : subject.lines.length > 0 ? t("exam.board.noDefaultLine") : t("exam.board.noLines"));
+  }
+
+  /** The means to add to what `block` covers: one of the layer's competences it does not cover yet, or a new one. */
+  coverTools(block, subject) {
+    const covered = new Set(block.competences);
+    const free = subject.competences.filter((competence) => !covered.has(competence.id));
+    const pick = h(
+      "select",
+      { class: "sl-exam-board-select", "data-focus": "cover-add", "aria-label": t("exam.board.coverAdd", { title: block.title }), disabled: free.length === 0, onChange: (event) => event.target.value && this.setCover(block, this.competences.get(Number(event.target.value)), true) },
+      h("option", { value: "" }, free.length === 0 ? t("exam.board.coverAddNone") : t("exam.board.coverAddChoose")),
+      free.map((competence) => h("option", { value: String(competence.id) }, `${competence.label} ${competence.name}`))
+    );
+    const legal = h(
+      "select",
+      { class: "sl-exam-board-select", "data-focus": "cover-new-legal", "aria-label": t("exam.board.coverNewLegal") },
+      subject.legalCompetences.map((each) => h("option", { value: String(each.id) }, `${each.number} ${each.name}`))
+    );
+    const field = h("input", { type: "text", maxlength: "80", placeholder: t("exam.board.addCompetencePlaceholder"), "aria-label": t("exam.board.coverNew", { title: block.title }), "data-focus": "cover-new" });
+    const send = () => this.addCompetence(subject, { id: Number(legal.value) }, field.value, block);
+    field.addEventListener("keydown", (event) => event.key === "Enter" && (event.preventDefault(), send()));
+    return h(
+      "div",
+      { class: "sl-exam-board-cover" },
+      h("label", { class: "sl-exam-board-cover-row" }, h("span", { class: "sl-exam-board-tool-name" }, t("exam.board.coverAdd", { title: block.title })), pick),
+      subject.legalCompetences.length > 0
+        ? h("div", { class: "sl-exam-board-cover-row", role: "group", "aria-label": t("exam.board.coverNew", { title: block.title }) }, h("span", { class: "sl-exam-board-tool-name" }, t("exam.board.coverNew", { title: block.title })), legal, h("div", { class: "sl-exam-board-comp is-editing" }, field, button({ label: [icon("plus"), " ", t("exam.board.add")], class: "sl-exam-board-add", action: send })))
+        : null
+    );
   }
 
   /** For an admin: a search over the blocks of the programme's subjects that adds a need. */
@@ -839,26 +1022,27 @@ class ClassCurriculumView extends ExamElement {
    * the group of those without one. `only` narrows to a block's; `open` shows
    * the competences at once; `add` offers a new one.
    */
-  legalItem(subject, legal, { only = null, open = null, add = true } = {}) {
-    const can = this.can(subject);
+  legalItem(subject, legal, { only = null, open = null, add = true, block = null } = {}) {
+    const can = this.canCompetences(subject);
     const legalId = legal?.id ?? null;
     const isOpen = open ?? this.state.legal === legalId;
     const competences = subject.competences.filter((competence) => competence.legalId === legalId && (!only || only.has(competence.id)));
     const carriers = [...new Set(subject.competences.filter((competence) => competence.legalId === legalId).flatMap((competence) => competence.blocks))].map((id) => this.blocks.get(id)).filter(Boolean);
     const rows = competences.map((competence) => {
-      const mark = this.markOf(competence);
+      const mark = this.markOf(this.competences.get(competence.id));
       const label = h("span", { class: "sl-exam-board-label" }, competence.label);
-      const markTag = mark ? h("span", { class: "sl-exam-board-mark" }, mark) : null;
-      const row = { class: `sl-exam-board-comp${competence.struck ? " is-struck" : ""}`, "data-comp": String(competence.id) };
+      const markTag = mark ? h("span", { class: "sl-exam-board-mark", title: competence.changed && competence.lineName ? t("exam.board.lineWording", { name: competence.lineName }) : null }, mark) : null;
+      const row = { class: "sl-exam-board-comp", "data-comp": String(competence.id) };
       if (!(isOpen && can)) return h("div", row, label, h("span", { class: "sl-exam-board-comp-text" }, competence.name), markTag);
-      const schoolName = { name: competence.schoolName ?? competence.name };
-      const backName = competence.struck ? t("exam.board.takeUpAgain", schoolName) : t("exam.board.backToWording", schoolName);
-      const back = !this.school && (competence.struck || competence.changed) ? h("button", { type: "button", class: "sl-exam-icon-button", "aria-label": backName, title: backName, onClick: () => this.returnCompetence(competence) }, icon("history")) : null;
-      if (competence.struck) return h("div", { ...row, class: `${row.class} is-editing` }, label, h("span", { class: "sl-exam-board-comp-text" }, competence.name), markTag, back);
       const field = h("input", { type: "text", maxlength: "80", value: competence.name, "aria-label": t("exam.board.competenceName", { label: competence.label }), onChange: () => this.renameCompetence(competence, field.value) });
-      const removeName = this.school || competence.own ? t("exam.board.removeCompetence", { name: competence.name }) : t("exam.board.strikeCompetence", { name: competence.name, class: this.className });
-      const remove = h("button", { type: "button", class: "sl-exam-icon-button", "aria-label": removeName, title: removeName, onClick: () => this.removeCompetence(competence) }, icon("x"));
-      return h("div", { ...row, class: `${row.class} is-editing` }, label, field, markTag, back, remove);
+      // In a block's sheet a competence is taken out of what the block covers; it stays in the line. In a subject's sheet it is removed from the layer.
+      const removeName = block
+        ? t("exam.board.uncover", { label: competence.label, title: block.title })
+        : this.line
+          ? t("exam.board.removeCompetence", { name: competence.name })
+          : t("exam.board.strikeCompetence", { name: competence.name, class: this.className });
+      const remove = h("button", { type: "button", class: "sl-exam-icon-button", "aria-label": removeName, title: removeName, "data-remove-comp": String(competence.id), onClick: () => (block ? this.setCover(block, competence, false) : this.removeCompetence(competence)) }, icon("x"));
+      return h("div", { ...row, class: `${row.class} is-editing` }, label, field, markTag, remove);
     });
     let adder = null;
     if (isOpen && can && add && legal) {
@@ -867,7 +1051,7 @@ class ClassCurriculumView extends ExamElement {
       field.addEventListener("keydown", (event) => event.key === "Enter" && (event.preventDefault(), send()));
       adder = h("div", { class: "sl-exam-board-comp is-editing" }, h("span", { class: "sl-exam-board-label" }), field, button({ label: [icon("plus"), " ", t("exam.board.add")], class: "sl-exam-board-add", action: send }));
     }
-    const [word, tone] = this.school ? ["", "none"] : this.stateOf(carriers);
+    const [word, tone] = this.klass ? this.stateOf(carriers) : ["", "none"];
     const head = legal
       ? [h("span", { class: "sl-exam-board-label" }, legal.number), " ", legal.name, word ? [" ", h("span", { class: `sl-exam-board-state is-${tone}` }, word)] : null]
       : t("exam.board.withoutLegal");
@@ -877,7 +1061,7 @@ class ClassCurriculumView extends ExamElement {
           { class: "sl-exam-board-layers" },
           h("span", {}, h("b", {}, t("exam.board.layerLaw")), " ", this.legalPlace(legal)),
           h("span", {}, h("b", {}, t("exam.board.layerSchool")), " ", this.gradesOf(carriers, "school")),
-          this.school ? null : h("span", {}, h("b", {}, this.className), " ", this.gradesOf(carriers, "class"), carriers.some((block) => block.moved) ? `, ${t("exam.board.departs")}` : null)
+          this.school ? null : h("span", {}, h("b", {}, this.layerName), " ", this.gradesOf(carriers, "class"), carriers.some((block) => block.moved) ? `, ${t("exam.board.departs")}` : null)
         )
       : null;
     const toggle = (focus) => this.choose({ subject: subject.curriculumId, legal: isOpen ? null : legalId }, focus);
@@ -920,18 +1104,82 @@ class ClassCurriculumView extends ExamElement {
     return item;
   }
 
+  /**
+   * For a class: the line it follows in `subject`, or that it is planned for
+   * itself, since when and copied from which line; and, for a session that
+   * may change the subject there, the choice of a line with the proposed
+   * first, and the way back with its confirmation.
+   */
+  followSheet(subject) {
+    const { follows, proposed, lines } = subject;
+    const told = follows.own
+      ? follows.line.copiedFrom?.name
+        ? t("exam.board.ownSince", { date: format.date(follows.line.cutAt), line: follows.line.copiedFrom.name })
+        : t("exam.board.ownSinceNoLine", { date: format.date(follows.line.cutAt) })
+      : follows.line === null
+        ? t("exam.board.followsNone")
+        : follows.chosen
+          ? t("exam.board.followsLine", { line: follows.line.name, owners: this.ownersOf(follows.line) })
+          : t("exam.board.followsDefault", { line: follows.line.name, owners: this.ownersOf(follows.line) });
+    const parts = [h("h3", {}, t("exam.board.line")), h("p", { "data-follows": follows.own ? "own" : String(follows.line?.id ?? "") }, told, follows.own && follows.line.copiedFrom?.gone ? ` ${t("exam.board.lineGone")}` : null)];
+    if (!subject.mine || lines.length === 0) return parts;
+    const back = this.state.back?.subject === subject.curriculumId ? this.state.back : null;
+    if (back) {
+      const line = lines.find((each) => each.id === back.lineId);
+      const { competences, places } = back.loses;
+      parts.push(
+        h(
+          "div",
+          { class: "sl-exam-board-back", role: "group", "aria-label": t("exam.board.backTitle", { line: line.name }) },
+          h("p", {}, h("strong", {}, t("exam.board.backTitle", { line: line.name }))),
+          h("p", {}, t("exam.board.backLoses", { name: this.className })),
+          competences.length === 0 && places.length === 0 ? h("p", { class: "sl-exam-quiet" }, t("exam.board.backLosesNothing")) : null,
+          competences.length > 0 ? h("ul", { class: "sl-exam-board-list" }, competences.map((each) => h("li", {}, t("exam.board.backCompetence", { name: each.name }), each.ticks > 0 ? ` ${t("exam.board.ticksGone", { count: each.ticks })}` : null))) : null,
+          places.length > 0 ? h("ul", { class: "sl-exam-board-list" }, places.map((each) => h("li", {}, t("exam.board.backPlace", { title: each.title, own: place(each.own), line: place(each.line) })))) : null,
+          h("p", { class: "sl-exam-quiet" }, t("exam.frame.cannotBeUndone")),
+          h(
+            "div",
+            { class: "sl-exam-board-back-actions" },
+            button({ label: t("exam.board.backConfirm", { line: line.name }), "data-focus": "back-confirm", action: () => this.follow(subject, back.lineId, true) }),
+            button({ label: t("exam.board.backCancel"), class: "sl-exam-quiet-action", "data-focus": "back-cancel", action: () => this.choose({ subject: subject.curriculumId, legal: this.state.legal }, '[data-focus="follow-line"]') })
+          )
+        )
+      );
+      return parts;
+    }
+    // The lines of the teachers the timetable names stand first.
+    const first = new Set(proposed.map((line) => line.id));
+    const option = (line) => h("option", { value: String(line.id), selected: !follows.own && follows.line?.id === line.id }, `${line.name} (${this.ownersOf(line)})`);
+    const rest = lines.filter((line) => !first.has(line.id));
+    const pick = h(
+      "select",
+      { class: "sl-exam-board-select", "data-focus": "follow-line", "aria-label": follows.own ? t("exam.board.backToLine") : t("exam.board.chooseLine") },
+      follows.own || follows.line === null ? h("option", { value: "" }, t("exam.board.chooseLineNone")) : null,
+      proposed.length > 0 ? h("optgroup", { label: t("exam.board.proposedLines") }, proposed.map(option)) : null,
+      rest.length > 0 ? (proposed.length > 0 ? h("optgroup", { label: t("exam.board.otherLines") }, rest.map(option)) : rest.map(option)) : null
+    );
+    const send = () => pick.value && (follows.own || Number(pick.value) !== follows.line?.id) && this.follow(subject, Number(pick.value));
+    parts.push(h("div", { class: "sl-exam-board-follow" }, h("label", { class: "sl-exam-board-cover-row" }, h("span", { class: "sl-exam-board-tool-name" }, follows.own ? t("exam.board.backToLine") : t("exam.board.chooseLine")), pick), button({ label: follows.own ? t("exam.board.backToLineDo") : t("exam.board.chooseLineDo"), "data-focus": "follow-do", action: send })));
+    if (!follows.own) parts.push(h("p", { class: "sl-exam-quiet" }, t("exam.board.cutLooseHint", { name: this.className })));
+    return parts;
+  }
+
   subjectSheet(subject) {
     const taught = GRADES.filter((grade) => (subject.lessons[grade - 1] ?? 0) > 0);
     const without = subject.competences.some((competence) => competence.legalId === null);
+    const can = this.canCompetences(subject);
+    const ofLine = this.line && subject.curriculumId === this.data.shown.curriculumId;
     return [
       h("h2", {}, this.tile(subject), " ", subject.fullName || subject.name),
+      this.klass ? this.followSheet(subject) : null,
+      ofLine ? [h("h3", {}, t("exam.board.line")), h("p", {}, t("exam.board.lineOwners", { name: this.layerName, owners: this.ownersOf(this.data.shown) }), this.data.shown.default ? ` ${t("exam.board.lineIsDefault")}` : null), this.copyOffer()] : null,
       h(
         "dl",
         { class: "sl-exam-board-facts" },
         h("dt", {}, t("exam.board.taughtIn")),
         h("dd", {}, taught.map((grade) => t("exam.board.gradeLessons", { grade, lessons: subject.lessons[grade - 1] })).join(", "))
       ),
-      h("p", { class: "sl-exam-quiet" }, this.can(subject) ? t("exam.board.subjectEdit", { who: this.who }) : this.whoCan(subject)),
+      this.school ? this.inLines(subject) : h("p", { class: "sl-exam-quiet" }, can ? t("exam.board.subjectEdit", { who: this.who }) : this.whoCan(subject)),
       h("p", {}, h("a", { href: `/exam/curricula/${subject.curriculumId}${barQuery()}` }, t("exam.board.openCurriculum", { name: subject.name }))),
       h("h3", {}, `${t("exam.board.legalCompetences")} (${subject.legalCompetences.length})`),
       subject.legalCompetences.length === 0 && !without

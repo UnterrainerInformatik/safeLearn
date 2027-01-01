@@ -108,13 +108,13 @@ Ask in one block:
 - **Which exercises** the class did, so you can reference them as permitted
   look-up material
 
-Where the course's curriculum holds competences (`get_course` names it, `get_curriculum` answers `competences`
-with their descriptions and the ones each page carries), name those of the pages in scope
+Where the course's curriculum holds competences (`get_course` names it, `get_curriculum` with the course's `classId` answers the `competences`
+of the line (German Vorlage) its class follows, or of the class's own planning, named in `line`, with their descriptions and the ones each page carries), name those of the pages in scope
 and ask which ones the test is to assess. Every one of them needs a task that lets a student show it, and the
 report says which task covers which. Name a competence by its `label` (`1.2`); where it has a legal competence (`legalId`, see `legalCompetences`), that one's
 `description` is the regulation's sentence and `subjectMatter` its Lehrstoff - the measure of what a task may ask.
 Nothing is ticked on a legal competence. Once the page of the test stands in the curriculum, offer to tick them there
-with `set_competence_ticks`.
+with `set_competence_ticks`. Ticks belong to that line: tick only with the teacher's agreement, in the line named by `lineId` when `line.may` says the teacher changes it - with `classId` instead the class is cut loose from its line and planned for itself from then on, so say that first. A competence can be ticked only where the page's block covers it (`covers`; `set_block_competences`).
 
 Then read the Stoff files that are in scope before designing tasks. A task that
 asks for something the material never showed is the single worst failure here,

@@ -46,7 +46,9 @@ import { finalizeDue, startAttempt } from "../exam/attempts.js";
 import { parseRetentionYears, purgeLeavers, retentionReport } from "../exam/retention.js";
 import { setTeacherNote, teacherNoteOf } from "../exam/teacher-notes.js";
 import { init } from "../exam/index.js";
-import { withQuestionState } from "./exam-fixtures.js";
+import { addCompetence } from "../exam/competences.js";
+import { cutLoose } from "../exam/lines.js";
+import { defaultLine, withQuestionState } from "./exam-fixtures.js";
 import { createSeatingPlan, placeInSitting, placeStudent } from "../exam/seating.js";
 
 const temporaryDirs = [];
@@ -247,11 +249,12 @@ function closedYear() {
   setResult(db, exam.id, "anna", { grade: 2, mode: "replaces", categories: ["manualTests"] });
   // A competence ticked on a column, on an online test and on a result of its own (curriculum-competences D4).
   const curriculum = Number(db.prepare("INSERT INTO curriculum (name) VALUES ('POSE')").run().lastInsertRowid);
-  const competence = Number(db.prepare("INSERT INTO competence (curriculum_id, grade, position, name) VALUES (?, 4, 0, 'Explain')").run(curriculum).lastInsertRowid);
+  const competence = addCompetence(db, defaultLine(db, curriculum), { name: "Explain", grade: 4 });
   db.prepare("INSERT INTO assessment_competence (assessment_id, competence_id) VALUES (?, ?)").run(exam.id, competence);
-  // A block the class teaches in another grade (class-curriculum): its departure belongs to the class over its years, 4bhif of 2026/27, and to no school year.
+  // A block the class teaches in another grade (class-curriculum): its departure stands in the class's own planning over its years, 4bhif of 2026/27, and belongs to no school year.
   const block = Number(db.prepare("INSERT INTO curriculum_block (curriculum_id, grade, semester, position, title) VALUES (?, 4, 1, 0, 'Kubernetes')").run(curriculum).lastInsertRowid);
-  db.prepare("INSERT INTO class_block (letters, entry, block_id, grade, semester, at) VALUES ('bhif', 2023, ?, 5, 1, 'x')").run(block);
+  const own = cutLoose(db, { letters: "bhif", entry: 2023 }, curriculum).lineId;
+  db.prepare("INSERT INTO line_block (line_id, block_id, grade, semester, at) VALUES (?, ?, 5, 1, 'x')").run(own, block);
   db.prepare("INSERT INTO test_competence (test_id, competence_id) SELECT MIN(id), ? FROM test WHERE course_id = ?").run(competence, filled.course.id);
   db.prepare("INSERT INTO result_competence (result_id, competence_id) SELECT id, ? FROM manual_entry WHERE assessment_id = ?").run(competence, exam.id);
   const next = createYear(db, year2027);
@@ -427,9 +430,9 @@ describe("the triggers", () => {
       assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, rows, `${table} kept its rows`);
     }
     // What a class holds over its school years is of no year (class-curriculum, migration 067): it is written beside a closed one.
-    for (const table of ["class_block", "class_competence", "block_need", "programme", "programme_subject"]) assert.ok(!tablesOfAYear(db).includes(table), `${table} belongs to no school year`);
-    assert.equal(db.prepare("UPDATE class_block SET semester = 2").run().changes, 1, "the class of the closed year goes on in the next");
-    assert.equal(db.prepare("DELETE FROM class_block").run().changes, 1);
+    for (const table of ["line", "line_owner", "line_competence", "line_block", "line_block_competence", "class_line", "block_need", "programme", "programme_subject"]) assert.ok(!tablesOfAYear(db).includes(table), `${table} belongs to no school year`);
+    assert.equal(db.prepare("UPDATE line_block SET semester = 2").run().changes, 1, "the class of the closed year goes on in the next");
+    assert.equal(db.prepare("DELETE FROM line_block").run().changes, 1);
   });
 
   test("an open year is written as before, beside a closed one", () => {

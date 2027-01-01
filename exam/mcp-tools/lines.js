@@ -1,0 +1,209 @@
+/**
+ * Lines over MCP (`mcp-planning-tools`, "Lines over MCP", "A curriculum's
+ * names are changed over MCP"), over the services the pages call and with
+ * their gates (`curriculum-lines`, "Who may change a line"): a line is
+ * changed by an admin and by its owners, a curriculum's default line and its
+ * names by an admin alone.
+ *
+ * `lineAddressing` is how every tool that reads or writes what a line holds
+ * names its layer: by `lineId`, or by `classId` with `curriculumId` for the
+ * planning of one class, which is cut loose by a write while it follows a
+ * line. The tools of `planning.js` and `programmes.js` use it.
+ */
+
+import { z } from "zod";
+
+import { boardClass } from "../class-board.js";
+import { cohortOf, ForbiddenError, getYear, InvalidInputError, NotFoundError } from "../classes.js";
+import { competencesOf } from "../competences.js";
+import { renameCurriculum } from "../curriculum.js";
+import { actsAsAdmin, classScope, identityOf } from "../gate.js";
+import { createLine, defaultLineId, deleteLine, followersOf, getLine, lineRow, linesOf, mayChangeClass, namedOwners, requireLineChange, setDefaultLine, updateLine, withLineChange } from "../lines.js";
+import { recorded } from "../planning-marks.js";
+import { getProgramme } from "../programmes.js";
+import { destroys, id, reads, writes } from "./shared.js";
+
+/** The arguments that name the layer a tool reads or writes. */
+export const layerArgs = {
+  lineId: id("line").optional().describe("The line (German Vorlage) to read or write, from list_lines. Instead of `classId`."),
+  classId: id("class").optional().describe("A class you see, with `curriculumId`: the planning of that class over all its school years, instead of `lineId`."),
+};
+
+/** How the layers read, said in one place by every description that needs it. */
+export const layersText =
+  "The layers: the regulation (legal competences), the school (a curriculum's blocks and where they stand - it holds no competences), a line (German Vorlage: the competences of one or several teachers, which blocks cover them, which pages tick them, and where it places blocks elsewhere than the school), and a class, which follows a line or, once something is changed for it alone, is planned for itself in its own copy.";
+
+export function lineAddressing(db, { seen, directory }) {
+  const people = () => directory().people;
+  const whoOf = async (req) => ({ admin: await actsAsAdmin(req), username: identityOf(req), scope: await classScope(db, req) });
+  const named = (line) => ({ ...line, owners: namedOwners(line.owners, people()) });
+  /** The class over the years of a class the caller sees; a class without a grade holds nothing over them. */
+  const cohortOfClass = async (req, classId) => {
+    const row = db.prepare("SELECT name, school_year_id FROM class WHERE id = ?").get(await seen(req, "class", classId));
+    return cohortOf(row.name, getYear(db, row.school_year_id));
+  };
+  /**
+   * The line a reading tool shows of curriculum `curriculumId`, as the
+   * options of `getCurriculum`: `lineId`, else the line or the own copy of
+   * the class `classId`, else the default line.
+   */
+  const shownOf = async (req, { lineId, classId }) => ({ lineId: lineId ?? null, cohort: classId === undefined ? null : await cohortOfClass(req, classId), who: await whoOf(req), people: people() });
+  /**
+   * What a writing tool changes: `{ target, curriculumId, klass }`, `target`
+   * for `withLineChange`. A line the caller may not change is refused with
+   * its owners; a class's planning unless the caller is an admin or teaches
+   * the subject there; a call that names neither, or both, as unclear.
+   */
+  const targetOf = async (req, { lineId, classId, curriculumId }) => {
+    if ((lineId === undefined) === (classId === undefined)) throw new InvalidInputError("exam.errors.lines.address");
+    if (lineId !== undefined) {
+      const row = lineRow(db, lineId);
+      // A class's copy is written through its class.
+      if (row.name === null || (curriculumId !== undefined && curriculumId !== row.curriculum_id)) throw new NotFoundError("exam.errors.lines.none");
+      requireLineChange(db, await whoOf(req), row, people());
+      return { target: { lineId: row.id }, curriculumId: row.curriculum_id, klass: null };
+    }
+    if (curriculumId === undefined) throw new InvalidInputError("exam.errors.lines.address");
+    const klass = boardClass(db, await seen(req, "class", classId));
+    if (!getProgramme(db, klass.programme.id).subjects.some((subject) => subject.curriculumId === curriculumId)) throw new NotFoundError("exam.errors.classCurriculum.noSubject");
+    if (!mayChangeClass(db, await whoOf(req), klass.cohort, curriculumId)) throw new ForbiddenError("exam.errors.classCurriculum.notYours");
+    return { target: { cohort: klass.cohort, curriculumId }, curriculumId, klass };
+  };
+  /**
+   * Runs `change(lineId)` in the layer a writing tool names, recorded with
+   * its author. Answers `{ answer, line, cutLoose, curriculumId, klass }`:
+   * `line` the line written, `cutLoose` for a class whether this call cut it
+   * loose, with `from`, the line it followed.
+   */
+  const write = async (req, address, change) => {
+    const layer = await targetOf(req, address);
+    const by = { username: identityOf(req), via: "mcp" };
+    const result = recorded(db, { kind: "curriculum", id: layer.curriculumId }, by, () => withLineChange(db, layer.target, change, by));
+    const line = getLine(db, result.lineId);
+    return {
+      answer: result.answer,
+      lineId: result.lineId,
+      line: { id: line.id, name: line.name, ...(layer.klass ? { classId: layer.klass.id, class: layer.klass.name, copiedFrom: line.copiedFrom } : {}) },
+      ...(layer.klass ? { cutLoose: result.cut ? { from: result.cut } : false } : {}),
+      curriculumId: layer.curriculumId,
+      klass: layer.klass,
+    };
+  };
+  return { whoOf, people, named, shownOf, targetOf, write, cohortOfClass };
+}
+
+export function lineTools(db, { tool, seen, directory }) {
+  const address = lineAddressing(db, { seen, directory });
+  const byTool = (req) => ({ username: identityOf(req), via: "mcp" });
+  // Prepared on first use: the tools are also listed without a database (their descriptions and annotations).
+  const curriculumName = { get: (curriculumId) => db.prepare("SELECT name FROM curriculum WHERE id = ?").get(curriculumId) };
+  /** A line as the tools list it. */
+  const view = async (req, line) => {
+    const scope = await classScope(db, req);
+    const places = db.prepare("SELECT COUNT(*) AS n FROM line_block WHERE line_id = ?").get(line.id).n;
+    return {
+      id: line.id,
+      name: line.name,
+      curriculum: { id: line.curriculumId, name: curriculumName.get(line.curriculumId).name },
+      owners: namedOwners(line.owners, address.people()),
+      copiedFrom: line.copiedFrom,
+      default: line.default,
+      competences: competencesOf(db, line.curriculumId, line.id).length,
+      movedBlocks: places,
+      classes: followersOf(db, line.id)
+        .filter((each) => each.classId !== null && (scope.all || scope.classIds.has(each.classId)))
+        .map(({ classId, name }) => ({ classId, name })),
+    };
+  };
+  /** A teachers' line the caller may change; refused with its owners otherwise. */
+  const owned = async (req, lineId) => {
+    const row = lineRow(db, lineId);
+    if (row.name === null) throw new NotFoundError("exam.errors.lines.none");
+    requireLineChange(db, await address.whoOf(req), row, address.people());
+    return row;
+  };
+  return [
+    tool({
+      name: "list_lines",
+      title: "List the lines of curricula",
+      description:
+        `Lists the lines (German Vorlage) of one curriculum, or of all. ${layersText} ` +
+        "Each line with its `id`, `name`, `curriculum` (`id`, `name`), `owners` (`username`, `name`) - they and an admin change it -, `copiedFrom`, the line it was copied from, `default`, whether it is the curriculum's default line, which every class follows that chose none, " +
+        "the number of its `competences`, `movedBlocks`, the number of blocks it places elsewhere than the school, and `classes`, the classes that follow it, as far as you see them. A class's own copy is not listed: read it through the class (get_class_curriculum, get_curriculum with `classId`).",
+      inputSchema: { curriculumId: id("curriculum").optional().describe("Only the lines of this curriculum. Left out: of all.") },
+      annotations: reads,
+      handler: async ({ curriculumId }, req) => {
+        const ids = curriculumId === undefined ? db.prepare("SELECT id FROM curriculum ORDER BY name COLLATE NOCASE").all().map((row) => row.id) : [curriculumId];
+        const lines = [];
+        for (const each of ids) for (const line of linesOf(db, each)) lines.push(await view(req, line));
+        return { lines, ...(curriculumId === undefined ? {} : { defaultLineId: defaultLineId(db, curriculumId) }) };
+      },
+    }),
+    tool({
+      name: "create_line",
+      title: "Create a line in a curriculum",
+      description:
+        "Creates a line (German Vorlage) in a curriculum with a `name`, unique within the curriculum: empty, or with `copyOf` as a copy of a line of the same curriculum - its competences under the same ids, what its blocks cover, its ticks and its places. You become its owner; name further owners with update_line. " +
+        "No class follows a new line: a class's teacher chooses it (set_class_line), or an admin makes it the default line (set_default_line). Answers the line with its `id`. Ask the teacher before you call it.",
+      inputSchema: { curriculumId: id("curriculum"), name: z.string().describe("The line's name, 1 to 80 characters, e.g. Standard or the teachers' names."), copyOf: id("line").optional().describe("A line of the same curriculum to copy. Left out: an empty line.") },
+      annotations: writes,
+      handler: async ({ curriculumId, name, copyOf }, req) => {
+        const lineId = recorded(db, { kind: "curriculum", id: curriculumId }, byTool(req), () => createLine(db, curriculumId, { name, copyOf: copyOf ?? null }, byTool(req)));
+        return view(req, getLine(db, lineId));
+      },
+    }),
+    tool({
+      name: "update_line",
+      title: "Rename a line or replace its owners",
+      description:
+        "Changes the `name` of a line (German Vorlage), replaces its `owners` by the usernames you send (search_directory), or both; what you leave out stays. Yours to call as an owner of the line or as an admin; refused otherwise, naming the owners. " +
+        "An owner cannot leave a line without an owner: only an admin can. Answers the line. Ask the teacher before you call it.",
+      inputSchema: { lineId: id("line"), name: z.string().optional().describe("The new name, unique within the curriculum."), owners: z.array(z.string()).optional().describe("Every owner's username, at most 30.") },
+      annotations: { ...writes, idempotentHint: true },
+      handler: async ({ lineId, name, owners }, req) => {
+        const row = await owned(req, lineId);
+        const admin = await actsAsAdmin(req);
+        return view(req, recorded(db, { kind: "curriculum", id: row.curriculum_id }, byTool(req), () => updateLine(db, row.id, { name, owners }, { admin })));
+      },
+    }),
+    tool({
+      name: "delete_line",
+      title: "Delete a line",
+      description:
+        "Deletes a line (German Vorlage) with its competences, what its blocks cover, its ticks and its places. This cannot be undone. Refused for the curriculum's default line, and for a line a class follows, naming the classes: let them follow another line first (set_class_line). " +
+        "A competence no other line and no class's copy holds goes with it, and with it its ticks on gradebook columns and results. A class that was planned for itself from a copy of it keeps its copy. " +
+        "Yours to call as an owner of the line or as an admin. Name the line to the teacher and call it only after they agreed.",
+      inputSchema: { lineId: id("line") },
+      annotations: destroys,
+      handler: async ({ lineId }, req) => {
+        const row = await owned(req, lineId);
+        return recorded(db, { kind: "curriculum", id: row.curriculum_id }, byTool(req), () => deleteLine(db, row.id));
+      },
+    }),
+    tool({
+      name: "set_default_line",
+      title: "Set a curriculum's default line",
+      gate: "admin",
+      description:
+        "An admin's: a teacher's call is refused. Sets the default line (German Vorlage) of a curriculum: the line every class follows that chose none and is not planned for itself. `lineId: null` leaves the curriculum without one - such classes then stand where the school places the blocks and owe no competence. " +
+        "It changes what those classes' courses owe at once. Answers `defaultLineId`. Tell the admin which classes follow it then (list_lines) before you call it.",
+      inputSchema: { curriculumId: id("curriculum"), lineId: id("line").nullable().describe("A line of the curriculum, or null for none.") },
+      annotations: { ...writes, idempotentHint: true },
+      handler: async ({ curriculumId, lineId }, req) => recorded(db, { kind: "curriculum", id: curriculumId }, byTool(req), () => setDefaultLine(db, curriculumId, lineId)),
+    }),
+    tool({
+      name: "rename_curriculum",
+      title: "Change a curriculum's names",
+      gate: "admin",
+      description:
+        "An admin's: a teacher's call is refused. Changes the `name`, the `fullName`, or both of one curriculum and nothing else of it: its blocks, items, lines, competences and ticks are untouched. A name that is empty, over 80 characters or taken, and a full name over 120 characters, are refused. Answers `id`, `name` and `fullName`.",
+      inputSchema: { curriculumId: id("curriculum"), name: z.string().optional().describe("The new name, unique, at most 80 characters: the subject, e.g. WMC."), fullName: z.string().optional().describe("The subject's full name, at most 120 characters; may be empty.") },
+      annotations: { ...writes, idempotentHint: true },
+      handler: async ({ curriculumId, name, fullName }, req) => {
+        const renamed = recorded(db, { kind: "curriculum", id: curriculumId }, byTool(req), () => renameCurriculum(db, curriculumId, { name, fullName }));
+        return { id: renamed.id, name: renamed.name, fullName: renamed.fullName };
+      },
+    }),
+  ];
+}
+

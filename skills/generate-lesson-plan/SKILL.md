@@ -31,7 +31,8 @@ a course.
    in order with their kind (`materialKind`: PRES, TECH, EXE, HW, …) and notes, texts, dividers and online tests.
    **Graded work** - a page of kind HW, STST, MTST or PROJ, or an online test - carries `graded`, its settings
    (`setup`) and what is still missing (`readiness`).
-   Where it holds `competences`, each item names those it carries. Keep the pages of one competence ahead of the graded
+   Competences belong to a line (German Vorlage) of the curriculum, not to the curriculum: the answer shows those of its default line and names it in `line`; ask the teacher whether the plan is for another line (`list_lines`, then `lineId`) or for one class (`classId`).
+   Where that line holds `competences`, each block names those it covers (`covers`) and each item those it carries. Keep the pages of one competence ahead of the graded
    work that assesses it, and tell the teacher of a competence of the semester that no graded work carries.
    Competences stand under the curriculum's `legalCompetences` (the regulation's own, a reference without ticks): name a
    competence by its `label` (`1.2`), and tell the teacher of a legal competence of the semester that has no competence yet.

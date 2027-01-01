@@ -1,22 +1,24 @@
 /**
  * What a course is shown of its curriculum (`curriculum-grades`,
- * subject-curriculum design 4 to 6, class-curriculum design 4): a curriculum
+ * subject-curriculum design 4 to 6, curriculum-lines design 4): a curriculum
  * covers a subject over all its grades, and a course works on the grade of
- * its class - the blocks its class teaches in that grade. Those are the
- * blocks the school places there, but for the ones the class moved elsewhere,
- * and the ones the class moved in (`placesOf`). A class without a grade works
- * on the whole curriculum.
+ * its class - the blocks its class is taught in that grade. Those are the
+ * blocks the school places there, but for the ones the line its class
+ * follows, or its class's own copy, places elsewhere, and the ones that line
+ * places there (`placesOf`). A class without a grade works on the whole
+ * curriculum.
  *
  * `courseScope` is the one place that says so. The lesson log's panel, what
  * is not planned yet, the graded work created ahead, the test slides, what a
  * course did earlier and the competences it owes all ask it instead of
  * reading the whole curriculum. Nothing of it is stored per course: the grade
- * is read from the class's name and the places from the class's layer at each
+ * is read from the class's name and the places from its line at each
  * request.
  */
 
 import { cohortOf, gradeOfClass } from "./classes.js";
 import { placesOf } from "./class-curriculum.js";
+import { effectiveLineId } from "./lines.js";
 
 /** Whether the database knows grades yet (migration 066). */
 export function hasGrades(db) {
@@ -26,6 +28,8 @@ export function hasGrades(db) {
 const curriculumOf = (course) => course.curriculumId ?? course.curriculum?.id ?? null;
 const gradeOf = (course) => (course.grade !== undefined ? course.grade : gradeOfClass(course.className));
 const cohortOfCourse = (course) => (course.cohort !== undefined ? course.cohort : cohortOf(course.className, course.year));
+/** The line the course's class follows in the course's curriculum, or its own copy, as an id; null for none, then the school's places hold. */
+const lineOfCourse = (db, course) => (course.lineId !== undefined ? course.lineId : effectiveLineId(db, cohortOfCourse(course), curriculumOf(course)));
 
 /**
  * The blocks of another grade the class of `course` teaches in the course's
@@ -36,7 +40,7 @@ const cohortOfCourse = (course) => (course.cohort !== undefined ? course.cohort 
 export function movedInOf(db, course) {
   const grade = gradeOf(course);
   if (grade === null || !hasGrades(db)) return [];
-  return [...placesOf(db, curriculumOf(course), cohortOfCourse(course)).values()]
+  return [...placesOf(db, curriculumOf(course), lineOfCourse(db, course)).values()]
     .filter((place) => place.grade === grade && place.school.grade !== grade)
     .map(({ id, title, semester, school, by, at }) => ({ blockId: id, title, grade, semester, school, by, at }));
 }
@@ -49,7 +53,7 @@ export function movedInOf(db, course) {
 export function movedOf(db, course) {
   const grade = gradeOf(course);
   if (grade === null || !hasGrades(db)) return [];
-  return [...placesOf(db, curriculumOf(course), cohortOfCourse(course)).values()]
+  return [...placesOf(db, curriculumOf(course), lineOfCourse(db, course)).values()]
     .filter((place) => place.moved && place.school.grade === grade)
     .map(({ id, title, grade: to, semester, school }) => ({ blockId: id, title, grade: to, semester, school }));
 }
@@ -88,7 +92,7 @@ export function courseScope(db, course) {
   scope.otherBlock = (item) => (scope.holds(item) ? null : (pathOf(item) !== null ? others.paths.get(pathOf(item)) : others.setups.get(setupOf(item))) ?? null);
   if (curriculumId === null) return scope;
   const graded = hasGrades(db);
-  scope.places = graded ? placesOf(db, curriculumId, grade === null ? null : cohortOfCourse(course)) : new Map();
+  scope.places = graded ? placesOf(db, curriculumId, grade === null ? null : lineOfCourse(db, course)) : new Map();
   const order = graded ? "b.grade, b.semester, b.position, b.id" : "b.semester, b.position, b.id";
   const items = db
     .prepare(`SELECT i.id, i.block_id, i.path, i.setup_id FROM curriculum_item i JOIN curriculum_block b ON b.id = i.block_id WHERE b.curriculum_id = ? ORDER BY ${order}, i.position, i.id`)
