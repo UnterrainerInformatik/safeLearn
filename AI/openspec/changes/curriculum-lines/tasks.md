@@ -77,6 +77,6 @@
 ## 11. Verification and rollout
 
 - [x] 11.1 `npm run test:unit` and the browser groups this change touches; then ask Gerald before the full `npm test`
-- [ ] 11.2 Commit, push, merge into secureLectures and push; check that a deploy run starts for HEAD
+- [x] 11.2 Commit, push, merge into secureLectures and push; check that a deploy run starts for HEAD
 - [ ] 11.3 After the deploy on htl.dev: read the migration's report, `list_lines` (`WMC` and `POSE` each with `Standard`), the board of `5chif` (planned for itself, `Kubernetes` in `5 WS`, `OAuth2 & OIDC` in `4 SS`), and the gradebook of one course (the same competences owed as before)
 - [ ] 11.4 With Gerald: enter the owners of `Standard` in `WMC` and `POSE`, and rename the lines if wanted
