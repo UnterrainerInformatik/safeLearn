@@ -10,6 +10,10 @@
 - A block the FV added and nobody placed is **offered**: it stands at the side for a template or a class to take.
 - A line that leaves a block (`Podman` instead of `Docker`) **must cover the KKs** of the block it left by other blocks. Nothing is struck silently: what is not covered is told as missing.
 - **Material in a shared block:** a teacher also has slides of their own in a shared block (another style or kind, a Lernstrecke). They add them to the block as an offer for everybody; colleagues need not pull them into their planning. So a block holds offers, and a line's or a course's planning chooses among them.
+- **The link from a block to a KK lives in the teacher's line**: "in my line `Docker` covers my KKs 4.1.4 and 4.2.5". The block is shared; it can at most propose a link.
+- **The school's standard holds no KKs**: it holds GKs and blocks. The FV's template is the proposal of KKs everybody starts from. This takes the school's KKs of `class-curriculum` back.
+- **The floor: at least one KK per GK** in a line. For now nobody is told when a line falls below it. Thought of, not decided: a warning for the AV in a list over all lines.
+- **At a takeover, what a class has covered is told per GK**: two lines have different KKs and meet only in the GKs.
 - **Two regulations:** at any grade a subject has one curriculum, over the whole run two. How they are held follows from how amendments arrive, see below.
 
 Collected from the use cases, most structural first. None of this is decided;
@@ -41,10 +45,8 @@ start date on a class.
 
 ## Open questions for Gerald
 
-- **Whose is the link from block to KK** (from the model in the README): the block is shared, the KKs are the teacher's. Does the link live in the teacher's line ("in my line `Docker` covers my KKs 4.1.4 and 4.2.5"), with the block at most proposing one?
-- **KKs of the school:** if KKs are the teacher's, does the school's standard hold any, or only GKs and blocks, with the FV's template as the proposal everybody starts from? That takes the school's KKs of `class-curriculum` back.
-- **The floor:** a teacher decides how hard a subject is. Is there a rule the instance checks, such as every GK covered by at least one KK and every KK by a block, and who is told when a line falls below it (the teacher alone, or the AV)?
-- **Comparing two lines at a takeover** (UC-O3): two lines have different KKs, so they meet only in the GKs. Is "what has this class covered" then told per GK?
+- **The AV's list:** is the warning "a line leaves a GK without a KK" wanted, and does the list also tell a KK no block covers and a GK a class has not covered by the end of its grade?
+- **What becomes of today's KKs and ticks:** the KKs of `WMC` and their ticks on pages exist as the school's. Do they become the first template (Gerald's and Franz's line), and do ticks on pages stay as a detail below the link from block to KK, or go?
 - **Offers and what is owed:** if a block holds offers and each teacher plans only some, which pages count for "what is missing" and for the KKs a course owes: the ticks on every page of the block, or on those the course planned?
 - **Versions of the regulation** (proposal of Claude after the research below, not decided): the GKs of a subject get a version with the starting year it holds from; a class reads the version of its starting year; an amendment that holds at once for all years replaces within the version. KKs, blocks and templates stay one set per subject and say per version which GK they belong to.
 - **Takeover:** is "from grade 5 on" needed as a date on the class's layer, or is it enough that held lessons and assessments are never moved by a later change?

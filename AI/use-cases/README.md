@@ -74,7 +74,11 @@ Where the instance differs today:
 - **A block covers no KK directly.** It carries what is ticked on its pages. In the model the block itself says which KKs it covers, and its pages are offers.
 - **Nothing checks the chain.** The model's question is whether every GK is covered by KKs and every KK by a block the class uses; the instance derives coverage from ticks and assessments only.
 
-What follows is collected in `gaps.md`.
+Decided with it (2027-01-01): the link from a block to a KK lives in the
+teacher's line; the school's standard holds GKs and blocks and no KKs, the FV's
+template being the proposal everybody starts from; a line needs at least one KK
+per GK; and what a class has covered is told per GK, which is where two lines
+meet. All decisions and what is still open are in `gaps.md`.
 
 ## Pages the use cases pass through
 
