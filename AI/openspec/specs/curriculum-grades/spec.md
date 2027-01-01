@@ -33,15 +33,16 @@ A curriculum's page SHALL open on a view of the whole subject, built as the boar
 1. the legal competences, each under the grade and semester the regulation names (`competences`);
 2. the competences each legal competence is divided into in the line chosen;
 3. the grade and semester the school teaches each legal competence in, and the line chosen each competence;
-4. the blocks, by title alone, each a brick in the tint of the subject's colour, under the grade and semester they are taught in.
+4. the blocks, by title alone, each a brick in the tint of the subject's colour, under the grade and semester they are taught in;
+5. the offered blocks (`subject-blocks`), by title alone, each under the grade and semester it is meant for, set apart from the blocks of the school's standard and named as offered in words.
 
-The page SHALL show the competences of one line of the curriculum (`curriculum-lines`): opened from a course, the line the course's class follows or the class's own copy; else the curriculum's default line; else its first line by name. A chooser in the band SHALL name the line shown with its owners, SHALL offer the curriculum's other lines, a new line and a copy of the line shown, and the page's address SHALL carry the choice. A curriculum without a line SHALL show the legal competences and the blocks, and SHALL say that it holds no line yet, with the way to create one. The legal competences and the blocks SHALL be the school's whatever line is chosen.
+The page SHALL show the competences of one line of the curriculum (`curriculum-lines`): opened from a course, the line the course's class follows or the class's own copy; else the curriculum's default line; else its first line by name. A chooser in the band SHALL name the line shown with its owners, SHALL offer the curriculum's other lines, a new line and a copy of the line shown, and the page's address SHALL carry the choice. A curriculum without a line SHALL show the legal competences and the blocks, and SHALL say that it holds no line yet, with the way to create one. The legal competences and the blocks SHALL be the school's whatever line is chosen; an offered block SHALL say whether the line chosen takes it, and a block of the school's standard whether that line leaves it out.
 
-The first two SHALL stand in one row, where the regulation names them, the third in a row of its own, and the blocks in a third row. While nothing is chosen the sheet SHALL tell where the school departs from the regulation (see "The first page tells where the school departs from the regulation") and SHALL list the curriculum's lesson plans with their grades; a legal competence or a competence chosen in the grid SHALL open there with its fields, as `curriculum` says. On a narrow screen the grid SHALL show one grade at a time and the sheet SHALL stand below it.
+The first two SHALL stand in one row, where the regulation names them, the third in a row of its own, the blocks in a third row, and the offered blocks in a fourth, which SHALL be left out while the curriculum holds none and the session is shown no way to add one. While nothing is chosen the sheet SHALL tell where the school departs from the regulation (see "The first page tells where the school departs from the regulation") and SHALL list the curriculum's lesson plans with their grades; a legal competence or a competence chosen in the grid SHALL open there with its fields, as `curriculum` says. On a narrow screen the grid SHALL show one grade at a time and the sheet SHALL stand below it.
 
-On that page a session acting as an admin SHALL be able to add, change, reorder and remove legal competences; to assign a legal competence to another grade and semester and to take the assignment back; to add a block to a grade and semester, rename it, reorder it, move it to another grade or semester and remove it; and to set the curriculum's default line. A session that may change the line shown (`curriculum-lines`, "Who may change a line") SHALL be able to add, change, reorder and remove its competences, and to assign a competence to another grade and semester and to take the assignment back. Moving SHALL work by dragging and by keyboard, and every move by keyboard SHALL be announced (`planning-bricks`). Each change SHALL be saved as it is made, and a removal SHALL offer Undo. The items of a block SHALL NOT be shown or changed there: a block and a grade SHALL each lead to the grade's page (see "The curriculum's blocks are filled grade by grade").
+On that page a session acting as an admin SHALL be able to add, change, reorder and remove legal competences; to assign a legal competence to another grade and semester and to take the assignment back; to add a block to a grade and semester, rename it, reorder it, move it to another grade or semester and remove it; to make a block of the school's standard an offered block and an offered block one of the school's standard; and to set the curriculum's default line. Every teacher SHALL be able to add an offered block to a grade and semester, rename it, move it to another grade or semester and remove it, within the refusals of `subject-blocks`. A session that may change the line shown (`curriculum-lines`, "Who may change a line") SHALL be able to add, change, reorder and remove its competences, and to assign a competence to another grade and semester and to take the assignment back. Moving SHALL work by dragging and by keyboard, and every move by keyboard SHALL be announced (`planning-bricks`). Each change SHALL be saved as it is made, and a removal SHALL offer Undo. The items of a block SHALL NOT be shown or changed there: a block and a grade SHALL each lead to the grade's page (see "The curriculum's blocks are filled grade by grade").
 
-The page SHALL be reachable by every teacher and refused to students, as the curriculum's other pages are. A session SHALL see what it may not change without the controls that change it, and SHALL be told who can: the administration for the legal competences and the blocks, the owners by name for the line shown. It SHALL be led to the board of its classes (`class-curriculum`) for what it changes for a class. The page SHALL lead to the board of each programme that holds the curriculum (`study-programmes`).
+The page SHALL be reachable by every teacher and refused to students, as the curriculum's other pages are. A session SHALL see what it may not change without the controls that change it, and SHALL be told who can: the administration for the legal competences and the blocks of the school's standard, the owners by name for the line shown. It SHALL be led to the board of its classes (`class-curriculum`) for what it changes for a class. The page SHALL lead to the board of each programme that holds the curriculum (`study-programmes`).
 
 #### Scenario: A new subject
 
@@ -66,7 +67,17 @@ The page SHALL be reachable by every teacher and refused to students, as the cur
 #### Scenario: A teacher without admin
 
 - **WHEN** a teacher who is not an admin opens the first page of `WMC`
-- **THEN** every legal competence, competence and block is shown, no legal competence or block can be changed or moved, and a request that moves a block is refused
+- **THEN** every legal competence, competence and block is shown, no legal competence or block of the school's standard can be changed or moved, and a request that moves such a block is refused
+
+#### Scenario: A teacher adds an offered block
+
+- **WHEN** that teacher chooses "Block anbieten" under `4 WS`, types `Podman` and presses Enter
+- **THEN** `Podman` stands in the row of offered blocks under `4 WS`, named as offered, and leads to the page of grade 4
+
+#### Scenario: Into the school's standard
+
+- **WHEN** an admin makes the offered block `Podman` a block of the school's standard
+- **THEN** `Podman` stands among the blocks of `4 WS` and no longer in the row of offered blocks
 
 #### Scenario: An owner's line
 
@@ -89,8 +100,8 @@ On the curriculum's first page, each grade SHALL tell, for the line chosen, for 
 
 - which of its competences are taught in that grade, which are brought forward and which are moved back, each with the grade it is taught in (`competences`);
 - that it has no competence, when it has none;
-- which of its competences no block covers in that line (`curriculum-lines`, "A block covers competences in a line");
-- which of its competences are covered only by blocks the line teaches in another grade than the one they are taught in, with that block and its grade.
+- which of its competences no block covers that the line uses (`subject-blocks`, "A competence that no used block covers is told as missing"), and for each the blocks that cover it and that the line leaves out or does not take;
+- which of its competences are covered only by blocks the line uses and teaches in another grade than the one they are taught in, with that block and its grade.
 
 A grade SHALL also list the competences that are taught in it and required in another, each with the grade the regulation names. All of this SHALL be derived when the page is shown, SHALL be stored nowhere, and SHALL be told in words and not by colour alone.
 
@@ -103,6 +114,11 @@ A grade SHALL also list the competences that are taught in it and required in an
 
 - **WHEN** no block covers `4.2.1`, which is ticked on no page either
 - **THEN** grade 4 tells under `4.2` that no block covers `4.2.1` yet
+
+#### Scenario: Only a block left out covers it
+
+- **WHEN** the line `Maier` leaves `Docker` out, which alone covers `4.1.4` there
+- **THEN** with `Maier` chosen grade 4 tells under `4.1` that no block `Maier` uses covers `4.1.4`, and names `Docker` as left out
 
 #### Scenario: Assigned to one grade, taught in another
 

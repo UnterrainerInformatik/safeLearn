@@ -10,7 +10,7 @@ Keeps, per subject and grade, the ordered stock of topics a teacher may teach â€
 
 The exam module SHALL hold curricula. A curriculum SHALL have a name of 1 to 80 characters, unique among the curricula whatever its capitalization, and SHALL belong to no school year and no class: closing a school year, deleting a class or deleting a course SHALL leave it as it is. A name that is empty, only whitespace, too long or taken SHALL be refused. A curriculum SHALL also have a full name of at most 120 characters, which MAY be empty (`Web- und Mobile Computing`), shown wherever there is room beside the name.
 
-A curriculum SHALL hold blocks in an order. A block SHALL have a title of 1 to 80 characters and SHALL belong to the first or the second semester. A block SHALL hold items in an order. An item SHALL be one of:
+A curriculum SHALL hold blocks in an order. A block SHALL have a title of 1 to 80 characters and SHALL belong to the first or the second semester. A block SHALL either stand in the school's standard or be **offered** (`subject-blocks`): a block of the subject that the school does not teach and that a line or a class takes. A block SHALL hold items in an order. An item SHALL be one of:
 
 - a page: a page of the corpus, stored by its path, with an optional note of up to 200 characters;
 - a text: a line of 1 to 200 characters;
@@ -19,7 +19,7 @@ A curriculum SHALL hold blocks in an order. A block SHALL have a title of 1 to 8
 
 A page item's kind (`material-names`) SHALL be read from the page's name and SHALL NOT be stored. A page item whose path names no page of the corpus SHALL be kept and SHALL count as dead. The same page SHALL be allowed in several items.
 
-Every teacher SHALL be able to read every curriculum. The **frame** of a curriculum SHALL be changed by a session acting as an admin alone: creating and deleting a curriculum, its name and full name, and adding, renaming, removing, moving and reordering its blocks. Every teacher SHALL be able to change what a block holds: to add, change, move within and between blocks, and remove its items and their notes. A write to the frame by a session that is not an admin SHALL be refused and SHALL change nothing, and a page SHALL show the frame to such a session without the controls that change it and SHALL say that the administration changes it. A student SHALL be refused.
+Every teacher SHALL be able to read every curriculum. The **frame** of a curriculum SHALL be changed by a session acting as an admin alone: creating and deleting a curriculum, its name and full name, and adding, renaming, removing, moving and reordering the blocks of the school's standard, and whether a block stands in the school's standard or is offered. An offered block SHALL NOT belong to the frame: every teacher SHALL be able to add, rename, move and remove one, as `subject-blocks` says. Every teacher SHALL be able to change what a block holds, whichever of the two it is: to add, change, move within and between blocks, and remove its items and their notes. A write to the frame by a session that is not an admin SHALL be refused and SHALL change nothing, and a page SHALL show the frame to such a session without the controls that change it and SHALL say that the administration changes it, and SHALL offer such a session to add an offered block. A student SHALL be refused.
 
 #### Scenario: A curriculum of two semesters
 
@@ -63,13 +63,18 @@ Every teacher SHALL be able to read every curriculum. The **frame** of a curricu
 
 #### Scenario: A teacher changes the frame
 
-- **WHEN** a teacher who is not an admin renames the block `JPA`, adds a block or deletes the curriculum
+- **WHEN** a teacher who is not an admin renames the block `JPA` of the school's standard, moves it, makes it an offered block or deletes the curriculum
 - **THEN** each is refused, and the curriculum is unchanged
 
 #### Scenario: The page without admin
 
 - **WHEN** a teacher who is not an admin opens a curriculum's page
-- **THEN** the blocks show no control that renames, moves or removes them, none adds a block, and the page says that the administration changes the frame
+- **THEN** the blocks of the school's standard show no control that renames, moves or removes them, the page says that the administration changes the frame, and it offers to add an offered block
+
+#### Scenario: A teacher adds an offered block
+
+- **WHEN** a teacher who is not an admin adds the block `Podman` to `WMC` as an offered block and puts two pages into it
+- **THEN** `WMC` holds `Podman` with the two pages, and the school's standard is unchanged
 
 ### Requirement: Curricula are listed and edited on pages of their own
 
