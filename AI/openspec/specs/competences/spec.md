@@ -220,11 +220,13 @@ What a column takes from the line SHALL follow every change of the line's ticks 
 
 ### Requirement: A student's missing assessments are told to teachers
 
-A student SHALL count as assessed in a competence when they have a result in a column of the course, in its school year, that assesses the competence for them. Any stored result SHALL count, whatever its value, its column's weight and its release; for an online test, a submitted attempt SHALL count. A field without a result SHALL NOT count.
+A student SHALL count as assessed in a competence when they have a result in a column that assesses the competence for them: a column of the course, in its school year, or a column of a course of an earlier school year that uses the same curriculum. The second SHALL be told as **assessed earlier**. The student SHALL be the same person by their username, whatever class the earlier course belonged to: a student who repeats a grade SHALL bring their assessments along, and a student who joined the class later SHALL have none from before. What an earlier column assesses SHALL be read by the line that course's class followed then (`line-takeover`, "A course and a column read the line of their time"), and it SHALL count for the competence itself, whatever a later line calls it. Any stored result SHALL count, whatever its value, its column's weight and its release; for an online test, a submitted attempt SHALL count. A field without a result SHALL NOT count.
 
-A competence SHALL count as assessed in the course when a column that is not an exam assesses it and holds a result of at least one student. A student SHALL be missing a competence when it is assessed in the course and the student is not assessed in it. A competence the course owes (`curriculum-grades`, "A course works on the grade of its class") that is not assessed in the course SHALL be told for the course as a whole and SHALL NOT count as missing for any student. A competence the course does not owe SHALL NOT be told as not assessed; once a column of the course assesses it, the rules above SHALL hold for it as for any other.
+A competence SHALL count as assessed in the course when a column that is not an exam assesses it and holds a result of at least one student. A student SHALL be missing a competence when it is assessed in the course and the student is not assessed in it. A competence the course owes (`curriculum-grades`, "A course works on the grade of its class") that is not assessed in the course SHALL be told for the course as a whole and SHALL NOT count as missing for any student, but for one the class assessed earlier: a competence that a column, not an exam, of a course of the same class over its years (`study-programmes`) assessed with a result in an earlier school year SHALL be told as assessed earlier instead of not assessed, and a student of the course who is not assessed in it SHALL be missing it. A competence the course does not owe SHALL NOT be told as not assessed; once a column of the course assesses it, the rules above SHALL hold for it as for any other.
 
-Which competences a student is missing SHALL be computed when a page shows it and SHALL be stored nowhere. It SHALL be told to the teachers who may see the course's gradebook, and to nobody else. For a course of a closed school year, for a course without a curriculum and for a curriculum without competences nothing SHALL be told.
+Which competences a student is missing SHALL be computed when a page shows it and SHALL be stored nowhere. It SHALL be told to the teachers who may see the course's gradebook, and to nobody else. For a course of a closed school year, for a course without a curriculum and for a curriculum without competences nothing SHALL be told; the results of a closed school year SHALL count as earlier ones all the same.
+
+Where a student is assessed earlier and not in the course, the gradebook SHALL say so with the school year and the name of the class the result was made in, and SHALL tell no value, no points and no note of that result.
 
 #### Scenario: Absent at the test
 
@@ -266,6 +268,31 @@ Which competences a student is missing SHALL be computed when a page shows it an
 - **WHEN** `4.1.1` is assigned to grade 4 and no column of `WMC` of `5AHIF` assesses it
 - **THEN** the gradebook of `5AHIF` does not tell `4.1.1` as not assessed, and no student is missing it
 
+#### Scenario: Assessed last year
+
+- **WHEN** `4.2.5` was assessed in `WMC` of `4CHIF` in `2026/27` with a result of every student, the line of `5CHIF` teaches it in grade 5, and no column of `WMC` of `5CHIF` assesses it
+- **THEN** the gradebook of `5CHIF` tells `4.2.5` as assessed earlier, in `2026/27` by `4CHIF`, and no student is missing it
+
+#### Scenario: Joined later
+
+- **WHEN** student E joined `5CHIF` in `2027/28` and has no result from before
+- **THEN** E is missing `4.2.5`, and nobody else is
+
+#### Scenario: A student who repeats
+
+- **WHEN** student F repeats grade 4 in `4BHIF` of `2027/28`, was assessed in `4.1.4` in `4CHIF` of `2026/27`, and is absent at the test of `4BHIF` that assesses `4.1.4`
+- **THEN** F is not missing `4.1.4`, and the gradebook says that F was assessed in it in `2026/27` in `4CHIF`
+
+#### Scenario: One student's earlier result opens nothing
+
+- **WHEN** F alone of `4BHIF` has an earlier result in `4.2.1`, and no column of `4BHIF` assesses it
+- **THEN** `4.2.1` is told as not assessed in the course yet, and no student is missing it
+
+#### Scenario: No value of the earlier result
+
+- **WHEN** a teacher of `5CHIF` who did not teach `4CHIF` reads that F was assessed earlier in `4.1.4`
+- **THEN** the school year and the class are told, and neither the points nor the grade of that result
+
 ### Requirement: A curriculum holds legal competences
 
 A curriculum SHALL hold legal competences in an order, at most 24 in each grade. A legal competence SHALL have a name of 1 to 80 characters, unique among the curriculum's legal competences whatever its capitalization; a description of at most 1000 characters, meant for the regulation's sentence word for word; a subject matter of at most 1000 characters; a source of at most 300 characters; and the grade and the semester the regulation names for it (`curriculum-grades`): a grade, and the first semester, the second, or the whole year. Description, subject matter and source MAY be empty. A name that is empty, only whitespace, too long or taken, a text that is too long, a missing grade and a twenty-fifth legal competence of a grade SHALL be refused. A legal competence SHALL be shown with its number: its grade, a full stop and its place among the legal competences of that grade, starting at 1. Adding, removing or moving a legal competence of one grade SHALL change no number of another grade.
@@ -306,7 +333,7 @@ Removing a legal competence SHALL remove no competence and no tick: its competen
 
 ### Requirement: The coverage of a legal competence is derived
 
-For a course whose curriculum holds legal competences, and for each of its students, the coverage of each legal competence SHALL be told as one of four states: **all** of its competences assessed, **some** of them, **none** of them, or **no competence** when it has none. For the course a competence SHALL count when it is assessed in the course, for a student when the student is assessed in it (see "A student's missing assessments are told to teachers"). The coverage SHALL be computed when a page or a tool shows it, SHALL be stored nowhere, and SHALL carry no grade and no percentage. It SHALL be told to the teachers who may see the course's gradebook and to nobody else, and not for a course of a closed school year.
+For a course whose curriculum holds legal competences, and for each of its students, the coverage of each legal competence SHALL be told as one of four states: **all** of its competences assessed, **some** of them, **none** of them, or **no competence** when it has none. For the course a competence SHALL count when it is assessed in the course or told as assessed earlier for it, for a student when the student is assessed in it, in the course or earlier (see "A student's missing assessments are told to teachers"); the coverage SHALL say which of its competences count by an earlier school year. The coverage SHALL be computed when a page or a tool shows it, SHALL be stored nowhere, and SHALL carry no grade and no percentage. It SHALL be told to the teachers who may see the course's gradebook and to nobody else, and not for a course of a closed school year.
 
 What a student is missing SHALL stay per competence: the coverage SHALL add no warning of its own.
 
@@ -329,6 +356,11 @@ What a student is missing SHALL stay per competence: the coverage SHALL add no w
 
 - **WHEN** a teacher reads the gradebook of a course of a closed school year
 - **THEN** no coverage is told
+
+#### Scenario: Counted from last year
+
+- **WHEN** legal competence `4.2` has the competences `4.2.4` and `4.2.5`, `5CHIF` assesses `4.2.4` this year, and `4.2.5` was assessed in `4CHIF` last year with a result of every student but E, who joined later
+- **THEN** the course's coverage of `4.2` is all and says that `4.2.5` counts by `2026/27`, and E's coverage is some
 
 ### Requirement: A competence can be covered earlier in a course
 
