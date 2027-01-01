@@ -1,0 +1,6 @@
+{"WMC":{"full":"Webprogrammierung und Mobile Computing","mods":{
+"0":{"n":["Aufbau und Gestaltung von Webseiten","Webseiten mit Skriptsprachen und Gestaltungsvorlagen"]},
+"1":{"n":["Webseiten nach konkreten Vorgaben erstellen","Webapplikationen nach Spezifikation"]},
+"2":{"n":["Einfache Backends","Einfache Webbenutzerschnittstellen","Protokolle für Webapplikationen"],"map":[[0,1],[1,2,3],[0,4]]},
+"3":{"n":["Backends mit Datenbankanbindung","Webbenutzerschnittstellen mit Webframework"]}},
+"existing":{"4":[{"id":100001,"name":"Architektur verteilter Systeme"},{"id":100002,"name":"Verteilte Systeme entwickeln und testen"},{"id":100003,"name":"Sichere mobile Applikationen"},{"id":100004,"name":"Synchronisation zwischen Applikationen"}],"5":[{"id":100005,"name":"Serviceorientierte Webapplikationen"},{"id":100006,"name":"Serverbasierte verteilte Systeme"},{"id":100007,"name":"Komplexe verteilte Systeme"}]}}}

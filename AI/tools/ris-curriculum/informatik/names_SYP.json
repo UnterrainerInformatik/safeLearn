@@ -1,0 +1,7 @@
+{"SYP":{"full":"Systemplanung und Projektentwicklung","mods":{
+"0":{"n":["Grundlagen des Projektmanagements","Methoden und Werkzeuge des Projektmanagements","Projektplanungen entwickeln"]},
+"1":{"n":["Grundlagen des Software Engineerings","Methoden und Werkzeuge des Software Engineerings","Analyse von IKT-Systemen und Geschäftsprozessen"]},
+"2":{"n":["Aktuelle Technologien, Produkte und IT-Dienstleistungen","Betriebliche Prozesse und ihre IKT-Unterstützung","Modellierung von Informationssystemen und IT-Architekturen","Einfache Projekte initiieren und planen","Einfache Projekte benutzerorientiert umsetzen"],"map":[[0],[1],[2],[3],[3]]},
+"3":{"n":["IT-Organisation","IT-Service- und IT-Managementprozesse","Rechtliche und wirtschaftliche Rahmenbedingungen des IT-Betriebs","Personal- und gesellschaftspolitische Auswirkungen der IKT","Einfache Projekte umsetzen und validieren","Einfache Projekte in den Betrieb überleiten"],"map":[[0,1],[1],[2],[3],[4],[4]]},
+"4":{"n":["IKT-Systemkonzepte entwickeln und evaluieren","Beschaffung und Einführung von IKT-Systemen","Komplexe Projekte initiieren und planen","Komplexe Projekte umsetzen und validieren (9. Semester)"],"map":[[0],[1],[2],[2]]},
+"5":{"n":["Datensicherheit und Datenschutz","Gesetzliche Vorgaben der Informationstechnologie","Komplexe Projekte umsetzen und validieren (10. Semester)","Komplexe Projekte in den Betrieb überleiten"],"map":[[0],[1],[2],[2]]}}}}

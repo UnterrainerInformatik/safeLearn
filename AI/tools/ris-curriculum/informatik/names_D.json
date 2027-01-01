@@ -1,0 +1,106 @@
+{
+ "D": {
+  "full": "Deutsch",
+  "base": "Anlage 1, BGBl. II Nr. 262/2015 (konsolidierte Fassung vom 01.01.2027)",
+  "mods": {
+   "0": {
+    "n": [
+     "Mündliche und schriftliche Darstellungen erfassen",
+     "Situationsangemessener Sprachgebrauch und Feedback",
+     "Literarische Texte und Sachtexte in Grundzügen erschließen",
+     "Einfache Texte adressatenadäquat verfassen",
+     "Grundlegende Sprachnormen, Orthografie und Zeichensetzung"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      0
+     ],
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      2
+     ]
+    ]
+   },
+   "1": {
+    "n": [
+     "Einfache Sprechsituationen und Gespräche bewältigen",
+     "Lesetechniken und Orientierung in der Medienlandschaft",
+     "Reflexion des eigenen Schreibprozesses",
+     "Einfache argumentative und kommunikative Texte"
+    ],
+    "map": [
+     [
+      0
+     ],
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      2
+     ]
+    ]
+   },
+   "2": {
+    "n": [
+     "Informationsgrafiken verbalisieren und Grundlagen der Präsentation",
+     "Recherche und kritische Auswertung von Informationen",
+     "Schriftlich informieren und dokumentieren"
+    ]
+   },
+   "3": {
+    "n": [
+     "Sachbezogen argumentieren und appellieren",
+     "Texte analysieren und im Kontext verstehen",
+     "Schreiben als reflexive Praxis und zur Textanalyse"
+    ]
+   },
+   "4": {
+    "n": [
+     "Gespräche und Diskussionen führen und leiten",
+     "Informationen aus Medien prüfen und vergleichen",
+     "Elaborierte Formen des Schreibens und Sprachwandel"
+    ]
+   },
+   "5": {
+    "n": [
+     "Zielgruppenorientiertes Präsentieren komplexer Inhalte",
+     "Medien, Kunst und Literatur als gesellschaftliche Phänomene",
+     "Schreiben als Form des Denkens"
+    ]
+   },
+   "6": {
+    "n": [
+     "Rhetorische Gestaltungsmittel und Redeabsichten",
+     "Kulturbegriff sowie Medien-, Kunst- und Literaturbetrieb",
+     "Wissenschaftliches Schreiben"
+    ]
+   },
+   "7": {
+    "n": [
+     "Sprechintentionen und berufsbezogene Kommunikation",
+     "Stellungnahme zu Individuum, Gesellschaft, Technik und Wissenschaft",
+     "Schreiben als Wahrnehmungs- und Denkhilfe"
+    ]
+   },
+   "8": {
+    "n": [
+     "Sprechintentionen und berufsbezogene Kommunikation – Vertiefung",
+     "Stellungnahme zu Individuum, Gesellschaft, Technik und Wissenschaft – Vertiefung",
+     "Schreiben als Wahrnehmungs- und Denkhilfe – Vertiefung"
+    ]
+   }
+  }
+ }
+}

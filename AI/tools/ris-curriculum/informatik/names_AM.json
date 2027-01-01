@@ -1,0 +1,306 @@
+{
+ "AM": {
+  "full": "Angewandte Mathematik",
+  "base": "Anlage 1, BGBl. II Nr. 262/2015 (konsolidierte Fassung vom 01.01.2027)",
+  "mods": {
+   "0": {
+    "n": [
+     "Mengenbegriff und Mengenoperationen",
+     "Aufbau von Zahlensystemen und Zahlenbereiche",
+     "Zahlendarstellung in Fest- und Gleitkomma",
+     "Prozentrechnung",
+     "Absolute und relative Fehler",
+     "Maßeinheiten und Zehnerpotenzen",
+     "Potenzgesetze",
+     "Terme und Formelumformung",
+     "Lineare Gleichungen und Ungleichungen",
+     "Lineare Gleichungssysteme in Matrizenform",
+     "Vektoren und Linearkombinationen",
+     "Berechnungen an geometrischen Objekten",
+     "Trigonometrie im rechtwinkeligen Dreieck",
+     "Funktionsbegriff und Darstellung von Funktionen",
+     "Geradengleichung und lineare Gleichungssysteme"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      2,
+      3
+     ],
+     [
+      2,
+      4
+     ],
+     [
+      2,
+      3
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      5,
+      6,
+      7,
+      8
+     ],
+     [
+      7,
+      8
+     ],
+     [
+      7,
+      8
+     ],
+     [
+      13,
+      14
+     ],
+     [
+      9,
+      10
+     ],
+     [
+      11,
+      12
+     ],
+     [
+      15,
+      16
+     ],
+     [
+      7,
+      8,
+      15,
+      16,
+      17,
+      18
+     ]
+    ]
+   },
+   "1": {
+    "n": [
+     "Funktion, Umkehrfunktion und Eigenschaften von Funktionen",
+     "Elementare Funktionen und ihre Graphen",
+     "Polynom- und Exponentialfunktionen aufstellen, Interpolation",
+     "Trigonometrische Funktionen und allgemeine Sinusfunktion",
+     "Quadratische, trigonometrische, Exponential- und Logarithmusgleichungen",
+     "Rechengesetze für Potenzen und Logarithmen"
+    ],
+    "map": [
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      0,
+      1,
+      6,
+      7
+     ],
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1,
+      4,
+      5
+     ]
+    ]
+   },
+   "2": {
+    "n": [
+     "Komplexe Zahlen",
+     "Skalarprodukt und vektorielles Produkt",
+     "Geraden und Ebenen mit Vektorrechnung",
+     "Trigonometrie des allgemeinen Dreiecks",
+     "Häufigkeitsverteilungen, Lage- und Streuungsmaße",
+     "Parameterdarstellungen"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      2,
+      3
+     ],
+     [
+      2,
+      3
+     ],
+     [
+      4,
+      5
+     ],
+     [
+      6,
+      7
+     ],
+     [
+      8,
+      9
+     ]
+    ]
+   },
+   "3": {
+    "n": [
+     "Arithmetische und geometrische Folgen",
+     "Grenzwert, Konvergenz und Divergenz von Folgen",
+     "Ableitung elementarer und zusammengesetzter Funktionen",
+     "Extremwerte, Wendepunkte und Kurvendiskussion",
+     "Änderungsraten und Anwendungen der Differenzialrechnung"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      2,
+      3
+     ],
+     [
+      4,
+      5
+     ],
+     [
+      4,
+      5
+     ],
+     [
+      4,
+      5
+     ]
+    ]
+   },
+   "4": {
+    "n": [
+     "Stammfunktionen und bestimmtes Integral",
+     "Anwendungen der Differenzial- und Integralrechnung",
+     "Numerische Nullstellenbestimmung und numerische Integration"
+    ],
+    "map": [
+     [
+      2,
+      3
+     ],
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      4,
+      5
+     ]
+    ]
+   },
+   "5": {
+    "n": [
+     "Fehlerfortpflanzung"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ]
+    ]
+   },
+   "6": {
+    "n": [
+     "Zufallsexperimente und Laplace-Wahrscheinlichkeit",
+     "Mehrstufige Zufallsexperimente und Baumdiagramme",
+     "Vektoren, Matrizen und Determinante"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      2,
+      3
+     ]
+    ]
+   },
+   "7": {
+    "n": [
+     "Binomialverteilung",
+     "Normalverteilung",
+     "Schätzwerte und Konfidenzintervalle"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      2,
+      3
+     ]
+    ]
+   },
+   "8": {
+    "n": [
+     "Selbstständige Anwendung der mathematischen Methoden",
+     "Methode der kleinsten Quadrate und Ausgleichsfunktionen",
+     "Lineare Regression"
+    ],
+    "map": [
+     [
+      0
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ]
+    ]
+   }
+  }
+ }
+}

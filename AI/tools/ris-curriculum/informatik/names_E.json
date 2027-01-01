@@ -1,0 +1,413 @@
+{
+ "E": {
+  "full": "Englisch",
+  "base": "Anlage 1, BGBl. II Nr. 262/2015 (konsolidierte Fassung vom 01.01.2027)",
+  "mods": {
+   "0": {
+    "n": [
+     "Hauptinhalt einfacher, kurzer Hör- und Lesetexte",
+     "Einzelne Aussagen in Gesprächen verstehen",
+     "Einfache Beschreibungen, Berichte und Meinungen",
+     "Sehr einfache Texte zu vertrauten Themen"
+    ],
+    "map": [
+     [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ],
+     [
+      0,
+      1,
+      2,
+      3,
+      4,
+      7,
+      8
+     ],
+     [
+      0,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ],
+     [
+      0,
+      5,
+      6,
+      9,
+      10
+     ]
+    ]
+   },
+   "1": {
+    "n": [
+     "Hauptinhalt einfacher, auch längerer Hör- und Lesetexte",
+     "Hauptpunkte in Gesprächen und Hörtexten verstehen",
+     "Beschreibungen von Lebens- und Arbeitsbedingungen",
+     "Einfache, auch längere Texte zu vertrauten Themen"
+    ],
+    "map": [
+     [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     [
+      0,
+      1,
+      2,
+      3,
+      6,
+      7
+     ],
+     [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     [
+      4,
+      5,
+      8,
+      9
+     ]
+    ]
+   },
+   "2": {
+    "n": [
+     "Hauptpunkte von Texten, Anleitungen und Vorschriften",
+     "Aussagen in deutlich artikulierter Standardsprache verstehen",
+     "Detaillierte Berichte und einfache Präsentationen",
+     "Einfache Texte verschiedener Länge mit erweiterten Konnektoren"
+    ],
+    "map": [
+     [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     [
+      0,
+      1,
+      2,
+      3,
+      6,
+      7
+     ],
+     [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     [
+      4,
+      5,
+      8,
+      9
+     ]
+    ]
+   },
+   "3": {
+    "n": [
+     "Texte aus dem alltäglichen und berufsrelevanten Umfeld verstehen",
+     "Gespräche und einfache technische Informationen in Standardsprache",
+     "Detaillierte Beschreibungen von Alltags- und Berufssituationen",
+     "Texte verschiedener Länge auch aus dem beruflichen Umfeld"
+    ],
+    "map": [
+     [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     [
+      0,
+      1,
+      2,
+      3,
+      6,
+      7
+     ],
+     [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     [
+      4,
+      5,
+      8,
+      9
+     ]
+    ]
+   },
+   "4": {
+    "n": [
+     "Längere Sachinformationen und berufsbezogene Standardsituationen",
+     "Einfache technische Informationen bei vertrautem Akzent",
+     "Informieren, Zusammenfassen und vorbereitete Präsentationen",
+     "Strukturierte Texte zu vertrauten Themen"
+    ],
+    "map": [
+     [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     [
+      0,
+      1,
+      2,
+      3,
+      6,
+      7
+     ],
+     [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     [
+      4,
+      5,
+      8,
+      9
+     ]
+    ]
+   },
+   "5": {
+    "n": [
+     "Schlussfolgerungen aus argumentativen Texten und Gesprächen",
+     "Technische Informationen bei vertrautem Akzent",
+     "Stellung nehmen und Standpunkte begründen",
+     "Strukturierte Texte zu einer Vielzahl vertrauter Themen"
+    ],
+    "map": [
+     [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     [
+      0,
+      1,
+      2,
+      3,
+      6,
+      7
+     ],
+     [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     [
+      4,
+      5,
+      8,
+      9
+     ]
+    ]
+   },
+   "6": {
+    "n": [
+     "Texte mit bestimmtem Standpunkt und geeignete Lesetechniken",
+     "Technische Informationen in normaler Geschwindigkeit",
+     "Gesprächen unter Muttersprachlerinnen und Muttersprachlern folgen",
+     "Standpunkte abwägen und klar strukturierte Präsentationen",
+     "Strukturierte Texte nach Kriterien der Textsorte"
+    ],
+    "map": [
+     [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     [
+      0,
+      1,
+      2,
+      3,
+      6,
+      7
+     ],
+     [
+      0,
+      1,
+      2,
+      3,
+      6,
+      7
+     ],
+     [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     [
+      4,
+      5,
+      8,
+      9
+     ]
+    ]
+   },
+   "7": {
+    "n": [
+     "Anspruchsvollere Sachtexte und rasches Lesen",
+     "Hör- und Lesetexte über konkrete und abstrakte Themen",
+     "Fachartikel über das eigene Fachgebiet hinaus",
+     "Gesprochene Standardsprache, Stimmung und Ton",
+     "Standpunkte verteidigen und längere Präsentationen",
+     "Strukturierte, detaillierte Texte nach Kriterien der Textsorte"
+    ],
+    "map": [
+     [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     [
+      2,
+      3,
+      4,
+      5
+     ],
+     [
+      0,
+      1,
+      2,
+      3,
+      6,
+      7
+     ],
+     [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     [
+      4,
+      5,
+      8,
+      9
+     ]
+    ]
+   },
+   "8": {
+    "n": [
+     "Anspruchsvollere Sachtexte und rasches Lesen – Festigung",
+     "Hör- und Lesetexte über konkrete und abstrakte Themen – Festigung",
+     "Fachartikel über das eigene Fachgebiet hinaus – Festigung",
+     "Gesprochene Standardsprache, Stimmung und Ton – Festigung",
+     "Standpunkte verteidigen und längere Präsentationen – Festigung",
+     "Strukturierte, detaillierte Texte nach Kriterien der Textsorte – Festigung"
+    ],
+    "map": [
+     [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     [
+      2,
+      3,
+      4,
+      5
+     ],
+     [
+      0,
+      1,
+      2,
+      3,
+      6,
+      7
+     ],
+     [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     [
+      4,
+      5,
+      8,
+      9
+     ]
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,16 @@
+{"NW": {"full": "Naturwissenschaften", "base": "Anlage 1, BGBl. II Nr. 262/2015 (konsolidierte Fassung vom 01.01.2027)", "mods": {
+"0": {"n": ["Physikalische Größen, Einheiten und typische Werte", "Beobachtung und Beschreibung physikalischer Vorgänge", "Einfache physikalische Experimente", "Messen, Abschätzen und Genauigkeit", "Zusammenhänge zwischen Messgrößen darstellen", "Naturwissenschaftlicher Erkenntnisgewinn"],
+      "map": [[0,1,2],[3],[0,1,3],[0,1],[2,3],[4,5]]},
+"1": {"n": ["Fachbegriffe und Formelsprache der Chemie", "Atommodelle und Periodensystem", "Nichtmetalle und technische Gase", "Einfache chemische Experimente und Sicherheit", "Chemie und Alltagserfahrung"],
+      "map": [[0,1,4,5],[2,3],[6,7],[0,1],[0,1,2,3,4,5,6,7]]},
+"2": {"n": ["Anorganische Rohstoffe und Produkte", "Experimente zu anorganisch-technologischen Verfahren", "Gesellschaftliche Konsequenzen anorganisch-technologischer Verfahren", "Nomenklatur und Reaktionstypen organischer Verbindungen", "Stoffkreisläufe und Umweltbewertung", "Anthropogene Schadstoffe und ihre Verringerung"],
+      "map": [[2,3],[0,1,2,3],[2,3],[4,5],[6,7],[6,7]]},
+"3": {"n": ["Bewegungen, Schwingungen, Wellen und Felder beschreiben", "Experimente zu Bewegungen, Schwingungen, Wellen und Feldern", "Mathematische Modelle für Bewegungen, Wellen und Felder"],
+      "map": [[0],[0],[0]]},
+"4": {"n": ["Organische Rohstoffe und Produkte", "Experimente zu organisch-technologischen Verfahren", "Gesellschaftliche Konsequenzen organisch-technologischer Verfahren", "Organische Schadstoffe und ihre Verringerung", "Nachhaltigkeit und Verantwortung in der organischen Technologie"],
+      "map": [[0,1],[0,1],[2,3],[2,3],[2,3]]},
+"5": {"n": ["Biochemisch relevante Moleküle und Stoffwechsel", "Zellaufbau aus Grundsubstanzen", "Biochemische Informationsweitergabe", "Ernährung, Gesundheit und Biotechnologie"],
+      "map": [[0,1,4,5],[2,3],[2,3],[0,1,6]]},
+"6": {"n": ["Thermodynamische Phänomene mathematisch beschreiben", "Experimente zu thermodynamischen Phänomenen", "Moderne Physik und ihre Auswirkungen auf die Technik", "Nachhaltigkeit und Verantwortung in Physik und Technik"],
+      "map": [[0],[0],[1],[2]]}
+}}}

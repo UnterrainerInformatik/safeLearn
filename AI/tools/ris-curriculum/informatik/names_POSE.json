@@ -1,0 +1,95 @@
+{
+ "POSE": {
+  "full": "Programmieren und Software Engineering",
+  "mods": {
+   "0": {
+    "n": [
+     "Problemstellungen metasprachlich beschreiben",
+     "Basisalgorithmen",
+     "Einfache Programme entwickeln"
+    ]
+   },
+   "1": {
+    "n": [
+     "Aussagenlogik",
+     "Einfache rekursive Algorithmen",
+     "Dynamische Datenstrukturen",
+     "Einfache klassenbasierte Programme"
+    ]
+   },
+   "2": {
+    "n": [
+     "Prädikatenlogik",
+     "Rekursive Algorithmen auf rekursiven Datenstrukturen",
+     "Einfache objektorientierte Entwürfe",
+     "Datenspeicherung und externe Datenzugriffe"
+    ]
+   },
+   "5": {
+    "n": [
+     "Entwurf der Struktur der Software",
+     "Software für unterschiedliche Plattformen"
+    ]
+   },
+   "6": {
+    "n": [
+     "Komplexität und Effizienz von Algorithmen",
+     "Entwurf des Verhaltens der Software",
+     "Software für den Produktivbetrieb"
+    ],
+    "map": [
+     [
+      0
+     ],
+     [
+      1
+     ],
+     [
+      2,
+      3
+     ]
+    ]
+   },
+   "7": {
+    "n": [
+     "Softwarearchitekturen",
+     "Plattformübergreifende Softwaresysteme"
+    ]
+   },
+   "8": {
+    "n": [
+     "Anwendungssoftware unter dem Aspekt der Usability",
+     "Komplexe plattformübergreifende Softwaresysteme"
+    ]
+   }
+  },
+  "existing": {
+   "3": [
+    {
+     "id": 100008,
+     "name": "Formale Sprachen und Grammatiken"
+    },
+    {
+     "id": 100009,
+     "name": "Fortgeschrittene objektorientierte Programmierung"
+    },
+    {
+     "id": 100010,
+     "name": "Grafische Benutzeroberflächen"
+    },
+    {
+     "id": 100011,
+     "name": "Komplexe Programme mit fertigen Komponenten"
+    },
+    {
+     "id": 100012,
+     "name": "Nebenläufige Programmierung"
+    },
+    {
+     "id": 100013,
+     "name": "Standardisierte Softwarestrukturen"
+    }
+   ]
+  }
+ }
+}

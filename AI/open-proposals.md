@@ -21,14 +21,16 @@ Der Change `subject-curriculum` (2026-12-30) hat umgesetzt: ein Lehrplan pro Fac
 
 Betrifft voraussichtlich die Specs `curriculum-grades`, `competences`, `gradebook`.
 
-## class-curriculum: Deploy und die Verordnungen eintragen
-Rest aus dem Change `class-curriculum` (archiviert 2027-01-01 als `2027-01-01-class-curriculum`, Tasks 11.1 bis 11.5). Der Code ist fertig; offen ist, was an der Instanz htl.dev zu tun ist. Kein neuer Code erwartet, also eher Arbeit über MCP als ein Change.
+## class-curriculum: die Verordnungen eintragen
+Rest aus dem Change `class-curriculum` (archiviert 2027-01-01 als `2027-01-01-class-curriculum`, Tasks 11.4 und 11.5). Kein neuer Code erwartet, Arbeit über MCP an htl.dev.
 
-- Deploy auf htl.dev nach einem Backup; prüfen, dass die Klassen, die `Kubernetes` übernommen hatten, es als Abweichung zeigen, im Unterrichtsprotokoll und am Board.
-- Mit Gerald: welche Schulformen die Schule führt, ihre Klassenkürzel und die Anlage je Schulform; die vier Studiengänge anlegen.
-- `Informatik`: die Verordnung im RIS lesen, die Stundentafel eintragen, und für jedes Pflichtfach seinen Lehrplan und die gesetzlichen Kompetenzen mit Satz, Lehrstoff, Schulstufe, Semester und Quelle; was `WMC` und `POSE` schon halten, bleibt, außer wo die Verordnung es korrigiert.
-- Gerald prüft drei Fächer von `Informatik` gegen die Verordnung; korrigieren, was er findet.
-- `Medientechnik`, `Elektronik`, `Medizintechnik` genauso; ein Lehrplan wird nur geteilt, wo der Text derselbe ist; Gerald prüft je eine Stichprobe.
+Erledigt am 2027-01-01: Deploy geprüft (`Kubernetes` steht in der `5chif` als Abweichung, am Board und im Unterrichtsprotokoll). `Informatik` (`hif`, Anlage 1.10) hat die Stundentafel mit 16 Fächern und 392 gesetzliche Kompetenzen in 14 Lehrplänen, aus der konsolidierten Fassung des RIS vom 2027-01-01 und maschinell gegen die erzeugten Listen verglichen. `REL` und `BESP` stehen nur in der Tafel (Religion erlassen die Kirchen, Ethik hat Sätze ohne Jahrgang, Bewegung und Sport steht in BGBl. Nr. 37/1989). Von Gerald bestätigt: `hitm` = Anlage 1.11 Informationstechnologie (Medientechnik), `hel` = Anlage 1.5, `hbg` = Anlage 1.3; Fachkürzel sind vorläufig.
+
+- Gerald prüft drei Fächer von `Informatik` gegen die Verordnung; korrigieren, was er findet. Kandidaten, weil der Lehrstoff dort nach Ermessen zugeordnet ist: `NW`, `E`, `SOPK`, `AM`.
+- `Medientechnik`, `Elektronik`, `Medizintechnik` genauso; ein Lehrplan wird nur geteilt, wo der Text derselbe ist (`AM` trägt Ergänzungen je Anlage und ist deshalb heute der von Informatik); Gerald prüft je eine Stichprobe.
+- Klein: `WMC` und `POSE` haben keinen vollen Namen; der Vorspann „aller Bereiche“ von `AM` (zwei Sätze ohne Jahrgang) ist nicht eingetragen; in `D` fehlen im Lehrstoff die Überschriften „Bereich …“.
+
+Werkzeug: `AI/tools/ris-curriculum/` (`BRIEF.md` beschreibt den Ablauf; `parse.py` zerlegt die Anlage, `gen.py` baut die Liste wörtlich, `verify.mjs` vergleicht über einen eingeloggten Browser). Bekannte Lücken des Parsers: ein Satz ohne Aufzählungsstrich im Fließtext, ein Bereichswechsel mitten in der Aufzählung, Lehrstoff ohne Bereichsüberschrift (`fix_am.py` zeigt die Korrektur für `AM`).
 
 ## Vorlagen: eine Ebene zwischen Schule und Klasse
 Idee von Gerald (2027-01-01). Baut auf `class-curriculum` auf und kommt als eigener Change, nachdem `class-curriculum` abgeschlossen und archiviert ist.

@@ -1,0 +1,83 @@
+{
+ "BWM": {
+  "full": "Betriebswirtschaft und Management",
+  "mods": {
+   "0": {
+    "n": [
+     "Wirtschaftsstrukturen, Betrieb und Umfeld",
+     "Kaufvertrag: Abwicklung und vertragswidrige Erfüllung",
+     "Grundlagen der doppelten Buchhaltung"
+    ]
+   },
+   "1": {
+    "n": [
+     "Rechtsformen von Unternehmen",
+     "Betriebliche Funktionsbereiche: Beschaffung, Lagerung, Absatz",
+     "Belegbearbeitung und laufende Buchungen",
+     "Grundlagen des Jahresabschlusses und Bewertung"
+    ]
+   },
+   "2": {
+    "n": [
+     "Vollmachten und Firmenbuch",
+     "Funktionsbereiche in produzierenden Unternehmen",
+     "Bewertung von Vermögen und Kapital, Erfolgskonten"
+    ]
+   },
+   "3": {
+    "n": [
+     "Funktionsbereiche ausgewählter Branchen",
+     "Organisationsmodelle: Aufbau- und Prozessorganisation",
+     "Vollkostenrechnung"
+    ]
+   },
+   "4": {
+    "n": [
+     "Reorganisation von Strukturen und Prozessen",
+     "Teilkostenrechnung",
+     "Lohn- und Gehaltsabrechnung"
+    ]
+   },
+   "5": {
+    "n": [
+     "Grundzüge des österreichischen und EU-Rechts, Zivilrecht",
+     "Beruflicher Start und Personalmanagement",
+     "Einnahmen-Ausgaben-Rechnung und Bilanzierung"
+    ]
+   },
+   "6": {
+    "n": [
+     "Entrepreneurship und Unternehmensgründung",
+     "Durchführung des Jahresabschlusses",
+     "Finanzierung und Investitionsplanung"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      2
+     ],
+     [
+      3
+     ]
+    ]
+   },
+   "7": {
+    "n": [
+     "Managementmethoden und Mitarbeiterführung",
+     "Rechtliche Grundlagen der Informatik und E-Business",
+     "Kennzahlen des Rechnungswesens"
+    ]
+   },
+   "8": {
+    "n": [
+     "Grundbegriffe des Steuerrechts",
+     "Unternehmerische Strategien",
+     "Auswertung des Jahresabschlusses"
+    ]
+   }
+  }
+ }
+}

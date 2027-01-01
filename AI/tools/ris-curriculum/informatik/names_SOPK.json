@@ -1,0 +1,8 @@
+{"SOPK": {"full": "Soziale und personale Kompetenz", "base": "Anlage 1, BGBl. II Nr. 262/2015 (konsolidierte Fassung vom 01.01.2027)", "mods": {
+"0": {"n": ["Einordnen in Klassengemeinschaft und Lerngruppe", "Wertschätzender und gendergerechter Umgang", "Konfliktverhalten und Anzeichen von Konflikten", "Reflexion eigener Einstellungen, Stärken und Schwächen", "Stressbewältigung", "Selbstorganisation bei Arbeits- und Lernanforderungen", "Informationen recherchieren, verarbeiten und weitergeben", "Erscheinungsbild, Sprache und Benehmen"],
+      "map": [[0,3],[0,2],[1],[4],[5],[6],[6],[7]]},
+"1": {"n": ["Konstruktive Konfliktlösung", "Kommunikation auf Sach- und Beziehungsebene", "Kommunikationsmedien und adressatengerechte Kommunikation", "Selbstbild und Fremdbild", "Planung und Organisation von Lern- und Arbeitsprozessen"],
+      "map": [[0],[1],[1],[2],[3]]},
+"2": {"n": ["Eigener Standpunkt und Standpunkte anderer", "Gruppenziele und Arbeitsverhalten im Team", "Normen, Regeln und Verantwortung", "Persönliche Entscheidungen treffen und begründen", "Gesundheitsbewusste Lebensführung und Suchtgefahren", "Soziale Rollen"],
+      "map": [[0],[1],[1],[2],[2],[3]]}
+}}}

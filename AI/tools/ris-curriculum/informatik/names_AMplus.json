@@ -1,0 +1,127 @@
+{
+ "AM+": {
+  "full": "Angewandte Mathematik",
+  "mods": {
+   "0": {
+    "n": [
+     "Aussagen und Boolesche Verknüpfungen",
+     "Dualzahlen und Konversion zwischen Zahlensystemen",
+     "Lineare Optimierung"
+    ],
+    "map": [
+     [
+      0,
+      1,
+      4,
+      5
+     ],
+     [
+      2,
+      3
+     ],
+     [
+      6,
+      7
+     ]
+    ]
+   },
+   "1": {
+    "n": [
+     "Anwendung elementarer Funktionen im Fachgebiet (Ergänzung Informatik)",
+     "Logarithmische Skalierungen"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ]
+    ]
+   },
+   "2": {
+    "n": [
+     "Anwendungen der Differential- und Integralrechnung (Ergänzung Informatik)",
+     "Lineare Differentialgleichungen erster Ordnung",
+     "Partielle Ableitungen und Fehlerabschätzung",
+     "Taylorreihen",
+     "Funktionen in zwei Variablen",
+     "Interpolationspolynome n-ten Grades",
+     "Computernumerik"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      2,
+      3
+     ],
+     [
+      4,
+      5
+     ],
+     [
+      6,
+      7
+     ],
+     [
+      8
+     ],
+     [
+      9,
+      10
+     ],
+     [
+      11,
+      12
+     ]
+    ]
+   },
+   "3": {
+    "n": [
+     "Gruppe, Körper und Restklassen",
+     "Codierung und Chiffrierung",
+     "Matrizen als Operatoren von Abbildungen",
+     "Kombinatorik"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      2,
+      3
+     ],
+     [
+      4
+     ],
+     [
+      5,
+      6
+     ]
+    ]
+   },
+   "4": {
+    "n": [
+     "Alternativtest und Signifikanz",
+     "Relevante mathematische Methoden des Fachgebietes"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      2,
+      3
+     ]
+    ]
+   }
+  }
+ }
+}

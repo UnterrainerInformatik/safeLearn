@@ -1,0 +1,5 @@
+{"DSAI":{"full":"Data Science und Artificial Intelligence","mods":{
+"0":{"n":["Daten einlesen und verarbeiten","Datenvisualisierung mit einfachen Diagrammen","Grundkonzepte des maschinellen Lernens"]},
+"1":{"n":["Einfachste Modelle des maschinellen Lernens trainieren","Datenbanken für maschinelles Lernen"],"map":[[0],[0,1]]},
+"2":{"n":["Einfache Modelle trainieren","Auswahl der Modellklasse"],"map":[[0,1],[0,1]]},
+"3":{"n":["Ethische Grundsätze der künstlichen Intelligenz","Applikationen für maschinelles Lernen"],"map":[[0],[1,2]]}}}}

@@ -1,0 +1,24 @@
+{
+"CABS":{"full":"Computerarchitektur und Betriebssysteme","mods":{
+ "0":{"n":["Aufbau und Funktionsweise von Rechnern","Computersysteme assemblieren und installieren","Sicherheitsunterweisung und Einschulung"]},
+ "1":{"n":["Komponenten von Betriebssystemen","Betriebssysteme einrichten und administrieren"],"map":[[0],[0]]},
+ "2":{"n":["Sicherheitsrisiken in Betriebssystemen","Performance und Effizienz von Betriebssystemen","Kommandosprachen und Skripte"]}}},
+"POSE":{"full":"Programmieren und Software Engineering","mods":{
+ "0":{"n":["Problemstellungen metasprachlich beschreiben","Basisalgorithmen","Einfache Programme entwickeln"]},
+ "1":{"n":["Aussagenlogik","Einfache rekursive Algorithmen","Dynamische Datenstrukturen","Einfache klassenbasierte Programme"]},
+ "2":{"n":["Prädikatenlogik","Rekursive Algorithmen auf rekursiven Datenstrukturen","Einfache objektorientierte Entwürfe","Datenspeicherung und externe Datenzugriffe"]},
+ "5":{"n":["Entwurf der Struktur der Software","Software für unterschiedliche Plattformen"]},
+ "6":{"n":["Komplexität und Effizienz von Algorithmen","Entwurf des Verhaltens der Software","Software für den Produktivbetrieb"],"map":[[0],[1],[2,3]]},
+ "7":{"n":["Softwarearchitekturen","Plattformübergreifende Softwaresysteme"]},
+ "8":{"n":["Anwendungssoftware unter dem Aspekt der Usability","Komplexe plattformübergreifende Softwaresysteme"]}}},
+"DBI":{"full":"Datenbanken und Informationssysteme","mods":{
+ "0":{"n":["Textverarbeitung","Tabellenkalkulation","Präsentationen"]},
+ "1":{"n":["Bildbearbeitung","Desktop-Datenbanken"]},
+ "2":{"n":["Multimedia-Objekte","Content-Management-Systeme"]},
+ "3":{"n":["Datei- und Datenbankkonzepte","Konzeptuelle Datenmodelle für Infrastrukturen","Definitionen, Anfragen und Manipulationen in relationalen Datenbanken"]},
+ "4":{"n":["Grundlagen des Datenbankentwurfs","Datenbank-Metadaten","Prozedurale Erweiterungen relationaler Datenbanken","Semistrukturierte Daten"]},
+ "5":{"n":["Datenbankanwendungen realisieren","Konzeptuelle Datenmodelle für komplexe Informationsstrukturen","Normalisierung relationaler Datenbanken"]},
+ "6":{"n":["Datenbanksysteme einrichten und betreiben","Mehrbenutzerbetrieb","Datenschutz in Informationssystemen"]},
+ "7":{"n":["Physische Datenorganisation","Interne Architektur von Datenbankprodukten","Aktuelle Datenmodelle und Datenbanktechnologien"]},
+ "8":{"n":["Aktuelle Datenmodelle und Datenbanktechnologien anwenden","Analytische Systeme und betriebliche Informationssysteme"],"map":[[1],[0]]}}}
+}

@@ -1,0 +1,63 @@
+{
+ "NSCS": {
+  "full": "Netzwerksysteme und Cyber Security",
+  "mods": {
+   "0": {
+    "n": [
+     "Grundlegende Netzwerktechnologien",
+     "Adressierung in einfachen Netzwerken"
+    ]
+   },
+   "1": {
+    "n": [
+     "Einfache Netzwerke konfigurieren",
+     "Aufgaben und Funktionsweisen von Netzwerkdiensten"
+    ]
+   },
+   "2": {
+    "n": [
+     "Komplexe Netzwerke konfigurieren und bewerten",
+     "Netzwerkdienste evaluieren und implementieren"
+    ]
+   },
+   "3": {
+    "n": [
+     "Netzwerkentwurf und Netzwerkmanagement",
+     "Netzwerksicherheit und Authentifizierungsdienste"
+    ]
+   },
+   "4": {
+    "n": [
+     "Verwaltungssysteme von Netzwerken",
+     "Schutzmaßnahmen für Netzwerke und Systeme"
+    ],
+    "map": [
+     [
+      0
+     ],
+     [
+      0
+     ]
+    ]
+   },
+   "5": {
+    "n": [
+     "Sicherheitsanforderungen und kryptographische Verfahren",
+     "Verfügbarkeit und Performance"
+    ]
+   },
+   "6": {
+    "n": [
+     "Analyse und Realisierung komplexer Netzwerke und Systeme",
+     "Sicherheitslösungen und spezifische Anwendungsfälle"
+    ]
+   },
+   "7": {
+    "n": [
+     "Absicherung von Netzwerken und Systemen",
+     "Sicherheitslösungen definieren, anwenden und testen"
+    ]
+   }
+  }
+ }
+}
