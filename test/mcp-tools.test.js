@@ -1731,7 +1731,7 @@ describe("the planning tools (mcp-planning-tools)", () => {
     assert.deepEqual([await call("list_lesson_plans"), db.prepare("SELECT COUNT(*) AS n FROM forecast_lesson").get().n], [[], 0]);
     const written = await call("set_lesson_plan", { curriculumId: curriculum.id, name: "WMC 4", grade: 4, lessonsPerWeek: 3, firstSemester: lessons(54, "W"), secondSemester: [{ entries: [{ path: pages.compose, note: "Teil 1" }] }, ...lessons(47, "S")] });
     assert.ok(Number.isInteger(written.id));
-    assert.deepEqual([written.name, written.curriculum, written.perWeek, written.semesters[0].lessons.length, written.semesters[1].lessons.length], ["WMC 4", { id: curriculum.id, name: "WMC 4" }, 3, 54, 48]);
+    assert.deepEqual([written.name, written.curriculum, written.perWeek, written.semesters[0].lessons.length, written.semesters[1].lessons.length], ["WMC 4", { id: curriculum.id, name: "WMC 4", family: "blue" }, 3, 54, 48]);
     const read = await call("get_lesson_plan", { lessonPlanId: written.id });
     assert.deepEqual(read.semesters[1].lessons[0].entries[0], { ...read.semesters[1].lessons[0].entries[0], kind: "page", name: "Docker Compose", materialKind: "TECH", note: "Teil 1", dead: false, originId: null });
     assert.ok([400, 404].includes((await refusal(call("get_lesson_plan", { curriculumId: curriculum.id }))).status), "the old arguments are refused");
