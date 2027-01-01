@@ -66,5 +66,5 @@
 
 ## 10. Rollout
 
-- [ ] 10.1 Commit and push safeLearn, merge into secureLectures and push; check that a deploy run starts for HEAD
-- [ ] 10.2 On htl.dev, over MCP: read `WMC` and the board of one class and compare with before the deploy (same blocks, nothing offered, nothing missing that was not told before)
+- [x] 10.1 Commit and push safeLearn, merge into secureLectures and push; check that a deploy run starts for HEAD
+- [x] 10.2 On htl.dev, over MCP: read `WMC` and the board of one class and compare with before the deploy (same blocks, nothing offered, nothing missing that was not told before)
