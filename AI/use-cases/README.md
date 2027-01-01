@@ -43,16 +43,18 @@ The instance knows three roles. Decided by Gerald (2027-01-01): the AV is an
 admin, and for now every teacher may do what the FV does. The use cases keep
 naming AV and FV all the same, so that the actors stand here for the day they
 become roles. Where a use case says FV, read "any teacher" for the rights of
-today. Not built yet: the school's standard of a subject is changed by an admin
-alone (`class-curriculum`, 2026-12-31), see `gaps.md`.
+today. The school's standard stays the admin's (`class-curriculum`, 2026-12-31,
+confirmed 2027-01-01): the FV's plan is a template, and the FV's blocks are
+blocks of the subject that stand in no standard until somebody places them.
+All decisions are collected in `gaps.md`.
 
 ## Layers
 
 What exists today, and the layer the backlog adds:
 
-1. **Regulation**: the GKs of a subject with grade, semester, subject matter and source. Admin.
-2. **School**: blocks with their grade and semester, KKs, prerequisites between blocks. Admin.
-3. **Template** (backlog, "Vorlagen"): a named departure from the school per subject, owned by teachers.
+1. **Regulation**: the GKs of a subject with grade, semester, subject matter and source. Admin (AV). To come: one regulation per year a class started in, old and new side by side.
+2. **School**: blocks with their grade and semester, KKs, prerequisites between blocks. Admin (AV).
+3. **Template** (backlog, "Vorlagen"): a named departure from the school per subject, owned by teachers. The FV's plan is one. To come with it: blocks of the subject that the FV adds for everybody and that a template or a class uses.
 4. **Class**: the departure of one class over its years: a block elsewhere, a KK reworded, struck, or its own. The teacher of the subject in that class.
 
 Below the layers, per subject and grade: lesson plans (several per curriculum,

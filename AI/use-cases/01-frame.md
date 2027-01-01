@@ -12,7 +12,7 @@
 - The first page shows GKs and their KKs in one row under the grade and semester the regulation names.
 
 **Missing**
-- **No second regulation beside the first.** A curriculum holds one set of GKs. A new regulation usually applies to the classes that start with it, while older classes finish under the old one. Today replacing the GKs changes them for every class at once.
+- **No second regulation beside the first.** A curriculum holds one set of GKs; replacing them changes them for every class at once. Decided (2027-01-01): old and new regulation hold side by side, and a class follows the one of the year it started in (Jahrgang).
 - **No step "spread the old KKs".** Moving goes KK by KK. Nothing lists the KKs that lost their GK together with the new GKs to drop them on, and nothing says when the work is done (no KK without GK, no GK without KK).
 - Rights: none missing, the AV is an admin.
 
@@ -42,6 +42,5 @@
 - A KK is added on the board: choose the subject, open a GK in the sheet (its row or its pencil), field "Neue Kernkompetenz".
 
 **Missing**
-- **The FV's work is the admin's today.** Decided (2027-01-01): for now every teacher may do it; FV as a role of its own comes later. The code still refuses a teacher every change of the school's standard.
-- **One plan per subject.** Two lines in one subject (Gerald and Franz, and a colleague with another order) need the template layer of the backlog ("Vorlagen: eine Ebene zwischen Schule und Klasse").
-- Open: is the FV's plan the school's standard itself, or the first template above it? See `gaps.md`.
+- **The FV's plan is a template, and templates do not exist yet.** Decided (2027-01-01): the school's standard stays the admin's; the FV's plan of KKs and semesters is a template that teachers take (backlog, "Vorlagen: eine Ebene zwischen Schule und Klasse"). For now every teacher may do the FV's work; FV as a role of its own comes later.
+- **The FV cannot add a block.** Decided (2027-01-01): the FV adds blocks of the subject for everybody (`Podman`), and teachers use them. Today adding a block is the admin's, and a block that exists stands in the school's standard at once.

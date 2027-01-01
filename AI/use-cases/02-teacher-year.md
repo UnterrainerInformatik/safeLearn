@@ -33,7 +33,7 @@ The teacher (LK) teaches a subject in a class and follows the subject's plan.
 - A block is connected to KKs through ticks on its pages and online tests; it carries what is ticked there. There is no direct link from a block to a KK or a GK.
 
 **Missing**
-- **No block of a class or a template.** Explicitly left out of `class-curriculum`. A teacher can neither add `Podman` nor replace `Docker` by it for their classes.
+- **No block outside the school's standard.** Decided (2027-01-01): the FV adds a block for everybody, and a teacher uses it: `Podman` is a block of the subject that a template or a class takes instead of `Docker`. Today a block cannot exist without standing in the school's standard, and neither a template nor a class can take one block and leave another.
 - **No way to enter a KK at a block.** A new KK has no tick and so belongs to no block; a class's own KK may be ticked on no page at all. See `gaps.md`, "Block and KK".
 
 ## UC-T4: Put slide sets on the blocks
@@ -42,7 +42,7 @@ The teacher (LK) teaches a subject in a class and follows the subject's plan.
 - On the page of the grade every teacher adds pages of the corpus to a block (also text lines, online tests, dividers), moves and removes them, and ticks the KKs each page covers.
 
 **Missing**
-- **What a block holds is the school's.** A teacher who fills `Docker` with their slides fills it for every class and every colleague. Together with UC-T3 this is the same question: where does a teacher's own material live.
+- **What a block holds is everybody's.** A teacher who fills `Docker` with their slides fills it for every class and every colleague. With blocks the FV adds for everybody (UC-T3) this reads as intended: other material is another block. To confirm with Gerald.
 
 ## UC-T5: See what is missing and what still has to be assessed
 

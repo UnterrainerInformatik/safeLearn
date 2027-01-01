@@ -72,7 +72,10 @@ Von Gerald entschieden (2027-01-01):
 - **Die Vorlage steht im Board als Selektor**: neben dem Standard der Schule und einer Klasse wählt man dort eine Vorlage, sieht und ändert sie.
 - **Eine Klasse wählt ihre Vorlage ausdrücklich, pro Fach.** Die Vorlage der Lehrkraft aus dem Stundenplan wird nur vorgeschlagen. Sie hängt nicht automatisch an der Lehrkraft: Ein Lehrerwechsel in der 5. würde sonst rückwirkend umstellen, was die Klasse in der 4. gemacht hat.
 
-Nicht gemeint: eigene Blöcke oder eigenes Material je Vorlage (Gerald nannte Reihenfolge und Kernkompetenzen).
+Nachtrag aus den Use Cases (`AI/use-cases/`, Gerald, 2027-01-01):
+- Der Standard der Schule bleibt beim Admin (AV). Der Plan des Fachvorstands (FV) ist eine Vorlage für die Lehrkräfte. Vorerst darf jede Lehrkraft, was der FV darf; FV als eigene Rolle kommt später.
+- **Eigene Blöcke:** Der FV legt Blöcke für alle an (`Podman`), Lehrkräfte verwenden sie dann. Ein Block muss also im Fach existieren können, ohne im Standard der Schule zu stehen, und eine Vorlage oder Klasse nimmt einen Block und lässt einen anderen weg (`Podman` statt `Docker`). Das geht über den ursprünglichen Umfang (Reihenfolge und Kernkompetenzen) hinaus; offene Punkte dazu in `AI/use-cases/gaps.md`.
+- Altes und neues Gesetz gelten nebeneinander, je nach Jahrgang der Klasse: eigener Punkt in `AI/use-cases/gaps.md`, nicht Teil dieses Eintrags.
 
 Offen, vor oder im Proposal zu klären:
 - Die Pfeile am Board einer Klasse: einer von der Schule zum Platz der Klasse, oder unterscheidbar, was die Vorlage und was die Klasse selbst verschoben hat?
