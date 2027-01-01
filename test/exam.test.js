@@ -22421,8 +22421,15 @@ describe("the lines of a curriculum on its pages and in the gradebook (curriculu
       await savedOn(page);
 
       // The dark scheme and a phone's width: the covers row wraps, nothing runs sideways.
-      const setDark = (dark) => page.evaluate((on) => document.querySelectorAll("body, #markdown-content").forEach((element) => element.classList.toggle("dark-mode", on)), dark);
+      // As the page's own switch does it: the scheme on `<html>` for the reader's tokens, `.dark-mode` for the module's.
+      const setDark = (dark) =>
+        page.evaluate((on) => {
+          document.documentElement.dataset.slScheme = on ? "dark" : "light";
+          document.querySelectorAll("body, #markdown-content").forEach((element) => element.classList.toggle("dark-mode", on));
+        }, dark);
       await setDark(true);
+      // A button's face fades to the other scheme: the picture waits for it.
+      await new Promise((resolve) => setTimeout(resolve, 400));
       await shot("grade-page-dark");
       await setDark(false);
       await page.setViewport({ width: 390, height: 800 });

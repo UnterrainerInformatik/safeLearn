@@ -3376,6 +3376,7 @@
       "sheetName": "Details",
       "sheetHint": "Point at a competence to see the bricks that carry it; a brick's mark opens its boxes here.",
       "sheetEdit": "Change the competences",
+      "sheetOpen": "Open the competences",
       "sheetSamePage": "A tick holds wherever this page stands in the curriculum.",
       "covers": "Covers",
       "coversOf": "What {title} covers",

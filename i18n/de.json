@@ -3376,6 +3376,7 @@
       "sheetName": "Details",
       "sheetHint": "Auf eine Kernkompetenz zeigen, um die Bausteine zu sehen, die sie tragen; die Marke eines Bausteins öffnet hier seine Kästchen.",
       "sheetEdit": "Kernkompetenzen ändern",
+      "sheetOpen": "Kernkompetenzen öffnen",
       "sheetSamePage": "Ein Häkchen gilt überall, wo diese Seite im Lehrplan steht.",
       "covers": "Deckt ab",
       "coversOf": "Was {title} abdeckt",

@@ -12470,6 +12470,7 @@ a.sl-exam-grade-link:hover {
 
 .sl-exam-board-competences-head strong {
   font-size: var(--sl-exam-text-secondary);
+  hyphens: auto;
   overflow-wrap: anywhere;
 }
 
@@ -12526,11 +12527,13 @@ a.sl-exam-grade-link:hover {
   resize: vertical;
 }
 
+/* The mark stands on a line of its own over the cell's whole width, in the small size: "differs from <line>" breaks between its words. */
 .sl-exam-board-competence .sl-exam-board-mark {
-  display: inline-block;
-  max-width: 100%;
-  margin-top: 2px;
-  overflow-wrap: anywhere;
+  display: block;
+  margin: 2px -3px 0;
+  padding: 0 2px;
+  font-size: var(--sl-exam-text-small);
+  overflow-wrap: break-word;
 }
 
 /* The sheet beside the board. */
@@ -13096,7 +13099,6 @@ a.sl-exam-grade-link:hover {
   box-sizing: border-box;
   max-width: 14em;
   min-width: 0;
-  height: 24px;
   margin: 0;
   padding: 0 var(--sl-exam-space-1);
   border: 1px solid var(--sl-exam-border-field);
@@ -13108,7 +13110,11 @@ a.sl-exam-grade-link:hover {
 }
 
 #markdown-content .sl-exam-grade-sheet-uncovered {
-  margin: var(--sl-exam-space-2) 0;
+  margin: var(--sl-exam-space-2) 0 var(--sl-exam-space-3);
+}
+
+#markdown-content .sl-exam-grade-sheet-uncovered p {
+  margin: 0 0 var(--sl-exam-space-2);
 }
 
 /* The line a curriculum's page shows: the chooser in the band, as the board's tools stand there. */

@@ -538,7 +538,7 @@ export class CurriculumView extends ExamElement {
         h("p", { class: "sl-exam-quiet sl-exam-subject-sheet-where" }, [item.kind === "page" && !item.dead ? item.materialKind : null, block.title].filter(Boolean).join(" · ")),
         // Only what the item's blocks cover in the line shown can be ticked; while they cover nothing the sheet says so and leads to the block.
         this.ticks.offered(item).length === 0
-          ? h("p", { class: "sl-exam-grade-sheet-uncovered" }, t("exam.grades.sheetCoversNothing", { title: block.title }), data.line?.may === true ? [" ", h("button", { type: "button", class: "sl-exam-action sl-exam-quiet-action", "data-focus": "to-block-covers", onClick: () => this.toCovers(block) }, t("exam.grades.sheetToBlock", { title: block.title }))] : null)
+          ? h("div", { class: "sl-exam-grade-sheet-uncovered" }, h("p", {}, t("exam.grades.sheetCoversNothing", { title: block.title })), data.line?.may === true ? h("button", { type: "button", class: "sl-exam-action", "data-focus": "to-block-covers", onClick: () => this.toCovers(block) }, t("exam.grades.sheetToBlock", { title: block.title })) : null)
           : this.ticks.boxes(item, name),
         data.line?.may === false && lineNote(data) ? h("p", { class: "sl-exam-quiet sl-exam-grade-sheet-owners" }, lineNote(data)) : null,
         h("p", { class: "sl-exam-quiet sl-exam-grade-sheet-note" }, item.kind === "page" ? t("exam.grades.sheetSamePage") : null)
@@ -567,7 +567,7 @@ export class CurriculumView extends ExamElement {
       "aside",
       { class: "sl-exam-board-sheet sl-exam-grade-sheet", "aria-label": t("exam.grades.sheetName") },
       h("h2", {}, this.competences.heading()),
-      h("p", { class: "sl-exam-quiet" }, t("exam.grades.sheetHint"), " ", h("a", { href: `/exam/curricula/${data.id}${barQuery()}`, class: "sl-exam-grade-sheet-edit" }, t("exam.grades.sheetEdit"))),
+      h("p", { class: "sl-exam-quiet" }, t("exam.grades.sheetHint"), " ", h("a", { href: `/exam/curricula/${data.id}${barQuery()}`, class: "sl-exam-grade-sheet-edit" }, this.frame || data.line?.may === true ? t("exam.grades.sheetEdit") : t("exam.grades.sheetOpen"))),
       list,
       this.lessonPlans(),
       this.assessSection()
