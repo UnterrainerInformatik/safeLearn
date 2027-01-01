@@ -1,0 +1,55 @@
+{
+ "KSN": {
+  "full": "Kommunikationssysteme und -netze",
+  "base": "Anlage 1.5, BGBl. II Nr. 262/2015 (konsolidierte Fassung vom 01.01.2027)",
+  "mods": {
+   "0": {
+    "n": [
+     "Netzwerkkomponenten und deren Funktion",
+     "Netzwerkdienste für Daten-, Audio- und Videoübertragung",
+     "Verfahren der Audio-, Bild- und Videosignalbearbeitung"
+    ]
+   },
+   "1": {
+    "n": [
+     "Optische Übertragungsstrecken",
+     "Prinzip der wichtigsten Netzwerkprotokolle",
+     "Auswahl von Netzwerkdiensten",
+     "Vermittlungsprinzipien"
+    ]
+   },
+   "2": {
+    "n": [
+     "Grundlagen der Informationstheorie und Quellcodierung",
+     "Signale im Zeit- und Frequenzbereich",
+     "Grundlagen und Anwendungen der HF-Technik",
+     "Prüfung von Signalen und Protokollen an Schnittstellen",
+     "Auswahl von Netzwerkkomponenten für Netzwerkdienste"
+    ]
+   },
+   "3": {
+    "n": [
+     "Verfahren zur Fehlererkennung und -korrektur",
+     "Eigenschaften der Modulationsverfahren",
+     "Prinzipien der elektromagnetischen Wellenausbreitung",
+     "Anforderungen, Auswahl und Planung von Netzen"
+    ]
+   },
+   "4": {
+    "n": [
+     "Codierung, Modulation und Mehrfachausnutzung von Übertragungskanälen",
+     "Übertragungstechnische Komponenten und Hochfrequenzmesstechnik",
+     "Messtechnische Erfassung optoelektronischer Signale",
+     "Konfiguration von Netzwerkkomponenten für Netzwerkdienste",
+     "Anforderungsprofil für ein Vermittlungssystem",
+     "Komponenten einer Signalverarbeitungskette"
+    ]
+   },
+   "5": {
+    "n": [
+     "Beurteilung eines Vermittlungssystems"
+    ]
+   }
+  }
+ }
+}

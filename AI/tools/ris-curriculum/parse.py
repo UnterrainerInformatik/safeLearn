@@ -2,7 +2,7 @@ import re, json, sys
 ROM = {'I':1,'II':2,'III':3,'IV':4,'V':5}
 def parse(lines):
     """Yield dicts: grade, sem (1..10 or None), area, bullets[], lehrstoff[] per module."""
-    out=[]; grade=None; sem=None; mode=None; cur=None; area=None; lead=''
+    out=[]; grade=None; sem=None; mode=None; cur=None; area=None; lead=''; note=''
     def flush():
         nonlocal cur
         if cur and (cur['bullets'] or cur['lehrstoff']): out.append(cur)
@@ -23,7 +23,7 @@ def parse(lines):
         if m and len(l)<50:
             sem=int(m.group(1)); mode=None; flush(); continue
         if l.startswith('Bildungs- und Lehraufgabe'):
-            start(); mode='b'; area=None; lead=''; continue
+            start(); mode='b'; area=None; lead=''; note=''; continue
         if l.startswith('Lehrstoff'):
             mode='l'; area=None
             if cur is None: start()
@@ -32,8 +32,9 @@ def parse(lines):
         if mode is None or cur is None: continue
         if l in ('–','-','—'): pend=True; continue
         if mode=='b':
-            if pend: cur['bullets'].append({'area':area,'lead':lead,'text':l}); pend=False
-            elif l.startswith('Bereich') or l.startswith('Kompetenzbereich'): area=l.rstrip(':')
+            if pend: cur['bullets'].append({'area':area,'note':note,'lead':lead,'text':l}); pend=False
+            elif l.startswith('Bereich') or l.startswith('Kompetenzbereich'): area=l.rstrip(':'); note=''
+            elif l.startswith('(') and area: note=l
             else: lead=l
         else:
             pend=False

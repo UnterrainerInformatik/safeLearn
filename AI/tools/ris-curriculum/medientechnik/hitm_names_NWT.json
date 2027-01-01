@@ -1,0 +1,7 @@
+{"NWT": {"full": "Netzwerktechnik", "base": "Anlage 1.11, BGBl. II Nr. 262/2015 idF BGBl. II Nr. 2/2023", "mods": {
+"0": {"n": ["Charakterisierung von Computernetzen", "Vergleich von Computernetzen", "Modelle zur Rechnerkommunikation", "Anforderungen an Modelle zur Rechnerkommunikation", "Unterschied zwischen Switching und Routing", "Selbstständige Wegewahl im lokalen Netzwerk"]},
+"1": {"n": ["Anforderungen an TCP/IP- und OSI-Modell", "Normen von Standardisierungsgremien", "Erweiterte Adresskonzepte", "Grundlagen von Switching und Routing", "Grundlegende Switching- und Routingaufgaben"]},
+"2": {"n": ["Bewertung von Übertragungsmedium und Topologie", "Signalausbreitung in kabelgebundenen Medien", "Einordnung von Protokollen in das OSI-Modell", "Enkapsulierungsprozess", "Switching, Routing und Wegewahl durch das Internet", "Analyse von Switching und Routing", "VLANs in Midrange-Netzwerken"]},
+"3": {"n": ["Signalausbreitung in kabellosen Medien", "Lösungskonzepte zur Realisierung von Topologien", "WLAN-basierende Infrastruktur", "Abgrenzung von TCP/IP- und OSI-Modell", "Kommunikationsmodelle für Weitverkehrsnetze", "Switchingverfahren", "Qualität von Routingverfahren"]},
+"4": {"n": ["Kaufentscheidung für aktive Netzwerkkomponenten", "WLAN-basierende Infrastruktur in SOHO-Netzen", "Installation eines SOHO-Netzwerks", "Switching- und Routingkonzepte in SOHO-Netzwerken"]}
+}}}

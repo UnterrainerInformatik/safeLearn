@@ -1,6 +1,6 @@
 import fs from "node:fs";
 const W = "/tmp/claude-1000/s/393573319692/scratchpad/work/";
-const files = { 11: "out_CABS", 3: "out_POSE", 12: "out_DBI", 13: "out_NSCS", 1: "out_WMC", 14: "out_DSAI", 15: "out_BWM", 16: "out_SYP", 17: "out_SOPK", 5: "out_D", 6: "out_E", 7: "out_GGP", 10: "out_NW", 9: "out_AMall_fixed" };
+const files = process.env.FILES ? JSON.parse(process.env.FILES) : { 11: "out_CABS", 3: "out_POSE", 12: "out_DBI", 13: "out_NSCS", 1: "out_WMC", 14: "out_DSAI", 15: "out_BWM", 16: "out_SYP", 17: "out_SOPK", 5: "out_D", 6: "out_E", 7: "out_GGP", 10: "out_NW", 9: "out_AMall_fixed" };
 const tabs = await (await fetch("http://127.0.0.1:9333/json/list")).json();
 const tab = tabs.find((t) => t.type === "page" && t.url.startsWith("https://htl.dev/"));
 if (!tab) { console.log("NOT LOGGED IN: no htl.dev page"); process.exit(2); }

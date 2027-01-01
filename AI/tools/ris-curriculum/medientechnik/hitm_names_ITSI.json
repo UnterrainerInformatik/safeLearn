@@ -1,0 +1,58 @@
+{
+ "ITSI": {
+  "full": "IT-Sicherheit",
+  "base": "Anlage 1.11, BGBl. II Nr. 262/2015 idF BGBl. II Nr. 2/2023",
+  "mods": {
+   "0": {
+    "n": [
+     "Bedrohungen und Angriffsvektoren",
+     "Grundlegende rechtliche Rahmenbedingungen",
+     "Grundbegriffe der Datensicherheit",
+     "Grundlegende Schutzmechanismen",
+     "Authentifizierungsmethoden",
+     "Strategien für Daten- und Zugriffssicherheit",
+     "Spannungsfeld Sicherheit und Privatsphäre"
+    ]
+   },
+   "1": {
+    "n": [
+     "Gesicherte Informationsquellen für Sicherheitsbedrohungen",
+     "Datenspuren",
+     "Privatsphäre im Internet",
+     "Grundlegende Zugriffsschutzmechanismen",
+     "Multi-User-Umgebung",
+     "Einfache Werkzeuge der Netzwerksicherheit"
+    ]
+   },
+   "2": {
+    "n": [
+     "Grundbegriffe der Kryptographie",
+     "Kryptographische Verfahren",
+     "Absicherung von Anwendungen",
+     "Zugriffsprotokolle",
+     "Werkzeuge zur Verschlüsselung",
+     "Schadsoftwareschutz",
+     "Werkzeuge der Netzwerksicherheit"
+    ]
+   },
+   "3": {
+    "n": [
+     "Rechtliche Grundlagen der Informationssicherheit",
+     "Vermeidung von Datenlecks",
+     "Benutzerverwaltung und Zugriffsmechanismen",
+     "Datenspeicherung",
+     "Einfache Angriffsvektoren in Netzwerken"
+    ]
+   },
+   "4": {
+    "n": [
+     "Technische und rechtliche Grundlagen der IT-Sicherheit",
+     "Angriffsmethoden und Maßnahmen zur Absicherung",
+     "Erhöhung der Systemsicherheit",
+     "Abwehr von Angriffen auf Netzwerkgeräte",
+     "Firewalls"
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,107 @@
+{
+ "AM+": {
+  "full": "Angewandte Mathematik",
+  "base": "Anlage 1.11, BGBl. II Nr. 262/2015 idF BGBl. II Nr. 2/2023",
+  "mods": {
+   "0": {
+    "n": [
+     "Aussagen und Boolesche Verknüpfungen",
+     "Dualzahlen und Konversion zwischen Zahlensystemen"
+    ],
+    "map": [
+     [
+      0,
+      1,
+      4,
+      5
+     ],
+     [
+      2,
+      3
+     ]
+    ]
+   },
+   "1": {
+    "n": [
+     "Elementare Funktionen im Fachgebiet (Ergänzung Informationstechnologie)",
+     "Logarithmische Skalierungen"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ]
+    ]
+   },
+   "2": {
+    "n": [
+     "Differential- und Integralrechnung (Ergänzung Informationstechnologie)",
+     "Lineare Differentialgleichungen erster und zweiter Ordnung",
+     "Funktionen in zwei Variablen",
+     "Partielle Ableitungen und Fehlerabschätzung",
+     "Taylorreihen",
+     "Trigonometrische Polynome und Fourierkoeffizienten",
+     "Interpolationspolynome n-ten Grades"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      2,
+      3
+     ],
+     [
+      4,
+      5
+     ],
+     [
+      4,
+      5
+     ],
+     [
+      6,
+      7
+     ],
+     [
+      6,
+      7
+     ],
+     [
+      8,
+      9
+     ]
+    ]
+   },
+   "3": {
+    "n": [
+     "Gruppe, Körper und Restklassen",
+     "Codierung und Chiffrierung",
+     "Matrizen als Operatoren von Abbildungen",
+     "Kombinatorik"
+    ]
+   },
+   "4": {
+    "n": [
+     "Alternativtest und Signifikanz",
+     "Relevante mathematische Methoden des Fachgebietes"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      2,
+      3
+     ]
+    ]
+   }
+  }
+ }
+}

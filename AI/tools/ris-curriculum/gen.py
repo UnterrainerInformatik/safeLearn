@@ -1,5 +1,5 @@
 import json,sys,re
-res=json.load(open('parsed.json')); names=json.load(open(sys.argv[2] if len(sys.argv)>2 else 'names.json'))
+res=json.load(open(__import__('os').environ.get('PARSED','parsed.json'))); names=json.load(open(sys.argv[2] if len(sys.argv)>2 else 'names.json'))
 ROMS=['','I','II','III','IV','V']
 def src(full,m,base):
     g=m['grade']; s=m['sem']
@@ -14,6 +14,7 @@ def sent(b):
     if not t.endswith('.'): t+='.'
     lead=b['lead'].strip()
     if b.get('area') and lead.endswith(' im'): lead+=' '+b['area']
+    if b.get('note'): lead+=' '+b['note']
     return (lead+' '+t).strip()
 def build(k, keep=None):
     spec=names[k]; out=[]; seen=set()

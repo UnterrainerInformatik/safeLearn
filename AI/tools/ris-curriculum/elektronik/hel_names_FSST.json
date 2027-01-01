@@ -1,0 +1,79 @@
+{
+ "FSST": {
+  "full": "Fachspezifische Softwaretechnik",
+  "base": "Anlage 1.5, BGBl. II Nr. 262/2015 (konsolidierte Fassung vom 01.01.2027)",
+  "mods": {
+   "0": {
+    "n": [
+     "Einsatz von Anwendersoftware",
+     "Aufgaben und Prinzipien von Programmiersprachen",
+     "Grundstrukturen und Syntax einer vorgegebenen Programmiersprache",
+     "Standardfunktionen aus Bibliotheken und Dokumentationen"
+    ]
+   },
+   "1": {
+    "n": [
+     "Strukturierung und Analyse vorgegebener Funktionalitäten",
+     "Implementierung und Test von Basisfunktionen",
+     "Erstellung von Entwickler- und Benutzerdokumentation"
+    ]
+   },
+   "2": {
+    "n": [
+     "Systemnahe Befehle",
+     "Definition, Anwendung und Speicherung von Datenstrukturen",
+     "Strukturierte Mikrocontrollerprogramme",
+     "Einfache Webseiten"
+    ]
+   },
+   "3": {
+    "n": [
+     "Komponenten eines modernen Betriebssystems",
+     "Installation und Konfiguration von Betriebssystemen und Diensten",
+     "Grundprinzipien der objektorientierten Programmierung",
+     "Anwendung einer objektorientierten Programmiersprache",
+     "Mikrocontrollerprogramme zur Ansteuerung von Peripheriekomponenten"
+    ]
+   },
+   "4": {
+    "n": [
+     "Klassen und Vererbung",
+     "Auswahl fachspezifischer Algorithmen und Abschätzung des Aufwands",
+     "Software für Mikrocontroller und Mikrocontrollersysteme"
+    ]
+   },
+   "5": {
+    "n": [
+     "Betriebssysteme und Dienste für spezielle Aufgabenbereiche",
+     "Methoden des Softwareengineering",
+     "Programmierung für echtzeitnahe Steuerungen",
+     "Code- und Laufzeiteffizienz hardwarenaher Programmteile"
+    ]
+   },
+   "6": {
+    "n": [
+     "Benutzer-, Rechte- und Peripherieverwaltung im Netz",
+     "Programmiersprachen für fachspezifische Aufgaben",
+     "Datenbankentwurf und Datenbankabfragen",
+     "Client- und serverseitige Technologien"
+    ]
+   },
+   "7": {
+    "n": [
+     "Programmierung von Betriebssystemkomponenten",
+     "Programmiersprachen für komplexe Aufgaben",
+     "Fachspezifische Algorithmen in Embedded Systems",
+     "Bewertung von Algorithmen und Datenstrukturen"
+    ]
+   },
+   "8": {
+    "n": [
+     "Sicherheitsmechanismen und deren Einrichtung",
+     "Rechtliche Rahmenbedingungen für EDV-Anlagen und personenbezogene Daten",
+     "Maßnahmen zum Schutz sensibler Daten",
+     "Schwachstellenanalyse und Datensicherung"
+    ]
+   }
+  }
+ }
+}

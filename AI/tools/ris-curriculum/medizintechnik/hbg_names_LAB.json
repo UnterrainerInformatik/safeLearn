@@ -1,0 +1,68 @@
+{
+ "LAB": {
+  "full": "Laboratorium",
+  "base": "Anlage 1.3, BGBl. II Nr. 262/2015 (konsolidierte Fassung vom 01.01.2027)",
+  "mods": {
+   "1": {
+    "n": [
+     "Einfache Sensor- und Aktorsysteme im Labor",
+     "Normgerechte Dokumentation von Laborarbeiten",
+     "Einfache digitale Schaltungen im Labor",
+     "Gebräuchliche Mess- und Laborgeräte, Fehlersuche in einfachen Schaltungen",
+     "Signalparametrisierung und grundlegende Signalverarbeitungssysteme",
+     "Inbetriebnahme einfacher Embedded Systeme"
+    ],
+    "map": [
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ]
+    ]
+   },
+   "2": {
+    "n": [
+     "Komplexere Sensor- und Aktorsysteme im Labor",
+     "Auswahl von Messgeräten und Messmethoden für gesundheitstechnische Geräte",
+     "Komplexere Mess- und Laborgeräte",
+     "Analyse, Test und Fehlersuche in gesundheitstechnischen Systemen",
+     "Komplexere Signale im Zeit- und Frequenzbereich",
+     "Embedded Systems als Hardware Software Co-Design"
+    ],
+    "map": [
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ]
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,10 @@
+{"ITP": {"full": "Informationstechnische Projekte", "base": "Anlage 1.11, BGBl. II Nr. 262/2015 idF BGBl. II Nr. 2/2023", "mods": {
+"0": {"n": ["Aufgaben und Strukturen eines Wirtschaftsbetriebes", "Wirtschaftliches Handeln und Funktionsweise des Marktes"]},
+"1": {"n": ["Betriebliche Zielvorstellungen", "Zielkonflikte in Unternehmen"]},
+"2": {"n": ["Betriebliche Organisationsstrukturen", "Methoden zur Analyse von Organisationsprozessen", "Projekt, Vorhaben und Projektkontext", "Smarte Projektziele und Projektabgrenzung", "Rollen im Projektteam und Kreativitätstechniken", "Projektmanagement in einfachen fachübergreifenden Projekten"]},
+"3": {"n": ["Methoden zur Verbesserung der Wirtschaftlichkeit", "Humanisierung der menschlichen Arbeit", "Interpretation eines Projektmanagementhandbuchs", "Interpretation der Projektplanung und Projektfortschritt", "Erkennen wesentlicher Projektrisiken", "Projektmanagement in fachübergreifenden Projekten", "Einsatz von Modellen für Krisen, Chancen und Konflikte"], "map": [[0],[0],[1],[1],[1],[2,3],[2,3]]},
+"4": {"n": ["Erstellen von Leistungs-, Termin-, Ressourcen- und Kostenplänen", "Probleme und Konflikte in Teamstrukturen", "Verwendung eines Projektmanagementhandbuchs", "Planungs- und Integrationsstrategien für Projekte", "Lösungskonzepte für einfache informationstechnische Projekte", "Anwendung von Modellen zur Konfliktbewältigung"]},
+"5": {"n": ["Erstellen eines Projektmanagementhandbuchs", "Aufgabengerechter Einsatz von Kreativitätstechniken", "Modelle für Krisen und Wahrnehmung von Chancen", "Lösungskonzepte für informationstechnische Projekte"]},
+"6": {"n": ["Projektdiskontinuitäten und Lösungsmodelle", "Entwicklung von Modellen für Krisen, Chancen und Konflikte", "Methoden, Normen und Systeme des Qualitätsmanagements", "Bewertung von Produktanforderungen, Prozessen und QM-Systemen"]},
+"7": {"n": ["Systematisches Erkennen von Projektrisiken und Maßnahmen", "Lösungskonzepte für komplexe informationstechnische Projekte", "Erstellen eines Qualitätsmanagement-Handbuchs"]}
+}}}

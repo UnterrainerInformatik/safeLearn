@@ -1,0 +1,80 @@
+{
+ "LAB": {
+  "full": "Laboratorium",
+  "base": "Anlage 1.5, BGBl. II Nr. 262/2015 (konsolidierte Fassung vom 01.01.2027)",
+  "mods": {
+   "1": {
+    "n": [
+     "Funktionsweise elektronischer Bauelemente",
+     "Dimensionierung einfacher Schaltungen und Auswahl von Bauelementen",
+     "Elektronische Grundschaltungen und ihre Anwendungsgebiete",
+     "Mess- und Laborgeräte, Test und Fehlersuche in einfachen Schaltungen",
+     "Bedienung einfacher elektronischer Geräte und Systeme"
+    ],
+    "map": [
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ]
+    ]
+   },
+   "2": {
+    "n": [
+     "Funktionsweise und Dimensionierung elektronischer Baugruppen",
+     "Auswahl von Messgeräten und Messmethoden",
+     "Bedienung komplexerer Mess- und Laborgeräte",
+     "Analyse, Test und Fehlersuche in elektronischen Systemen",
+     "Darstellungsformen technischer Dokumentationen",
+     "Bedienung elektronischer Geräte und Systeme",
+     "Prototypen digitaler Systeme entwickeln und testen",
+     "Embedded Systems als Hardware Software Co-Design",
+     "Programmierbare Logikbausteine",
+     "Planung und Realisierung der Vernetzung nach Standards"
+    ],
+    "map": [
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ]
+    ]
+   }
+  }
+ }
+}

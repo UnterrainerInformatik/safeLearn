@@ -1,0 +1,78 @@
+{
+ "PB": {
+  "full": "Prototypenbau elektronischer Systeme",
+  "base": "Anlage 1.5, BGBl. II Nr. 262/2015 (konsolidierte Fassung vom 01.01.2027)",
+  "mods": {
+   "1": {
+    "n": [
+     "Werkstoffe und Fertigung mechanischer Komponenten",
+     "Elektromechanische und elektronische Bauelemente",
+     "Grundschaltungen als Prototyp",
+     "Einfache Elektroinstallationen"
+    ]
+   },
+   "2": {
+    "n": [
+     "Bauelemente nach Datenblatt auswählen und in Betrieb nehmen",
+     "Inbetriebnahme elektrischer Anlagen nach Normen und Vorschriften",
+     "Fertigungstechniken für elektronische Baugruppen",
+     "Qualität von Komponenten und Verbindungstechniken",
+     "Prototypen digitaler Baugruppen",
+     "Konfektionierung und Inbetriebnahme von Computersystemen"
+    ],
+    "map": [
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      5
+     ],
+     [
+      4
+     ]
+    ]
+   },
+   "3": {
+    "n": [
+     "Aufbau elektronischer Schaltungen nach Schaltplänen",
+     "Komplexe Fertigungstechniken für elektronische Geräte",
+     "Prototypen digitaler Systeme fertigen und testen",
+     "Vernetzung elektronischer Komponenten und einfacher Systeme",
+     "Schnittstellen, Datenübertragungseinrichtungen und Fehleranalyse"
+    ]
+   },
+   "4": {
+    "n": [
+     "Aufbau komplexer elektronischer Schaltungen nach Schaltplänen",
+     "Fertigungstechniken und Qualitätsprüfung elektronischer Geräte",
+     "Messgeräte und Messmethoden für Test und Fehlersuche",
+     "Darstellungsformen technischer Dokumentationen",
+     "Inbetriebnahme und einfache Servicearbeiten",
+     "Prototypen komplexer digitaler Systeme und Prüfprotokolle",
+     "Vernetzung elektronischer Komponenten und komplexer Systeme"
+    ]
+   }
+  }
+ }
+}

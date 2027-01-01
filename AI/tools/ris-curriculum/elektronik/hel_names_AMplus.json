@@ -1,0 +1,98 @@
+{
+ "AM+": {
+  "full": "Angewandte Mathematik",
+  "base": "Anlage 1.5, BGBl. II Nr. 262/2015 (konsolidierte Fassung vom 01.01.2027)",
+  "mods": {
+   "0": {
+    "n": [
+     "Aussagen und Boolesche Verknüpfungen",
+     "Dualzahlen und Konversion zwischen Zahlensystemen"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      2,
+      3
+     ]
+    ]
+   },
+   "2": {
+    "n": [
+     "Logarithmische Skalierungen",
+     "Summe von Sinusfunktionen gleicher Frequenz"
+    ],
+    "map": [
+     [
+      1,
+      2
+     ],
+     [
+      0
+     ]
+    ]
+   },
+   "3": {
+    "n": [
+     "Kenngrößen periodischer Funktionen mit Integralrechnung"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ]
+    ]
+   },
+   "4": {
+    "n": [
+     "Funktionen in zwei Variablen",
+     "Lineare Differentialgleichungen erster und zweiter Ordnung",
+     "Partielle Ableitungen und Fehlerabschätzung"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      2,
+      3
+     ],
+     [
+      4,
+      5
+     ]
+    ]
+   },
+   "5": {
+    "n": [
+     "Taylorreihen",
+     "Trigonometrische Polynome und Fourierkoeffizienten"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ]
+    ]
+   },
+   "6": {
+    "n": [
+     "Integraltransformationen"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ]
+    ]
+   }
+  }
+ }
+}

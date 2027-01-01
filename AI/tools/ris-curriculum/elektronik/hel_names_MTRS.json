@@ -1,0 +1,56 @@
+{
+ "MTRS": {
+  "full": "Messtechnik und Regelungssysteme",
+  "base": "Anlage 1.5, BGBl. II Nr. 262/2015 (konsolidierte Fassung vom 01.01.2027)",
+  "mods": {
+   "0": {
+    "n": [
+     "Sensoren und ihre Ansteuerprinzipien",
+     "Messverfahren für elektrische Größen"
+    ]
+   },
+   "1": {
+    "n": [
+     "Messverfahren und Messschaltungen (4. Semester)",
+     "Signalkennwerte und Funktionseinheiten einer Messkette"
+    ]
+   },
+   "2": {
+    "n": [
+     "Auswahl geeigneter Aktoren",
+     "Messverfahren für Zeit und Frequenz"
+    ]
+   },
+   "3": {
+    "n": [
+     "Messverfahren und Messschaltungen (6. Semester)",
+     "Konverter, Messverstärker und Signalverarbeitungsketten"
+    ]
+   },
+   "4": {
+    "n": [
+     "Aktoren und ihre Ansteuerprinzipien",
+     "Signaldarstellung und -aufbereitung",
+     "Schnittstellenstandards und Feldbussysteme"
+    ]
+   },
+   "5": {
+    "n": [
+     "Filter für Signalverarbeitungsketten",
+     "Modellierung von Regelstrecken"
+    ]
+   },
+   "6": {
+    "n": [
+     "Simulationswerkzeuge zur Analyse von Regelkreisen",
+     "Dimensionierung von Analog- und Digitalreglern"
+    ]
+   },
+   "7": {
+    "n": [
+     "Computergestützte Messsysteme"
+    ]
+   }
+  }
+ }
+}

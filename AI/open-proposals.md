@@ -21,16 +21,19 @@ Der Change `subject-curriculum` (2026-12-30) hat umgesetzt: ein Lehrplan pro Fac
 
 Betrifft voraussichtlich die Specs `curriculum-grades`, `competences`, `gradebook`.
 
-## class-curriculum: die Verordnungen eintragen
+## class-curriculum: Reste nach dem Eintragen der Verordnungen
 Rest aus dem Change `class-curriculum` (archiviert 2027-01-01 als `2027-01-01-class-curriculum`, Tasks 11.4 und 11.5). Kein neuer Code erwartet, Arbeit über MCP an htl.dev.
 
-Erledigt am 2027-01-01: Deploy geprüft (`Kubernetes` steht in der `5chif` als Abweichung, am Board und im Unterrichtsprotokoll). `Informatik` (`hif`, Anlage 1.10) hat die Stundentafel mit 16 Fächern und 392 gesetzliche Kompetenzen in 14 Lehrplänen, aus der konsolidierten Fassung des RIS vom 2027-01-01 und maschinell gegen die erzeugten Listen verglichen. `REL` und `BESP` stehen nur in der Tafel (Religion erlassen die Kirchen, Ethik hat Sätze ohne Jahrgang, Bewegung und Sport steht in BGBl. Nr. 37/1989). Von Gerald bestätigt: `hitm` = Anlage 1.11 Informationstechnologie (Medientechnik), `hel` = Anlage 1.5, `hbg` = Anlage 1.3; Fachkürzel sind vorläufig.
+Erledigt am 2027-01-01: Deploy geprüft (`Kubernetes` steht in der `5chif` als Abweichung). Alle vier Studiengänge haben ihre Stundentafel und die gesetzlichen Kompetenzen aus der konsolidierten Fassung des RIS vom 2027-01-01, maschinell gegen die erzeugten Listen verglichen (keine Abweichung): `Informatik` (`hif`, Anlage 1.10, 392 Sätze), `Medientechnik` (`hitm`, Anlage 1.11 mit Schwerpunkt B.2, 378 neue Sätze), `Elektronik` (`hel`, Anlage 1.5, 264), `Medizintechnik` (`hbg`, Anlage 1.3 ohne B.1 Medizininformatik, 240). Geteilt sind `REL`, `D`, `E`, `GGP`, `NW`, `BESP`, `WIR`; `SOPK` (I. und II. Jahrgang) gilt für `hif` und `hitm`, `SOPK_I` (alles im I. Jahrgang) für `hel` und `hbg`; Angewandte Mathematik ist je Anlage ein eigener Lehrplan (`AM`, `AM_IT`, `AM_EL`, `AM_BG`). `REL` und `BESP` stehen nur in der Tafel. Fachkürzel sind vorläufig. Die Stichprobe durch Gerald (11.4) hat er gestrichen.
 
-- Gerald prüft drei Fächer von `Informatik` gegen die Verordnung; korrigieren, was er findet. Kandidaten, weil der Lehrstoff dort nach Ermessen zugeordnet ist: `NW`, `E`, `SOPK`, `AM`.
-- `Medientechnik`, `Elektronik`, `Medizintechnik` genauso; ein Lehrplan wird nur geteilt, wo der Text derselbe ist (`AM` trägt Ergänzungen je Anlage und ist deshalb heute der von Informatik); Gerald prüft je eine Stichprobe.
-- Klein: `WMC` und `POSE` haben keinen vollen Namen; der Vorspann „aller Bereiche“ von `AM` (zwei Sätze ohne Jahrgang) ist nicht eingetragen; in `D` fehlen im Lehrstoff die Überschriften „Bereich …“.
+Offen:
+- `Medientechnik`: die schulautonome Vertiefung (Anlage 1.11, 2.6, IV./V. Jahrgang 4 und 6 Wochenstunden) fehlt in Tafel und Lehrplänen. Gerald sagt, welche die Schule führt: 2.6.1 Web- und App-Entwicklung, 2.6.2 Virtuelle Welten und Spieleentwicklung oder 2.6.3 Mediendesign und Medienproduktionen (in `parsed_hitm.json` als `WEBAPP`, `VWS`, `MDMP` schon zerlegt). Danach den Quelltext des Studiengangs richtigstellen.
+- `Medizintechnik`: von Gerald zu bestätigen, dass die Grundform gilt und nicht der alternative Schwerpunkt B.1 Medizininformatik (sieben andere Fächer, andere Tafel).
+- Die Vorspanne „aller Bereiche“ ohne Jahrgang sind nirgends eingetragen: `AM` (Informatik), `CPR`, Laboratorium und Prototypenbau beider Anlagen.
+- Klein: `WMC` und `POSE` haben keinen vollen Namen; in `D` fehlen im Lehrstoff die Überschriften „Bereich …“; `CPR` II. Jahrgang nennt in der Quelle die Kompetenzmodule 3 und 4 nicht.
+- Nach Ermessen zugeordneter Lehrstoff (Sätze wörtlich, Zuordnung nicht): `WIR` ganz, die Ergänzungen der Mathematik, `NW`, `E`, `SOPK`, Laboratorium.
 
-Werkzeug: `AI/tools/ris-curriculum/` (`BRIEF.md` beschreibt den Ablauf; `parse.py` zerlegt die Anlage, `gen.py` baut die Liste wörtlich, `verify.mjs` vergleicht über einen eingeloggten Browser). Bekannte Lücken des Parsers: ein Satz ohne Aufzählungsstrich im Fließtext, ein Bereichswechsel mitten in der Aufzählung, Lehrstoff ohne Bereichsüberschrift (`fix_am.py` zeigt die Korrektur für `AM`).
+Werkzeug: `AI/tools/ris-curriculum/` (`BRIEF.md` und `BRIEF_<studiengang>.md` beschreiben den Ablauf; `parse*.py` zerlegt die Anlage, `gen.py` baut die Liste wörtlich, `verify.mjs` vergleicht über einen eingeloggten Browser, `FILES=` wählt die Lehrpläne; die Namensdateien liegen je Studiengang in einem Ordner). Bekannte Lücken des Parsers: ein Satz ohne Aufzählungsstrich im Fließtext, ein Bereichswechsel mitten in der Aufzählung, Lehrstoff ohne Bereichsüberschrift, Bereichsnamen, die sich zwischen Aufgabe und Lehrstoff unterscheiden (auch nur im Strich); die `*_fix_*.py` und `mk_hel_hwe_mtrs.py` zeigen die Korrekturen.
 
 ## Vorlagen: eine Ebene zwischen Schule und Klasse
 Idee von Gerald (2027-01-01). Baut auf `class-curriculum` auf und kommt als eigener Change, nachdem `class-curriculum` abgeschlossen und archiviert ist.

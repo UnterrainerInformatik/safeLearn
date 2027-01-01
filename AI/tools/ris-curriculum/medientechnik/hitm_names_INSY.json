@@ -1,0 +1,8 @@
+{"INSY": {"full": "Informationssysteme (Ausbildungsschwerpunkt Medientechnik)", "base": "Anlage 1.11, BGBl. II Nr. 262/2015 idF BGBl. II Nr. 2/2023", "mods": {
+"0": {"n": ["Motivation für den Einsatz von Datenbanksystemen", "Konzepte von Ebenenmodellen", "Elemente gängiger Datenmodellierungstechniken", "Entwurf und Prüfung von Datenmodellen", "Architekturen interaktiver Datenbankanwendungen", "Einfache Datenbankanwendungen"]},
+"1": {"n": ["Standardisierte Abfragesprachen", "Einfügen, Ändern und Löschen von Daten", "Einfache Abfragen", "Normalformen und nicht normalisierte Daten", "Implementierung und Analyse von Datenmodellen"]},
+"2": {"n": ["Komplexe Abfragen und deren Optimierung", "Sichten", "Auswahl marktgängiger Datenbanksysteme", "Accountingsysteme, Benutzer, Rollen und Rechte", "Backup und Wiederherstellung"]},
+"3": {"n": ["Standardisierte Datenbankschnittstellen", "Datenbankseitige Programmierung", "Anwendungen mit Datenanbindung", "Anforderungen und Klassifizierung von Informationssystemen", "Installation und Konfiguration von Informationssystemen"]},
+"4": {"n": ["Typische Realisierungen von Datenbanksystemen", "Transaktionen", "Analytische und nichtrelationale Datenbanken", "Vergleich von Datenmodellen", "Zerlegung nicht normalformgerechter Relationen", "Funktionale Abhängigkeiten"]},
+"5": {"n": ["Dokumentenformate und semistrukturierte Dokumente", "Darstellung und Interpretation von Daten aus Informationssystemen"]}
+}}}

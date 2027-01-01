@@ -1,0 +1,51 @@
+{
+ "PB": {
+  "full": "Prototypenbau medizintechnischer Systeme",
+  "base": "Anlage 1.3, BGBl. II Nr. 262/2015 (konsolidierte Fassung vom 01.01.2027)",
+  "mods": {
+   "1": {
+    "n": [
+     "Werkstoffauswahl, Bearbeitung und Fertigung von Werkstücken",
+     "Messgeräte für Grundschaltungen der Gleichstromtechnik",
+     "Elektromechanische und elektronische Bauelemente",
+     "Einfache Elektroinstallationen",
+     "Konfektionierung und Inbetriebnahme von Computersystemen"
+    ]
+   },
+   "2": {
+    "n": [
+     "Fehleranalyse in digitalen und analogen Schaltungen",
+     "Auswahl und Einbau elektronischer Bauelemente nach Datenblättern",
+     "Inbetriebnahme elektrischer Anlagen nach Normen und Vorschriften",
+     "Qualität von Komponenten und Verbindungstechniken",
+     "Elektroden für biomedizinische Aufgaben",
+     "Vernetzung elektronischer Komponenten und einfacher Systeme, Schnittstellen"
+    ]
+   },
+   "3": {
+    "n": [
+     "Inbetriebnahme und Reparatur mechatronischer Systeme der Medizintechnik",
+     "Sicherheitsvorschriften für medizinische Geräte (III. Jahrgang)",
+     "Aufbau digitaler elektronischer Schaltungen nach Schaltplänen",
+     "Vernetzung elektronischer Komponenten und komplexer Systeme"
+    ]
+   },
+   "4": {
+    "n": [
+     "CAD/CAM-Werkzeuge und Prototyp eines mechatronischen Geräts",
+     "Steuerungs- und Regelungssysteme der Medizintechnik",
+     "Störquellen in biomedizinischen Signalen",
+     "Sicherheitsvorschriften für medizinische Geräte (IV. Jahrgang)"
+    ]
+   },
+   "5": {
+    "n": [
+     "Sensoren und Aktoren in programmierbaren Steuerungen",
+     "Sicherheitsvorschriften für medizinische Geräte und Krankenhaustechnik",
+     "Informationen aus biomedizinischen Signalen und Störungen",
+     "Aufbau komplexer elektronischer Schaltungen nach Schaltplänen"
+    ]
+   }
+  }
+ }
+}

@@ -1,5 +1,5 @@
 import json,sys
-res=json.load(open('parsed.json'))
+res=json.load(open(__import__('os').environ.get('PARSED','parsed.json')))
 for k in sys.argv[1].split(','):
     gr=[int(x) for x in sys.argv[2].split(',')] if len(sys.argv)>2 else None
     print('=====',k)

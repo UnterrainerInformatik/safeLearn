@@ -1,0 +1,217 @@
+{
+ "WIR": {
+  "full": "Wirtschaft und Recht",
+  "base": "Anlage 1, BGBl. II Nr. 262/2015 (konsolidierte Fassung vom 01.01.2027)",
+  "mods": {
+   "0": {
+    "n": [
+     "Rechts-, Geschäfts- und Deliktsfähigkeit",
+     "Eigentum und andere dingliche Rechte",
+     "Wirksames Zustandekommen von Verträgen",
+     "Erfüllungsmängel bei Verträgen",
+     "Gewährleistung, Garantie und Schadenersatz",
+     "Rechtliche Vorgaben für Internetauftritte",
+     "Immaterialgüterrechtliche Schutzrechte",
+     "Schritte zivilgerichtlicher Verfahren und Insolvenzverfahren",
+     "Folgen von Zivil-, Exekutions- und Insolvenzverfahren",
+     "Parteien und Beteiligte der Verfahren",
+     "Rechtsformen von Unternehmen",
+     "Unternehmensrechtliche Stellvertreter",
+     "Firmenbuchauszüge",
+     "Voraussetzungen für den Gewerbeantritt",
+     "Ablauf der Gewerbeverfahren"
+    ],
+    "map": [
+     [
+      0,
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      3,
+      4
+     ],
+     [
+      3,
+      4
+     ],
+     [
+      3,
+      4
+     ],
+     [
+      5,
+      6
+     ],
+     [
+      5,
+      6
+     ]
+    ]
+   },
+   "1": {
+    "n": [
+     "Ertragsteuern",
+     "Umsatzsteuer und vorsteuergerechte Rechnung",
+     "Einnahmen-Ausgabenrechnung",
+     "Bilanz und Gewinn- und Verlustrechnung",
+     "Ergebniswirksamkeit von Geschäftsfällen",
+     "Betriebswirtschaftliche Kennzahlen",
+     "Aufbau eines Kostenrechnungssystems",
+     "Kalkulation zu Vollkosten",
+     "Deckungsbeiträge"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      2
+     ],
+     [
+      3,
+      4
+     ],
+     [
+      3,
+      4
+     ],
+     [
+      3,
+      4
+     ],
+     [
+      5,
+      6
+     ],
+     [
+      5,
+      6
+     ],
+     [
+      5,
+      6
+     ]
+    ]
+   },
+   "2": {
+    "n": [
+     "Ideenfindungsmethoden",
+     "Geschäftsmodell und Businessplan",
+     "Marketing-Instrumente",
+     "Unternehmensbereiche und Organisationsformen",
+     "Motivationstheorien und Führungsstile"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      2,
+      3
+     ],
+     [
+      4,
+      5
+     ]
+    ]
+   },
+   "3": {
+    "n": [
+     "Grundbegriffe der Finanzierung",
+     "Arten der Unternehmensfinanzierung",
+     "Liquiditätsplan",
+     "Personalnebenkosten und Lohn- und Gehaltsabrechnung",
+     "Grundbegriffe des Arbeitsrechts",
+     "Begründung und Beendigung von Arbeitsverhältnissen",
+     "Rechte und Pflichten von Arbeitnehmern und Arbeitgebern",
+     "Sozialpartner"
+    ],
+    "map": [
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      2,
+      3
+     ],
+     [
+      4,
+      5
+     ],
+     [
+      4,
+      5
+     ],
+     [
+      4,
+      5
+     ],
+     [
+      4,
+      5
+     ]
+    ]
+   }
+  }
+ }
+}

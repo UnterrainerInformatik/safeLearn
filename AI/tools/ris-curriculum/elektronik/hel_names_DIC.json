@@ -1,0 +1,54 @@
+{
+ "DIC": {
+  "full": "Digitale Systeme und Computersysteme",
+  "base": "Anlage 1.5, BGBl. II Nr. 262/2015 (konsolidierte Fassung vom 01.01.2027)",
+  "mods": {
+   "0": {
+    "n": [
+     "Kategorien und Spezifikation von Schaltwerken",
+     "Mikrocontrollerarchitektur und Befehlsausführung",
+     "Kombinatorische Systeme in einer Hardwarebeschreibungssprache"
+    ]
+   },
+   "1": {
+    "n": [
+     "Entwurf von Schaltwerken in programmierbaren Logikbausteinen",
+     "Programmiermodell eines Mikrocontrollers und einfache Programme",
+     "Zahlendarstellungen im Dualsystem und Dualarithmetik"
+    ]
+   },
+   "2": {
+    "n": [
+     "Struktur- und Verhaltensbeschreibungssprachen",
+     "Funktionsweise von I/O-Komponenten",
+     "Mikrocontrollerprogramme in einer höheren Programmiersprache",
+     "Analyse digitaler Signale und Basisoperationen der Signalverarbeitung"
+    ]
+   },
+   "3": {
+    "n": [
+     "Hierarchischer Systementwurf",
+     "Hardware-Software-Interface von Standardschnittstellen",
+     "Interface-Programme für einen Mikrocontroller",
+     "Digitale Systeme zur Signalerzeugung und Filterung"
+    ]
+   },
+   "4": {
+    "n": [
+     "Top-Down-Design komplexer digitaler Systeme",
+     "Architekturen zur Optimierung der Leistungsfähigkeit",
+     "Aufgaben und Funktionsweise von Echtzeitbetriebssystemen",
+     "Signalprozessor-Architekturen und Basisalgorithmen der Signalverarbeitung"
+    ]
+   },
+   "5": {
+    "n": [
+     "Optimierung komplexer digitaler Systeme mit Softwaretools",
+     "Auswahl von Architekturen für spezielle Anwendungen",
+     "Konfiguration eines Echtzeitbetriebssystems",
+     "Analyse und Test von Algorithmus-Implementierungen"
+    ]
+   }
+  }
+ }
+}

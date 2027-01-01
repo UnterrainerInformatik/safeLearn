@@ -1,0 +1,257 @@
+{
+ "HWE": {
+  "full": "Hardwareentwicklung",
+  "base": "Anlage 1.5, BGBl. II Nr. 262/2015 (konsolidierte Fassung vom 01.01.2027)",
+  "mods": {
+   "0": {
+    "n": [
+     "Grundgesetze der Elektrotechnik und Gleichstromnetzwerke",
+     "Kombinatorische Logik und einfache Digitalschaltungen",
+     "Funktionsweise und Eigenschaften elektronischer Bauelemente",
+     "Werkstoffe der Elektronik und ihre Eigenschaften",
+     "Normgerechte Darstellung mechanischer Komponenten"
+    ]
+   },
+   "1": {
+    "n": [
+     "Stationäres Magnetfeld",
+     "Grundelemente der sequentiellen Logik",
+     "Verhalten aktiver Bauelemente",
+     "Grundschaltungen der kombinatorischen und sequentiellen Logik (3. Semester)",
+     "Grenz- und Kennwerte aus Datenblättern im Schaltungsdesign",
+     "Analyse von Gleichstromnetzwerken mit Software-Tools",
+     "Funktionale Simulation digitaler Grundelemente",
+     "PCB-Layout mit Standard-Bibliotheken"
+    ],
+    "map": [
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      3
+     ],
+     [
+      4
+     ],
+     [
+      4
+     ],
+     [
+      5
+     ]
+    ]
+   },
+   "2": {
+    "n": [
+     "Anwendung der Grundgesetze der Elektrotechnik auf einfache Schaltungen",
+     "Grundgesetze der Digitaltechnik an einfachen Schaltungen",
+     "Kenngrößen und Grenzwerte von Logikfamilien",
+     "Grundschaltungen der kombinatorischen und sequentiellen Logik (4. Semester)",
+     "OPV-Schaltungen und einfache Anwendungen (4. Semester)",
+     "Analyse von Wechselstromnetzwerken mit Software-Tools",
+     "Funktionale Simulation digitaler Grundschaltungen",
+     "PCB-Layout mit selbst erstellten Elementen",
+     "Fertigungstechnologien elektronischer Bauelemente"
+    ],
+    "map": [
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      3
+     ],
+     [
+      4
+     ],
+     [
+      4
+     ],
+     [
+      5
+     ],
+     [
+      6
+     ]
+    ]
+   },
+   "3": {
+    "n": [
+     "Transistoren und spezielle elektromechanische Bauelemente",
+     "Dimensionierung einfacher elektronischer Grundschaltungen",
+     "Auswahl von Bauelementen anhand von Datenblättern",
+     "Simulation analoger Grundschaltungen",
+     "PCB-Layout für selbst entwickelte Schaltungen"
+    ],
+    "map": [
+     [
+      0
+     ],
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      3
+     ],
+     [
+      4
+     ]
+    ]
+   },
+   "4": {
+    "n": [
+     "Grundlegende integrierte Bauelemente und ihre realen Eigenschaften",
+     "Zeit- und Frequenzverhalten von Grundschaltungen",
+     "OPV-Schaltungen und einfache Anwendungen (6. Semester)",
+     "Entwurf von Baugruppen aus Grundschaltungen",
+     "Simulation analoger Baugruppen",
+     "Planung und Realisierung von Layouts"
+    ],
+    "map": [
+     [
+      0
+     ],
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      2
+     ],
+     [
+      3
+     ],
+     [
+      4
+     ]
+    ]
+   },
+   "5": {
+    "n": [
+     "Leistungselektronische Bauelemente",
+     "Schaltwandler und Leistungselektronik-Interfaces",
+     "Auswahl und Dimensionierung einer Schaltung für eine Anwendung",
+     "Zusammenführen leistungselektronischer Schaltungsmodule",
+     "Simulation und Bewertung von Schaltungsmodulen",
+     "Konstruktionsrichtlinien und Optimierung von Layouts",
+     "Methoden und Werkzeuge des Projektmanagements",
+     "Analyse und Darstellung von Projektaufgaben"
+    ],
+    "map": [
+     [
+      0
+     ],
+     [
+      1
+     ],
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      3
+     ],
+     [
+      4
+     ],
+     [
+      5
+     ],
+     [
+      5
+     ]
+    ]
+   },
+   "6": {
+    "n": [
+     "Konfiguration anwendungsspezifischer integrierter Schaltungen",
+     "Oszillatoren",
+     "Wechselwirkung von Schaltungsmodulen",
+     "Spezifikationen von HF-Schaltungsmodulen",
+     "EMV-gerechte Layouts",
+     "Planung der Projektabwicklung und Projektorganisationsform"
+    ],
+    "map": [
+     [
+      0
+     ],
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      3
+     ],
+     [
+      4
+     ],
+     [
+      5
+     ]
+    ]
+   },
+   "7": {
+    "n": [
+     "Entwicklung elektronischer Systeme nach Spezifikation (9. Semester)",
+     "Auswahl und Anwendung von Analysemethoden für elektronische Systeme",
+     "Organisation von Prozessen nach Qualitätsstandards (9. Semester)"
+    ],
+    "map": [
+     [
+      0
+     ],
+     [
+      1
+     ],
+     [
+      2
+     ]
+    ]
+   },
+   "8": {
+    "n": [
+     "Entwicklung elektronischer Systeme nach Spezifikation (10. Semester)",
+     "Analysemethoden für elektronische Systeme und Bewertung der Ergebnisse",
+     "Organisation von Prozessen nach Qualitätsstandards (10. Semester)"
+    ],
+    "map": [
+     [
+      0
+     ],
+     [
+      1
+     ],
+     [
+      2
+     ]
+    ]
+   }
+  }
+ }
+}

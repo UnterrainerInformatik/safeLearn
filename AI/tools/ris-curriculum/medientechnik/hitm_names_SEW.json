@@ -1,0 +1,11 @@
+{"SEW": {"full": "Softwareentwicklung", "base": "Anlage 1.11, BGBl. II Nr. 262/2015 idF BGBl. II Nr. 2/2023", "mods": {
+"0": {"n": ["Strukturierung von Programmen mit Methoden oder Funktionen", "Elementare Datentypen und Kontrollstrukturen", "Lesen einfacher API-Dokumentationen", "Einfache Programmbibliotheken für gängige Aufgaben", "Einfache Datenstrukturen", "Sortieren und Suchen in einfachen Datenstrukturen", "Werkzeuge zur Unterstützung der Softwareentwicklung", "Fehlersuche und Fehlerbehebung", "Einfache Testfälle und systematisches Testen"]},
+"1": {"n": ["Komplexere Datenstrukturen", "Analyse von Such- und Sortieralgorithmen", "Definition und Einsatz von Objekten", "Umsetzung grafischer Notationen in Programmcode", "Erstellen von API-Dokumentationen", "Geeignete Programmbibliotheken für gängige Aufgaben", "Fehlersuche in objektorientierten Programmen", "Testfälle für objektorientierte Programme"]},
+"2": {"n": ["Integration und Bereitstellung von Programmbausteinen", "Methodisches Lösen fachspezifischer Aufgaben", "Programme mit grafischer Benutzeroberfläche"]},
+"3": {"n": ["Rekursion und ihre Anwendungsgebiete", "Vererbung und Polymorphismus", "Erweiterbare und wartbare objektorientierte Programme", "Fehlersuche bei Vererbung und Polymorphismus", "Testfälle bei Vererbung und Polymorphismus", "Versionsverwaltung", "Programmbausteine mit Vererbung und Polymorphismus", "Werkzeuge und umfangreiche Programmbibliotheken", "Programme mit umfangreicher grafischer Benutzeroberfläche"]},
+"4": {"n": ["Strukturanalyse mit grafischen Notationen", "Ablaufanalyse mit grafischen Notationen", "Umfangreiche GUI-Programme mit Abfangen von Eingabefehlern", "Zugriff auf Datenquellen mit einfachen Bibliotheken"]},
+"5": {"n": ["Anwendungssysteme mit Nebenläufigkeit", "Schnittstellen zur Kommunikation zwischen Anwendungen"]},
+"6": {"n": ["Umfangreiche Client-Server-Anwendungen", "Komplexe Anwendungssysteme mit Frameworks und Middleware", "Datenaustausch mit strukturierten Datenformaten"]},
+"7": {"n": ["Eigenständiger Einsatz von Methoden der Softwareentwicklung", "Entwicklung nach Softwareentwicklungsvorgehensmodellen", "Teststrategien und Qualitätssicherung", "Entwurfsmuster der Softwareentwicklung"]},
+"8": {"n": ["Komplexe Anwendungssysteme im Fachgebiet", "Auswahl und Anwendung von Schnittstellen und Bibliotheken"]}
+}}}

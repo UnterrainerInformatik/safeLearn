@@ -1,0 +1,11 @@
+{"BSV": {"full": "Biomedizinische Signalverarbeitung", "base": "Anlage 1.3, BGBl. II Nr. 262/2015 (konsolidierte Fassung vom 01.01.2027)", "mods": {
+"0": {"n": ["Elektrische Grundgrößen der Elektrizitätsleitung", "Grundgesetze der Gleichstromtechnik", "Analyse linearer Gleichstromnetzwerke", "Gleichstromeigenschaften passiver Bauelemente"]},
+"1": {"n": ["Größen des elektrischen und magnetischen Feldes", "Grundgesetze der Wechselstromtechnik erklären", "Einfache Signale im Zeitbereich", "Wechselstromeigenschaften passiver Bauelemente", "Passive Halbleiterbauelemente"]},
+"2": {"n": ["Grundgesetze der Wechselstromtechnik anwenden", "Verstärker und Schalter mit idealisierten Komponenten", "Einfache Stromversorgungsschaltungen", "Aktive Halbleiterbauteile"]},
+"3": {"n": ["Architekturen von Mikrocontrollersystemen und -prozessoren", "Verstärker und Schalter mit realen Komponenten", "Simulation von Schaltungen mit passiven Bauelementen", "Methoden der Signalumsetzung", "Methoden zur Charakterisierung von Signalen beschreiben", "Abtastung analoger Signale", "Sonderformen aktiver Bauteile", "Bauformen integrierter Bauelemente"]},
+"4": {"n": ["Funktionen von Peripheriebausteinen", "Geregelte Stromversorgungsschaltungen", "Schaltungen zur analogen Signalverarbeitung", "Simulation aktiver Schaltungen", "Methoden zur Charakterisierung von Signalen anwenden", "Eigenschaften ausgewählter Biosignale", "Aufbau und Funktionalität einer Signalverarbeitungskette", "Eigenschaften integrierter Bauelemente"]},
+"5": {"n": ["Realisierung von Interfaces", "Schaltungen der Signalsynthese", "Simulation komplexer Schaltungen", "Biomedizinische Schnittstellen zu biologischen Systemen", "Lineare Systeme beschreiben"]},
+"6": {"n": ["Auswahl und Dimensionierung von Stromversorgungen", "Störungen von Biosignalen und Gegenmaßnahmen", "Methoden der Beschreibung linearer Systeme anwenden", "Parameter digitaler Filter"]},
+"7": {"n": ["Grundlagen der elektromagnetischen Verträglichkeit", "Verbindung von Mikrocontrollern und externen Baugruppen", "Verfahren zur Übertragung von Information", "Zukunftstechnologien der biomedizinischen Signalverarbeitung", "Algorithmen der Bildverarbeitung"]},
+"8": {"n": ["Mikrocontroller in komplexen Aufgaben", "Stromversorgungssysteme für biomedizinische Systeme", "Aktuelle Methoden der Signalverarbeitung"]}
+}}}
