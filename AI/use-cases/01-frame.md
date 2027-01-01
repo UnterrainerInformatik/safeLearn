@@ -12,7 +12,7 @@
 - The first page shows GKs and their KKs in one row under the grade and semester the regulation names.
 
 **Missing**
-- **No second regulation beside the first.** A curriculum holds one set of GKs; replacing them changes them for every class at once. Decided (2027-01-01): old and new regulation hold side by side, and a class follows the one of the year it started in (Jahrgang).
+- **No second regulation beside the first.** A curriculum holds one set of GKs; replacing them changes them for every class at once. Decided (2027-01-01): old and new regulation hold side by side, and a class follows the one of the year it started in (Jahrgang). How amendments arrive in Austria, and what follows for the model, is in `gaps.md`.
 - **No step "spread the old KKs".** Moving goes KK by KK. Nothing lists the KKs that lost their GK together with the new GKs to drop them on, and nothing says when the work is done (no KK without GK, no GK without KK).
 - Rights: none missing, the AV is an admin.
 

@@ -7,6 +7,10 @@
 - The FV's plan is a template for the teachers.
 - The FV adds blocks of their own for everybody; teachers then use them.
 - Old and new regulation hold side by side, by the year a class started in.
+- A block the FV added and nobody placed is **offered**: it stands at the side for a template or a class to take.
+- A line that leaves a block (`Podman` instead of `Docker`) **must cover the KKs** of the block it left by other blocks. Nothing is struck silently: what is not covered is told as missing.
+- **Material in a shared block:** a teacher also has slides of their own in a shared block (another style or kind, a Lernstrecke). They add them to the block as an offer for everybody; colleagues need not pull them into their planning. So a block holds offers, and a line's or a course's planning chooses among them.
+- **Two regulations:** at any grade a subject has one curriculum, over the whole run two. How they are held follows from how amendments arrive, see below.
 
 Collected from the use cases, most structural first. None of this is decided;
 each becomes an entry in `AI/open-proposals.md` when Gerald takes it up.
@@ -37,11 +41,23 @@ start date on a class.
 
 ## Open questions for Gerald
 
-- **A block outside the standard:** where does a block the FV added stand for a class that follows no template: nowhere until placed, or offered at the side of the board?
-- **Leaving a block:** a template takes `Podman` instead of `Docker`. Is `Docker` then struck for that line as a KK can be struck, and what becomes of the KKs only `Docker` carries?
-- **Material:** is other material always another block (UC-T4), or does a teacher also need their own slides inside a shared block?
-- **Two regulations:** does a subject then have two curricula (one per regulation, KKs and blocks copied over), or one curriculum whose KKs and blocks are shared and only the GKs differ by the class's starting year?
+- **Offers and what is owed:** if a block holds offers and each teacher plans only some, which pages count for "what is missing" and for the KKs a course owes: the ticks on every page of the block, or on those the course planned?
+- **Versions of the regulation** (proposal of Claude after the research below, not decided): the GKs of a subject get a version with the starting year it holds from; a class reads the version of its starting year; an amendment that holds at once for all years replaces within the version. KKs, blocks and templates stay one set per subject and say per version which GK they belong to.
 - **Takeover:** is "from grade 5 on" needed as a date on the class's layer, or is it enough that held lessons and assessments are never moved by a later change?
 - **Students' progress:** the students' plan hides what was held, on purpose. Does "Fortschritt" mean the class's progress (then that decision is reversed), the student's own, or both?
 - **Students' calendar:** a page in the app over all subjects, or also a feed for their own calendar?
 - **KK at a block** (asked 2027-01-01, unanswered): created and ticked on the block's pages at once, or a direct link from block to KK?
+
+## How amendments of the regulation arrive in Austria
+
+Looked up on 2027-01-01 (web search and the explanatory notes of one draft in the RIS; § 3 of the consolidated text could not be read by the tool, so the wording of the dates is not quoted here).
+
+- **One regulation of the ministry for all schools of the type.** The HTL curricula are one Verordnung with annexes: Anlage 1 for what all share, and one annex per Fachrichtung (1.10 Informatik, 1.6 Elektrotechnik, ...). An annex holds all subjects of its Fachrichtung. No school gets a regulation of its own.
+- **Whole packages are rare and come for all subjects at once, ascending by year.** 2011 (BGBl. II Nr. 300/2011) and 2015 (BGBl. II Nr. 262/2015): the first year starts under the new curriculum, and it rises one grade each 1 September, so for four years two curricula are taught in one school, by the year a class started in. The old one is run "auslaufend".
+- **Between packages there are amendments of single annexes or single subjects.** Named on the regulation of 2015: 55/2017, 235/2019, 273/2019, 250/2021, 383/2021, 2/2023. The notes of one draft list changes to Angewandte Mathematik in four annexes, to Informatik (1.10), to Elektrotechnik (1.6), new Fachrichtungen (1.33, 1.34) and a renamed one.
+- **An amendment holds either at once or ascending.** The notes of the draft state the rule: changes to existing curricula hold from the day after publication, for all years; new curricula enter ascending by year as a rule. 2/2023 added a paragraph to § 3 that lets its changes enter ascending.
+- **The school itself may depart**: schulautonome Lehrplanbestimmungen (Anlage 1). This is the layer "School" of these use cases.
+
+So all three happen: everything at once for all schools (a package, ascending), one subject or one Fachrichtung (an amendment, at once or ascending), and the single school (by its own autonomy, not by law). The unit that changes is a subject within a Fachrichtung, and the date is either "now, for all" or "from the classes starting in year X".
+
+Sources: the regulation [BGBl. II Nr. 262/2015](https://www.ris.bka.gv.at/Dokumente/BgblAuth/BGBLA_2015_II_262/BGBLA_2015_II_262.pdfsig), [BGBl. II Nr. 2/2023](https://ris.bka.gv.at/Dokumente/BgblAuth/BGBLA_2023_II_2/BGBLA_2023_II_2.pdf), the [explanatory notes of a draft amendment](https://www.ris.bka.gv.at/Dokumente/Begut/BEGUT_COO_2026_100_2_1879674/COO_2026_100_2_1882237.html), the [consolidated text as of 2019](https://www.htlkrems.ac.at/wp-content/uploads/2019/11/Lehrpl%C3%A4neHTL_2015_IT_Stand13.11.2019.pdf).
