@@ -12,7 +12,7 @@ missing. `Today` was read from the specs and the code on 2027-01-01, with
 - [Frame: regulation, school, subject](01-frame.md) — UC-F1 to UC-F3
 - [A teacher's year (happy path)](02-teacher-year.md) — UC-T1 to UC-T6
 - [A teacher takes a class over](03-teacher-takeover.md) — UC-O1 to UC-O4
-- [Students](04-students.md) — UC-S1
+- [Students](04-students.md) — UC-S1 to UC-S3
 - [Gaps and open questions](gaps.md)
 
 ## Words
@@ -37,7 +37,7 @@ missing. `Today` was read from the specs and the code on 2027-01-01, with
 | Direktor / Abteilungsvorstand | AV | the regulation in the school: GKs, what the school teaches when, across subjects | none of their own: needs `admin` |
 | Fachvorstand (WMC, POSE, ...) | FV | one subject: its KKs per GK and the semester each is taught in | none of their own: needs `admin` |
 | Lehrkraft, experienced or new | LK | their subject in their classes: order, blocks, material, lessons, assessment | `teacher` |
-| Schülerinnen und Schüler | | read what is planned and what they were assessed in | `student` |
+| Schülerinnen und Schüler | SUS | read the matter, what is planned and due, and where they stand | `student` |
 
 The instance knows three roles. AV and FV are not told apart from the admin:
 whoever is to do their work today holds `admin` and with it everything.

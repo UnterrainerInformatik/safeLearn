@@ -17,6 +17,9 @@ each becomes an entry in `AI/open-proposals.md` when Gerald takes it up.
 10. **A lesson plan does not follow the class's layer** (UC-T2, UC-O4).
 11. **"What is missing" is told in four places** (UC-T5).
 12. **Five pages for one path** (README, "Pages").
+13. **Students have no view over all their subjects** (UC-S3): matter, tests and due dates stand course by course, and there is no list of what comes next.
+14. **Students are told no progress** (UC-S1, UC-S3): neither the class's (by decision: the students' plan never tells what is held) nor their own (read, handed in, assessed per KK).
+15. **"Where I stopped" is not per student and subject** (UC-S1, UC-S2).
 
 Gaps 1, 2, 4, 5 and 6 are one question seen from five sides: a teacher's line
 (order, blocks, KKs, material) as a thing of its own that a class follows for a
@@ -30,4 +33,6 @@ for blocks and material in it, and for a start date on a class.
 - **AV:** a role of its own below `admin` (regulation, school's standard, prerequisites, programmes), or is the AV simply an admin?
 - **Old and new regulation:** must both be held at once, per class by the year it started?
 - **Takeover:** is "from grade 5 on" needed as a date on the class's layer, or is it enough that held lessons and assessments are never moved by a later change?
+- **Students' progress:** the students' plan hides what was held, on purpose. Does "Fortschritt" mean the class's progress (then that decision is reversed), the student's own, or both?
+- **Students' calendar:** a page in the app over all subjects, or also a feed for their own calendar?
 - **KK at a block** (asked 2027-01-01, unanswered): created and ticked on the block's pages at once, or a direct link from block to KK?
