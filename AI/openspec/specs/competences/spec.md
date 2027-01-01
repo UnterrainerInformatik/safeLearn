@@ -7,29 +7,29 @@ Holds, per curriculum, the competences the official curriculum demands, assigns 
 
 ### Requirement: A curriculum holds competences
 
-A curriculum SHALL hold competences, at most 24 in each grade (`curriculum-grades`). A competence SHALL have a name of 1 to 80 characters, unique among the curriculum's competences whatever its capitalization; a description of at most 1000 characters, which MAY be empty; the semester it belongs to: the first, the second, or the whole year; and the legal competence of the same curriculum it belongs to, or none. A name that is empty, only whitespace, too long or taken, a description that is too long, a legal competence that does not exist or belongs to another curriculum, and a twenty-fifth competence of a grade SHALL be refused. A competence's semester SHALL be independent of its legal competence's semester.
+A curriculum SHALL hold competences in its lines (`curriculum-lines`, "A line holds the competences"): each line its own list, at most 24 in each grade (`curriculum-grades`), and the school's standard none. In a line a competence SHALL have a name of 1 to 80 characters, unique among that line's competences whatever its capitalization; a description of at most 1000 characters, which MAY be empty; the semester it belongs to: the first, the second, or the whole year; and the legal competence of the same curriculum it belongs to, or none. A name that is empty, only whitespace, too long or taken in the line, a description that is too long, a legal competence that does not exist or belongs to another curriculum, and a twenty-fifth competence of a grade in a line SHALL be refused. A competence's semester SHALL be independent of its legal competence's semester.
 
-The competences SHALL be ordered by their legal competence, in the legal competences' order, those without a legal competence last, and within one legal competence in an order of their own. A competence SHALL be shown with its label: the number of its legal competence, which starts with the grade the regulation names (see "A curriculum holds legal competences"), a full stop and its place among that legal competence's competences, starting at 1. A competence without a legal competence SHALL be labelled by its own grade, `.–.` and its place among the competences of that grade that have none. A label SHALL NOT change when a competence is taught in another grade than the regulation names. The label SHALL be computed in one place and SHALL be stored nowhere; every page and every tool SHALL show that label and SHALL compute none of its own.
+The competences of a line SHALL be ordered by their legal competence, in the legal competences' order, those without a legal competence last, and within one legal competence in an order of their own. A competence SHALL be shown with its label: the number of its legal competence, which starts with the grade the regulation names (see "A curriculum holds legal competences"), a full stop and its place among that legal competence's competences in the line shown, starting at 1. A competence without a legal competence SHALL be labelled by its own grade, `.–.` and its place among the competences of that grade that have none. A label SHALL NOT change when a competence is taught in another grade than the regulation names. The label SHALL be computed in one place and SHALL be stored nowhere; every page and every tool SHALL show that label and SHALL compute none of its own.
 
 Giving a competence another legal competence, or none, SHALL leave every tick that names it as it is: on pages, on online tests, on gradebook columns and on results.
 
-Competences SHALL belong to their curriculum alone: two curricula SHALL share none, and closing a school year, deleting a class or deleting a course SHALL leave them as they are. Deleting a curriculum SHALL delete its competences. Every teacher SHALL be able to read the competences of every curriculum. These competences are the school's: only a session acting as an admin SHALL be able to add, change, reorder and remove them and to assign them to a grade; any other such write SHALL be refused and SHALL change nothing. Every teacher SHALL be able to tick them (see "Competences are assigned to the pages of a curriculum"). What a class changes for itself is said in "A class has a layer of competences of its own". In German a competence SHALL be called "Kernkompetenz" on every page and in every tool's description. A student SHALL be told nothing of competences or of legal competences: not on a page, not in the data of a page, and not through the reader.
+Competences SHALL belong to their curriculum alone: two curricula SHALL share none, and closing a school year, deleting a class or deleting a course SHALL leave them as they are. Deleting a curriculum SHALL delete its competences. Every teacher SHALL be able to read the competences of every line of every curriculum. Only who may change a line (`curriculum-lines`, "Who may change a line") SHALL be able to add, change, reorder and remove its competences, to assign them to a grade and to tick them (see "Competences are assigned to the pages of a curriculum"); any other such write SHALL be refused and SHALL change nothing. What a class changes for itself is changed in the class's copy of its line (`curriculum-lines`, "A class that is planned for itself holds a copy"). In German a competence SHALL be called "Kernkompetenz" on every page and in every tool's description. A student SHALL be told nothing of competences or of legal competences: not on a page, not in the data of a page, and not through the reader.
 
-Removing a competence SHALL remove every tick that names it: on pages, on online tests, on gradebook columns and on results.
+Removing a competence from a line SHALL remove every tick on pages and online tests that names it in that line. The ticks on gradebook columns and on results SHALL go when no line of the curriculum holds the competence any more (`curriculum-lines`).
 
 #### Scenario: The competences of WMC 4
 
-- **WHEN** `WMC` holds, as the first two legal competences of grade 4, `Verteilte Systeme entwickeln und testen` and `Sichere mobile Applikationen`, and an admin gives the first the competences `Backend und REST entwickeln`, `Datenanbindung mit JPA`, `Deployment mit Docker und Kubernetes` and `Testen und Analysieren` and the second the competence `Authentifizierung mit OIDC`
+- **WHEN** `WMC` holds, as the first two legal competences of grade 4, `Verteilte Systeme entwickeln und testen` and `Sichere mobile Applikationen`, and an owner of the line `Standard` gives the first the competences `Backend und REST entwickeln`, `Datenanbindung mit JPA`, `Deployment mit Docker und Kubernetes` and `Testen und Analysieren` and the second the competence `Authentifizierung mit OIDC`
 - **THEN** the curriculum holds the five, labelled `4.1.1`, `4.1.2`, `4.1.3`, `4.1.4` and `4.2.1`
 
 #### Scenario: A first-year competence
 
-- **WHEN** an admin gives `POSE 1` the competence `Einfache Programme entwickeln` for the whole year
+- **WHEN** an owner of the line `Standard` gives `POSE 1` the competence `Einfache Programme entwickeln` for the whole year
 - **THEN** it is stored for the whole year and belongs to neither semester alone
 
 #### Scenario: A name that is taken
 
-- **WHEN** an admin adds `datenanbindung mit jpa` to `WMC 4`, which holds `Datenanbindung mit JPA`
+- **WHEN** an owner of the line `Standard` adds `datenanbindung mit jpa` to `WMC 4`, which holds `Datenanbindung mit JPA`
 - **THEN** it is refused and no competence is added
 
 #### Scenario: Two curricula
@@ -59,12 +59,12 @@ Removing a competence SHALL remove every tick that names it: on pages, on online
 
 #### Scenario: One without a legal competence beside others
 
-- **WHEN** an admin adds `Teamarbeit` to `WMC` for grade 4 without a legal competence
+- **WHEN** an owner of the line `Standard` adds `Teamarbeit` to `WMC` for grade 4 without a legal competence
 - **THEN** it stands after every competence that has one and is labelled `4.–.1`
 
 #### Scenario: A different semester
 
-- **WHEN** a legal competence belongs to the first semester and an admin sets one of its competences to the second
+- **WHEN** a legal competence belongs to the first semester and an owner of the line `Standard` sets one of its competences to the second
 - **THEN** both are stored as set
 
 #### Scenario: Taught a grade earlier
@@ -74,24 +74,49 @@ Removing a competence SHALL remove every tick that names it: on pages, on online
 
 #### Scenario: Twenty-four in one grade
 
-- **WHEN** `WMC` holds 24 competences of grade 4 and 10 of grade 5, and an admin adds one more to each grade
+- **WHEN** `WMC` holds 24 competences of grade 4 and 10 of grade 5, and an owner of the line `Standard` adds one more to each grade
 - **THEN** the one of grade 4 is refused and the one of grade 5 is stored
 
 #### Scenario: A teacher changes a school's competence
 
-- **WHEN** a teacher who is not an admin renames or removes a competence of `WMC` for the school
+- **WHEN** a session, also one acting as an admin, writes a competence for the school's standard of `WMC` and names no line
+- **THEN** it is refused: the school's standard holds none
+
+#### Scenario: A teacher changes a colleague's line
+
+- **WHEN** a teacher who neither owns the line `Standard` of `WMC` nor is an admin renames or removes one of its competences
 - **THEN** it is refused, and the competence and its ticks are as they were
+
+#### Scenario: Two lines name alike
+
+- **WHEN** the lines `Standard` and `Gunter` of `WMC` each add a competence named `Kafka`
+- **THEN** both are stored as two competences
+
+#### Scenario: The school's standard
+
+- **WHEN** the competences of `WMC` are read for the school's standard
+- **THEN** there are none, and the answer names the default line
 
 ### Requirement: Competences are assigned to the pages of a curriculum
 
-A competence SHALL be assignable to a page of its curriculum by a tick. A page SHALL be able to carry several ticks, and a competence SHALL be able to be ticked on any number of pages, whatever the page's kind (`material-names`) and whatever the semester of its block. A tick SHALL belong to the curriculum and the page: the same page in several items of the curriculum SHALL show the same ticks, and the same page in another curriculum SHALL have none of them. A text item and a divider SHALL carry no ticks.
+In a line (`curriculum-lines`), a competence of that line SHALL be assignable to a page of the curriculum by a tick, when a block that holds the page covers that competence in that line (`curriculum-lines`, "A block covers competences in a line"); a tick for a competence no block of the page covers SHALL be refused, and the refusal SHALL name the page's blocks. A tick SHALL say what a test or a gradebook column made from the page assesses; it SHALL add nothing to what a block carries. Whoever may change the line SHALL set and remove its ticks. A page SHALL be able to carry several ticks, and a competence SHALL be able to be ticked on any number of pages, whatever the page's kind (`material-names`) and whatever the semester of its block. A tick SHALL belong to the line and the page: the same page in several items of the curriculum SHALL show the same ticks, and the same page in another line or in another curriculum SHALL have none of them. For a class, the ticks of the line the class follows, or of its own copy, SHALL hold. A text item and a divider SHALL carry no ticks.
 
 The ticks of a page SHALL stay when its items are moved, removed and added again, and when the curriculum is written anew as a whole (`mcp-planning-tools`). A page whose path no longer names a page of the corpus SHALL keep its ticks. When a moved page's path is corrected in every place at once (`corpus-references`), its ticks SHALL follow it. When a dead item is given another page (`curriculum`), the new page SHALL take over the dead page's ticks if it has none of its own.
 
 #### Scenario: Several competences on one presentation
 
-- **WHEN** a teacher ticks the competences 1 and 2 on `(01) ACID, BASE and Event Sourcing (PRES)` in `WMC 5`
-- **THEN** the page carries both, and they are still there after a reload
+- **WHEN** an owner of `Standard` ticks the competences 1 and 2 on `(01) ACID, BASE and Event Sourcing (PRES)`, whose block `Message Queues` covers both in `Standard`
+- **THEN** the page carries both in `Standard`, and they are still there after a reload
+
+#### Scenario: Not covered by the block
+
+- **WHEN** the owner ticks competence 5 on that page, and `Message Queues` does not cover 5 in `Standard`
+- **THEN** it is refused, and the refusal names `Message Queues`
+
+#### Scenario: Another line
+
+- **WHEN** the line `Maier` holds competence 1 and has ticked it on no page
+- **THEN** that page carries nothing in `Maier`
 
 #### Scenario: The same page twice
 
@@ -115,7 +140,7 @@ The ticks of a page SHALL stay when its items are moved, removed and added again
 
 ### Requirement: An online test carries the competences of its units' pages
 
-A planned online test (`planned-assessments`) SHALL carry, without being ticked, every competence ticked on a presentation (`PRES`) or a technology sheet (`TECH`) of its curriculum whose category of the question pool, found as `planned-assessments` proposes the units, is one of the test's units or lies below one. These derived competences SHALL follow every change of these pages' ticks and of the test's units, SHALL be shown as derived, and SHALL NOT be removable on the test. A teacher SHALL be able to tick further competences on the online test itself; the test SHALL carry both.
+A planned online test (`planned-assessments`) SHALL carry, without being ticked, every competence ticked on a presentation (`PRES`) or a technology sheet (`TECH`) of its curriculum whose category of the question pool, found as `planned-assessments` proposes the units, is one of the test's units or lies below one. These derived competences SHALL follow every change of these pages' ticks and of the test's units, SHALL be shown as derived, and SHALL NOT be removable on the test. Whoever may change the line SHALL be able to tick further competences on the online test itself, of those a block that holds the test covers in that line; the test SHALL carry both. All of this SHALL be read in one line (`curriculum-lines`): for a course, the line its class follows or its class's own copy.
 
 #### Scenario: Derived from one presentation
 
@@ -142,16 +167,21 @@ A planned online test (`planned-assessments`) SHALL carry, without being ticked,
 - **WHEN** a teacher unticks competence 2 on the presentation `ACID, BASE and Event Sourcing`
 - **THEN** the online test `ACID and BASE` no longer carries 2
 
+#### Scenario: Two lines
+
+- **WHEN** `Standard` ticks the competences 1 and 2 on that presentation and `Maier` ticks 1 alone
+- **THEN** the online test carries 1 and 2 for a class that follows `Standard` and 1 for a class that follows `Maier`
+
 ### Requirement: A gradebook column assesses competences
 
-A gradebook column of a course that uses a curriculum SHALL assess the competences of that curriculum that it takes from the curriculum and those ticked on the column itself, together:
+A gradebook column of a course that uses a curriculum SHALL assess competences of the line its class follows in that curriculum, or of its class's own copy (`curriculum-lines`): those it takes from the line's ticks and those ticked on the column itself, together. A tick on a column or a result for a competence that line does not hold SHALL stay stored and SHALL NOT count while it does not hold it. A course whose class follows no line SHALL assess nothing.
 
 - a column created from a planned item (`planned-assessments`) SHALL take the competences of that item: of its page, or of its online test;
 - a homework, a project, a test or a short test with a handout SHALL take the competences of every handout that is a page of the course's curriculum;
 - an online test assembled by hand SHALL take the competences of the curriculum's presentations and technology sheets whose category of the question pool holds one of its questions or lies above one;
 - every column SHALL be able to carry ticks of its own, which a teacher who may change the column sets and takes away.
 
-What a column takes from the curriculum SHALL follow every change of the curriculum's ticks, also for a column that holds results. A project's `+`/`−` column SHALL assess nothing. An exam column SHALL assess only what is ticked on it. A single student's result in an exam column SHALL be able to carry competences of its own, which SHALL apply to that student in place of the column's; a result without its own SHALL follow the column's. A column of a course without a curriculum SHALL assess nothing, and after the course is given another curriculum only competences of that curriculum SHALL count.
+What a column takes from the line SHALL follow every change of the line's ticks and every change of the line the class follows, also for a column that holds results. A project's `+`/`−` column SHALL assess nothing. An exam column SHALL assess only what is ticked on it. A single student's result in an exam column SHALL be able to carry competences of its own, which SHALL apply to that student in place of the column's; a result without its own SHALL follow the column's. A column of a course without a curriculum SHALL assess nothing, and after the course is given another curriculum only competences of that curriculum SHALL count.
 
 #### Scenario: A homework from the plan
 
@@ -182,6 +212,11 @@ What a column takes from the curriculum SHALL follow every change of the curricu
 
 - **WHEN** a participation column is ticked for competence 4 of `WMC 4`, and the course is then given `WMC 5`
 - **THEN** the column assesses nothing until it is ticked for a competence of `WMC 5`
+
+#### Scenario: Another line
+
+- **WHEN** a column of `WMC` of `4AHIF` is ticked for `4.2.5`, and `4AHIF` then follows the line `Gunter`, which does not hold that competence
+- **THEN** the column does not assess it, and it does again once `4AHIF` follows a line that holds it
 
 ### Requirement: A student's missing assessments are told to teachers
 
@@ -316,7 +351,7 @@ A competence SHALL count as covered earlier in a course when a page or online te
 
 ### Requirement: A competence is assigned to the grade the school teaches it in
 
-A legal competence SHALL be assignable to a grade and a semester the school teaches it in, apart from those the regulation names; unassigned, the regulation's SHALL hold. A competence SHALL be assignable to a grade of its own; unassigned, it SHALL be taught in the grade its legal competence is taught in. Its semester SHALL be the one it holds. A competence without a legal competence SHALL always carry a grade, and one without SHALL be refused.
+A legal competence SHALL be assignable to a grade and a semester the school teaches it in, apart from those the regulation names; unassigned, the regulation's SHALL hold. In a line, a competence SHALL be assignable to a grade of its own, which holds for that line and the classes that follow it; unassigned, it SHALL be taught in the grade its legal competence is taught in. The assignment of a legal competence SHALL be the school's (an admin's), that of a competence the line's (`curriculum-lines`, "Who may change a line"). Its semester SHALL be the one it holds. A competence without a legal competence SHALL always carry a grade, and one without SHALL be refused.
 
 A competence SHALL be told as **brought forward** when it is taught in an earlier grade than the regulation names for its legal competence, and as **moved back** when in a later one. This SHALL be derived when a page or a tool shows it and SHALL be stored nowhere. Assigning a competence or a legal competence to another grade SHALL change no tick, no label and no number.
 
@@ -338,50 +373,4 @@ A competence SHALL be told as **brought forward** when it is taught in an earlie
 #### Scenario: Without a legal competence and without a grade
 
 - **WHEN** a competence is written without a legal competence and without a grade
-- **THEN** it is refused
-
-### Requirement: A class has a layer of competences of its own
-
-A class over its school years (`study-programmes`) SHALL be able to hold, for a curriculum of its programme, a layer over the school's competences:
-
-- **changed**: for a competence of the school a name, and optionally a description, of its own, within the limits of a competence's name and description. The class's pages and tools SHALL show the class's wording and SHALL be able to tell the school's.
-- **struck**: a competence of the school that the class does not teach.
-- **own**: a competence that only the class has, with a name, a description, a semester, a grade, and a legal competence of the curriculum or none, as a competence of the school has them.
-
-A name of the layer SHALL be unique, whatever its capitalization, among the names the class sees in that curriculum: the school's, as the class words them, and its own. With its own, a class SHALL have at most 24 competences in a grade. A competence the class changed or struck SHALL keep its label; a struck one SHALL keep its place in the numbering, so that no label of the class differs from the school's. A class's own competence SHALL be labelled after the school's competences of its legal competence, in the order of the class's own.
-
-The layer SHALL change nothing for the school and for any other class, SHALL hold in each of the class's school years, and SHALL be stored as what departs alone: taking a change or a strike back SHALL leave nothing stored, and a class SHALL follow every later change of a school's competence it has not changed. Removing a competence of the school SHALL remove what classes hold for it; removing a legal competence SHALL leave a class's own competences of it without a legal competence, as it leaves the school's.
-
-A changed and a struck competence SHALL keep every tick. A class's own competence SHALL be ticked on gradebook columns and on results of that class's courses alone, and on no page and no online test; it SHALL be shown to nobody outside the class's pages and tools. A struck competence SHALL be owed by no course of the class (`curriculum-grades`): it SHALL NOT be told as not assessed, no student of the class SHALL be missing it, and the coverage of its legal competence SHALL be told for the class without it. A class's own competence SHALL be owed by the class's course of the grade it is taught in.
-
-Who may change a class's layer is said in `class-curriculum`, "Who may change what".
-
-#### Scenario: Another wording
-
-- **WHEN** `5CHIF` changes `5.2.3 Message Queues und MQTT` to `Message Queues, MQTT und Kafka`
-- **THEN** the gradebook of `WMC` of `5CHIF` names `5.2.3` by the new wording, the gradebook of `5BHIF` by the school's, and the ticks of `5.2.3` are as they were
-
-#### Scenario: Struck
-
-- **WHEN** `5CHIF` strikes `5.2.4`, which is ticked on the pages of `Parallel Algorithms`, and no column of `5CHIF` assesses it
-- **THEN** the gradebook of `5CHIF` does not tell `5.2.4` as not assessed, the coverage of `5.2` counts three competences for `5CHIF`, `5.2.5` is still labelled `5.2.5`, and `5BHIF` owes `5.2.4`
-
-#### Scenario: Taken up again
-
-- **WHEN** the strike is taken back
-- **THEN** `5CHIF` owes `5.2.4` again, and nothing is stored for it
-
-#### Scenario: The class's own
-
-- **WHEN** `5CHIF` adds `Kafka Streams einsetzen` to `5.2`, which has five competences of the school
-- **THEN** it is labelled `5.2.6` for `5CHIF`, a column of `WMC` of `5CHIF` can be ticked for it, no page can, and `5BHIF` is told nothing of it
-
-#### Scenario: The school changes the wording
-
-- **WHEN** an admin renames `5.2.1` for the school, which `5CHIF` has not changed, and `5.2.3`, which it has
-- **THEN** `5CHIF` shows the new name of `5.2.1` and keeps its own wording of `5.2.3`
-
-#### Scenario: A name that is taken
-
-- **WHEN** `5CHIF` adds a competence named like one of the school's in `WMC`
 - **THEN** it is refused

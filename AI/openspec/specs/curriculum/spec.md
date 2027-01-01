@@ -294,7 +294,7 @@ A student of a course that uses a curriculum SHALL be told, through the reader's
 
 ### Requirement: The curriculum's page lists and edits its competences
 
-A curriculum's first page (`curriculum-grades`) SHALL show its legal competences and its competences (`competences`) in its grid, each as a card with its number or label and its name, and SHALL NOT list them a second time. Choosing the card of a legal competence or of one of its competences SHALL open that legal competence in the sheet at the side of the grid: its number, its name, the number of its competences and the fields of its places, and below it its competences, each with its label, its name, its semester and the legal competence it stands under. Choosing a competence without a legal competence SHALL open the competences without one that its grade teaches, named so. The cards of what the sheet shows SHALL be marked in the grid; choosing the card again, the sheet's close button and Escape SHALL close what was opened, the focus going back to the card. The page of a grade SHALL list that grade's competences under their legal competences for reading, and SHALL lead to the first page to change them. On the first page a teacher who may change the curriculum's frame SHALL be able to:
+A curriculum's first page (`curriculum-grades`) SHALL show its legal competences and the competences of the line chosen (`curriculum-grades`, `curriculum-lines`) in its grid, each as a card with its number or label and its name, and SHALL NOT list them a second time. Choosing the card of a legal competence or of one of its competences SHALL open that legal competence in the sheet at the side of the grid: its number, its name, the number of its competences and the fields of its places, and below it its competences, each with its label, its name, its semester and the legal competence it stands under. Choosing a competence without a legal competence SHALL open the competences without one that its grade teaches, named so. The cards of what the sheet shows SHALL be marked in the grid; choosing the card again, the sheet's close button and Escape SHALL close what was opened, the focus going back to the card. The page of a grade SHALL list that grade's competences under their legal competences for reading, and SHALL lead to the first page to change them. On the first page a session SHALL be able to do the following, for legal competences when it may change the curriculum's frame, and for competences when it may change the line shown (`curriculum-lines`, "Who may change a line"):
 
 - add a legal competence through one quiet row in the grid, in the first semester of the grade the regulation names, and a competence through one quiet row at the foot of the group the sheet shows, which adds it to that group; a grade that holds neither SHALL offer its first competence in the grid; each opens its field on demand, stores on Enter and when the focus leaves it, and stays open for the next one;
 - rename a legal competence and a competence in place, the name being shown as text and becoming a field when worked on (`planning-bricks`);
@@ -383,7 +383,7 @@ A curriculum that holds nothing yet SHALL say so and lead on as `curriculum-grad
 
 ### Requirement: The ticks stand beside the bricks
 
-While a curriculum holds competences, each page item and each online test on the page of a grade SHALL carry a mark that names the competences ticked on it by their labels, in the competences' order - up to four in full, beyond that the first three and how many more - and their number alone while none is ticked or a competence has no label; the mark's name for assistive technology SHALL always say how many. A text item and a divider SHALL carry none. The page SHALL NOT show a column per competence. The mark SHALL be a control: choosing it SHALL show, in the sheet at the side of the semesters, the item's name, its kind and its block, and the competences the page of the grade shows (`curriculum-grades`), each with a tick box, under the names of their legal competences, each legal competence's name beside the colour of its group; the competences without a legal competence SHALL be the last group. The item SHALL be marked as the chosen one. Choosing the mark again, the sheet's close button and Escape SHALL close them, the focus going back to the mark. For an online test, a derived competence (`competences`) SHALL be shown ticked and not changeable, with the words that it comes from the presentations and technology sheets of the test's units.
+While the line shown on the page of a grade (`curriculum-grades`) holds competences, each page item and each online test on the page of a grade SHALL carry a mark that names the competences ticked on it by their labels, in the competences' order - up to four in full, beyond that the first three and how many more - and their number alone while none is ticked or a competence has no label; the mark's name for assistive technology SHALL always say how many. A text item and a divider SHALL carry none. The page SHALL NOT show a column per competence. The mark SHALL be a control: choosing it SHALL show, in the sheet at the side of the semesters, the item's name, its kind and its block, and the competences the item's blocks cover in the line shown (`curriculum-lines`, "A block covers competences in a line"), each with a tick box, under the names of their legal competences, each legal competence's name beside the colour of its group; the competences without a legal competence SHALL be the last group. The item SHALL be marked as the chosen one. Choosing the mark again, the sheet's close button and Escape SHALL close them, the focus going back to the mark. While the item's blocks cover nothing, the sheet SHALL say so and SHALL lead to the block, where what it covers is set. A session that may not change the line shown SHALL see the boxes as they are, not changeable, with the names of the line's owners. For an online test, a derived competence (`competences`) SHALL be shown ticked and not changeable, with the words that it comes from the presentations and technology sheets of the test's units.
 
 A tick SHALL be saved as it changes, without a reload and without a save button, and the same page in another item SHALL follow at once, its mark with it. Ticking SHALL NOT pick up a brick, and a brick's mark SHALL NOT be part of what the brick is dragged by. Each box SHALL be named for assistive technology by its competence's label and name, and SHALL say whether it is derived.
 
@@ -393,8 +393,18 @@ The page SHALL NOT scroll sideways: at a phone's width the semesters SHALL stand
 
 #### Scenario: Ticking a presentation
 
-- **WHEN** a teacher chooses the mark of `(01) Basics (PRES)` in the block `JPA` and ticks `1.1` and `1.2` in the sheet
+- **WHEN** an owner of the line shown chooses the mark of `(01) Basics (PRES)` in the block `JPA`, which covers `1.1`, `1.2` and `1.3`, and ticks `1.1` and `1.2` in the sheet
 - **THEN** both are saved, the status confirms it, and the brick's mark reads `1.1 1.2`
+
+#### Scenario: Only what the block covers
+
+- **WHEN** that sheet is open
+- **THEN** it offers `1.1`, `1.2` and `1.3`, and no competence `JPA` does not cover
+
+#### Scenario: Not the session's line
+
+- **WHEN** a teacher who does not own the line shown chooses that mark
+- **THEN** the boxes show the ticks, none can be changed, and the sheet names the owners
 
 #### Scenario: A homework and a test
 

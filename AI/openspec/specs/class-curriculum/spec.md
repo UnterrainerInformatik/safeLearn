@@ -12,7 +12,7 @@ The exam module SHALL have a page that shows one study programme (`study-program
 
 Each block of a subject's curriculum SHALL stand as a brick with its title in the cell of its subject and of the grade and semester it is taught in, in the order of the blocks of that cell. A cell of a grade the programme names no lessons for SHALL be shown as not taught and SHALL take no brick. A block that stands in such a grade SHALL still be shown there, and SHALL be told as standing outside the table of lessons.
 
-The page SHALL show either the school's standard of a programme or one class of that programme, and SHALL offer the change between the school's standard and the classes the session sees, and between the programmes. Its heading SHALL name what is shown. The subject column and the head of the columns SHALL stay in place while the board is scrolled. On a narrow screen the board SHALL scroll sideways and the sheet at the side (see "Choosing a subject or a block opens it in a sheet at the side") SHALL stand below it. The page SHALL read in the light and in the dark scheme, and nothing on it SHALL be told by colour alone.
+The page SHALL show one of three things: the school's standard of a programme, one line (`curriculum-lines`) of a subject of that programme, or one class of that programme. It SHALL offer the change between the school's standard, the lines of the programme's subjects, each named with its subject, and the classes the session sees, and between the programmes. Shown a line, the board SHALL show the line's subject as the line has it and every other subject as the school has it. Its heading SHALL name what is shown, a line with its subject and its owners. The subject column and the head of the columns SHALL stay in place while the board is scrolled. On a narrow screen the board SHALL scroll sideways and the sheet at the side (see "Choosing a subject or a block opens it in a sheet at the side") SHALL stand below it. The page SHALL read in the light and in the dark scheme, and nothing on it SHALL be told by colour alone.
 
 The page SHALL be reachable from a class's page for that class, and from the list of curricula for the school's standard, and from the bar's Planning list on every teacher page (`exam-navigation`).
 
@@ -20,6 +20,11 @@ The page SHALL be reachable from a class's page for that class, and from the lis
 
 - **WHEN** a teacher opens the school's standard of `Informatik`, in which `WMC` is taught in the grades 4 and 5
 - **THEN** the board has a row for each subject of `Informatik` and ten columns from `1 WS` to `5 SS`, the row of `WMC` shows its six cells of the grades 1 to 3 as not taught, and the block `Kubernetes` stands in `4 SS`
+
+#### Scenario: A line
+
+- **WHEN** a teacher chooses the line `Standard` of `WMC` on the board of `Informatik`
+- **THEN** the heading names `WMC`, `Standard` and its owners, the row of `WMC` shows the blocks where `Standard` places them, and every other row shows the school's standard
 
 #### Scenario: Another programme
 
@@ -41,42 +46,47 @@ The page SHALL be reachable from a class's page for that class, and from the lis
 - **WHEN** the page is opened on a screen 390 pixels wide
 - **THEN** the board scrolls sideways with the subject column in place, and the sheet stands below the board
 
-### Requirement: A class departs from the school and stores only the departure
+### Requirement: The board shows where a line or a class departs from the school
 
-The board of a class SHALL show three layers: what the regulation names, the school's standard, and the class. The school's standard SHALL be the curricula as they are (`curriculum`, `curriculum-grades`). A class over its school years (`study-programmes`) SHALL be able to hold, for a block of a subject of its programme, a grade and semester of its own; held, the block SHALL be taught in that grade and semester for that class, and for every other class and for the school it SHALL stay where it is. A class SHALL follow the school in everything it holds nothing of its own for: a change of the school's standard SHALL show in every class that has not departed in that point. A class's place that equals the school's SHALL NOT be stored: placing a block where the school has it SHALL take the departure back.
+The board SHALL show three layers: what the regulation names, the school's standard, and the line or the class shown. The school's standard SHALL be the curricula's blocks as they are placed (`curriculum`, `curriculum-grades`). A line SHALL teach a block where it places it, else where the school does (`curriculum-lines`, "A line places blocks where the school does not"). A class SHALL teach a block where the line it follows teaches it, or, planned for itself, where its own copy does (`curriculum-lines`, "A class follows a line"). A grade the programme names no lessons of the subject for SHALL be refused as a place of a line and of a class.
 
-A departure SHALL change nothing in the block: not its items, its ticks, its lesson plans or its prerequisites. It SHALL hold for the class in each of its school years, SHALL stay when a school year is closed, and SHALL be changeable afterwards for the class's later years. Removing a block SHALL remove the departures that name it; removing a class SHALL leave the departures of the class over the years while another of its school years exists. A grade the programme names no lessons of the subject for SHALL be refused as a class's place.
+On the board of a line and of a class, a block that stands elsewhere than the school has it SHALL stand in that place and SHALL say in words where the school has it (`Schule: 4 SS`); in the school's place a marker SHALL name the block and where it stands in the layer shown; and one curved arrow SHALL lead from the school's place to that place, whoever moved the block: the line the class follows, or the class itself. The arrow SHALL be shown without anything being chosen. Within a cell, a block moved there SHALL stand after the blocks the school has there.
 
-On the board of a class, a block the class has moved SHALL stand in the class's place and SHALL say in words where the school has it (`Schule: 4 SS`); in the school's place a marker SHALL name the block and where the class has it; and a curved arrow SHALL lead from the school's place to the class's. The arrow SHALL be shown without anything being chosen. Within a cell, a block the class moved there SHALL stand after the blocks the school has there.
+A change of where a class teaches a block SHALL change nothing in the block: not its items, its lesson plans or its prerequisites. What a class is taught SHALL hold in each of its school years, SHALL stay when a school year is closed, and SHALL be changeable afterwards for the class's later years.
 
 #### Scenario: Kubernetes in grade 5
 
-- **WHEN** the school has `Kubernetes` of `WMC` in `4 SS` and the class `5CHIF` places it in `5 WS`
+- **WHEN** the school has `Kubernetes` of `WMC` in `4 SS` and the class `5CHIF`, planned for itself, places it in `5 WS`
 - **THEN** the board of `5CHIF` shows `Kubernetes` in `5 WS` with `Schule: 4 SS`, a marker in `4 SS` and an arrow from the one to the other, and the boards of the school and of `5BHIF` show it in `4 SS`
+
+#### Scenario: Moved by the line
+
+- **WHEN** `4AHIF` follows the line `Maier`, which places `Docker` in `4 SS`, and the school has it in `4 WS`
+- **THEN** the board of `4AHIF` shows `Docker` in `4 SS` with `Schule: 4 WS` and one arrow, as the board of `Maier` does
 
 #### Scenario: The school moves a block the class left alone
 
 - **WHEN** an admin moves `Docker` of the school from `4 WS` to `4 SS`
-- **THEN** every class that holds no place of its own for `Docker` shows it in `4 SS`
+- **THEN** every line and every class that holds no place of its own for `Docker` shows it in `4 SS`
 
 #### Scenario: The school moves a block the class moved
 
-- **WHEN** an admin moves `Kubernetes` of the school to `5 WS`, where `5CHIF` has placed it
-- **THEN** `5CHIF` holds no departure for `Kubernetes` any more, and its board shows no arrow for it
+- **WHEN** an admin moves `Kubernetes` of the school to `5 WS`, where `5CHIF` has it
+- **THEN** the board of `5CHIF` shows `Kubernetes` in `5 WS` without a marker and without an arrow
 
 #### Scenario: Back to the school
 
 - **WHEN** the teacher chooses "back to the school's standard" on `Kubernetes` of `5CHIF`
-- **THEN** the block stands in `4 SS` for `5CHIF`, and nothing is stored for it
+- **THEN** the block stands in `4 SS` for `5CHIF`, and no arrow is shown for it
 
 #### Scenario: The next school year
 
 - **WHEN** `4CHIF` places `Kubernetes` in `5 WS` in `2026/27` and is `5CHIF` in `2027/28`
-- **THEN** the board of `5CHIF` shows the departure without anything being entered again
+- **THEN** the board of `5CHIF` shows it there without anything being entered again
 
 ### Requirement: Blocks are moved on the board
 
-A session that may change a layer (see "Who may change what") SHALL be able to move a block of that layer to another semester of its subject's row by dragging its brick, and by the keyboard with `Alt` and the left or right arrow, one column at a time. On the school's standard the move SHALL change the block's grade and semester (`curriculum-grades`); on the board of a class it SHALL change the class's departure. A move SHALL be saved as it is made, SHALL be announced with the block's title, whose layer it changed and the new grade and semester, and SHALL offer Undo. The brick SHALL keep the focus after a move by the keyboard. While a brick is dragged, the cells it can land in SHALL be marked, and a cell of another subject or of a grade that is not taught SHALL take no brick.
+A session that may change a layer (see "Who may change what") SHALL be able to move a block of that layer to another semester of its subject's row by dragging its brick, and by the keyboard with `Alt` and the left or right arrow, one column at a time. On the school's standard the move SHALL change the block's grade and semester (`curriculum-grades`); on the board of a line it SHALL change the line's place of the block; on the board of a class it SHALL change the class's planning, which cuts the class loose from its line when it still follows one (`curriculum-lines`, "A class that is planned for itself holds a copy"). A move SHALL be saved as it is made, SHALL be announced with the block's title, whose layer it changed and the new grade and semester, and SHALL offer Undo. The brick SHALL keep the focus after a move by the keyboard. While a brick is dragged, the cells it can land in SHALL be marked, and a cell of another subject or of a grade that is not taught SHALL take no brick.
 
 A session that may not change a layer SHALL see its bricks without the means to move them, and the sheet SHALL say who can.
 
@@ -85,10 +95,15 @@ A session that may not change a layer SHALL see its bricks without the means to 
 - **WHEN** the teacher of `WMC` in `5CHIF` puts the focus on `Kubernetes` in `4 SS` and presses `Alt` and the right arrow
 - **THEN** the block stands in `5 WS` for `5CHIF`, the page announces "Kubernetes steht für die 5CHIF jetzt in 5 WS." with Undo, and the brick has the focus
 
+#### Scenario: On a line
+
+- **WHEN** an owner of `Standard` moves `Docker` to `4 SS` on the board of `Standard`
+- **THEN** `Docker` stands in `4 SS` for `Standard` and for every class that follows it, and the school's standard is unchanged
+
 #### Scenario: Undo
 
 - **WHEN** the teacher chooses Undo
-- **THEN** the block stands where it stood, and the departure is as it was before the move
+- **THEN** the block stands where it stood, and the layer is as it was before the move
 
 #### Scenario: Another subject's row
 
@@ -102,9 +117,9 @@ A session that may not change a layer SHALL see its bricks without the means to 
 
 ### Requirement: Who may change what
 
-A session acting as an admin SHALL be able to change the school's standard and the layer of every class.
+A session acting as an admin SHALL be able to change the school's standard, every line and the planning of every class.
 
-A session that acts as a teacher and not as an admin SHALL be able to read the school's standard of every programme, and the board of each class it sees (`class-teachers`); the board of any other class SHALL be answered as a path with nothing behind it. It SHALL be able to change nothing of the school's standard on this page. It SHALL be able to change a class's layer of one subject (the places of its blocks and its competences, see "Competences are entered on the board") when it sees the class and the timetable (`course-timetable`) of a course that uses that subject's curriculum, in the class of the current school year that belongs to that class over the years, names it in a lesson. A write it may not make SHALL be refused and SHALL change nothing. The row of each subject the session may change SHALL say so ("dein Fach").
+A session that acts as a teacher and not as an admin SHALL be able to read the school's standard of every programme, every line, and the board of each class it sees (`class-teachers`); the board of any other class SHALL be answered as a path with nothing behind it. It SHALL be able to change nothing of the school's standard on this page. It SHALL be able to change a line as `curriculum-lines`, "Who may change a line", says: the lines it owns. It SHALL be able to change a class's planning of one subject (the line the class follows, the places of its blocks, its competences and what its blocks cover, see "Competences are entered on the board") when it sees the class and the timetable (`course-timetable`) of a course that uses that subject's curriculum, in the class of the current school year that belongs to that class over the years, names it in a lesson. A write it may not make SHALL be refused and SHALL change nothing. The row of each subject the session may change in the layer shown SHALL say so ("dein Fach" for a class, "deine Vorlage" for a line).
 
 A student SHALL be refused the page and its data.
 
@@ -117,6 +132,11 @@ A student SHALL be refused the page and its data.
 
 - **WHEN** `amaier` is entered in `5CHIF` and has lessons in `AM` alone
 - **THEN** `amaier` sees the whole board of `5CHIF` and a request of `amaier` that moves a block of `WMC` for `5CHIF` is refused
+
+#### Scenario: A line of a colleague
+
+- **WHEN** `amaier` opens the board of the line `Standard` of `WMC`, which `gunter` and `franz` own
+- **THEN** no brick can be moved, the sheet names `gunter` and `franz` and offers to copy the line, and a request that moves a block of it is refused
 
 #### Scenario: The school's standard
 
@@ -131,7 +151,7 @@ A student SHALL be refused the page and its data.
 #### Scenario: An admin
 
 - **WHEN** an admin opens the board of `5CHIF`
-- **THEN** every brick can be moved and every competence changed, for the class, and on the school's standard for the school
+- **THEN** every brick can be moved and every competence changed, for the class, on every line, and on the school's standard for the school
 
 ### Requirement: A key date tells what a class has held and assessed
 
@@ -140,9 +160,9 @@ On the board of a class each column SHALL name the school year the class is or w
 The filling of a brick SHALL tell one of two things, chosen on the page: **held** or **assessed**, each by the key date and for that class.
 
 - Held: the share of the block's page items and online tests that the lesson logs (`lesson-plan`) of the class's courses that use the curriculum hold as held in a lesson on or before the key date, in any of the class's school years. The brick SHALL say "gehalten" when all are held, the numbers (`3/7`) when some are, and "offen" with the numbers when the key date lies after the end of the block's semester for that class and not all are held. An item done earlier in a course (`course-done-earlier`) SHALL count as held.
-- Assessed: the share of the competences the block carries for that class (`competences`), not counting those the class struck, that are assessed in one of those courses (`competences`, "A student's missing assessments are told to teachers") by a gradebook column dated on or before the key date. The brick SHALL say "beurteilt" when all are, and "nicht beurteilt" when the key date lies after the end of the block's semester for that class and not all are. A block that carries no competence SHALL have no filling and no word in this view.
+- Assessed: the share of the competences the block covers for that class (`curriculum-lines`, "A block covers competences in a line") that are assessed in one of those courses (`competences`, "A student's missing assessments are told to teachers") by a gradebook column dated on or before the key date. The brick SHALL say "beurteilt" when all are, and "nicht beurteilt" when the key date lies after the end of the block's semester for that class and not all are. A block that carries no competence SHALL have no filling and no word in this view.
 
-Both SHALL be computed when the page shows them, SHALL be stored nowhere, and SHALL read closed school years as well as the open one. The school's standard SHALL have no key date, no line and no filling, and the page SHALL say why.
+Both SHALL be computed when the page shows them, SHALL be stored nowhere, and SHALL read closed school years as well as the open one. The school's standard and a line SHALL have no key date, no date line and no filling, and the page SHALL say why.
 
 #### Scenario: Half way through a block
 
@@ -166,8 +186,8 @@ Both SHALL be computed when the page shows them, SHALL be stored nowhere, and SH
 
 #### Scenario: The school's standard
 
-- **WHEN** the school's standard is shown
-- **THEN** the key date and the choice of the filling are disabled, and the page says that the school's standard has no calendar
+- **WHEN** the school's standard or a line is shown
+- **THEN** the key date and the choice of the filling are disabled, and the page says that only a class has a calendar
 
 ### Requirement: A block names the blocks it needs
 
@@ -204,11 +224,11 @@ For the school's standard and for each class, with the places that hold there, a
 
 The page SHALL have a sheet beside the board. Choosing a brick, a subject's row head, or an entry of the sheet that names a block SHALL choose it; choosing it again, `Escape`, or for a block a click on the empty board SHALL take the choice back. The page's address SHALL carry what is shown and chosen, so that a link opens the same view.
 
-With nothing chosen the sheet SHALL list what needs agreeing: the blocks that stand before what they need, each with the block it needs and where that stands; the blocks in the same semester as what they need; and, for a class, the blocks in which the class departs from the school, each with both places. Each list SHALL carry its count, SHALL say so when it is empty, and each entry SHALL choose its block. The sheet SHALL also say what the session may change here.
+With nothing chosen the sheet SHALL list what needs agreeing: the blocks that stand before what they need, each with the block it needs and where that stands; the blocks in the same semester as what they need; and, for a line and for a class, the blocks that stand elsewhere than the school has them, each with both places. Each list SHALL carry its count, SHALL say so when it is empty, and each entry SHALL choose its block. The sheet SHALL also say what the session may change here.
 
-With a block chosen the sheet SHALL show: its title and subject; the legal competences whose competences it carries, each with its number and the grade and semester the regulation names; where the school teaches it, and whether that is brought forward or moved back against the regulation, wholly or in part; for a class where the class teaches it and whether it departs, with the control that returns it to the school's standard; for a class what is held and whether it is assessed by the key date; how to move it or who can; the blocks it needs and the blocks that need it, each with where it stands relative to this block; for an admin the means to add a need by searching the blocks of the programme's subjects and to remove one; a link to the block on its curriculum's page of its grade; and the competences it carries, grouped by their legal competences.
+With a block chosen the sheet SHALL show: its title and subject; the legal competences whose competences it carries, each with its number and the grade and semester the regulation names; where the school teaches it, and whether that is brought forward or moved back against the regulation, wholly or in part; for a line and for a class where it is taught there and whether that departs from the school, with the control that returns it to the school's place; for a class what is held and whether it is assessed by the key date; how to move it or who can; the blocks it needs and the blocks that need it, each with where it stands relative to this block; for an admin the means to add a need by searching the blocks of the programme's subjects and to remove one; a link to the block on its curriculum's page of its grade; and the competences it covers in the line shown (`curriculum-lines`), grouped by their legal competences, with, for a session that may change the layer shown, the means to add a competence of the line to what the block covers and to take one away. On the school's standard the sheet SHALL say that competences belong to lines and SHALL name the curriculum's default line.
 
-With a subject chosen the sheet SHALL show its full name, the grades it is taught in and its legal competences in order. Each legal competence SHALL show its number and name; the three layers as "Gesetz", "Schule" and the class's name, each with the grades the blocks that carry it stand in, and whether the class departs; for a class a word for its state by the key date; and its competences with their labels (see "Competences are entered on the board"). Opening a legal competence SHALL also list the blocks that carry it.
+With a subject chosen the sheet SHALL show its full name, the grades it is taught in and its legal competences in order. For a class it SHALL first say which line the class follows in the subject, or that the class is planned for itself, since when and copied from which line, and SHALL offer, to a session that may change the subject in the class, the choice of a line, with the proposed lines first, and the way back to a line (`curriculum-lines`). Each legal competence SHALL show its number and name; the layers as "Gesetz", "Schule" and the line's or the class's name, each with the grades the blocks that carry it stand in, and whether the layer shown departs from the school; for a class a word for its state by the key date; and its competences with their labels (see "Competences are entered on the board"). Opening a legal competence SHALL also list the blocks that carry it.
 
 While the pointer or the focus stands on a legal competence in the sheet, the bricks that carry one of its competences SHALL be highlighted on the board; while it stands on a competence, the bricks that carry that competence, and the competence in the row of competences. The highlighting SHALL end when the pointer or the focus leaves.
 
@@ -216,6 +236,16 @@ While the pointer or the focus stands on a legal competence in the sheet, the br
 
 - **WHEN** a teacher opens the board of `5CHIF`, in which two blocks stand before what they need and the class departs in `Kubernetes`
 - **THEN** the sheet lists the two with what they need, and `Kubernetes` with `Schule 4 SS, 5CHIF 5 WS`
+
+#### Scenario: A subject of a class
+
+- **WHEN** the teacher chooses `WMC` on the board of `5CHIF`, which is planned for itself
+- **THEN** the sheet says "eigene Planung seit 31.12.2026, kopiert von Standard" and offers the way back to a line
+
+#### Scenario: What a block covers
+
+- **WHEN** an owner of `Standard` chooses `Docker` on the board of `Standard` and adds `4.1.4` to what it covers
+- **THEN** `Docker` carries `4.1.4` in `Standard`, and the sheet lists it under `4.1`
 
 #### Scenario: A block
 
@@ -234,14 +264,14 @@ While the pointer or the focus stands on a legal competence in the sheet, the br
 
 ### Requirement: Competences are entered on the board
 
-While a subject is chosen, a row SHALL open below the subject's row that shows its competences (`competences`), each with its label and name in the semester of the block that carries it for what is shown: of the blocks that carry it, the first in the grade it is taught in, else the first of all; a competence no block carries SHALL stand in the first semester of the grade it is taught in. A competence a class struck SHALL not stand in that row.
+While a subject is chosen on the board of a line or of a class, a row SHALL open below the subject's row that shows the competences of the layer shown (`competences`, `curriculum-lines`), each with its label and name in the semester of the block that covers it there: of the blocks that cover it, the first in the grade it is taught in, else the first of all; a competence no block covers SHALL stand in the first semester of the grade it is taught in. On the school's standard the row SHALL show no competence and SHALL say that competences belong to lines, naming the curriculum's default line with the way to its board.
 
 A session that may change the layer shown (see "Who may change what") SHALL be able to:
 
 - change the name of one competence in that row: a click SHALL turn that one, and no other, into a field; `Enter` and leaving the field SHALL save, `Escape` SHALL leave it as it was;
-- in the sheet, open one legal competence of the chosen subject for editing, by its row or by the pencil that stands at it and is named after it, and there change the names of its competences, add one and remove one; the pencil SHALL tell whether the legal competence is open and SHALL stand only where the session may change; with a block chosen, change the names of and remove the competences the block carries.
+- in the sheet, open one legal competence of the chosen subject for editing, by its row or by the pencil that stands at it and is named after it, and there change the names of its competences, add one and remove one; the pencil SHALL tell whether the legal competence is open and SHALL stand only where the session may change; with a block chosen, change the names of the competences the block covers, add one of the line's competences or a new one to what it covers, and take one away from what it covers without removing it from the line.
 
-On the school's standard these SHALL change the school's competences as `curriculum` and `competences` say, and removing one SHALL say how many ticks go with it and SHALL offer Undo. On the board of a class they SHALL change the class's layer (`competences`, "A class has a layer of competences of its own"): a changed name SHALL hold for the class alone, removing a competence of the school SHALL strike it for the class, and an added one SHALL be the class's own. The sheet and the row SHALL mark a competence the class changed, struck or added, in words with the class's name, SHALL show a struck one struck through, and SHALL offer for a changed and for a struck one the return to the school's, naming the school's wording. Every change SHALL be saved as it is made and announced.
+On the board of a line these SHALL change the line's competences and links (`curriculum-lines`). On the board of a class they SHALL change the class's planning: a class that still follows a line SHALL be cut loose by the first of them, and the page SHALL announce it with the line's name and Undo. Removing a competence SHALL say how many ticks go with it and SHALL offer Undo. A class planned for itself SHALL show, for each competence, whether its copy words it differently than the line it was copied from, or holds it alone, in words. Every change SHALL be saved as it is made and announced.
 
 A legal competence SHALL NOT be added, changed or removed on this page: that stays on the curriculum's first page (`curriculum-grades`).
 
@@ -252,18 +282,23 @@ A legal competence SHALL NOT be added, changed or removed on this page: that sta
 
 #### Scenario: A class's wording
 
-- **WHEN** the teacher changes it to `Message Queues, MQTT und Kafka` and presses `Enter`
-- **THEN** `5CHIF` shows the new name marked "in der 5CHIF geändert", and the school and every other class show the old one
+- **WHEN** the teacher changes it to `Message Queues, MQTT und Kafka` and presses `Enter`, and `5CHIF` followed `Standard` until then
+- **THEN** `5CHIF` is planned for itself and shows the new name marked as worded differently than `Standard`, and `Standard` and every class that follows it show the old one
 
 #### Scenario: Struck for a class
 
 - **WHEN** the teacher removes `5.2.4 Parallele Algorithmen` on the board of `5CHIF`
-- **THEN** the sheet shows it struck through and marked "in der 5CHIF gestrichen" with the control that takes it up again, the row of competences shows it no more, and the school keeps it
+- **THEN** the row of competences and the sheet of `5CHIF` show it no more, `WMC` of `5CHIF` owes it no more, and `Standard` keeps it
+
+#### Scenario: Entered in a line
+
+- **WHEN** an owner of the line `Gunter` of `DBI` opens `2.1` on the board of `Gunter` and adds `Ein ER-Modell entwerfen`
+- **THEN** it is a competence of `Gunter` for every class that follows it, labelled `2.1.1`
 
 #### Scenario: Entered for the school
 
-- **WHEN** an admin opens `2.1` of `DBI` on the school's standard and adds `Ein ER-Modell entwerfen`
-- **THEN** it is a competence of `DBI` for every class, labelled `2.1.1`
+- **WHEN** an admin chooses `WMC` on the school's standard
+- **THEN** the row shows no competence and no field to add one, says that competences belong to lines and leads to the board of `Standard`
 
 #### Scenario: Read only
 
