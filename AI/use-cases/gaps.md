@@ -67,3 +67,18 @@ Looked up on 2027-01-01 (web search and the explanatory notes of one draft in th
 So all three happen: everything at once for all schools (a package, ascending), one subject or one Fachrichtung (an amendment, at once or ascending), and the single school (by its own autonomy, not by law). The unit that changes is a subject within a Fachrichtung, and the date is either "now, for all" or "from the classes starting in year X".
 
 Sources: the regulation [BGBl. II Nr. 262/2015](https://www.ris.bka.gv.at/Dokumente/BgblAuth/BGBLA_2015_II_262/BGBLA_2015_II_262.pdfsig), [BGBl. II Nr. 2/2023](https://ris.bka.gv.at/Dokumente/BgblAuth/BGBLA_2023_II_2/BGBLA_2023_II_2.pdf), the [explanatory notes of a draft amendment](https://www.ris.bka.gv.at/Dokumente/Begut/BEGUT_COO_2026_100_2_1879674/COO_2026_100_2_1882237.html), the [consolidated text as of 2019](https://www.htlkrems.ac.at/wp-content/uploads/2019/11/Lehrpl%C3%A4neHTL_2015_IT_Stand13.11.2019.pdf).
+
+## Candidate use cases, not confirmed
+
+Proposed by Claude (2027-01-01) as what the named use cases leave out. None is Gerald's until he says so.
+
+- **A line changes while classes follow it.** The teacher improves their line over the summer, or in March. What a class already held and was assessed in must stay as it was; only what is still ahead follows the change. The same for the FV's template and the lines copied from it: is a copy told that its origin changed?
+- **The same teacher, the next year.** `4CHIF` becomes `5CHIF` with the same teacher: the year's grid of last year's grade 5 is taken again and fitted to the new calendar. The most frequent case of all; only the takeover is written down.
+- **Parallel classes.** One teacher, one line, three classes at different paces: plan once, see the three side by side, and see which one falls behind.
+- **Two teachers in one course.** Team teaching or a split group: whose line does the class follow, and who may change it?
+- **A teacher is away or leaves.** A substitute for six weeks needs to read where the class stands and what comes next, without rights over the line. A teacher who leaves the school leaves lines that classes still follow: who owns them then?
+- **Assessing is part of the path.** The happy path ends with "held". Between held and the grade: a test or a column is made for a block, it assesses the KKs the block covers in the line, and the semester's grade is read against the KKs. Exists in parts (`competences`, `gradebook`); it is not told as a use case.
+- **The AV or the director asks for the year's plan.** At the start of a school year a teacher hands in the distribution of the subject matter (Lehrstoffverteilung) per course. The instance holds everything for it; nothing prints or hands it over.
+- **The fifth year ends.** Before the Reife- und Diplomprüfung: has this class covered every GK of the subject over its five years, and under which lines?
+- **A student joins or repeats.** A student who changes class or repeats a year has covered other GKs than the class. Named as open in the backlog ("Kompetenzen über die Jahre"), missing here as a use case.
+- **A line moves a block that another subject needs.** Prerequisites are the school's; a line or a class places blocks. Who is told when `POSE` in one class moves `JPA Basics` before `SQL: Joins` of `DBI` in that class?
