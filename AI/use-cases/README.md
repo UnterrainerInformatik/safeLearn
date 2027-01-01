@@ -1,0 +1,69 @@
+# Use cases: curriculum and planning
+
+Who does what with the curriculum, from the regulation down to a held lesson.
+Written from the actors' side (Gerald, 2027-01-01) and checked against what the
+instance does today. The planning UI is judged from here: a page is right when
+the use cases that pass through it are short and obvious.
+
+Each use case says what the actor wants, where it is done today, and what is
+missing. `Today` was read from the specs and the code on 2027-01-01, with
+`class-curriculum` applied and not yet archived.
+
+- [Frame: regulation, school, subject](01-frame.md) — UC-F1 to UC-F3
+- [A teacher's year (happy path)](02-teacher-year.md) — UC-T1 to UC-T6
+- [A teacher takes a class over](03-teacher-takeover.md) — UC-O1 to UC-O4
+- [Students](04-students.md) — UC-S1
+- [Gaps and open questions](gaps.md)
+
+## Words
+
+| German (as spoken) | Short | In code and specs |
+|---|---|---|
+| Gesetzliche Kompetenz | GK | legal competence |
+| Kernkompetenz | KK | competence |
+| Block | | block (of a curriculum) |
+| Lehrplan eines Fachs | | curriculum |
+| Schulart (Informatik, ...) | | study programme |
+| Lehrplan-Board | | board (`class-curriculum`) |
+| Stoffplanung / Jahresraster | | lesson plan (`lesson-forecast`) |
+| Klassenbuch-Raster | | lesson log (`lesson-plan`) |
+| Vorlage | | template (backlog, not built) |
+
+## Actors
+
+| Actor | Short | What they answer for | Role in the instance today |
+|---|---|---|---|
+| Admin | | the instance: years, classes, rights | `admin` |
+| Direktor / Abteilungsvorstand | AV | the regulation in the school: GKs, what the school teaches when, across subjects | none of their own: needs `admin` |
+| Fachvorstand (WMC, POSE, ...) | FV | one subject: its KKs per GK and the semester each is taught in | none of their own: needs `admin` |
+| Lehrkraft, experienced or new | LK | their subject in their classes: order, blocks, material, lessons, assessment | `teacher` |
+| Schülerinnen und Schüler | | read what is planned and what they were assessed in | `student` |
+
+The instance knows three roles. AV and FV are not told apart from the admin:
+whoever is to do their work today holds `admin` and with it everything.
+
+## Layers
+
+What exists today, and the layer the backlog adds:
+
+1. **Regulation**: the GKs of a subject with grade, semester, subject matter and source. Admin.
+2. **School**: blocks with their grade and semester, KKs, prerequisites between blocks. Admin.
+3. **Template** (backlog, "Vorlagen"): a named departure from the school per subject, owned by teachers.
+4. **Class**: the departure of one class over its years: a block elsewhere, a KK reworded, struck, or its own. The teacher of the subject in that class.
+
+Below the layers, per subject and grade: lesson plans (several per curriculum,
+every teacher), and per course and school year: the lesson log and the gradebook.
+
+## Pages the use cases pass through
+
+| Page | Address | Holds |
+|---|---|---|
+| Board | `/exam/programmes/<id>`, `/exam/classes/<id>/curriculum` | all subjects over ten semesters; school or one class; moving blocks, KKs, prerequisites, key date |
+| Curriculum, first page | `/exam/curricula/<id>` | one subject over its grades: GKs, KKs, where the school teaches them, blocks by title |
+| Curriculum, a grade | `/exam/curricula/<id>/grades/<n>` | blocks with their items, ticks of KKs on pages, lesson plans of the grade |
+| Lesson plan | from the grade's page | the expected year as a row of lessons |
+| Lesson log | from the course | the dated lessons of one course, what was held |
+| Gradebook | from the course | columns, what each assesses, who is missing what |
+
+A teacher's happy path crosses five of these six. That is the first thing the
+UI has to get a grip on.

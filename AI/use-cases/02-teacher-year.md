@@ -1,0 +1,65 @@
+# A teacher's year (happy path)
+
+The teacher (LK) teaches a subject in a class and follows the subject's plan.
+
+## UC-T1: Take the FV's plan and change small things
+
+**Today**
+- Nothing to take: a class follows the school's standard wherever it holds nothing of its own.
+- Small changes are the class's layer, on the board of the class, for the subject the timetable names the teacher for: a block in another semester or grade (curved arrow from the school's place), a KK reworded, struck, or one of the class's own. They hold for the class in all its years.
+
+**Missing**
+- A teacher with several classes enters the same change once per class. The template layer answers this.
+- A new teacher cannot be handed a colleague's line to start from (template: copy).
+
+## UC-T2: Plan the year as a grid
+
+**Wants:** a grid for the starting semester that uses the blocks the plan proposes for it.
+
+**Today**
+- A lesson plan belongs to a curriculum and a grade: a row of lessons per semester, filled by choosing from the curriculum's blocks and items. Several per curriculum; copied, renamed, deleted; every teacher.
+- A course chooses one lesson plan. It shows through in the course's lesson log where nothing is entered, moves with the class's pace, and says whether it fits the year and how far the class is from it. With a course chosen, the lesson plan's page shows that course's dates.
+
+**Missing**
+- **A lesson plan does not know the class's layer.** It is built on the blocks of a grade of the curriculum; a class that moved a block into that grade, or a template with another order, needs another lesson plan, made by hand. Nothing proposes a lesson plan from the blocks the board places in a semester.
+- To check: what a lesson plan offers when the class's blocks of the grade differ from the school's.
+
+## UC-T3: Blocks of one's own (Podman instead of Docker)
+
+**Wants:** design a block of one's own, and connect it to GKs and KKs, with changes where needed.
+
+**Today**
+- Blocks belong to the curriculum, for the school and every class. Adding, renaming and removing a block is an admin's, on the page of the grade (`/exam/curricula/<id>/grades/<n>`): the title is changed in place. Renaming `Docker` renames it for every class.
+- A block is connected to KKs through ticks on its pages and online tests; it carries what is ticked there. There is no direct link from a block to a KK or a GK.
+
+**Missing**
+- **No block of a class or a template.** Explicitly left out of `class-curriculum`. A teacher can neither add `Podman` nor replace `Docker` by it for their classes.
+- **No way to enter a KK at a block.** A new KK has no tick and so belongs to no block; a class's own KK may be ticked on no page at all. See `gaps.md`, "Block and KK".
+
+## UC-T4: Put slide sets on the blocks
+
+**Today**
+- On the page of the grade every teacher adds pages of the corpus to a block (also text lines, online tests, dividers), moves and removes them, and ticks the KKs each page covers.
+
+**Missing**
+- **What a block holds is the school's.** A teacher who fills `Docker` with their slides fills it for every class and every colleague. Together with UC-T3 this is the same question: where does a teacher's own material live.
+
+## UC-T5: See what is missing and what still has to be assessed
+
+**Today**
+- Curriculum, a grade: pages that are gone, presentations still to assess, GKs whose coverage is derived from the ticks.
+- Board of a class with a key date: per block what was held and what was assessed by that day; per GK a state (held, begun, open, assessed).
+- Gradebook: which KKs each column assesses, and per student the KKs not assessed yet. A course owes the KKs of the blocks its class teaches in its grade, without those the class struck.
+- Lesson log: a warning for a coming lesson that is not prepared; planned graded work that is still missing.
+
+**Missing**
+- **No one list.** "What is missing" is told in four places with four meanings (no material, not planned, not held, not assessed). The teacher's question is one: what do I still have to do in this class in this subject.
+- A GK with no KK, and a KK no block carries, are told only on the curriculum's pages, not where the teacher plans.
+
+## UC-T6: Hold lessons and mark progress
+
+**Today**
+- In the lesson log an entry is marked as held; one reached part-way continues in the next lesson; everything from a lesson on can be shifted. The board's filling and the distance to the lesson plan follow from it.
+
+**Missing**
+- Nothing known. To check with the other use cases: whether marking is reachable from the page the teacher is on when the lesson ends.
