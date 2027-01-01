@@ -6,13 +6,13 @@ Proposed by Claude and answered by Gerald (2027-01-01). `Today` is as in the oth
 
 **Wants:** improve the line, over the summer or in March, without the instance rebuilding what classes already planned and held.
 
-**Decided:** the years of classes that exist are rebuilt by hand, or by an LLM over MCP. Nothing follows by itself.
+**Decided:** a class that was never replanned for itself follows its line and gets the change. A class that was replanned holds a copy and does not; it is rebuilt by hand, or by an LLM over MCP.
 
 **Today**
-- The opposite: a class stores only its departure and follows every later change of the school's standard.
+- A class stores single departures and follows the school's standard in everything else, also after it departed.
 
 **Missing**
-- Lines at all. And the answer to "follow or copy" (`gaps.md`): what a class holds of its line once it has started.
+- Lines at all, and the cut: a class that turns from following into a copy at its first change of its own, and says so.
 - For the LLM: tools that read a line and a class's year side by side and change the class's year.
 
 ## UC-M2: Two teachers, one course
@@ -70,7 +70,3 @@ This is the takeover (UC-O1 to UC-O4) at any day of the year, not only between g
 
 **Missing**
 - **Being told.** The teacher sees it only when they open the board of that class. Nothing says "since yesterday `JPA Basics` in `5CHIF` stands before `SQL: Joins`".
-
-## Lehrstoffverteilung handed in (candidate, open)
-
-Not UC-F2 (the AV arranges the GKs between subjects), which Gerald took it for. Meant is the paper a teacher hands in to the AV or the director at the start of a school year: per course, which matter in which weeks. The instance would hold everything for it once a course has a lesson plan; nothing prints or hands it over. Open: whether the school asks for it at all.

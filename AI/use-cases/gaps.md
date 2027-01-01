@@ -18,7 +18,8 @@
 - **The FV proposes blocks and KKs** (and with them which block covers which KK): that is the FV's template.
 - **Today's KKs of `WMC` are the FV's first proposal for `WMC`.**
 - **The AV is told** when a GK has no KK in a line, and when a class will not have covered a GK by the end: as a warning during the year, while something can still be done, not at the end of grade 5.
-- **A line that changes does not rebuild the years of the classes that follow it.** Existing class years are rebuilt by hand, or by an LLM over MCP.
+- **A class follows its line until it is planned anew for itself; from then on it holds a copy.** A class in which nothing had to be replanned out of turn follows the teacher's line and every change of it. The first change made for that class alone cuts it loose: it then holds its own copy, and later changes of the line do not reach it; such a class is rebuilt by hand, or by an LLM over MCP. This is how Gerald works today. It is not the class layer of `class-curriculum`, which stores single departures and keeps following in everything else.
+- **No Lehrstoffverteilung is handed in** at this school; the candidate is dropped.
 - **Team teaching:** the teachers agree on one line, possibly a new one made for that year. A line can have several owners (Gerald and Franz made theirs that way; Gerald teaches on with the result).
 - **The UI of the curriculum's pages is liked as it is** and is the look to keep in the rebuild.
 - **Two regulations:** at any grade a subject has one curriculum, over the whole run two. How they are held follows from how amendments arrive, see below.
@@ -52,7 +53,7 @@ start date on a class.
 
 ## Open questions for Gerald
 
-- **Follow or copy:** a class's years are not rebuilt when its line changes. Is the class's plan then a copy of the line taken at a moment (and the class layer of `class-curriculum`, which stores only the departure and follows, goes), or does a class follow its line for what is still ahead and keep what is held?
+- **Cut loose, and back:** does the class say that it no longer follows its line, and what differs? Can it be put back onto the line, losing its own changes?
 - **Other subjects step in:** when a class will not cover a GK of one subject, can a block of another subject cover it? That is a link across subjects that nothing holds today.
 - **Vertiefungen:** a slower class leaves deepenings out. Is a deepening a marked part of a block (optional pages or KKs), or simply a block of its own?
 - **What becomes of the ticks on pages:** do they stay as a detail below the link from block to KK, or go?
