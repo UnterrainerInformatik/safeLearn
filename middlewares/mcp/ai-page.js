@@ -289,7 +289,7 @@ Once connected, suggest one of these to the user:
   core skill \`generate-lesson-plan\` from the curriculum and the pace of earlier years, after the teacher has seen it;
   \`update_course\` chooses one for a course (\`lessonPlanId\`), and \`get_lesson_log\` then carries the lesson plan
   each open lesson shows and how far the class is from it.
-- **Fotos importieren** (importing student photos, an admin's holding \`student-images\`): the core skill
+- **Fotos importieren** (importing student photos, for a teacher holding \`student-images\`: the own classes, an admin every class): the core skill
   \`import-student-photos\` exports them in the teacher's WebUntis tab, uploads the file straight to a one-time URL
   (never through the conversation), shows the counts per class and stores them only after the teacher agrees.
 

@@ -6,7 +6,7 @@
  * for a teacher's LLM.
  *
  * Each tool is an adapter over what the matching browser route calls (design
- * D4): the same gate (`requireTeacher`, `requireAdmin`, `requirePhotoAdmin`),
+ * D4): the same gate (`requireTeacher`, `requireAdmin`, `requirePhotoImport`),
  * the same class scope (`classScope`, a record of a class the teacher is not
  * entered in is one there is none of), the same service function, and the
  * same effects through `actions.js` (live views, the students' streams). No
@@ -48,12 +48,11 @@ async function asToolRefusal(req, thrown) {
   return new ToolRefusal(status, readableMessage(error, i18n), problems);
 }
 
-/** The checks of each gate (mcp-write-tools D2): `requireTeacher`, `requireAdmin`, `requirePhotoAdmin`. */
+/** The checks of each gate (mcp-write-tools D2): `requireTeacher`, `requireAdmin`, `requirePhotoImport`. */
 const gates = Object.freeze({
   teacher: async (req) => Boolean(identityOf(req)) && (await actsAsTeacher(req)),
   admin: async (req) => Boolean(identityOf(req)) && (await actsAsTeacher(req)) && (await actsAsAdmin(req)),
-  photoAdmin: async (req) =>
-    Boolean(identityOf(req)) && (await actsAsTeacher(req)) && (await actsAsAdmin(req)) && (await holdsStudentImages(req)),
+  photoImport: async (req) => Boolean(identityOf(req)) && (await actsAsTeacher(req)) && (await holdsStudentImages(req)),
 });
 
 /** Runs `fn` behind `gate`: refused with 403 like its route refuses, refusals turned into tool refusals. */
@@ -72,8 +71,8 @@ async function asGate(gate, req, fn) {
 export const asTeacher = (req, fn) => asGate("teacher", req, fn);
 /** Runs `fn` as an admin of `req`: refused like `requireAdmin` refuses. */
 export const asAdmin = (req, fn) => asGate("admin", req, fn);
-/** Runs `fn` as a photo admin of `req`: refused like `requirePhotoAdmin` refuses. */
-export const asPhotoAdmin = (req, fn) => asGate("photoAdmin", req, fn);
+/** Runs `fn` as a teacher holding `student-images`: refused like `requirePhotoImport` refuses. */
+export const asPhotoImport = (req, fn) => asGate("photoImport", req, fn);
 
 /**
  * The tools over the database `db`. Each handler gets `{ req }`, a function
@@ -87,7 +86,7 @@ export function examTools(db, { directory = heldDirectory, photoImports = create
   const seen = async (req, kind, value) => visibleRecord(db, await classScope(db, req), kind, value);
   /**
    * A tool whose handler runs behind its `gate` (`teacher` unless it names
-   * `admin` or `photoAdmin`) with a fresh request of the call.
+   * `admin` or `photoImport`) with a fresh request of the call.
    */
   const tool = ({ gate = "teacher", ...definition }) => ({
     ...definition,

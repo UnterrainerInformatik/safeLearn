@@ -193,6 +193,7 @@ export const secondAccounts = {
   SAFELEARN_TEST_STUDENT_USER: "student2",
   SAFELEARN_TEST_TEACHER_USER: "teacher2",
   SAFELEARN_TEST_ADMIN_USER: "admin2",
+  SAFELEARN_TEST_PHOTO_TEACHER_USER: "phototeacher2",
 };
 
 /**

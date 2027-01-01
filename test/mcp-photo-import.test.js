@@ -1,8 +1,9 @@
 /**
  * The photo import over MCP (`mcp-photo-import`, mcp-write-tools D9): the
  * tools as the endpoint calls them, and the one-time upload route on a real
- * HTTP server - only a photo admin may import, the token works once and only
- * for 15 minutes, a photo that is no usable image fails alone, nothing is
+ * HTTP server - only a teacher holding `student-images` may import, within
+ * the own classes unless an admin, the token works once and only for 15
+ * minutes, a photo that is no usable image fails alone, nothing is
  * stored before the confirmation, and no answer carries a name or an image.
  *
  * No Keycloak: the callers' roles come from their directory groups, the
@@ -16,12 +17,14 @@ import path from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import express from "express";
 
+import { createClass, createYear } from "../exam/classes.js";
 import { openDatabase } from "../exam/db.js";
 import { examTools } from "../exam/mcp-tools/index.js";
 import { createPhotoImports, photoImportTtlMs, photoUploadHandler, uploadPath } from "../exam/photo-imports.js";
 import { photoLimitBytes } from "../exam/photos.js";
 import { mcpRequestFor } from "../middlewares/mcp/auth.js";
 import { ToolRefusal } from "../middlewares/mcp/errors.js";
+import { enterTeacher } from "./exam-fixtures.js";
 
 function claims(username, ldap) {
   return { active: true, aud: ["safelearn-mcp"], exp: Math.floor(Date.now() / 1000) + 300, preferred_username: username, name: username, ldap };
@@ -31,6 +34,7 @@ const photoAdmin = claims("tadmin", "CN=Admin,OU=Teachers,OU=Admin,OU=student-im
 const otherPhotoAdmin = claims("tother", "CN=Other,OU=Teachers,OU=Admin,OU=student-images,DC=example");
 const adminWithoutRole = claims("tplain", "CN=Plain,OU=Teachers,OU=Admin,DC=example");
 const teacherWithRole = claims("tdent", "CN=Dent,OU=Teachers,OU=student-images,DC=example");
+const teacherWithoutRole = claims("tnone", "CN=None,OU=Teachers,DC=example");
 
 /** A JPEG's header as far as the check reads it, `padding` bytes larger. */
 function jpeg(width, height, padding = 0) {
@@ -85,10 +89,15 @@ describe("the photo import over MCP", () => {
   let tools;
   let server;
   let origin;
+  let ownClass;
 
   before(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "safelearn-mcp-photos-"));
     ({ db } = openDatabase(path.join(dir, "exam.sqlite")));
+    // `tdent` is entered in 4ahif, whose roster holds its four students; 4bhif and 5ahif are nobody's.
+    const year = createYear(db, { name: "2026/27", startsOn: "2026-09-07", summerStartsOn: "2027-02-15", endsOn: "2027-07-02" });
+    ownClass = createClass(db, year.id, { name: "4ahif", students: ["amaier", "bhuber", "lgruber1", "lgruber2"].map((username) => ({ username })) });
+    enterTeacher(db, ownClass.id, "tdent");
     clock = { now: Date.parse("2026-12-08T08:00:00Z") };
     store = createPhotoImports({ now: () => clock.now });
     const directory = () => ({ people, state: "ready" });
@@ -137,8 +146,8 @@ describe("the photo import over MCP", () => {
     assert.ok(!/base64|data:image|\/9j\//.test(text), `${what} holds image data`);
   }
 
-  test("is refused to an admin without student-images and to a teacher with it who is no admin", async () => {
-    for (const who of [adminWithoutRole, teacherWithRole]) {
+  test("is refused to an admin and to a teacher without student-images", async () => {
+    for (const who of [adminWithoutRole, teacherWithoutRole]) {
       for (const [name, args] of [["begin_photo_import", {}], ["get_photo_import", { importId: 1 }], ["confirm_photo_import", { importId: 1 }], ["discard_photo_import", { importId: 1 }]]) {
         assert.equal((await refusal(call(name, args, who))).status, 403, `${who.preferred_username}: ${name}`);
       }
@@ -181,6 +190,48 @@ describe("the photo import over MCP", () => {
     );
     assert.equal((await refusal(call("confirm_photo_import", { importId: started.importId }))).status, 404, "a second confirmation");
     assert.ok(second.key, "the other ambiguous photo was skipped");
+  });
+
+  test("A teacher without admin imports the own class; another class in the export is unmatched", async () => {
+    const started = await call("begin_photo_import", {}, teacherWithRole);
+    const uploaded = await upload(started.uploadUrl);
+    assert.equal(uploaded.status, 200, uploaded.text);
+    assert.ok(!/cwolf|dberg/.test(uploaded.text), "the upload's answer names nobody of another class");
+    const report = await call("get_photo_import", { importId: started.importId }, teacherWithRole);
+    assert.deepEqual(report.classes, {
+      "4AHIF": { matched: 2, ambiguous: 2, unmatched: 0, failed: 0, replacing: 0 },
+      "4BHIF": { matched: 0, ambiguous: 0, unmatched: 2, failed: 0, replacing: 0 },
+      "5AHIF": { matched: 0, ambiguous: 0, unmatched: 1, failed: 1, replacing: 0 },
+    });
+    assert.ok(!/cwolf|dberg/.test(JSON.stringify(report)), "no candidate outside the teacher's classes is named");
+    assert.equal((await refusal(call("confirm_photo_import", { importId: started.importId, choices: [{ key: report.ambiguous[0].key, username: "cwolf" }] }, teacherWithRole))).status, 400, "a choice outside is no candidate");
+    const confirmed = await call("confirm_photo_import", { importId: started.importId, choices: [{ key: report.ambiguous[0].key, username: "lgruber2" }] }, teacherWithRole);
+    assert.deepEqual(confirmed, { stored: 3, skipped: 1, unmatched: 3, failed: 1 });
+    assert.deepEqual(
+      db.prepare("SELECT username, imported_by FROM student_photo ORDER BY username").all().map((row) => [row.username, row.imported_by]),
+      [["amaier", "tdent"], ["bhuber", "tdent"], ["lgruber2", "tdent"]],
+      "the photos of the own class only"
+    );
+  });
+
+  test("Taken out of the class before confirming: refused, nothing stored", async () => {
+    const started = await call("begin_photo_import", {}, teacherWithRole);
+    await upload(started.uploadUrl);
+    db.prepare("DELETE FROM class_teacher WHERE class_id = ? AND username = 'tdent'").run(ownClass.id);
+    try {
+      assert.equal((await refusal(call("confirm_photo_import", { importId: started.importId }, teacherWithRole))).status, 403);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM student_photo").get().n, 0, "no photo is stored");
+      assert.equal((await call("get_photo_import", { importId: started.importId }, teacherWithRole)).state, "uploaded", "the import is left to expire");
+
+      // Started while entered in no class: the upload matches nobody.
+      const empty = await call("begin_photo_import", {}, teacherWithRole);
+      await upload(empty.uploadUrl);
+      const report = await call("get_photo_import", { importId: empty.importId }, teacherWithRole);
+      assert.equal(Object.values(report.classes).reduce((sum, counts) => sum + counts.matched + counts.ambiguous, 0), 0);
+      assert.deepEqual(await call("confirm_photo_import", { importId: empty.importId }, teacherWithRole), { stored: 0, skipped: 0, unmatched: 7, failed: 1 });
+    } finally {
+      enterTeacher(db, ownClass.id, "tdent");
+    }
   });
 
   test("counts a photo that replaces a stored one, and refuses a choice that is no candidate", async () => {

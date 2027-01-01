@@ -9536,6 +9536,8 @@ describe("students' photos", () => {
     await click(page, ".sl-exam-photos-store");
     await page.waitForSelector(".sl-exam-photos-stored", { timeout: 20000 });
     assert.match(await page.$eval(".sl-exam-photos-stored", (p) => p.textContent), /\b1\b/, "the page reports one photo stored");
+    await page.waitForSelector(".sl-exam-photos-summary .sl-exam-photos-delete", { timeout: 10000 });
+    assert.ok(await page.$(".sl-exam-photos-without"), "an admin is told of the photos without a person");
 
     // The sheet: the photo before the name, the initials for the unknown username.
     await openPage(page, `/exam/courses/${course.id}/gradebook`, `.sl-exam-sheet tr .sl-exam-person-photo img`);
@@ -9589,6 +9591,44 @@ describe("students' photos", () => {
     // The class's roster, photo and initials beside the names.
     await openPage(page, `/exam/classes/${classId}`, `.sl-exam-roster .sl-exam-person-photo img[src*="/exam/photos/${username}?"]`);
     assert.ok(await page.$(".sl-exam-roster .sl-exam-person-initials[data-initials]"), "the roster's student without a photo shows initials");
+  });
+
+  // photo-import-without-admin: the import needs the role and a class, not `admin`.
+  test("a teacher holding student-images without admin finds Photos under Misc, imports for an own class and is offered no deletion", async () => {
+    const photoTeacher = await sharedSession("photoTeacher");
+    await setPreferences(photoTeacher, {});
+    seedTeacher(classId, photoTeacher.username);
+    const page = photoTeacher.page;
+    const username = student.username.toLowerCase();
+    // Generated pictures named after usernames: the class's student, and a student of the
+    // directory (docs-development.md) who is on no roster this teacher sees.
+    const outside = "student5b";
+    const entries = [{ key: "a", file: `${outside}.png` }];
+    const forAdmin = (await fetchAs(admin, "/exam/api/photos/match", { method: "POST", body: { entries } })).json;
+    assert.deepEqual(forAdmin.matched.map((match) => match.person.username), [outside], "an admin matches that student");
+    const forTeacher = (await fetchAs(photoTeacher, "/exam/api/photos/match", { method: "POST", body: { entries } })).json;
+    assert.deepEqual([forTeacher.matched, forTeacher.unmatched], [[], [{ key: "a" }]], "the teacher's matching does not know them");
+    writeFileSync(path.join(scratch, `${username}.png`), tallPng(134, 200));
+    writeFileSync(path.join(scratch, `${outside}.png`), tallPng(134, 200));
+    await openPage(page, `/exam/photos?year=${yearId}`, ".sl-exam-photos input[type=file]");
+    const misc = (await readMenus(page)).misc;
+    assert.ok(misc?.entries.find((entry) => entry.name === "photos")?.selected, "the Misc list offers Photos to a teacher holding the role, and marks it");
+    const input = await page.$(".sl-exam-photos input[type=file]");
+    await input.uploadFile(path.join(scratch, `${username}.png`), path.join(scratch, `${outside}.png`));
+    await page.waitForSelector(".sl-exam-photos-store", { timeout: 20000 });
+    const lists = await page.$$eval(".sl-exam-photos-matching h3", (headings) => headings.map((heading) => Number(heading.textContent.match(/\d+/)[0])));
+    assert.deepEqual(lists, [1, 0, 1], "the own class's student is matched, anyone outside is unmatched");
+    await click(page, ".sl-exam-photos-store");
+    await page.waitForSelector(".sl-exam-photos-stored", { timeout: 20000 });
+    assert.match(await page.$eval(".sl-exam-photos-stored", (p) => p.textContent), /\b1\b/, "the page reports one photo stored");
+    // The summary after the import: the own class's photo, and nothing to delete with.
+    await page.waitForFunction(() => /\b1\b/.test(document.querySelector(".sl-exam-photos-summary .sl-exam-photos-total")?.textContent ?? ""), { timeout: 10000 });
+    assert.equal(await page.$(".sl-exam-photos-delete"), null, "no delete control");
+    assert.equal(await page.$(".sl-exam-photos-without"), null, "no photos without a person");
+    const summary = (await fetchAs(photoTeacher, "/exam/api/photos/summary")).json;
+    assert.deepEqual([summary.total, summary.withoutPerson, summary.mayDelete], [1, null, false]);
+    assert.equal((await fetchAs(photoTeacher, "/exam/api/photos/delete", { method: "POST", body: { scope: "all", expected: 1 } })).status, 403, "the deletion is an admin's");
+    assert.equal((await fetchAs(photoTeacher, `/exam/photos/${username}`)).status, 200, "the imported photo is served to its importer");
   });
 
   test("a teacher without the role sees initials and asks for no photo; a student gets 403 for every photo", async () => {

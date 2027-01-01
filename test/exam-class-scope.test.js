@@ -470,6 +470,11 @@ describe("a teacher of another class", () => {
       }
       assert.equal((await app.ask("/photos/anna", "tdent", "teacher,student-images")).status, 200, "the own class's photo is served");
       assert.equal((await app.ask("/photos/foreignkid", "tdent", "teacher,student-images")).status, 404, "the foreign class's is not");
+      // The photo route serves by the helper the import asks too (photo-import-without-admin D2).
+      db.prepare("UPDATE roster_entry SET left_at = ? WHERE username = 'anna'").run("2026-11-28T08:00:00.000Z");
+      assert.equal((await app.ask("/photos/anna", "tdent", "teacher,student-images")).status, 200, "a roster entry marked as left still counts");
+      assert.equal((await app.ask("/photos/foreignkid", "boss", "teacher,admin,student-images")).status, 200, "an admin is served every photo");
+      assert.equal((await app.ask("/photos/anna", "nobodys", "teacher,student-images")).status, 404, "a teacher entered in no class is served none");
     } finally {
       await app.close();
     }

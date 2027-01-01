@@ -1,6 +1,6 @@
 ---
 name: import-student-photos
-description: Import the official student photos from WebUntis into a safeLearn instance, end to end, for an admin who holds the student-images role. Use this whenever the user wants to import, refresh or update Schülerfotos, student photos or WebUntis-Fotos in safeLearn, asks to "die Fotos der 4AHIF holen", or names /exam/photos together with WebUntis. The photos never pass through the conversation - the export file goes straight from disk to the instance.
+description: Import the official student photos from WebUntis into a safeLearn instance, end to end, for a teacher who holds the student-images role (the own classes; an admin every class). Use this whenever the user wants to import, refresh or update Schülerfotos, student photos or WebUntis-Fotos in safeLearn, asks to "die Fotos der 4AHIF holen", or names /exam/photos together with WebUntis. The photos never pass through the conversation - the export file goes straight from disk to the instance.
 ---
 
 # Import student photos from WebUntis
@@ -21,8 +21,10 @@ The photos are of real students. Three rules hold for the whole run:
 1. The safeLearn MCP server of the instance must be connected and offer `begin_photo_import`,
    `get_photo_import`, `confirm_photo_import` and `discard_photo_import`. If it does not, stop: the
    instance is too old, or its exam module is off.
-2. Only an admin holding the client role `student-images` may import. A `403` from
-   `begin_photo_import` means the teacher lacks one of them - tell them so and stop. Do not retry.
+2. Only a teacher holding the client role `student-images` may import. A `403` from
+   `begin_photo_import` means the teacher lacks the role - tell them so and stop. Do not retry.
+   A teacher who is no admin imports for their own classes only: the students on the roster of a
+   class they are entered in. An admin holding the role imports for every class.
 3. Ask which classes to import, for example `4AHIF, 4BHIF`.
 
 ## 2. Export the photos in WebUntis
@@ -65,13 +67,17 @@ For each ambiguous photo the report gives a `key`, its class and the candidates'
 teacher which username is right, or whether to skip it. Do not guess.
 
 Unmatched photos are never stored - usually a student not (yet) in the directory or a name spelt
-differently. Mention them; nothing more is needed.
+differently. For a teacher who is no admin, every photo of a class they are not entered in, or of
+a student not yet on their class's roster, is unmatched too: say so when a whole class comes back
+unmatched, and that an admin can import it. Mention them; nothing more is needed.
 
 ## 5. Confirm or discard
 
 - The teacher agrees: call `confirm_photo_import` with `importId` and `choices` (`[{ key, username }]`
   for the ambiguous ones decided). Report how many were stored and skipped.
 - The teacher declines: call `discard_photo_import`.
+- A `403` from `confirm_photo_import` means the teacher was taken out of a class since the upload;
+  nothing was stored. Do not retry: start a new import.
 
 An import not confirmed within 15 minutes of the upload is dropped by the instance.
 

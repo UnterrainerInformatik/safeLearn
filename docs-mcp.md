@@ -5,9 +5,9 @@ HTTP). A teacher tells an LLM tool such as Claude Code "verbinde Dich mit https:
 with the instance's usual login, and from then on the tool works against that instance with exactly that teacher's
 rights: it reads the course material the teacher may see, works with the question pool, puts tests together and
 runs sittings, enters results into the gradebook and releases them, and gets the safeLearn skills that match the
-server's version. An admin also prepares a school year - classes, rosters, teachers, courses - and closes it; an
-admin holding `student-images` imports the students' photos from WebUntis, the file going straight from disk to the
-instance.
+server's version. An admin also prepares a school year - classes, rosters, teachers, courses - and closes it; a
+teacher holding `student-images` imports the photos of their own classes' students from WebUntis (an admin with the
+role: of every student), the file going straight from disk to the instance.
 
 This document is the developer and operator view. The page an LLM reads to set itself up is the instance's own
 `/ai`.
@@ -172,7 +172,7 @@ the same class scope (a record of a class the teacher is not entered in is one t
 | `set_assignment_closed` | yes, only with a platform that closes assignments | `PUT /exam/api/assessments/:id/assignment/window` - closes (`closed: true`) or reopens a column's assignment for new acceptances, as the teacher's switch; a platform failure leaves it out of date (`stale`) with the reason, never refuses; no assignment or a closed year `409` |
 | `retry_project_teams` | yes, only with a platform that keeps teams | `POST /exam/api/projects/:id/teams/retry` - sends a project's failed or out-of-date group assignments again, then brings its group teams in line with its groups; no group assignment `409` |
 | `sync_roster` | yes, only with a platform that syncs rosters | `POST /exam/api/courses/:id/submission/roster/plan`, `…/roster/apply` - without `apply` the plan of a bound course (lines grouped as link, invite, fillIn, accepted, resend, needsYou, left, and a `planId` for 15 minutes), with `apply`, `planId`, `untick` (line ids) and `picks` (`{ lineId: username }` for needsYou rows) it applies it; never removes a row, member or invitation; an unknown or expired plan `409` |
-| `begin_photo_import`, `get_photo_import`, `confirm_photo_import`, `discard_photo_import` | yes (`get_…`: no), admin with `student-images` | the photo import page, see below |
+| `begin_photo_import`, `get_photo_import`, `confirm_photo_import`, `discard_photo_import` | yes (`get_…`: no), teacher with `student-images`: the own classes, an admin every class | the photo import page, see below |
 | `get_conventions` | no | the instance's conventions for teaching material, see below |
 | `list_skills`, `get_skill_bundle` | no | see below |
 
@@ -183,12 +183,15 @@ admin's, photos never travel in tool arguments, and `get_calendar` is read befor
 They tell the client to call `get_conventions` before it writes or looks for teaching material.
 
 **The photo import** never passes an image through a tool. `begin_photo_import` returns a one-time upload URL
-(`POST /exam/api/photo-imports/<token>`, valid 15 minutes, bound to the admin who started it). The client sends the
+(`POST /exam/api/photo-imports/<token>`, valid 15 minutes, bound to the teacher who started it). The client sends the
 WebUntis export file there straight from disk; the route is mounted ahead of every browser session and authorized by
 the token alone, reads up to 20 MB, checks each photo as the page does and matches the names once. The import is
 held in memory - nothing is stored, and it is gone after a restart - until `confirm_photo_import` stores the matched
 photos plus the ambiguous ones chosen, in one transaction. Every answer gives counts per class and, for ambiguous
-photos, candidate usernames; never a name or an image.
+photos, candidate usernames; never a name or an image. An import started by a teacher who is no admin matches only
+the students of that teacher's classes (on a roster of a class they are entered in), so photos of other classes count
+as unmatched; `confirm_photo_import` asks the caller's classes again and is refused with `403`, storing nothing, when a
+photo to be stored is no longer within them.
 
 Every tool carries `readOnlyHint` and `destructiveHint`. A call the route would answer with `400`, `403`, `404`,
 `409` or `422` comes back as a tool result with `isError: true`: the message, then one `field: message` (or

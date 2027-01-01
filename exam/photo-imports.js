@@ -11,12 +11,19 @@
  * gives counts and usernames only - no name, no image. Confirming stores the
  * matched photos and the chosen ambiguous ones in one transaction and drops
  * the import; discarding or expiry drops it without storing anything.
+ *
+ * The upload has no session, so an import carries its starter's scope
+ * (photo-import-without-admin D6): `begin` records whether the starter sees
+ * every class, the upload matches within the students the starter imports
+ * for, read from the database at that moment, and confirming asks the
+ * confirming request's students again.
  */
 
 import { randomBytes } from "node:crypto";
 import express from "express";
 
-import { ConflictError, inTransaction, InvalidInputError, NotFoundError, readableMessage } from "./classes.js";
+import { ConflictError, ForbiddenError, inTransaction, InvalidInputError, NotFoundError, readableMessage } from "./classes.js";
+import { everyStudent, isPhotoStudent, studentsOfTeacher } from "./gate.js";
 import { checkPhoto, matchPhotos, photoUsername, storePhoto } from "./photos.js";
 import { i18nOf } from "../i18n/server.js";
 
@@ -34,8 +41,9 @@ export const uploadPath = (token) => `/exam/api/photo-imports/${token}`;
 
 /**
  * A store of photo imports. `now` answers the time in ms; the checks pass
- * their own. Each import is `{ id, token, owner, expiresAt, state, held }`:
- * `state` is `waiting` until the upload and `uploaded` after it.
+ * their own. Each import is `{ id, token, owner, everyClass, expiresAt,
+ * state, held }`: `state` is `waiting` until the upload and `uploaded` after
+ * it, `everyClass` whether its starter saw every class when it began.
  */
 export function createPhotoImports({ now = () => Date.now() } = {}) {
   const imports = new Map();
@@ -45,10 +53,10 @@ export function createPhotoImports({ now = () => Date.now() } = {}) {
   const live = (entry) => (entry && !expired(entry) ? entry : null);
 
   return {
-    /** Starts an import for `owner`: its id, its token and when it expires. */
-    begin(owner) {
+    /** Starts an import for `owner`, who sees every class or not: its id, its token and when it expires. */
+    begin(owner, { everyClass = false } = {}) {
       lastId += 1;
-      const entry = { id: lastId, token: randomBytes(32).toString("base64url"), owner, expiresAt: now() + photoImportTtlMs, state: "waiting", held: null };
+      const entry = { id: lastId, token: randomBytes(32).toString("base64url"), owner, everyClass: everyClass === true, expiresAt: now() + photoImportTtlMs, state: "waiting", held: null };
       imports.set(entry.id, entry);
       return entry;
     },
@@ -105,10 +113,11 @@ function className(value) {
 
 /**
  * Reads an uploaded export into what an import holds: per key the photo's
- * bytes and class, the failed keys, and the matching's verdict. Refused as
- * malformed when the file is not an export of the expected format.
+ * bytes and class, the failed keys, and the matching's verdict within
+ * `students` (`photoStudents`). Refused as malformed when the file is not an
+ * export of the expected format.
  */
-export function readExport(db, people, body) {
+export function readExport(db, people, body, students = everyStudent) {
   if (body === null || typeof body !== "object" || body.format !== exportFormat.format || body.version !== exportFormat.version || !Array.isArray(body.students)) {
     throw new InvalidInputError("exam.errors.photos.exportFormat");
   }
@@ -129,7 +138,7 @@ export function readExport(db, people, body) {
       failed.push({ key, class: klass });
     }
   });
-  const verdict = matchPhotos(people, entries);
+  const verdict = matchPhotos(people, entries, students);
   return { photos, failed, matched: verdict.matched, ambiguous: verdict.ambiguous, unmatched: verdict.unmatched };
 }
 
@@ -169,8 +178,13 @@ export function importReport(db, entry) {
  * username chosen from their candidates (`choices`: `[{ key, username }]`),
  * in one transaction, as `importedBy`; then drops the import. Answers how
  * many were stored and how many ambiguous ones were skipped.
+ *
+ * `students` is whose photo the confirming request imports now: with one
+ * photo to be stored outside it - the teacher was taken out of a class since
+ * the upload - the confirmation is refused with 403, nothing is stored and
+ * the import is left to expire.
  */
-export function confirmImport(db, store, entry, choices, importedBy) {
+export function confirmImport(db, store, entry, choices, importedBy, students = everyStudent) {
   if (entry.state !== "uploaded") throw new ConflictError("exam.errors.photos.notUploaded");
   const { photos, matched, ambiguous, unmatched, failed } = entry.held;
   const chosen = new Map();
@@ -184,6 +198,7 @@ export function confirmImport(db, store, entry, choices, importedBy) {
   });
   if (problems.length > 0) throw new InvalidInputError("exam.errors.photos.choice", { key: String(choices[problems[0].index]?.key ?? "") });
   const writes = [...matched.map(({ key, person }) => [key, person.username]), ...chosen.entries()];
+  if (writes.some(([, username]) => !isPhotoStudent(students, username))) throw new ForbiddenError("Forbidden");
   inTransaction(db, () => {
     for (const [key, username] of writes) storePhoto(db, username, photos.get(key).bytes, importedBy);
   });
@@ -227,7 +242,9 @@ export function photoUploadHandler({ db, store, directory }) {
         return;
       }
       try {
-        const held = readExport(db, directory().people, req.body);
+        // Within the students the starter imports for, as the database has them now.
+        const students = entry.everyClass ? everyStudent : studentsOfTeacher(db, entry.owner);
+        const held = readExport(db, directory().people, req.body, students);
         store.hold(entry, held);
         res.json(importReport(db, entry));
       } catch (thrown) {

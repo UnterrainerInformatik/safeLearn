@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets an admin's LLM import student photos from WebUntis end to end with a core skill, without image data ever passing through the model: tools steer the import, the file goes straight from disk to the instance.
+Lets the LLM of a teacher holding `student-images` import student photos from WebUntis end to end with a core skill, without image data ever passing through the model: tools steer the import, the file goes straight from disk to the instance.
 
 ## Requirements
 

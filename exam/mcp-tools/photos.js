@@ -1,6 +1,7 @@
 /**
- * The tools of the photo import over MCP (`mcp-photo-import`), a photo
- * admin's (gate `photoAdmin`: an admin holding `student-images`). Image data
+ * The tools of the photo import over MCP (`mcp-photo-import`), for a teacher
+ * holding `student-images` (gate `photoImport`): within the own classes, and
+ * for every student when the teacher is an admin. Image data
  * never passes through them: `begin_photo_import` hands out a one-time upload
  * URL the export file goes to straight from disk, and every answer gives
  * counts and usernames only (mcp-write-tools D9).
@@ -8,7 +9,7 @@
 
 import { z } from "zod";
 
-import { identityOf } from "../gate.js";
+import { classScope, identityOf, photoStudents } from "../gate.js";
 import { confirmImport, importReport, photoImportTtlMs, photoUploadLimit, uploadPath } from "../photo-imports.js";
 import { id, reads, writes } from "./shared.js";
 
@@ -17,16 +18,16 @@ export function photoTools(db, { tool, photoImports }) {
     tool({
       name: "begin_photo_import",
       title: "Start a photo import",
-      gate: "photoAdmin",
+      gate: "photoImport",
       description:
-        "Admins holding student-images only. Starts an import of a WebUntis photo export (tools/webuntis-photos.js) and returns " +
+        "Teachers holding student-images only, for the students of their own classes; admins for all. Starts an import of a WebUntis photo export (tools/webuntis-photos.js) and returns " +
         "a one-time `uploadUrl`, valid 15 minutes: POST the export file there as JSON, straight from disk " +
         "(curl -X POST -H 'Content-Type: application/json' --data-binary @file <uploadUrl>). Never pass the file or an image " +
-        "through a tool. The upload answers with counts only.",
+        "through a tool. The upload answers with counts only; a photo of a student outside the caller's classes counts as unmatched.",
       inputSchema: {},
       annotations: writes,
-      handler: (args, req, context) => {
-        const entry = photoImports.begin(identityOf(req));
+      handler: async (args, req, context) => {
+        const entry = photoImports.begin(identityOf(req), { everyClass: (await classScope(db, req)).all });
         const path = uploadPath(entry.token);
         return {
           importId: entry.id,
@@ -40,7 +41,7 @@ export function photoTools(db, { tool, photoImports }) {
     tool({
       name: "get_photo_import",
       title: "Read a photo import",
-      gate: "photoAdmin",
+      gate: "photoImport",
       description:
         "Returns an import's state - `waiting` for its upload, or `uploaded` - and once uploaded the counts per class (matched, " +
         "ambiguous, unmatched, failed, replacing a stored photo) and, for each ambiguous photo, its key with the candidates' " +
@@ -52,22 +53,23 @@ export function photoTools(db, { tool, photoImports }) {
     tool({
       name: "confirm_photo_import",
       title: "Store an import's photos",
-      gate: "photoAdmin",
+      gate: "photoImport",
       description:
         "Stores the matched photos and each ambiguous one with the username chosen from its candidates (`choices`), in one " +
-        "step, replacing photos the students had; unmatched and failed ones are never stored. Then the import is gone. Ask the " +
-        "teacher first.",
+        "step, replacing photos the students had; unmatched and failed ones are never stored. Then the import is gone. Refused " +
+        "with 403, storing nothing, when a photo is no longer within the caller's classes. Ask the teacher first.",
       inputSchema: {
         importId: id("photo import"),
         choices: z.array(z.object({ key: z.string(), username: z.string() })).optional().describe("For ambiguous photos: the key and the chosen candidate."),
       },
       annotations: writes,
-      handler: ({ importId, choices }, req) => confirmImport(db, photoImports, photoImports.of(importId, identityOf(req)), choices ?? [], identityOf(req)),
+      handler: async ({ importId, choices }, req) =>
+        confirmImport(db, photoImports, photoImports.of(importId, identityOf(req)), choices ?? [], identityOf(req), await photoStudents(db, req)),
     }),
     tool({
       name: "discard_photo_import",
       title: "Discard a photo import",
-      gate: "photoAdmin",
+      gate: "photoImport",
       description: "Drops an import without storing anything.",
       inputSchema: { importId: id("photo import") },
       annotations: writes,

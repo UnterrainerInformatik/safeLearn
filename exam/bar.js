@@ -232,7 +232,8 @@ function miscEntries({ year, klass, course }, t, { photos, query }) {
  * `photos` stay on that page. `page` is the page's own name, shown on the
  * phone's line when no tab or entry is current. `t`
  * speaks the reader's language. `photos` offers the photo import, to a
- * session `requirePhotoAdmin` lets through (student-photos design D4).
+ * session `requirePhotoImport` lets through: a teacher holding
+ * `student-images` (photo-import-without-admin D1).
  * `scope` is the request's class scope, and `admin` whether it acts as an
  * admin, the only one offered a new class (class-bound-teachers, task 5.2).
  */
@@ -347,10 +348,11 @@ export const myCrumbs = (t) => [{ label: t("exam.my.title"), href: "/exam/my" }]
 export async function teacherShell({ db, startPage, req, title, context, kind, params, current = null }) {
   const { t } = await i18nOf(req);
   const heading = typeof title === "function" ? title(t) : title;
+  // The shell is a teacher's already (`teacherPage`), so the role alone decides about the photo import.
   const [images, admin, scope] = await Promise.all([holdsStudentImages(req), actsAsAdmin(req), classScope(db, req)]);
   const record = barRecord(db, context, scope);
   const body = `
-    ${renderBar(db, context, current, t, { photos: images && admin, scope, admin, page: heading })}
+    ${renderBar(db, context, current, t, { photos: images, scope, admin, page: heading })}
     <h1>${escapeHtml(heading)}</h1>
     ${embedPlaceholder(kind, params, t("app.embed.loading"))}`;
   // The module's own start page needs no way to itself.

@@ -87,8 +87,23 @@ const accounts = {
   },
 };
 
-/** The roles this harness knows how to log in as. */
+/** The roles every run of the content suite logs in as, once each. */
 export const knownRoles = Object.keys(accounts);
+
+/**
+ * Accounts beside those: logged in only by the check that asks for one, so
+ * they are not among `knownRoles`. `photoTeacher` is a teacher holding
+ * `student-images` without `admin`, for the photo import's own-classes side
+ * (`photo-import-without-admin`, docs-development.md).
+ */
+const extraAccounts = {
+  photoTeacher: {
+    username: process.env.SAFELEARN_TEST_PHOTO_TEACHER_USER || "phototeacher",
+    password: process.env.SAFELEARN_TEST_PHOTO_TEACHER_PASSWORD || "phototeacher",
+  },
+};
+const accountOf = (role) => accounts[role] ?? extraAccounts[role] ?? null;
+const everyRole = () => [...knownRoles, ...Object.keys(extraAccounts)].join(", ");
 
 /**
  * The hosts a page opened for a content check may talk to: the application
@@ -337,7 +352,7 @@ export async function restartApplication({ env } = {}) {
 export async function reauthenticate(session) {
   await session.page.goto(`${applicationUrl}${contentPath}`, { waitUntil: "domcontentloaded" });
   const identity = await readIdentity(session.page);
-  if (identity?.username !== accounts[session.role].username) {
+  if (identity?.username !== accountOf(session.role).username) {
     throw new Error(`The ${session.role} session did not come back after the restart (it is ${identity?.username ?? "nobody"}).`);
   }
 }
@@ -1038,9 +1053,9 @@ async function refuseForeignHosts(page, refused) {
  * on authenticated application content.
  */
 async function newSession(role, { confineToKnownHosts = false } = {}) {
-  const account = accounts[role];
+  const account = accountOf(role);
   if (!account) {
-    throw new Error(`Unknown role "${role}". Known roles: ${knownRoles.join(", ")}.`);
+    throw new Error(`Unknown role "${role}". Known roles: ${everyRole()}.`);
   }
 
   await ensureServer();
@@ -1098,8 +1113,8 @@ export async function openSession(role) {
  * address that was emitted.
  */
 export async function sharedSession(role) {
-  if (!accounts[role]) {
-    throw new Error(`Unknown role "${role}". Known roles: ${knownRoles.join(", ")}.`);
+  if (!accountOf(role)) {
+    throw new Error(`Unknown role "${role}". Known roles: ${everyRole()}.`);
   }
   let pending = sharedSessions.get(role);
   if (!pending) {

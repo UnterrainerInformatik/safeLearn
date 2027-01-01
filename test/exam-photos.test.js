@@ -8,8 +8,10 @@
  * person and the three deletions with their confirmed number; the photo route
  * for the role `student-images` and a class the session sees - a teacher, an admin and a student
  * without it refused, a teacher in student view with it served - with private
- * caching, a 404 without a photo; the import routes for the role and an
- * admin together; and the version per row in the gradebook sheet, the
+ * caching, a 404 without a photo; the import routes for a teacher holding
+ * the role - within the own classes, an admin for every student, a forged
+ * store request for another class refused - and the deletion for an admin
+ * alone; and the version per row in the gradebook sheet, the
  * student page, the live view and the correction table, a replaced photo
  * changing it and no row carrying it for a session without the role.
  *
@@ -146,6 +148,27 @@ describe("matching an import", () => {
     assert.equal(keyOf(() => matchPhotos(null, [])), "exam.errors.photos.directoryNotReady");
     assert.equal(keyOf(() => matchPhotos(people, [{ key: "x" }, { key: "x" }])), "exam.errors.photos.entries", "a key twice");
   });
+
+  test("within the students a session imports for: anyone outside is not there", () => {
+    const own = { all: false, usernames: new Set(["mmuster", "jhuber1"]) };
+    const { matched, ambiguous, unmatched } = matchPhotos(
+      people,
+      [
+        { key: "a", file: null, class: "5AHIF", familyName: "Muster", givenName: "Max" },
+        { key: "b", file: null, class: "5AHIF", familyName: "Brunner", givenName: "Anna Lena" },
+        { key: "c", file: null, class: "5AHIF", familyName: "Huber", givenName: "Julia" },
+        { key: "d", file: "kkern.jpg", class: "", familyName: "", givenName: "" },
+        { key: "e", file: null, class: "4BHIF", familyName: "Kern", givenName: "Karl" },
+        { key: "f", file: "mmuster.jpg", class: "", familyName: "", givenName: "" },
+      ],
+      own
+    );
+    assert.deepEqual(Object.fromEntries(matched.map(({ key, person: found }) => [key, found.username])), { a: "mmuster", c: "jhuber1", f: "mmuster" }, "an ambiguous photo with one candidate left in scope is matched");
+    assert.deepEqual(ambiguous, []);
+    assert.deepEqual(unmatched.map(({ key }) => key).sort(), ["b", "d", "e"], "A teacher who is no admin uploads another class: by file name and by class and names alike");
+    assert.ok(!JSON.stringify({ matched, ambiguous, unmatched }).includes("kkern"), "no candidate outside is named");
+    assert.deepEqual(matchPhotos(people, [{ key: "a", file: "mmuster.jpg" }], { all: false, usernames: new Set() }).unmatched, [{ key: "a" }], "a teacher of no class matches nobody");
+  });
 });
 
 describe("the photos held", () => {
@@ -157,6 +180,9 @@ describe("the photos held", () => {
     assert.deepEqual(summary.classes, [{ name: "4bhif", photos: 1 }, { name: "5ahif", photos: 2 }]);
     assert.deepEqual(summary.withoutPerson, ["gone1", "gone2"]);
     assert.equal(photoSummary(db, null).withoutPerson, null, "no directory, no list of photos without a person");
+    const narrowed = photoSummary(db, people, { all: false, usernames: new Set(["mmuster", "abrunner", "gone1"]) });
+    assert.deepEqual([narrowed.total, narrowed.classes, narrowed.withoutPerson], [3, [{ name: "5ahif", photos: 2 }], null], "What a teacher who is no admin is shown: the own students only, no photos without a person");
+    assert.equal(photoSummary(db, null, { all: false, usernames: new Set(["mmuster"]) }).total, 1, "narrowed without a directory too");
     assert.equal(keyOf(() => deletePhotos(db, people, { scope: "withoutPerson", expected: 1 })), "exam.errors.photos.countChanged", "a number that no longer fits deletes nothing");
     assert.equal(keyOf(() => deletePhotos(db, null, { scope: "withoutPerson", expected: 2 })), "exam.errors.photos.directoryNotReady");
     assert.deepEqual(deletePhotos(db, people, { scope: "withoutPerson", expected: 2 }), { deleted: 2 });
@@ -223,7 +249,7 @@ describe("the photo routes", () => {
     const handle = (fn) => (req, res, next) => Promise.resolve().then(() => fn(req, res, next)).catch(next);
     registerPhotoRoutes(router, { db, handle, startPage: () => "/index.html", directory: () => ({ configured: true, people }) });
     router.use((error, req, res, next) => {
-      const status = error.constructor.name === "InvalidInputError" ? 400 : error.constructor.name === "ConflictError" ? 409 : 500;
+      const status = { InvalidInputError: 400, ForbiddenError: 403, ConflictError: 409 }[error.constructor.name] ?? 500;
       res.status(status).json({ error: error.message });
     });
     storePhoto(db, "mmuster", jpeg(134, 200), "admin1");
@@ -270,20 +296,53 @@ describe("the photo routes", () => {
       const admin = "teacher,admin,student-images";
       assert.equal((await ask("/api/photos/summary", admin, { headers: { "X-View": "student" } })).status, 403, "an admin in student view does not import");
 
-      const put = (username, roles, body = jpeg(134, 200)) => ask(`/api/photos/${username}`, roles, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body });
-      const match = (roles) =>
-        ask("/api/photos/match", roles, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ entries: [{ key: "a", file: "kkern.jpg" }] }) });
-      for (const [roles, scenario] of [
-        ["teacher,student-images", "A teacher who is no admin"],
-        ["teacher,admin", "An admin without the role"],
+      const put = (username, roles, body = jpeg(134, 200), { view = {}, as = "someone" } = {}) =>
+        ask(`/api/photos/${username}`, roles, { method: "PUT", headers: { "Content-Type": "image/jpeg", ...view }, body }, as);
+      const match = (roles, { view = {}, as = "someone", entries = [{ key: "a", file: "kkern.jpg" }] } = {}) =>
+        ask("/api/photos/match", roles, { method: "POST", headers: { "Content-Type": "application/json", ...view }, body: JSON.stringify({ entries }) }, as);
+      const remove = (roles, body, view = {}) => ask("/api/photos/delete", roles, { method: "POST", headers: { "Content-Type": "application/json", ...view }, body: JSON.stringify(body) });
+      const studentView = { "X-View": "student" };
+      for (const [roles, scenario, view] of [
+        ["teacher", "A teacher without the role", {}],
+        ["teacher,admin", "An admin without the role", {}],
+        ["teacher,student-images", "A teacher in the student view", studentView],
+        ["student,student-images", "A student holding the role", {}],
       ]) {
-        assert.equal((await put("kkern", roles)).status, 403, `${scenario}: storing`);
-        assert.equal((await match(roles)).status, 403, `${scenario}: matching`);
-        assert.equal((await ask("/api/photos/summary", roles)).status, 403, `${scenario}: the summary`);
-        assert.equal((await ask("/api/photos/delete", roles, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scope: "all", expected: 1 }) })).status, 403, `${scenario}: deleting`);
-        assert.equal((await ask("/photos", roles)).status, 404, `${scenario}: the page is a path with nothing behind it`);
+        assert.equal((await put("mmuster", roles, jpeg(100, 100), { view })).status, 403, `${scenario}: storing`);
+        assert.equal((await match(roles, { view })).status, 403, `${scenario}: matching`);
+        assert.equal((await ask("/api/photos/summary", roles, { headers: view })).status, 403, `${scenario}: the summary`);
+        assert.equal((await remove(roles, { scope: "all", expected: 1 }, view)).status, 403, `${scenario}: deleting`);
+        assert.equal((await ask("/photos", roles, { headers: view })).status, 404, `${scenario}: the page is a path with nothing behind it`);
       }
-      assert.equal(readPhoto(db, "kkern"), null, "nothing was stored by a refused session");
+      assert.ok(readPhoto(db, "mmuster").image.equals(jpeg(134, 200)), "nothing was stored by a refused session");
+
+      // A teacher who is no admin: the import for the own class, nothing of another, no deletion.
+      const teacher = "teacher,student-images";
+      assert.equal((await ask("/photos", teacher)).status, 200, "A teacher who is no admin: the page opens");
+      const own = JSON.parse(
+        (await match(teacher, {
+          entries: [
+            { key: "a", file: null, class: "5AHIF", familyName: "Muster", givenName: "Max" },
+            { key: "b", file: "abrunner.jpg" },
+            { key: "c", file: "kkern.jpg" },
+            { key: "d", file: null, class: "4BHIF", familyName: "Kern", givenName: "Karl" },
+          ],
+        })).bytes.toString()
+      );
+      assert.deepEqual(own.matched.map(({ key, person: found }) => [key, found.username]), [["a", "mmuster"], ["b", "abrunner"]], "the own class is matched, a left entry included");
+      assert.deepEqual(own.unmatched, [{ key: "c" }, { key: "d" }], "A teacher who is no admin uploads another class: unmatched");
+      assert.ok(!JSON.stringify(own).includes("kkern"), "the matching names nobody of another class");
+      assert.equal((await put("abrunner", teacher)).status, 200, "A teacher who is no admin stores for the own class");
+      assert.equal(readPhoto(db, "abrunner").importedBy, "someone");
+      assert.equal((await put("mmuster", teacher, jpeg(120, 160))).status, 200, "replacing an own student's photo is no deletion");
+      assert.equal((await put("kkern", teacher)).status, 403, "A forged store request for another class");
+      assert.equal((await put("nobody", teacher)).status, 403, "and for a username on no roster, without telling whether it exists");
+      assert.equal(readPhoto(db, "kkern"), null, "no photo is stored for a student outside");
+      assert.equal((await put("abrunner", teacher, jpeg(134, 200), { as: "stranger" })).status, 403, "a teacher entered in no class stores for nobody");
+      assert.deepEqual(JSON.parse((await match(teacher, { as: "stranger", entries: [{ key: "a", file: "mmuster.jpg" }] })).bytes.toString()).unmatched, [{ key: "a" }]);
+      assert.equal((await remove(teacher, { scope: "class", className: "5ahif", expected: 2 })).status, 403, "A teacher who is no admin calls the deletion");
+      assert.ok(readPhoto(db, "mmuster") && readPhoto(db, "abrunner"), "every photo stays");
+
       const matched = JSON.parse((await match(admin)).bytes.toString());
       assert.deepEqual(matched.matched.map(({ person: found }) => found.username), ["kkern"]);
       assert.equal((await put("kkern", admin)).status, 200, "an admin with the role stores");
@@ -292,9 +351,17 @@ describe("the photo routes", () => {
       assert.equal((await put("kkern", admin, Buffer.from("not an image"))).status, 400, "A file that is not an image is refused");
       assert.equal((await put("tlehrer", admin)).status, 400, "no photo for a teacher");
       assert.equal((await put("nobody", admin)).status, 400, "no photo for a username the directory does not hold");
+      storePhoto(db, "gone1", jpeg(134, 200), "admin1");
       const summary = JSON.parse((await ask("/api/photos/summary", admin)).bytes.toString());
-      assert.deepEqual([summary.directory, summary.total], ["ready", 2]);
-      const deleted = await ask("/api/photos/delete", admin, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scope: "class", className: "4bhif", expected: 1 }) });
+      assert.deepEqual([summary.directory, summary.total, summary.withoutPerson, summary.mayDelete], ["ready", 4, ["gone1"], true], "an admin: every photo, those without a person, and the deletions");
+      const narrowed = JSON.parse((await ask("/api/photos/summary", teacher)).bytes.toString());
+      assert.deepEqual(
+        [narrowed.directory, narrowed.total, narrowed.classes, narrowed.withoutPerson, narrowed.mayDelete],
+        ["ready", 2, [{ name: "5ahif", photos: 2 }], null, false],
+        "What a teacher who is no admin is shown"
+      );
+      assert.equal(JSON.parse((await ask("/api/photos/summary", teacher, {}, "stranger")).bytes.toString()).total, 0, "a teacher of no class is told of no photo");
+      const deleted = await remove(admin, { scope: "class", className: "4bhif", expected: 1 });
       assert.equal(deleted.status, 200);
       assert.equal((await ask("/photos/kkern", "teacher,student-images")).status, 404, "kkern is of another class than someone's");
     } finally {

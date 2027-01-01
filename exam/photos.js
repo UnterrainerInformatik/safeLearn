@@ -1,14 +1,17 @@
 /**
  * A photo per student (`student-photos`): checking an image by its header,
  * storing it per directory username, the version a list's payload carries,
- * matching an import against the held directory, and the admin's summary and
- * deletions (design D1, D2, D4, D7).
+ * matching an import against the held directory, the summary of the photos
+ * held and an admin's deletions (design D1, D2, D4, D7).
  *
- * Nothing here decides who may see a photo; `gate.js` does
- * (`holdsStudentImages`), and the routes in `routes-photos.js` ask it.
+ * Nothing here decides who may see or import a photo; `gate.js` does
+ * (`holdsStudentImages`, `photoStudents`), and the routes in
+ * `routes-photos.js` ask it. The matching and the summary take its answer as
+ * `students` and keep within it (photo-import-without-admin D3, D5).
  */
 
 import { ConflictError, InvalidInputError, inTransaction, now } from "./classes.js";
+import { everyStudent, isPhotoStudent } from "./gate.js";
 import { isTeacher } from "./roster-source.js";
 
 /** The largest photo stored, in bytes, and the longest side, in pixels. */
@@ -175,9 +178,13 @@ function storedUsernames(db) {
  * photos, those per directory class, and the usernames whose person the
  * directory no longer holds. Without a directory (`people` null) the photos
  * without a person cannot be told, and are null.
+ *
+ * `students` is whose photo the session imports (`photoStudents`): a session
+ * that is no admin gets the total and the counts per class over those
+ * students only, and is not told of photos without a person (null).
  */
-export function photoSummary(db, people) {
-  const usernames = storedUsernames(db);
+export function photoSummary(db, people, students = everyStudent) {
+  const usernames = storedUsernames(db).filter((username) => isPhotoStudent(students, username));
   if (!people) return { ready: false, total: usernames.length, classes: [], withoutPerson: null };
   const byUsername = new Map(people.map((person) => [person.username, person]));
   const perClass = new Map();
@@ -191,7 +198,7 @@ export function photoSummary(db, people) {
     for (const name of classesOf(person)) perClass.set(name, (perClass.get(name) ?? 0) + 1);
   }
   const classes = [...perClass.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, photos]) => ({ name, photos }));
-  return { ready: true, total: usernames.length, classes, withoutPerson };
+  return { ready: true, total: usernames.length, classes, withoutPerson: students.all ? withoutPerson : null };
 }
 
 /**
@@ -257,16 +264,19 @@ export const matchLimit = 500;
  * file whose name without extension is a directory username matches that
  * person. Otherwise class, family name and given names have to fit one
  * person of that class, ignoring case, accents and the order of several given
- * names. Teachers are never candidates. Answers every key in one of
- * `matched` (one person), `ambiguous` (with the candidates) and `unmatched`.
+ * names. Teachers are never candidates, and neither is anyone outside
+ * `students` (`photoStudents`): for a session that is no admin a photo that
+ * fits only a student of another class is unmatched, as if that student were
+ * not there. Answers every key in one of `matched` (one person), `ambiguous`
+ * (with the candidates) and `unmatched`.
  */
-export function matchPhotos(people, entries) {
+export function matchPhotos(people, entries, students = everyStudent) {
   if (!people) throw new ConflictError("exam.errors.photos.directoryNotReady");
   if (!Array.isArray(entries) || entries.length > matchLimit) throw new InvalidInputError("exam.errors.photos.entries", { limit: matchLimit });
-  const students = people.filter((person) => !isTeacher(person));
-  const byUsername = new Map(students.map((person) => [person.username, person]));
+  const candidatePeople = people.filter((person) => !isTeacher(person) && isPhotoStudent(students, person.username));
+  const byUsername = new Map(candidatePeople.map((person) => [person.username, person]));
   const byName = new Map();
-  for (const person of students) {
+  for (const person of candidatePeople) {
     for (const name of classesOf(person)) {
       const key = `${name}\u0000${normalizedName(person.lastName)}\u0000${givenNameKey(person.firstName)}`;
       if (!byName.has(key)) byName.set(key, []);

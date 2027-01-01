@@ -1,6 +1,7 @@
 /**
- * The photo import page (`student-photos`, design D4 and D7), for a session
- * holding `student-images` that acts as an admin:
+ * The photo import page (`student-photos`, design D4 and D7), for a teacher
+ * holding `student-images`; the deletions and the photos without a person are
+ * drawn for an admin only (`mayDelete` of the summary):
  *
  * - `photos`: the export file of the WebUntis tool or a set of JPEG/PNG files
  *   chosen or dropped, read and scaled here to at most 600 px, then matched by
@@ -219,7 +220,7 @@ class PhotoImport extends ExamElement {
     return h("img", { class: "sl-exam-photos-preview", src: url, alt: "" });
   }
 
-  /** The matching as three lists; only what the admin leaves ticked or picks is stored. */
+  /** The matching as three lists; only what the teacher leaves ticked or picks is stored. */
   drawMatching(items, { matched, ambiguous, unmatched }, failed) {
     // key -> the username it is stored for, or null while nobody is chosen.
     const chosen = new Map();
@@ -338,6 +339,8 @@ class PhotoImport extends ExamElement {
 
   summarySection(summary) {
     this.summary = summary;
+    // The delete route refuses anyone but an admin; this only decides what is drawn.
+    const mayDelete = summary.mayDelete === true;
     const notice =
       summary.directory === "ready"
         ? null
@@ -348,12 +351,14 @@ class PhotoImport extends ExamElement {
         { "data-class": name },
         h("td", {}, displayClass(name)),
         h("td", {}, format.number(photos)),
-        h("td", {}, this.deleteButton({
-          label: t("exam.photos.deleteClass"),
-          title: t("exam.danger.photosClassTitle", { name: displayClass(name) }),
-          body: { scope: "class", className: name },
-          countIn: (now) => now.classes.find((candidate) => candidate.name === name)?.photos ?? 0,
-        }))
+        mayDelete
+          ? h("td", {}, this.deleteButton({
+              label: t("exam.photos.deleteClass"),
+              title: t("exam.danger.photosClassTitle", { name: displayClass(name) }),
+              body: { scope: "class", className: name },
+              countIn: (now) => now.classes.find((candidate) => candidate.name === name)?.photos ?? 0,
+            }))
+          : null
       )
     );
     const withoutPerson = summary.withoutPerson;
@@ -366,11 +371,11 @@ class PhotoImport extends ExamElement {
         ? h(
             "table",
             { class: "sl-exam-table sl-exam-photos-classes" },
-            h("thead", {}, h("tr", {}, h("th", {}, t("exam.photos.class")), h("th", {}, t("exam.photos.photos")), h("th", {}, ""))),
+            h("thead", {}, h("tr", {}, h("th", {}, t("exam.photos.class")), h("th", {}, t("exam.photos.photos")), mayDelete ? h("th", {}, "") : null)),
             h("tbody", {}, classRows)
           )
         : null,
-      withoutPerson === null
+      withoutPerson === null || !mayDelete
         ? null
         : h(
             "div",
@@ -383,7 +388,7 @@ class PhotoImport extends ExamElement {
                 ]
               : null
           ),
-      summary.total > 0 ? h("p", { class: "sl-exam-actions" }, this.deleteButton({ label: t("exam.photos.deleteAll"), title: t("exam.danger.photosAllTitle"), body: { scope: "all" }, countIn: (now) => now.total })) : null,
+      mayDelete && summary.total > 0 ? h("p", { class: "sl-exam-actions" }, this.deleteButton({ label: t("exam.photos.deleteAll"), title: t("exam.danger.photosAllTitle"), body: { scope: "all" }, countIn: (now) => now.total })) : null,
       h("p", { class: "sl-exam-quiet sl-exam-photos-backups" }, t("exam.photos.backupsNote"))
     );
   }

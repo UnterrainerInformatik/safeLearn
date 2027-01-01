@@ -1,7 +1,7 @@
 # student-photos Specification
 
 ## Purpose
-Shows a teacher the official photo of each student beside the name in the exam module's lists, so the teacher can connect faces and names. The photos are imported from WebUntis by an admin, stored in the module's database and served only to teachers.
+Shows a teacher the official photo of each student beside the name in the exam module's lists, so the teacher can connect faces and names. The photos are imported from WebUntis by a teacher holding `student-images` - for their own classes, by an admin for all -, stored in the module's database and served only to teachers.
 
 ## Requirements
 
